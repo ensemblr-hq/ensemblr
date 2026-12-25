@@ -109,6 +109,14 @@ mod tests {
     use super::{NOT_INSTALLED, access_with, computer_use};
 
     #[test]
+    fn a_grant_the_level_permits_is_held() {
+        let access = access_with(AccessLevel::FolderAccess, &[Grant::BrowserControl]).unwrap();
+
+        assert!(access.grants().contains(Grant::BrowserControl));
+        assert_eq!(access.level(), AccessLevel::FolderAccess);
+    }
+
+    #[test]
     fn a_grant_below_its_floor_fails_with_its_own_kind_and_the_core_message() {
         let failure = access_with(
             AccessLevel::HomeAccess,

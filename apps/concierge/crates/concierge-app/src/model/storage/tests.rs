@@ -7,7 +7,7 @@ use concierge_core::{OutputChange, ProjectId, TaskId};
 
 use super::{
     Batch, IN_USE, Listing, OUTSIDE, ProjectFilter, Shown, Sort, TrashButton, fraction,
-    hidden_line, item_facts, kind_label, listed, project_choices, project_label,
+    hidden_line, item_facts, kind_label, listed, offers_removal, project_choices, project_label,
     remove_from_server_question, shares, task_facts, title, trash_button, trashed_message,
 };
 
@@ -364,4 +364,12 @@ fn removing_from_the_server_asks_with_the_title_and_the_server() {
         remove_from_server_question(&untitled, "x").0,
         "Remove \"Untitled Task\" from the server?"
     );
+}
+
+#[test]
+fn only_a_task_the_daemon_marks_offers_removal() {
+    let mut deleted = task(2, 0, 2, Some(30), None);
+    assert!(!offers_removal(&deleted));
+    deleted.removable_from_server = true;
+    assert!(offers_removal(&deleted));
 }

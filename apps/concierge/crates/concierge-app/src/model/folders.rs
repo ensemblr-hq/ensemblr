@@ -146,7 +146,8 @@ mod tests {
     use concierge_core::{ProjectId, TaskId};
 
     use super::{
-        Mapping, NOT_HERE, can_forget, mapping, missing_note, reachable, unmapped, warning,
+        Mapping, NOT_HERE, can_forget, mapping, missing_note, place_of, reachable, unmapped,
+        warning,
     };
 
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
@@ -199,6 +200,14 @@ mod tests {
         assert!(can_forget(&place("/a", Some("/b"), Some("desktop"))));
         assert!(!can_forget(&place("/a", Some("/a"), None)));
         assert!(!can_forget(&place("/a", None, Some("desktop"))));
+    }
+
+    #[test]
+    fn a_folder_is_found_among_the_places_by_the_path_it_was_attached_with() {
+        let places = [place("/a", Some("/a"), None), place("/b", None, None)];
+
+        assert_eq!(place_of(&places, "/b".as_ref()), places.get(1));
+        assert_eq!(place_of(&places, "/c".as_ref()), None);
     }
 
     #[test]

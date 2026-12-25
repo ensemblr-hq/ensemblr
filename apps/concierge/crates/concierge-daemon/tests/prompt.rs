@@ -14,7 +14,7 @@ mod support;
 
 use concierge_client::{AutomationSpec, Client, TaskStatus, TriggerSpec, Update};
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
-use support::{Fake, HANDSHAKE, Harness, REPLY, turn_finished, updates_until};
+use support::{Fake, HANDSHAKE, Harness, REPLY, TERMINAL_CLIENT, turn_finished, updates_until};
 
 /// Sends `text` to `task` and waits for the turn to end.
 async fn turn(client: &Client, task: TaskId, text: &str) -> Vec<Update> {
@@ -29,6 +29,34 @@ fn resumed(harness: &Harness) -> bool {
         .arguments()
         .iter()
         .any(|argument| argument.starts_with("--resume="))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_at_full_access_is_told_it_runs_in_concierge_and_how_to_drive_it() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+
+    turn(&client, task.id, "hi").await;
+
+    let prompt = harness.system_prompt();
+    assert!(prompt.contains("in Concierge"), "{prompt}");
+    assert!(
+        prompt.contains(&format!("`{TERMINAL_CLIENT} automation create`")),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains(&format!("- Task id: {}", task.id)),
+        "{prompt}"
+    );
+    assert!(prompt.contains("- Access level: Full access."), "{prompt}");
+    assert!(
+        prompt.contains(&format!(
+            "- Scratch: {}",
+            harness.scratch(task.id).display()
+        )),
+        "{prompt}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

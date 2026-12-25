@@ -4,11 +4,11 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use concierge_client::ConnectorScope;
-use concierge_core::TaskId;
+use concierge_core::{ConnectorSetting, TaskId};
 use gpui::{Entity, TestAppContext};
 use serde_json::{Value, json};
 
-use super::{effective, loaded};
+use super::{effective, loaded, set};
 use crate::model::connectors::ensemblr::BRIDGE_REFUSED;
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
@@ -145,6 +145,25 @@ fn a_refused_pick_doesnt_leave_an_error_on_the_newer_successful_pick(cx: &mut Te
     );
     assert_eq!(bridge_task(&model, cx), Some(task()));
     model.read_with(cx, |model, _| assert_eq!(model.refusal(), None));
+}
+
+#[gpui::test]
+fn a_scopes_others_never_moves_the_ensemblr_row(cx: &mut TestAppContext) {
+    let fake = daemon();
+    let task_scope = ConnectorScope::Task { task: task() };
+    let (_app, model, _runtime) = loaded(&fake, Target::Scope(task_scope), cx);
+
+    // Other Connectors: Off, as a Task limited to the ones it names.
+    set(&model, None, ConnectorSetting::Off, cx);
+
+    assert_eq!(effective(&model, SLACK, cx), ConnectorSetting::Off);
+    assert_eq!(effective(&model, "ensemblr", cx), ConnectorSetting::Allowed);
+    // Named, it moves.
+    set(&model, Some("ensemblr"), ConnectorSetting::AskFirst, cx);
+    assert_eq!(
+        effective(&model, "ensemblr", cx),
+        ConnectorSetting::AskFirst
+    );
 }
 
 #[gpui::test]

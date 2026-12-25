@@ -370,6 +370,16 @@ mod tests {
     }
 
     #[test]
+    fn a_unit_for_an_appimage_without_fuse_runs_it_extracted() {
+        let unit = unit(Target {
+            extract_and_run: true,
+            ..PLAIN
+        });
+
+        assert!(unit.contains("[Service]\nEnvironment=APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1\n"));
+    }
+
+    #[test]
     fn a_unit_for_an_extracted_appimage_stops_the_whole_group() {
         let unit = unit(Target {
             extract_and_run: true,

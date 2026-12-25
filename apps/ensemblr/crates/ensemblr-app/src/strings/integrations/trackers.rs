@@ -289,6 +289,22 @@ pub(crate) const KANEO_NO_DUE: Msg = msg("integrations-trackers-kaneo-no-due");
 
 #[cfg(test)]
 mod tests {
+    /// Verifies account Trackers retain their own browser actions instead of a forge fallback.
+    #[test]
+    fn account_tracker_browser_actions_do_not_resolve_to_a_forge() {
+        use ensemblr_core::integrations::IssueSource;
+        assert_eq!(
+            super::open_in_forge(IssueSource::Kaneo),
+            super::OPEN_IN_KANEO.to_string()
+        );
+        assert_eq!(
+            super::open_in_forge(IssueSource::Linear),
+            super::OPEN_IN_LINEAR.to_string()
+        );
+        assert_eq!(super::open_in_forge(IssueSource::Github), "Open in GitHub");
+        assert_eq!(super::open_in_forge(IssueSource::Gitlab), "Open in GitLab");
+    }
+
     /// Verifies every empty-Backlog translation offers both Tracker accounts and both forges.
     #[test]
     fn empty_backlog_names_both_tracker_accounts_in_every_language() {

@@ -205,4 +205,10 @@ mod tests {
             assert_eq!(latest_failure(timeline), None);
         });
     }
+
+    #[test]
+    fn a_remote_sign_in_never_waits_and_needs_a_command() {
+        let facts = remote_sign_in_facts(HarnessId::ClaudeCode).expect("claude has a command");
+        assert!(!facts.running && facts.signed_in);
+    }
 }

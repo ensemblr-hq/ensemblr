@@ -789,6 +789,15 @@ mod tests {
     }
 
     #[test]
+    fn run_now_on_another_machine_points_at_the_run_machines() {
+        let automation = automation(Trigger::TerminalCommand);
+
+        let refused = automation.run_now(LAPTOP, ids()).unwrap_err();
+
+        assert_eq!(refused.machines, RunMachines::one(HOME));
+    }
+
+    #[test]
     fn a_webhook_secret_keeps_what_it_was_given() {
         assert_eq!(secret().as_str(), "k3Yq-9ZpL_x0AbCdEfGhIjKlMnOpQrSt");
     }

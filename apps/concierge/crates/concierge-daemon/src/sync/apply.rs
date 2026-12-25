@@ -338,9 +338,10 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     use concierge_core::{Folder, FolderMode, Name, Project, ProjectId};
+    use concierge_event::ProjectEvent;
     use uuid::Uuid;
 
-    use super::mode_changes;
+    use super::{mode_changes, project_of};
 
     fn album(folders: &[(&Folder, FolderMode)]) -> Project {
         let id = ProjectId::from_uuid(Uuid::from_u128(7));
@@ -381,5 +382,16 @@ mod tests {
             [(id, notes, FolderMode::ReadAndWrite, FolderMode::ReadOnly)]
         );
         assert_eq!(unknown.len(), 2, "{unknown:?}");
+    }
+
+    #[test]
+    fn a_project_event_names_its_project() {
+        let project = ProjectId::from_uuid(Uuid::from_u128(7));
+        let event = ProjectEvent::Renamed {
+            project,
+            name: Name::new("Taxes").unwrap(),
+        };
+
+        assert_eq!(project_of(&event), Some(project));
     }
 }

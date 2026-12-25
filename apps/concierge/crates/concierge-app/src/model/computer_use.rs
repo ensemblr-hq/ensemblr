@@ -287,6 +287,26 @@ mod tests {
     }
 
     #[test]
+    fn a_question_is_answered_once_and_closes_when_the_daemon_takes_it() {
+        let mut host = ComputerUse::default();
+        host.apply(asked(1, "c1"));
+
+        assert_eq!(
+            host.answer(task(1), "c1", true),
+            Some(HostRequest::Answer {
+                task: task(1),
+                request: "c1".to_owned(),
+                allow: true,
+            })
+        );
+        assert_eq!(host.answer(task(1), "c1", false), None);
+        host.answered("c1");
+
+        assert_eq!(host.consents(), []);
+        assert!(!host.is_answering("c1"));
+    }
+
+    #[test]
     fn an_answer_that_failed_can_be_given_again_and_says_why() {
         let mut host = ComputerUse::default();
         host.apply(asked(1, "c1"));
@@ -313,6 +333,29 @@ mod tests {
 
         assert_eq!(host.consents(), []);
         assert_eq!(host.answer(task(1), "c1", true), None);
+    }
+
+    #[test]
+    fn an_overlay_is_acknowledged_once_and_hides_when_the_session_ends() {
+        let mut host = ComputerUse::default();
+        host.apply(Update::ComputerUseOverlay {
+            task: task(1),
+            visible: true,
+            kill_switch: None,
+        });
+
+        assert_eq!(
+            host.shown(task(1)),
+            Some(HostRequest::OverlayShown { task: task(1) })
+        );
+        assert_eq!(host.shown(task(1)), None);
+
+        host.apply(Update::ComputerUseOverlay {
+            task: task(1),
+            visible: false,
+            kill_switch: None,
+        });
+        assert_eq!(host.session(), None);
     }
 
     #[test]

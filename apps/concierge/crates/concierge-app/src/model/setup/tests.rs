@@ -225,6 +225,13 @@ fn a_codex_found_after_the_start_waits_for_the_restart_and_is_named() {
 }
 
 #[test]
+fn a_ready_codex_opens_the_main_window_without_claude() {
+    let ready = other(Harness::Codex, HarnessStatus::Ready);
+
+    assert_eq!(shown(&check(ClaudeStatus::Missing), &[ready]), None);
+}
+
+#[test]
 fn a_ready_pi_alone_opens_the_main_window() {
     let harnesses = vec![
         other(Harness::Codex, HarnessStatus::Missing),

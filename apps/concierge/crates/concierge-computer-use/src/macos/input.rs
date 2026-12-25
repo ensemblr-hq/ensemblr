@@ -351,10 +351,58 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use objc2_core_foundation::CGPoint;
+    use objc2_core_graphics::CGEventFlags;
 
     use super::{Clicks, Key, key_for};
     use crate::keys::{for_char, parse_chord};
     use crate::tool::Button;
+
+    #[test]
+    fn a_chords_modifiers_are_the_macs() {
+        let keys: Vec<Key> = parse_chord("ctrl+alt+shift+cmd")
+            .unwrap()
+            .keysyms
+            .into_iter()
+            .map(|keysym| key_for(keysym).unwrap())
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                Key::Modifier {
+                    code: 0x3b,
+                    flag: CGEventFlags::MaskControl
+                },
+                Key::Modifier {
+                    code: 0x3a,
+                    flag: CGEventFlags::MaskAlternate
+                },
+                Key::Modifier {
+                    code: 0x38,
+                    flag: CGEventFlags::MaskShift
+                },
+                Key::Modifier {
+                    code: 0x37,
+                    flag: CGEventFlags::MaskCommand
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn named_keys_have_their_mac_key_codes() {
+        let code = |chord: &str| match key_for(parse_chord(chord).unwrap().keysyms[0]) {
+            Some(Key::Code { code, character }) => (code, character),
+            other => panic!("{chord}: {other:?}"),
+        };
+        assert_eq!(code("Return"), (0x24, None));
+        assert_eq!(code("BackSpace"), (0x33, None));
+        assert_eq!(code("Delete"), (0x75, None));
+        assert_eq!(code("Escape"), (0x35, None));
+        assert_eq!(code("F5"), (0x60, None));
+        assert_eq!(code("F12"), (0x6f, None));
+        assert_eq!(code("Left"), (0x7b, None));
+        assert_eq!(code("space"), (0x31, Some(' ')));
+    }
 
     #[test]
     fn every_key_a_chord_can_name_has_a_mac_key() {

@@ -98,6 +98,12 @@ fn a_dialog_on_another_machines_clone_lists_that_machines_backlog(cx: &mut TestA
 }
 
 #[gpui::test]
+fn the_dialog_on_this_machines_clone_still_lists_this_machines_backlog(cx: &mut TestAppContext) {
+    let (window, _, dialog) = dialog_over(cx, two_machines(), here());
+    assert_eq!(identifiers(&dialog, window).len(), 14);
+}
+
+#[gpui::test]
 fn a_late_reply_of_the_other_environment_never_replaces_the_rows_shown(cx: &mut TestAppContext) {
     let (window, app, dialog) = dialog_over(cx, two_machines(), there());
     window.update(|_, cx| {

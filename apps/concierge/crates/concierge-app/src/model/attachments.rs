@@ -160,6 +160,19 @@ mod tests {
     }
 
     #[test]
+    fn only_the_attachments_that_went_leave_once_the_message_is_sent() {
+        let mut attachments = Attachments::default();
+        attachments.add(files(&["/home/me/a.txt"]));
+        attachments.on_its_way(attachments.files().to_vec());
+        attachments.add(files(&["/home/me/b.txt"]));
+        assert_eq!(attachments.staying(), [PathBuf::from("/home/me/b.txt")]);
+
+        attachments.sent();
+
+        assert_eq!(attachments.files(), [PathBuf::from("/home/me/b.txt")]);
+    }
+
+    #[test]
     fn one_taken_off_and_added_again_while_its_message_goes_stays() {
         let mut attachments = Attachments::default();
         attachments.add(files(&["/home/me/a.txt"]));

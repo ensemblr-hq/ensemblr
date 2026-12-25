@@ -938,6 +938,31 @@ fn tabs_shown_before_the_first_summaries_arrive_end_as_the_sessions(cx: &mut Tes
     assert_eq!(active, Some(one));
 }
 
+#[gpui::test]
+fn a_daemon_that_drops_the_connection_leaves_the_tabs_as_they_were(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let sessions = vec![
+        session(1, SessionState::Idle, 0),
+        session(2, SessionState::Idle, 0),
+    ];
+    let fake = fake(sessions, |_| None);
+    let (app, _runtime) = connected(&fake, 2, cx);
+    let (chat, cx) = window(&app, cx);
+    run(&chat, ChatTabCommand::GoToTab(2), cx);
+    let before = tab_state(&chat, cx);
+
+    for round in 1..=3 {
+        fake.drop_connections();
+        settle(cx, |_| fake.requests("subscribe_workspaces").len() > round);
+        settle(cx, |cx| {
+            cx.update(|_, cx| app.read(cx).connection() == crate::model::Connection::Ready)
+        });
+    }
+
+    assert_eq!(tab_state(&chat, cx).0, before.0);
+    assert_eq!(tab_state(&chat, cx).1, before.1);
+}
+
 /// `name`'s bounds, drawn first.
 fn bounds_of(name: &'static str, cx: &mut VisualTestContext) -> gpui::Bounds<gpui::Pixels> {
     cx.update(|window, cx| {

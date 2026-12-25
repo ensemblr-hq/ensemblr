@@ -156,6 +156,15 @@ mod tests {
     use ensemblr_core::AutomationRef;
 
     #[test]
+    fn run_now_is_disabled_with_the_reason_while_off() {
+        let off = view("nightly", "just nightly", AutomationState::Off);
+        let list = list(vec![off.clone()], false);
+
+        assert_eq!(run_now(&list, &off), RunNow::Off);
+        assert!(!RunNow::Off.enabled());
+    }
+
+    #[test]
     fn run_now_is_disabled_with_the_reason_while_changed() {
         let changed = view("nightly", "just nightly", AutomationState::Changed);
         let list = list(vec![changed.clone()], false);

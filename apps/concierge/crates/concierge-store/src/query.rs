@@ -819,7 +819,23 @@ pub(crate) fn sequence_to_sql(sequence: u64) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{SnippetPart, snippet_parts};
+    use super::{SnippetPart, match_expression, snippet_parts};
+
+    #[test]
+    fn every_word_is_quoted_and_the_last_may_be_a_prefix() {
+        assert_eq!(
+            match_expression("quarterly rep").as_deref(),
+            Some(r#""quarterly" "rep"*"#)
+        );
+    }
+
+    #[test]
+    fn fts_syntax_in_the_query_is_taken_literally() {
+        assert_eq!(
+            match_expression(r#"NOT a"b OR"#).as_deref(),
+            Some(r#""NOT" "a""b" "OR"*"#)
+        );
+    }
 
     #[test]
     fn a_snippet_splits_into_text_and_matches() {

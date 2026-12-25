@@ -78,6 +78,28 @@ fn a_harness_change_before_the_first_message_moves_the_task_and_its_model() {
 }
 
 #[test]
+fn a_task_can_move_to_pi_before_the_first_message() {
+    let (_dir, mut store, _) = store();
+    let on_sonnet = task(1).with_model(Some(Model::new("sonnet").unwrap()));
+    store
+        .append(Event::Task(TaskEvent::Created(on_sonnet)))
+        .unwrap();
+
+    store
+        .append(Event::Task(TaskEvent::HarnessChanged {
+            task: task_id(1),
+            harness: Harness::Pi,
+            model: None,
+            level: None,
+        }))
+        .unwrap();
+
+    let pi = summary(&store);
+    assert_eq!(pi.task.harness(), Harness::Pi);
+    assert_eq!(pi.task.model(), None);
+}
+
+#[test]
 fn the_first_message_fixes_the_harness() {
     let (_dir, mut store, _) = store();
     store

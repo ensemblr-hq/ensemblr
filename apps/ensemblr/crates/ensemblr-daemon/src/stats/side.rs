@@ -511,6 +511,18 @@ mod tests {
     }
 
     #[test]
+    fn a_sides_hash_is_its_git_blob_id() {
+        assert_eq!(
+            blob_hash(b"").unwrap().to_string(),
+            "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+        );
+        assert_eq!(
+            blob_hash(b"hello\n").unwrap().to_string(),
+            "ce013625030ba8dba906f756967f9e9ca394464a"
+        );
+    }
+
+    #[test]
     fn lines_count_a_last_line_without_its_newline() {
         assert_eq!(count_lines(b""), 0);
         assert_eq!(count_lines(b"a\n"), 1);

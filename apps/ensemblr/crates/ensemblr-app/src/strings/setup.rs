@@ -707,4 +707,9 @@ mod forge_tests {
 #[cfg(test)]
 mod kaneo_tests {
     use super::*;
+    /// Verifies kaneo spec refusal names supported floor; takes no inputs and returns nothing.
+    #[test]
+    fn kaneo_spec_refusal_names_supported_floor() {
+        assert!(problem(&CheckProblem::KaneoSpecRefused).contains("v2.29.3"));
+    }
 }

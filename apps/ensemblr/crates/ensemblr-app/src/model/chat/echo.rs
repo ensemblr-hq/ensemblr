@@ -180,11 +180,31 @@ impl ChatTabs {
 mod tests {
     use ensemblr_core::message::{Message, PromptId};
 
-    use super::EchoState;
+    use super::{EchoState, retired};
     use crate::model::chat::{ChatTabs, TabKey};
 
     fn prompt_id(n: u128) -> PromptId {
         PromptId::from_uuid(uuid::Uuid::from_u128(n))
+    }
+
+    #[test]
+    fn a_recorded_prompt_retires_the_echo_sent_under_its_id_only() {
+        let mut tabs = ChatTabs::default();
+        let key = TabKey::Draft(1);
+        let first = tabs.echo(key, Message::text("fix it"), sending(1));
+        let second = tabs.echo(key, Message::text("fix it"), sending(2));
+        let echoes = tabs.echoes_of(key).to_vec();
+        // The same words twice: the second recorded first retires the
+        // second, not the oldest.
+        assert_eq!(retired(&echoes, [prompt_id(2)]), [second]);
+        assert_eq!(
+            retired(&echoes, [prompt_id(1), prompt_id(2)]),
+            [first, second]
+        );
+        // A prompt recorded with no id, or another's, retires nothing.
+        assert_eq!(retired(&echoes, [prompt_id(9)]), Vec::<u64>::new());
+        assert!(tabs.retire(&[second]));
+        assert_eq!(tabs.echoes_of(key)[0].id, first);
     }
 
     #[test]

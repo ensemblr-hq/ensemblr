@@ -600,7 +600,7 @@ mod tests {
     use super::{BAR, BarState, Entry, bar, entries, runs_on_workspace_row, set_menu_bar};
     use crate::command::integrations::IntegrationsCommand;
     use crate::command::review::ReviewPlace;
-    use crate::command::{CommandId, MenuPlace};
+    use crate::command::{CommandId, Keys, MenuPlace, find};
     use crate::strings::commands as words;
 
     #[gpui::test]
@@ -679,6 +679,37 @@ mod tests {
             IntegrationsCommand::OpenLinkedIssue,
         )));
         assert!(runs_on_workspace_row(CommandId::OpenWorkspace));
+    }
+
+    #[gpui::test]
+    fn every_context_chord_including_edits_and_submenus_uses_no_menu_accelerator(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let ids = BAR
+            .into_iter()
+            .flat_map(|(_, place)| entries(place.unwrap_or(MenuPlace::Edit)))
+            .flat_map(|entry| match entry {
+                Entry::Command(id) => vec![id],
+                Entry::Submenu(_, ids) => ids,
+                Entry::Separator | Entry::Services | Entry::RunScripts => Vec::new(),
+            });
+        for id in ids {
+            if matches!(
+                find(id).map(|command| command.keys),
+                Some(Keys::Context(..))
+            ) {
+                let command = find(id).expect("a menu command is in the table");
+                let binding = cx
+                    .update(|cx| super::super::keys::binding(command, cx))
+                    .expect("a context command has a binding");
+                assert!(
+                    !binding
+                        .action()
+                        .partial_eq(super::super::action(id).as_ref()),
+                    "{id:?}'s menu action still owns its context chord"
+                );
+            }
+        }
     }
 
     #[test]
@@ -852,5 +883,19 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_workspace_menu_moves_to_every_column() {
+        let workspace = entries(MenuPlace::Workspace);
+        let columns = workspace.iter().find_map(|entry| match entry {
+            Entry::Submenu(name, ids) if *name == words::STATUS_SUBMENU => Some(ids.len()),
+            _ => None,
+        });
+        assert_eq!(columns, Some(5));
+        assert_eq!(
+            workspace.last(),
+            Some(&Entry::Command(CommandId::ArchiveWorkspace))
+        );
     }
 }

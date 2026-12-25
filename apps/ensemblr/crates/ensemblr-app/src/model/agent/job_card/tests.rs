@@ -58,6 +58,18 @@ fn detail() -> Detail {
 }
 
 #[test]
+fn an_open_card_stays_while_the_pointer_is_on_its_row_or_on_it() {
+    let mut hover = Hover::default();
+    hover.set_open(Some(target(1)));
+    hover.row(target(1), true);
+    assert_eq!(hover.step(), Step::Keep);
+
+    hover.row(target(1), false);
+    hover.card(true);
+    assert_eq!(hover.step(), Step::Keep);
+}
+
+#[test]
 fn a_bridged_card_is_not_moved_by_the_rows_the_pointer_crosses_to_it() {
     let mut hover = Hover::default();
     hover.set_open(Some(target(3)));
@@ -111,6 +123,20 @@ fn resting_on_another_rows_action_while_bridged_closes_the_open_card() {
 
     hover.action(target(2).job, true);
     assert_eq!(hover.step(), Step::CloseAfter(OPEN_DELAY));
+}
+
+#[test]
+fn a_job_that_left_takes_its_card_and_hover_with_it() {
+    let mut hover = Hover::default();
+    hover.set_open(Some(target(1)));
+    hover.row(target(1), true);
+    hover.card(true);
+
+    let gone = hover.retain(|job| job != target(1).job);
+
+    assert!(gone);
+    assert_eq!(hover.open(), None);
+    assert_eq!(hover.step(), Step::Keep);
 }
 
 #[test]

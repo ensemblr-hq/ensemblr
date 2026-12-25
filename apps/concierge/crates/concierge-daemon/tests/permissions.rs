@@ -29,6 +29,15 @@ const ASKS_TO_WRITE: &str = r#"<
 > {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}
 "#;
 
+/// Reads the message, asks to delete a directory, reads the answer and
+/// ends the turn.
+const ASKS_TO_DELETE: &str = r#"<
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"control_request","request_id":"perm-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf /tmp/x"},"tool_use_id":"call-1"}}
+<
+> {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}
+"#;
+
 /// Reads the message, calls Write and asks to, reads the answer, gets the
 /// call's result as an error and ends the turn.
 const CALLS_WRITE: &str = r#"<
@@ -252,6 +261,19 @@ async fn switching_to_auto_allows_what_was_waiting() {
     }));
     let listed = client.list_tasks(false).await.unwrap();
     assert_eq!(listed[0].approval_mode, ApprovalMode::Auto);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn in_auto_mode_a_permanent_delete_still_asks() {
+    let (_harness, updates) = in_auto_mode(ASKS_TO_DELETE, |update| {
+        matches!(update, Update::PermissionRequested { .. })
+    })
+    .await;
+
+    assert!(matches!(
+        updates.last(),
+        Some(Update::PermissionRequested { prompt }) if prompt.tool == "Bash"
+    ));
 }
 
 #[tokio::test(flavor = "multi_thread")]

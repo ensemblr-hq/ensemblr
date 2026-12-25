@@ -254,7 +254,7 @@ async fn removed_issue_rows_discard_label_associations() {
 async fn control_writes_refuse_final_and_archived_columns() {
     use ensemblr_control::{Op, OpArgs, args};
     use ensemblr_core::modes::SessionModes;
-    for (slug, final_column) in [("in-review", true), ("archived", false)] {
+    for (slug, final_column) in [("in-review", true), ("planned", true), ("archived", false)] {
         let fake = fake().await;
         fake.set("/column/project", json!([{"id":"locked","projectId":"project","name":"Locked","slug":slug,"position":0,"isFinal":final_column,"createdAt":"x","updatedAt":"x"}]));
         let fixture = Fixture::with_config(|_| {}).await;

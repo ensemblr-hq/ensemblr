@@ -222,8 +222,8 @@ mod tests {
     use concierge_core::OutputChange;
 
     use super::{
-        Found, MARKDOWN_LINES, PreviewKind, file_line, is_markdown, markdown_start, size, snippet,
-        thumbnail_crop, thumbnail_size,
+        Found, MARKDOWN_LINES, PreviewKind, copies_as_image, file_line, is_markdown,
+        markdown_start, size, snippet, thumbnail_crop, thumbnail_size,
     };
 
     #[test]
@@ -254,6 +254,17 @@ mod tests {
         assert_eq!(kind("store.sqlite"), PreviewKind::Card);
         assert_eq!(kind("report.docx"), PreviewKind::Card);
         assert_eq!(kind("strip.stl"), PreviewKind::Card);
+    }
+
+    #[test]
+    fn copy_image_takes_the_pictures_it_decodes_but_not_svg() {
+        let copies = |path: &str| copies_as_image(Path::new(path));
+        assert!(copies("preview.PNG"));
+        assert!(copies("photo.jpeg"));
+        assert!(copies("icon.ico"));
+        assert!(!copies("diagram.svg"));
+        assert!(!copies("photo.heic"));
+        assert!(!copies("notes.md"));
     }
 
     #[test]

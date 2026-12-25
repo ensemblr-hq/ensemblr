@@ -476,6 +476,18 @@ fn read_only_folders_on_an_edit_replace_the_marks_and_survive_an_edit_that_names
 }
 
 #[test]
+fn read_only_is_parsed_as_a_list_of_absolute_folders() {
+    let Ok(Wrapper {
+        command: super::AutomationCommand::Create { fields, .. },
+    }) = parsed(&["create", "--read-only", "/a", "--read-only", "/b"])
+    else {
+        panic!("--read-only must parse on create");
+    };
+
+    assert_eq!(fields.read_only, [PathBuf::from("/a"), PathBuf::from("/b")]);
+}
+
+#[test]
 fn the_table_lists_an_automations_read_only_folders() {
     let mut automation = info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Receipts");
     automation.spec.read_only = vec!["/home/me/Receipts".into()];

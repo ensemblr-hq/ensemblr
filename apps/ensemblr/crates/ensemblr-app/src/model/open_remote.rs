@@ -151,6 +151,15 @@ mod tests {
     }
 
     #[test]
+    fn a_port_other_than_the_default_leaves_only_zed() {
+        let shown: Vec<String> = remote_targets(&here(), &ssh(Some(2222)))
+            .into_iter()
+            .map(|target| target.id)
+            .collect();
+        assert_eq!(shown, ["dev.zed.Zed.desktop"]);
+    }
+
+    #[test]
     fn the_folder_carries_the_login_and_the_path_there() {
         let folder = folder(&ssh(Some(2222)), "/home/me/code/app");
         assert_eq!(folder.host, "build");

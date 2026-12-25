@@ -169,6 +169,25 @@ mod tests {
     use super::{Fix, Stage, fix};
 
     #[test]
+    fn a_missing_program_offers_the_installs_the_daemon_listed() {
+        let fixes = Fixes {
+            install_ways: vec![InstallWay::Vendor, InstallWay::Homebrew],
+            install: None,
+        };
+
+        let offered = fix(Harness::Codex, Stage::Missing, &fixes, None);
+
+        assert_eq!(
+            offered,
+            Some(Fix::Install {
+                harness: Harness::Codex,
+                ways: vec![InstallWay::Vendor, InstallWay::Homebrew],
+                failure: None,
+            })
+        );
+    }
+
+    #[test]
     fn a_running_install_carries_its_lines_and_a_failed_one_its_command() {
         let running = Fixes {
             install_ways: vec![InstallWay::Vendor],

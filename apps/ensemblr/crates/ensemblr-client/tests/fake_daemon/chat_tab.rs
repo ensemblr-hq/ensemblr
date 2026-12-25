@@ -4,11 +4,11 @@
 use std::path::PathBuf;
 
 use super::{FakeDaemon, within, workspace_id};
-use ensemblr_client::{Client, ClientError, FileMatch, IndexState};
+use ensemblr_client::{AttachmentSource, Client, ClientError, FileMatch, IndexState};
+use ensemblr_core::SessionId;
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, Token};
-use ensemblr_core::SessionId;
 use ensemblr_protocol::{ChatTabRequest, ChatTabResponse, Outcome, Request, Response};
 
 const SESSION: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000c1";
@@ -80,6 +80,48 @@ async fn a_message_goes_whole_with_how_to_send_it() {
     };
     assert_eq!(asked, expected);
     assert_eq!(sent.unwrap(), Disposition::Steer);
+}
+
+#[tokio::test]
+async fn a_workspace_path_and_a_dropped_file_are_attached() {
+    let dropped = AttachmentSource::External {
+        path: PathBuf::from("/tmp/drop/lib.rs"),
+        remove_after: true,
+    };
+    let stored = file(".context/attachments/ab/lib.rs");
+
+    let (path_asked, referenced) = exchange(
+        chat_tab(ChatTabResponse::Attached {
+            attachment: file("src/lib.rs"),
+        }),
+        async |client| client.attach_path(workspace_id(), "src/lib.rs").await,
+    )
+    .await;
+    let (drop_asked, copied) = exchange(
+        chat_tab(ChatTabResponse::Attached {
+            attachment: stored.clone(),
+        }),
+        async |client| {
+            client
+                .store_attachment(workspace_id(), dropped.clone())
+                .await
+        },
+    )
+    .await;
+
+    let store = |source| {
+        Request::ChatTab(ChatTabRequest::StoreAttachment {
+            workspace: workspace_id(),
+            source,
+        })
+    };
+    let in_worktree = AttachmentSource::Workspace {
+        path: PathBuf::from("src/lib.rs"),
+    };
+    assert_eq!(path_asked, store(in_worktree));
+    assert_eq!(drop_asked, store(dropped));
+    assert_eq!(referenced.unwrap(), file("src/lib.rs"));
+    assert_eq!(copied.unwrap(), stored);
 }
 
 #[tokio::test]

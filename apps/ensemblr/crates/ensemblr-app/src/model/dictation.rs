@@ -87,7 +87,25 @@ mod tests {
     use ensemblr_client::{ClientError, DictationProblem, Failure};
     use ensemblr_dictation::DictationError;
 
-    use super::Trouble;
+    use super::{Recovery, Trouble, recovery, retry_label};
+
+    #[test]
+    fn each_failure_leads_to_what_the_user_can_do_about_it() {
+        let daemon = |problem| recovery(Trouble::Daemon(problem));
+        assert_eq!(daemon(DictationProblem::ModelMissing), Recovery::Download);
+        assert_eq!(
+            daemon(DictationProblem::ModelUnreadable),
+            Recovery::Redownload
+        );
+        assert_eq!(daemon(DictationProblem::NothingHeard), Recovery::Notice);
+        assert_eq!(daemon(DictationProblem::Network), Recovery::Retry);
+        assert_eq!(daemon(DictationProblem::Damaged), Recovery::Retry);
+        assert_eq!(daemon(DictationProblem::Unsupported), Recovery::Hide);
+        assert_eq!(recovery(Trouble::NoMicrophone), Recovery::Retry);
+        assert_eq!(recovery(Trouble::Unreachable), Recovery::Retry);
+        assert_eq!(retry_label(Recovery::Retry), Some("Try again"));
+        assert_eq!(retry_label(Recovery::Notice), None);
+    }
 
     #[test]
     fn a_microphone_error_and_a_daemon_refusal_name_their_trouble() {

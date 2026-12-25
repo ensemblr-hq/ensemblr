@@ -829,6 +829,23 @@ fn an_open_file_recolours_when_the_code_theme_changes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_cache_key_and_surface_follow_the_code_theme(cx: &mut TestAppContext) {
+    use crate::state::review::highlight::{Key, surface};
+    use ensemblr_ui::theme::{CodeTheme, code_surface};
+    let hash = ensemblr_core::review::ContentHash::from_bytes([7; 20]);
+    let _ = offline(cx);
+    apply_code(CodeTheme::Catppuccin, cx);
+    let (one, surface_one) = cx.update(|cx| (Key::of(hash, "rust", cx), surface(cx)));
+    apply_code(CodeTheme::Solarized, cx);
+    let (two, surface_two, cut) =
+        cx.update(|cx| (Key::of(hash, "rust", cx), surface(cx), code_surface(cx)));
+
+    assert_ne!(one, two);
+    assert_ne!(surface_one, surface_two);
+    assert_eq!(Some(surface_two), cut.map(|(background, _)| background));
+}
+
+#[gpui::test]
 fn the_pr_editor_shows_each_workspaces_own_draft(cx: &mut TestAppContext) {
     let (app, review) = offline(cx);
     app.update(cx, |app, cx| {

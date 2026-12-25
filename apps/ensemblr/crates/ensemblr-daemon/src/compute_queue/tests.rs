@@ -418,6 +418,42 @@ async fn a_sessions_end_cancels_its_jobs_and_stops_the_one_running() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_cancelled_job_keeps_its_slot_until_its_process_is_gone() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let stubborn = queue(
+        &shared,
+        top.path(),
+        1,
+        None,
+        "trap '' TERM; echo > ready; sleep 30",
+    );
+    let next = queue(&shared, top.path(), 2, None, "true");
+    pump(&shared);
+    trap_set(top.path()).await;
+
+    let asked = tokio::time::Instant::now();
+    cancel(&shared, stubborn).unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(
+        matches!(state(&shared, stubborn), JobState::Running { .. }),
+        "the slot is free while the process runs"
+    );
+    assert!(matches!(state(&shared, next), JobState::Queued { .. }));
+
+    let ended = timeout(PATIENCE, wait(&shared, stubborn)).await.unwrap();
+    assert_eq!(ended, Ok(JobState::Cancelled));
+    assert!(
+        asked.elapsed() < super::CANCEL_GRACE + Duration::from_secs(2),
+        "{:?}",
+        asked.elapsed()
+    );
+    let next_ended = timeout(PATIENCE, wait(&shared, next)).await.unwrap();
+    assert_eq!(next_ended, Ok(JobState::Exited { code: Some(0) }));
+    shared.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_cancelled_jobs_group_is_killed_when_a_member_outlives_its_leader() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());

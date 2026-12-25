@@ -432,6 +432,34 @@ fn runs_and_their_outcomes_outlive_a_deleted_automation() {
 }
 
 #[test]
+fn rebuilding_after_saved_started_ended_and_deleted_gives_the_same_history() {
+    let (_directory, mut store, _) = store();
+    let automation = automation(1, store.machine(), webhook());
+    let run = run(1, &automation);
+    store
+        .append_all([
+            Event::Automation(AutomationEvent::Saved(automation.clone())),
+            started(run),
+            ended(run, RunOutcome::Failed),
+            Event::Automation(AutomationEvent::Deleted {
+                automation: automation.id(),
+            }),
+        ])
+        .unwrap();
+    let before = store
+        .reader()
+        .unwrap()
+        .run_history(automation.id(), 10)
+        .unwrap();
+
+    store.rebuild_projections().unwrap();
+
+    let reader = store.reader().unwrap();
+    assert_eq!(reader.run_history(automation.id(), 10).unwrap(), before);
+    assert_eq!(reader.automations().unwrap(), Vec::new());
+}
+
+#[test]
 fn meta_set_with_events_is_readable_and_survives_reopening() {
     let (directory, mut store, _) = store();
     let automation = automation(1, store.machine(), Trigger::LoginOrWake);

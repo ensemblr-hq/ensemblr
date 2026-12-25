@@ -633,8 +633,12 @@ pub fn withheld_by(flag: Withheld) -> impl Iterator<Item = Op> {
 mod tests {
     use ensemblr_policy::control::classified;
 
-    use super::{Gate, TOOLS, Withheld};
+    use super::{Gate, TOOLS, Withheld, withheld_by};
     use crate::op::Op;
+
+    fn names(flag: Withheld) -> Vec<&'static str> {
+        withheld_by(flag).map(Op::name).collect()
+    }
 
     #[test]
     fn each_row_sits_at_its_ops_index_and_spells_its_tool() {
@@ -665,6 +669,121 @@ mod tests {
         for def in &TOOLS {
             assert!(classified(def.name), "{} isn't classified", def.name);
         }
+    }
+
+    #[test]
+    fn the_sets_are_the_plans() {
+        let leaf: Vec<_> = withheld_by(Withheld::SUB)
+            .chain(withheld_by(Withheld::LEAF))
+            .collect();
+        // Sub-agents hold the terminal ops (ADR 0177).
+        assert_eq!(leaf.len(), 21);
+        assert_eq!(names(Withheld::SUB).len(), 16);
+        assert_eq!(
+            names(Withheld::LEAF),
+            [
+                "startConversation",
+                "sendFollowUp",
+                "waitForAgents",
+                "listModels",
+                "closeTab"
+            ]
+        );
+        assert_eq!(
+            names(Withheld::NO_TAB),
+            ["setName", "setSummary", "askUserQuestion", "exitPlanMode"]
+        );
+        assert_eq!(
+            names(Withheld::NATIVE),
+            [
+                "spawnChatTab",
+                "startConversation",
+                "sendFollowUp",
+                "waitForAgents",
+                "startReview"
+            ]
+        );
+        assert_eq!(
+            names(Withheld::WORKSPACE),
+            [
+                "focusWorkspace",
+                "createWorkspace",
+                "listProjects",
+                "getAppSettings",
+                "updateAppSettings"
+            ]
+        );
+        assert_eq!(names(Withheld::EVERYONE), ["recallMemory"]);
+        assert_eq!(
+            names(Withheld::BRIDGE),
+            [
+                "mintConciergeToken",
+                "releaseConciergeToken",
+                "takeConciergeMessages",
+                "approveConciergeSettings",
+                "renewConciergeToken",
+                "exchangeUpdates",
+                "listConciergeProjects"
+            ]
+        );
+        let spawns: Vec<_> = TOOLS
+            .iter()
+            .filter(|def| def.gate.spawn)
+            .map(|def| def.name)
+            .collect();
+        assert_eq!(
+            spawns,
+            [
+                "spawnChatTab",
+                "startConversation",
+                "openTab",
+                "createWorkspace",
+                "startReview"
+            ]
+        );
+        let blocking: Vec<_> = TOOLS
+            .iter()
+            .filter(|def| def.blocking)
+            .map(|def| def.name)
+            .collect();
+        assert_eq!(
+            blocking,
+            [
+                "startConversation",
+                "sendFollowUp",
+                "waitForAgents",
+                "runQueued",
+                "waitForJob",
+                "askUserQuestion"
+            ]
+        );
+        assert_eq!(Op::StartTerminal.def().gate, Gate::WT);
+        assert_eq!(Op::RunQueued.def().gate, Gate::WQ);
+    }
+
+    #[test]
+    fn the_concierge_holds_back_fourteen() {
+        // Phase 13's linked Projects open the run and setup scripts, stopping
+        // a terminal, naming a branch, a review and a merge to the Concierge.
+        assert_eq!(
+            names(Withheld::CONCIERGE),
+            [
+                "spawnChatTab",
+                "notifyOrchestrator",
+                "messageConcierge",
+                "writeTerminal",
+                "runQueued",
+                "waitForJob",
+                "cancelJob",
+                "openTab",
+                "listWorktrees",
+                "mergeWorktree",
+                "discardWorktree",
+                "setName",
+                "setSummary",
+                "exitPlanMode"
+            ]
+        );
     }
 
     #[test]

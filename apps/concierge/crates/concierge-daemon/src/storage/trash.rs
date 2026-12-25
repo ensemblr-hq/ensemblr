@@ -310,7 +310,7 @@ mod tests {
     use std::os::unix::fs::symlink;
     use std::path::Path;
 
-    use super::move_to_trash;
+    use super::{move_to_trash, numbered};
 
     /// Where `trash` keeps the files moved to it.
     fn files(trash: &Path) -> std::path::PathBuf {
@@ -374,6 +374,12 @@ mod tests {
             trash.join("info/out.txt.2.trashinfo").exists(),
             cfg!(target_os = "linux")
         );
+    }
+
+    #[test]
+    fn a_name_is_numbered_from_the_second_try() {
+        assert_eq!(numbered("a.md".as_ref(), 1), "a.md");
+        assert_eq!(numbered("a.md".as_ref(), 3), "a.md.3");
     }
 
     #[test]

@@ -448,3 +448,14 @@ fn the_workspaces_own_merge_request_on_gitlab_reads_bang_iid() {
     assert_eq!(own.kind, ReferenceKind::MergeRequest(PullState::Merged));
     assert_eq!(own.identifier, "!5");
 }
+
+/// Verifies the Kaneo reference kind's serde tag; takes no inputs and returns nothing.
+#[test]
+fn kaneo_reference_kind_round_trips() {
+    let encoded = serde_json::to_string(&ReferenceKind::KaneoIssue).unwrap();
+    assert_eq!(encoded, "\"kaneo_issue\"");
+    assert_eq!(
+        serde_json::from_str::<ReferenceKind>(&encoded).unwrap(),
+        ReferenceKind::KaneoIssue
+    );
+}

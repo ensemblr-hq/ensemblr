@@ -271,7 +271,7 @@ mod tests {
     use concierge_client::NewTaskDefaults;
     use concierge_core::{AccessLevel, ApprovalMode, Grant, ThinkingLevel};
 
-    use super::{DefaultsChange, apply, confirmation, level_rows};
+    use super::{DefaultsChange, apply, confirmation, level_rows, switched_off, switched_off_note};
 
     fn defaults(access: AccessLevel, grants: Vec<Grant>) -> NewTaskDefaults {
         NewTaskDefaults {
@@ -284,6 +284,23 @@ mod tests {
             harness: None,
             account: None,
         }
+    }
+
+    #[test]
+    fn lowering_the_level_switches_off_the_grants_it_no_longer_permits() {
+        let from = defaults(
+            AccessLevel::FullAccess,
+            vec![Grant::BrowserControl, Grant::ComputerUse],
+        );
+
+        let to = apply(&from, DefaultsChange::Access(AccessLevel::FolderAccess));
+
+        assert_eq!(to.grants, [Grant::BrowserControl]);
+        assert_eq!(switched_off(&from, &to), [Grant::ComputerUse]);
+        assert_eq!(
+            switched_off_note(&switched_off(&from, &to), to.access).as_deref(),
+            Some("Computer use is now off: Folder access doesn't permit it.")
+        );
     }
 
     #[test]

@@ -167,4 +167,21 @@ mod tests {
         };
         assert!(!load, "a local address never loads, even once");
     }
+
+    #[test]
+    fn a_file_and_a_link_carry_over() {
+        assert_eq!(
+            shown(
+                ensemblr_client::Media::File {
+                    path: "/w/a.png".into()
+                },
+                "a.png"
+            ),
+            Media::file("/w/a.png")
+        );
+        assert_eq!(
+            shown(ensemblr_client::Media::Link, "https://x.test"),
+            Media::Link
+        );
+    }
 }

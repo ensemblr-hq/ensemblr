@@ -17,6 +17,7 @@ mod support;
 use std::path::Path;
 use std::sync::Arc;
 
+use ensemblr_client::{QuestionAnswer, QuestionReply};
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_fake_harness::{FakeConfig, Script};
 use support::sessions::{Follow, World, fake};
@@ -155,6 +156,42 @@ async fn a_new_sub_agent_opens_after_its_ranked_siblings() {
     assert_eq!((second_tab.id, moved_tab.id), (second, first));
     assert!(new_tab.rank > moved_tab.rank);
     drop(after);
+    world.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_questionnaire_is_answered_through_the_client() {
+    let ask = control(
+        "ask_user_question",
+        &serde_json::json!({"questions": [{
+            "question": "Which parser?",
+            "options": [{"label": "pest"}, {"label": "nom"}],
+        }]}),
+    );
+    let world = World::new(with(&[("ask", &ask)]), None).await;
+    let session = world.open("ask", "Ask me.").await.id;
+    let mut follow = world.follow(session).await;
+    follow.until(|view| !view.detail.questions.is_empty()).await;
+    let asked = follow.view.detail.questions[0].request.clone();
+
+    world
+        .client
+        .answer_question(
+            session,
+            asked,
+            QuestionAnswer::Replies {
+                replies: vec![QuestionReply {
+                    picked: vec!["pest".to_owned()],
+                    ..QuestionReply::default()
+                }],
+            },
+        )
+        .await
+        .unwrap();
+
+    follow.until_idle().await;
+    let [(answer, failed)] = results(&follow).try_into().unwrap();
+    assert!(!failed && answer.contains("pest"), "{answer}");
     world.shutdown().await;
 }
 

@@ -172,4 +172,24 @@ mod tests {
         );
         assert_eq!(tone(&Mark::Finished), Tone::Idle);
     }
+
+    #[test]
+    fn a_tab_wears_its_own_icon_unless_it_works_waits_or_failed() {
+        use super::{TabGlyph, tab_glyph};
+        assert_eq!(tab_glyph(&Mark::Idle), TabGlyph::Identity);
+        assert_eq!(tab_glyph(&Mark::Finished), TabGlyph::Identity);
+        assert_eq!(tab_glyph(&Mark::Working), TabGlyph::Spinner);
+        assert_eq!(
+            tab_glyph(&Mark::NeedsYou {
+                why: NeedsYou::Password
+            }),
+            TabGlyph::Needs(NeedsYou::Password)
+        );
+        assert_eq!(
+            tab_glyph(&Mark::Failed {
+                failure: TurnFailure::Refusal
+            }),
+            TabGlyph::Failed
+        );
+    }
 }

@@ -52,6 +52,41 @@ fn changed(model: &gpui::Entity<TaskModel>, task: TaskInfo, cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn held_messages_follow_the_daemons_list_as_it_changes(cx: &mut TestAppContext) {
+    let (model, _runtime) = attached(cx);
+
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::HeldChanged {
+                held: vec![held("First", &[]), held("Second", &["/scratch/a.pdf"])],
+            }),
+            cx,
+        );
+    });
+    model.read_with(cx, |model, _| {
+        assert_eq!(
+            model.timeline().held(),
+            [held("First", &[]), held("Second", &["/scratch/a.pdf"])]
+        );
+    });
+
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::HeldChanged {
+                held: vec![held("Second", &["/scratch/a.pdf"])],
+            }),
+            cx,
+        );
+    });
+    model.read_with(cx, |model, _| {
+        assert_eq!(
+            model.timeline().held(),
+            [held("Second", &["/scratch/a.pdf"])]
+        );
+    });
+}
+
+#[gpui::test]
 fn a_task_at_work_on_another_machine_says_so_and_is_not_on_a_turn_here(cx: &mut TestAppContext) {
     let (model, _runtime) = attached(cx);
 

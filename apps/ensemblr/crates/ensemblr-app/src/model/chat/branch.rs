@@ -111,4 +111,14 @@ mod tests {
         let tabs = &chat.workspaces[&workspace_id(1)];
         assert_eq!(tabs.active, Some(TabKey::Session(session_id(2))));
     }
+
+    #[test]
+    fn a_refused_branchs_tab_goes_and_its_source_opens_again() {
+        let mut chat = ChatTabs::default();
+        chat.branching(workspace_id(1), 7, session_id(2));
+        chat.branch_refused(workspace_id(1), 7, session_id(2), session_id(1));
+        let tabs = &chat.workspaces[&workspace_id(1)];
+        assert_eq!(tabs.active, Some(TabKey::Session(session_id(1))));
+        assert!(tabs.drafts.is_empty() && tabs.opening.is_empty() && tabs.branching.is_empty());
+    }
 }

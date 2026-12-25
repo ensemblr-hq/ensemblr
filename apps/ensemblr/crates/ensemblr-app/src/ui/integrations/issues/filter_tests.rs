@@ -117,6 +117,22 @@ fn the_account_filter_is_one_menu_button_with_two_accounts(cx: &mut TestAppConte
     assert!(!shows(cx, "segment-issues-account-filter-1"));
 }
 
+#[test]
+fn every_account_option_carries_its_trackers_mark() {
+    use ensemblr_core::integrations::{KaneoAccountId, LinearAccountId};
+    let linear = IssueAccountId::Linear(LinearAccountId::from_uuid(uuid::Uuid::from_u128(1)));
+    let kaneo = IssueAccountId::Kaneo(KaneoAccountId::default());
+    assert_eq!(super::tracker_mark(None), None);
+    assert_eq!(
+        super::tracker_mark(Some(linear)).map(|(icon, name)| (icon, name.get())),
+        Some(("icons/linear.svg", "Linear"))
+    );
+    assert_eq!(
+        super::tracker_mark(Some(kaneo)).map(|(icon, name)| (icon, name.get())),
+        Some(("icons/kaneo.svg", "Kaneo"))
+    );
+}
+
 #[gpui::test]
 fn a_very_long_account_name_leaves_the_filter_beside_it_in_place(cx: &mut TestAppContext) {
     let (mut two, first, _) = model(false, false, |_, _| {});
