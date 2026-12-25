@@ -83,7 +83,9 @@ impl Live {
     }
 
     /// Prepares the file watcher for `config` inside a tokio runtime.
-    /// Its router waits for the returned sender before processing events.
+    /// Returns the live state and a sender that releases its event router.
+    /// # Errors
+    /// Returns runtime, config-directory or watcher initialization errors.
     pub(crate) fn prepare(
         config: &Config,
     ) -> Result<(Self, std::sync::mpsc::Sender<()>), StartError> {

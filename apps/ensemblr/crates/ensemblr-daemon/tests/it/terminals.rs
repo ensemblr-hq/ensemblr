@@ -572,10 +572,11 @@ async fn terminal_on_socket(
     (daemon, client, info.id)
 }
 
+/// A socket subscription emits its initial frame and row-five changes, including the blank
+/// cursor row; after its unsubscribe reply, the running ticker produces no frame for 500 ms.
 #[tokio::test]
 async fn a_subscription_gets_a_full_frame_then_the_rows_that_changed_then_nothing() {
     let (fixture, _) = fixture("");
-    // It rewrites row 5 ten times a second, and nothing else.
     run_scripts(
         &fixture,
         "",
@@ -624,7 +625,6 @@ command = 'i=0; while :; do i=$((i+1)); printf "\033[5;1Hn%s" "$i"; sleep 0.1; d
     }
     for frame in &partial {
         assert!(!frame.full, "{frame:?}");
-        // Row 5, and the row the cursor left, blank.
         let changed = |row: &ensemblr_core::terminal::Row| row.line == 4 || row.runs.is_empty();
         assert!(frame.rows.iter().all(changed), "{frame:?}");
     }
@@ -637,7 +637,6 @@ command = 'i=0; while :; do i=$((i+1)); printf "\033[5;1Hn%s" "$i"; sleep 0.1; d
         },
     )
     .await;
-    // What was on its way before the answer may still come.
     while !matches!(
         next(&mut stream, PATIENCE).await.expect("an answer"),
         ServerFrame::Response {
@@ -645,7 +644,6 @@ command = 'i=0; while :; do i=$((i+1)); printf "\033[5;1Hn%s" "$i"; sleep 0.1; d
             ..
         }
     ) {}
-    // The ticker goes on; half a second with nothing is silence.
     if let Some(frame) = next(&mut stream, Duration::from_millis(500)).await {
         panic!("a frame after unsubscribing: {frame:?}");
     }

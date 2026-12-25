@@ -78,12 +78,12 @@ pub trait ServerWire: Send + Sync + 'static {
 /// Starts requests in wire order and owns daemon-specific shutdown policy.
 pub trait Requests: Send {
     type Frame: DeserializeOwned + Send;
-    /// Starts `frame` in arrival order, adding independent work to `jobs`.
+    /// Starts `frame` in arrival order, adding work to `jobs`; false ends the connection.
     fn start(
         &mut self,
         frame: Self::Frame,
         jobs: &mut JoinSet<()>,
-    ) -> impl Future<Output = ()> + Send;
+    ) -> impl Future<Output = bool> + Send;
     /// Finishes `jobs` and subscriptions for `reason`, returning whether queued replies should drain.
     fn finish(self, jobs: JoinSet<()>, reason: End) -> impl Future<Output = bool> + Send;
 }
@@ -156,7 +156,7 @@ pub async fn serve<P: ServerWire, D: Requests>(
 ) {
     let (tx, rx) = mpsc::channel(OUTBOX_CAPACITY);
     let outbox = Outbox::<P>::new(id, tx);
-    let overflow = outbox.overflow.clone();
+    let queue = outbox.queue.clone();
     let (closing, closed) = oneshot::channel();
     let mut writer = Owned(tokio::spawn(write_loop::<P>(
         w,
@@ -175,7 +175,7 @@ pub async fn serve<P: ServerWire, D: Requests>(
             if let Err(error) = finished { tracing::warn!(%error, "connection writer failed"); }
             (End::WriterGone, true)
         },
-        () = overflow.notified() => (End::WriterGone, false),
+        () = queue.overflow.notified() => (End::WriterGone, false),
     };
     if reason == End::WriterGone && !writer_ended {
         writer.0.abort();
@@ -219,7 +219,11 @@ async fn read_loop<D: Requests>(
             }
         };
         match frame {
-            Ok(Some(frame)) => dispatch.start(frame, jobs).await,
+            Ok(Some(frame)) => {
+                if !dispatch.start(frame, jobs).await {
+                    return;
+                }
+            }
             Ok(None) => return,
             Err(error) => {
                 tracing::debug!(%error, "unreadable client frame");
@@ -259,7 +263,9 @@ async fn write_loop<P: ServerWire>(
         }
         match result {
             Ok(()) => {
-                if update { report(Written::UpdateBytes(body.len() + 4)); }
+                if update {
+                    report(Written::UpdateBytes(body.len() + 4));
+                }
             }
             Err(FrameError::BadLength { .. }) => {
                 let fallback = match P::kind(&frame) {
@@ -273,7 +279,8 @@ async fn write_loop<P: ServerWire>(
                     }
                     Kind::Progress => continue,
                 };
-                if frame::write_message(&mut w, &fallback).await.is_err() {
+                if let Err(error) = frame::write_message(&mut w, &fallback).await {
+                    tracing::debug!(%error, "couldn't write a frame failure; closing connection");
                     return;
                 }
             }

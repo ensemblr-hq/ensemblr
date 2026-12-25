@@ -94,6 +94,7 @@ impl Shared {
 
     /// Recovers updates for `config` under both instance `locks`, opens the store
     /// and confirms on a listening socket before the prepared watcher routes events.
+    /// Uses `stopping` to cancel recovery and returns shared state with its owned listener.
     ///
     /// # Errors
     ///

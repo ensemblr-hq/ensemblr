@@ -454,8 +454,8 @@ async fn write<P: Protocol, W: AsyncWrite + Unpin>(
     }
 }
 
-/// Reads frames until the connection drops, and hands each to whoever
-/// waits for it.
+/// Reads `reader` into `routes`, sending overflow withdrawals through `outgoing`.
+/// Retires only the named route on Ended and signals `ended` when the connection closes.
 async fn route<P: Protocol, R: AsyncRead + Unpin>(
     mut reader: R,
     routes: Arc<Mutex<Routes<P>>>,

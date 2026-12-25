@@ -231,8 +231,8 @@ pub(crate) async fn start(shared: &Arc<Shared>, server: Server) {
     }
 }
 
-/// Stops listeners, background tasks and connections within one `grace`,
-/// then removes this daemon's tunnel socket.
+/// Stops `shared`'s Fleet listeners, background tasks and connections within `grace`.
+/// The owned listener removes its tunnel socket when its task ends.
 pub(crate) async fn stop(shared: &Shared, grace: Duration) {
     let fleet = &shared.fleet;
     let tasks = std::mem::take(&mut *lock(&fleet.tasks));

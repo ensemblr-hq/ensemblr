@@ -121,7 +121,10 @@ impl Drop for Gone {
 
 /// The subscription lane's task and registration lifetime. A removed Machine's
 /// connection stops the lane and withdraws any blocking open that finishes later.
-struct Owned { task: tokio::task::JoinHandle<()>, active: Arc<AtomicBool> }
+struct Owned {
+    task: tokio::task::JoinHandle<()>,
+    active: Arc<AtomicBool>,
+}
 
 impl Owned {
     /// Ends registration lifetime before aborting this lane's async task.
@@ -132,7 +135,9 @@ impl Owned {
 }
 impl Drop for Owned {
     /// Stops this lane and marks any remaining blocking registration for withdrawal.
-    fn drop(&mut self) { self.stop(); }
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 /// Serves one client until it hangs up or the daemon stops. `reader` and
@@ -213,8 +218,8 @@ struct Dispatch {
 }
 impl ensemblr_socket::server::Requests for Dispatch {
     type Frame = ClientFrame;
-    /// Starts `frame` in wire order, reserving `jobs` for independent requests.
-    async fn start(&mut self, frame: ClientFrame, jobs: &mut JoinSet<()>) {
+    /// Starts `frame` in wire order in `jobs` or the serial lane; false closes a failed lane.
+    async fn start(&mut self, frame: ClientFrame, jobs: &mut JoinSet<()>) -> bool {
         let ClientFrame { id, request } = frame;
         match request {
             Request::Cutover(
@@ -229,8 +234,12 @@ impl ensemblr_socket::server::Requests for Dispatch {
                 self.outbox.respond(id, outcome(result)).await;
             }
             request if is_subscription(&request) => {
-                if let Some(lane) = &self.lane {
-                    let _gone = lane.send((id, request)).await;
+                let Some(lane) = &self.lane else {
+                    return false;
+                };
+                if lane.send((id, request)).await.is_err() {
+                    tracing::error!(connection = %self.outbox.connection(), "subscription lane ended");
+                    return false;
                 }
             }
             request => {
@@ -247,6 +256,7 @@ impl ensemblr_socket::server::Requests for Dispatch {
                 ));
             }
         }
+        true
     }
     /// Finishes `jobs` for `reason`, drains the serial lane and withdraws watches.
     async fn finish(mut self, mut jobs: JoinSet<()>, reason: ensemblr_socket::server::End) -> bool {
@@ -514,7 +524,7 @@ fn subscription_lane(
 
 /// Applies a subscription `request` from `peer` to `shared` and returns its
 /// response or refusal. Uses `id` and `outbox` to route subsequent updates.
-/// Opening a Workspace can walk its tree, so it runs off the runtime's workers.
+/// Opening a Workspace runs off the runtime; `active` withdraws registration after cancellation.
 async fn subscription(
     shared: &Arc<Shared>,
     outbox: &Outbox,

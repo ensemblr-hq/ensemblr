@@ -89,7 +89,9 @@ pub fn check_socket(socket: &Path) -> Result<(), PlacesError> {
     prepare_developer_socket(socket)
 }
 
-/// Makes the default developer socket's parent safe before clients or the app use it.
+/// Secures the default developer `socket` parent before clients use it.
+/// # Errors
+/// Returns a socket-directory error if its parent is untrusted or inaccessible.
 fn prepare_developer_socket(socket: &Path) -> Result<(), PlacesError> {
     if socket == paths::developer_socket()
         && let Some(directory) = socket.parent()

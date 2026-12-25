@@ -105,6 +105,28 @@ async fn a_request_on_the_socket_is_not_noted() {
     assert_eq!(local.id, None, "the daemon picks it, as before");
 }
 
+/// Sends `frame` on `input`, reads a bounded reply from `output` and verifies its request id.
+async fn exchange(
+    input: &mut tokio::io::DuplexStream,
+    output: &mut tokio::io::DuplexStream,
+    frame: ClientFrame,
+) -> Outcome {
+    use ensemblr_protocol::ServerFrame;
+    write_message(input, &frame).await.unwrap();
+    let reply: ServerFrame = timeout(Duration::from_secs(10), read_message(output))
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    match reply {
+        ServerFrame::Response { id, outcome } => {
+            assert_eq!(id, frame.id);
+            outcome
+        }
+        other => panic!("expected a response, got {other:?}"),
+    }
+}
+
 /// Oversized Workspace-list snapshots and updates retire their subscription while Status still answers.
 #[tokio::test]
 async fn oversized_workspace_routes_are_withdrawn() {
@@ -114,36 +136,92 @@ async fn oversized_workspace_routes_are_withdrawn() {
         let project = ProjectInfo {
             id: ProjectId::from_uuid(uuid::Uuid::now_v7()),
             name: ensemblr_core::ProjectName::new("project").unwrap(),
-            path: "/project".into(), remote: None, cloned: false,
-            origin: None, origin_url: None, forge: None,
+            path: "/project".into(),
+            remote: None,
+            cloned: false,
+            origin: None,
+            origin_url: None,
+            forge: None,
         };
-        let oversized = ProjectInfo { path: "x".repeat(ensemblr_protocol::frame::MAX_FRAME as usize + 1).into(), ..project.clone() };
-        shared.live.hub.put_project(if late { project } else { oversized.clone() });
+        let oversized = ProjectInfo {
+            path: "x"
+                .repeat(ensemblr_protocol::frame::MAX_FRAME as usize + 1)
+                .into(),
+            ..project.clone()
+        };
+        shared
+            .live
+            .hub
+            .put_project(if late { project } else { oversized.clone() });
         let (stop, stopping) = watch::channel(false);
-        let server = Server { shared: shared.clone(), stop: Arc::new(stop), stopping };
+        let server = Server {
+            shared: shared.clone(),
+            stop: Arc::new(stop),
+            stopping,
+        };
         let (reader, mut input) = tokio::io::duplex(1 << 16);
         let (writer, mut output) = tokio::io::duplex(1 << 16);
-        let task = tokio::spawn(serve(reader, writer, server, ConnectionId(7), (Peer::Local, None)));
-        write_message(&mut input, &Hello::new("test")).await.unwrap();
+        let task = tokio::spawn(serve(
+            reader,
+            writer,
+            server,
+            ConnectionId(7),
+            (Peer::Local, None),
+        ));
+        write_message(&mut input, &Hello::new("test"))
+            .await
+            .unwrap();
         let _: HelloReply = read_message(&mut output).await.unwrap().unwrap();
-        write_message(&mut input, &ClientFrame { id: RequestId(1), request: Request::SubscribeWorkspaces }).await.unwrap();
+        let opened = exchange(
+            &mut input,
+            &mut output,
+            ClientFrame {
+                id: RequestId(1),
+                request: Request::SubscribeWorkspaces,
+            },
+        )
+        .await;
         if late {
-            let opened: ServerFrame = read_message(&mut output).await.unwrap().unwrap();
-            assert!(matches!(opened, ServerFrame::Response { id: RequestId(1), outcome: Outcome::Ok(_) }));
+            assert!(matches!(opened, Outcome::Ok(_)));
             shared.live.hub.put_project(oversized);
             shared.live.hub.flush();
+            let ended: ServerFrame = read_message(&mut output).await.unwrap().unwrap();
+            assert!(matches!(
+                ended,
+                ServerFrame::SubscriptionEnded {
+                    subscription: RequestId(1)
+                }
+            ));
+        } else {
+            assert!(matches!(opened, Outcome::Err(Failure::Internal)));
         }
-        let refused: ServerFrame = read_message(&mut output).await.unwrap().unwrap();
-        if late { assert!(matches!(refused, ServerFrame::SubscriptionEnded { subscription: RequestId(1) })); }
-        else { assert!(matches!(refused, ServerFrame::Response { id: RequestId(1), outcome: Outcome::Err(Failure::Internal) })); }
-        write_message(&mut input, &ClientFrame { id: RequestId(2), request: Request::Unsubscribe { subscription: RequestId(1) } }).await.unwrap();
-        let ended: ServerFrame = read_message(&mut output).await.unwrap().unwrap();
-        assert!(matches!(ended, ServerFrame::Response { id: RequestId(2), outcome: Outcome::Err(Failure::UnknownSubscription) }));
-        write_message(&mut input, &ClientFrame { id: RequestId(3), request: Request::Status }).await.unwrap();
-        let status: ServerFrame = read_message(&mut output).await.unwrap().unwrap();
-        assert!(matches!(status, ServerFrame::Response { id: RequestId(3), outcome: Outcome::Ok(_) }));
+        let ended = exchange(
+            &mut input,
+            &mut output,
+            ClientFrame {
+                id: RequestId(2),
+                request: Request::Unsubscribe {
+                    subscription: RequestId(1),
+                },
+            },
+        )
+        .await;
+        assert!(matches!(ended, Outcome::Err(Failure::UnknownSubscription)));
+        let status = exchange(
+            &mut input,
+            &mut output,
+            ClientFrame {
+                id: RequestId(3),
+                request: Request::Status,
+            },
+        )
+        .await;
+        assert!(matches!(status, Outcome::Ok(_)));
         drop(input);
-        timeout(Duration::from_secs(5), task).await.unwrap().unwrap();
+        timeout(Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap();
         shared.close_owned();
     }
 }

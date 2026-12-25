@@ -80,6 +80,7 @@ pub(crate) fn subscriber(
     (Subscriber::new(RequestId(subscription), outbox), received)
 }
 
+/// Drains `received` into updates, panicking if the feed yields a response or terminal frame.
 pub(crate) fn updates(received: &mut mpsc::Receiver<ServerFrame>) -> Vec<Update> {
     std::iter::from_fn(|| received.try_recv().ok())
         .map(|frame| match frame {

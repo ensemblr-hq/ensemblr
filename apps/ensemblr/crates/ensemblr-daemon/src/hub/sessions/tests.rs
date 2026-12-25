@@ -44,6 +44,7 @@ fn text(seq: u64, text: &str) -> TimelineEntry {
     }
 }
 
+/// Drains `received` into updates, panicking if the feed yields a response or terminal frame.
 fn updates(received: &mut mpsc::Receiver<ServerFrame>) -> Vec<Update> {
     std::iter::from_fn(|| received.try_recv().ok())
         .map(|frame| match frame {

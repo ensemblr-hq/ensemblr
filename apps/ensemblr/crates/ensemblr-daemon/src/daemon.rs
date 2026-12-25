@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use ensemblr_core::paths::{self, Isolation, Places};
 use ensemblr_protocol::places;
-
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{Instant, sleep, timeout, timeout_at};

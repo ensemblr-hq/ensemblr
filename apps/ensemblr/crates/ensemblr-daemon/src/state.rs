@@ -125,6 +125,7 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl State {
     /// Opens the store under `config`'s data directory and folds it, and
     /// reads `config.json`. Recovers durable follow-up queues before publication.
+    /// Retains optional `locks` behind the returned store for its entire lifetime.
     ///
     /// # Errors
     ///

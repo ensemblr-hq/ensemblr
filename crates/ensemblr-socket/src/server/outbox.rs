@@ -12,9 +12,7 @@ use tokio::sync::{Notify, mpsc};
 pub struct Outbox<P: ServerWire> {
     connection: ConnectionId,
     frames: mpsc::Sender<P::Frame>,
-    backlog: Backlog,
-    pub(super) overflow: Arc<Notify>,
-    overflowed: Arc<AtomicBool>,
+    pub(super) queue: Arc<Queue>,
 }
 
 impl<P: ServerWire> Outbox<P> {
@@ -28,12 +26,12 @@ impl<P: ServerWire> Outbox<P> {
         Self {
             connection,
             frames,
-            overflow: Arc::new(Notify::new()),
-            overflowed: Arc::new(AtomicBool::new(false)),
-            backlog: Backlog {
-                queued: Arc::new(AtomicUsize::new(0)),
+            queue: Arc::new(Queue {
+                queued: AtomicUsize::new(0),
                 limit,
-            },
+                overflow: Notify::new(),
+                overflowed: AtomicBool::new(false),
+            }),
         }
     }
 
@@ -42,8 +40,8 @@ impl<P: ServerWire> Outbox<P> {
         match P::OVERFLOW {
             Overflow::Coalesce { .. } => Delivery::Full,
             Overflow::Disconnect => {
-                if !self.overflowed.swap(true, Ordering::AcqRel) {
-                    self.overflow.notify_one();
+                if !self.queue.overflowed.swap(true, Ordering::AcqRel) {
+                    self.queue.overflow.notify_one();
                 }
                 Delivery::Closed
             }
@@ -51,7 +49,15 @@ impl<P: ServerWire> Outbox<P> {
     }
     /// Refunds `bytes` after an update finishes its write.
     pub(super) fn refund(&self, bytes: usize) {
-        self.backlog.written(bytes);
+        if self.queue.limit == usize::MAX {
+            return;
+        }
+        let _counted =
+            self.queue
+                .queued
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |queued| {
+                    Some(queued.saturating_sub(bytes))
+                });
     }
     /// The connection it goes to.
     #[must_use]
@@ -87,11 +93,13 @@ impl<P: ServerWire> Subscriber<P> {
     /// so before the update is encoded, so a client that stays behind costs
     /// its subscriptions' retries nothing.
     pub fn send(&self, update: P::Update) -> Delivery {
-        let backlog = &self.outbox.backlog;
+        let backlog = &self.outbox.queue;
         if self.is_closed() {
             return Delivery::Closed;
         }
-        if backlog.is_full() || self.outbox.frames.capacity() == 0 {
+        if (matches!(P::OVERFLOW, Overflow::Coalesce { .. }) && backlog.is_full())
+            || self.outbox.frames.capacity() == 0
+        {
             return self.outbox.full();
         }
         let frame = P::update(self.subscription, update);
@@ -106,7 +114,7 @@ impl<P: ServerWire> Subscriber<P> {
         match self.outbox.frames.try_send(frame) {
             Ok(()) => Delivery::Sent,
             Err(error) => {
-                backlog.written(bytes);
+                self.outbox.refund(bytes);
                 match error {
                     mpsc::error::TrySendError::Full(_) => self.outbox.full(),
                     mpsc::error::TrySendError::Closed(_) => Delivery::Closed,
@@ -119,7 +127,8 @@ impl<P: ServerWire> Subscriber<P> {
     #[must_use]
     pub fn is_closed(&self) -> bool {
         self.outbox.frames.is_closed()
-            || (matches!(P::OVERFLOW, Overflow::Disconnect) && self.outbox.overflowed.load(Ordering::Acquire))
+            || (matches!(P::OVERFLOW, Overflow::Disconnect)
+                && self.outbox.queue.overflowed.load(Ordering::Acquire))
     }
 
     /// The connection it goes to.
@@ -135,14 +144,16 @@ impl<P: ServerWire> Subscriber<P> {
     }
 }
 
-/// The bytes of one connection's updates that wait to be written.
-#[derive(Debug, Clone)]
-struct Backlog {
-    queued: Arc<AtomicUsize>,
+/// Shared queue pressure and overflow notification for one connection.
+#[derive(Debug)]
+pub(super) struct Queue {
+    queued: AtomicUsize,
     limit: usize,
+    pub(super) overflow: Notify,
+    overflowed: AtomicBool,
 }
 
-impl Backlog {
+impl Queue {
     /// Counts `bytes` in, unless that takes the backlog past its limit. An
     /// update always fits an empty one, so none is too big to ever go.
     fn admit(&self, bytes: usize) -> bool {
@@ -158,18 +169,6 @@ impl Backlog {
     fn is_full(&self) -> bool {
         let queued = self.queued.load(Ordering::Acquire);
         queued > 0 && queued >= self.limit
-    }
-
-    /// Gives back an update of `bytes` that was written or never queued.
-    fn written(&self, bytes: usize) {
-        if self.limit == usize::MAX {
-            return;
-        }
-        let _counted = self
-            .queued
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |queued| {
-                Some(queued.saturating_sub(bytes))
-            });
     }
 }
 
@@ -200,9 +199,7 @@ impl<P: ServerWire> Clone for Outbox<P> {
         Self {
             connection: self.connection,
             frames: self.frames.clone(),
-            backlog: self.backlog.clone(),
-            overflow: self.overflow.clone(),
-            overflowed: self.overflowed.clone(),
+            queue: self.queue.clone(),
         }
     }
 }

@@ -180,6 +180,7 @@ async fn a_startup_panic_keeps_both_locks_with_the_store() {
     let (send, receive) = tokio::sync::oneshot::channel();
     let startup = tokio::task::spawn_blocking(move || {
         let lock = ensemblr_socket::local::SocketLock::take(&config.places.socket).unwrap();
+        std::fs::create_dir_all(&config.places.data_dir).unwrap();
         let data_lock = ensemblr_socket::local::DataLock::take(&config.places.data_dir).unwrap();
         let (_, stopping) = tokio::sync::watch::channel(false);
         let (shared, _listener) =

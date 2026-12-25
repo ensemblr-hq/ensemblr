@@ -400,7 +400,10 @@ struct Startup {
 }
 
 impl Startup {
-    /// Takes the socket and history locks, recovers updates and confirms before admitting work.
+    /// Opens `config` under socket and history claims, recovering updates while `stopping` permits.
+    /// Returns the confirmed instance before services admit work.
+    /// # Errors
+    /// Returns data, lock, update, listener or store startup errors.
     fn open(config: &Config, stopping: &watch::Receiver<bool>) -> Result<Self, StartError> {
         let data = fs::canonicalize(&config.data).map_err(|source| StartError::Data {
             path: config.data.clone(),

@@ -44,7 +44,7 @@ pub enum SocketError {
     /// The data lock could not be opened or taken.
     #[error("couldn't lock the data directory {}", path.display())]
     DataLock {
-        /// The canonical data directory.
+        /// The data directory.
         path: PathBuf,
         /// What went wrong.
         #[source]
@@ -208,8 +208,15 @@ impl Drop for Listening {
     fn drop(&mut self) {
         drop(self.listener.take());
         let path = &self.lock.0.path;
-        if let Ok(metadata) = fs::symlink_metadata(path)
-            && metadata.file_type().is_socket()
+        let metadata = match fs::symlink_metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == ErrorKind::NotFound => return,
+            Err(error) => {
+                tracing::warn!(%error, socket = %path.display(), "couldn't inspect socket during close");
+                return;
+            }
+        };
+        if metadata.file_type().is_socket()
             && (metadata.dev(), metadata.ino()) == self.identity
             && let Err(error) = fs::remove_file(path)
         {

@@ -2,7 +2,9 @@
 //! Approval mode, answered, declined, refused when a reply doesn't fit,
 //! withdrawn, and raised as a notification when nobody watches (ADR 0038).
 
-use crate::support::{HANDSHAKE, Harness, eventually, in_auto_mode, turn_finished, updates_until};
+use crate::support::{
+    Gate, HANDSHAKE, Harness, eventually, in_auto_mode, turn_finished, updates_until,
+};
 use concierge_client::{
     AnsweredQuestion, ClientError, EntryKind, FailureKind, PermissionAnswer, QuestionAnswer,
     QuestionPrompt, QuestionReply, QuestionResolution, TaskStatus, Update,
@@ -271,7 +273,7 @@ async fn a_reply_that_doesnt_fit_is_refused_and_the_questions_keep_waiting() {
 /// Refusing an oversized opening snapshot withdraws its watch before the next Question.
 #[tokio::test(flavor = "multi_thread")]
 async fn refused_watch_still_notifies() {
-    let gate = support::Gate::new();
+    let gate = Gate::new();
     let delta = json!({"type":"stream_event","event":{"type":"content_block_delta","index":0,
         "delta":{"type":"text_delta","text":"x".repeat(1024 * 1024)}},
         "session_id":"{{session_id}}","parent_tool_use_id":null});
@@ -301,7 +303,7 @@ async fn refused_watch_still_notifies() {
     assert!(
         matches!(refused, Err(ClientError::Daemon(failure)) if failure.kind == FailureKind::Internal)
     );
-    assert!(harness.notices.notices().is_empty());
+    assert_eq!(harness.notices.notices(), []);
     gate.open();
     eventually(|| {
         harness

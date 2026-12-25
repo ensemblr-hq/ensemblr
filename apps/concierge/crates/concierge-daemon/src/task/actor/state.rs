@@ -332,6 +332,7 @@ impl Actor {
         self.shared.publish(&task);
     }
 
+    /// Sends `update` to live subscribers and restores notifications when the last watcher leaves.
     pub(super) fn broadcast(&mut self, update: &Update) {
         let watched = !self.subscribers.is_empty();
         self.subscribers.retain(|subscriber| {

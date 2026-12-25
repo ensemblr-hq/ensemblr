@@ -91,12 +91,7 @@ async fn full_backlog_is_not_stale() {
     let before = fs::symlink_metadata(&path).unwrap();
     let mut peers = Vec::new();
     for _ in 0..1024 {
-        let peer = socket(
-            AddressFamily::UNIX,
-            SocketType::STREAM,
-            None,
-        )
-        .unwrap();
+        let peer = socket(AddressFamily::UNIX, SocketType::STREAM, None).unwrap();
         rustix::fs::fcntl_setfl(&peer, rustix::fs::OFlags::NONBLOCK).unwrap();
         let address = SocketAddrUnix::new(&path).unwrap();
         let connected = connect(&peer, &address);
@@ -123,13 +118,22 @@ async fn untrusted_and_occupied_paths_are_left_alone() {
     drop(SocketLock::take(&path).unwrap());
     assert_eq!(fs::metadata(&directory).unwrap().mode() & 0o777, 0o700);
     fs::write(&path, "keep").unwrap();
-    assert!(matches!(SocketLock::take(&path).unwrap().bind(), Err(SocketError::Occupied(_))));
+    assert!(matches!(
+        SocketLock::take(&path).unwrap().bind(),
+        Err(SocketError::Occupied(_))
+    ));
     assert_eq!(fs::read_to_string(&path).unwrap(), "keep");
     let link = root.path().join("linked");
     std::os::unix::fs::symlink(&directory, &link).unwrap();
-    assert!(matches!(SocketLock::take(&link.join("daemon.sock")), Err(SocketError::Untrusted(_))));
+    assert!(matches!(
+        SocketLock::take(&link.join("daemon.sock")),
+        Err(SocketError::Untrusted(_))
+    ));
     let socket_link = directory.join("other.sock");
     std::os::unix::fs::symlink(&path, &socket_link).unwrap();
-    assert!(matches!(SocketLock::take(&socket_link).unwrap().bind(), Err(SocketError::Occupied(_))));
+    assert!(matches!(
+        SocketLock::take(&socket_link).unwrap().bind(),
+        Err(SocketError::Occupied(_))
+    ));
     assert_eq!(fs::read_to_string(&path).unwrap(), "keep");
 }

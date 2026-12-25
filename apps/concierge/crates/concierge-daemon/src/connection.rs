@@ -75,7 +75,6 @@ impl ServerWire for Wire {
     fn kind(frame: &ServerFrame) -> Kind<RequestId> {
         match frame {
             ServerFrame::Response { id, .. } => Kind::Answer(*id),
-
             ServerFrame::Update { subscription, .. } => Kind::Update(*subscription),
             ServerFrame::SubscriptionEnded { subscription } => Kind::Answer(*subscription),
         }
@@ -114,13 +113,14 @@ pub(crate) async fn serve(
     peer: Option<i32>,
 ) {
     let (mut reader, mut writer) = stream.into_split();
-    let (client_name, desktop) = match handshake(&mut reader, &mut writer, &registry.shared.updates.worker).await {
-        Ok(client) => client,
-        Err(reason) => {
-            tracing::info!(%connection, %reason, "turned a client away");
-            return;
-        }
-    };
+    let (client_name, desktop) =
+        match handshake(&mut reader, &mut writer, &registry.shared.updates.worker).await {
+            Ok(client) => client,
+            Err(reason) => {
+                tracing::info!(%connection, %reason, "turned a client away");
+                return;
+            }
+        };
     let requester = desktop.as_ref().and(peer).and_then(DesktopProcess::capture);
     tracing::debug!(%connection, client = %client_name, "client connected");
 
@@ -198,23 +198,6 @@ struct Client {
 }
 
 impl Client {
-    /// Starts `frame`'s request and answers it from a task of its own.
-    async fn handle(&mut self, frame: ClientFrame, jobs: &mut JoinSet<()>) {
-        let ClientFrame { id, request } = frame;
-        let answer = match self.start(id, request).await {
-            Ok(answer) => answer,
-            Err(failure) => Box::pin(ready(Err(failure))),
-        };
-        let outbox = self.outbox.clone();
-        jobs.spawn(async move {
-            let outcome = match answer.await {
-                Ok(response) => Outcome::Ok(response),
-                Err(failure) => Outcome::Err(failure),
-            };
-            outbox.respond(id, outcome).await;
-        });
-    }
-
     /// Handles `request` for `id` in arrival order and returns the remaining work.
     /// Computer use gates requests an automated pointer could make (ADR 0022).
     /// Overlay acknowledgments and changes to Project Folders take effect
@@ -347,6 +330,7 @@ impl Client {
         }))
     }
 
+    /// Registers `task` under `id` and returns its opening answer, or a lookup or duplicate-id failure.
     async fn subscribe_task(&self, id: RequestId, task: TaskId) -> Result<Answer, Failure> {
         let handle = self.registry.task(task).await?;
         let pending = {
@@ -394,6 +378,7 @@ impl Client {
         }))
     }
 
+    /// Registers the Computer use host under `id`, returning its state or a duplicate-id failure.
     fn subscribe_computer_use(&self, id: RequestId) -> Result<Answer, Failure> {
         let state = {
             let mut subscriptions = lock(&self.subscriptions);
@@ -409,6 +394,7 @@ impl Client {
         }))))
     }
 
+    /// Withdraws `subscription`, returning an unknown-subscription failure when it is absent.
     fn unsubscribe(&self, subscription: RequestId) -> Result<(), Failure> {
         let watched = lock(&self.subscriptions)
             .remove(&subscription)
@@ -418,34 +404,47 @@ impl Client {
                     format!("This connection has no subscription {subscription}."),
                 )
             })?;
-        self.end(subscription, watched);
-        Ok(())
-    }
-
-    /// Ends `watched` for `subscription` on this connection.
-    fn end(&self, subscription: RequestId, watched: Watched) {
         end(
             &self.registry,
             self.outbox.connection(),
             subscription,
             watched,
         );
+        Ok(())
     }
 
     /// Withdraws every subscription, leaving independent jobs to the pump.
     fn close(&mut self) {
         let subscriptions = mem::take(&mut *lock(&self.subscriptions));
         for (subscription, watched) in subscriptions {
-            self.end(subscription, watched);
+            end(
+                &self.registry,
+                self.outbox.connection(),
+                subscription,
+                watched,
+            );
         }
     }
 }
 
 impl ensemblr_socket::server::Requests for Client {
     type Frame = ClientFrame;
-    /// Starts `frame` in wire order and puts its reply in `jobs`.
-    async fn start(&mut self, frame: ClientFrame, jobs: &mut JoinSet<()>) {
-        self.handle(frame, jobs).await;
+    /// Starts `frame` in wire order, puts its reply in `jobs` and continues reading.
+    async fn start(&mut self, frame: ClientFrame, jobs: &mut JoinSet<()>) -> bool {
+        let ClientFrame { id, request } = frame;
+        let answer = match self.start(id, request).await {
+            Ok(answer) => answer,
+            Err(failure) => Box::pin(ready(Err(failure))),
+        };
+        let outbox = self.outbox.clone();
+        jobs.spawn(async move {
+            let outcome = match answer.await {
+                Ok(response) => Outcome::Ok(response),
+                Err(failure) => Outcome::Err(failure),
+            };
+            outbox.respond(id, outcome).await;
+        });
+        true
     }
     /// Gives `jobs` a shutdown grace for `reason`, then withdraws all watches.
     async fn finish(mut self, mut jobs: JoinSet<()>, reason: ensemblr_socket::server::End) -> bool {
