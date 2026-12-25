@@ -10,6 +10,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use concierge_client::{
@@ -51,6 +52,10 @@ fn write_claude(program: &Path, version: &str, login: &str) {
     fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+/// An `auth login` that records its process id in `pid` and then waits far
+/// longer than [`PATIENCE`], so only being stopped can end it in time.
+const WAITS: &str = r#"echo $$ > "$dir/pid.tmp"; mv "$dir/pid.tmp" "$dir/pid"; exec sleep 60"#;
+
 /// A daemon with its own directory, and the client that talks to it.
 struct Setup {
     directory: TempDir,
@@ -90,6 +95,20 @@ impl Setup {
         self.directory.path().join(name)
     }
 
+    /// The process id of the [`WAITS`] login, once it has started.
+    async fn login_pid(&self) -> String {
+        timeout(PATIENCE, async {
+            loop {
+                if let Ok(pid) = fs::read_to_string(self.path("pid")) {
+                    return pid.trim().to_owned();
+                }
+                sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap()
+    }
+
     async fn check(&self) -> ClaudeCheck {
         self.client.check_setup().await.unwrap().claude
     }
@@ -108,6 +127,23 @@ impl Setup {
         .await
         .unwrap()
     }
+}
+
+/// Waits until the process `pid` is gone.
+async fn gone(pid: &str) {
+    timeout(PATIENCE, async {
+        while Command::new("kill")
+            .args(["-0", pid])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+        {
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -257,15 +293,16 @@ async fn a_failed_sign_in_says_why_until_it_is_cancelled() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cancelling_a_sign_in_stops_claude_auth_login() {
-    let setup = Setup::with_claude("2.1.296", "sleep 1; touch \"$dir/signed-in\"").await;
+    let setup = Setup::with_claude("2.1.296", WAITS).await;
 
     setup
         .client
         .sign_in_claude(SignInMethod::Subscription)
         .await
         .unwrap();
+    let pid = setup.login_pid().await;
     setup.client.cancel_sign_in().await.unwrap();
-    sleep(Duration::from_millis(1500)).await;
+    gone(&pid).await;
 
     let check = setup.check().await;
     assert_eq!(check.sign_in, None);
@@ -309,21 +346,21 @@ async fn a_daemon_without_claude_finds_one_installed_later_and_restarts_to_use_i
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sign_in_still_waiting_stops_once_claude_code_is_signed_in_another_way() {
-    let setup = Setup::with_claude("2.1.296", "sleep 1; touch \"$dir/finished\"").await;
+    let setup = Setup::with_claude("2.1.296", WAITS).await;
     setup
         .client
         .sign_in_claude(SignInMethod::Subscription)
         .await
         .unwrap();
+    let pid = setup.login_pid().await;
 
     // The user signed in from a terminal instead.
     fs::write(setup.path("signed-in"), "").unwrap();
     let check = setup.check().await;
-    sleep(Duration::from_millis(1500)).await;
+    gone(&pid).await;
 
     assert_eq!(check.status, ClaudeStatus::Ready);
     assert_eq!(check.sign_in, None);
-    assert!(!setup.path("finished").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]

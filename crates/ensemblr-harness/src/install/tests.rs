@@ -24,6 +24,22 @@ fn executable(path: &Path, script: &str) -> PathBuf {
     path.to_path_buf()
 }
 
+/// Waits for `found` to answer something, for up to 30 s.
+#[cfg(target_os = "macos")]
+async fn eventually<T>(mut found: impl FnMut() -> Option<T>) -> T {
+    let wait = async {
+        loop {
+            if let Some(value) = found() {
+                return value;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(30), wait)
+        .await
+        .expect("it happens")
+}
+
 /// A temp home, and a context whose `curl` serves `served` and whose `brew`
 /// records what it was asked.
 struct Rig {
@@ -132,14 +148,24 @@ async fn homebrew_without_a_brew_is_refused_before_anything_starts() {
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn an_install_that_is_stopped_leaves_nothing_running() {
-    let rig = rig("echo 'sleep 30; touch \"$HOME/finished\"'", "exit 1");
+    let rig = rig(
+        r#"echo 'echo $$ > "$HOME/pid.tmp"; mv "$HOME/pid.tmp" "$HOME/pid"; exec sleep 60'"#,
+        "exit 1",
+    );
     let run = start_install(&PLAN, InstallWay::Script, &rig.context, None).unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let pid = eventually(|| fs::read_to_string(rig.home.join("pid")).ok()).await;
 
     run.stop().await;
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
 
-    assert!(!rig.home.join("finished").exists());
+    let alive = || {
+        std::process::Command::new("kill")
+            .args(["-0", pid.trim()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    };
+    eventually(|| (!alive()).then_some(())).await;
 }
 
 #[test]

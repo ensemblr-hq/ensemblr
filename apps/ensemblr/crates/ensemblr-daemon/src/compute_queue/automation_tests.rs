@@ -468,7 +468,7 @@ async fn the_token_is_revoked_when_the_leader_exits_not_when_the_log_drains() {
 
     let job = submit_automation(&fixture.shared, submitted).await.unwrap();
     let token = text_of(&evidence.join("token")).await;
-    timeout(Duration::from_millis(1_500), async {
+    timeout(PATIENCE, async {
         while accepted(&fixture, &token) {
             sleep(Duration::from_millis(10)).await;
         }

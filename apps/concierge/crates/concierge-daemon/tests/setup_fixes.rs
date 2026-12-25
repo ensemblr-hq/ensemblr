@@ -16,6 +16,8 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]
@@ -457,12 +459,32 @@ async fn a_failed_install_keeps_the_last_lines_and_the_command_to_copy() {
     assert_eq!(rig.check().await.claude.fixes.install, None);
 }
 
+/// Waits until the process `pid` is gone: stopping killed it.
+#[cfg(target_os = "macos")]
+async fn gone(pid: &str) {
+    let alive = || {
+        Command::new("kill")
+            .args(["-0", pid])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    };
+    timeout(PATIENCE, async {
+        while alive() {
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
 #[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_install_runs_one_at_a_time_and_stop_ends_it() {
     let rig = Rig::idle().await;
     rig.downloads(&format!(
-        "echo started\nsleep 2\ntouch '{}/finished'",
+        "echo $$ > '{}/pid'\necho started\nexec sleep 60",
         rig.directory.path().display()
     ));
     let install = FixAction::Install {
@@ -478,6 +500,7 @@ async fn an_install_runs_one_at_a_time_and_stop_ends_it() {
             )
         })
         .await;
+    let pid = fs::read_to_string(rig.path("pid")).unwrap();
     let again = rig
         .client
         .fix_harness(HarnessFix {
@@ -495,15 +518,11 @@ async fn an_install_runs_one_at_a_time_and_stop_ends_it() {
     .await;
     rig.fix(Harness::ClaudeCode, FixAction::StopInstall).await;
     rig.fix(Harness::Codex, FixAction::StopInstall).await;
-    sleep(Duration::from_millis(2500)).await;
+    gone(pid.trim()).await;
 
     assert!(again.is_err());
     assert!(running.claude.fixes.install.is_some());
     assert_eq!(rig.check().await.claude.fixes.install, None);
-    assert!(
-        !rig.path("finished").exists(),
-        "stopping killed the installer"
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

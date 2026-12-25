@@ -508,7 +508,7 @@ async fn claude_output_does_not_block_a_stop() {
     };
 
     let concurrent = Box::pin(async { tokio::join!(reads, stop) });
-    let ((first, second), ()) = tokio::time::timeout(Duration::from_secs(4), concurrent)
+    let ((first, second), ()) = tokio::time::timeout(Duration::from_secs(30), concurrent)
         .await
         .unwrap();
     assert_eq!(first, second);

@@ -147,13 +147,16 @@ async fn one_projects_stuck_fetch_does_not_delay_another_projects_tick() {
     };
     while recorded(healthy).is_none() {
         assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "the healthy Project waited for the stuck one"
+            started.elapsed() < Duration::from_secs(60),
+            "the healthy Project never ran"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
-    assert!(!ticking.is_finished());
+    assert!(
+        recorded(stuck).is_none(),
+        "the healthy Project waited for the stuck one"
+    );
     ticking.await.unwrap();
     assert_eq!(
         recorded(stuck).map(|run| run.outcome),

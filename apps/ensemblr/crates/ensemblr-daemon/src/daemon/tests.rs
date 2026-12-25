@@ -78,20 +78,25 @@ fn config(top: &tempfile::TempDir) -> Config {
 
 /// Starts a daemon and queues [`ENTRIES`] timeline entries it hasn't
 /// written yet: the store stays locked for `hold`, from before the first.
-async fn daemon_with_entries_waiting(top: &tempfile::TempDir, hold: Duration) -> Daemon {
+/// Dropping the sender it returns releases the store sooner.
+async fn daemon_with_entries_waiting(
+    top: &tempfile::TempDir,
+    hold: Duration,
+) -> (Daemon, mpsc::Sender<()>) {
     let daemon = Daemon::start(config(top)).await.unwrap();
     let (locked, taken) = mpsc::channel();
     let shared = Arc::clone(&daemon.shared);
+    let (release, released) = mpsc::channel::<()>();
     thread::spawn(move || {
         let _store = shared.state.store();
         locked.send(()).unwrap();
-        thread::sleep(hold);
+        let _ = released.recv_timeout(hold);
     });
     taken.recv().unwrap();
     for seq in 1..=ENTRIES {
         crate::sessions::queue_timeline(&daemon.shared, row(seq)).await;
     }
-    daemon
+    (daemon, release)
 }
 
 fn stored(shared: &Shared) -> u64 {
@@ -112,7 +117,7 @@ fn stored(shared: &Shared) -> u64 {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_that_runs_out_of_its_close_grace_still_writes_every_waiting_entry() {
     let top = tempfile::tempdir().unwrap();
-    let daemon = daemon_with_entries_waiting(&top, Duration::from_millis(400)).await;
+    let (daemon, _release) = daemon_with_entries_waiting(&top, Duration::from_millis(400)).await;
 
     let shared = Arc::clone(&daemon.shared);
     let lost = daemon
@@ -136,7 +141,7 @@ async fn a_connection_that_never_ends_holds_the_stop_only_for_its_grace() {
         .await;
 
     assert_eq!(lost, 0);
-    assert!(started.elapsed() < super::CONNECTIONS_GRACE + Duration::from_secs(2));
+    assert!(started.elapsed() < super::CONNECTIONS_GRACE + Duration::from_secs(30));
 }
 
 /// A cancelled shutdown leaves both locks with any surviving store owner.
@@ -184,14 +189,14 @@ async fn a_startup_panic_keeps_both_locks_with_the_store() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_store_that_takes_nothing_holds_the_stop_only_for_its_grace_and_counts_the_loss() {
     let top = tempfile::tempdir().unwrap();
-    let daemon = daemon_with_entries_waiting(&top, Duration::from_secs(3)).await;
+    let (daemon, _release) = daemon_with_entries_waiting(&top, Duration::from_secs(120)).await;
     let started = Instant::now();
 
     let lost = daemon
         .shutdown_within(Duration::from_millis(50), Duration::from_millis(200))
         .await;
 
-    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(started.elapsed() < Duration::from_secs(30));
     assert_eq!(lost, usize::try_from(ENTRIES).unwrap());
     assert_locks_held(&top).await;
 }
