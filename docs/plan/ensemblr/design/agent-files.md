@@ -122,5 +122,3 @@ Left as they are, with the reason:
   icon rather than the plan's 16 px thumbnail, and the tray's diff, review
   thread and issue cards share one file icon while the timeline's prompt
   gives each its own. Both changes belong to phase 8's files.
-- The dialogs don't confirm on Enter; their buttons are custom, so the
-  dialog's own confirm doesn't reach them.
