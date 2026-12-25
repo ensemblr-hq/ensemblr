@@ -672,7 +672,7 @@ fn confirm_share(
             title: words::share_question(&masked(&name)).into(),
             description: words::SHARE_LINE.into(),
             ok: words::SHARE_OK.into(),
-            variant: ButtonVariant::Primary,
+            variant: ButtonVariant::Danger,
         },
         move |cx| {
             let _gone = pane.update(cx, |pane, cx| {
