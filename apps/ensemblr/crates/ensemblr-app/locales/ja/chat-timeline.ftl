@@ -53,9 +53,6 @@ chat-timeline-waiting-answer = 回答を待っています
 # A permission request the Harness withdrew.
 chat-timeline-withdrawn = 取り下げ済み
 
-# A Question left unanswered.
-chat-timeline-no-answer = 回答なし
-
 # An interrupted turn, as a notice.
 chat-timeline-you-stopped = ターンを停止しました
 
@@ -183,52 +180,8 @@ chat-timeline-allow-for-session = このセッションで許可
 
 chat-timeline-deny = 拒否
 
-# Under a Question that takes several options.
-chat-timeline-pick-several = いくつでも選べます
-
-# The field under the options.
-chat-timeline-something-else = その他…
-
-# Opens the note.
-chat-timeline-add-note = メモを追加
-
-# The question card's buttons.
-chat-timeline-decline = 断る
-
-chat-timeline-back = 戻る
-
-# The last step's tab.
-chat-timeline-review = 確認
-
-# After a first Esc.
-chat-timeline-esc-again = もう一度 Esc を押すと断ります
-
-# The answers didn't reach the agent.
-chat-timeline-not-sent = 回答を送信できませんでした。もう一度お試しください。
-
 # An approval's answer didn't reach the agent.
 chat-timeline-approval-not-sent = 回答を送信できませんでした。もう一度選んでください。
-
-# What the button that goes on says. Case: Next::Question
-chat-timeline-next-next = 次へ
-
-# What the button that goes on says. Case: Next::Review
-chat-timeline-next-review = 確認
-
-# What the button that goes on says. Case: Next::SendOne
-chat-timeline-next-send-answer = 回答を送信
-
-# What the button that goes on says. Case: Next::SendAll
-chat-timeline-next-send-answers = 回答を送信
-
-# What Enter does, in a key hint. Case: Next::Question
-chat-timeline-enter-hint-next = 次へ
-
-# What Enter does, in a key hint. Case: Next::Review
-chat-timeline-enter-hint-review = 確認
-
-# What Enter does, in a key hint. Case: Next::SendOne | Next::SendAll
-chat-timeline-enter-hint-send = 送信
 
 # The line under a failed turn's sentence: what to do next.
 chat-timeline-next-line-it-didn-t-say = 上限がいつリセットされるかは示されていません。料金プランと請求情報を確認してください。
@@ -417,24 +370,6 @@ chat-timeline-new-chat = { $agent } との新規チャット
 chat-timeline-wants-to-use = { $agent } が { $tool } を使おうとしています
 # Which of the waiting requests or Questions shows, such as "1 of 3"; keep it short.
 chat-timeline-position = { $index } / { $of }
-# The question card's title with one Question. $agent is the Harness, or "The agent".
-chat-timeline-has-a-question = { $agent } から質問があります
-# The note field's placeholder. $agent is the Harness.
-chat-timeline-note-for = { $agent } へのメモ…
-# The note field's placeholder when no Harness is known.
-chat-timeline-note-for-agent = エージェントへのメモ…
-# A Question's step whose header is too long for a tab; keep it short. $number counts from 1.
-chat-timeline-step-title = 質問 { $number }
-# The review's progress when every question is answered.
-chat-timeline-all-answered = すべて回答済み
-# The review's progress, such as "2 of 3 answered".
-chat-timeline-answered-count = { $of }件中 { $answered }件回答済み
-# The key hint under a Question: the keys that choose, such as "↑↓ 1-4". $max is the highest number key.
-chat-timeline-choose-keys = ↑↓ 1-{ $max }
-# The key hint under a Question that takes several options: what the keys do.
-chat-timeline-choose-toggle = 切り替え
-# The key hint under a Question that takes one option: what the keys do.
-chat-timeline-choose-choose = 選択
 
 # A search call's target. $pattern is what it searched for, $path where.
 chat-timeline-grep-in = { $path } 内の { $pattern }

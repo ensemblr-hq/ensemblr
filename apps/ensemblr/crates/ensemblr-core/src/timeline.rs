@@ -282,6 +282,10 @@ pub struct QuestionChoice {
     pub label: String,
     /// What it means, possibly empty.
     pub description: String,
+    /// A mockup, snippet or comparison to show beside it, in Markdown or as a
+    /// drawing. A Question that waits carries it; the history leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
 }
 
 /// What a [`EntryKind::Notice`] says (ADR 0115: a code).
