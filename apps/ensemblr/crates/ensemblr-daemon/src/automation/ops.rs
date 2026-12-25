@@ -399,7 +399,7 @@ fn check_runnable(
     let approved = approved
         .get(&automation)
         .ok_or(AutomationFailure::Off { automation })?;
-    if approved.invalidated || approved.fingerprint != declared.fingerprint() {
+    if !approved.approves(declared.fingerprint()) {
         return Err(AutomationFailure::Changed { automation });
     }
     match active {

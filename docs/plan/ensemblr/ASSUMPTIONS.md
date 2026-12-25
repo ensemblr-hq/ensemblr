@@ -4305,7 +4305,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
   - the Settings section sits under Scripts in the Repository settings, not in a pane of its own (a new `SettingsPane` variant lives in `ensemblr-core`'s `setup.rs`).
 - **Why:** the contract left them open, and each keeps the daemon's behaviour with no app attached.
 - **Known limits:** Secret rows under four bytes aren't redacted in a Project's logs (the redactor's floor, as for Workspace jobs); a fetch's error is redacted of Secret rows, not of Infisical's values; a run's outcome shows `queued` until the daemon sees its job hold a slot (polled every 100 ms); the values of an automation's secrets are not in the diagnostics redaction set, only in its own log's; a merged change of `command` shows as `changed` once a fetch has seen it, not the moment it merges; `createWorkspace` keeps `name` required for every `source`.
-- **How to undo:** `ensemblr-daemon/src/automation/`, the store migrations (schema 25), `compute_queue/automation.rs`, the `Request::Automation` family in the protocol and its client and CLI, and the app's automations section.
+- **How to undo:** `ensemblr-daemon/src/automation/`, the store migrations (schema 25), `compute_queue/launch.rs`, the `Request::Automation` family in the protocol and its client and CLI, and the app's automations section.
 - **ADR:** 0250, 0251.
 
 ### 2026-12-20 · Project automations, daemon review fixes (phase 31, PS-424)
@@ -4337,7 +4337,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
   - the engine's enabled-Projects query leaves out an invalidated approval.
 - **Supersedes:** the entry above on removal, a fetch's error, the migration (schema 25) and a Project with nothing verified.
 - **Why:** two rounds of patching the gate races each added interleavings; removing a code path (stderr redaction, the second migration, the removal's own gate hand-off) leaves fewer to get wrong.
-- **How to undo:** `automation/mod.rs`'s `removing`, `compute_queue/automation.rs`'s `launch_process`, `automation/fetch.rs`'s `keep` and `automation/store.rs`'s `MIGRATION`.
+- **How to undo:** `automation/mod.rs`'s `removing`, `automation/job.rs`'s `prepare`, `automation/fetch.rs`'s `keep` and `automation/store.rs`'s `MIGRATION`.
 - **ADR:** 0250.
 
 ### 2026-12-20 · Project automations, third review round (phase 31, PS-424)
@@ -4432,3 +4432,10 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **How to undo:** `ensemblr-daemon/src/workspaces/record.rs`, `sessions::follow` and `SessionFeed::follow`.
 - **ADR:** 0265.
 
+### 2026-12-25 · An update install cancels an automation run that hasn't started
+
+- **Decision:** chosen without the user: a run that holds a slot and is still preparing its environment when an update install begins is cancelled, with the reason "an update is installing". Before, its process started anyway. It doesn't run again until the next interval or Run now.
+- **Why:** a queued Workspace job already waits for an install, and a process started during one outlives the daemon that watches it.
+- **Known limits:** if the install is then refused, that run stays cancelled.
+- **How to undo:** `spawn_unless_cancelled` in `ensemblr-daemon/src/compute_queue/launch.rs`.
+- **ADR:** 0268.
