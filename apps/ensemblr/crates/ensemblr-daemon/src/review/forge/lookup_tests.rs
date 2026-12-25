@@ -96,6 +96,39 @@ async fn a_rewritten_alias_names_the_forge_without_asking_gh() {
     assert_eq!(lookups(&world), 0);
 }
 
+/// Sets the `git.forge` of `world`'s Workspace to `setting`.
+fn set_forge(world: &World, setting: Option<ForgeSetting>) {
+    let mut records = world.shared.state.records_mut();
+    let entry = records.workspaces.get_mut(&world.workspace).unwrap();
+    entry.settings.settings.git.forge = setting;
+}
+
+/// What `session`'s turn and its brief tell an agent about forks and remotes.
+async fn told(world: &World, session: SessionId) -> String {
+    let turn = crate::sessions::modes::preamble(&world.shared, session, None)
+        .await
+        .text;
+    let brief = crate::sessions::modes::brief(&world.shared, session)
+        .await
+        .unwrap();
+    format!("{turn:?}{brief:?}")
+}
+
+/// A Project whose forge is turned off isn't told its remote can't be
+/// identified, and `gh` isn't asked; with the forge on, a mismatched alias is.
+#[tokio::test]
+async fn a_declined_forge_is_not_reported_as_unidentified() {
+    let world = World::new().await;
+    let session = session(&world);
+    set_forge(&world, Some(ForgeSetting::None));
+    assert!(!told(&world, session).await.contains("cannot identify"));
+    assert_eq!(lookups(&world), 0);
+
+    set_forge(&world, None);
+    set_origin(&world, "git@github-work:fork/demo.git");
+    assert!(told(&world, session).await.contains("cannot identify"));
+}
+
 /// A daemon that can't reach `gh` asks once, keeps the stored pull request,
 /// stays on its timer and recovers on an explicit refresh.
 #[tokio::test]

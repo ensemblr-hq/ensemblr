@@ -282,7 +282,9 @@ async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
         .ok()
         .flatten();
     Repositories {
-        unverified: !urls.is_empty() && own.is_none(),
+        unverified: setting != ensemblr_core::forge::ForgeSetting::None
+            && !urls.is_empty()
+            && own.is_none(),
         own,
         upstream: crate::forge::classify_remote(shared, &parent_urls, setting),
         carried,
