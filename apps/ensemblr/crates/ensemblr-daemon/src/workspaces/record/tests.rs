@@ -248,7 +248,10 @@ async fn the_backlog_is_marked_only_when_a_live_workspace_takes_or_leaves_an_iss
     entry.workspace.source = Source::Issue {
         title: "Fix the parser".to_owned(),
         url: "https://github.com/octocat/demo/issues/1".to_owned(),
-        tracker: Tracker::Github { number: 1 },
+        tracker: Tracker::Github {
+            number: 1,
+            id: None,
+        },
     };
     let tell = |workspace, event: WorkspaceEvent| {
         record(shared, workspace, &event, |_| Ok(())).unwrap();

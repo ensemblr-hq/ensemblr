@@ -17,6 +17,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::app::AppState;
 use crate::model::View;
+use crate::model::issues::reads::ListRead;
 use crate::model::issues::{
     AssigneeFilter, IssuesModel, IssuesSaved, LinkedIssue, OpenIssue, Saving, StateKey, pictures,
 };
@@ -204,7 +205,7 @@ impl AppState {
                     title: title.clone(),
                 })
             }
-            Tracker::Github { number } | Tracker::Gitlab { iid: number } => {
+            Tracker::Github { number, .. } | Tracker::Gitlab { iid: number, .. } => {
                 Some(LinkedIssue::Web {
                     label: format!("#{number}"),
                     title: title.clone(),
@@ -320,45 +321,7 @@ impl AppState {
         if force {
             self.issues.metadata_asked.clear();
         }
-        let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
-            return;
-        };
-        self.issues.loading = true;
-        self.issues.refreshing = true;
-        self.issues.failure = None;
-        self.issues.list_request = self.issues.list_request.wrapping_add(1);
-        let request = self.issues.list_request;
-        let filter = self.issues.filter.clone();
-        let asked = io.run({
-            let client = client.clone();
-            async move {
-                if force {
-                    client.linear_issues_synced(filter).await
-                } else {
-                    client.linear_issues(filter).await
-                }
-            }
-        });
-        cx.spawn(async move |this, cx| {
-            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-            let _gone = this.update(cx, |app, cx| {
-                if app.issues.list_request != request {
-                    return;
-                }
-                app.issues.listed = request;
-                match answer {
-                    Ok(list) => app.issues.set_list(list.issues, list.narrowed),
-                    Err(error) => {
-                        app.issues.loading = false;
-                        app.issues.refreshing = false;
-                        app.issues.failure = Some(failures::of(&error).clone());
-                    }
-                }
-                cx.notify();
-                app.run_pending_cache_read(cx);
-            });
-        })
-        .detach();
+        self.read_list(ListRead::Shown { force }, cx);
         let accounts: Vec<_> = self
             .issues
             .info
@@ -506,17 +469,19 @@ impl AppState {
         cx.notify();
     }
 
-    /// Opens `identifier` from elsewhere, the title band's linked issue:
-    /// loads the list too, and scrolls it to the issue once it's there.
+    /// Opens `identifier` from elsewhere, the title band's linked issue: shows
+    /// the Issues view, loads the list too, and scrolls it to the issue once
+    /// it's there.
     pub(crate) fn reveal_issue(
         &mut self,
         account: Option<IssueAccountId>,
         identifier: String,
         cx: &mut Context<'_, Self>,
     ) {
+        self.show(View::Issues, cx);
         self.issues.reveal = self.issues.reveal.wrapping_add(1);
         self.refresh_issues(cx);
-        self.issues.reveal_list = self.issues.list_request;
+        self.issues.reads.reveal();
         self.open_linear_issue(account, identifier, cx);
     }
 

@@ -236,14 +236,14 @@ fn the_forge_migration_carries_a_github_repository_and_its_issues_over() {
             "https://github.com/octocat/demo".to_owned()
         )
     );
-    let forge: String = connection
+    let issue: (String, Option<String>) = connection
         .query_row(
-            "SELECT forge FROM github_issues WHERE number = 3",
+            "SELECT forge, forge_id FROM github_issues WHERE number = 3",
             [],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .unwrap();
-    assert_eq!(forge, "github");
+    assert_eq!(issue, ("github".to_owned(), None));
     let old: i64 = connection
         .query_row(
             "SELECT count(*) FROM sqlite_schema WHERE name = 'repo_github'",

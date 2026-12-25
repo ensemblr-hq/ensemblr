@@ -331,8 +331,8 @@ pub(crate) fn own_issue(source: &Source) -> Option<Reference> {
     };
     let (kind, identifier) = match tracker {
         Tracker::Linear(linked) => (ReferenceKind::LinearIssue, linked.identifier.clone()),
-        Tracker::Github { number } => (ReferenceKind::GithubIssue, format!("#{number}")),
-        Tracker::Gitlab { iid } => (ReferenceKind::GitlabIssue, format!("#{iid}")),
+        Tracker::Github { number, .. } => (ReferenceKind::GithubIssue, format!("#{number}")),
+        Tracker::Gitlab { iid, .. } => (ReferenceKind::GitlabIssue, format!("#{iid}")),
         Tracker::Kaneo(linked) => (ReferenceKind::KaneoIssue, linked.key.clone()),
         Tracker::Other => return None,
     };

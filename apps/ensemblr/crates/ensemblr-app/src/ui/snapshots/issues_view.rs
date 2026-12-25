@@ -21,6 +21,7 @@ use gpui::{AnyView, App, AppContext as _, Window};
 use super::fixtures::crowded;
 use super::{Chromes, Scene};
 use crate::model::View;
+use crate::model::issues::reads::ListRead;
 use crate::model::issues::{IssuesModel, IssuesSaved, KnownTeam, LinkedIssue, OpenIssue};
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
@@ -435,7 +436,7 @@ pub(super) fn issues_view(chrome: Chrome, window: &mut Window, cx: &mut App) -> 
 fn issues_view_search(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut model = fixture(false);
     "flake".clone_into(&mut model.search);
-    model.refreshing = true;
+    model.reads.begin(ListRead::Shown { force: false });
     // Closed, so the list shows at every window size.
     model.detail = None;
     model.open = None;

@@ -550,22 +550,6 @@ fn the_open_issue_outside_the_list_and_the_filters_is_still_shown_once() {
     assert_eq!(model.open_index(), Some(0));
 }
 
-#[test]
-fn a_quiet_take_leaves_the_spinners_and_the_failure_alone() {
-    let mut model = IssuesModel {
-        loading: true,
-        refreshing: true,
-        failure: Some("offline".to_owned()),
-        ..IssuesModel::default()
-    };
-    let rows = vec![issue("ENG-1", "2026-01-01T00:00:00Z")];
-
-    assert!(model.take_list(rows.clone(), Vec::new()));
-    assert!(!model.take_list(rows, Vec::new()));
-    assert!(model.loading && model.refreshing);
-    assert_eq!(model.failure.as_deref(), Some("offline"));
-}
-
 /// Two connected organizations can both use the same team key.
 #[test]
 fn shared_team_keys_name_their_organizations_in_the_filter() {

@@ -282,8 +282,17 @@ async fn the_registry_routes_each_linked_issue_to_its_closer() {
     let linear = linked("org-a", "a-1", "ENG-1", "team-a").tracker;
     for (tracker, expected) in [
         (linear, IssueCloseOut::NoLinkedIssue),
-        (Tracker::Github { number: 1 }, IssueCloseOut::Closed),
-        (Tracker::Gitlab { iid: 1 }, IssueCloseOut::AlreadyDone),
+        (
+            Tracker::Github {
+                number: 1,
+                id: None,
+            },
+            IssueCloseOut::Closed,
+        ),
+        (
+            Tracker::Gitlab { iid: 1, id: None },
+            IssueCloseOut::AlreadyDone,
+        ),
         (Tracker::Other, IssueCloseOut::Failed),
     ] {
         let issue = LinkedIssue {

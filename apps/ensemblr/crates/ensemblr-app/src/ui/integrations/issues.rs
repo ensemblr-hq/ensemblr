@@ -206,7 +206,7 @@ impl IssuesView {
             Some(index) => {
                 self.list_scroll
                     .scroll_to_item(index, ScrollStrategy::Center);
-                if model.listed_for_reveal() {
+                if model.reads.revealed() {
                     self.revealed = model.reveal;
                 }
             }
@@ -361,7 +361,7 @@ impl IssuesView {
                     }),
             )
             .child(
-                Refresh::new("linear-refresh", model.refreshing)
+                Refresh::new("linear-refresh", model.reads.is_shown())
                     .map(|button| button.ghost().dense().tip(words::REFRESH))
                     .on_click(move |_, _, cx| {
                         reload.update(cx, AppState::reload_issues);
@@ -521,7 +521,7 @@ impl IssuesView {
         let issues: Vec<_> = model.shown().into_iter().cloned().collect();
         let app = self.app.clone();
         let open = model.open.clone();
-        if model.loading && issues.is_empty() {
+        if (model.loading || model.reads.is_shown()) && issues.is_empty() {
             return quiet(words::LOADING.get(), cx);
         }
         if issues.is_empty() {
@@ -919,10 +919,7 @@ pub(crate) fn run(id: IntegrationsCommand, app: &Entity<AppState>, cx: &mut App)
                     account,
                     identifier,
                     ..
-                }) => app.update(cx, |app, cx| {
-                    app.show(View::Issues, cx);
-                    app.reveal_issue(account, identifier, cx);
-                }),
+                }) => app.update(cx, |app, cx| app.reveal_issue(account, identifier, cx)),
                 Some(LinkedIssue::Web { url, .. }) => cx.open_url(&url),
                 None => {}
             }

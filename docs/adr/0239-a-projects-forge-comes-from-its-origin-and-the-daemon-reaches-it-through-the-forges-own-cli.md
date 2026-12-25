@@ -1,5 +1,7 @@
 # A Project's forge comes from its origin, and the daemon reaches it through the forge's own CLI
 
+ADR 0271 amends it for the Backlog: an issue is its forge's own id, and its page until one is known.
+
 Ensemblr has known one forge so far. A Project counts as GitHub when its `origin` points at `github.com` (`ensemblr-daemon`'s `projects::github_repository`), and any other Project has no pull requests, no Checks and no Backlog. GitLab support (ADR 0242) adds a second forge, on gitlab.com and on self-managed hosts, and needs one place where the daemon decides which forge a Project is on and how to reach it.
 
 ## Decision
