@@ -305,7 +305,7 @@ async fn the_job_carries_the_agent_mark() {
     let evidence = evidence(&fixture);
     let folder = evidence.display();
     let command = format!(
-        "sh -c \"echo \\$\\$ > '{folder}/pid.tmp' && mv '{folder}/pid.tmp' '{folder}/pid' && exec sleep 60\" & wait"
+        "sh -c \"echo \\$\\$ > '{folder}/pid.tmp' && mv '{folder}/pid.tmp' '{folder}/pid' && {{ sleep 60 & wait; }}\" & wait"
     );
     let submitted = automation(&fixture, "nightly", &command, 60);
     let (project, name) = (submitted.project, submitted.automation);

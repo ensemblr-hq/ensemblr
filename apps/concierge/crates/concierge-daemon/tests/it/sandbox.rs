@@ -8,9 +8,10 @@
 #![cfg(target_os = "linux")]
 
 use std::fs;
-use std::time::Duration;
 
-use crate::support::{Fake, HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until};
+use crate::support::{
+    Fake, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until,
+};
 use concierge_client::{
     ClientError, Entry, EntryKind, FailureKind, NoticeRemedy, TurnOutcome, Update,
 };
@@ -178,9 +179,19 @@ async fn a_level_below_full_access_without_a_sandbox_fails_with_what_to_change()
     assert_eq!(harness.sandbox_arguments(), None);
 }
 
-/// Waits before it answers the `initialize` request, so `claude` is still
-/// starting while the test changes the Task's level.
-const SLOW_START: &str = "run mkdir slow-started 2>/dev/null && sleep 600\n";
+/// The first start waits before it answers the `initialize` request, so
+/// `claude` is still starting while the test changes the Task's level; later
+/// starts answer at once. The marker sits beside the scenario file because each
+/// level gives `claude` its own working directory.
+const SLOW_START: &str =
+    "run mkdir \"$FAKE_CLAUDE_SCENARIO.slow-started\" 2>/dev/null && sleep 600\n";
+
+/// Waits until the first `claude` of `harness` is inside [`SLOW_START`], so
+/// that stopping it can't leave the slow start to the next one.
+async fn slow_start_began(harness: &Harness) {
+    let marker = harness.home().with_file_name("scenario.slow-started");
+    eventually(|| marker.exists()).await;
+}
 
 /// Whether the process is gone. A killed process that nobody has reaped yet
 /// is a zombie, which counts as gone.
@@ -210,7 +221,7 @@ async fn a_higher_level_while_claude_starts_starts_it_again_and_keeps_the_messag
         .send_message(task.id, "hello", Vec::new())
         .await
         .unwrap();
-    eventually(|| harness.started().len() == 1).await;
+    slow_start_began(&harness).await;
     let first = harness.started()[0];
     client
         .set_access_level(task.id, AccessLevel::HomeAccess)
@@ -259,7 +270,7 @@ async fn a_lower_level_while_claude_starts_starts_it_again_and_keeps_the_message
         .send_message(task.id, "hello", Vec::new())
         .await
         .unwrap();
-    eventually(|| harness.started().len() == 1).await;
+    slow_start_began(&harness).await;
     let first = harness.started()[0];
 
     client

@@ -155,7 +155,7 @@ async fn drain_bounds_a_blocked_write() {
     frame::write_message(&mut input, &1_u64).await.unwrap();
     let _byte = output.read_u8().await.unwrap();
     stop.send(true).unwrap();
-    tokio::time::timeout(crate::PATIENCE, task)
+    tokio::time::timeout(Duration::from_secs(2), task)
         .await
         .unwrap()
         .unwrap();
