@@ -2,7 +2,6 @@
 
 use ensemblr_protocol::{Request, Response, UpdateRequest};
 
-use crate::subscription::reopen;
 use crate::{Client, ClientError};
 
 pub use ensemblr_protocol::{
@@ -10,38 +9,21 @@ pub use ensemblr_protocol::{
     UpdateState,
 };
 
-/// A local update feed that reconnects and returns a new snapshot after a daemon restart.
-#[derive(Debug)]
-pub struct UpdateFeed {
-    client: Client,
-    snapshot: UpdateSnapshot,
-}
+/// A local update feed that reconnects after an unpinned daemon restart.
+pub type UpdateFeed = ensemblr_socket::WatchFeed<Client>;
 
-impl UpdateFeed {
-    /// Returns the most recent snapshot, including the initial answer.
-    #[must_use]
-    pub const fn snapshot(&self) -> &UpdateSnapshot {
-        &self.snapshot
+impl ensemblr_socket::Watch for Client {
+    type Snapshot = UpdateSnapshot;
+    type Error = ClientError;
+
+    /// Reads the snapshot after `after`, returning connection or response failures.
+    async fn watch(&self, after: Option<&UpdateSnapshot>) -> Result<UpdateSnapshot, ClientError> {
+        self.watch_update(after).await
     }
 
-    /// Waits for a replacement snapshot or a fresh snapshot after reconnecting.
-    ///
-    /// # Errors
-    ///
-    /// The daemon refused the request or speaks an incompatible protocol.
-    pub async fn next(&mut self) -> Result<UpdateSnapshot, ClientError> {
-        loop {
-            let current = match self.client.watch_update(Some(&self.snapshot)).await {
-                Ok(current) if current == self.snapshot => continue,
-                Ok(current) => current,
-                Err(error) if !self.client.updates_pinned() && error.is_transient() => {
-                    reopen(|| self.client.watch_update(None)).await?
-                }
-                Err(error) => return Err(error),
-            };
-            self.snapshot = current.clone();
-            return Ok(current);
-        }
+    /// Retries transient `error` only when this client is not pinned.
+    fn retry(&self, error: &ClientError) -> bool {
+        !self.updates_pinned() && error.is_transient()
     }
 }
 
@@ -52,11 +34,7 @@ impl Client {
     ///
     /// The daemon could not be reached or refused the request.
     pub async fn subscribe_updates(&self) -> Result<UpdateFeed, ClientError> {
-        let snapshot = self.watch_update(None).await?;
-        Ok(UpdateFeed {
-            client: self.clone(),
-            snapshot,
-        })
+        UpdateFeed::open(self.clone()).await
     }
 
     /// Installs `version` when at most `approved` work items would be interrupted.

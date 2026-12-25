@@ -19,8 +19,7 @@ use ensemblr_core::session::resolve;
 use ensemblr_core::text_generation::{self, title, title_prompt};
 use ensemblr_core::{HarnessId, SessionId, ThinkingLevel, WorkspaceId};
 use ensemblr_harness::{
-    ContentBlock, Event, PermissionDecision, PermissionRequest, Session as _, SessionStart,
-    SpawnSettings,
+    ContentBlock, Event, PermissionDecision, PermissionRequest, SessionStart, SpawnSettings,
 };
 use ensemblr_policy::{Call, Gate, Moment, Role, Spelling};
 

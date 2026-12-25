@@ -22,11 +22,9 @@ pub(super) fn run(
     let answer = match op {
         TerminalOp::Input { input } => {
             let line = runs_a_line(&input).then(|| handle.cursor_line());
-            let mut written = None;
-            shared
-                .updates
-                .before_turn(|| written = Some(handle.input(input)));
-            written.ok_or(Failure::UpdateInProgress)?.map_err(refused)?;
+            let admitted = shared.updates.admit().ok_or(Failure::UpdateInProgress)?;
+            handle.input(input).map_err(refused)?;
+            drop(admitted);
             if let Some(line) = line {
                 review::terminal_line(shared, workspace, &line);
             }

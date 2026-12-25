@@ -37,6 +37,7 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
 
     use super::IssuesView;
+    use crate::model::issues::reads::{ListRead, ListReads};
     use crate::model::issues::{IssuesModel, OpenIssue};
     use crate::state::app::AppState;
     use crate::state::layout::Layout;
@@ -64,7 +65,7 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
         takers: Vec::new(),
         updated_at: format!("2026-01-01T00:00:{:02}Z", 59 - n),
     };
-    let jumped = |issues: Vec<TrackerIssue>, listed: u64| IssuesModel {
+    let jumped = |issues: Vec<TrackerIssue>, reads: ListReads| IssuesModel {
         issues,
         open: Some(OpenIssue {
             account: None,
@@ -83,13 +84,19 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
             branch_name: None,
         }),
         reveal: 1,
-        reveal_list: 1,
-        listed,
+        reads,
         ..IssuesModel::default()
     };
+    let mut waiting = ListReads::default();
+    let list = waiting
+        .begin(ListRead::Shown { force: false })
+        .expect("a shown read starts");
+    waiting.reveal();
+    let mut answered = waiting.clone();
+    assert!(answered.end(list));
     let app = cx.new(|_| AppState::offline());
     app.update(cx, |app, cx| {
-        app.set_issues_fixture(jumped(Vec::new(), 0), cx);
+        app.set_issues_fixture(jumped(Vec::new(), waiting), cx);
     });
     let layout = cx.new(|_| Layout::in_memory());
     let (view, cx) = cx.add_window_view(|_, cx| IssuesView::new(app.clone(), layout.clone(), cx));
@@ -100,7 +107,7 @@ fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
     });
 
     app.update(cx, |app, cx| {
-        app.set_issues_fixture(jumped((0..60).map(row).collect(), 1), cx);
+        app.set_issues_fixture(jumped((0..60).map(row).collect(), answered), cx);
     });
     cx.run_until_parked();
     view.read_with(cx, |view, _| {

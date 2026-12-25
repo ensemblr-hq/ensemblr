@@ -27,7 +27,7 @@ async fn close(config: &Config, issue: &LinkedIssue) -> IssueCloseOut {
     let Some(link) = parse_issue_url(&issue.url).filter(|link| link.forge == Forge::Gitlab) else {
         return IssueCloseOut::Failed;
     };
-    if !matches!(issue.tracker, Tracker::Gitlab { iid } if iid == link.number) {
+    if !matches!(issue.tracker, Tracker::Gitlab { iid, .. } if iid == link.number) {
         return IssueCloseOut::Failed;
     }
     let project: String = url::form_urlencoded::byte_serialize(link.path.as_bytes()).collect();
@@ -161,7 +161,7 @@ mod tests {
     fn issue() -> LinkedIssue {
         LinkedIssue {
             url: "https://git.example.test/a/b/c/-/issues/7".into(),
-            tracker: Tracker::Gitlab { iid: 7 },
+            tracker: Tracker::Gitlab { iid: 7, id: None },
         }
     }
 

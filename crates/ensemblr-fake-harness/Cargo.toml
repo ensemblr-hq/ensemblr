@@ -9,6 +9,7 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
+async-trait.workspace = true
 ensemblr-base.workspace = true
 ensemblr-harness.workspace = true
 # CLOCK_MONOTONIC as nanoseconds, for latency stamps other processes read.

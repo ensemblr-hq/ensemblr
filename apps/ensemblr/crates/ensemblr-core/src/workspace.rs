@@ -133,11 +133,17 @@ pub enum Tracker {
     Github {
         /// Its number.
         number: u64,
+        /// Its node id; absent on a source written before ids (ADR 0271).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
     },
     /// A GitLab issue of the Project's repository.
     Gitlab {
         /// Its project-scoped number (`iid`).
         iid: u64,
+        /// Its global id; absent on a source written before ids (ADR 0271).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
     },
     /// A Linear issue (phase 14). It names the organization, never a
     /// Machine's account: each Machine finds its own (ADR 0113). Boxed, so
@@ -278,4 +284,20 @@ pub struct MovedTo {
     pub machine: String,
     /// The Move.
     pub mv: MoveId,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Source;
+
+    #[test]
+    fn a_source_written_before_ids_reads_and_writes_the_same_bytes() {
+        for written in [
+            r#"{"kind":"issue","title":"t","url":"u","tracker":{"kind":"github","number":3}}"#,
+            r#"{"kind":"issue","title":"t","url":"u","tracker":{"kind":"gitlab","iid":3}}"#,
+        ] {
+            let read: Source = serde_json::from_str(written).unwrap();
+            assert_eq!(serde_json::to_string(&read).unwrap(), written);
+        }
+    }
 }

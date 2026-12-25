@@ -265,7 +265,7 @@ pub(crate) fn terminal(
 ///
 /// `sessions/open.rs` and `sessions/branch.rs` call it between the
 /// Harness's start and the actor's.
-pub(crate) async fn ready(session: &mut impl Session, harness: HarnessId) {
+pub(crate) async fn ready(session: &mut dyn Session, harness: HarnessId) {
     if !matches!(harness, HarnessId::ClaudeCode | HarnessId::Codex) {
         return;
     }

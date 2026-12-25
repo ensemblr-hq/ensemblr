@@ -2,12 +2,12 @@
 
 use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, Grants, Harness};
+use concierge_core::{AccessLevel, Grants};
 use concierge_protocol::{
     Failure, FailureKind, PermissionAnswer, QuestionAnswer, QuestionResolution, Resolution,
     TurnOutcome,
 };
-use ensemblr_harness::{PermissionDecision, Reply, Session, SessionError};
+use ensemblr_harness::{PermissionDecision, Reply, SessionError};
 use tokio::time::{Instant, timeout};
 
 mod access;
@@ -99,7 +99,7 @@ impl Actor {
     pub(super) async fn interrupt(&mut self) -> Result<(), Failure> {
         self.drop_held_bridge().await;
         if self.preparing.is_some() {
-            self.stop_hold.arm(false, false);
+            self.stop_hold.arm(false);
             self.cancel_preparing(Failure::new(
                 FailureKind::Internal,
                 "The message wasn't sent: the turn was stopped before it started.",
@@ -116,14 +116,13 @@ impl Actor {
         }
         self.shared.computer_use.interrupted(self.task.id());
         if !self.has_turn() {
-            self.stop_hold.arm(false, false);
+            self.stop_hold.arm(false);
             self.stop_subagents().await;
             return Ok(());
         }
-        let unstarted = !self.turn.started && self.task.harness() == Harness::ClaudeCode;
         match &mut self.session {
             Slot::Running(session) => {
-                self.stop_hold.arm(true, unstarted);
+                self.stop_hold.arm(true);
                 self.turn.interrupting = true;
                 match timeout(WIND_DOWN, session.interrupt()).await {
                     Ok(Ok(())) => {

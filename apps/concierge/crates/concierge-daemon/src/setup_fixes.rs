@@ -26,9 +26,9 @@ use ensemblr_harness::{
 };
 use tokio::sync::Mutex;
 
-use crate::admission::Admitted;
 use crate::config::InstallSetting;
 use crate::registry::{Registry, Shared, explain};
+use ensemblr_update::daemon::Admitted;
 
 /// How often a running Install is looked at, so the daemon looks for the
 /// program as soon as it ends even when no client asks.

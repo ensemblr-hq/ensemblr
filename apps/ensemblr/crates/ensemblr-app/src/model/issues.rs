@@ -227,11 +227,6 @@ pub(crate) struct IssuesModel {
     /// One more each time the list scrolls to the open issue: a jump from
     /// elsewhere, such as the title band's linked issue.
     pub(crate) reveal: u64,
-    /// The list request the latest jump waits for: until it answers, the
-    /// issue may sit pinned in an older list.
-    pub(crate) reveal_list: u64,
-    /// The latest list request that answered.
-    pub(crate) listed: u64,
     /// The merged rows, sorted newest first.
     pub(crate) issues: Vec<TrackerIssue>,
     /// Accounts the last read that asked Linear left out for a problem that
@@ -253,8 +248,8 @@ pub(crate) struct IssuesModel {
     /// Every team seen in a list answer or an account's metadata. The rows
     /// alone can't say: a team's pick is answered with that team's rows.
     pub(crate) known_teams: BTreeMap<ContainerId, KnownTeam>,
-    /// The list is being read again, which the Refresh button turns for.
-    pub(crate) refreshing: bool,
+    /// Which read of the list decides.
+    pub(crate) reads: reads::ListReads,
     /// One more each time the Find shortcut asks for the search box.
     pub(crate) find: u64,
     /// What the search box holds, trimmed.
@@ -265,17 +260,8 @@ pub(crate) struct IssuesModel {
     pub(crate) searching: bool,
     /// Latest search request; older answers are ignored.
     pub(crate) search_request: u64,
-    /// A list or detail request is running.
+    /// A detail request is running.
     pub(crate) loading: bool,
-    /// Latest list request; older answers are ignored.
-    pub(crate) list_request: u64,
-    /// Latest quiet list read; an older quiet answer is ignored.
-    pub(crate) quiet_request: u64,
-    /// The latest quiet list read asks Linear, and has not answered yet.
-    pub(crate) quiet_remote: bool,
-    /// A cache-only read was asked for while a read that asks Linear was on
-    /// its way; it runs once that answer lands.
-    pub(crate) cache_pending: bool,
     /// Latest quiet read of the open issue; an older quiet answer is ignored.
     pub(crate) quiet_detail_request: u64,
     /// Latest detail request; older answers and images are ignored.
@@ -482,8 +468,8 @@ impl IssuesModel {
             .is_some_and(|info| !matches!(info.keyring, KeyringState::Unavailable { .. }))
     }
 
-    /// Takes a list answer a request waited for, in the order the surface
-    /// promises, and ends the spinners that waited for it.
+    /// Takes a list answer the user waited for, in the order the surface
+    /// promises, and clears the failure.
     ///
     /// # Arguments
     ///
@@ -492,13 +478,11 @@ impl IssuesModel {
     pub(crate) fn set_list(&mut self, issues: Vec<TrackerIssue>, narrowed: Vec<AccountFailure>) {
         let _changed = self.take_list(issues, narrowed);
         self.kept.clear();
-        self.loading = false;
-        self.refreshing = false;
         self.failure = None;
     }
 
     /// Takes a list answer in the order the surface promises and touches
-    /// nothing else: no spinner ends, no failure clears. A quiet read's way.
+    /// nothing else: no failure clears. A quiet read's way.
     ///
     /// # Arguments
     ///
@@ -624,6 +608,7 @@ pub(crate) struct Saving {
 }
 
 pub(crate) mod pictures;
+pub(crate) mod reads;
 mod view;
 
 #[cfg(test)]

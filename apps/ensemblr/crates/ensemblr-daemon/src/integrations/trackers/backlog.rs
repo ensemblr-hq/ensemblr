@@ -6,11 +6,12 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use ensemblr_core::forge::ForgeIssue;
 use ensemblr_core::integrations::{IssueState, TeamRef, TrackerIssue, TrackerKey, takers};
 use ensemblr_core::{Lifecycle, ProjectId, Source, Tracker};
 use ensemblr_protocol::{IntegrationsNotice, SourceFreshness, TrackerSource};
 
-use super::github::{known_repo, repo_from_issue_url};
+use super::github::{GhIssue, known_repo};
 use super::store::{self, GithubRow, SourceRow};
 use crate::integrations::{feed, tracker::TrackerRegistry};
 use crate::settings;
@@ -132,7 +133,7 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
     let mut issues = HashMap::new();
     let github = rows
         .into_iter()
-        .filter(|row| known.contains(&row.project))
+        .filter(|row| known.contains(&row.project) && !started.holds(&row.issue))
         .map(github_issue);
     let linear = TrackerRegistry::backlog(shared)
         .into_iter()
@@ -150,7 +151,7 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
             (!issue.takers.is_empty()).then_some(issue)
         });
     for issue in github.chain(linear) {
-        if dismissed.contains(&store::dismissal(&issue.key)) || started.contains(&issue.key) {
+        if dismissed.contains(&store::dismissal(&issue.key)) || started.keys.contains(&issue.key) {
             continue;
         }
         merge(&mut issues, issue);
@@ -259,52 +260,59 @@ pub(crate) fn taken_by(projects: &[Taker], team: &TeamRef) -> Vec<ProjectId> {
     )
 }
 
-/// Returns the issue keys a live Workspace in `shared` was created from.
-///
-/// A GitLab key takes its host from the Project's repository, as the cache
-/// does: an issue's page may name a port that an ssh `origin` doesn't.
-fn started(shared: &Shared) -> HashSet<TrackerKey> {
-    let sources: Vec<(ProjectId, String, Tracker)> = shared
-        .state
-        .records()
+/// The Tracker issues a live Workspace was created from: Linear's and Kaneo's
+/// by key, the forges' by number.
+#[derive(Default)]
+struct Started {
+    keys: HashSet<TrackerKey>,
+    forge: HashMap<u64, Vec<ForgeIssue>>,
+}
+
+impl Started {
+    /// Whether a live Workspace came from the forge issue `row`.
+    fn holds(&self, row: &GhIssue) -> bool {
+        self.forge.get(&row.number).is_some_and(|taken| {
+            ForgeIssue::new(&row.url, row.id.clone())
+                .is_some_and(|issue| taken.iter().any(|held| held.is(&issue)))
+        })
+    }
+}
+
+/// Returns the issues a live Workspace in `shared` was created from.
+fn started(shared: &Shared) -> Started {
+    let mut started = Started::default();
+    let records = shared.state.records();
+    let sources = records
         .workspaces
         .values()
         .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
         .filter_map(|entry| match &entry.workspace.source {
-            Source::Issue { url, tracker, .. } => {
-                Some((entry.workspace.project, url.clone(), tracker.clone()))
-            }
+            Source::Issue { url, tracker, .. } => Some((url, tracker)),
             _ => None,
-        })
-        .collect();
-    sources
-        .into_iter()
-        .filter_map(|(project, url, tracker)| match tracker {
-            Tracker::Github { number } => Some(TrackerKey::Github {
-                repo: repo_from_issue_url(&url).or_else(|| known_repo(shared, project))?,
-                number,
-            }),
-            Tracker::Linear(issue) => Some(TrackerKey::Linear {
-                organization: issue.organization,
-                issue: issue.issue,
-            }),
-            Tracker::Gitlab { iid } => {
-                let page = ensemblr_core::forge::parse_issue_url(&url)?;
-                let host = known_repo(shared, project)
-                    .and_then(|repo| Some(repo.split_once('/')?.0.to_owned()))
-                    .unwrap_or(page.host);
-                Some(TrackerKey::Gitlab {
-                    repo: format!("{host}/{}", page.path),
-                    iid,
-                })
+        });
+    for (url, tracker) in sources {
+        match tracker {
+            Tracker::Github { id, .. } | Tracker::Gitlab { id, .. } => {
+                if let Some(issue) = ForgeIssue::new(url, id.clone()) {
+                    started.forge.entry(issue.number()).or_default().push(issue);
+                }
             }
-            Tracker::Kaneo(issue) => Some(TrackerKey::Kaneo {
-                organization: issue.organization,
-                key: issue.key,
-            }),
-            Tracker::Other => None,
-        })
-        .collect()
+            Tracker::Linear(issue) => {
+                started.keys.insert(TrackerKey::Linear {
+                    organization: issue.organization.clone(),
+                    issue: issue.issue.clone(),
+                });
+            }
+            Tracker::Kaneo(issue) => {
+                started.keys.insert(TrackerKey::Kaneo {
+                    organization: issue.organization.clone(),
+                    key: issue.key.clone(),
+                });
+            }
+            Tracker::Other => {}
+        }
+    }
+    started
 }
 
 /// Where every source stands: each Project's GitHub source that has

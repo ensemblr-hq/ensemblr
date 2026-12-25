@@ -12,7 +12,8 @@ use ensemblr_protocol::{
 
 use crate::client::Client;
 use crate::error::ClientError;
-use crate::subscription::{Live, reopen};
+use crate::subscription::Live;
+use ensemblr_socket::Step;
 
 impl Client {
     /// Starts a terminal in a live Workspace: a Shell, the setup script or
@@ -181,7 +182,7 @@ impl Client {
             client: self.clone(),
             terminal,
             view,
-            live: Some(live),
+            live,
             first,
         })
     }
@@ -240,15 +241,16 @@ pub struct TerminalSubscription {
     client: Client,
     terminal: TerminalId,
     view: View,
-    live: Option<Live>,
+    live: Live,
     first: Box<Frame>,
 }
 
 impl fmt::Debug for TerminalSubscription {
+    /// Writes subscription identity and route presence to `f`, returning its format result.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TerminalSubscription")
             .field("terminal", &self.terminal)
-            .field("connected", &self.live.is_some())
+            .field("connected", &self.live.connected())
             .finish_non_exhaustive()
     }
 }
@@ -286,20 +288,27 @@ impl TerminalSubscription {
     /// A [`ClientError`] that waiting won't fix: the terminal is gone, or
     /// the daemon now speaks another protocol version.
     pub async fn next(&mut self) -> Result<TerminalEvent, ClientError> {
-        if let Some(live) = &mut self.live {
-            while let Some(update) = live.updates.recv().await {
-                if let Update::TerminalFrame { frame } = update {
-                    return Ok(TerminalEvent::Frame(frame));
-                }
-            }
-            self.live = None;
-            return Ok(TerminalEvent::Disconnected);
-        }
+        let client = &self.client;
         let (terminal, view) = (self.terminal, self.view);
-        let (live, frame) =
-            reopen(|| self.client.open_terminal_subscription(terminal, view)).await?;
-        self.live = Some(live);
-        self.first.clone_from(&frame);
-        Ok(TerminalEvent::Resubscribed(frame))
+        loop {
+            let update = match self
+                .live
+                .follow(
+                    &mut self.first,
+                    || client.open_terminal_subscription(terminal, view),
+                    ClientError::is_transient,
+                )
+                .await?
+            {
+                Step::Update(update) => update,
+                Step::Disconnected => return Ok(TerminalEvent::Disconnected),
+                Step::Resubscribed(state) => {
+                    return Ok(TerminalEvent::Resubscribed(state));
+                }
+            };
+            if let Update::TerminalFrame { frame } = update {
+                return Ok(TerminalEvent::Frame(frame));
+            }
+        }
     }
 }

@@ -261,7 +261,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-sandbox/        OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
   ensemblr-dictation/      dictation: PipeWire or Core Audio capture, the model's download, whisper.cpp (ADR 0027, 0142)
   ensemblr-ui/             the look both apps share: theme and fonts, icons, window frame and blur, Claude's Markdown, small parts (ADR 0102, 0104)
-  ensemblr-update/         what each daemon runs to update its app: the feed (Ensemblr 0.2's shape, written by the `ensemblr-feed` bin), the release pick, minisign and designated-requirement checks, the swap and its rollback (ADR 0220)
+  ensemblr-update/         what each daemon runs to update its app: the feed (Ensemblr 0.2's shape, written by the `ensemblr-feed` bin), the release pick, minisign and designated-requirement checks, the swap and its rollback, and the gate new work enters by (ADR 0220, 0269)
   ensemblr-update-client/  both desktop apps' local update subscriptions, restart approval, and Quit deferral (ADR 0220)
   ensemblr-lang/           the languages both UIs speak: the one on screen, the system's, each crate's Fluent catalogue and its test (ADR 0212)
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
@@ -326,6 +326,7 @@ These come from Concierge's ADRs and are easy to break by accident.
 Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 `README.md`.
 
+- Work an update or an idle restart must not cut off enters through `ensemblr_update::daemon::Updates::admit`, which returns a guard to hold until the daemon's own count shows the work (ADR 0269).
 - Behaviour belongs in the daemon. The UIs only present what it tells them.
   If both UIs would need the same logic, it goes in Rust (ADR 0002, 0003).
 - The app reaches the daemon only through `concierge-client`. Only

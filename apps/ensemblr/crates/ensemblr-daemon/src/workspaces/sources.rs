@@ -2,14 +2,18 @@
 //! it: a Project's branches, read from its checkout without fetching, so
 //! the list is instant and works offline, and its open pull requests, from
 //! `gh pr list`; and the issues and pull requests of every state the
-//! composer's `#` lists, from `gh issue list` and `gh pr list`.
+//! composer's `#` lists, from `gh issue list` and `gh pr list`. It also reads
+//! the one issue or pull request a new Workspace starts from. A Project on
+//! GitLab answers each from GitLab's API instead.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashSet};
 use std::future::Future;
+use std::path::Path;
 
-use ensemblr_core::{ProjectId, layers};
-use ensemblr_protocol::{BranchInfo, Failure, Response};
+use ensemblr_core::forge::{Forge, ForgeRepo};
+use ensemblr_core::{ProjectId, Tracker, layers};
+use ensemblr_protocol::{BranchInfo, Failure, GhCommand, GlabCommand, Response};
 
 use super::{base, create};
 use crate::git::cli::{self, BranchTip};
@@ -40,9 +44,7 @@ pub(crate) async fn pull_requests(
     every_state: bool,
     search: &str,
 ) -> Result<Response, Failure> {
-    if let Some(repo) = crate::forge::resolve(shared, project)
-        && repo.forge == ensemblr_core::forge::Forge::Gitlab
-    {
+    if let Some(repo) = gitlab_of(shared, project) {
         return gitlab_list(shared, &repo, every_state, search, true).await;
     }
     let (root, _, repository) = create::project_place(shared, project)?;
@@ -73,9 +75,7 @@ pub(crate) async fn issues(
     project: ProjectId,
     search: &str,
 ) -> Result<Response, Failure> {
-    if let Some(repo) = crate::forge::resolve(shared, project)
-        && repo.forge == ensemblr_core::forge::Forge::Gitlab
-    {
+    if let Some(repo) = gitlab_of(shared, project) {
         return gitlab_list(shared, &repo, true, search, false).await;
     }
     let (root, _, repository) = create::project_place(shared, project)?;
@@ -96,6 +96,162 @@ pub(crate) async fn issues(
     Ok(Response::Issues {
         issues: newest_first(listed, |issue| (&issue.url, &issue.updated_at)),
     })
+}
+
+/// The GitLab repository `project`'s own forge is; `None` leaves the read to
+/// `gh` in its checkout, which also reaches GitHub Enterprise.
+fn gitlab_of(shared: &Shared, project: ProjectId) -> Option<ForgeRepo> {
+    crate::forge::resolve(shared, project).filter(|own| own.forge == Forge::Gitlab)
+}
+
+/// What a Workspace keeps of an issue.
+pub(super) struct SourceIssue {
+    pub title: String,
+    pub url: String,
+    pub tracker: Tracker,
+}
+
+/// Reads issue `number` for a new Workspace from the repository `named`, else
+/// from `project`'s own, checked out at `root` with `gh`'s `repository`.
+///
+/// # Remarks
+///
+/// A `named` repository is a Backlog's row, which another Machine may have
+/// listed. It is read where its name says, and the issue's own state and
+/// assignees say whether a Workspace may still be made from it, never a list,
+/// which holds the newest hundred and may be minutes old (ADR 0263).
+///
+/// # Errors
+///
+/// `InvalidRequest` for a name no forge writes, `IssueNotOpen` for a `named`
+/// issue that is closed or assigned, `IssueNotFound`, or the forge CLI's
+/// failure.
+pub(super) async fn issue(
+    shared: &Shared,
+    (root, repository): (&Path, Option<&str>),
+    project: ProjectId,
+    named: Option<&str>,
+    number: u64,
+) -> Result<SourceIssue, Failure> {
+    let gitlab = match named {
+        Some(asked) => named_gitlab(asked)?,
+        None => gitlab_of(shared, project),
+    };
+    if let Some(forge) = gitlab {
+        let row = gitlab_row(shared, &forge, "issues", number)
+            .await?
+            .ok_or(Failure::IssueNotFound { number })?;
+        if named.is_some() {
+            let state = Some(row.state.as_str()).filter(|state| !state.is_empty());
+            let unread = Failure::GlabFailed {
+                command: GlabCommand::Api,
+                status: None,
+            };
+            require_untaken((state, row.assignees.as_deref()), "opened", number, unread)?;
+        }
+        return Ok(SourceIssue {
+            title: row.title,
+            url: row.web_url,
+            tracker: Tracker::Gitlab {
+                iid: row.iid,
+                id: row.id.map(|id| id.to_string()),
+            },
+        });
+    }
+    let issue = gh::issue_view(&shared.config, root, named.or(repository), number).await?;
+    if named.is_some() {
+        let unread = Failure::GhFailed {
+            command: GhCommand::IssueView,
+            status: Some(0),
+        };
+        require_untaken(
+            (issue.state.as_deref(), issue.assignees.as_deref()),
+            "OPEN",
+            number,
+            unread,
+        )?;
+    }
+    Ok(SourceIssue {
+        title: issue.title,
+        url: issue.url,
+        tracker: Tracker::Github {
+            number: issue.number,
+            id: issue.id,
+        },
+    })
+}
+
+/// Reads pull request or merge request `number` of `project`, checked out at
+/// `root` with `gh`'s `repository`, for a new Workspace.
+///
+/// # Errors
+///
+/// `PullRequestNotFound`, or the forge CLI's failure.
+pub(super) async fn pull_request(
+    shared: &Shared,
+    (root, repository): (&Path, Option<&str>),
+    project: ProjectId,
+    number: u64,
+) -> Result<gh::PullRequest, Failure> {
+    let Some(repo) = gitlab_of(shared, project) else {
+        return gh::pr_view(&shared.config, root, repository, number).await;
+    };
+    let row = gitlab_row(shared, &repo, "merge_requests", number)
+        .await?
+        .ok_or(Failure::PullRequestNotFound { number })?;
+    Ok(gh::PullRequest {
+        number: row.iid,
+        title: row.title,
+        url: row.web_url,
+        head_ref_name: row.source_branch,
+        base_ref_name: row.target_branch,
+        is_cross_repository: row.source_project_id != row.target_project_id
+            || row.source_project_id.is_none(),
+    })
+}
+
+/// The GitLab repository an explicit `source.repo` names, `None` when it names
+/// a GitHub one.
+///
+/// # Remarks
+///
+/// The name itself says the forge, as the Backlog writes its rows: GitHub's is
+/// `owner/name`, GitLab's `host/path/name`.
+///
+/// # Errors
+///
+/// `InvalidRequest` for a name of neither shape.
+fn named_gitlab(asked: &str) -> Result<Option<ForgeRepo>, Failure> {
+    let (first, rest) = asked
+        .split_once('/')
+        .filter(|_| asked.split('/').all(|part| !part.is_empty()))
+        .ok_or_else(|| Failure::InvalidRequest {
+            field: "source.repo".to_owned(),
+        })?;
+    Ok(rest
+        .contains('/')
+        .then(|| ForgeRepo::new(Forge::Gitlab, first, rest)))
+}
+
+/// Refuses an explicit issue unless its forge says it is `open`, its own word
+/// for that, and assigned to nobody. `standing` is the state and the assignees
+/// of the reply.
+///
+/// # Errors
+///
+/// `IssueNotOpen` for another state or an assignee, and `unread` for a reply
+/// that leaves either out, which says nothing of the issue.
+fn require_untaken<T>(
+    standing: (Option<&str>, Option<&[T]>),
+    open: &str,
+    number: u64,
+    unread: Failure,
+) -> Result<(), Failure> {
+    match standing {
+        (Some(state), Some([])) if state == open => Ok(()),
+        (Some(_), Some(_)) => Err(Failure::IssueNotOpen { number }),
+        _ => Err(unread),
+    }
 }
 
 /// What the `open` and `every` lists hold together. One that `gh`
@@ -164,9 +320,9 @@ fn listed(tips: &[BranchTip], remote: &str, cuts_from: Option<&str>) -> Vec<Bran
 
 /// Reads GitLab REST rows from `repo` and `resource`, filtering by optional project-local `iid`
 /// and `search`; returns typed rows or a CLI/API failure.
-pub(super) async fn gitlab_rows(
+async fn gitlab_rows(
     shared: &Shared,
-    repo: &ensemblr_core::forge::ForgeRepo,
+    repo: &ForgeRepo,
     resource: &str,
     iid: Option<u64>,
     every: bool,
@@ -203,13 +359,13 @@ pub(super) async fn gitlab_rows(
         }
         if !answer.ok() {
             return Err(Failure::GlabFailed {
-                command: ensemblr_protocol::GlabCommand::Api,
+                command: GlabCommand::Api,
                 status: Some(i32::from(answer.status)),
             });
         }
         let batch: Vec<GitlabRow> =
             serde_json::from_slice(&answer.body).map_err(|_| Failure::GlabFailed {
-                command: ensemblr_protocol::GlabCommand::Api,
+                command: GlabCommand::Api,
                 status: None,
             })?;
         let last = batch.len() < 100;
@@ -221,40 +377,58 @@ pub(super) async fn gitlab_rows(
     Ok(rows)
 }
 
-/// One REST issue or merge request; `iid` is local to the project, never the global `id`.
+/// One REST issue or merge request; `iid` is local to the project, `id` global to the host.
 #[derive(serde::Deserialize)]
-pub(super) struct GitlabRow {
-    pub iid: u64,
-    pub title: String,
-    pub web_url: String,
+struct GitlabRow {
+    iid: u64,
+    id: Option<u64>,
+    title: String,
+    web_url: String,
     #[serde(default)]
-    pub source_branch: String,
+    source_branch: String,
     #[serde(default)]
-    pub target_branch: String,
-    pub source_project_id: Option<u64>,
-    pub target_project_id: Option<u64>,
+    target_branch: String,
+    source_project_id: Option<u64>,
+    target_project_id: Option<u64>,
     #[serde(default)]
-    pub draft: bool,
+    draft: bool,
     #[serde(default)]
-    pub state: String,
+    state: String,
     #[serde(default)]
-    pub updated_at: String,
-    pub author: Option<GitlabAuthor>,
+    updated_at: String,
+    author: Option<GitlabAuthor>,
     /// Who an issue is assigned to; only whether anyone is matters.
-    pub assignees: Option<Vec<serde::de::IgnoredAny>>,
+    assignees: Option<Vec<serde::de::IgnoredAny>>,
 }
 
 /// The author of a REST merge request.
 #[derive(serde::Deserialize)]
-pub(super) struct GitlabAuthor {
-    pub username: String,
+struct GitlabAuthor {
+    username: String,
+}
+
+/// Reads row `number` of `repo`'s `resource`, `None` when GitLab lists none.
+///
+/// # Errors
+///
+/// The `glab` failure or GitLab's refusal.
+async fn gitlab_row(
+    shared: &Shared,
+    repo: &ForgeRepo,
+    resource: &str,
+    number: u64,
+) -> Result<Option<GitlabRow>, Failure> {
+    Ok(gitlab_rows(shared, repo, resource, Some(number), true, "")
+        .await?
+        .into_iter()
+        .find(|row| row.iid == number))
 }
 
 /// Lists `repo`'s merge requests when `pulls` is true, otherwise issues; applies `every`
 /// and `search` and returns the matching protocol response.
 async fn gitlab_list(
     shared: &Shared,
-    repo: &ensemblr_core::forge::ForgeRepo,
+    repo: &ForgeRepo,
     every: bool,
     search: &str,
     pulls: bool,
@@ -269,7 +443,7 @@ async fn gitlab_list(
         search,
     )
     .await?;
-    let forge = Some(ensemblr_core::forge::Forge::Gitlab);
+    let forge = Some(Forge::Gitlab);
     Ok(if pulls {
         Response::PullRequests {
             pull_requests: rows

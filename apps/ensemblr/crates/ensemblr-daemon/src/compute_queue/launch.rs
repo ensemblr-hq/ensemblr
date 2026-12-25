@@ -181,11 +181,8 @@ pub(super) fn launch(
     at: usize,
     niceness: u8,
 ) -> Option<bool> {
-    let mut started = None;
-    shared.updates.before_turn(|| {
-        started = Some(launch_admitted(shared, inner, at, niceness));
-    });
-    started
+    let _admitted = shared.updates.admit()?;
+    Some(launch_admitted(shared, inner, at, niceness))
 }
 
 /// Starts job `at` of the locked queue `inner` using `shared` and `niceness`.
@@ -359,12 +356,11 @@ fn spawn_unless_cancelled(
     if *stopped {
         return Err(Unstarted::before_start());
     }
-    let mut started = None;
-    shared
+    let _admitted = shared
         .updates
-        .before_turn(|| started = Some(runner::start(&shared.config, run)));
-    started
-        .ok_or_else(|| Unstarted::Cancelled("an update is installing".to_owned()))?
+        .admit()
+        .ok_or_else(|| Unstarted::Cancelled("an update is installing".to_owned()))?;
+    runner::start(&shared.config, run)
         .map_err(|error| Unstarted::Failed(format!("couldn't start: {error}")))
 }
 

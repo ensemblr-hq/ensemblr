@@ -31,11 +31,11 @@ use ensemblr_codex::Codex;
 use ensemblr_pi::Pi;
 use tokio::sync::Mutex;
 
-use crate::admission::Admitted;
 use crate::config::ClaudeSearch;
 use crate::connectors;
 use crate::diagnostics;
 use crate::registry::{Registry, Shared, explain};
+use ensemblr_update::daemon::Admitted;
 
 /// How often a daemon without `claude` asks the login shell where it is.
 /// In between, a check looks only where the installers put it, and asks

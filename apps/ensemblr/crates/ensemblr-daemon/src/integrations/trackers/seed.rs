@@ -214,7 +214,10 @@ mod tests {
         assert_eq!(chip.path, Path::new(page));
 
         let github = link(
-            &Tracker::Github { number: 42 },
+            &Tracker::Github {
+                number: 42,
+                id: None,
+            },
             "https://github.com/o/r/issues/42",
         );
         let github = github.unwrap();

@@ -16,11 +16,11 @@ use gpui::{Context, Entity, Task};
 
 use super::Slot;
 use super::askpass::{self, Broker, Context as AskContext};
+use super::change::saved_of;
 use crate::model::Connection;
 use crate::model::environment::{Reach, SavedEnvironment};
 use crate::model::fleet::{DialOrder, dial_order};
 use crate::state::app::AppState;
-use crate::state::fleet::with_member;
 use crate::strings::environments as words;
 
 /// What the user typed in the Add dialog.
@@ -345,20 +345,6 @@ impl AppState {
             .collect()
     }
 
-    /// Where the list is kept.
-    fn saved_file(&self) -> Option<PathBuf> {
-        self.places.as_ref().map(super::saved::file)
-    }
-
-    pub(in crate::state) fn persist_environments(&self) {
-        let (Some(file), list) = (self.saved_file(), self.saved_environments()) else {
-            return;
-        };
-        if let Err(error) = super::saved::save(&file, &list) {
-            tracing::warn!(%error, "couldn't write the Environments list");
-        }
-    }
-
     /// The dial of `saved`, asking through the app's askpass.
     pub(in crate::state) fn dial_of(&self, saved: &SavedEnvironment) -> Option<Arc<dyn Dial>> {
         let ssh = self.ssh_places()?;
@@ -399,53 +385,15 @@ impl AppState {
         }
     }
 
-    /// Adds or replaces `saved`, inheriting its existing member when needed.
-    /// Saves the list and starts the connection with `cx`.
+    /// Adds or replaces `saved`'s Environment, saves the list and connects,
+    /// notifying through `cx`.
     pub(crate) fn add_environment(&mut self, saved: &SavedEnvironment, cx: &mut Context<'_, Self>) {
         forgive_refusals(saved.id);
-        let at = self
-            .environments
-            .others
-            .iter()
-            .position(|other| other.id == Some(saved.id));
-        let fleet = saved
-            .fleet
-            .as_ref()
-            .or_else(|| self.environments.others.get(at?)?.reach.member());
-        let conn = self.connection_of(&SavedEnvironment {
-            fleet: fleet.cloned(),
-            ..saved.clone()
-        });
-        let slot = if let Some((at, entry)) = at.and_then(|at| {
-            self.environments
-                .others
-                .get_mut(at)
-                .map(|entry| (at, entry))
-        }) {
-            *entry = conn;
-            Slot::Other(at)
-        } else {
-            self.environments.others.push(conn);
-            Slot::Other(self.environments.others.len() - 1)
-        };
-        self.persist_environments();
-        self.follow_slot(slot, cx);
-        cx.notify();
+        self.change_environments(|all| all.put(saved), cx);
     }
 
-    pub(in crate::state) fn connection_of(
-        &self,
-        saved: &SavedEnvironment,
-    ) -> super::EnvironmentConn {
-        let mut conn = super::EnvironmentConn::saved(saved.id, saved.name.clone(), saved.reach());
-        conn.dial = self.dial_of(saved);
-        if conn.dial.is_none() && saved.ssh.is_none() {
-            conn.connection = Connection::Unreachable;
-        }
-        conn
-    }
-
-    /// Replaces the entry at `index` with `saved` and dials it again.
+    /// Points the entry at `index` where `saved` says, saves the list and
+    /// dials it again, notifying through `cx`.
     pub(crate) fn edit_environment(
         &mut self,
         index: usize,
@@ -453,81 +401,16 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         forgive_refusals(saved.id);
-        let conn = self.connection_of(saved);
-        let Some(entry) = self.environments.others.get_mut(index) else {
-            return;
-        };
-        let old = std::mem::replace(entry, conn).id;
-        self.persist_environments();
-        self.follow_slot(Slot::Other(index), cx);
-        if let Some(old) = old.filter(|old| *old != saved.id) {
-            self.forget_orphaned_secrets(old, cx);
-            // A later route demoted as this one's twin keeps `old` now: a
-            // fresh pump identifies it again and it folds.
-            for slot in self.environments.twins_after(index, old) {
-                self.follow_slot(slot, cx);
-            }
-        }
-        cx.notify();
+        self.change_environments(|all| all.replace(index, saved), cx);
     }
 
-    /// Removes the entry at `index` and saves the list, carrying a twin's
-    /// member over to its saved primary if the primary lacks a member.
-    /// Restarts pumps whose slot shifted using `cx`.
+    /// Removes the entry at `index` and saves the list, notifying through
+    /// `cx`. Nothing for an index out of range.
     pub(crate) fn remove_environment(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         if index >= self.environments.others.len() {
             return;
         }
-        let removed = self.environments.others.remove(index);
-        let mut restarted = None;
-        if let Some(id) = removed.duplicate_of
-            && self.environments.own.id != Some(id)
-            && let Some(member) = removed.reach.member()
-            && let Some((at, primary)) = self
-                .environments
-                .others
-                .iter_mut()
-                .enumerate()
-                .find(|(_, conn)| conn.id == Some(id) && conn.duplicate_of.is_none())
-            && primary.reach.member().is_none()
-        {
-            primary.reach = with_member(&primary.reach, member.clone());
-            restarted = (!primary.is_ready()).then_some(at);
-            self.rebuild_entry(at, cx);
-        }
-        if let Some(id) = removed.id {
-            self.forget_orphaned_secrets(id, cx);
-        }
-        self.environments_changed();
-        self.persist_environments();
-        for at in (index..self.environments.others.len()).filter(|at| Some(*at) != restarted) {
-            self.follow_slot(Slot::Other(at), cx);
-        }
-        cx.notify();
-    }
-
-    /// Deletes every ssh secret the keyring holds for `env`, once no saved
-    /// entry is `env`.
-    fn forget_orphaned_secrets(&self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
-        let held = self
-            .environments
-            .others
-            .iter()
-            .any(|other| other.id == Some(env));
-        let Some(ssh) = self.ssh_places().filter(|_| !held) else {
-            return;
-        };
-        let running = ssh.io.run(async move {
-            if let Some(store) = askpass::keyring().await
-                && let Err(error) = store.delete_prefix(&askpass::keys_of(env)).await
-            {
-                tracing::warn!(%error, "couldn't delete a removed Environment's ssh secrets");
-            }
-        });
-        cx.spawn(async move |_, _| {
-            let _done = running.await;
-        })
-        .detach();
+        self.change_environments(|all| all.remove(index), cx);
     }
 
     /// Dials `slot` again now.
@@ -782,27 +665,6 @@ impl AppState {
             .all()
             .any(|(_, conn)| conn.connection != Connection::Ready)
     }
-}
-
-/// The entry `conn` is in `environments.json`; the own Environment has none.
-pub(in crate::state) fn saved_of(conn: &super::EnvironmentConn) -> Option<SavedEnvironment> {
-    let (ssh, command, fleet) = match &conn.reach {
-        Reach::Own => return None,
-        Reach::Ssh(ssh, command) => (Some(ssh.clone()), command.clone(), None),
-        Reach::Fleet { member, ssh } => (
-            ssh.as_ref().map(|(target, _)| target.clone()),
-            ssh.as_ref().and_then(|(_, command)| command.clone()),
-            Some((**member).clone()),
-        ),
-        Reach::Removed => (None, None, None),
-    };
-    Some(SavedEnvironment {
-        id: conn.id?,
-        name: conn.name.clone().unwrap_or_default(),
-        ssh,
-        command,
-        fleet,
-    })
 }
 
 /// `ssh`'s control sockets: `<run>/ssh`, beside the daemon's socket, or a

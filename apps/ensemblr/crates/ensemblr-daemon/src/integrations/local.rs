@@ -221,6 +221,12 @@ pub(crate) const LOCAL_FORGE: &str = r"
 ALTER TABLE github_issues ADD COLUMN forge TEXT NOT NULL DEFAULT 'github';
 ";
 
+/// Each cached forge issue keeps its forge's own id, which a repository's
+/// rename keeps (ADR 0271). A row cached before has none until its next read.
+pub(crate) const LOCAL_FORGE_ID: &str = r"
+ALTER TABLE github_issues ADD COLUMN forge_id TEXT;
+";
+
 /// The store's `LOCAL_V14`: `infisical_approved`, each Infisical project a
 /// Project's Workspaces may link from their worktrees, by `project_id` and
 /// normalized `site_url`, because the user set it through Ensemblr

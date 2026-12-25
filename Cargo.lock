@@ -2636,6 +2636,7 @@ dependencies = [
 name = "ensemblr-claude"
 version = "0.3.4"
 dependencies = [
+ "async-trait",
  "ensemblr-base",
  "ensemblr-harness",
  "serde",
@@ -2692,6 +2693,7 @@ dependencies = [
 name = "ensemblr-codex"
 version = "0.3.4"
 dependencies = [
+ "async-trait",
  "chrono",
  "ensemblr-base",
  "ensemblr-harness",
@@ -2869,6 +2871,7 @@ dependencies = [
 name = "ensemblr-fake-harness"
 version = "0.3.4"
 dependencies = [
+ "async-trait",
  "ensemblr-base",
  "ensemblr-harness",
  "rustix",
@@ -2894,6 +2897,7 @@ dependencies = [
 name = "ensemblr-harness"
 version = "0.3.4"
 dependencies = [
+ "async-trait",
  "ensemblr-base",
  "rustix",
  "serde",
@@ -3017,6 +3021,7 @@ dependencies = [
 name = "ensemblr-pi"
 version = "0.3.4"
 dependencies = [
+ "async-trait",
  "ensemblr-base",
  "ensemblr-harness",
  "serde_json",

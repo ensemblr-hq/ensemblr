@@ -197,7 +197,7 @@ impl QuestionRequest {
     /// AFK). Claude Code reads it as the denial's message; Pi's driver
     /// hands it to its extension as `{"refused": message}`, which returns
     /// it as the tool's text; Codex's answer carries no text
-    /// ([`Backend::REFUSAL_REACHES_MODEL`](crate::Backend::REFUSAL_REACHES_MODEL)).
+    /// ([`Session::refusal_reaches_model`](crate::Session::refusal_reaches_model)).
     #[must_use]
     pub fn refuse(&self, message: &str) -> PermissionDecision {
         PermissionDecision::deny(message)

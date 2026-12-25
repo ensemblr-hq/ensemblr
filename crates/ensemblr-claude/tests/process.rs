@@ -135,7 +135,7 @@ async fn a_session_starts_with_the_handshake_and_the_full_command_line() {
     let fake = Fake::new(HANDSHAKE);
     let start = SessionStart::new_session();
 
-    let session = fake.backend().start(&fake.settings(), start).await.unwrap();
+    let mut session = fake.backend().start(&fake.settings(), start).await.unwrap();
     assert_eq!(session.session_id(), start.session_id());
     let exit = session.stop().await.unwrap();
 
@@ -191,7 +191,7 @@ async fn a_started_claude_is_on_the_ledger_until_it_is_reaped() {
     let fake = Fake::new(HANDSHAKE);
     let ledger = Arc::new(Notebook::default());
 
-    let session = fake
+    let mut session = fake
         .backend()
         .with_ledger(ledger.clone())
         .start(&fake.settings(), SessionStart::new_session())
@@ -264,7 +264,7 @@ async fn a_wrapper_starts_claude_with_its_own_arguments_and_variables() {
     };
     let start = SessionStart::new_session();
 
-    let session = fake.backend().start(&settings, start).await.unwrap();
+    let mut session = fake.backend().start(&settings, start).await.unwrap();
     session.stop().await.unwrap();
 
     let wrapped = fs::read_to_string(&marker).unwrap();
@@ -281,7 +281,7 @@ async fn a_session_resumes_by_id() {
     let fake = Fake::new(HANDSHAKE);
     let start = SessionStart::Resume(SessionStart::new_session().session_id());
 
-    let session = fake.backend().start(&fake.settings(), start).await.unwrap();
+    let mut session = fake.backend().start(&fake.settings(), start).await.unwrap();
     session.stop().await.unwrap();
 
     let arguments = fake.arguments();
@@ -613,7 +613,7 @@ fn default_levels(session: &CliSession) -> Vec<(String, Option<ThinkingLevel>)> 
 #[tokio::test]
 async fn a_session_left_at_claude_codes_effort_learns_which_effort_that_is() {
     let fake = Fake::with_environment(HANDSHAKE_WITH_MODELS, &[("FAKE_CLAUDE_SETTINGS", SETTINGS)]);
-    let session = fake.start().await;
+    let mut session = fake.start().await;
     let levels = default_levels(&session);
     session.stop().await.unwrap();
 
@@ -634,7 +634,7 @@ async fn a_session_started_at_an_effort_of_its_own_doesnt_ask_for_claude_codes()
         effort: Some(ThinkingLevel::Low),
         ..fake.settings()
     };
-    let session = fake
+    let mut session = fake
         .backend()
         .start(&settings, SessionStart::new_session())
         .await
@@ -652,7 +652,7 @@ async fn a_session_started_at_an_effort_of_its_own_doesnt_ask_for_claude_codes()
 #[tokio::test]
 async fn a_claude_without_get_settings_starts_all_the_same() {
     let fake = Fake::new(HANDSHAKE_WITH_MODELS);
-    let session = fake.start().await;
+    let mut session = fake.start().await;
     let levels = default_levels(&session);
     session.stop().await.unwrap();
 
@@ -993,7 +993,7 @@ async fn once_the_process_is_gone_events_end_and_requests_fail() {
 #[tokio::test]
 async fn a_process_that_ignores_the_end_of_its_input_is_killed() {
     let fake = Fake::new(&format!("{HANDSHAKE}sleep 60\n"));
-    let session = fake.start().await;
+    let mut session = fake.start().await;
 
     let exit = timeout(PATIENCE, session.stop())
         .await
@@ -1006,7 +1006,7 @@ async fn a_process_that_ignores_the_end_of_its_input_is_killed() {
 #[tokio::test]
 async fn terminating_a_busy_process_ends_it_at_once() {
     let fake = Fake::new(&format!("{HANDSHAKE}sleep 60\n"));
-    let session = fake.start().await;
+    let mut session = fake.start().await;
     let started = Instant::now();
 
     let exit = timeout(PATIENCE, session.terminate())
@@ -1079,7 +1079,7 @@ async fn the_sessions_environment_goes_on_top_of_claudes_own() {
         ..fake.settings()
     };
 
-    let session = fake
+    let mut session = fake
         .backend()
         .start(&settings, SessionStart::new_session())
         .await
@@ -1106,7 +1106,7 @@ async fn a_branch_resumes_the_session_it_forks_under_the_new_id() {
     let new = SessionStart::new_session().session_id();
     let at = BranchPoint("5704ac0f-51c0-4575-b5ec-ff3a8c43ee1b".to_owned());
 
-    let session = fake
+    let mut session = fake
         .backend()
         .branch(&fake.settings(), from, at, new)
         .await
@@ -1290,4 +1290,84 @@ async fn stale_background_controls_do_not_reach_claude() {
         .filter_map(|line| line["request"]["subtype"].as_str())
         .collect::<Vec<_>>();
     assert_eq!(controls, ["initialize", "get_task_output", "stop_task"]);
+}
+
+#[tokio::test]
+async fn an_interrupt_before_the_run_starts_is_sent_again_when_it_does() {
+    let fake = Fake::new(&format!(
+        r#"{HANDSHAKE}<
+<
+> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{}}}}}}
+> {{"type":"system","subtype":"init","session_id":"{{{{session_id}}}}"}}
+<
+> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{}}}}}}
+> {{"type":"result","subtype":"success","session_id":"{{{{session_id}}}}"}}
+"#
+    ));
+    let mut session = fake.start().await;
+    session.send_user_message("first").await.unwrap();
+    session.interrupt().await.unwrap();
+    assert!(matches!(
+        timeout(PATIENCE, session.next_event()).await.unwrap(),
+        Some(Event::Init(_))
+    ));
+    assert!(matches!(
+        timeout(PATIENCE, session.next_event()).await.unwrap(),
+        Some(Event::Result(_))
+    ));
+    session.stop().await.unwrap();
+    assert_eq!(
+        fake.stdin()
+            .iter()
+            .filter(|line| line["request"]["subtype"] == "interrupt")
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn an_interrupt_isnt_repeated_after_a_new_message_or_in_the_next_run() {
+    for next_message in [false, true] {
+        let fake = Fake::new(&format!(
+            r#"{HANDSHAKE}<
+<
+> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{}}}}}}
+{}
+> {{"type":"system","subtype":"init","session_id":"{{{{session_id}}}}"}}
+> {{"type":"result","subtype":"success","session_id":"{{{{session_id}}}}"}}
+"#,
+            if next_message {
+                "<"
+            } else {
+                "> {\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"{{session_id}}\"}"
+            }
+        ));
+        let mut session = fake.start().await;
+        session.send_user_message("first").await.unwrap();
+        session.interrupt().await.unwrap();
+        if next_message {
+            session.send_user_message("second").await.unwrap();
+        } else {
+            assert!(matches!(
+                timeout(PATIENCE, session.next_event()).await.unwrap(),
+                Some(Event::Result(_))
+            ));
+        }
+        assert!(matches!(
+            timeout(PATIENCE, session.next_event()).await.unwrap(),
+            Some(Event::Init(_))
+        ));
+        assert!(matches!(
+            timeout(PATIENCE, session.next_event()).await.unwrap(),
+            Some(Event::Result(_))
+        ));
+        session.stop().await.unwrap();
+        assert_eq!(
+            fake.stdin()
+                .iter()
+                .filter(|line| line["request"]["subtype"] == "interrupt")
+                .count(),
+            1
+        );
+    }
 }

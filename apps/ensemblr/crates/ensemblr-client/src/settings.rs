@@ -6,7 +6,6 @@
 //! The wire's phase 15 types are re-exported here, so callers name them
 //! `ensemblr_client::settings::ConfigSnapshot` and so on.
 
-use std::fmt;
 use std::path::PathBuf;
 
 use ensemblr_core::config::patch::ConfigChange;
@@ -20,7 +19,8 @@ use ensemblr_protocol::{Notice, ProjectInfo, Request, Response, Update};
 
 use crate::client::Client;
 use crate::error::ClientError;
-use crate::subscription::{Live, reopen};
+use crate::review::Feed;
+pub use crate::review::FeedEvent as Followed;
 
 /// The root after a change, with what went differently.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -532,7 +532,8 @@ impl Client {
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn subscribe_config(&self) -> Result<ConfigSubscription, ClientError> {
-        self.follow(
+        Feed::open(
+            self,
             Request::Settings(SettingsRequest::SubscribeConfig),
             |response| match response {
                 Response::Settings(SettingsResponse::ConfigSubscribed { snapshot }) => {
@@ -554,7 +555,8 @@ impl Client {
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn subscribe_setup(&self) -> Result<SetupSubscription, ClientError> {
-        self.follow(
+        Feed::open(
+            self,
             Request::Settings(SettingsRequest::SubscribeSetup),
             |response| match response {
                 Response::Settings(SettingsResponse::SetupSubscribed { report }) => Some(report),
@@ -566,23 +568,6 @@ impl Client {
             },
         )
         .await
-    }
-
-    async fn follow<T>(
-        &self,
-        request: Request,
-        opened: fn(Response) -> Option<T>,
-        take: fn(Update) -> Option<T>,
-    ) -> Result<Following<T>, ClientError> {
-        let (live, current) = self.open_subscription(request.clone(), opened).await?;
-        Ok(Following {
-            client: self.clone(),
-            request,
-            opened,
-            take,
-            live: Some(live),
-            current,
-        })
     }
 
     async fn settings(&self, request: SettingsRequest) -> Result<Response, ClientError> {
@@ -611,72 +596,9 @@ impl Client {
     }
 }
 
-/// What a [`Following`] subscription reports.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Followed<T> {
-    /// What it follows, as it is now.
-    Changed(T),
-    /// The connection dropped; the next call subscribes again.
-    Disconnected,
-    /// The subscription is back after a dropped connection.
-    Resubscribed(T),
-}
-
-/// A phase 15 subscription, which reconnects as the others do. Dropping
-/// it ends the subscription.
-pub struct Following<T> {
-    client: Client,
-    request: Request,
-    opened: fn(Response) -> Option<T>,
-    take: fn(Update) -> Option<T>,
-    live: Option<Live>,
-    current: T,
-}
-
 /// Follows `config.json` and the root.
-pub type ConfigSubscription = Following<Box<ConfigSnapshot>>;
-/// What a [`ConfigSubscription`] reports.
+pub type ConfigSubscription = Feed<Box<ConfigSnapshot>>;
+/// What a config subscription reports.
 pub type ConfigEvent = Followed<Box<ConfigSnapshot>>;
 /// Follows the setup checks.
-pub type SetupSubscription = Following<SetupReport>;
-
-impl<T> fmt::Debug for Following<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Following")
-            .field("request", &self.request)
-            .field("connected", &self.live.is_some())
-            .finish_non_exhaustive()
-    }
-}
-
-impl<T: Clone> Following<T> {
-    /// What it follows, as the subscription last started.
-    #[must_use]
-    pub const fn current(&self) -> &T {
-        &self.current
-    }
-
-    /// The next change, reconnecting as
-    /// [`crate::WorkspacesSubscription::next`] does. Cancel safe.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] that waiting won't fix: the daemon now speaks
-    /// another protocol version.
-    pub async fn next(&mut self) -> Result<Followed<T>, ClientError> {
-        if let Some(live) = &mut self.live {
-            while let Some(update) = live.recv().await {
-                if let Some(value) = (self.take)(update) {
-                    return Ok(Followed::Changed(value));
-                }
-            }
-            self.live = None;
-            return Ok(Followed::Disconnected);
-        }
-        let (client, request, opened) = (&self.client, &self.request, self.opened);
-        let (live, current) = reopen(|| client.open_subscription(request.clone(), opened)).await?;
-        self.live = Some(live);
-        self.current.clone_from(&current);
-        Ok(Followed::Resubscribed(current))
-    }
-}
+pub type SetupSubscription = Feed<SetupReport>;

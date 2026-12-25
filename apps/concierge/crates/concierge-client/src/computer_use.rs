@@ -60,15 +60,16 @@ impl Client {
         self.done(Request::StopComputerUse { task }).await
     }
 
+    /// Opens through this client and returns its route and initial state, or a client error.
     pub(crate) async fn open_computer_use_subscription(
         &self,
     ) -> Result<(Live, ComputerUseState), ClientError> {
-        let connection = self.connection().await?;
-        let (id, response, updates) = connection.subscribe(Request::SubscribeComputerUse).await?;
-        let live = Live::new(connection, id, updates);
-        match response {
-            Response::ComputerUseSubscribed { state } => Ok((live, state)),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.connection()
+            .await?
+            .subscribe(Request::SubscribeComputerUse, |response| match response {
+                Response::ComputerUseSubscribed { state } => Some(state),
+                _ => None,
+            })
+            .await
     }
 }

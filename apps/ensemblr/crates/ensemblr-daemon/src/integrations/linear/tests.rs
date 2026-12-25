@@ -827,7 +827,10 @@ async fn a_linear_workspace_gets_the_directive_by_role_and_its_linked_issue() {
     );
     assert_eq!(linked_issue["issue"]["accountId"], account.to_string());
 
-    set(Tracker::Github { number: 4 });
+    set(Tracker::Github {
+        number: 4,
+        id: None,
+    });
     assert_eq!(
         directive(shared, session, &facts(Role::Root, false), None),
         None

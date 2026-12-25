@@ -34,7 +34,7 @@ use ensemblr_policy::brief::{
 };
 use ensemblr_policy::{Role, Spelling};
 use ensemblr_protocol::{AgentFailure, AgentResponse, Failure, NewSession, Response};
-use ensemblr_update::daemon::PromptAdmission;
+use ensemblr_update::daemon::Admitted;
 
 pub(crate) use self::note::{note, note_locked};
 use super::actor::Command;
@@ -539,13 +539,10 @@ pub(crate) async fn ready(
     shared: &Arc<Shared>,
     session: SessionId,
     message: &Message,
-) -> Result<PromptAdmission, Failure> {
+) -> Result<Admitted, Failure> {
     super::open::checked(message)?;
     super::open::check_agent_message(message)?;
-    let admitted = shared
-        .updates
-        .admit_prompt()
-        .ok_or(Failure::UpdateInProgress)?;
+    let admitted = shared.updates.admit().ok_or(Failure::UpdateInProgress)?;
     super::open::running(shared, session).await?;
     Ok(admitted)
 }

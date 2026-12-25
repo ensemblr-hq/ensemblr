@@ -21,7 +21,6 @@ use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
 use ensemblr_ui::markdown::{self, LinkTarget};
 use gpui::{AnyWindowHandle, App, ClickEvent, Entity, SharedString, Window};
 
-use crate::model::View;
 use crate::model::dock::DockTab;
 use crate::state::app::AppState;
 use crate::state::review::{Preview, ReviewState};
@@ -219,7 +218,6 @@ fn open_linear(app: &Entity<AppState>, url: &str, cx: &mut App) {
     let app = app.clone();
     cx.defer(move |cx| {
         app.update(cx, |app, cx| {
-            app.show(View::Issues, cx);
             app.reveal_issue(Some(account.into()), identifier, cx);
         });
     });

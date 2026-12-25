@@ -1,5 +1,7 @@
 # The daemon restarts only when asked, and waits for running Tasks
 
+Amended by [ADR 0269](0269-the-updater-holds-the-one-gate-for-new-work-and-a-harness-session-is-one-object.md).
+
 A new Concierge binary doesn't replace a running daemon. The daemon holds Tasks, each with a `claude` child, so it can't be swapped without ending them. A Nix profile switch, a package manager upgrade or a new AppImage downloaded next to the old one changes files on disk and leaves the old daemon running until someone restarts it. The UI is the part the user opens, so it is usually the first to run new code. A new UI and an old daemon are the normal state after every update, and ADR 0003 already names keeping the two compatible as the cost of having a daemon.
 
 ## Decision

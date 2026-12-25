@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use ensemblr_harness::{BackgroundOutput, Session, SessionError};
+use ensemblr_harness::{BackgroundOutput, SessionError};
 use ensemblr_protocol::Failure;
 use tokio::task::{Id, JoinError, JoinSet};
 

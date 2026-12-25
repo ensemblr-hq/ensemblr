@@ -1,11 +1,11 @@
 //! State shared by the Task actors and daemon services.
 
 use super::{
-    AccessLevel, Accounts, Admissions, Admitted, Arc, Broker, CatalogProbes, ClaudeSetup,
-    CliBackend, Clock, Failure, FailureKind, FileSync, HashSet, Hub, Layout, Listing, Mutex,
-    Notifier, OUTPUTS_PATIENCE, Offered, OutputInfo, PathBuf, Process, Refusal, Restart,
-    Sandboxing, SetupFixes, Shared, StoreHandle, TaskId, TaskInfo, TaskStatus, Thing, TriggerBoard,
-    Update, fmt, internal, lock, machine_name, options, unknown_task,
+    AccessLevel, Accounts, Admitted, Arc, Broker, CatalogProbes, ClaudeSetup, CliBackend, Clock,
+    Failure, FailureKind, FileSync, HashSet, Hub, Layout, Listing, Mutex, Notifier,
+    OUTPUTS_PATIENCE, Offered, OutputInfo, PathBuf, Process, Restart, Sandboxing, SetupFixes,
+    Shared, StoreHandle, TaskId, TaskInfo, TaskStatus, Thing, TriggerBoard, Update, fmt, internal,
+    lock, machine_name, options, unknown_task,
 };
 
 impl Shared {
@@ -44,7 +44,6 @@ impl Shared {
             list: Mutex::default(),
             statuses: Mutex::default(),
             held_work: Mutex::default(),
-            admissions: Admissions::default(),
             restart: Restart::new(),
             offered,
             codex_offered,
@@ -69,19 +68,17 @@ impl Shared {
     /// Whether the daemon is stopping, so what waits is about to be
     /// withdrawn rather than worth a notification.
     pub(crate) fn is_stopping(&self) -> bool {
-        self.admissions.is_closed()
+        self.updates.worker.is_stopping()
     }
 
     /// Lets a turn or a Run in, until its Task shows as working; refused
     /// once the daemon stops or restarts.
     pub(crate) fn admit(&self) -> Result<Admitted, Failure> {
-        self.try_admit().map_err(Failure::from)
-    }
-
-    /// Admits work or tells the Trigger engine whether an install may reopen admission.
-    pub(crate) fn try_admit(&self) -> Result<Admitted, Refusal> {
-        self.admissions.try_admit(|| {
-            self.updates.worker.snapshot().state != concierge_protocol::UpdateState::Installing
+        self.updates.worker.admit().ok_or_else(|| {
+            Failure::new(
+                FailureKind::Internal,
+                "Concierge is restarting. Send it again in a moment.",
+            )
         })
     }
 

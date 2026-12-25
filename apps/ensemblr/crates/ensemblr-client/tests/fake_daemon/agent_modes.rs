@@ -68,7 +68,7 @@ async fn the_queue_lists_cancels_starts_and_follows() {
         client.cancel_job(job_id).await.unwrap();
         client.start_job_now(job_id).await.unwrap();
         let mut feed = client.subscribe_queue().await.unwrap();
-        let started = feed.start().to_vec();
+        let started = feed.start().clone();
         let next = feed.next().await.unwrap();
         (jobs, started, next, client)
     };
