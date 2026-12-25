@@ -276,7 +276,7 @@ impl Dialog for Connect {
             });
             match answer {
                 Ok(account) => {
-                    let _gone = app.update(cx, |app, cx| app.kaneo_connected(account, cx));
+                    app.update(cx, |app, cx| app.kaneo_connected(account, cx));
                     Ok(true)
                 }
                 Err(ensemblr_client::ClientError::Daemon(

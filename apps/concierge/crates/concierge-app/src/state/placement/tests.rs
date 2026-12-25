@@ -164,7 +164,7 @@ fn a_refused_move_stops_there_and_signs_nothing_out(cx: &mut TestAppContext) {
         cx.spawn(async move |_| {
             received.replace(Some(confirmed.await));
         })
-        .detach()
+        .detach();
     });
     wait_until(cx, |_| outcome.borrow().is_some());
     assert_eq!(

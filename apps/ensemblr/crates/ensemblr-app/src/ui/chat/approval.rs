@@ -255,25 +255,24 @@ impl ApprovalCard {
                     .flex_wrap()
                     .justify_end()
                     .gap_2()
-                    .child(self.button(request, ApprovalAnswer::Deny, answering, cx))
+                    .child(Self::button(request, ApprovalAnswer::Deny, answering, cx))
                     // An Ask first Connector asks every call (ADR 0145): nothing
                     // is kept for the Session.
                     .when(request.reason != AskReason::ConnectorAskFirst, |row| {
-                        row.child(self.button(
+                        row.child(Self::button(
                             request,
                             ApprovalAnswer::AllowForSession,
                             answering,
                             cx,
                         ))
                     })
-                    .child(self.button(request, ApprovalAnswer::Allow, answering, cx)),
+                    .child(Self::button(request, ApprovalAnswer::Allow, answering, cx)),
             );
         card_element.into_any_element()
     }
 
     /// One answer's button: Allow is the primary, the others outlined.
     fn button(
-        &self,
         request: &PendingApproval,
         answer: ApprovalAnswer,
         answering: bool,

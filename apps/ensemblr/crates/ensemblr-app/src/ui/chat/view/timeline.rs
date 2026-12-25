@@ -40,4 +40,3 @@ pub(super) fn shown_timeline(
         questions,
     }
 }
-

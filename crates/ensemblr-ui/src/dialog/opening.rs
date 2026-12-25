@@ -88,10 +88,10 @@ struct Opening<V> {
     shell: FocusHandle,
     cancel: FocusHandle,
     ok: FocusHandle,
-    /// The dialog has Cancel and its button, and no ×.
-    has_button: bool,
+    /// The initial button variant, when the opening has a footer. Its guard
+    /// also protects the backdrop through progress and retries.
+    button: Option<ButtonVariant>,
     search: bool,
-    overlay_closable: bool,
     /// It is an alert over a question, whose buttons are the regular size.
     question: bool,
     /// The button shows that its work is waited for, until the dialog is
@@ -202,11 +202,11 @@ pub(super) fn open<V: Dialog>(
         view: view.clone(),
         shell: cx.focus_handle(),
         search: title.is_none() && button.is_none(),
-        overlay_closable: button.is_none()
-            || view.update(cx, |view, cx| view.variant(cx)) == ButtonVariant::Primary,
         cancel: cx.focus_handle().tab_stop(true),
         ok: cx.focus_handle().tab_stop(true),
-        has_button: button.is_some(),
+        button: button
+            .as_ref()
+            .map(|_| view.update(cx, |view, cx| view.variant(cx))),
         question: matches!(shell, Shell::Question(_)),
         spinning: Cell::new(false),
         reason: RefCell::new(None),
@@ -214,7 +214,8 @@ pub(super) fn open<V: Dialog>(
     let parts = Parts {
         title: Part::new(&opening, Which::Title, cx),
         footer: opening
-            .has_button
+            .button
+            .is_some()
             .then(|| Part::new(&opening, Which::Footer, cx)),
         search: title.is_none(),
     };
@@ -300,7 +301,10 @@ impl<V: Dialog> Opening<V> {
         let body = self.body().child(self.view.clone());
         let (confirmed, canceled) = (Rc::clone(self), Rc::clone(self));
         let dialog = dialog
-            .overlay_closable(self.overlay_closable)
+            .overlay_closable(
+                self.button
+                    .is_none_or(|variant| variant == ButtonVariant::Primary),
+            )
             .width(wide)
             .margin_top(self.life.spot.top(wide, window))
             .entrance(DialogEntrance::Fade)
@@ -419,7 +423,7 @@ impl<V: Dialog> Opening<V> {
     /// or titleless search result; deferred work rechecks the opening identity.
     fn enter(&self, window: &mut Window, cx: &mut App) {
         if is_top(&self.life, window)
-            && (self.has_button || self.search)
+            && (self.button.is_some() || self.search)
             && self.variant(cx) == ButtonVariant::Primary
         {
             submit(window, cx);
@@ -441,7 +445,7 @@ impl<V: Dialog> Opening<V> {
             self.life.state.set(State::Idle);
             self.spinning.set(false);
             match answer {
-                Err(why) if !self.has_button => {
+                Err(why) if self.button.is_none() => {
                     window.push_notification(Notification::error(why), cx);
                 }
                 answer => {
@@ -456,7 +460,7 @@ impl<V: Dialog> Opening<V> {
     fn title(self: &Rc<Self>, cx: &mut App) -> AnyElement {
         let title = self.view.update(cx, |view, cx| view.title(cx));
         let title = title.unwrap_or_default();
-        if self.has_button {
+        if self.button.is_some() {
             return title.into_any_element();
         }
         let closed = Rc::clone(self);
@@ -618,7 +622,7 @@ impl<V: Dialog> Stacked for Opening<V> {
         if covered {
             return;
         }
-        let guarded = self.has_button && self.variant(cx) != ButtonVariant::Primary;
+        let guarded = self.button.is_some() && self.variant(cx) != ButtonVariant::Primary;
         let first = self
             .view
             .read(cx)

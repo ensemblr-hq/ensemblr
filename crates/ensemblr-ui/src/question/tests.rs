@@ -565,5 +565,5 @@ fn a_double_click_on_next_leaves_the_next_question_unanswered(cx: &mut TestAppCo
     click_next(1, cx);
     click_next(2, cx);
     assert_eq!(step(&shown, cx), Some(Step::Question(1)));
-    assert!(shown.outbox.sent().is_empty());
+    assert_eq!(shown.outbox.sent(), []);
 }

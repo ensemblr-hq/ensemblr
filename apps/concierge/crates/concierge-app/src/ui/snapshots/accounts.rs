@@ -178,7 +178,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 });
             });
             cx.update_window(window.into(), |_, window, cx| {
-                ensemblr_ui::dialog::submit(window, cx)
+                ensemblr_ui::dialog::submit(window, cx);
             })
             .unwrap();
         }

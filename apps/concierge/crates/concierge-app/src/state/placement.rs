@@ -45,6 +45,14 @@ enum Last {
     Maybe,
 }
 
+/// The confirmed sign-out's progress and retry state.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SignOutPhase {
+    Ready,
+    Running,
+    Refused,
+}
+
 /// Signing this Machine out of one Account, as the dialog asks it.
 pub(crate) struct SignOutModel {
     app: Entity<AppState>,
@@ -60,15 +68,14 @@ pub(crate) struct SignOutModel {
     target: AccountChoice,
     /// How many have moved, while the moves run.
     moved: Option<usize>,
-    /// Whether the last submission was refused.
-    refused: bool,
+
     /// Whether the Skills couldn't be read, so what leaves can't be counted:
     /// signing out then could delete Skills nobody was offered to move.
     unreadable: bool,
     /// Reads the Skills, until they are in.
     reading: Option<Task<()>>,
-    /// Whether the moves and the sign-out are under way.
-    running: bool,
+    /// Progress of the confirmed moves and sign-out.
+    phase: SignOutPhase,
     /// Waits for the daemon's answer to the sign-out.
     answer: Option<Subscription>,
 }
@@ -126,10 +133,9 @@ impl SignOutModel {
             move_first: false,
             target,
             moved: None,
-            refused: false,
             unreadable: false,
             reading: None,
-            running: false,
+            phase: SignOutPhase::Ready,
             answer: None,
         };
         match reading {
@@ -218,17 +224,17 @@ impl SignOutModel {
 
     /// Whether the last submission was refused, for the retry title.
     pub(crate) const fn was_refused(&self) -> bool {
-        self.refused
+        matches!(self.phase, SignOutPhase::Refused)
     }
 
     /// Whether the moves or the sign-out are on their way.
     pub(crate) const fn is_running(&self) -> bool {
-        self.running
+        matches!(self.phase, SignOutPhase::Running)
     }
 
     /// Sets whether confirmed work moves first, using `cx`, while idle.
     pub(crate) fn set_move_first(&mut self, move_first: bool, cx: &mut Context<'_, Self>) {
-        if !self.running {
+        if self.phase != SignOutPhase::Running {
             self.move_first = move_first;
             cx.notify();
         }
@@ -236,7 +242,7 @@ impl SignOutModel {
 
     /// Chooses the destination `target` using `cx` while no work runs.
     pub(crate) fn set_target(&mut self, target: AccountChoice, cx: &mut Context<'_, Self>) {
-        if !self.running {
+        if self.phase != SignOutPhase::Running {
             self.target = target;
             cx.notify();
         }
@@ -261,11 +267,14 @@ impl SignOutModel {
                 .filter(|failed| failed.action == action)
                 .map(|failed| failed.message.clone());
             this.answer = None;
-            this.running = false;
+            this.phase = if refusal.is_some() {
+                SignOutPhase::Refused
+            } else {
+                SignOutPhase::Ready
+            };
             if let Some(done) = done.take() {
-                let _gone = done.send(refusal.clone().map_or(Ok(true), |why| Err(why.into())));
+                let _gone = done.send(refusal.map_or(Ok(true), |why| Err(why.into())));
             }
-            this.refused = refusal.is_some();
             cx.notify();
         }));
         answered
@@ -277,7 +286,7 @@ impl SignOutModel {
         &mut self,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<bool, SharedString>> {
-        if self.running || self.things.is_none() {
+        if self.phase == SignOutPhase::Running || self.things.is_none() {
             return Task::ready(Err(BUSY.to_string().into()));
         }
         let moves: Vec<AccountThing> = if self.move_first {
@@ -286,9 +295,8 @@ impl SignOutModel {
             Vec::new()
         };
         let (target, account) = (self.target, self.account);
-        self.refused = false;
         self.moved = (!moves.is_empty()).then_some(0);
-        self.running = true;
+        self.phase = SignOutPhase::Running;
         cx.notify();
         let retained = cx.entity();
         cx.spawn(async move |_, cx| {
@@ -300,10 +308,13 @@ impl SignOutModel {
                 });
                 let refusal = moving.await;
                 this.update(cx, |this, cx| {
-                    this.refused = refusal.is_some();
+                    this.phase = if refusal.is_some() {
+                        SignOutPhase::Refused
+                    } else {
+                        SignOutPhase::Running
+                    };
                     if refusal.is_some() {
                         this.moved = None;
-                        this.running = false;
                     } else {
                         this.moved = this.moved.map(|moved| moved + 1);
                     }
@@ -321,8 +332,7 @@ impl SignOutModel {
                 if sent {
                     Some(this.await_sign_out(cx))
                 } else {
-                    this.running = false;
-                    this.refused = true;
+                    this.phase = SignOutPhase::Refused;
                     cx.notify();
                     None
                 }

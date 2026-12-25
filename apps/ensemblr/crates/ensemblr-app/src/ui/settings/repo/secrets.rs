@@ -865,7 +865,7 @@ mod tests {
         let pane = pane.expect("pane");
         for explicit in [false, true] {
             window.update(|window, cx| {
-                super::confirm_share(pane.downgrade(), "TOKEN".into(), window, cx)
+                super::confirm_share(pane.downgrade(), "TOKEN".into(), window, cx);
             });
             window.run_until_parked();
             window.update(|window, cx| window.draw(cx).clear(cx));

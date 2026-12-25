@@ -610,7 +610,7 @@ fn held_enter_cannot_submit_a_dialog_opened_by_the_fresh_press(cx: &mut TestAppC
 fn a_covered_footer_cannot_submit_its_neighbour(cx: &mut TestAppContext) {
     let (_, window) = window(cx);
     let lower = probe(window, "lower", |_| {});
-    window.update(|window, cx| window.focus_prev(cx));
+    window.update(Window::focus_prev);
     settle(window);
     let footer = window.update(|window, cx| window.focused(cx).expect("footer focus"));
     let upper = probe(window, "upper", |_| {});

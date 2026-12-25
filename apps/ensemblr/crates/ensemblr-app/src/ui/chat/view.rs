@@ -25,8 +25,8 @@
 mod recovery;
 mod timeline;
 
-use timeline::{ShownTimeline, shown_timeline};
 pub(crate) use recovery::send as send_recover;
+use timeline::{ShownTimeline, shown_timeline};
 mod run;
 
 use std::collections::VecDeque;
