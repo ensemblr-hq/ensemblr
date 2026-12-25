@@ -99,8 +99,18 @@ async fn resolve_media(
     {
         return Ok(Source::File(real));
     }
-    match media::file(&reach, &path).await {
-        Media::File { path } => Ok(Source::File(path)),
+    readable(media::file(&reach, &path).await).map(Source::File)
+}
+
+/// The file a client may read of what a local path shows as.
+///
+/// # Errors
+///
+/// [`BlobFailure::NotFound`] for a file that isn't there, and
+/// [`BlobFailure::OutsideReach`] for anything else that doesn't show.
+pub(crate) fn readable(media: Media) -> Result<PathBuf, Failure> {
+    match media {
+        Media::File { path } => Ok(path),
         Media::Blocked {
             reason: BlockReason::Failed(MediaProblem::Missing),
             ..

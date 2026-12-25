@@ -34,7 +34,7 @@ use crate::state::automation::AutomationModel;
 use crate::ui::folder_mode::{READ_ONLY_GLYPH, attach_menu_button, mode_button, mode_menu};
 use crate::ui::never_ask::confirm_never_ask;
 use crate::ui::parts::file_name;
-use crate::ui::settings::choices::{Pick, PickRow, wide_pick_button};
+use crate::ui::settings::choices::{PickRow, labelled_pick_button};
 use crate::ui::settings::parts::{dimmable_row, group, row, section};
 use crate::words::{msg, tr, tr_with};
 
@@ -176,13 +176,13 @@ impl AutomationView {
             .map_or(tr("automations-no-project"), |(_, name)| name.as_str())
             .to_owned();
         let model = self.model.clone();
-        wide_pick_button(
+        labelled_pick_button(
             Button::new("automation-project")
                 .dense()
                 .outline()
                 .icon(Lucide::Box)
-                .max_w_full(),
-            shown,
+                .max_w_full()
+                .label(shown),
             Anchor::TopLeft,
             !editable,
             projects,
@@ -270,24 +270,17 @@ impl AutomationView {
     /// which of them it drops.
     fn access_picker(&self, current: AccessLevel, editable: bool) -> impl IntoElement {
         let (offered, model) = (self.model.clone(), self.model.clone());
-        wide_pick_button(
-            Button::new("automation-access").dense().outline(),
-            labels::access_level(current),
+        labelled_pick_button(
+            Button::new("automation-access")
+                .dense()
+                .outline()
+                .label(labels::access_level(current)),
             Anchor::TopLeft,
             !editable,
             LEVELS,
             move |_, level, cx| {
                 let item = access_item(*level, current, &offered.read(cx).draft().grants);
-                PickRow {
-                    pick: Pick {
-                        label: labels::access_level(*level).into(),
-                        detail: item.detail().into(),
-                        checked: item.current,
-                    },
-                    lead: None,
-                    disabled: false,
-                    separate: false,
-                }
+                PickRow::new(labels::access_level(*level), item.detail(), item.current)
             },
             move |level, _, cx| {
                 let level = *level;
@@ -312,21 +305,13 @@ impl AutomationView {
             button
         };
         let model = self.model.clone();
-        wide_pick_button(
-            button,
-            names::approval_mode(current),
+        labelled_pick_button(
+            button.label(names::approval_mode(current)),
             Anchor::TopRight,
             !editable,
             APPROVAL_MODES,
-            move |_, (mode, detail), _| PickRow {
-                pick: Pick {
-                    label: names::approval_mode(*mode).into(),
-                    detail: (*detail).into(),
-                    checked: *mode == current,
-                },
-                lead: None,
-                disabled: false,
-                separate: false,
+            move |_, (mode, detail), _| {
+                PickRow::new(names::approval_mode(*mode), *detail, *mode == current)
             },
             move |(mode, _), window, cx| {
                 let mode = *mode;

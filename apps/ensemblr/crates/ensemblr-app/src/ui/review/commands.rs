@@ -412,7 +412,8 @@ fn current_file(review: &Entity<ReviewState>, cx: &App) -> Option<Target> {
     }
 }
 
-/// Runs a file command on `path`, from the panel's source.
+/// Runs a file command on `path`, a row of Changes or All files: a file of
+/// the worktree they show, from their source.
 pub(crate) fn on_file(
     command: ReviewCommand,
     review: &Entity<ReviewState>,
@@ -428,10 +429,32 @@ pub(crate) fn on_file(
     on_file_from(command, review, target, false, window, cx);
 }
 
+/// Runs a file command on `path` of the root worktree, as Go to File and a
+/// Checks thread name it, whatever worktree Changes and All files show.
+pub(crate) fn on_root_file(
+    command: ReviewCommand,
+    review: &Entity<ReviewState>,
+    path: RepoPath,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let target = Target {
+        path,
+        source: None,
+        worktree: None,
+    };
+    on_file_from(command, review, target, false, window, cx);
+}
+
 /// Runs `command` on `target` in `review`'s Workspace, using `window` for
 /// dialogs. A diff with its own `source` keeps it even if the panel shows
 /// a conflict in another source. Otherwise the panel's source and conflicts
 /// apply. When `focus_diff` is set, the opened diff takes the keyboard.
+///
+/// A Child worktree's files are read-only, and a conflict is read in the
+/// root only. The panel's change list says which files are in conflict or
+/// viewed for the worktree it shows alone: for a file of another, neither is
+/// known, so no conflict view opens and no Viewed mark is toggled.
 fn on_file_from(
     command: ReviewCommand,
     review: &Entity<ReviewState>,
@@ -450,7 +473,6 @@ fn on_file_from(
         source,
         worktree,
     } = target;
-    // A Child worktree's files are read-only (phase 21).
     if worktree.is_some()
         && matches!(
             command,
@@ -464,19 +486,13 @@ fn on_file_from(
     }
     let front = source.is_some();
     let source = source.unwrap_or(state.view().source);
-    let changed = state
-        .shown()
-        .changes
-        .as_ref()
-        .and_then(|list| list.files.iter().find(|file| file.path == path).cloned());
-    let viewed = state
-        .shown()
-        .changes
-        .as_ref()
-        .is_some_and(|list| list.viewed.contains(&path));
+    let list = (state.view().worktree == worktree)
+        .then(|| state.shown().changes.as_ref())
+        .flatten();
+    let changed = list.and_then(|list| list.files.iter().find(|file| file.path == path).cloned());
+    let viewed = list.map(|list| list.viewed.contains(&path));
     match command {
         ReviewCommand::OpenDiff => {
-            // A conflict is read in the root only.
             let conflicted = worktree.is_none()
                 && changed.is_some_and(|file| file.status == ChangeStatus::Conflicted);
             let preview = if !front && conflicted {
@@ -527,9 +543,11 @@ fn on_file_from(
             crate::state::toast::copy(window.window_handle(), path.to_string(), cx);
         }
         ReviewCommand::ToggleViewed => {
-            review.update(cx, |review, cx| {
-                review.set_viewed(path, !viewed, handle, cx);
-            });
+            if let Some(viewed) = viewed {
+                review.update(cx, |review, cx| {
+                    review.set_viewed(path, !viewed, handle, cx);
+                });
+            }
         }
         _ => tracing::debug!(?command, "not a file command"),
     }

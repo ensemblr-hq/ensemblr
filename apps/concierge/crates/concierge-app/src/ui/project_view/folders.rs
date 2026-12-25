@@ -25,7 +25,7 @@ use crate::model::projects::screen::{detaching, project_tasks};
 use crate::ui::folder_mode::attach_menu_button;
 use crate::ui::main_window::confirm::{Question, confirm};
 use crate::ui::parts::muted;
-use crate::ui::settings::choices::{Pick, PickRow, wide_pick_button};
+use crate::ui::settings::choices::{PickRow, labelled_pick_button};
 use crate::ui::settings::parts::{group, row, section};
 use crate::words::tr;
 
@@ -167,23 +167,17 @@ impl ProjectView {
             own: mode,
             project: FolderMode::ReadAndWrite,
         };
-        wide_pick_button(
+        labelled_pick_button(
             Button::new(("project-folder-mode", index))
                 .dense()
-                .outline(),
-            mode.label(),
+                .outline()
+                .label(mode.label()),
             Anchor::TopLeft,
             !connected,
             modes.choices(held_back),
             |_, choice, _| PickRow {
-                pick: Pick {
-                    label: choice.label().into(),
-                    detail: choice.detail.into(),
-                    checked: choice.checked,
-                },
-                lead: None,
                 disabled: !choice.enabled,
-                separate: false,
+                ..PickRow::new(choice.label(), choice.detail, choice.checked)
             },
             move |choice, _, cx| {
                 let (folder, mode) = (folder.clone(), choice.mode);

@@ -474,7 +474,7 @@ mod tests {
         assert!(!waiting.is_finished(), "one upload was still going");
         drop(second);
 
-        tokio::time::timeout(std::time::Duration::from_secs(5), waiting)
+        tokio::time::timeout(crate::PATIENCE, waiting)
             .await
             .expect("the wait to end")
             .unwrap();

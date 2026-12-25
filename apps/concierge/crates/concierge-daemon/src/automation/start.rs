@@ -627,7 +627,7 @@ mod tests {
                 .set_installing_for_test(false);
             worker.set_enabled(!enabled);
         };
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::time::timeout(crate::PATIENCE, async {
             tokio::join!(biased; retry, reopen);
         })
         .await

@@ -341,11 +341,12 @@ fn held_keys_neither_send_nor_decline(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("3");
     cx.simulate_input("mine");
     held("enter", cx);
+    held("shift-enter", cx);
     held(SEND, cx);
     assert_eq!(step(&shown, cx), Some(Step::Question(0)));
     assert!(!on_card(&shown, cx), "repeat keeps the field focused");
     assert_eq!(shown.outbox.sent(), []);
-    cx.simulate_keystrokes("enter");
+    cx.simulate_keystrokes("shift-enter");
     assert_eq!(step(&shown, cx), Some(Step::Question(1)));
     assert!(on_card(&shown, cx), "Enter left the field");
 
@@ -359,6 +360,7 @@ fn held_keys_neither_send_nor_decline(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("n");
     cx.simulate_input("a note");
     held("enter", cx);
+    held("shift-enter", cx);
     held(SEND, cx);
     assert_eq!(step(&shown, cx), Some(Step::Question(1)));
     assert!(!on_card(&shown, cx));
@@ -369,7 +371,7 @@ fn held_keys_neither_send_nor_decline(cx: &mut TestAppContext) {
         "a note"
     );
     assert_eq!(shown.outbox.sent(), []);
-    cx.simulate_keystrokes("enter");
+    cx.simulate_keystrokes("shift-enter");
     assert_eq!(step(&shown, cx), Some(Step::Review));
 }
 

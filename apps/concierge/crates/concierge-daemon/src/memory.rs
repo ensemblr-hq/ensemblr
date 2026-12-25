@@ -550,7 +550,7 @@ mod tests {
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || sender.send(open_plain(&path).is_err()));
 
-        let refused = receiver.recv_timeout(std::time::Duration::from_secs(5));
+        let refused = receiver.recv_timeout(crate::PATIENCE);
         assert_eq!(refused, Ok(true));
     }
 

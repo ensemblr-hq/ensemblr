@@ -75,6 +75,11 @@
 //!   on it when another Machine or the server's operator signs this one
 //!   out.
 
+/// Long enough that only a hang runs into it, however busy the machine: what
+/// this crate's own tests give a wait for something that happens.
+#[cfg(test)]
+pub(crate) const PATIENCE: std::time::Duration = std::time::Duration::from_secs(120);
+
 mod account;
 mod automation;
 mod claude_setup;

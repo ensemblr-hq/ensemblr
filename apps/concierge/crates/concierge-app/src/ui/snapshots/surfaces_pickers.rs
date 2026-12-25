@@ -148,7 +148,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         Scene::DefaultAccount => opened.click(987., 177.),
         Scene::StorageProject => opened.click_probed("storage-project"),
         Scene::SkillAccount => opened.click_probed("skill-account"),
-        Scene::SignOutTarget => opened.click(637., 303.),
+        Scene::SignOutTarget => opened.click_probed("sign-out-target"),
         Scene::MoveTarget => opened.click(566., 153.),
     }
     opened.save(path);

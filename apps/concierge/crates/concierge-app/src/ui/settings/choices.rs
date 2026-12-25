@@ -4,5 +4,5 @@
 //! too (ADR 0116); their tests are there.
 
 pub(crate) use ensemblr_ui::settings_parts::choices::{
-    Choice, Pick, PickRow, RadioFocus, Radios, pick_button, picker, radios, wide_pick_button,
+    Choice, Pick, PickRow, RadioFocus, Radios, labelled_pick_button, pick_button, picker, radios,
 };

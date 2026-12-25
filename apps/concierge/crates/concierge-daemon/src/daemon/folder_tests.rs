@@ -6,7 +6,6 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc as std_mpsc;
-use std::time::Duration;
 
 use concierge_client::{Client, TaskEvent, TaskSubscription};
 use concierge_core::{AccessLevel, ApprovalMode};
@@ -25,6 +24,7 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 use super::Daemon;
+use crate::PATIENCE;
 use crate::config::Config;
 use crate::connection;
 use crate::registry::Registry;
@@ -45,9 +45,6 @@ const ANSWERS_UNTIL_INTERRUPTED: &str = r#"<
 > {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
 > {"type":"result","subtype":"error_during_execution","is_error":true}
 "#;
-
-/// How long a step may take before the test gives up.
-const PATIENCE: Duration = Duration::from_secs(20);
 
 /// A daemon on a temporary directory, with a Project whose one Folder is
 /// writable, and a client of its own.

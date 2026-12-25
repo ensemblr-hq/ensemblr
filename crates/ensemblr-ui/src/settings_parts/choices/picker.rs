@@ -50,20 +50,30 @@ pub struct PickRow {
 }
 
 impl PickRow {
-    /// A row named `label`, checked when `checked`, with no explanation,
-    /// mark or separator.
+    /// A row named `label` with `detail` under it, checked when `checked`,
+    /// with no mark or separator, that can be picked.
     #[must_use]
-    pub fn plain(label: impl Into<SharedString>, checked: bool) -> Self {
+    pub fn new(
+        label: impl Into<SharedString>,
+        detail: impl Into<SharedString>,
+        checked: bool,
+    ) -> Self {
         Self {
             pick: Pick {
                 label: label.into(),
-                detail: SharedString::default(),
+                detail: detail.into(),
                 checked,
             },
             lead: None,
             disabled: false,
             separate: false,
         }
+    }
+
+    /// [`PickRow::new`] of `label` and `checked` with no explanation.
+    #[must_use]
+    pub fn plain(label: impl Into<SharedString>, checked: bool) -> Self {
+        Self::new(label, SharedString::default(), checked)
     }
 }
 
@@ -106,33 +116,13 @@ pub fn pick_button<T: 'static>(
     let button = button
         .accessibility_label(shown)
         .child(div().flex_grow(1.).min_w_0().child(name));
-    listed(button, anchor, blocked, values, describe, choose)
+    labelled_pick_button(button, anchor, blocked, values, describe, choose)
 }
 
-/// [`pick_button`] whose name takes whatever width the button has: for a
-/// form's row, or a button that sets its own limit.
-pub fn wide_pick_button<T: 'static>(
-    button: Button,
-    shown: impl Into<SharedString>,
-    anchor: Anchor,
-    blocked: bool,
-    values: impl AsRef<[T]> + 'static,
-    describe: impl Fn(usize, &T, &App) -> PickRow + 'static,
-    choose: impl Fn(&T, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    listed(
-        button.label(shown),
-        anchor,
-        blocked,
-        values,
-        describe,
-        choose,
-    )
-}
-
-/// The menu of [`pick_button`] and [`wide_pick_button`] on `button`, its face
-/// already set.
-fn listed<T: 'static>(
+/// [`pick_button`] on a `button` that already has its label, which takes
+/// whatever width the button has: for a form's row, or a button that sets
+/// its own limit. The other inputs are [`pick_button`]'s.
+pub fn labelled_pick_button<T: 'static>(
     button: Button,
     anchor: Anchor,
     blocked: bool,
@@ -218,11 +208,14 @@ pub fn grouped_picker(
                 for pick in &group.picks {
                     let (choose, picked) = (Rc::clone(&choose), index);
                     index += 1;
+                    let Pick {
+                        label,
+                        detail,
+                        checked,
+                    } = pick.clone();
                     let row = PickRow {
-                        pick: pick.clone(),
-                        lead: None,
                         disabled: group.held.is_some(),
-                        separate: false,
+                        ..PickRow::new(label, detail, checked)
                     };
                     rows = add_row(rows, row, move |window, cx| choose(picked, window, cx));
                 }

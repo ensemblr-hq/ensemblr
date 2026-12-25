@@ -33,7 +33,6 @@ use std::collections::VecDeque;
 
 use ensemblr_core::HarnessId;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::question::QuestionCard;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -193,7 +192,7 @@ impl ChatTabsView {
 
     /// The Questions' card of the shown tab, while it has a Session.
     #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) fn questions(&self) -> Option<&Entity<QuestionCard>> {
+    pub(crate) fn questions(&self) -> Option<&Entity<ensemblr_ui::question::QuestionCard>> {
         self.shown
             .as_ref()
             .and_then(|shown| shown.timeline.as_ref())
