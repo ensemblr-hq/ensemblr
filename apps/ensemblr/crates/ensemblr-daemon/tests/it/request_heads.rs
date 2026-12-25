@@ -221,6 +221,22 @@ async fn the_users_own_forks_request_asks_nothing() {
 }
 
 #[tokio::test]
+async fn a_github_login_says_nothing_about_an_owner_on_another_host() {
+    let (fixture, head) = kaneo();
+    request_from(&fixture, Some("psoldunov"), &head);
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    let refused = from_request(&daemon, project.id, None).await;
+
+    assert!(
+        matches!(refused, Err(Failure::ForkAsks { .. })),
+        "{refused:?}"
+    );
+    daemon.close();
+}
+
+#[tokio::test]
 async fn a_strangers_request_asks_and_leaves_nothing_behind() {
     let (fixture, head) = kaneo();
     request_from(&fixture, Some("bob"), &head);

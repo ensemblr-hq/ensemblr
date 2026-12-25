@@ -21,7 +21,8 @@ const HEAD_FETCH_LIMIT: Duration = Duration::from_secs(60);
 /// Refuses `pull`, whose head is in `fork`, unless its code may run here: the
 /// repository is the signed-in user's own, or the parent of `project` (checked
 /// out at `root`), or the user `accepted` exactly the head commit. A parent the
-/// forge can't name counts as no parent.
+/// forge can't name counts as no parent, and on a host with no forge no
+/// repository counts as the user's: there is no login to compare.
 ///
 /// # Errors
 ///
@@ -40,7 +41,10 @@ pub(super) async fn admit(
     if accepted == Some(fork.commit) {
         return Ok(head());
     }
-    let login = workspaces::login_for_root(shared, root).await;
+    let login = match crate::forge::resolve(shared, project) {
+        Some(_) => workspaces::login_for_root(shared, root).await,
+        None => None,
+    };
     let own = fork
         .owner
         .as_deref()
