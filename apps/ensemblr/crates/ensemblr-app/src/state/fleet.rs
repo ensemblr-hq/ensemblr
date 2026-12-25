@@ -6,7 +6,7 @@
 
 use std::net::IpAddr;
 
-use ensemblr_client::{Client, FleetMember, FleetView, ListenSetting, fleet};
+use ensemblr_client::{Client, FleetView, ListenSetting, fleet};
 use ensemblr_core::fleet::MachineKey;
 use gpui::Context;
 
@@ -341,7 +341,7 @@ impl AppState {
 mod tests {
     use std::collections::BTreeMap;
 
-    use ensemblr_client::{FleetList, ListenSetting};
+    use ensemblr_client::{FleetList, FleetMember, ListenSetting};
     use ensemblr_core::EnvironmentId;
     use gpui::{AppContext as _, TestAppContext};
 
