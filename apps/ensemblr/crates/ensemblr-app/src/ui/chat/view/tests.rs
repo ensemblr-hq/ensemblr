@@ -539,6 +539,73 @@ fn surface_title(chat: &Entity<ChatTabsView>, cx: &mut VisualTestContext) -> Opt
 }
 
 #[gpui::test]
+fn two_kept_previews_of_one_path_are_told_apart_by_the_childs_name(cx: &mut TestAppContext) {
+    let app = offline(Vec::new(), cx);
+    let child = |n: u128, name: &str| ensemblr_client::WorktreeSummary {
+        id: ensemblr_core::WorktreeId::from_uuid(uuid::Uuid::from_u128(n)),
+        name: ensemblr_core::WorktreeName::new(name).unwrap(),
+        branch: ensemblr_core::BranchName::new(format!("you/alpha--{name}")).unwrap(),
+        state: ensemblr_core::WorktreeState::Live,
+        ahead: None,
+        behind: None,
+        dirty: None,
+        sessions: 0,
+        working: 0,
+        path: None,
+    };
+    let children = [child(1, "parser"), child(2, "lexer")];
+    let mut summary = workspace(1, 1, "Review the diff");
+    summary.children = children.to_vec();
+    app.update(cx, |app, cx| {
+        app.receive(Feed::Event(WorkspacesEvent::WorkspaceChanged(summary)), cx);
+    });
+    let (chat, cx) = window(&app, cx);
+    let review = cx.update(|_, cx| {
+        let layout = cx.new(|_| Layout::in_memory());
+        cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout, cx))
+    });
+    cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
+    for worktree in [None, Some(children[0].id)] {
+        let preview = Preview::Diff {
+            worktree,
+            workspace: workspace_id(1),
+            source: ensemblr_core::review::DiffSource::AllChanges,
+            path: ensemblr_core::RepoPath::parse("src/a.rs").unwrap(),
+        };
+        cx.update(|_, cx| {
+            review.update(cx, |review, cx| {
+                review.open(preview, cx);
+                cx.emit(KeepPreview);
+            });
+        });
+        cx.run_until_parked();
+    }
+    cx.update(|_, cx| {
+        review.update(cx, |review, cx| {
+            review.pick_worktree(workspace_id(1), Some(children[1].id), cx);
+        });
+    });
+    cx.run_until_parked();
+    let strip = cx.update(|_, cx| chat.read(cx).strip().cloned()).unwrap();
+    let drawn = cx.update(|_, cx| {
+        strip
+            .read(cx)
+            .previews()
+            .0
+            .iter()
+            .map(|facts| [&facts.label, &facts.tip, &facts.path].map(ToString::to_string))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        drawn,
+        [
+            ["a.rs", "src/a.rs", "src/a.rs"],
+            ["a.rs \u{b7} parser", "src/a.rs \u{b7} parser", "src/a.rs"],
+        ]
+    );
+}
+
+#[gpui::test]
 fn a_preview_shows_its_code_surface_in_front_of_the_chat_until_a_chat_tab_comes_back(
     cx: &mut TestAppContext,
 ) {
