@@ -21,7 +21,7 @@ use ensemblr_client::{ConflictKind, FileDiff, FileRef, TextAnswer, TextMeta};
 use ensemblr_core::review::anchor::{Placement, Side};
 use ensemblr_core::review::rows::Expanded;
 use ensemblr_core::review::{ContentHash, DiffSource};
-use ensemblr_core::{RepoPath, WorkspaceId};
+use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use gpui::{
     Context, Entity, FocusHandle, ListAlignment, ListOffset, ListState, SharedString, Subscription,
     Task, px,
@@ -169,8 +169,6 @@ pub(crate) struct CodeDoc {
     reread: Option<load::Hashes>,
     /// The review revision a read again failed at: the next one tries again.
     reread_failed: Option<u64>,
-    /// It shows a Child worktree's file: no comments go on it (phase 21).
-    read_only: bool,
     /// A conflict's worktree file with its markers, once read.
     markers: Option<Lines>,
     /// File mode shows those markers in place of the diff.
@@ -227,7 +225,6 @@ impl CodeDoc {
             retried: false,
             reread: None,
             reread_failed: None,
-            read_only: false,
             markers: None,
             showing_markers: false,
             picture: Picture::None,
@@ -280,7 +277,12 @@ impl CodeDoc {
 
     /// Whether a comment on `side` can go on a line here.
     pub(crate) const fn anchors(&self, side: Side) -> bool {
-        !self.read_only && self.preview.anchors(side)
+        self.preview.anchors(side)
+    }
+
+    /// The Child worktree it was opened in; `None` for the root.
+    pub(crate) const fn worktree(&self) -> Option<WorktreeId> {
+        self.preview.worktree()
     }
 
     /// Its Workspace.
@@ -729,6 +731,7 @@ mod tests {
         let app = cx.new(|_| AppState::offline());
         let review = cx.new(|cx| ReviewState::new(app, cx));
         let preview = Preview::File {
+            worktree: None,
             workspace: workspace_id(1),
             file: FileRef::Workspace {
                 path: RepoPath::parse("a.rs").unwrap(),
@@ -800,6 +803,7 @@ mod tests {
     fn a_reveal_for_another_preview_is_left_alone(cx: &mut TestAppContext) {
         let (review, preview) = fixture(cx);
         let other = Preview::File {
+            worktree: None,
             workspace: workspace_id(1),
             file: FileRef::External {
                 path: "/other.rs".into(),

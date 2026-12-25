@@ -49,6 +49,7 @@ pub(super) fn offline(cx: &mut TestAppContext) -> (Entity<AppState>, Entity<Revi
 
 fn diff_preview() -> Preview {
     Preview::Diff {
+        worktree: None,
         workspace: workspace_id(1),
         source: ensemblr_core::review::DiffSource::AllChanges,
         path: ensemblr_core::RepoPath::parse("src/state/review.rs").unwrap(),
@@ -74,6 +75,7 @@ fn places(socket: &std::path::Path) -> ensemblr_core::paths::Places {
 /// A preview of the worktree file at `path`.
 fn file_preview(path: &str) -> Preview {
     Preview::File {
+        worktree: None,
         workspace: workspace_id(1),
         file: ensemblr_client::FileRef::Workspace {
             path: ensemblr_core::RepoPath::parse(path).unwrap(),
@@ -96,6 +98,47 @@ fn file_content(text: Option<&str>) -> Content {
         lines: text.map(|text| crate::model::review::text::Lines::new(text.into())),
         root: None,
     }
+}
+
+#[gpui::test]
+fn a_tab_reads_the_worktree_it_was_opened_in_whatever_the_picker_shows(cx: &mut TestAppContext) {
+    let child = ensemblr_core::WorktreeId::from_uuid(uuid::Uuid::from_u128(7));
+    let (fake, _runtime, review) = connected(cx, review_answer);
+    let preview = |worktree| Preview::File {
+        workspace: workspace_id(1),
+        worktree,
+        file: ensemblr_client::FileRef::Workspace {
+            path: ensemblr_core::RepoPath::parse(".context/attachments/ab/pasted.png").unwrap(),
+        },
+    };
+    let read = |fake: &FakeDaemon| {
+        fake.requests("review")
+            .iter()
+            .filter(|request| request["review"] == "read_text")
+            .map(|request| request["worktree"].clone())
+            .collect::<Vec<_>>()
+    };
+
+    for (picked, opened) in [(Some(child), None), (None, Some(child))] {
+        let before = read(&fake).len();
+        review.update(cx, |review, cx| {
+            review.pick_worktree(workspace_id(1), picked, cx);
+        });
+        let _doc = cx.new(|cx| CodeDoc::new(review.clone(), preview(opened), cx));
+        wait_until(cx, |_| read(&fake).len() > before);
+
+        assert_eq!(read(&fake)[before], serde_json::json!(opened));
+    }
+
+    let mut tabs = crate::model::chat::previews::Previews::default();
+    tabs.open(preview(None));
+    tabs.keep();
+    tabs.open(preview(Some(child)));
+    assert_eq!(
+        tabs.tabs().len(),
+        2,
+        "the root's and the child's stay apart"
+    );
 }
 
 #[test]
@@ -314,6 +357,7 @@ fn a_file_command_over_a_commit_diff_keeps_the_commit_the_user_reads(cx: &mut Te
         commit: CommitId::from_bytes([7; 20]),
     };
     let front = Preview::Diff {
+        worktree: None,
         workspace: workspace_id(1),
         source: commit,
         path: path.clone(),
@@ -345,6 +389,7 @@ fn a_file_command_over_an_outside_file_acts_on_nothing(cx: &mut TestAppContext) 
         );
     });
     let outside = Preview::File {
+        worktree: None,
         workspace: workspace_id(1),
         file: ensemblr_client::FileRef::External {
             path: "/etc/notes.md".into(),
@@ -713,6 +758,7 @@ fn the_selected_row_is_the_shown_workspaces_file_in_the_preview_tab_in_front(
         Some("src/state/review.rs")
     );
     let file = Preview::File {
+        worktree: None,
         workspace: workspace_id(1),
         file: ensemblr_client::FileRef::Workspace {
             path: ensemblr_core::RepoPath::parse("README.md").unwrap(),
@@ -728,6 +774,7 @@ fn the_selected_row_is_the_shown_workspaces_file_in_the_preview_tab_in_front(
     };
     assert_eq!(front_path(Some(elsewhere), cx), None);
     let external = Preview::File {
+        worktree: None,
         workspace: workspace_id(1),
         file: ensemblr_client::FileRef::External {
             path: "/etc/hosts".into(),

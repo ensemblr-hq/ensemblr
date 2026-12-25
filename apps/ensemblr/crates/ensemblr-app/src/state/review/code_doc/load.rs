@@ -35,9 +35,7 @@ impl CodeDoc {
             _ => Vec::new(),
         };
         let blobs = Blobs::get(cx);
-        // A child worktree's diff is read where Changes shows it.
-        let worktree = self.review.read(cx).view().worktree;
-        self.read_only = worktree.is_some();
+        let worktree = preview.worktree();
         // A read again that fails keeps what shows.
         let again = matches!(self.content, Content::Diff { .. } | Content::File { .. });
         let read = self.review.update(cx, |review, cx| {
@@ -69,7 +67,13 @@ impl CodeDoc {
         else {
             return;
         };
-        let shown = self.review.read(cx).shown();
+        let review = self.review.read(cx);
+        // The list shown is of the picked worktree: it says nothing of a tab
+        // opened in another.
+        if review.view().worktree != self.preview.worktree() {
+            return;
+        }
+        let shown = review.shown();
         // A read again that failed (a dropped connection) tries once more
         // when the daemon next says anything, the same texts listed or not.
         if retries(self.reread_failed, shown.revision) {
