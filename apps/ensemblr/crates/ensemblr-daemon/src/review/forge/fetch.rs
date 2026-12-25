@@ -20,8 +20,8 @@ use crate::review::run::Ran;
 
 pub(in crate::review) use github::fetch::failure;
 
-/// Whether finished request `head` belongs to Owned `branch` in checkout `dir`.
-/// Missing commits or an unreadable branch cannot establish that history.
+/// Whether a finished request's `head` is in the history of the Owned `branch`
+/// in checkout `dir`. A missing commit or an unreadable branch is `false`.
 pub(super) async fn in_history(dir: &Path, branch: &BranchName, head: CommitId) -> bool {
     let dir = dir.to_owned();
     let branch = format!("refs/heads/{branch}");
@@ -176,25 +176,4 @@ pub(in crate::review) async fn pr_edit_base(
         Forge::Github => github::fetch::pr_edit_base(config, dir, repo, number, base).await,
         Forge::Gitlab => gitlab::fetch::pr_edit_base(config, dir, repo, number, base).await,
     }
-}
-
-/// Whether finished request `head` belongs to Owned `branch` in checkout `dir`.
-/// Missing commits or an unreadable branch cannot establish that history.
-pub(super) async fn in_history(dir: &Path, branch: &BranchName, head: CommitId) -> bool {
-    let dir = dir.to_owned();
-    let branch = format!("refs/heads/{branch}");
-    tokio::task::spawn_blocking(move || {
-        let Ok(theirs) = gix::ObjectId::from_hex(head.to_string().as_bytes()) else {
-            return false;
-        };
-        let Ok(repo) = read::open(&dir) else {
-            return false;
-        };
-        let Ok(ours) = read::resolve(&repo, &branch) else {
-            return false;
-        };
-        matches!(read::merge_base(&repo, theirs, ours), Ok(Some(base)) if base == theirs)
-    })
-    .await
-    .unwrap_or(false)
 }
