@@ -110,13 +110,13 @@ impl Dialog for NewChat {
         Some(self.input.focus_handle(cx))
     }
 
+    /// A worktree needs a name: an empty one keeps the dialog up.
     fn submit(
         &mut self,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<bool, SharedString>> {
         let name = self.input.read(cx).value().trim().to_owned();
-        // A worktree needs a name: an empty one keeps the dialog up.
         if name.is_empty() {
             return Task::ready(Ok(false));
         }
@@ -233,8 +233,6 @@ impl PickChild {
                 this.chosen = Some(picked.clone());
                 dialog::submit(window, cx);
             }));
-        // The reason is written out, not only a tip, so the keyboard reaches
-        // it too.
         match reason {
             Some(reason) => v_flex()
                 .child(button.disabled(true))

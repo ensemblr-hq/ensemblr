@@ -25,6 +25,8 @@ use crate::strings::review::{checks as checks_words, dialogs as words, surface};
 const REPLY_LINE: f32 = 14. * 1.45;
 
 /// Opens a reply to `comment`.
+///
+/// ⌘↵ sends from the field; Enter alone starts a new line.
 pub(crate) fn reply(
     review: Entity<ReviewState>,
     comment: CommentId,
@@ -46,7 +48,6 @@ pub(crate) fn reply(
         )
         .into();
     let view = cx.new(|cx| {
-        // ⌘↵ sends from the field; Enter alone starts a new line.
         let chord = cx.subscribe_in(&input, window, |_, _, event: &InputEvent, window, cx| {
             if matches!(
                 event,
@@ -85,11 +86,11 @@ struct Reply {
 }
 
 impl Render for Reply {
+    /// The field grows with the reply to two fifths of the window, then scrolls.
+    /// The words stay as sent until the daemon answers: a correction typed
+    /// meanwhile would close with the dialog, unsent.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        // It grows with the reply to two fifths of the window, then scrolls.
         self.cap.fit(&self.input, REPLY_LINE, window, cx);
-        // The words stay as sent until the daemon answers: a correction typed
-        // meanwhile would close with the dialog, unsent.
         let held = dialog_kit::working(cx.entity_id());
         v_flex()
             .children(

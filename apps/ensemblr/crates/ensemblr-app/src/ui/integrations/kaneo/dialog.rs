@@ -192,6 +192,9 @@ enum Outcome {
 impl Render for Connect {
     /// Renders the fields and the way in through the browser in `window` with
     /// `cx`; returns the form element.
+    ///
+    /// Enter on the browser button signs in through the browser too, not with
+    /// the key.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let working = dialog::working(cx.entity_id());
         let field =
@@ -221,16 +224,14 @@ impl Render for Connect {
         v_flex().gap_4().child(address).child(api).child(key).child(
             h_flex().w_full().justify_end().child(
                 Button::new("kaneo-browser-submit")
-                        .outline()
-                        .dense()
-                        .label(words::BROWSER)
-                        .disabled(working)
-                        .on_click(cx.listener(|form, _, window, cx| form.sign_in(window, cx)))
-                        // Enter on it signs in through the browser too, not
-                        // with the key.
-                        .on_action(cx.listener(|form, _: &Confirm, window, cx| {
-                            form.sign_in(window, cx);
-                        })),
+                    .outline()
+                    .dense()
+                    .label(words::BROWSER)
+                    .disabled(working)
+                    .on_click(cx.listener(|form, _, window, cx| form.sign_in(window, cx)))
+                    .on_action(cx.listener(|form, _: &Confirm, window, cx| {
+                        form.sign_in(window, cx);
+                    })),
             ),
         )
     }

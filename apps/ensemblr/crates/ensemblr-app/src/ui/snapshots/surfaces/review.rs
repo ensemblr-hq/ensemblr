@@ -94,7 +94,7 @@ pub(super) fn scenes() -> Vec<Surface> {
                 // strip's ⋮.
                 d.click_below("changes-source", 177.);
             });
-            d.find("discard-dialog");
+            d.find("dialog-ok");
         }),
     ]
 }

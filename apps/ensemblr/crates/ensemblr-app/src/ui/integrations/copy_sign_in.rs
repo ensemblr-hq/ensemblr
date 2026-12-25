@@ -559,6 +559,9 @@ impl Dialog for SignInView {
     }
 
     /// Copies the chosen sign-in to the picked target.
+    ///
+    /// Linear's page opens in the browser on this computer: the request runs on
+    /// the I/O runtime, so the address comes back over a channel.
     fn submit(
         &mut self,
         window: &mut Window,
@@ -583,8 +586,6 @@ impl Dialog for SignInView {
         let (Some(own), Some(from), Some(to), Some(ssh)) = (own, from, to, ssh) else {
             return Task::ready(Ok(false));
         };
-        // Linear's page opens in the browser here: the request runs on the
-        // I/O runtime, so the address comes back over a channel.
         let (url_sender, url) = tokio::sync::oneshot::channel::<String>();
         let name = Self::what_name(&what);
         let linear = what == What::Linear;

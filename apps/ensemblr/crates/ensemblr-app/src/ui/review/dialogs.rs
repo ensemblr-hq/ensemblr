@@ -210,6 +210,8 @@ impl MergeDialog {
     /// push since fails as `head_moved`, and the summary is made again. A
     /// summary that couldn't be made is asked for again instead. Answers that
     /// the dialog is done once it merged.
+    ///
+    /// The new summary is of the same Workspace, whatever shows by then.
     fn merge_shown(
         &mut self,
         window: &mut Window,
@@ -248,7 +250,6 @@ impl MergeDialog {
                 ClientError::Daemon(Failure::Review(ReviewFailure::HeadMoved { .. }))
             ) {
                 cx.update(|cx| toast(handle, Notification::info(failures::of(&error)), cx));
-                // Made again for the same Workspace, whatever shows now.
                 let _gone = this.update(cx, |dialog, cx| {
                     dialog.ticked = false;
                     dialog.ask(cx);

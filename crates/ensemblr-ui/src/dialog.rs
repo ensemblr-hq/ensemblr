@@ -16,7 +16,7 @@
 //!   work that must then stop asks [`working`].
 //! - An answer closes only its own dialog, once nothing is over it. A
 //!   refusal is said above the buttons, or as a notification once the user
-//!   has left.
+//!   has left or where there are no buttons.
 //! - Focus goes to [`Dialog::first`], else to Cancel when the button isn't
 //!   Primary, else to the dialog.
 //! - Its surface is the page's in light and a step above it in dark, where

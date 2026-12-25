@@ -24,6 +24,8 @@ use crate::strings::sidebar as words;
 
 /// Asks for `workspace`'s new name and renames it. Answers its field, for
 /// the tests.
+///
+/// The name is selected once the dialog has given its field the keyboard.
 pub(crate) fn rename(
     app: Entity<AppState>,
     workspace: &WorkspaceSummary,
@@ -40,7 +42,6 @@ pub(crate) fn rename(
         input: input.clone(),
     });
     dialog::open(Size::Small, &view, window, cx);
-    // After the dialog gave the field the keyboard.
     let field = input.clone();
     window.defer(cx, move |window, cx| {
         field.update(cx, |input, cx| input.select_all(window, cx));
@@ -85,13 +86,13 @@ impl Dialog for Rename {
         Some(self.input.focus_handle(cx))
     }
 
+    /// A Workspace needs a name: an empty one keeps the dialog up.
     fn submit(
         &mut self,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<bool, SharedString>> {
         let name = input_value(&self.input, cx);
-        // A Workspace needs a name: an empty one keeps the dialog up.
         if name.is_empty() {
             return Task::ready(Ok(false));
         }

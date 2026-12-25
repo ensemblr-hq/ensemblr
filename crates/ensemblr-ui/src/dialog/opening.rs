@@ -176,6 +176,9 @@ fn drain(window: &mut Window, cx: &mut App) {
 
 /// Opens `view` in `shell`, `size` wide, over any dialog already open in
 /// `window`, with `cx`.
+///
+/// The first focus is given a step later, so that a menu the dialog came from
+/// has first given the focus back to what it interrupted.
 pub(super) fn open<V: Dialog>(
     shell: Shell,
     size: Size,
@@ -203,7 +206,6 @@ pub(super) fn open<V: Dialog>(
     });
     let parts = Parts {
         title: Part::new(&opening, Which::Title, cx),
-        reason: Part::new(&opening, Which::Reason, cx),
         footer: opening
             .has_button
             .then(|| Part::new(&opening, Which::Footer, cx)),
@@ -224,8 +226,6 @@ pub(super) fn open<V: Dialog>(
     if let Some(own) = window.focused(cx) {
         let _set = opening.life.own.set(own);
     }
-    // After this step, so that a menu the dialog came from has given the
-    // focus back to what it interrupted.
     window.defer(cx, move |window, cx| opening.focus_first(window, cx));
 }
 
@@ -274,7 +274,6 @@ pub(crate) fn finish(view: EntityId, window: &mut Window, cx: &mut App) {
 /// The small views around the body, and which shell they are in.
 struct Parts<V> {
     title: Entity<Part<V>>,
-    reason: Entity<Part<V>>,
     footer: Option<Entity<Part<V>>>,
     /// No title and no buttons: the view runs edge to edge under a fixed top.
     search: bool,
@@ -325,7 +324,6 @@ impl<V: Dialog> Opening<V> {
             .title(parts.title.clone())
             .child(room(BODY_TOP))
             .child(body)
-            .child(parts.reason.clone())
             .child(room(BODY_FOOT))
             .child(self.life.spot.body_mark());
         match &parts.footer {
@@ -391,7 +389,8 @@ impl<V: Dialog> Opening<V> {
         self.view.update(cx, |view, cx| view.variant(cx))
     }
 
-    /// Takes in the `answer` of the view's work, in `window` with `cx`.
+    /// Takes in the `answer` of the view's work, in `window` with `cx`. A
+    /// refusal of a dialog with no buttons to say it over is a notification.
     fn settle(&self, answer: Answer, window: &mut Window, cx: &mut App) {
         if answer == Ok(true) {
             self.life.state.set(State::Done);
@@ -399,7 +398,14 @@ impl<V: Dialog> Opening<V> {
         } else {
             self.life.state.set(State::Idle);
             self.spinning.set(false);
-            self.reason.replace(answer.err());
+            match answer {
+                Err(why) if !self.has_button => {
+                    window.push_notification(Notification::error(why), cx);
+                }
+                answer => {
+                    self.reason.replace(answer.err());
+                }
+            }
             cx.notify(self.life.view);
         }
     }
@@ -430,13 +436,13 @@ impl<V: Dialog> Opening<V> {
             .into_any_element()
     }
 
-    /// Why the last press was refused, under the body.
+    /// Why the last press was refused, said over the buttons: under the body,
+    /// a small window could scroll it out of sight.
     fn refusal(&self, cx: &App) -> Option<AnyElement> {
         let why = self.reason.borrow().clone()?;
         let color: Hsla = crate::theme::hues(cx).failed;
         Some(
             div()
-                .mt(px(space::STACK))
                 .debug_selector(|| "dialog-reason".to_owned())
                 .child(alert(IconName::TriangleAlert, color, why, cx))
                 .into_any_element(),
@@ -445,6 +451,8 @@ impl<V: Dialog> Opening<V> {
 
     /// Cancel and the dialog's own button, on the right. A question's are
     /// the regular size; a form's are dense.
+    ///
+    /// The second click of a double click on the button is not a second answer.
     fn footer(&self, cx: &mut App) -> AnyElement {
         let question = self.question;
         let (label, ready, variant) = self.view.update(cx, |view, cx| {
@@ -468,13 +476,12 @@ impl<V: Dialog> Opening<V> {
                     button.with_variant(variant).disabled(!ready)
                 }
             })
-            // The second click of a double click is not a second answer.
             .on_click(|event, window, cx| {
                 if event.click_count() <= 1 {
                     submit(window, cx);
                 }
             });
-        DialogFooter::new()
+        let buttons = DialogFooter::new()
             .w_full()
             .child(
                 div()
@@ -487,7 +494,12 @@ impl<V: Dialog> Opening<V> {
                     .probe("dialog-ok")
                     .child(ok),
             )
-            .child(self.life.spot.footer_mark())
+            .child(self.life.spot.footer_mark());
+        v_flex()
+            .w_full()
+            .gap(px(space::STACK))
+            .children(self.refusal(cx))
+            .child(buttons)
             .into_any_element()
     }
 }
@@ -497,6 +509,8 @@ impl<V: Dialog> Stacked for Opening<V> {
         &self.life
     }
 
+    /// Work already done closes the dialog at once, before anything its view
+    /// deferred runs.
     fn press(self: Rc<Self>, window: &mut Window, cx: &mut App) {
         if !is_top(&self.life, window)
             || self.life.state.get() != State::Idle
@@ -508,8 +522,6 @@ impl<V: Dialog> Stacked for Opening<V> {
         self.reason.take();
         cx.notify(self.life.view);
         let mut work = self.view.update(cx, |view, cx| view.submit(window, cx));
-        // Work already done closes the dialog now, before anything its view
-        // deferred runs.
         if let Poll::Ready(answer) =
             Pin::new(&mut work).poll(&mut Polling::from_waker(Waker::noop()))
         {
@@ -582,7 +594,6 @@ fn answered<V: Dialog>(
 #[derive(Debug, Clone, Copy)]
 enum Which {
     Title,
-    Reason,
     Footer,
 }
 
@@ -612,9 +623,6 @@ impl<V: Dialog> Render for Part<V> {
         };
         match self.which {
             Which::Title => opening.title(cx),
-            Which::Reason => opening
-                .refusal(cx)
-                .unwrap_or_else(|| div().into_any_element()),
             Which::Footer => opening.footer(cx),
         }
     }

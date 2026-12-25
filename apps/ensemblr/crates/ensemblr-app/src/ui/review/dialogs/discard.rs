@@ -5,7 +5,6 @@
 use ensemblr_client::{ClientError, DiscardPreview, DiscardScope, Failure, ReviewFailure};
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::dialog::{self as dialog_kit, Dialog, Size};
-use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
@@ -207,7 +206,6 @@ impl Render for DiscardDialog {
                 words::running(preview.sessions_running)
                     .map(|running| div().text_color(muted).child(running)),
             )
-            .probe("discard-dialog")
             .into_any_element()
     }
 }

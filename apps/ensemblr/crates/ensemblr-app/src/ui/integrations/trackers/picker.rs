@@ -636,15 +636,16 @@ impl Render for IssuePicker {
                     .disabled(self.making.is_some())
                     .prefix(Icon::new(IconName::Search).small()),
             )
-            .child(list)
             .children(self.status_line(cx))
+            .child(list)
     }
 }
 
 impl IssuePicker {
-    /// The body's last line, while there is one to say: the clone being
+    /// The line over the list, while there is one to say: the clone being
     /// waited for, or why the selected issue's Workspace couldn't be made.
-    /// `cx` supplies the Machine's name and the theme.
+    /// Under the list a small window would scroll it out of sight. `cx`
+    /// supplies the Machine's name and the theme.
     fn status_line(&self, cx: &App) -> Option<gpui::Div> {
         let line = div().min_w_0().text_small();
         if let Some(env) = self.cloning {
