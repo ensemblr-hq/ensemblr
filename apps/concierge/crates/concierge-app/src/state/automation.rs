@@ -124,6 +124,8 @@ impl AutomationModel {
         Self::with_draft(app, None, draft, cx)
     }
 
+    /// Builds the editor from `app`, optional `id` and `draft`, registering
+    /// its weak save fallback and subscriptions in `cx`; returns the model.
     fn with_draft(
         app: Entity<AppState>,
         id: Option<AutomationId>,
@@ -144,7 +146,8 @@ impl AutomationModel {
                 editor,
                 move |cx| {
                     if saving.update(cx, Self::save).is_err() {
-                        let _gone = settled.update(cx, |app, cx| app.save_finished(editor, false, cx));
+                        let _gone =
+                            settled.update(cx, |app, cx| app.save_finished(editor, false, cx));
                     }
                 },
                 cx,

@@ -47,9 +47,14 @@ pub(super) fn marker(
 ) -> impl IntoElement {
     canvas(
         move |bounds, _, cx| {
-            let Some(card) = card.upgrade() else { return; };
+            let Some(card) = card.upgrade() else {
+                return;
+            };
             let state = card.read(cx);
-            if state.revealed == Some((step, choice)) || state.scroll.bounds().size.height <= px(0.) { return; }
+            if state.revealed == Some((step, choice)) || state.scroll.bounds().size.height <= px(0.)
+            {
+                return;
+            }
             card.update(cx, |card, cx| card.reveal(step, choice, bounds, cx));
         },
         |_, (), _, _| {},

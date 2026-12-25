@@ -98,11 +98,15 @@ fn connected(
 }
 
 /// Whether `confirmed` answered that it went through.
-fn finished(confirmed: Task<Result<bool, gpui::SharedString>>, cx: &mut TestAppContext) -> Rc<Cell<bool>> {
+fn finished(
+    confirmed: Task<Result<bool, gpui::SharedString>>,
+    cx: &mut TestAppContext,
+) -> Rc<Cell<bool>> {
     let seen = Rc::new(Cell::new(false));
     let sink = Rc::clone(&seen);
     cx.update(|cx| {
-        cx.spawn(async move |_| sink.set(confirmed.await.unwrap_or(false))).detach();
+        cx.spawn(async move |_| sink.set(confirmed.await.unwrap_or(false)))
+            .detach();
     });
     seen
 }
@@ -156,9 +160,17 @@ fn a_refused_move_stops_there_and_signs_nothing_out(cx: &mut TestAppContext) {
     let confirmed = model.update(cx, SignOutModel::confirm);
     let outcome = Rc::new(std::cell::RefCell::new(None));
     let received = Rc::clone(&outcome);
-    cx.update(|cx| cx.spawn(async move |_| { received.replace(Some(confirmed.await)); }).detach());
+    cx.update(|cx| {
+        cx.spawn(async move |_| {
+            received.replace(Some(confirmed.await));
+        })
+        .detach()
+    });
     wait_until(cx, |_| outcome.borrow().is_some());
-    assert_eq!(*outcome.borrow(), Some(Err("Computer use is running in this Task.".into())));
+    assert_eq!(
+        *outcome.borrow(),
+        Some(Err("Computer use is running in this Task.".into()))
+    );
 
     model.read_with(cx, |model, _| {
         assert!(model.was_refused());
@@ -316,9 +328,7 @@ fn the_dialog_stays_open_and_shows_the_daemons_refusal_of_the_sign_out(cx: &mut 
 
     let confirmed = model.update(cx, SignOutModel::confirm);
     let done = finished(confirmed, cx);
-    wait_until(cx, |cx| {
-        model.read_with(cx, |model, _| model.was_refused())
-    });
+    wait_until(cx, |cx| model.read_with(cx, |model, _| model.was_refused()));
 
     model.read_with(cx, |model, _| {
         assert!(model.was_refused());
@@ -333,7 +343,9 @@ fn a_confirmed_sign_out_survives_the_dialog_model_being_released(cx: &mut TestAp
     let (app, accounts, _runtime) = connected(&fake, cx);
     let last = entry(HOME, "ada@home.example", vec![this_machine()]);
     let model = cx.new(|cx| SignOutModel::new(app, accounts, &last, cx));
-    wait_until(cx, |cx| model.read_with(cx, |model, _| model.leaving().is_some()));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.leaving().is_some())
+    });
     let confirmed = model.update(cx, SignOutModel::confirm);
     drop(model);
     let done = finished(confirmed, cx);

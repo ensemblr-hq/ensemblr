@@ -187,7 +187,6 @@ pub fn init_with(look: Look, cx: &mut App) {
         ..applied
     });
     code_look::reset();
-    // Painted as `apply` paints them, so the state fills are set here too.
     match themed(look, Palette::Default, Contrast::Normal) {
         Ok(set) => install(set, look.mono(), fonts.is_ok(), cx),
         Err(error) => tracing::error!(%error, ?look, "couldn't read the themes"),

@@ -122,16 +122,22 @@ impl SecretsAccounts {
             return Task::ready(Err(said(&ensemblr_client::ClientError::Disconnected)));
         };
         let asked = io.run(async move {
-            client.add_infisical_account(label, site_url, client_id, SecretValue::new(client_secret)).await
+            client
+                .add_infisical_account(label, site_url, client_id, SecretValue::new(client_secret))
+                .await
         });
         self.busy = true;
         cx.notify();
         cx.spawn(async move |state, cx| {
-            let answer = asked.await.unwrap_or(Err(ensemblr_client::ClientError::Disconnected));
+            let answer = asked
+                .await
+                .unwrap_or(Err(ensemblr_client::ClientError::Disconnected));
             let outcome = answer.as_ref().map(|_| ()).map_err(said);
             let _gone = state.update(cx, |state, cx| {
                 state.busy = false;
-                if let Ok(info) = answer { state.receive(info); }
+                if let Ok(info) = answer {
+                    state.receive(info);
+                }
                 cx.notify();
             });
             outcome

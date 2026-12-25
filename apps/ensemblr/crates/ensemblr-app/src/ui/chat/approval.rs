@@ -287,19 +287,19 @@ impl ApprovalCard {
         let id = SharedString::from(format!("approval-{key}-{}", request.request));
         let button = Button::new(id.clone()).dense().label(label).probe(id);
         let button = if answer == ApprovalAnswer::Allow {
-            button
-                .primary()
-                .loading(answering)
+            button.primary().loading(answering)
         } else {
             button.outline()
         };
         let request = request.request.clone();
-        button
-            .disabled(answering)
-            .on_click(cx.listener(move |card, event: &gpui::ClickEvent, _, cx| {
-                if event.click_count() > 1 { return; }
+        button.disabled(answering).on_click(cx.listener(
+            move |card, event: &gpui::ClickEvent, _, cx| {
+                if event.click_count() > 1 {
+                    return;
+                }
                 card.answer(request.clone(), answer, cx);
-            }))
+            },
+        ))
     }
 }
 

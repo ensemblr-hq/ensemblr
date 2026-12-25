@@ -244,13 +244,9 @@ impl Render for MoveDialog {
                     }
                 },
             ));
-        v_flex()
-            .gap_3()
-            .text_body()
-            .child(place)
-            .children(
-                (!said.is_empty()).then(|| div().text_color(cx.theme().foreground).child(said)),
-            )
+        v_flex().gap_3().text_body().child(place).children(
+            (!said.is_empty()).then(|| div().text_color(cx.theme().foreground).child(said)),
+        )
     }
 }
 

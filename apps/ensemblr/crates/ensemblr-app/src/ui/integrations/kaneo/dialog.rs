@@ -6,8 +6,8 @@ use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::note;
 use gpui::{
-    App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, Window,
+    App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Task, Window,
 };
 use gpui_component::{
     Disableable as _,
@@ -132,7 +132,6 @@ impl Connect {
             );
         }
     }
-
 }
 
 impl Render for Connect {
@@ -236,36 +235,57 @@ impl Dialog for Connect {
         cx.spawn(async move |this, cx| {
             let answer = if browser {
                 let request = client.clone();
-                let started = io.run(async move { request.kaneo_sign_in(address, api).await }).await
+                let started = io
+                    .run(async move { request.kaneo_sign_in(address, api).await })
+                    .await
                     .unwrap_or(Err(ensemblr_client::ClientError::Disconnected))
                     .map_err(|error| crate::state::ask::said(&error))?;
-                let accepted = this.update(cx, |form, cx| {
-                    if !dialog::working(view) { return false; }
-                    form.attempt = Some(started.attempt);
-                    cx.open_url(&started.url);
-                    true
-                }).unwrap_or(false);
+                let accepted = this
+                    .update(cx, |form, cx| {
+                        if !dialog::working(view) {
+                            return false;
+                        }
+                        form.attempt = Some(started.attempt);
+                        cx.open_url(&started.url);
+                        true
+                    })
+                    .unwrap_or(false);
                 if !accepted {
-                    let canceled = io.run(async move { client.cancel_kaneo_sign_in(started.attempt).await }).await;
+                    let canceled = io
+                        .run(async move { client.cancel_kaneo_sign_in(started.attempt).await })
+                        .await;
                     if let Some(Err(error)) = canceled {
                         tracing::warn!(%error, "could not cancel late Kaneo sign-in");
                     }
                     return Ok(false);
                 }
-                io.run(async move { client.await_kaneo_sign_in(started.attempt).await }).await
+                io.run(async move { client.await_kaneo_sign_in(started.attempt).await })
+                    .await
             } else {
-                io.run(async move { client.kaneo_connect(address, api, SecretValue::new(key)).await }).await
+                io.run(async move {
+                    client
+                        .kaneo_connect(address, api, SecretValue::new(key))
+                        .await
+                })
+                .await
             };
             let answer = answer.unwrap_or(Err(ensemblr_client::ClientError::Disconnected));
-            let _gone = this.update(cx, |form, cx| { form.attempt = None; cx.notify(); });
+            let _gone = this.update(cx, |form, cx| {
+                form.attempt = None;
+                cx.notify();
+            });
             match answer {
                 Ok(account) => {
                     let _gone = app.update(cx, |app, cx| app.kaneo_connected(account, cx));
                     Ok(true)
                 }
-                Err(ensemblr_client::ClientError::Daemon(ensemblr_client::Failure::Integrations(
-                    ensemblr_client::integrations::IntegrationsFailure::UnknownSignIn { .. }
-                ))) if !dialog::working(view) => Ok(false),
+                Err(ensemblr_client::ClientError::Daemon(
+                    ensemblr_client::Failure::Integrations(
+                        ensemblr_client::integrations::IntegrationsFailure::UnknownSignIn {
+                            ..
+                        },
+                    ),
+                )) if !dialog::working(view) => Ok(false),
                 Err(error) => Err(crate::state::ask::said(&error)),
             }
         })

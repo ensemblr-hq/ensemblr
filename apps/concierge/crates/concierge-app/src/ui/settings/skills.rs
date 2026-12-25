@@ -49,6 +49,8 @@ pub(crate) struct SkillsPane {
 }
 
 impl SkillsPane {
+    /// Builds the editor for `model` in `window`, registering its save and
+    /// field subscriptions with `cx`; returns the retained pane.
     pub(crate) fn new(
         model: Entity<SkillsModel>,
         window: &mut Window,
@@ -290,7 +292,9 @@ mod lifetime_tests {
 
     impl Render for Blank {
         /// Draws an empty host in the supplied window and context.
-        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement { div() }
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            div()
+        }
     }
 
     #[gpui::test]

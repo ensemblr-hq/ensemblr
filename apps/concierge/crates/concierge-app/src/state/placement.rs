@@ -60,7 +60,7 @@ pub(crate) struct SignOutModel {
     target: AccountChoice,
     /// How many have moved, while the moves run.
     moved: Option<usize>,
-    /// What the daemon refused, in its words.
+    /// Whether the last submission was refused.
     refused: bool,
     /// Whether the Skills couldn't be read, so what leaves can't be counted:
     /// signing out then could delete Skills nobody was offered to move.
@@ -226,6 +226,7 @@ impl SignOutModel {
         self.running
     }
 
+    /// Sets whether confirmed work moves first, using `cx`, while idle.
     pub(crate) fn set_move_first(&mut self, move_first: bool, cx: &mut Context<'_, Self>) {
         if !self.running {
             self.move_first = move_first;
@@ -233,6 +234,7 @@ impl SignOutModel {
         }
     }
 
+    /// Chooses the destination `target` using `cx` while no work runs.
     pub(crate) fn set_target(&mut self, target: AccountChoice, cx: &mut Context<'_, Self>) {
         if !self.running {
             self.target = target;
@@ -242,7 +244,10 @@ impl SignOutModel {
 
     /// Waits for the Accounts pane to answer the sign-out, and says on the
     /// returned channel whether it went.
-    fn await_sign_out(&mut self, cx: &mut Context<'_, Self>) -> oneshot::Receiver<Result<bool, SharedString>> {
+    fn await_sign_out(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+    ) -> oneshot::Receiver<Result<bool, SharedString>> {
         let action = Action::SignOutThisMachine(self.account);
         let (done, answered) = oneshot::channel();
         let mut done = Some(done);
@@ -268,7 +273,10 @@ impl SignOutModel {
 
     /// Moves what is to be moved, then signs this Machine out. Answers
     /// whether it went through, or the daemon refusal. `cx` updates retry state.
-    pub(crate) fn confirm(&mut self, cx: &mut Context<'_, Self>) -> Task<Result<bool, SharedString>> {
+    pub(crate) fn confirm(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
         if self.running || self.things.is_none() {
             return Task::ready(Err(BUSY.to_string().into()));
         }
@@ -301,7 +309,9 @@ impl SignOutModel {
                     }
                     cx.notify();
                 });
-                if let Some(why) = refusal { return Err(why.into()); }
+                if let Some(why) = refusal {
+                    return Err(why.into());
+                }
             }
             let sent = this.update(cx, |this, cx| {
                 let sent = this
@@ -318,7 +328,9 @@ impl SignOutModel {
                 }
             });
             match sent {
-                Some(answered) => answered.await.unwrap_or_else(|_| Err(crate::state::app::NOT_CONNECTED.to_string().into())),
+                Some(answered) => answered
+                    .await
+                    .unwrap_or_else(|_| Err(crate::state::app::NOT_CONNECTED.to_string().into())),
                 None => Err(BUSY.to_string().into()),
             }
         })
@@ -396,7 +408,10 @@ impl MoveModel {
 
     /// Moves the thing. Answers whether it moved; a refusal is kept in
     /// the returned task. `cx` updates retry state.
-    pub(crate) fn confirm(&mut self, cx: &mut Context<'_, Self>) -> Task<Result<bool, SharedString>> {
+    pub(crate) fn confirm(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
         #[cfg(any(test, feature = "ui-snapshots"))]
         if let Some(why) = self.fixture_refusal.take() {
             self.refused = true;
@@ -411,9 +426,10 @@ impl MoveModel {
         cx.notify();
         cx.spawn(async move |this, cx| {
             let refusal = moving.await;
-            let outcome = refusal.clone().map_or(Ok(true), |why| Err(why.into()));
+            let refused = refusal.is_some();
+            let outcome = refusal.map_or(Ok(true), |why| Err(why.into()));
             let _gone = this.update(cx, |this, cx| {
-                this.refused = refusal.is_some();
+                this.refused = refused;
                 cx.notify();
             });
             outcome
