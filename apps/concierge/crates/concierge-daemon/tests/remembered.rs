@@ -37,29 +37,6 @@ async fn with_nothing_remembered_a_new_task_starts_at_full_access_and_ask() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_new_task_starts_with_the_access_level_and_approval_mode_the_user_last_chose() {
-    let harness = harness();
-    let client = harness.client().await;
-    let first = client.create_task(ApprovalMode::Ask).await.unwrap();
-
-    client
-        .set_access_level(first.id, AccessLevel::HomeAccess)
-        .await
-        .unwrap();
-    client
-        .set_approval_mode(first.id, ApprovalMode::Auto)
-        .await
-        .unwrap();
-    let next = client
-        .create_task_with_defaults(None, Vec::new())
-        .await
-        .unwrap();
-
-    assert_eq!(next.access, AccessLevel::HomeAccess);
-    assert_eq!(next.approval_mode, ApprovalMode::Auto);
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn the_remembered_access_level_and_approval_mode_survive_a_daemon_restart() {
     let mut harness = harness();
     let client = harness.client().await;

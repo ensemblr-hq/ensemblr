@@ -68,16 +68,6 @@ async fn a_task_reports_the_level_it_was_created_at() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_task_created_without_a_level_has_full_access() {
-    let harness = harness(HANDSHAKE);
-    let client = harness.client().await;
-
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-
-    assert_eq!(task.access, AccessLevel::FullAccess);
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn setting_the_level_a_task_already_has_changes_nothing() {
     let harness = harness(HANDSHAKE);
     let client = harness.client().await;

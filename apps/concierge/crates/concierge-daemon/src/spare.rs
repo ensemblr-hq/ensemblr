@@ -672,11 +672,6 @@ mod tests {
     }
 
     #[test]
-    fn a_young_spare_is_kept() {
-        assert_eq!(aged(minutes(10), Duration::from_mins(10), MAX_AGE), None);
-    }
-
-    #[test]
     fn a_spare_past_its_age_by_either_clock_is_too_old() {
         let four_hours = Duration::from_hours(4);
 

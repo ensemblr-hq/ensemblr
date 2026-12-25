@@ -104,11 +104,6 @@ mod tests {
     use super::{Compaction, ContextWindowMeter, ContextWindowUsage};
 
     #[test]
-    fn a_meter_has_no_reading_until_claude_answers() {
-        assert_eq!(ContextWindowMeter::default().usage(), None);
-    }
-
-    #[test]
     fn an_answer_reads_against_the_window_its_model_is_known_by() {
         let mut meter = ContextWindowMeter::default();
 

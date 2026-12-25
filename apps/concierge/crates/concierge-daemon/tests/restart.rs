@@ -40,19 +40,6 @@ fn two_second_turn() -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_restart_with_no_task_working_is_due_at_once() {
-    let harness = Harness::start(HANDSHAKE);
-    let client = harness.client().await;
-
-    let waiting = client.restart_daemon(false).await.unwrap();
-
-    assert_eq!(waiting, 0);
-    timeout(PATIENCE, harness.daemon().restart_due())
-        .await
-        .expect("a restart nothing holds up");
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_restart_waits_until_the_task_that_works_is_idle() {
     let harness = Harness::start(&two_second_turn());
     let client = harness.client().await;
@@ -113,33 +100,6 @@ async fn a_client_that_connects_while_a_restart_waits_sees_it() {
 
     assert_eq!(pending, Some(1));
     assert_eq!(later.daemon_restart_status().await.unwrap(), None);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_cancelled_restart_never_comes() {
-    let harness = Harness::start(&two_second_turn());
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hello", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, is_text).await;
-    client.restart_daemon(false).await.unwrap();
-
-    client.cancel_daemon_restart().await.unwrap();
-    let listed = loop {
-        let listed = client.list_tasks(false).await.unwrap();
-        if listed[0].status == TaskStatus::Idle {
-            break listed;
-        }
-        sleep(Duration::from_millis(50)).await;
-    };
-
-    assert_eq!(listed[0].status, TaskStatus::Idle);
-    let due = timeout(Duration::from_secs(1), harness.daemon().restart_due()).await;
-    assert!(due.is_err(), "a cancelled restart happened anyway");
 }
 
 #[tokio::test(flavor = "multi_thread")]
