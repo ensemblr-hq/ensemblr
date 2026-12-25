@@ -7,8 +7,7 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::timeline::{BackgroundPhase, EntryKind, SessionNotice};
 use ensemblr_harness::{
     AssistantError, Background, BackgroundEnded, BackgroundKind, BackgroundStarted,
-    BackgroundStatus, BackgroundTask, Event, Goal, GoalCapability, GoalStatus, Session,
-    SessionCapabilities,
+    BackgroundStatus, BackgroundTask, Event, Goal, GoalCapability, GoalStatus, SessionCapabilities,
 };
 use ensemblr_protocol::{BackgroundTaskView, Failure, SessionActivity, StopProblem};
 use tokio::time::Instant;

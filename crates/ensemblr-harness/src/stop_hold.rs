@@ -18,8 +18,6 @@ pub const STOPPED: &str = "The user stopped this turn. Do nothing until their ne
 pub enum StopStep {
     /// Handle it as usual.
     Pass,
-    /// Interrupt, then handle it as usual: the stopped turn started only now.
-    Reassert,
     /// Interrupt, and drop it: it starts a run nobody asked for.
     Interrupt,
     /// Drop it: it belongs to a run nobody asked for.
@@ -42,11 +40,8 @@ enum Phase {
     /// No Stop holds.
     #[default]
     Open,
-    /// The stopped turn hasn't ended. `repeat` interrupts it again once it
-    /// starts; `released` says a message came after the Stop.
+    /// The stopped turn hasn't ended; `released` says a message came after the Stop.
     Stopping {
-        /// The Stop came before the run started.
-        repeat: bool,
         /// The user sent a message since.
         released: bool,
     },
@@ -76,16 +71,11 @@ enum Seen {
 }
 
 impl StopHold {
-    /// The user pressed Stop. `running` says a turn is under way, and
-    /// `repeat_at_start` that it hasn't started yet on a Harness that
-    /// forgets an interrupt sent before the start.
-    pub fn arm(&mut self, running: bool, repeat_at_start: bool) {
+    /// Arms a Stop; `running` says whether the stopped turn is still under way.
+    pub fn arm(&mut self, running: bool) {
         self.unasked = 0;
         self.phase = if running {
-            Phase::Stopping {
-                repeat: repeat_at_start,
-                released: false,
-            }
+            Phase::Stopping { released: false }
         } else {
             Phase::Held
         };
@@ -94,10 +84,7 @@ impl StopHold {
     /// The user's input reached the agent: what it starts runs.
     pub fn release(&mut self) {
         self.phase = match self.phase {
-            Phase::Stopping { repeat, .. } => Phase::Stopping {
-                repeat,
-                released: true,
-            },
+            Phase::Stopping { .. } => Phase::Stopping { released: true },
             Phase::Interrupting | Phase::Draining => Phase::Draining,
             Phase::Open | Phase::Held => Phase::Open,
         };
@@ -142,19 +129,6 @@ impl StopHold {
     /// Takes in `event` and says what to do with it.
     pub fn observe(&mut self, event: &Event) -> StopStep {
         let (next, step) = match (self.phase, seen(event)) {
-            (
-                Phase::Stopping {
-                    repeat: true,
-                    released,
-                },
-                Seen::Start,
-            ) => (
-                Phase::Stopping {
-                    repeat: false,
-                    released,
-                },
-                StopStep::Reassert,
-            ),
             (Phase::Stopping { released, .. }, Seen::End) => {
                 let next = if released { Phase::Open } else { Phase::Held };
                 (next, StopStep::Pass)
@@ -242,7 +216,7 @@ mod tests {
     #[test]
     fn a_run_after_the_stopped_turn_is_interrupted_once_and_dropped() {
         let mut hold = StopHold::default();
-        hold.arm(true, false);
+        hold.arm(true);
 
         assert_eq!(hold.observe(&end()), StopStep::Pass);
         assert_eq!(hold.observe(&start()), StopStep::Interrupt);
@@ -256,7 +230,7 @@ mod tests {
     #[test]
     fn a_stop_interrupts_three_unasked_runs_and_lets_the_next_one_show() {
         let mut hold = StopHold::default();
-        hold.arm(false, false);
+        hold.arm(false);
         for _ in 0..3 {
             assert_eq!(hold.observe(&start()), StopStep::Interrupt);
             assert_eq!(hold.observe(&end()), StopStep::Drop);
@@ -269,7 +243,7 @@ mod tests {
     #[test]
     fn a_user_record_starts_no_unasked_run_and_passes_once_a_message_follows() {
         let mut hold = StopHold::default();
-        hold.arm(false, false);
+        hold.arm(false);
         assert_eq!(hold.observe(&echo()), StopStep::Drop);
         assert!(!hold.winding_down());
 
@@ -280,27 +254,16 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_before_the_run_started_is_repeated_when_it_does() {
-        let mut hold = StopHold::default();
-        hold.arm(true, true);
-
-        assert_eq!(hold.observe(&start()), StopStep::Reassert);
-        assert_eq!(hold.observe(&start()), StopStep::Pass);
-        assert_eq!(hold.observe(&end()), StopStep::Pass);
-        assert!(hold.holds());
-    }
-
-    #[test]
     fn a_message_after_the_stop_releases_it() {
         let mut hold = StopHold::default();
-        hold.arm(true, false);
+        hold.arm(true);
         hold.release();
         assert!(hold.winding_down() && !hold.holds());
         assert_eq!(hold.observe(&end()), StopStep::Pass);
         assert!(!hold.refuses(None));
         assert_eq!(hold.observe(&start()), StopStep::Pass);
 
-        hold.arm(false, false);
+        hold.arm(false);
         hold.release();
         assert_eq!(hold.observe(&start()), StopStep::Pass);
     }
@@ -308,7 +271,7 @@ mod tests {
     #[test]
     fn a_message_written_while_an_unasked_run_ends_outlives_its_result() {
         let mut hold = StopHold::default();
-        hold.arm(false, false);
+        hold.arm(false);
         assert_eq!(hold.observe(&start()), StopStep::Interrupt);
         hold.release();
 

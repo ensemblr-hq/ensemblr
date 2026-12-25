@@ -152,7 +152,7 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
         },
         StartKind::Setup => {
             if restart {
-                if !shared.updates.before_turn(|| {}) {
+                if shared.updates.admit().is_none() {
                     return Err(refused(&Failure::Unsupported, origin.spelling));
                 }
                 stop_running_setup(shared, workspace, worktree).await?;

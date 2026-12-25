@@ -8,16 +8,15 @@ use std::sync::Arc;
 use concierge_core::Task;
 use concierge_event::{Author, Event, TaskActivity, TaskEvent};
 use concierge_protocol::{Failure, FailureKind};
-use ensemblr_harness::Session;
 
 use super::filing::Titling;
 use super::held::unsent_notice;
 use super::{Actor, Conversation, Slot};
-use crate::admission::Admitted;
 use crate::files::mentioned;
 use crate::registry::Shared;
 use crate::sync::files;
 use crate::task::{Reply, Sent, attachments as task_attachments, record};
+use ensemblr_update::daemon::Admitted;
 
 /// A message on its way to `claude`.
 #[derive(Debug)]

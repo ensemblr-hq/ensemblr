@@ -3,7 +3,7 @@
 use std::mem;
 
 use ensemblr_harness::{
-    Event as ClaudeEvent, PermissionDecision, PermissionRequestId, STOPPED, Session, StopStep,
+    Event as ClaudeEvent, PermissionDecision, PermissionRequestId, STOPPED, StopStep,
 };
 use tokio::time::timeout;
 
@@ -18,8 +18,7 @@ impl Actor {
     pub(super) async fn held_by_stop(&mut self, event: &ClaudeEvent) -> bool {
         let step = self.stop_hold.observe(event);
         let refused = self.refused_by_stop(event).await;
-        if matches!(step, StopStep::Reassert | StopStep::Interrupt) && !self.interrupt_again().await
-        {
+        if matches!(step, StopStep::Interrupt) && !self.interrupt_again().await {
             return refused;
         }
         let run_over = step == StopStep::Drop && matches!(event, ClaudeEvent::Result(_));

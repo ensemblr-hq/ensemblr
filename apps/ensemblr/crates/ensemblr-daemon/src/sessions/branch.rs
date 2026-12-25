@@ -253,10 +253,10 @@ pub(super) async fn branch(
         }
     };
     if backend.picks_id() {
-        open::named(shared, fork.workspace, id, &started)?;
+        open::named(shared, fork.workspace, id, started.as_ref())?;
     }
     let launched = clock.elapsed();
-    crate::control::launch::ready(&mut started, harness).await;
+    crate::control::launch::ready(started.as_mut(), harness).await;
     let connected = clock.elapsed();
     feed.set_state(&shared.live.hub, SessionState::Idle);
     let spawn = Spawn {

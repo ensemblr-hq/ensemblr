@@ -240,7 +240,7 @@ impl Daemon {
         let shared = &self.registry.shared;
         shared
             .restart
-            .due(&shared.admissions, || shared.busy_tasks())
+            .due(&shared.updates.worker, || shared.busy_tasks())
             .await;
     }
 
@@ -263,7 +263,6 @@ impl Daemon {
     /// `claude`, finishes writing history and removes the socket.
     pub async fn shutdown(self) {
         tracing::info!("shutting down");
-        self.registry.shared.updates.worker.stop();
         self.registry.begin_stop();
         let _ended = self.shutdown.send(true);
         if let Some(updates) = self.updates

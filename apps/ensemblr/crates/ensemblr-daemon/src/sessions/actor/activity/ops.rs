@@ -8,7 +8,7 @@ use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::{BackgroundPhase, EntryKind};
 use ensemblr_harness::{
     BackgroundOutcome, BackgroundOutput, BackgroundStop, GoalCapability, GoalChange, GoalStatus,
-    Session, SessionError,
+    SessionError,
 };
 use ensemblr_protocol::{Failure, SessionState, StopProblem};
 use tokio::time::Instant;
@@ -47,7 +47,7 @@ pub(in crate::sessions::actor) enum ClearReply {
     Prompt(
         Option<PromptId>,
         Reply<Disposition>,
-        ensemblr_update::daemon::PromptAdmission,
+        ensemblr_update::daemon::Admitted,
     ),
 }
 
@@ -264,7 +264,7 @@ impl Actor {
         &mut self,
         change: GoalChange,
         prompt_id: Option<PromptId>,
-        admission: Option<&ensemblr_update::daemon::PromptAdmission>,
+        admission: Option<&ensemblr_update::daemon::Admitted>,
     ) -> Result<Disposition, Failure> {
         match self.session.capabilities().goal {
             GoalCapability::None => Err(Failure::Unsupported),
@@ -333,7 +333,7 @@ impl Actor {
         &mut self,
         change: GoalChange,
         prompt_id: Option<PromptId>,
-        admission: Option<&ensemblr_update::daemon::PromptAdmission>,
+        admission: Option<&ensemblr_update::daemon::Admitted>,
     ) -> Result<Disposition, Failure> {
         match change {
             GoalChange::Set {
@@ -439,7 +439,7 @@ impl Actor {
         &mut self,
         message: &Message,
         prompt_id: Option<PromptId>,
-        admission: &ensemblr_update::daemon::PromptAdmission,
+        admission: &ensemblr_update::daemon::Admitted,
     ) -> Option<Result<Disposition, Failure>> {
         let args = goal_args(message)?;
         match self.out.harness {

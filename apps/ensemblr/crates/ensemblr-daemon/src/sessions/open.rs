@@ -27,7 +27,7 @@ use ensemblr_protocol::{
 use tokio::sync::{OwnedMutexGuard, mpsc, oneshot};
 
 use super::actor::{self, Command, Spawn, continue_at::Armed};
-use super::harness::{HarnessBackend, HarnessSession};
+use super::harness::HarnessBackend;
 use super::launch::{self, Launch};
 use super::naming;
 use crate::control::bridge::{Claim, StartedBy};
@@ -347,9 +347,9 @@ async fn begin(
         }
     };
     if backend.picks_id() {
-        named(shared, workspace, id, &session)?;
+        named(shared, workspace, id, session.as_ref())?;
     }
-    crate::control::launch::ready(&mut session, harness).await;
+    crate::control::launch::ready(session.as_mut(), harness).await;
     let spawn = Spawn {
         id,
         workspace,
@@ -406,7 +406,7 @@ pub(super) fn named(
     shared: &Shared,
     workspace: WorkspaceId,
     session: SessionId,
-    started: &HarnessSession,
+    started: &dyn Session,
 ) -> Result<(), Failure> {
     let event = WorkspaceEvent::SessionHarnessStarted {
         session,
@@ -704,9 +704,9 @@ async fn reopen(
         }
     };
     if way == Opening::Fresh {
-        named(shared, workspace, session, &started)?;
+        named(shared, workspace, session, started.as_ref())?;
     }
-    crate::control::launch::ready(&mut started, harness).await;
+    crate::control::launch::ready(started.as_mut(), harness).await;
     feed.set_state(&shared.live.hub, super::at_rest_now(shared, session));
     let spawn = Spawn {
         id: session,
@@ -729,7 +729,7 @@ async fn resume(
     backend: &HarnessBackend,
     settings: &SpawnSettings,
     way: Opening,
-) -> Result<HarnessSession, Failure> {
+) -> Result<Box<dyn Session>, Failure> {
     let harness = backend.harness();
     match way {
         Opening::Resume(id) => backend

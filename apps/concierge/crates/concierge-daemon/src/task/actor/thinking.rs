@@ -4,7 +4,6 @@
 use concierge_core::ThinkingLevel;
 use concierge_event::TaskEvent;
 use concierge_protocol::Failure;
-use ensemblr_harness::Session;
 use tokio::time::timeout;
 
 use super::session::WIND_DOWN;

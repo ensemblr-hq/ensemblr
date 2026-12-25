@@ -407,6 +407,15 @@ async fn claude_clear_waits_for_result_or_harness_exit() {
         let session = start(&daemon, workspace, "claude-code/opus", "work")
             .await
             .id;
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let state = daemon.request(Request::ReopenSession { session }).await.unwrap();
+                if matches!(state, Response::Session { summary } if summary.state == SessionState::Running) {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
         let ids = [
             PromptId::from_uuid(uuid::Uuid::now_v7()),
             PromptId::from_uuid(uuid::Uuid::now_v7()),

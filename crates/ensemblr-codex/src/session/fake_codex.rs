@@ -191,7 +191,7 @@ async fn the_sessions_environment_goes_on_top_of_everything_else() {
     };
     let backend = CodexBackend::new(fake_codex(directory.path()));
 
-    let session = backend
+    let mut session = backend
         .start(&settings, SessionStart::new_session())
         .await
         .unwrap();
@@ -822,12 +822,17 @@ async fn resumed_terminals_keep_full_pages_and_the_exit_that_raced_stop() {
         )
         .await
         .unwrap();
+    assert!(!session.refusal_reaches_model());
     let snapshot = |event: &Event| matches!(event, Event::Background(Background::Snapshot(_)));
     assert!(matches!(next_matching(&mut session, snapshot).await,
         Event::Background(Background::Snapshot(tasks))
             if tasks.iter().map(|task| task.id.as_str()).collect::<Vec<_>>() == ["1", "2"]
     ));
-    let tail = session.background_output("1").await.unwrap();
+    let tail = session
+        .request_background_output("1")
+        .unwrap()
+        .await
+        .unwrap();
     assert_eq!(tail.total_bytes, 8207);
     assert_eq!(tail.text, format!("{}é", "x".repeat(8190)));
     assert!(tail.truncated);
@@ -841,7 +846,14 @@ async fn resumed_terminals_keep_full_pages_and_the_exit_that_raced_stop() {
         if end.id == "1" && end.outcome == BackgroundOutcome::Completed));
     assert!(matches!(next_matching(&mut session, snapshot).await,
         Event::Background(Background::Snapshot(tasks)) if tasks.len() == 1 && tasks[0].id == "2"));
-    assert_eq!(session.background_output("1").await.unwrap(), tail);
+    assert_eq!(
+        session
+            .request_background_output("1")
+            .unwrap()
+            .await
+            .unwrap(),
+        tail
+    );
     session.stop_background("1").await.unwrap();
     assert_eq!(
         sent(directory.path(), "thread/backgroundTerminals/terminate"),

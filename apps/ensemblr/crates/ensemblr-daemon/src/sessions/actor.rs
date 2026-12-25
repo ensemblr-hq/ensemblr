@@ -23,7 +23,6 @@ use ensemblr_protocol::{Failure, QuestionAnswer, Response, SessionSetting, Sessi
 use tokio::sync::{mpsc, oneshot};
 
 use super::approvals::Gate;
-use super::harness::HarnessSession;
 use super::normalize::{Change, Normalizer};
 use super::{Position, Running, followup};
 use crate::control::bridge::Claim;
@@ -171,7 +170,7 @@ pub(crate) struct Spawn {
 pub(crate) fn spawn(
     shared: &Arc<Shared>,
     spawn: &Spawn,
-    session: HarnessSession,
+    session: Box<dyn Session>,
     feed: Arc<SessionFeed>,
 ) -> mpsc::Sender<Command> {
     let (commands, received) = mpsc::channel(COMMANDS);
@@ -227,7 +226,7 @@ pub(crate) fn spawn(
 pub(super) struct Actor {
     activity: activity::Activity,
     status: status::Status,
-    pub(super) session: HarnessSession,
+    pub(super) session: Box<dyn Session>,
     pub(super) out: Publisher,
     pub(super) gate: Gate,
     /// It lets its Harness go once no turn runs (`Command::Retire`).
@@ -327,7 +326,7 @@ impl Actor {
                 event = self.session.next_event() => match event {
                     Some(event) => {
                         grace_result = matches!(&event, Event::Result(_))
-                            && self.retired_after_grace();
+                            && self.session.retired();
                         self.event(event).await;
                     }
                     None => break Ending::Exited { after_grace: false },
@@ -354,11 +353,6 @@ impl Actor {
             }
         };
         self.finish(ending).await;
-    }
-
-    /// Whether the current process must retire after the Codex grace result.
-    fn retired_after_grace(&self) -> bool {
-        matches!(&self.session, HarnessSession::Codex(session) if session.retired_after_grace())
     }
 }
 
@@ -494,7 +488,7 @@ impl Actor {
         }
         self.out.disarm_reset();
         if activity::goal_args(&message) == Some("clear") && self.should_defer_clear() {
-            let Some(admitted) = self.out.shared.updates.admit_prompt() else {
+            let Some(admitted) = self.out.shared.updates.admit() else {
                 let _gone = done.send(Err(Failure::UpdateInProgress));
                 return;
             };
@@ -699,7 +693,7 @@ impl Actor {
         }
         if self.gate.closing
             || self.retiring
-            || self.retired_after_grace()
+            || self.session.retired()
             || self.start_pending_clear().await
         {
             return;

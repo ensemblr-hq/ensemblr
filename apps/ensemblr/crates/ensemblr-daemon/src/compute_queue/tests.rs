@@ -211,11 +211,9 @@ async fn restart_and_hints_share_the_admission_count() {
         shared.updates.set_state_for_test(UpdateState::Ready {
             version: version.into(),
         });
-        shared
-            .updates
-            .reserve_for_test(version, action, |approved| {
-                crate::updates::approve_restart(shared, approved)
-            })
+        shared.updates.reserve_for_test(version, action, || {
+            crate::updates::interrupted_by_restart(shared)
+        })
     };
     let restart = |approved| InstallAction::Restart {
         approved,

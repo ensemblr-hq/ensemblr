@@ -14,7 +14,7 @@ use std::time::Duration;
 use concierge_event::TaskActivity;
 use concierge_protocol::Update;
 use ensemblr_harness::{
-    AssistantMessage, BackgroundEnded, BackgroundOutcome, BackgroundStarted, ContentBlock, Session,
+    AssistantMessage, BackgroundEnded, BackgroundOutcome, BackgroundStarted, ContentBlock,
     UserMessage, starts_subagent,
 };
 use tokio::time::{Instant, timeout_at};
