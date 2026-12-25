@@ -19,7 +19,7 @@ use crate::model::automations::form::{Field, Shown, field_error, refusal};
 use crate::model::automations::machines::this_machine;
 use crate::model::automations::tabs::{AutomationTab, Mark, mark};
 use crate::model::automations::{AutomationDraft, DraftError};
-use crate::state::app::AppState;
+use crate::state::app::{AppState, ListChanged};
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::folder_chooser::choose_folder;
 use crate::words::msg;
@@ -88,7 +88,7 @@ pub(crate) struct AutomationModel {
     account: Option<AccountChoice>,
     /// Keeps the form in step with what the daemon says about the
     /// Automation, and its tabs' dots with the Connectors.
-    _following: [Subscription; 2],
+    _following: [Subscription; 3],
 }
 
 impl AutomationModel {
@@ -140,6 +140,7 @@ impl AutomationModel {
         let mut this = Self {
             _following: [
                 cx.observe(&app, |this, _, cx| this.follow_daemon(cx)),
+                cx.subscribe(&app, |this, _, _: &ListChanged, cx| this.follow_daemon(cx)),
                 cx.observe(&connectors, |this, connectors, cx| {
                     let choices = connectors.read(cx).has_unsaved_choices();
                     if choices != this.connector_choices {

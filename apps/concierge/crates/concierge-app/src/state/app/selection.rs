@@ -103,9 +103,7 @@ impl AppState {
                 self.before_settings = self.selection;
             }
             self.selection = selection;
-            if let Some(Selection::Automation(automation)) = selection {
-                self.load_runs(automation, cx);
-            }
+            self.reload_runs(cx);
         }
         cx.notify();
     }

@@ -33,7 +33,7 @@ use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::model::projects::screen::ProjectTab;
-use crate::state::app::AppState;
+use crate::state::app::{AppState, ListChanged};
 use crate::state::ensemblr_links::{EnsemblrLinksModel, Owner};
 use crate::state::project::ProjectModel;
 use crate::ui::automation_view::{FORM_WIDTH, INSET};
@@ -140,6 +140,7 @@ impl ProjectView {
                 cx.notify();
             }),
             cx.observe(&model, |_, _, cx| cx.notify()),
+            cx.subscribe(&app, |_, _, _: &ListChanged, cx| cx.notify()),
             cx.subscribe_in(&name, window, |this, _, event: &InputEvent, window, cx| {
                 match event {
                     // Clicking away keeps the name, as Enter does.

@@ -24,6 +24,8 @@ mod setup;
 mod skills;
 mod supervise;
 
+pub(crate) use automations::{ListChanged, RunsChanged};
+
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
@@ -39,7 +41,6 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::hotkey::HotkeyRequest;
 use crate::layout::{Layout, LayoutFile};
-use crate::model::automations::AutomationList;
 use crate::model::draft::Drafts;
 use crate::model::grants::GrantStatuses;
 use crate::model::harness::NewTaskHarness;
@@ -166,7 +167,7 @@ pub(crate) struct AppState {
     hotkey_notice_hidden: bool,
     tasks: TaskList,
     projects: ProjectList,
-    automations: AutomationList,
+    automations: automations::Automations,
     /// Whether each Grant works on this machine.
     grant_statuses: GrantStatuses,
     /// The Task using the computer, while a Computer use session runs.
@@ -264,11 +265,6 @@ pub(crate) struct AppState {
     /// How many things moved to another Account, so what lists them reads
     /// again.
     moves: u64,
-    loading_automations: Option<Task<()>>,
-    loading_runs: Option<Task<()>>,
-    /// The Task list changed while the Runs were being read, so they are
-    /// read again once that read is in.
-    runs_stale: bool,
     /// How the Main window is laid out.
     layout: Layout,
     /// Where the layout is kept between runs, once restored from there.
@@ -313,7 +309,7 @@ impl AppState {
             hotkey_notice_hidden: false,
             tasks: TaskList::default(),
             projects: ProjectList::default(),
-            automations: AutomationList::default(),
+            automations: automations::Automations::default(),
             grant_statuses: GrantStatuses::default(),
             computer_use_session: None,
             selection: None,
@@ -360,9 +356,6 @@ impl AppState {
             accounts: Accounts::default(),
             loading_accounts: None,
             moves: 0,
-            loading_automations: None,
-            loading_runs: None,
-            runs_stale: false,
             layout: Layout::default(),
             layout_file: None,
             layout_changes: 0,
@@ -409,7 +402,7 @@ impl AppState {
                 self.load_accounts(cx);
                 self.load_automations(cx);
                 self.place_shares(cx);
-                self.refresh_open_runs(cx);
+                self.reload_runs(cx);
             }
             ListFeed::Event(TaskListEvent::Changed(task)) => {
                 // The Task list reports Tasks only: a Project made somewhere
@@ -422,14 +415,14 @@ impl AppState {
                     self.load_projects(cx);
                 }
                 // A Run is a Task, so a Run starting or ending shows up here.
-                self.refresh_runs_for(id, new, cx);
+                self.run_task_changed(id, new, cx);
             }
             ListFeed::Event(TaskListEvent::Deleted(id)) => {
                 self.tasks.deleted(id);
                 // An archived Task can come back; a deleted one can't.
                 self.composer_drafts.forget(id);
                 // A Run stays in the history, as "Task deleted".
-                self.refresh_runs_for(id, false, cx);
+                self.run_task_changed(id, false, cx);
                 // The window shows the welcome in its place.
                 if self.selection == Some(Selection::Task(id)) {
                     self.open(None, cx);
@@ -443,8 +436,8 @@ impl AppState {
             // change made here.
             ListFeed::Event(TaskListEvent::ProjectsChanged) => self.load_projects(cx),
             ListFeed::Event(TaskListEvent::AutomationsChanged) => {
-                self.load_automations(cx);
-                self.refresh_open_runs(cx);
+                self.automations_synced(cx);
+                return;
             }
             ListFeed::Event(TaskListEvent::Disconnected) => {
                 self.connection = Connection::Reconnecting;
@@ -470,7 +463,7 @@ impl AppState {
                 self.load_automations(cx);
                 self.place_shares(cx);
                 // The Runs shown may have missed some while it was away.
-                self.refresh_open_runs(cx);
+                self.reload_runs(cx);
             }
             ListFeed::Failed(error) => {
                 tracing::warn!(%error, "couldn't reach the daemon");
@@ -730,10 +723,6 @@ impl AppState {
     /// What the content pane shows.
     pub(crate) const fn selection(&self) -> Option<Selection> {
         self.selection
-    }
-
-    pub(crate) const fn automations(&self) -> &AutomationList {
-        &self.automations
     }
 
     pub(crate) fn error(&self) -> Option<&str> {

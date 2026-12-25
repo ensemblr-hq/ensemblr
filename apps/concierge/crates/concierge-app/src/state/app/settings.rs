@@ -79,7 +79,7 @@ impl AppState {
         self.pointed_connectors = Vec::new();
         let back = self.before_settings.take().filter(|before| match before {
             Selection::Task(task) => self.tasks.get(*task).is_some(),
-            Selection::Automation(automation) => self.automations.get(*automation).is_some(),
+            Selection::Automation(automation) => self.automations().get(*automation).is_some(),
             Selection::Project(project) => self.projects.contains(*project),
             Selection::NewAutomation(_) => true,
             Selection::Settings(_) => false,

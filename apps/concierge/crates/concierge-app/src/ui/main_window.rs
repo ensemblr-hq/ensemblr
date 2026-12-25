@@ -58,7 +58,7 @@ use crate::model::search::snippet;
 use crate::model::selection::Selection;
 use crate::model::status::{Connection, Notice, Remedy, Severity};
 use crate::model::tasks;
-use crate::state::app::AppState;
+use crate::state::app::{AppState, ListChanged};
 use crate::state::automation::AutomationModel;
 use crate::state::task::TaskModel;
 use crate::ui::automation_view::AutomationView;
@@ -209,6 +209,7 @@ impl MainWindow {
                 }
                 this.open_selected(window, cx);
             }),
+            cx.subscribe(&app, |_, _, _: &ListChanged, cx| cx.notify()),
             cx.subscribe_in(&search, window, |this, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.search(cx);
