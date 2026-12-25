@@ -717,7 +717,7 @@ async fn into_tab(
     let tab = scope::session_id(tab)?;
     let (workspace, record) = scope::recorded(shared, origin, tab)?;
     let ours = match into.caller.session {
-        Some(caller) => scope::own_child(&record, caller),
+        Some(caller) => record.lineage.is_child_of(caller),
         None => record.lineage.parent.is_none() && record.lineage.spawn == Some(SpawnKind::Peer),
     };
     let fresh =

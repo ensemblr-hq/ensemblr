@@ -394,7 +394,7 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
     scope::writes_in(origin, workspace)?;
     let ours = origin
         .session()
-        .is_some_and(|caller| scope::own_child(&record, caller))
+        .is_some_and(|caller| record.lineage.is_child_of(caller))
         || is_concierge_root(origin, &record);
     if record.closed && !ours {
         return Err(not_found(format!(

@@ -105,7 +105,7 @@ fn open_sub_agents(shared: &Shared, workspace: WorkspaceId, parent: SessionId) -
     let mut parents = vec![parent];
     while let Some(above) = parents.pop() {
         for (id, record) in sessions {
-            if scope::own_child(record, above) && !found.contains(id) {
+            if record.lineage.is_child_of(above) && !found.contains(id) {
                 found.push(*id);
                 parents.push(*id);
             }

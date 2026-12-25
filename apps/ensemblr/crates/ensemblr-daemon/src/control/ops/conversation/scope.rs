@@ -203,11 +203,6 @@ pub(super) fn ancestors(records: &Records, session: SessionId) -> Vec<SessionId>
     found
 }
 
-/// Whether `target` is a sub-agent `parent` opened itself, one level down.
-pub(super) fn own_child(record: &SessionRecord, parent: SessionId) -> bool {
-    record.lineage.parent == Some(parent) && record.lineage.spawn == Some(SpawnKind::Child)
-}
-
 /// A manager may steer, wait on or close only its own immediate leaves.
 pub(super) fn manager_reaches(
     origin: &Origin,
@@ -215,9 +210,11 @@ pub(super) fn manager_reaches(
     target: SessionId,
 ) -> Result<(), Envelope> {
     match (origin.role(), origin.session()) {
-        (Role::Manager, Some(caller)) if !own_child(record, caller) => Err(denied(format!(
-            "`{target}` isn't one of your own sub-agents: you reach only the leaves you started."
-        ))),
+        (Role::Manager, Some(caller)) if !record.lineage.is_child_of(caller) => {
+            Err(denied(format!(
+                "`{target}` isn't one of your own sub-agents: you reach only the leaves you started."
+            )))
+        }
         _ => Ok(()),
     }
 }
