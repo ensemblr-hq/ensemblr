@@ -19,6 +19,29 @@ Each entry gets these fields:
 
 Newest first.
 
+- **Date:** 2026-12-25
+- **Phase:** none; Concierge's `AppState`, part of the codebase revamp (P8).
+- **Decision:** Concierge asks "Save the changes to this Skill?" before Back, closing the window, Quit or a restart would drop text typed in Settings' Skill editor. Leaving either editor while its save is still on its way now waits for that save without asking. While a question is up, a second destination is ignored; before, it replaced the first. Ensemblr gets nothing: the change is to Concierge's own state.
+- **Why:** The Skill text was lost without a word. A save already sent needs no second answer, and one question holding one destination is what keeps it from being answered for something else.
+- **How to undo:** `apps/concierge/crates/concierge-app/src/state/app/leaving.rs` and the registration in `src/ui/settings/skills.rs`; a few hours.
+- **ADR:** none.
+
+### 2026-12-25 · What an agent is told when a control call is refused (phase 12)
+
+- **Phase:** 12, the control layer (TSC-324).
+- **Decision:** chosen without the user: a refusal that lasts (the op, or what it names, isn't the caller's) is told before one that passes (Plan Mode, AFK, the Permission mode), and a withheld op never answers with an argument error. A call that is out of reach no longer asks the user to confirm it first. The Concierge's `focusTab` now brings a linked Project's tab forward, where it always answered `invalid-args`. A caller's own `workspaceId` written with spaces or in upper case is accepted on a write.
+- **Why:** told the mode first, an agent waits for the user to change it and is then refused for good. The Concierge holds `focusTab`, so refusing it for having no Workspace of its own was a bug.
+- **How to undo:** the order is `policy::decide` in `apps/ensemblr/crates/ensemblr-control/src/policy.rs`, one function; `focus_tab` is in `apps/ensemblr/crates/ensemblr-daemon/src/control/ops/workspace/focus.rs`. An hour, and both golden tables to review.
+- **ADR:** 0270.
+
+### 2026-12-25 · One Questions card for both apps
+
+- **Phase:** revamp after phase 19, TSC-312.
+- **Decision:** chosen without the user: Ensemblr's chat shows the card Concierge shows (ADR 0129). Visible changes in Ensemblr: previews of an option now show beside or under the choices; a recommended option carries a "Recommended" tag; the footer shows one Enter hint instead of two, with every key behind the keyboard button; Tab steps between Questions; Enter on a focused button presses it instead of sending; ⌘↵ is listed; the approval card gets the accent edge. A half-made answer is still dropped when the chat tab changes.
+- **Why:** two cards had drifted apart, and three keyboard faults (Tab never stepping in Ensemblr, Enter on Decline sending the answers, Enter in the note leaving the keyboard in a gone field) had to be fixed twice.
+- **How to undo:** `crates/ensemblr-ui/src/question/`, `ensemblr-app/src/ui/chat/questions.rs` and `concierge-app/src/ui/question.rs`.
+- **ADR:** 0129.
+
 ### 2026-12-25 · Concierge history measurement (P5)
 
 - **Phase:** Codebase revamp, P5 (Concierge Task history).

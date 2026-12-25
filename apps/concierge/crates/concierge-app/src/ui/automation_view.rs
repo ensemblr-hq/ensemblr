@@ -42,7 +42,7 @@ use crate::model::automations::form::Field;
 use crate::model::automations::tabs::AutomationTab;
 use crate::model::grants::HELD_BACK;
 use crate::model::shortcuts::Keys;
-use crate::state::app::AppState;
+use crate::state::app::{AppState, ListChanged, RunsChanged};
 use crate::state::automation::AutomationModel;
 use crate::ui::connectors::{ConnectorList, Place};
 use crate::ui::settings::parts::{alert, note_with_code};
@@ -179,6 +179,8 @@ impl AutomationView {
             }),
             // The daemon's answers, such as the next Run, change what shows.
             cx.observe(&app, |_, _, cx| cx.notify()),
+            cx.subscribe(&app, |_, _, _: &ListChanged, cx| cx.notify()),
+            cx.subscribe(&app, |_, _, _: &RunsChanged, cx| cx.notify()),
             follow(&name, Field::Name, |d, value| d.name = value, window, cx),
             follow(
                 &prompt,

@@ -37,9 +37,9 @@ use crate::ui::keyboard::TabStops as _;
 use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
 use crate::ui::parts::{brand, brand_mark};
 use crate::ui::paste::PasteCatcher;
-use crate::ui::question::{Placement, QuestionCard};
 use crate::ui::window_frame;
 use crate::words::{msg, tr, tr_with};
+use ensemblr_ui::question::{Place, QuestionCard};
 
 /// How far the mark sits below the top of the field, so it centres on the
 /// field's first line of text.
@@ -351,19 +351,17 @@ impl QuickPanel {
         };
         // Questions take the keyboard unless the user is typing a question.
         let typing = self.composer.downgrade();
-        let card = cx.new(|cx| {
-            QuestionCard::new(
-                chat,
-                Placement::QuickPanel,
-                Box::new(move |_, cx| {
-                    typing
-                        .upgrade()
-                        .is_none_or(|field| field.read(cx).value().trim().is_empty())
-                }),
-                window,
-                cx,
-            )
-        });
+        let card = crate::ui::question::card(
+            &chat,
+            Place::Panel,
+            move |cx| {
+                typing
+                    .upgrade()
+                    .is_none_or(|field| field.read(cx).value().trim().is_empty())
+            },
+            window,
+            cx,
+        );
         // The panel grows with the card.
         self.watching_card = Some(cx.observe_in(&card, window, |this, _, window, cx| {
             this.fit(window, cx);
@@ -448,9 +446,12 @@ impl QuickPanel {
 
     /// The card for Claude's Questions, while they wait.
     fn asking(&self, cx: &App) -> Option<Entity<QuestionCard>> {
-        self.questions
-            .clone()
-            .filter(|card| card.read(cx).is_asking(cx))
+        let asking = self
+            .state
+            .read(cx)
+            .chat()
+            .is_some_and(|chat| !chat.read(cx).timeline().questions().is_empty());
+        self.questions.clone().filter(|_| asking)
     }
 
     fn submit(&mut self, cx: &mut Context<'_, Self>) {

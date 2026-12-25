@@ -141,14 +141,6 @@ pub(crate) fn ask_anything(harness: Harness) -> String {
     )
 }
 
-/// The question card's note field: "Add a note for Codex".
-pub(crate) fn note_placeholder(harness: Harness) -> String {
-    tr_with(
-        "main-window-harness-note-placeholder",
-        &[("agent", harness.agent().into())],
-    )
-}
-
 /// The welcome line, for the Harness a new Task would start on, Claude
 /// until the daemon has said.
 pub(crate) fn welcome_question(harness: Option<Harness>) -> String {
@@ -294,7 +286,6 @@ mod tests {
     fn a_task_view_names_the_agent_of_the_tasks_harness() {
         assert_eq!(ask_anything(Harness::ClaudeCode), "Ask Claude anything…");
         assert_eq!(ask_anything(Harness::Codex), "Ask Codex anything…");
-        assert_eq!(note_placeholder(Harness::Codex), "Add a note for Codex");
         assert_eq!(welcome_question(None), "What should Claude work on?");
         assert_eq!(
             welcome_question(Some(Harness::Codex)),

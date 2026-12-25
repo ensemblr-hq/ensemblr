@@ -2,10 +2,9 @@
 //! creating, renaming, ordering and deleting one, attaching and detaching
 //! a Folder, opening its Instructions, and the tab its screen shows.
 
-use std::future::Future;
 use std::path::PathBuf;
 
-use concierge_client::{Client, ClientError, FolderTarget, ProjectInfo, TaskInfo};
+use concierge_client::{FolderTarget, ProjectInfo, TaskInfo};
 use concierge_core::{AccountChoice, FolderMode, Name, ProjectId};
 use gpui::Context;
 
@@ -16,13 +15,6 @@ use crate::model::projects::{DropPlace, drop_place};
 use crate::model::selection::Selection;
 use crate::state::folder_chooser::choose_folder;
 use crate::words::tr;
-
-/// A row dropped on another row of its list, and that list in order.
-pub(super) struct Dropped<Id> {
-    pub(super) order: Vec<Id>,
-    pub(super) dragged: Id,
-    pub(super) target: Id,
-}
 
 impl AppState {
     /// Reads the Projects from the daemon again, dropping a read still on
@@ -152,44 +144,16 @@ impl AppState {
         target: ProjectId,
         cx: &mut Context<'_, Self>,
     ) {
-        let order = self.projects.iter().map(|shown| shown.id).collect();
-        self.place_dropped(
-            &Dropped {
-                order,
-                dragged: project,
-                target,
-            },
-            tr("app-couldnt-move-the-project"),
-            move |client, before| async move { client.place_project(project, before).await },
-            Self::load_projects,
-            cx,
-        );
-    }
-
-    /// Puts the row `dropped` names where the drop puts it among its list
-    /// (see [`drop_place`]): `place` asks the daemon to put it just above
-    /// the row it is given, or last for `None`, and `reload` reads the list
-    /// again. A drop that changes nothing asks nothing.
-    pub(super) fn place_dropped<Id, F>(
-        &mut self,
-        dropped: &Dropped<Id>,
-        failure: &'static str,
-        place: impl FnOnce(Client, Option<Id>) -> F,
-        reload: fn(&mut Self, &mut Context<'_, Self>),
-        cx: &mut Context<'_, Self>,
-    ) where
-        Id: Copy + PartialEq,
-        F: Future<Output = Result<(), ClientError>> + Send + 'static,
-    {
-        let before = match drop_place(&dropped.order, dropped.dragged, dropped.target) {
+        let order: Vec<_> = self.projects.iter().map(|shown| shown.id).collect();
+        let before = match drop_place(&order, project, target) {
             Some(DropPlace::Above(before)) => Some(before),
             Some(DropPlace::Last) => None,
             None => return,
         };
         self.request(
-            failure,
-            move |client| place(client, before),
-            move |this, (), cx| reload(this, cx),
+            tr("app-couldnt-move-the-project"),
+            move |client| async move { client.place_project(project, before).await },
+            |this, (), cx| this.load_projects(cx),
             |_| {},
             cx,
         );

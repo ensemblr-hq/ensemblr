@@ -53,9 +53,6 @@ chat-timeline-waiting-answer = 답변 대기 중
 # A permission request the Harness withdrew.
 chat-timeline-withdrawn = 철회됨
 
-# A Question left unanswered.
-chat-timeline-no-answer = 답변 없음
-
 # An interrupted turn, as a notice.
 chat-timeline-you-stopped = 턴을 중지했어요
 
@@ -183,52 +180,8 @@ chat-timeline-allow-for-session = 이 세션에서 허용
 
 chat-timeline-deny = 거부
 
-# Under a Question that takes several options.
-chat-timeline-pick-several = 여러 항목을 선택할 수 있어요
-
-# The field under the options.
-chat-timeline-something-else = 기타…
-
-# Opens the note.
-chat-timeline-add-note = 메모 추가
-
-# The question card's buttons.
-chat-timeline-decline = 답변 거절
-
-chat-timeline-back = 뒤로
-
-# The last step's tab.
-chat-timeline-review = 검토
-
-# After a first Esc.
-chat-timeline-esc-again = 답변을 거절하려면 Esc를 다시 눌러 주세요
-
-# The answers didn't reach the agent.
-chat-timeline-not-sent = 답변을 보내지 못했어요. 다시 시도해 주세요.
-
 # An approval's answer didn't reach the agent.
 chat-timeline-approval-not-sent = 응답을 보내지 못했어요. 다시 선택해 주세요.
-
-# What the button that goes on says. Case: Next::Question
-chat-timeline-next-next = 다음
-
-# What the button that goes on says. Case: Next::Review
-chat-timeline-next-review = 검토
-
-# What the button that goes on says. Case: Next::SendOne
-chat-timeline-next-send-answer = 답변 보내기
-
-# What the button that goes on says. Case: Next::SendAll
-chat-timeline-next-send-answers = 답변 보내기
-
-# What Enter does, in a key hint. Case: Next::Question
-chat-timeline-enter-hint-next = 다음
-
-# What Enter does, in a key hint. Case: Next::Review
-chat-timeline-enter-hint-review = 검토
-
-# What Enter does, in a key hint. Case: Next::SendOne | Next::SendAll
-chat-timeline-enter-hint-send = 보내기
 
 # The line under a failed turn's sentence: what to do next.
 chat-timeline-next-line-it-didn-t-say = 제한 해제 시각을 알 수 없어요. 요금제와 결제 상태를 확인해 주세요.
@@ -405,25 +358,6 @@ chat-timeline-new-chat = { $agent }와(과) 새 채팅
 chat-timeline-wants-to-use = { $agent }에서 { $tool } 도구 사용을 요청했어요
 # Which of the waiting requests or Questions shows, such as "1 of 3"; keep it short.
 chat-timeline-position = { $index }/{ $of }
-# The question card's title with one Question. $agent is the Harness, or "The agent".
-chat-timeline-has-a-question = { $agent }에서 질문했어요
-# The note field's placeholder. $agent is the Harness.
-chat-timeline-note-for = { $agent }에 보낼 메모…
-# The note field's placeholder when no Harness is known.
-chat-timeline-note-for-agent = 에이전트에 보낼 메모…
-# A Question's step whose header is too long for a tab; keep it short. $number counts from 1.
-chat-timeline-step-title = 질문 { $number }
-# The review's progress when every question is answered.
-chat-timeline-all-answered = 모두 답변함
-# The review's progress, such as "2 of 3 answered".
-chat-timeline-answered-count = { $of }개 중 { $answered }개 답변함
-# The key hint under a Question: the keys that choose, such as "↑↓ 1-4". $max is the highest number key.
-# Same as English.
-chat-timeline-choose-keys = ↑↓ 1-{ $max }
-# The key hint under a Question that takes several options: what the keys do.
-chat-timeline-choose-toggle = 선택 전환
-# The key hint under a Question that takes one option: what the keys do.
-chat-timeline-choose-choose = 선택
 
 # A search call's target. $pattern is what it searched for, $path where.
 chat-timeline-grep-in = { $path }에서 { $pattern } 검색

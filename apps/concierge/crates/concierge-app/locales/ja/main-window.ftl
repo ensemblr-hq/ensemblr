@@ -13,8 +13,6 @@ main-window-harness-pick-detail = このコンピューターで { $program } �
 main-window-harness-default = { $harness } のデフォルト
 # The composer's placeholder. $agent is the agent's name.
 main-window-harness-ask-anything = { $agent } に何でも聞いてください…
-# The question card's note field. $agent is the agent's name.
-main-window-harness-note-placeholder = { $agent } へのメモを追加
 # The welcome line. $agent is the agent's name.
 main-window-harness-welcome-question = { $agent } に何を任せますか？
 # The Connectors button's tooltip. $count is already worded, such as "2 Connectors"; $agent is the agent's name.
@@ -239,6 +237,7 @@ main-window-automation-keep-editing = 編集を続ける
 main-window-automation-discard = 破棄
 # A button in that question; keep it short.
 main-window-automation-save = 保存
+main-window-skill-discard-question = このスキルの変更を保存しますか？
 # The sidebar's placeholder when there are no Automations.
 main-window-automations-none = オートメーションはまだありません
 # The sidebar section's heading over the Automations.
@@ -384,8 +383,6 @@ main-window-account-syncs-through = { $name }
 # The line under the new Project's naming box. $account is the Account it will go in.
 main-window-project-in-account = { $account } 内
 
-
-
 # Under that title. $app is the app's version, $daemon the service's.
 main-window-skew-newer-detail = アプリのバージョンは { $app }、バックグラウンドサービスは { $daemon } です。
 
@@ -409,8 +406,6 @@ main-window-skew-failed = バックグラウンドサービスに再起動を要
 
 # The notice's title while the restart waits for working Tasks. $busy is how many.
 main-window-skew-waiting-title = 実行中のタスク{ $busy }件が終わり次第、再起動します…
-
-
 
 # The notice's title when the service speaks an older protocol than the app.
 main-window-skew-incompatible-older-title = サービスを再起動して更新を完了してください。

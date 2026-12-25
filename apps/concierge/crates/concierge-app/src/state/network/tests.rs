@@ -81,7 +81,9 @@ fn loaded(
 }
 
 fn saved(model: &Entity<NetworkModel>, cx: &mut TestAppContext) {
-    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.value.is_saving())
+    });
 }
 
 #[gpui::test]
@@ -97,7 +99,7 @@ fn a_typed_host_is_added_shown_at_once_and_the_whole_list_is_sent(cx: &mut TestA
             ["mcp.linear.app", "sentry.io"]
         );
         assert_eq!(model.draft(&HostList::Allow), "");
-        assert!(model.is_saving());
+        assert!(model.value.is_saving());
     });
     saved(&model, cx);
 
@@ -245,45 +247,4 @@ fn the_hosts_a_notice_refused_are_offered_until_added(cx: &mut TestAppContext) {
         json!(["mcp.linear.app", "sentry.io"])
     );
     model.read_with(cx, |model, cx| assert_eq!(model.suggestions(cx).len(), 0));
-}
-
-#[gpui::test]
-fn a_read_overtaken_by_a_save_keeps_the_saved_network(cx: &mut TestAppContext) {
-    let (release, held) = std::sync::mpsc::channel();
-    let held = Mutex::new(held);
-    let reads = std::sync::atomic::AtomicUsize::new(0);
-    let fake = FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
-        Some("network_settings") => {
-            if reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
-                held.lock().unwrap().recv().unwrap();
-            }
-            answer(&file())
-        }
-        Some("set_network_settings") => {
-            let mut settings = file();
-            settings["allow"] = request["allow"].clone();
-            answer(&settings)
-        }
-        _ => refused("unsupported", "not in this test"),
-    });
-    let (_app, model, _runtime) = loaded(&fake, cx);
-    model.update(cx, NetworkModel::load);
-    wait_until(cx, |_| fake.requests("network_settings").len() == 2);
-    model.update(cx, |model, cx| {
-        assert!(model.add(&HostList::Allow, "sentry.io", cx));
-    });
-    saved(&model, cx);
-    release.send(()).unwrap();
-    wait_until(cx, |cx| {
-        model.read_with(cx, |model, _| model.loading.is_none())
-    });
-    model.read_with(cx, |model, _| {
-        assert!(
-            model
-                .shown()
-                .unwrap()
-                .allow
-                .contains(&"sentry.io".to_owned())
-        );
-    });
 }

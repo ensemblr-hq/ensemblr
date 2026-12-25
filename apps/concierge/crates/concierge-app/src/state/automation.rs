@@ -19,7 +19,7 @@ use crate::model::automations::form::{Field, Shown, field_error, refusal};
 use crate::model::automations::machines::this_machine;
 use crate::model::automations::tabs::{AutomationTab, Mark, mark};
 use crate::model::automations::{AutomationDraft, DraftError};
-use crate::state::app::AppState;
+use crate::state::app::{AppState, Draft, ListChanged};
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::folder_chooser::choose_folder;
 use crate::words::msg;
@@ -88,7 +88,7 @@ pub(crate) struct AutomationModel {
     account: Option<AccountChoice>,
     /// Keeps the form in step with what the daemon says about the
     /// Automation, and its tabs' dots with the Connectors.
-    _following: [Subscription; 2],
+    _following: [Subscription; 3],
 }
 
 impl AutomationModel {
@@ -137,14 +137,28 @@ impl AutomationModel {
             |automation| Target::Scope(ConnectorScope::Automation { automation }),
         );
         let connectors = cx.new(|cx| ConnectorsModel::new(app.clone(), target, cx));
+        let (editor, saving) = (cx.entity_id(), cx.weak_entity());
+        let settled = app.clone();
+        app.update(cx, |app, cx| {
+            app.editing(
+                editor,
+                move |cx| {
+                    if saving.update(cx, Self::save).is_err() {
+                        settled.update(cx, |app, cx| app.save_finished(editor, false, cx));
+                    }
+                },
+                cx,
+            );
+        });
         let mut this = Self {
             _following: [
                 cx.observe(&app, |this, _, cx| this.follow_daemon(cx)),
+                cx.subscribe(&app, |this, _, _: &ListChanged, cx| this.follow_daemon(cx)),
                 cx.observe(&connectors, |this, connectors, cx| {
                     let choices = connectors.read(cx).has_unsaved_choices();
                     if choices != this.connector_choices {
                         this.connector_choices = choices;
-                        this.sync_unsaved(cx);
+                        this.report_draft(cx);
                     }
                     cx.notify();
                 }),
@@ -238,6 +252,7 @@ impl AutomationModel {
             if known != self.baseline {
                 self.draft = self.draft.rebased(&self.baseline, &known);
                 self.baseline = known;
+                self.report_draft(cx);
                 cx.notify();
             }
         }
@@ -309,12 +324,27 @@ impl AutomationModel {
         self.draft != self.baseline || self.connector_choices
     }
 
-    /// Tells the app whether this editor has edits that would be lost, so it
-    /// asks before opening something else.
-    pub(crate) fn sync_unsaved(&self, cx: &mut Context<'_, Self>) {
-        let unsaved = self.has_unsaved_changes();
+    /// Tells the app what leaving this editor would cost, so it asks before
+    /// opening something else.
+    pub(crate) fn report_draft(&self, cx: &mut Context<'_, Self>) {
+        let draft = if self.pending == Some(Pending::Saving) {
+            Draft::Saving
+        } else if self.has_unsaved_changes() {
+            Draft::Unsaved
+        } else {
+            Draft::Clean
+        };
+        let editor = cx.entity_id();
         self.app
-            .update(cx, |app, cx| app.set_unsaved_edits(unsaved, cx));
+            .update(cx, |app, cx| app.drafting(editor, draft, cx));
+    }
+
+    /// Tells the app how a save ended, and returns whether it left the
+    /// editor for what the user had asked for.
+    fn settle_save(&self, saved: bool, cx: &mut Context<'_, Self>) -> bool {
+        let editor = cx.entity_id();
+        self.app
+            .update(cx, |app, cx| app.save_finished(editor, saved, cx))
     }
 
     /// Whether the form takes edits, accounting for a save or an update restart.
@@ -377,30 +407,29 @@ impl AutomationModel {
         if self.shown.shows_all() {
             self.error = refusal(&self.draft.problems());
         }
-        self.sync_unsaved(cx);
+        self.report_draft(cx);
         cx.notify();
     }
 
     /// Sends the draft to the daemon: a new Automation, or the changes to
     /// the open one. What the form lacks, or the daemon refuses, shows next
-    /// to it, and the draft stays as it is.
+    /// to it, and the draft stays as it is. Every attempt is reported to
+    /// [`AppState::save_finished`], a save already on its way once.
     ///
     /// A new Automation is saved with its Connectors so no Run starts without
-    /// them. Saving before leaving continues the requested navigation.
+    /// them, and its editor then follows the saved one.
     pub(crate) fn save(&mut self, cx: &mut Context<'_, Self>) {
-        if self.restart_paused(cx) {
+        if self.pending == Some(Pending::Saving) {
             return;
         }
-        if let Some(pending) = self.pending {
-            if pending != Pending::Saving {
-                self.app.update(cx, AppState::save_refused);
-            }
+        if self.pending.is_some() || self.restart_paused(cx) {
+            self.settle_save(false, cx);
             return;
         }
         let Ok(spec) = self.draft.to_spec() else {
             self.shown.tried_saving();
             self.error = refusal(&self.draft.problems());
-            self.app.update(cx, AppState::save_refused);
+            self.settle_save(false, cx);
             cx.notify();
             return;
         };
@@ -430,9 +459,8 @@ impl AutomationModel {
                     });
                 }
                 this.connector_choices = false;
-                let leaving = this.app.read(cx).is_saving_to_switch();
-                this.sync_unsaved(cx);
-                if creating && !leaving {
+                this.report_draft(cx);
+                if !this.settle_save(true, cx) && creating {
                     this.app
                         .update(cx, |app, cx| app.select_automation(saved.id, cx));
                 }
@@ -578,6 +606,7 @@ impl AutomationModel {
         self.pending = Some(pending);
         self.error = None;
         self.note = None;
+        self.report_draft(cx);
         cx.spawn(async move |this, cx| {
             let answered = request.await;
             let _gone = this.update(cx, |this, cx| {
@@ -586,8 +615,9 @@ impl AutomationModel {
                     Ok(answer) => done(this, answer, cx),
                     Err(error) => {
                         this.error = Some(error);
+                        this.report_draft(cx);
                         if pending == Pending::Saving {
-                            this.app.update(cx, AppState::save_refused);
+                            this.settle_save(false, cx);
                         }
                     }
                 }
