@@ -365,7 +365,8 @@ impl Worker {
         if self.watched.is_some() && !kept {
             self.close().await;
         }
-        let mut recompute = plan.recompute || plan.batch.rescan || plan.batch.refs;
+        let batch = &plan.batch;
+        let mut recompute = plan.recompute || batch.rescan || batch.refs || batch.index;
         if let (Some(git), None) = (wanted, &self.watched) {
             self.open(git).await;
             recompute = true;

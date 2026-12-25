@@ -283,6 +283,28 @@ async fn next_list(
     .expect("no such list came")
 }
 
+/// `git add` writes the index alone, so nothing in the worktree or in the
+/// refs says the file is tracked now.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_changes_feed_follows_a_change_only_the_index_saw() {
+    let world = world().await;
+    let _detail = watch(&world).await;
+    let mut all = world
+        .client
+        .subscribe_changes(world.workspace, DiffSource::AllChanges)
+        .await
+        .unwrap();
+    fs::write(world.worktree.join("u.txt"), "u\n").unwrap();
+    let is = |status: ChangeStatus| {
+        move |list: &ChangeList| statuses(list) == [("u.txt", status.clone())]
+    };
+    next_list(&mut all, PATIENCE, is(ChangeStatus::Untracked)).await;
+
+    git(&world.worktree, &["add", "u.txt"]);
+
+    next_list(&mut all, PATIENCE, is(ChangeStatus::Added)).await;
+}
+
 /// Whether a file in `list` has `lines` lines added.
 fn added(list: &ChangeList, lines: usize) -> bool {
     list.files.iter().any(|file| {
