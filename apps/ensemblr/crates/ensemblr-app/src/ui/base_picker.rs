@@ -59,7 +59,7 @@ pub(crate) fn open(
     cx: &mut App,
 ) -> Entity<BasePicker> {
     let view = cx.new(|cx| BasePicker::new(app.clone(), workspace, window, cx));
-    dialog::open_view(Size::Medium, &view, window, cx);
+    dialog::open(Size::Medium, &view, window, cx);
     view
 }
 

@@ -61,7 +61,7 @@ pub(crate) fn open(
             cx,
         )
     });
-    dialog::open_view(Size::Medium, &view, window, cx);
+    dialog::open(Size::Medium, &view, window, cx);
     Some(view)
 }
 

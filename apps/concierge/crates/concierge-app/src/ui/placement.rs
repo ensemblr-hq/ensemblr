@@ -44,7 +44,7 @@ pub(crate) fn open_sign_out(
         asked,
         failed,
     });
-    dialog::open_view(Size::Medium, &view, window, cx);
+    dialog::open(Size::Medium, &view, window, cx);
 }
 
 /// Asks where to move `thing`, called `name`, a `kind` that lives in `from`,
@@ -68,7 +68,7 @@ pub(crate) fn open_move(
         asked,
         failed,
     });
-    dialog::open_view(Size::Medium, &view, window, cx);
+    dialog::open(Size::Medium, &view, window, cx);
     model
 }
 

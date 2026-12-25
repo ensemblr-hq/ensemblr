@@ -783,7 +783,7 @@ mod tests {
     fn say(cx: &mut VisualTestContext, size: Size, title: &'static str) {
         cx.update(|window, cx| {
             let said = cx.new(|_| Said(title));
-            crate::dialog::open_view(size, &said, window, cx);
+            crate::dialog::open(size, &said, window, cx);
         });
     }
 

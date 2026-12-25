@@ -39,7 +39,7 @@ pub(crate) fn open(
         return None;
     }
     let view = cx.new(|cx| CopyView::new(app.clone(), from, targets, cx));
-    dialog::open_view(Size::Medium, &view, window, cx);
+    dialog::open(Size::Medium, &view, window, cx);
     Some(view)
 }
 

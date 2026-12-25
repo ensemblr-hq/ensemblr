@@ -217,7 +217,7 @@ pub(crate) fn show(
             filter.clone_into(&mut dialog.text);
         });
     }
-    ensemblr_ui::dialog::open_view(ensemblr_ui::dialog::Size::Large, &dialog, window, cx);
+    ensemblr_ui::dialog::open(ensemblr_ui::dialog::Size::Large, &dialog, window, cx);
     dialog
 }
 

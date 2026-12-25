@@ -11,7 +11,7 @@ use gpui_component::button::ButtonVariant;
 use gpui_component::input::{Input, InputState};
 use tokio::sync::oneshot;
 
-use super::{Dialog, Size, clamped, dismiss, open_view, working};
+use super::{Dialog, Size, clamped, dismiss, open as show, working};
 
 type Answer = Result<bool, SharedString>;
 
@@ -69,7 +69,7 @@ impl Dialog for Probe {
         }
         if let Some(next) = self.opens.take() {
             window.defer(cx, move |window, cx| {
-                open_view(Size::Small, &next, window, cx);
+                show(Size::Small, &next, window, cx);
             });
         }
         match self.later.take() {
@@ -134,7 +134,7 @@ fn probe(
 ) -> Entity<Probe> {
     let probe = unopened(window, name, set);
     let shown = probe.clone();
-    window.update(|window, cx| open_view(Size::Small, &shown, window, cx));
+    window.update(|window, cx| show(Size::Small, &shown, window, cx));
     settle(window);
     probe
 }
@@ -384,7 +384,7 @@ fn the_first_focus_survives_the_menu_it_came_from(cx: &mut TestAppContext) {
     let menu_was_over = behind.read_with(window, |behind, _| behind.handle.clone());
     let shown = dialog.clone();
     window.update(|window, cx| {
-        open_view(Size::Small, &shown, window, cx);
+        show(Size::Small, &shown, window, cx);
         menu_was_over.focus(window, cx);
     });
     settle(window);

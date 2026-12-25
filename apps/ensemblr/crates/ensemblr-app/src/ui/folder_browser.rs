@@ -55,7 +55,7 @@ pub(crate) fn show(browser: &Entity<FolderBrowser>, window: &mut Window, cx: &mu
         words::title(state.what.folders, state.what.files)
     };
     let view = cx.new(|cx| Browse::new(browser, title.into(), cx));
-    dialog::open_view(Size::Medium, &view, window, cx);
+    dialog::open(Size::Medium, &view, window, cx);
 }
 
 /// The dialog: a view over the browser's state, its button the choice.

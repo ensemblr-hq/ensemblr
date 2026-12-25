@@ -137,7 +137,7 @@ fn ask(app: &Entity<AppState>, waiting: Rc<RefCell<Waiting>>, window: &mut Windo
     };
     let view =
         cx.new(|cx| PromptView::new(app.clone(), waiting, kind, label, prompt, env, window, cx));
-    dialog::open_view(Size::Small, &view, window, cx);
+    dialog::open(Size::Small, &view, window, cx);
 }
 
 /// One question's dialog.

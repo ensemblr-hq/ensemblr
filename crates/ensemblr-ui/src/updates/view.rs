@@ -10,7 +10,7 @@ use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
-use crate::dialog::{self, Dialog, Size, open_view};
+use crate::dialog::{self, Dialog, Size, open};
 use crate::parts::Dense as _;
 use crate::probe::Probe as _;
 use crate::refresh::Refresh;
@@ -342,7 +342,7 @@ impl<C: UpdateEndpoint> RestartQuestion<C> {
                 follows: Some(follows),
             }
         });
-        open_view(Size::Small, &question, window, cx);
+        open(Size::Small, &question, window, cx);
     }
 
     /// Takes in what `controls` now say of the question, in `window`.

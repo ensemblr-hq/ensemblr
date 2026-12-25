@@ -520,7 +520,7 @@ impl Dialog for AddIdentity {
 /// through `cx`.
 fn add_identity(accounts: Entity<SecretsAccounts>, window: &mut Window, cx: &mut App) {
     let form = cx.new(|cx| AddIdentity::new(accounts, window, cx));
-    dialog::open_view(Size::Medium, &form, window, cx);
+    dialog::open(Size::Medium, &form, window, cx);
 }
 
 #[cfg(test)]

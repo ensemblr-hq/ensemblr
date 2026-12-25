@@ -61,7 +61,7 @@ pub(crate) fn open(review: Entity<ReviewState>, window: &mut Window, cx: &mut Ap
 /// Shows `view` as Go to File: the palette's dialog, centred over the
 /// window's scrim, the field taking the keyboard.
 pub(crate) fn show(view: Entity<FileSearch>, window: &mut Window, cx: &mut App) {
-    dialog::open_view(Size::Medium, &view, window, cx);
+    dialog::open(Size::Medium, &view, window, cx);
 }
 
 impl FileSearch {

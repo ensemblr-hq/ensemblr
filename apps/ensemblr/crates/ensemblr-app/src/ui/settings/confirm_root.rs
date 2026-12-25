@@ -82,7 +82,7 @@ pub(crate) fn open(
     cx: &mut App,
 ) {
     let view = cx.new(|_| UseRoot { config, confirm });
-    dialog::open_view(Size::Medium, &view, window, cx);
+    dialog::open(Size::Medium, &view, window, cx);
 }
 
 /// The dialog that asks before the root changes.

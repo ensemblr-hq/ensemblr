@@ -47,7 +47,7 @@ pub(crate) fn open(
         return None;
     }
     let view = cx.new(|cx| SignInView::new(Route::new(app.clone(), from, targets), window, cx));
-    dialog::open_view(Size::Medium, &view, window, cx);
+    dialog::open(Size::Medium, &view, window, cx);
     Some(view)
 }
 

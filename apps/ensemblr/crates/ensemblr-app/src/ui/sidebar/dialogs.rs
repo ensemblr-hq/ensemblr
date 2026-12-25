@@ -39,7 +39,7 @@ pub(crate) fn rename(
         was,
         input: input.clone(),
     });
-    dialog::open_view(Size::Small, &view, window, cx);
+    dialog::open(Size::Small, &view, window, cx);
     // After the dialog gave the field the keyboard.
     let field = input.clone();
     window.defer(cx, move |window, cx| {
@@ -239,7 +239,7 @@ pub(crate) fn delete_project(
             title,
             why: why.into(),
         });
-        dialog::open_view(Size::Small, &view, window, cx);
+        dialog::open(Size::Small, &view, window, cx);
         return;
     }
     let handle = Some(window.window_handle());

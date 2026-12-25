@@ -9,7 +9,6 @@ use std::path::PathBuf;
 
 use concierge_client::StorageItem;
 use ensemblr_ui::parts::SmallText as _;
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Task, Window, div, px,
@@ -79,7 +78,7 @@ pub(crate) fn confirm_delete_task(
         home: std::env::var_os("HOME").map(PathBuf::from),
         delete: Some(Box::new(delete)),
     });
-    dialog::open_view(Size::Medium, &picks, window, cx);
+    dialog::open(Size::Medium, &picks, window, cx);
 }
 
 /// The question before a Task with files made outside its Scratch is deleted:

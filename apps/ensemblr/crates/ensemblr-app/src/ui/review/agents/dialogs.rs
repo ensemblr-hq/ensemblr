@@ -70,7 +70,7 @@ pub(crate) fn new_chat(
         workspace,
         input: input.clone(),
     });
-    dialog::open_view(Size::Small, &view, window, cx);
+    dialog::open(Size::Small, &view, window, cx);
     Some(input)
 }
 
@@ -194,7 +194,7 @@ pub(crate) fn pick(
         children,
         chosen: None,
     });
-    dialog::open_view(Size::Small, &view, window, cx);
+    dialog::open(Size::Small, &view, window, cx);
 }
 
 /// The picker of a live child for a command that asks which.

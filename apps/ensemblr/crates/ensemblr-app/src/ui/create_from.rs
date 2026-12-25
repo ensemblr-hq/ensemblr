@@ -151,7 +151,7 @@ pub(crate) fn open(
     cx: &mut App,
 ) -> Entity<CreateFrom> {
     let view = cx.new(|cx| CreateFrom::new(app.clone(), project, window, cx));
-    ensemblr_ui::dialog::open_view(Size::Large, &view, window, cx);
+    ensemblr_ui::dialog::open(Size::Large, &view, window, cx);
     let app = app.clone();
     window.defer(cx, move |window, cx| {
         let env = app.read(cx).project_key(project).env;

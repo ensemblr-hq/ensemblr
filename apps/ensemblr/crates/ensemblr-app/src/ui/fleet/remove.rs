@@ -169,7 +169,7 @@ pub(crate) fn confirm(
         body: words::remove_body(name, !lost.is_empty(), added).into(),
         lost,
     });
-    dialog::open_view(Size::Small, &view, window, cx);
+    dialog::open(Size::Small, &view, window, cx);
 }
 
 /// The question before a Machine leaves the Fleet.

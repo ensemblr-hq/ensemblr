@@ -54,7 +54,7 @@ pub(crate) fn show_discard(
     cx: &mut App,
 ) {
     view.update(cx, |view, _| view.title = title.into());
-    dialog_kit::open_view(Size::Small, &view, window, cx);
+    dialog_kit::open(Size::Small, &view, window, cx);
 }
 
 impl DiscardDialog {

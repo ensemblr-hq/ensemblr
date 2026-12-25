@@ -39,7 +39,7 @@ pub(crate) fn open(
     cx: &mut App,
 ) -> Entity<AddView> {
     let view = cx.new(|cx| AddView::new(app.clone(), editing, window, cx));
-    dialog::open_view(Size::Medium, &view, window, cx);
+    dialog::open(Size::Medium, &view, window, cx);
     view
 }
 

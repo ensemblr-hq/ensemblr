@@ -81,7 +81,7 @@ pub(crate) fn show_open_project(
     cx: &mut App,
 ) -> Entity<OpenProjectDialog> {
     let view = cx.new(|cx| OpenProjectDialog::new(app.clone(), window, cx));
-    dialog::open_view(Size::Medium, &view, window, cx);
+    dialog::open(Size::Medium, &view, window, cx);
     view
 }
 
@@ -97,7 +97,7 @@ pub(crate) fn show_quick_start(
     cx: &mut App,
 ) -> Entity<QuickStartDialog> {
     let view = cx.new(|cx| QuickStartDialog::new(app.clone(), window, cx));
-    dialog::open_view(Size::Medium, &view, window, cx);
+    dialog::open(Size::Medium, &view, window, cx);
     view
 }
 

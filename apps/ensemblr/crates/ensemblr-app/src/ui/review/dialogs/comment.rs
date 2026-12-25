@@ -68,7 +68,7 @@ pub(crate) fn reply(
             _chord: chord,
         }
     });
-    dialog_kit::open_view(Size::Medium, &view, window, cx);
+    dialog_kit::open(Size::Medium, &view, window, cx);
 }
 
 /// The Reply dialog.

@@ -71,7 +71,7 @@ pub(crate) fn merge(review: Entity<ReviewState>, window: &mut Window, cx: &mut A
 
 /// Opens `view` as the merge dialog.
 pub(crate) fn show_merge(view: Entity<MergeDialog>, window: &mut Window, cx: &mut App) {
-    dialog_kit::open_view(Size::Medium, &view, window, cx);
+    dialog_kit::open(Size::Medium, &view, window, cx);
 }
 
 impl MergeDialog {

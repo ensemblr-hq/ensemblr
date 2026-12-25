@@ -529,7 +529,7 @@ pub(super) fn show(
     cx: &mut App,
 ) -> Entity<IssuePicker> {
     let view = cx.new(|cx| IssuePicker::new(app.clone(), selected, window, cx));
-    dialog::open_view(Size::Large, &view, window, cx);
+    dialog::open(Size::Large, &view, window, cx);
     view
 }
 

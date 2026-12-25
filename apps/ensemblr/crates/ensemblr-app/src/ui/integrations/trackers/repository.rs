@@ -173,7 +173,7 @@ pub(super) fn show(
         };
         choice
     });
-    dialog::open_view(Size::Small, &view, window, cx);
+    dialog::open(Size::Small, &view, window, cx);
     view
 }
 

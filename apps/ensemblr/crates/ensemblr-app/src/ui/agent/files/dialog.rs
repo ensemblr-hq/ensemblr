@@ -52,7 +52,7 @@ pub(super) fn open_picker(
 
 /// Opens `picker` as a dialog.
 pub(crate) fn show_picker(picker: Entity<Picker>, window: &mut Window, cx: &mut App) {
-    dialog::open_view(Size::Medium, &picker, window, cx);
+    dialog::open(Size::Medium, &picker, window, cx);
 }
 
 /// Opens the restore dialog of `point`, its preview asked for now.
@@ -70,7 +70,7 @@ pub(super) fn open_restore(
 
 /// Opens `restore` as a dialog.
 pub(crate) fn show_restore(restore: Entity<Restore>, window: &mut Window, cx: &mut App) {
-    dialog::open_view(Size::Medium, &restore, window, cx);
+    dialog::open(Size::Medium, &restore, window, cx);
 }
 
 /// A line of secondary text.

@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::StorageItem;
 use ensemblr_ui::parts::SmallText as _;
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -53,7 +52,7 @@ pub(crate) fn confirm_trash(
         home: std::env::var_os("HOME").map(PathBuf::from),
         model,
     });
-    dialog::open_view(Size::Medium, &view, window, cx);
+    dialog::open(Size::Medium, &view, window, cx);
 }
 
 /// The question before items move to the trash.
@@ -169,7 +168,7 @@ pub(crate) fn confirm_delete_tasks(
         bulk,
         model,
     });
-    dialog::open_view(Size::Medium, &view, window, cx);
+    dialog::open(Size::Medium, &view, window, cx);
 }
 
 /// The question before the picked Tasks are deleted.

@@ -27,7 +27,7 @@ pub(crate) fn open(
     cx: &mut App,
 ) {
     let form = cx.new(|cx| Connect::new(app.clone(), account, window, cx));
-    dialog::open_view(Size::Medium, &form, window, cx);
+    dialog::open(Size::Medium, &form, window, cx);
 }
 
 /// The field whose input was refused; the message stays beside that field.
@@ -331,7 +331,7 @@ pub(crate) fn invalid_fixture(app: &Entity<AppState>, window: &mut Window, cx: &
         });
         form
     });
-    dialog::open_view(Size::Medium, &form, window, cx);
+    dialog::open(Size::Medium, &form, window, cx);
 }
 
 #[cfg(test)]

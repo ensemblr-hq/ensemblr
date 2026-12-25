@@ -45,7 +45,7 @@ pub(crate) fn show_project_connectors(
     let list = cx.new(|cx| ConnectorList::new(model, Place::Project, cx));
     let title = tr_with("connectors-project-title", &[("name", name.into())]).into();
     let view = cx.new(|_| ProjectConnectors { list, title });
-    dialog::open_view(Size::Large, &view, window, cx);
+    dialog::open(Size::Large, &view, window, cx);
 }
 
 /// The dialog of a Project's Connectors.

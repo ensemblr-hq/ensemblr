@@ -630,7 +630,7 @@ pub(crate) fn show(
 ) -> Entity<PaletteView> {
     let view =
         cx.new(|cx| PaletteView::new(app.clone(), layout.clone(), palette.clone(), window, cx));
-    dialog::open_view(Size::Medium, &view, window, cx);
+    dialog::open(Size::Medium, &view, window, cx);
     view
 }
 
