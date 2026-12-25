@@ -224,6 +224,7 @@ async fn the_users_own_forks_request_asks_nothing() {
 async fn a_github_login_says_nothing_about_an_owner_on_another_host() {
     let (fixture, head) = kaneo();
     request_from(&fixture, Some("psoldunov"), &head);
+    git_ok(&fixture.root, &["remote", "set-url", "origin", "git@unknown-host:psoldunov/kaneo.git"]);
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
 
