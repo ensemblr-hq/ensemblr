@@ -111,7 +111,10 @@ fn every_request_reads_back_as_it_was_written() {
                 project: Some(project()),
                 archived: true,
             },
-            new(SourceRequest::PullRequest { number: 7 }),
+            new(SourceRequest::PullRequest {
+                number: 7,
+                accepted: None,
+            }),
             Request::RenameWorkspace {
                 workspace: workspace(),
                 name: Some("Brahms".to_owned()),
@@ -339,7 +342,14 @@ fn every_source_of_a_new_workspace_reads_back() {
             name: "feature".to_owned(),
             duplicate: false,
         },
-        SourceRequest::PullRequest { number: 7 },
+        SourceRequest::PullRequest {
+            number: 7,
+            accepted: None,
+        },
+        SourceRequest::PullRequest {
+            number: 8,
+            accepted: Some(CommitId::from_bytes([0xf1; 20])),
+        },
         SourceRequest::Issue {
             repo: Some("octocat/demo".to_owned()),
             number: 12,

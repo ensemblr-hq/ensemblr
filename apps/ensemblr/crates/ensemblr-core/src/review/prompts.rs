@@ -63,6 +63,29 @@ pub enum PromptAction {
     Review,
 }
 
+/// Another repository's pull or merge request whose commits a branch still
+/// carries, which have to keep their ids (ADR 0272).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Carried {
+    /// The request's number.
+    pub number: u64,
+    /// Its page.
+    pub url: String,
+    /// `owner/name` of its head's repository; `None` when it can't be named.
+    pub repository: Option<String>,
+}
+
+impl Carried {
+    /// Where the commits come from, as a prompt names it.
+    #[must_use]
+    pub fn source(&self) -> String {
+        self.repository.as_ref().map_or_else(
+            || "another repository".to_owned(),
+            |name| format!("`{name}`"),
+        )
+    }
+}
+
 /// What a prompt is written for.
 #[derive(Debug, Clone, Copy)]
 pub struct BriefContext<'a> {
@@ -80,6 +103,8 @@ pub struct BriefContext<'a> {
     pub repository: Option<&'a str>,
     /// Its pull request, if it has one.
     pub pr: Option<&'a PrRef>,
+    /// The other repository's request whose commits the branch carries.
+    pub carried: Option<&'a Carried>,
 }
 
 /// The prompt for `action`: what to do, then what the repository's
@@ -153,6 +178,15 @@ pub fn compose_for_forge(
             false,
         ),
     };
+    if let (PromptAction::CreatePr { .. }, Some(carried)) = (action, context.carried) {
+        let mark = if forge == Forge::Gitlab { '!' } else { '#' };
+        let _infallible = write!(
+            prompt,
+            "\n\nIt takes the place of {mark}{} ({}). Say so in the description, and that it \
+             should be merged with a merge commit.",
+            carried.number, carried.url
+        );
+    }
     if let Some(steer) = steer.map(str::trim).filter(|steer| !steer.is_empty()) {
         prompt.push_str("\n\nThis repository's own instructions for this:\n\n");
         prompt.push_str(steer);
@@ -325,11 +359,26 @@ fn resolve_conflicts(context: &BriefContext<'_>, files: &[RepoPath]) -> String {
         || format!("`{remote}`'s default branch"),
         |base| format!("`{remote}/{base}`"),
     );
+    let (how, why, push) = match context.carried {
+        Some(carried) => (
+            format!("merge {onto} into `{branch}`"),
+            format!(
+                " Don't rebase or squash: its commits come from {} and have to keep their ids, \
+                 or the next sync meets the same conflicts.",
+                carried.source()
+            ),
+            "without force",
+        ),
+        None => (
+            format!("rebase `{branch}` onto {onto}"),
+            String::new(),
+            "with `git push --force-with-lease`",
+        ),
+    };
     let mut prompt = format!(
-        "`{branch}` conflicts with {onto}. Fetch `{remote}`, rebase `{branch}` onto {onto}, and \
-         resolve each conflict so that what both sides meant to do still happens. Say how you \
-         resolved each one. Check that it still builds and its tests pass, then push with \
-         `git push --force-with-lease`."
+        "`{branch}` conflicts with {onto}. Fetch `{remote}`, {how}, and resolve each conflict so \
+         that what both sides meant to do still happens.{why} Say how you resolved each one. \
+         Check that it still builds and its tests pass, then push {push}."
     );
     if !files.is_empty() {
         prompt.push_str("\n\nThe files that conflict:\n");

@@ -61,8 +61,20 @@ create_from-open = Open
 create_from-new-branch = New branch
 # See [`NEW_BRANCH`].
 create_from-new-branch-tip = Start a new branch from this one's latest commit. It merges back into this branch.
-# Why a fork's pull or merge request has no button.
+# A pull or merge request's tag when its head repository can't be named, after its author.
 create_from-from-a-fork = From a fork
+# A pull or merge request's tag: its author and the repository it comes from. $author is a login, $repository an owner/name or From a fork.
+create_from-author-from = { $author } · { $repository }
+# The row's Create button for a pull or merge request from another repository.
+create_from-fork-tip = Starts your own branch from this request's commits. It gets a pull or merge request of its own.
+# The question before running another repository's code. $repository is its owner/name.
+create_from-fork-ask-title = Run code from { $repository }?
+# The same question when the repository can't be named.
+create_from-fork-ask-title-gone = Run code from a deleted or private fork?
+# The question's words. $request is the pull or merge request, like #12 or !12. $author is its author's login. $commit is the short commit id.
+create_from-fork-ask-body = { $request } by { $author } comes from a repository that isn't yours. In the new Workspace, its Setup script, agents and terminals run that code with access to your files, sign-ins and this repository's secrets. Ensemblr doesn't sandbox it. Read the changes on the request's page first. This covers commit { $commit } only.
+# The question's button.
+create_from-fork-ask-ok = Run it
 # The chosen row's button while its Workspace is made.
 create_from-creating = Creating…
 # The chosen row's button after its Workspace couldn't be made.

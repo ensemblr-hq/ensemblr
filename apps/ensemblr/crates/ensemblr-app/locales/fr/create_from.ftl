@@ -62,8 +62,20 @@ create_from-open = Ouvrir
 create_from-new-branch = Nouvelle branche
 # See [`NEW_BRANCH`].
 create_from-new-branch-tip = Démarrer une nouvelle branche depuis le dernier commit de celle-ci. Elle fusionne en retour dans cette branche.
-# Why a fork's pull request has no button.
+# A pull or merge request's tag when its head repository can't be named, after its author.
 create_from-from-a-fork = Depuis un fork
+# A pull or merge request's tag: its author and the repository it comes from. $author is a login, $repository an owner/name or From a fork.
+create_from-author-from = { $author } · { $repository }
+# The row's Create button for a pull or merge request from another repository.
+create_from-fork-tip = Crée votre propre branche à partir des commits de cette demande. Elle aura sa propre pull request ou demande de fusion.
+# The question before running another repository's code. $repository is its owner/name.
+create_from-fork-ask-title = Exécuter du code de { $repository } ?
+# The same question when the repository can't be named.
+create_from-fork-ask-title-gone = Exécuter du code d'un fork supprimé ou privé ?
+# The question's words. $request is the pull or merge request, like #12 or !12. $author is its author's login. $commit is the short commit id.
+create_from-fork-ask-body = { $request } de { $author } vient d'un dépôt qui n'est pas le vôtre. Dans le nouvel espace de travail, son script de configuration, les agents et les terminaux exécutent ce code avec accès à vos fichiers, vos connexions et les secrets de ce dépôt. Ensemblr ne l'isole pas dans un bac à sable. Lisez d'abord les changements sur la page de la demande. Cela ne vaut que pour le commit { $commit }.
+# The question's button.
+create_from-fork-ask-ok = Exécuter
 # The chosen row's button while its Workspace is made.
 create_from-creating = Création…
 # The chosen row's button after its Workspace couldn't be made.

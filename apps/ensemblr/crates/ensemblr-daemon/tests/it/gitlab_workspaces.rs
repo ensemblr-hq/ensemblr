@@ -1,5 +1,5 @@
-//! GitLab Create from reads and fork refusal through daemon requests.
-use crate::support::{Fixture, add_project, create, git, new_workspace};
+//! GitLab Create from reads and forked merge requests through daemon requests.
+use crate::support::{Fixture, add_project, create, git, git_out, new_workspace};
 use ensemblr_core::ProjectId;
 use ensemblr_core::forge::Forge;
 use ensemblr_daemon::testing::InProcess;
@@ -7,21 +7,30 @@ use ensemblr_protocol::{
     Failure, GlabCommand, NewWorkspace, Request, Response, ReviewFailure, SourceRequest,
 };
 
-/// Verifies gitlab lists project local iids and refuses a fork before fetching.
+/// Verifies gitlab lists project local iids, names a fork's repository and
+/// asks before running it, until the forge says it is the Project's parent.
 #[tokio::test]
-async fn gitlab_lists_project_local_iids_and_refuses_a_fork_before_fetching() {
+async fn gitlab_a_forks_request_is_named_and_asks_unless_it_is_the_parents() {
     let fixture = Fixture::new();
-    git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://gitlab.com/group/nested/repo.git",
-        ],
+    let head = fixture.push_head("refs/merge-requests/7/head", "theirs.txt", "theirs\n");
+    let own = "projects/group%2Fnested%2Frepo";
+    fixture.gitlab_get("user", r#"{"username":"gitlab-user"}"#);
+    fixture.gitlab_get(
+        &format!("{own}/merge_requests"),
+        &format!(
+            r#"[{{"id":9001,"iid":7,"title":"Fix","web_url":"https://gitlab.com/group/nested/repo/-/merge_requests/7","source_branch":"feature","target_branch":"main","source_project_id":4,"target_project_id":5,"sha":"{head}","author":{{"username":"bob"}},"state":"opened","updated_at":"2026-12-01T00:00:00Z"}}]"#
+        ),
     );
-    fixture.gitlab_get("projects/group%2Fnested%2Frepo/merge_requests", r#"[{"id":9001,"iid":7,"title":"Fix","web_url":"https://gitlab.com/group/nested/repo/-/merge_requests/7","source_branch":"feature","target_branch":"main","source_project_id":4,"target_project_id":5,"state":"opened","updated_at":"2026-12-01T00:00:00Z"}]"#);
-    let daemon = fixture.open();
+    fixture.gitlab_get(
+        "projects/4",
+        r#"{"path_with_namespace":"bob/repo","namespace":{"full_path":"bob"}}"#,
+    );
+    fixture.gitlab_get(
+        own,
+        r#"{"path_with_namespace":"group/nested/repo","namespace":{"full_path":"group/nested"}}"#,
+    );
+    let config = fixture.config_at("https://gitlab.com/group/nested/repo.git");
+    let daemon = InProcess::open(config).unwrap();
     let project = add_project(&daemon, &fixture.root).await;
     let answer = daemon
         .request(Request::ListPullRequests {
@@ -36,14 +45,35 @@ async fn gitlab_lists_project_local_iids_and_refuses_a_fork_before_fetching() {
     };
     assert_eq!(pull_requests[0].number, 7);
     assert!(pull_requests[0].cross_repository);
-    assert_eq!(
-        create(
-            &daemon,
-            new_workspace(project.id, SourceRequest::PullRequest { number: 7 })
+    let merge_request = || {
+        new_workspace(
+            project.id,
+            SourceRequest::PullRequest {
+                number: 7,
+                accepted: None,
+            },
         )
-        .await
-        .unwrap_err(),
-        Failure::PullRequestFromFork { number: 7 }
+    };
+
+    let asked = create(&daemon, merge_request()).await;
+    fixture.gitlab_get(
+        own,
+        r#"{"path_with_namespace":"group/nested/repo","namespace":{"full_path":"group/nested"},"forked_from_project":{"path_with_namespace":"bob/repo"}}"#,
+    );
+    let (summary, _) = create(&daemon, merge_request()).await.unwrap();
+
+    assert_eq!(
+        asked.unwrap_err(),
+        Failure::ForkAsks {
+            number: 7,
+            repository: Some("bob/repo".to_owned()),
+            author: "bob".to_owned(),
+            commit: head.parse().unwrap(),
+        }
+    );
+    assert_eq!(
+        git_out(&fixture.worktree(&summary), &["rev-parse", "HEAD"]),
+        head
     );
     let log = std::fs::read_to_string(fixture.glab.join("log")).unwrap();
     assert!(log.contains("iids%5B%5D=7"));

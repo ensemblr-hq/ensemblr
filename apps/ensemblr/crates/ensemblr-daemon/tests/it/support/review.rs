@@ -10,14 +10,17 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
-use ensemblr_core::WorkspaceId;
+use ensemblr_core::timeline::EntryKind;
+use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::{
-    Failure, Request, Response, ReviewRequest, ReviewResponse, SourceRequest, WorkspaceSummary,
+    Failure, NewSession, Request, Response, ReviewRequest, ReviewResponse, SourceRequest,
+    WorkspaceSummary,
 };
 
-use crate::support::{self, Fixture, git, git_out};
+use crate::support::{self, Fixture, PATIENCE, git, git_out};
 
 /// The pull request fake.
 const REVIEW_GH: &str = include_str!("review-gh");
@@ -177,4 +180,46 @@ pub(crate) fn merge_on_github(fixture: &Fixture) -> String {
     fs::write(fixture.seed.join("README.md"), "demo, merged\n").unwrap();
     fixture.push_main("merged");
     git_out(&fixture.seed, &["rev-parse", "HEAD"])
+}
+
+/// A Session of `workspace` on the fake Harness, with no prompt.
+pub(crate) async fn session(daemon: &InProcess, workspace: WorkspaceId) -> SessionId {
+    let new = NewSession {
+        prompt_id: None,
+        id: None,
+        workspace,
+        model: Some("fake/hello".to_owned()),
+        thinking: None,
+        prompt: None,
+        modes: None,
+        linked: Vec::new(),
+        worktree: None,
+    };
+    match daemon.request(Request::StartSession(new)).await {
+        Ok(Response::SessionStarted { summary }) => summary.id,
+        other => panic!("StartSession answered {other:?}"),
+    }
+}
+
+/// The first prompt `session` was sent, once it is in its timeline.
+pub(crate) async fn prompt(daemon: &InProcess, session: SessionId) -> String {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let read = Request::ReadTimeline {
+            session,
+            before: None,
+            after: None,
+            limit: 100,
+        };
+        if let Ok(Response::Timeline { page }) = daemon.request(read).await
+            && let Some(text) = page.entries.iter().find_map(|entry| match &entry.kind {
+                EntryKind::UserPrompt { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+        {
+            return text;
+        }
+        assert!(Instant::now() < deadline, "no prompt reached the Session");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }

@@ -12,17 +12,19 @@ use std::future::Future;
 use std::path::Path;
 
 use ensemblr_core::forge::{Forge, ForgeRepo};
+use ensemblr_core::review::CommitId;
 use ensemblr_core::{ProjectId, Tracker, layers};
 use ensemblr_protocol::{BranchInfo, Failure, GhCommand, GlabCommand, Response};
 
 use super::{base, create};
+use crate::forge::api::ApiAnswer;
 use crate::git::cli::{self, BranchTip};
 use crate::shared::Shared;
 use crate::{gh, settings};
 
 /// `ListBranches`.
 pub(crate) async fn branches(shared: &Shared, project: ProjectId) -> Result<Response, Failure> {
-    let (root, _, _) = create::project_place(shared, project)?;
+    let (root, _) = create::project_place(shared, project)?;
     let layers = settings::layer_data(shared, project, settings::read(&root).settings)?;
     let configured = layers::remote(&layers.layers());
     let remote = base::remote(&shared.config, &root, configured).await?;
@@ -47,7 +49,8 @@ pub(crate) async fn pull_requests(
     if let Some(repo) = gitlab_of(shared, project) {
         return gitlab_list(shared, &repo, every_state, search, true).await;
     }
-    let (root, _, repository) = create::project_place(shared, project)?;
+    let (root, _) = create::project_place(shared, project)?;
+    let repository = own_repository(shared, project);
     let list = |every_state| {
         gh::pr_list(
             &shared.config,
@@ -78,7 +81,8 @@ pub(crate) async fn issues(
     if let Some(repo) = gitlab_of(shared, project) {
         return gitlab_list(shared, &repo, true, search, false).await;
     }
-    let (root, _, repository) = create::project_place(shared, project)?;
+    let (root, _) = create::project_place(shared, project)?;
+    let repository = own_repository(shared, project);
     let list = |every_state| {
         gh::issue_list(
             &shared.config,
@@ -98,9 +102,22 @@ pub(crate) async fn issues(
     })
 }
 
+/// The repository `gh` acts on for `project`, as its `--repo` takes it: the one
+/// `origin` is on when that is GitHub, else the one the Project recorded. `None`
+/// leaves `gh` to the checkout's default, which in a fork is the parent.
+pub(super) fn own_repository(shared: &Shared, project: ProjectId) -> Option<String> {
+    crate::forge::resolve(shared, project)
+        .filter(|own| own.forge == Forge::Github)
+        .map(|own| own.host_path())
+        .or_else(|| {
+            let records = shared.state.records();
+            records.projects.get(&project)?.project.remote.clone()
+        })
+}
+
 /// The GitLab repository `project`'s own forge is; `None` leaves the read to
 /// `gh` in its checkout, which also reaches GitHub Enterprise.
-fn gitlab_of(shared: &Shared, project: ProjectId) -> Option<ForgeRepo> {
+pub(super) fn gitlab_of(shared: &Shared, project: ProjectId) -> Option<ForgeRepo> {
     crate::forge::resolve(shared, project).filter(|own| own.forge == Forge::Gitlab)
 }
 
@@ -181,6 +198,34 @@ pub(super) async fn issue(
     })
 }
 
+/// A pull or merge request, read to make a Workspace from.
+pub(super) struct Request {
+    /// Its number.
+    pub(super) number: u64,
+    /// Its title.
+    pub(super) title: String,
+    /// Its page.
+    pub(super) url: String,
+    /// Its author's login, empty for a deleted account.
+    pub(super) author: String,
+    /// Its head branch.
+    pub(super) head: String,
+    /// The branch it merges into.
+    pub(super) base: String,
+    /// Where its head is, when that isn't the Project's own repository.
+    pub(super) fork: Option<Fork>,
+}
+
+/// The other repository a request's head is in.
+pub(super) struct Fork {
+    /// `owner/name`; `None` when it is gone or can't be read.
+    pub(super) repository: Option<String>,
+    /// The account or group it belongs to; `None` as `repository` is.
+    pub(super) owner: Option<String>,
+    /// The request's head commit.
+    pub(super) commit: CommitId,
+}
+
 /// Reads pull request or merge request `number` of `project`, checked out at
 /// `root` with `gh`'s `repository`, for a new Workspace.
 ///
@@ -192,21 +237,134 @@ pub(super) async fn pull_request(
     (root, repository): (&Path, Option<&str>),
     project: ProjectId,
     number: u64,
-) -> Result<gh::PullRequest, Failure> {
+) -> Result<Request, Failure> {
     let Some(repo) = gitlab_of(shared, project) else {
-        return gh::pr_view(&shared.config, root, repository, number).await;
+        let pull = gh::pr_view(&shared.config, root, repository, number).await?;
+        let fork = pull.is_cross_repository.then(|| Fork {
+            repository: gh::repository_name(
+                pull.head_repository_owner.as_ref(),
+                pull.head_repository.as_ref(),
+            ),
+            owner: pull
+                .head_repository_owner
+                .map(|owner| owner.login)
+                .filter(|login| !login.is_empty()),
+            commit: pull.head_ref_oid,
+        });
+        return Ok(Request {
+            number: pull.number,
+            title: pull.title,
+            url: pull.url,
+            author: pull.author.map(|author| author.login).unwrap_or_default(),
+            head: pull.head_ref_name,
+            base: pull.base_ref_name,
+            fork,
+        });
     };
     let row = gitlab_row(shared, &repo, "merge_requests", number)
         .await?
         .ok_or(Failure::PullRequestNotFound { number })?;
-    Ok(gh::PullRequest {
+    let same = row.source_project_id.is_some() && row.source_project_id == row.target_project_id;
+    let fork = if same {
+        None
+    } else {
+        let commit =
+            row.sha
+                .as_deref()
+                .and_then(|sha| sha.parse().ok())
+                .ok_or(Failure::GlabFailed {
+                    command: GlabCommand::MergeRequests,
+                    status: None,
+                })?;
+        let source = match row.source_project_id {
+            Some(id) => gitlab_project(shared, &repo, &id.to_string()).await?,
+            None => None,
+        };
+        Some(Fork {
+            owner: source
+                .as_ref()
+                .map(|source| source.namespace.full_path.clone()),
+            repository: source.map(|source| source.path_with_namespace),
+            commit,
+        })
+    };
+    Ok(Request {
         number: row.iid,
         title: row.title,
         url: row.web_url,
-        head_ref_name: row.source_branch,
-        base_ref_name: row.target_branch,
-        is_cross_repository: row.source_project_id != row.target_project_id
-            || row.source_project_id.is_none(),
+        author: row.author.map(|author| author.username).unwrap_or_default(),
+        head: row.source_branch,
+        base: row.target_branch,
+        fork,
+    })
+}
+
+/// One GitLab project, as `GET projects/<id>` gives it.
+#[derive(serde::Deserialize)]
+pub(super) struct GitlabProject {
+    /// `group/name`, with every group between.
+    pub(super) path_with_namespace: String,
+    /// What it belongs to.
+    pub(super) namespace: GitlabNamespace,
+    /// The project it was forked from.
+    pub(super) forked_from_project: Option<GitlabParent>,
+}
+
+/// The user or group a GitLab project belongs to.
+#[derive(serde::Deserialize)]
+pub(super) struct GitlabNamespace {
+    /// The user's name, or the group's path with its parents'.
+    pub(super) full_path: String,
+}
+
+/// The project a GitLab project was forked from.
+#[derive(serde::Deserialize)]
+pub(super) struct GitlabParent {
+    /// `group/name`.
+    pub(super) path_with_namespace: String,
+}
+
+/// The project `key` names on `repo`'s host, an id or an encoded path; `None`
+/// when GitLab says there is none for this account.
+///
+/// # Errors
+///
+/// The `glab` failure or GitLab's refusal.
+pub(super) async fn gitlab_project(
+    shared: &Shared,
+    repo: &ForgeRepo,
+    key: &str,
+) -> Result<Option<GitlabProject>, Failure> {
+    let path = format!("projects/{key}");
+    let answer = crate::glab::api(&shared.config, &repo.host, "GET", &path, &[], None).await?;
+    if answer.status == 404 {
+        return Ok(None);
+    }
+    gitlab_body(&answer, &repo.host).map(Some)
+}
+
+/// What `answer` from `host` holds, read as `T`.
+///
+/// # Errors
+///
+/// The sign-in's repair, or `GlabFailed` for any other refusal and for a body
+/// of another shape.
+fn gitlab_body<T: serde::de::DeserializeOwned>(
+    answer: &ApiAnswer,
+    host: &str,
+) -> Result<T, Failure> {
+    if let Some(failure) = crate::integrations::trackers::glab_repair(answer, host) {
+        return Err(failure);
+    }
+    if !answer.ok() {
+        return Err(Failure::GlabFailed {
+            command: GlabCommand::Api,
+            status: Some(i32::from(answer.status)),
+        });
+    }
+    serde_json::from_slice(&answer.body).map_err(|_| Failure::GlabFailed {
+        command: GlabCommand::Api,
+        status: None,
     })
 }
 
@@ -318,6 +476,11 @@ fn listed(tips: &[BranchTip], remote: &str, cuts_from: Option<&str>) -> Vec<Bran
     branches
 }
 
+/// `repo`'s path as GitLab's `projects/` routes take it.
+pub(super) fn gitlab_key(repo: &ForgeRepo) -> String {
+    url::form_urlencoded::byte_serialize(repo.path.as_bytes()).collect()
+}
+
 /// Reads GitLab REST rows from `repo` and `resource`, filtering by optional project-local `iid`
 /// and `search`; returns typed rows or a CLI/API failure.
 async fn gitlab_rows(
@@ -328,7 +491,7 @@ async fn gitlab_rows(
     every: bool,
     search: &str,
 ) -> Result<Vec<GitlabRow>, Failure> {
-    let encoded: String = url::form_urlencoded::byte_serialize(repo.path.as_bytes()).collect();
+    let encoded = gitlab_key(repo);
     let iid = iid.or_else(|| search.trim().trim_start_matches('#').parse::<u64>().ok());
     let query = {
         let mut query = url::form_urlencoded::Serializer::new(String::new());
@@ -354,20 +517,7 @@ async fn gitlab_rows(
     for page in 1..=pages {
         let path = format!("projects/{encoded}/{resource}?{query}&page={page}");
         let answer = crate::glab::api(&shared.config, &repo.host, "GET", &path, &[], None).await?;
-        if let Some(failure) = crate::integrations::trackers::glab_repair(&answer, &repo.host) {
-            return Err(failure);
-        }
-        if !answer.ok() {
-            return Err(Failure::GlabFailed {
-                command: GlabCommand::Api,
-                status: Some(i32::from(answer.status)),
-            });
-        }
-        let batch: Vec<GitlabRow> =
-            serde_json::from_slice(&answer.body).map_err(|_| Failure::GlabFailed {
-                command: GlabCommand::Api,
-                status: None,
-            })?;
+        let batch: Vec<GitlabRow> = gitlab_body(&answer, &repo.host)?;
         let last = batch.len() < 100;
         rows.extend(batch);
         if last {
@@ -390,6 +540,8 @@ struct GitlabRow {
     target_branch: String,
     source_project_id: Option<u64>,
     target_project_id: Option<u64>,
+    /// A merge request's head commit.
+    sha: Option<String>,
     #[serde(default)]
     draft: bool,
     #[serde(default)]
@@ -463,6 +615,7 @@ async fn gitlab_list(
                     },
                     cross_repository: row.source_project_id != row.target_project_id
                         || row.source_project_id.is_none(),
+                    head_repository: None,
                     updated_at: row.updated_at,
                     forge,
                 })

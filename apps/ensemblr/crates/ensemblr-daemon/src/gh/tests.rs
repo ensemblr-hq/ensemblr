@@ -62,6 +62,39 @@ async fn clone_helper_answers_only_for_its_https_authority() {
     }
 }
 
+/// A `gh` that clones a fork as the real one does: the parent is its default.
+const FORKING_GH: &str = r#"#!/bin/sh
+git init --quiet "$4" && git -C "$4" config remote.upstream.gh-resolved base
+"#;
+
+#[tokio::test]
+async fn a_cloned_fork_has_its_own_repository_as_ghs_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let gh = dir.path().join("gh");
+    std::fs::write(&gh, FORKING_GH).unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut config = Config::new(Places::under(dir.path())).without_file_watching();
+    config.gh = gh;
+    let destination = dir.path().join("kaneo");
+
+    repo_clone(&config, "psoldunov/kaneo", &destination, &|_| {})
+        .await
+        .unwrap();
+
+    let read = |remote: &str| {
+        let key = format!("remote.{remote}.gh-resolved");
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&destination)
+            .args(["config", "--get", &key])
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    assert_eq!(read("origin"), "base");
+    assert_eq!(read("upstream"), "");
+}
+
 /// A `gh` that prints its arguments, then git's progress and a failure
 /// on its error output, and fails.
 const FAILING_GH: &str = r#"#!/bin/sh
@@ -270,8 +303,8 @@ async fn issues_list_every_open_and_closed_one_with_the_typed_words_newest_first
 async fn a_pull_request_search_asks_for_every_state_newest_first_and_no_search_asks_none() {
     let (dir, config) = fake_gh(EMPTY_GH);
     let args = || std::fs::read_to_string(dir.path().join("args")).unwrap();
-    let fields =
-        "number,title,author,headRefName,baseRefName,url,isDraft,state,isCrossRepository,updatedAt";
+    let fields = "number,title,author,headRefName,baseRefName,url,isDraft,state,isCrossRepository,\
+                  headRepository,headRepositoryOwner,updatedAt";
 
     let found = pr_list(&config, dir.path(), Some("o/r"), true, " 247 ")
         .await
@@ -310,7 +343,9 @@ async fn a_pull_request_search_asks_for_every_state_newest_first_and_no_search_a
 #[test]
 fn a_pull_request_reads_from_gh_json() {
     let json = br#"{"number":7,"title":"Add it","url":"https://github.com/o/r/pull/7",
-        "headRefName":"pr-head","baseRefName":"main","isCrossRepository":false}"#;
+        "headRefName":"pr-head","baseRefName":"main","isCrossRepository":false,
+        "headRefOid":"f1dd9c3cd555bf8bee4e9ad8fe33f6b9738b6505",
+        "headRepository":{"name":"r"},"headRepositoryOwner":{"login":"o"}}"#;
 
     let pull: PullRequest = parse(json, GhCommand::PrView).unwrap();
 

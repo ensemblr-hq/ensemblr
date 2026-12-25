@@ -136,6 +136,7 @@ async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String
     });
     let co_author = shared.state.user_config().git.co_author_ensemblr;
     let steering = ensemblr_core::layers::prompts::resolved(&facts.layers.layers());
+    let carried = facts.carried().await;
     let context = BriefContext {
         prompts: &steering,
         co_author,
@@ -144,6 +145,7 @@ async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String
         remote: &facts.remote,
         repository: repository.as_ref().map(PromptRepository::slug),
         pr: pr.as_ref(),
+        carried: carried.as_ref(),
     };
     prompts::compose_for_forge(
         action,

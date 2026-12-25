@@ -36,6 +36,10 @@ _Avoid_: Migration script, Import batch
 A codebase Ensemblr tracks, which Workspaces are cut from. Each Environment that works on it keeps its own clone, and the app shows clones with the same git remote as one Project. Concierge's Project is a different thing, a group of Tasks; the two never meet in one crate.
 _Avoid_: Repo entry, App folder
 
+**Parent repository**:
+The repository a Project's own was forked from, as the forge says. A pull request from it asks nothing (ADR 0272).
+_Avoid_: Upstream (a branch has one of those), Source repository
+
 **Workspace**:
 One stream of work on a Project: a root worktree with its own branch, any child worktrees, and its sessions, terminals and review path. It lives on one Environment.
 _Avoid_: Tab, Chat, Copy, Checkout
@@ -57,7 +61,7 @@ The branch a Workspace merges into. It means the merge target and nothing else.
 _Avoid_: Parent branch, Source branch
 
 **Owned branch**:
-The branch a Workspace's record names, normally the one checked out in its worktree (ADR 0243 says what an agent is told when they differ). A Workspace either cut it fresh or adopted an existing one. It never deletes or renames a branch it didn't cut.
+The branch a Workspace's record names, normally the one checked out in its worktree (ADR 0243 says what an agent is told when they differ). A Workspace either cut it fresh or adopted an existing one. A pull request from another repository always cuts (ADR 0272). It never deletes or renames a branch it didn't cut.
 _Avoid_: Feature branch, Workspace branch
 
 **Board**:

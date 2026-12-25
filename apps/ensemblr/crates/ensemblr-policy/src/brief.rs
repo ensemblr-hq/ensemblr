@@ -17,6 +17,9 @@
 //!   loop (the plan's §1.3), written fresh in `brief/*.md` and rendered
 //!   per role and delegation mechanism, `{tool:x}` in the caller's
 //!   [`crate::Spelling`].
+//! - [`fork_block`]: the repository to act on in a fork, and that commits
+//!   carried from another one are merged, never rewritten (ADR 0272). Every
+//!   turn it holds, after the blocks that say to rebase.
 //! - [`linked_block`]: read-only references, not copies, not a new
 //!   working directory, no permission to edit.
 //! - [`worktree_block`]: where a Session works among a Workspace's Child
@@ -49,9 +52,11 @@ use ensemblr_core::modes::SessionModes;
 use ensemblr_core::plan::{PlanRecord, PlanState};
 
 pub use self::branch::{BranchMismatch, ContinuedBrief, branch_block, continued_block};
+pub use self::fork::{ForkBrief, Upstream, fork_block};
 use crate::gate::{Role, Spelling};
 
 mod branch;
+mod fork;
 
 /// How a root delegates (phase 12): through Ensemblr's control layer, or
 /// the Harness's own sub-agents. The delivery loop names the tools each
@@ -94,6 +99,8 @@ pub struct BriefFacts<'a> {
     /// the delivery loop's commands and the change request's name: pull
     /// request or merge request.
     pub forge: Option<Forge>,
+    /// Its fork's repositories and the commits it carries.
+    pub fork: ForkBrief<'a>,
     /// Continue moved its Workspace onto a successor branch, and this
     /// Session hasn't been told.
     pub continued: Option<ContinuedBrief<'a>>,
@@ -278,7 +285,7 @@ pub fn on_request_block(facts: &BriefFacts<'_>) -> Option<String> {
 /// both off.
 #[must_use]
 pub fn switched_block(facts: &BriefFacts<'_>) -> Option<String> {
-    let blocks: Vec<String> = [plan_block, afk_block, delivery_block]
+    let blocks: Vec<String> = [plan_block, afk_block, delivery_block, fork_block]
         .iter()
         .filter_map(|block| block(facts))
         .collect();
@@ -395,12 +402,13 @@ pub fn restored_block(facts: &BriefFacts<'_>) -> Option<String> {
 /// say, in the order of this module's doc, or `None` when none has.
 #[must_use]
 pub fn preamble(facts: &BriefFacts<'_>) -> Option<String> {
-    let blocks: [fn(&BriefFacts<'_>) -> Option<String>; 10] = [
+    let blocks: [fn(&BriefFacts<'_>) -> Option<String>; 11] = [
         plan_block,
         approved_block,
         refinement_block,
         afk_block,
         delivery_block,
+        fork_block,
         linked_block,
         worktree_block,
         continued_block,

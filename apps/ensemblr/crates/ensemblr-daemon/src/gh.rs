@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use ensemblr_core::forge::Forge;
+use ensemblr_core::review::CommitId;
 use ensemblr_protocol::settings::CloneLine;
 use ensemblr_protocol::{
     Failure, GhCommand, GitCommand, IssueInfo, PullRequestInfo, PullRequestState,
@@ -44,11 +45,39 @@ pub(crate) struct PullRequest {
     pub(crate) base_ref_name: String,
     /// Whether its head is in a fork.
     pub(crate) is_cross_repository: bool,
+    /// Its head commit.
+    pub(crate) head_ref_oid: CommitId,
+    /// Who opened it; `None` for a deleted account.
+    #[serde(default)]
+    pub(crate) author: Option<Author>,
+    /// The head's repository; `None` once it is deleted.
+    #[serde(default)]
+    pub(crate) head_repository: Option<Repository>,
+    /// That repository's owner.
+    #[serde(default)]
+    pub(crate) head_repository_owner: Option<Author>,
+}
+
+/// A repository as `gh` names it inside another answer.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(crate) struct Repository {
+    /// Its name, without the owner.
+    pub(crate) name: String,
+}
+
+/// `owner/name` of the head in `repository`, `None` when either is missing.
+pub(crate) fn repository_name(
+    owner: Option<&Author>,
+    repository: Option<&Repository>,
+) -> Option<String> {
+    let owner = &owner?.login;
+    let name = &repository?.name;
+    (!owner.is_empty() && !name.is_empty()).then(|| format!("{owner}/{name}"))
 }
 
 /// What `gh pr list` asks for.
-const PR_LIST_FIELDS: &str =
-    "number,title,author,headRefName,baseRefName,url,isDraft,state,isCrossRepository,updatedAt";
+const PR_LIST_FIELDS: &str = "number,title,author,headRefName,baseRefName,url,isDraft,state,\
+     isCrossRepository,headRepository,headRepositoryOwner,updatedAt";
 
 /// How many pull requests `gh pr list` gives at most.
 const PR_LIST_LIMIT: &str = "200";
@@ -79,17 +108,26 @@ struct Listed {
     #[serde(default)]
     state: String,
     is_cross_repository: bool,
+    #[serde(default)]
+    head_repository: Option<Repository>,
+    #[serde(default)]
+    head_repository_owner: Option<Author>,
     updated_at: String,
 }
 
-/// A pull request's author, as `gh` gives it.
-#[derive(Debug, Deserialize)]
-struct Author {
-    login: String,
+/// An account, as `gh` names a pull request's author or a repository's owner.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(crate) struct Author {
+    /// Its login.
+    pub(crate) login: String,
 }
 
 impl From<Listed> for PullRequestInfo {
     fn from(listed: Listed) -> Self {
+        let head_repository = repository_name(
+            listed.head_repository_owner.as_ref(),
+            listed.head_repository.as_ref(),
+        );
         Self {
             number: listed.number,
             title: listed.title,
@@ -104,6 +142,7 @@ impl From<Listed> for PullRequestInfo {
                 _ => PullRequestState::Open,
             },
             cross_repository: listed.is_cross_repository,
+            head_repository,
             updated_at: listed.updated_at,
             forge: Some(Forge::Github),
         }
@@ -301,6 +340,9 @@ pub(crate) async fn repo_clone(
         Failure::Internal
     })?;
     if status.success() {
+        if let Err(failure) = name_own_repository(config, destination).await {
+            tracing::warn!(%failure, "couldn't make the clone's own repository gh's default");
+        }
         return Ok(());
     }
     let said = problem
@@ -318,6 +360,22 @@ pub(crate) async fn repo_clone(
         command: GhCommand::RepoClone,
         status: status.code(),
     })
+}
+
+/// Makes `origin` the repository a bare `gh` acts on in the clone at
+/// `destination`. `gh repo clone` of a fork names the parent instead.
+///
+/// # Errors
+///
+/// `GitFailed` when git can't rewrite the clone's config.
+async fn name_own_repository(config: &Config, destination: &Path) -> Result<(), Failure> {
+    let parent_is_default =
+        crate::git::cli::config_unset(config, destination, "remote.upstream.gh-resolved").await?;
+    if parent_is_default {
+        crate::git::cli::config_set(config, destination, "remote.origin.gh-resolved", "base")
+            .await?;
+    }
+    Ok(())
 }
 
 /// The transports every clone may use: the daemon never lets git reach
@@ -561,7 +619,8 @@ struct View {
 /// `gh pr view`.
 const PR_VIEW: View = View {
     noun: "pr",
-    fields: "number,title,url,headRefName,baseRefName,isCrossRepository",
+    fields: "number,title,url,headRefName,baseRefName,isCrossRepository,headRefOid,author,\
+             headRepository,headRepositoryOwner",
     command: GhCommand::PrView,
 };
 
@@ -609,6 +668,34 @@ pub(crate) async fn pr_view(
 ) -> Result<PullRequest, Failure> {
     let missing = Failure::PullRequestNotFound { number };
     view(config, (dir, repository), &PR_VIEW, number, missing).await
+}
+
+/// The repository `repository`, asked from `dir`, was forked from, as
+/// `owner/name`; `None` when it is no fork.
+///
+/// # Errors
+///
+/// `GhUnavailable` or `GhFailed`.
+pub(crate) async fn repo_parent(
+    config: &Config,
+    dir: &Path,
+    repository: &str,
+) -> Result<Option<String>, Failure> {
+    #[derive(Deserialize)]
+    struct View {
+        parent: Option<Parent>,
+    }
+    #[derive(Deserialize)]
+    struct Parent {
+        name: String,
+        owner: Author,
+    }
+    let args = ["repo", "view", repository, "--json", "parent"];
+    let ran = run(config, Some(dir), args).await?;
+    let view: View = parse(&succeeded(ran, GhCommand::RepoView)?, GhCommand::RepoView)?;
+    Ok(view
+        .parent
+        .map(|parent| format!("{}/{}", parent.owner.login, parent.name)))
 }
 
 /// The open pull requests of the repository checked out at `dir`, or of

@@ -25,6 +25,7 @@ use ensemblr_core::paths::Places;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason, PermissionMode, RefuseReason};
 use ensemblr_core::plan::PlanDecision;
 use ensemblr_core::product::Product;
+use ensemblr_core::review::CommitId;
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::settings::{Infisical, RepoSettings, Scripts};
 use ensemblr_core::timeline::{

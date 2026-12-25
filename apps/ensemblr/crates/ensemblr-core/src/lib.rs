@@ -114,7 +114,7 @@ pub use project::{Project, ProjectName};
 pub use repo_path::{PathProblem, RepoPath};
 pub use session::{BranchOrigin, HarnessId, SessionRecord};
 pub use workspace::{
-    BoardColumn, Lifecycle, MovedTo, NameState, Ownership, Source, Tracker, Workspace,
+    BoardColumn, ForkHead, Lifecycle, MovedTo, NameState, Ownership, Source, Tracker, Workspace,
     WorkspaceName,
 };
 pub use worktree::{ChildWorktree, WorktreeName, WorktreeState};

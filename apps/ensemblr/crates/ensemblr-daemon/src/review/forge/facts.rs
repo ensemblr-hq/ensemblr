@@ -3,11 +3,13 @@
 
 use std::path::PathBuf;
 
+use ensemblr_core::review::prompts::Carried;
 use ensemblr_core::{BaseBranch, BranchName, Lifecycle, ProjectId, Source, WorkspaceId, layers};
 use ensemblr_protocol::Failure;
 
 use crate::settings::{self, LayerData};
 use crate::shared::Shared;
+use crate::workspaces::carried::carried;
 
 /// A Workspace, as the pull request's side needs it.
 #[derive(Debug, Clone)]
@@ -38,6 +40,23 @@ impl Facts {
     /// `refs/remotes/<remote>/<branch>`: the branch's remote-tracking ref.
     pub(in crate::review) fn tracking_ref(&self) -> String {
         format!("refs/remotes/{}/{}", self.remote, self.branch)
+    }
+
+    /// The other repository's request whose commits this branch still
+    /// carries, read on a blocking thread for a Workspace cut from one.
+    pub(in crate::review) async fn carried(&self) -> Option<Carried> {
+        if !matches!(self.source, Source::PullRequest { from: Some(_), .. }) {
+            return None;
+        }
+        let facts = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let onto = (facts.remote.as_str(), facts.base.as_ref());
+            carried(&facts.worktree, onto, &facts.source)
+        })
+        .await
+        .inspect_err(|error| tracing::warn!(%error, "couldn't ask what the branch carries"))
+        .ok()
+        .flatten()
     }
 
     /// The Base branch as the remote names it: `main` for `origin/main`.

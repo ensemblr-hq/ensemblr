@@ -5,7 +5,9 @@
 
 use std::fs;
 
-use crate::support::{Fixture, add_project, create, git_dated, git_ok, git_out, new_workspace};
+use crate::support::{
+    Fixture, add_project, create, git, git_dated, git_ok, git_out, new_workspace,
+};
 use ensemblr_core::forge::Forge;
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::{Ownership, ProjectId};
@@ -127,6 +129,7 @@ async fn pull_requests_come_from_gh_the_most_recently_updated_first() {
             "headRefName": "fork-head", "baseRefName": "main",
             "url": "https://github.com/octocat/demo/pull/8", "isDraft": true,
             "state": "OPEN", "isCrossRepository": true, "updatedAt": "2026-10-28T12:00:00Z",
+            "headRepository": {"name": "demo"}, "headRepositoryOwner": {"login": "hubot"},
         },
     ]);
     fs::write(fixture.gh.join("prs.json"), json.to_string()).unwrap();
@@ -153,6 +156,7 @@ async fn pull_requests_come_from_gh_the_most_recently_updated_first() {
             draft: true,
             state: PullRequestState::Open,
             cross_repository: true,
+            head_repository: Some("hubot/demo".to_owned()),
             updated_at: "2026-10-28T12:00:00Z".to_owned(),
             forge: Some(Forge::Github),
         }
@@ -163,8 +167,8 @@ async fn pull_requests_come_from_gh_the_most_recently_updated_first() {
     // both lists hold shows once.
     assert_eq!(every, listed);
     let log = fs::read_to_string(fixture.gh.join("log")).unwrap();
-    let fields =
-        "number,title,author,headRefName,baseRefName,url,isDraft,state,isCrossRepository,updatedAt";
+    let fields = "number,title,author,headRefName,baseRefName,url,isDraft,state,isCrossRepository,\
+                  headRepository,headRepositoryOwner,updatedAt";
     for state in ["open", "all"] {
         assert!(
             log.lines()
@@ -316,6 +320,38 @@ async fn a_base_moves_to_any_branch_there_and_leaves_the_worktree_alone() {
     assert_eq!(
         git_out(&worktree, &["rev-parse", "--abbrev-ref", "HEAD"]),
         created.branch.as_str()
+    );
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_project_with_no_recorded_remote_asks_its_origin_not_ghs_default() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    git(
+        &fixture.root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/octocat/demo.git",
+        ],
+    );
+
+    pull_requests(&daemon, project.id, false, "").await.unwrap();
+
+    let asked = fs::read_to_string(fixture.gh.join("log")).unwrap();
+    let listed: Vec<&str> = asked
+        .lines()
+        .filter(|call| call.starts_with("pr list"))
+        .collect();
+    assert!(
+        !listed.is_empty()
+            && listed
+                .iter()
+                .all(|call| call.contains("--repo github.com/octocat/demo")),
+        "{asked}"
     );
     daemon.close();
 }

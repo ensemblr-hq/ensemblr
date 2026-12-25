@@ -206,6 +206,15 @@ async fn a_fork_reads_its_remote_s_issues_and_upstream_s_only_when_asked() {
         [github("upstream/demo", 2)]
     );
 
+    fs::write(fixture.gh.join("default-repo"), "octocat/demo\n").unwrap();
+    client.refresh_trackers(true).await.unwrap();
+    assert_eq!(
+        keys(&backlog(&client).await.0),
+        [github("upstream/demo", 2)],
+        "a clone's own default doesn't hide the parent's issues"
+    );
+
+    git(&fixture.root, &["remote", "remove", "upstream"]);
     fs::write(fixture.gh.join("default-repo"), "elsewhere/demo\n").unwrap();
     client.refresh_trackers(true).await.unwrap();
     assert_eq!(

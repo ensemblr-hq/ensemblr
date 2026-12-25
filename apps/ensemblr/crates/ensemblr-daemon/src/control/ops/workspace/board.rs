@@ -144,11 +144,16 @@ fn create_failed(shared: &Shared, failure: &Failure) -> Envelope {
             Code::Conflict,
             format!("{branch} is checked out {}", held_by(shared, holder)),
         ),
-        Failure::PullRequestFromFork { number } => Envelope::new(
-            Code::InvalidArgs,
+        Failure::ForkAsks {
+            number, repository, ..
+        } => Envelope::new(
+            Code::Conflict,
             format!(
-                "Pull or merge request #{number} comes from a fork, which a Workspace can't \
-                 adopt. Push its branch to this repository and pass that branch as `source`."
+                "Pull or merge request #{number} comes from {}, which isn't the user's \
+                 repository or its parent. Only the user can agree to run its code. Ask them to \
+                 make the Workspace from Create Workspace from… in the app. Don't fetch the \
+                 branch yourself.",
+                repository.as_deref().unwrap_or("a deleted or private fork")
             ),
         ),
         Failure::GhUnavailable | Failure::GhFailed { .. } => forge_failed(failure, "gh"),
@@ -249,9 +254,13 @@ async fn source_of(
             },
             None,
         ),
-        WorkspaceSource::PullRequest { number } => {
-            (SourceRequest::PullRequest { number: *number }, None)
-        }
+        WorkspaceSource::PullRequest { number } => (
+            SourceRequest::PullRequest {
+                number: *number,
+                accepted: None,
+            },
+            None,
+        ),
         WorkspaceSource::ForgeIssue { number } => (
             SourceRequest::Issue {
                 repo: None,
@@ -473,6 +482,7 @@ mod tests {
     use ensemblr_control::envelope::Code;
     use ensemblr_core::BranchName;
     use ensemblr_core::branch::Holder;
+    use ensemblr_core::review::CommitId;
     use ensemblr_protocol::{Failure, GhCommand};
 
     use super::create_failed;
@@ -483,7 +493,12 @@ mod tests {
         let fixture = Fixture::new().await;
         let told = |failure: Failure| create_failed(&fixture.shared, &failure);
 
-        let fork = told(Failure::PullRequestFromFork { number: 7 });
+        let fork = told(Failure::ForkAsks {
+            number: 7,
+            repository: Some("bob/kaneo".to_owned()),
+            author: "bob".to_owned(),
+            commit: CommitId::from_bytes([1; 20]),
+        });
         let elsewhere = told(Failure::BranchCheckedOut {
             branch: BranchName::new("feature").unwrap(),
             holder: Holder::Elsewhere {
@@ -495,8 +510,12 @@ mod tests {
             status: Some(1),
         });
 
-        assert_eq!(fork.code, Code::InvalidArgs);
-        assert!(fork.error.contains("#7") && fork.error.contains("`source`"));
+        assert_eq!(fork.code, Code::Conflict);
+        assert!(
+            fork.error.contains("#7 comes from bob/kaneo") && fork.error.contains("Ask them"),
+            "{}",
+            fork.error
+        );
         assert_eq!(elsewhere.code, Code::Conflict);
         assert!(!elsewhere.error.contains("/private"), "{}", elsewhere.error);
         assert!(

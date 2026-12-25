@@ -264,16 +264,16 @@ fn classify_and_log_failure(repo: &str, status: Option<i32>, said: &str) -> Opti
 
 /// The repository `project`'s Backlog asks: the remote's (`origin` unless
 /// a layer names another), even for a fork; with `show_upstream_issues`,
-/// the one `gh repo set-default --view` names, else `upstream`'s, else the
+/// `upstream`'s, else the one `gh repo set-default --view` names, else the
 /// remote's. `None` when none of them is on GitHub.
 async fn repository(shared: &Shared, project: ProjectId, root: &Path) -> Option<String> {
     let data = settings::layer_data(shared, project, settings::read(root).settings).ok()?;
     let layers = data.layers();
     if show_upstream(&layers) {
-        if let Some(repo) = set_default(shared, root).await {
+        if let Some(repo) = remote_github_repository(&shared.config, root, "upstream").await {
             return Some(repo);
         }
-        if let Some(repo) = remote_github_repository(&shared.config, root, "upstream").await {
+        if let Some(repo) = set_default(shared, root).await {
             return Some(repo);
         }
     }

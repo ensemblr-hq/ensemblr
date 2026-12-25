@@ -62,8 +62,20 @@ create_from-open = Άνοιγμα
 create_from-new-branch = Νέος κλάδος
 # See [`NEW_BRANCH`].
 create_from-new-branch-tip = Ξεκινήστε νέο κλάδο από το τελευταίο commit αυτού. Επιστρέφει με merge σε αυτόν τον κλάδο.
-# Why a fork's pull request has no button.
+# A pull or merge request's tag when its head repository can't be named, after its author.
 create_from-from-a-fork = Από fork
+# A pull or merge request's tag: its author and the repository it comes from. $author is a login, $repository an owner/name or From a fork.
+create_from-author-from = { $author } · { $repository }
+# The row's Create button for a pull or merge request from another repository.
+create_from-fork-tip = Ξεκινά δικό σας κλάδο από τα commits αυτού του αιτήματος. Αποκτά δικό του pull request ή αίτημα συγχώνευσης.
+# The question before running another repository's code. $repository is its owner/name.
+create_from-fork-ask-title = Να εκτελεστεί κώδικας από το { $repository };
+# The same question when the repository can't be named.
+create_from-fork-ask-title-gone = Να εκτελεστεί κώδικας από διαγραμμένο ή ιδιωτικό fork;
+# The question's words. $request is the pull or merge request, like #12 or !12. $author is its author's login. $commit is the short commit id.
+create_from-fork-ask-body = Το { $request } από τον χρήστη { $author } προέρχεται από αποθετήριο που δεν είναι δικό σας. Στον νέο χώρο εργασίας, το script ρύθμισης, οι agents και τα τερματικά εκτελούν αυτόν τον κώδικα με πρόσβαση στα αρχεία σας, στις συνδέσεις σας και στα μυστικά αυτού του αποθετηρίου. Το Ensemblr δεν τον απομονώνει σε sandbox. Διαβάστε πρώτα τις αλλαγές στη σελίδα του αιτήματος. Αυτό ισχύει μόνο για το commit { $commit }.
+# The question's button.
+create_from-fork-ask-ok = Εκτέλεση
 # The chosen row's button while its Workspace is made.
 create_from-creating = Δημιουργία…
 # The chosen row's button after its Workspace couldn't be made.

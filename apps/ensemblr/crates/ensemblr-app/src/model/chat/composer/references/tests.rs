@@ -64,6 +64,7 @@ fn pull(number: u64, title: &str) -> PullRequestInfo {
         draft: false,
         state: PullRequestState::Open,
         cross_repository: false,
+        head_repository: None,
         updated_at: String::new(),
         forge: None,
     }
@@ -361,6 +362,7 @@ fn the_workspaces_pull_request_comes_from_its_source_when_not_listed() {
         url: "https://github.com/acme/app/pull/5".to_owned(),
         title: "Adopted".to_owned(),
         head: ensemblr_core::BranchName::new("adopted").expect("a branch name"),
+        from: None,
     };
     let merged = own_pull(5, None, Some(PrPill::Merged), Some(&source), &[]).unwrap();
     assert_eq!(merged.kind, ReferenceKind::PullRequest(PullState::Merged));

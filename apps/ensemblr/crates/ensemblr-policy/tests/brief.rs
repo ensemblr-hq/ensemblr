@@ -9,10 +9,11 @@ use std::path::PathBuf;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::plan::{PlanRecord, PlanState};
+use ensemblr_core::review::prompts::Carried;
 use ensemblr_policy::brief::{
-    BranchMismatch, BriefFacts, ChildBrief, ContinuedBrief, Mechanism, MergedBrief, WorktreeBrief,
-    afk_block, branch_block, compose_turn, continued_block, delivery_block, on_request_block,
-    preamble, switched_block,
+    BranchMismatch, BriefFacts, ChildBrief, ContinuedBrief, ForkBrief, Mechanism, MergedBrief,
+    Upstream, WorktreeBrief, afk_block, branch_block, compose_turn, continued_block,
+    delivery_block, fork_block, on_request_block, preamble, switched_block,
 };
 use ensemblr_policy::{Role, Spelling};
 
@@ -157,6 +158,7 @@ fn facts(modes: SessionModes, role: Role, mechanism: Mechanism) -> BriefFacts<'s
         restored: None,
         worktree: WorktreeBrief::default(),
         forge: None,
+        fork: ForkBrief::default(),
         continued: None,
         mismatch: None,
     }
@@ -698,4 +700,48 @@ fn the_delivery_loop_and_afk_speak_gitlab_when_the_workspace_is_on_it() {
     assert!(afk(Some(Forge::Github)).contains("never merges a pull request or"));
     assert!(afk(Some(Forge::Gitlab)).contains("never merges a merge request or"));
     assert!(afk(None).contains("never merges a pull request or merge request or"));
+}
+
+#[test]
+fn a_fork_is_told_which_repository_to_act_on_and_to_keep_the_commits_it_carries() {
+    let carried = Carried {
+        number: 4,
+        url: "https://github.com/psoldunov/kaneo/pull/4".to_owned(),
+        repository: Some("usekaneo/kaneo".to_owned()),
+    };
+    let fork = ForkBrief {
+        upstream: Some(Upstream {
+            own: "psoldunov/kaneo",
+            parent: "usekaneo/kaneo",
+        }),
+        carried: Some(&carried),
+    };
+    let on = |forge, fork| BriefFacts {
+        forge,
+        fork,
+        ..facts(AFK, Role::Root, Mechanism::Ensemblr)
+    };
+
+    let github = fork_block(&on(Some(Forge::Github), fork)).unwrap();
+    assert!(
+        github.contains("pass `--repo psoldunov/kaneo`")
+            && github.contains("may act on `usekaneo/kaneo`")
+            && github.contains("#4 from `usekaneo/kaneo`")
+            && github.contains("never rebase or squash it"),
+        "{github}"
+    );
+    let gitlab = fork_block(&on(Some(Forge::Gitlab), fork)).unwrap();
+    assert!(
+        gitlab.contains("`-R psoldunov/kaneo`") && gitlab.contains("!4"),
+        "{gitlab}"
+    );
+    assert_eq!(
+        fork_block(&on(Some(Forge::Github), ForkBrief::default())),
+        None
+    );
+    let said = preamble(&on(Some(Forge::Github), fork)).unwrap();
+    assert!(
+        said.find("rebase").unwrap() < said.find(&github).unwrap(),
+        "the fork's rule comes after the delivery loop's rebase: {said}"
+    );
 }
