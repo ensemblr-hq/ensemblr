@@ -326,7 +326,7 @@ fn folder_of(
     workspace_slug: &str,
     child_slug: &str,
 ) -> Result<PathBuf, Failure> {
-    let (_, repo_slug, _) = create::project_place(shared, project)?;
+    let (_, repo_slug) = create::project_place(shared, project)?;
     Ok(crate::root::places(shared)
         .worktrees()
         .join(repo_slug)

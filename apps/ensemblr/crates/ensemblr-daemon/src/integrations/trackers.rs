@@ -2,7 +2,7 @@
 //! are each live Project's repository's unassigned open GitHub issues
 //! (`gh issue list`, through phase 10's gh semaphore; issues turned off is
 //! no issues and no failure; `origin`'s repository, or with
-//! `show_upstream_issues` the default or `upstream` one) and every
+//! `show_upstream_issues` the `upstream` or default one) and every
 //! connected Tracker account's cached unstarted issues, each
 //! with its takers from the Projects' `[linear] teams`, less this
 //! Machine's dismissals and the issues a live Workspace was created from.

@@ -630,6 +630,38 @@ pub(crate) async fn remote_url(
     }
 }
 
+/// Removes `key` from the config of the repository at `repo`; `false` when it
+/// wasn't set.
+///
+/// # Errors
+///
+/// `GitFailed` when git can't remove it.
+pub(crate) async fn config_unset(config: &Config, repo: &Path, key: &str) -> Result<bool, Failure> {
+    let mut command = git(config, repo, &[]);
+    command.args(["config", "--unset-all", key]);
+    let ran = output(command, GitCommand::Read).await?;
+    if ran.status == Some(5) {
+        return Ok(false);
+    }
+    succeeded(ran, GitCommand::Read).map(|_| true)
+}
+
+/// Sets `key` to `value` in the config of the repository at `repo`.
+///
+/// # Errors
+///
+/// `GitFailed` when git can't write it.
+pub(crate) async fn config_set(
+    config: &Config,
+    repo: &Path,
+    key: &str,
+    value: &str,
+) -> Result<(), Failure> {
+    run(config, repo, ["config", key, value], GitCommand::Read)
+        .await
+        .map(drop)
+}
+
 /// Whether `branch` tracks a branch on a remote, as a pushed one does.
 pub(crate) async fn has_upstream(
     config: &Config,

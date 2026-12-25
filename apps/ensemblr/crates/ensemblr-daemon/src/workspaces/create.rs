@@ -18,7 +18,7 @@ use ensemblr_protocol::{Failure, NewWorkspace, Notice, Response, SetupState, Wor
 
 mod resolve;
 
-use super::{base, copy_files, names, setup};
+use super::{base, copy_files, names, setup, sources};
 use crate::git::cli;
 use crate::settings::{self, LayerData};
 use crate::shared::Shared;
@@ -28,22 +28,21 @@ use crate::workspaces;
 
 use resolve::{Resolved, resolve};
 
-/// The Project's checkout, its folder under `workspaces/` and its GitHub
-/// repository.
+/// The checkout of `project` and its folder's name under `workspaces/`.
+///
+/// # Errors
+///
+/// `UnknownProject`.
 pub(super) fn project_place(
     shared: &Shared,
     project: ProjectId,
-) -> Result<(PathBuf, String, Option<String>), Failure> {
+) -> Result<(PathBuf, String), Failure> {
     let records = shared.state.records();
     let entry = records
         .projects
         .get(&project)
         .ok_or(Failure::UnknownProject { project })?;
-    Ok((
-        entry.place.path.clone(),
-        entry.place.slug.clone(),
-        entry.project.remote.clone(),
-    ))
+    Ok((entry.place.path.clone(), entry.place.slug.clone()))
 }
 
 /// What a new Workspace will be, worked out before git writes anything.
@@ -154,7 +153,7 @@ pub(crate) fn allocate(
     workspace: WorkspaceId,
     name: &WorkspaceName,
 ) -> Result<Allocated, Failure> {
-    let (root, slug, _) = project_place(shared, project)?;
+    let (root, slug) = project_place(shared, project)?;
     let folder = workspaces::project_folder(shared, &slug);
     let taken = workspaces::taken(shared, project, &root, Some(&folder))?;
     let slug = naming::slug(name.as_str()).map_or_else(
@@ -192,7 +191,7 @@ pub(crate) async fn arrived(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let Some((project, path)) = found else {
         return;
     };
-    if let Ok((root, _, _)) = project_place(shared, project) {
+    if let Ok((root, _)) = project_place(shared, project) {
         let worktree_settings = settings::read(&path);
         match settings::layer_data(shared, project, settings::read(&root).settings) {
             Ok(layers) => {
@@ -215,7 +214,8 @@ pub(crate) async fn arrived(shared: &Arc<Shared>, workspace: WorkspaceId) {
 pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Response, Failure> {
     let project = new.project;
     let id = new_id(shared, new.id)?;
-    let (root, slug, repository) = project_place(shared, project)?;
+    let (root, slug) = project_place(shared, project)?;
+    let repository = sources::own_repository(shared, project);
     let mut plan = plan(shared, &root, repository.as_deref(), new).await?;
     #[cfg(test)]
     super::pause::pause_for_test(shared, super::pause::PauseAt::BeforeLock).await;

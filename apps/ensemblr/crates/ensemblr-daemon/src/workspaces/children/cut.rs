@@ -165,7 +165,7 @@ fn gone<'a>(root: &'a Root, folder: &'a Path, branch: &'a BranchName) -> teardow
 /// Copies the files the Workspace's settings list from the Project's
 /// checkout into the child, as a new Workspace's.
 async fn copy_in(shared: &Shared, root: &Root, folder: &Path) {
-    let Ok((checkout, _, _)) = create::project_place(shared, root.project) else {
+    let Ok((checkout, _)) = create::project_place(shared, root.project) else {
         return;
     };
     let committed = settings::read(folder).settings;

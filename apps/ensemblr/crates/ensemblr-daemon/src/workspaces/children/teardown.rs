@@ -103,7 +103,7 @@ pub(super) async fn preserve(shared: &Shared, located: &Located) -> bool {
 pub(super) async fn move_context(shared: &Shared, located: &Located) -> bool {
     let located = located.clone();
     let archive = match super::super::create::project_place(shared, located.project) {
-        Ok((_, repo_slug, _)) => crate::root::places(shared)
+        Ok((_, repo_slug)) => crate::root::places(shared)
             .archived_contexts()
             .join(repo_slug),
         Err(failure) => {

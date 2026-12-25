@@ -22,7 +22,7 @@ use crate::{gh, settings};
 
 /// `ListBranches`.
 pub(crate) async fn branches(shared: &Shared, project: ProjectId) -> Result<Response, Failure> {
-    let (root, _, _) = create::project_place(shared, project)?;
+    let (root, _) = create::project_place(shared, project)?;
     let layers = settings::layer_data(shared, project, settings::read(&root).settings)?;
     let configured = layers::remote(&layers.layers());
     let remote = base::remote(&shared.config, &root, configured).await?;
@@ -47,7 +47,8 @@ pub(crate) async fn pull_requests(
     if let Some(repo) = gitlab_of(shared, project) {
         return gitlab_list(shared, &repo, every_state, search, true).await;
     }
-    let (root, _, repository) = create::project_place(shared, project)?;
+    let (root, _) = create::project_place(shared, project)?;
+    let repository = own_repository(shared, project);
     let list = |every_state| {
         gh::pr_list(
             &shared.config,
@@ -78,7 +79,8 @@ pub(crate) async fn issues(
     if let Some(repo) = gitlab_of(shared, project) {
         return gitlab_list(shared, &repo, true, search, false).await;
     }
-    let (root, _, repository) = create::project_place(shared, project)?;
+    let (root, _) = create::project_place(shared, project)?;
+    let repository = own_repository(shared, project);
     let list = |every_state| {
         gh::issue_list(
             &shared.config,
@@ -96,6 +98,19 @@ pub(crate) async fn issues(
     Ok(Response::Issues {
         issues: newest_first(listed, |issue| (&issue.url, &issue.updated_at)),
     })
+}
+
+/// The repository `gh` acts on for `project`, as its `--repo` takes it: the one
+/// `origin` is on when that is GitHub, else the one the Project recorded. `None`
+/// leaves `gh` to the checkout's default, which in a fork is the parent.
+pub(super) fn own_repository(shared: &Shared, project: ProjectId) -> Option<String> {
+    crate::forge::resolve(shared, project)
+        .filter(|own| own.forge == Forge::Github)
+        .map(|own| own.host_path())
+        .or_else(|| {
+            let records = shared.state.records();
+            records.projects.get(&project)?.project.remote.clone()
+        })
 }
 
 /// The GitLab repository `project`'s own forge is; `None` leaves the read to

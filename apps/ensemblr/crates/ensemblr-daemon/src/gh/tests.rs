@@ -62,6 +62,39 @@ async fn clone_helper_answers_only_for_its_https_authority() {
     }
 }
 
+/// A `gh` that clones a fork as the real one does: the parent is its default.
+const FORKING_GH: &str = r#"#!/bin/sh
+git init --quiet "$4" && git -C "$4" config remote.upstream.gh-resolved base
+"#;
+
+#[tokio::test]
+async fn a_cloned_fork_has_its_own_repository_as_ghs_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let gh = dir.path().join("gh");
+    std::fs::write(&gh, FORKING_GH).unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut config = Config::new(Places::under(dir.path())).without_file_watching();
+    config.gh = gh;
+    let destination = dir.path().join("kaneo");
+
+    repo_clone(&config, "psoldunov/kaneo", &destination, &|_| {})
+        .await
+        .unwrap();
+
+    let read = |remote: &str| {
+        let key = format!("remote.{remote}.gh-resolved");
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&destination)
+            .args(["config", "--get", &key])
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    assert_eq!(read("origin"), "base");
+    assert_eq!(read("upstream"), "");
+}
+
 /// A `gh` that prints its arguments, then git's progress and a failure
 /// on its error output, and fails.
 const FAILING_GH: &str = r#"#!/bin/sh

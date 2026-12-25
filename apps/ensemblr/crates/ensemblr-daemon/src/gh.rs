@@ -301,6 +301,9 @@ pub(crate) async fn repo_clone(
         Failure::Internal
     })?;
     if status.success() {
+        if let Err(failure) = name_own_repository(config, destination).await {
+            tracing::warn!(%failure, "couldn't make the clone's own repository gh's default");
+        }
         return Ok(());
     }
     let said = problem
@@ -318,6 +321,22 @@ pub(crate) async fn repo_clone(
         command: GhCommand::RepoClone,
         status: status.code(),
     })
+}
+
+/// Makes `origin` the repository a bare `gh` acts on in the clone at
+/// `destination`. `gh repo clone` of a fork names the parent instead.
+///
+/// # Errors
+///
+/// `GitFailed` when git can't rewrite the clone's config.
+async fn name_own_repository(config: &Config, destination: &Path) -> Result<(), Failure> {
+    let parent_is_default =
+        crate::git::cli::config_unset(config, destination, "remote.upstream.gh-resolved").await?;
+    if parent_is_default {
+        crate::git::cli::config_set(config, destination, "remote.origin.gh-resolved", "base")
+            .await?;
+    }
+    Ok(())
 }
 
 /// The transports every clone may use: the daemon never lets git reach
