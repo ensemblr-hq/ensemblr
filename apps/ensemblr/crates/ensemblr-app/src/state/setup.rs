@@ -452,7 +452,7 @@ async fn pump(client: ensemblr_client::Client, sender: UnboundedSender<SetupRepo
     let Ok(mut subscription) = client.subscribe_setup().await else {
         return;
     };
-    if sender.send(subscription.current().clone()).is_err() {
+    if sender.send(subscription.start().clone()).is_err() {
         return;
     }
     loop {

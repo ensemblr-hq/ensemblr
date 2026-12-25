@@ -307,7 +307,7 @@ fn claimed(
             tokio::time::timeout(OFFER_WAIT, client.subscribe_config())
                 .await
                 .map_err(|_| ClientError::Disconnected)?
-                .map(|config| config.current().root.source == RootSource::Environment)
+                .map(|config| config.start().root.source == RootSource::Environment)
         },
         cx,
         move |answer, cx| offer_root(&review, &reply_token, answer, cx),
@@ -506,7 +506,7 @@ fn request_root(app: &Entity<AppState>, request: u64, from_environment: bool, cx
         app,
         AppState::cutover_client,
         move |client| async move {
-            let root = client.subscribe_config().await?.current().root.clone();
+            let root = client.subscribe_config().await?.start().root.clone();
             if from_environment {
                 return Ok((root.path, root.source == RootSource::Environment));
             }

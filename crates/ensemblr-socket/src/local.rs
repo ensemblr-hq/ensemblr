@@ -101,7 +101,7 @@ pub struct DataLock {
 /// A listener that removes only its own socket before releasing its claim.
 #[derive(Debug)]
 pub struct Listening {
-    listener: Option<UnixListener>,
+    listener: UnixListener,
     identity: (u64, u64),
     lock: SocketLock,
 }
@@ -152,7 +152,7 @@ impl SocketLock {
         let metadata = fs::symlink_metadata(path).map_err(failed)?;
         let identity = (metadata.dev(), metadata.ino());
         let listening = Listening {
-            listener: Some(listener),
+            listener,
             identity,
             lock: self,
         };
@@ -189,11 +189,8 @@ impl Listening {
     /// # Errors
     /// Returns the listener's accept error; unreadable or foreign peers are skipped.
     pub async fn accept(&self) -> io::Result<(UnixStream, Option<i32>)> {
-        let Some(listener) = self.listener.as_ref() else {
-            return Err(io::Error::other("listener closed"));
-        };
         loop {
-            let (stream, _) = listener.accept().await?;
+            let (stream, _) = self.listener.accept().await?;
             if let Ok(credentials) = stream.peer_cred()
                 && credentials.uid() == own_uid()
             {
@@ -204,9 +201,9 @@ impl Listening {
     }
 }
 impl Drop for Listening {
-    /// Closes acceptance and removes only the inode bound under this claim.
+    /// Removes only the inode bound under this claim, which is still held. The
+    /// fields then drop in order, so the listener closes before the claim is released.
     fn drop(&mut self) {
-        drop(self.listener.take());
         let path = &self.lock.0.path;
         let metadata = match fs::symlink_metadata(path) {
             Ok(metadata) => metadata,

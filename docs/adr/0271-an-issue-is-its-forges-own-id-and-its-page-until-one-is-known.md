@@ -10,7 +10,7 @@ The Backlog leaves out an issue that a live Workspace came from. For GitHub and 
 
 **Where either side has no id, the issue's page decides**: host, repository path and number, read from the link the forge gave. `/-/issues/N` and `/-/work_items/N` are one page.
 
-**A Workspace keeps the id in its source, and the cache keeps it beside the issue.** The field is optional and left out when unknown, so older events keep their bytes and older daemons ignore it. `EVENT_FORMAT` stays 4. The cache's column is a local migration. A Workspace's source is on the wire, so the protocol version is 86.
+**A Workspace keeps the id in its source, and the cache keeps it beside the issue.** The field is optional and left out when unknown, so older events keep their bytes and older daemons ignore it. `EVENT_FORMAT` stays 4. The cache's column is added when the store opens, unless it is there, and is no migration: a new `user_version` would stop the release before from opening the database, and would cost this release its rollback. That release names the columns it reads and writes, so the column doesn't trouble it. A Workspace's source is on the wire, so the protocol version is 86.
 
 **`TrackerKey` stays an address.** It says where a Machine reads the issue (ADR 0263) and keeps its shape.
 

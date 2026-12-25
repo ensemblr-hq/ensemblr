@@ -523,7 +523,7 @@ async fn pump(client: Client, sender: UnboundedSender<Feed>) {
         }
     };
     if sender
-        .send(Feed::Snapshot(subscription.current().clone()))
+        .send(Feed::Snapshot(subscription.start().clone()))
         .is_err()
     {
         return;

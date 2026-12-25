@@ -181,7 +181,7 @@ fn queued(fixture: &Fixture, submitted: AutomationSubmit) -> JobView {
 
 /// Waits for `job`'s end.
 async fn ended(fixture: &Fixture, job: JobId) -> Finished {
-    timeout(PATIENCE, compute_queue::wait_finished(&fixture.shared, job))
+    timeout(PATIENCE, compute_queue::wait(&fixture.shared, job))
         .await
         .unwrap()
         .unwrap()
@@ -598,13 +598,10 @@ async fn a_disable_landing_while_a_job_prepares_starts_nothing() {
     .await
     .unwrap();
     release.notify_one();
-    let end = timeout(
-        PROMPTLY,
-        compute_queue::wait_finished(&fixture.shared, job.id),
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    let end = timeout(PROMPTLY, compute_queue::wait(&fixture.shared, job.id))
+        .await
+        .unwrap()
+        .unwrap();
 
     assert_eq!(end.state, JobState::Cancelled);
     assert!(
@@ -627,13 +624,10 @@ async fn a_cancel_during_a_blocked_preparation_ends_the_job_unstarted() {
     let job = queued(&fixture, submitted);
     sleep(Duration::from_millis(300)).await;
     cancel(&fixture.shared, job.id).unwrap();
-    let end = timeout(
-        PROMPTLY,
-        compute_queue::wait_finished(&fixture.shared, job.id),
-    )
-    .await
-    .expect("the cancel waited for the blocked preparation")
-    .unwrap();
+    let end = timeout(PROMPTLY, compute_queue::wait(&fixture.shared, job.id))
+        .await
+        .expect("the cancel waited for the blocked preparation")
+        .unwrap();
 
     assert_eq!(end.state, JobState::Cancelled);
     assert!(!evidence.join("started").exists());
@@ -652,13 +646,10 @@ async fn a_cancel_while_a_job_waits_for_the_projects_gate_ends_it_unstarted() {
     let job = queued(&fixture, submitted);
     sleep(Duration::from_millis(500)).await;
     cancel(&fixture.shared, job.id).unwrap();
-    let end = timeout(
-        PROMPTLY,
-        compute_queue::wait_finished(&fixture.shared, job.id),
-    )
-    .await
-    .expect("the cancel waited for the gate")
-    .unwrap();
+    let end = timeout(PROMPTLY, compute_queue::wait(&fixture.shared, job.id))
+        .await
+        .expect("the cancel waited for the gate")
+        .unwrap();
     drop(held);
 
     assert_eq!(end.state, JobState::Cancelled);

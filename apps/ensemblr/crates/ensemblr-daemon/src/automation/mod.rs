@@ -308,11 +308,6 @@ impl Automations {
         }
     }
 
-    /// Where a test learns of a run's `_token`; nothing in a release build.
-    #[cfg(not(test))]
-    #[expect(clippy::unused_self, reason = "the test build records here")]
-    pub(crate) fn mint_point(&self, _token: &str) {}
-
     /// Says the engine has something to look at: an automation was turned
     /// on, or one already is. Takes and returns nothing.
     pub(crate) fn wake_engine(&self) {
