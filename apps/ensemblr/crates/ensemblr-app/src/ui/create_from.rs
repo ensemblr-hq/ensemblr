@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo, SourceRequest};
+use ensemblr_client::{BranchInfo, ClientError, Failure, PullRequestInfo, SourceRequest};
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_core::review::CommitId;
@@ -47,7 +47,6 @@ mod rows;
 
 pub(crate) use empty::{Note, held_back, nothing_waiting, view as empty_view};
 pub(crate) use filters::{issue_tag, taken};
-pub(crate) use making::ForkQuestion;
 pub(crate) use making::{answer, clone_then_make, make};
 pub(crate) use rows::{Columns, columns, issue_glyph, widest};
 
@@ -253,9 +252,25 @@ impl CreateFrom {
 
     /// Asks `asks` over the dialog. Agreeing presses the dialog's button
     /// again, with the commit; leaving the question makes nothing.
-    pub(crate) fn ask(&self, asks: &ForkQuestion, cx: &mut Context<'_, Self>) {
-        let asked = question(asks, forge_of(&self.app, self.project, cx));
-        let answer = (asks.number, asks.commit);
+    pub(crate) fn ask(&self, asks: Failure, cx: &mut Context<'_, Self>) {
+        let Failure::ForkAsks {
+            number,
+            repository,
+            author,
+            commit,
+        } = asks
+        else {
+            return;
+        };
+        let shown: String = commit.to_string().chars().take(SHORT_COMMIT).collect();
+        let request = request_label(forge_of(&self.app, self.project, cx), number);
+        let asked = dialog::Question {
+            title: words::fork_ask_title(repository.as_deref()).into(),
+            description: words::fork_ask_body(&request, &author, &shown).into(),
+            ok: words::FORK_ASK_OK.get().into(),
+            variant: ButtonVariant::Danger,
+        };
+        let answer = (number, commit);
         let (view, handle) = (cx.entity(), self.window);
         cx.defer(move |cx| {
             let agree = move |cx: &mut App| {
@@ -671,7 +686,7 @@ impl Dialog for CreateFrom {
                 this.follow_listing(cx);
                 this.refilter(false, cx);
                 if let Some(asks) = why.asks {
-                    this.ask(&asks, cx);
+                    this.ask(asks, cx);
                 }
             },
             cx,
@@ -690,18 +705,6 @@ fn agreed(source: SourceRequest, accepted: Option<(u64, CommitId)>) -> SourceReq
                 .map(|(_, commit)| commit),
         },
         source => source,
-    }
-}
-
-/// The question whether to run the code `asks` is about.
-fn question(asks: &ForkQuestion, forge: Option<Forge>) -> dialog::Question {
-    let commit: String = asks.commit.to_string().chars().take(SHORT_COMMIT).collect();
-    let request = request_label(forge, asks.number);
-    dialog::Question {
-        title: words::fork_ask_title(asks.repository.as_deref()).into(),
-        description: words::fork_ask_body(&request, &asks.author, &commit).into(),
-        ok: words::FORK_ASK_OK.get().into(),
-        variant: ButtonVariant::Danger,
     }
 }
 
