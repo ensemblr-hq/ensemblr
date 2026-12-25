@@ -5,7 +5,7 @@ use std::path::Path;
 
 use ensemblr_core::review::prompts::Carried;
 use ensemblr_core::{BaseBranch, ForkHead, Source};
-use gix::{ObjectId, Repository};
+use gix::ObjectId;
 
 use crate::git::read;
 
@@ -65,8 +65,8 @@ pub(crate) fn carried(
     });
     if let Some((_, _, from)) = source {
         let commit = ObjectId::Sha1(*from.commit.as_bytes());
-        if holds(&repo, head, commit) == Some(false)
-            || base_tip.and_then(|base| holds(&repo, base, commit)) == Some(true)
+        if read::holds(&repo, head, commit) == Some(false)
+            || base_tip.and_then(|base| read::holds(&repo, base, commit)) == Some(true)
         {
             return None;
         }
@@ -86,20 +86,13 @@ pub(crate) fn carried(
     )
     .ok()?;
     let common = read::merge_base(&repo, head, upstream).ok()??;
-    if holds(&repo, base_tip?, common) != Some(false) {
+    if read::holds(&repo, base_tip?, common) != Some(false) {
         return None;
     }
     Some(Carried {
         original: None,
         repository: Some(format!("{}/{}", parent.0, parent.1)),
     })
-}
-
-/// Whether `tip` contains `commit` in `repo`; absent when the graph cannot be read.
-fn holds(repo: &Repository, tip: ObjectId, commit: ObjectId) -> Option<bool> {
-    read::merge_base(repo, commit, tip)
-        .ok()
-        .map(|base| base == Some(commit))
 }
 
 #[cfg(test)]

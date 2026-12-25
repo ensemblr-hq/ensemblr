@@ -82,6 +82,14 @@ pub(crate) fn merge_base(
     Ok(repo.merge_base(one, two)?.map(gix::Id::detach))
 }
 
+/// Whether `tip` contains `commit` in `repo`; `None` when the graph can't be
+/// read.
+pub(crate) fn holds(repo: &Repository, tip: ObjectId, commit: ObjectId) -> Option<bool> {
+    merge_base(repo, commit, tip)
+        .ok()
+        .map(|base| base == Some(commit))
+}
+
 /// Returns where `head` forked from the branch at `tip` before a merge commit
 /// brought it in: its merge base with that merge's first parent. That is
 /// `head` itself when `tip`'s first-parent line holds it, and `None` when
