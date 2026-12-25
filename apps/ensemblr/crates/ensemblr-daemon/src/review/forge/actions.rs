@@ -53,16 +53,7 @@ pub(in crate::review) async fn send(
     action: PromptAction,
 ) -> Result<ReviewResponse, Failure> {
     let facts = facts::live(shared, workspace)?;
-    if matches!(
-        action,
-        PromptAction::CreatePr { .. }
-            | PromptAction::UpdatePr { .. }
-            | PromptAction::FixErrors { .. }
-    ) && refresh::forge_of(shared, &facts).await.is_none()
-    {
-        return Err(Failure::Review(ReviewFailure::NotGithub));
-    }
-    let text = prompt(shared, &facts, &action).await;
+    let text = prompt(shared, &facts, &action).await?;
     let session = match session {
         Some(session) => {
             let ours = shared
@@ -115,12 +106,14 @@ async fn prompt_repository(shared: &Shared, facts: &Facts) -> Option<ForgeRepo> 
 }
 
 /// Composes `action` for `facts`' Workspace, using `shared` for the target
-/// repository, linked pull request, and user settings.
-async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String {
+/// repository, linked pull request, and user settings. Refuses forge actions
+/// with `NotGithub` when no verified target can be named.
+async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> Result<String, Failure> {
     let repository = match action {
         PromptAction::CreatePr { .. }
         | PromptAction::UpdatePr { .. }
-        | PromptAction::FixErrors { .. } => prompt_repository(shared, facts).await,
+        | PromptAction::FixErrors { .. } => Some(prompt_repository(shared, facts).await
+            .ok_or(Failure::Review(ReviewFailure::NotGithub))?),
         _ => None,
     };
     let pr = linked(shared, facts)
@@ -138,11 +131,11 @@ async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String
         pr: pr.as_ref(),
         carried: carried.as_ref(),
     };
-    prompts::compose_for_forge(
+    Ok(prompts::compose_for_forge(
         action,
         &context,
         repository.as_ref().map_or(Forge::Github, |repo| repo.forge),
-    )
+    ))
 }
 
 /// A new Session for `action`, as `id` when the app named one: the Review

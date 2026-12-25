@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use ensemblr_core::branch::{self, BranchFacts, BranchPlan, Placement, WorktreeEntry};
 use ensemblr_core::events::{self, WorkspaceEvent};
-use ensemblr_core::forge::Forge;
 use ensemblr_core::naming;
 use ensemblr_core::{
     BaseBranch, BoardColumn, BranchName, NameState, Ownership, ProjectId, Source, WorkspaceId,
@@ -20,7 +19,7 @@ use ensemblr_protocol::{Failure, NewWorkspace, Notice, Response, SetupState, Wor
 mod request_head;
 mod resolve;
 
-use super::{base, copy_files, names, setup, sources};
+use super::{base, copy_files, names, setup};
 use crate::git::cli;
 use crate::settings::{self, LayerData};
 use crate::shared::Shared;
@@ -316,7 +315,7 @@ async fn make(
             |slug| naming::allocate(&slug, &taken),
         );
     let placing = Placing {
-        forge: sources::gitlab_of(shared, project).map_or(Forge::Github, |repo| repo.forge),
+        forge: plan.resolved.request_forge,
         root,
         remote: &plan.remote,
         worktrees: &worktrees,
@@ -495,7 +494,7 @@ pub(super) fn refuse_held(
 /// What placing a new Workspace's branch depends on.
 struct Placing<'a> {
     /// The forge the Project is on.
-    forge: Forge,
+    forge: Option<ensemblr_core::forge::Forge>,
     /// The Project's checkout.
     root: &'a Path,
     /// The remote.
@@ -544,7 +543,7 @@ async fn place(
             },
         ) => {
             refresh_base(config, placing, notices).await?;
-            let request = (placing.forge, *number);
+            let request = (placing.forge.ok_or(Failure::Internal)?, *number);
             let commit = request_head::fetch(config, placing.root, request, head).await?;
             let branch = new_branch(shared, placing).await?;
             let placement = branch::placement(plan, &BranchFacts::default(), &commit)?;

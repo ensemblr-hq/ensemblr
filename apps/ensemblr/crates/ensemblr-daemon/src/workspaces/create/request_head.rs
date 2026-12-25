@@ -4,9 +4,9 @@
 use std::path::Path;
 use std::time::Duration;
 
-use ensemblr_core::forge::Forge;
+use ensemblr_core::forge::{Forge, ForgeRepo};
 use ensemblr_core::review::CommitId;
-use ensemblr_core::{ForkHead, ProjectId};
+use ensemblr_core::ForkHead;
 use ensemblr_protocol::{Failure, GitCommand};
 
 use crate::git::cli;
@@ -29,7 +29,7 @@ const HEAD_FETCH_LIMIT: Duration = Duration::from_secs(60);
 /// `ForkAsks`.
 pub(super) async fn admit(
     shared: &Shared,
-    (root, project): (&Path, ProjectId),
+    root: &Path,
     pull: &sources::Request,
     fork: &sources::Fork,
     accepted: Option<CommitId>,
@@ -46,34 +46,17 @@ pub(super) async fn admit(
         .as_deref()
         .and_then(|path| path.rsplit_once('/'))
         .filter(|(namespace, name)| !namespace.is_empty() && !name.is_empty());
-    let repo = if namespace.is_some() {
-        match crate::forge::resolve(shared, project) {
-            Some(repo) => Some(repo),
-            None => sources::own_repository(shared, project)
-                .await
-                .and_then(|key| {
-                    let (host, path) = key.split_once('/')?;
-                    Some(ensemblr_core::forge::ForgeRepo::new(
-                        Forge::Github,
-                        host,
-                        path,
-                    ))
-                }),
-        }
-    } else {
-        None
-    };
-    let login = match (namespace, repo) {
-        (Some(_), Some(repo)) => match repo.forge {
-            Forge::Github => gh::fresh_login(&shared.config, &repo.host).await,
-            Forge::Gitlab => crate::glab::fresh_login(&shared.config, &repo.host).await,
+    let login = match namespace {
+        Some(_) => match pull.repo.forge {
+            Forge::Github => gh::fresh_login(&shared.config, &pull.repo.host).await,
+            Forge::Gitlab => crate::glab::fresh_login(&shared.config, &pull.repo.host).await,
         },
-        _ => None,
+        None => None,
     };
     let own = namespace
         .zip(login.as_deref())
         .is_some_and(|((namespace, _), login)| namespace.eq_ignore_ascii_case(login));
-    if own || is_parent(shared, (root, project), fork).await {
+    if own || is_parent(shared, root, &pull.repo, fork).await {
         return Ok(head());
     }
     Err(Failure::ForkAsks {
@@ -89,13 +72,14 @@ pub(super) async fn admit(
 /// counts as no.
 async fn is_parent(
     shared: &Shared,
-    (root, project): (&Path, ProjectId),
+    root: &Path,
+    repo: &ForgeRepo,
     fork: &sources::Fork,
 ) -> bool {
     let Some(repository) = &fork.repository else {
         return false;
     };
-    match parent_of(shared, root, project).await {
+    match parent_of(shared, root, repo).await {
         Ok(parent) => parent.is_some_and(|parent| parent.eq_ignore_ascii_case(repository)),
         Err(failure) => {
             tracing::warn!(%failure, "couldn't read the Project's parent repository");
@@ -113,18 +97,15 @@ async fn is_parent(
 async fn parent_of(
     shared: &Shared,
     root: &Path,
-    project: ProjectId,
+    repo: &ForgeRepo,
 ) -> Result<Option<String>, Failure> {
-    if let Some(repo) = sources::gitlab_of(shared, project) {
-        let found = sources::gitlab_project(shared, &repo, &sources::gitlab_key(&repo)).await?;
+    if repo.forge == Forge::Gitlab {
+        let found = sources::gitlab_project(shared, repo, &sources::gitlab_key(repo)).await?;
         return Ok(found
             .and_then(|found| found.forked_from_project)
             .map(|parent| parent.path_with_namespace));
     }
-    match sources::own_repository(shared, project).await {
-        Some(own) => gh::repo_parent(&shared.config, root, &own).await,
-        None => Ok(None),
-    }
+    gh::repo_parent(&shared.config, root, &repo.host_path()).await
 }
 
 /// Fetches the commit of `head`, request `number` of `forge`, through the

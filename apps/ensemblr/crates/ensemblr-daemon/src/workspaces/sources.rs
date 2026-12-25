@@ -52,7 +52,7 @@ pub(crate) async fn pull_requests(
     let (root, _) = create::project_place(shared, project)?;
     let repository = own_repository(shared, project)
         .await
-        .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?;
+        .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?.host_path();
     let list = |every_state| {
         gh::pr_list(
             &shared.config,
@@ -86,7 +86,7 @@ pub(crate) async fn issues(
     let (root, _) = create::project_place(shared, project)?;
     let repository = own_repository(shared, project)
         .await
-        .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?;
+        .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?.host_path();
     let list = |every_state| {
         gh::issue_list(
             &shared.config,
@@ -108,7 +108,7 @@ pub(crate) async fn issues(
 
 /// The verified GitHub repository of `project`, always including its host.
 /// No answer leaves local work available but authorizes no forge command.
-pub(super) async fn own_repository(shared: &Shared, project: ProjectId) -> Option<String> {
+pub(super) async fn own_repository(shared: &Shared, project: ProjectId) -> Option<ForgeRepo> {
     let (root, _) = create::project_place(shared, project).ok()?;
     let url = cli::remote_url(&shared.config, &root, "origin")
         .await
@@ -121,7 +121,6 @@ pub(super) async fn own_repository(shared: &Shared, project: ProjectId) -> Optio
     )
     .await
     .filter(|own| own.forge == Forge::Github)
-    .map(|own| own.host_path())
 }
 
 /// The GitLab repository `project`'s own forge is; `None` leaves the read to
@@ -185,7 +184,7 @@ pub(super) async fn issue(
         });
     }
     let own = if named.is_none() {
-        own_repository(shared, project).await
+        own_repository(shared, project).await.map(|repo| repo.host_path())
     } else {
         None
     };
@@ -217,6 +216,8 @@ pub(super) async fn issue(
 
 /// A pull or merge request, read to make a Workspace from.
 pub(super) struct Request {
+    /// The verified repository that supplied this request, including its forge and host.
+    pub(super) repo: ForgeRepo,
     /// Its number.
     pub(super) number: u64,
     /// Its title.
@@ -254,9 +255,10 @@ pub(super) async fn pull_request(
     number: u64,
 ) -> Result<Request, Failure> {
     let Some(repo) = gitlab_of(shared, project) else {
-        let own = own_repository(shared, project)
+        let repo = own_repository(shared, project)
             .await
             .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?;
+        let own = repo.host_path();
         let pull = gh::pr_view(&shared.config, root, Some(&own), number).await?;
         let fork = pull.is_cross_repository.then(|| Fork {
             repository: gh::repository_name(
@@ -266,6 +268,7 @@ pub(super) async fn pull_request(
             commit: pull.head_ref_oid,
         });
         return Ok(Request {
+            repo,
             number: pull.number,
             title: pull.title,
             url: pull.url,
@@ -300,6 +303,7 @@ pub(super) async fn pull_request(
         })
     };
     Ok(Request {
+        repo,
         number: row.iid,
         title: row.title,
         url: row.web_url,

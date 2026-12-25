@@ -16,6 +16,8 @@ use super::request_head;
 /// What a source request comes to once `gh` has answered.
 #[derive(Debug)]
 pub(super) struct Resolved {
+    /// The forge that supplied a pull or merge request, absent for local sources.
+    pub(super) request_forge: Option<ensemblr_core::forge::Forge>,
     pub(super) source: Source,
     /// The Base branch the source names: a pull request's, or the branch a
     /// new one is cut from.
@@ -66,11 +68,12 @@ pub(super) async fn resolve(
                 })?;
             let from = match &pull.fork {
                 Some(fork) => {
-                    Some(request_head::admit(shared, (root, project), &pull, fork, accepted).await?)
+                    Some(request_head::admit(shared, root, &pull, fork, accepted).await?)
                 }
                 None => None,
             };
             Resolved {
+                request_forge: Some(pull.repo.forge),
                 base: Some(pull.base),
                 label: Some(pull.title.clone()),
                 prompt: from.is_some().then(|| pull.title.clone()),
@@ -144,6 +147,7 @@ async fn resolve_kaneo(
 /// Wraps `source` without a provisional name, prompt or Base branch, returning the resolution.
 fn unresolved_source(source: Source) -> Resolved {
     Resolved {
+        request_forge: None,
         source,
         base: None,
         label: None,
