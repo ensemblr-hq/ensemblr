@@ -2,9 +2,7 @@
 //! the variables of [`ensemblr_core::paths`], for the daemon and the
 //! clients alike.
 
-use std::fs::{self, DirBuilder, Permissions};
-use std::io::{self, ErrorKind};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use ensemblr_core::paths::{self, Env, Isolation, Places, PlacesError, Platform};
@@ -91,46 +89,19 @@ pub fn check_socket(socket: &Path) -> Result<(), PlacesError> {
     prepare_developer_socket(socket)
 }
 
-/// Makes the default developer socket's parent safe before clients or the app use it.
+/// Secures the default developer `socket` parent before clients use it.
+/// # Errors
+/// Returns a socket-directory error if its parent is untrusted or inaccessible.
 fn prepare_developer_socket(socket: &Path) -> Result<(), PlacesError> {
     if socket == paths::developer_socket()
         && let Some(directory) = socket.parent()
     {
-        prepare_socket_directory(directory).map_err(|error| PlacesError::SocketDirectory {
-            path: directory.to_owned(),
-            reason: error.to_string(),
+        ensemblr_socket::local::prepare_socket_directory(directory).map_err(|error| {
+            PlacesError::SocketDirectory {
+                path: directory.to_owned(),
+                reason: error.to_string(),
+            }
         })?;
-    }
-    Ok(())
-}
-
-/// Creates `directory` with mode 0700, or verifies its owner and sets that mode.
-///
-/// # Errors
-///
-/// Returns the filesystem error or refuses a symlink, non-directory or foreign owner.
-pub fn prepare_socket_directory(directory: &Path) -> io::Result<()> {
-    const DIRECTORY_MODE: u32 = 0o700;
-
-    let metadata = match fs::symlink_metadata(directory) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            DirBuilder::new()
-                .recursive(true)
-                .mode(DIRECTORY_MODE)
-                .create(directory)?;
-            fs::symlink_metadata(directory)?
-        }
-        Err(error) => return Err(error),
-    };
-    if !metadata.is_dir() || metadata.uid() != rustix::process::getuid().as_raw() {
-        return Err(io::Error::new(
-            ErrorKind::PermissionDenied,
-            "not a directory of this user's",
-        ));
-    }
-    if metadata.mode() & 0o777 != DIRECTORY_MODE {
-        fs::set_permissions(directory, Permissions::from_mode(DIRECTORY_MODE))?;
     }
     Ok(())
 }

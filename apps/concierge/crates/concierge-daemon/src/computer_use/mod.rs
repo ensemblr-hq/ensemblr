@@ -364,7 +364,9 @@ fn require_host(inner: &Inner, from: ConnectionId) -> Result<(), Failure> {
 
 /// Sends `update` to every host, and drops the ones that have gone.
 fn broadcast(inner: &mut Inner, update: &Update) {
-    inner.hosts.retain(|host| host.send(update.clone()));
+    inner
+        .hosts
+        .retain(|host| host.send(update.clone()) == ensemblr_socket::server::Delivery::Sent);
 }
 
 /// Ends whatever `task` has going: a question is withdrawn, a session

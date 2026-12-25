@@ -38,6 +38,7 @@ impl Protocol for Wire {
         }
     }
 
+    /// Routes `frame` to its response, update or terminal subscription failure.
     fn incoming(frame: ServerFrame) -> Incoming<Self> {
         match frame {
             ServerFrame::Response { id, outcome } => Incoming::Response {
@@ -46,6 +47,10 @@ impl Protocol for Wire {
                     Outcome::Ok(response) => Ok(response),
                     Outcome::Err(failure) => Err(failure),
                 },
+            },
+            ServerFrame::SubscriptionEnded { subscription } => Incoming::Ended {
+                subscription: subscription.0,
+                failure: Failure::Internal,
             },
             ServerFrame::Update {
                 subscription,

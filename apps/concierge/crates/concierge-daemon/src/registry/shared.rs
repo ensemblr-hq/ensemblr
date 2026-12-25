@@ -93,33 +93,43 @@ impl Shared {
                 statuses.insert(task.id, task.status.clone());
             }
         }
-        lock(&self.list)
-            .retain(|subscriber| subscriber.send(Update::TaskChanged { task: task.clone() }));
+        lock(&self.list).retain(|subscriber| {
+            subscriber.send(Update::TaskChanged { task: task.clone() })
+                == ensemblr_socket::server::Delivery::Sent
+        });
     }
 
     /// Tells the Task list's subscribers that the Connectors, or what a
     /// scope says about them, changed (ADR 0056).
     pub(crate) fn publish_connectors(&self) {
-        lock(&self.list).retain(|subscriber| subscriber.send(Update::ConnectorsChanged));
+        lock(&self.list).retain(|subscriber| {
+            subscriber.send(Update::ConnectorsChanged) == ensemblr_socket::server::Delivery::Sent
+        });
     }
 
     /// Tells the Task list's subscribers that another Machine changed the
     /// Projects (ADR 0073).
     pub(crate) fn publish_projects(&self) {
-        lock(&self.list).retain(|subscriber| subscriber.send(Update::ProjectsChanged));
+        lock(&self.list).retain(|subscriber| {
+            subscriber.send(Update::ProjectsChanged) == ensemblr_socket::server::Delivery::Sent
+        });
     }
 
     /// Tells the Task list's subscribers that another Machine changed the
     /// Automations or their Runs (ADR 0073).
     pub(crate) fn publish_automations(&self) {
-        lock(&self.list).retain(|subscriber| subscriber.send(Update::AutomationsChanged));
+        lock(&self.list).retain(|subscriber| {
+            subscriber.send(Update::AutomationsChanged) == ensemblr_socket::server::Delivery::Sent
+        });
     }
 
     /// Tells the Task list's subscribers that `task` was deleted.
     pub(crate) fn publish_deleted(&self, task: TaskId) {
         lock(&self.statuses).remove(&task);
         self.set_held_work(task, false);
-        lock(&self.list).retain(|subscriber| subscriber.send(Update::TaskDeleted { task }));
+        lock(&self.list).retain(|subscriber| {
+            subscriber.send(Update::TaskDeleted { task }) == ensemblr_socket::server::Delivery::Sent
+        });
     }
 
     /// Whether a Task can run at `level`: below Full access it needs a

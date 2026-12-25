@@ -105,14 +105,15 @@ impl StoreHandle {
     ///
     /// Returns the store recovery, reader or thread setup error.
     pub(crate) fn from_store(
-        mut store: Store,
-        data_lock: Option<std::fs::File>,
+        store: Store,
+        data_lock: Option<ensemblr_socket::local::DataLock>,
     ) -> Result<(Self, thread::JoinHandle<()>), StoreError> {
-        automation::recover_runs(&mut store)?;
-        cut_off::recover_turns(&mut store)?;
-        let machine = store.machine();
-        let reader = store.reader()?;
-        let quick = store.reader()?;
+        let mut owned = LockedStore { store, data_lock };
+        automation::recover_runs(&mut owned.store)?;
+        cut_off::recover_turns(&mut owned.store)?;
+        let machine = owned.store.machine();
+        let reader = owned.store.reader()?;
+        let quick = owned.store.reader()?;
         let (appends, received) = mpsc::unbounded_channel();
         let written = Arc::new(watch::channel(0).0);
         let writer = thread::Builder::new()
@@ -120,8 +121,7 @@ impl StoreHandle {
             .spawn({
                 let written = Arc::clone(&written);
                 move || {
-                    write(store, received, &written);
-                    drop(data_lock);
+                    owned.run(received, &written);
                 }
             })
             .map_err(|error| StoreError::Unwritable {
@@ -484,5 +484,19 @@ fn write(
             }
             Message::With(work) => work(&mut store),
         }
+    }
+}
+
+/// Keeps the store ahead of its exclusive claim on every error path.
+struct LockedStore {
+    store: Store,
+    data_lock: Option<ensemblr_socket::local::DataLock>,
+}
+
+impl LockedStore {
+    /// Writes `messages` to the owned store, publishing `written`, and releases its claim after closure.
+    fn run(self, messages: mpsc::UnboundedReceiver<Message>, written: &watch::Sender<u64>) {
+        write(self.store, messages, written);
+        drop(self.data_lock);
     }
 }
