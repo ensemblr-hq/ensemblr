@@ -3,12 +3,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ensemblr_core::BaseBranch;
+use ensemblr_core::forge::ForgeSetting;
 use ensemblr_protocol::{FileChange, FileStatus, LineCounts};
 use gix::ObjectId;
 
 use super::Stats;
 use super::side::{LARGEST, blob_hash};
-use crate::git::read::tests::git;
+use crate::git::read::{self, tests::git};
+use crate::git::remote::RemoteKey;
 use crate::git::{RequestCommits, WorkspaceGit};
 
 /// A Project with a bare origin, and a Workspace on `feature` cut from
@@ -342,8 +344,8 @@ fn commit(dir: &Path, path: &str) -> ObjectId {
 
 /// Returns the commit checked out at `dir`.
 fn tip(dir: &Path) -> ObjectId {
-    let repo = crate::git::read::open(dir).unwrap();
-    crate::git::read::head(&repo).unwrap().0
+    let repo = read::open(dir).unwrap();
+    read::head(&repo).unwrap().0
 }
 
 /// Merges `branch` into `repo`'s `main` with `how`, lands one more commit
@@ -352,6 +354,14 @@ fn land(repo: &Repo, branch: &str, how: &str) {
     git(&repo.root, &["merge", "--quiet", "--no-edit", how, branch]);
     commit(&repo.root, "later.txt");
     git(&repo.root, &["push", "--quiet", "origin", "main"]);
+}
+
+/// Gives `repo`'s branch a request at `head` that forked at `base`, found while
+/// the remote was as it is.
+fn requested(repo: &mut Repo, head: ObjectId, base: Option<ObjectId>) {
+    let root = read::open(&repo.git.common_dir).unwrap();
+    let (remote, _) = RemoteKey::read(&root, &repo.git.remote, ForgeSetting::Auto).unwrap();
+    repo.git.request = Some(RequestCommits { head, base, remote });
 }
 
 /// Returns the paths of the changes in `repo`'s worktree.
@@ -366,7 +376,7 @@ fn a_branch_landed_by_a_merge_commit_keeps_its_changes() {
     commit(&repo.root, "before.txt");
     let head = commit(&repo.git.worktree, "mine.txt");
     land(&repo, "bach", "--no-ff");
-    repo.git.request = Some(RequestCommits { head, base: None });
+    requested(&mut repo, head, None);
 
     assert_eq!(changed_paths(&repo), ["mine.txt"]);
 }
@@ -382,7 +392,7 @@ fn a_merged_branch_that_took_its_base_in_shows_only_its_own_changes() {
     );
     let head = tip(&repo.git.worktree);
     land(&repo, "bach", "--no-ff");
-    repo.git.request = Some(RequestCommits { head, base: None });
+    requested(&mut repo, head, None);
 
     assert_eq!(changed_paths(&repo), ["mine.txt"]);
 }
@@ -393,10 +403,7 @@ fn a_fast_forwarded_branch_keeps_its_changes_from_the_forges_base() {
     let base = tip(&repo.root);
     let head = commit(&repo.git.worktree, "mine.txt");
     land(&repo, "bach", "--ff-only");
-    repo.git.request = Some(RequestCommits {
-        head,
-        base: Some(base),
-    });
+    requested(&mut repo, head, Some(base));
 
     assert_eq!(changed_paths(&repo), ["mine.txt"]);
 }
@@ -411,10 +418,7 @@ fn a_branch_moved_onto_its_base_after_the_merge_has_no_changes() {
         &repo.git.worktree,
         &["reset", "--quiet", "--hard", "origin/main"],
     );
-    repo.git.request = Some(RequestCommits {
-        head,
-        base: Some(base),
-    });
+    requested(&mut repo, head, Some(base));
 
     assert_eq!(changed_paths(&repo), Vec::<String>::new());
 }

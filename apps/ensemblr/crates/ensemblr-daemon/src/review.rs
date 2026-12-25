@@ -44,7 +44,7 @@ use crate::watch::Batch;
 use crate::workspaces;
 
 // Continue (ADR 0156) reads the merged pull request and leaves it behind.
-pub(crate) use forge::{last_pr, left_branch, retarget};
+pub(crate) use forge::{current as current_pr, left_branch, request_commits, retarget};
 
 /// Invalidates the cached forge answer and review presentation, and schedules
 /// fresh forge reads, for every Workspace belonging to `project` in the daemon

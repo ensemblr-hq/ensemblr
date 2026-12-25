@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use ensemblr_core::forge::Forge;
 use ensemblr_core::review::CommitId;
-use ensemblr_core::review::pr::{PrSnapshot, PrState};
+use ensemblr_core::review::pr::PrState;
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
 use ensemblr_protocol::{
@@ -47,9 +47,11 @@ use tokio::time::Instant;
 
 pub(crate) use actions::retarget;
 pub(in crate::review) use fetch::{failure as gh_failure, pr_merge};
+pub(crate) use refresh::current;
 pub(in crate::review) use refresh::{forget_repo, refresh, refresh_in, repo};
 
 use crate::config::Config;
+use crate::git::RequestCommits;
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::review::feeds::Topic;
 use crate::review::merge;
@@ -250,10 +252,9 @@ fn live_workspaces(shared: &Shared) -> Vec<WorkspaceId> {
         .collect()
 }
 
-/// The daemon started: read the stored snapshots, publish each live
-/// Workspace's, schedule each by its tier, and refresh each that has a tier,
-/// [`monitor::STARTUP_STAGGER`] apart. Each is published on a task of its own,
-/// since `gh` may have to say whose repository it is.
+/// The daemon started: publish each live Workspace's stored pull request, which
+/// asks no forge whose it is, schedule each by its tier, and refresh each that
+/// has a tier, [`monitor::STARTUP_STAGGER`] apart.
 pub(crate) fn started(shared: &Arc<Shared>) {
     shared.review.forge.inner.start(shared);
     let live = live_workspaces(shared);
@@ -261,21 +262,11 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     shared.tasks.clone().spawn(async move {
         let mut staggered = 0_u32;
         for workspace in live {
-            let Ok(facts) = facts::live(&shared, workspace) else {
-                continue;
-            };
-            refresh::load(&shared, workspace);
-            let tip = view::tracking_tip(&facts).await;
-            refresh::note_scope(&shared, &facts, tip.is_some()).await;
-            shared.review.forge.inner.with(workspace, |watched| {
-                watched.remote_ref = monitor::RemoteRef::Read(tip);
-            });
-            let publishing = Arc::clone(&shared);
-            shared.tasks.clone().spawn(async move {
-                refresh::put(&publishing, workspace, false).await;
-            });
-            refresh::schedule_next(&shared, &facts, tip.is_some());
-            if refresh::has_tier(&shared, &facts, tip.is_some()) {
+            refresh::put(&shared, workspace, false).await;
+            let inner = &shared.review.forge.inner;
+            inner.with(workspace, monitor::Watched::note_tip);
+            refresh::schedule_next(&shared, workspace);
+            if refresh::has_tier(&shared, workspace) {
                 stagger(&shared, workspace, staggered);
                 staggered += 1;
             }
@@ -303,18 +294,11 @@ pub(crate) fn connected(shared: &Arc<Shared>) {
         let stale = i64::try_from(monitor::RECONNECT_STALE.as_millis()).unwrap_or(i64::MAX);
         let mut staggered = 0_u32;
         for workspace in live {
-            let Ok(facts) = facts::live(&shared, workspace) else {
-                continue;
-            };
             refresh::load(&shared, workspace);
-            let (fetched_at, upstream) = shared.review.forge.inner.with(workspace, |watched| {
-                (
-                    watched.stored.fetched_at,
-                    watched.scope.as_ref().is_some_and(|scope| scope.upstream),
-                )
-            });
+            let inner = &shared.review.forge.inner;
+            let fetched_at = inner.with(workspace, |watched| watched.stored.fetched_at);
             let old = fetched_at.is_none_or(|at| facts::now() - at > stale);
-            if old && refresh::has_tier(&shared, &facts, upstream) {
+            if old && refresh::has_tier(&shared, workspace) {
                 stagger(&shared, workspace, staggered);
                 staggered += 1;
             }
@@ -362,11 +346,9 @@ fn note_refs(
 fn note_push(watched: &mut monitor::Watched, tip: Option<ObjectId>, now: Instant) -> (bool, bool) {
     watched.pushed_at = Some(facts::now());
     let open = watched
-        .stored
-        .snapshot
-        .as_ref()
+        .current()
         .is_some_and(|snapshot| matches!(snapshot.state, PrState::Open | PrState::Draft));
-    if watched.stored.snapshot.is_none() || watched.settled() {
+    if watched.current().is_none() || watched.settled() {
         for after in monitor::AFTER_PUSH {
             watched.extras.insert(now + after, monitor::Extra::Push);
         }
@@ -403,8 +385,11 @@ pub(crate) fn observe(shared: &Arc<Shared>, workspace: WorkspaceId, batch: &Batc
         let Ok(facts) = facts::live(&shared, workspace) else {
             return;
         };
-        let tip = view::tracking_tip(&facts).await;
-        let base_tip = view::base_tip(&facts).await;
+        let tip = view::tip(&facts, facts.tracking_ref()).await;
+        let base_tip = match facts.base_name() {
+            Some(base) => view::tip(&facts, format!("refs/remotes/{}/{base}", facts.remote)).await,
+            None => None,
+        };
         let now = Instant::now();
         let inner = &shared.review.forge.inner;
         let (poke_now, base_moved_now, awaiting) =
@@ -448,7 +433,7 @@ pub(crate) fn base_moved(shared: &Shared, project: ProjectId, base: &str) {
                 .scope
                 .as_ref()
                 .is_some_and(|scope| scope.project == project)
-                && watched.stored.snapshot.as_ref().is_some_and(|snapshot| {
+                && watched.current().is_some_and(|snapshot| {
                     matches!(snapshot.state, PrState::Open | PrState::Draft)
                         && snapshot.pr.base.as_str() == base
                 })
@@ -538,54 +523,52 @@ fn command(shared: &Arc<Shared>, workspace: WorkspaceId) {
     actions::expect_command(shared, workspace);
 }
 
-/// The pull request `workspace` saw last, as stored: Continue reads that
-/// it merged, and at which head (ADR 0156).
-pub(crate) fn last_pr(shared: &Shared, workspace: WorkspaceId) -> Option<PrSnapshot> {
-    refresh::load(shared, workspace);
-    shared
-        .review
-        .forge
-        .inner
-        .with(workspace, |watched| watched.stored.snapshot.clone())
+/// The commits of `workspace`'s pull request for its change stats, as of the
+/// last look at its remote.
+pub(crate) fn request_commits(shared: &Shared, workspace: WorkspaceId) -> Option<RequestCommits> {
+    let inner = &shared.review.forge.inner;
+    inner.with(workspace, |watched| watched.commits())
 }
 
 /// `workspace` moved onto a successor branch (ADR 0156): once a refresh
 /// of the old branch in flight has ended, forget the pull request and the
 /// threads it saw, so the pill, the summary and Checks show none until
 /// the new branch has its own. The poller asks GitHub by branch, so it
-/// never finds the old one again.
+/// never finds the old one again. The repository verified for the remote stays
+/// known, so a request can be created at once.
 pub(crate) async fn left_branch(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let inner = &shared.review.forge.inner;
     let held = inner.refresh_lock(workspace);
     let _held = held.lock().await;
     let now = facts::now();
-    let stored = store::Stored {
-        fetched_at: Some(now),
-        threads_at: Some(now),
-        ..store::Stored::default()
-    };
-    inner.with(workspace, |watched| {
+    let stored = inner.with(workspace, |watched| {
         *watched = monitor::Watched {
             loaded: true,
-            stored: stored.clone(),
+            stored: store::Stored {
+                verified: watched.stored.verified.take(),
+                fetched_at: Some(now),
+                threads_at: Some(now),
+                ..store::Stored::default()
+            },
             last_started: watched.last_started,
+            reads: watched.reads,
             ..monitor::Watched::default()
         };
+        watched.stored.clone()
     });
     store::save(shared, workspace, &stored);
     refresh::put(shared, workspace, true).await;
 }
 
 /// `workspace`'s threads on its forge, as last read; none while its pull
-/// request may not be shown.
+/// request may not be shown. It waits for git at most.
 pub(in crate::review) async fn threads(shared: &Shared, workspace: WorkspaceId) -> GithubThreads {
-    refresh::load(shared, workspace);
-    let resolved = view::shown(shared, workspace).await;
-    shared
-        .review
-        .forge
-        .inner
-        .with(workspace, |watched| resolved.threads(watched))
+    if let Err(failure) = refresh::look(shared, workspace).await {
+        tracing::debug!(%workspace, %failure, "no threads to read");
+        return GithubThreads::default();
+    }
+    let inner = &shared.review.forge.inner;
+    inner.with(workspace, |watched| watched.threads())
 }
 
 #[cfg(test)]

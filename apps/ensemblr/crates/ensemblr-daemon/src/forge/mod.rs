@@ -14,6 +14,8 @@ use ensemblr_core::forge::{self, ForgeRepo, ForgeSetting};
 use ensemblr_core::{ProjectId, layers, project_key};
 use ensemblr_protocol::{Failure, GitCommand};
 
+use crate::git::read;
+use crate::git::remote::RemoteKey;
 use crate::glab::GlabHost;
 use crate::settings::LayerData;
 use crate::shared::Shared;
@@ -131,50 +133,89 @@ fn project_root(shared: &Shared, project: ProjectId) -> Option<std::path::PathBu
 /// `project`'s forge, decided from the checkout's `origin`; `None` when it
 /// has no `origin` or the host has no forge.
 pub(crate) fn resolve(shared: &Shared, project: ProjectId) -> Option<ForgeRepo> {
-    let repo = crate::git::read::open(&project_root(shared, project)?).ok()?;
-    let urls = crate::git::read::remote_urls(&repo, layers::DEFAULT_REMOTE).ok()?;
+    let repo = read::open(&project_root(shared, project)?).ok()?;
+    let urls = read::remote_urls(&repo, layers::DEFAULT_REMOTE).ok()?;
     classify_remote(shared, &urls, setting_of(shared, project))
 }
 
 /// The forge repository of the first of `urls` that [`classify_url`] names
 /// under `setting`; `urls` are a remote's addresses, the configured one first.
-pub(crate) fn classify_remote(
-    shared: &Shared,
-    urls: &[String],
-    setting: ForgeSetting,
-) -> Option<ForgeRepo> {
+fn classify_remote(shared: &Shared, urls: &[String], setting: ForgeSetting) -> Option<ForgeRepo> {
     urls.iter()
         .find_map(|url| classify_url(shared, url, setting))
 }
 
-/// The addresses of `remote` in the checkout at `root`, as
-/// [`crate::git::read::remote_urls`] gives them, read off the runtime worker.
-///
-/// # Errors
-///
-/// `GitFailed` when the checkout or the remote's section can't be read.
-pub(crate) async fn remote_urls(root: &Path, remote: &str) -> Result<Vec<String>, Failure> {
-    let unread = || Failure::GitFailed {
-        command: GitCommand::Read,
-        status: None,
-    };
-    let (root, remote) = (root.to_path_buf(), remote.to_owned());
-    tokio::task::spawn_blocking(move || {
-        crate::git::read::open(&root).and_then(|repo| crate::git::read::remote_urls(&repo, &remote))
-    })
-    .await
-    .map_err(|_| unread())?
-    .map_err(|error| {
-        tracing::warn!(%error, "couldn't read the remote");
-        unread()
-    })
+/// A checkout's remote, as one local read of its git configuration found it.
+#[derive(Debug, Clone)]
+pub(crate) struct Remote {
+    /// Its name.
+    pub(crate) name: String,
+    /// Its addresses, as [`read::remote_urls`] gives them.
+    pub(crate) urls: Vec<String>,
+    /// What the configuration says of it.
+    pub(crate) key: RemoteKey,
+    /// The repository its addresses name by themselves.
+    pub(crate) forge: Option<ForgeRepo>,
 }
 
-/// Identifies the repository at `root` whose `remote` has the addresses `urls`
-/// under `setting`: the one rule for whose repository a checkout is. A host that names no forge is asked of `gh`, which
-/// [`lookup::Lookups::repository`] does with the last of `urls`, the address
-/// git fetches from. `None` when `setting` rules every forge out, or no address
-/// or answer names a repository of the remote's own path.
+impl Remote {
+    /// Reads `name` in the checkout at `root` under `setting`, off the runtime
+    /// worker and without asking a forge.
+    ///
+    /// # Errors
+    ///
+    /// `GitFailed` when the checkout or the remote's section can't be read.
+    pub(crate) async fn read(
+        shared: &Shared,
+        root: &Path,
+        name: &str,
+        setting: ForgeSetting,
+    ) -> Result<Self, Failure> {
+        let unread = || Failure::GitFailed {
+            command: GitCommand::Read,
+            status: None,
+        };
+        let (at, asked) = (root.to_path_buf(), name.to_owned());
+        let (key, urls) = tokio::task::spawn_blocking(move || {
+            read::open(&at).and_then(|repo| RemoteKey::read(&repo, &asked, setting))
+        })
+        .await
+        .map_err(|_| unread())?
+        .map_err(|error| {
+            tracing::warn!(%error, "couldn't read the remote");
+            unread()
+        })?;
+        Ok(Self {
+            name: name.to_owned(),
+            forge: classify_remote(shared, &urls, setting),
+            urls,
+            key,
+        })
+    }
+
+    /// Whether it has an address.
+    pub(crate) fn is_set(&self) -> bool {
+        !self.urls.is_empty()
+    }
+
+    /// Whether no repository can ever be named for it as it is: the forge is
+    /// turned off, or no address names one on any host.
+    pub(crate) fn is_nowhere(&self) -> bool {
+        let named = |url: &String| project_key::authority_and_path(url).is_some();
+        self.key.setting() == ForgeSetting::None || !self.urls.iter().any(named)
+    }
+
+    /// What a repository verified for it now stands on.
+    pub(crate) fn evidence(&self) -> RemoteKey {
+        self.key.evidence(self.forge.is_none())
+    }
+}
+
+/// Identifies the repository of the checkout at `root` by its `remote`, the one
+/// rule for a forge call's target (ADR 0272): the first address that names one,
+/// the configured before the rewritten. When neither does, `gh` is asked, and
+/// believed only when it answers with the path git fetches from. `None` when
+/// the forge is turned off or nothing names the repository.
 ///
 /// # Errors
 ///
@@ -182,22 +223,11 @@ pub(crate) async fn remote_urls(root: &Path, remote: &str) -> Result<Vec<String>
 pub(crate) async fn own_repository(
     shared: &Shared,
     root: &Path,
-    (remote, urls): (&str, &[String]),
-    setting: ForgeSetting,
+    remote: &Remote,
 ) -> Result<Option<ForgeRepo>, Failure> {
-    if setting == ForgeSetting::None {
-        return Ok(None);
+    if remote.forge.is_some() || remote.is_nowhere() {
+        return Ok(remote.forge.clone());
     }
-    if let Some(repo) = classify_remote(shared, urls, setting) {
-        return Ok(Some(repo));
-    }
-    let Some(url) = urls.last() else {
-        return Ok(None);
-    };
-    shared
-        .review
-        .hosts
-        .lookups
-        .repository(&shared.config, root, (remote, url))
-        .await
+    let lookups = &shared.review.hosts.lookups;
+    lookups.repository(&shared.config, root, remote).await
 }

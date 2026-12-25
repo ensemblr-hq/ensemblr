@@ -10,32 +10,19 @@ use std::sync::Arc;
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::forge::{self, Forge, ForgeRepo};
 use ensemblr_core::message::Message;
-use ensemblr_core::review::pr::{PrRef, PrState};
+use ensemblr_core::review::pr::{PrSnapshot, PrState};
 use ensemblr_core::review::prompts::{self, BriefContext, PromptAction};
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{Failure, NewSession, Request, Response, ReviewFailure, ReviewResponse};
 
 use super::facts::{self, Facts};
 use super::monitor::{AFTER_COMMAND, Extra};
-use super::{fetch, refresh, view};
+use super::{fetch, refresh};
 use crate::sessions;
 use crate::shared::Shared;
 
 /// The name of the Review action's Session.
 const REVIEW_SESSION: &str = "Review";
-
-/// The pull request the log linked, if any, while it is still the
-/// branch's: a Workspace continued onto a successor (ADR 0156) leaves its
-/// merged one behind.
-fn linked(shared: &Shared, facts: &Facts) -> Option<PrRef> {
-    shared.review.records.read(facts.workspace, |state| {
-        state
-            .pr
-            .as_ref()
-            .filter(|record| record.pr.head == facts.branch)
-            .map(|record| record.pr.clone())
-    })
-}
 
 /// `SendAction`: to `session`, else to a new Session that takes `new_id`
 /// when the app named one. Pull request actions use GitHub's canonical
@@ -95,41 +82,33 @@ pub(in crate::review) async fn send(
     })
 }
 
-/// Selects the pull request repository for `facts` using `shared`. A failed
-/// metadata lookup keeps the remote slug and its github.com URL. `None` when
-/// there is no repository to name; the git or `gh` read that failed is an
-/// error.
-async fn prompt_repository(shared: &Shared, facts: &Facts) -> Result<Option<ForgeRepo>, Failure> {
-    let Some(asked) = refresh::forge_of(shared, facts).await? else {
-        return Ok(None);
-    };
-    Ok(Some(
-        match refresh::repo_for(shared, facts, Some(&asked)).await {
-            Ok(repo) => repo.forge,
-            Err(_) => asked,
-        },
-    ))
+/// The repository a prompt has the agent act on for `facts`: the forge's own
+/// name for it, or the remote's when that can't be read.
+///
+/// # Errors
+///
+/// The git or `gh` read that failed, or `NotGithub` when no verified target can
+/// be named.
+async fn prompt_repository(shared: &Shared, facts: &Facts) -> Result<ForgeRepo, Failure> {
+    let asked = refresh::forge_of(shared, facts).await?;
+    Ok(refresh::repo_for(shared, facts, &asked)
+        .await
+        .map_or(asked, |repo| repo.forge))
 }
 
 /// Composes `action` for `facts`' Workspace, using `shared` for the target
-/// repository, linked pull request, and user settings. Refuses forge actions
-/// with `NotGithub` when no verified target can be named, and names the linked
-/// pull request only while it may be shown ([`view::shown`]).
+/// repository, the pull request that may be shown ([`refresh::current`]), and
+/// user settings. Refuses forge actions when no verified target can be named.
 async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> Result<String, Failure> {
     let repository = match action {
         PromptAction::CreatePr { .. }
         | PromptAction::UpdatePr { .. }
-        | PromptAction::FixErrors { .. } => Some(
-            prompt_repository(shared, facts)
-                .await?
-                .ok_or(Failure::Review(ReviewFailure::NotGithub))?,
-        ),
+        | PromptAction::FixErrors { .. } => Some(prompt_repository(shared, facts).await?),
         _ => None,
     };
-    let pr = match linked(shared, facts) {
-        Some(pr) if view::shown(shared, facts.workspace).await.owns(&pr) => Some(pr),
-        _ => None,
-    };
+    let pr = refresh::current(shared, facts.workspace)
+        .await
+        .map(|snapshot| snapshot.pr);
     let co_author = shared.state.user_config().git.co_author_ensemblr;
     let steering = ensemblr_core::layers::prompts::resolved(&facts.layers.layers());
     let carried = facts.carried(None).await;
@@ -212,9 +191,10 @@ pub(in crate::review) async fn compare_url(
 ) -> Result<ReviewResponse, Failure> {
     let facts = facts::live(shared, workspace)?;
     let repo = refresh::repo(shared, &facts).await?;
-    let base = linked(shared, &facts)
-        .filter(|pr| pr.belongs_to(&repo.forge))
-        .map(|pr| pr.base.as_str().to_owned())
+    let base = refresh::current(shared, workspace)
+        .await
+        .filter(|seen| seen.pr.belongs_to(&repo.forge))
+        .map(|seen| seen.pr.base.as_str().to_owned())
         .or_else(|| facts.base_name());
     let url = forge::new_change_url(&repo.forge, base.as_deref(), facts.branch.as_str());
     Ok(ReviewResponse::Url { url })
@@ -231,24 +211,10 @@ pub(in crate::review) async fn mark_ready(
 ) -> Result<Response, Failure> {
     let facts = facts::live(shared, workspace)?;
     let repo = refresh::repo(shared, &facts).await?;
-    refresh::load(shared, workspace);
-    let number = shared
-        .review
-        .forge
-        .inner
-        .with(workspace, |watched| {
-            watched
-                .stored
-                .snapshot
-                .as_ref()
-                .filter(|snapshot| snapshot.pr.belongs_to(&repo.forge))
-                .map(|snapshot| snapshot.pr.number)
-        })
-        .or_else(|| {
-            linked(shared, &facts)
-                .filter(|pr| pr.belongs_to(&repo.forge))
-                .map(|pr| pr.number)
-        })
+    let number = refresh::current(shared, workspace)
+        .await
+        .filter(|seen| seen.pr.belongs_to(&repo.forge))
+        .map(|seen| seen.pr.number)
         .ok_or(Failure::Review(ReviewFailure::NoPullRequest))?;
     fetch::pr_ready(&shared.config, &facts.worktree, &repo, number).await?;
     if let Err(failure) = refresh(shared, workspace, false).await {
@@ -260,8 +226,8 @@ pub(in crate::review) async fn mark_ready(
 /// `SetBase`'s half on GitHub: the branch's open pull request, as last
 /// seen, moves to `base` (`gh pr edit --base`), and is asked for again
 /// soon. No pull request, a merged or closed one, or one already into
-/// `base` is left alone. A cached pull request on a different repository
-/// triggers a refresh.
+/// `base` is left alone, and so is one of a repository the remote no longer
+/// names.
 ///
 /// # Errors
 ///
@@ -272,17 +238,11 @@ pub(crate) async fn retarget(
     base: &str,
 ) -> Result<(), Failure> {
     let facts = facts::of(shared, workspace)?;
-    refresh::load(shared, workspace);
-    let open = shared.review.forge.inner.with(workspace, |watched| {
-        watched
-            .stored
-            .snapshot
-            .as_ref()
-            .filter(|seen| seen.pr.head == facts.branch && seen.pr.base.as_str() != base)
-            .filter(|seen| matches!(seen.state, PrState::Open | PrState::Draft))
-            .map(|seen| seen.pr.clone())
-    });
-    let Some(pr) = open else {
+    let open = refresh::current(shared, workspace)
+        .await
+        .filter(|seen| seen.pr.base.as_str() != base)
+        .filter(|seen| matches!(seen.state, PrState::Open | PrState::Draft));
+    let Some(PrSnapshot { pr, .. }) = open else {
         return Ok(());
     };
     let repo = refresh::repo(shared, &facts).await?;
@@ -296,7 +256,7 @@ pub(crate) async fn retarget(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::review::forge::fixture::{World, git};
+    use crate::review::forge::fixture::World;
 
     /// A prompt takes the linked pull request's base only while the remote
     /// still names that pull request's repository.
@@ -317,8 +277,7 @@ mod tests {
         let asked = prompt(&world.shared, &facts, &action).await.unwrap();
         assert!(asked.contains("release-9"), "{asked}");
 
-        let other = "https://github.com/fork/demo.git";
-        git(&facts.root, &["remote", "set-url", &facts.remote, other]);
+        world.set_origin("https://github.com/fork/demo.git");
         let asked = prompt(&world.shared, &facts, &action).await.unwrap();
         assert!(!asked.contains("release-9"), "{asked}");
     }

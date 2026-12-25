@@ -6,14 +6,16 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use ensemblr_core::forge::ForgeRepo;
 use ensemblr_core::project_key;
 use ensemblr_protocol::Failure;
 use tokio::time::Instant;
 
+use super::Remote;
 use crate::config::Config;
+use crate::git::remote::RemoteKey;
 use crate::state::lock;
 
 /// How long a failed or different answer stands for a passive read.
@@ -23,12 +25,11 @@ pub(crate) const ASK_AGAIN: Duration = Duration::from_secs(60);
 #[derive(Debug, Default)]
 pub(crate) struct Lookups(Mutex<HashMap<(PathBuf, String), Arc<Lookup>>>);
 
-/// One remote's lookup for one address and git configuration. Its readers
-/// share the `gh` call that holds `answer`.
+/// One remote's lookup under one git configuration. Its readers share the `gh`
+/// call that holds `answer`.
 #[derive(Debug)]
 struct Lookup {
-    url: String,
-    config: Option<SystemTime>,
+    key: RemoteKey,
     answer: tokio::sync::Mutex<Option<Answer>>,
 }
 
@@ -45,8 +46,8 @@ impl Lookup {
 
 impl Lookups {
     /// The repository `gh` names in the checkout at `root`, when its path is
-    /// that of `url`, the address git fetches `remote` from; `None` when it
-    /// names another or none, or `url` names none.
+    /// that of the address git fetches `remote` from; `None` when it names
+    /// another or none, or that address names none.
     ///
     /// # Errors
     ///
@@ -55,12 +56,14 @@ impl Lookups {
         &self,
         config: &Config,
         root: &Path,
-        (remote, url): (&str, &str),
+        remote: &Remote,
     ) -> Result<Option<ForgeRepo>, Failure> {
-        let Some((_, path)) = project_key::authority_and_path(url) else {
+        let fetched_from = remote.urls.last();
+        let Some((_, path)) = fetched_from.and_then(|url| project_key::authority_and_path(url))
+        else {
             return Ok(None);
         };
-        let lookup = self.entry((root, remote), url, config_stamp(root).await);
+        let lookup = self.entry(root, remote);
         let mut answer = lookup.answer.lock().await;
         if let Some((at, known)) = &*answer
             && (matches!(known, Ok(Some(_))) || at.elapsed() < ASK_AGAIN)
@@ -74,29 +77,20 @@ impl Lookups {
         found
     }
 
-    /// The lookup of `remote` in `root` for `url` and `config`, a new one when
-    /// either changed or the configuration has no stamp. A call still running
-    /// for the old one answers only its own readers.
-    fn entry(
-        &self,
-        (root, remote): (&Path, &str),
-        url: &str,
-        config: Option<SystemTime>,
-    ) -> Arc<Lookup> {
-        let key = (root.to_path_buf(), remote.to_owned());
+    /// The lookup of `remote` in `root`, a new one when the configuration says
+    /// something else. A call still running for the old one answers only its own
+    /// readers.
+    fn entry(&self, root: &Path, remote: &Remote) -> Arc<Lookup> {
+        let at = (root.to_path_buf(), remote.name.clone());
         let mut lookups = lock(&self.0);
-        if let Some(known) = lookups
-            .get(&key)
-            .filter(|known| config.is_some() && known.config == config && known.url == url)
-        {
+        if let Some(known) = lookups.get(&at).filter(|known| known.key == remote.key) {
             return Arc::clone(known);
         }
         let new = Arc::new(Lookup {
-            url: url.to_owned(),
-            config,
+            key: remote.key.clone(),
             answer: tokio::sync::Mutex::default(),
         });
-        lookups.insert(key, Arc::clone(&new));
+        lookups.insert(at, Arc::clone(&new));
         new
     }
 
@@ -111,36 +105,5 @@ impl Lookups {
     /// too: the sign-in they ran under may be gone.
     pub(crate) fn forget_unnamed(&self) {
         lock(&self.0).retain(|_, lookup| lookup.named() == Some(true));
-    }
-}
-
-/// When the git configuration of the checkout at `root` was last written;
-/// `None` when that can't be read.
-async fn config_stamp(root: &Path) -> Option<SystemTime> {
-    let root = root.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        let repo = crate::git::read::open(&root).ok()?;
-        std::fs::metadata(repo.common_dir().join("config"))
-            .ok()?
-            .modified()
-            .ok()
-    })
-    .await
-    .ok()
-    .flatten()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A configuration that can't be stamped is never taken to be unchanged.
-    #[test]
-    fn only_a_stamped_configuration_keeps_a_lookup() {
-        let lookups = Lookups::default();
-        let entry = |config| lookups.entry((Path::new("/checkout"), "origin"), "gh:me/app", config);
-        let stamp = Some(SystemTime::UNIX_EPOCH);
-        assert!(!Arc::ptr_eq(&entry(None), &entry(None)));
-        assert!(Arc::ptr_eq(&entry(stamp), &entry(stamp)));
     }
 }

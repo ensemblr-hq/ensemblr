@@ -11,12 +11,21 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use ensemblr_core::WorkspaceId;
+use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting};
 use ensemblr_core::paths::Places;
+use ensemblr_core::review::CommitId;
+use ensemblr_core::review::pr::{
+    Check, CheckState, MergeStateStatus, Mergeable, PrRef, PrSnapshot, PrState,
+};
+use ensemblr_core::{BranchName, ProjectId, WorkspaceId};
 use ensemblr_protocol::{NewWorkspace, Request, Response, SourceRequest};
+use gix::ObjectId;
 use tempfile::TempDir;
 
+use super::monitor::{Scope, Watched};
 use crate::config::Config;
+use crate::forge::Remote;
+use crate::git::remote::RemoteKey;
 use crate::ops;
 use crate::shared::Shared;
 
@@ -78,6 +87,66 @@ fn github_origin(root: &Path, origin: &Path) {
     );
 }
 
+/// Where a Workspace on `octocat/x` whose remote names `forge` looks for its
+/// pull request.
+pub(super) fn scope(project: ProjectId, forge: Option<ForgeRepo>) -> Scope {
+    Scope {
+        project,
+        branch: BranchName::new("octocat/x").unwrap(),
+        remote: Ok(Remote {
+            name: "origin".to_owned(),
+            urls: Vec::new(),
+            key: RemoteKey::default(),
+            forge,
+        }),
+        tip: Some(ObjectId::null(gix::hash::Kind::Sha1)),
+        archived: false,
+    }
+}
+
+/// A Workspace watched with pull request 7 of `octocat/demo` in `state`, whose
+/// one check is `check`, while its remote names `forge`.
+pub(super) fn watched(state: PrState, check: CheckState, forge: Option<ForgeRepo>) -> Watched {
+    let project = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5e00".parse().unwrap();
+    let mut watched = Watched {
+        scope: Some(scope(project, forge)),
+        ..Watched::default()
+    };
+    watched.stored.snapshot = Some(PrSnapshot {
+        pr: PrRef {
+            number: NUMBER,
+            url: "https://github.com/octocat/demo/pull/7".to_owned(),
+            head: BranchName::new("octocat/x").unwrap(),
+            base: BranchName::new("main").unwrap(),
+        },
+        state,
+        title: "x".to_owned(),
+        body: String::new(),
+        head: CommitId::from_bytes([1; 20]),
+        base_commit: None,
+        mergeable: Mergeable::Mergeable,
+        merge_state: MergeStateStatus::Clean,
+        review_decision: None,
+        checks: vec![Check {
+            name: "test".to_owned(),
+            state: check,
+            required: None,
+            link: None,
+            workflow: None,
+        }],
+        comments: 0,
+        updated_at: 0,
+        merge_detail: None,
+        approvals: None,
+    });
+    watched
+}
+
+/// `octocat/demo` on github.com.
+pub(super) fn demo() -> ForgeRepo {
+    ForgeRepo::new(Forge::Github, "github.com", "octocat/demo")
+}
+
 /// One test's world.
 #[derive(Debug)]
 pub(in crate::review) struct World {
@@ -118,7 +187,8 @@ fn config(top: &Path, watch_files: bool) -> Config {
     }
 }
 
-fn executable(path: &Path, text: &str) {
+/// Writes the program `text` at `path`.
+pub(in crate::review) fn executable(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
@@ -149,11 +219,6 @@ impl World {
         executable(&top.join("bin/gh"), FAKE_GH);
         executable(&gh.join("more"), REVIEW_GH);
         fs::write(gh.join("login"), "octocat\n").unwrap();
-        fs::write(
-            gh.join("repo.json"),
-            r#"{"nameWithOwner":"octocat/demo","url":"https://github.com/octocat/demo","squashMergeAllowed":true,"mergeCommitAllowed":true,"rebaseMergeAllowed":false}"#,
-        )
-        .unwrap();
         fs::write(
             gh.join("issue-5.json"),
             r#"{"number":5,"title":"Fix the login","url":"https://github.com/octocat/demo/issues/5","state":"OPEN"}"#,
@@ -227,6 +292,7 @@ impl World {
             gh,
             seed,
         };
+        world.name_repository("octocat/demo");
         world.pull_request(NUMBER, "OPEN");
         world.write(
             "checks-7.json",
@@ -260,6 +326,56 @@ impl World {
         );
     }
 
+    /// The Project's checkout.
+    pub(in crate::review) fn root(&self) -> PathBuf {
+        fs::canonicalize(self.temp.path().join("src/demo")).unwrap()
+    }
+
+    /// Points the Project's `origin` at `url`.
+    pub(in crate::review) fn set_origin(&self, url: &str) {
+        git(&self.root(), &["remote", "set-url", "origin", url]);
+    }
+
+    /// Sets the Workspace's committed `git.forge` to `setting`.
+    pub(in crate::review) fn set_forge(&self, setting: Option<ForgeSetting>) {
+        let mut records = self.shared.state.records_mut();
+        let entry = records.workspaces.get_mut(&self.workspace).unwrap();
+        entry.settings.settings.git.forge = setting;
+    }
+
+    /// Has the fake `gh` say the repository is `path` on github.com.
+    pub(in crate::review) fn name_repository(&self, path: &str) {
+        let answer = format!(
+            r#"{{"nameWithOwner":"{path}","url":"https://github.com/{path}","squashMergeAllowed":true,"mergeCommitAllowed":true,"rebaseMergeAllowed":false}}"#
+        );
+        self.write("repo.json", &answer);
+    }
+
+    /// Puts a daemon that just started in the running one's place: it knows
+    /// what was stored and nothing else.
+    pub(in crate::review) fn restart(&mut self) {
+        super::stopping(&self.shared);
+        self.shared = Shared::open(config(self.temp.path(), false)).unwrap();
+        self.shared.review.records.load(&self.shared.state.store());
+    }
+
+    /// Has the next `repo view` in the Project's checkout wait to be released.
+    pub(in crate::review) fn hold_gh(&self) -> Held {
+        let git = self.root().join(".git");
+        let held = Held(["gh-entered", "gh-held"].map(|name| git.join(name)));
+        let made = Command::new("mkfifo").args(&held.0).status().unwrap();
+        assert!(made.success());
+        held
+    }
+
+    /// How many times `gh` was asked which repository a checkout is.
+    pub(in crate::review) fn lookups(&self) -> usize {
+        let log = self.log();
+        log.lines()
+            .filter(|line| line.starts_with("repo view --json "))
+            .count()
+    }
+
     /// The fake `gh`'s calls, one per line.
     pub(in crate::review) fn log(&self) -> String {
         fs::read_to_string(self.gh.join("log")).unwrap_or_default()
@@ -269,7 +385,35 @@ impl World {
     pub(in crate::review) fn merge_on_github(&self) {
         fs::write(self.seed.join("merged.txt"), "merged\n").unwrap();
         git(&self.seed, &["add", "."]);
-        git(&self.seed, &["commit", "--quiet", "--message", "merged"]);
+        let commit = ["commit", "--quiet", "--allow-empty", "--message", "merged"];
+        git(&self.seed, &commit);
         git(&self.seed, &["push", "--quiet", "origin", "main"]);
+    }
+}
+
+/// A `repo view` held open: the pipe that says it began and the one it waits on.
+#[derive(Debug)]
+pub(in crate::review) struct Held([PathBuf; 2]);
+
+impl Held {
+    /// Waits until `gh` runs.
+    pub(in crate::review) async fn entered(&self) {
+        let entered = self.0[0].clone();
+        let read = tokio::task::spawn_blocking(move || fs::read(entered).unwrap());
+        tokio::time::timeout(crate::PATIENCE, read)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    /// Lets `gh` answer, and every later call run through.
+    pub(in crate::review) async fn release(self) {
+        let [_, held] = self.0;
+        tokio::task::spawn_blocking(move || {
+            fs::write(&held, "go").unwrap();
+            fs::remove_file(held).unwrap();
+        })
+        .await
+        .unwrap();
     }
 }
