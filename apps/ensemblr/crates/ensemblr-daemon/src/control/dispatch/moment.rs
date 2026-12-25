@@ -125,10 +125,8 @@ fn planning(shared: &Shared, session: SessionId) -> bool {
     shared
         .state
         .records()
-        .workspaces
-        .values()
-        .find_map(|entry| entry.workspace.sessions.get(&session))
-        .is_some_and(|record| record.modes.plan)
+        .session(session)
+        .is_some_and(|(_, record)| record.modes.plan)
 }
 
 /// Whether `worktree` asks for a new one; trimmed, as the selector is.

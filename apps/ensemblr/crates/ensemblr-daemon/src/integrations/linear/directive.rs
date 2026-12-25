@@ -60,10 +60,7 @@ pub(crate) fn directive(
 fn block(shared: &Shared, session: SessionId, facts: &BriefFacts<'_>) -> Option<String> {
     let (title, url, reference) = {
         let records = shared.state.records();
-        let entry = records
-            .workspaces
-            .values()
-            .find(|entry| entry.workspace.sessions.contains_key(&session))?;
+        let (entry, _) = records.session(session)?;
         match &entry.workspace.source {
             Source::Issue {
                 title,

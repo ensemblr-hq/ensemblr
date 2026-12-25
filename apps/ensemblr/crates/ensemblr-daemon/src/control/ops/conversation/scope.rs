@@ -183,10 +183,8 @@ impl Caller {
 pub(super) fn ancestors(records: &Records, session: SessionId) -> Vec<SessionId> {
     let parent_of = |id: SessionId| {
         records
-            .workspaces
-            .values()
-            .find_map(|entry| entry.workspace.sessions.get(&id))
-            .and_then(|record| record.lineage.parent)
+            .session(id)
+            .and_then(|(_, record)| record.lineage.parent)
     };
     let mut found = Vec::new();
     let mut at = session;

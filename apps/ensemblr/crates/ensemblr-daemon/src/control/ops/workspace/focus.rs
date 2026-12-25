@@ -152,15 +152,8 @@ pub(super) async fn focus_tab(shared: &Arc<Shared>, origin: &Origin, args: &Focu
     let found = shared
         .state
         .records()
-        .workspaces
-        .values()
-        .find_map(|entry| {
-            entry
-                .workspace
-                .sessions
-                .get(&session)
-                .map(|record| (entry.workspace.id, record.closed, record.lineage))
-        });
+        .session(session)
+        .map(|(entry, record)| (entry.workspace.id, record.closed, record.lineage));
     match found {
         None => Err(missing()),
         Some((owner, ..)) if owner != workspace => Err(Envelope::new(

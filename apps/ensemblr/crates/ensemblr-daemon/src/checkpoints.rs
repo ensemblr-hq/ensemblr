@@ -78,10 +78,8 @@ pub(crate) async fn capture(
     let in_child = shared
         .state
         .records()
-        .workspaces
-        .get(&workspace)
-        .and_then(|entry| entry.workspace.sessions.get(&session))
-        .is_some_and(|record| record.worktree.is_some());
+        .session(session)
+        .is_some_and(|(_, record)| record.worktree.is_some());
     if in_child {
         return Ok(None);
     }

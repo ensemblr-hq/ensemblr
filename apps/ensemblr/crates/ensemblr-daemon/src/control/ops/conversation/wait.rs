@@ -201,10 +201,8 @@ fn own_children(shared: &Shared, origin: &Origin) -> Vec<SessionId> {
         .into_iter()
         .filter(|child| {
             records
-                .workspaces
-                .values()
-                .find_map(|entry| entry.workspace.sessions.get(child))
-                .is_some_and(|record| !record.closed)
+                .session(*child)
+                .is_some_and(|(_, record)| !record.closed)
         })
         .collect()
 }
