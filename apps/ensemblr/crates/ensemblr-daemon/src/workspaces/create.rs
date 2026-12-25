@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use ensemblr_core::branch::{self, BranchFacts, BranchPlan, Placement, WorktreeEntry};
 use ensemblr_core::events::{self, WorkspaceEvent};
+use ensemblr_core::forge::Forge;
 use ensemblr_core::naming;
 use ensemblr_core::{
     BaseBranch, BoardColumn, BranchName, NameState, Ownership, ProjectId, Source, WorkspaceId,
@@ -16,9 +17,10 @@ use ensemblr_core::{
 };
 use ensemblr_protocol::{Failure, NewWorkspace, Notice, Response, SetupState, WorkState};
 
+mod request_head;
 mod resolve;
 
-use super::{base, copy_files, names, setup};
+use super::{base, copy_files, names, setup, sources};
 use crate::git::cli;
 use crate::settings::{self, LayerData};
 use crate::shared::Shared;
@@ -28,22 +30,21 @@ use crate::workspaces;
 
 use resolve::{Resolved, resolve};
 
-/// The Project's checkout, its folder under `workspaces/` and its GitHub
-/// repository.
+/// The checkout of `project` and its folder's name under `workspaces/`.
+///
+/// # Errors
+///
+/// `UnknownProject`.
 pub(super) fn project_place(
     shared: &Shared,
     project: ProjectId,
-) -> Result<(PathBuf, String, Option<String>), Failure> {
+) -> Result<(PathBuf, String), Failure> {
     let records = shared.state.records();
     let entry = records
         .projects
         .get(&project)
         .ok_or(Failure::UnknownProject { project })?;
-    Ok((
-        entry.place.path.clone(),
-        entry.place.slug.clone(),
-        entry.project.remote.clone(),
-    ))
+    Ok((entry.place.path.clone(), entry.place.slug.clone()))
 }
 
 /// What a new Workspace will be, worked out before git writes anything.
@@ -154,7 +155,7 @@ pub(crate) fn allocate(
     workspace: WorkspaceId,
     name: &WorkspaceName,
 ) -> Result<Allocated, Failure> {
-    let (root, slug, _) = project_place(shared, project)?;
+    let (root, slug) = project_place(shared, project)?;
     let folder = workspaces::project_folder(shared, &slug);
     let taken = workspaces::taken(shared, project, &root, Some(&folder))?;
     let slug = naming::slug(name.as_str()).map_or_else(
@@ -192,7 +193,7 @@ pub(crate) async fn arrived(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let Some((project, path)) = found else {
         return;
     };
-    if let Ok((root, _, _)) = project_place(shared, project) {
+    if let Ok((root, _)) = project_place(shared, project) {
         let worktree_settings = settings::read(&path);
         match settings::layer_data(shared, project, settings::read(&root).settings) {
             Ok(layers) => {
@@ -215,7 +216,8 @@ pub(crate) async fn arrived(shared: &Arc<Shared>, workspace: WorkspaceId) {
 pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Response, Failure> {
     let project = new.project;
     let id = new_id(shared, new.id)?;
-    let (root, slug, repository) = project_place(shared, project)?;
+    let (root, slug) = project_place(shared, project)?;
+    let repository = sources::own_repository(shared, project);
     let mut plan = plan(shared, &root, repository.as_deref(), new).await?;
     #[cfg(test)]
     super::pause::pause_for_test(shared, super::pause::PauseAt::BeforeLock).await;
@@ -316,6 +318,7 @@ async fn make(
             |slug| naming::allocate(&slug, &taken),
         );
     let placing = Placing {
+        forge: sources::gitlab_of(shared, project).map_or(Forge::Github, |repo| repo.forge),
         root,
         remote: &plan.remote,
         worktrees: &worktrees,
@@ -493,6 +496,8 @@ pub(super) fn refuse_held(
 
 /// What placing a new Workspace's branch depends on.
 struct Placing<'a> {
+    /// The forge the Project is on.
+    forge: Forge,
     /// The Project's checkout.
     root: &'a Path,
     /// The remote.
@@ -511,7 +516,13 @@ struct Placing<'a> {
 
 /// The new Workspace's branch, and how `git worktree add` places it: an
 /// adopted branch as git has it, after refreshing the base; a cut one
-/// named after the folder, forked as [`fork_point`] says.
+/// named after the folder, forked at another repository's pull request head
+/// when `source` carries one, else as [`fork_point`] says.
+///
+/// # Errors
+///
+/// A [`Failure`] when there is no base to cut from, a fetch or a read of git
+/// fails, or the branch name isn't valid.
 async fn place(
     shared: &Shared,
     plan: &BranchPlan,
@@ -520,24 +531,29 @@ async fn place(
     notices: &mut Vec<Notice>,
 ) -> Result<(BranchName, Placement), Failure> {
     let config = &shared.config;
-    match plan {
-        BranchPlan::Adopt { branch } => {
-            if let Some(base) = placing.base {
-                let base_name = base.bare(placing.remote).to_owned();
-                let refreshed = base::refresh(
-                    config,
-                    placing.root,
-                    placing.remote,
-                    &base_name,
-                    placing.worktrees,
-                )
-                .await?;
-                notices.extend(refreshed.notices);
-            }
+    match (plan, source) {
+        (BranchPlan::Adopt { branch }, _) => {
+            refresh_base(config, placing, notices).await?;
             let facts = facts(config, placing, branch).await?;
             Ok((branch.clone(), branch::placement(plan, &facts, "")?))
         }
-        BranchPlan::Cut { fork_from } => {
+        (
+            BranchPlan::Cut { .. },
+            Source::PullRequest {
+                number,
+                from: Some(head),
+                ..
+            },
+        ) => {
+            refresh_base(config, placing, notices).await?;
+            let request = (placing.forge, *number);
+            let commit =
+                request_head::fetch(config, placing.root, placing.remote, request, head).await?;
+            let branch = new_branch(shared, placing).await?;
+            let placement = branch::placement(plan, &BranchFacts::default(), &commit)?;
+            Ok((branch, placement))
+        }
+        (BranchPlan::Cut { fork_from }, _) => {
             let from = fork_from
                 .as_deref()
                 .or(placing.fork_source)
@@ -550,18 +566,53 @@ async fn place(
                 }
             );
             let fork = fork_point(config, placing, from, duplicate, notices).await?;
-            let name = naming::with_prefix(
-                &workspaces::prefix(shared, placing.layers).await,
-                placing.slug,
-            );
-            let branch = BranchName::new(name.clone())
-                .map_err(|_| Failure::InvalidBranchName { branch: name })?;
+            let branch = new_branch(shared, placing).await?;
             Ok((
                 branch,
                 branch::placement(plan, &BranchFacts::default(), &fork)?,
             ))
         }
     }
+}
+
+/// Refreshes the Base branch of `placing`, when it has one, adding what was
+/// skipped to `notices`.
+///
+/// # Errors
+///
+/// As [`base::refresh`].
+async fn refresh_base(
+    config: &crate::config::Config,
+    placing: &Placing<'_>,
+    notices: &mut Vec<Notice>,
+) -> Result<(), Failure> {
+    let Some(base) = placing.base else {
+        return Ok(());
+    };
+    let name = base.bare(placing.remote).to_owned();
+    let refreshed = base::refresh(
+        config,
+        placing.root,
+        placing.remote,
+        &name,
+        placing.worktrees,
+    )
+    .await?;
+    notices.extend(refreshed.notices);
+    Ok(())
+}
+
+/// The name a cut branch of `placing` gets, the user's prefix and the folder.
+///
+/// # Errors
+///
+/// `InvalidBranchName`.
+async fn new_branch(shared: &Shared, placing: &Placing<'_>) -> Result<BranchName, Failure> {
+    let name = naming::with_prefix(
+        &workspaces::prefix(shared, placing.layers).await,
+        placing.slug,
+    );
+    BranchName::new(name.clone()).map_err(|_| Failure::InvalidBranchName { branch: name })
 }
 
 /// What git knows of an adopted `branch`, fetched first when only the

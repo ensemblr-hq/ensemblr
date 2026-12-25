@@ -61,8 +61,20 @@ create_from-open = Abrir
 create_from-new-branch = Nueva rama
 # See [`NEW_BRANCH`].
 create_from-new-branch-tip = Crea una rama desde el último commit de esta. Los cambios se fusionan en esta rama.
-# Why a fork's pull request has no button.
+# A pull or merge request's tag when its head repository can't be named, after its author.
 create_from-from-a-fork = Desde un fork
+# A pull or merge request's tag: its author and the repository it comes from. $author is a login, $repository an owner/name or From a fork.
+create_from-author-from = { $author } · { $repository }
+# The row's Create button for a pull or merge request from another repository.
+create_from-fork-tip = Crea tu propia rama a partir de los commits de esta solicitud. Tendrá su propia pull request o solicitud de fusión.
+# The question before running another repository's code. $repository is its owner/name.
+create_from-fork-ask-title = ¿Ejecutar código de { $repository }?
+# The same question when the repository can't be named.
+create_from-fork-ask-title-gone = ¿Ejecutar código de un fork eliminado o privado?
+# The question's words. $request is the pull or merge request, like #12 or !12. $author is its author's login. $commit is the short commit id.
+create_from-fork-ask-body = { $request } de { $author } proviene de un repositorio que no es tuyo. En el nuevo espacio de trabajo, el script de configuración, los agentes y las terminales ejecutan ese código con acceso a tus archivos, tus sesiones iniciadas y los secretos de este repositorio. Ensemblr no lo aísla en un sandbox. Lee antes los cambios en la página de la solicitud. Esto solo cubre el commit { $commit }.
+# The question's button.
+create_from-fork-ask-ok = Ejecutar
 # The chosen row's button while its Workspace is made.
 create_from-creating = Creando…
 # The chosen row's button after its Workspace couldn't be made.

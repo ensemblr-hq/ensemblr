@@ -177,7 +177,9 @@ pub enum BranchPlan {
 #[must_use]
 pub fn plan_for(source: &Source, default_branch: Option<&str>) -> BranchPlan {
     match source {
-        Source::DefaultBranch | Source::Issue { .. } => BranchPlan::Cut { fork_from: None },
+        Source::DefaultBranch
+        | Source::Issue { .. }
+        | Source::PullRequest { from: Some(_), .. } => BranchPlan::Cut { fork_from: None },
         Source::Branch { name, duplicate }
             if *duplicate || default_branch == Some(name.as_str()) =>
         {
@@ -396,9 +398,10 @@ mod tests {
         holder, may_delete_branch, placement, plan_for, rename_branch, resolve_base,
     };
     use crate::events::WorkspaceEvent;
+    use crate::review::CommitId;
     use crate::{
-        BaseBranch, BoardColumn, BranchName, Lifecycle, NameState, Ownership, Source, Tracker,
-        Workspace, WorkspaceId, WorkspaceName,
+        BaseBranch, BoardColumn, BranchName, ForkHead, Lifecycle, NameState, Ownership, Source,
+        Tracker, Workspace, WorkspaceId, WorkspaceName,
     };
 
     fn branch(name: &str) -> BranchName {
@@ -633,12 +636,29 @@ mod tests {
                     url: "https://github.com/o/r/pull/7".to_owned(),
                     title: "Fix".to_owned(),
                     head: branch("pr-head"),
+                    from: None,
                 },
                 main
             ),
             BranchPlan::Adopt {
                 branch: branch("pr-head")
             }
+        );
+        assert_eq!(
+            plan_for(
+                &Source::PullRequest {
+                    number: 4,
+                    url: "https://github.com/o/r/pull/4".to_owned(),
+                    title: "Sync".to_owned(),
+                    head: branch("main"),
+                    from: Some(ForkHead {
+                        repository: Some("parent/r".to_owned()),
+                        commit: CommitId::from_bytes([1; 20]),
+                    }),
+                },
+                main
+            ),
+            BranchPlan::Cut { fork_from: None }
         );
         assert_eq!(
             plan_for(

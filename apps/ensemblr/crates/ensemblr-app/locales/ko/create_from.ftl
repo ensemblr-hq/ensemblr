@@ -59,8 +59,20 @@ create_from-open = 열기
 create_from-new-branch = 새 브랜치
 # See [`NEW_BRANCH`].
 create_from-new-branch-tip = 이 브랜치의 최신 커밋에서 새 브랜치를 만들어요. 작업을 마치면 이 브랜치에 병합해요.
-# Why a fork's pull request has no button.
+# A pull or merge request's tag when its head repository can't be named, after its author.
 create_from-from-a-fork = 포크에서 가져옴
+# A pull or merge request's tag: its author and the repository it comes from. $author is a login, $repository an owner/name or From a fork.
+create_from-author-from = { $author } · { $repository }
+# The row's Create button for a pull or merge request from another repository.
+create_from-fork-tip = 이 요청의 커밋에서 내 브랜치를 만들어요. 그 브랜치에는 자체 풀 리퀘스트나 병합 요청이 생겨요.
+# The question before running another repository's code. $repository is its owner/name.
+create_from-fork-ask-title = { $repository }의 코드를 실행할까요?
+# The same question when the repository can't be named.
+create_from-fork-ask-title-gone = 삭제됐거나 비공개인 포크의 코드를 실행할까요?
+# The question's words. $request is the pull or merge request, like #12 or !12. $author is its author's login. $commit is the short commit id.
+create_from-fork-ask-body = { $author }의 { $request }은(는) 내 저장소가 아닌 곳에서 왔어요. 새 워크스페이스에서는 설정 스크립트, 에이전트, 터미널이 내 파일, 로그인 정보, 이 저장소의 시크릿에 접근할 수 있는 상태로 그 코드를 실행해요. Ensemblr는 샌드박스로 격리하지 않아요. 먼저 요청 페이지에서 변경 사항을 읽어 보세요. 커밋 { $commit }에만 적용돼요.
+# The question's button.
+create_from-fork-ask-ok = 실행
 # The chosen row's button while its Workspace is made.
 create_from-creating = 생성 중…
 # The chosen row's button after its Workspace couldn't be made.

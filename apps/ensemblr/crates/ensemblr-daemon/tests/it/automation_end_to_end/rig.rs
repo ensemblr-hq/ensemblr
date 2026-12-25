@@ -78,7 +78,7 @@ impl Rig {
         let linear = FakeLinear::start().await.unwrap();
         linear.seed(organization());
         let fixture = Fixture::new();
-        fixture.pull_request(7, "pr-head", false);
+        fixture.pull_request(7, "pr-head");
         fixture.issue(11, "Forge issue");
         let config = Config {
             fake: Some(control_fake()),

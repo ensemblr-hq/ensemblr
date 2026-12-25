@@ -61,8 +61,20 @@ create_from-open = 開啟
 create_from-new-branch = 新分支
 # See [`NEW_BRANCH`].
 create_from-new-branch-tip = 從這個分支的最新提交建立新分支，之後會合併回這個分支。
-# Why a fork's pull request has no button.
+# A pull or merge request's tag when its head repository can't be named, after its author.
 create_from-from-a-fork = 來自衍生儲存庫
+# A pull or merge request's tag: its author and the repository it comes from. $author is a login, $repository an owner/name or From a fork.
+create_from-author-from = { $author } · { $repository }
+# The row's Create button for a pull or merge request from another repository.
+create_from-fork-tip = 從這個請求的提交建立你自己的分支。它會有自己的拉取請求或合併請求。
+# The question before running another repository's code. $repository is its owner/name.
+create_from-fork-ask-title = 要執行來自 { $repository } 的程式碼嗎？
+# The same question when the repository can't be named.
+create_from-fork-ask-title-gone = 要執行來自已刪除或私人 fork 的程式碼嗎？
+# The question's words. $request is the pull or merge request, like #12 or !12. $author is its author's login. $commit is the short commit id.
+create_from-fork-ask-body = { $author } 的 { $request } 來自不屬於你的儲存庫。在新工作區中，它的設定指令稿、代理和終端機會執行這些程式碼，並可存取你的檔案、登入狀態和這個儲存庫的機密。Ensemblr 不會把它放進沙箱。請先在請求頁面閱讀變更。此授權僅適用於提交 { $commit }。
+# The question's button.
+create_from-fork-ask-ok = 執行
 # The chosen row's button while its Workspace is made.
 create_from-creating = 正在建立…
 # The chosen row's button after its Workspace couldn't be made.

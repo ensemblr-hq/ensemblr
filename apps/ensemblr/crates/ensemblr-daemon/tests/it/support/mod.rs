@@ -288,15 +288,58 @@ impl Fixture {
         InProcess::open(self.config()).unwrap()
     }
 
-    /// Writes the fake `gh`'s pull request `number`.
-    pub(crate) fn pull_request(&self, number: u64, head: &str, cross: bool) {
+    /// Puts a commit on `main`, changing `file` to `text`, that only `reference`
+    /// of origin names, as another repository's pull request head does, and
+    /// returns it.
+    pub(crate) fn push_head(&self, reference: &str, file: &str, text: &str) -> String {
+        git(&self.seed, &["checkout", "--quiet", "--detach", "main"]);
+        fs::write(self.seed.join(file), text).unwrap();
+        git(&self.seed, &["add", "."]);
+        git(&self.seed, &["commit", "--quiet", "--message", file]);
+        let commit = git_out(&self.seed, &["rev-parse", "HEAD"]);
+        git(
+            &self.seed,
+            &[
+                "push",
+                "--quiet",
+                "--force",
+                "origin",
+                &format!("HEAD:{reference}"),
+            ],
+        );
+        git(&self.seed, &["checkout", "--quiet", "main"]);
+        commit
+    }
+
+    /// Sets the root clone's `origin` to `url`, a forge's address, and returns
+    /// the daemon's config under which its git reaches the fixture's origin
+    /// there.
+    pub(crate) fn config_at(&self, url: &str) -> Config {
+        git(&self.root, &["remote", "set-url", "origin", url]);
+        let rewrite = format!("url.{}.insteadOf", path(&self.origin));
+        let mut config = self.config();
+        config.git_env.extend(
+            [
+                ("GIT_CONFIG_COUNT", "1"),
+                ("GIT_CONFIG_KEY_0", rewrite.as_str()),
+                ("GIT_CONFIG_VALUE_0", url),
+            ]
+            .map(|(name, value)| (OsString::from(name), OsString::from(value))),
+        );
+        config
+    }
+
+    /// Writes the fake `gh`'s pull request `number`, from the Project's own
+    /// repository.
+    pub(crate) fn pull_request(&self, number: u64, head: &str) {
         let json = serde_json::json!({
             "number": number,
             "title": format!("Pull request {number}"),
             "url": format!("https://github.com/octocat/demo/pull/{number}"),
             "headRefName": head,
             "baseRefName": "main",
-            "isCrossRepository": cross,
+            "isCrossRepository": false,
+            "headRefOid": "0".repeat(40),
         });
         fs::write(self.gh.join(format!("pr-{number}.json")), json.to_string()).unwrap();
     }

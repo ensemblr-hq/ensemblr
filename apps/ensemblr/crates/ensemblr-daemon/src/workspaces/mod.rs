@@ -6,6 +6,7 @@
 mod archive;
 mod base;
 mod board;
+pub(crate) mod carried;
 pub(crate) mod children;
 mod copy_files;
 pub(crate) mod create;

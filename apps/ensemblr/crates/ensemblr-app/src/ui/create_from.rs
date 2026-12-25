@@ -10,8 +10,9 @@ use std::rc::Rc;
 use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo, SourceRequest};
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
+use ensemblr_core::review::CommitId;
 use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
-use ensemblr_ui::dialog::{Dialog, Size};
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
 use ensemblr_ui::space;
@@ -23,7 +24,7 @@ use gpui::{
     ScrollStrategy, SharedString, Styled as _, Subscription, Task, UniformListScrollHandle, Window,
     div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState, MoveDown, MoveUp};
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
@@ -31,7 +32,7 @@ use gpui_component::{
 };
 
 use crate::model::View;
-use crate::model::create_from::{IssueOrganization, Pick, Tab, organizations};
+use crate::model::create_from::{IssueOrganization, Pick, Tab, organizations, request_label};
 use crate::model::environment::At;
 use crate::model::trackers::{Backlog, Standing};
 use crate::state::app::AppState;
@@ -46,6 +47,7 @@ mod rows;
 
 pub(crate) use empty::{Note, held_back, nothing_waiting, view as empty_view};
 pub(crate) use filters::{issue_tag, taken};
+pub(crate) use making::ForkQuestion;
 pub(crate) use making::{answer, clone_then_make, make};
 pub(crate) use rows::{Columns, columns, issue_glyph, widest};
 
@@ -99,6 +101,9 @@ struct Line {
     act: Act,
 }
 
+/// The hex digits of a commit the question shows.
+const SHORT_COMMIT: usize = 8;
+
 /// Create from…'s view.
 pub(crate) struct CreateFrom {
     app: Entity<AppState>,
@@ -136,6 +141,9 @@ pub(crate) struct CreateFrom {
     window: AnyWindowHandle,
     /// The dialog's next submit cuts a new branch: New branch was pressed.
     new_branch: bool,
+    /// The pull request and head commit the next submit may run: the user
+    /// answered the daemon's question.
+    accepted: Option<(u64, CommitId)>,
     _subscriptions: [Subscription; 3],
 }
 
@@ -150,7 +158,7 @@ pub(crate) fn open(
     cx: &mut App,
 ) -> Entity<CreateFrom> {
     let view = cx.new(|cx| CreateFrom::new(app.clone(), project, window, cx));
-    ensemblr_ui::dialog::open(Size::Large, &view, window, cx);
+    dialog::open(Size::Large, &view, window, cx);
     let app = app.clone();
     window.defer(cx, move |window, cx| {
         let env = app.read(cx).project_key(project).env;
@@ -236,10 +244,33 @@ impl CreateFrom {
             cut: false,
             window: window.window_handle(),
             new_branch: false,
+            accepted: None,
             _subscriptions: [typed, followed, language],
         };
         dialog.load(cx);
         dialog
+    }
+
+    /// Asks `asks` over the dialog. Agreeing presses the dialog's button
+    /// again, with the commit; leaving the question makes nothing.
+    pub(crate) fn ask(&self, asks: &ForkQuestion, cx: &mut Context<'_, Self>) {
+        let asked = question(asks, forge_of(&self.app, self.project, cx));
+        let answer = (asks.number, asks.commit);
+        let (view, handle) = (cx.entity(), self.window);
+        cx.defer(move |cx| {
+            let agree = move |cx: &mut App| {
+                view.update(cx, |this, _| {
+                    this.accepted = Some(answer);
+                });
+                cx.defer(move |cx| {
+                    let _window_gone =
+                        handle.update(cx, |_, window, cx| dialog::submit(window, cx));
+                });
+            };
+            let _window_gone = handle.update(cx, |_, window, cx| {
+                dialog::confirm(asked, agree, window, cx);
+            });
+        });
     }
 
     /// Once the Machine that listed the dialog's clone has dropped out,
@@ -577,6 +608,7 @@ impl Dialog for CreateFrom {
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<bool, SharedString>> {
         let duplicate = std::mem::take(&mut self.new_branch);
+        let accepted = self.accepted.take();
         let kept = || Task::ready(Ok(false));
         if revisions(&self.app, self.project, cx) != self.made_at {
             self.refilter(false, cx);
@@ -594,7 +626,6 @@ impl Dialog for CreateFrom {
         let handle = window.window_handle();
         let id = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
         let source: Result<SourceRequest, Box<TrackerIssue>> = match line.act {
-            Act::Source(Pick::Fork) => return kept(),
             Act::Source(Pick::Held { workspace, .. }) if !duplicate => {
                 app.update(cx, |app, cx| {
                     app.select(workspace, cx);
@@ -611,6 +642,7 @@ impl Dialog for CreateFrom {
             Act::Source(Pick::Free { adopt, fresh }) => Ok(if duplicate { fresh } else { adopt }),
             Act::Issue(issue) => Err(issue),
         };
+        let source = source.map(|source| agreed(source, accepted));
         let destination = self.destination(app.read(cx));
         let made = if let Some(there) = app.read(cx).clone_on(project, destination) {
             let at = At::new(destination, there);
@@ -634,13 +666,42 @@ impl Dialog for CreateFrom {
             move |this: &mut Self, why, cx| {
                 this.creating = None;
                 this.cloning = None;
-                this.failed = Some((line.key, why));
+                this.failed = Some((line.key, why.words));
                 this.cut = false;
                 this.follow_listing(cx);
                 this.refilter(false, cx);
+                if let Some(asks) = why.asks {
+                    this.ask(&asks, cx);
+                }
             },
             cx,
         )
+    }
+}
+
+/// `source` with the commit the user `accepted` for it, a pull request's
+/// number and head.
+fn agreed(source: SourceRequest, accepted: Option<(u64, CommitId)>) -> SourceRequest {
+    match source {
+        SourceRequest::PullRequest { number, .. } => SourceRequest::PullRequest {
+            number,
+            accepted: accepted
+                .filter(|(asked, _)| *asked == number)
+                .map(|(_, commit)| commit),
+        },
+        source => source,
+    }
+}
+
+/// The question whether to run the code `asks` is about.
+fn question(asks: &ForkQuestion, forge: Option<Forge>) -> dialog::Question {
+    let commit: String = asks.commit.to_string().chars().take(SHORT_COMMIT).collect();
+    let request = request_label(forge, asks.number);
+    dialog::Question {
+        title: words::fork_ask_title(asks.repository.as_deref()).into(),
+        description: words::fork_ask_body(&request, &asks.author, &commit).into(),
+        ok: words::FORK_ASK_OK.get().into(),
+        variant: ButtonVariant::Danger,
     }
 }
 

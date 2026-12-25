@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use ensemblr_client::{PullRequestInfo, SourceRequest};
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueSource, TrackerIssue};
 use ensemblr_ui::dialog;
@@ -48,11 +49,7 @@ impl CreateFrom {
                             glyph: Icon::default().path("icons/git-pull-request.svg"),
                             lead: Some(create_from::pull_label(pull).into()),
                             title: pull.title.clone().into(),
-                            tag: Some(if pull.draft {
-                                words::author_draft(&pull.author).into()
-                            } else {
-                                pull.author.clone().into()
-                            }),
+                            tag: Some(pull_tag(pull).into()),
                             act: Act::Source(create_from::pull_pick(store, holder, pull)),
                         })
                         .collect()
@@ -256,7 +253,7 @@ pub(crate) fn columns(
             row.child(
                 div()
                     .flex_none()
-                    .max_w(px(160.))
+                    .max_w(px(260.))
                     .truncate()
                     .px_2()
                     .py_1()
@@ -358,10 +355,10 @@ fn row(
         Some(true) => row
             .children(cloning.map(|_| cancel()))
             .child(creating("create-from-creating")),
-        Some(false) if selected => row.child(buttons(line, (true, false), this, cx)),
+        Some(false) if selected => row.child(buttons(line, (true, false), this)),
         _ if selected => {
             let failed = shown.failed.is_some();
-            row.child(buttons(line, (false, failed), this, cx))
+            row.child(buttons(line, (false, failed), this))
         }
         _ => row,
     })
@@ -395,6 +392,21 @@ fn watch_cut(
         |_, (), _, _| {},
     )
     .absolute()
+}
+
+/// The tag of `pull`'s row: its author, the repository another repository's
+/// head is in, and that it is a draft.
+fn pull_tag(pull: &PullRequestInfo) -> String {
+    let from = if pull.cross_repository {
+        words::author_from(&pull.author, pull.head_repository.as_deref())
+    } else {
+        pull.author.clone()
+    };
+    if pull.draft {
+        words::author_draft(&from)
+    } else {
+        from
+    }
 }
 
 /// Cancel beside "Creating…" while the repository is cloned: it leaves the
@@ -432,13 +444,12 @@ pub(crate) fn enter_mark() -> Div {
 /// The selected row's buttons: what Enter does, with ↵ in it, and New
 /// branch beside Open or Continue; none pressable while another row's
 /// Workspace is made (`busy`), and Try again on a one-button row whose
-/// Workspace couldn't be made (`failed`). The actions for `line` use the
-/// theme in `cx` and dispatch to `this`.
+/// Workspace couldn't be made (`failed`). The actions for `line` dispatch to
+/// `this`.
 fn buttons(
     line: &Line,
     (busy, failed): (bool, bool),
     this: &gpui::WeakEntity<CreateFrom>,
-    cx: &App,
 ) -> AnyElement {
     let act = &line.act;
     let button = |id: &'static str, label: &'static str, enter: bool, duplicate: bool| {
@@ -474,10 +485,6 @@ fn buttons(
     };
     let row = h_flex().flex_none().gap_2();
     match act {
-        Act::Source(Pick::Fork) => row
-            .text_small()
-            .text_color(cx.theme().muted_foreground)
-            .child(words::FROM_A_FORK),
         Act::Source(Pick::Held { .. }) => row.child(new_branch()).child(button(
             "create-from-open",
             words::OPEN.get(),
@@ -488,7 +495,14 @@ fn buttons(
             button("create-from-continue", words::CONTINUE.get(), true, false)
                 .tip(words::CONTINUE_TIP),
         ),
-        Act::Source(Pick::New { .. }) | Act::Issue(_) => row.child(button(
+        Act::Source(Pick::New { source }) => {
+            let create = button("create-from-create", words::CREATE.get(), true, false);
+            row.child(match source {
+                SourceRequest::PullRequest { .. } => create.tip(words::FORK_TIP),
+                _ => create,
+            })
+        }
+        Act::Issue(_) => row.child(button(
             "create-from-create",
             words::CREATE.get(),
             true,

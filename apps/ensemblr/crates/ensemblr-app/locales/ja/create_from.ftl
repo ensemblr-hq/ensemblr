@@ -59,8 +59,20 @@ create_from-open = 開く
 create_from-new-branch = 新規ブランチ
 # See [`NEW_BRANCH`].
 create_from-new-branch-tip = このブランチの最新コミットから新しいブランチを始めます。元のブランチへマージバックされます。
-# Why a fork's pull request has no button.
+# A pull or merge request's tag when its head repository can't be named, after its author.
 create_from-from-a-fork = フォークから
+# A pull or merge request's tag: its author and the repository it comes from. $author is a login, $repository an owner/name or From a fork.
+create_from-author-from = { $author } · { $repository }
+# The row's Create button for a pull or merge request from another repository.
+create_from-fork-tip = このリクエストのコミットから自分のブランチを作成します。ブランチには専用のプルリクエストまたはマージリクエストができます。
+# The question before running another repository's code. $repository is its owner/name.
+create_from-fork-ask-title = { $repository } のコードを実行しますか?
+# The same question when the repository can't be named.
+create_from-fork-ask-title-gone = 削除済みまたは非公開のフォークのコードを実行しますか?
+# The question's words. $request is the pull or merge request, like #12 or !12. $author is its author's login. $commit is the short commit id.
+create_from-fork-ask-body = { $author } さんの { $request } は、あなたのものではないリポジトリから来ています。新しいワークスペースでは、セットアップスクリプト、エージェント、ターミナルがそのコードを実行し、あなたのファイル、サインイン情報、このリポジトリのシークレットにアクセスできます。Ensemblr はサンドボックス化しません。先にリクエストのページで変更内容を確認してください。対象はコミット { $commit } だけです。
+# The question's button.
+create_from-fork-ask-ok = 実行する
 # The chosen row's button while its Workspace is made.
 create_from-creating = 作成中…
 # The chosen row's button after its Workspace couldn't be made.

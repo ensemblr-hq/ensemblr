@@ -11,6 +11,8 @@ use crate::settings;
 use crate::shared::Shared;
 use crate::workspaces::sources;
 
+use super::request_head;
+
 /// What a source request comes to once `gh` has answered.
 #[derive(Debug)]
 pub(super) struct Resolved {
@@ -20,7 +22,8 @@ pub(super) struct Resolved {
     pub(super) base: Option<String>,
     /// What an adopted branch's Workspace is called.
     pub(super) label: Option<String>,
-    /// What names a cut Workspace provisionally, an issue's title.
+    /// What names a cut Workspace provisionally: an issue's title, or that of
+    /// another repository's pull request.
     pub(super) prompt: Option<String>,
 }
 
@@ -55,24 +58,28 @@ pub(super) async fn resolve(
                 })
             }
         }
-        SourceRequest::PullRequest { number } => {
+        SourceRequest::PullRequest { number, accepted } => {
             let pull = sources::pull_request(shared, (root, repository), project, number).await?;
-            if pull.is_cross_repository {
-                return Err(Failure::PullRequestFromFork { number });
-            }
-            let head = BranchName::new(pull.head_ref_name.clone()).map_err(|_| {
-                Failure::InvalidBranchName {
-                    branch: pull.head_ref_name,
+            let head =
+                BranchName::new(pull.head.clone()).map_err(|_| Failure::InvalidBranchName {
+                    branch: pull.head.clone(),
+                })?;
+            let from = match &pull.fork {
+                Some(fork) => {
+                    Some(request_head::admit(shared, (root, project), &pull, fork, accepted).await?)
                 }
-            })?;
+                None => None,
+            };
             Resolved {
-                base: Some(pull.base_ref_name),
+                base: Some(pull.base),
                 label: Some(pull.title.clone()),
+                prompt: from.is_some().then(|| pull.title.clone()),
                 ..resolved(Source::PullRequest {
                     number: pull.number,
                     url: pull.url,
                     title: pull.title,
                     head,
+                    from,
                 })
             }
         }

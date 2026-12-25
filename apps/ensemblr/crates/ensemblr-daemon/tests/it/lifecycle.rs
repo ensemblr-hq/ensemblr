@@ -167,30 +167,36 @@ async fn an_adopted_branch_never_becomes_its_own_base() {
 #[tokio::test]
 async fn a_pull_request_tracks_its_head_and_merges_into_its_base() {
     let fixture = Fixture::new();
-    fixture.pull_request(7, "pr-head", false);
+    fixture.pull_request(7, "pr-head");
     let response_path = fixture.gh.join("pr-7.json");
     let mut response: serde_json::Value =
         serde_json::from_slice(&fs::read(&response_path).unwrap()).unwrap();
     response["title"] = serde_json::json!("CI/CD");
     fs::write(response_path, response.to_string()).unwrap();
-    fixture.pull_request(8, "fork-head", true);
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
 
     let (summary, _) = create(
         &daemon,
-        new_workspace(project.id, SourceRequest::PullRequest { number: 7 }),
+        new_workspace(
+            project.id,
+            SourceRequest::PullRequest {
+                number: 7,
+                accepted: None,
+            },
+        ),
     )
     .await
     .unwrap();
-    let forked = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::PullRequest { number: 8 }),
-    )
-    .await;
     let missing = create(
         &daemon,
-        new_workspace(project.id, SourceRequest::PullRequest { number: 9 }),
+        new_workspace(
+            project.id,
+            SourceRequest::PullRequest {
+                number: 9,
+                accepted: None,
+            },
+        ),
     )
     .await;
 
@@ -206,7 +212,6 @@ async fn a_pull_request_tracks_its_head_and_merges_into_its_base() {
         git_out(&worktree, &["rev-parse", "--abbrev-ref", "@{upstream}"]),
         "origin/pr-head"
     );
-    assert_eq!(forked, Err(Failure::PullRequestFromFork { number: 8 }));
     assert_eq!(missing, Err(Failure::PullRequestNotFound { number: 9 }));
     daemon.close();
 }

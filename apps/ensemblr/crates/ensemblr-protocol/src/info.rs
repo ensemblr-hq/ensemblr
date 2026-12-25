@@ -149,9 +149,12 @@ pub struct PullRequestInfo {
     /// Open, merged or closed.
     #[serde(default)]
     pub state: PullRequestState,
-    /// Its head is in a fork, which a Workspace can't adopt
-    /// (`Failure::PullRequestFromFork`).
+    /// Its head is in another repository.
     pub cross_repository: bool,
+    /// That repository's `owner/name`; `None` when the forge's list doesn't
+    /// say, as GitLab's.
+    #[serde(default)]
+    pub head_repository: Option<String>,
     /// When it last changed, as the forge gives it (RFC 3339).
     pub updated_at: String,
     /// Which forge it is on; `None` from a daemon before phase 27, which

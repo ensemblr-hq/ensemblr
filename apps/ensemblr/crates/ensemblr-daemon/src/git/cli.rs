@@ -518,9 +518,8 @@ pub(crate) enum FetchFailed {
 /// that one is `spawn::adopt_login_environment`.
 const NO_ASKPASS: [(&str, &str); 2] = [("GIT_ASKPASS", ""), ("SSH_ASKPASS_REQUIRE", "never")];
 
-/// The `git fetch` of `branch` from `remote` into its remote-tracking ref.
-fn fetch_command(config: &Config, repo: &Path, remote: &str, branch: &str) -> Command {
-    let refspec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+/// The `git fetch` of `refspec` from `remote`.
+fn fetch_command(config: &Config, repo: &Path, remote: &str, refspec: &str) -> Command {
     let mut command = git(config, repo, &[]);
     command.envs(NO_ASKPASS).args([
         "fetch",
@@ -529,7 +528,7 @@ fn fetch_command(config: &Config, repo: &Path, remote: &str, branch: &str) -> Co
         "--no-write-fetch-head",
         "--",
         remote,
-        &refspec,
+        refspec,
     ]);
     command
 }
@@ -543,7 +542,32 @@ pub(crate) async fn fetch(
     branch: &str,
     timeout: Duration,
 ) -> Result<(), FetchFailed> {
-    let command = fetch_command(config, repo, remote, branch);
+    let refspec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+    fetched(fetch_command(config, repo, remote, &refspec), timeout).await
+}
+
+/// Fetches what `reference` names on `remote` without writing a ref for it,
+/// giving up after `timeout`.
+///
+/// # Errors
+///
+/// [`FetchFailed`].
+pub(crate) async fn fetch_unreferenced(
+    config: &Config,
+    repo: &Path,
+    remote: &str,
+    reference: &str,
+    timeout: Duration,
+) -> Result<(), FetchFailed> {
+    fetched(fetch_command(config, repo, remote, reference), timeout).await
+}
+
+/// Runs the fetch `command`, giving up after `timeout`.
+///
+/// # Errors
+///
+/// [`FetchFailed`].
+async fn fetched(command: Command, timeout: Duration) -> Result<(), FetchFailed> {
     match tokio::time::timeout(timeout, output(command, GitCommand::Fetch)).await {
         Err(_) => Err(FetchFailed::TimedOut),
         Ok(Err(_)) => Err(FetchFailed::Failed),
@@ -628,6 +652,38 @@ pub(crate) async fn remote_url(
             status,
         }),
     }
+}
+
+/// Removes `key` from the config of the repository at `repo`; `false` when it
+/// wasn't set.
+///
+/// # Errors
+///
+/// `GitFailed` when git can't remove it.
+pub(crate) async fn config_unset(config: &Config, repo: &Path, key: &str) -> Result<bool, Failure> {
+    let mut command = git(config, repo, &[]);
+    command.args(["config", "--unset-all", key]);
+    let ran = output(command, GitCommand::Read).await?;
+    if ran.status == Some(5) {
+        return Ok(false);
+    }
+    succeeded(ran, GitCommand::Read).map(|_| true)
+}
+
+/// Sets `key` to `value` in the config of the repository at `repo`.
+///
+/// # Errors
+///
+/// `GitFailed` when git can't write it.
+pub(crate) async fn config_set(
+    config: &Config,
+    repo: &Path,
+    key: &str,
+    value: &str,
+) -> Result<(), Failure> {
+    run(config, repo, ["config", key, value], GitCommand::Read)
+        .await
+        .map(drop)
 }
 
 /// Whether `branch` tracks a branch on a remote, as a pushed one does.

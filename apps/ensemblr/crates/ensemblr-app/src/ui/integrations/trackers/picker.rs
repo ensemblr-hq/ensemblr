@@ -231,7 +231,7 @@ impl IssuePicker {
             move |this: &mut Self, why, cx| {
                 this.making = None;
                 this.cloning = None;
-                this.failed = Some((key, why));
+                this.failed = Some((key, why.words));
                 this.follow_listing(cx);
                 this.keep_selection(cx);
             },
