@@ -190,7 +190,9 @@ fn fork(
 /// tab for it fills in at once. A message sent to it meanwhile waits for
 /// the Harness, as a reopening Session's does; a Harness that doesn't
 /// start leaves the branch closed. The Session's start lock keeps sends
-/// waiting until its actor runs.
+/// waiting until its actor runs. A branch starts with no linked directories,
+/// its modes off, as a root of its own (phase 12), and runs where its parent
+/// does.
 pub(super) async fn branch(
     shared: &Arc<Shared>,
     session: SessionId,
@@ -216,15 +218,12 @@ pub(super) async fn branch(
     let launch = Launch {
         model: open::harness_model(&fork.parent),
         thinking: fork.parent.thinking,
-        // A branch starts with no linked directories and its modes off,
-        // and as a root of its own (phase 12).
         linked: Vec::new(),
         control: Some(Caller {
             session: id,
             harness,
             lineage: Lineage::ROOT,
         }),
-        // A branch runs where its parent does.
         worktree: fork.parent.worktree,
     };
     let settings = launch::settings(shared, fork.workspace, launch)?;
@@ -330,9 +329,10 @@ fn record_branch(
 }
 
 /// Closes the branch `id`, recorded before its Harness failed to start, so
-/// its tab goes and nothing tries to resume a conversation that never was.
+/// its tab goes and nothing tries to resume a conversation that never was. It
+/// carries no time, so the Closed tabs list leaves out a branch that never
+/// ran.
 fn abandon(shared: &Arc<Shared>, workspace: WorkspaceId, id: SessionId) -> Result<(), Failure> {
-    // Untimed, so the Closed tabs list leaves out a branch that never ran.
     let event = WorkspaceEvent::SessionClosed {
         session: id,
         at: None,

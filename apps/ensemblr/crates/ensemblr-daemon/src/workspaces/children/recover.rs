@@ -158,6 +158,9 @@ async fn recover_live(shared: &Arc<Shared>, workspace: WorkspaceId, located: &Lo
     finish(shared, workspace, located, true).await;
 }
 
+/// Removes the child `located` in `workspace`, its branch too with `delete`:
+/// its Sessions closed, its terminals stopped, its context kept. Leaves it on
+/// disk when the context can't be kept.
 async fn finish(shared: &Arc<Shared>, workspace: WorkspaceId, located: &Located, delete: bool) {
     teardown::close_sessions(shared, workspace, located.child.id).await;
     teardown::stop_terminals(shared, workspace, located.child.id).await;

@@ -354,7 +354,10 @@ async fn make(
 }
 
 /// Copies the files in, records the Workspace, names it from its prompt,
-/// and starts its setup script.
+/// shows it, and starts its setup script.
+///
+/// Recording it doesn't show it: it is published once it has its name, so it
+/// never appears under its placeholder.
 ///
 /// The Workspace is recorded under the Project's lock, which a removal of the
 /// Project holds from its last check to its deletion, so a creation that

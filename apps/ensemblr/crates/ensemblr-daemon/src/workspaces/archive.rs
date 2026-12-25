@@ -302,7 +302,8 @@ fn branch_goes(entry: &WorkspaceEntry, layers: &LayerData, notices: &mut Vec<Not
 }
 
 /// Records the archive of `entry`'s Workspace from `row` in `shared` and
-/// answers with what it reclaimed and `notices`.
+/// answers with what it reclaimed and `notices`. An earlier archive's folder,
+/// which this one was restored from and replaces, is removed.
 fn archived(
     shared: &Arc<Shared>,
     entry: &WorkspaceEntry,
@@ -323,7 +324,6 @@ fn archived(
         stored.setup = SetupState::NotRun;
         stored.settings = ensemblr_core::settings::Parsed::default();
     });
-    // An earlier archive's folder was restored from, and this one replaces it.
     if let Some(earlier) = &entry.archive
         && earlier.directory != directory
         && earlier
@@ -672,6 +672,13 @@ async fn has_staged(shared: &Shared, worktree: &Path) -> bool {
     )
 }
 
+/// Deletes `workspace` of `shared` for good: its Child worktrees, worktree,
+/// cut branch, refs, checkpoints, archive folder and record → `Done`. The
+/// caller holds its operation lock. A failed removal leaves it as it was.
+///
+/// # Errors
+///
+/// A lookup, git, filesystem or store failure.
 async fn delete_locked(shared: &Arc<Shared>, workspace: WorkspaceId) -> Result<Response, Failure> {
     let (entry, root, _) = current(shared, workspace)?;
     workspaces::children::discard_all(shared, workspace).await?;

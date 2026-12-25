@@ -57,7 +57,10 @@ const BACKUP: &str = "kind=restore-backup";
 
 /// Records `workspace`'s files as `session`'s turn `turn` starts, within
 /// `ensemblr_core::checkpoint::CAPTURE_LIMIT_MS`; prunes after, off the
-/// turn's path. The checkpoint taken, `turn`, or `None` when none was.
+/// turn's path. The checkpoint taken, `turn`, or `None` when none was: a
+/// Workspace with no worktree runs no turn, and a Session in a Child worktree
+/// has none to offer, since a checkpoint restores the root's files (ADR
+/// 0205).
 ///
 /// # Errors
 ///
@@ -69,12 +72,9 @@ pub(crate) async fn capture(
     session: SessionId,
     turn: TurnId,
 ) -> Result<Option<TurnId>, CheckpointProblem> {
-    // A Workspace with no worktree runs no turn: nothing to record.
     let Ok(git) = workspaces::git(shared, workspace) else {
         return Ok(None);
     };
-    // A checkpoint restores the root's files; a Session in a Child worktree
-    // has none to offer (ADR 0205).
     let in_child = shared
         .state
         .records()

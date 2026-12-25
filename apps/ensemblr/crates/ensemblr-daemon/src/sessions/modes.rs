@@ -154,7 +154,8 @@ impl Modes {
 }
 
 /// `session`'s facts as its record, its Workspace and config.json have
-/// them now. `None` for a Session that isn't recorded.
+/// them now. `None` for a Session that isn't recorded. Codex has no list of
+/// trusted read-only tools (Q14).
 pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
     let (modes, plan_pending, harness, mode, lineage) = {
         let records = shared.state.records();
@@ -167,7 +168,6 @@ pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
     let trusted = match harness {
         HarnessId::Pi => policy.pi_read_only_tools,
         HarnessId::ClaudeCode | HarnessId::Fake => policy.claude_read_only_tools,
-        // Codex has no trust list (Q14).
         HarnessId::Codex => Vec::new(),
     };
     Some(Facts {

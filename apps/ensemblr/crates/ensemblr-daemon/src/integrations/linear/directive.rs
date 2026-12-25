@@ -57,6 +57,8 @@ pub(crate) fn directive(
     })
 }
 
+/// What `session`'s agent is told of the Linear issue its Workspace was made
+/// from, worded as `facts` spell the tools. `None` for any other Workspace.
 fn block(shared: &Shared, session: SessionId, facts: &BriefFacts<'_>) -> Option<String> {
     let (title, url, reference) = {
         let records = shared.state.records();

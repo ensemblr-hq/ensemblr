@@ -179,7 +179,10 @@ impl Caller {
     }
 }
 
-/// The Sessions above `session`, its parent first.
+/// The Sessions above `session` in `records`, its parent first.
+///
+/// A tree is at most `MAX_DEPTH` deep, and a peer's chain a few more; the cap
+/// on the walk keeps a corrupt cycle from looping.
 pub(super) fn ancestors(records: &Records, session: SessionId) -> Vec<SessionId> {
     let parent_of = |id: SessionId| {
         records
@@ -188,8 +191,6 @@ pub(super) fn ancestors(records: &Records, session: SessionId) -> Vec<SessionId>
     };
     let mut found = Vec::new();
     let mut at = session;
-    // A tree is at most MAX_DEPTH deep, and a peer's chain a few more; the
-    // cap keeps a corrupt cycle from looping.
     for _ in 0..usize::from(MAX_DEPTH) * 4 {
         let Some(parent) = parent_of(at) else { break };
         if found.contains(&parent) || parent == session {

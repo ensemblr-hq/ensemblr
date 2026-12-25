@@ -21,7 +21,8 @@ use crate::shared::Shared;
 use crate::state::Records;
 
 /// `SetColumn`: moves `workspace` to `column`, before the card `before`
-/// there, or to its end.
+/// there, or to its end. Each card that takes a rank is held as it is ranked,
+/// so nothing else moves it meanwhile.
 ///
 /// # Errors
 ///
@@ -36,8 +37,6 @@ pub(crate) fn set_column(
 ) -> Result<Response, Failure> {
     let _held = shared.state.workspace_lock(workspace)?;
     let planned = plan_in(&shared.state.records(), workspace, column, before)?;
-    // Each card that takes a rank is held as it is ranked, so nothing else
-    // moves it meanwhile.
     let _others = planned
         .renumber
         .iter()

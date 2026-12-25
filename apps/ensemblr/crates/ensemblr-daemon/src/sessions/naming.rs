@@ -66,8 +66,9 @@ pub(super) fn first_message(
     }
 }
 
-/// Names `session` `name`: records it and tells the control layer. Whether
-/// it was recorded.
+/// Names `session` `name`: records it and tells the control layer it was not
+/// the user's choice, so an agent's `set_name` may replace it. Whether it was
+/// recorded.
 fn apply(shared: &Shared, workspace: WorkspaceId, session: SessionId, name: &str) -> bool {
     let event = WorkspaceEvent::SessionRenamed {
         session,
@@ -77,7 +78,6 @@ fn apply(shared: &Shared, workspace: WorkspaceId, session: SessionId, name: &str
         tracing::warn!(%session, ?failure, "couldn't name a Session");
         return false;
     }
-    // Not the user's choice, so an agent's `set_name` may replace it.
     crate::control::ops::conversation::named(shared, session, name);
     true
 }
