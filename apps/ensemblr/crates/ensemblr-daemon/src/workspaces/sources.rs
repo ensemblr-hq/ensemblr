@@ -112,6 +112,7 @@ pub(crate) async fn issues(
 /// No answer leaves local work available but authorizes no forge command.
 pub(super) async fn own_repository(shared: &Shared, project: ProjectId) -> Option<ForgeRepo> {
     let (root, _) = create::project_place(shared, project).ok()?;
+    shared.review.hosts.lookups.retry(&root);
     let urls = crate::forge::remote_urls(&root, "origin").await.ok()?;
     crate::forge::own_repository(
         shared,
@@ -120,6 +121,7 @@ pub(super) async fn own_repository(shared: &Shared, project: ProjectId) -> Optio
         crate::forge::setting_of(shared, project),
     )
     .await
+    .ok()?
     .filter(|own| own.forge == Forge::Github)
 }
 

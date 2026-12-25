@@ -90,6 +90,23 @@ impl Monitor {
     }
 }
 
+/// Has a `request` the user waits on ask `gh` which repository its Workspace's
+/// Project is again, whatever an earlier read heard.
+fn ask_again(shared: &Shared, request: &ReviewRequest) {
+    let (ReviewRequest::RefreshPullRequest { workspace }
+    | ReviewRequest::SendAction { workspace, .. }
+    | ReviewRequest::CompareUrl { workspace }
+    | ReviewRequest::MarkReady { workspace }
+    | ReviewRequest::PreviewMerge { workspace }
+    | ReviewRequest::MergePullRequest { workspace, .. }) = request
+    else {
+        return;
+    };
+    if let Ok(facts) = facts::live(shared, *workspace) {
+        shared.review.hosts.lookups.retry(&facts.root);
+    }
+}
+
 /// Answers `RefreshPullRequest`, `AppFocused`, `Push`, `SendAction`,
 /// `CompareUrl`, `MarkReady`, `PreviewMerge` and `MergePullRequest` (the
 /// last two through `merge`); anything else is `Unsupported`.
@@ -97,6 +114,7 @@ pub(crate) async fn handle(
     shared: &Arc<Shared>,
     request: ReviewRequest,
 ) -> Result<Response, Failure> {
+    ask_again(shared, &request);
     let answer = match request {
         ReviewRequest::RefreshPullRequest { workspace } => {
             refresh(shared, workspace, false).await?;

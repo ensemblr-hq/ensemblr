@@ -12,7 +12,7 @@ use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting};
 use ensemblr_core::review::ReviewEvent;
 use ensemblr_core::review::merge::MergeOrigin;
 use ensemblr_core::review::pr::{self, Carried, ForgeThread, Mergeable, PrSnapshot};
-use ensemblr_core::{ProjectId, WorkspaceId, layers};
+use ensemblr_core::{ProjectId, WorkspaceId, layers, project_key};
 use ensemblr_protocol::{ChecksWant, Failure, RefreshFailure, RefreshProblem, ReviewFailure};
 use tokio::time::Instant;
 
@@ -136,12 +136,18 @@ pub(in crate::review) async fn note_scope(shared: &Shared, facts: &Facts, upstre
     });
 }
 
-/// The repository `facts`' remote's address names, if its host has a forge
-/// under the `git.forge` setting (ADR 0239); no request is sent.
-pub(in crate::review) async fn forge_of(shared: &Shared, facts: &Facts) -> Option<ForgeRepo> {
-    let urls = crate::forge::remote_urls(&facts.root, &facts.remote)
-        .await
-        .ok()?;
+/// The repository `facts`' remote names under the `git.forge` setting (ADR
+/// 0239), as [`crate::forge::own_repository`] identifies it; `None` when
+/// there is none to name.
+///
+/// # Errors
+///
+/// The git or `gh` read that failed.
+pub(in crate::review) async fn forge_of(
+    shared: &Shared,
+    facts: &Facts,
+) -> Result<Option<ForgeRepo>, Failure> {
+    let urls = crate::forge::remote_urls(&facts.root, &facts.remote).await?;
     crate::forge::own_repository(shared, &facts.root, &urls, setting(facts)).await
 }
 
@@ -158,10 +164,10 @@ fn setting(facts: &Facts) -> ForgeSetting {
 ///
 /// # Errors
 ///
-/// Returns the forge CLI failure or a cached `NotGithub` for the checkout
-/// fallback.
+/// Returns the git or forge CLI failure, or `NotGithub` when the remote names
+/// no repository that can be verified.
 pub(in crate::review) async fn repo(shared: &Shared, facts: &Facts) -> Result<Repo, Failure> {
-    let asked = forge_of(shared, facts).await;
+    let asked = forge_of(shared, facts).await?;
     repo_for(shared, facts, asked.as_ref()).await
 }
 
@@ -582,7 +588,8 @@ fn refresh_failure(failure: &Failure, now: i64) -> RefreshFailure {
 
 /// Applies `failure` to the Workspace described by `facts` in `shared`.
 /// Keeps the last good snapshot on refresh failures, retries head races,
-/// and clears cached review data when the repository has no forge.
+/// and clears cached review data and stops the timer only when the forge is
+/// turned off or no address of the remote names a repository.
 async fn failed(shared: &Arc<Shared>, facts: &Facts, failure: &Failure) {
     let workspace = facts.workspace;
     if matches!(failure, Failure::Review(ReviewFailure::HeadMoved { .. })) {
@@ -593,11 +600,14 @@ async fn failed(shared: &Arc<Shared>, facts: &Facts, failure: &Failure) {
             .schedule(workspace, Instant::now() + HEAD_MOVED_RETRY);
         return;
     }
-    if matches!(failure, Failure::Review(ReviewFailure::NotGithub)) {
-        let remote = crate::forge::remote_urls(&facts.root, &facts.remote)
-            .await
-            .ok()
-            .and_then(|urls| urls.into_iter().next());
+    if matches!(failure, Failure::Review(ReviewFailure::NotGithub))
+        && let Ok(urls) = crate::forge::remote_urls(&facts.root, &facts.remote).await
+        && (setting(facts) == ForgeSetting::None
+            || urls
+                .iter()
+                .all(|url| project_key::authority_and_path(url).is_none()))
+    {
+        let remote = urls.into_iter().next();
         let negative = Negative {
             setting: setting(facts),
             remote: remote.clone(),

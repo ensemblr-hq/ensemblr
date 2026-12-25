@@ -201,7 +201,13 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    gh_ran(config, dir, args).await.map_err(|error| {
+    started(config, gh_ran(config, dir, args).await)
+}
+
+/// What `ran`, a `gh` run under `config`, printed; `GhUnavailable` when `gh`
+/// couldn't be started.
+fn started(config: &Config, ran: std::io::Result<Ran>) -> Result<Ran, Failure> {
+    ran.map_err(|error| {
         tracing::warn!(%error, gh = %config.gh.display(), "couldn't start gh");
         Failure::GhUnavailable
     })
@@ -243,12 +249,10 @@ pub(crate) async fn api(
         args.extend(["-H", condition]);
     }
     args.push(path);
-    let ran = gh_ran_within(config, dir, args, READ_PATIENCE)
-        .await
-        .map_err(|error| {
-            tracing::warn!(%error, gh = %config.gh.display(), "couldn't start gh");
-            Failure::GhUnavailable
-        })?;
+    let ran = started(
+        config,
+        gh_ran_within(config, dir, args, READ_PATIENCE).await,
+    )?;
     parse_include(&ran.stdout).ok_or(Failure::GhFailed {
         command: GhCommand::ApiUser,
         status: ran.status,
@@ -526,7 +530,8 @@ pub(crate) async fn auth_login(config: &Config, token: &str) -> Result<(), Failu
 #[cfg(test)]
 mod tests;
 
-/// Reads gh's default repository at `root`, including the host it reports.
+/// Reads gh's default repository at `root`, including the host it reports,
+/// giving up after [`READ_PATIENCE`].
 /// Returns the CLI failure or an unreadable repository answer.
 pub(crate) async fn repository_at(
     config: &Config,
@@ -536,15 +541,17 @@ pub(crate) async fn repository_at(
     struct Identity {
         url: String,
     }
-    let ran = run(
+    let args = ["repo", "view", "--json", "nameWithOwner,url"];
+    let ran = started(
         config,
-        Some(root),
-        ["repo", "view", "--json", "nameWithOwner,url"],
-    )
-    .await?;
+        gh_ran_within(config, Some(root), args, READ_PATIENCE).await,
+    )?;
     let identity: Identity = parse(&succeeded(ran, GhCommand::RepoView)?, GhCommand::RepoView)?;
-    let (host, path) = ensemblr_core::project_key::authority_and_path(&identity.url)
-        .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?;
+    let (host, path) =
+        ensemblr_core::project_key::authority_and_path(&identity.url).ok_or(Failure::GhFailed {
+            command: GhCommand::RepoView,
+            status: Some(0),
+        })?;
     Ok(ensemblr_core::forge::ForgeRepo::new(
         Forge::Github,
         &host,

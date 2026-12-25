@@ -178,7 +178,7 @@ async fn known_forge(shared: &Shared, facts: &Facts) -> Resolved {
     let Ok(urls) = crate::forge::remote_urls(&facts.root, &facts.remote).await else {
         return Resolved::none();
     };
-    let Some(current) = crate::forge::own_repository(shared, &facts.root, &urls, setting).await
+    let Ok(Some(current)) = crate::forge::own_repository(shared, &facts.root, &urls, setting).await
     else {
         return Resolved::none();
     };

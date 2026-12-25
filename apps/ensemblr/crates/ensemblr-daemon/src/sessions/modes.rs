@@ -234,8 +234,9 @@ impl Repositories {
 
 /// Returns repository identities and carried history for `session` in `shared`.
 /// Checkout reads run on a blocking thread. The review remote and Workspace
-/// `git.forge` setting decide the forge; unknown hosts verify through `gh` once
-/// per URL or git configuration change. Unreadable parts are left out.
+/// `git.forge` setting decide the forge; unknown hosts are asked of `gh` as
+/// [`crate::forge::lookup`] allows. Unreadable parts are left out, and a
+/// remote no repository could be verified for is reported.
 async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
     let found = {
         let records = shared.state.records();
@@ -276,7 +277,10 @@ async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
     else {
         return Repositories::default();
     };
-    let own = crate::forge::own_repository(shared, &root, &urls, setting).await;
+    let own = crate::forge::own_repository(shared, &root, &urls, setting)
+        .await
+        .ok()
+        .flatten();
     Repositories {
         unverified: !urls.is_empty() && own.is_none(),
         own,
