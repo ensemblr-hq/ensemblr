@@ -111,8 +111,9 @@ pub(crate) fn ahead_behind(
     Ok((only_in(head, base)?, only_in(base, head)?))
 }
 
-/// The paths that differ between the trees of commits `old` and `new`,
-/// relative to the repository and `/`-separated.
+/// The files that differ between the trees of commits `old` and `new`,
+/// relative to the repository and `/`-separated; a moved one is both its
+/// paths, whatever git's config says about renames.
 pub(crate) fn changed_between(
     repo: &Repository,
     old: ObjectId,
@@ -121,8 +122,9 @@ pub(crate) fn changed_between(
     let old = repo.find_commit(old)?.tree()?;
     let new = repo.find_commit(new)?.tree()?;
     Ok(repo
-        .diff_tree_to_tree(&old, &new, None)?
+        .diff_tree_to_tree(&old, &new, Some(gix::diff::Options::default()))?
         .iter()
+        .filter(|change| !change.entry_mode().is_tree())
         .map(|change| change.location().to_str_lossy().into_owned())
         .collect())
 }
@@ -342,6 +344,28 @@ pub(crate) mod tests {
             Some(Held::Blob { size: 4, .. })
         ));
         assert_eq!(held(&repo, &base, "u.txt").unwrap(), None);
+    }
+
+    #[test]
+    fn changed_between_names_both_paths_of_a_moved_and_edited_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        fs::create_dir(root.join("dir")).unwrap();
+        fs::write(root.join("dir/old.txt"), "1\n2\n3\n4\n5\n").unwrap();
+        git(root, &["add", "dir"]);
+        git(root, &["commit", "--quiet", "--message", "old"]);
+        git(root, &["mv", "dir/old.txt", "new.txt"]);
+        fs::write(root.join("new.txt"), "1\n2\n3\n4\nfive\n").unwrap();
+        git(root, &["commit", "--quiet", "--all", "--message", "new"]);
+
+        let repo = open(root).unwrap();
+        let old = resolve(&repo, "HEAD~1").unwrap();
+        let new = resolve(&repo, "HEAD").unwrap();
+
+        let mut changed = changed_between(&repo, old, new).unwrap();
+        changed.sort();
+        assert_eq!(changed, ["dir/old.txt", "new.txt"]);
     }
 
     #[test]

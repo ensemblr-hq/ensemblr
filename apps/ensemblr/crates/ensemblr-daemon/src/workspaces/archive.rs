@@ -649,7 +649,7 @@ pub(crate) async fn delete_untouched(
         {
             return Err(Failure::WorkspaceTouched { workspace });
         }
-        crate::stats::Stats::compute(&git)
+        crate::stats::Stats::compute(&git, None)
             .map(|stats| stats.totals())
             .map_err(|error| workspaces::internal(&error))
     })

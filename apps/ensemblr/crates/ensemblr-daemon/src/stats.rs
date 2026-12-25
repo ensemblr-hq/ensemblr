@@ -12,12 +12,13 @@
 //! Phase 10 keeps what each file's diff worked out, its sides' hashes and
 //! its hunks, so the Changes list, the diff view and the agents' patch
 //! text read the same result (`side`, the one diff path). A file deleted
-//! and one added with the same content are one rename. The same stats
-//! against `HEAD` are the Uncommitted source.
+//! and one added or untracked that is alike are one rename (`renames`).
+//! The same stats against `HEAD` are the Uncommitted source.
 
+mod renames;
 pub(crate) mod side;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -27,6 +28,7 @@ use ensemblr_core::{BaseBranch, RepoPath};
 use ensemblr_protocol::{ChangeTotals, FileChange, FileStatus, LineCounts};
 use gix::{ObjectId, Repository, Tree};
 
+use self::renames::Rename;
 use self::side::{Computed, Reader};
 use crate::git::WorkspaceGit;
 use crate::git::read::{self, Held};
@@ -43,6 +45,8 @@ pub(crate) struct Stats {
     committed: BTreeSet<String>,
     /// Every changed file, by path.
     files: BTreeMap<String, Entry>,
+    /// The renames among `files`, by the path each arrived at.
+    renames: BTreeMap<String, Rename>,
     ahead: u32,
     behind: u32,
 }
@@ -68,8 +72,10 @@ struct Listed<'stats> {
 
 impl Stats {
     /// Works everything out: the merge base, ahead and behind, and every
-    /// file that differs from the merge base.
-    pub(crate) fn compute(git: &WorkspaceGit) -> gix::Result<Self> {
+    /// file that differs from the merge base. Renames of `before`, the
+    /// Workspace's last stats, whose files still hold what they held aren't
+    /// diffed again.
+    pub(crate) fn compute(git: &WorkspaceGit, before: Option<Self>) -> gix::Result<Self> {
         let repo = read::open(&git.worktree)?;
         let (head, _) = read::head(&repo)?;
         let (base, tip) = merge_base(&repo, git, head)?;
@@ -89,10 +95,11 @@ impl Stats {
             tip,
             committed,
             files: BTreeMap::new(),
+            renames: before.map(|stats| stats.renames).unwrap_or_default(),
             ahead,
             behind,
         };
-        stats.files = stats.changed_files(&repo, &git.worktree)?;
+        stats.work_out(&mut Worktree::new(&repo, &git.worktree, base)?)?;
         Ok(stats)
     }
 
@@ -105,10 +112,11 @@ impl Stats {
             tip: None,
             committed: BTreeSet::new(),
             files: BTreeMap::new(),
+            renames: BTreeMap::new(),
             ahead: 0,
             behind: 0,
         };
-        stats.files = stats.changed_files(&repo, &git.worktree)?;
+        stats.work_out(&mut Worktree::new(&repo, &git.worktree, head)?)?;
         Ok(stats)
     }
 
@@ -128,36 +136,51 @@ impl Stats {
             .collect();
         for path in &paths {
             if self.is_directory(&worktree, path)? {
-                self.files = self.changed_files(&repo, &git.worktree)?;
-                return Ok(());
+                return self.work_out(&mut worktree);
             }
         }
+        let mut repair = false;
         for path in paths {
-            match worktree.change(&path)? {
-                Some(change) => self.files.insert(path, change),
+            let after = worktree.change(&path)?;
+            let before = match &after {
+                Some(change) => self.files.insert(path.clone(), change.clone()),
                 None => self.files.remove(&path),
             };
+            repair |= before != after
+                && [before, after]
+                    .iter()
+                    .flatten()
+                    .any(|change| renames::may_pair(&change.status));
+        }
+        if repair {
+            self.renames = renames::pair(&mut worktree, &self.files, &self.renames)?;
         }
         Ok(())
     }
 
-    /// Every file that differs from the merge base: what `git status`
-    /// shows, and what was committed since.
-    fn changed_files(
-        &self,
-        repo: &Repository,
-        root: &Path,
-    ) -> gix::Result<BTreeMap<String, Entry>> {
-        let mut candidates: BTreeSet<String> = read::status_paths(repo)?.into_iter().collect();
+    /// Works out every file that differs from the merge base, what `git
+    /// status` shows and what was committed since, and the renames among
+    /// them.
+    fn work_out(&mut self, worktree: &mut Worktree<'_>) -> gix::Result<()> {
+        let mut candidates: BTreeSet<String> =
+            read::status_paths(worktree.repo)?.into_iter().collect();
         candidates.extend(self.committed.iter().cloned());
-        let mut worktree = Worktree::new(repo, root, self.base)?;
         let mut files = BTreeMap::new();
         for path in candidates {
             if let Some(change) = worktree.change(&path)? {
                 files.insert(path, change);
             }
         }
-        Ok(files)
+        self.renames = renames::pair(worktree, &files, &self.renames)?;
+        self.files = files;
+        Ok(())
+    }
+
+    /// Whether `path` is a file git doesn't track.
+    pub(crate) fn untracked(&self, path: &RepoPath) -> bool {
+        self.files
+            .get(path.as_str())
+            .is_some_and(|entry| entry.status == FileStatus::Untracked)
     }
 
     /// The totals every list shows.
@@ -230,53 +253,35 @@ impl Stats {
         self.tip
     }
 
-    /// The files by path, a deleted one and an added one with the same
-    /// content paired into a rename.
+    /// The files by path, each rename one file under its new path.
     fn listed(&self) -> Vec<Listed<'_>> {
-        // Every deleted path per hash, in path order, so identical files
-        // moved together pair one to one.
-        let mut deleted: HashMap<ContentHash, VecDeque<&str>> = HashMap::new();
-        for (path, entry) in &self.files {
-            if let (FileStatus::Deleted, Some(old)) = (&entry.status, entry.old) {
-                deleted.entry(old).or_default().push_back(path);
-            }
-        }
-        let mut renamed: BTreeSet<&str> = BTreeSet::new();
-        let mut listed: Vec<Listed<'_>> = Vec::with_capacity(self.files.len());
-        for (path, entry) in &self.files {
-            let from = (entry.status == FileStatus::Added)
-                .then_some(entry.new)
-                .flatten()
-                .and_then(|new| deleted.get_mut(&new)?.pop_front());
-            let Some(from) = from else {
-                listed.push(Listed {
+        let left: BTreeSet<&str> = self
+            .renames
+            .values()
+            .map(|rename| rename.from.as_str())
+            .collect();
+        self.files
+            .iter()
+            .filter(|(path, _)| !left.contains(path.as_str()))
+            .map(|(path, entry)| match self.renames.get(path) {
+                Some(rename) => Listed {
+                    path,
+                    status: FileStatus::Renamed {
+                        from: rename.from.clone(),
+                    },
+                    old: rename.computed.old.hash,
+                    new: rename.computed.new.hash,
+                    computed: Arc::clone(&rename.computed),
+                },
+                None => Listed {
                     path,
                     status: entry.status.clone(),
                     old: entry.old,
                     new: entry.new,
                     computed: Arc::clone(&entry.computed),
-                });
-                continue;
-            };
-            renamed.insert(from);
-            let mut computed = (*entry.computed).clone();
-            computed.old = computed.new;
-            computed.hunks.clear();
-            computed.lines = computed
-                .lines
-                .map(|_| ensemblr_core::review::Lines::default());
-            listed.push(Listed {
-                path,
-                status: FileStatus::Renamed {
-                    from: from.to_owned(),
                 },
-                old: entry.new,
-                new: entry.new,
-                computed: Arc::new(computed),
-            });
-        }
-        listed.retain(|file| !renamed.contains(file.path));
-        listed
+            })
+            .collect()
     }
 
     /// Whether `path` is a directory now, or was one: something known
@@ -412,7 +417,7 @@ pub(crate) mod tests {
     use gix::ObjectId;
 
     use super::Stats;
-    use super::side::LARGEST;
+    use super::side::{LARGEST, blob_hash};
     use crate::git::read::tests::git;
     use crate::git::{RequestCommits, WorkspaceGit};
 
@@ -500,7 +505,7 @@ pub(crate) mod tests {
         )
         .unwrap();
 
-        let stats = Stats::compute(&repo.git).unwrap();
+        let stats = Stats::compute(&repo.git, None).unwrap();
 
         assert_eq!(
             stats.files(),
@@ -522,7 +527,7 @@ pub(crate) mod tests {
     fn an_update_works_out_only_the_paths_it_is_given() {
         let repo = repo("bach");
         let worktree = &repo.git.worktree;
-        let mut stats = Stats::compute(&repo.git).unwrap();
+        let mut stats = Stats::compute(&repo.git, None).unwrap();
         assert_eq!(stats.files(), Vec::<FileChange>::new());
 
         fs::write(worktree.join("a.txt"), "one\n").unwrap();
@@ -546,7 +551,7 @@ pub(crate) mod tests {
     #[test]
     fn an_update_that_names_a_directory_works_out_every_file() {
         let repo = repo("bach");
-        let mut stats = Stats::compute(&repo.git).unwrap();
+        let mut stats = Stats::compute(&repo.git, None).unwrap();
         fs::create_dir_all(repo.git.worktree.join("a/b")).unwrap();
         fs::write(repo.git.worktree.join("a/b/f"), "f\n").unwrap();
         fs::write(repo.git.worktree.join("elsewhere.txt"), "e\n").unwrap();
@@ -616,6 +621,109 @@ pub(crate) mod tests {
         );
     }
 
+    /// Returns `count` numbered lines, each starting with `word`.
+    fn numbered(word: &str, count: usize) -> String {
+        let lines: Vec<String> = (0..count).map(|line| format!("{word} {line}\n")).collect();
+        lines.concat()
+    }
+
+    /// Commits `text` at `path` in the checkout at `dir`.
+    fn write_and_commit(dir: &Path, path: &str, text: &str) {
+        fs::write(dir.join(path), text).unwrap();
+        git(dir, &["add", path]);
+        git(dir, &["commit", "--quiet", "--message", path]);
+    }
+
+    /// A Workspace whose base branch holds `big.txt`, ten lines long.
+    fn repo_with_big() -> Repo {
+        let repo = repo("bach");
+        write_and_commit(&repo.root, "big.txt", &numbered("line", 10));
+        git(&repo.root, &["push", "--quiet", "origin", "main"]);
+        git(&repo.git.worktree, &["reset", "--quiet", "--hard", "main"]);
+        repo
+    }
+
+    /// `big.txt`'s text with its last line changed.
+    fn edited() -> String {
+        numbered("line", 9) + "changed\n"
+    }
+
+    fn renamed(path: &str, lines: (u64, u64)) -> FileChange {
+        change(
+            path,
+            FileStatus::Renamed {
+                from: "big.txt".to_owned(),
+            },
+            Some(lines),
+        )
+    }
+
+    #[test]
+    fn a_committed_file_moved_and_edited_is_one_rename_with_its_real_lines() {
+        let repo = repo_with_big();
+        let worktree = &repo.git.worktree;
+        git(worktree, &["mv", "big.txt", "moved.txt"]);
+        write_and_commit(worktree, "moved.txt", &edited());
+
+        let stats = Stats::compute(&repo.git, None).unwrap();
+
+        assert_eq!(stats.files(), [renamed("moved.txt", (1, 1))]);
+        let totals = stats.totals();
+        assert_eq!((totals.files, totals.added, totals.removed), (1, 1, 1));
+        let (file, computed) = stats.changed().remove(0);
+        assert_eq!(
+            file.old,
+            Some(blob_hash(numbered("line", 10).as_bytes()).unwrap())
+        );
+        assert_eq!(computed.hunks.len(), 1);
+    }
+
+    #[test]
+    fn updates_of_single_paths_pair_an_uncommitted_move_and_part_it_again() {
+        let repo = repo_with_big();
+        let worktree = &repo.git.worktree;
+        let mut stats = Stats::compute(&repo.git, None).unwrap();
+        let both = BTreeSet::from([PathBuf::from("big.txt"), PathBuf::from("moved.txt")]);
+
+        fs::rename(worktree.join("big.txt"), worktree.join("moved.txt")).unwrap();
+        fs::write(worktree.join("moved.txt"), edited()).unwrap();
+        stats.update(&repo.git, &both).unwrap();
+        assert_eq!(stats.files(), [renamed("moved.txt", (1, 1))]);
+
+        fs::write(worktree.join("moved.txt"), numbered("line", 8)).unwrap();
+        let moved = BTreeSet::from([PathBuf::from("moved.txt")]);
+        stats.update(&repo.git, &moved).unwrap();
+        assert_eq!(stats.files(), [renamed("moved.txt", (0, 2))]);
+
+        fs::write(worktree.join("moved.txt"), numbered("other", 10)).unwrap();
+        stats.update(&repo.git, &moved).unwrap();
+        assert_eq!(
+            stats.files(),
+            [
+                change("big.txt", FileStatus::Deleted, Some((0, 10))),
+                change("moved.txt", FileStatus::Untracked, Some((10, 0))),
+            ]
+        );
+    }
+
+    #[test]
+    fn identical_content_pairs_before_a_similar_one() {
+        let repo = repo_with_big();
+        let worktree = &repo.git.worktree;
+        git(worktree, &["mv", "big.txt", "z.txt"]);
+        write_and_commit(worktree, "a.txt2", &edited());
+
+        let stats = Stats::compute(&repo.git, None).unwrap();
+
+        assert_eq!(
+            stats.files(),
+            [
+                change("a.txt2", FileStatus::Added, Some((10, 0))),
+                renamed("z.txt", (0, 0)),
+            ]
+        );
+    }
+
     #[test]
     fn the_base_is_the_remote_tracking_branch_when_there_is_one() {
         let repo = repo("bach");
@@ -626,7 +734,7 @@ pub(crate) mod tests {
         git(&repo.root, &["fetch", "--quiet", "origin"]);
         git(&repo.root, &["reset", "--quiet", "--hard", "HEAD~1"]);
 
-        let stats = Stats::compute(&repo.git).unwrap();
+        let stats = Stats::compute(&repo.git, None).unwrap();
 
         assert_eq!(stats.files(), Vec::<FileChange>::new());
         assert_eq!(stats.totals().behind, 1);
@@ -658,7 +766,7 @@ pub(crate) mod tests {
 
     /// Returns the paths of the changes in `repo`'s worktree.
     fn changed_paths(repo: &Repo) -> Vec<String> {
-        let stats = Stats::compute(&repo.git).unwrap();
+        let stats = Stats::compute(&repo.git, None).unwrap();
         stats.files().into_iter().map(|file| file.path).collect()
     }
 

@@ -185,6 +185,12 @@ impl<'repo> Reader<'repo> {
         })
     }
 
+    /// The cache gix's rename tracker reads both sides through: blobs from
+    /// the object database, arrived files from the worktree.
+    pub(super) fn similarity_cache(&mut self) -> &mut Platform {
+        &mut self.platform
+    }
+
     /// Blob `id`, whose attributes are those of `path`.
     pub(crate) fn blob(&mut self, id: ObjectId, path: &str) -> gix::Result<Side> {
         let hash = content_hash(id)?;

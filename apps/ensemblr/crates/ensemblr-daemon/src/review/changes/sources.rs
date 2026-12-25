@@ -37,7 +37,7 @@ pub(super) fn files_now(
         DiffSource::AllChanges => {
             let stats = match lock(sources).all.get(&workspace).cloned() {
                 Some(stats) => stats,
-                None => Arc::new(Stats::compute(git)?),
+                None => Arc::new(Stats::compute(git, None)?),
             };
             Ok(lists::from_stats(repo, &stats, true)?)
         }
