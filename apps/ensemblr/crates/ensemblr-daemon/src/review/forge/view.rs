@@ -186,11 +186,9 @@ async fn known_forge(shared: &Shared, facts: &Facts) -> Resolved {
         return Resolved::none();
     };
     match known {
-        Some(Known::Forge { repo, asked, .. })
+        Some(Known { repo, asked, .. })
             if super::refresh::same_repo(&repo.forge, &current)
-                || asked
-                    .as_ref()
-                    .is_some_and(|asked| super::refresh::same_repo(asked, &current)) =>
+                || super::refresh::same_repo(&asked, &current) =>
         {
             Resolved {
                 forge: Some(current.forge),
@@ -222,6 +220,7 @@ mod tests {
     use crate::review::forge::fixture::{World, git};
     use crate::review::forge::refresh;
     use ensemblr_core::forge::ForgeRepo;
+    use ensemblr_core::review::prompts::PromptAction;
 
     /// The selected remote and case-insensitive repository identity retain cached GitLab policy.
     #[tokio::test]
@@ -246,13 +245,9 @@ mod tests {
         ).unwrap();
         let expected = repo.merge_policy;
         assert!(expected.is_some());
-        lock(&world.shared.review.forge.inner.state).repos.insert(
-            facts.project,
-            Known::Forge {
-                repo,
-                asked: Some(forge),
-            },
-        );
+        lock(&world.shared.review.forge.inner.state)
+            .repos
+            .insert(facts.project, Known { repo, asked: forge });
         let resolved = known_forge(&world.shared, &facts).await;
         assert_eq!(resolved.forge, Some(Forge::Gitlab));
         assert_eq!(resolved.merge_policy, expected);
@@ -337,7 +332,6 @@ mod tests {
         );
         assert_eq!(known_forge(&world.shared, &facts).await, Resolved::none());
         assert!(refresh::repo(&world.shared, &facts).await.is_err());
-        use ensemblr_core::review::prompts::PromptAction;
         for action in [
             PromptAction::CreatePr {
                 draft: false,

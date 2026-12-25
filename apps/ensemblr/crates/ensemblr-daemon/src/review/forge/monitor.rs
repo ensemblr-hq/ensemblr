@@ -119,13 +119,11 @@ pub(super) enum RemoteRef {
 
 /// What the forge's side knows of a Project's repository.
 #[derive(Debug, Clone)]
-pub(super) enum Known {
-    /// It is on a forge.
-    Forge {
-        repo: Repo,
-        /// The remote's address's repository used for the lookup.
-        asked: Option<ForgeRepo>,
-    },
+pub(super) struct Known {
+    /// The forge's metadata for the repository.
+    pub(super) repo: Repo,
+    /// The verified remote identity used for the lookup.
+    pub(super) asked: ForgeRepo,
 }
 
 /// Why one Workspace's forge lookups are suspended: the `git.forge` setting

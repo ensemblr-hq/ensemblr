@@ -200,9 +200,9 @@ pub(super) async fn repo_for(
     let asked = asked.ok_or(Failure::Review(ReviewFailure::NotGithub))?;
     let inner = &shared.review.forge.inner;
     let known = lock(&inner.state).repos.get(&facts.project).cloned();
-    if let Some(Known::Forge {
+    if let Some(Known {
         repo,
-        asked: Some(before),
+        asked: before,
     }) = known
         && same_repo(&before, asked)
     {
@@ -219,9 +219,9 @@ pub(super) async fn repo_for(
     };
     lock(&inner.state).repos.insert(
         facts.project,
-        Known::Forge {
+        Known {
             repo: repo.clone(),
-            asked: Some(asked.clone()),
+            asked: asked.clone(),
         },
     );
     Ok(repo)
@@ -254,13 +254,13 @@ fn save_capabilities(shared: &Shared, facts: &Facts, repo: &Repo) {
     };
     store::put_repo(shared, facts.project, &updated, facts::now());
     let mut state = lock(&shared.review.forge.inner.state);
-    if let Some(Known::Forge { repo: known, asked }) = state.repos.get(&facts.project)
+    if let Some(Known { repo: known, asked }) = state.repos.get(&facts.project)
         && known.forge == repo.forge
     {
         let asked = asked.clone();
         state.repos.insert(
             facts.project,
-            Known::Forge {
+            Known {
                 repo: updated,
                 asked,
             },
