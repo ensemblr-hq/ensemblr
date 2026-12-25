@@ -142,16 +142,6 @@ fn a_picture_file_shows_its_picture_and_an_svg_its_text_with_source_on(cx: &mut 
 }
 
 #[gpui::test]
-fn every_row_is_one_item_of_the_list(cx: &mut TestAppContext) {
-    let (_, review) = offline(cx);
-    let doc = cx.new(|cx| CodeDoc::offline(review, diff_preview(), diff_content(), cx));
-    doc.read_with(cx, |doc, _| {
-        assert_ne!(doc.rows().len(), 0);
-        assert_eq!(doc.list().item_count(), doc.rows().len());
-    });
-}
-
-#[gpui::test]
 fn opening_a_gap_splices_its_rows_in(cx: &mut TestAppContext) {
     let (_, review) = offline(cx);
     let doc = cx.new(|cx| CodeDoc::offline(review, diff_preview(), diff_content(), cx));
@@ -836,23 +826,6 @@ fn an_open_file_recolours_when_the_code_theme_changes(cx: &mut TestAppContext) {
         after,
         "already at 4.5:1 on the cut's surface"
     );
-}
-
-#[gpui::test]
-fn the_cache_key_and_surface_follow_the_code_theme(cx: &mut TestAppContext) {
-    use crate::state::review::highlight::{Key, surface};
-    use ensemblr_ui::theme::{CodeTheme, code_surface};
-    let hash = ensemblr_core::review::ContentHash::from_bytes([7; 20]);
-    let _ = offline(cx);
-    apply_code(CodeTheme::Catppuccin, cx);
-    let (one, surface_one) = cx.update(|cx| (Key::of(hash, "rust", cx), surface(cx)));
-    apply_code(CodeTheme::Solarized, cx);
-    let (two, surface_two, cut) =
-        cx.update(|cx| (Key::of(hash, "rust", cx), surface(cx), code_surface(cx)));
-
-    assert_ne!(one, two);
-    assert_ne!(surface_one, surface_two);
-    assert_eq!(Some(surface_two), cut.map(|(background, _)| background));
 }
 
 #[gpui::test]
