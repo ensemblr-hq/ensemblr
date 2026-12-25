@@ -27,6 +27,8 @@ struct Upstream {
 /// An issue returned by GitLab REST.
 #[derive(Deserialize)]
 struct Issue {
+    #[serde(default)]
+    id: Option<u64>,
     iid: u64,
     title: String,
     web_url: String,
@@ -96,6 +98,7 @@ async fn open_issues(
         .into_iter()
         .map(|issue| GhIssue {
             number: issue.iid,
+            id: issue.id.map(|id| id.to_string()),
             title: issue.title,
             url: issue.web_url,
             labels: issue.labels,

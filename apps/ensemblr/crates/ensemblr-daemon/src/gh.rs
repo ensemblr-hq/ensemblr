@@ -141,6 +141,8 @@ impl From<ListedIssue> for IssueInfo {
 pub(crate) struct Issue {
     /// Its number.
     pub(crate) number: u64,
+    /// Its node id.
+    pub(crate) id: Option<String>,
     /// Its title.
     pub(crate) title: String,
     /// Its link.
@@ -566,7 +568,7 @@ const PR_VIEW: View = View {
 /// `gh issue view`.
 const ISSUE_VIEW: View = View {
     noun: "issue",
-    fields: "number,title,url,state,assignees",
+    fields: "number,id,title,url,state,assignees",
     command: GhCommand::IssueView,
 };
 

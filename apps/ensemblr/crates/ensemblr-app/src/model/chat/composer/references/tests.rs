@@ -95,7 +95,7 @@ fn the_workspaces_own_rows_come_first_then_issues_then_pull_requests() {
         issue: own_issue(&Source::Issue {
             title: "Make it".to_owned(),
             url: "https://github.com/acme/app/issues/4".to_owned(),
-            tracker: Tracker::Github { number: 4 },
+            tracker: Tracker::Github { number: 4, id: None },
         }),
     };
 
@@ -222,7 +222,7 @@ fn an_issue_listed_twice_shows_its_copy_updated_last_where_its_best_copy_stands(
         issue: own_issue(&Source::Issue {
             title: "Make it".to_owned(),
             url: "https://github.com/acme/app/issues/4".to_owned(),
-            tracker: Tracker::Github { number: 4 },
+            tracker: Tracker::Github { number: 4, id: None },
         }),
     };
 

@@ -221,10 +221,11 @@ pub(super) async fn gitlab_rows(
     Ok(rows)
 }
 
-/// One REST issue or merge request; `iid` is local to the project, never the global `id`.
+/// One REST issue or merge request; `iid` is local to the project, `id` global to the host.
 #[derive(serde::Deserialize)]
 pub(super) struct GitlabRow {
     pub iid: u64,
+    pub id: Option<u64>,
     pub title: String,
     pub web_url: String,
     #[serde(default)]

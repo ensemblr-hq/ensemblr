@@ -67,7 +67,7 @@ pub(super) fn dismissal(key: &TrackerKey) -> (String, String) {
 /// Every cached GitHub issue.
 pub(super) fn github_rows(connection: &Connection) -> Result<Vec<GithubRow>, StoreError> {
     let mut rows = connection.prepare(
-        "SELECT project, repo, number, title, url, labels_json, author, updated_at, forge
+        "SELECT project, repo, number, title, url, labels_json, author, updated_at, forge, forge_id
          FROM github_issues",
     )?;
     let rows = rows
@@ -78,6 +78,7 @@ pub(super) fn github_rows(connection: &Connection) -> Result<Vec<GithubRow>, Sto
                 row.get::<_, String>(8)? == "gitlab",
                 GhIssue {
                     number: u64::try_from(row.get::<_, i64>(2)?).unwrap_or_default(),
+                    id: row.get(9)?,
                     title: row.get(3)?,
                     url: row.get(4)?,
                     labels: serde_json::from_str(&row.get::<_, String>(5)?).unwrap_or_default(),
@@ -177,8 +178,8 @@ pub(super) fn put_issues(
         sql.execute("DELETE FROM github_issues WHERE project = ?1", params![id])?;
         let mut insert = sql.prepare(
             "INSERT OR REPLACE INTO github_issues
-             (project, repo, number, title, url, labels_json, author, updated_at, forge)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             (project, repo, number, title, url, labels_json, author, updated_at, forge, forge_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         )?;
         for issue in issues {
             let labels = serde_json::to_string(&issue.labels)
@@ -200,7 +201,8 @@ pub(super) fn put_issues(
                     "gitlab"
                 } else {
                     "github"
-                }
+                },
+                issue.id,
             ])?;
         }
         sql.execute(

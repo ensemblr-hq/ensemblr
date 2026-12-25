@@ -645,7 +645,10 @@ mod tests {
                 &Source::Issue {
                     title: "Crash".to_owned(),
                     url: "https://github.com/o/r/issues/3".to_owned(),
-                    tracker: Tracker::Github { number: 3 },
+                    tracker: Tracker::Github {
+                        number: 3,
+                        id: None,
+                    },
                 },
                 main
             ),

@@ -260,6 +260,42 @@ impl ForgeLink {
     }
 }
 
+/// One issue on a forge, however its repository is reached or named now
+/// (ADR 0271).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgeIssue {
+    page: ForgeLink,
+    id: Option<String>,
+}
+
+impl ForgeIssue {
+    /// The issue whose page is `url`, with its forge's own `id` when known.
+    /// `None` when `url` is no issue's page.
+    #[must_use]
+    pub fn new(url: &str, id: Option<String>) -> Option<Self> {
+        Some(Self {
+            page: parse_issue_url(url)?,
+            id,
+        })
+    }
+
+    /// Its number in its repository, which a rename keeps.
+    #[must_use]
+    pub const fn number(&self) -> u64 {
+        self.page.number
+    }
+
+    /// Whether both are one issue: the same host and id when both have an id,
+    /// else the same page.
+    #[must_use]
+    pub fn is(&self, other: &Self) -> bool {
+        match (&self.id, &other.id) {
+            (Some(id), Some(other_id)) => self.page.host == other.page.host && id == other_id,
+            _ => self.page == other.page,
+        }
+    }
+}
+
 /// Reads a pull request's or merge request's page: `/pull/N` on GitHub,
 /// `/-/merge_requests/N` on GitLab, nested groups included. The query and the
 /// fragment are ignored. `None` for anything else, a trailing path such as

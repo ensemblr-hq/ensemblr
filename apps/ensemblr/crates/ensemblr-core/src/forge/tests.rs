@@ -1,6 +1,6 @@
 use super::{
-    Capability, Forge, ForgeCapabilities, ForgeRepo, ForgeSetting, change_url, classify, issue_url,
-    new_change_url, parse_change_url, parse_issue_url,
+    Capability, Forge, ForgeCapabilities, ForgeIssue, ForgeRepo, ForgeSetting, change_url, classify,
+    issue_url, new_change_url, parse_change_url, parse_issue_url,
 };
 
 fn hosts(names: &[&str]) -> Vec<String> {
@@ -214,4 +214,39 @@ fn a_setting_goes_on_the_wire_and_in_the_file_as_the_same_word() {
     }
     assert_eq!(ForgeSetting::from_word("bitbucket"), None);
     assert_eq!(serde_json::to_string(&Forge::Gitlab).unwrap(), "\"gitlab\"");
+}
+
+/// The issue at `url` with the forge id `id`.
+fn issue(url: &str, id: Option<&str>) -> ForgeIssue {
+    ForgeIssue::new(url, id.map(str::to_owned)).unwrap()
+}
+
+#[test]
+fn one_id_on_one_host_is_one_issue_after_a_rename() {
+    let before = issue("https://github.com/o/old/issues/3", Some("I_1"));
+    let after = issue("https://github.com/o/new/issues/3", Some("I_1"));
+    assert!(before.is(&after));
+}
+
+#[test]
+fn without_an_id_the_page_decides_in_either_gitlab_form() {
+    let item = issue("https://git.example.test:8443/g/r/-/work_items/3", None);
+    let listed = issue("https://git.example.test:8443/g/r/-/issues/3", Some("9001"));
+    assert!(item.is(&listed));
+    assert_eq!(item.number(), 3);
+    assert!(!item.is(&issue("https://git.example.test:8443/g/other/-/issues/3", None)));
+}
+
+#[test]
+fn two_ids_on_one_page_are_two_issues() {
+    let old = issue("https://github.com/o/r/issues/3", Some("I_1"));
+    let new = issue("https://github.com/o/r/issues/3", Some("I_2"));
+    assert!(!old.is(&new));
+}
+
+#[test]
+fn the_same_id_on_two_hosts_is_two_issues() {
+    let here = issue("https://gitlab.com/g/r/-/issues/3", Some("9001"));
+    let there = issue("https://git.example.test/g/r/-/issues/3", Some("9001"));
+    assert!(!here.is(&there));
 }

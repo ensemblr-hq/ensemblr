@@ -154,6 +154,7 @@ async fn resolve_issue(
             url: issue.url,
             tracker: Tracker::Github {
                 number: issue.number,
+                id: issue.id,
             },
         })
     })
@@ -273,7 +274,10 @@ async fn resolve_gitlab_issue(
         source: Source::Issue {
             title: row.title,
             url: row.web_url,
-            tracker: Tracker::Gitlab { iid: row.iid },
+            tracker: Tracker::Gitlab {
+                iid: row.iid,
+                id: row.id.map(|id| id.to_string()),
+            },
         },
         base: None,
         label: None,

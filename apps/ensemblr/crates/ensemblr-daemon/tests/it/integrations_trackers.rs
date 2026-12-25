@@ -830,7 +830,7 @@ async fn a_live_workspace_takes_its_gitlab_work_item_off_the_backlog() {
         "projects/group%2Frepo",
         r#"{"id":7,"path_with_namespace":"group/repo","issues_enabled":true}"#,
     );
-    let row = r#"[{"iid":3,"title":"Fix it","web_url":"https://git.example.test:8443/group/repo/-/work_items/3","state":"opened","assignees":[],"labels":[],"updated_at":"2026-12-01T00:00:00Z"}]"#;
+    let row = r#"[{"id":9001,"iid":3,"title":"Fix it","web_url":"https://git.example.test:8443/group/repo/-/work_items/3","state":"opened","assignees":[],"labels":[],"updated_at":"2026-12-01T00:00:00Z"}]"#;
     fixture.gitlab_get("projects/7/issues", row);
     fixture.gitlab_get("projects/group%2Frepo/issues", row);
     let (daemon, client) = daemon(&fixture).await;
@@ -849,6 +849,29 @@ async fn a_live_workspace_takes_its_gitlab_work_item_off_the_backlog() {
         .await
         .unwrap();
     assert_eq!(backlog(&client).await.0, []);
+    drop(client);
+    daemon.shutdown().await;
+
+    let (daemon, client) = self::daemon(&fixture).await;
+    assert_eq!(backlog(&client).await.0, [], "before any forge read");
+
+    let renamed = row.replace("group/repo", "group/renamed");
+    fixture.gitlab_get(
+        "projects/group%2Frepo",
+        r#"{"id":7,"path_with_namespace":"group/renamed","issues_enabled":true}"#,
+    );
+    fixture.gitlab_get("projects/7/issues", &renamed);
+    client.refresh_trackers(true).await.unwrap();
+    let (issues, freshness) = backlog(&client).await;
+    assert!(
+        freshness.iter().any(|source| source.source
+            == TrackerSource::Gitlab {
+                project,
+                repo: Some("git.example.test/group/renamed".to_owned()),
+            }),
+        "the renamed rows are read: {freshness:?}"
+    );
+    assert_eq!(issues, [], "after a rename");
     drop(client);
     daemon.shutdown().await;
 }

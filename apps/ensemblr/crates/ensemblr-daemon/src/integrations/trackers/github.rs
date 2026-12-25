@@ -21,7 +21,7 @@ use crate::shared::Shared;
 use crate::state::lock;
 
 /// What `gh issue list` asks for.
-const FIELDS: &str = "number,title,url,labels,updatedAt,author";
+const FIELDS: &str = "number,id,title,url,labels,updatedAt,author";
 
 /// What it searches: unassigned, newest updated first, asked of GitHub so
 /// the page limit counts only those (G10:54-57).
@@ -49,6 +49,9 @@ const NOT_SIGNED_IN: [&str; 4] = [
 pub(crate) struct GhIssue {
     /// Its number.
     pub(crate) number: u64,
+    /// Its forge's own id: GitHub's node id or GitLab's global id.
+    #[serde(default)]
+    pub(crate) id: Option<String>,
     /// Its title.
     pub(crate) title: String,
     /// Its page.
@@ -332,22 +335,6 @@ pub(super) fn known_repo(shared: &Shared, project: ProjectId) -> Option<String> 
         .and_then(|entry| entry.project.remote.clone())
 }
 
-/// The `owner/name` in a canonical GitHub issue page.
-pub(super) fn repo_from_issue_url(url: &str) -> Option<String> {
-    let path = url.strip_prefix("https://github.com/")?;
-    let mut parts = path.split('/');
-    let (Some(owner), Some(name), Some("issues"), Some(number), None) = (
-        parts.next(),
-        parts.next(),
-        parts.next(),
-        parts.next(),
-        parts.next(),
-    ) else {
-        return None;
-    };
-    (!owner.is_empty() && !name.is_empty() && number.parse::<u64>().is_ok())
-        .then(|| format!("{owner}/{name}"))
-}
 
 #[cfg(test)]
 mod tests {

@@ -82,7 +82,7 @@ fn issue_of(issue: &LinkedIssue) -> Option<(String, u64)> {
     let mut parts = path.split('/');
     let (owner, name, kind, number) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
     let number = match issue.tracker {
-        Tracker::Github { number } => number,
+        Tracker::Github { number, .. } => number,
         Tracker::Other => number.parse().ok()?,
         Tracker::Kaneo(_) | Tracker::Linear(_) | Tracker::Gitlab { .. } => return None,
     };

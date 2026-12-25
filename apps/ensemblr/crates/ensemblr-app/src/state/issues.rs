@@ -204,7 +204,7 @@ impl AppState {
                     title: title.clone(),
                 })
             }
-            Tracker::Github { number } | Tracker::Gitlab { iid: number } => {
+            Tracker::Github { number, .. } | Tracker::Gitlab { iid: number, .. } => {
                 Some(LinkedIssue::Web {
                     label: format!("#{number}"),
                     title: title.clone(),
