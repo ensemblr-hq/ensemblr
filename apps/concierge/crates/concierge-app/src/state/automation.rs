@@ -179,7 +179,6 @@ impl AutomationModel {
             prompt_file: None,
             prompt_failure: None,
             machines: Vec::new(),
-            // Set by the read below.
             roster: AccountChoice::ThisMachineOnly,
             account: None,
         };

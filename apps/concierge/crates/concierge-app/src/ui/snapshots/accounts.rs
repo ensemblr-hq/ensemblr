@@ -123,6 +123,11 @@ pub(super) fn sign_in_to_both(app: &mut AppState, cx: &mut gpui::Context<'_, App
     app.automations_loaded(automations, cx);
 }
 
+/// Renders `scene` in theme `mode` to `path`. Narrow scenes open the grouped
+/// sidebar, and headless Tab scenes establish focus before dispatching keys.
+///
+/// # Panics
+/// Panics if the fixture window or snapshot cannot be created.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| app.update(cx, sign_in_to_both));
@@ -182,8 +187,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             })
             .unwrap();
         }
-        // A window this narrow folds the sidebar away; the scene opens it,
-        // as its toggle does, to show it grouped by Account.
+
         Scene::GroupedNarrow | Scene::GroupedShort => {
             cx.run_until_parked();
             cx.update(|cx| app.update(cx, AppState::toggle_sidebar));
@@ -196,8 +200,6 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             cx.run_until_parked();
             for _ in 0..presses {
                 cx.update_window(window.into(), |_, window, cx| {
-                    // Headless, no window is active, so nothing takes a
-                    // press with no focus; Tab from nowhere does this.
                     if window.focused(cx).is_none() {
                         window.focus_next(cx);
                     }
