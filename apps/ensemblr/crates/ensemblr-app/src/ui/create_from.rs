@@ -11,21 +11,24 @@ use ensemblr_client::{BranchInfo, ClientError, PullRequestInfo, SourceRequest};
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
+use ensemblr_ui::dialog::{Dialog, Size};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
+use ensemblr_ui::space;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
-    Styled as _, Subscription, UniformListScrollHandle, Window, div, px,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle,
+    Focusable as _, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    ScrollStrategy, SharedString, Styled as _, Subscription, Task, UniformListScrollHandle, Window,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Enter, Input, InputEvent, InputState, MoveDown, MoveUp};
+use gpui_component::input::{Input, InputEvent, InputState, MoveDown, MoveUp};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
-    WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
+    v_flex,
 };
 
 use crate::model::View;
@@ -44,15 +47,11 @@ mod rows;
 
 pub(crate) use empty::{Note, held_back, nothing_waiting, view as empty_view};
 pub(crate) use filters::{issue_tag, taken};
-pub(crate) use making::{Own, clone_then_make, close_on_made, make};
-pub(crate) use rows::{Columns, columns, creating, enter_mark, issue_glyph, widest};
-
-/// The dialog's padding, which the rule under the tabs crosses: the
-/// shell's.
-const PADDING: f32 = ensemblr_ui::dialog::PADDING;
+pub(crate) use making::{answer, clone_then_make, make};
+pub(crate) use rows::{Columns, columns, issue_glyph, widest};
 
 /// A row's height.
-const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
+const ROW: f32 = space::rows::TWO_LINE;
 
 /// The most rows the list shows at once, each whole.
 const VISIBLE: usize = 7;
@@ -136,8 +135,8 @@ pub(crate) struct CreateFrom {
     cut: bool,
     /// The window the dialog is in, for a failure no row is left to hold.
     window: AnyWindowHandle,
-    /// The dialog this view is in.
-    own: Own,
+    /// The dialog's next submit cuts a new branch: New branch was pressed.
+    new_branch: bool,
     _subscriptions: [Subscription; 3],
 }
 
@@ -151,60 +150,12 @@ pub(crate) fn open(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<CreateFrom> {
-    let view = open_search(
-        ensemblr_ui::dialog::Size::Large,
-        |view: &CreateFrom| (view.search.clone(), view.own.clone()),
-        window,
-        cx,
-        |window, cx| CreateFrom::new(app.clone(), project, window, cx),
-    );
+    let view = cx.new(|cx| CreateFrom::new(app.clone(), project, window, cx));
+    ensemblr_ui::dialog::open_view(Size::Large, &view, window, cx);
     let app = app.clone();
     window.defer(cx, move |window, cx| {
         let env = app.read(cx).project_key(project).env;
         crate::state::trackers::refresh_in(&app, env, Some(window.window_handle()), cx);
-    });
-    view
-}
-
-/// Opens the view `build` makes in a search dialog of `size`, and the
-/// field `parts` names in it takes focus. The [`Own`] it names learns which
-/// dialog this is and when the user dismisses it.
-///
-/// # Remarks
-///
-/// A search over results: its field says what it is, Esc closes it, and the
-/// list runs to the dialog's foot. The dialog takes focus as it opens, and a
-/// menu it came from gives it back to what it interrupted as it closes, after
-/// this step, so the search takes focus once both are done.
-pub(crate) fn open_search<V: Render>(
-    size: ensemblr_ui::dialog::Size,
-    parts: impl FnOnce(&V) -> (Entity<InputState>, Own),
-    window: &mut Window,
-    cx: &mut App,
-    build: impl FnOnce(&mut Window, &mut Context<'_, V>) -> V,
-) -> Entity<V> {
-    let view = cx.new(|cx| build(window, cx));
-    let (search, own) = parts(view.read(cx));
-    let shown = view.clone();
-    let closing = own.clone();
-    ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Search,
-        size,
-        window,
-        cx,
-        move |dialog, _, _| {
-            let closing = closing.clone();
-            (
-                SharedString::default(),
-                ensemblr_ui::dialog::at_foot(dialog)
-                    .child(shown.clone())
-                    .on_close(move |_, _, _| closing.dismiss()),
-            )
-        },
-    );
-    own.hold_newest();
-    window.defer(cx, move |window, cx| {
-        search.update(cx, |search, cx| search.focus(window, cx));
     });
     view
 }
@@ -285,7 +236,7 @@ impl CreateFrom {
             failed: None,
             cut: false,
             window: window.window_handle(),
-            own: Own::default(),
+            new_branch: false,
             _subscriptions: [typed, followed, language],
         };
         dialog.load(cx);
@@ -589,14 +540,6 @@ impl CreateFrom {
         self.step(1, cx);
     }
 
-    /// Runs the selected row's primary action when the search field handles Enter.
-    fn on_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
-        cx.stop_propagation();
-        if let Some(key) = self.selected_key().cloned() {
-            self.act(&key, false, window, cx);
-        }
-    }
-
     /// Moves `by` rows, beginning at the nearest end when nothing is selected.
     fn step(&mut self, by: isize, cx: &mut Context<'_, Self>) {
         let count = self.rows.len();
@@ -613,39 +556,52 @@ impl CreateFrom {
             cx.notify();
         }
     }
+}
 
-    /// Runs the row identified by `key` using `cx`. When `duplicate` is set,
-    /// cuts a new branch. Acts on at most one create at a time and keeps
-    /// the dialog in `window` open until the Workspace appears or fails.
-    /// If the user already closed it, a toast reports any failure.
-    fn act(
+impl Dialog for CreateFrom {
+    /// A search has no title: its field says what it is.
+    fn title(&self, _: &Context<'_, Self>) -> Option<SharedString> {
+        None
+    }
+
+    /// The search field, which the user types in at once.
+    fn first(&self, cx: &App) -> Option<FocusHandle> {
+        Some(self.search.focus_handle(cx))
+    }
+
+    /// Runs the selected row: shows the Workspace that holds it, else makes
+    /// one, a new branch where New branch was pressed. The dialog stays until
+    /// the Workspace is there; why it couldn't be made goes on the row.
+    fn submit(
         &mut self,
-        key: &RowKey,
-        duplicate: bool,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
-    ) {
+    ) -> Task<Result<bool, SharedString>> {
+        let duplicate = std::mem::take(&mut self.new_branch);
+        let kept = || Task::ready(Ok(false));
         if revisions(&self.app, self.project, cx) != self.made_at {
             self.refilter(false, cx);
         }
-        let Some(line) = self.rows.iter().find(|line| line.key == *key).cloned() else {
-            return;
+        let selected = self.selected_key();
+        let Some(line) = self
+            .rows
+            .iter()
+            .find(|line| Some(&line.key) == selected)
+            .cloned()
+        else {
+            return kept();
         };
-        if self.creating.is_some() {
-            return;
-        }
         let (app, project) = (self.app.clone(), self.project);
         let handle = window.window_handle();
         let id = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
         let source: Result<SourceRequest, Box<TrackerIssue>> = match line.act {
-            Act::Source(Pick::Fork) => return,
+            Act::Source(Pick::Fork) => return kept(),
             Act::Source(Pick::Held { workspace, .. }) if !duplicate => {
                 app.update(cx, |app, cx| {
                     app.select(workspace, cx);
                     app.show(View::Workspace, cx);
                 });
-                window.close_dialog(cx);
-                return;
+                return Task::ready(Ok(true));
             }
             Act::Source(
                 Pick::Held {
@@ -657,7 +613,6 @@ impl CreateFrom {
             Act::Issue(issue) => Err(issue),
         };
         let destination = self.destination(app.read(cx));
-        let own = self.own.clone();
         let made = if let Some(there) = app.read(cx).clone_on(project, destination) {
             let at = At::new(destination, there);
             make(&app, (source, None), (at, id), handle, cx)
@@ -667,7 +622,7 @@ impl CreateFrom {
                 &app,
                 source,
                 (project, destination, id),
-                (handle, own.clone()),
+                handle,
                 |this: &mut Self| this.cloning = None,
                 cx,
             )
@@ -675,9 +630,8 @@ impl CreateFrom {
         self.creating = Some((line.key.clone(), id));
         self.failed = None;
         cx.notify();
-        close_on_made(
+        answer(
             made,
-            (handle, own),
             move |this: &mut Self, why, cx| {
                 this.creating = None;
                 this.cloning = None;
@@ -687,7 +641,7 @@ impl CreateFrom {
                 this.refilter(false, cx);
             },
             cx,
-        );
+        )
     }
 }
 
@@ -819,9 +773,10 @@ impl Render for CreateFrom {
         v_flex()
             .w_full()
             .gap_2()
+            .pt(px(space::DIALOG))
+            .px(px(space::DIALOG))
             .capture_action(cx.listener(Self::on_up))
             .capture_action(cx.listener(Self::on_down))
-            .capture_action(cx.listener(Self::on_enter))
             .child(
                 div().debug_selector(|| SEARCH.to_owned()).child(
                     Input::new(&self.search)
@@ -835,7 +790,7 @@ impl Render for CreateFrom {
             })
             .child(
                 v_flex()
-                    .child(div().h(px(1.)).mx(px(-PADDING)).bg(cx.theme().border))
+                    .child(div().h(px(1.)).mx(px(-space::DIALOG)).bg(cx.theme().border))
                     .child(ensemblr_ui::result_list::list(list).debug_selector(|| LIST.to_owned())),
             )
             .children(cut_failure)

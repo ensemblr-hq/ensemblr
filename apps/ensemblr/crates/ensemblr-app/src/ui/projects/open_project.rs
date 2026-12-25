@@ -77,6 +77,7 @@ pub(crate) struct OpenProjectDialog {
     /// The clone's log.
     log: CloneLog,
     /// A scene's clone, which never ends.
+    #[cfg(any(test, feature = "ui-snapshots"))]
     scene_cloning: bool,
     /// A scene's daemon, which answers though no client runs.
     scene_online: bool,
@@ -124,6 +125,7 @@ impl OpenProjectDialog {
             location: None,
             scroll: UniformListScrollHandle::new(),
             log: CloneLog::new(),
+            #[cfg(any(test, feature = "ui-snapshots"))]
             scene_cloning: false,
             scene_online: false,
             follow: None,

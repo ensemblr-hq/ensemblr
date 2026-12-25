@@ -3,27 +3,26 @@
 
 use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::base::actions::Confirm;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, px,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle,
+    Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Enter, Input, InputEvent, InputState};
+use gpui_component::button::Button;
+use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
 use crate::model::create_from::Tab;
@@ -35,8 +34,8 @@ use crate::strings::create_from as lists;
 use crate::strings::integrations::trackers as words;
 use crate::ui::avatar::project_avatar;
 use crate::ui::create_from::{
-    AVATAR, Columns, Note, Own, clone_then_make, close_on_made, columns, creating, empty_view,
-    enter_mark, held_back, issue_glyph, issue_tag, make, nothing_waiting, widest,
+    AVATAR, Columns, Note, answer, clone_then_make, columns, empty_view, held_back, issue_glyph,
+    issue_tag, make, nothing_waiting, widest,
 };
 
 const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
@@ -69,8 +68,9 @@ pub(crate) struct IssuePicker {
     failed: Option<(TrackerKey, String)>,
     /// The window the picker is in, for a failure no row is left to hold.
     window: AnyWindowHandle,
-    /// The dialog the picker is in.
-    own: Own,
+    /// A scene's clone, which never ends.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    scene_cloning: bool,
     _changed: Subscription,
     _app_changed: Subscription,
 }
@@ -120,7 +120,8 @@ impl IssuePicker {
             cloning: None,
             failed: None,
             window: window.window_handle(),
-            own: Own::default(),
+            #[cfg(any(test, feature = "ui-snapshots"))]
+            scene_cloning: false,
             _changed: changed,
             _app_changed: app_changed,
         };
@@ -143,19 +144,17 @@ impl IssuePicker {
     }
 
     /// Shows a Workspace of the selected issue waiting for the clone to
-    /// `machine`, for the scenes.
+    /// `machine` in `window`, for the scenes.
     #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(super) fn show_cloning(&mut self, machine: EnvironmentId, cx: &mut Context<'_, Self>) {
+    pub(super) fn show_cloning(
+        &mut self,
+        machine: EnvironmentId,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.choose_machine(machine, cx);
-        self.making = Some(self.rows(cx));
-        self.cloning = Some(machine);
-        cx.notify();
-    }
-
-    /// Creates from the selected visible row when the search field handles Enter.
-    fn on_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
-        cx.stop_propagation();
-        self.create(window, cx);
+        self.scene_cloning = true;
+        dialog::submit(window, cx);
     }
 
     /// Returns the issues visible under the current repository, search, and
@@ -190,22 +189,30 @@ impl IssuePicker {
     /// Makes a Workspace from the selected visible row on the destination
     /// Machine, cloning the repository there first when it has none. The
     /// picker in `window` stays open until it is made, and says in place why
-    /// it wasn't. Does nothing while one is on its way.
-    fn create(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// it wasn't.
+    fn create(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
         let rows = self.rows(cx);
-        let (false, Some(project), Some(issue)) = (
-            self.making.is_some(),
+        let (Some(project), Some(issue)) = (
             self.project,
             trackers::visible_selection(&rows, self.selected.as_ref()),
         ) else {
-            return;
+            return Task::ready(Ok(false));
         };
         let (issue, key) = (issue.clone(), issue.key.clone());
         let destination = self.destination(project, self.app.read(cx));
+        #[cfg(any(test, feature = "ui-snapshots"))]
+        if self.scene_cloning {
+            (self.making, self.cloning) = (Some(rows), Some(destination));
+            cx.notify();
+            return cx.spawn(async move |_, _| std::future::pending().await);
+        }
         let handle = window.window_handle();
         let id = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
         let source = Err(Box::new(issue));
-        let own = self.own.clone();
         let made = if let Some(there) = self.app.read(cx).clone_on(project, destination) {
             let at = At::new(destination, there);
             make(&self.app, (source, None), (at, id), handle, cx)
@@ -215,7 +222,7 @@ impl IssuePicker {
                 &self.app,
                 source,
                 (project, destination, id),
-                (handle, own.clone()),
+                handle,
                 |this: &mut Self| this.cloning = None,
                 cx,
             )
@@ -223,9 +230,8 @@ impl IssuePicker {
         self.making = Some(rows);
         self.failed = None;
         cx.notify();
-        close_on_made(
+        answer(
             made,
-            (handle, own),
             move |this: &mut Self, why, cx| {
                 this.making = None;
                 this.cloning = None;
@@ -234,7 +240,7 @@ impl IssuePicker {
                 this.keep_selection(cx);
             },
             cx,
-        );
+        )
     }
 
     /// The Environment that makes a Workspace of `project`: the one picked,
@@ -290,7 +296,7 @@ impl IssuePicker {
                             this.selected = Some(key);
                             cx.notify();
                             if super::confirms(event) {
-                                this.create(window, cx);
+                                dialog::submit(window, cx);
                             }
                         });
                     })
@@ -300,7 +306,7 @@ impl IssuePicker {
                                 return;
                             }
                             picker.selected = Some(confirmed_key.clone());
-                            picker.create(window, cx);
+                            dialog::submit(window, cx);
                         });
                     })
                     .reachable()
@@ -515,8 +521,7 @@ impl IssuePicker {
 }
 
 /// Shows and returns the Issues picker for `app` in `window`, with optional
-/// `selected` issue; without one, the first visible row is selected. The
-/// dialog in `cx` uses Cancel beside Create, and the search field takes focus.
+/// `selected` issue; without one, the first visible row is selected.
 pub(super) fn show(
     app: &Entity<AppState>,
     selected: Option<TrackerKey>,
@@ -524,30 +529,39 @@ pub(super) fn show(
     cx: &mut App,
 ) -> Entity<IssuePicker> {
     let view = cx.new(|cx| IssuePicker::new(app.clone(), selected, window, cx));
-    let search = view.read(cx).search.clone();
-    let shown = view.clone();
-    let own = view.read(cx).own.clone();
-    let closing = own.clone();
-    ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Confirm,
-        ensemblr_ui::dialog::Size::Large,
-        window,
-        cx,
-        move |dialog, _, _| {
-            let closing = closing.clone();
-            (
-                words::PICKER_TITLE.into(),
-                dialog
-                    .child(shown.clone())
-                    .on_close(move |_, _, _| closing.dismiss()),
-            )
-        },
-    );
-    own.hold_newest();
-    window.defer(cx, move |window, cx| {
-        search.update(cx, |search, cx| search.focus(window, cx));
-    });
+    dialog::open_view(Size::Large, &view, window, cx);
     view
+}
+
+impl Dialog for IssuePicker {
+    fn title(&self, _: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::PICKER_TITLE.into())
+    }
+
+    fn button(&self, _: &Context<'_, Self>) -> Option<SharedString> {
+        Some(if self.making.is_some() {
+            lists::CREATING.into()
+        } else {
+            lists::CREATE.into()
+        })
+    }
+
+    /// Whether a row that shows is picked.
+    fn ready(&self, cx: &Context<'_, Self>) -> bool {
+        trackers::visible_selection(&self.rows(cx), self.selected.as_ref()).is_some()
+    }
+
+    fn first(&self, cx: &App) -> Option<FocusHandle> {
+        Some(self.search.focus_handle(cx))
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        self.create(window, cx)
+    }
 }
 
 impl Render for IssuePicker {
@@ -570,8 +584,6 @@ impl Render for IssuePicker {
         let rows = self.rows(cx);
         let count = rows.len();
         let note = self.note(cx);
-        let can_create = self.making.is_none()
-            && trackers::visible_selection(&rows, self.selected.as_ref()).is_some();
         let list = self.issue_list(rows, note, cx);
         let machine_picker = self.machine_picker(cx);
         let chosen = chosen.map(|(id, _)| id);
@@ -596,7 +608,6 @@ impl Render for IssuePicker {
         v_flex()
             .w_full()
             .gap_3()
-            .capture_action(cx.listener(Self::on_enter))
             .child(
                 h_flex()
                     .gap_2()
@@ -626,70 +637,33 @@ impl Render for IssuePicker {
                     .prefix(Icon::new(IconName::Search).small()),
             )
             .child(list)
-            .child(self.footer(can_create, cx))
+            .children(self.status_line(cx))
     }
 }
 
 impl IssuePicker {
-    /// The footer's status: the clone being waited for, or why the selected
-    /// issue's Workspace couldn't be made. `cx` supplies the Machine's name
-    /// and the theme.
-    fn status_line(&self, cx: &App) -> gpui::Div {
-        let line = h_flex().flex_1().min_w_0().gap_2().text_small();
+    /// The body's last line, while there is one to say: the clone being
+    /// waited for, or why the selected issue's Workspace couldn't be made.
+    /// `cx` supplies the Machine's name and the theme.
+    fn status_line(&self, cx: &App) -> Option<gpui::Div> {
+        let line = div().min_w_0().text_small();
         if let Some(env) = self.cloning {
             let machine = self.app.read(cx).machine_name(env);
-            return line
-                .debug_selector(|| "issue-cloning".to_owned())
-                .text_color(cx.theme().muted_foreground)
-                .child(
-                    div()
-                        .min_w_0()
-                        .child(crate::strings::picker::cloning(&machine)),
-                );
+            return Some(
+                line.debug_selector(|| "issue-cloning".to_owned())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(crate::strings::picker::cloning(&machine)),
+            );
         }
-        match self
+        let (_, why) = self
             .failed
             .as_ref()
-            .filter(|(key, _)| Some(key) == self.selected.as_ref())
-        {
-            Some((_, why)) => line
-                .debug_selector(|| "issue-failed".to_owned())
+            .filter(|(key, _)| Some(key) == self.selected.as_ref())?;
+        Some(
+            line.debug_selector(|| "issue-failed".to_owned())
                 .text_color(cx.theme().danger)
-                .child(div().min_w_0().child(SharedString::from(why.clone()))),
-            None => line,
-        }
-    }
-
-    /// The foot: the status line, Cancel and Create, which takes the press
-    /// only while `can_create`. `cx` wires both buttons.
-    fn footer(&self, can_create: bool, cx: &mut Context<'_, Self>) -> gpui::Div {
-        h_flex()
-            .gap_2()
-            .child(self.status_line(cx))
-            .child(
-                Button::new("issue-cancel")
-                    .debug_selector(|| "issue-cancel".to_owned())
-                    .ghost()
-                    .dense()
-                    .label(words::PICKER_CANCEL)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.own.dismiss();
-                        window.close_dialog(cx);
-                    })),
-            )
-            .child(if self.making.is_some() {
-                creating("issue-create")
-            } else {
-                Button::new("issue-create")
-                    .primary_action(can_create, cx)
-                    .dense()
-                    .label(lists::CREATE)
-                    .when(can_create, |button| button.child(enter_mark()))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.create(window, cx);
-                    }))
-                    .into_any_element()
-            })
+                .child(SharedString::from(why.clone())),
+        )
     }
 }
 

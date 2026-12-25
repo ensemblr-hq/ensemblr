@@ -149,7 +149,7 @@ pub(crate) fn choose_cloning(
     cx: &mut App,
 ) {
     picker::show(app, None, window, cx).update(cx, |picker, cx| {
-        picker.show_cloning(machine, cx);
+        picker.show_cloning(machine, window, cx);
     });
 }
 
