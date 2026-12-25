@@ -194,7 +194,7 @@ async fn create_pr_uses_the_remote_repository_when_lookup_fails() {
     );
     let text = prompt(&daemon, chat).await;
     assert!(
-        text.contains("`gh pr create") && text.contains("--repo contributor/demo`"),
+        text.contains("`gh pr create") && text.contains("--repo 'contributor/demo'`"),
         "{text}"
     );
 }

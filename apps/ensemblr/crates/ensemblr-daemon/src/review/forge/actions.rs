@@ -96,13 +96,19 @@ pub(in crate::review) async fn send(
 }
 
 /// Selects the pull request repository for `facts` using `shared`. A failed
-/// metadata lookup keeps the remote slug and its github.com URL.
-async fn prompt_repository(shared: &Shared, facts: &Facts) -> Option<ForgeRepo> {
-    let asked = refresh::forge_of(shared, facts).await?;
-    Some(match refresh::repo_for(shared, facts, Some(&asked)).await {
-        Ok(repo) => repo.forge,
-        Err(_) => asked,
-    })
+/// metadata lookup keeps the remote slug and its github.com URL. `None` when
+/// there is no repository to name; the git or `gh` read that failed is an
+/// error.
+async fn prompt_repository(shared: &Shared, facts: &Facts) -> Result<Option<ForgeRepo>, Failure> {
+    let Some(asked) = refresh::forge_of(shared, facts).await? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        match refresh::repo_for(shared, facts, Some(&asked)).await {
+            Ok(repo) => repo.forge,
+            Err(_) => asked,
+        },
+    ))
 }
 
 /// Composes `action` for `facts`' Workspace, using `shared` for the target
@@ -114,7 +120,7 @@ async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> Result
         | PromptAction::UpdatePr { .. }
         | PromptAction::FixErrors { .. } => Some(
             prompt_repository(shared, facts)
-                .await
+                .await?
                 .ok_or(Failure::Review(ReviewFailure::NotGithub))?,
         ),
         _ => None,

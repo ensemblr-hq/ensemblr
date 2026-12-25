@@ -21,18 +21,32 @@ pub(crate) fn open(worktree: &Path) -> gix::Result<Repository> {
     gix::open(worktree)
 }
 
-/// The configured fetch URL of `remote` in `repo`, before transport rewrites.
-/// Returns none when the remote or its URL cannot be read.
-pub(crate) fn remote_url(repo: &Repository, remote: &str) -> Option<String> {
-    let found = repo
-        .try_find_remote_without_url_rewrite(remote.as_bytes().as_bstr())?
-        .ok()?;
-    Some(
+/// The fetch addresses of `remote` in `repo`: the configured one, then what
+/// git's `url.<base>.insteadOf` makes of it when that differs. Empty without
+/// such a remote or address.
+///
+/// # Errors
+///
+/// gix's error when the remote's section can't be read.
+pub(crate) fn remote_urls(repo: &Repository, remote: &str) -> gix::Result<Vec<String>> {
+    let Some(mut found) = repo
+        .try_find_remote_without_url_rewrite(remote.as_bytes().as_bstr())
+        .transpose()?
+    else {
+        return Ok(Vec::new());
+    };
+    let address = |found: &gix::Remote<'_>| {
         found
-            .url(gix::remote::Direction::Fetch)?
-            .to_bstring()
-            .to_string(),
-    )
+            .url(gix::remote::Direction::Fetch)
+            .map(|url| url.to_bstring().to_string())
+    };
+    let configured = address(&found);
+    if let Err(error) = found.rewrite_urls() {
+        tracing::debug!(%error, remote, "couldn't apply insteadOf to the remote");
+    }
+    let mut urls: Vec<String> = configured.into_iter().chain(address(&found)).collect();
+    urls.dedup();
+    Ok(urls)
 }
 
 /// The commit `HEAD` points at, and the branch it names, without
@@ -66,6 +80,14 @@ pub(crate) fn merge_base(
     two: ObjectId,
 ) -> gix::Result<Option<ObjectId>> {
     Ok(repo.merge_base(one, two)?.map(gix::Id::detach))
+}
+
+/// Whether `tip` contains `commit` in `repo`; `None` when the graph can't be
+/// read.
+pub(crate) fn holds(repo: &Repository, tip: ObjectId, commit: ObjectId) -> Option<bool> {
+    merge_base(repo, commit, tip)
+        .ok()
+        .map(|base| base == Some(commit))
 }
 
 /// Returns where `head` forked from the branch at `tip` before a merge commit

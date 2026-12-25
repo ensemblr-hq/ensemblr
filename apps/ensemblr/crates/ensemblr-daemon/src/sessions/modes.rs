@@ -234,8 +234,9 @@ impl Repositories {
 
 /// Returns repository identities and carried history for `session` in `shared`.
 /// Checkout reads run on a blocking thread. The review remote and Workspace
-/// `git.forge` setting decide the forge; unknown hosts verify through `gh` once
-/// per URL or git configuration change. Unreadable parts are left out.
+/// `git.forge` setting decide the forge; unknown hosts are asked of `gh` as
+/// [`crate::forge::lookup`] allows. Unreadable parts are left out, and a
+/// remote no repository could be verified for is reported.
 async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
     let found = {
         let records = shared.state.records();
@@ -260,10 +261,10 @@ async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
     let remote = ensemblr_core::layers::remote(&layers.layers());
     let setting = ensemblr_core::layers::forge(&layers.layers()).0;
     let read_root = root.clone();
-    let Ok((url, parent_url, carried)) = tokio::task::spawn_blocking(move || {
+    let Ok((urls, parent_urls, carried)) = tokio::task::spawn_blocking(move || {
         (
-            remote_url(&read_root, &remote),
-            remote_url(&read_root, "upstream"),
+            remote_urls(&read_root, &remote),
+            remote_urls(&read_root, "upstream"),
             carried(
                 &worktree,
                 (&remote, base.as_ref()),
@@ -276,23 +277,27 @@ async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
     else {
         return Repositories::default();
     };
-    let own = match url.as_deref() {
-        Some(url) => crate::forge::own_repository(shared, &root, url, setting).await,
-        None => None,
-    };
+    let own = crate::forge::own_repository(shared, &root, &urls, setting)
+        .await
+        .ok()
+        .flatten();
     Repositories {
-        unverified: url.is_some() && own.is_none(),
+        unverified: setting != ensemblr_core::forge::ForgeSetting::None
+            && !urls.is_empty()
+            && own.is_none(),
         own,
-        upstream: parent_url.and_then(|url| crate::forge::classify_url(shared, &url, setting)),
+        upstream: crate::forge::classify_remote(shared, &parent_urls, setting),
         carried,
     }
 }
 
-/// The fetch address of `remote` in the checkout at `root`; `None` when it
-/// has none or the checkout isn't readable.
-fn remote_url(root: &std::path::Path, remote: &str) -> Option<String> {
-    let repo = crate::git::read::open(root).ok()?;
-    crate::git::read::remote_url(&repo, remote)
+/// The fetch addresses of `remote` in the checkout at `root`; none when it has
+/// no such remote or the checkout isn't readable.
+fn remote_urls(root: &std::path::Path, remote: &str) -> Vec<String> {
+    crate::git::read::open(root)
+        .and_then(|repo| crate::git::read::remote_urls(&repo, remote))
+        .inspect_err(|error| tracing::debug!(%error, remote, "couldn't read the remote"))
+        .unwrap_or_default()
 }
 
 /// The role a Session with `lineage` plays (phase 12): a root at depth 0,

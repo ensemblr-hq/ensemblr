@@ -198,7 +198,6 @@ fn create_or_update(review: &Entity<ReviewState>, cx: &App) -> PromptAction {
             // Behind the base isn't rebased, and the app can't tell a rebase
             // from a teammate's push to the branch: the agent pushes plainly
             // and reports a push the remote refuses.
-            force_with_lease: false,
         }
     } else {
         PromptAction::CreatePr {

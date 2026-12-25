@@ -172,7 +172,7 @@ async fn the_parents_request_asks_nothing_and_its_branch_lands_in_the_fork() {
         head
     );
     let text = create_pr_prompt(&daemon, summary.id).await;
-    assert!(text.contains("--repo psoldunov/kaneo"), "{text}");
+    assert!(text.contains("--repo 'psoldunov/kaneo'"), "{text}");
     assert!(text.contains("takes the place of #4"), "{text}");
     ask(
         &daemon,
@@ -241,7 +241,10 @@ async fn a_github_login_says_nothing_about_an_owner_on_another_host() {
     assert!(
         matches!(
             refused,
-            Err(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))
+            Err(Failure::GhFailed {
+                command: ensemblr_protocol::GhCommand::RepoView,
+                ..
+            })
         ),
         "{refused:?}"
     );

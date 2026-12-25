@@ -82,7 +82,6 @@ mod tests {
             body: String::new(),
             title_touched: false,
             body_touched: false,
-            force_with_lease: false,
         };
         assert_eq!(
             asked(&action, Some(Forge::Gitlab)),

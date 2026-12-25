@@ -5,7 +5,7 @@ use std::path::Path;
 
 use ensemblr_core::review::prompts::Carried;
 use ensemblr_core::{BaseBranch, ForkHead, Source};
-use gix::{ObjectId, Repository};
+use gix::ObjectId;
 
 use crate::git::read;
 
@@ -26,8 +26,9 @@ pub(crate) fn provenance(source: &Source) -> Option<Provenance> {
 }
 
 /// The history at `tip` in `worktree` that must retain commit ids until `base`
-/// on `remote` contains it. Uses `source`'s admitted commit, or fetched history
-/// of a distinct parent repository. Unreadable admitted history stays protected.
+/// on `remote` contains it. Uses `source`'s admitted commit while the branch
+/// has it, else fetched history of a distinct parent repository. Unreadable
+/// admitted history stays protected.
 /// Runs on a blocking thread; no network request is made.
 pub(crate) fn carried(
     worktree: &Path,
@@ -65,15 +66,15 @@ pub(crate) fn carried(
     });
     if let Some((_, _, from)) = source {
         let commit = ObjectId::Sha1(*from.commit.as_bytes());
-        if holds(&repo, head, commit) == Some(false)
-            || base_tip.and_then(|base| holds(&repo, base, commit)) == Some(true)
-        {
+        if base_tip.and_then(|base| read::holds(&repo, base, commit)) == Some(true) {
             return None;
         }
-        return proven();
+        if read::holds(&repo, head, commit) != Some(false) {
+            return proven();
+        }
     }
     let address = |name| {
-        let url = read::remote_url(&repo, name)?;
+        let url = read::remote_urls(&repo, name).ok()?.into_iter().next()?;
         ensemblr_core::project_key::authority_and_path(&url)
     };
     let (own, parent) = address(remote).zip(address("upstream"))?;
@@ -86,20 +87,13 @@ pub(crate) fn carried(
     )
     .ok()?;
     let common = read::merge_base(&repo, head, upstream).ok()??;
-    if holds(&repo, base_tip?, common) != Some(false) {
+    if read::holds(&repo, base_tip?, common) != Some(false) {
         return None;
     }
     Some(Carried {
         original: None,
         repository: Some(format!("{}/{}", parent.0, parent.1)),
     })
-}
-
-/// Whether `tip` contains `commit` in `repo`; absent when the graph cannot be read.
-fn holds(repo: &Repository, tip: ObjectId, commit: ObjectId) -> Option<bool> {
-    read::merge_base(repo, commit, tip)
-        .ok()
-        .map(|base| base == Some(commit))
 }
 
 #[cfg(test)]
@@ -227,6 +221,54 @@ mod tests {
         assert!(carried(repo, ("origin", Some(&base)), None, "HEAD").is_some());
         git(repo, &["update-ref", "refs/heads/main", &tip]);
         assert!(carried(repo, ("origin", Some(&base)), None, "HEAD").is_none());
+    }
+    /// A branch reset below the admitted commit keeps the parent history it
+    /// still has, with no request to replace, until the base holds it.
+    #[test]
+    fn a_reset_below_the_admitted_commit_keeps_what_is_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        git(repo, &["init", "--quiet", "--initial-branch", "main"]);
+        for (name, url) in [("origin", "me/app"), ("upstream", "parent/app")] {
+            let url = format!("https://github.com/{url}");
+            git(repo, &["remote", "add", name, &url]);
+        }
+        git(repo, &["commit", "--quiet", "--allow-empty", "-m", "base"]);
+        git(repo, &["checkout", "--quiet", "-b", "sync"]);
+        let commits = ["one", "two", "three"].map(|message| {
+            git(repo, &["commit", "--quiet", "--allow-empty", "-m", message]);
+            git(repo, &["rev-parse", "HEAD"])
+        });
+        git(
+            repo,
+            &["update-ref", "refs/remotes/upstream/main", &commits[2]],
+        );
+        let source = Source::PullRequest {
+            number: 4,
+            url: "https://github.com/parent/app/pull/4".to_owned(),
+            title: "Sync".to_owned(),
+            head: BranchName::new("main").unwrap(),
+            from: Some(ForkHead {
+                repository: Some("parent/app".to_owned()),
+                commit: commits[2].parse().unwrap(),
+            }),
+        };
+        let base = BaseBranch::new("main").unwrap();
+        let asked = || {
+            carried(
+                repo,
+                ("origin", Some(&base)),
+                provenance(&source).as_ref(),
+                "HEAD",
+            )
+        };
+        git(repo, &["reset", "--quiet", "--hard", &commits[1]]);
+
+        let kept = asked().unwrap();
+        assert_eq!(kept.original, None);
+        assert_eq!(kept.repository.as_deref(), Some("github.com/parent/app"));
+        git(repo, &["update-ref", "refs/heads/main", &commits[1]]);
+        assert_eq!(asked(), None);
     }
     /// A blocked history read leaves the only runtime worker free and reaches the brief.
     #[tokio::test(flavor = "current_thread")]

@@ -2,7 +2,10 @@
 # Phase 10's pull request fake: phase 4's fake `gh` hands it every command
 # it doesn't know, as `more` in its state folder, which this keeps its
 # state in too. Phase 4's `pr view <branch>` prints `pr-<branch>.json`.
-#   repo.json                 `repo view`; without it the remote isn't GitHub
+#   repo.json                 `repo view`; without it the remote isn't GitHub.
+#                             With fifos `.git/gh-held` in the checkout it
+#                             writes `.git/gh-entered`, then waits for a
+#                             writer of `gh-held`
 #   branch-<n>                pull request <n>'s branch
 #   checks-<n>.json           `pr checks <n>`; `checks-<n>-required.json`
 #                             with `--required`; `checks-<n>.exit` its exit
@@ -22,6 +25,10 @@
 state="$(cd "$(dirname "$0")" && pwd)"
 case "$1 $2" in
 "repo view")
+    if [ -p .git/gh-held ]; then
+        echo > .git/gh-entered
+        cat .git/gh-held > /dev/null
+    fi
     if [ -f "$state/repo.json" ]; then exec cat "$state/repo.json"; fi
     echo "none of the git remotes configured for this repository point to a known GitHub host." >&2
     exit 1
