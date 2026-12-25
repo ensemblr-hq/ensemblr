@@ -5,13 +5,7 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of this module"
-)]
-mod common;
-
-use common::{deliver, store, store_at};
+use crate::common::{deliver, store, store_at};
 use concierge_core::{Skill, SkillName};
 use concierge_event::{Event, SkillEvent};
 use concierge_store::{Reader, SkillEntry};

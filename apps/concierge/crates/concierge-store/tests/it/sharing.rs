@@ -6,13 +6,7 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of this module"
-)]
-mod common;
-
-use common::{folder, name, project, project_id, store_at, task, task_id};
+use crate::common::{folder, name, project, project_id, store_at, task, task_id};
 use concierge_core::{
     Access, AccessLevel, AccountId, ApprovalMode, AskReason, EmailAddress, FolderMode, Grant,
     Harness, SessionId, Task, TaskId,

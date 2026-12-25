@@ -5,16 +5,10 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of this module"
-)]
-mod common;
-
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
-use common::{TestClock, folder, name, project, project_id, store, task, task_id};
+use crate::common::{TestClock, folder, name, project, project_id, store, task, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, FolderMode, Grant,
     MachineId, Output, OutputChange, Project, Run, RunCause, RunId, RunMachines, TaskDefinition,

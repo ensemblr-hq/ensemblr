@@ -7,13 +7,8 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of this module"
-)]
-mod common;
-
-use common::{project, project_id, store, store_at, task_id};
+use crate::common;
+use crate::common::{project, project_id, store, store_at, task_id};
 use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId, Skill, SkillName};
 use concierge_event::{
     Author, Event, ProjectEvent, Replicated, SkillEvent, TaskActivity, TaskEvent, is_tombstone,

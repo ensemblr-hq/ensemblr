@@ -6,15 +6,9 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of this module"
-)]
-mod common;
-
 use std::path::PathBuf;
 
-use common::{deliver, folder, project, project_id, store_at, task, task_id};
+use crate::common::{deliver, folder, project, project_id, store_at, task, task_id};
 use concierge_core::{FolderMode, MachineId, Output, OutputChange, SessionId};
 use concierge_event::{
     BlobHash, BlobRef, BlobSeal, Event, EventId, FileContent, FilesEvent, Hlc, ProjectEvent,

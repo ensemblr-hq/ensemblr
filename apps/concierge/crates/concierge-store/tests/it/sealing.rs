@@ -8,13 +8,8 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of this module"
-)]
-mod common;
-
-use common::{name, project, project_id, store, task, task_id};
+use crate::common;
+use crate::common::{name, project, project_id, store, task, task_id};
 use concierge_core::{
     Access, AccessLevel, AccountChoice, AccountId, ApprovalMode, Automation, AutomationId,
     EmailAddress, MachineId, Run, RunCause, RunId, RunMachines, RunOutcome, TaskDefinition,

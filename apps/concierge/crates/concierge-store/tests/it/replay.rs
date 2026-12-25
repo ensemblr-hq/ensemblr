@@ -9,15 +9,9 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of this module"
-)]
-mod common;
-
 use std::path::PathBuf;
 
-use common::{Rng, TestClock, folder, folder_mode, name, project_id, task_id};
+use crate::common::{Rng, TestClock, folder, folder_mode, name, project_id, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, Grant, MachineId, Model, Output,
     OutputChange, Project, ProjectId, Run, RunCause, RunId, RunMachines, RunOutcome, SessionId,

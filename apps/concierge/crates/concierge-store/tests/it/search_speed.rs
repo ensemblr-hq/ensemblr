@@ -5,15 +5,9 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of this module"
-)]
-mod common;
-
 use std::time::{Duration, Instant};
 
-use common::{Rng, store, task, task_id};
+use crate::common::{Rng, store, task, task_id};
 use concierge_event::{Author, Event, TaskActivity, TaskEvent};
 
 const EVENTS: usize = 100_000;

@@ -16,12 +16,7 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of this module"
-)]
-mod common;
-#[path = "../../concierge-event/tests/support/every_variant.rs"]
+#[path = "../../../concierge-event/tests/support/every_variant.rs"]
 mod every_variant;
 
 use std::collections::BTreeMap;
@@ -37,7 +32,7 @@ use rusqlite::types::ValueRef;
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
-use common::{TestClock, deliver, name, project_id, store_at, task, task_id};
+use crate::common::{TestClock, deliver, name, project_id, store_at, task, task_id};
 use every_variant::every_variant;
 
 /// The Task `record_main_database` removed for good, whose events are

@@ -1,19 +1,8 @@
 //! What the store keeps of a Task's permission prompts (ADR 0084).
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "helpers outside #[test] functions fail the test by panicking"
-)]
-
-#[allow(
-    dead_code,
-    reason = "each test binary uses a different part of this module"
-)]
-mod common;
-
 use std::collections::BTreeSet;
 
-use common::{store, task, task_id};
+use crate::common::{store, task, task_id};
 use concierge_core::AskReason;
 use concierge_event::{Event, PermissionOutcome, TaskActivity, TaskEvent};
 
