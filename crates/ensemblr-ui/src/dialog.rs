@@ -36,11 +36,12 @@
 
 use gpui::base::motion::Transition;
 use gpui::{
-    App, AppContext as _, Context, Empty, Entity, EntityId, FocusHandle, Hsla, IntoElement, Pixels,
-    Render, SharedString, Task, Window, px,
+    App, AppContext as _, Context, Empty, Entity, EntityId, FocusHandle, Hsla, IntoElement,
+    Keystroke, Pixels, Render, SharedString, Task, Window, px,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::ButtonVariant;
+use gpui_component::input::Enter;
 
 mod opening;
 mod place;
@@ -51,30 +52,33 @@ pub(crate) use opening::finish;
 
 /// Binds field Enter to fresh key-down routing inside dialog bodies in `cx`.
 pub(crate) fn bind_keys(cx: &mut App) {
+    unbind_field_enter("DialogBody > Input", cx);
+}
+
+/// Takes the three keys gpui-base binds to a field's [`Enter`] away from the
+/// fields `context` names, so Enter reaches key-down routing there, where a
+/// held press is told from a fresh one. Called once, with `cx`, as the app
+/// starts.
+pub(crate) fn unbind_field_enter(context: &str, cx: &mut App) {
     use gpui::{Action as _, KeyBinding, Unbind};
+    let secondary = if cfg!(target_os = "macos") {
+        "cmd-enter"
+    } else {
+        "ctrl-enter"
+    };
     cx.bind_keys(
-        [
-            "enter",
-            "shift-enter",
-            if cfg!(target_os = "macos") {
-                "cmd-enter"
-            } else {
-                "ctrl-enter"
-            },
-            if cfg!(target_os = "macos") {
-                "cmd-shift-enter"
-            } else {
-                "ctrl-shift-enter"
-            },
-        ]
-        .map(|key| {
-            KeyBinding::new(
-                key,
-                Unbind(gpui_component::input::Enter::name_for_type().into()),
-                Some("DialogBody > Input"),
-            )
-        }),
+        ["enter", "shift-enter", secondary]
+            .map(|key| KeyBinding::new(key, Unbind(Enter::name_for_type().into()), Some(context))),
     );
+}
+
+/// The field's [`Enter`] that a key-down of Enter, `keystroke`, stands for,
+/// the platform's secondary modifier read through `cx`.
+pub(crate) fn field_enter(keystroke: &Keystroke, cx: &App) -> Enter {
+    Enter {
+        secondary: keystroke.modifiers.secondary(cx),
+        shift: keystroke.modifiers.shift,
+    }
 }
 
 /// Where `window`'s open dialog was last laid out, for the frame's tests.

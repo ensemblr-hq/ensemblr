@@ -21,7 +21,6 @@ use gpui::{
     IntoElement, KeyBinding, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, canvas, div, px,
 };
-use gpui_component::input::Enter;
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::scroll::{ScrollableElement as _, ScrollbarAxis};
 use gpui_component::{ActiveTheme as _, IconName, v_flex};
@@ -143,19 +142,7 @@ pub enum Staged {
 
 /// Binds navigation and fresh field Enter routing in `cx`; each app calls once at start.
 pub fn bind_keys(cx: &mut App) {
-    use gpui::{Action as _, Unbind};
-    let secondary = if cfg!(target_os = "macos") {
-        "cmd-enter"
-    } else {
-        "ctrl-enter"
-    };
-    cx.bind_keys(["enter", secondary].map(|key| {
-        KeyBinding::new(
-            key,
-            Unbind(Enter::name_for_type().into()),
-            Some("QuestionCard > Input"),
-        )
-    }));
+    crate::dialog::unbind_field_enter("QuestionCard > Input", cx);
     cx.bind_keys([
         KeyBinding::new("tab", FocusNext, Some(CONTEXT)),
         KeyBinding::new("shift-tab", FocusPrevious, Some(CONTEXT)),
@@ -612,10 +599,7 @@ impl Render for QuestionCard {
                 if event.is_held {
                     cx.stop_propagation();
                 } else if card.typing(window, cx) {
-                    let enter = Enter {
-                        secondary: event.keystroke.modifiers.secondary(cx),
-                        shift: event.keystroke.modifiers.shift,
-                    };
+                    let enter = crate::dialog::field_enter(&event.keystroke, cx);
                     card.on_field_enter(&enter, window, cx);
                     cx.stop_propagation();
                 }
@@ -627,7 +611,6 @@ impl Render for QuestionCard {
             }))
             .capture_action(cx.listener(Self::on_field_up))
             .capture_action(cx.listener(Self::on_field_down))
-            .capture_action(cx.listener(Self::on_field_enter))
             .capture_action(cx.listener(Self::on_field_escape))
             .capture_any_mouse_down(cx.listener(|card, _, _, cx| {
                 if card.armed.take().is_some() {
