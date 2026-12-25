@@ -168,3 +168,30 @@ fn tab_goes_from_the_approval_card_to_an_answer_which_wears_the_ring(cx: &mut Te
         "the card wears no ring of its own: the answer does"
     );
 }
+
+/// Clicks the shown request's Allow button with `count` in `window`.
+fn click_allow(request: &str, count: usize, window: &mut VisualTestContext) {
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let position = ensemblr_ui::probe::bounds(&format!("approval-allow-{request}")).expect("Allow is drawn").center();
+    window.simulate_event(gpui::MouseDownEvent { position, modifiers: gpui::Modifiers::none(), button: gpui::MouseButton::Left, click_count: count, first_mouse: false });
+    window.simulate_event(gpui::MouseUpEvent { position, modifiers: gpui::Modifiers::none(), button: gpui::MouseButton::Left, click_count: count });
+    window.run_until_parked();
+}
+
+#[gpui::test]
+fn a_double_click_never_answers_the_replacement_request(cx: &mut TestAppContext) {
+    let (card, window) = card(fixtures::approvals(), cx);
+    click_allow("perm-5", 1, window);
+    let timeline = card.read_with(window, |card, _| card.timeline.clone());
+    timeline.update(window, |timeline, cx| {
+        let mut detail = timeline.detail().expect("detail").clone();
+        detail.approvals.remove(0);
+        timeline.set_detail(detail, cx);
+    });
+    window.run_until_parked();
+    let next = window.update(|_, cx| shown(card.read(cx), cx).expect("next").0);
+    click_allow(&next, 2, window);
+    assert_eq!(card.read_with(window, |card, _| card.sent().len()), 1);
+    click_allow(&next, 1, window);
+    assert_eq!(card.read_with(window, |card, _| card.sent().len()), 2);
+}

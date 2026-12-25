@@ -270,7 +270,9 @@ fn answer(column: &Column, id: &Id, request: &SharedString, choice: &Choice) -> 
     let button = match column.actions.answer.clone() {
         Some(answer) => {
             let (id, picked) = (id.clone(), choice.id.clone());
-            button.on_click(move |_, window, cx| answer(&id, &picked, window, cx))
+            button.on_click(move |event, window, cx| {
+                if event.click_count() <= 1 { answer(&id, &picked, window, cx); }
+            })
         }
         None => button,
     };

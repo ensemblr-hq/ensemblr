@@ -72,8 +72,7 @@ impl ApprovalCard {
         let mut card = Self {
             app,
             timeline,
-            // A tab stop: Tab reaches the card itself, then its answers.
-            focus: cx.focus_handle().tab_stop(true),
+            focus: cx.focus_handle(),
             waiting: Vec::new(),
             answering: None,
             failed: false,
@@ -192,7 +191,7 @@ impl ApprovalCard {
             .key_context("ApprovalCard")
             // Holds the keyboard as it appears, but Tab goes on to the answers,
             // which wear the ring themselves: one ring, on the one answer.
-            .track_focus(&self.focus.clone().tab_stop(false))
+            .track_focus(&self.focus)
             .role(gpui::Role::Dialog)
             .aria_label(SharedString::from(title.clone()))
             .w_full()
@@ -290,14 +289,15 @@ impl ApprovalCard {
         let button = if answer == ApprovalAnswer::Allow {
             button
                 .primary()
-                .loading(answering && self.answering.is_some())
+                .loading(answering)
         } else {
             button.outline()
         };
         let request = request.request.clone();
         button
             .disabled(answering)
-            .on_click(cx.listener(move |card, _, _, cx| {
+            .on_click(cx.listener(move |card, event: &gpui::ClickEvent, _, cx| {
+                if event.click_count() > 1 { return; }
                 card.answer(request.clone(), answer, cx);
             }))
     }
