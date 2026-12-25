@@ -228,4 +228,84 @@ mod tests {
         git(repo, &["update-ref", "refs/heads/main", &tip]);
         assert!(carried(repo, ("origin", Some(&base)), None, "HEAD").is_none());
     }
+    /// A blocked history read leaves the only runtime worker free and reaches the brief.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_brief_reads_history_without_holding_the_runtime_worker() {
+        use super::HISTORY_PAUSE;
+        use crate::control::ops::workspace::tests::fixture::Fixture;
+        use ensemblr_core::modes::SessionModes;
+        use ensemblr_core::{BranchName, ForkHead, Source};
+        let fixture = Fixture::new().await;
+        let origin = fixture.root(SessionModes::OFF);
+        let ensemblr_control::OriginKind::Session { session, .. } = origin.kind else {
+            panic!("session");
+        };
+        let mut command = crate::spawn::script(
+            &fixture.shared.config,
+            "git -c user.name=Test -c user.email=test@example.com commit --quiet --allow-empty -m carried",
+        );
+        assert!(
+            command
+                .current_dir(&fixture.worktree)
+                .status()
+                .await
+                .unwrap()
+                .success()
+        );
+        let repo = crate::git::read::open(&fixture.worktree).unwrap();
+        let commit = crate::git::read::resolve(&repo, "HEAD")
+            .unwrap()
+            .to_string()
+            .parse()
+            .unwrap();
+        fixture
+            .shared
+            .state
+            .records_mut()
+            .workspaces
+            .get_mut(&fixture.workspace)
+            .unwrap()
+            .workspace
+            .source = Source::PullRequest {
+            number: 4,
+            title: "Parent".to_owned(),
+            url: "https://github.com/parent/demo/pull/4".to_owned(),
+            head: BranchName::new("main").unwrap(),
+            from: Some(ForkHead {
+                repository: Some("parent/demo".to_owned()),
+                commit,
+            }),
+        };
+        let (entered, waiting) = tokio::sync::oneshot::channel();
+        let (release, held) = std::sync::mpsc::channel();
+        HISTORY_PAUSE
+            .lock()
+            .unwrap()
+            .insert(fixture.worktree.clone(), (entered, held));
+        let shared = fixture.shared.clone();
+        let brief =
+            tokio::spawn(
+                async move { crate::sessions::modes::preamble(&shared, session, None).await },
+            );
+        tokio::time::timeout(std::time::Duration::from_secs(2), waiting)
+            .await
+            .unwrap()
+            .unwrap();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            tokio::spawn(async { tokio::task::yield_now().await }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        release.send(()).unwrap();
+        assert!(
+            brief
+                .await
+                .unwrap()
+                .text
+                .unwrap()
+                .contains("never rebase or squash")
+        );
+    }
 }
