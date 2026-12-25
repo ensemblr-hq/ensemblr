@@ -139,8 +139,9 @@ impl SignOutDialog {
 }
 
 impl Dialog for SignOutDialog {
+    /// Returns the title, reflecting the last refusal using `cx`.
     fn title(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
-        let refused = self.model.read(cx).refusal().is_some();
+        let refused = self.model.read(cx).was_refused();
         Some(if refused { &self.failed } else { &self.asked }.clone())
     }
 
@@ -159,6 +160,7 @@ impl Dialog for SignOutDialog {
         Some(label.into())
     }
 
+    /// Returns whether the loaded preview permits submission in `cx`.
     fn ready(&self, cx: &Context<'_, Self>) -> bool {
         self.model.read(cx).leaving().is_some()
     }
@@ -167,13 +169,13 @@ impl Dialog for SignOutDialog {
         ButtonVariant::Danger
     }
 
+    /// Submits the confirmed work through `cx`; returns its completion or refusal.
     fn submit(
         &mut self,
         _window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<bool, SharedString>> {
-        let signed_out = self.model.update(cx, SignOutModel::confirm);
-        cx.spawn(async move |_, _| Ok(signed_out.await))
+        self.model.update(cx, SignOutModel::confirm)
     }
 }
 
@@ -183,6 +185,7 @@ fn model_accounts(model: &Entity<SignOutModel>, cx: &App) -> Accounts {
 }
 
 impl Render for SignOutDialog {
+    /// Draws the current view in the supplied window and `cx`.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
         let leaving = model
@@ -191,21 +194,12 @@ impl Render for SignOutDialog {
         let last = model
             .last_line()
             .map(|line| alert(IconName::TriangleAlert, cx.theme().danger, line, cx));
-        let refusal = model.refusal().map(|refusal| {
-            alert(
-                IconName::CircleAlert,
-                cx.theme().danger,
-                refusal.to_owned(),
-                cx,
-            )
-        });
         v_flex()
             .gap_3()
             .text_body()
             .child(div().text_color(cx.theme().foreground).child(leaving))
             .children(last)
             .children(self.move_choice(cx))
-            .children(refusal)
     }
 }
 
@@ -220,10 +214,11 @@ struct MoveDialog {
 }
 
 impl Render for MoveDialog {
+    /// Draws the current view in the supplied window and `cx`.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let accounts = self.app.read(cx).accounts().clone();
         let model = self.model.read(cx);
-        let (target, busy) = (model.target(), model.is_running());
+        let (target, busy) = (model.target(), dialog::working(cx.entity_id()));
         let targets = model.targets(cx);
         let said = move_line(model.kind(), accounts.host(model.from()));
         let choose = self.model.clone();
@@ -249,14 +244,6 @@ impl Render for MoveDialog {
                     }
                 },
             ));
-        let refusal = model.refusal().map(|refusal| {
-            alert(
-                IconName::CircleAlert,
-                cx.theme().danger,
-                refusal.to_owned(),
-                cx,
-            )
-        });
         v_flex()
             .gap_3()
             .text_body()
@@ -264,19 +251,20 @@ impl Render for MoveDialog {
             .children(
                 (!said.is_empty()).then(|| div().text_color(cx.theme().foreground).child(said)),
             )
-            .children(refusal)
     }
 }
 
 impl Dialog for MoveDialog {
+    /// Returns the title, reflecting the last refusal using `cx`.
     fn title(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
-        let refused = self.model.read(cx).refusal().is_some();
+        let refused = self.model.read(cx).was_refused();
         Some(if refused { &self.failed } else { &self.asked }.clone())
     }
 
+    /// Returns the action label from the current view and work state in `cx`.
     fn button(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
         let model = self.model.read(cx);
-        let label = match (model.is_running(), model.refusal().is_some()) {
+        let label = match (dialog::working(cx.entity_id()), model.was_refused()) {
             (true, _) => tr("composer-placement-moving"),
             (false, true) => tr("composer-placement-move-retry"),
             (false, false) => tr("composer-placement-move"),
@@ -287,19 +275,19 @@ impl Dialog for MoveDialog {
     /// Refused, Move gives up the accent to the reason above it; it stays
     /// pressable, for once the user has dealt with that.
     fn variant(&self, cx: &Context<'_, Self>) -> ButtonVariant {
-        if self.model.read(cx).refusal().is_some() {
+        if self.model.read(cx).was_refused() {
             ButtonVariant::Secondary
         } else {
             ButtonVariant::Primary
         }
     }
 
+    /// Submits the confirmed work through `cx`; returns its completion or refusal.
     fn submit(
         &mut self,
         _window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<bool, SharedString>> {
-        let moved = self.model.update(cx, MoveModel::confirm);
-        cx.spawn(async move |_, _| Ok(moved.await))
+        self.model.update(cx, MoveModel::confirm)
     }
 }

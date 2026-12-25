@@ -7,7 +7,7 @@
 use concierge_client::{AccountEntry, AccountThing};
 use concierge_core::{AccountChoice, AccountId};
 use ensemblr_lang::Msg;
-use gpui::{Context, Entity, Subscription, Task};
+use gpui::{Context, Entity, SharedString, Subscription, Task};
 use tokio::sync::oneshot;
 
 use crate::model::account::Action;
@@ -61,7 +61,7 @@ pub(crate) struct SignOutModel {
     /// How many have moved, while the moves run.
     moved: Option<usize>,
     /// What the daemon refused, in its words.
-    refusal: Option<String>,
+    refused: bool,
     /// Whether the Skills couldn't be read, so what leaves can't be counted:
     /// signing out then could delete Skills nobody was offered to move.
     unreadable: bool,
@@ -126,7 +126,7 @@ impl SignOutModel {
             move_first: false,
             target,
             moved: None,
-            refusal: None,
+            refused: false,
             unreadable: false,
             reading: None,
             running: false,
@@ -216,8 +216,9 @@ impl SignOutModel {
         Some((self.moved?, self.things.as_ref()?.len()))
     }
 
-    pub(crate) fn refusal(&self) -> Option<&str> {
-        self.refusal.as_deref()
+    /// Whether the last submission was refused, for the retry title.
+    pub(crate) const fn was_refused(&self) -> bool {
+        self.refused
     }
 
     /// Whether the moves or the sign-out are on their way.
@@ -228,7 +229,6 @@ impl SignOutModel {
     pub(crate) fn set_move_first(&mut self, move_first: bool, cx: &mut Context<'_, Self>) {
         if !self.running {
             self.move_first = move_first;
-            self.refusal = None;
             cx.notify();
         }
     }
@@ -236,14 +236,13 @@ impl SignOutModel {
     pub(crate) fn set_target(&mut self, target: AccountChoice, cx: &mut Context<'_, Self>) {
         if !self.running {
             self.target = target;
-            self.refusal = None;
             cx.notify();
         }
     }
 
     /// Waits for the Accounts pane to answer the sign-out, and says on the
     /// returned channel whether it went.
-    fn await_sign_out(&mut self, cx: &mut Context<'_, Self>) -> oneshot::Receiver<bool> {
+    fn await_sign_out(&mut self, cx: &mut Context<'_, Self>) -> oneshot::Receiver<Result<bool, SharedString>> {
         let action = Action::SignOutThisMachine(self.account);
         let (done, answered) = oneshot::channel();
         let mut done = Some(done);
@@ -259,19 +258,19 @@ impl SignOutModel {
             this.answer = None;
             this.running = false;
             if let Some(done) = done.take() {
-                let _gone = done.send(refusal.is_none());
+                let _gone = done.send(refusal.clone().map_or(Ok(true), |why| Err(why.into())));
             }
-            this.refusal = refusal;
+            this.refused = refusal.is_some();
             cx.notify();
         }));
         answered
     }
 
     /// Moves what is to be moved, then signs this Machine out. Answers
-    /// whether it went through; a refusal is kept in [`Self::refusal`].
-    pub(crate) fn confirm(&mut self, cx: &mut Context<'_, Self>) -> Task<bool> {
+    /// whether it went through, or the daemon refusal. `cx` updates retry state.
+    pub(crate) fn confirm(&mut self, cx: &mut Context<'_, Self>) -> Task<Result<bool, SharedString>> {
         if self.running || self.things.is_none() {
-            return Task::ready(false);
+            return Task::ready(Err(BUSY.to_string().into()));
         }
         let moves: Vec<AccountThing> = if self.move_first {
             self.things.iter().flatten().map(thing_of).collect()
@@ -279,7 +278,7 @@ impl SignOutModel {
             Vec::new()
         };
         let (target, account) = (self.target, self.account);
-        self.refusal = None;
+        self.refused = false;
         self.moved = (!moves.is_empty()).then_some(0);
         self.running = true;
         cx.notify();
@@ -292,22 +291,17 @@ impl SignOutModel {
                         .update(cx, |app, cx| app.move_to_account(thing, target, cx))
                 });
                 let refusal = moving.await;
-                let stop = this
-                    .update(cx, |this, cx| {
-                        if let Some(refusal) = refusal {
-                            this.refusal = Some(refusal);
-                            this.moved = None;
-                            this.running = false;
-                            cx.notify();
-                            return true;
-                        }
+                this.update(cx, |this, cx| {
+                    this.refused = refusal.is_some();
+                    if refusal.is_some() {
+                        this.moved = None;
+                        this.running = false;
+                    } else {
                         this.moved = this.moved.map(|moved| moved + 1);
-                        cx.notify();
-                        false
-                    });
-                if stop {
-                    return false;
-                }
+                    }
+                    cx.notify();
+                });
+                if let Some(why) = refusal { return Err(why.into()); }
             }
             let sent = this.update(cx, |this, cx| {
                 let sent = this
@@ -317,16 +311,15 @@ impl SignOutModel {
                 if sent {
                     Some(this.await_sign_out(cx))
                 } else {
-                    // What moved stays moved; signing out can be asked again.
                     this.running = false;
-                    this.refusal = Some(BUSY.to_string());
+                    this.refused = true;
                     cx.notify();
                     None
                 }
             });
             match sent {
-                Some(answered) => answered.await.unwrap_or(false),
-                None => false,
+                Some(answered) => answered.await.unwrap_or_else(|_| Err(crate::state::app::NOT_CONNECTED.to_string().into())),
+                None => Err(BUSY.to_string().into()),
             }
         })
     }
@@ -339,9 +332,9 @@ pub(crate) struct MoveModel {
     kind: MovedKind,
     from: AccountChoice,
     target: AccountChoice,
-    refusal: Option<String>,
-    /// Whether a move is under way.
-    running: bool,
+    refused: bool,
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    fixture_refusal: Option<SharedString>,
 }
 
 impl MoveModel {
@@ -367,8 +360,9 @@ impl MoveModel {
             kind,
             from,
             target,
-            refusal: None,
-            running: false,
+            refused: false,
+            #[cfg(any(test, feature = "ui-snapshots"))]
+            fixture_refusal: None,
         }
     }
 
@@ -389,51 +383,47 @@ impl MoveModel {
         self.app.read(cx).accounts().others(self.from)
     }
 
-    pub(crate) fn refusal(&self) -> Option<&str> {
-        self.refusal.as_deref()
+    /// Whether the last submission was refused, for the retry title.
+    pub(crate) const fn was_refused(&self) -> bool {
+        self.refused
     }
 
-    pub(crate) const fn is_running(&self) -> bool {
-        self.running
-    }
-
+    /// Chooses `target` for the next move using `cx`; retry state lasts until submission.
     pub(crate) fn set_target(&mut self, target: AccountChoice, cx: &mut Context<'_, Self>) {
-        if !self.running {
-            self.target = target;
-            self.refusal = None;
-            cx.notify();
-        }
+        self.target = target;
+        cx.notify();
     }
 
     /// Moves the thing. Answers whether it moved; a refusal is kept in
-    /// [`Self::refusal`].
-    pub(crate) fn confirm(&mut self, cx: &mut Context<'_, Self>) -> Task<bool> {
-        if self.running {
-            return Task::ready(false);
+    /// the returned task. `cx` updates retry state.
+    pub(crate) fn confirm(&mut self, cx: &mut Context<'_, Self>) -> Task<Result<bool, SharedString>> {
+        #[cfg(any(test, feature = "ui-snapshots"))]
+        if let Some(why) = self.fixture_refusal.take() {
+            self.refused = true;
+            cx.notify();
+            return Task::ready(Err(why));
         }
         let (thing, target) = (self.thing.clone(), self.target);
         let moving = self
             .app
             .update(cx, |app, cx| app.move_to_account(thing, target, cx));
-        self.refusal = None;
-        self.running = true;
+        self.refused = false;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let refusal = moving.await;
-            let moved = refusal.is_none();
+            let outcome = refusal.clone().map_or(Ok(true), |why| Err(why.into()));
             let _gone = this.update(cx, |this, cx| {
-                this.running = false;
-                this.refusal = refusal;
+                this.refused = refusal.is_some();
                 cx.notify();
             });
-            moved
+            outcome
         })
     }
 
-    /// Shows `refusal` as the daemon's answer, as the snapshots do.
+    /// Makes the next submission return `refusal`, so snapshots exercise the shell.
     #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) fn refused(&mut self, refusal: &str, cx: &mut Context<'_, Self>) {
-        self.refusal = Some(refusal.to_owned());
+    pub(crate) fn refuse_next(&mut self, refusal: &str, cx: &mut Context<'_, Self>) {
+        self.fixture_refusal = Some(refusal.into());
         cx.notify();
     }
 }

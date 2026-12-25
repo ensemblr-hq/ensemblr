@@ -98,11 +98,11 @@ fn connected(
 }
 
 /// Whether `confirmed` answered that it went through.
-fn finished(confirmed: Task<bool>, cx: &mut TestAppContext) -> Rc<Cell<bool>> {
+fn finished(confirmed: Task<Result<bool, gpui::SharedString>>, cx: &mut TestAppContext) -> Rc<Cell<bool>> {
     let seen = Rc::new(Cell::new(false));
     let sink = Rc::clone(&seen);
     cx.update(|cx| {
-        cx.spawn(async move |_| sink.set(confirmed.await)).detach();
+        cx.spawn(async move |_| sink.set(confirmed.await.unwrap_or(false))).detach();
     });
     seen
 }
@@ -153,16 +153,15 @@ fn a_refused_move_stops_there_and_signs_nothing_out(cx: &mut TestAppContext) {
         model.read_with(cx, |model, _| model.leaving().is_some())
     });
 
-    model.update(cx, SignOutModel::confirm).detach();
-    wait_until(cx, |cx| {
-        model.read_with(cx, |model, _| model.refusal().is_some())
-    });
+    let confirmed = model.update(cx, SignOutModel::confirm);
+    let outcome = Rc::new(std::cell::RefCell::new(None));
+    let received = Rc::clone(&outcome);
+    cx.update(|cx| cx.spawn(async move |_| { received.replace(Some(confirmed.await)); }).detach());
+    wait_until(cx, |_| outcome.borrow().is_some());
+    assert_eq!(*outcome.borrow(), Some(Err("Computer use is running in this Task.".into())));
 
     model.read_with(cx, |model, _| {
-        assert_eq!(
-            model.refusal(),
-            Some("Computer use is running in this Task.")
-        );
+        assert!(model.was_refused());
         assert!(!model.is_running());
     });
     assert_eq!(fake.requests("sign_out_account").len(), 0);
@@ -217,7 +216,7 @@ fn a_move_shows_the_daemons_refusal_and_finishes_once_it_moved(cx: &mut TestAppC
         model.confirm(cx).detach();
     });
     wait_until(cx, |cx| {
-        refused.read_with(cx, |model, _| model.refusal().is_some())
+        refused.read_with(cx, |model, _| model.was_refused())
     });
     assert_eq!(
         fake.requests("move_to_account")[0]["account"],
@@ -318,11 +317,11 @@ fn the_dialog_stays_open_and_shows_the_daemons_refusal_of_the_sign_out(cx: &mut 
     let confirmed = model.update(cx, SignOutModel::confirm);
     let done = finished(confirmed, cx);
     wait_until(cx, |cx| {
-        model.read_with(cx, |model, _| model.refusal().is_some())
+        model.read_with(cx, |model, _| model.was_refused())
     });
 
     model.read_with(cx, |model, _| {
-        assert_eq!(model.refusal(), Some("3 changes aren't sent yet."));
+        assert!(model.was_refused());
         assert!(!model.is_running(), "it can be asked again");
     });
     assert!(!done.get(), "a refused sign-out doesn't close the dialog");

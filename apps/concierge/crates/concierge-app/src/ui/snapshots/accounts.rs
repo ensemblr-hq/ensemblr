@@ -171,12 +171,13 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 .unwrap();
             cx.update(|cx| {
                 model.update(cx, |model, cx| {
-                    model.refused(
+                    model.refuse_next(
                         "Computer use is running in this Task. Stop it, then move the Task.",
                         cx,
                     );
                 });
             });
+            cx.update_window(window.into(), |_, window, cx| ensemblr_ui::dialog::submit(window, cx)).unwrap();
         }
         // A window this narrow folds the sidebar away; the scene opens it,
         // as its toggle does, to show it grouped by Account.
