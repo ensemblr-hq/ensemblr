@@ -10,6 +10,7 @@
 )]
 
 use crate::support;
+use crate::support::PATIENCE;
 use crate::support::review;
 use std::time::{Duration, Instant};
 
@@ -53,7 +54,7 @@ async fn session(daemon: &InProcess, workspace: WorkspaceId) -> SessionId {
 
 /// The first prompt `session` was sent, once it is in its timeline.
 async fn prompt(daemon: &InProcess, session: SessionId) -> String {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + PATIENCE;
     loop {
         let read = Request::ReadTimeline {
             session,

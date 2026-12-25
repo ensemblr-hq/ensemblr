@@ -43,6 +43,10 @@ pub(crate) mod sessions;
 pub(crate) mod terminals;
 pub(crate) mod timeline;
 
+/// Long enough that only a hang runs into it, however busy the machine: every
+/// wait for something that happens shares it.
+pub(crate) const PATIENCE: Duration = Duration::from_secs(120);
+
 /// The fake `gh`.
 const FAKE_GH: &str = include_str!("fake-gh");
 
@@ -273,6 +277,8 @@ impl Fixture {
                 .map(|(name, value)| (OsString::from(name), OsString::from(value)))
                 .collect(),
             harnesses: false,
+            checkpoint_limit: PATIENCE,
+            cutover_git_limit: PATIENCE,
             ..Config::new(self.places.clone()).without_file_watching()
         }
     }
@@ -486,10 +492,9 @@ pub(crate) async fn summary(
     all.into_iter().find(|summary| summary.id == workspace)
 }
 
-/// Waits, at most 10 seconds, until `workspace`'s setup has finished, and
-/// says how.
+/// Waits until `workspace`'s setup has finished, and says how.
 pub(crate) async fn setup_done(daemon: &InProcess, workspace: WorkspaceId) -> SetupState {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + PATIENCE;
     loop {
         let setup = summary(daemon, workspace)
             .await

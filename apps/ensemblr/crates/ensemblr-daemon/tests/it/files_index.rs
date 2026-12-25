@@ -8,6 +8,7 @@
     reason = "the helpers fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -19,9 +20,6 @@ use ensemblr_client::{
 use ensemblr_core::WorkspaceId;
 use ensemblr_daemon::{Config, Daemon};
 use tokio::time::{Instant, sleep, timeout};
-
-/// Long enough for a slow machine, short enough that a hang fails the test.
-const PATIENCE: Duration = Duration::from_secs(30);
 
 /// A daemon, a client and a live Workspace, with its worktree.
 struct World {

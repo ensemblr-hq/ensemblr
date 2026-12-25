@@ -5,10 +5,10 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
 
 use ensemblr_core::paths::Places;
 use ensemblr_core::product::{Channel, PackageManager, Product, UpdatePolicy};
@@ -21,9 +21,6 @@ use ensemblr_protocol::{ClientFrame, Failure, Outcome, Request, RequestId, Respo
 use tempfile::TempDir;
 use tokio::net::UnixStream;
 use tokio::time::timeout;
-
-/// Long enough for a slow machine, short enough that a hang fails the test.
-const PATIENCE: Duration = Duration::from_secs(10);
 
 /// The config of a daemon on `places`, which looks for no Harness.
 fn config(places: Places) -> Config {

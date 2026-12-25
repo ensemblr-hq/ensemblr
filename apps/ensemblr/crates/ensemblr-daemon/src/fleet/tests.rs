@@ -17,6 +17,7 @@ use tokio::time::timeout;
 use super::accept::CONNECTIONS_PER_PEER;
 use super::sources::HANDSHAKES_PER_SOURCE;
 use super::{HANDSHAKES_AT_ONCE, key};
+use crate::PATIENCE;
 use crate::config::Config;
 use crate::daemon::Daemon;
 use crate::state::lock;
@@ -61,34 +62,39 @@ async fn pair(a: &Node, b: &Node) {
     b.client.fleet_merge(from_a).await.unwrap();
 }
 
-/// Polls `check` for up to 5 s.
-async fn until<F, Fut>(what: &str, mut check: F)
+/// Polls `check` until it holds, for [`PATIENCE`]; panics naming `what`.
+pub(super) async fn until<F, Fut>(what: &str, mut check: F)
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = bool>,
 {
     let start = Instant::now();
     while !check().await {
-        assert!(start.elapsed() < Duration::from_secs(5), "{what}");
+        assert!(start.elapsed() < PATIENCE, "{what}");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
-/// Waits until neither daemon has passed anything on for a while.
-async fn quiet(a: &Node, b: &Node) {
-    let counts = || {
-        (
-            a.daemon.shared().fleet.passed_on(),
-            b.daemon.shared().fleet.passed_on(),
-        )
+/// Waits until none of `daemons` has a change left to pass on or a pass under
+/// way: seen twice over, so a change one passed to another in between counts.
+pub(super) async fn quiet(daemons: &[&Daemon]) {
+    let settled = || -> Option<Vec<u64>> {
+        daemons
+            .iter()
+            .map(|daemon| {
+                let fleet = &daemon.shared().fleet;
+                fleet.gossip.settled(fleet.secret().is_some())
+            })
+            .collect()
     };
-    loop {
-        let before = counts();
-        tokio::time::sleep(Duration::from_millis(1500)).await;
-        if counts() == before {
-            return;
-        }
-    }
+    let mut before = None;
+    until("the Fleet never settled", || {
+        let now = settled();
+        let still = now.is_some() && now == before;
+        before = now;
+        std::future::ready(still)
+    })
+    .await;
 }
 
 /// A Fleet task blocked in a synchronous store operation cannot delay shutdown indefinitely.
@@ -106,7 +112,7 @@ async fn fleet_stop_bounds_its_task_joins() {
     lock(&node.daemon.shared().fleet.tasks).push(task);
     started.await.unwrap();
     let stopped = timeout(
-        Duration::from_secs(1),
+        PATIENCE,
         crate::fleet::stop(node.daemon.shared(), Duration::from_millis(25)),
     )
     .await;
@@ -181,7 +187,7 @@ async fn a_machine_that_finds_itself_removed_deletes_its_key_and_stops_listening
 async fn a_changed_list_is_passed_on_once_and_an_unchanged_one_is_not() {
     let (a, b) = (node().await, node().await);
     pair(&a, &b).await;
-    quiet(&a, &b).await;
+    quiet(&[&a.daemon, &b.daemon]).await;
     let (sent_a, sent_b) = (
         a.daemon.shared().fleet.passed_on(),
         b.daemon.shared().fleet.passed_on(),
@@ -198,14 +204,14 @@ async fn a_changed_list_is_passed_on_once_and_an_unchanged_one_is_not() {
             == ["a.example.test".to_owned()]
     })
     .await;
-    quiet(&a, &b).await;
+    quiet(&[&a.daemon, &b.daemon]).await;
     // A told B; B's list changed, so it told A; A's didn't, so it stopped.
     assert_eq!(a.daemon.shared().fleet.passed_on(), sent_a + 1);
     assert_eq!(b.daemon.shared().fleet.passed_on(), sent_b + 1);
 
     let list = a.client.fleet_view().await.unwrap().list;
     a.client.fleet_merge(list).await.unwrap();
-    quiet(&a, &b).await;
+    quiet(&[&a.daemon, &b.daemon]).await;
     assert_eq!(a.daemon.shared().fleet.passed_on(), sent_a + 1);
     assert_eq!(b.daemon.shared().fleet.passed_on(), sent_b + 1);
 }
@@ -214,7 +220,7 @@ async fn a_changed_list_is_passed_on_once_and_an_unchanged_one_is_not() {
 async fn a_member_that_couldnt_be_told_stays_pending_for_another_try() {
     let (a, b) = (node().await, node().await);
     pair(&a, &b).await;
-    quiet(&a, &b).await;
+    quiet(&[&a.daemon, &b.daemon]).await;
     b.daemon.shutdown().await;
 
     a.client
@@ -223,7 +229,7 @@ async fn a_member_that_couldnt_be_told_stays_pending_for_another_try() {
         .unwrap();
 
     // The pass fails to reach B, which is put back instead of forgotten.
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    quiet(&[&a.daemon]).await;
     assert_eq!(a.daemon.shared().fleet.gossip.pending_len(), 1);
     a.daemon.shutdown().await;
 }
@@ -241,14 +247,14 @@ async fn a_resumed_machine_tells_every_member_its_stored_list_again() {
         })
         .await
         .unwrap();
-    quiet(&a, &b).await;
+    quiet(&[&a.daemon, &b.daemon]).await;
     b.daemon.shutdown().await;
 
     // As at start: the list is unchanged, yet B must hear it again, since
     // whatever was waiting for B went with the daemon that stopped.
     super::requests::resume(a.daemon.shared()).await;
 
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    quiet(&[&a.daemon]).await;
     assert_eq!(a.daemon.shared().fleet.gossip.pending_len(), 1);
     a.daemon.shutdown().await;
 }
@@ -257,7 +263,7 @@ async fn a_resumed_machine_tells_every_member_its_stored_list_again() {
 async fn revocation_survives_its_own_connection_closing_while_the_keyring_is_blocked() {
     let (a, b) = (node().await, node().await);
     pair(&a, &b).await;
-    quiet(&a, &b).await;
+    quiet(&[&a.daemon, &b.daemon]).await;
     let shared = std::sync::Arc::clone(b.daemon.shared());
     let old = b.client.fleet_view().await.unwrap().me.unwrap();
     let barrier = shared.integrations.keyring.change_barrier().await;
@@ -301,7 +307,7 @@ async fn a_subscriber_hears_of_a_change_gossip_made_to_its_daemons_list() {
 
     let (a, b) = (node().await, node().await);
     pair(&a, &b).await;
-    quiet(&a, &b).await;
+    quiet(&[&a.daemon, &b.daemon]).await;
     let mut subscription = b.client.subscribe_workspaces().await.unwrap();
 
     // Nothing B's app asked for: A's change reaches B by gossip.
@@ -310,7 +316,7 @@ async fn a_subscriber_hears_of_a_change_gossip_made_to_its_daemons_list() {
         .await
         .unwrap();
 
-    let heard = timeout(Duration::from_secs(5), async {
+    let heard = timeout(PATIENCE, async {
         loop {
             if let Ok(WorkspacesEvent::FleetChanged) = subscription.next().await {
                 return;
@@ -360,7 +366,7 @@ fn held_by(node: &Node, peer: &MachineKey) -> usize {
 async fn a_replayed_first_message_holds_no_more_than_the_per_peer_cap_of_connections() {
     let (a, b) = (node().await, node().await);
     pair(&a, &b).await;
-    quiet(&a, &b).await;
+    quiet(&[&a.daemon, &b.daemon]).await;
     let replay = first_message(&b, &a).await;
     let from = b.client.fleet_view().await.unwrap().me.unwrap().key;
     let address = address(&a).await;

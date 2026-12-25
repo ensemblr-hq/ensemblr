@@ -7,6 +7,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -25,9 +26,6 @@ use ensemblr_protocol::Failure;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::time::timeout;
-
-/// Long enough for a slow machine, short enough that a hang fails the test.
-const PATIENCE: Duration = Duration::from_secs(10);
 
 /// How long to listen for an update that must not come: past the
 /// watcher's and the service's debounces.
