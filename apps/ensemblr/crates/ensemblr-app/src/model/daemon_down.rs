@@ -71,7 +71,7 @@ impl DaemonDown {
             }
             ClientError::Spawn { .. }
             | ClientError::AppImageCache { .. }
-            | ClientError::Launchd { .. } => Self::Stopped { log: None },
+            | ClientError::Service { .. } => Self::Stopped { log: None },
             _ => Self::NotAnswering,
         }
     }
