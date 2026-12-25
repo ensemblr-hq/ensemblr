@@ -19,6 +19,13 @@ Each entry gets these fields:
 
 Newest first.
 
+- **Date:** 2026-12-25
+- **Phase:** none; Concierge's `AppState`, part of the codebase revamp (P8).
+- **Decision:** Concierge asks "Save the changes to this Skill?" before Back, closing the window, Quit or a restart would drop text typed in Settings' Skill editor. Leaving either editor while its save is still on its way now waits for that save without asking. While a question is up, a second destination is ignored; before, it replaced the first. Ensemblr gets nothing: the change is to Concierge's own state.
+- **Why:** The Skill text was lost without a word. A save already sent needs no second answer, and one question holding one destination is what keeps it from being answered for something else.
+- **How to undo:** `apps/concierge/crates/concierge-app/src/state/app/leaving.rs` and the registration in `src/ui/settings/skills.rs`; a few hours.
+- **ADR:** none.
+
 ### 2026-12-25 · Concierge history measurement (P5)
 
 - **Phase:** Codebase revamp, P5 (Concierge Task history).

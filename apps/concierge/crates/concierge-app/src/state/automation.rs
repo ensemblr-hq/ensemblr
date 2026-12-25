@@ -252,6 +252,7 @@ impl AutomationModel {
             if known != self.baseline {
                 self.draft = self.draft.rebased(&self.baseline, &known);
                 self.baseline = known;
+                self.report_draft(cx);
                 cx.notify();
             }
         }
