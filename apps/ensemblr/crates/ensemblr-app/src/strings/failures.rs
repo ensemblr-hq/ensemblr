@@ -38,7 +38,7 @@ pub(crate) fn of(error: &ClientError) -> String {
         ClientError::LocalPlaces(_)
         | ClientError::LocalKeyring(_)
         | ClientError::Spawn { .. }
-        | ClientError::Launchd { .. }
+        | ClientError::Service { .. }
         | ClientError::DaemonFailed { .. }
         | ClientError::DaemonRefused { .. }
         | ClientError::NotReady { .. } => tr("failures-daemon-start").to_owned(),
