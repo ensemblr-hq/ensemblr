@@ -28,7 +28,9 @@ use super::{group, note};
 
 mod picker;
 mod segmented;
-pub use picker::{Pick, PickGroup, PickRow, grouped_picker, pick_button, picker, wide_pick_button};
+pub use picker::{
+    Pick, PickGroup, PickRow, grouped_picker, labelled_pick_button, pick_button, picker,
+};
 pub use segmented::{INSET as SEGMENT_INSET, fills as segment_fills, segmented};
 
 /// One choice: its name, the line under it, and whether it can be chosen.
@@ -460,7 +462,7 @@ pub fn choice(
     checked: bool,
     disabled: bool,
 ) -> PopupMenuItem {
-    choice_with_icon(width, None, title, detail, checked, disabled)
+    choice_with_lead(width, None, title, detail, checked, disabled)
 }
 
 /// A menu item whose detail is a word or two, set on the title's line at
@@ -512,20 +514,6 @@ pub fn brief_choice(
             )
     })
     .disabled(disabled)
-}
-
-/// A [`choice`] whose title follows `icon`, such as a Harness's mark. The
-/// detail lines up under the title.
-pub fn choice_with_icon(
-    width: f32,
-    icon: Option<Icon>,
-    title: impl Into<SharedString>,
-    detail: impl Into<SharedString>,
-    checked: bool,
-    disabled: bool,
-) -> PopupMenuItem {
-    let lead = icon.map(Lead::icon);
-    choice_with_lead(width, lead, title, detail, checked, disabled)
 }
 
 /// Draws a [`Lead`].

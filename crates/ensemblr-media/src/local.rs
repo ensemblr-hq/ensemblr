@@ -3,13 +3,18 @@
 
 use std::path::{Path, PathBuf};
 
-/// What a chat reaches, as it was recorded: nothing here is canonical yet.
+/// What a chat reaches: directories and files as they were recorded, not yet
+/// canonical, and the one directory already resolved.
 #[derive(Debug, Clone, Default)]
 pub struct Places {
     /// Directories anything inside of which shows.
     pub directories: Vec<PathBuf>,
     /// Files that each show wherever they are.
     pub files: Vec<PathBuf>,
+    /// A directory already resolved, anything inside of which shows. It is
+    /// compared as it stands and never looked up again, so a link put in its
+    /// place since it was resolved reaches nothing.
+    pub resolved: Option<PathBuf>,
 }
 
 /// Why a local file doesn't show.
@@ -69,6 +74,13 @@ pub async fn resolve(places: &Places, base: &Path, path: &Path) -> Result<PathBu
 /// is one of its files. A file that is itself a link counts as none, so a
 /// chat can't reach a file elsewhere by linking to it.
 async fn reaches(places: &Places, file: &Path) -> bool {
+    if places
+        .resolved
+        .as_ref()
+        .is_some_and(|directory| file.starts_with(directory))
+    {
+        return true;
+    }
     for directory in &places.directories {
         if let Ok(directory) = tokio::fs::canonicalize(directory).await
             && file.starts_with(&directory)

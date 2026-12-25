@@ -342,7 +342,7 @@ pub(super) fn preview_tab(
     cx: &App,
 ) -> AnyElement {
     let group = SharedString::from(format!("preview-tab-{at}"));
-    let path = facts.path.clone();
+    let named = facts.tip.clone();
     let close = tab_strip::Close::new(
         SharedString::from(format!("preview-tab-close-{at}")),
         group.clone(),
@@ -355,9 +355,9 @@ pub(super) fn preview_tab(
     )
     .shown(focus.keyboard);
     let tip = if facts.kept {
-        Tip::code(path.clone())
+        Tip::code(named)
     } else {
-        Tip::new(words::preview_tip(&path))
+        Tip::new(words::preview_tip(&named))
     };
     tab_strip::tab(("preview-tab", at), active, cx)
         .group(group.clone())

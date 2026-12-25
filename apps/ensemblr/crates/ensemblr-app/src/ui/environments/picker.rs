@@ -7,7 +7,7 @@ use ensemblr_core::EnvironmentId;
 
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::choices::{Pick, PickRow, pick_button};
+use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{Anchor, AnyElement, App, InteractiveElement as _, IntoElement as _, SharedString};
 use gpui_component::Icon;
@@ -45,14 +45,8 @@ pub(crate) fn for_new(
                 None => SharedString::default(),
             };
             PickRow {
-                pick: Pick {
-                    label: entry.name.clone().into(),
-                    detail,
-                    checked: entry.current,
-                },
-                lead: None,
                 disabled: entry.unavailable.is_some(),
-                separate: false,
+                ..PickRow::new(entry.name.clone(), detail, entry.current)
             }
         },
         move |entry, _, cx| pick(entry.env, cx),
@@ -96,14 +90,8 @@ pub(crate) fn picker(
                 words::SWITCH_OFFLINE.get()
             };
             PickRow {
-                pick: Pick {
-                    label: entry.name.clone().into(),
-                    detail: detail.into(),
-                    checked: entry.id == current,
-                },
-                lead: None,
                 disabled: !entry.ready,
-                separate: false,
+                ..PickRow::new(entry.name.clone(), detail, entry.id == current)
             }
         },
         move |entry, _, cx| pick(entry, cx),

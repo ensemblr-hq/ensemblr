@@ -221,7 +221,7 @@ fn a_gitignore_that_is_a_fifo_does_not_hold_up_the_search() {
     });
 
     let found = receiver
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(crate::PATIENCE)
         .expect("the search waited for a writer on the FIFO");
     assert_eq!(found, ["notes.md"]);
 }

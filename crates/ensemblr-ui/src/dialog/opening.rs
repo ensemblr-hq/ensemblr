@@ -398,10 +398,7 @@ impl<V: Dialog> Opening<V> {
                 } else if window.has_focused_input(cx)
                     && let Some(focus) = window.focused(cx)
                 {
-                    let enter = Enter {
-                        secondary: event.keystroke.modifiers.secondary(cx),
-                        shift: event.keystroke.modifiers.shift,
-                    };
+                    let enter = super::field_enter(&event.keystroke, cx);
                     focus.dispatch_action(&enter, window, cx);
                     cx.stop_propagation();
                 }

@@ -169,13 +169,24 @@ pub(crate) async fn resolve(reach: &Reach<'_>, reference: &str, link: bool, aske
 
 /// What a local `path` shows as.
 pub(crate) async fn file(reach: &Reach<'_>, path: &Path) -> Media {
-    let places = Places {
-        directories: std::iter::once(reach.worktree.clone())
-            .chain(shared_context(&reach.worktree))
-            .collect(),
+    file_within(&local_places(&reach.worktree), &reach.worktree, path).await
+}
+
+/// Where a local file of the worktree at `worktree` may be: inside it, or
+/// inside the `.context/` it shares with the root, which is resolved here
+/// once.
+pub(crate) fn local_places(worktree: &Path) -> Places {
+    Places {
+        directories: vec![worktree.to_owned()],
+        resolved: shared_context(worktree),
         files: Vec::new(),
-    };
-    match local::resolve(&places, &reach.worktree, path).await {
+    }
+}
+
+/// What a local `path` shows as inside `places`, a relative one starting at
+/// `base`.
+pub(crate) async fn file_within(places: &Places, base: &Path, path: &Path) -> Media {
+    match local::resolve(places, base, path).await {
         Ok(path) => Media::File { path },
         Err(refused) => Media::Blocked {
             name: local::name(path),

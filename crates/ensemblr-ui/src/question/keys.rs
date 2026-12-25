@@ -172,18 +172,14 @@ impl QuestionCard {
         }
     }
 
-    /// Enter in a field goes on, as it does on the choices; with ⌘ or Ctrl it
-    /// sends.
+    /// A fresh Enter in a field goes on, as it does on the choices; with ⌘ or
+    /// Ctrl it sends. Called only while a field has the keyboard.
     pub(super) fn on_field_enter(
         &mut self,
         enter: &Enter,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if !self.typing(window, cx) {
-            return;
-        }
-        cx.stop_propagation();
         self.armed = None;
         if enter.secondary {
             self.submit(window, cx);
@@ -224,10 +220,7 @@ impl QuestionCard {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let enter = Enter {
-            secondary: keystroke.modifiers.secondary(cx),
-            shift: false,
-        };
+        let enter = crate::dialog::field_enter(keystroke, cx);
         match keystroke.key.as_str() {
             "tab" => {
                 let delta = if keystroke.modifiers.shift { -1 } else { 1 };
