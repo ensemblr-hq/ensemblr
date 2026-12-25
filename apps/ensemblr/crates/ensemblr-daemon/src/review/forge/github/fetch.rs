@@ -133,10 +133,9 @@ fn read<T>(parsed: Option<T>, command: ReviewGh) -> Result<T, Failure> {
     })
 }
 
-/// Reads GitHub repository metadata using the GitHub CLI from `config`.
-/// Targets `forge` on its own host (github.com or an Enterprise server), or
-/// uses the checkout default at `root` when none is named; the repository
-/// returned keeps the host gh reports.
+/// Reads GitHub repository metadata for verified `forge`, using `config`
+/// from checkout `root`. Its explicit host may be github.com or Enterprise;
+/// the returned repository retains the host gh reports.
 ///
 /// # Errors
 ///
@@ -144,14 +143,11 @@ fn read<T>(parsed: Option<T>, command: ReviewGh) -> Result<T, Failure> {
 pub(in crate::review) async fn repo_view(
     config: &Config,
     root: &Path,
-    forge: Option<&ForgeRepo>,
+    forge: &ForgeRepo,
 ) -> Result<Repo, Failure> {
-    let repository = forge.map(ForgeRepo::host_path);
+    let repository = forge.host_path();
     let fields = "nameWithOwner,url,squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed";
-    let args = ["repo", "view"]
-        .into_iter()
-        .chain(repository.as_deref())
-        .chain(["--json", fields]);
+    let args = ["repo", "view", &repository, "--json", fields];
     let ran = run::gh(config, Some(root), args, ReviewGh::RepoView).await?;
     let json = output(ran, ReviewGh::RepoView)?;
     read(parse::repo(&json), ReviewGh::RepoView)
