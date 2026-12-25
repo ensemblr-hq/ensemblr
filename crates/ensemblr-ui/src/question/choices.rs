@@ -15,7 +15,7 @@ use gpui::{
     ParentElement as _, Pixels, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::input::Input;
-use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::form::{Draft, Form, Step};
 use super::preview::{self, PREVIEW_HEIGHT, STACKED_PREVIEW_HEIGHT};
@@ -416,7 +416,7 @@ fn note(card: &QuestionCard, sending: bool, cx: &App) -> AnyElement {
                 .justify_center()
                 .child(
                     Icon::new(Lucide::StickyNote)
-                        .size(px(14.))
+                        .small()
                         .text_color(cx.theme().muted_foreground),
                 ),
         )
