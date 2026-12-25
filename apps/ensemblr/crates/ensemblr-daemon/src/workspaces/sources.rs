@@ -154,7 +154,7 @@ pub(super) struct SourceIssue {
 /// failure.
 pub(super) async fn issue(
     shared: &Shared,
-    (root, _repository): (&Path, Option<&str>),
+    root: &Path,
     project: ProjectId,
     named: Option<&str>,
     number: u64,
@@ -249,7 +249,7 @@ pub(super) struct Fork {
 /// `PullRequestNotFound`, or the forge CLI's failure.
 pub(super) async fn pull_request(
     shared: &Shared,
-    (root, _repository): (&Path, Option<&str>),
+    root: &Path,
     project: ProjectId,
     number: u64,
 ) -> Result<Request, Failure> {

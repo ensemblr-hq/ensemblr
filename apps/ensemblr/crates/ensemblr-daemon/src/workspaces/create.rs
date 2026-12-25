@@ -217,8 +217,7 @@ pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Re
     let project = new.project;
     let id = new_id(shared, new.id)?;
     let (root, slug) = project_place(shared, project)?;
-    let repository = sources::own_repository(shared, project).await;
-    let mut plan = plan(shared, &root, repository.as_deref(), new).await?;
+    let mut plan = plan(shared, &root, new).await?;
     #[cfg(test)]
     super::pause::pause_for_test(shared, super::pause::PauseAt::BeforeLock).await;
     let made = {
@@ -251,7 +250,6 @@ fn new_id(shared: &Shared, picked: Option<WorkspaceId>) -> Result<WorkspaceId, F
 async fn plan(
     shared: &Arc<Shared>,
     root: &Path,
-    repository: Option<&str>,
     new: NewWorkspace,
 ) -> Result<Creation, Failure> {
     let explicit = new
@@ -263,7 +261,7 @@ async fn plan(
     let configured = layers::remote(&layers.layers());
     let remote = base::remote(&shared.config, root, configured).await?;
     let teams = layers.committed.linear_teams.clone();
-    let resolved = resolve(shared, (root, repository), (new.project, teams), new.source).await?;
+    let resolved = resolve(shared, root, (new.project, teams), new.source).await?;
     let default = base::default_branch(&shared.config, root, &remote).await?;
     let branch_plan = branch::plan_for(&resolved.source, default.as_deref());
     let adopted = match &branch_plan {

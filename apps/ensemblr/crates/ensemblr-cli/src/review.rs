@@ -455,6 +455,9 @@ fn status_lines(checks: &ChecksView) -> String {
     text
 }
 
+/// Previews or merges `workspace` through `client`, using an explicit `method`
+/// or the history-safe default. `admin` overrides checks and `yes` authorizes
+/// the write; returns the CLI exit status or a client/output failure.
 async fn merge(
     client: &Client,
     workspace: &WorkspaceRef,
@@ -466,11 +469,10 @@ async fn merge(
     let preview = client.preview_merge(workspace).await?;
     let explicit = method.is_some();
     let method = match method {
-        Some(Method::Squash) => MergeMethod::Squash,
         Some(Method::Merge) => MergeMethod::Merge,
         Some(Method::Rebase) => MergeMethod::Rebase,
         None if preview.preserve_commits => MergeMethod::Merge,
-        None => MergeMethod::Squash,
+        Some(Method::Squash) | None => MergeMethod::Squash,
     };
     if !yes {
         out(&format!("{}Method: {method:?}\n", preview_lines(&preview)))?;

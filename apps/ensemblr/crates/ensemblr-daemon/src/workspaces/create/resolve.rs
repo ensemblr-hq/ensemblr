@@ -28,7 +28,7 @@ pub(super) struct Resolved {
 }
 
 /// Resolves the `request` in `shared` for the checkout at `root` and its
-/// `repository`, using GitHub or the Project's allowed Linear `teams` as
+/// using GitHub or the Project's allowed Linear `teams` as
 /// needed. Returns the source or a validation or lookup failure. A duplicate
 /// uses its source branch as the Base branch so its diff shows only new work.
 ///
@@ -36,7 +36,7 @@ pub(super) struct Resolved {
 /// Returns invalid source selectors, repository failures or Tracker lookup refusals.
 pub(super) async fn resolve(
     shared: &Arc<Shared>,
-    (root, repository): (&Path, Option<&str>),
+    root: &Path,
     (project, teams): (ProjectId, Option<Vec<String>>),
     request: SourceRequest,
 ) -> Result<Resolved, Failure> {
@@ -59,7 +59,7 @@ pub(super) async fn resolve(
             }
         }
         SourceRequest::PullRequest { number, accepted } => {
-            let pull = sources::pull_request(shared, (root, repository), project, number).await?;
+            let pull = sources::pull_request(shared, root, project, number).await?;
             let head =
                 BranchName::new(pull.head.clone()).map_err(|_| Failure::InvalidBranchName {
                     branch: pull.head.clone(),
@@ -85,7 +85,7 @@ pub(super) async fn resolve(
         }
         SourceRequest::Issue { repo, number } => {
             let issue =
-                sources::issue(shared, (root, repository), project, repo.as_deref(), number)
+                sources::issue(shared, root, project, repo.as_deref(), number)
                     .await?;
             Resolved {
                 prompt: Some(issue.title.clone()),
