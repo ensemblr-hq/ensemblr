@@ -310,7 +310,10 @@ pub(crate) fn config_changed(shared: &Shared) {
 pub(crate) fn prefetch(shared: &Arc<Shared>, workspace: WorkspaceId) {
     if let Ok(worktree) = crate::workspaces::live_worktree(shared, workspace) {
         let owned = Arc::clone(shared);
-        tokio::spawn(async move { drop(login_path::get(&owned, &worktree).await) });
+        shared
+            .tasks
+            .clone()
+            .spawn(async move { drop(login_path::get(&owned, &worktree).await) });
     }
 }
 

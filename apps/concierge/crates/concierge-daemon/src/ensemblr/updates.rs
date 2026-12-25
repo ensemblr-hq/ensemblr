@@ -60,7 +60,7 @@ fn receive(registry: &Arc<Registry>, hints: ExchangeUpdates) {
         .and_then(|version| updates.receive_restart_hint(version))
     {
         let registry = Arc::clone(registry);
-        tokio::spawn(async move {
+        registry.shared.tasks.clone().spawn(async move {
             let _answer = crate::updates::install(&registry, version, InstallAction::Hint).await;
         });
     }

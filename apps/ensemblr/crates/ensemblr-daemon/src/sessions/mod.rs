@@ -527,7 +527,10 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     let writer = Arc::clone(&shared.sessions.writer);
     tokio::spawn(writer::run(writer, Arc::downgrade(shared)));
     let probing = Arc::clone(shared);
-    tokio::spawn(async move { probing.sessions.harnesses.probe(&probing).await });
+    shared
+        .tasks
+        .clone()
+        .spawn(async move { probing.sessions.harnesses.probe(&probing).await });
     let (recorded, projects) = {
         let records = shared.state.records();
         let projects: HashMap<_, _> = records

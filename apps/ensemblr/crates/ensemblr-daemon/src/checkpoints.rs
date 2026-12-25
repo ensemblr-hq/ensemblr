@@ -271,7 +271,7 @@ fn prune_later(shared: &Arc<Shared>, workspace: WorkspaceId) {
         return;
     }
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         prune(&shared, workspace).await;
         lock(&shared.agent.checkpoints.pruning).remove(&workspace);
     });

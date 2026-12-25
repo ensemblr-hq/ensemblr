@@ -11,7 +11,7 @@ use ensemblr_core::fleet::{Listen, ListenSetting, MachineKey};
 use ensemblr_core::paths::Places;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 
 use super::accept::CONNECTIONS_PER_PEER;
@@ -299,6 +299,31 @@ async fn revocation_survives_its_own_connection_closing_while_the_keyring_is_blo
     assert_ne!(client.fleet_join().await.unwrap().key, old.key);
     restarted.shutdown().await;
     a.daemon.shutdown().await;
+}
+
+/// The daemon asked such a member for its items on a task of its own, which
+/// kept the daemon's locks until the exchange timed out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_that_never_answers_doesnt_keep_a_stopped_daemons_locks() {
+    let a = node().await;
+    let mut member = a.client.fleet_join().await.unwrap();
+    let silent = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    member.key = ensemblr_fleet::MachineSecret::generate().unwrap().public();
+    member.port = silent.local_addr().unwrap().port();
+    let mut list = a.client.fleet_view().await.unwrap().list;
+    list.members.insert(member.key, member);
+    a.client.fleet_merge(list).await.unwrap();
+    let _passed_on = silent.accept().await.unwrap();
+    let shared = std::sync::Arc::clone(a.daemon.shared());
+    let asking = tokio::spawn(async move { super::ask_members(&shared).await });
+    let _asked = silent.accept().await.unwrap();
+    asking.abort();
+    assert!(asking.await.is_err(), "the member answered");
+    let config = a.daemon.shared().config.clone();
+
+    a.daemon.shutdown().await;
+
+    Daemon::start(config).await.unwrap().shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -82,7 +82,10 @@ pub(super) async fn run(shared: Weak<Shared>, inner: Arc<Inner>) {
         );
         for job in jobs {
             let shared = Arc::clone(&shared);
-            tokio::spawn(async move { execute(&shared, job).await });
+            shared
+                .tasks
+                .clone()
+                .spawn(async move { execute(&shared, job).await });
         }
     }
 }

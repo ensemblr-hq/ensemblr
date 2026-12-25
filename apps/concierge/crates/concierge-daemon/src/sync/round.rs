@@ -397,7 +397,7 @@ async fn take_in(
     events: Batch,
 ) -> Result<(), Failed> {
     let registry = Arc::clone(registry);
-    let taken = tokio::spawn(async move {
+    let taken = registry.shared.tasks.clone().spawn(async move {
         // What the Projects said before, for the Folders whose mode the
         // batch changes (ADR 0093). Only events outside a Task change one.
         let changes_projects =
@@ -429,9 +429,10 @@ async fn take_in(
     })
     .await;
     match taken {
-        Ok(taken) => taken.map_err(local_failure),
-        Err(error) => {
-            tracing::error!(%error, "taking in events from other Machines failed");
+        Ok(Some(taken)) => taken.map_err(local_failure),
+        ended => {
+            let error = ended.err();
+            tracing::error!(?error, "taking in events from other Machines failed");
             Err(Failed::Problem(
                 "Taking in the events from the other Machines failed. This Machine tries again \
                  shortly."

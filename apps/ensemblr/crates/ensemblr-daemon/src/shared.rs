@@ -20,10 +20,14 @@ use crate::settings_ops::Services;
 use crate::state::State;
 use crate::terminals::Terminals;
 use ensemblr_socket::local::{DataLock, Listening, SocketError, SocketLock};
+use ensemblr_socket::tasks::Tasks;
 
 /// The daemon's state, shared by every connection and task.
 #[derive(Debug)]
 pub(crate) struct Shared {
+    /// The tasks no handle is kept of, dropped if one outlasts the others at
+    /// shutdown.
+    pub(crate) tasks: Tasks,
     pub(crate) updates: Arc<Updates>,
     pub(crate) update_hints: tokio::sync::Mutex<crate::updates::Hints>,
     /// What it runs with.
@@ -182,6 +186,7 @@ impl Shared {
         let integrations = crate::integrations::Integrations::new(&config);
         let dictation = Arc::new(crate::dictation::Dictations::new(&config.places.data_dir));
         Arc::new(Self {
+            tasks: Tasks::default(),
             update_hints: tokio::sync::Mutex::default(),
             updates,
             config,

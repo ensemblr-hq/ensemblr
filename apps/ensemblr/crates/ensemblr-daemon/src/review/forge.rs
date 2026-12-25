@@ -257,7 +257,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     shared.review.forge.inner.start(shared);
     let live = live_workspaces(shared);
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         let mut staggered = 0_u32;
         for workspace in live {
             let Ok(facts) = facts::live(&shared, workspace) else {
@@ -308,7 +308,7 @@ fn stagger(shared: &Shared, workspace: WorkspaceId, place: u32) {
 pub(crate) fn connected(shared: &Arc<Shared>) {
     let live = live_workspaces(shared);
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         let stale = i64::try_from(monitor::RECONNECT_STALE.as_millis()).unwrap_or(i64::MAX);
         let mut staggered = 0_u32;
         for workspace in live {
@@ -408,7 +408,7 @@ pub(crate) fn observe(shared: &Arc<Shared>, workspace: WorkspaceId, batch: &Batc
         return;
     }
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         let Ok(facts) = facts::live(&shared, workspace) else {
             return;
         };
@@ -491,7 +491,7 @@ pub(crate) fn worktree_changed(shared: &Arc<Shared>, workspace: WorkspaceId) {
         return;
     }
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         loop {
             view::put_checks(&shared, workspace).await;
             let again = shared.review.forge.inner.with(workspace, |watched| {

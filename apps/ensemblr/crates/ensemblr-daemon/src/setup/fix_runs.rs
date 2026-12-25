@@ -65,7 +65,7 @@ pub(super) fn start(
 ) -> Result<Response, Failure> {
     let job = Job::plan(program, kind, way, cfg!(target_os = "macos"))
         .ok_or_else(|| invalid("way: not offered for this program here"))?;
-    let runtime = Handle::try_current().map_err(|_| Failure::Internal)?;
+    Handle::try_current().map_err(|_| Failure::Internal)?;
     let (stop, stopped) = oneshot::channel();
     let token = {
         let mut inner = shared.settings.setup.lock();
@@ -96,7 +96,7 @@ pub(super) fn start(
         token
     };
     let weak = Arc::downgrade(shared);
-    runtime.spawn(async move {
+    shared.tasks.clone().spawn(async move {
         let Some(shared) = weak.upgrade() else {
             return;
         };

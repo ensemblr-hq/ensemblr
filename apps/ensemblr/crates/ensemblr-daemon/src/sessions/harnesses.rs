@@ -619,7 +619,7 @@ pub(super) fn reprobe(shared: &Arc<Shared>, harness: HarnessId) {
         return;
     }
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         let harnesses = &shared.sessions.harnesses;
         let _probing = harnesses.probing.lock().await;
         let config = shared.state.user_config();

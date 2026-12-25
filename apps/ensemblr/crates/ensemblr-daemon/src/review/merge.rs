@@ -444,7 +444,7 @@ pub(crate) async fn close_out(
                 origin => origin,
             };
             let shared = Arc::clone(shared);
-            tokio::spawn(async move {
+            shared.tasks.clone().spawn(async move {
                 let done = close_out::run(&shared, workspace, number, origin).await;
                 sender.send_replace(Some(done));
             });
