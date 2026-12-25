@@ -288,7 +288,7 @@ apps/ensemblr/
     ensemblr-linear/       Linear's client: OAuth with PKCE, GraphQL and uploads (ADR 0103)
     ensemblr-infisical/    Infisical's client: Universal Auth, projects and secrets over its REST API (ADR 0103)
     ensemblr-policy/       the one gate on agent tool calls, the shell classifiers and the per-turn preamble, pure (ADR 0121)
-    ensemblr-control/      the control layer: the MCP tools and `/invoke` ops as one table, and who may call which (ADR 0111, 0122)
+    ensemblr-control/      the control layer: the MCP tools and `/invoke` ops as one table, and who may call which (ADR 0111, 0122, 0270)
     ensemblr-fleet/        the Fleet's connection: preamble, Noise handshake, the adapter carrying the protocol through it, the merge of a Fleet's list (ADR 0192)
     ensemblr-cli/          `ensemblr`, the terminal client
     ensemblr-app/          the GPUI app for Linux and macOS, a thin client of the daemon (ADR 0105, 0116, 0119)

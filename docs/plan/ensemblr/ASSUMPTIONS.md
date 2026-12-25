@@ -19,6 +19,14 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-25 · What an agent is told when a control call is refused (phase 12)
+
+- **Phase:** 12, the control layer (TSC-324).
+- **Decision:** chosen without the user: a refusal that lasts (the op, or what it names, isn't the caller's) is told before one that passes (Plan Mode, AFK, the Permission mode), and a withheld op never answers with an argument error. A call that is out of reach no longer asks the user to confirm it first. The Concierge's `focusTab` now brings a linked Project's tab forward, where it always answered `invalid-args`. A caller's own `workspaceId` written with spaces or in upper case is accepted on a write.
+- **Why:** told the mode first, an agent waits for the user to change it and is then refused for good. The Concierge holds `focusTab`, so refusing it for having no Workspace of its own was a bug.
+- **How to undo:** the order is `policy::decide` in `apps/ensemblr/crates/ensemblr-control/src/policy.rs`, one function; `focus_tab` is in `apps/ensemblr/crates/ensemblr-daemon/src/control/ops/workspace/focus.rs`. An hour, and both golden tables to review.
+- **ADR:** 0270.
+
 ### 2026-12-21 · One row per repository in the Project pickers (phase 19)
 
 - **Phase:** 19, Environments and the Fleet.
