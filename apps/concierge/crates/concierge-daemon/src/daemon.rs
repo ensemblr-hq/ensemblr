@@ -270,7 +270,8 @@ impl Daemon {
     /// no new Run starts after them. The sync engine and the Ensemblr
     /// follower hold the registry, which has to be dropped before the
     /// store's thread can end. A browser sign-in still waiting is cancelled,
-    /// since it would outlive the daemon.
+    /// since it would outlive the daemon. A task that still holds the store
+    /// after [`STORE_GRACE`] is dropped (ADR 0273).
     pub async fn shutdown(self) {
         tracing::info!("shutting down");
         self.registry.begin_stop();

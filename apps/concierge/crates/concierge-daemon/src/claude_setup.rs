@@ -298,6 +298,8 @@ impl Shared {
         self.look_for_each(Harness::ALL.to_vec());
     }
 
+    /// Looks on a task of its own for each of `harnesses` this Machine lacks,
+    /// in turn, but Claude Code, and asks for a restart once one is found.
     fn look_for_each(self: &Arc<Self>, harnesses: Vec<Harness>) {
         let missing: Vec<Harness> = harnesses
             .into_iter()

@@ -271,6 +271,7 @@ struct Registry {
 }
 
 impl Registry {
+    /// Forgets `workspace` and lets go of its watches, if it is open.
     fn close(&mut self, workspace: WorkspaceId) {
         if let Some(registration) = self.workspaces.remove(&workspace) {
             self.watches.release(registration.holds);

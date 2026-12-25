@@ -154,8 +154,8 @@ pub(super) struct Watching {
 impl Watching {
     /// A watcher that sends its changes to `changes` and the outcome of
     /// setting a Folder up to `setups`, and ignores the files `layout` says
-    /// are the daemon's or Claude Code's own. If inotify can't start, every
-    /// watched Folder gets a problem saying so.
+    /// are the daemon's or Claude Code's own. If the thread that watches can't
+    /// start, every watched Folder gets a problem saying so.
     pub(super) fn new(
         changes: mpsc::UnboundedSender<Change>,
         setups: mpsc::UnboundedSender<Setup>,
