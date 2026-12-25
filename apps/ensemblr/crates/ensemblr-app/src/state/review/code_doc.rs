@@ -126,10 +126,6 @@ struct Laid {
 }
 
 /// One document.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent flags, each set by its own read"
-)]
 pub(crate) struct CodeDoc {
     review: Entity<ReviewState>,
     preview: Preview,

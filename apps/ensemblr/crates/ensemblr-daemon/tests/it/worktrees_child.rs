@@ -216,7 +216,8 @@ async fn a_childs_files_are_listed_read_and_checked_in_its_own_folder() {
 async fn a_childs_picture_is_the_childs_bytes_and_its_sessions_answers_show_it() {
     let world = world(Fixture::new(), true).await;
     let (child, folder) = world.cut("feature").await;
-    let root = workspace_root_folder(&world._fixture.root);
+    let context = fs::read_link(folder.join(".context")).unwrap();
+    let root = context.parent().unwrap();
     fs::write(root.join("shot.png"), PNG_HEAD).unwrap();
     let in_child = [PNG_HEAD, b"child"].concat();
     fs::write(folder.join("shot.png"), &in_child).unwrap();
