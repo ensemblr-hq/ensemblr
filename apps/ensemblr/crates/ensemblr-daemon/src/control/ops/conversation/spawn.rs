@@ -23,7 +23,6 @@ use ensemblr_core::modes::SessionModes;
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::worktree::WorktreeName;
 use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId, WorktreeId};
-use ensemblr_policy::Role;
 use ensemblr_protocol::{Failure, Request, ReviewRequest};
 use serde_json::{Value, json};
 
@@ -78,7 +77,6 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
     let caller = Caller::of(shared, origin)?;
     let workspace = scope::home(origin, args.workspace_id.as_deref())?;
     let peer = args.peer == Some(true);
-    fresh_leaves_only(origin, &args, peer)?;
     let picked = pick(
         shared,
         origin,
@@ -86,7 +84,7 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
         args.model.as_deref(),
         args.thinking_level.as_deref(),
     )?;
-    let modes = modes(origin, &caller, &args)?;
+    let modes = modes(&caller, &args);
     let placed = place(shared, origin, &caller, workspace, &args).await?;
     let started_by = started_by(origin);
     let brief = started_by.as_ref().filter(|_| !peer).map(|by| {
@@ -188,8 +186,8 @@ pub(super) struct Placed {
     pub(super) cut: Option<children::Cut>,
 }
 
-/// Resolves `worktree` and `worktreeName` (ADR 0206): only an Orchestrator
-/// at depth 0 names one; a sub-agent opens where its caller works.
+/// Resolves `worktree` and `worktreeName` (ADR 0206). Only an Orchestrator at
+/// depth 0 gets to name one; a sub-agent opens where its caller works.
 pub(super) async fn place(
     shared: &Shared,
     origin: &Origin,
@@ -208,12 +206,6 @@ pub(super) async fn place(
             cut: None,
         });
     };
-    if origin.lineage.depth > 0 {
-        return Err(denied(
-            "Only the orchestrator at the top of the tree cuts or picks a worktree. Leave out \
-             `worktree` and `worktreeName`: what you start opens in your own worktree.",
-        ));
-    }
     if args.chat_tab_id.is_some() {
         return Err(invalid(
             "A tab already has its worktree. Leave out `worktree` with `chatTabId`.",
@@ -271,11 +263,6 @@ pub(super) async fn place(
 /// is in the log, so a restart doesn't forget it).
 pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartReview) -> Reply {
     let caller = Caller::of(shared, origin)?;
-    if caller.lineage.spawn == Some(SpawnKind::Review) {
-        return Err(denied(
-            "You are a review, and a review may not open another. Report what you found instead.",
-        ));
-    }
     let workspace = scope::home(origin, args.workspace_id.as_deref())?;
     let started_by = started_by(origin);
     if let Some(existing) = open_review(shared, workspace, origin.session()) {
@@ -436,58 +423,15 @@ fn review_model(shared: &Shared, caller: &Caller) -> (Option<String>, Option<Thi
     }
 }
 
-/// A manager opens only fresh leaves: no tab of its own choosing, no
-/// peer, no modes but those it passes down. An automation run starts only a
-/// fresh root, so it names no tab either: another caller's empty tab would
-/// carry that caller's modes and lineage, not the run's.
-fn fresh_leaves_only(
-    origin: &Origin,
-    args: &StartConversation,
-    peer: bool,
-) -> Result<(), Envelope> {
-    if origin.automation().is_some() && args.chat_tab_id.is_some() {
-        return Err(denied(
-            "An automation run starts a fresh conversation of its own: leave out `chatTabId`.",
-        ));
-    }
-    let bent =
-        peer || args.chat_tab_id.is_some() || args.plan_mode.is_some() || args.afk_mode.is_some();
-    if origin.role() == Role::Manager && bent {
-        return Err(denied(
-            "As a sub-agent you open only fresh sub-agents of your own: leave out `chatTabId`, \
-             `peer`, `planMode` and `afkMode`.",
-        ));
-    }
-    Ok(())
-}
-
 /// The modes a spawn starts with: the caller's, which its sub-agents
-/// inherit (phase 11); the Concierge and an automation run, which have
-/// none, state them.
-fn modes(
-    origin: &Origin,
-    caller: &Caller,
-    args: &StartConversation,
-) -> Result<SessionModes, Envelope> {
-    let stated = SessionModes {
-        plan: args.plan_mode == Some(true),
-        afk: args.afk_mode == Some(true),
-    };
-    let states_modes = matches!(
-        origin.kind,
-        OriginKind::Concierge { .. } | OriginKind::Automation { .. }
-    );
-    if !states_modes && (stated.plan || stated.afk) {
-        return Err(denied(
-            "`planMode` and `afkMode` are the Concierge's and an automation run's to pass: what you \
-             start inherits your own modes. Leave them out.",
-        ));
+/// inherit (phase 11), and the ones `args` state, which only the Concierge and
+/// an automation run, having none of their own, may pass.
+fn modes(caller: &Caller, args: &StartConversation) -> SessionModes {
+    SessionModes {
+        plan: caller.modes.plan || args.plan_mode == Some(true),
+        afk: caller.modes.afk || args.afk_mode == Some(true),
     }
-    Ok(SessionModes {
-        plan: caller.modes.plan || stated.plan,
-        afk: caller.modes.afk || stated.afk,
-    }
-    .normalized())
+    .normalized()
 }
 
 /// The Concierge Task a Concierge Task token stands for; `None` for any

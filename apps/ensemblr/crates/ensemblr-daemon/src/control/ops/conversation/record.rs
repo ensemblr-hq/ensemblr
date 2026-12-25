@@ -33,8 +33,6 @@ const TAB_TITLE_MAX: usize = 80;
 pub(super) async fn close_tab(shared: &Arc<Shared>, origin: &Origin, args: &CloseTab) -> Reply {
     let target = scope::session_id(&args.chat_tab_id)?;
     let (workspace, record) = scope::recorded(shared, origin, target)?;
-    scope::writes_in(origin, workspace)?;
-    scope::manager_reaches(origin, &record, target)?;
     let below = open_sub_agents(shared, workspace, target);
     if record.closed && below.is_empty() {
         return Ok(json!({ "closed": true }));

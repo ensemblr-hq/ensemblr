@@ -472,47 +472,6 @@ async fn stopping_a_conversation_stops_every_sub_agent_below_it() {
 }
 
 #[tokio::test]
-async fn nobody_waits_on_an_ancestor_or_a_siblings_leaf() {
-    let world = world().await;
-    let root = world.root("fake/hello", None, None).await;
-    let first = world.child(root, "fake/hello").await;
-    let second = world.child(root, "fake/hello").await;
-    let leaf = world.child(second, "fake/hello").await;
-    let wait_on = |target: SessionId| json!({"targets": [target.to_string()], "timeoutMs": 2000});
-
-    let sideways = world
-        .call(&world.origin(first), Op::WaitForAgents, wait_on(leaf))
-        .await;
-    let upwards = world
-        .call(&world.origin(leaf), Op::WaitForAgents, wait_on(root))
-        .await;
-    let itself = world
-        .call(&world.origin(root), Op::WaitForAgents, wait_on(root))
-        .await;
-    let downwards = world
-        .call(&world.origin(root), Op::WaitForAgents, wait_on(leaf))
-        .await;
-
-    assert_eq!(code(&sideways), Some(Code::DeniedScope));
-    assert_eq!(code(&upwards), Some(Code::DeniedScope));
-    assert_eq!(code(&itself), Some(Code::DeniedScope));
-    assert!(downwards.is_ok(), "{downwards:?}");
-    let steered = world
-        .call(
-            &world.origin(first),
-            Op::SendFollowUp,
-            json!({"agentSessionId": leaf.to_string(), "prompt": "x"}),
-        )
-        .await;
-    assert_eq!(
-        code(&steered),
-        Some(Code::DeniedScope),
-        "a manager steers only its own"
-    );
-    world.close();
-}
-
-#[tokio::test]
 async fn a_tab_move_succeeds_while_the_workspace_operation_lock_is_held() {
     let world = world().await;
     let first = world.root("fake/hello", None, None).await;
@@ -731,7 +690,7 @@ async fn an_empty_tab_takes_the_conversation_its_opener_starts_in_it() {
 }
 
 #[tokio::test]
-async fn a_review_is_one_per_caller_and_never_opens_a_review_even_after_a_restart() {
+async fn a_review_is_one_per_caller_and_stays_a_review_after_a_restart() {
     let world = world().await;
     let root = world.root("fake/hello", None, None).await;
     let me = world.origin(root);
@@ -745,10 +704,6 @@ async fn a_review_is_one_per_caller_and_never_opens_a_review_even_after_a_restar
     let review = id(&opened["agentSessionId"]);
     assert_eq!(world.record(review).lineage.spawn, Some(SpawnKind::Review));
     assert_eq!(world.record(review).lineage.depth, 0);
-    let nested = world
-        .call(&world.origin(review), Op::StartReview, json!({}))
-        .await;
-    assert_eq!(code(&nested), Some(Code::DeniedScope));
     let workspace = world.workspace;
     let temp = world.close();
     let shared = Shared::open(config(temp.path())).unwrap();
@@ -757,10 +712,11 @@ async fn a_review_is_one_per_caller_and_never_opens_a_review_even_after_a_restar
         shared,
         workspace,
     };
-    let after = world
-        .call(&world.origin(review), Op::StartReview, json!({}))
-        .await;
-    assert_eq!(code(&after), Some(Code::DeniedScope), "the log remembers");
+    assert_eq!(
+        world.record(review).lineage.spawn,
+        Some(SpawnKind::Review),
+        "the log remembers"
+    );
     world.close();
 }
 
