@@ -108,7 +108,7 @@ pub(crate) fn refused(failure: &Failure) -> String {
         | Failure::InvalidName { .. }
         | Failure::BaseBranchMissing
         | Failure::PullRequestNotFound { .. }
-        | Failure::PullRequestFromFork { .. }
+        | Failure::ForkAsks { .. }
         | Failure::IssueNotFound { .. }
         | Failure::IssueNotOpen { .. }
         | Failure::NotNameable => git(failure),
@@ -408,8 +408,8 @@ fn reference(failure: &Failure) -> Option<String> {
             "failures-pull-request-not-found",
             &[("number", number.to_string().into())],
         )),
-        Failure::PullRequestFromFork { number } => Some(tr_with(
-            "failures-pull-request-from-fork",
+        Failure::ForkAsks { number, .. } => Some(tr_with(
+            "failures-fork-asks",
             &[("number", number.to_string().into())],
         )),
         Failure::IssueNotFound { number } => Some(tr_with(

@@ -126,7 +126,8 @@ pub enum WorkspaceSource {
         /// The branch's name.
         branch: String,
     },
-    /// Adopt a pull request's head branch.
+    /// A pull or merge request: its head branch, or, from another
+    /// repository, a new branch at its head commit.
     PullRequest {
         /// The pull request's number.
         number: u64,

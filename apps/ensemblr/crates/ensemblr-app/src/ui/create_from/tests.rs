@@ -2,8 +2,8 @@
 //! whole, and the list shows whole rows on its inset, at the smallest
 //! window and a common one.
 
-use ensemblr_client::WorkspacesEvent;
 use ensemblr_client::integrations::TrackersEvent;
+use ensemblr_client::{PullRequestInfo, PullRequestState, WorkspacesEvent};
 use ensemblr_ui::dialog;
 use ensemblr_ui::result_list::LIST_INSET;
 use gpui::{AppContext as _, Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px, size};
@@ -121,8 +121,12 @@ fn the_issue_list_shows_whole_rows_on_its_inset(cx: &mut TestAppContext) {
     }
 }
 
+/// The head of the pull request [`creating_daemon`] asks about.
+const STRANGERS_HEAD: &str = "f1dd9c3cd555bf8bee4e9ad8fe33f6b9738b6505";
+
 /// A daemon with Project 1, no Workspaces and the branch `feature/x`: it
-/// makes each Workspace under the id asked for, unless `refuse`.
+/// makes each Workspace under the id asked for, unless `refuse`, and asks
+/// before making one from a pull request whose commit isn't agreed to.
 fn creating_daemon(refuse: bool) -> crate::state::fake_daemon::FakeDaemon {
     use crate::model::workspaces::testing::workspace;
     use crate::state::fake_daemon::{FakeDaemon, done, subscribed};
@@ -143,6 +147,13 @@ fn creating_daemon(refuse: bool) -> crate::state::fake_daemon::FakeDaemon {
             json!({"ok":{"type":"integrations","integrations":"kaneo_issue_resolved","issue":"issue-30"}})
         }
         Some("create_workspace") if refuse => json!({"err": {"code": "unsupported"}}),
+        Some("create_workspace")
+            if request["source"]["kind"] == "pull_request"
+                && request["source"]["accepted"].is_null() =>
+        {
+            json!({"err": {"code": "fork_asks", "number": 4, "repository": "bob/kaneo",
+                "author": "bob", "commit": STRANGERS_HEAD}})
+        }
         Some("create_workspace") => {
             let mut summary = serde_json::to_value(workspace(7, 1, "feature-x")).unwrap();
             summary["id"] = request["id"].clone();
@@ -270,6 +281,69 @@ fn a_refused_create_says_why_and_tries_again(cx: &mut TestAppContext) {
         window,
     );
     crate::ui::chat::view::tests::settle(window, |_| fake.requests("create_workspace").len() == 2);
+}
+
+/// Lists another user's pull request 4 in `dialog` and presses its Create
+/// button, until the daemon's question is over the dialog.
+fn ask_about_a_strangers(dialog: &Entity<CreateFrom>, cx: &mut VisualTestContext) {
+    let pull = PullRequestInfo {
+        number: 4,
+        title: "Sync".to_owned(),
+        author: "bob".to_owned(),
+        head: "main".to_owned(),
+        base: "main".to_owned(),
+        url: "https://github.com/you/kaneo/pull/4".to_owned(),
+        draft: false,
+        state: PullRequestState::Open,
+        cross_repository: true,
+        head_repository: Some("bob/kaneo".to_owned()),
+        updated_at: "2026-10-28T12:00:00Z".to_owned(),
+        forge: None,
+    };
+    cx.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(Tab::PullRequests, (Vec::new(), vec![pull]), 0, window, cx);
+        });
+    });
+    press(dialog, RowKey::Source("pull-4".into()), false, cx);
+    crate::ui::chat::view::tests::settle(cx, |cx| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.debug_bounds("dialog-ok").is_some()
+    });
+}
+
+#[gpui::test]
+fn enter_doesnt_agree_to_run_another_users_code(cx: &mut TestAppContext) {
+    let fake = creating_daemon(false);
+    let (_app, dialog, window, _runtime) = on_branches(&fake, cx);
+    ask_about_a_strangers(&dialog, window);
+
+    window.simulate_keystrokes("enter");
+    window.run_until_parked();
+
+    assert_eq!(fake.requests("create_workspace").len(), 1);
+}
+
+#[gpui::test]
+fn agreeing_makes_the_workspace_at_the_commit_asked_about(cx: &mut TestAppContext) {
+    let fake = creating_daemon(false);
+    let (app, dialog, window, _runtime) = on_branches(&fake, cx);
+    ask_about_a_strangers(&dialog, window);
+    let ok = bounds(window, "dialog-ok").center();
+
+    window.simulate_click(ok, gpui::Modifiers::default());
+    crate::ui::chat::view::tests::settle(window, |cx| {
+        !cx.update(gpui_component::WindowExt::has_active_dialog)
+    });
+
+    let asked = fake.requests("create_workspace");
+    assert_eq!(asked.len(), 2);
+    assert_eq!(
+        asked[1]["source"],
+        serde_json::json!({"kind": "pull_request", "number": 4, "accepted": STRANGERS_HEAD})
+    );
+    let selected = window.update(|_, cx| app.read(cx).selected());
+    assert_eq!(serde_json::to_value(selected).unwrap(), asked[1]["id"]);
 }
 
 #[gpui::test]

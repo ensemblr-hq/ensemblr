@@ -7,7 +7,8 @@
 //! branch, which cuts one from its tip that merges back into it; when
 //! another worktree has the branch, the daemon's refusal of Continue says
 //! which. The default branch only cuts, through `DefaultBranch`, which
-//! fetches it first as New workspace does.
+//! fetches it first as New workspace does, and another repository's pull
+//! request only cuts, at its head commit.
 
 use ensemblr_client::{BranchInfo, PullRequestInfo, SourceRequest};
 use ensemblr_core::forge::Forge;
@@ -73,9 +74,6 @@ pub(crate) enum Pick {
         /// A new branch from the held one's tip.
         duplicate: SourceRequest,
     },
-    /// Nothing: the pull request's head is in a fork, which no Workspace
-    /// can take over.
-    Fork,
 }
 
 /// The live Workspace of `project` on `branch`, if any.
@@ -119,14 +117,17 @@ pub(crate) fn branch_pick(
 }
 
 /// What picking pull request `pull` does when the Workspace is made in the
-/// clone `project`, as [`branch_pick`].
+/// clone `project`, as [`branch_pick`]. Another repository's only creates: a
+/// Workspace on a branch of the same name doesn't hold its head.
 pub(crate) fn pull_pick(store: &Store, project: Option<ProjectId>, pull: &PullRequestInfo) -> Pick {
-    if pull.cross_repository {
-        return Pick::Fork;
-    }
-    held_or(store, project, &pull.head, || SourceRequest::PullRequest {
+    let request = || SourceRequest::PullRequest {
         number: pull.number,
-    })
+        accepted: None,
+    };
+    if pull.cross_repository {
+        return Pick::New { source: request() };
+    }
+    held_or(store, project, &pull.head, request)
 }
 
 /// Open and New branch when a live Workspace has `branch`; else Continue
@@ -168,12 +169,18 @@ pub(crate) fn branches(branches: &[BranchInfo], text: &str) -> Vec<usize> {
 /// How a row names `pull`: `!12` for a GitLab merge request, `#12` for
 /// a GitHub pull request or when the forge isn't known.
 pub(crate) fn pull_label(pull: &PullRequestInfo) -> String {
-    let mark = if pull.forge == Some(Forge::Gitlab) {
+    request_label(pull.forge, pull.number)
+}
+
+/// How pull request or merge request `number` of `forge` is named, as
+/// [`pull_label`] does.
+pub(crate) fn request_label(forge: Option<Forge>, number: u64) -> String {
+    let mark = if forge == Some(Forge::Gitlab) {
         '!'
     } else {
         '#'
     };
-    format!("{mark}{}", pull.number)
+    format!("{mark}{number}")
 }
 
 /// Indexes into `pulls` whose title or author holds `text`, or whose
@@ -224,6 +231,7 @@ mod tests {
             draft: false,
             state: ensemblr_client::PullRequestState::Open,
             cross_repository: false,
+            head_repository: None,
             updated_at: "2026-10-28T00:00:00Z".to_owned(),
             forge: None,
         }
@@ -334,8 +342,8 @@ mod tests {
     }
 
     #[test]
-    fn a_pull_request_offers_continue_on_its_head_or_a_new_branch_unless_from_a_fork() {
-        let store = Store::default();
+    fn a_pull_request_offers_continue_or_new_branch_and_a_forks_only_creates() {
+        let store = store_holding("patch-1", "gone");
         assert_eq!(
             pull_pick(
                 &store,
@@ -343,7 +351,10 @@ mod tests {
                 &pull(12, "Fix it", "ann", "fix-it")
             ),
             Pick::Free {
-                adopt: SourceRequest::PullRequest { number: 12 },
+                adopt: SourceRequest::PullRequest {
+                    number: 12,
+                    accepted: None,
+                },
                 fresh: SourceRequest::Branch {
                     name: "fix-it".to_owned(),
                     duplicate: true,
@@ -354,7 +365,15 @@ mod tests {
             cross_repository: true,
             ..pull(13, "From a fork", "bob", "patch-1")
         };
-        assert_eq!(pull_pick(&store, Some(project_id(1)), &fork), Pick::Fork);
+        assert_eq!(
+            pull_pick(&store, Some(project_id(1)), &fork),
+            Pick::New {
+                source: SourceRequest::PullRequest {
+                    number: 13,
+                    accepted: None,
+                },
+            }
+        );
     }
 
     #[test]

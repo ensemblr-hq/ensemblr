@@ -22,7 +22,8 @@ use super::PROTOCOL_VERSION;
 /// Version 82 adds the user a Tracker issue's account is signed in as.
 /// Version 83 adds the refusal of an issue that is no longer open.
 /// Version 86 adds the forge's own id to a Workspace's GitHub or GitLab issue.
-const RECORDED: (u32, u64) = (86, 0x93b6_b98e_8ac7_872e);
+/// Version 87 adds the question before someone else's pull request is run.
+const RECORDED: (u32, u64) = (87, 0x60b2_c4dc_035d_2c4f);
 
 /// This file, which the fingerprint leaves out.
 const ITSELF: &str = "handshake/fingerprint.rs";

@@ -10,21 +10,16 @@
 )]
 
 use crate::support;
-use crate::support::PATIENCE;
 use crate::support::review;
-use std::time::{Duration, Instant};
 
 use crate::support::Fixture;
-use crate::support::review::{config_json, events, install, review, workspace};
+use crate::support::review::{config_json, events, install, prompt, review, session, workspace};
 use ensemblr_core::followup::Disposition;
 use ensemblr_core::review::prompts::{CO_AUTHOR_TRAILER, PromptAction};
-use ensemblr_core::timeline::EntryKind;
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::SessionId;
 use ensemblr_daemon::Config;
 use ensemblr_daemon::testing::InProcess;
-use ensemblr_protocol::{
-    Failure, NewSession, Request, Response, ReviewRequest, ReviewResponse, SourceRequest,
-};
+use ensemblr_protocol::{Failure, ReviewRequest, ReviewResponse, SourceRequest};
 
 fn open(fixture: &Fixture) -> InProcess {
     InProcess::open(Config {
@@ -32,47 +27,6 @@ fn open(fixture: &Fixture) -> InProcess {
         ..fixture.config()
     })
     .unwrap()
-}
-
-async fn session(daemon: &InProcess, workspace: WorkspaceId) -> SessionId {
-    let new = NewSession {
-        prompt_id: None,
-        id: None,
-        workspace,
-        model: Some("fake/hello".to_owned()),
-        thinking: None,
-        prompt: None,
-        modes: None,
-        linked: Vec::new(),
-        worktree: None,
-    };
-    match daemon.request(Request::StartSession(new)).await {
-        Ok(Response::SessionStarted { summary }) => summary.id,
-        other => panic!("StartSession answered {other:?}"),
-    }
-}
-
-/// The first prompt `session` was sent, once it is in its timeline.
-async fn prompt(daemon: &InProcess, session: SessionId) -> String {
-    let deadline = Instant::now() + PATIENCE;
-    loop {
-        let read = Request::ReadTimeline {
-            session,
-            before: None,
-            after: None,
-            limit: 100,
-        };
-        if let Ok(Response::Timeline { page }) = daemon.request(read).await
-            && let Some(text) = page.entries.iter().find_map(|entry| match &entry.kind {
-                EntryKind::UserPrompt { text, .. } => Some(text.clone()),
-                _ => None,
-            })
-        {
-            return text;
-        }
-        assert!(Instant::now() < deadline, "no prompt reached the Session");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
 }
 
 #[tokio::test]

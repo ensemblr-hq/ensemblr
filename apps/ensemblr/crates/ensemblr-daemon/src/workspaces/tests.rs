@@ -410,6 +410,7 @@ impl LegacySource {
                     url: "https://github.com/octocat/demo/pull/1".to_owned(),
                     title: label.to_owned(),
                     head: branch.clone(),
+                    from: None,
                 },
             ),
         }

@@ -303,8 +303,8 @@ async fn issues_list_every_open_and_closed_one_with_the_typed_words_newest_first
 async fn a_pull_request_search_asks_for_every_state_newest_first_and_no_search_asks_none() {
     let (dir, config) = fake_gh(EMPTY_GH);
     let args = || std::fs::read_to_string(dir.path().join("args")).unwrap();
-    let fields =
-        "number,title,author,headRefName,baseRefName,url,isDraft,state,isCrossRepository,updatedAt";
+    let fields = "number,title,author,headRefName,baseRefName,url,isDraft,state,isCrossRepository,\
+                  headRepository,headRepositoryOwner,updatedAt";
 
     let found = pr_list(&config, dir.path(), Some("o/r"), true, " 247 ")
         .await
@@ -343,7 +343,9 @@ async fn a_pull_request_search_asks_for_every_state_newest_first_and_no_search_a
 #[test]
 fn a_pull_request_reads_from_gh_json() {
     let json = br#"{"number":7,"title":"Add it","url":"https://github.com/o/r/pull/7",
-        "headRefName":"pr-head","baseRefName":"main","isCrossRepository":false}"#;
+        "headRefName":"pr-head","baseRefName":"main","isCrossRepository":false,
+        "headRefOid":"f1dd9c3cd555bf8bee4e9ad8fe33f6b9738b6505",
+        "headRepository":{"name":"r"},"headRepositoryOwner":{"login":"o"}}"#;
 
     let pull: PullRequest = parse(json, GhCommand::PrView).unwrap();
 

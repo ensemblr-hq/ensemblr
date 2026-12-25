@@ -518,9 +518,8 @@ pub(crate) enum FetchFailed {
 /// that one is `spawn::adopt_login_environment`.
 const NO_ASKPASS: [(&str, &str); 2] = [("GIT_ASKPASS", ""), ("SSH_ASKPASS_REQUIRE", "never")];
 
-/// The `git fetch` of `branch` from `remote` into its remote-tracking ref.
-fn fetch_command(config: &Config, repo: &Path, remote: &str, branch: &str) -> Command {
-    let refspec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+/// The `git fetch` of `refspec` from `remote`.
+fn fetch_command(config: &Config, repo: &Path, remote: &str, refspec: &str) -> Command {
     let mut command = git(config, repo, &[]);
     command.envs(NO_ASKPASS).args([
         "fetch",
@@ -529,7 +528,7 @@ fn fetch_command(config: &Config, repo: &Path, remote: &str, branch: &str) -> Co
         "--no-write-fetch-head",
         "--",
         remote,
-        &refspec,
+        refspec,
     ]);
     command
 }
@@ -543,7 +542,32 @@ pub(crate) async fn fetch(
     branch: &str,
     timeout: Duration,
 ) -> Result<(), FetchFailed> {
-    let command = fetch_command(config, repo, remote, branch);
+    let refspec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+    fetched(fetch_command(config, repo, remote, &refspec), timeout).await
+}
+
+/// Fetches what `reference` names on `remote` without writing a ref for it,
+/// giving up after `timeout`.
+///
+/// # Errors
+///
+/// [`FetchFailed`].
+pub(crate) async fn fetch_unreferenced(
+    config: &Config,
+    repo: &Path,
+    remote: &str,
+    reference: &str,
+    timeout: Duration,
+) -> Result<(), FetchFailed> {
+    fetched(fetch_command(config, repo, remote, reference), timeout).await
+}
+
+/// Runs the fetch `command`, giving up after `timeout`.
+///
+/// # Errors
+///
+/// [`FetchFailed`].
+async fn fetched(command: Command, timeout: Duration) -> Result<(), FetchFailed> {
     match tokio::time::timeout(timeout, output(command, GitCommand::Fetch)).await {
         Err(_) => Err(FetchFailed::TimedOut),
         Ok(Err(_)) => Err(FetchFailed::Failed),

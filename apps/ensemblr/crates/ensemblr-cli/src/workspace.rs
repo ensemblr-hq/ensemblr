@@ -3,7 +3,7 @@
 mod issue_source;
 
 use clap::{ArgGroup, Args, Subcommand, ValueEnum};
-use ensemblr_client::{Client, NewWorkspace, SourceRequest};
+use ensemblr_client::{Client, ClientError, Failure, NewWorkspace, SourceRequest};
 use ensemblr_core::PermissionMode;
 
 use crate::refs::{ProjectRef, WorkspaceRef};
@@ -107,7 +107,8 @@ pub(crate) struct Create {
     /// instead of adopting it.
     #[arg(long, requires = "branch")]
     pub(crate) duplicate: bool,
-    /// Adopt this pull request or merge request's head branch.
+    /// Adopt this pull request or merge request's head branch, or, from
+    /// your fork or the parent repository, cut a branch at its head.
     #[arg(
         long,
         visible_alias = "mr",
@@ -179,7 +180,10 @@ async fn create(client: &Client, arguments: Create) -> Result<(), CliError> {
     } = arguments;
     let source = match (branch, pr, issue, linear) {
         (Some(name), ..) => SourceRequest::Branch { name, duplicate },
-        (None, Some(number), ..) => SourceRequest::PullRequest { number },
+        (None, Some(number), ..) => SourceRequest::PullRequest {
+            number,
+            accepted: None,
+        },
         (None, None, Some(input), _) => issue_source::source(client, &input).await?,
         (None, None, None, Some(identifier)) => {
             let (account, issue) = client.resolve_linear_issue(identifier, None).await?;
@@ -195,7 +199,7 @@ async fn create(client: &Client, arguments: Create) -> Result<(), CliError> {
         name,
         prompt,
     };
-    let created = client.create_workspace(new).await?;
+    let created = client.create_workspace(new).await.map_err(refused)?;
     eprint!("{}", render::notices(&created.notices));
     if json {
         return out(&json::pretty(&created.summary)?);
@@ -206,6 +210,17 @@ async fn create(client: &Client, arguments: Create) -> Result<(), CliError> {
         &projects,
         false,
     ))
+}
+
+/// `error` from a create, with where to agree to another user's pull request.
+fn refused(error: ClientError) -> CliError {
+    match error {
+        ClientError::Daemon(Failure::ForkAsks { number, .. }) => CliError::Usage(format!(
+            "pull request #{number} comes from a repository that isn't yours; agree to run its \
+             code in the app, under Create Workspace from…"
+        )),
+        other => other.into(),
+    }
 }
 
 /// Renames, archives, restores or deletes a Workspace, and says so on
