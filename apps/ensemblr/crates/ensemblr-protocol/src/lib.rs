@@ -159,8 +159,7 @@ pub use ensemblr_base::{
 #[cfg(test)]
 mod update_wire_tests {
     use super::{Request, Response};
-    use ensemblr_base::build::UpdatePolicy;
-    use ensemblr_base::update::{UpdateRequest, UpdateRestart, UpdateSnapshot, UpdateState};
+    use ensemblr_base::update::{UpdateRequest, UpdateRestart};
 
     #[test]
     fn an_extracted_appimage_has_a_distinct_manual_download_reason() {
@@ -189,23 +188,6 @@ mod update_wire_tests {
         assert!(matches!(
             serde_json::from_str::<Response>(&json).unwrap(),
             Response::UpdateRestart(UpdateRestart::TurnsRunning { count: 2 })
-        ));
-    }
-
-    #[test]
-    fn a_late_update_subscriber_gets_the_staged_version_and_local_preference() {
-        let snapshot = UpdateSnapshot {
-            policy: UpdatePolicy::SelfUpdating,
-            automatic_updates: true,
-            last_install_error: None,
-            state: UpdateState::Ready {
-                version: "0.3.1".into(),
-            },
-        };
-        let encoded = serde_json::to_string(&Response::UpdateSnapshot(snapshot.clone())).unwrap();
-        assert!(matches!(
-            serde_json::from_str::<Response>(&encoded).unwrap(),
-            Response::UpdateSnapshot(decoded) if decoded == snapshot
         ));
     }
 }

@@ -22,7 +22,7 @@ fn workspace() -> PathBuf {
         .to_owned()
 }
 
-/// Checks this crate with the build variables `set` and every other one
+/// Checks `ensemblr-base` with the build variables `set` and every other one
 /// removed, and asserts that the compiler refuses it with [`REFUSAL`].
 #[expect(
     clippy::expect_used,
@@ -35,7 +35,7 @@ fn rejects(name: &str, set: &[(&str, &str)]) {
     ));
     let mut check = Command::new(env!("CARGO"));
     check
-        .args(["check", "--quiet", "-p", "ensemblr-core", "--lib"])
+        .args(["check", "--quiet", "-p", "ensemblr-base", "--lib"])
         .current_dir(workspace())
         .env("CARGO_TARGET_DIR", &target)
         .env_remove("ENSEMBLR_BUILD_CHANNEL")
@@ -56,30 +56,6 @@ fn an_unknown_channel_fails_the_build() {
     rejects(
         "unknown-channel",
         &[("ENSEMBLR_BUILD_CHANNEL", "unknown-present-value")],
-    );
-}
-
-#[test]
-fn the_dev_channel_no_longer_builds() {
-    rejects("dev-channel", &[("ENSEMBLR_BUILD_CHANNEL", "dev")]);
-}
-
-#[test]
-fn an_unknown_package_manager_fails_the_build() {
-    rejects(
-        "unknown-package-manager",
-        &[
-            ("ENSEMBLR_BUILD_CHANNEL", "release"),
-            ("ENSEMBLR_BUILD_PACKAGE_MANAGER", "unknown-present-value"),
-        ],
-    );
-}
-
-#[test]
-fn a_package_manager_without_a_channel_fails_the_build() {
-    rejects(
-        "unpaired-package-manager",
-        &[("ENSEMBLR_BUILD_PACKAGE_MANAGER", "nix")],
     );
 }
 

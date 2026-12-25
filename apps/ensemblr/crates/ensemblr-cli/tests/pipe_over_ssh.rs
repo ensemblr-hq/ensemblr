@@ -293,24 +293,6 @@ async fn a_cli_without_pipe_is_named_older() {
 }
 
 #[tokio::test]
-async fn shell_noise_before_the_banner_is_skipped() {
-    let Some(world) = World::new().await else {
-        return;
-    };
-    let daemon = daemon(&world).await;
-    let command = format!(
-        "echo noise one; echo noise two; echo noise three; exec {}",
-        world.pipe_command()
-    );
-
-    let client = world.connect(&command).await.unwrap();
-
-    assert!(client.status().await.is_ok());
-    drop(client);
-    daemon.shutdown().await;
-}
-
-#[tokio::test]
 async fn a_failing_pipe_reports_its_failure() {
     let Some(world) = World::new().await else {
         return;

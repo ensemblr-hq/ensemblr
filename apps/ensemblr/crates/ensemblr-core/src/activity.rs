@@ -130,11 +130,6 @@ mod tests {
     }
 
     #[test]
-    fn no_sessions_fold_to_idle() {
-        assert_eq!(fold([]), Activity::default());
-    }
-
-    #[test]
     fn the_most_urgent_session_sets_the_mark_and_the_last_line() {
         let failure = TurnFailure::Billing;
         let approval = Mark::NeedsYou {

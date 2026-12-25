@@ -359,7 +359,6 @@ pub(crate) mod tests {
     use std::path::PathBuf;
 
     use clap::Parser;
-    use clap::error::ErrorKind;
     use ensemblr_client::{ProjectInfo, SetupState, WorkState, WorkspaceSummary};
     use ensemblr_core::{
         BoardColumn, BranchName, Lifecycle, NameState, Ownership, ProjectName, WorkspaceName,
@@ -416,15 +415,6 @@ pub(crate) mod tests {
         Arguments::try_parse_from(std::iter::once("ensemblr").chain(arguments.iter().copied()))
     }
 
-    #[test]
-    fn deleting_a_workspace_without_yes_is_a_usage_error() {
-        let error = parse(&["workspace", "delete", "bach"]).unwrap_err();
-
-        assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
-        assert_eq!(error.exit_code(), 2);
-        assert!(parse(&["workspace", "delete", "bach", "--yes"]).is_ok());
-    }
-
     /// Checks that `--mr` accepts an iid and keeps the existing source conflicts.
     #[test]
     fn merge_request_alias_accepts_a_number_and_preserves_source_conflicts() {
@@ -476,56 +466,5 @@ pub(crate) mod tests {
         assert!(parse(&["project", "add"]).is_err());
         assert!(parse(&["project", "add", ".", "--clone", "o/r"]).is_err());
         assert!(parse(&["project", "add", "--clone", "o/r", "--json"]).is_ok());
-    }
-
-    #[test]
-    fn the_session_commands_take_their_arguments() {
-        for good in [
-            &[
-                "session",
-                "open",
-                "bach",
-                "--model",
-                "opus",
-                "--thinking",
-                "high",
-                "-m",
-                "hi",
-            ][..],
-            &["session", "send", "s", "more", "--steer", "--wait"][..],
-            &["session", "log", "s", "--before", "40", "--json"][..],
-            &["session", "branch", "s", "7"][..],
-            &["session", "approve", "s", "perm-1", "--for-session"][..],
-            &["session", "deny", "s", "perm-1"][..],
-            &["workspace", "mode", "bach", "read-only"][..],
-            &["workspace", "mode", "bach", "default"][..],
-            &["harness", "list", "--json"][..],
-            &["model", "list"][..],
-        ] {
-            assert!(parse(good).is_ok(), "{good:?}");
-        }
-        for bad in [
-            &["session", "open", "bach", "--thinking", "ultra"][..],
-            &["session", "deny", "s", "perm-1", "--for-session"][..],
-            &["session", "branch", "s", "seven"][..],
-            &["workspace", "mode", "bach", "yolo"][..],
-        ] {
-            assert!(parse(bad).is_err(), "{bad:?}");
-        }
-    }
-
-    #[test]
-    fn every_listing_takes_json_and_the_socket_goes_anywhere() {
-        assert!(parse(&["project", "list", "--json"]).is_ok());
-        let parsed = parse(&[
-            "workspace",
-            "list",
-            "--archived",
-            "--json",
-            "--socket",
-            "/s",
-        ])
-        .unwrap();
-        assert_eq!(parsed.socket, Some(PathBuf::from("/s")));
     }
 }

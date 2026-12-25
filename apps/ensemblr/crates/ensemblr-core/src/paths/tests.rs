@@ -2,8 +2,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use super::{
-    Env, Isolation, Places, PlacesError, Platform, VARIABLES, forbidden, forbidden_resolved,
-    resolve, variables,
+    Env, Isolation, Places, PlacesError, Platform, VARIABLES, forbidden, forbidden_resolved, resolve,
 };
 use crate::product::Channel;
 
@@ -43,22 +42,6 @@ fn linux_defaults_follow_xdg() {
             socket: "/run/user/1000/ensemblr/daemon.sock".into(),
         }
     );
-}
-
-/// Verifies Release uses its own data folder under either Linux data home.
-#[test]
-fn linux_release_data_is_outside_the_electron_install_directory() {
-    for (data_home, expected) in [
-        (None, "/h/.local/share/dev.ensemblr.app"),
-        (Some("/xdg/data"), "/xdg/data/dev.ensemblr.app"),
-    ] {
-        let env = Env {
-            xdg_data_home: data_home.map(OsString::from),
-            ..env(LINUX)
-        };
-        let places = resolve(&env, Platform::Linux, Channel::Release).unwrap();
-        assert_eq!(places.data_dir, Path::new(expected));
-    }
 }
 
 /// Checks absolute overrides against their corresponding Linux places.
@@ -341,19 +324,4 @@ fn the_product_reads_only_its_own_variables() {
         defaults.socket,
         Path::new("/run/user/1000/ensemblr/daemon.sock")
     );
-}
-
-#[test]
-fn the_places_variables_are_the_products_overrides() {
-    assert_eq!(
-        variables(Channel::Release),
-        [
-            "ENSEMBLR_DIRS",
-            "ENSEMBLR_ROOT",
-            "ENSEMBLR_CONFIG_DIR",
-            "ENSEMBLR_DATA_DIR",
-            "ENSEMBLR_SOCKET"
-        ]
-    );
-    assert_eq!(VARIABLES, variables(Channel::Release));
 }

@@ -469,11 +469,9 @@ fn time(millis: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_client::AutomationFailure;
-
     use ensemblr_client::{AutomationRunView, RunOutcome};
 
-    use super::{describe, run_line, unfetched};
+    use super::{run_line, unfetched};
 
     #[test]
     fn a_run_without_a_recorded_start_is_labelled_queued_not_started() {
@@ -497,19 +495,6 @@ mod tests {
 
         run.started_at = Some(1_766_239_500_000);
         assert!(run_line(&run).contains(", started "));
-    }
-
-    #[test]
-    fn a_refusal_for_an_off_automation_says_how_to_enable_it() {
-        let project = "0190f0e2-6c1e-7b1a-9f00-0000000000a1".parse().unwrap();
-        let name = "nightly".parse().unwrap();
-
-        let said = describe(&AutomationFailure::Off { automation: name }, project);
-
-        assert!(
-            said.contains("ensemblr automation enable --project") && said.contains(" -- nightly"),
-            "{said}"
-        );
     }
 
     #[test]

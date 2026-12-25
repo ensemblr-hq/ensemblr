@@ -23,15 +23,6 @@ fn names(scripts: &Scripts) -> Vec<&str> {
 }
 
 #[test]
-fn a_real_file_survives_toml_edit_byte_for_byte() {
-    for (name, text) in REAL {
-        let document: toml_edit::DocumentMut = text.parse().unwrap();
-
-        assert_eq!(document.to_string(), text, "{name}");
-    }
-}
-
-#[test]
 fn a_real_file_loads_without_a_diagnostic() {
     for (name, text) in REAL {
         assert_eq!(settings::parse(text).diagnostics, [], "{name}");

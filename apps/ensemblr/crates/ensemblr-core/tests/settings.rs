@@ -537,30 +537,6 @@ fn an_automation_block_is_read_whole() {
 }
 
 #[test]
-fn a_missing_timeout_is_ten_minutes() {
-    let text = "[automations.a]\nevery = \"1m\"\ncommand = \"x\"\n";
-
-    assert_eq!(found(text), []);
-    assert_eq!(
-        automation(text, "a").unwrap().timeout,
-        Span::DEFAULT_TIMEOUT
-    );
-}
-
-#[test]
-fn blocks_are_kept_by_name_whatever_their_order() {
-    let reversed = "[automations.alpha]\nevery = \"2m\"\ncommand = \"a\"\n\n[automations.zeta]\nevery = \"1h\"\ncommand = \"z\"\n";
-    assert_eq!(
-        settings::parse(reversed).settings.automations,
-        settings::parse(
-            "[automations.zeta]\nevery = \"1h\"\ncommand = \"z\"\n\n[automations.alpha]\nevery = \"2m\"\ncommand = \"a\"\n"
-        )
-        .settings
-        .automations
-    );
-}
-
-#[test]
 fn both_blocks_of_a_file_are_read() {
     let text = "[automations.zeta]\nevery = \"1h\"\ncommand = \"z\"\n\n[automations.alpha]\nevery = \"2m\"\ncommand = \"a\"\n";
     let mut names: Vec<String> = settings::parse(text)

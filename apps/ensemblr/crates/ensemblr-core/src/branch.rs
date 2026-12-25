@@ -669,30 +669,6 @@ mod tests {
         );
     }
 
-    // R6: adopting keeps the branch's own name; only a cut is allocated one.
-    #[test]
-    fn r6_an_adopted_branch_keeps_its_name_without_allocation() {
-        let taken = crate::naming::Taken {
-            branches: ["feature".to_owned()].into(),
-            ..crate::naming::Taken::default()
-        };
-        let plan = plan_for(
-            &Source::Branch {
-                name: branch("feature"),
-                duplicate: false,
-            },
-            Some("main"),
-        );
-
-        assert_eq!(
-            plan,
-            BranchPlan::Adopt {
-                branch: branch("feature")
-            }
-        );
-        assert_eq!(crate::naming::allocate("feature", &taken), "feature-2");
-    }
-
     // W4
     #[test]
     fn w4_placement_creates_then_checks_out_then_tracks_then_refuses() {

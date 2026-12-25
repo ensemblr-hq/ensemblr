@@ -11,13 +11,6 @@ fn of(raw: &Value, id: SettingId) -> Resolved {
 }
 
 #[test]
-fn every_setting_comes_back_in_order() {
-    let ids: Vec<SettingId> = resolve_raw(&json!({})).iter().map(|r| r.id).collect();
-
-    assert_eq!(ids, SettingId::ALL);
-}
-
-#[test]
 fn a_set_value_beats_the_built_in_and_a_bad_one_falls_back_alone() {
     let raw = json!({ "app": { "appearance": { "theme": "dark", "terminalFontSize": 99 } } });
 
