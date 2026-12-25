@@ -4,7 +4,7 @@
 //! comes back if it turns up again.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::model::timeline::{Item, Timeline};
 use crate::words::tr_with;
@@ -23,36 +23,35 @@ pub(crate) struct OutputList {
 }
 
 impl OutputList {
-    /// What `timeline` lists, leaving out the files in `gone`.
-    pub(crate) fn of(timeline: &Timeline, gone: &HashSet<PathBuf>) -> Self {
+    /// Lists `timeline` files, omitting `gone` paths unless `files` locates them on another Machine.
+    pub(crate) fn of(
+        timeline: &Timeline,
+        gone: &HashSet<PathBuf>,
+        files: &HashMap<PathBuf, String>,
+    ) -> Self {
         let there = |paths: Vec<&PathBuf>| -> Vec<PathBuf> {
             paths
                 .into_iter()
-                .filter(|path| !gone.contains(*path))
+                .filter(|path| !is_gone(path, gone, files))
                 .cloned()
                 .collect()
         };
-        Self {
-            outputs: there(timeline.outputs()),
-            work_files: there(timeline.work_files()),
-            elsewhere: HashMap::new(),
-        }
-    }
-
-    /// This list, with the files of `files` among its own marked as only on
-    /// another Machine.
-    pub(crate) fn with_elsewhere(mut self, files: &HashMap<PathBuf, String>) -> Self {
-        self.elsewhere = self
-            .outputs
+        let outputs = there(timeline.outputs());
+        let work_files = there(timeline.work_files());
+        let elsewhere = outputs
             .iter()
-            .chain(&self.work_files)
+            .chain(&work_files)
             .filter_map(|path| {
                 files
                     .get(path)
                     .map(|machine| (path.clone(), machine.clone()))
             })
             .collect();
-        self
+        Self {
+            outputs,
+            work_files,
+            elsewhere,
+        }
     }
 
     /// Whether there is nothing to list, so the panel doesn't show.
@@ -87,17 +86,13 @@ pub(crate) enum PanelRow {
     WorkFile(usize),
 }
 
-/// The files of `gone`, found missing here, that no other Machine has
-/// either: one the daemon says another Machine has stays listed, though a
-/// check here may have counted it missing before the daemon said so.
-pub(crate) fn gone_here(
+/// Whether `path` is in `gone` and absent from `elsewhere`, so no Machine can open it.
+pub(crate) fn is_gone(
+    path: &Path,
     gone: &HashSet<PathBuf>,
     elsewhere: &HashMap<PathBuf, String>,
-) -> HashSet<PathBuf> {
-    gone.iter()
-        .filter(|path| !elsewhere.contains_key(*path))
-        .cloned()
-        .collect()
+) -> bool {
+    gone.contains(path) && !elsewhere.contains_key(path)
 }
 
 /// Every file whose presence the Task view keeps checking: its Outputs and
@@ -146,7 +141,7 @@ mod tests {
     use concierge_client::{Entry, EntryId, EntryKind, Update};
     use concierge_core::{MachineId, OutputChange};
 
-    use super::{OutputList, PanelRow, flipped, gone_here, touches, watched, work_files_heading};
+    use super::{OutputList, PanelRow, flipped, touches, watched, work_files_heading};
     use crate::model::timeline::Timeline;
     use std::collections::HashMap;
 
@@ -188,7 +183,7 @@ mod tests {
             ("/s/form.png", false),
         ]);
 
-        let list = OutputList::of(&timeline, &HashSet::new());
+        let list = OutputList::of(&timeline, &HashSet::new(), &HashMap::new());
 
         assert_eq!(list.outputs, paths(&["/s/report.md", "/s/form.png"]));
         assert_eq!(
@@ -205,7 +200,7 @@ mod tests {
             ("/s/.work/console-1.log", true),
             ("/s/form.png", false),
         ]);
-        let list = OutputList::of(&both, &HashSet::new());
+        let list = OutputList::of(&both, &HashSet::new(), &HashMap::new());
 
         assert_eq!(
             list.rows(false),
@@ -224,7 +219,11 @@ mod tests {
                 PanelRow::WorkFile(0)
             ]
         );
-        let outputs_only = OutputList::of(&timeline(&[("/s/report.md", false)]), &HashSet::new());
+        let outputs_only = OutputList::of(
+            &timeline(&[("/s/report.md", false)]),
+            &HashSet::new(),
+            &HashMap::new(),
+        );
         assert_eq!(outputs_only.rows(true), [PanelRow::Output(0)]);
     }
 
@@ -249,7 +248,7 @@ mod tests {
         ]);
         let gone = HashSet::from([PathBuf::from("/s/form.png"), "/s/.work/page-1.yml".into()]);
 
-        let list = OutputList::of(&timeline, &gone);
+        let list = OutputList::of(&timeline, &gone, &HashMap::new());
 
         assert_eq!(list.outputs, paths(&["/s/report.md"]));
         assert_eq!(list.work_files, Vec::<PathBuf>::new());
@@ -260,12 +259,12 @@ mod tests {
     fn a_task_with_only_work_files_still_has_a_panel() {
         let timeline = timeline(&[("/s/.work/page-1.yml", true)]);
 
-        let list = OutputList::of(&timeline, &HashSet::new());
+        let list = OutputList::of(&timeline, &HashSet::new(), &HashMap::new());
 
         assert_eq!(list.outputs, Vec::<PathBuf>::new());
         assert!(!list.is_empty());
         let all_gone = HashSet::from([PathBuf::from("/s/.work/page-1.yml")]);
-        assert!(OutputList::of(&timeline, &all_gone).is_empty());
+        assert!(OutputList::of(&timeline, &all_gone, &HashMap::new()).is_empty());
     }
 
     #[test]
@@ -286,7 +285,7 @@ mod tests {
             (PathBuf::from("/elsewhere.txt"), "desktop".to_owned()),
         ]);
 
-        let list = OutputList::of(&timeline, &HashSet::new()).with_elsewhere(&files);
+        let list = OutputList::of(&timeline, &HashSet::new(), &files);
 
         assert_eq!(
             list.outputs,
@@ -311,7 +310,7 @@ mod tests {
         ]);
         let files = HashMap::from([(PathBuf::from("/home/ada/Taxes/a.pdf"), "desktop".to_owned())]);
 
-        let list = OutputList::of(&timeline, &gone_here(&gone, &files)).with_elsewhere(&files);
+        let list = OutputList::of(&timeline, &gone, &files);
 
         assert_eq!(list.outputs, paths(&["/home/ada/Taxes/a.pdf"]));
     }

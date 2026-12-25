@@ -3,6 +3,7 @@
 //! one failed; and a finished turn whose work folded above a card that
 //! finished, opened to its result, and one that was stopped.
 
+use crate::model::rows::Fold;
 use std::path::Path;
 use std::time::Duration;
 
@@ -346,7 +347,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         let view = main.read(cx).task_view().unwrap().clone();
         view.update(cx, |view, cx| {
             for call in opened {
-                view.toggle_tool(call, cx);
+                view.toggle(Fold::Call(call.to_owned().into()), cx);
             }
         });
     });

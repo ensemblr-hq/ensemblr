@@ -16,7 +16,7 @@ use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
 use super::{READING_WIDTH, TaskView};
-use crate::model::rows::Row;
+use crate::model::rows::{Fold, Row};
 use crate::model::selection::{Selection, SettingsSection};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
@@ -231,8 +231,8 @@ fn draw(cx: &mut VisualTestContext) {
 /// The rows the view shows, and whether its scroller knows as many.
 fn shown(view: &Entity<TaskView>, cx: &mut VisualTestContext) -> Vec<Row> {
     view.read_with(cx, |view, cx| {
-        assert_eq!(view.rows.read(cx).item_count(), view.shown.len());
-        view.shown.clone()
+        assert_eq!(view.rows.read(cx).item_count(), view.history.rows().len());
+        view.history.rows().to_vec()
     })
 }
 
@@ -287,7 +287,9 @@ fn a_turn_folds_its_work_once_claude_is_done_and_opens_on_a_click(cx: &mut TestA
     assert!(matches!(&done[3], Row::Outputs { files, .. } if files.len() == 2));
     assert_eq!(done.len(), 4);
 
-    view.update(cx, |view, cx| view.toggle_turn(0, cx));
+    view.update(cx, |view, cx| {
+        view.toggle(Fold::Turn(0), cx);
+    });
     draw(cx);
     let opened = shown(&view, cx);
     assert!(matches!(opened[1], Row::Work { open: true, .. }));
@@ -344,7 +346,9 @@ fn a_text_files_first_lines_stay_folded_until_the_user_opens_them(cx: &mut TestA
     }
 
     let notes = kept.files.path().join("notes.md");
-    view.update(cx, |view, cx| view.toggle_lines(0, &notes, cx));
+    view.update(cx, |view, cx| {
+        view.toggle(Fold::Lines(0, notes.clone().into()), cx);
+    });
     draw(cx);
     let opened = shown(&view, cx);
     assert!(
@@ -358,12 +362,16 @@ fn a_text_files_first_lines_stay_folded_until_the_user_opens_them(cx: &mut TestA
     assert!(cx.debug_bounds("first-lines").is_some());
     // A Markdown file opens formatted, and Source turns it back to its lines.
     assert!(cx.debug_bounds("formatted-lines").is_some());
-    view.update(cx, |view, cx| view.toggle_source(0, &notes, cx));
+    view.update(cx, |view, cx| {
+        view.toggle(Fold::Source(0, notes.clone().into()), cx);
+    });
     draw(cx);
     assert!(cx.debug_bounds("first-lines").is_some());
     assert_eq!(cx.debug_bounds("formatted-lines"), None);
 
-    view.update(cx, |view, cx| view.toggle_lines(0, &notes, cx));
+    view.update(cx, |view, cx| {
+        view.toggle(Fold::Lines(0, notes.clone().into()), cx);
+    });
     draw(cx);
     assert_eq!(cx.debug_bounds("first-lines"), None);
 }
