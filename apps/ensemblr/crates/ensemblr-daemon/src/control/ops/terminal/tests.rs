@@ -1,7 +1,7 @@
 //! The terminal ops' own rules: what a write submits, the heavy refusal's
 //! words, the terminal service's failures as envelopes, and redaction of
 //! the live tokens. The ops through the server are the daemon's
-//! `tests/control_terminals.rs` and `tests/control_queue.rs`.
+//! `tests/it/control_terminals.rs` and `tests/it/control_queue.rs`.
 
 use std::sync::Arc;
 

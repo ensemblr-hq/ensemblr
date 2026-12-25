@@ -8,7 +8,7 @@ glab api --hostname gitlab.com projects/34675721/merge_requests/4731
 
 The project is `gitlab-org/cli`. Only state, draft, merge-status and conflict/discussion booleans were retained. No author, discussion text, branches, commit IDs, URLs, credentials or other account data were copied. The selected values are unchanged from the response.
 
-`merge-request.json` is synthesized from phase 28's REST contract. Its identities, timestamps, text, pipeline and SHA are artificial. The test helper substitutes the local commit and branch and creates self-managed (`git.example.test/a/b/c`) and old-server variants. Old-server responses omit `detailed_merge_status` and return 404 for approvals. Project, approvals and merge responses in `tests/support/gitlab_review.rs` are synthesized. Its default jobs, bridges and discussions use the sanitized captures below; individual scenarios replace them with synthesized edge cases. The additional captures below preserve selected public response shapes separately from those synthesized test inputs.
+`merge-request.json` is synthesized from phase 28's REST contract. Its identities, timestamps, text, pipeline and SHA are artificial. The test helper substitutes the local commit and branch and creates self-managed (`git.example.test/a/b/c`) and old-server variants. Old-server responses omit `detailed_merge_status` and return 404 for approvals. Project, approvals and merge responses in `tests/it/support/gitlab_review.rs` are synthesized. Its default jobs, bridges and discussions use the sanitized captures below; individual scenarios replace them with synthesized edge cases. The additional captures below preserve selected public response shapes separately from those synthesized test inputs.
 
 ## Additional public captures
 

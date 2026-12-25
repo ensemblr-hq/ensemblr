@@ -113,7 +113,7 @@ fn item_line(
         Some(Item::Message { text, .. }) => Entry::Answer(Answer {
             markdown: text.into(),
             last: answer,
-            latest: answer && this.newest_answer == Some(item),
+            latest: answer && this.history.newest_answer() == Some(item),
             copied: this.copied == Some(item),
             ..Answer::default()
         }),

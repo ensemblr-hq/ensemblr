@@ -1,6 +1,6 @@
 //! The terminals' environment and the login-shell `PATH` rule, with a fake
 //! login shell that counts its runs, and the compute queue's seam. The
-//! service itself is tested through the daemon in `tests/terminals.rs`.
+//! service itself is tested through the daemon in `tests/it/terminals.rs`.
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};

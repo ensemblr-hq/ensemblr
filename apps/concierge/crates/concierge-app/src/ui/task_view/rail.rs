@@ -36,7 +36,7 @@ impl TaskView {
 
     /// Ticks the prompts among the rows as last laid out.
     pub(super) fn tick_prompts(&self, cx: &mut Context<'_, Self>) {
-        let prompts = rail_prompts(&self.shown, self.model.read(cx).timeline());
+        let prompts = rail_prompts(self.history.rows(), self.model.read(cx).timeline());
         self.rail
             .update(cx, |rail, cx| rail.set_prompts(prompts, cx));
     }

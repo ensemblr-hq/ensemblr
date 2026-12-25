@@ -1,0 +1,16 @@
+//! Every integration test of this crate, linked into one binary.
+
+mod agent;
+mod automation;
+mod control;
+mod cutover;
+mod environments;
+mod fleet;
+mod handshake_frozen;
+mod integrations;
+mod kaneo_wire;
+mod moves;
+mod review_round_trip;
+mod round_trip;
+mod settings_round_trip;
+mod terminals;

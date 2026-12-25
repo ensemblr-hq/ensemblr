@@ -1,7 +1,7 @@
 //! A daemon's state in a temporary directory for review's in-crate tests:
 //! an origin with `main`, a root clone on `work`, a Workspace cut for
 //! GitHub issue 5, phase 4's fake `gh` first on its `PATH` with phase 10's
-//! pull request fake behind it (`tests/support/review-gh`), and pull
+//! pull request fake behind it (`tests/it/support/review-gh`), and pull
 //! request 7 open on the Workspace's branch.
 
 use std::ffi::OsString;
@@ -20,8 +20,8 @@ use crate::config::Config;
 use crate::ops;
 use crate::shared::Shared;
 
-const FAKE_GH: &str = include_str!("../../../tests/support/fake-gh");
-const REVIEW_GH: &str = include_str!("../../../tests/support/review-gh");
+const FAKE_GH: &str = include_str!("../../../tests/it/support/fake-gh");
+const REVIEW_GH: &str = include_str!("../../../tests/it/support/review-gh");
 
 const GIT_ENV: [(&str, &str); 6] = [
     ("GIT_CONFIG_GLOBAL", "/dev/null"),

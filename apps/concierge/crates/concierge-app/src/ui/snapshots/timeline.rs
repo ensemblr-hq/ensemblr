@@ -6,6 +6,7 @@
 //! daemon refused, with what to do about it; and the finished Task with its
 //! Outputs panel, its Work files folded under the Outputs.
 
+use crate::model::rows::Fold;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
@@ -412,15 +413,17 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         cx.update(|cx| {
             let view = main.read(cx).task_view().unwrap().clone();
             // Without the first turn's Output, the second starts at item 3.
-            view.update(cx, |view, cx| view.toggle_turn(3, cx));
+            view.update(cx, |view, cx| {
+                view.toggle(Fold::Turn(3), cx);
+            });
         });
     }
     if matches!(scene, Scene::Opened) {
         cx.update(|cx| {
             let view = main.read(cx).task_view().unwrap().clone();
             view.update(cx, |view, cx| {
-                view.toggle_turn(4, cx);
-                view.toggle_lines(4, &files[4], cx);
+                view.toggle(Fold::Turn(4), cx);
+                view.toggle(Fold::Lines(4, files[4].clone().into()), cx);
             });
         });
     }
