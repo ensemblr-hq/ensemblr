@@ -8,8 +8,7 @@
 //! log goes to `<worktree>/.context/compute-queue/<job>.log`. Its settings are
 //! `config.json`'s `app.computeQueue`, read live.
 //!
-//! The gate refuses a heavy command outside the queue now that the control
-//! layer serves `run_queued` ([`Queue::ops_served`], Q17). Phase 12's
+//! The gate refuses a heavy command outside the queue. Phase 12's
 //! `run_queued`, `wait_for_job` and `cancel_job` call this module's
 //! [`submit`], [`wait`], [`report`] and [`cancel`], and the guardrails count
 //! a tree's unfinished jobs with [`unfinished`]; phase 9's `Admission` seam
@@ -244,23 +243,6 @@ impl Slotted for Job {
 struct Follower {
     subscriber: Subscriber,
     dirty: bool,
-}
-
-impl Queue {
-    /// Whether the control layer serves `run_queued`, so the gate refuses
-    /// a heavy command outside the queue: it does (phase 12).
-    #[expect(
-        clippy::unused_self,
-        reason = "the gate asks the queue it reads the settings of"
-    )]
-    /// Whether the gate may read this queue's settings: always.
-    ///
-    /// # Returns
-    ///
-    /// `true`.
-    pub(crate) const fn ops_served(&self) -> bool {
-        true
-    }
 }
 
 /// A heavy command to queue (phase 12's `run_queued`).

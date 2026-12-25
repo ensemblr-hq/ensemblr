@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_core::permission::PermissionMode;
+use ensemblr_core::queue::QueueSettings;
 use ensemblr_core::session::resolve;
 use ensemblr_core::text_generation::{self, title, title_prompt};
 use ensemblr_core::{HarnessId, SessionId, ThinkingLevel, WorkspaceId};
@@ -245,7 +246,10 @@ fn refusal(harness: HarnessId, folder: &Path, request: &PermissionRequest) -> St
         harness,
         spelling: Spelling::of(harness),
         trusted: &[],
-        queue: None,
+        queue: &QueueSettings {
+            enabled: false,
+            ..QueueSettings::default()
+        },
         linked: &[],
         worktree: folder,
         root: None,

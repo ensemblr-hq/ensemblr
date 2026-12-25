@@ -9,10 +9,12 @@
 //! answer once it exists.
 
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::Instant;
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::permission::PermissionMode;
+use ensemblr_core::queue::QueueSettings;
 use ensemblr_policy::{Call, Moment, Role, Spelling, gate};
 use serde_json::{Value, json};
 
@@ -67,6 +69,9 @@ pub(crate) fn measure() -> Measure {
     Measure::new(Budget::GateP99, crate::stats::float(p99) / 1e6)
 }
 
+/// The compute queue as a Machine has it unless its user says otherwise.
+static QUEUE: LazyLock<QueueSettings> = LazyLock::new(QueueSettings::default);
+
 /// A root Claude Code Session's moment with Plan Mode `plan`, AFK `afk` and
 /// the Permission mode `mode`.
 fn moment(plan: bool, afk: bool, mode: PermissionMode) -> Moment<'static> {
@@ -79,7 +84,7 @@ fn moment(plan: bool, afk: bool, mode: PermissionMode) -> Moment<'static> {
         harness: HarnessId::ClaudeCode,
         spelling: Spelling::of(HarnessId::ClaudeCode),
         trusted: &[],
-        queue: None,
+        queue: &QUEUE,
         linked: &[],
         worktree: Path::new("/work"),
         root: None,
