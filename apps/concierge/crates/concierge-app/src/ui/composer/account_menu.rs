@@ -16,7 +16,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use crate::model::placement::{CHIP_TOOLTIP, offers_account, short_name};
 use crate::state::composer::ComposerState;
 use crate::state::task::TaskModel;
-use crate::ui::settings::choices::{Pick, PickRow, wide_pick_button};
+use crate::ui::settings::choices::{PickRow, labelled_pick_button};
 
 /// The icon for `choice`: a person for an Account, a screen for This
 /// Machine only.
@@ -56,27 +56,25 @@ pub(crate) fn account_picker(
     );
     let choices = accounts.choices();
     let state = state.clone();
-    Some(wide_pick_button(
+    Some(labelled_pick_button(
         Button::new("account")
             .dense()
             .ghost()
             .icon(account_icon(current))
             .max_w(px(CHIP_MAX_WIDTH))
             .loading(task.is_changing_account())
-            .tip(tooltip),
-        short_name(&accounts.name(current)),
+            .tip(tooltip)
+            .label(short_name(&accounts.name(current))),
         Anchor::TopLeft,
         task.is_sending(),
         choices,
         move |_, &choice, _| PickRow {
-            pick: Pick {
-                label: accounts.name(choice).into(),
-                detail: accounts.detail(choice).into(),
-                checked: choice == current,
-            },
             lead: Some(Lead::icon(account_icon(choice))),
-            disabled: false,
-            separate: false,
+            ..PickRow::new(
+                accounts.name(choice),
+                accounts.detail(choice),
+                choice == current,
+            )
         },
         move |&choice, _, cx| state.update(cx, |state, cx| state.set_account(choice, cx)),
     ))

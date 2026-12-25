@@ -7,7 +7,7 @@ use std::rc::Rc;
 use ensemblr_client::integrations::{Assignee, IssueDetail, IssueMetadata, IssuePatch};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::choices::{Lead, Pick, PickRow, pick_button};
+use ensemblr_ui::settings_parts::choices::{Lead, PickRow, pick_button};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -76,14 +76,8 @@ pub(crate) fn marked_picker<T: Clone + PartialEq + 'static>(
         blocked,
         choices,
         move |index, (value, words), _| PickRow {
-            pick: Pick {
-                label: words.clone().into(),
-                detail: SharedString::default(),
-                checked: *value == current,
-            },
             lead: Some(mark_lead(id, index, mark(value))),
-            disabled: false,
-            separate: false,
+            ..PickRow::plain(words.clone(), *value == current)
         },
         move |(value, _), _, cx| pick(value.clone(), cx),
     )
