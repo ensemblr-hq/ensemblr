@@ -280,10 +280,7 @@ impl AppState {
             let Some(conn) = self.environments.others.get(at) else {
                 continue;
             };
-            let dial = conn
-                .dial
-                .clone()
-                .or_else(|| self.dial_of(&saved_of(conn)?));
+            let dial = conn.dial.clone().or_else(|| self.dial_of(&saved_of(conn)?));
             let Some(conn) = self.environments.others.get_mut(at) else {
                 continue;
             };
@@ -498,7 +495,10 @@ mod tests {
             app.receive_pumped(1, Feed::Event(WorkspacesEvent::Disconnected), cx);
             assert_eq!(app.environments.others[0].connection, Connection::Ready);
             app.receive_pumped(2, Feed::Event(WorkspacesEvent::Disconnected), cx);
-            assert_eq!(app.environments.others[0].connection, Connection::Connecting);
+            assert_eq!(
+                app.environments.others[0].connection,
+                Connection::Connecting
+            );
         });
     }
 }

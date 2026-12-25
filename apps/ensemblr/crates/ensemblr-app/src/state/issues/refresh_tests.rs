@@ -1161,9 +1161,9 @@ fn a_cache_push_keeps_the_row(harness: &Harness, quiet: bool, cx: &mut TestAppCo
         }
     });
     wait_until(cx, |cx| {
-        harness.app.read_with(cx, |app, _| {
-            !app.issues.narrowed.is_empty()
-        })
+        harness
+            .app
+            .read_with(cx, |app, _| !app.issues.narrowed.is_empty())
     });
     let before = harness.asked("linear_issues_cached").len();
     harness
@@ -1202,9 +1202,9 @@ fn a_carried_pause_never_hides_the_rows_a_cache_push_brings(cx: &mut TestAppCont
             app.refresh_issues(cx);
         });
         wait_until(cx, |cx| {
-            harness.app.read_with(cx, |app, _| {
-                !app.issues.narrowed.is_empty()
-            })
+            harness
+                .app
+                .read_with(cx, |app, _| !app.issues.narrowed.is_empty())
         });
         harness
             .app

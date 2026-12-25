@@ -138,7 +138,10 @@ mod tests {
     fn a_jump_waits_for_its_own_list() {
         let mut reads = ListReads::default();
         reads.reveal();
-        assert!(reads.revealed(), "no read runs, so there is nothing to wait for");
+        assert!(
+            reads.revealed(),
+            "no read runs, so there is nothing to wait for"
+        );
         let shown = reads.begin(SHOWN).unwrap();
         reads.reveal();
         assert!(!reads.revealed());

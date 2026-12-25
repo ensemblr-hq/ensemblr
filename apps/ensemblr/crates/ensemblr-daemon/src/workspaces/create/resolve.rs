@@ -56,8 +56,7 @@ pub(super) async fn resolve(
             }
         }
         SourceRequest::PullRequest { number } => {
-            let pull =
-                sources::pull_request(shared, (root, repository), project, number).await?;
+            let pull = sources::pull_request(shared, (root, repository), project, number).await?;
             if pull.is_cross_repository {
                 return Err(Failure::PullRequestFromFork { number });
             }
@@ -78,14 +77,9 @@ pub(super) async fn resolve(
             }
         }
         SourceRequest::Issue { repo, number } => {
-            let issue = sources::issue(
-                shared,
-                (root, repository),
-                project,
-                repo.as_deref(),
-                number,
-            )
-            .await?;
+            let issue =
+                sources::issue(shared, (root, repository), project, repo.as_deref(), number)
+                    .await?;
             Resolved {
                 prompt: Some(issue.title.clone()),
                 ..resolved(Source::Issue {

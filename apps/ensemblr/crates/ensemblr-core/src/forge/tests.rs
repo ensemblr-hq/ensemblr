@@ -1,6 +1,6 @@
 use super::{
-    Capability, Forge, ForgeCapabilities, ForgeIssue, ForgeRepo, ForgeSetting, change_url, classify,
-    issue_url, new_change_url, parse_change_url, parse_issue_url,
+    Capability, Forge, ForgeCapabilities, ForgeIssue, ForgeRepo, ForgeSetting, change_url,
+    classify, issue_url, new_change_url, parse_change_url, parse_issue_url,
 };
 
 fn hosts(names: &[&str]) -> Vec<String> {
@@ -234,7 +234,10 @@ fn without_an_id_the_page_decides_in_either_gitlab_form() {
     let listed = issue("https://git.example.test:8443/g/r/-/issues/3", Some("9001"));
     assert!(item.is(&listed));
     assert_eq!(item.number(), 3);
-    assert!(!item.is(&issue("https://git.example.test:8443/g/other/-/issues/3", None)));
+    assert!(!item.is(&issue(
+        "https://git.example.test:8443/g/other/-/issues/3",
+        None
+    )));
 }
 
 #[test]

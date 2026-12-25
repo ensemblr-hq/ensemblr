@@ -335,7 +335,6 @@ pub(super) fn known_repo(shared: &Shared, project: ProjectId) -> Option<String> 
         .and_then(|entry| entry.project.remote.clone())
 }
 
-
 #[cfg(test)]
 mod tests {
     use std::io::{self, Write};
