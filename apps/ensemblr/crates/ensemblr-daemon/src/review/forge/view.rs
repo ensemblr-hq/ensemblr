@@ -388,9 +388,7 @@ mod tests {
                     action
                 )
                 .await,
-                Err(Failure::Review(
-                    ensemblr_protocol::ReviewFailure::NotGithub
-                ))
+                Err(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))
             );
         }
         assert!(!world.log().contains("pr create"));
