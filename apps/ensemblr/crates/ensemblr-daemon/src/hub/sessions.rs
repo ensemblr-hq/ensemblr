@@ -99,6 +99,26 @@ struct Feed {
     watchers: Vec<Arc<Watcher>>,
 }
 
+/// Writes into `summary` everything it takes from the Session's `record`:
+/// what a new feed starts with, and what a kept one takes again after a Move
+/// brought the Session back.
+pub(crate) fn take_record(summary: &mut SessionSummary, record: &SessionRecord) {
+    summary.harness = record.harness;
+    summary.model.clone_from(&record.model);
+    summary.thinking.clone_from(&record.thinking);
+    summary.name.clone_from(&record.name);
+    summary.rank.clone_from(&record.rank);
+    summary.modes = record.modes;
+    summary.closed_at = record.closed_at.filter(|_| record.closed);
+    summary.depth = record.lineage.depth;
+    summary.parent = record.lineage.parent.filter(|_| record.lineage.depth > 0);
+    summary.worktree.clone_from(&record.worktree);
+    summary.started_by_automation = record
+        .lineage
+        .automation
+        .filter(|_| record.lineage.depth == 0);
+}
+
 /// How a change altered a Session's summary, least first.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 enum Altered {
@@ -189,8 +209,9 @@ struct Live {
 }
 
 impl SessionFeed {
-    /// A feed with an empty timeline. `earlier` says older entries may be
-    /// in the store, as for a Session recorded before the daemon started.
+    /// A feed with an empty timeline for Session `id` of `workspace`, showing
+    /// `record` in `state`. `earlier` says older entries may be in the store,
+    /// as for a Session recorded before the daemon started.
     pub(crate) fn new(
         id: SessionId,
         workspace: WorkspaceId,
@@ -198,21 +219,9 @@ impl SessionFeed {
         state: SessionState,
         earlier: bool,
     ) -> Self {
-        let summary = SessionSummary {
-            thinking: record.thinking,
-            name: record.name,
-            rank: record.rank,
-            modes: record.modes,
-            closed_at: record.closed_at.filter(|_| record.closed),
-            depth: record.lineage.depth,
-            parent: record.lineage.parent.filter(|_| record.lineage.depth > 0),
-            worktree: record.worktree,
-            started_by_automation: record
-                .lineage
-                .automation
-                .filter(|_| record.lineage.depth == 0),
-            ..SessionSummary::new(id, workspace, record.harness, record.model, state)
-        };
+        let mut summary =
+            SessionSummary::new(id, workspace, record.harness, record.model.clone(), state);
+        take_record(&mut summary, &record);
         let detail = SessionDetail {
             branch_of: record.branch_of,
             plan: record.plan,

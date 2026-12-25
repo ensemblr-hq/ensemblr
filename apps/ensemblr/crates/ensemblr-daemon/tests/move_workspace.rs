@@ -638,7 +638,7 @@ async fn a_restored_source_makes_the_next_run_discard_the_arrival() {
 async fn a_workspace_moved_there_and_back_is_live_once_where_it_started() {
     let pair = Pair::new("").await;
     let (source, target) = (&pair.source, &pair.target);
-    let (summary, _session, _follow) = pair.worked(false).await;
+    let (summary, session, _follow) = pair.worked(false).await;
     pair.share_origin();
     let before = Snapshot::of(&source.fixture.worktree(&summary));
     let there = move_workspace(
@@ -652,6 +652,12 @@ async fn a_workspace_moved_there_and_back_is_live_once_where_it_started() {
     .await
     .unwrap();
     target.ready(there.id).await;
+    target
+        .client
+        .rename_session(session.id, "Renamed away")
+        .await
+        .unwrap();
+    target.client.mark_read(session.id).await.unwrap();
 
     let back = move_workspace(
         &target.client,
@@ -682,6 +688,14 @@ async fn a_workspace_moved_there_and_back_is_live_once_where_it_started() {
         Some(source.environment)
     );
     assert!(target.find(summary.id, false).await.is_none());
+    let listed = source.client.subscribe_workspaces().await.unwrap();
+    let returned = listed
+        .sessions()
+        .iter()
+        .find(|returned| returned.id == session.id)
+        .unwrap();
+    assert_eq!(returned.name.as_deref(), Some("Renamed away"));
+    assert_eq!(returned.unread, 0);
     pair.source.shutdown().await;
     pair.target.shutdown().await;
 }
