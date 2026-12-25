@@ -28,12 +28,11 @@ pub(crate) struct NetworkModel {
 impl NetworkModel {
     /// Reads the settings now, and again whenever the daemon comes back.
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
-        let mut this = Self {
+        Self {
             value: Value::new(app),
             drafts: HashMap::new(),
-        };
-        this.follow(cx);
-        this
+        }
+        .followed(cx)
     }
 
     /// The settings the pane shows: what the user asked for while it is

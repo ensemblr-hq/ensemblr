@@ -155,10 +155,11 @@ fn changed(old: &[Row], new: &[Row]) -> Option<(Range<usize>, usize)> {
     if same_start == old.len() && same_start == new.len() {
         return None;
     }
-    let same_end = old[same_start..]
+    let same_end = old
         .iter()
+        .skip(same_start)
         .rev()
-        .zip(new[same_start..].iter().rev())
+        .zip(new.iter().skip(same_start).rev())
         .take_while(|(old, new)| old == new)
         .count();
     Some((

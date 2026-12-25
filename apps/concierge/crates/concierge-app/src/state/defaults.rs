@@ -35,15 +35,14 @@ pub(crate) struct DefaultsModel {
 impl DefaultsModel {
     /// Reads the defaults now, and again whenever the daemon comes back.
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
-        let mut this = Self {
+        Self {
             value: Value::new(app),
             models: Vec::new(),
             installed_harnesses: Vec::new(),
             note: None,
             no_sandbox: None,
-        };
-        this.follow(cx);
-        this
+        }
+        .followed(cx)
     }
 
     /// The defaults the pane shows: what the user asked for while it is
