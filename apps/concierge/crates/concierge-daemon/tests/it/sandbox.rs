@@ -179,9 +179,12 @@ async fn a_level_below_full_access_without_a_sandbox_fails_with_what_to_change()
     assert_eq!(harness.sandbox_arguments(), None);
 }
 
-/// Waits before it answers the `initialize` request, so `claude` is still
-/// starting while the test changes the Task's level.
-const SLOW_START: &str = "run mkdir slow-started 2>/dev/null && sleep 600\n";
+/// The first start waits before it answers the `initialize` request, so
+/// `claude` is still starting while the test changes the Task's level; later
+/// starts answer at once. The marker sits beside the scenario file because each
+/// level gives `claude` its own working directory.
+const SLOW_START: &str =
+    "run mkdir \"$FAKE_CLAUDE_SCENARIO.slow-started\" 2>/dev/null && sleep 600\n";
 
 /// Whether the process is gone. A killed process that nobody has reaped yet
 /// is a zombie, which counts as gone.
