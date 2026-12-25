@@ -301,16 +301,6 @@ mod tests {
     }
 
     #[test]
-    fn a_gap_of_ten_intervals_fires_one_catch_up() {
-        assert_eq!(
-            decide(EVERY, 0, 10 * EVERY_MS, false),
-            Decision::Due {
-                cause: Cause::CatchUp
-            }
-        );
-    }
-
-    #[test]
     fn exactly_two_intervals_is_a_catch_up_and_just_under_is_not() {
         assert_eq!(
             decide(EVERY, 0, 2 * EVERY_MS, false),

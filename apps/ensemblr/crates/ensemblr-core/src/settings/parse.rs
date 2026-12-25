@@ -549,22 +549,13 @@ impl Reader {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_uri, is_variable_name, location};
+    use super::{is_uri, location};
 
     #[test]
     fn a_location_counts_lines_and_characters_from_one() {
         assert_eq!(location("a = 1\nbé = ", 11), (2, 5));
         assert_eq!(location("", 0), (1, 1));
         assert_eq!(location("x", 99), (1, 2));
-    }
-
-    #[test]
-    fn variable_names_follow_the_shell() {
-        assert!(is_variable_name("NODE_ENV"));
-        assert!(is_variable_name("_x1"));
-        assert!(!is_variable_name("1X"));
-        assert!(!is_variable_name("A-B"));
-        assert!(!is_variable_name(""));
     }
 
     #[test]

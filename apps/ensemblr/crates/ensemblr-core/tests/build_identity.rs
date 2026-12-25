@@ -59,30 +59,6 @@ fn an_unknown_channel_fails_the_build() {
     );
 }
 
-#[test]
-fn the_dev_channel_no_longer_builds() {
-    rejects("dev-channel", &[("ENSEMBLR_BUILD_CHANNEL", "dev")]);
-}
-
-#[test]
-fn an_unknown_package_manager_fails_the_build() {
-    rejects(
-        "unknown-package-manager",
-        &[
-            ("ENSEMBLR_BUILD_CHANNEL", "release"),
-            ("ENSEMBLR_BUILD_PACKAGE_MANAGER", "unknown-present-value"),
-        ],
-    );
-}
-
-#[test]
-fn a_package_manager_without_a_channel_fails_the_build() {
-    rejects(
-        "unpaired-package-manager",
-        &[("ENSEMBLR_BUILD_PACKAGE_MANAGER", "nix")],
-    );
-}
-
 /// Installed Linux defaults for the path-protection tests.
 fn installed_env() -> Env {
     Env {

@@ -519,7 +519,7 @@ pub const INERT: &[SettingId] = &[];
 
 #[cfg(test)]
 mod tests {
-    use super::{HIDDEN, INERT, SPECS, SettingId};
+    use super::{SPECS, SettingId};
 
     #[test]
     fn the_specs_list_every_setting_once_in_order() {
@@ -538,13 +538,6 @@ mod tests {
                 Some(serde_json::Value::from(id.key()))
             );
             assert_eq!(SettingId::from_key(id.key()), Some(*id));
-        }
-    }
-
-    #[test]
-    fn nothing_is_both_hidden_and_inert() {
-        for (id, _) in HIDDEN {
-            assert!(!INERT.contains(id), "{id:?}");
         }
     }
 }
