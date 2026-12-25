@@ -255,14 +255,6 @@ pub(crate) async fn stop(shared: &Shared, grace: Duration) {
         tracing::warn!("Fleet work did not finish within its shutdown grace");
     }
     accept::kick_all(fleet);
-    let socket = shared.config.places.fleet_tunnel_socket();
-    match std::fs::remove_file(&socket) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => {
-            tracing::warn!(%error, socket = %socket.display(), "couldn't remove the Fleet's tunnel socket");
-        }
-    }
 }
 
 /// Asks every member of `shared` for newer items → what was heard of them.

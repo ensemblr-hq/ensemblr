@@ -560,6 +560,39 @@ async fn a_message_written_while_the_other_machine_runs_a_turn_waits_then_runs_h
     );
 }
 
+/// Both accepted large rows remain visible while their complete text waits for exact delivery.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_large_messages_stay_visible() {
+    let gate = Gate::new();
+    let pair = Pair::start(&gated(&gate), &quick()).await;
+    let task = pair.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
+    pair.ac
+        .send_message(task, "waiting on A", Vec::new())
+        .await
+        .unwrap();
+    listed_with(&pair.bc, task, |info| info.status.is_elsewhere()).await;
+    let first = format!("first {}", "é".repeat(9 * 1024 * 1024 / 2));
+    let second = format!("second {}", "x".repeat(9 * 1024 * 1024));
+    for text in [&first, &second] {
+        assert_eq!(
+            pair.bc.send_message(task, text, Vec::new()).await.unwrap(),
+            SendOutcome::Held
+        );
+    }
+    let waiting = pair.bc.subscribe_task(task).await.unwrap();
+    let held = &waiting.state().held;
+    assert_eq!(held.len(), 2);
+    assert!(held[0].text.starts_with("first ") && held[0].text.ends_with('…'));
+    assert!(held[1].text.starts_with("second ") && held[1].text.ends_with('…'));
+    assert!(held.iter().map(|message| message.text.len()).sum::<usize>() <= 1 << 20);
+    gate.open();
+    until("both held messages delivered in full", || async {
+        let delivered = format!("{:?}", pair.b.stdin());
+        (delivered.contains(&first) && delivered.contains(&second)).then_some(())
+    }).await;
+    listed_with(&pair.bc, task, |info| info.status == TaskStatus::Idle).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_that_waits_and_is_stopped_is_dropped_with_a_notice_and_its_copies() {
     let gate = Gate::new();

@@ -105,7 +105,7 @@ mod settings;
 mod settings_ops;
 mod setup;
 mod shared;
-mod socket;
+
 mod spawn;
 mod state;
 mod stats;
@@ -150,8 +150,9 @@ pub const STORE_FORMATS: ensemblr_update::daemon::StoreFormats =
 /// The daemon could not replace itself or safely recover the update.
 pub fn relaunch_update(relaunch: ensemblr_update::daemon::Relaunch) -> std::io::Result<()> {
     relaunch.run(|socket, data| {
-        let socket = socket::lock(socket).map_err(std::io::Error::other)?;
-        let data = socket::lock_data(data).map_err(std::io::Error::other)?;
+        let socket =
+            ensemblr_socket::local::SocketLock::take(socket).map_err(std::io::Error::other)?;
+        let data = ensemblr_socket::local::DataLock::take(data).map_err(std::io::Error::other)?;
         Ok((socket, data))
     })
 }

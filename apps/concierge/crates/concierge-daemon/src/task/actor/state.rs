@@ -334,8 +334,9 @@ impl Actor {
 
     pub(super) fn broadcast(&mut self, update: &Update) {
         let watched = !self.subscribers.is_empty();
-        self.subscribers
-            .retain(|subscriber| subscriber.send(update.clone()));
+        self.subscribers.retain(|subscriber| {
+            subscriber.send(update.clone()) == ensemblr_socket::server::Delivery::Sent
+        });
         if watched {
             self.unwatched();
         }

@@ -48,7 +48,9 @@ fn updates(received: &mut mpsc::Receiver<ServerFrame>) -> Vec<Update> {
     std::iter::from_fn(|| received.try_recv().ok())
         .map(|frame| match frame {
             ServerFrame::Update { update, .. } => update,
-            ServerFrame::Response { .. } => panic!("a response from a feed"),
+            ServerFrame::SubscriptionEnded { .. } | ServerFrame::Response { .. } => {
+                panic!("a response from a feed")
+            }
         })
         .collect()
 }

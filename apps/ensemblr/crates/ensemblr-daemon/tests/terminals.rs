@@ -614,6 +614,7 @@ command = 'i=0; while :; do i=$((i+1)); printf "\033[5;1Hn%s" "$i"; sleep 0.1; d
             } => break frame,
             ServerFrame::Response { outcome, .. } => panic!("Subscribe answered {outcome:?}"),
             ServerFrame::Update { .. } => {}
+            ServerFrame::SubscriptionEnded { .. } => panic!("subscription ended"),
         }
     };
     assert!(first.full);

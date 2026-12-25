@@ -110,7 +110,7 @@ mod replace;
 mod restart;
 mod setup_fixes;
 mod skills;
-mod socket;
+
 mod spare;
 mod storage;
 mod store;
@@ -124,9 +124,9 @@ pub use config::{
     WarmSpareSetup,
 };
 pub use daemon::{Daemon, StartError};
+pub use ensemblr_socket::local::SocketError;
 pub use notify::{DesktopNotifier, Need, Notice, Notifier, SilentNotifier};
 pub use restart::EXIT_STATUS as RESTART_EXIT_STATUS;
-pub use socket::SocketError;
 
 /// Bump when startup recovery can write an event or row the previous release
 /// cannot read, or when what the release persists makes rollback unsafe.
@@ -148,8 +148,9 @@ pub const STORE_FORMATS: ensemblr_update::daemon::StoreFormats =
 /// The daemon could not replace itself or safely recover the update.
 pub fn relaunch_update(relaunch: ensemblr_update::daemon::Relaunch) -> std::io::Result<()> {
     relaunch.run(|socket, data| {
-        let socket = socket::lock(socket).map_err(std::io::Error::other)?;
-        let data = socket::lock_data(data).map_err(std::io::Error::other)?;
+        let socket =
+            ensemblr_socket::local::SocketLock::take(socket).map_err(std::io::Error::other)?;
+        let data = ensemblr_socket::local::DataLock::take(data).map_err(std::io::Error::other)?;
         Ok((socket, data))
     })
 }

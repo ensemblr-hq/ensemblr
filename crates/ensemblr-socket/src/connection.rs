@@ -68,12 +68,21 @@ pub enum Incoming<P: Protocol + ?Sized> {
         /// What changed.
         update: P::Update,
     },
+    /// A subscription retired by the daemon without closing other routes.
+    Ended {
+        /// The retired request's id.
+        subscription: u64,
+        /// The nontransient reason the view could not open.
+        failure: P::Failure,
+    },
 }
 
 impl<P: Protocol + ?Sized> fmt::Debug for Incoming<P> {
+    /// Writes the destination of this frame to `f`, returning its formatting result.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (name, field, id) = match self {
             Self::Response { id, .. } => ("Response", "id", id),
+            Self::Ended { subscription, .. } => ("Ended", "subscription", subscription),
             Self::Update { subscription, .. } => ("Update", "subscription", subscription),
         };
         f.debug_struct(name)
@@ -456,6 +465,19 @@ async fn route<P: Protocol, R: AsyncRead + Unpin>(
     loop {
         match read_message::<P::ServerFrame, _>(&mut reader).await {
             Ok(Some(frame)) => match P::incoming(frame) {
+                Incoming::Ended {
+                    subscription,
+                    failure,
+                } => {
+                    let waiting = {
+                        let mut routes = lock(&routes);
+                        routes.updates.remove(&subscription);
+                        routes.responses.remove(&subscription)
+                    };
+                    if let Some(waiting) = waiting {
+                        let _gone = waiting.send(Err(failure));
+                    }
+                }
                 Incoming::Response { id, outcome } => {
                     let waiting = lock(&routes).responses.remove(&id);
                     if let Some(waiting) = waiting {
@@ -548,10 +570,21 @@ mod tests {
             format!("unsubscribe {subscription}")
         }
 
+        /// Maps a scripted daemon frame to the route under `id`.
         fn incoming((id, text): (u64, String)) -> Incoming<Self> {
-            Incoming::Response {
-                id,
-                outcome: Ok(text),
+            match text.as_str() {
+                "ended" => Incoming::Ended {
+                    subscription: id,
+                    failure: "too large".into(),
+                },
+                "update" => Incoming::Update {
+                    subscription: id,
+                    update: text,
+                },
+                _ => Incoming::Response {
+                    id,
+                    outcome: Ok(text),
+                },
             }
         }
 
@@ -574,6 +607,44 @@ mod tests {
         while let Some(frame) = read_message::<(u64, String), _>(&mut reader).await.unwrap() {
             write_message(&mut writer, &frame).await.unwrap();
         }
+    }
+
+    /// Early retirement fails the opener; late retirement drains its prefix without echoing unsubscribe.
+    #[tokio::test]
+    async fn retirement_is_local_to_one_route() {
+        let (connection, (mut reader, mut writer)) = connected();
+        let early = connection.subscribe("open".into());
+        tokio::pin!(early);
+        let early_id = tokio::select! {
+            result = &mut early => panic!("unexpected open {result:?}"),
+            request = read_message::<(u64, String), _>(&mut reader) => request.unwrap().unwrap().0,
+        };
+        write_message(&mut writer, &(early_id, "ended"))
+            .await
+            .unwrap();
+        assert!(matches!(early.await, Err(CallError::Daemon(reason)) if reason == "too large"));
+        let later = connection.subscribe("open again".into());
+        tokio::pin!(later);
+        let id = tokio::select! {
+            result = &mut later => panic!("unexpected open {result:?}"),
+            request = read_message::<(u64, String), _>(&mut reader) => request.unwrap().unwrap().0,
+        };
+        write_message(&mut writer, &(id, "opened")).await.unwrap();
+        let (_, _, mut updates) = later.await.unwrap();
+        write_message(&mut writer, &(id, "update")).await.unwrap();
+        write_message(&mut writer, &(id, "ended")).await.unwrap();
+        write_message(&mut writer, &(id, "update")).await.unwrap();
+        assert_eq!(updates.recv().await.as_deref(), Some("update"));
+        assert!(updates.recv().await.is_none());
+        let independent = connection.request("independent".into());
+        tokio::pin!(independent);
+        let request = tokio::select! {
+            result = &mut independent => panic!("unexpected reply {result:?}"),
+            request = read_message::<(u64, String), _>(&mut reader) => request.unwrap().unwrap(),
+        };
+        assert_eq!(request.1, "independent");
+        write_message(&mut writer, &request).await.unwrap();
+        assert_eq!(independent.await.unwrap(), "independent");
     }
 
     /// Distinguishes a closed writer queue from a daemon that drops the reply after reading.

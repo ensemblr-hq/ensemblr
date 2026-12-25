@@ -2,16 +2,14 @@
 //! its subscriptions push.
 
 use std::collections::HashMap;
-use std::fmt;
 use std::future::{Future, ready};
 use std::mem;
 use std::path::PathBuf;
-use std::pin::{Pin, pin};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use concierge_core::{FolderMode, TaskId};
-use concierge_protocol::frame::{FrameError, read_message, write_message};
 use concierge_protocol::handshake::{HANDSHAKE_TIMEOUT, Hello, HelloReply};
 use concierge_protocol::{
     ClientFrame, Failure, FailureKind, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
@@ -23,7 +21,7 @@ use ensemblr_update::{
 };
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::sync::{Notify, mpsc, watch};
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
@@ -43,101 +41,60 @@ mod skills;
 
 use answer::{answer, answer_computer_use};
 
-/// How many frames may wait for a slow client before the daemon gives up
-/// on it. A client that falls this far behind is disconnected; when it
-/// reconnects it reads the history and picks up from there.
-const OUTBOX_CAPACITY: usize = 4096;
-
 /// How long an updating daemon gives replies in flight to reach the app.
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
-
-/// How many requests one client may have waiting for an answer. Past it,
-/// the daemon reads nothing more from it until one is answered.
-const MAX_IN_FLIGHT: usize = 256;
 
 /// The rest of a request, after whatever had to happen in arrival order.
 type Answer = Pin<Box<dyn Future<Output = Result<Response, Failure>> + Send>>;
 
-/// Identifies a connection while it lasts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct ConnectionId(pub(crate) u64);
-
-impl fmt::Display for ConnectionId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
+pub(crate) use ensemblr_socket::server::ConnectionId;
+use ensemblr_socket::server::{Kind, Overflow, ServerWire};
+pub(crate) type Outbox = ensemblr_socket::server::Outbox<Wire>;
+pub(crate) type Subscriber = ensemblr_socket::server::Subscriber<Wire>;
+/// The daemon's protocol adapter for the shared connection pump.
+#[derive(Debug)]
+pub(crate) struct Wire;
+impl ServerWire for Wire {
+    type Id = RequestId;
+    type Frame = ServerFrame;
+    type Outcome = Outcome;
+    type Update = Update;
+    const OVERFLOW: Overflow = Overflow::Disconnect;
+    /// Frames `outcome` as the response to `id`.
+    fn answer(id: RequestId, outcome: Outcome) -> ServerFrame {
+        ServerFrame::Response { id, outcome }
     }
-}
-
-/// Frames on their way to one client. Cheap to clone; every subscription
-/// holds one.
-#[derive(Debug, Clone)]
-pub(crate) struct Outbox {
-    connection: ConnectionId,
-    frames: mpsc::Sender<ServerFrame>,
-    /// Woken when the client falls too far behind.
-    overflow: Arc<Notify>,
-}
-
-impl Outbox {
-    /// Queues a response, waiting for room if the client is slow.
-    async fn respond(&self, id: RequestId, outcome: Outcome) {
-        // A closed outbox means the client has gone; nobody waits for it.
-        let _gone = self
-            .frames
-            .send(ServerFrame::Response { id, outcome })
-            .await;
-    }
-}
-
-/// One subscription: where its updates go.
-#[derive(Debug, Clone)]
-pub(crate) struct Subscriber {
-    subscription: RequestId,
-    outbox: Outbox,
-}
-
-impl Subscriber {
-    pub(crate) const fn new(subscription: RequestId, outbox: Outbox) -> Self {
-        Self {
-            subscription,
-            outbox,
+    /// Frames `value` for subscription `id`.
+    fn update(id: RequestId, value: Update) -> ServerFrame {
+        ServerFrame::Update {
+            subscription: id,
+            update: value,
         }
     }
+    /// Classifies `frame` for accounting and fallback.
+    fn kind(frame: &ServerFrame) -> Kind<RequestId> {
+        match frame {
+            ServerFrame::Response { id, .. } => Kind::Answer(*id),
 
-    /// Queues `update` without waiting. Returns `false` when the
-    /// subscription is over: its client hung up, or fell so far behind that
-    /// its connection is being closed.
-    pub(crate) fn send(&self, update: Update) -> bool {
-        let frame = ServerFrame::Update {
-            subscription: self.subscription,
-            update,
-        };
-        match self.outbox.frames.try_send(frame) {
-            Ok(()) => true,
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                self.outbox.overflow.notify_one();
-                false
-            }
-            Err(mpsc::error::TrySendError::Closed(_)) => false,
+            ServerFrame::Update { subscription, .. } => Kind::Update(*subscription),
+            ServerFrame::SubscriptionEnded { subscription } => Kind::Answer(*subscription),
         }
     }
-
-    /// Whether its client has hung up.
-    pub(crate) fn is_closed(&self) -> bool {
-        self.outbox.frames.is_closed()
+    /// Returns a small failure for response `id`.
+    fn failed(id: RequestId) -> ServerFrame {
+        Self::answer(
+            id,
+            Outcome::Err(Failure::new(
+                FailureKind::Internal,
+                "This view is too large to display. Queued messages may still run.",
+            )),
+        )
     }
-
-    /// The connection it goes to.
-    pub(crate) const fn connection(&self) -> ConnectionId {
-        self.outbox.connection
-    }
-
-    /// Whether this is `subscription` on `connection`.
-    pub(crate) fn is(&self, connection: ConnectionId, subscription: RequestId) -> bool {
-        self.outbox.connection == connection && self.subscription == subscription
+    /// Returns the terminal frame for subscription `id`.
+    fn ended(id: RequestId) -> ServerFrame {
+        ServerFrame::SubscriptionEnded { subscription: id }
     }
 }
-
 /// Serves one client until it hangs up, falls too far behind, or the
 /// daemon stops.
 ///
@@ -153,172 +110,65 @@ pub(crate) async fn serve(
     stream: UnixStream,
     registry: Arc<Registry>,
     connection: ConnectionId,
-    mut shutdown: watch::Receiver<bool>,
+    shutdown: watch::Receiver<bool>,
+    peer: Option<i32>,
 ) {
-    let peer = stream
-        .peer_cred()
-        .ok()
-        .and_then(|credentials| credentials.pid());
     let (mut reader, mut writer) = stream.into_split();
-    let (client_name, desktop) = match timeout(
-        HANDSHAKE_TIMEOUT,
-        handshake(&mut reader, &mut writer, &registry.shared.updates.worker),
-    )
-    .await
-    {
-        Ok(Ok(client)) => client,
-        Ok(Err(reason)) => {
+    let (client_name, desktop) = match handshake(&mut reader, &mut writer, &registry.shared.updates.worker).await {
+        Ok(client) => client,
+        Err(reason) => {
             tracing::info!(%connection, %reason, "turned a client away");
-            return;
-        }
-        Err(_) => {
-            tracing::info!(%connection, "a client didn't finish the handshake in time");
             return;
         }
     };
     let requester = desktop.as_ref().and(peer).and_then(DesktopProcess::capture);
     tracing::debug!(%connection, client = %client_name, "client connected");
 
-    let (frames, outgoing) = mpsc::channel(OUTBOX_CAPACITY);
-    let overflow = Arc::new(Notify::new());
-    let outbox = Outbox {
+    let subscriptions = Arc::default();
+    let watched = Arc::clone(&subscriptions);
+    let registry_writer = Arc::clone(&registry);
+    ensemblr_socket::server::serve::<Wire, _>(
+        reader,
+        writer,
         connection,
-        frames,
-        overflow: Arc::clone(&overflow),
-    };
-    let mut sender = tokio::spawn(send_frames(writer, outgoing));
-    let mut client = Client {
-        registry,
-        outbox,
-        subscriptions: Arc::default(),
-        requests: JoinSet::new(),
-        line: Line::default(),
-        peer,
-        desktop: requester,
-    };
-    let mut read = pin!(read_frame(reader));
-    loop {
-        tokio::select! {
-            (reader, frame) = &mut read, if client.requests.len() < MAX_IN_FLIGHT => {
-                match frame {
-                    Ok(Some(frame)) => client.handle(frame).await,
-                    Ok(None) => break,
-                    Err(error) => {
-                        tracing::info!(%connection, %error, "closing a connection that sent something unreadable");
-                        break;
-                    }
-                }
-                read.set(read_frame(reader));
-            }
-            Some(finished) = client.requests.join_next(), if !client.requests.is_empty() => {
-                if let Err(error) = finished
-                    && error.is_panic()
-                {
-                    tracing::error!(%connection, %error, "a request failed");
+        shutdown,
+        |outbox| Client {
+            registry,
+            outbox,
+            subscriptions,
+            line: Line::default(),
+            peer,
+            desktop: requester,
+        },
+        move |event| {
+            if let ensemblr_socket::server::Written::TooLarge(id) = event {
+                let removed = lock(&watched).remove(&id);
+                if let Some(watched) = removed {
+                    end(&registry_writer, connection, id, watched);
                 }
             }
-            () = overflow.notified() => {
-                tracing::warn!(%connection, "a client fell too far behind; closing its connection");
-                break;
-            }
-            _ = shutdown.changed() => break,
-        }
-    }
-    if *shutdown.borrow() {
-        let finish = async { while client.requests.join_next().await.is_some() {} };
-        let _elapsed = timeout(SHUTDOWN_DRAIN, finish).await;
-    }
-    client.close();
-    drop(client);
-    if !*shutdown.borrow() || timeout(SHUTDOWN_DRAIN, &mut sender).await.is_err() {
-        sender.abort();
-    }
-    tracing::debug!(%connection, "client disconnected");
+        },
+    )
+    .await;
 }
 
-/// Reads the next frame, handing the reader back with it.
-async fn read_frame(
-    mut reader: OwnedReadHalf,
-) -> (OwnedReadHalf, Result<Option<ClientFrame>, FrameError>) {
-    let frame = read_message(&mut reader).await;
-    (reader, frame)
-}
-
-/// Answers `reader`'s hello on `writer`. Returns the client name and its desktop
-/// guard registered with `updates`, or the reason it was turned away.
+/// Registers a valid hello from `reader` before replying on `writer`, using `updates`.
+/// Returns the client's name and desktop guard, or a hello error.
 async fn handshake(
     reader: &mut OwnedReadHalf,
     writer: &mut OwnedWriteHalf,
     updates: &Arc<Updates>,
-) -> Result<(String, Option<DesktopConnection>), String> {
-    let hello: Hello = match read_message(reader).await {
-        Ok(Some(hello)) => hello,
-        Ok(None) => return Err("it hung up before saying hello".to_owned()),
-        Err(FrameError::Malformed(error)) => {
-            let reason = "That isn't a Concierge client's hello.".to_owned();
-            reject(writer, reason).await;
-            return Err(format!("its hello didn't read: {error}"));
-        }
-        Err(error) => return Err(error.to_string()),
-    };
-    if hello.protocol != PROTOCOL_VERSION {
-        let reason = format!(
-            "Update Concierge, then restart it. These versions don't match: \
-             {PROTOCOL_VERSION} here, and {} speaks version {}.",
-            hello.client, hello.protocol
-        );
-        reject(writer, reason.clone()).await;
-        return Err(reason);
-    }
-    let welcome = HelloReply::Welcome {
-        protocol: PROTOCOL_VERSION,
-        daemon: env!("CARGO_PKG_VERSION").to_owned(),
-    };
-    let desktop = updates.register_client(App::Concierge, &hello.client, true);
-    write_message(writer, &welcome)
-        .await
-        .map_err(|error| error.to_string())?;
-    Ok((hello.client, desktop))
-}
-
-async fn reject(writer: &mut OwnedWriteHalf, reason: String) {
-    let rejected = HelloReply::Rejected {
-        protocol: PROTOCOL_VERSION,
-        reason,
-    };
-    if let Err(error) = write_message(writer, &rejected).await {
-        tracing::debug!(%error, "couldn't tell a client why it was turned away");
-    }
-}
-
-/// Writes `outgoing` to `writer`, dropping oversized updates and failing only
-/// the affected oversized response. Returns when the outbox or connection closes.
-async fn send_frames(mut writer: OwnedWriteHalf, mut outgoing: mpsc::Receiver<ServerFrame>) {
-    while let Some(frame) = outgoing.recv().await {
-        match write_message(&mut writer, &frame).await {
-            Ok(()) => {}
-            Err(FrameError::BadLength { length }) => {
-                tracing::warn!(bytes = length, "a frame is too big to send; dropping it");
-                if let ServerFrame::Response { id, .. } = frame {
-                    let failed = ServerFrame::Response {
-                        id,
-                        outcome: Outcome::Err(Failure::new(
-                            FailureKind::Internal,
-                            "Something went wrong. Try again.",
-                        )),
-                    };
-                    if let Err(error) = write_message(&mut writer, &failed).await {
-                        tracing::error!(%error, "couldn't write to a client; closing its connection");
-                        break;
-                    }
-                }
-            }
-            Err(error) => {
-                tracing::error!(%error, "couldn't write to a client; closing its connection");
-                break;
-            }
-        }
-    }
+) -> Result<(String, Option<DesktopConnection>), ensemblr_socket::server::GreetError> {
+    use ensemblr_socket::server::{Refused, greet};
+    greet(reader, writer, HANDSHAKE_TIMEOUT, PROTOCOL_VERSION, |hello: &Hello| hello.protocol,
+        |hello| {
+            let desktop = updates.register_client(App::Concierge, &hello.client, true);
+            (HelloReply::Welcome { protocol: PROTOCOL_VERSION, daemon: env!("CARGO_PKG_VERSION").to_owned() }, (hello.client, desktop))
+        },
+        |refused| HelloReply::Rejected { protocol: PROTOCOL_VERSION, reason: match refused {
+            Refused::Malformed => "That isn't a Concierge client's hello.".to_owned(),
+            Refused::Version(hello) => format!("Update Concierge, then restart it. These versions don't match: {PROTOCOL_VERSION} here, and {} speaks version {}.", hello.client, hello.protocol),
+        } }).await
 }
 
 /// What a subscription watches.
@@ -338,7 +188,6 @@ struct Client {
     /// Shared with the requests that wait, so a subscription that fails
     /// can take itself out.
     subscriptions: Arc<Mutex<HashMap<RequestId, Watched>>>,
-    requests: JoinSet<()>,
     /// The requests for each Task still on their way to it off the read
     /// loop.
     line: Line,
@@ -350,14 +199,14 @@ struct Client {
 
 impl Client {
     /// Starts `frame`'s request and answers it from a task of its own.
-    async fn handle(&mut self, frame: ClientFrame) {
+    async fn handle(&mut self, frame: ClientFrame, jobs: &mut JoinSet<()>) {
         let ClientFrame { id, request } = frame;
         let answer = match self.start(id, request).await {
             Ok(answer) => answer,
             Err(failure) => Box::pin(ready(Err(failure))),
         };
         let outbox = self.outbox.clone();
-        self.requests.spawn(async move {
+        jobs.spawn(async move {
             let outcome = match answer.await {
                 Ok(response) => Outcome::Ok(response),
                 Err(failure) => Outcome::Err(failure),
@@ -405,7 +254,7 @@ impl Client {
             | Request::OverlayShown { .. }
             | Request::StopComputerUse { .. }) => Ok(Box::pin(ready(answer_computer_use(
                 &self.registry,
-                self.outbox.connection,
+                self.outbox.connection(),
                 self.peer,
                 computer_use,
             )))),
@@ -521,6 +370,7 @@ impl Client {
         }))
     }
 
+    /// Registers list subscription `id` and returns its opening answer or a duplicate-id failure.
     fn subscribe_list(&self, id: RequestId) -> Result<Answer, Failure> {
         {
             let mut subscriptions = lock(&self.subscriptions);
@@ -531,7 +381,7 @@ impl Client {
         }
         let registry = Arc::clone(&self.registry);
         let subscriptions = Arc::clone(&self.subscriptions);
-        let connection = self.outbox.connection;
+        let connection = self.outbox.connection();
         Ok(Box::pin(async move {
             match registry.list(true).await {
                 Ok(tasks) => Ok(Response::TaskListSubscribed { tasks }),
@@ -572,26 +422,60 @@ impl Client {
         Ok(())
     }
 
+    /// Ends `watched` for `subscription` on this connection.
     fn end(&self, subscription: RequestId, watched: Watched) {
-        let connection = self.outbox.connection;
-        match watched {
-            Watched::Task(handle) => handle.unsubscribe(connection, subscription),
-            Watched::List => self.registry.unsubscribe_list(connection, subscription),
-            Watched::ComputerUse => self
-                .registry
-                .shared
-                .computer_use
-                .unsubscribe_host(connection, subscription),
-        }
+        end(
+            &self.registry,
+            self.outbox.connection(),
+            subscription,
+            watched,
+        );
     }
 
-    /// Drops the requests still waiting and every subscription.
+    /// Withdraws every subscription, leaving independent jobs to the pump.
     fn close(&mut self) {
-        self.requests.abort_all();
         let subscriptions = mem::take(&mut *lock(&self.subscriptions));
         for (subscription, watched) in subscriptions {
             self.end(subscription, watched);
         }
+    }
+}
+
+impl ensemblr_socket::server::Requests for Client {
+    type Frame = ClientFrame;
+    /// Starts `frame` in wire order and puts its reply in `jobs`.
+    async fn start(&mut self, frame: ClientFrame, jobs: &mut JoinSet<()>) {
+        self.handle(frame, jobs).await;
+    }
+    /// Gives `jobs` a shutdown grace for `reason`, then withdraws all watches.
+    async fn finish(mut self, mut jobs: JoinSet<()>, reason: ensemblr_socket::server::End) -> bool {
+        let stopping = reason == ensemblr_socket::server::End::Stopping;
+        if stopping {
+            let _elapsed = timeout(SHUTDOWN_DRAIN, async {
+                while jobs.join_next().await.is_some() {}
+            })
+            .await;
+        }
+        jobs.abort_all();
+        self.close();
+        stopping
+    }
+}
+impl Drop for Client {
+    /// Withdraws watches if this connection is cancelled during dispatch.
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+/// Ends `watched` in `registry` for `subscription` on `connection` outside the registry mutex.
+fn end(registry: &Registry, connection: ConnectionId, subscription: RequestId, watched: Watched) {
+    match watched {
+        Watched::Task(handle) => handle.unsubscribe(connection, subscription),
+        Watched::List => registry.unsubscribe_list(connection, subscription),
+        Watched::ComputerUse => registry
+            .shared
+            .computer_use
+            .unsubscribe_host(connection, subscription),
     }
 }
 
@@ -778,66 +662,5 @@ mod tests {
 
         assert!(matches!(answer, Ok(Response::Held)), "{answer:?}");
         assert!(copy.exists());
-    }
-}
-
-#[cfg(test)]
-mod frame_tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn oversized_frames_leave_the_connection_usable() {
-        let (server, mut client) = UnixStream::pair().unwrap();
-        let (_, writer) = server.into_split();
-        let (outgoing, receiver) = mpsc::channel(4);
-        let sending = tokio::spawn(send_frames(writer, receiver));
-        outgoing
-            .send(ServerFrame::Update {
-                subscription: RequestId(1),
-                update: Update::Text {
-                    delta: "x".repeat(17 * 1024 * 1024),
-                },
-            })
-            .await
-            .unwrap();
-        outgoing
-            .send(ServerFrame::Response {
-                id: RequestId(2),
-                outcome: Outcome::Ok(Response::SkillText {
-                    text: "x".repeat(17 * 1024 * 1024),
-                }),
-            })
-            .await
-            .unwrap();
-        outgoing
-            .send(ServerFrame::Response {
-                id: RequestId(3),
-                outcome: Outcome::Ok(Response::SkillText {
-                    text: "small".into(),
-                }),
-            })
-            .await
-            .unwrap();
-        drop(outgoing);
-        let failed: ServerFrame = read_message(&mut client).await.unwrap().unwrap();
-        assert!(matches!(
-            failed,
-            ServerFrame::Response {
-                id: RequestId(2),
-                outcome: Outcome::Err(Failure {
-                    kind: FailureKind::Internal,
-                    ..
-                })
-            }
-        ));
-        let next: ServerFrame = read_message(&mut client).await.unwrap().unwrap();
-        assert!(matches!(
-            next,
-            ServerFrame::Response {
-                id: RequestId(3),
-                outcome: Outcome::Ok(_)
-            }
-        ));
-        sending.await.unwrap();
     }
 }

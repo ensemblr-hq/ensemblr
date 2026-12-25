@@ -9,21 +9,21 @@
 //! asked for: its requests finish, and their answers go nowhere.
 
 use std::fmt;
-use std::pin::pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::fleet::MachineKey;
-use ensemblr_protocol::frame::{FrameError, read_message, write_frame, write_message};
+use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{
     AGENT_PROCESS, HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
 };
 use ensemblr_protocol::settings::{SettingsRequest, SettingsUpdate};
 use ensemblr_protocol::{
     ClientFrame, DaemonStatus, Failure, FleetRequest, Outcome, PROTOCOL_VERSION, Request,
-    RequestId, Response, ServerFrame, TerminalRequest, Update,
+    RequestId, Response, TerminalRequest, Update,
 };
 use ensemblr_protocol::{MoveRequest, ReviewRequest};
 use ensemblr_update::{
@@ -31,23 +31,19 @@ use ensemblr_update::{
     daemon::{DesktopConnection, DesktopProcess},
 };
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
 use crate::live;
-use crate::metrics::{Metrics, add};
+use crate::metrics::add;
 use crate::ops;
-use crate::outbox::{Backlog, ConnectionId, Outbox, Subscriber};
+use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::review;
 use crate::sessions;
 use crate::settings_ops;
 use crate::shared::Shared;
 use crate::terminals;
-
-/// How many frames may wait for a slow client, as Concierge's. Responses
-/// wait for room; updates are coalesced by the hub instead (ADR 0108).
-const OUTBOX_CAPACITY: usize = 4096;
 
 /// How many requests one client may have waiting for an answer. Past it,
 /// the daemon reads nothing more from it until one is answered.
@@ -55,9 +51,6 @@ const MAX_IN_FLIGHT: usize = 256;
 
 /// How long the requests in flight get to finish when the daemon stops.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
-
-/// How long a closing connection gets to write what was queued for it.
-const DRAIN: Duration = Duration::from_secs(1);
 
 /// What every connection reaches beyond its own socket.
 #[derive(Debug, Clone)]
@@ -126,15 +119,20 @@ impl Drop for Gone {
     }
 }
 
-/// A connection's own task, aborted when dropped: a removed Machine's
-/// connection, whose `serve` is aborted, stops writing at once, even in the
-/// middle of a frame, and opens no subscription after (ADR 0192).
-struct Owned(tokio::task::JoinHandle<()>);
+/// The subscription lane's task and registration lifetime. A removed Machine's
+/// connection stops the lane and withdraws any blocking open that finishes later.
+struct Owned { task: tokio::task::JoinHandle<()>, active: Arc<AtomicBool> }
 
-impl Drop for Owned {
-    fn drop(&mut self) {
-        self.0.abort();
+impl Owned {
+    /// Ends registration lifetime before aborting this lane's async task.
+    fn stop(&self) {
+        self.active.store(false, Ordering::Release);
+        self.task.abort();
     }
+}
+impl Drop for Owned {
+    /// Stops this lane and marks any remaining blocking registration for withdrawal.
+    fn drop(&mut self) { self.stop(); }
 }
 
 /// Serves one client until it hangs up or the daemon stops. `reader` and
@@ -157,105 +155,124 @@ pub(crate) async fn serve<R, W>(
     let Server {
         shared,
         stop,
-        mut stopping,
+        stopping,
     } = server;
     let Ok(desktop) = greet(&mut reader, &mut writer, &shared, connection, peer).await else {
         return;
     };
-    let desktop_pid = desktop.as_ref().and(peer_pid);
-    let requester = desktop_pid.and_then(DesktopProcess::capture);
-    let mut gone = Gone {
-        shared: Arc::clone(&shared),
-        connection,
-        done: false,
-    };
-
-    let (frames, outgoing) = mpsc::channel(OUTBOX_CAPACITY);
-    let outbox = Outbox::new(connection, frames);
-    let (closing, closed) = oneshot::channel();
-    let mut sender = Owned(tokio::spawn(send_frames(
+    let requester = desktop
+        .as_ref()
+        .and(peer_pid)
+        .and_then(DesktopProcess::capture);
+    let report_shared = Arc::clone(&shared);
+    ensemblr_socket::server::serve::<crate::outbox::Wire, _>(
+        reader,
         writer,
-        outgoing,
-        closed,
-        Arc::clone(&shared),
-        outbox.backlog(),
-    )));
-    let (lane, mut subscriptions) = subscription_lane(&shared, &outbox, peer);
-    let mut requests = JoinSet::new();
-    let mut read = pin!(read_frame(reader));
-    loop {
-        tokio::select! {
-            (reader, frame) = &mut read, if requests.len() < MAX_IN_FLIGHT => {
-                match frame {
-                    Ok(Some(ClientFrame { id, request: Request::Cutover(
-                        action @ (ensemblr_protocol::CutoverRequest::Claim | ensemblr_protocol::CutoverRequest::Acknowledge { .. })
-                    ) })) => {
-                        let answer = if peer == Peer::Local {
-                            crate::cutover::claim(&shared, connection, action)
-                        } else {
-                            Err(Failure::Unsupported)
-                        };
-                        outbox.respond(id, outcome(answer)).await;
-                    }
-                    Ok(Some(ClientFrame { id, request })) if is_subscription(&request) => {
-                        if lane.send((id, request)).await.is_err() {
-                            break;
-                        }
-                    }
-                    Ok(Some(ClientFrame { id, request })) => {
-                        requests.spawn(answer(
-                            Arc::clone(&shared),
-                            outbox.clone(),
-                            Arc::clone(&stop),
-                            id,
-                            (peer, requester, note_asker(&shared, peer, request)),
-                        ));
-                    }
-                    Ok(None) => break,
-                    Err(error) => {
-                        tracing::info!(%connection, %error, "closing a connection that sent something unreadable");
-                        break;
-                    }
-                }
-                read.set(read_frame(reader));
+        connection,
+        stopping,
+        |outbox| {
+            let (lane, subscriptions) = subscription_lane(&shared, &outbox, peer);
+            Dispatch {
+                gone: Gone {
+                    shared: shared.clone(),
+                    connection,
+                    done: false,
+                },
+                shared,
+                stop,
+                outbox,
+                lane: Some(lane),
+                subscriptions,
+                peer,
+                requester,
             }
-            Some(finished) = requests.join_next(), if !requests.is_empty() => {
-                if let Err(error) = finished
-                    && error.is_panic()
-                {
-                    tracing::error!(%connection, %error, "a request failed");
-                }
+        },
+        move |event| match event {
+            ensemblr_socket::server::Written::UpdateBytes(bytes) => {
+                add(&report_shared.metrics.frames_out, 1);
+                add(&report_shared.metrics.bytes_out, bytes as u64);
             }
-            _ = stopping.changed() => break,
-        }
-    }
-    if *stopping.borrow() {
-        let finish = async { while requests.join_next().await.is_some() {} };
-        if timeout(SHUTDOWN_GRACE, finish).await.is_err() {
-            tracing::warn!(%connection, "stopping requests that didn't finish in time");
-        }
-    } else {
-        requests.detach_all();
-    }
-    drop(lane);
-    if let Err(error) = (&mut subscriptions.0).await {
-        tracing::error!(%connection, %error, "a subscription request failed");
-    }
-    gone.now();
-    drop(outbox);
-    let _gone = closing.send(());
-    if let Err(error) = (&mut sender.0).await {
-        tracing::error!(%connection, %error, "a connection's writer failed");
-    }
-    tracing::debug!(%connection, %peer, "client disconnected");
+            ensemblr_socket::server::Written::TooLarge(id) => {
+                live::unsubscribe(&report_shared, connection, id);
+            }
+        },
+    )
+    .await;
 }
 
-/// Reads the next frame, handing the reader back with it.
-async fn read_frame<R: AsyncRead + Unpin>(
-    mut reader: R,
-) -> (R, Result<Option<ClientFrame>, FrameError>) {
-    let frame = read_message(&mut reader).await;
-    (reader, frame)
+/// The daemon-specific arrival lane and shutdown rules for one connection.
+struct Dispatch {
+    gone: Gone,
+    shared: Arc<Shared>,
+    stop: Arc<watch::Sender<bool>>,
+    outbox: Outbox,
+    lane: Option<mpsc::Sender<(RequestId, Request)>>,
+    subscriptions: Owned,
+    peer: Peer,
+    requester: Option<DesktopProcess>,
+}
+impl ensemblr_socket::server::Requests for Dispatch {
+    type Frame = ClientFrame;
+    /// Starts `frame` in wire order, reserving `jobs` for independent requests.
+    async fn start(&mut self, frame: ClientFrame, jobs: &mut JoinSet<()>) {
+        let ClientFrame { id, request } = frame;
+        match request {
+            Request::Cutover(
+                action @ (ensemblr_protocol::CutoverRequest::Claim
+                | ensemblr_protocol::CutoverRequest::Acknowledge { .. }),
+            ) => {
+                let result = if self.peer == Peer::Local {
+                    crate::cutover::claim(&self.shared, self.outbox.connection(), action)
+                } else {
+                    Err(Failure::Unsupported)
+                };
+                self.outbox.respond(id, outcome(result)).await;
+            }
+            request if is_subscription(&request) => {
+                if let Some(lane) = &self.lane {
+                    let _gone = lane.send((id, request)).await;
+                }
+            }
+            request => {
+                jobs.spawn(answer(
+                    self.shared.clone(),
+                    self.outbox.clone(),
+                    self.stop.clone(),
+                    id,
+                    (
+                        self.peer,
+                        self.requester,
+                        note_asker(&self.shared, self.peer, request),
+                    ),
+                ));
+            }
+        }
+    }
+    /// Finishes `jobs` for `reason`, drains the serial lane and withdraws watches.
+    async fn finish(mut self, mut jobs: JoinSet<()>, reason: ensemblr_socket::server::End) -> bool {
+        if reason == ensemblr_socket::server::End::Stopping {
+            let _elapsed = timeout(SHUTDOWN_GRACE, async {
+                while jobs.join_next().await.is_some() {}
+            })
+            .await;
+        } else {
+            jobs.detach_all();
+        }
+        drop(self.lane.take());
+        if reason == ensemblr_socket::server::End::WriterGone {
+            self.subscriptions.stop();
+        }
+        let _ended = timeout(Duration::from_secs(1), &mut self.subscriptions.task).await;
+        true
+    }
+}
+
+impl Drop for Dispatch {
+    /// Stops the subscription lane before withdrawing the connection's watches.
+    fn drop(&mut self) {
+        self.subscriptions.stop();
+        self.gone.now();
+    }
 }
 
 /// Greets `peer` on `reader` and `writer`, logs `connection`, and returns its desktop guard if any.
@@ -266,64 +283,46 @@ async fn greet<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     connection: ConnectionId,
     peer: Peer,
 ) -> Result<Option<DesktopConnection>, ()> {
-    match timeout(peer.hello_wait(), handshake(reader, writer, shared, peer)).await {
-        Ok(Ok((client, desktop))) => {
+    use ensemblr_socket::server::{Refused, greet as socket_greet};
+    let accepted = socket_greet(
+        reader,
+        writer,
+        peer.hello_wait(),
+        PROTOCOL_VERSION,
+        |hello: &Hello| hello.protocol,
+        |hello| {
+            let welcome = HelloReply::Welcome {
+                protocol: PROTOCOL_VERSION,
+                daemon: env!("CARGO_PKG_VERSION").to_owned(),
+                cutover_review_pending: peer == Peer::Local
+                    && hello.offer_cutover_review
+                    && crate::cutover::offer(shared).is_some(),
+            };
+            let desktop =
+                shared
+                    .updates
+                    .register_client(App::Ensemblr, &hello.client, peer == Peer::Local);
+            (welcome, (hello.client, desktop))
+        },
+        |refused| HelloReply::Rejected {
+            protocol: PROTOCOL_VERSION,
+            reason: match refused {
+                Refused::Malformed => NOT_A_CLIENT.to_owned(),
+                Refused::Version(_) => PROTOCOL_MISMATCH.to_owned(),
+            },
+        },
+    )
+    .await;
+    match accepted {
+        Ok((client, desktop)) => {
             tracing::debug!(%connection, %peer, %client, "client connected");
             Ok(desktop)
         }
-        Ok(Err(reason)) => {
+        Err(reason) => {
             tracing::info!(%connection, %peer, %reason, "turned a client away");
             Err(())
         }
-        Err(_) => {
-            tracing::info!(%connection, %peer, "a client didn't finish the handshake in time");
-            Err(())
-        }
     }
-}
-
-/// Answers `reader`'s hello on `writer`, including the cutover hint for a local
-/// `peer` if offered. Returns the client name and its guard registered with `shared`.
-async fn handshake<R, W>(
-    reader: &mut R,
-    writer: &mut W,
-    shared: &Shared,
-    peer: Peer,
-) -> Result<(String, Option<DesktopConnection>), String>
-where
-    R: AsyncRead + Unpin,
-    W: AsyncWrite + Unpin,
-{
-    let hello: Hello = match read_message(reader).await {
-        Ok(Some(hello)) => hello,
-        Ok(None) => return Err("it hung up before saying hello".to_owned()),
-        Err(FrameError::Malformed(error)) => {
-            reject(writer, NOT_A_CLIENT).await;
-            return Err(format!("its hello didn't read: {error}"));
-        }
-        Err(error) => return Err(error.to_string()),
-    };
-    if hello.protocol != PROTOCOL_VERSION {
-        reject(writer, PROTOCOL_MISMATCH).await;
-        return Err(format!(
-            "{} speaks protocol version {}, this daemon {PROTOCOL_VERSION}",
-            hello.client, hello.protocol
-        ));
-    }
-    let welcome = HelloReply::Welcome {
-        protocol: PROTOCOL_VERSION,
-        daemon: env!("CARGO_PKG_VERSION").to_owned(),
-        cutover_review_pending: peer == Peer::Local
-            && hello.offer_cutover_review
-            && crate::cutover::offer(shared).is_some(),
-    };
-    let desktop = shared
-        .updates
-        .register_client(App::Ensemblr, &hello.client, peer == Peer::Local);
-    write_message(writer, &welcome)
-        .await
-        .map_err(|error| error.to_string())?;
-    Ok((hello.client, desktop))
 }
 
 /// Serves a client of the daemon's own socket, after its environment is read
@@ -373,109 +372,6 @@ async fn reject<W: AsyncWrite + Unpin>(writer: &mut W, reason: &str) {
     };
     if let Err(error) = write_message(writer, &rejected).await {
         tracing::debug!(%error, "couldn't tell a client why it was turned away");
-    }
-}
-
-/// Writes queued frames until the connection closes, then what was still
-/// queued, for at most [`DRAIN`]: a `Stop`'s `Done`, say. Counts the
-/// update frames in `shared`'s metrics and gives their bytes back to
-/// `backlog`.
-async fn send_frames<W: AsyncWrite + Unpin>(
-    mut writer: W,
-    mut outgoing: mpsc::Receiver<ServerFrame>,
-    closing: oneshot::Receiver<()>,
-    shared: Arc<Shared>,
-    backlog: Backlog,
-) {
-    let sent = &Sent {
-        metrics: &shared.metrics,
-        backlog: &backlog,
-    };
-    let mut closing = pin!(closing);
-    loop {
-        tokio::select! {
-            biased;
-            frame = outgoing.recv() => match frame {
-                Some(frame) => {
-                    if !write(&mut writer, &frame, sent).await {
-                        return;
-                    }
-                }
-                None => return,
-            },
-            _ = &mut closing => break,
-        }
-    }
-    outgoing.close();
-    let drain = async {
-        while let Some(frame) = outgoing.recv().await {
-            if !write(&mut writer, &frame, sent).await {
-                return;
-            }
-        }
-    };
-    if timeout(DRAIN, drain).await.is_err() {
-        tracing::debug!("a closing client didn't read what was left for it");
-    }
-}
-
-/// Where a written update is counted.
-struct Sent<'a> {
-    metrics: &'a Metrics,
-    backlog: &'a Backlog,
-}
-
-/// Writes one frame; whether the client is still there.
-async fn write<W: AsyncWrite + Unpin>(
-    writer: &mut W,
-    frame: &ServerFrame,
-    sent: &Sent<'_>,
-) -> bool {
-    let body = match serde_json::to_vec(frame) {
-        Ok(body) => body,
-        Err(error) => {
-            tracing::error!(%error, "couldn't encode a frame; closing the connection");
-            return false;
-        }
-    };
-    let update = matches!(frame, ServerFrame::Update { .. });
-    let written = write_frame(writer, &body).await;
-    if update {
-        sent.backlog.written(body.len());
-    }
-    match written {
-        Ok(()) => {
-            if update {
-                add(&sent.metrics.frames_out, 1);
-                // The body and its 4-byte length.
-                add(&sent.metrics.bytes_out, body.len() as u64 + 4);
-            }
-            true
-        }
-        // Nothing of it went out: drop this one frame, keep the connection.
-        Err(FrameError::BadLength { length }) => {
-            let kind = if update { "update" } else { "response" };
-            tracing::warn!(
-                kind,
-                bytes = length,
-                "a frame is too big to send; dropping it"
-            );
-            match frame {
-                // Its caller still waits for an answer.
-                ServerFrame::Response { id, .. } => {
-                    let failed = ServerFrame::Response {
-                        id: *id,
-                        outcome: Outcome::Err(Failure::Internal),
-                    };
-                    write_message(writer, &failed).await.is_ok()
-                }
-                ServerFrame::Update { .. } => true,
-            }
-        }
-        Err(error) => {
-            tracing::debug!(%error, "couldn't write to a client; closing its connection");
-            false
-        }
     }
 }
 
@@ -605,13 +501,15 @@ fn subscription_lane(
     let (lane, mut queued) = mpsc::channel(MAX_IN_FLIGHT);
     let shared = Arc::clone(shared);
     let outbox = outbox.clone();
+    let active = Arc::new(AtomicBool::new(true));
+    let running = active.clone();
     let task = tokio::spawn(async move {
         while let Some((id, request)) = queued.recv().await {
-            let answered = subscription(&shared, &outbox, peer, id, request).await;
+            let answered = subscription(&shared, &outbox, peer, id, request, running.clone()).await;
             outbox.respond(id, outcome(answered)).await;
         }
     });
-    (lane, Owned(task))
+    (lane, Owned { task, active })
 }
 
 /// Applies a subscription `request` from `peer` to `shared` and returns its
@@ -623,6 +521,7 @@ async fn subscription(
     peer: Peer,
     id: RequestId,
     request: Request,
+    active: Arc<AtomicBool>,
 ) -> Result<Response, Failure> {
     let subscriber = Subscriber::new(id, outbox.clone());
     match request {
@@ -632,8 +531,14 @@ async fn subscription(
         }
         Request::SubscribeWorkspace { workspace } => {
             let shared = Arc::clone(shared);
+            let connection = outbox.connection();
             tokio::task::spawn_blocking(move || {
-                live::subscribe_workspace(&shared, workspace, subscriber)
+                let result = live::subscribe_workspace(&shared, workspace, subscriber);
+                if !active.load(Ordering::Acquire) {
+                    live::unsubscribe(&shared, connection, id);
+                    return Err(Failure::Internal);
+                }
+                result
             })
             .await
             .unwrap_or_else(|error| {
@@ -691,223 +596,4 @@ fn outcome(answered: Result<Response, Failure>) -> Outcome {
 }
 
 #[cfg(test)]
-mod tests {
-    use ensemblr_protocol::frame::MAX_FRAME;
-    use ensemblr_protocol::{FileChange, FileStatus};
-
-    use ensemblr_core::paths::Places;
-    use ensemblr_core::session::HarnessId;
-    use ensemblr_core::{BranchName, EnvironmentId, MoveId, ProjectId, WorkspaceName};
-    use ensemblr_protocol::{BlobHash, MoveManifest, NewWorkspace, SourceRequest};
-
-    use super::*;
-    use crate::config::Config;
-    use crate::hub::tests::{detail, workspace_id};
-
-    fn shared() -> (Arc<Shared>, tempfile::TempDir) {
-        let top = tempfile::tempdir().unwrap();
-        let config = Config {
-            harnesses: false,
-            ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
-        };
-        (Shared::open(config).unwrap(), top)
-    }
-
-    fn fleet_peer() -> Peer {
-        let secret = ensemblr_fleet::MachineSecret::generate().unwrap();
-        Peer::Fleet(secret.public())
-    }
-
-    fn new_workspace(id: Option<WorkspaceId>) -> NewWorkspace {
-        NewWorkspace {
-            id,
-            project: ProjectId::from_uuid(uuid::Uuid::now_v7()),
-            source: SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        }
-    }
-
-    #[tokio::test]
-    async fn a_fleet_peers_new_workspace_is_noted_under_the_id_it_will_have() {
-        let (shared, _top) = shared();
-        let picked = workspace_id(7);
-        // The id the asker picked is kept; one it didn't is picked here.
-        let kept = note_asker(
-            &shared,
-            fleet_peer(),
-            Request::CreateWorkspace(new_workspace(Some(picked))),
-        );
-        assert!(matches!(&kept, Request::CreateWorkspace(new) if new.id == Some(picked)));
-        assert!(shared.state.was_asked_from_another_machine(picked));
-        let Request::CreateWorkspace(named) = note_asker(
-            &shared,
-            fleet_peer(),
-            Request::CreateWorkspace(new_workspace(None)),
-        ) else {
-            panic!("the request changed kind");
-        };
-        let id = named.id.expect("an id was picked");
-        assert!(shared.state.was_asked_from_another_machine(id));
-    }
-
-    #[tokio::test]
-    async fn a_move_arriving_from_a_fleet_peer_is_noted() {
-        let (shared, _top) = shared();
-        let manifest = MoveManifest {
-            mv: MoveId::from_uuid(uuid::Uuid::now_v7()),
-            workspace: workspace_id(8),
-            from: EnvironmentId::from_uuid(uuid::Uuid::now_v7()),
-            from_machine: "source".to_owned(),
-            name: WorkspaceName::new("Moving").unwrap(),
-            branch: BranchName::new("feature").unwrap(),
-            origin: "example.com/a/b".to_owned(),
-            origin_url: "https://example.com/a/b.git".to_owned(),
-            harnesses: vec![HarnessId::Fake],
-            sessions: 1,
-            size: 10,
-            hash: BlobHash("00".repeat(32)),
-            skipped: Vec::new(),
-        };
-        let project = ProjectId::from_uuid(uuid::Uuid::now_v7());
-        let receive = Request::Move(MoveRequest::Receive {
-            manifest: Box::new(manifest),
-            project,
-        });
-        note_asker(&shared, fleet_peer(), receive);
-        assert!(shared.state.was_asked_from_another_machine(workspace_id(8)));
-    }
-
-    #[tokio::test]
-    async fn a_request_on_the_socket_is_not_noted() {
-        let (shared, _top) = shared();
-        let picked = workspace_id(9);
-        let request = Request::CreateWorkspace(new_workspace(Some(picked)));
-        let unchanged = note_asker(&shared, Peer::Local, request);
-        assert!(matches!(&unchanged, Request::CreateWorkspace(new) if new.id == Some(picked)));
-        assert!(!shared.state.was_asked_from_another_machine(picked));
-        let Request::CreateWorkspace(local) = note_asker(
-            &shared,
-            Peer::Local,
-            Request::CreateWorkspace(new_workspace(None)),
-        ) else {
-            panic!("the request changed kind");
-        };
-        assert_eq!(local.id, None, "the daemon picks it, as before");
-    }
-
-    fn too_big_detail() -> ensemblr_protocol::WorkspaceDetail {
-        let mut big = detail(workspace_id(1), "bach");
-        big.files.push(FileChange {
-            path: "x".repeat(MAX_FRAME as usize + 1),
-            status: FileStatus::Modified,
-            lines: None,
-        });
-        big
-    }
-
-    fn too_big_update() -> ServerFrame {
-        ServerFrame::Update {
-            subscription: RequestId(1),
-            update: Update::Detail {
-                detail: Box::new(too_big_detail()),
-            },
-        }
-    }
-
-    #[tokio::test]
-    async fn a_frame_too_big_to_send_is_dropped_and_the_connection_goes_on() {
-        let (mut writer, mut client) = tokio::io::duplex(1 << 16);
-        let (frames, _kept) = mpsc::channel(1);
-        let outbox = Outbox::new(ConnectionId(1), frames);
-        let metrics = Metrics::default();
-        let backlog = outbox.backlog();
-        let sent = Sent {
-            metrics: &metrics,
-            backlog: &backlog,
-        };
-        let small = ServerFrame::Response {
-            id: RequestId(3),
-            outcome: Outcome::Ok(Response::Done),
-        };
-
-        assert!(write(&mut writer, &too_big_update(), &sent).await);
-        assert!(write(&mut writer, &small, &sent).await);
-        let big_answer = ServerFrame::Response {
-            id: RequestId(2),
-            outcome: Outcome::Ok(Response::WorkspaceSubscribed {
-                detail: Box::new(too_big_detail()),
-            }),
-        };
-        assert!(write(&mut writer, &big_answer, &sent).await);
-        assert!(write(&mut writer, &small, &sent).await);
-
-        let first: ServerFrame = read_message(&mut client).await.unwrap().unwrap();
-        let failed: ServerFrame = read_message(&mut client).await.unwrap().unwrap();
-        let last: ServerFrame = read_message(&mut client).await.unwrap().unwrap();
-        assert!(matches!(
-            first,
-            ServerFrame::Response {
-                id: RequestId(3),
-                ..
-            }
-        ));
-        assert!(matches!(
-            failed,
-            ServerFrame::Response {
-                id: RequestId(2),
-                outcome: Outcome::Err(Failure::Internal)
-            }
-        ));
-        assert!(matches!(
-            last,
-            ServerFrame::Response {
-                id: RequestId(3),
-                ..
-            }
-        ));
-    }
-
-    /// Aborting a connection closes its writer even if a full pipe stalls a frame.
-    #[tokio::test]
-    async fn an_aborted_connections_writer_stops_mid_write() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-        let (shared, _top) = shared();
-        let (stop, stopping) = watch::channel(false);
-        let server = Server {
-            shared,
-            stop: Arc::new(stop),
-            stopping,
-        };
-        let (reader, mut requests) = tokio::io::duplex(1 << 16);
-        let (writer, mut answers) = tokio::io::duplex(8);
-        let serving = tokio::spawn(serve(
-            reader,
-            writer,
-            server,
-            ConnectionId(1),
-            (Peer::Local, None),
-        ));
-        let hello = Hello {
-            protocol: PROTOCOL_VERSION,
-            client: "test".to_owned(),
-            offer_cutover_review: false,
-        };
-        write_message(&mut requests, &hello).await.unwrap();
-        let _welcome: HelloReply = read_message(&mut answers).await.unwrap().unwrap();
-        let status = ClientFrame {
-            id: RequestId(1),
-            request: Request::Status,
-        };
-        write_message(&mut requests, &status).await.unwrap();
-        let mut length = [0; 4];
-        answers.read_exact(&mut length).await.unwrap();
-
-        serving.abort();
-
-        let gone = async { while answers.write_all(&[0]).await.is_ok() {} };
-        assert!(timeout(Duration::from_secs(5), gone).await.is_ok());
-    }
-}
+mod tests;

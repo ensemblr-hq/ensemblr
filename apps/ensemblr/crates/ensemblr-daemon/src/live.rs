@@ -53,6 +53,7 @@ struct Inner {
     hub: Hub,
     watch: Watch,
     workers: Mutex<HashMap<WorkspaceId, mpsc::UnboundedSender<Job>>>,
+    registrations: Mutex<()>,
     /// The daemon, for the lifecycle's hooks; set by the first subscriber.
     shared: OnceLock<Weak<Shared>>,
     runtime: Handle,
@@ -107,6 +108,7 @@ impl Live {
                     hub,
                     watch,
                     workers: Mutex::default(),
+                    registrations: Mutex::default(),
                     shared: OnceLock::new(),
                     runtime,
                     closed: Semaphore::new(CLOSED_AT_ONCE),
@@ -198,6 +200,7 @@ pub(crate) fn subscribe_workspace(
     subscriber: Subscriber,
 ) -> Result<Response, Failure> {
     let live = &shared.live;
+    let _registration = lock(&live.inner.registrations);
     live.attach(shared);
     let git = workspaces::git(shared, workspace)?;
     let (detail, first) = live
@@ -219,6 +222,7 @@ pub(crate) fn unsubscribe(
     connection: ConnectionId,
     subscription: RequestId,
 ) -> bool {
+    let _registration = lock(&shared.live.inner.registrations);
     shared.live.attach(shared);
     let Some(unfollowed) = shared.live.hub.unsubscribe(connection, subscription) else {
         return sessions::unsubscribe(shared, connection, subscription)
@@ -235,6 +239,7 @@ pub(crate) fn unsubscribe(
 
 /// Ends every subscription of `connection`, which has gone.
 pub(crate) fn disconnected(shared: &Arc<Shared>, connection: ConnectionId) {
+    let _registration = lock(&shared.live.inner.registrations);
     shared.live.attach(shared);
     sessions::disconnected(shared, connection);
     terminals::disconnected(shared, connection);

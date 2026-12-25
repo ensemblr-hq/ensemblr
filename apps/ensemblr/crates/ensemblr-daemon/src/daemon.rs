@@ -2,14 +2,13 @@
 //! to (as Concierge's `daemon.rs`).
 
 use std::fs;
-use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_core::paths::{self, Isolation, Places};
 use ensemblr_protocol::places;
-use tokio::net::UnixListener;
+
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{Instant, sleep, timeout, timeout_at};
@@ -18,7 +17,7 @@ use crate::config::Config;
 use crate::connection::{self, Server};
 use crate::outbox::ConnectionId;
 use crate::shared::{Shared, StartError};
-use crate::socket;
+use ensemblr_socket::local::{DataLock, Listening, SocketLock};
 
 /// How long a stopping daemon waits for its connections to end. A client
 /// that stopped reading with its queue full holds its connection forever;
@@ -91,10 +90,16 @@ impl Daemon {
             return Err(StartError::Forbidden { path });
         }
         let socket = config.places.socket.clone();
-        let lock = socket::lock(&socket)?;
+        let lock = SocketLock::take(&socket)?;
         let database = config.places.database();
         let (shared, listener) = tokio::task::spawn_blocking(move || {
-            let data_lock = socket::lock_data(&config.places.data_dir)?;
+            fs::create_dir_all(&config.places.data_dir).map_err(|source| {
+                StartError::Directory {
+                    path: config.places.data_dir.clone(),
+                    source,
+                }
+            })?;
+            let data_lock = DataLock::take(&config.places.data_dir)?;
             open_and_confirm(config, &stopping, (data_lock, lock))
         })
         .await
@@ -237,14 +242,6 @@ impl Daemon {
             ),
         }
         let lost = self.flush_timeline(store_grace).await;
-        let socket = &self.shared.config.places.socket;
-        match fs::remove_file(socket) {
-            Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => {
-                tracing::warn!(%error, socket = %socket.display(), "couldn't remove the socket");
-            }
-        }
         release_store(self.shared).await;
         lost
     }
@@ -285,8 +282,8 @@ impl Daemon {
 fn open_and_confirm(
     config: Config,
     stopping: &watch::Receiver<bool>,
-    locks: (socket::Lock, socket::Lock),
-) -> Result<(Arc<Shared>, UnixListener), StartError> {
+    locks: (DataLock, SocketLock),
+) -> Result<(Arc<Shared>, Listening), StartError> {
     let (shared, listener) = Shared::open_for_start(config, stopping, locks)?;
     crate::ops::started(&shared);
     Ok((shared, listener))
@@ -313,19 +310,14 @@ async fn release_store(shared: Arc<Shared>) {
 /// Accepts local clients from `listener` for `server` until shutdown, then waits
 /// for their connections to close. Backs off on errors such as descriptor exhaustion.
 /// A process an agent started gets `agent_process` and nothing else (ADR 0237).
-async fn accept(listener: UnixListener, server: Server) {
+async fn accept(listener: Listening, server: Server) {
     let mut stopping = server.stopping.clone();
     let mut connections = JoinSet::new();
     let mut next = 0;
     loop {
         tokio::select! {
             accepted = listener.accept() => match accepted {
-                Ok((stream, _)) => {
-                    if !socket::is_same_user(&stream) {
-                        tracing::warn!("refused a connection from another user");
-                        continue;
-                    }
-                    let pid = stream.peer_cred().ok().and_then(|credentials| credentials.pid());
+                Ok((stream, pid)) => {
                     next += 1;
                     connections.spawn(connection::serve_local(
                         stream,

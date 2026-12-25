@@ -30,7 +30,12 @@ async fn a_fleet_load_failure_leaves_the_update_attempt_unconfirmed() {
         })
         .unwrap();
     let attempt = std::cell::Cell::new(true);
-    let result = Shared::listen_and_confirm(&config, &state, || attempt.set(false));
+    let result = Shared::listen_and_confirm(
+        &config,
+        &state,
+        ensemblr_socket::local::SocketLock::take(&config.places.socket).unwrap(),
+        || attempt.set(false),
+    );
     assert!(matches!(result, Err(crate::StartError::Store { .. })));
     assert!(attempt.get());
     assert!(!config.places.socket.exists());
@@ -45,7 +50,12 @@ async fn a_watcher_initialization_failure_leaves_the_update_attempt_unconfirmed(
     std::fs::remove_dir_all(&config.places.config_dir).unwrap();
     std::fs::write(&config.places.config_dir, "not a directory").unwrap();
     let attempt = std::cell::Cell::new(true);
-    let result = Shared::listen_and_confirm(&config, &state, || attempt.set(false));
+    let result = Shared::listen_and_confirm(
+        &config,
+        &state,
+        ensemblr_socket::local::SocketLock::take(&config.places.socket).unwrap(),
+        || attempt.set(false),
+    );
     assert!(matches!(result, Err(crate::StartError::Directory { .. })));
     assert!(attempt.get());
     assert!(!config.places.socket.exists());
@@ -169,8 +179,8 @@ async fn a_startup_panic_keeps_both_locks_with_the_store() {
     let config = config(&top);
     let (send, receive) = tokio::sync::oneshot::channel();
     let startup = tokio::task::spawn_blocking(move || {
-        let lock = crate::socket::lock(&config.places.socket).unwrap();
-        let data_lock = crate::socket::lock_data(&config.places.data_dir).unwrap();
+        let lock = ensemblr_socket::local::SocketLock::take(&config.places.socket).unwrap();
+        let data_lock = ensemblr_socket::local::DataLock::take(&config.places.data_dir).unwrap();
         let (_, stopping) = tokio::sync::watch::channel(false);
         let (shared, _listener) =
             super::open_and_confirm(config, &stopping, (data_lock, lock)).unwrap();
