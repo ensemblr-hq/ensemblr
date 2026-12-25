@@ -125,9 +125,6 @@ pub(super) enum Known {
         repo: Repo,
         /// The remote's address's repository used for the lookup.
         asked: Option<ForgeRepo>,
-        /// The remote's raw address when no repository was asked for, so a
-        /// changed alias is looked up again; `None` otherwise.
-        source: Option<String>,
     },
 }
 

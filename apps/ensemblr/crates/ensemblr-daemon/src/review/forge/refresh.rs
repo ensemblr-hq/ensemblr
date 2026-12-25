@@ -189,117 +189,42 @@ pub(super) fn same_repo(one: &ForgeRepo, two: &ForgeRepo) -> bool {
         && one.path.eq_ignore_ascii_case(&two.path)
 }
 
-/// Resolves the repository for `facts` in `shared` from the repository its
-/// remote names (`asked`), or, with none and the setting on `auto`, from the
-/// checkout's default, which `gh` decides.
-///
-/// # Errors
-///
-/// Returns the forge CLI failure or a cached `NotGithub` for the checkout
-/// fallback.
+/// Resolves the verified repository `asked` for `facts` using `shared`.
+/// Missing targets refuse before reading a cache or calling the forge.
+/// Returns the forge lookup failure or `NotGithub` for a missing target.
 pub(super) async fn repo_for(
     shared: &Shared,
     facts: &Facts,
     asked: Option<&ForgeRepo>,
 ) -> Result<Repo, Failure> {
-    if asked.is_none() {
-        return Err(Failure::Review(ReviewFailure::NotGithub));
-    }
-    let matches_stored = |repo: &Repo| matches_asked(repo, asked);
+    let asked = asked.ok_or(Failure::Review(ReviewFailure::NotGithub))?;
     let inner = &shared.review.forge.inner;
-    let source = match asked {
-        Some(_) => None,
-        None => remote_of(shared, facts).await,
-    };
-    if asked.is_none() && is_negative(shared, facts, source.as_deref()) {
-        return Err(Failure::Review(ReviewFailure::NotGithub));
-    }
     let known = lock(&inner.state).repos.get(&facts.project).cloned();
     if let Some(Known::Forge {
         repo,
-        asked: before,
-        source: before_source,
-    }) = &known
-        && same_request(before.as_ref(), asked)
-        && (asked.is_some() || (matches_stored(repo) && *before_source == source))
+        asked: Some(before),
+    }) = known
+        && same_repo(&before, asked)
     {
-        return Ok(repo.clone());
+        return Ok(repo);
     }
-    let stored = if asked.is_none() {
-        None
+    let repo = if let Some(repo) =
+        store::repo(shared, facts.project).filter(|repo| same_repo(&repo.forge, asked))
+    {
+        repo
     } else {
-        store::repo(shared, facts.project).filter(matches_stored)
-    };
-    let repo = match stored {
-        Some(repo) => repo,
-        None => fetch_repo(shared, facts, asked).await?,
+        let repo = fetch::repo_view(&shared.config, &facts.root, asked).await?;
+        store::put_repo(shared, facts.project, &repo, facts::now());
+        repo
     };
     lock(&inner.state).repos.insert(
         facts.project,
         Known::Forge {
             repo: repo.clone(),
-            asked: asked.cloned(),
-            source,
+            asked: Some(asked.clone()),
         },
     );
     Ok(repo)
-}
-
-/// Whether a stored `repo` answers the lookup: the repository `asked` names,
-/// or any GitHub one when nothing is asked.
-fn matches_asked(repo: &Repo, asked: Option<&ForgeRepo>) -> bool {
-    match asked {
-        Some(asked) => same_repo(&repo.forge, asked),
-        None => repo.forge.forge == Forge::Github,
-    }
-}
-
-/// Whether a cached lookup `before` was made for the same `asked` repository.
-fn same_request(before: Option<&ForgeRepo>, asked: Option<&ForgeRepo>) -> bool {
-    match (before, asked) {
-        (Some(before), Some(asked)) => same_repo(before, asked),
-        (None, None) => true,
-        _ => false,
-    }
-}
-
-/// Whether the workspace's watch holds a cached "not a forge repository"
-/// answer for the current setting and remote `source`.
-fn is_negative(shared: &Shared, facts: &Facts, source: Option<&str>) -> bool {
-    shared.review.forge.inner.with(facts.workspace, |watched| {
-        watched.negative.as_ref().is_some_and(|negative| {
-            negative.setting == setting(facts) && negative.remote.as_deref() == source
-        })
-    })
-}
-
-/// Reads the repository from the forge and stores it.
-///
-/// # Errors
-///
-/// Returns the forge CLI failure.
-async fn fetch_repo(
-    shared: &Shared,
-    facts: &Facts,
-    asked: Option<&ForgeRepo>,
-) -> Result<Repo, Failure> {
-    let repo = view_repo(shared, facts, asked).await?;
-    store::put_repo(shared, facts.project, &repo, facts::now());
-    Ok(repo)
-}
-
-/// Reads the repository's facts from the forge: the repository `asked`
-/// names, or the checkout's own default on GitHub when the remote names none
-/// and the setting is `auto`.
-async fn view_repo(
-    shared: &Shared,
-    facts: &Facts,
-    asked: Option<&ForgeRepo>,
-) -> Result<Repo, Failure> {
-    match asked {
-        Some(forge) => fetch::repo_view(&shared.config, &facts.root, forge).await,
-        None => Err(Failure::Review(ReviewFailure::NotGithub)),
-    }
 }
 
 /// Runs `call` holding a `lane` of `repo`'s host.
@@ -329,20 +254,15 @@ fn save_capabilities(shared: &Shared, facts: &Facts, repo: &Repo) {
     };
     store::put_repo(shared, facts.project, &updated, facts::now());
     let mut state = lock(&shared.review.forge.inner.state);
-    if let Some(Known::Forge {
-        repo: known,
-        asked,
-        source,
-    }) = state.repos.get(&facts.project)
+    if let Some(Known::Forge { repo: known, asked }) = state.repos.get(&facts.project)
         && known.forge == repo.forge
     {
-        let (asked, source) = (asked.clone(), source.clone());
+        let asked = asked.clone();
         state.repos.insert(
             facts.project,
             Known::Forge {
                 repo: updated,
                 asked,
-                source,
             },
         );
     }

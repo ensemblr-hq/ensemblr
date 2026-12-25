@@ -254,7 +254,6 @@ mod tests {
             Known::Forge {
                 repo,
                 asked: Some(forge),
-                source: None,
             },
         );
         let resolved = known_forge(&world.shared, &facts).await;

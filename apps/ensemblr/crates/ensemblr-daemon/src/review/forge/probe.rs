@@ -692,7 +692,6 @@ mod tests {
             Known::Forge {
                 repo,
                 asked: Some(forge.clone()),
-                source: None,
             },
         );
         let project_probe = state.projects.entry(project).or_default();
