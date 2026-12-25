@@ -10,6 +10,8 @@
 //!   dialog focus default only to an idle ready Primary or a search result.
 //!   A focused submit button alone activates other variants on release;
 //!   held presses never arm another control or submit a neighbouring dialog.
+//!   A multi-line field is no exception: it gets one newline for each fresh
+//!   plain Enter, however long the key is held.
 //! - A dialog with a button has Cancel beside it, which reads Close while it
 //!   works; one without has a close × by its title; one with no title is a
 //!   search, which has neither and runs edge to edge under a fixed top.
