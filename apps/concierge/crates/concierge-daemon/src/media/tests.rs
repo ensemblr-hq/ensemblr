@@ -63,6 +63,7 @@ async fn a_file_shows_inside_the_tasks_folders_and_not_outside_them() {
     let reach = Places {
         directories: vec![folder.clone(), scratch.clone()],
         files: Vec::new(),
+        resolved: None,
     };
     assert_eq!(
         local::resolve(&reach, &scratch, &folder.join("in.png")).await,
@@ -94,6 +95,7 @@ async fn a_script_named_as_a_video_shows_nothing_and_opens_nothing() {
     let reach = Places {
         directories: vec![folder.clone(), scratch.clone()],
         files: Vec::new(),
+        resolved: None,
     };
     assert_eq!(
         local::resolve(&reach, &scratch, &folder.join("clip.mp4")).await,
@@ -111,6 +113,7 @@ async fn a_relative_path_starts_from_the_working_directory_and_dot_dot_cant_leav
     let reach = Places {
         directories: vec![folder.clone(), scratch.clone()],
         files: Vec::new(),
+        resolved: None,
     };
     assert_eq!(
         local::resolve(&reach, &folder, Path::new("in.png")).await,
@@ -136,6 +139,7 @@ async fn a_link_in_a_folder_to_a_file_outside_it_doesnt_show() {
     let reach = Places {
         directories: vec![folder.clone(), scratch.clone()],
         files: vec![scratch.join("output-link.png")],
+        resolved: None,
     };
     std::os::unix::fs::symlink(outside.join("out.png"), scratch.join("output-link.png")).unwrap();
     for path in [
@@ -161,6 +165,7 @@ async fn an_output_shows_wherever_it_is() {
     let reach = Places {
         directories: vec![folder, scratch.clone()],
         files: vec![outside.join("out.png")],
+        resolved: None,
     };
     assert_eq!(
         local::resolve(&reach, &scratch, &outside.join("out.png")).await,
