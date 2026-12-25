@@ -45,9 +45,10 @@ use crate::settings_ops;
 use crate::shared::Shared;
 use crate::terminals;
 
-/// How many requests one client may have waiting for an answer. Past it,
-/// the daemon reads nothing more from it until one is answered.
-const MAX_IN_FLIGHT: usize = 256;
+/// How many subscription and unsubscription requests may wait in a connection's
+/// serial lane. Past it, the daemon reads nothing more from that client until
+/// one is answered.
+const SUBSCRIPTION_CAPACITY: usize = 256;
 
 /// How long the requests in flight get to finish when the daemon stops.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
@@ -508,7 +509,7 @@ fn subscription_lane(
     outbox: &Outbox,
     peer: Peer,
 ) -> (mpsc::Sender<(RequestId, Request)>, Owned) {
-    let (lane, mut queued) = mpsc::channel(MAX_IN_FLIGHT);
+    let (lane, mut queued) = mpsc::channel(SUBSCRIPTION_CAPACITY);
     let shared = Arc::clone(shared);
     let outbox = outbox.clone();
     let active = Arc::new(AtomicBool::new(true));
