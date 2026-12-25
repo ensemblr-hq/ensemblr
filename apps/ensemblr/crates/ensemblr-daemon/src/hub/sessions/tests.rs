@@ -288,7 +288,7 @@ async fn a_watcher_with_nothing_pending_sleeps_without_a_timer() {
     assert_eq!(updates(&mut received).len(), 1);
     assert_eq!(watcher.wakes.load(Ordering::Relaxed), 1);
     assert!(feed.unwatch(|_| true));
-    tokio::time::timeout(Duration::from_secs(1), task)
+    tokio::time::timeout(crate::PATIENCE, task)
         .await
         .unwrap()
         .unwrap();

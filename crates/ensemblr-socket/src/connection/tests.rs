@@ -210,7 +210,7 @@ async fn dropping_the_connection_lets_go_of_a_stalled_write() {
     drop(connection);
 
     assert!(
-        timeout(Duration::from_secs(5), writer_gone).await.is_ok(),
+        timeout(crate::PATIENCE, writer_gone).await.is_ok(),
         "the writer kept its stream"
     );
 }

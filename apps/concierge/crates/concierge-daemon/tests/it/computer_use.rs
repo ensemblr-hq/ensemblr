@@ -60,18 +60,24 @@ struct Options<'a> {
     scenario: &'a str,
     mcp: bool,
     consent_patience: Duration,
+    overlay_patience: Duration,
 }
 
 impl Default for Options<'_> {
+    /// Returns a rig's usual options: the MCP server on and limits only a
+    /// hang runs into.
     fn default() -> Self {
         Self {
             scenario: "",
             mcp: true,
             consent_patience: PATIENCE,
+            overlay_patience: PATIENCE,
         }
     }
 }
 
+/// Starts a daemon with a fake desktop for `options` and returns the handles
+/// a test drives it with.
 async fn rig(options: Options<'_>) -> Rig {
     let backend = FakeBackend::new();
     let switch = FakeKillSwitch::new();
@@ -87,7 +93,7 @@ async fn rig(options: Options<'_>) -> Rig {
             kill_switch: Arc::new(switch.clone()) as Arc<dyn KillSwitch>,
             mcp: options.mcp.then(|| MCP.into()),
             consent_patience: options.consent_patience,
-            overlay_patience: Duration::from_secs(1),
+            overlay_patience: options.overlay_patience,
         }),
         // The stand-in, for the tests that change a lower level.
         sandbox: true,
@@ -412,7 +418,11 @@ async fn a_wrong_token_or_task_is_refused() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn with_no_app_to_show_the_overlay_computer_use_refuses_and_touches_nothing() {
-    let rig = rig(Options::default()).await;
+    let rig = rig(Options {
+        overlay_patience: Duration::from_secs(1),
+        ..Options::default()
+    })
+    .await;
     let (_task, mut shim) = rig.granted().await;
 
     let failure = shim.call(ToolCall::Screenshot).await.unwrap_err();
@@ -469,7 +479,11 @@ async fn a_consent_nobody_answers_in_time_is_denied() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_overlay_no_app_shows_fails_closed() {
-    let rig = rig(Options::default()).await;
+    let rig = rig(Options {
+        overlay_patience: Duration::from_secs(1),
+        ..Options::default()
+    })
+    .await;
     let (task, shim) = rig.granted().await;
     let mut host = rig.client.subscribe_computer_use().await.unwrap();
 

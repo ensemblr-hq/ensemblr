@@ -5,7 +5,9 @@
 use std::fs;
 use std::time::Duration;
 
-use crate::support::{HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
+use crate::support::{
+    HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until, wait_for_file,
+};
 use concierge_client::{
     Author, Client, Entry, EntryKind, PermissionAnswer, TaskStatus, TaskSubscription, TurnOutcome,
     Update,
@@ -689,10 +691,10 @@ async fn a_message_sent_while_an_unasked_run_ends_is_written_once_it_has() {
         "{HANDSHAKE}{STARTS_ANSWERING}<\n{ACKNOWLEDGES}{STOPPED_TURN}\
          > {{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{{{session_id}}}}\"}}\n\
          <\n{ACKNOWLEDGES}\
-         run (while [ ! -e '{gate}' ]; do sleep 0.05; done; \
+         run ({wait}; \
          printf '%s\\n' '{{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"session_id\":\"s\"}}') &\n\
          <\n> {{\"type\":\"assistant\",\"message\":{{\"id\":\"m2\",\"content\":[{{\"type\":\"text\",\"text\":\"Second\"}}]}},\"session_id\":\"{{{{session_id}}}}\",\"parent_tool_use_id\":null}}\n{COMPLETES}",
-        gate = gate.display()
+        wait = wait_for_file(&gate)
     ));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
@@ -731,8 +733,8 @@ async fn a_permission_request_waiting_at_a_stop_cant_be_allowed_afterwards() {
     let harness = Harness::start(&format!(
         "{HANDSHAKE}{STARTS_ANSWERING}\
          > {{\"type\":\"control_request\",\"request_id\":\"perm-1\",\"request\":{{\"subtype\":\"can_use_tool\",\"tool_name\":\"Write\",\"input\":{{\"file_path\":\"/tmp/made.txt\",\"content\":\"made\"}},\"tool_use_id\":\"toolu_w\"}}}}\n\
-         <\n{ACKNOWLEDGES}<\nrun while [ ! -e '{gate}' ]; do sleep 0.05; done\n{STOPPED_TURN}",
-        gate = gate.display()
+         <\n{ACKNOWLEDGES}<\nrun {wait}\n{STOPPED_TURN}",
+        wait = wait_for_file(&gate)
     ));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();

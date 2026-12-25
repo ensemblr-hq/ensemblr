@@ -155,7 +155,7 @@ async fn drain_bounds_a_blocked_write() {
     frame::write_message(&mut input, &1_u64).await.unwrap();
     let _byte = output.read_u8().await.unwrap();
     stop.send(true).unwrap();
-    tokio::time::timeout(Duration::from_secs(2), task)
+    tokio::time::timeout(crate::PATIENCE, task)
         .await
         .unwrap()
         .unwrap();
@@ -172,7 +172,7 @@ async fn hello_is_bounded() {
     let result = greet(
         &mut hello,
         &mut writer,
-        Duration::from_secs(5),
+        crate::PATIENCE,
         1,
         |number: &u32| *number,
         |_| ("welcome", registered),
@@ -250,7 +250,7 @@ async fn writer_failure_interrupts_dispatch() {
     ));
     frame::write_message(&mut input, &1_u64).await.unwrap();
     drop(output);
-    tokio::time::timeout(Duration::from_secs(2), task)
+    tokio::time::timeout(crate::PATIENCE, task)
         .await
         .unwrap()
         .unwrap();
@@ -363,7 +363,7 @@ async fn dispatch_failure_ends_the_connection() {
         |_| {},
     ));
     frame::write_message(&mut input, &1_u64).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(2), task)
+    tokio::time::timeout(crate::PATIENCE, task)
         .await
         .unwrap()
         .unwrap();
@@ -414,7 +414,7 @@ async fn invalid_hellos_never_register() {
         let result = greet(
             &mut reader,
             &mut writer,
-            Duration::from_secs(5),
+            crate::PATIENCE,
             1,
             |number: &u32| *number,
             |_| {
@@ -439,7 +439,7 @@ async fn invalid_hellos_never_register() {
     let result = greet(
         &mut reader,
         &mut writer,
-        Duration::from_secs(5),
+        crate::PATIENCE,
         1,
         |number: &u32| *number,
         |_| (1_u32, ()),

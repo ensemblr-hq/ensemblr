@@ -20,5 +20,10 @@ pub mod tasks;
 
 mod live;
 mod watch;
+
+/// Long enough that only a hang runs into it, however busy the machine.
+#[cfg(test)]
+pub(crate) const PATIENCE: std::time::Duration = std::time::Duration::from_secs(60);
+
 pub use live::{Live, Step};
 pub use watch::{Watch, WatchFeed};

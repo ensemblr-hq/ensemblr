@@ -180,7 +180,7 @@ async fn a_level_below_full_access_without_a_sandbox_fails_with_what_to_change()
 
 /// Waits before it answers the `initialize` request, so `claude` is still
 /// starting while the test changes the Task's level.
-const SLOW_START: &str = "sleep 4\n";
+const SLOW_START: &str = "run mkdir slow-started 2>/dev/null && sleep 600\n";
 
 /// Whether the process is gone. A killed process that nobody has reaped yet
 /// is a zombie, which counts as gone.
@@ -218,7 +218,7 @@ async fn a_higher_level_while_claude_starts_starts_it_again_and_keeps_the_messag
         .unwrap();
 
     // Well before the slow start would have finished.
-    timeout(Duration::from_secs(2), eventually(|| ended(first)))
+    timeout(PATIENCE, eventually(|| ended(first)))
         .await
         .expect("the first claude to be stopped with its start");
     // Nothing had reached Claude: the message waited for the start at the
@@ -267,7 +267,7 @@ async fn a_lower_level_while_claude_starts_starts_it_again_and_keeps_the_message
         .await
         .unwrap();
 
-    timeout(Duration::from_secs(2), eventually(|| ended(first)))
+    timeout(PATIENCE, eventually(|| ended(first)))
         .await
         .expect("the first claude to be stopped with its start");
     let updates = updates_until(&mut subscription, turn_finished).await;

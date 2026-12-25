@@ -6,7 +6,9 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
-use crate::support::{Fake, HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until};
+use crate::support::{
+    Fake, HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until, wait_for_file,
+};
 use concierge_client::{Author, ClientError, EntryKind, FailureKind, Place, Update};
 use concierge_core::{AccessLevel, ApprovalMode};
 
@@ -66,9 +68,9 @@ impl Gate {
             opened: directory.join("gate-opened"),
         };
         let wait = format!(
-            "run touch '{}'; while [ ! -e '{}' ]; do sleep 0.02; done\n",
+            "run touch '{}'; {}\n",
             gate.reached.display(),
-            gate.opened.display()
+            wait_for_file(&gate.opened)
         );
         harness.play(&scenario.replace(GATE, &wait));
         gate

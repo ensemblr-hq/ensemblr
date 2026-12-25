@@ -51,7 +51,8 @@ fn call(
 
 /// The confirmations waiting once one does, or none after a while.
 async fn waiting(shared: &Shared) -> Vec<PendingConfirmation> {
-    for _ in 0..200 {
+    let deadline = tokio::time::Instant::now() + crate::PATIENCE;
+    while tokio::time::Instant::now() < deadline {
         let pending = feed::pending(shared);
         if !pending.is_empty() {
             return pending;
@@ -311,7 +312,7 @@ async fn a_confirmation_nobody_answers_ends_with_the_calls_deadline() {
         Op::SetWorkspaceStatus,
         json!({"status": "done"}),
     );
-    let reply = tokio::time::timeout(Duration::from_secs(5), asked)
+    let reply = tokio::time::timeout(crate::PATIENCE, asked)
         .await
         .expect("the confirmation outlived the call's deadline")
         .unwrap();

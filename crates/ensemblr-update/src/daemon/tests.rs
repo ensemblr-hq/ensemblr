@@ -460,12 +460,12 @@ async fn a_hint_for_a_version_absent_from_the_feed_does_not_stage_an_update() {
 
     let mut states = worker.subscribe();
     worker.receive_available_hint("999.0.0".into());
-    tokio::time::timeout(Duration::from_secs(1), states.changed())
+    tokio::time::timeout(crate::test_support::PATIENCE, states.changed())
         .await
         .unwrap()
         .unwrap();
     tokio::time::timeout(
-        Duration::from_secs(1),
+        crate::test_support::PATIENCE,
         states.wait_for(|s| s.state == UpdateState::Idle),
     )
     .await

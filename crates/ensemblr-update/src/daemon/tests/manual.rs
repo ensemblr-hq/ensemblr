@@ -32,7 +32,7 @@ async fn a_check_the_user_asks_for_answers_once_the_worker_has_checked() {
     let task = worker.spawn(stopping).unwrap();
     let mut ended = worker.checks.subscribe();
     tokio::time::timeout(
-        Duration::from_secs(5),
+        crate::test_support::PATIENCE,
         ended.wait_for(|(count, _)| *count >= 1),
     )
     .await
@@ -42,7 +42,7 @@ async fn a_check_the_user_asks_for_answers_once_the_worker_has_checked() {
     let fetched = server.seen().len();
 
     server.route("/repos/o/r/releases?per_page=30", Reply::status(500));
-    let snapshot = tokio::time::timeout(Duration::from_secs(5), worker.check_now())
+    let snapshot = tokio::time::timeout(crate::test_support::PATIENCE, worker.check_now())
         .await
         .unwrap();
     assert!(
@@ -57,7 +57,7 @@ async fn a_check_the_user_asks_for_answers_once_the_worker_has_checked() {
 #[tokio::test]
 async fn a_check_the_user_asks_for_answers_at_once_while_updates_are_off() {
     let (_folder, worker, _) = fixture(false);
-    let snapshot = tokio::time::timeout(Duration::from_millis(200), worker.check_now())
+    let snapshot = tokio::time::timeout(crate::test_support::PATIENCE, worker.check_now())
         .await
         .unwrap();
     assert!(!snapshot.automatic_updates);

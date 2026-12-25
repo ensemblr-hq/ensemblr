@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::Output;
 use std::time::Duration;
 
-use crate::support::{HANDSHAKE, Harness, REPLY, STALLS, task_with_message, text};
+use crate::support::{HANDSHAKE, Harness, PATIENCE, REPLY, STALLS, task_with_message, text};
 use concierge_client::Update;
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 
@@ -516,10 +516,8 @@ async fn an_automations_runs_show_the_state_the_daemon_resolved() {
 
     // The Run's outcome is recorded just after its turn ends.
     let mut runs = harness.concierge(&["automation", "runs", "Digest"]).await;
-    for _ in 0..50 {
-        if text(&runs.stdout).contains("Completed") {
-            break;
-        }
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while !text(&runs.stdout).contains("Completed") && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(100)).await;
         runs = harness.concierge(&["automation", "runs", "Digest"]).await;
     }

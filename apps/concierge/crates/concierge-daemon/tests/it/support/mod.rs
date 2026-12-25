@@ -89,10 +89,7 @@ impl Gate {
 
     /// The scenario step that waits until the gate is [open](Gate::open).
     pub(crate) fn wait(&self) -> String {
-        format!(
-            "run while [ ! -e '{}' ]; do sleep 0.05; done\n",
-            self.path().display()
-        )
+        format!("run {}\n", wait_for_file(&self.path()))
     }
 
     /// Lets the turns that wait at the gate go on, and every later one
@@ -100,6 +97,17 @@ impl Gate {
     pub(crate) fn open(&self) {
         fs::write(self.path(), "").unwrap();
     }
+}
+
+/// A shell loop that waits for `path` to exist, checking every 50 ms, and
+/// gives up once this test process is gone, so a killed test leaves no loop
+/// behind.
+pub(crate) fn wait_for_file(path: &Path) -> String {
+    format!(
+        "while [ ! -e '{}' ] && kill -0 {} 2>/dev/null; do sleep 0.05; done",
+        path.display(),
+        std::process::id()
+    )
 }
 
 /// A notifier that remembers what it was asked to raise.

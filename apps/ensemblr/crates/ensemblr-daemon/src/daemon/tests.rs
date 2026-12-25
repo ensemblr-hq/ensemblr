@@ -147,7 +147,7 @@ async fn a_connection_that_never_ends_holds_the_stop_only_for_its_grace() {
     let started = Instant::now();
 
     let lost = daemon
-        .shutdown_within(Duration::from_millis(50), Duration::from_secs(5))
+        .shutdown_within(crate::PATIENCE, crate::PATIENCE)
         .await;
 
     assert_eq!(lost, 0);

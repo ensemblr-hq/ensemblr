@@ -81,7 +81,7 @@ mod tests {
     fn the_current_process_has_resident_memory_and_monotonic_cpu() {
         let pid = std::process::id();
         let before = read(pid).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(1);
+        let deadline = Instant::now() + Duration::from_secs(60);
         let after = loop {
             for value in 0_u64..100_000 {
                 black_box(value.wrapping_mul(value));

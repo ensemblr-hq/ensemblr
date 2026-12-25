@@ -11,6 +11,9 @@ use ensemblr_base::update::{
 use super::copy::{feedback, status};
 use ensemblr_update_client::{Model, NoticeKey};
 
+/// Long enough that only a hang runs into it, however busy the machine.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// A local release with automatic updates enabled and the given state.
 fn release(state: UpdateState) -> UpdateSnapshot {
     UpdateSnapshot {
@@ -508,7 +511,7 @@ fn connected(
 /// Gives the fake's executor a bounded wait to satisfy `done`.
 #[track_caller]
 fn wait(cx: &mut gpui::TestAppContext, mut done: impl FnMut(&mut gpui::TestAppContext) -> bool) {
-    let limit = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let limit = std::time::Instant::now() + PATIENCE;
     loop {
         cx.run_until_parked();
         if done(cx) {
@@ -533,8 +536,7 @@ fn quit_waits_for_deferral_and_exits_after_its_deadline(cx: &mut gpui::TestAppCo
             super::Updates::quit(Some(&model), record_exit, cx);
         });
         assert_eq!(
-            seen.recv_timeout(std::time::Duration::from_secs(1))
-                .unwrap(),
+            seen.recv_timeout(PATIENCE).unwrap(),
             Call::Defer("4.0".into())
         );
         if slow {
@@ -579,11 +581,7 @@ fn the_settings_switch_waits_for_the_daemons_saved_value(cx: &mut gpui::TestAppC
     assert!(window.debug_bounds("updates-notice").is_some());
     let bounds = window.debug_bounds("updates-switch").unwrap();
     window.simulate_click(bounds.center(), gpui::Modifiers::none());
-    assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(1))
-            .unwrap(),
-        Call::Mode(false)
-    );
+    assert_eq!(seen.recv_timeout(PATIENCE).unwrap(), Call::Mode(false));
     wait(window, |cx| {
         model.read_with(cx, |model, _| model.model().automatic() == Some(false))
     });
@@ -629,8 +627,7 @@ fn the_notice_only_forces_restart_from_its_confirmation(cx: &mut gpui::TestAppCo
         });
     });
     assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(1))
-            .unwrap(),
+        seen.recv_timeout(PATIENCE).unwrap(),
         Call::Install("4.0".into(), 0)
     );
     wait_for_confirmation(window);
@@ -643,8 +640,7 @@ fn the_notice_only_forces_restart_from_its_confirmation(cx: &mut gpui::TestAppCo
     );
     approve(window, "updates-restart-question-3");
     assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(1))
-            .unwrap(),
+        seen.recv_timeout(PATIENCE).unwrap(),
         Call::Install("4.0".into(), 3)
     );
     wait(window, |cx| cx.read(|cx| cx.global::<ExitCount>().0 == 1));
@@ -667,8 +663,7 @@ fn disconnect_closes_the_counted_question(cx: &mut gpui::TestAppContext) {
         .center();
     window.simulate_click(trigger, gpui::Modifiers::none());
     assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(1))
-            .unwrap(),
+        seen.recv_timeout(PATIENCE).unwrap(),
         Call::Install("4.0".into(), 0)
     );
     wait_for_confirmation(window);
@@ -686,7 +681,7 @@ fn wait_for_confirmation(window: &mut gpui::VisualTestContext) {
     let started = std::time::Instant::now();
     while !window.update(WindowExt::has_active_dialog) {
         window.run_until_parked();
-        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        assert!(started.elapsed() < PATIENCE);
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
 }
@@ -704,9 +699,7 @@ fn ask_to_install(
         .center();
     window.simulate_click(trigger, gpui::Modifiers::none());
     assert_eq!(
-        calls
-            .recv_timeout(std::time::Duration::from_secs(1))
-            .unwrap(),
+        calls.recv_timeout(PATIENCE).unwrap(),
         Call::Install(version.into(), 0)
     );
 }

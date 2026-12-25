@@ -345,7 +345,7 @@ mod keychain {
 
     #[tokio::test]
     async fn a_keychain_call_that_answers_in_time_keeps_its_answer() {
-        let answer = crate::macos::within(Duration::from_secs(5), || Ok(7)).await;
+        let answer = crate::macos::within(Duration::from_secs(60), || Ok(7)).await;
         assert_eq!(answer, Ok(7));
     }
 

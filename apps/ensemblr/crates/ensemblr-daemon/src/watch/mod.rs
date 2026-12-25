@@ -735,7 +735,6 @@ mod tests {
     use crate::git::read::tests::git;
     use crate::stats::tests::repo;
 
-    const WITHIN: Duration = Duration::from_secs(5);
     const QUIET_ENOUGH: Duration = Duration::from_millis(600);
 
     fn workspace(n: u8) -> WorkspaceId {
@@ -771,7 +770,9 @@ mod tests {
     /// The next batch that names `path`, or panics.
     fn naming(batches: &mpsc::Receiver<Batch>, path: &str) -> Batch {
         loop {
-            let batch = batches.recv_timeout(WITHIN).expect("no batch came");
+            let batch = batches
+                .recv_timeout(crate::PATIENCE)
+                .expect("no batch came");
             if batch.paths.contains(Path::new(path)) {
                 return batch;
             }
@@ -788,7 +789,9 @@ mod tests {
 
         let others = open(&watching.watch, workspace(2), &second.git);
 
-        let batch = batches.recv_timeout(WITHIN).expect("no batch came");
+        let batch = batches
+            .recv_timeout(crate::PATIENCE)
+            .expect("no batch came");
         assert!(batch.rescan && batch.refs);
         assert!(others.recv_timeout(QUIET_ENOUGH).is_err());
     }
@@ -824,7 +827,9 @@ mod tests {
 
         fs::create_dir(repo.git.worktree.join("target")).unwrap();
 
-        let batch = batches.recv_timeout(WITHIN).expect("no batch came");
+        let batch = batches
+            .recv_timeout(crate::PATIENCE)
+            .expect("no batch came");
         assert!(batch.entries);
         assert!(batch.paths.is_empty(), "git ignores it: {:?}", batch.paths);
     }
@@ -860,7 +865,11 @@ mod tests {
             &["commit", "--quiet", "--all", "--message", "edit"],
         );
 
-        while !batches.recv_timeout(WITHIN).expect("no batch came").refs {}
+        while !batches
+            .recv_timeout(crate::PATIENCE)
+            .expect("no batch came")
+            .refs
+        {}
     }
 
     #[test]

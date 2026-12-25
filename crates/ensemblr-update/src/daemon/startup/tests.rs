@@ -164,7 +164,7 @@ fn probation_fixture_child() {
     if std::env::var("ENSEMBLR_PROBATION_TEST_MODE").as_deref() == Ok("crash") {
         std::process::exit(2);
     }
-    std::thread::sleep(Duration::from_secs(2));
+    std::thread::sleep(crate::test_support::PATIENCE);
     panic!("the probation deadline did not end the fixture");
 }
 

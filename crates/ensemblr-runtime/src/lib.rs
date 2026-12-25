@@ -88,7 +88,7 @@ mod tests {
             std::future::pending::<()>().await;
         });
         drop(feed);
-        let ended = tokio::time::timeout(Duration::from_secs(5), stopped).await;
+        let ended = tokio::time::timeout(Duration::from_secs(60), stopped).await;
         assert!(
             matches!(ended, Ok(Err(_))),
             "the pump outlived its receiver"

@@ -13,7 +13,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use crate::support::PATIENCE;
+use crate::support::{PATIENCE, wait_for_file};
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -282,7 +282,7 @@ fn installers(rig: &Rig, holds: &[&str]) {
     let root = rig.directory.path().display();
     let script = |name: &str, stub: &str| {
         let wait = if holds.contains(&name) {
-            format!("while [ ! -f '{root}/release-{name}' ]; do sleep 0.05; done")
+            wait_for_file(&rig.directory.path().join(format!("release-{name}")))
         } else {
             String::new()
         };

@@ -39,9 +39,7 @@ pub(crate) fn carried(
     #[cfg(test)]
     if let Some((entered, release)) = HISTORY_PAUSE.lock().unwrap().remove(worktree) {
         let _ = entered.send(());
-        release
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .unwrap();
+        release.recv_timeout(crate::PATIENCE).unwrap();
     }
     let proven = || {
         source.map(|(number, url, from)| Carried {
@@ -329,12 +327,12 @@ mod tests {
             tokio::spawn(
                 async move { crate::sessions::modes::preamble(&shared, session, None).await },
             );
-        tokio::time::timeout(std::time::Duration::from_secs(2), waiting)
+        tokio::time::timeout(crate::PATIENCE, waiting)
             .await
             .unwrap()
             .unwrap();
         tokio::time::timeout(
-            std::time::Duration::from_secs(2),
+            crate::PATIENCE,
             tokio::spawn(async { tokio::task::yield_now().await }),
         )
         .await

@@ -186,7 +186,7 @@ fn update_admission_refusal_keeps_the_prompt_for_retry(cx: &mut TestAppContext) 
     let fake = fake(vec![session(5, SessionState::Idle, 0)], move |request| {
         if request["type"] == "updates" {
             if request["action"] == "restart" {
-                let limit = std::time::Instant::now() + Duration::from_secs(3);
+                let limit = std::time::Instant::now() + crate::state::fake_daemon::PATIENCE;
                 while !waits.load(Ordering::Relaxed) && std::time::Instant::now() < limit {
                     std::thread::sleep(Duration::from_millis(5));
                 }

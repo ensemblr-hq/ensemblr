@@ -466,7 +466,7 @@ async fn commenting_uses_a_light_issue_lookup() {
     .await;
 
     assert_eq!(result["status"], "ok", "{result}");
-    let written = tokio::time::timeout(Duration::from_secs(5), async {
+    let written = tokio::time::timeout(crate::PATIENCE, async {
         while let Some(frame) = feed.recv().await {
             if let ensemblr_protocol::ServerFrame::Update {
                 update:
@@ -525,11 +525,10 @@ async fn credential_replacement_waits_for_an_in_flight_account_reader() {
         );
         drop(held);
     };
-    let (installed, ()) = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(signing, check_wait)
-    })
-    .await
-    .unwrap();
+    let (installed, ()) =
+        tokio::time::timeout(crate::PATIENCE, async { tokio::join!(signing, check_wait) })
+            .await
+            .unwrap();
     assert_eq!(installed, account);
     assert_eq!(
         accounts::get(shared, account).unwrap().viewer_id,
@@ -716,7 +715,8 @@ async fn a_detail_read_cannot_restore_an_issue_removed_by_the_archive_delta() {
 /// the Unstarted scope, which is the second page read of a test that also
 /// syncs the Window itself.
 async fn warmed_up(fake: &ensemblr_linear::fake::FakeLinear) {
-    for _ in 0..500 {
+    let deadline = tokio::time::Instant::now() + crate::PATIENCE;
+    while tokio::time::Instant::now() < deadline {
         let pages = fake
             .requests()
             .iter()

@@ -92,7 +92,7 @@ fn successful_claim_keeps_setup_waiting_for_settings(cx: &mut TestAppContext) {
                 let _ = waiting
                     .lock()
                     .unwrap()
-                    .recv_timeout(std::time::Duration::from_secs(4));
+                    .recv_timeout(crate::state::fake_daemon::PATIENCE);
             }
             None
         },
@@ -155,7 +155,7 @@ fn board_keeps_a_hidden_apply_result_until_the_review_is_seen(cx: &mut TestAppCo
                 waiting
                     .lock()
                     .unwrap()
-                    .recv_timeout(std::time::Duration::from_secs(4))
+                    .recv_timeout(crate::state::fake_daemon::PATIENCE)
                     .unwrap();
             }
             None

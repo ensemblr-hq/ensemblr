@@ -130,6 +130,9 @@ mod tests {
 
     const URL: &str = "https://a.test/x.png";
 
+    /// Long enough that only a hang runs into it, however busy the machine.
+    const PATIENCE: Duration = Duration::from_secs(60);
+
     fn leaked(permits: usize) -> &'static Semaphore {
         Box::leak(Box::new(Semaphore::new(permits)))
     }
@@ -182,7 +185,7 @@ mod tests {
             })
             .await
         });
-        started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        started_rx.recv_timeout(PATIENCE).unwrap();
         first.abort();
         let _ = first.await;
         let second = picture_under(permits, &fetches, 1, dir.path(), URL, || {
@@ -195,7 +198,8 @@ mod tests {
             "still pending while the first thread runs"
         );
         release.wait();
-        for _ in 0..100 {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        while tokio::time::Instant::now() < deadline {
             if fetches.start(1, URL).is_some() {
                 return;
             }

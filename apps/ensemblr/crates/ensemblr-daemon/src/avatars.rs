@@ -388,8 +388,7 @@ mod tests {
         cached_at(&path, modified);
         let (reply, gate) = std::sync::mpsc::channel();
         let service = Service::with_base(&serve_after(PNG, move || {
-            gate.recv_timeout(std::time::Duration::from_secs(5))
-                .unwrap();
+            gate.recv_timeout(crate::PATIENCE).unwrap();
         }));
 
         for owner in ["Octocat", "octocat"] {
@@ -403,7 +402,7 @@ mod tests {
         }
         assert_eq!(std::fs::read(&path).unwrap(), b"GIF89a old");
         reply.send(()).unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        tokio::time::timeout(crate::PATIENCE, async {
             while std::fs::read(&path).unwrap() != PNG {
                 tokio::time::sleep(std::time::Duration::from_millis(1)).await;
             }
@@ -426,7 +425,7 @@ mod tests {
             service.get(dir.path().to_owned(), "octocat").await,
             Ok(Some(path.clone()))
         );
-        let failed_at = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        let failed_at = tokio::time::timeout(crate::PATIENCE, async {
             loop {
                 if let Some(super::Attempt::Failed(at)) =
                     service.attempts.lock().unwrap().get("octocat")
