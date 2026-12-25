@@ -146,6 +146,32 @@ fn numbers_and_enter_answer_the_questions(cx: &mut TestAppContext) {
     });
 }
 
+#[gpui::test]
+fn a_held_escape_or_enter_neither_declines_nor_sends(cx: &mut TestAppContext) {
+    let (card, window) = card(fixtures::questions(false), cx);
+    window.update(|window, cx| {
+        let focus = card.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    window.run_until_parked();
+    let held = |key| gpui::KeyDownEvent {
+        keystroke: gpui::Keystroke::parse(key).unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    };
+
+    window.simulate_keystrokes("escape");
+    window.simulate_event(held("escape"));
+    window.update(|_, cx| assert!(card.read(cx).sent().is_empty(), "a held Esc declined"));
+
+    window.simulate_keystrokes("2");
+    window.simulate_event(held("enter"));
+    window.update(|_, cx| assert!(card.read(cx).sent().is_empty(), "a held Enter sent"));
+
+    window.simulate_keystrokes("enter");
+    window.update(|_, cx| assert_eq!(card.read(cx).sent().len(), 1));
+}
+
 /// [`card`] under the window's root, which binds Tab, and the window
 /// active.
 fn rooted(
