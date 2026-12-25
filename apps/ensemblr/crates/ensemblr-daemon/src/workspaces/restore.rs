@@ -78,7 +78,6 @@ pub(crate) async fn restore(
         shared.live.worktree_changed(workspace, Some(&git));
     }
     setup::start(shared, workspace);
-    crate::integrations::trackers::changed(shared);
     workspaces::answer(shared, workspace, notices)
 }
 
@@ -130,9 +129,7 @@ async fn finish(
         .store()
         .local(|sql| store::put_mark(sql, workspace, None))
         .map_err(|error| workspaces::internal(&error))?;
-    if let Some(stored) = shared.state.records_mut().workspaces.get_mut(&workspace) {
-        stored.mark = None;
-    }
+    workspaces::change(shared, workspace, |stored| stored.mark = None);
     Ok(notices)
 }
 

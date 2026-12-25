@@ -301,9 +301,8 @@ fn branch_goes(entry: &WorkspaceEntry, layers: &LayerData, notices: &mut Vec<Not
     goes
 }
 
-/// Records the archive of `entry`'s Workspace from `row`, refreshes the
-/// Backlog in `shared`, which no longer counts it as live, and answers with
-/// what it reclaimed and `notices`.
+/// Records the archive of `entry`'s Workspace from `row` in `shared` and
+/// answers with what it reclaimed and `notices`.
 fn archived(
     shared: &Arc<Shared>,
     entry: &WorkspaceEntry,
@@ -318,13 +317,12 @@ fn archived(
         store::put_archive(sql, workspace, &row)
     })?;
     let (directory, bytes_reclaimed) = (row.directory.clone(), row.bytes_reclaimed);
-    if let Some(stored) = shared.state.records_mut().workspaces.get_mut(&workspace) {
+    workspaces::change(shared, workspace, |stored| {
         stored.archive = Some(row);
         stored.work = WorkState::Ready;
         stored.setup = SetupState::NotRun;
         stored.settings = ensemblr_core::settings::Parsed::default();
-    }
-    crate::integrations::trackers::changed(shared);
+    });
     // An earlier archive's folder was restored from, and this one replaces it.
     if let Some(earlier) = &entry.archive
         && earlier.directory != directory
@@ -718,7 +716,6 @@ async fn delete_locked(shared: &Arc<Shared>, workspace: WorkspaceId) -> Result<R
         &WorkspaceEvent::Deleted,
         workspaces::drop_rows(workspace),
     )?;
-    shared.live.hub.remove_workspace(workspace);
     crate::media::forget(shared, entry.workspace.sessions.keys().copied());
     Ok(Response::Done)
 }

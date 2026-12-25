@@ -96,7 +96,6 @@ async fn discard_locked(
     }
     teardown::remove(shared, located.gone(), delete_branch).await;
     super::refresh(shared, workspace).await;
-    workspaces::publish(shared, workspace);
     Ok(name)
 }
 

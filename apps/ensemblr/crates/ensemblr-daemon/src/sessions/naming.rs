@@ -66,8 +66,8 @@ pub(super) fn first_message(
     }
 }
 
-/// Names `session` `name`: records it, and tells the control layer and
-/// the Session's feed. Whether it was recorded.
+/// Names `session` `name`: records it and tells the control layer. Whether
+/// it was recorded.
 fn apply(shared: &Shared, workspace: WorkspaceId, session: SessionId, name: &str) -> bool {
     let event = WorkspaceEvent::SessionRenamed {
         session,
@@ -79,10 +79,6 @@ fn apply(shared: &Shared, workspace: WorkspaceId, session: SessionId, name: &str
     }
     // Not the user's choice, so an agent's `set_name` may replace it.
     crate::control::ops::conversation::named(shared, session, name);
-    if let Some(feed) = shared.live.hub.session(session) {
-        let name = name.to_owned();
-        feed.update_summary(&shared.live.hub, |summary| summary.name = Some(name));
-    }
     true
 }
 
@@ -98,10 +94,8 @@ pub(super) fn rename_if(
     let current = shared
         .state
         .records()
-        .workspaces
-        .get(&workspace)
-        .and_then(|entry| entry.workspace.sessions.get(&session))
-        .and_then(|record| record.name.clone());
+        .session(session)
+        .and_then(|(_, record)| record.name.clone());
     if current.as_deref() == Some(provisional) && name != provisional {
         apply(shared, workspace, session, name);
     }

@@ -246,7 +246,7 @@ pub(super) async fn branch(
     let mut started = match started {
         Ok(started) => started,
         Err(error) => {
-            abandon(shared, fork.workspace, id, &feed)?;
+            abandon(shared, fork.workspace, id)?;
             return Err(match error {
                 StartError::BranchUnsupported => Failure::BranchUnsupported { harness },
                 error => open::start_failed(shared, fork.workspace, harness, &error),
@@ -314,7 +314,7 @@ fn record_branch(
         ..SessionRecord::opened(harness, fork.parent.model.clone())
     };
     let tail = fork.point.clone().map(|point| (TAIL, point));
-    let rank = super::tabs::record_opened(shared, workspace, id, &record, |sql| {
+    super::tabs::record_opened(shared, workspace, id, &record, |sql| {
         copy(sql, origin.session, id, origin.at)?;
         put_point(sql, id, tail.as_ref())
     })?;
@@ -326,27 +326,16 @@ fn record_branch(
     if seq > 0 {
         super::edit::read_through(shared, workspace, id, seq)?;
     }
-    let state = SessionState::Starting;
-    let record = SessionRecord { rank, ..record };
-    let feed = Arc::new(SessionFeed::new(id, workspace, record, state, true));
-    shared.live.hub.put_session(Arc::clone(&feed));
-    Ok(feed)
+    super::opened(shared, id, SessionState::Starting, true)
 }
 
 /// Closes the branch `id`, recorded before its Harness failed to start, so
 /// its tab goes and nothing tries to resume a conversation that never was.
-fn abandon(
-    shared: &Arc<Shared>,
-    workspace: WorkspaceId,
-    id: SessionId,
-    feed: &SessionFeed,
-) -> Result<(), Failure> {
+fn abandon(shared: &Arc<Shared>, workspace: WorkspaceId, id: SessionId) -> Result<(), Failure> {
     // Untimed, so the Closed tabs list leaves out a branch that never ran.
     let event = WorkspaceEvent::SessionClosed {
         session: id,
         at: None,
     };
-    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
-    feed.set_state(&shared.live.hub, SessionState::Closed);
-    Ok(())
+    workspaces::record(shared, workspace, &event, |_| Ok(()))
 }

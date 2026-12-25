@@ -16,7 +16,7 @@ use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::{BoardColumn, Lifecycle, WorkspaceId};
 use ensemblr_protocol::{Failure, Response};
 
-use super::{answer, publish, record};
+use super::{answer, record};
 use crate::shared::Shared;
 use crate::state::Records;
 
@@ -50,7 +50,6 @@ pub(crate) fn set_column(
             &WorkspaceEvent::ColumnChanged { column, rank },
             |_| Ok(()),
         )?;
-        publish(shared, card);
     }
     if let Some(rank) = planned.rank {
         record(

@@ -227,13 +227,7 @@ pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Re
     };
     #[cfg(test)]
     super::pause::pause_for_test(shared, super::pause::PauseAt::AfterMake).await;
-    let from_issue = matches!(plan.resolved.source, Source::Issue { .. });
-    let answer = finish(shared, (id, project), &root, plan, made).await;
-    if from_issue {
-        // Phase 14: the issue leaves the Backlog.
-        crate::integrations::trackers::changed(shared);
-    }
-    answer
+    finish(shared, (id, project), &root, plan, made).await
 }
 
 /// The new Workspace's id: the one the client picked, unless a Workspace
@@ -435,6 +429,7 @@ async fn finish(
     if let Ok(git) = workspaces::git(shared, id) {
         shared.live.worktree_changed(id, Some(&git));
     }
+    workspaces::publish(shared, id);
     setup::start(shared, id);
     workspaces::answer(shared, id, notices)
 }
@@ -704,8 +699,8 @@ fn insert(
             store::put_workspace_place(sql, id, &place)
         })
         .map_err(|error| workspaces::internal(&error))?;
-    shared.state.records_mut().workspaces.insert(
-        id,
+    workspaces::insert(
+        shared,
         WorkspaceEntry {
             workspace,
             place,

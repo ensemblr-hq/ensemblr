@@ -72,7 +72,6 @@ pub(crate) async fn commit(
         clear_old_copy(shared, workspace, &old).await;
     }
     workspaces::arrived(shared, workspace).await;
-    crate::integrations::trackers::changed(shared);
     remove_staging(shared, mv).await;
     summary(shared, workspace)
 }
@@ -167,8 +166,8 @@ fn live(
     shared.review.records.rebuild(workspace, &read);
     let folded = folded.ok_or_else(|| failed("the arrived Workspace doesn't fold"))?;
     let settings = settings::read(&place.path);
-    shared.state.records_mut().workspaces.insert(
-        workspace,
+    workspaces::insert(
+        shared,
         WorkspaceEntry {
             workspace: folded,
             place,

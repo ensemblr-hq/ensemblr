@@ -722,6 +722,7 @@ fn register(
     shared.state.records_mut().projects.insert(id, entry);
     shared.live.hub.put_project(project.clone());
     crate::setup::projects_changed(shared);
+    crate::integrations::trackers::changed(shared);
     Ok(Response::Project { project })
 }
 
@@ -841,7 +842,6 @@ pub(crate) async fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<R
             &WorkspaceEvent::Deleted,
             workspaces::drop_rows(workspace),
         )?;
-        shared.live.hub.remove_workspace(workspace);
     }
     shared
         .state

@@ -84,21 +84,15 @@ pub(crate) fn set_package(shared: &Shared, workspace: WorkspaceId, package: Path
     }
 }
 
-/// Sets what is happening to `workspace` and tells the hub, if it is `from`
-/// now. A Workspace that went on to something else (archived by `Finish`)
-/// is left as it is.
+/// Sets what is happening to `workspace` to `to` and shows it, if it is
+/// `from` now. A Workspace that went on to something else (archived by
+/// `Finish`) is left as it is.
 pub(crate) fn set_work(shared: &Shared, workspace: WorkspaceId, from: WorkState, to: WorkState) {
-    let changed = shared
-        .state
-        .records_mut()
-        .workspaces
-        .get_mut(&workspace)
-        .filter(|entry| entry.work == from)
-        .map(|entry| entry.work = to)
-        .is_some();
-    if changed {
-        workspaces::publish(shared, workspace);
-    }
+    workspaces::change(shared, workspace, |entry| {
+        if entry.work == from {
+            entry.work = to;
+        }
+    });
 }
 
 /// Lifts `workspace`'s hold for good, as Abandon, a failed Prepare and the
@@ -190,10 +184,8 @@ fn target(shared: &Shared, request: &Request) -> Option<WorkspaceId> {
         Request::SendMessage { session, .. } | Request::SendQueued { session, .. } => shared
             .state
             .records()
-            .workspaces
-            .values()
-            .find(|entry| entry.workspace.sessions.contains_key(session))
-            .map(|entry| entry.workspace.id),
+            .session(*session)
+            .map(|(entry, _)| entry.workspace.id),
         Request::StartSession(new) => Some(new.workspace),
         Request::Terminal(TerminalRequest::Start { workspace, .. })
         | Request::Agent(AgentRequest::RestoreCheckpoint { workspace, .. })

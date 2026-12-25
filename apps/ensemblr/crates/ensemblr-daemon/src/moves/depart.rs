@@ -474,7 +474,6 @@ fn mark_moved(shared: &Shared, workspace: WorkspaceId, held: &Held) -> Result<()
         ));
     }
     crate::plans::moved(shared, &sessions, &[]);
-    workspaces::publish(shared, workspace);
     hold::lift(shared, workspace, None);
     Ok(())
 }
