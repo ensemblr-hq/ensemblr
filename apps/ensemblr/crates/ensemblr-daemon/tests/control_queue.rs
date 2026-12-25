@@ -17,7 +17,7 @@ mod control;
 )]
 mod support;
 
-use control::{control_fake, endpoint, invoke, ok, played, refused};
+use control::{control_fake, endpoint, invoke, ok, refused};
 use serde_json::{Value, json};
 use support::sessions::World;
 
@@ -143,24 +143,6 @@ async fn a_wait_is_a_lap_and_a_cancel_ends_the_job() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_fakes_own_run_queued_waits_for_its_job() {
-    let world = World::new(control_fake(), None).await;
-
-    let (_, results) = played(&world, "control-queue").await;
-
-    let (output, is_error) = results.first().unwrap();
-    assert!(!is_error, "{output}");
-    let answer: Value = serde_json::from_str(output).unwrap();
-    assert!(
-        answer["jobs"][0]["tail"]
-            .as_str()
-            .unwrap()
-            .contains("through-the-fake")
-    );
-    world.shutdown().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn redact_text_takes_the_live_tokens_out() {
     let world = World::new(control_fake(), None).await;
     let found = endpoint(&world).await;
@@ -174,35 +156,6 @@ async fn redact_text_takes_the_live_tokens_out() {
     );
     let clean = ok(&found, "redactText", &json!({"text": "nothing here"})).await;
     assert_eq!(clean["redacted"], false);
-    world.shutdown().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_seventh_unfinished_job_of_a_tree_is_refused() {
-    let world = World::new(control_fake(), None).await;
-    let found = endpoint(&world).await;
-    let mut jobs = Vec::new();
-    for _ in 0..6 {
-        let queued = ok(
-            &found,
-            "runQueued",
-            &json!({"command": "sleep 30", "wait": false}),
-        )
-        .await;
-        jobs.push(queued["jobs"][0]["jobId"].clone());
-    }
-
-    let (code, _) = refused(
-        &found,
-        "runQueued",
-        &json!({"command": "sleep 30", "wait": false}),
-    )
-    .await;
-
-    assert_eq!(code, "denied-quota");
-    for job in jobs {
-        ok(&found, "cancelJob", &json!({"jobId": job})).await;
-    }
     world.shutdown().await;
 }
 

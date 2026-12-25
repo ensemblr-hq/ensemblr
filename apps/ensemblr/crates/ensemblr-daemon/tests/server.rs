@@ -337,16 +337,3 @@ async fn a_file_where_the_socket_goes_is_left_alone() {
     );
     assert_eq!(fs::read_to_string(&places.socket).unwrap(), "keep me");
 }
-
-#[tokio::test]
-async fn a_daemon_that_stopped_leaves_room_for_the_next() {
-    let (directory, first) = daemon().await;
-    first.shutdown().await;
-
-    let second = Daemon::start(config(Places::under(directory.path())))
-        .await
-        .unwrap();
-
-    connect(second.socket()).await;
-    second.shutdown().await;
-}

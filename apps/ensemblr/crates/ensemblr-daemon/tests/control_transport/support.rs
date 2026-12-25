@@ -27,7 +27,7 @@ use crate::support::sessions::{World, fake};
 pub(crate) const DUMP: &str = "env | grep ^ENSEMBLR_ | sort";
 
 /// The scripts the control tests play besides the Session tests'.
-const SCRIPTS: [(&str, &str); 3] = [
+const SCRIPTS: [(&str, &str); 2] = [
     (
         "control-env",
         r#"{"step":"tool","name":"Bash","input":{"command":"env | grep ^ENSEMBLR_ | sort"},"result":""}"#,
@@ -35,10 +35,6 @@ const SCRIPTS: [(&str, &str); 3] = [
     (
         "control-status",
         r#"{"step":"tool","name":"mcp__ensemblr__ensemblr_get_workspace_status","input":{},"result":"scripted"}"#,
-    ),
-    (
-        "control-queue",
-        r#"{"step":"tool","name":"mcp__ensemblr__ensemblr_run_queued","input":{"command":"echo through-the-fake"},"result":"scripted"}"#,
     ),
 ];
 

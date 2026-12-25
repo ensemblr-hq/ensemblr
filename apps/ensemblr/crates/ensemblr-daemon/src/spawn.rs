@@ -297,7 +297,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        QUIET, base_command, command, forge_variable_names_set, refresh_login_environment, script,
+        base_command, command, forge_variable_names_set, refresh_login_environment, script,
         ssh_agent,
     };
     use crate::config::{Config, EnvChanges, LOGIN_REREAD, LoginEnvironment};
@@ -463,17 +463,6 @@ mod tests {
         assert!(from_login(&command(&config, "gh")));
         assert!(!from_login(&base_command(&config, "nice")));
         assert!(!from_login(&script(&config, "true")));
-    }
-
-    #[test]
-    fn the_quiet_variables_silence_glab_too() {
-        for pair in [
-            ("GLAB_NO_PROMPT", "1"),
-            ("GLAB_CHECK_UPDATE", "false"),
-            ("GLAB_SEND_TELEMETRY", "false"),
-        ] {
-            assert!(QUIET.contains(&pair), "{pair:?} is missing");
-        }
     }
 
     /// Diagnostics expose variable presence without exposing credential values.

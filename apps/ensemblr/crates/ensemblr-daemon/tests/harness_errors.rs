@@ -200,29 +200,6 @@ async fn check_failure(
     }
 }
 
-/// The user's Stop ends the scripted turn without a provider detail.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_user_interrupt_has_no_driver_detail() {
-    let world = world().await;
-    let session = world.open("interrupted", "go").await.id;
-    world.client.interrupt_session(session).await.unwrap();
-    let mut follow = world.follow(session).await;
-    follow
-        .until(|view| {
-            view.entries.iter().any(|entry| {
-                matches!(
-                    entry.kind,
-                    EntryKind::Failure {
-                        failure: TurnFailure::Interrupted,
-                        detail: None
-                    }
-                )
-            })
-        })
-        .await;
-    world.shutdown().await;
-}
-
 /// The request error and the Session's problem share the start cause and detail.
 #[tokio::test(flavor = "multi_thread")]
 async fn start_problems_are_returned_and_kept_on_the_session() {

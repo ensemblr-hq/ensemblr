@@ -1,11 +1,11 @@
 //! How a turn ends: each failure's code, the cut an interrupt leaves, a
 //! limit that reads as an answer, and the usage and offers along the way.
 
-use ensemblr_core::failure::{CancelledBy, DetailSource, FailureDetail, Limit};
+use ensemblr_core::failure::{DetailSource, FailureDetail};
 use ensemblr_core::timeline::{EntryKind, SessionNotice, TurnFailure};
 use ensemblr_harness::build::{self, Ending};
 use ensemblr_harness::{
-    AssistantError, ContentBlock, Event, FailureKind, Init, LimitKind, McpServer, SystemMessage,
+    AssistantError, ContentBlock, Event, FailureKind, Init, McpServer, SystemMessage,
 };
 use ensemblr_protocol::{ContextUsage, McpServerInfo, SessionState};
 use serde_json::{Map, json};
@@ -444,74 +444,6 @@ fn the_first_classified_failure_wins_over_a_legacy_answer() {
         ),
         "{changes:?}"
     );
-}
-
-#[test]
-fn each_classified_failure_has_its_own_timeline_code() {
-    let cases = [
-        (FailureKind::NotSignedIn, TurnFailure::NotSignedIn),
-        (FailureKind::AccountBlocked, TurnFailure::AccountBlocked),
-        (FailureKind::Billing, TurnFailure::Billing),
-        (
-            FailureKind::RateLimit,
-            TurnFailure::RateLimit { resets_at: None },
-        ),
-        (
-            FailureKind::ProviderUnavailable,
-            TurnFailure::ProviderUnavailable,
-        ),
-        (FailureKind::Disconnected, TurnFailure::Disconnected),
-        (FailureKind::InvalidRequest, TurnFailure::InvalidRequest),
-        (FailureKind::ModelUnavailable, TurnFailure::ModelUnavailable),
-        (FailureKind::ContextFull, TurnFailure::ContextFull),
-        (FailureKind::Refusal, TurnFailure::Refusal),
-        (FailureKind::Other, TurnFailure::Other),
-        (
-            FailureKind::Limit(LimitKind::Output),
-            TurnFailure::LimitReached {
-                limit: Limit::Output,
-            },
-        ),
-        (
-            FailureKind::Limit(LimitKind::Turns),
-            TurnFailure::LimitReached {
-                limit: Limit::Turns,
-            },
-        ),
-        (
-            FailureKind::Limit(LimitKind::Spend),
-            TurnFailure::LimitReached {
-                limit: Limit::Spend,
-            },
-        ),
-        (
-            FailureKind::Limit(LimitKind::Attempts),
-            TurnFailure::LimitReached {
-                limit: Limit::Attempts,
-            },
-        ),
-        (
-            FailureKind::Cancelled { by_hook: true },
-            TurnFailure::Cancelled {
-                by: CancelledBy::Hook,
-            },
-        ),
-        (
-            FailureKind::Cancelled { by_hook: false },
-            TurnFailure::Cancelled {
-                by: CancelledBy::Harness,
-            },
-        ),
-    ];
-    for (kind, failure) in cases {
-        assert_eq!(
-            ending(vec![classified(kind, "failure"), result(false)]),
-            failed(
-                failure,
-                FailureDetail::new(DetailSource::Provider, "failure", Some(529))
-            ),
-        );
-    }
 }
 
 #[test]

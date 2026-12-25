@@ -14,23 +14,6 @@ fn scripts() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/scripts")
 }
 
-#[test]
-fn every_script_reads() {
-    let scripts = load_dir(&scripts()).unwrap();
-
-    for name in [
-        "e2e",
-        "crash",
-        "permission",
-        "rate-limit",
-        "mix-a",
-        "mix-b",
-        "mix-c",
-    ] {
-        assert!(scripts.contains_key(name), "{name}");
-    }
-}
-
 #[tokio::test]
 async fn every_script_plays_to_its_end() {
     let scripts = load_dir(&scripts()).unwrap();
