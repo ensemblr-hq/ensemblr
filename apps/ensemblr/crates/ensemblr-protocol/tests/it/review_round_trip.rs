@@ -461,7 +461,6 @@ fn every_late_review_request_reads_back_as_it_was_written() {
                     body: String::new(),
                     title_touched: true,
                     body_touched: false,
-                    force_with_lease: false,
                 },
             },
             ReviewRequest::CompareUrl { workspace },

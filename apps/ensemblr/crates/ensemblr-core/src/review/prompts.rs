@@ -44,8 +44,6 @@ pub enum PromptAction {
         title_touched: bool,
         /// The user changed the description: it is authoritative.
         body_touched: bool,
-        /// The branch was rebased: push with `--force-with-lease`.
-        force_with_lease: bool,
     },
     /// Rebase onto the remote base, resolve each conflict keeping both
     /// intents, explain each, and push with `--force-with-lease`.
@@ -136,22 +134,11 @@ pub fn compose_for_forge(
             body,
             title_touched,
             body_touched,
-            force_with_lease,
         } => (
             if forge == Forge::Gitlab {
-                gitlab_update(
-                    context,
-                    (title, *title_touched),
-                    (body, *body_touched),
-                    *force_with_lease,
-                )
+                gitlab_update(context, (title, *title_touched), (body, *body_touched))
             } else {
-                update_pr(
-                    context,
-                    (title, *title_touched),
-                    (body, *body_touched),
-                    *force_with_lease,
-                )
+                update_pr(context, (title, *title_touched), (body, *body_touched))
             },
             context.prompts.create_pr.as_deref(),
             true,
@@ -304,22 +291,13 @@ fn authoritative(field: &str, text: &str, otherwise: &str) -> String {
 }
 
 /// Writes the update prompt for `context` with the title and body and their
-/// edit flags, using a force push with lease when `force_with_lease` is set.
+/// edit flags.
 fn update_pr(
     context: &BriefContext<'_>,
     (title, title_touched): (&str, bool),
     (body, body_touched): (&str, bool),
-    force_with_lease: bool,
 ) -> String {
     let BriefContext { branch, remote, .. } = context;
-    let push = if force_with_lease {
-        format!(
-            "push `{branch}` to `{remote}` with `git push --force-with-lease`, since the branch \
-             was rebased"
-        )
-    } else {
-        format!("push `{branch}` to `{remote}`")
-    };
     let which = context.pr.map_or_else(
         || "the branch's pull request".to_owned(),
         |pr| format!("pull request #{}", pr.number),
@@ -328,7 +306,7 @@ fn update_pr(
     let (selector, lookup) = pull_request_target(context, &repository);
     let mut prompt = format!(
         "Commit anything not committed yet, the message written the way this repository's \
-         history does, and {push}. Then update the title and description of {which} with \
+         history does, and push `{branch}` to `{remote}`. Then update the title and description of {which} with \
          `gh pr edit{selector}{repository}`.{lookup}"
     );
     for (field, text, touched) in [
@@ -466,19 +444,10 @@ fn gitlab_create(context: &BriefContext<'_>, draft: bool, title: &str, body: &st
     prompt
 }
 
-/// Writes the GitLab update prompt from `context`, title/body edits and the force-push flag.
-fn gitlab_update(
-    context: &BriefContext<'_>,
-    title: (&str, bool),
-    body: (&str, bool),
-    force: bool,
-) -> String {
+/// Writes the GitLab update prompt from `context` and the title and body edits.
+fn gitlab_update(context: &BriefContext<'_>, title: (&str, bool), body: (&str, bool)) -> String {
     let (selector, lookup) = gitlab_target(context);
-    let push = if force {
-        " Commit outstanding changes and push with `git push --force-with-lease`, since the branch was rebased.".to_owned()
-    } else {
-        commit_and_push(context)
-    };
+    let push = commit_and_push(context);
     let mut prompt = format!(
         "{push}{lookup} Update the merge request with `glab mr update {selector}{} --title TITLE --description DESCRIPTION --yes`. Supply shell-quoted title and description arguments.",
         repository_flag(context, "-R")

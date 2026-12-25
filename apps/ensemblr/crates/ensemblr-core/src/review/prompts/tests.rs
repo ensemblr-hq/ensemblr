@@ -121,7 +121,6 @@ fn the_repositorys_prompts_steer_their_actions() {
                 body: String::new(),
                 title_touched: false,
                 body_touched: false,
-                force_with_lease: false,
             },
             "Link the issue.",
         ),
@@ -203,13 +202,16 @@ fn update_pr_fences_only_what_the_user_touched_as_authoritative() {
         body: "Old body".to_owned(),
         title_touched: true,
         body_touched: false,
-        force_with_lease: true,
     };
 
     let prompt = compose(&action, &context);
 
     assert!(prompt.contains("`gh pr edit 12`"), "{prompt}");
-    assert!(prompt.contains("`git push --force-with-lease`"), "{prompt}");
+    assert!(
+        prompt.contains("push `me/fix-login` to `origin`."),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("force"), "{prompt}");
     assert!(
         prompt.contains("Use this title, exactly as written:\n\n```\nNew title\n```"),
         "{prompt}"
@@ -285,7 +287,6 @@ fn pull_request_commands_target_the_workspace_repository_when_known() {
                 body: String::new(),
                 title_touched: false,
                 body_touched: false,
-                force_with_lease: false,
             },
             "gh pr edit 12",
             "`gh pr edit 12 --repo 'contributor/demo'`",
@@ -337,7 +338,6 @@ fn targeted_commands_resolve_an_unlinked_numeric_branch_before_using_a_pr_number
             body: String::new(),
             title_touched: false,
             body_touched: false,
-            force_with_lease: false,
         },
         &context,
     );
@@ -374,7 +374,6 @@ fn github_commands_quote_an_enterprise_repository_url() {
             body: String::new(),
             title_touched: false,
             body_touched: false,
-            force_with_lease: false,
         },
         &context,
     );
@@ -433,14 +432,14 @@ fn gitlab_actions_use_merge_request_commands_and_keep_steering() {
             body: String::new(),
             title_touched: false,
             body_touched: false,
-            force_with_lease: true,
         },
         &context,
         Forge::Gitlab,
     );
     assert!(update.contains("glab mr list --source-branch"));
     assert!(update.contains("glab mr update MR_IID"));
-    assert!(update.contains("--force-with-lease"));
+    assert!(update.contains("push `me/fix-login` to `origin`."));
+    assert!(!update.contains("force"), "{update}");
     let fix = compose_for_forge(
         &PromptAction::FixErrors {
             failing: Vec::new(),
