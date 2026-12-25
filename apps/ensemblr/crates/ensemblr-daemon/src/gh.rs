@@ -380,9 +380,10 @@ pub(crate) async fn repo_parent(
         .map(|parent| format!("{}/{}", parent.owner.login, parent.name)))
 }
 
-/// The open pull requests of `repository`, asked from `dir`, in `gh`'s order; merged and closed ones too when
-/// `every_state`. A `search` that isn't blank lists only what GitHub's
-/// search finds for it, the most recently updated first.
+/// The open pull requests of `repository`, asked from `dir`; `every_state`
+/// adds the merged and closed ones. A blank `search` lists them all in `gh`'s
+/// order, any other only what GitHub's search finds for it, the most recently
+/// updated first.
 pub(crate) async fn pr_list(
     config: &Config,
     dir: &Path,
@@ -408,10 +409,9 @@ pub(crate) async fn pr_list(
     Ok(listed.into_iter().map(PullRequestInfo::from).collect())
 }
 
-/// The open issues, assigned or not, of `repository`, asked from `dir`, and
-/// the closed ones too when `every_state`,
-/// that GitHub's search finds for `search` (empty: every one), the most
-/// recently updated first.
+/// The open issues of `repository`, asked from `dir`, assigned or not, the most
+/// recently updated first; `every_state` adds the closed ones. A blank `search`
+/// lists them all, any other only what GitHub's search finds for it.
 pub(crate) async fn issue_list(
     config: &Config,
     dir: &Path,
