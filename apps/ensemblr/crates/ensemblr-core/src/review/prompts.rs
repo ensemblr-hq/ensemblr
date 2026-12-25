@@ -224,17 +224,12 @@ fn commit_and_push(context: &BriefContext<'_>) -> String {
     )
 }
 
-/// Returns the command-line repository flag for a shell-safe GitHub slug in `context`.
-fn repository_flag(context: &BriefContext<'_>) -> String {
-    context
-        .repository
-        .filter(|slug| {
-            !slug.starts_with('-')
-                && slug
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_./".contains(&byte))
-        })
-        .map_or_else(String::new, |slug| format!(" --repo {slug}"))
+/// `flag` naming `context`'s repository as one shell argument, or nothing when
+/// it has none.
+fn repository_flag(context: &BriefContext<'_>, flag: &str) -> String {
+    context.repository.map_or_else(String::new, |repo| {
+        format!(" {flag} {}", shell_argument(repo))
+    })
 }
 
 /// Returns the PR selector and lookup instruction for `context`. An explicit
@@ -247,9 +242,9 @@ fn pull_request_target(context: &BriefContext<'_>, repository: &str) -> (String,
     if repository.is_empty() {
         return (String::new(), String::new());
     }
-    let branch = context.branch.as_str().replace('\'', "'\\''");
+    let branch = shell_argument(context.branch.as_str());
     let lookup = format!(
-        " Use `gh pr list --head '{branch}'{repository} --json number,isCrossRepository` to find \
+        " Use `gh pr list --head {branch}{repository} --json number,isCrossRepository` to find \
          the pull request from this repository's own branch and substitute its number for \
          `PR_NUMBER`."
     );
@@ -276,7 +271,7 @@ fn create_pr(context: &BriefContext<'_>, draft: bool, title: &str, body: &str) -
     } else {
         "a pull request"
     };
-    let repository = repository_flag(context);
+    let repository = repository_flag(context, "--repo");
     let mut prompt = format!(
         "Commit anything not committed yet, the message written the way this repository's \
          history does, and push `{branch}` to `{remote}`, setting its upstream if it has \
@@ -329,7 +324,7 @@ fn update_pr(
         || "the branch's pull request".to_owned(),
         |pr| format!("pull request #{}", pr.number),
     );
-    let repository = repository_flag(context);
+    let repository = repository_flag(context, "--repo");
     let (selector, lookup) = pull_request_target(context, &repository);
     let mut prompt = format!(
         "Commit anything not committed yet, the message written the way this repository's \
@@ -393,7 +388,7 @@ fn resolve_conflicts(context: &BriefContext<'_>, files: &[RepoPath]) -> String {
 
 /// Writes the prompt to fix `failing` checks in `context`'s repository.
 fn fix_errors(context: &BriefContext<'_>, failing: &[Check]) -> String {
-    let repository = repository_flag(context);
+    let repository = repository_flag(context, "--repo");
     let (selector, lookup) = if repository.is_empty() {
         (String::new(), String::new())
     } else {
@@ -436,19 +431,12 @@ fn shell_argument(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
-/// Returns the explicit repository argument from `context`, or an empty string.
-fn gitlab_repository(context: &BriefContext<'_>) -> String {
-    context
-        .repository
-        .map_or_else(String::new, |repo| format!(" -R {}", shell_argument(repo)))
-}
-
 /// Returns the merge request selector and branch lookup instructions for `context`.
 fn gitlab_target(context: &BriefContext<'_>) -> (String, String) {
     context.pr.map_or_else(
         || ("MR_IID".to_owned(), format!(
             " Find the iid with `glab mr list --source-branch {}{} --output json`; select the request from this project's own source branch, excluding forks.",
-            shell_argument(context.branch.as_str()), gitlab_repository(context))),
+            shell_argument(context.branch.as_str()), repository_flag(context, "-R"))),
         |pr| (pr.number.to_string(), String::new()),
     )
 }
@@ -463,7 +451,7 @@ fn gitlab_create(context: &BriefContext<'_>, draft: bool, title: &str, body: &st
         "{} Then open a merge request with `glab mr create --source-branch {}{target} --title TITLE --description DESCRIPTION --yes{draft}{}`. Supply the title and description as shell-quoted arguments.",
         commit_and_push(context),
         shell_argument(context.branch.as_str()),
-        gitlab_repository(context)
+        repository_flag(context, "-R")
     );
     prompt.push_str(&authoritative(
         "title",
@@ -493,7 +481,7 @@ fn gitlab_update(
     };
     let mut prompt = format!(
         "{push}{lookup} Update the merge request with `glab mr update {selector}{} --title TITLE --description DESCRIPTION --yes`. Supply shell-quoted title and description arguments.",
-        gitlab_repository(context)
+        repository_flag(context, "-R")
     );
     for (field, (text, touched)) in [("title", title), ("description", body)] {
         if touched || text.trim().is_empty() {
@@ -518,7 +506,7 @@ fn gitlab_errors(context: &BriefContext<'_>, failing: &[Check]) -> String {
     let (selector, lookup) = gitlab_target(context);
     let mut prompt = format!(
         "These checks failed on this branch's merge request.{lookup} Read `glab ci get --merge-request {selector}{} --with-job-details --output json`, then `glab ci trace JOB_ID` in the pipeline's project. Fix each cause, then commit and push.",
-        gitlab_repository(context)
+        repository_flag(context, "-R")
     );
     for check in failing {
         let _infallible = write!(

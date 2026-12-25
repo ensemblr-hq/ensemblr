@@ -277,7 +277,7 @@ fn pull_request_commands_target_the_workspace_repository_when_known() {
                 body: String::new(),
             },
             "gh pr create --base main",
-            "`gh pr create --base main --repo contributor/demo`",
+            "`gh pr create --base main --repo 'contributor/demo'`",
         ),
         (
             PromptAction::UpdatePr {
@@ -288,14 +288,14 @@ fn pull_request_commands_target_the_workspace_repository_when_known() {
                 force_with_lease: false,
             },
             "gh pr edit 12",
-            "`gh pr edit 12 --repo contributor/demo`",
+            "`gh pr edit 12 --repo 'contributor/demo'`",
         ),
         (
             PromptAction::FixErrors {
                 failing: Vec::new(),
             },
             "gh pr checks",
-            "`gh pr checks 12 --repo contributor/demo`",
+            "`gh pr checks 12 --repo 'contributor/demo'`",
         ),
     ];
     for (action, bare, targeted) in cases {
@@ -329,8 +329,8 @@ fn targeted_commands_resolve_an_unlinked_numeric_branch_before_using_a_pr_number
         &context,
     );
 
-    assert!(prompt.contains("`gh pr checks PR_NUMBER --repo contributor/demo`"));
-    assert!(prompt.contains("`gh run view --log-failed --repo contributor/demo`"));
+    assert!(prompt.contains("`gh pr checks PR_NUMBER --repo 'contributor/demo'`"));
+    assert!(prompt.contains("`gh run view --log-failed --repo 'contributor/demo'`"));
     let edit = compose(
         &PromptAction::UpdatePr {
             title: String::new(),
@@ -342,12 +342,60 @@ fn targeted_commands_resolve_an_unlinked_numeric_branch_before_using_a_pr_number
         &context,
     );
     assert!(prompt.contains(
-        "`gh pr list --head '123' --repo contributor/demo --json number,isCrossRepository`"
+        "`gh pr list --head '123' --repo 'contributor/demo' --json number,isCrossRepository`"
     ));
     assert!(edit.contains(
-        "`gh pr list --head '123' --repo contributor/demo --json number,isCrossRepository`"
+        "`gh pr list --head '123' --repo 'contributor/demo' --json number,isCrossRepository`"
     ));
-    assert!(edit.contains("`gh pr edit PR_NUMBER --repo contributor/demo`"));
+    assert!(edit.contains("`gh pr edit PR_NUMBER --repo 'contributor/demo'`"));
+}
+
+/// A verified Enterprise repository, named by its URL, is one quoted argument
+/// of every GitHub command.
+#[test]
+fn github_commands_quote_an_enterprise_repository_url() {
+    let (prompts, branch, base) = (Prompts::default(), branch(), base());
+    let context = BriefContext {
+        repository: Some("https://github.company.test/me/app"),
+        ..context(&prompts, &branch, &base, false)
+    };
+    let target = "--repo 'https://github.company.test/me/app'";
+    let create = compose(
+        &PromptAction::CreatePr {
+            draft: false,
+            title: String::new(),
+            body: String::new(),
+        },
+        &context,
+    );
+    let update = compose(
+        &PromptAction::UpdatePr {
+            title: String::new(),
+            body: String::new(),
+            title_touched: false,
+            body_touched: false,
+            force_with_lease: false,
+        },
+        &context,
+    );
+    let fix = compose(
+        &PromptAction::FixErrors {
+            failing: Vec::new(),
+        },
+        &context,
+    );
+    let lookup =
+        format!("`gh pr list --head 'me/fix-login' {target} --json number,isCrossRepository`");
+    for (prompt, command) in [
+        (&create, format!("`gh pr create --base main {target}`")),
+        (&update, format!("`gh pr edit PR_NUMBER {target}`")),
+        (&update, lookup.clone()),
+        (&fix, format!("`gh pr checks PR_NUMBER {target}`")),
+        (&fix, format!("`gh run view --log-failed {target}`")),
+        (&fix, lookup),
+    ] {
+        assert!(prompt.contains(&command), "{prompt}");
+    }
 }
 
 #[test]
