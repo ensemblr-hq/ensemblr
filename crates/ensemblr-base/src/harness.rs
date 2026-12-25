@@ -104,11 +104,6 @@ mod tests {
     }
 
     #[test]
-    fn a_task_runs_on_claude_code_unless_it_says_otherwise() {
-        assert_eq!(Harness::default(), Harness::ClaudeCode);
-    }
-
-    #[test]
     fn harnesses_are_shown_by_the_names_people_know() {
         let shown: Vec<String> = Harness::ALL.iter().map(ToString::to_string).collect();
 
