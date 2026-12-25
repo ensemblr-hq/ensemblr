@@ -865,7 +865,7 @@ and a test on each side of the workspace runs it.
 `MessageScrollerState` keeps no data, only row heights. `splice` replaces
 a range of rows and keeps the scroll anchor, so the Task view compares the
 rows it shows with the new ones and splices only the range that changed
-(`model::rows::changed`). `remeasure_items` is for a row whose content grew
+(`model::rows::History`). `remeasure_items` is for a row whose content grew
 in place, such as the answer streaming in.
 
 The scroller's row wrapper pads every row but the last, 32 px

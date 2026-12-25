@@ -4,6 +4,7 @@
 //! Claude's answer copies its Markdown for a moment's "Copied". A click
 //! elsewhere in the history leaves the keyboard where it was.
 
+use crate::model::rows::Fold;
 use std::time::Duration;
 
 use concierge_client::{Author, Entry, EntryKind, TaskStatus};
@@ -170,7 +171,7 @@ fn a_click_on_a_row_that_is_not_a_message_leaves_the_composer_the_keyboard(
     click(work.center(), cx);
 
     assert_eq!(cx.update(|window, cx| window.focused(cx)), typing);
-    assert!(view.read_with(cx, |view, _| view.open_turns.contains(&0)));
+    assert!(view.read_with(cx, |view, _| { view.history.is_open(&Fold::Turn(0)) }));
 }
 
 #[gpui::test]

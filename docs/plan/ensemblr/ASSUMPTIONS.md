@@ -27,6 +27,14 @@ Newest first.
 - **How to undo:** `crates/ensemblr-ui/src/question/`, `ensemblr-app/src/ui/chat/questions.rs` and `concierge-app/src/ui/question.rs`.
 - **ADR:** 0129.
 
+### 2026-12-25 · Concierge history measurement (P5)
+
+- **Phase:** Codebase revamp, P5 (Concierge Task history).
+- **Decision:** An arriving picture measures every opened tool row again, including rows outside the viewport. Fold presses update the history list without rebuilding the Outputs panel or watched file set.
+- **Why:** Those changes affect row heights and opened state; the Task's file facts have not changed.
+- **How to undo:** Change `apps/concierge/crates/concierge-app/src/ui/task_view/layout.rs` and `apps/concierge/crates/concierge-app/src/model/rows/history.rs`.
+- **ADR:** None; ADR 0131 keeps each app's row layout separate.
+
 ### 2026-12-21 · One row per repository in the Project pickers (phase 19)
 
 - **Phase:** 19, Environments and the Fleet.

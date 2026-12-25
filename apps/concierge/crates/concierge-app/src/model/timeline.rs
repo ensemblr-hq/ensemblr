@@ -294,6 +294,7 @@ pub(crate) struct Timeline {
     /// in, which changes no row but its own. Every method that changes the
     /// timeline moves it on.
     revision: u64,
+    reads: u64,
 }
 
 impl Timeline {
@@ -314,6 +315,7 @@ impl Timeline {
             pending: mem::take(&mut self.pending),
             next_pending: self.next_pending,
             revision: self.revision + 1,
+            reads: self.reads + 1,
             harness: state.task.harness,
             ..Self::default()
         };
@@ -347,8 +349,12 @@ impl Timeline {
         &self.items
     }
 
-    /// Where the timeline is in its changes: it moves on with every change
-    /// but Claude's answer growing as it streams in.
+    /// Number of fresh history reads, unchanged by live updates.
+    pub(crate) const fn reads(&self) -> u64 {
+        self.reads
+    }
+
+    /// The revision, moved by every change except a growing answer.
     pub(crate) const fn revision(&self) -> u64 {
         self.revision
     }
@@ -773,4 +779,4 @@ pub(crate) const fn is_on_a_turn(status: &TaskStatus) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

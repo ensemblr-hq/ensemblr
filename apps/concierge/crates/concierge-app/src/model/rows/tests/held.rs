@@ -2,25 +2,17 @@
 //! says whose turn it is and shows each waiting message after it, in place
 //! of the one on its way that the daemon already holds.
 
-use std::collections::HashSet;
 use std::path::PathBuf;
 
 use concierge_client::{Author, EntryKind, HeldMessage, TaskStatus, Update};
 
-use super::{add, fold, says, timeline};
-use crate::model::rows::{Activity, Fold, Row, activity, rows};
+use super::{add, rows_of, says, timeline};
+use crate::model::rows::{Activity, Row, activity};
 use crate::model::timeline::Timeline;
 
 /// What the Task view shows of `timeline`, the Task not at work here.
 fn on_screen(timeline: &Timeline, live: bool) -> Vec<Row> {
-    let (open_turns, open_tools) = (HashSet::new(), HashSet::new());
-    rows(
-        timeline,
-        &Fold {
-            working: live || timeline.awaits_claude(),
-            ..fold(live, &open_turns, &open_tools)
-        },
-    )
+    rows_of(timeline, live, live || timeline.awaits_claude(), &[])
 }
 
 fn elsewhere(machine: &str) -> Update {
