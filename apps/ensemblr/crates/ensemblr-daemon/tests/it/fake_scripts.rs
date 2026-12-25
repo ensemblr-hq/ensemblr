@@ -1,8 +1,8 @@
 //! The fake Harness's scripts in `apps/ensemblr/bench/scripts` read, and
 //! each plays every one of its turns to the end.
 
+use crate::support::PATIENCE;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use ensemblr_fake_harness::harness::{Backend, Event, Session, SessionStart, SpawnSettings};
 use ensemblr_fake_harness::{FakeBackend, FakeConfig, Script, Step, load_dir};
@@ -23,8 +23,7 @@ async fn every_script_plays_to_its_end() {
     let dir = tempfile::tempdir().unwrap();
 
     for (name, script) in &scripts {
-        let played =
-            tokio::time::timeout(Duration::from_secs(60), play(&backend, dir.path(), script)).await;
+        let played = tokio::time::timeout(PATIENCE, play(&backend, dir.path(), script)).await;
         assert!(played.is_ok(), "{name} never ended");
     }
 }

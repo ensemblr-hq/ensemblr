@@ -3,7 +3,8 @@
 //! summaries subscriber sees it, a restart keeps the order, and the moves
 //! the daemon refuses.
 
-use crate::support::sessions::{PATIENCE, World, fake};
+use crate::support::PATIENCE;
+use crate::support::sessions::{World, fake};
 use ensemblr_client::{ClientError, Failure, SessionSummary, WorkspacesEvent};
 use ensemblr_core::SessionId;
 use tokio::time::timeout;

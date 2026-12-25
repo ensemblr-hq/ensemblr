@@ -11,21 +11,24 @@
 )]
 
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::support::{Fake, HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until};
 use concierge_client::{AutomationSpec, Client, TaskStatus, TriggerSpec};
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 
-/// The Chat idle time these tests run with: long enough to see the
-/// `claude` still running after its turn, short enough to wait out.
+/// The Chat idle time of the tests that wait it out.
 const CHAT_IDLE: Duration = Duration::from_secs(1);
 
-fn harness() -> Harness {
+/// An idle time no test reaches: a `claude` that stops has another reason.
+const NEVER_IDLE: Duration = Duration::from_secs(3600);
+
+/// A daemon whose Chats' `claude` stops after `chat_idle` with nothing to do.
+fn harness(chat_idle: Duration) -> Harness {
     let scenario = format!("{HANDSHAKE}{REPLY}{REPLY}");
     Harness::with(&Fake {
         scenario: &scenario,
-        chat_idle: Some(CHAT_IDLE),
+        chat_idle: Some(chat_idle),
         ..Fake::default()
     })
 }
@@ -64,7 +67,7 @@ async fn status(client: &Client, task: TaskId) -> TaskStatus {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_runs_claude_stops_once_its_turn_ends() {
-    let harness = harness();
+    let harness = harness(NEVER_IDLE);
     let client = harness.client().await;
     let automation = client
         .create_automation(AutomationSpec {
@@ -91,31 +94,31 @@ async fn a_runs_claude_stops_once_its_turn_ends() {
     eventually(|| harness.started().len() == 1).await;
     let pid = harness.started()[0];
 
-    // Well before a Chat's idle time would let it go.
-    tokio::time::timeout(CHAT_IDLE / 2, eventually(|| !alive(pid)))
-        .await
-        .expect("the Run's claude to stop as its turn ends");
+    eventually(|| !alive(pid)).await;
     assert_eq!(status(&client, run.task).await, TaskStatus::Idle);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chats_claude_runs_until_its_idle_time_then_stops() {
-    let harness = harness();
+    let harness = harness(CHAT_IDLE);
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
 
+    let asked = Instant::now();
     converse(&client, task.id, "hi").await;
     let pid = harness.started()[0];
-    tokio::time::sleep(CHAT_IDLE / 4).await;
-    assert!(alive(pid), "a Chat's claude waits for a reply a while");
 
     eventually(|| !alive(pid)).await;
+    assert!(
+        asked.elapsed() >= CHAT_IDLE,
+        "a Chat's claude waits for a reply a while"
+    );
     assert_eq!(status(&client, task.id).await, TaskStatus::Idle);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_after_the_idle_stop_resumes_the_session() {
-    let harness = harness();
+    let harness = harness(CHAT_IDLE);
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     converse(&client, task.id, "hi").await;
@@ -134,7 +137,7 @@ async fn a_message_after_the_idle_stop_resumes_the_session() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_within_the_idle_time_goes_to_the_same_claude() {
-    let harness = harness();
+    let harness = harness(NEVER_IDLE);
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
 

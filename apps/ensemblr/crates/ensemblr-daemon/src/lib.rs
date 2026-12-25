@@ -46,6 +46,11 @@
 
 #![recursion_limit = "256"]
 
+/// Long enough that only a hang runs into it, however busy the machine: what
+/// this crate's own tests give a wait for something that happens.
+#[cfg(test)]
+pub(crate) const PATIENCE: std::time::Duration = std::time::Duration::from_secs(120);
+
 #[cfg(target_os = "linux")]
 mod appimage_cleanup;
 

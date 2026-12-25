@@ -23,10 +23,9 @@ mod restore;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use ensemblr_core::checkpoint::{
-    CAPTURE_LIMIT_MS, CheckpointProblem, KEEP, PRUNE_AT, REF_ROOT, TurnId, parse_ref, ref_name,
+    CheckpointProblem, KEEP, PRUNE_AT, REF_ROOT, TurnId, parse_ref, ref_name,
 };
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{
@@ -56,7 +55,7 @@ pub(crate) struct Checkpoints {
 const BACKUP: &str = "kind=restore-backup";
 
 /// Records `workspace`'s files as `session`'s turn `turn` starts, within
-/// `ensemblr_core::checkpoint::CAPTURE_LIMIT_MS`; prunes after, off the
+/// `Config::checkpoint_limit`; prunes after, off the
 /// turn's path. The checkpoint taken, `turn`, or `None` when none was: a
 /// Workspace with no worktree runs no turn, and a Session in a Child worktree
 /// has none to offer, since a checkpoint restores the root's files (ADR
@@ -84,7 +83,7 @@ pub(crate) async fn capture(
         return Ok(None);
     }
     let repo = repo(shared, &git);
-    let limit = Duration::from_millis(CAPTURE_LIMIT_MS);
+    let limit = shared.config.checkpoint_limit;
     let message = subject(workspace, turn, Some(session));
     match tokio::time::timeout(limit, take(repo, &ref_name(workspace, turn), &message)).await {
         Err(_) => {

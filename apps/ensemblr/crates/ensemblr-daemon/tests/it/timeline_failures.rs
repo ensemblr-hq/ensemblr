@@ -9,12 +9,13 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
 use crate::support::sessions::World as SessionWorld;
-use crate::support::timeline::{PATIENCE, World, ended, until, world};
+use crate::support::timeline::{World, ended, until, world};
 use ensemblr_client::{Client, SessionChange, SessionEvent, SessionState, SessionView};
 use ensemblr_core::SessionId;
 use ensemblr_core::failure::{ContinueBy, DetailSource};

@@ -6,10 +6,11 @@
 //! names either.
 
 use crate::support;
+use crate::support::PATIENCE;
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::support::sessions::{PATIENCE, World, eventually, fake};
+use crate::support::sessions::{World, eventually, fake};
 use ensemblr_client::{AttachmentSource, NewSession, WorkspacesEvent};
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::message::{Message, Token};

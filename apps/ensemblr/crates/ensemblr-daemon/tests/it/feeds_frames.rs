@@ -3,9 +3,10 @@
 //! adding up to what was sealed, and a hidden one only as its summary, no
 //! more than four times a second while only its last line moves.
 
+use crate::support::PATIENCE;
 use std::time::{Duration, Instant};
 
-use crate::support::timeline::{PATIENCE, ended, until, world};
+use crate::support::timeline::{ended, until, world};
 use ensemblr_client::{SessionChange, SessionEvent, SessionView, WorkspacesEvent};
 use ensemblr_core::timeline::EntryKind;
 use tokio::time::timeout;

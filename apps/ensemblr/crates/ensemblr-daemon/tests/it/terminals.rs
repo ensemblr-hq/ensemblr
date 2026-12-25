@@ -9,12 +9,13 @@
 )]
 
 use crate::support;
+use crate::support::PATIENCE;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use crate::support::terminals::{
-    PATIENCE, alive, eventually, fixture, list, pid_in, read, start, stop, type_in, workspace,
+    alive, eventually, fixture, list, pid_in, read, start, stop, type_in, workspace,
 };
 use crate::support::{Fixture, archive, archive_folder, setup_done};
 use ensemblr_core::terminal::{CellPx, GridSize, Input, TerminalKind, TerminalState};

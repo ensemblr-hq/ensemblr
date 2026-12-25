@@ -109,7 +109,7 @@ async fn two_members_refreshing_at_once_end_with_one_pair() {
     let (fake, a, b, a_id, b_id) = world().await;
     expire(&a, a_id);
     expire(&b, b_id);
-    let (one, two) = tokio::time::timeout(Duration::from_secs(3), async {
+    let (one, two) = tokio::time::timeout(PATIENCE, async {
         tokio::join!(
             tokens::access(a.shared(), a_id),
             tokens::access(b.shared(), b_id)
@@ -129,7 +129,7 @@ async fn two_members_asking_each_other_dont_wait_for_each_other() {
     expire(&b, b_id);
     let _a_reader = accounts::credentials(a.shared(), a_id).read_owned().await;
     let _b_reader = accounts::credentials(b.shared(), b_id).read_owned().await;
-    let result = tokio::time::timeout(Duration::from_secs(3), async {
+    let result = tokio::time::timeout(gossip::EACH, async {
         tokio::join!(
             tokens::access(a.shared(), a_id),
             tokens::access(b.shared(), b_id)
@@ -262,7 +262,7 @@ async fn a_refresh_that_ends_after_leaving_stores_nothing() {
     let (arrived, release) = fake.pause_refresh();
     let shared = Arc::clone(a.shared());
     let refreshing = tokio::spawn(async move { tokens::access(&shared, a_id).await });
-    tokio::time::timeout(Duration::from_secs(3), arrived.notified())
+    tokio::time::timeout(PATIENCE, arrived.notified())
         .await
         .unwrap();
     a.client.fleet_remove(a.key()).await.unwrap();
@@ -281,7 +281,7 @@ async fn a_refresh_never_raises_revision_or_restores_a_disconnect() {
     let (arrived, release) = fake.pause_refresh();
     let shared = Arc::clone(a.shared());
     let refreshing = tokio::spawn(async move { tokens::access(&shared, a_id).await });
-    tokio::time::timeout(Duration::from_secs(3), arrived.notified())
+    tokio::time::timeout(PATIENCE, arrived.notified())
         .await
         .unwrap();
     b.client.linear_sign_out(b_id).await.unwrap();
@@ -324,7 +324,7 @@ async fn a_new_authorization_waits_for_credentials_outside_the_exchange() {
     let reader = accounts::credentials(b.shared(), b_id).read_owned().await;
     let old = token(&b, b_id, true).await;
     connect(&a, &fake).await;
-    let asked = tokio::time::timeout(Duration::from_secs(3), gossip::ask_members(b.shared()))
+    let asked = tokio::time::timeout(PATIENCE, gossip::ask_members(b.shared()))
         .await
         .unwrap();
     assert_eq!(asked.about(&organization()).completed, 0);

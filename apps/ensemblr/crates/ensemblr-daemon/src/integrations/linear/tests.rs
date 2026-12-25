@@ -126,7 +126,7 @@ pub(crate) async fn sign_in(
 /// the fake's issues after the test has changed them, or answer the test's own
 /// sync with what it read before. [`sync::fresh`] is no sign of that: it says
 /// yes once the sync is stored, before the sync hands its result out. Panics
-/// after ten seconds.
+/// after [`crate::PATIENCE`].
 async fn warm_up_synced(shared: &Arc<Shared>, account: LinearAccountId, since: Instant) {
     let key = (account, IssueScope::Unstarted);
     let linear = &shared.integrations.linear;
@@ -144,7 +144,7 @@ async fn warm_up_synced(shared: &Arc<Shared>, account: LinearAccountId, since: I
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
     };
-    tokio::time::timeout(std::time::Duration::from_secs(10), finished)
+    tokio::time::timeout(crate::PATIENCE, finished)
         .await
         .expect("the warm-up never synced");
 }

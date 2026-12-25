@@ -10,10 +10,10 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::PATIENCE;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use ensemblr_client::Client;
 use ensemblr_client::settings::{Followed, SetupSubscription};
@@ -24,9 +24,6 @@ use ensemblr_core::setup::{
     CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem, Program, Role, SetupReport,
 };
 use ensemblr_daemon::{Config, Daemon};
-
-/// Long enough for a slow machine's probe, short enough that a hang fails.
-const PATIENCE: Duration = Duration::from_secs(40);
 
 /// A program at `directory/name` running `script`.
 fn program(directory: &Path, name: &str, script: &str) -> PathBuf {
