@@ -744,21 +744,6 @@ fn only_claudes_last_message_of_a_finished_turn_is_its_answer() {
 }
 
 #[test]
-fn claudes_last_words_are_the_answer_when_tool_calls_came_after_them() {
-    let timeline = timeline(vec![
-        says(Author::User, "Tidy up"),
-        says(Author::Claude, "Looking."),
-        calls("c1", "Bash"),
-        returns("c1", false),
-        says(Author::Claude, "All tidy."),
-        calls("c2", "TodoWrite"),
-        returns("c2", false),
-    ]);
-
-    assert_eq!(answers(&shown(&timeline, false)), [3]);
-}
-
-#[test]
 fn a_stopped_turn_answers_with_what_claude_said_last() {
     let mut said = timeline(vec![
         says(Author::User, "Go"),

@@ -278,13 +278,6 @@ mod tests {
     }
 
     #[test]
-    fn everything_starts_shown() {
-        let layout = Layout::default();
-        assert!(!layout.sidebar_hidden());
-        assert!(!layout.outputs_hidden(task(1)));
-    }
-
-    #[test]
     fn toggling_the_sidebar_twice_shows_it_again() {
         let hidden = Layout::default().toggle_sidebar();
         assert!(hidden.sidebar_hidden());

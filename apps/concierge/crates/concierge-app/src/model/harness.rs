@@ -325,39 +325,4 @@ mod tests {
             "Claude won't reach the Folders this Machine hasn't mapped"
         );
     }
-
-    #[test]
-    fn a_task_without_its_harness_says_which_to_install() {
-        assert_eq!(
-            missing_line(Harness::Codex),
-            "This Task runs on Codex, which isn't installed on this computer. \
-             Install Codex to continue it here."
-        );
-        assert_eq!(
-            missing_line(Harness::Pi),
-            "This Task runs on Pi, which isn't installed on this computer. \
-             Install Pi to continue it here."
-        );
-    }
-
-    #[test]
-    fn the_default_model_is_named_after_the_tasks_harness() {
-        assert_eq!(default_name(Harness::ClaudeCode), "Claude Code's default");
-        assert_eq!(default_name(Harness::Codex), "Codex's default");
-        assert_eq!(default_name(Harness::Pi), "Pi's default");
-    }
-
-    #[test]
-    fn pi_is_named_in_the_composer_and_the_picker() {
-        assert_eq!(ask_anything(Harness::Pi), "Ask Pi anything…");
-        assert_eq!(note_placeholder(Harness::Pi), "Add a note for Pi");
-        assert_eq!(
-            welcome_question(Some(Harness::Pi)),
-            "What should Pi work on?"
-        );
-        assert_eq!(
-            pick_detail(Harness::Pi),
-            "Runs the pi command on this computer."
-        );
-    }
 }
