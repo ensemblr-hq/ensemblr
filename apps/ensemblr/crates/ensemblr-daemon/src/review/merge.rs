@@ -226,6 +226,14 @@ pub(crate) async fn merge(
     if matches!(snapshot.state, PrState::Merged { .. }) {
         return Ok(merged(shared, workspace, number, origin).await);
     }
+    if origin == MergeOrigin::Agent
+        && facts.carried(Some(snapshot.head)).await.is_some()
+        && (method != MergeMethod::Merge || !repo.methods.contains(&MergeMethod::Merge))
+    {
+        return Err(Failure::Review(ReviewFailure::MergeRefused {
+            reason: MergeRefusal::Policy,
+        }));
+    }
     let gitlab = repo.forge.forge == ensemblr_core::forge::Forge::Gitlab;
     if gitlab && method == MergeMethod::Rebase {
         return Err(Failure::Review(ReviewFailure::MergeRefused {

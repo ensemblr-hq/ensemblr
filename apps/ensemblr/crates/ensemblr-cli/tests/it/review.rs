@@ -10,7 +10,7 @@
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::Duration;
 
@@ -47,22 +47,88 @@ case "$1 $2" in
 esac
 "#;
 
-fn git(dir: &Path, args: &[&str]) {
+/// Runs git `args` in `dir`, returning stdout and failing on a broken fixture.
+fn git(dir: &Path, args: &[&str]) -> String {
     let mut command = std::process::Command::new("git");
     for (name, _) in std::env::vars_os() {
         if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
             command.env_remove(name);
         }
     }
-    let status = command
+    let output = command
         .current_dir(dir)
         .args(args)
         .envs(GIT_ENV)
-        .status()
+        .output()
         .unwrap();
-    assert!(status.success(), "git {args:?} failed");
+    assert!(output.status.success(), "git {args:?} failed: {output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
+/// Configures the fake `gh` under `top`; returns isolated daemon settings.
+fn fixture_config(gh: PathBuf, top: &Path) -> Config {
+    Config {
+        gh,
+        git_env: GIT_ENV
+            .iter()
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+            .collect(),
+        harnesses: false,
+        ..Config::new(Places::under(&top.join("dirs")))
+    }
+}
+
+/// Gives `root` a classified origin with local `origin` as its transport.
+fn github_origin(root: &Path, origin: &Path) {
+    git(
+        root,
+        &[
+            "config",
+            &format!("url.{}.insteadOf", origin.display()),
+            "https://github.com/octocat/demo.git",
+        ],
+    );
+    git(
+        root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/octocat/demo.git",
+        ],
+    );
+}
+
+/// Adds fetched parent history to `branch` in `root`, using `seed`; returns its tip.
+fn carry_parent(root: &Path, seed: &Path, branch: &ensemblr_core::BranchName) -> String {
+    git(
+        seed,
+        &["commit", "--quiet", "--allow-empty", "-m", "parent"],
+    );
+    let head = git(seed, &["rev-parse", "HEAD"]);
+    git(
+        seed,
+        &["push", "--quiet", "origin", "HEAD:refs/heads/parent"],
+    );
+    git(root, &["fetch", "--quiet", "origin", "parent"]);
+    git(
+        root,
+        &["update-ref", &format!("refs/heads/{branch}"), &head],
+    );
+    git(
+        root,
+        &[
+            "remote",
+            "add",
+            "upstream",
+            "https://github.com/parent/demo.git",
+        ],
+    );
+    git(root, &["update-ref", "refs/remotes/upstream/main", &head]);
+    head
+}
+
+/// Runs the CLI with `arguments` against `socket`; returns its process output.
 async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ensemblr"));
     std::env::vars_os()
@@ -78,6 +144,34 @@ async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
         .stdin(Stdio::null())
         .kill_on_drop(true);
     timeout(PATIENCE, command.output()).await.unwrap().unwrap()
+}
+
+/// Gives `branch` in `root` parent history from `seed`, updates the fake in
+/// `bin`, and checks omitted and explicit CLI methods for `name` on `socket`.
+/// Returns nothing and fails if the previews choose the wrong method.
+async fn assert_carried_defaults(
+    socket: &Path,
+    root: &Path,
+    seed: &Path,
+    bin: &Path,
+    name: &str,
+    branch: &ensemblr_core::BranchName,
+) {
+    let head = carry_parent(root, seed, branch);
+    let snapshot = fs::read_to_string(bin.join("pr.json"))
+        .unwrap()
+        .replace("5f1c0a3e9b2d4c6a8e0f1b3d5c7e9a1b3d5f7091", &head);
+    fs::write(bin.join("pr.json"), snapshot).unwrap();
+    let omitted = ensemblr(socket, &["pr", "merge", name]).await;
+    assert!(
+        String::from_utf8_lossy(&omitted.stdout).contains("Method: Merge"),
+        "{omitted:?}"
+    );
+    let explicit = ensemblr(socket, &["pr", "merge", name, "--method", "squash"]).await;
+    assert!(
+        String::from_utf8_lossy(&explicit.stdout).contains("Method: Squash"),
+        "{explicit:?}"
+    );
 }
 
 #[tokio::test]
@@ -119,19 +213,12 @@ async fn a_merge_without_yes_prints_the_preview_and_exits_2() {
             root.to_str().unwrap(),
         ],
     );
+    github_origin(&root, &origin);
     git(&root, &["checkout", "--quiet", "-b", "work"]);
     let gh = bin.join("gh");
     fs::write(&gh, FAKE_GH).unwrap();
     fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
-    let config = Config {
-        gh,
-        git_env: GIT_ENV
-            .iter()
-            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
-            .collect(),
-        harnesses: false,
-        ..Config::new(Places::under(&top.join("dirs")))
-    };
+    let config = fixture_config(gh, top);
     let daemon = Daemon::start(config).await.unwrap();
     let client = Client::connect(daemon.socket(), "cli review test")
         .await
@@ -176,6 +263,9 @@ async fn a_merge_without_yes_prints_the_preview_and_exits_2() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("--yes"));
     let log = fs::read_to_string(bin.join("log")).unwrap();
     assert!(!log.contains("pr merge"), "{log}");
+
+    assert!(stdout.contains("Method: Squash"), "{stdout}");
+    assert_carried_defaults(daemon.socket(), &root, &seed, &bin, name, &summary.branch).await;
 
     let outside = ensemblr(
         daemon.socket(),

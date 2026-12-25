@@ -124,7 +124,17 @@ pub(crate) const fn method_for(squash: bool) -> MergeMethod {
 pub(crate) fn initial_method(preview: &MergePreview) -> MergeMethod {
     preview.merge_policy.map_or_else(
         || methods(preview).first().copied().unwrap_or_default(),
-        |policy| method_for(squash(policy).on),
+        |policy| {
+            let toggle = squash(policy);
+            if preview.preserve_commits
+                && !toggle.locked
+                && preview.methods.first() == Some(&MergeMethod::Merge)
+            {
+                MergeMethod::Merge
+            } else {
+                method_for(toggle.on)
+            }
+        },
     )
 }
 
@@ -167,6 +177,7 @@ pub(crate) mod testing {
             }
         }
         MergePreview {
+            preserve_commits: false,
             pr: snapshot.pr,
             title: snapshot.title,
             state: snapshot.state,
@@ -314,5 +325,15 @@ mod tests {
             policy(SquashOption::DefaultOn),
         );
         assert!(!confirm(&pending, true).allowed());
+    }
+    #[test]
+    fn carried_gitlab_history_overrides_only_a_movable_squash_default() {
+        let mut carried = gitlab_preview(Vec::new(), policy(SquashOption::DefaultOn));
+        carried.methods = vec![MergeMethod::Merge, MergeMethod::Squash];
+        carried.preserve_commits = true;
+        assert_eq!(initial_method(&carried), MergeMethod::Merge);
+        assert!(!squash(carried.merge_policy.unwrap()).locked);
+        carried.preserve_commits = false;
+        assert_eq!(initial_method(&carried), MergeMethod::Squash);
     }
 }

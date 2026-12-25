@@ -17,11 +17,20 @@ use crate::settings::LayerData;
 use crate::shared::Shared;
 use crate::state::ProjectEntry;
 
+/// A gh target verified against a remote, invalidated when git's config changes.
+#[derive(Debug)]
+struct Verified {
+    url: String,
+    config: Option<std::time::SystemTime>,
+    repository: Option<ForgeRepo>,
+}
+
 /// The accounts `glab` is signed in to, as of the last read: which hosts are
 /// GitLab besides gitlab.com.
 #[derive(Debug, Default)]
 pub(crate) struct Hosts {
     accounts: RwLock<Vec<GlabHost>>,
+    verified: tokio::sync::Mutex<std::collections::HashMap<std::path::PathBuf, Verified>>,
     /// Serializes environment adoption so concurrent rechecks await completion.
     environment_refresh: tokio::sync::Mutex<()>,
 }
@@ -132,6 +141,56 @@ pub(crate) fn resolve(shared: &Shared, project: ProjectId) -> Option<ForgeRepo> 
 
 /// `project`'s forge, from the `origin` of the checkout at `root`.
 fn resolve_at(shared: &Shared, project: ProjectId, root: &Path) -> Option<ForgeRepo> {
-    let url = crate::projects::origin_url_of(root)?;
+    let repo = crate::git::read::open(root).ok()?;
+    let url = crate::git::read::remote_url(&repo, layers::DEFAULT_REMOTE)?;
     classify_url(shared, &url, setting_of(shared, project))
+}
+
+/// Identifies the repository at `root` whose remote has `url` under `setting`.
+/// Unknown hosts use gh only when its answer has exactly the remote's path.
+/// Successful answers are kept for the same URL; failed reads confer no target.
+pub(crate) async fn own_repository(
+    shared: &Shared,
+    root: &Path,
+    url: &str,
+    setting: ForgeSetting,
+) -> Option<ForgeRepo> {
+    if setting == ForgeSetting::None {
+        return None;
+    }
+    if let Some(repo) = classify_url(shared, url, setting) {
+        return Some(repo);
+    }
+    let (_, path) = project_key::authority_and_path(url)?;
+    let read_root = root.to_path_buf();
+    let config = tokio::task::spawn_blocking(move || {
+        let repo = crate::git::read::open(&read_root).ok()?;
+        std::fs::metadata(repo.common_dir().join("config"))
+            .ok()?
+            .modified()
+            .ok()
+    })
+    .await
+    .ok()
+    .flatten();
+    let mut verified = shared.review.hosts.verified.lock().await;
+    if let Some(known) = verified.get(root)
+        && known.url == url
+        && known.config == config
+    {
+        return known.repository.clone();
+    }
+    let repository = crate::gh::repository_at(&shared.config, root)
+        .await
+        .ok()
+        .filter(|repo| repo.path.eq_ignore_ascii_case(&path));
+    verified.insert(
+        root.to_path_buf(),
+        Verified {
+            url: url.to_owned(),
+            config,
+            repository: repository.clone(),
+        },
+    );
+    repository
 }

@@ -16,6 +16,8 @@ use super::request_head;
 /// What a source request comes to once `gh` has answered.
 #[derive(Debug)]
 pub(super) struct Resolved {
+    /// The forge that supplied a pull or merge request, absent for local sources.
+    pub(super) request_forge: Option<ensemblr_core::forge::Forge>,
     pub(super) source: Source,
     /// The Base branch the source names: a pull request's, or the branch a
     /// new one is cut from.
@@ -28,7 +30,7 @@ pub(super) struct Resolved {
 }
 
 /// Resolves the `request` in `shared` for the checkout at `root` and its
-/// `repository`, using GitHub or the Project's allowed Linear `teams` as
+/// using GitHub or the Project's allowed Linear `teams` as
 /// needed. Returns the source or a validation or lookup failure. A duplicate
 /// uses its source branch as the Base branch so its diff shows only new work.
 ///
@@ -36,7 +38,7 @@ pub(super) struct Resolved {
 /// Returns invalid source selectors, repository failures or Tracker lookup refusals.
 pub(super) async fn resolve(
     shared: &Arc<Shared>,
-    (root, repository): (&Path, Option<&str>),
+    root: &Path,
     (project, teams): (ProjectId, Option<Vec<String>>),
     request: SourceRequest,
 ) -> Result<Resolved, Failure> {
@@ -59,18 +61,17 @@ pub(super) async fn resolve(
             }
         }
         SourceRequest::PullRequest { number, accepted } => {
-            let pull = sources::pull_request(shared, (root, repository), project, number).await?;
+            let pull = sources::pull_request(shared, root, project, number).await?;
             let head =
                 BranchName::new(pull.head.clone()).map_err(|_| Failure::InvalidBranchName {
                     branch: pull.head.clone(),
                 })?;
             let from = match &pull.fork {
-                Some(fork) => {
-                    Some(request_head::admit(shared, (root, project), &pull, fork, accepted).await?)
-                }
+                Some(fork) => Some(request_head::admit(shared, root, &pull, fork, accepted).await?),
                 None => None,
             };
             Resolved {
+                request_forge: Some(pull.repo.forge),
                 base: Some(pull.base),
                 label: Some(pull.title.clone()),
                 prompt: from.is_some().then(|| pull.title.clone()),
@@ -84,9 +85,7 @@ pub(super) async fn resolve(
             }
         }
         SourceRequest::Issue { repo, number } => {
-            let issue =
-                sources::issue(shared, (root, repository), project, repo.as_deref(), number)
-                    .await?;
+            let issue = sources::issue(shared, root, project, repo.as_deref(), number).await?;
             Resolved {
                 prompt: Some(issue.title.clone()),
                 ..resolved(Source::Issue {
@@ -136,6 +135,7 @@ async fn resolve_kaneo(
         crate::integrations::trackers::kaneo_source(shared, project, &claims, account, issue)
             .await?;
     Ok(Resolved {
+        request_forge: None,
         source: linked.source,
         base: None,
         label: None,
@@ -146,6 +146,7 @@ async fn resolve_kaneo(
 /// Wraps `source` without a provisional name, prompt or Base branch, returning the resolution.
 fn unresolved_source(source: Source) -> Resolved {
     Resolved {
+        request_forge: None,
         source,
         base: None,
         label: None,

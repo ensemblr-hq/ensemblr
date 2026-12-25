@@ -6,13 +6,13 @@ A Project can be a fork the user keeps as their own version. The parent's change
 
 ## Decision
 
-**The Workspace cuts its own branch at the request's head commit**, fetched through the Project's own remote (`refs/pull/<n>/head`, `refs/merge-requests/<iid>/head`). Its Base branch is the request's. It pushes to the Project's repository and opens its own request there, so push, Checks, merge, Continue and Move treat it like any cut Workspace.
+**The Workspace cuts its own branch at the request's head commit**, fetched through the Project's `origin`, independently of its configured push remote (`refs/pull/<n>/head`, `refs/merge-requests/<iid>/head`). Its Base branch is the request's. It pushes to the Project's repository and opens its own request there, so push, Checks, merge, Continue and Move treat it like any cut Workspace.
 
-**While the branch carries commits its Base branch lacks, they keep their ids.** Resolve conflicts merges the base in, the merge dialog starts on a merge commit, and agents are told not to rebase, squash or force-push. A squash would leave the original request open and bring the same conflicts back.
+**While the branch carries commits its Base branch lacks, they keep their ids.** Resolve conflicts merges the base in, the merge dialog starts on a merge commit, and agents are told not to rebase, squash or force-push. The preview states this protection explicitly: the agent merge tool defaults to an available merge commit and refuses squash, rebase or a repository policy that forbids merge. The app dialog and an explicit CLI method remain the user's exceptions; an omitted CLI method uses merge for carried history and squash otherwise. A squash would leave the original request open and bring the same conflicts back.
 
-**Code from a repository that is neither the user's nor the Project's parent runs only after the user agrees to that commit.** The daemon refuses before it fetches anything. Only the app can answer; agents, automations and the CLI can't. The parent isn't asked about: the Project is a copy of it, and its code already runs here. An organization the user belongs to is not their own, since others push there. A parent the forge can't name counts as no parent. On a host the daemon can't put a forge to, no repository counts as the user's, since there is no login to compare.
+**Code from a repository that is neither the user's nor the Project's parent runs only after the user agrees to that commit.** The daemon refuses before it fetches anything. Only the app can answer; agents, automations and the CLI can't. The parent isn't asked about: the Project is a copy of it, and its code already runs here. An organization the user belongs to is not their own, since others push there. A parent the forge can't name counts as no parent. Ownership compares the full nonempty repository namespace with one fresh login on the request's verified host, ignoring ASCII case. A missing repository, an empty or failed login, an organization or a subgroup confers no ownership; branch-naming caches never authorize execution.
 
-**`gh` acts on the Project's repository.** The daemon names it in every call, a new clone of a fork gets it as `gh`'s default, and an agent in a fork is told to name it. The Backlog's `show_upstream_issues` reads the `upstream` remote before that default, so it still lists the parent's issues.
+**`gh` acts on the Project's repository.** The daemon names its host and path in every call. When the remote has no classified forge, it accepts `gh repo view` only when the returned path matches the remote’s full path, ignoring ASCII case. A different path or a failed lookup refuses forge reads and actions and tells agents to stop before using the forge. A verified answer may be retained while the remote URL is unchanged. A new clone of a fork gets `gh repo set-default origin` after cloning; a pin failure is logged and preserves the clone, and an agent in a fork is told to name it. The Backlog's `show_upstream_issues` reads the `upstream` remote before that default, so it still lists the parent's issues.
 
 ## Considered options
 
@@ -26,4 +26,6 @@ A Project can be a fork the user keeps as their own version. The parent's change
 - After the user agrees, the code has everything the user has: their files, sign-ins and the repository's secrets. The question says so.
 - The original request closes by itself only when its commits reach the base unchanged.
 - A head that moves after a Workspace was made is not followed. Creating again takes the newer commits, and asks again for a stranger's.
-- Protocol version 88.
+- Protocol version 89.
+
+When a branch is adopted again, locally fetched history from a distinct parent repository can still establish that its commits must keep their ids. The Owned branch, rather than the worktree's current HEAD, decides local instructions; a refreshed request head decides merge protection. Unreadable admitted history stays protected. Another clone with neither recorded provenance nor relevant fetched refs cannot infer that history: if a branch may carry another repository's commits, keep their ids until the user can establish otherwise.

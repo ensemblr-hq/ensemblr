@@ -177,7 +177,7 @@ async fn asks(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
         Args::MessageConcierge(args) => {
             crate::control::bridge::message_concierge(shared, origin, args).await
         }
-        Args::GetSessionBrief(_) => ask::session_brief(shared, origin),
+        Args::GetSessionBrief(_) => ask::session_brief(shared, origin).await,
         Args::ReportToolInventory(args) => ask::tool_inventory(shared, origin, args),
         // `run` and `records` took every other op.
         args => super::unavailable(origin, ensemblr_control::OpArgs::Conversation(args).op()),

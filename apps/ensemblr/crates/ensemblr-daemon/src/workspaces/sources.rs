@@ -50,12 +50,15 @@ pub(crate) async fn pull_requests(
         return gitlab_list(shared, &repo, every_state, search, true).await;
     }
     let (root, _) = create::project_place(shared, project)?;
-    let repository = own_repository(shared, project);
+    let repository = own_repository(shared, project)
+        .await
+        .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?
+        .host_path();
     let list = |every_state| {
         gh::pr_list(
             &shared.config,
             &root,
-            repository.as_deref(),
+            Some(repository.as_str()),
             every_state,
             search,
         )
@@ -82,12 +85,15 @@ pub(crate) async fn issues(
         return gitlab_list(shared, &repo, true, search, false).await;
     }
     let (root, _) = create::project_place(shared, project)?;
-    let repository = own_repository(shared, project);
+    let repository = own_repository(shared, project)
+        .await
+        .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?
+        .host_path();
     let list = |every_state| {
         gh::issue_list(
             &shared.config,
             &root,
-            repository.as_deref(),
+            Some(repository.as_str()),
             every_state,
             search,
         )
@@ -102,17 +108,21 @@ pub(crate) async fn issues(
     })
 }
 
-/// The repository `gh` acts on for `project`, as its `--repo` takes it: the one
-/// `origin` is on when that is GitHub, else the one the Project recorded. `None`
-/// leaves `gh` to the checkout's default, which in a fork is the parent.
-pub(super) fn own_repository(shared: &Shared, project: ProjectId) -> Option<String> {
-    crate::forge::resolve(shared, project)
-        .filter(|own| own.forge == Forge::Github)
-        .map(|own| own.host_path())
-        .or_else(|| {
-            let records = shared.state.records();
-            records.projects.get(&project)?.project.remote.clone()
-        })
+/// The verified GitHub repository of `project`, always including its host.
+/// No answer leaves local work available but authorizes no forge command.
+pub(super) async fn own_repository(shared: &Shared, project: ProjectId) -> Option<ForgeRepo> {
+    let (root, _) = create::project_place(shared, project).ok()?;
+    let url = cli::remote_url(&shared.config, &root, "origin")
+        .await
+        .ok()??;
+    crate::forge::own_repository(
+        shared,
+        &root,
+        &url,
+        crate::forge::setting_of(shared, project),
+    )
+    .await
+    .filter(|own| own.forge == Forge::Github)
 }
 
 /// The GitLab repository `project`'s own forge is; `None` leaves the read to
@@ -145,7 +155,7 @@ pub(super) struct SourceIssue {
 /// failure.
 pub(super) async fn issue(
     shared: &Shared,
-    (root, repository): (&Path, Option<&str>),
+    root: &Path,
     project: ProjectId,
     named: Option<&str>,
     number: u64,
@@ -175,7 +185,17 @@ pub(super) async fn issue(
             },
         });
     }
-    let issue = gh::issue_view(&shared.config, root, named.or(repository), number).await?;
+    let own = if named.is_none() {
+        own_repository(shared, project)
+            .await
+            .map(|repo| repo.host_path())
+    } else {
+        None
+    };
+    let repository = named
+        .or(own.as_deref())
+        .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?;
+    let issue = gh::issue_view(&shared.config, root, Some(repository), number).await?;
     if named.is_some() {
         let unread = Failure::GhFailed {
             command: GhCommand::IssueView,
@@ -200,6 +220,8 @@ pub(super) async fn issue(
 
 /// A pull or merge request, read to make a Workspace from.
 pub(super) struct Request {
+    /// The verified repository that supplied this request, including its forge and host.
+    pub(super) repo: ForgeRepo,
     /// Its number.
     pub(super) number: u64,
     /// Its title.
@@ -220,8 +242,6 @@ pub(super) struct Request {
 pub(super) struct Fork {
     /// `owner/name`; `None` when it is gone or can't be read.
     pub(super) repository: Option<String>,
-    /// The account or group it belongs to; `None` as `repository` is.
-    pub(super) owner: Option<String>,
     /// The request's head commit.
     pub(super) commit: CommitId,
 }
@@ -234,24 +254,25 @@ pub(super) struct Fork {
 /// `PullRequestNotFound`, or the forge CLI's failure.
 pub(super) async fn pull_request(
     shared: &Shared,
-    (root, repository): (&Path, Option<&str>),
+    root: &Path,
     project: ProjectId,
     number: u64,
 ) -> Result<Request, Failure> {
     let Some(repo) = gitlab_of(shared, project) else {
-        let pull = gh::pr_view(&shared.config, root, repository, number).await?;
+        let repo = own_repository(shared, project)
+            .await
+            .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?;
+        let own = repo.host_path();
+        let pull = gh::pr_view(&shared.config, root, Some(&own), number).await?;
         let fork = pull.is_cross_repository.then(|| Fork {
             repository: gh::repository_name(
                 pull.head_repository_owner.as_ref(),
                 pull.head_repository.as_ref(),
             ),
-            owner: pull
-                .head_repository_owner
-                .map(|owner| owner.login)
-                .filter(|login| !login.is_empty()),
             commit: pull.head_ref_oid,
         });
         return Ok(Request {
+            repo,
             number: pull.number,
             title: pull.title,
             url: pull.url,
@@ -281,14 +302,12 @@ pub(super) async fn pull_request(
             None => None,
         };
         Some(Fork {
-            owner: source
-                .as_ref()
-                .map(|source| source.namespace.full_path.clone()),
             repository: source.map(|source| source.path_with_namespace),
             commit,
         })
     };
     Ok(Request {
+        repo,
         number: row.iid,
         title: row.title,
         url: row.web_url,
@@ -304,17 +323,8 @@ pub(super) async fn pull_request(
 pub(super) struct GitlabProject {
     /// `group/name`, with every group between.
     pub(super) path_with_namespace: String,
-    /// What it belongs to.
-    pub(super) namespace: GitlabNamespace,
     /// The project it was forked from.
     pub(super) forked_from_project: Option<GitlabParent>,
-}
-
-/// The user or group a GitLab project belongs to.
-#[derive(serde::Deserialize)]
-pub(super) struct GitlabNamespace {
-    /// The user's name, or the group's path with its parents'.
-    pub(super) full_path: String,
 }
 
 /// The project a GitLab project was forked from.

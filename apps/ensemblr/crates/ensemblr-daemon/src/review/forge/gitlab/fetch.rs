@@ -246,9 +246,11 @@ pub(in crate::review) async fn repo_view(
     Ok(repo)
 }
 
-/// Returns whether `head` is in checkout `dir`'s current branch history.
-async fn in_history(dir: &Path, head: CommitId) -> bool {
+/// Whether finished request `head` belongs to Owned `branch` in checkout `dir`.
+/// Missing commits or an unreadable branch cannot establish that history.
+async fn in_history(dir: &Path, branch: &BranchName, head: CommitId) -> bool {
     let dir = dir.to_owned();
+    let branch = format!("refs/heads/{branch}");
     tokio::task::spawn_blocking(move || {
         let Ok(theirs) = gix::ObjectId::from_hex(head.to_string().as_bytes()) else {
             return false;
@@ -256,7 +258,7 @@ async fn in_history(dir: &Path, head: CommitId) -> bool {
         let Ok(repo) = read::open(&dir) else {
             return false;
         };
-        let Ok((ours, _)) = read::head(&repo) else {
+        let Ok(ours) = read::resolve(&repo, &branch) else {
             return false;
         };
         matches!(read::merge_base(&repo, theirs, ours), Ok(Some(base)) if base == theirs)
@@ -322,7 +324,7 @@ pub(in crate::review) async fn pr_view(
             continue;
         }
         if matches!(snapshot.state, PrState::Merged { .. } | PrState::Closed)
-            && !in_history(dir, snapshot.head).await
+            && !in_history(dir, branch, snapshot.head).await
         {
             continue;
         }

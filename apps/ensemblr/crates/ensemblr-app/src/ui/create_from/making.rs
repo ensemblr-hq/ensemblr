@@ -4,7 +4,6 @@
 
 use ensemblr_client::{ClientError, Failure, SourceRequest};
 use ensemblr_core::integrations::TrackerIssue;
-use ensemblr_core::review::CommitId;
 use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
 use ensemblr_ui::dialog;
 use gpui::{AnyWindowHandle, App, Context, Entity, SharedString, Task};
@@ -19,21 +18,7 @@ pub(crate) struct NotMade {
     /// The words for the dialog, or for a toast once it is left.
     pub(crate) words: String,
     /// What the daemon wants answered before it makes one.
-    pub(crate) asks: Option<ForkQuestion>,
-}
-
-/// Another repository's pull request, whose code the user has to agree to
-/// run.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ForkQuestion {
-    /// The request's number.
-    pub(crate) number: u64,
-    /// `owner/name`, `None` when it can't be named.
-    pub(crate) repository: Option<String>,
-    /// Its author's login.
-    pub(crate) author: String,
-    /// The head commit the answer is about.
-    pub(crate) commit: CommitId,
+    pub(crate) asks: Option<Failure>,
 }
 
 impl From<String> for NotMade {
@@ -45,25 +30,13 @@ impl From<String> for NotMade {
 
 impl NotMade {
     /// What `error` from a create says and asks.
-    fn of(error: &ClientError) -> Self {
+    fn of(error: ClientError) -> Self {
+        let words = failures::of(&error);
         let asks = match error {
-            ClientError::Daemon(Failure::ForkAsks {
-                number,
-                repository,
-                author,
-                commit,
-            }) => Some(ForkQuestion {
-                number: *number,
-                repository: repository.clone(),
-                author: author.clone(),
-                commit: *commit,
-            }),
+            ClientError::Daemon(failure @ Failure::ForkAsks { .. }) => Some(failure),
             _ => None,
         };
-        Self {
-            words: failures::of(error),
-            asks,
-        }
+        Self { words, asks }
     }
 }
 
@@ -144,7 +117,7 @@ pub(crate) fn make(
             let made = app.update(cx, |app, cx| {
                 app.create_picked(at, (id, source), Some(handle), cx)
             });
-            cx.spawn(async move |_| made.await.map_err(|error| NotMade::of(&error)))
+            cx.spawn(async move |_| made.await.map_err(NotMade::of))
         }
         Err(issue) => {
             let made = crate::state::trackers::create_issue(

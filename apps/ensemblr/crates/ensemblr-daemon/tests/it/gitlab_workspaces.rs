@@ -77,6 +77,34 @@ async fn gitlab_a_forks_request_is_named_and_asks_unless_it_is_the_parents() {
     );
     let log = std::fs::read_to_string(fixture.glab.join("log")).unwrap();
     assert!(log.contains("iids%5B%5D=7"));
+    fixture.gitlab_get(
+        "projects/4",
+        r#"{"path_with_namespace":"gitlab-user/subgroup/repo"}"#,
+    );
+    assert!(matches!(
+        create(&daemon, merge_request()).await,
+        Err(Failure::ForkAsks { .. })
+    ));
+    fixture.gitlab_get(
+        "projects/4",
+        r#"{"path_with_namespace":"gitlab-user/repo"}"#,
+    );
+    create(&daemon, merge_request()).await.unwrap();
+    let before = std::fs::read_to_string(fixture.glab.join("log")).unwrap();
+    fixture.gitlab_get("user", r#"{"username":"bob"}"#);
+    assert!(matches!(
+        create(&daemon, merge_request()).await,
+        Err(Failure::ForkAsks { .. })
+    ));
+    let after = std::fs::read_to_string(fixture.glab.join("log")).unwrap();
+    let identities = |calls: &str| {
+        calls
+            .lines()
+            .filter(|line| line.contains("--hostname gitlab.com") && line.ends_with("GET user"))
+            .count()
+    };
+    assert_eq!(identities(&after) - identities(&before), 1);
+    daemon.close();
 }
 
 /// Verifies gitlab issue lists use iid instead of global id.
