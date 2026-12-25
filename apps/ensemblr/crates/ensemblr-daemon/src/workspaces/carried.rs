@@ -4,10 +4,26 @@
 use std::path::Path;
 
 use ensemblr_core::review::prompts::Carried;
-use ensemblr_core::{BaseBranch, Source};
+use ensemblr_core::{BaseBranch, ForkHead, Source};
 use gix::{ObjectId, Repository};
 
 use crate::git::read;
+
+/// The original request's number, page and admitted head, without its title or branch.
+pub(crate) type Provenance = (u64, String, ForkHead);
+
+/// Copies only the provenance in `source`, returning none for local sources.
+pub(crate) fn provenance(source: &Source) -> Option<Provenance> {
+    match source {
+        Source::PullRequest {
+            number,
+            url,
+            from: Some(head),
+            ..
+        } => Some((*number, url.clone(), head.clone())),
+        _ => None,
+    }
+}
 
 /// The history at `tip` in `worktree` that must retain commit ids until `base`
 /// on `remote` contains it. Uses `source`'s admitted commit, or fetched history
@@ -16,7 +32,7 @@ use crate::git::read;
 pub(crate) fn carried(
     worktree: &Path,
     (remote, base): (&str, Option<&BaseBranch>),
-    source: &Source,
+    source: Option<&Provenance>,
     tip: &str,
 ) -> Option<Carried> {
     #[cfg(test)]
@@ -26,17 +42,8 @@ pub(crate) fn carried(
             .recv_timeout(std::time::Duration::from_secs(5))
             .unwrap();
     }
-    let admitted = match source {
-        Source::PullRequest {
-            number,
-            url,
-            from: Some(from),
-            ..
-        } => Some((number, url, from)),
-        _ => None,
-    };
     let proven = || {
-        admitted.map(|(number, url, from)| Carried {
+        source.map(|(number, url, from)| Carried {
             original: Some((*number, url.clone())),
             repository: from.repository.clone(),
         })
@@ -56,7 +63,7 @@ pub(crate) fn carried(
         .iter()
         .find_map(|name| read::resolve(&repo, name).ok())
     });
-    if let Some((_, _, from)) = admitted {
+    if let Some((_, _, from)) = source {
         let commit = ObjectId::Sha1(*from.commit.as_bytes());
         if holds(&repo, head, commit) == Some(false)
             || base_tip.and_then(|base| holds(&repo, base, commit)) == Some(true)
@@ -118,7 +125,7 @@ mod tests {
     use ensemblr_core::review::CommitId;
     use ensemblr_core::{BaseBranch, BranchName, ForkHead, Source};
 
-    use super::carried;
+    use super::{carried, provenance};
 
     /// Runs git with `args` in `dir` and returns what it printed.
     fn git(dir: &Path, args: &[&str]) -> String {
@@ -157,7 +164,14 @@ mod tests {
             }),
         };
         let base = BaseBranch::new("main").unwrap();
-        let asked = || carried(repo, ("origin", Some(&base)), &source, "HEAD");
+        let asked = || {
+            carried(
+                repo,
+                ("origin", Some(&base)),
+                provenance(&source).as_ref(),
+                "HEAD",
+            )
+        };
 
         assert_eq!(
             asked().and_then(|carried| carried.original.map(|(number, _)| number)),
@@ -166,8 +180,24 @@ mod tests {
         git(repo, &["branch", "--move", "renamed"]);
         assert!(asked().is_some(), "a rename keeps the commits");
         git(repo, &["checkout", "--quiet", "main"]);
-        assert!(carried(repo, ("origin", Some(&base)), &source, "refs/heads/renamed").is_some());
-        assert!(carried(repo, ("origin", Some(&base)), &source, "missing-tip").is_some());
+        assert!(
+            carried(
+                repo,
+                ("origin", Some(&base)),
+                provenance(&source).as_ref(),
+                "refs/heads/renamed"
+            )
+            .is_some()
+        );
+        assert!(
+            carried(
+                repo,
+                ("origin", Some(&base)),
+                provenance(&source).as_ref(),
+                "missing-tip"
+            )
+            .is_some()
+        );
         git(
             repo,
             &["merge", "--quiet", "--no-ff", "-m", "land", "renamed"],
@@ -198,24 +228,8 @@ mod tests {
         let tip = git(repo, &["rev-parse", "HEAD"]);
         git(repo, &["update-ref", "refs/remotes/upstream/main", &tip]);
         let base = BaseBranch::new("main").unwrap();
-        assert!(
-            carried(
-                repo,
-                ("origin", Some(&base)),
-                &Source::DefaultBranch,
-                "HEAD"
-            )
-            .is_some()
-        );
+        assert!(carried(repo, ("origin", Some(&base)), None, "HEAD").is_some());
         git(repo, &["update-ref", "refs/heads/main", &tip]);
-        assert!(
-            carried(
-                repo,
-                ("origin", Some(&base)),
-                &Source::DefaultBranch,
-                "HEAD"
-            )
-            .is_none()
-        );
+        assert!(carried(repo, ("origin", Some(&base)), None, "HEAD").is_none());
     }
 }

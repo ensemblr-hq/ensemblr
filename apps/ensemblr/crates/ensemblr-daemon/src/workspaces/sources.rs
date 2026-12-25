@@ -52,7 +52,8 @@ pub(crate) async fn pull_requests(
     let (root, _) = create::project_place(shared, project)?;
     let repository = own_repository(shared, project)
         .await
-        .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?.host_path();
+        .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?
+        .host_path();
     let list = |every_state| {
         gh::pr_list(
             &shared.config,
@@ -86,7 +87,8 @@ pub(crate) async fn issues(
     let (root, _) = create::project_place(shared, project)?;
     let repository = own_repository(shared, project)
         .await
-        .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?.host_path();
+        .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?
+        .host_path();
     let list = |every_state| {
         gh::issue_list(
             &shared.config,
@@ -184,7 +186,9 @@ pub(super) async fn issue(
         });
     }
     let own = if named.is_none() {
-        own_repository(shared, project).await.map(|repo| repo.host_path())
+        own_repository(shared, project)
+            .await
+            .map(|repo| repo.host_path())
     } else {
         None
     };

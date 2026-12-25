@@ -67,9 +67,7 @@ pub(super) async fn resolve(
                     branch: pull.head.clone(),
                 })?;
             let from = match &pull.fork {
-                Some(fork) => {
-                    Some(request_head::admit(shared, root, &pull, fork, accepted).await?)
-                }
+                Some(fork) => Some(request_head::admit(shared, root, &pull, fork, accepted).await?),
                 None => None,
             };
             Resolved {
@@ -137,6 +135,7 @@ async fn resolve_kaneo(
         crate::integrations::trackers::kaneo_source(shared, project, &claims, account, issue)
             .await?;
     Ok(Resolved {
+        request_forge: None,
         source: linked.source,
         base: None,
         label: None,

@@ -4,9 +4,9 @@
 use std::path::Path;
 use std::time::Duration;
 
+use ensemblr_core::ForkHead;
 use ensemblr_core::forge::{Forge, ForgeRepo};
 use ensemblr_core::review::CommitId;
-use ensemblr_core::ForkHead;
 use ensemblr_protocol::{Failure, GitCommand};
 
 use crate::git::cli;
@@ -19,10 +19,9 @@ use crate::{config::Config, gh};
 const HEAD_FETCH_LIMIT: Duration = Duration::from_secs(60);
 
 /// Refuses `pull`, whose head is in `fork`, unless its code may run here: the
-/// repository is the signed-in user's own, or the parent of `project` (checked
-/// out at `root`), or the user `accepted` exactly the head commit. A parent the
-/// forge can't name counts as no parent, and on a host with no forge no
-/// repository counts as the user's: there is no login to compare.
+/// repository is the fresh signed-in user's own on `pull.repo`'s host, or its
+/// parent, or the user `accepted` exactly the head commit. Reads through the
+/// checkout at `root`; an unreadable parent or identity grants no permission.
 ///
 /// # Errors
 ///
@@ -67,15 +66,9 @@ pub(super) async fn admit(
     })
 }
 
-/// Whether `fork` is the repository `project`, checked out at `root`, was
-/// forked from, as the forge says. A parent that can't be read is logged and
-/// counts as no.
-async fn is_parent(
-    shared: &Shared,
-    root: &Path,
-    repo: &ForgeRepo,
-    fork: &sources::Fork,
-) -> bool {
+/// Whether `fork` is the parent of verified `repo`, as its forge says through
+/// `shared` and checkout `root`. An unreadable parent is logged and counts as no.
+async fn is_parent(shared: &Shared, root: &Path, repo: &ForgeRepo, fork: &sources::Fork) -> bool {
     let Some(repository) = &fork.repository else {
         return false;
     };
@@ -88,8 +81,8 @@ async fn is_parent(
     }
 }
 
-/// The repository `project`'s own, checked out at `root`, was forked from, as
-/// `owner/name`; `None` when it is no fork or its own isn't known.
+/// The parent of verified `repo`, read through `shared` and checkout `root`,
+/// as `owner/name`; `None` when it is no fork.
 ///
 /// # Errors
 ///

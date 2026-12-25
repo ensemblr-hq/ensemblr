@@ -9,7 +9,7 @@ use ensemblr_protocol::Failure;
 
 use crate::settings::{self, LayerData};
 use crate::shared::Shared;
-use crate::workspaces::carried::carried;
+use crate::workspaces::carried::{carried, provenance};
 
 /// A Workspace, as the pull request's side needs it.
 #[derive(Debug, Clone)]
@@ -52,15 +52,12 @@ impl Facts {
             self.worktree.clone(),
             self.remote.clone(),
             self.base.clone(),
-            match &self.source {
-                Source::PullRequest { from: Some(_), .. } => self.source.clone(),
-                _ => Source::DefaultBranch,
-            },
+            provenance(&self.source),
             self.branch.clone(),
         );
         let tip = tip.map_or_else(|| format!("refs/heads/{branch}"), |tip| tip.to_string());
         tokio::task::spawn_blocking(move || {
-            carried(&worktree, (&remote, base.as_ref()), &source, &tip)
+            carried(&worktree, (&remote, base.as_ref()), source.as_ref(), &tip)
         })
         .await
         .inspect_err(|error| tracing::warn!(%error, "couldn't ask what the branch carries"))

@@ -245,12 +245,7 @@ async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
                 entry.workspace.id,
                 entry.workspace.branch.clone(),
                 entry.workspace.base.clone(),
-                match &entry.workspace.source {
-                    ensemblr_core::Source::PullRequest { from: Some(_), .. } => {
-                        entry.workspace.source.clone()
-                    }
-                    _ => ensemblr_core::Source::DefaultBranch,
-                },
+                workspaces::carried::provenance(&entry.workspace.source),
                 entry.place.path.clone(),
                 project.place.path.clone(),
             ))
@@ -272,7 +267,7 @@ async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
             carried(
                 &worktree,
                 (&remote, base.as_ref()),
-                &source,
+                source.as_ref(),
                 &format!("refs/heads/{branch}"),
             ),
         )
