@@ -3,19 +3,28 @@
 //! and reads in the one picked, and a child that ends sends it back to the
 //! root.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use ensemblr_client::{DirEntry, DirEntryKind, DirListing, WorkspacesEvent, WorktreeSummary};
 use ensemblr_core::bundle::GitOid;
 use ensemblr_core::{BranchName, RepoPath, WorktreeId, WorktreeName, WorktreeState};
-use gpui::{Entity, TestAppContext};
+use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 
 use super::{label, picker};
+use crate::command::review::ReviewCommand;
 use crate::model::review::PanelTab;
 use crate::model::workspaces::testing::{workspace, workspace_id};
 use crate::state::app::{AppState, Feed};
 use crate::state::fake_daemon::{FakeDaemon, wait_until};
+use crate::state::review::code_doc::CodeDoc;
+use crate::state::review::{Preview, ToChat};
 use crate::strings::child_worktrees as words;
-use crate::ui::review::tests::{connected_with, offline};
+use crate::ui::review::commands::{on_file, on_root_file, run};
+use crate::ui::review::file_search::FileSearch;
+use crate::ui::review::fixtures;
+use crate::ui::review::tests::{connected_with, offline, opened};
 
 /// The id of Child worktree `n` of Workspace 1.
 fn child_id(n: u128) -> WorktreeId {
@@ -224,4 +233,119 @@ fn a_child_files_view_is_read_only(cx: &mut TestAppContext) {
         review.pick_worktree(id, Some(child_id(1)), cx);
     });
     assert!(review.read_with(cx, |review, _| review.read_only()));
+}
+
+#[gpui::test]
+fn a_file_found_in_the_root_is_the_roots_whatever_the_picker_shows(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let (app, review) = offline(cx);
+    change_children(&app, vec![child(1, "parser", WorktreeState::Live)], cx);
+    review.update(cx, |review, cx| {
+        review.pick_worktree(workspace_id(1), Some(child_id(1)), cx);
+    });
+    let attached: Rc<RefCell<Vec<String>>> = Rc::default();
+    let chat = Rc::clone(&attached);
+    cx.update(|cx| {
+        cx.subscribe(&review, move |_, event: &ToChat, _| {
+            chat.borrow_mut().push(format!("{event:?}"));
+        })
+        .detach();
+    });
+    let seen = opened(&review, cx);
+    let (_, window) = cx.add_window_view(|_, _| gpui::Empty);
+    let search =
+        window.update(|window, cx| cx.new(|cx| FileSearch::new(review.clone(), window, cx)));
+    let found = ensemblr_client::FileMatch {
+        path: "src/merge.rs".into(),
+        dir: false,
+        positions: Vec::new(),
+    };
+    search.update(window, |search, cx| {
+        search.receive(vec![found], ensemblr_client::IndexState::Ready, cx);
+    });
+    for attach in [false, true] {
+        search.update_in(window, |search, window, cx| {
+            assert!(search.choose(attach, window, cx));
+        });
+        window.run_until_parked();
+    }
+    let path = RepoPath::parse("src/merge.rs").unwrap();
+    window.update(|window, cx| {
+        on_root_file(ReviewCommand::OpenDiff, &review, path.clone(), window, cx);
+        on_file(ReviewCommand::OpenDiff, &review, path, window, cx);
+    });
+    assert!(
+        matches!(
+            seen.borrow().as_slice(),
+            [
+                Preview::File { worktree: None, .. },
+                Preview::Diff { worktree: None, .. },
+                Preview::Diff { worktree: Some(row), .. },
+            ] if *row == child_id(1)
+        ),
+        "{:?}",
+        seen.borrow()
+    );
+    assert!(
+        matches!(attached.borrow().as_slice(), [one] if one.starts_with("Paths")),
+        "{:?}",
+        attached.borrow()
+    );
+}
+
+#[gpui::test]
+fn a_root_file_in_front_takes_nothing_from_the_childs_list(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let summary = with_children(vec![child(1, "parser", WorktreeState::Live)]);
+    let (fake, _runtime, review) =
+        connected_with(cx, summary, |_| json!({"err": {"code": "unsupported"}}));
+    wait_until(cx, |cx| {
+        review.read_with(cx, |review, _| review.shown().workspace.is_some())
+    });
+    let path = RepoPath::parse("src/merge.rs").unwrap();
+    let front = Preview::File {
+        workspace: workspace_id(1),
+        worktree: None,
+        file: ensemblr_client::FileRef::Workspace { path: path.clone() },
+    };
+    let doc = cx.new(|cx| CodeDoc::offline(review.clone(), front, fixtures::notes_content(), cx));
+    review.update(cx, |review, cx| {
+        review.pick_worktree(workspace_id(1), Some(child_id(1)), cx);
+        review.receive_changes(fixtures::changes(), cx);
+        review.set_active(&doc);
+    });
+    let seen = opened(&review, cx);
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let empty = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(empty, window, cx)
+    });
+    window.update(|window, cx| run(ReviewCommand::OpenDiff, &review, window, cx));
+    assert!(
+        matches!(
+            seen.borrow().as_slice(),
+            [Preview::Diff { worktree: None, .. }]
+        ),
+        "{:?}",
+        seen.borrow()
+    );
+
+    window.update(|window, cx| {
+        review.update(cx, |review, cx| {
+            review.pick_worktree(workspace_id(1), None, cx);
+        });
+        run(ReviewCommand::ToggleViewed, &review, window, cx);
+        let mut root = fixtures::changes();
+        root.viewed = vec![path.clone()];
+        review.update(cx, |review, cx| review.receive_changes(root, cx));
+        run(ReviewCommand::ToggleViewed, &review, window, cx);
+    });
+    let marks = || {
+        fake.requests("review")
+            .iter()
+            .filter(|request| request["review"] == "set_viewed")
+            .map(|request| request["viewed"].as_bool())
+            .collect::<Vec<_>>()
+    };
+    wait_until(window, |_| !marks().is_empty());
+    assert_eq!(marks(), [Some(false)]);
 }

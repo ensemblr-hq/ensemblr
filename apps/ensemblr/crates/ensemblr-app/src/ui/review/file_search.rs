@@ -149,7 +149,12 @@ impl FileSearch {
     /// Opens the selected file, or attaches it to the chat when `attach`,
     /// once the dialog has closed. Returns whether there was one to take; a
     /// folder can only be attached.
-    fn choose(&mut self, attach: bool, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
+    pub(super) fn choose(
+        &mut self,
+        attach: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
         let Some(found) = self.matches.get(self.selected) else {
             return false;
         };
@@ -163,7 +168,7 @@ impl FileSearch {
         };
         let review = self.review.clone();
         window.defer(cx, move |window, cx| {
-            commands::on_file(command, &review, path, window, cx);
+            commands::on_root_file(command, &review, path, window, cx);
         });
         true
     }
