@@ -128,7 +128,7 @@ impl Onboarding {
             AppState::cutover_client,
             |client| async move {
                 let settings = client.subscribe_config().await?;
-                Ok(completed_at_unset(settings.current()))
+                Ok(completed_at_unset(settings.start()))
             },
             cx,
             move |answer, cx| {

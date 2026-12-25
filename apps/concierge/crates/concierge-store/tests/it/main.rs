@@ -7,6 +7,12 @@ mod composer;
 mod connectors;
 mod converge;
 mod ensemblr_projects;
+#[expect(
+    clippy::unwrap_used,
+    reason = "fixed text that builds the test events; a bad one fails the test"
+)]
+#[path = "../../../concierge-event/tests/support/every_variant.rs"]
+mod every_variant;
 mod folder_modes;
 mod harness;
 mod hashes;

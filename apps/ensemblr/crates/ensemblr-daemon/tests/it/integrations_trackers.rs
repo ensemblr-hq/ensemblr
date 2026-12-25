@@ -871,4 +871,9 @@ async fn a_live_workspace_takes_its_gitlab_work_item_off_the_backlog() {
     assert_eq!(issues, [], "after a rename");
     drop(client);
     daemon.shutdown().await;
+
+    let (daemon, client) = self::daemon(&fixture).await;
+    assert_eq!(backlog(&client).await.0, [], "after a rename and a restart");
+    drop(client);
+    daemon.shutdown().await;
 }

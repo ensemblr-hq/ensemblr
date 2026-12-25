@@ -261,6 +261,22 @@ impl<P: Protocol> Connection<P> {
         })
     }
 
+    /// [`Self::subscribe`], with the daemon's answer projected by `opened`:
+    /// the subscription's route and the state it opened with, or `None`, with
+    /// the subscription ended, when `opened` doesn't know the answer.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::request`].
+    pub async fn subscribe_as<T>(
+        &self,
+        request: P::Request,
+        opened: impl FnOnce(P::Response) -> Option<T>,
+    ) -> Result<Option<(crate::Live<P>, T)>, CallError<P::Failure>> {
+        let (live, response) = self.subscribe(request).await?;
+        Ok(opened(response).map(|state| (live, state)))
+    }
+
     /// Sends a request that opens a subscription, and waits for its
     /// response. The subscription's updates go to the receiver from the
     /// moment the request leaves, so none can slip past. Dropping the

@@ -32,7 +32,6 @@ use crate::registry::Registry;
 use crate::remembered::{self, Choice};
 use crate::task::{Pending, Sent, TaskHandle, attachments, record};
 use order::Line;
-use projects::answer_project;
 
 mod answer;
 mod order;
@@ -160,15 +159,36 @@ async fn handshake(
     updates: &Arc<Updates>,
 ) -> Result<(String, Option<DesktopConnection>), ensemblr_socket::server::GreetError> {
     use ensemblr_socket::server::{Refused, greet};
-    greet(reader, writer, HANDSHAKE_TIMEOUT, PROTOCOL_VERSION, |hello: &Hello| hello.protocol,
+    greet(
+        reader,
+        writer,
+        HANDSHAKE_TIMEOUT,
+        PROTOCOL_VERSION,
+        |hello: &Hello| hello.protocol,
         |hello| {
             let desktop = updates.register_client(App::Concierge, &hello.client, true);
-            (HelloReply::Welcome { protocol: PROTOCOL_VERSION, daemon: env!("CARGO_PKG_VERSION").to_owned() }, (hello.client, desktop))
+            let welcome = HelloReply::Welcome {
+                protocol: PROTOCOL_VERSION,
+                daemon: env!("CARGO_PKG_VERSION").to_owned(),
+            };
+            (welcome, (hello.client, desktop))
         },
-        |refused| HelloReply::Rejected { protocol: PROTOCOL_VERSION, reason: match refused {
-            Refused::Malformed => "That isn't a Concierge client's hello.".to_owned(),
-            Refused::Version(hello) => format!("Update Concierge, then restart it. These versions don't match: {PROTOCOL_VERSION} here, and {} speaks version {}.", hello.client, hello.protocol),
-        } }).await
+        |refused| {
+            let reason = match refused {
+                Refused::Malformed => "That isn't a Concierge client's hello.".to_owned(),
+                Refused::Version(hello) => format!(
+                    "Update Concierge, then restart it. These versions don't match: \
+                     {PROTOCOL_VERSION} here, and {} speaks version {}.",
+                    hello.client, hello.protocol
+                ),
+            };
+            HelloReply::Rejected {
+                protocol: PROTOCOL_VERSION,
+                reason,
+            }
+        },
+    )
+    .await
 }
 
 /// What a subscription watches.
@@ -201,8 +221,9 @@ impl Client {
     /// Handles `request` for `id` in arrival order and returns the remaining work.
     /// Computer use gates requests an automated pointer could make (ADR 0022).
     /// Overlay acknowledgments and changes to Project Folders take effect
-    /// before later requests. Update installs, automation changes and Project
-    /// deletion run independently so a disconnect cannot leave them half done.
+    /// before later requests. Update installs, automation changes, Project
+    /// deletion and changes to Project Folders run on a task of their own, so
+    /// a disconnect cannot leave them half done.
     async fn start(&mut self, id: RequestId, request: Request) -> Result<Answer, Failure> {
         self.registry
             .shared
@@ -269,7 +290,7 @@ impl Client {
             change @ (Request::AttachProjectFolder { .. }
             | Request::DetachProjectFolder { .. }
             | Request::SetFolderMode { .. }) => {
-                let answered = answer_project(&self.registry, change).await;
+                let answered = finished_alone(Arc::clone(&self.registry), change).await;
                 Ok(Box::pin(ready(answered)))
             }
             whole @ (Request::RunAutomationNow { .. }
@@ -280,16 +301,7 @@ impl Client {
             | Request::DeleteAutomation { .. }
             | Request::RotateWebhookSecret { .. }
             | Request::DeleteProject { .. }) => {
-                let running = tokio::spawn(answer(Arc::clone(&self.registry), whole));
-                Ok(Box::pin(async move {
-                    running.await.unwrap_or_else(|error| {
-                        tracing::error!(%error, "a request the daemon finishes alone failed");
-                        Err(Failure::new(
-                            FailureKind::Internal,
-                            "The daemon couldn't finish this request.",
-                        ))
-                    })
-                }))
+                Ok(Box::pin(finished_alone(Arc::clone(&self.registry), whole)))
             }
             query => Ok(Box::pin(answer(Arc::clone(&self.registry), query))),
         }
@@ -424,6 +436,25 @@ impl Client {
                 watched,
             );
         }
+    }
+}
+
+/// Runs `request` against `registry` on a task started at once, which
+/// dropping the returned answer leaves running. The answer is the request's
+/// own, or an internal failure when its task panics.
+fn finished_alone(
+    registry: Arc<Registry>,
+    request: Request,
+) -> impl Future<Output = Result<Response, Failure>> + Send {
+    let running = tokio::spawn(answer(registry, request));
+    async move {
+        running.await.unwrap_or_else(|error| {
+            tracing::error!(%error, "a request the daemon finishes alone failed");
+            Err(Failure::new(
+                FailureKind::Internal,
+                "The daemon couldn't finish this request.",
+            ))
+        })
     }
 }
 

@@ -703,7 +703,7 @@ esac
         .unwrap();
     let mut subscription = client.subscribe_setup().await.unwrap();
     timeout(PATIENCE, async {
-        let mut report = subscription.current().clone();
+        let mut report = subscription.start().clone();
         while !report
             .checks
             .iter()

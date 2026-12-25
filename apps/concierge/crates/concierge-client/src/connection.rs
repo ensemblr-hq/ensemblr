@@ -179,9 +179,10 @@ impl Connection {
         request: Request,
         opened: impl FnOnce(Response) -> Option<T>,
     ) -> Result<(Live, T), ClientError> {
-        let (live, response) = self.socket.subscribe(request).await?;
-        let state = opened(response).ok_or(ClientError::Unexpected)?;
-        Ok((live, state))
+        self.socket
+            .subscribe_as(request, opened)
+            .await?
+            .ok_or(ClientError::Unexpected)
     }
 }
 

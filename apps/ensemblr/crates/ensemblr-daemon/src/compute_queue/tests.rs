@@ -20,7 +20,7 @@ use super::launch::Preparation;
 use super::{
     Deferred, Job, Launch, Prepared, cancel, defer, detail, enqueue, hold_slot, pump, report,
     runner, session_ended, start_now, stopping, subscribe, unfinished, unfinished_of, wait,
-    wait_finished, workspace_closed,
+    workspace_closed,
 };
 use crate::config::Config;
 use crate::control::ops::workspace::tests::fixture::Fixture;
@@ -137,6 +137,15 @@ fn state(shared: &Shared, job: JobId) -> JobState {
         .state
 }
 
+/// How `job` ends, within [`PATIENCE`].
+async fn ended(shared: &Shared, job: JobId) -> JobState {
+    timeout(PATIENCE, wait(shared, job))
+        .await
+        .unwrap()
+        .unwrap()
+        .state
+}
+
 #[tokio::test]
 async fn the_queues_debug_form_omits_environment_values() {
     let top = tempfile::tempdir().unwrap();
@@ -244,7 +253,10 @@ async fn one_slot_runs_one_job_and_the_next_starts_when_it_ends() {
 
     assert!(matches!(state(&shared, first), JobState::Running { .. }));
     assert!(matches!(state(&shared, second), JobState::Queued { .. }));
-    let ended = timeout(PATIENCE, wait(&shared, second)).await.unwrap();
+    let ended = timeout(PATIENCE, wait(&shared, second))
+        .await
+        .unwrap()
+        .map(|finished| finished.state);
     assert_eq!(ended, Ok(JobState::Exited { code: Some(0) }));
     assert_eq!(state(&shared, first), JobState::Exited { code: Some(0) });
     let log = std::fs::read_to_string(top.path().join(runner::log_path(second))).unwrap();
@@ -369,7 +381,10 @@ async fn start_now_and_a_users_own_script_take_a_slot_at_once() {
         .unwrap();
     assert!(matches!(state(&shared, next), JobState::Queued { .. }));
     drop(held);
-    let ended = timeout(PATIENCE, wait(&shared, next)).await.unwrap();
+    let ended = timeout(PATIENCE, wait(&shared, next))
+        .await
+        .unwrap()
+        .map(|finished| finished.state);
     assert_eq!(
         ended,
         Ok(JobState::Exited { code: Some(0) }),
@@ -392,7 +407,10 @@ async fn a_sessions_end_cancels_its_jobs_and_stops_the_one_running() {
 
     assert_eq!(state(&shared, waiting), JobState::Cancelled);
     assert_eq!(
-        timeout(PATIENCE, wait(&shared, running)).await.unwrap(),
+        timeout(PATIENCE, wait(&shared, running))
+            .await
+            .unwrap()
+            .map(|finished| finished.state),
         Ok(JobState::Cancelled)
     );
     timeout(PATIENCE, async {
@@ -404,7 +422,10 @@ async fn a_sessions_end_cancels_its_jobs_and_stops_the_one_running() {
     .expect("the slot went on");
     cancel(&shared, other).unwrap();
     assert_eq!(
-        timeout(PATIENCE, wait(&shared, other)).await.unwrap(),
+        timeout(PATIENCE, wait(&shared, other))
+            .await
+            .unwrap()
+            .map(|finished| finished.state),
         Ok(JobState::Cancelled)
     );
     assert!(cancel(&shared, JobId::from_uuid(uuid::Uuid::from_u128(1))).is_err());
@@ -434,9 +455,15 @@ async fn a_cancelled_job_keeps_its_slot_until_its_process_is_gone() {
     );
     assert!(matches!(state(&shared, next), JobState::Queued { .. }));
 
-    let ended = timeout(PATIENCE, wait(&shared, stubborn)).await.unwrap();
+    let ended = timeout(PATIENCE, wait(&shared, stubborn))
+        .await
+        .unwrap()
+        .map(|finished| finished.state);
     assert_eq!(ended, Ok(JobState::Cancelled));
-    let next_ended = timeout(PATIENCE, wait(&shared, next)).await.unwrap();
+    let next_ended = timeout(PATIENCE, wait(&shared, next))
+        .await
+        .unwrap()
+        .map(|finished| finished.state);
     assert_eq!(next_ended, Ok(JobState::Exited { code: Some(0) }));
     shared.close();
 }
@@ -471,7 +498,10 @@ async fn a_cancelled_jobs_group_is_killed_when_a_member_outlives_its_leader() {
     );
     assert!(matches!(state(&shared, next), JobState::Queued { .. }));
 
-    let ended = timeout(PATIENCE, wait(&shared, stubborn)).await.unwrap();
+    let ended = timeout(PATIENCE, wait(&shared, stubborn))
+        .await
+        .unwrap()
+        .map(|finished| finished.state);
     assert_eq!(ended, Ok(JobState::Cancelled));
     assert!(
         asked.elapsed() < super::CANCEL_GRACE + Duration::from_secs(2),
@@ -485,7 +515,10 @@ async fn a_cancelled_jobs_group_is_killed_when_a_member_outlives_its_leader() {
     })
     .await;
     assert!(gone.is_ok(), "the member that ignores SIGTERM still runs");
-    let next_ended = timeout(PATIENCE, wait(&shared, next)).await.unwrap();
+    let next_ended = timeout(PATIENCE, wait(&shared, next))
+        .await
+        .unwrap()
+        .map(|finished| finished.state);
     assert_eq!(next_ended, Ok(JobState::Exited { code: Some(0) }));
     shared.close();
 }
@@ -648,7 +681,7 @@ async fn job_detail_ignores_launch_failures() {
     );
     pump(shared);
     assert_eq!(
-        wait(shared, first).await.unwrap(),
+        wait(shared, first).await.unwrap().state,
         JobState::Exited { code: Some(0) }
     );
 
@@ -660,7 +693,7 @@ async fn job_detail_ignores_launch_failures() {
     assert_eq!(before.runs, 1);
     pump(shared);
     assert_eq!(
-        wait(shared, failed_id).await.unwrap(),
+        wait(shared, failed_id).await.unwrap().state,
         JobState::Exited { code: None }
     );
 
@@ -692,10 +725,7 @@ async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_rest
         let prior = enqueue_run(shared, &line);
         pump(shared);
         assert_eq!(
-            timeout(PATIENCE, wait(shared, prior))
-                .await
-                .unwrap()
-                .unwrap(),
+            ended(shared, prior).await,
             JobState::Exited { code: Some(0) }
         );
         let run = report(shared, prior).unwrap();
@@ -705,10 +735,7 @@ async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_rest
     let failed = enqueue_run(shared, command);
     pump(shared);
     assert_eq!(
-        timeout(PATIENCE, wait(shared, failed))
-            .await
-            .unwrap()
-            .unwrap(),
+        ended(shared, failed).await,
         JobState::Exited { code: Some(1) }
     );
     assert_eq!(detail(shared, failed).await.unwrap().history.runs, 2);
@@ -716,10 +743,7 @@ async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_rest
         let prior = enqueue_run(shared, command);
         pump(shared);
         assert_eq!(
-            timeout(PATIENCE, wait(shared, prior))
-                .await
-                .unwrap()
-                .unwrap(),
+            ended(shared, prior).await,
             JobState::Exited { code: Some(1) }
         );
     }
@@ -737,10 +761,7 @@ async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_rest
     );
     pump(shared);
     assert_eq!(
-        timeout(PATIENCE, wait(shared, next))
-            .await
-            .unwrap()
-            .unwrap(),
+        ended(shared, next).await,
         JobState::Exited { code: Some(1) }
     );
     shared.close();
@@ -877,7 +898,10 @@ async fn job_detail_records_running_cancellations_and_ignores_queued_cancellatio
 
     let queued = enqueue_run();
     cancel(shared, queued).unwrap();
-    assert_eq!(wait(shared, queued).await.unwrap(), JobState::Cancelled);
+    assert_eq!(
+        wait(shared, queued).await.unwrap().state,
+        JobState::Cancelled
+    );
 
     let running = enqueue_run();
     assert_eq!(
@@ -888,13 +912,7 @@ async fn job_detail_records_running_cancellations_and_ignores_queued_cancellatio
     assert!(matches!(state(shared, running), JobState::Running { .. }));
     tokio::time::sleep(Duration::from_millis(50)).await;
     cancel(shared, running).unwrap();
-    assert_eq!(
-        timeout(PATIENCE, wait(shared, running))
-            .await
-            .unwrap()
-            .unwrap(),
-        JobState::Cancelled
-    );
+    assert_eq!(ended(shared, running).await, JobState::Cancelled);
 
     assert_eq!(
         detail(shared, queued).await.unwrap().history,
@@ -998,7 +1016,10 @@ async fn stop_finishes_release_before_the_signal() {
 
     cancel(&shared, job.id).unwrap();
 
-    let ended = timeout(PATIENCE, wait(&shared, job.id)).await.unwrap();
+    let ended = timeout(PATIENCE, wait(&shared, job.id))
+        .await
+        .unwrap()
+        .map(|finished| finished.state);
     assert_eq!(ended, Ok(JobState::Cancelled));
     assert_eq!(
         std::fs::read_to_string(top.path().join("seen")).unwrap(),
@@ -1020,7 +1041,7 @@ async fn a_timed_out_job_is_released_before_the_signal() {
     tokio::time::advance(limit).await;
     tokio::time::resume();
 
-    let ended = timeout(PATIENCE, wait_finished(&shared, job.id))
+    let ended = timeout(PATIENCE, wait(&shared, job.id))
         .await
         .unwrap()
         .unwrap();
@@ -1054,7 +1075,7 @@ async fn a_stopped_job_cannot_mint_later() {
     cancel(&shared, job.id).unwrap();
 
     assert!(released.load(Ordering::SeqCst), "the cancel released");
-    let ended = timeout(PATIENCE, wait_finished(&shared, job.id))
+    let ended = timeout(PATIENCE, wait(&shared, job.id))
         .await
         .unwrap()
         .unwrap();
