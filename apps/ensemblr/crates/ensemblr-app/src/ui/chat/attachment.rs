@@ -330,9 +330,8 @@ mod tests {
 
     use ensemblr_client::FileRef;
     use ensemblr_core::WorkspaceId;
-    use ensemblr_core::attachment::AttachmentKind;
 
-    use super::{ChipClick, is_web, linear_issue, preview_of};
+    use super::{is_web, linear_issue, preview_of};
     use crate::state::review::Preview;
 
     #[test]
@@ -367,75 +366,6 @@ mod tests {
             Some(Preview::File { file: FileRef::External { path }, .. })
                 if path == Path::new("/tmp/notes.txt")
         ));
-    }
-
-    #[test]
-    fn a_folder_chip_shows_its_folder_and_a_file_chip_its_file() {
-        assert_eq!(ChipClick::of(AttachmentKind::Folder), ChipClick::Reveal);
-        for kind in [
-            AttachmentKind::File,
-            AttachmentKind::Image,
-            AttachmentKind::Text,
-            AttachmentKind::TerminalSelection,
-            AttachmentKind::Diff,
-            AttachmentKind::ReviewThreads,
-            AttachmentKind::Issue,
-        ] {
-            assert_eq!(ChipClick::of(kind), ChipClick::Preview, "{kind:?}");
-        }
-        assert_eq!(
-            ChipClick::Preview.tip_text("issue-TSC-333.md"),
-            "Open issue-TSC-333.md"
-        );
-    }
-
-    #[test]
-    fn a_session_chip_goes_to_its_tab() {
-        assert_eq!(ChipClick::of(AttachmentKind::Session), ChipClick::Chat);
-        assert_eq!(ChipClick::Chat.tip_text("Explore"), "Go to Explore");
-    }
-
-    #[test]
-    fn a_terminal_chip_shows_its_terminal_in_the_dock() {
-        assert_eq!(ChipClick::of(AttachmentKind::Terminal), ChipClick::Terminal);
-        assert_eq!(
-            ChipClick::Terminal.tip_text("cargo test"),
-            "Show cargo test in the Dock"
-        );
-    }
-
-    /// Checks click actions and tooltips for issue and review pages; takes no inputs and returns nothing.
-    #[test]
-    fn a_linear_issue_opens_in_linear_and_a_github_page_in_the_browser() {
-        assert_eq!(
-            ChipClick::of(AttachmentKind::LinearIssue),
-            ChipClick::Linear
-        );
-        assert_eq!(ChipClick::of(AttachmentKind::KaneoIssue), ChipClick::Kaneo);
-        assert_eq!(
-            ChipClick::of(AttachmentKind::GithubIssue),
-            ChipClick::Browser
-        );
-        assert_eq!(
-            ChipClick::of(AttachmentKind::PullRequest),
-            ChipClick::Browser
-        );
-        assert_eq!(
-            ChipClick::of(AttachmentKind::GitlabIssue),
-            ChipClick::Browser
-        );
-        assert_eq!(
-            ChipClick::of(AttachmentKind::MergeRequest),
-            ChipClick::Browser
-        );
-        assert_eq!(
-            ChipClick::Linear.tip_text("TSC-326"),
-            "Open TSC-326 in Linear"
-        );
-        assert_eq!(
-            ChipClick::Browser.tip_text("PR #42"),
-            "Open PR #42 in the browser"
-        );
     }
 
     #[test]

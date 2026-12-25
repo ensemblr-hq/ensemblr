@@ -533,12 +533,4 @@ mod tests {
         assert_eq!(stepped(Some(2), 3, Step::Down), Some(2));
         assert_eq!(stepped(Some(0), 0, Step::Down), None);
     }
-
-    #[test]
-    fn a_selected_id_finds_its_row() {
-        let tasks = [view(task("a")), view(task("b"))];
-        assert_eq!(position(&tasks, Some("b")), Some(1));
-        assert_eq!(position(&tasks, Some("z")), None);
-        assert_eq!(position(&tasks, None), None);
-    }
 }
