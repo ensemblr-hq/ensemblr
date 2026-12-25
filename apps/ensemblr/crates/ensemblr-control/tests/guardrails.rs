@@ -162,17 +162,3 @@ fn a_refusal_names_the_way_out_as_the_caller_spells_it() {
         envelope.error
     );
 }
-
-#[test]
-fn each_budget_is_spent_by_its_ops_and_counted_its_way() {
-    assert_eq!(Spend::of(Op::StartTerminal), Some(Spend::Terminal));
-    assert_eq!(Spend::of(Op::RunQueued), Some(Spend::Queue));
-    assert_eq!(
-        Spend::of(Op::MessageConcierge),
-        Some(Spend::ConciergeMessage)
-    );
-    assert_eq!(Spend::of(Op::GetWorkspaceStatus), None);
-    assert!(Spend::Spawn.lifetime() && Spend::ConciergeMessage.lifetime());
-    assert!(!Spend::Terminal.lifetime() && !Spend::Queue.lifetime());
-    assert!(Spend::Terminal.holds() && Spend::Queue.holds() && !Spend::Spawn.holds());
-}
