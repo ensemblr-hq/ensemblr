@@ -13,7 +13,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use crate::support::{PATIENCE, wait_for_file};
+use crate::support::PATIENCE;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -279,6 +279,8 @@ async fn codexs_install_runs_non_interactive_and_the_daemon_restarts_to_use_it()
 /// `release-<name>` before it ends, when `holds` names it.
 #[cfg(target_os = "macos")]
 fn installers(rig: &Rig, holds: &[&str]) {
+    use crate::support::wait_for_file;
+
     let root = rig.directory.path().display();
     let script = |name: &str, stub: &str| {
         let wait = if holds.contains(&name) {

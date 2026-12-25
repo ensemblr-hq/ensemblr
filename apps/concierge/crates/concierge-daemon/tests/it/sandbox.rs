@@ -8,9 +8,10 @@
 #![cfg(target_os = "linux")]
 
 use std::fs;
-use std::time::Duration;
 
-use crate::support::{Fake, HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until};
+use crate::support::{
+    Fake, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until,
+};
 use concierge_client::{
     ClientError, Entry, EntryKind, FailureKind, NoticeRemedy, TurnOutcome, Update,
 };
