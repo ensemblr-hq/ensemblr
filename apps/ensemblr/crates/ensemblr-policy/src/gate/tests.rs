@@ -1,12 +1,17 @@
 //! The gate's own cases; `tests/gate_table.rs` holds the table.
 
 use std::path::Path;
+use std::sync::LazyLock;
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::permission::{PermissionMode, RefuseReason};
+use ensemblr_core::queue::QueueSettings;
 use serde_json::json;
 
 use super::{Call, Gate, Moment, Role, Spelling, gate, gate_with_display_name, merge_named};
+
+/// The compute queue as a Machine has it unless its user says otherwise.
+static QUEUE: LazyLock<QueueSettings> = LazyLock::new(QueueSettings::default);
 
 /// A moment to judge calls in.
 fn moment(plan: bool, mode: PermissionMode) -> Moment<'static> {
@@ -19,7 +24,7 @@ fn moment(plan: bool, mode: PermissionMode) -> Moment<'static> {
         harness: HarnessId::ClaudeCode,
         spelling: Spelling::Mcp,
         trusted: &[],
-        queue: None,
+        queue: &QUEUE,
         linked: &[],
         worktree: Path::new("/work"),
         root: None,

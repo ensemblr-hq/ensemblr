@@ -216,6 +216,7 @@ async fn environment(
         server::registry(shared).mint_automation(pending.project, pending.automation, pending.run)
     }
     .ok_or_else(|| failed("a control token couldn't be minted"))?;
+    #[cfg(test)]
     shared.automations.mint_point(&token.hex());
     let live = vec![(launch::TOKEN.to_owned(), token.hex().into_bytes())];
     env.push(set(launch::URL, endpoint.url));

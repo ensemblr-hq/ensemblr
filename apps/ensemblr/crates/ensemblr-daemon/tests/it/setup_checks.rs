@@ -97,7 +97,7 @@ async fn until(subscription: &mut SetupSubscription, settled: &[CheckId]) -> Set
                 || !matches!(check.state, CheckState::Pending | CheckState::Running)
         })
     };
-    let mut report = subscription.current().clone();
+    let mut report = subscription.start().clone();
     tokio::time::timeout(PATIENCE, async {
         while !done(&report) {
             match subscription.next().await.unwrap() {
@@ -408,7 +408,7 @@ async fn a_root_change_checks_the_new_root_and_counts_its_child_worktrees_as_ens
         root.facts.contains(&Fact::Path(chosen.clone()))
             && !matches!(root.state, CheckState::Pending | CheckState::Running)
     };
-    let mut report = subscription.current().clone();
+    let mut report = subscription.start().clone();
     tokio::time::timeout(PATIENCE, async {
         while !judged(&report) {
             if let Followed::Changed(now) | Followed::Resubscribed(now) =

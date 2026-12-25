@@ -16,9 +16,6 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-#[path = "../../../concierge-event/tests/support/every_variant.rs"]
-mod every_variant;
-
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
@@ -33,7 +30,7 @@ use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
 use crate::common::{TestClock, deliver, name, project_id, store_at, task, task_id};
-use every_variant::every_variant;
+use crate::every_variant::every_variant;
 
 /// The Task `record_main_database` removed for good, whose events are
 /// tombstones in the file.

@@ -76,11 +76,10 @@ impl Actor {
     pub(super) fn judge(&self, request: &PermissionRequest, mode: Option<PermissionMode>) -> Gate {
         let shared = &self.out.shared;
         let facts = shared.agent.modes.facts(self.out.id);
-        let served = shared.agent.queue.ops_served();
         let place = (self.gate.worktree.as_path(), self.gate.root.as_deref());
         let planning = facts.as_ref().is_some_and(|facts| facts.modes.plan);
         let stopped = self.stop_hold.refuses(None);
-        match verdict(facts.as_deref(), served, place, request, mode, stopped) {
+        match verdict(facts.as_deref(), place, request, mode, stopped) {
             Gate::Pass if planning => {
                 scratch_on_disk(place, request).map_or(Gate::Pass, Gate::Refuse)
             }
@@ -214,13 +213,12 @@ impl Actor {
 }
 
 /// The gate's verdict on `request` from a Session with `facts` working in
-/// `worktree` (with the `root` worktree when that is a Child worktree), with
-/// the compute queue `served` or not. A Session the snapshot doesn't hold is
-/// refused: the gate couldn't judge it. An explicit `mode` overrides the
-/// snapshot's permission mode. `stopped` says the user's Stop holds.
+/// `worktree` (with the `root` worktree when that is a Child worktree). A
+/// Session the snapshot doesn't hold is refused: the gate couldn't judge it.
+/// An explicit `mode` overrides the snapshot's permission mode. `stopped` says
+/// the user's Stop holds.
 fn verdict(
     facts: Option<&Facts>,
-    served: bool,
     (worktree, root): (&Path, Option<&Path>),
     request: &PermissionRequest,
     mode: Option<PermissionMode>,
@@ -238,7 +236,7 @@ fn verdict(
         harness: facts.harness,
         spelling: Spelling::of(facts.harness),
         trusted: &facts.trusted,
-        queue: served.then_some(&facts.queue),
+        queue: &facts.queue,
         linked: &facts.linked,
         worktree,
         root,
@@ -329,7 +327,7 @@ mod tests {
     fn an_unreachable_classifier_blocks_the_call() {
         let worktree = Path::new("/work");
 
-        let unknown = verdict(None, false, (worktree, None), &write(), None, false);
+        let unknown = verdict(None, (worktree, None), &write(), None, false);
 
         let Gate::Refuse(refusal) = unknown else {
             panic!("a Session the gate can't read passed: {unknown:?}");
@@ -351,7 +349,6 @@ mod tests {
         };
         let Gate::Refuse(refusal) = verdict(
             Some(&codex),
-            false,
             (Path::new("/work"), None),
             &request,
             None,
@@ -370,21 +367,13 @@ mod tests {
         let trusting = facts(false);
 
         assert_eq!(
-            verdict(
-                Some(&trusting),
-                false,
-                (worktree, None),
-                &write(),
-                None,
-                false
-            ),
+            verdict(Some(&trusting), (worktree, None), &write(), None, false),
             Gate::Pass
         );
         let read_only = Some(PermissionMode::ReadOnly);
         assert!(matches!(
             verdict(
                 Some(&trusting),
-                false,
                 (worktree, None),
                 &write(),
                 read_only,
@@ -393,14 +382,7 @@ mod tests {
             Gate::Refuse(_)
         ));
         assert!(matches!(
-            verdict(
-                Some(&facts(true)),
-                false,
-                (worktree, None),
-                &write(),
-                None,
-                false
-            ),
+            verdict(Some(&facts(true)), (worktree, None), &write(), None, false),
             Gate::Refuse(_)
         ));
     }
@@ -440,8 +422,7 @@ mod tests {
         let root = "/ensemblr/workspaces/repo/ws";
         let place = (Path::new(child), Some(Path::new(root)));
         let trusting = facts(false);
-        let judged =
-            |file: &str| verdict(Some(&trusting), false, place, &write_to(file), None, false);
+        let judged = |file: &str| verdict(Some(&trusting), place, &write_to(file), None, false);
 
         assert_eq!(judged("src/lib.rs"), Gate::Pass);
         assert_eq!(writes(child, Some(root), "src/lib.rs"), Decision::Allow);
@@ -478,7 +459,7 @@ mod tests {
         let planning = facts(true);
         let judged = |file: &str| {
             let request = write_to(file);
-            match verdict(Some(&planning), false, place, &request, None, false) {
+            match verdict(Some(&planning), place, &request, None, false) {
                 Gate::Pass => scratch_on_disk(place, &request).map_or(Gate::Pass, Gate::Refuse),
                 gate => gate,
             }

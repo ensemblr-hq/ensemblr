@@ -28,9 +28,8 @@
 //!    write a scratch file under `.context/` ([`in_scratch`]).
 //! 6. AFK: a question is refused with what to do instead, the shell's
 //!    history deny list, a user MCP tool named for merging.
-//! 7. Heavy, only while the queue is served (`Moment::queue` is `Some` and
-//!    enabled): a heavy command outside the queue is refused, naming
-//!    `run_queued`.
+//! 7. Heavy, only while the queue is on (`Moment::queue` is enabled): a heavy
+//!    command outside the queue is refused, naming `run_queued`.
 //! 8. A Connector set to Ask first (ADR 0145) asks the user, or is
 //!    refused while AFK is on. Off was refused at step 1½, before
 //!    anything else could pass the call.
@@ -133,9 +132,9 @@ pub struct Moment<'a> {
     /// count on Claude Code alone, whose own plan mode trusts the same
     /// annotation.
     pub annotated: &'a [String],
-    /// The compute queue's settings, while the control layer serves
-    /// `run_queued` (`None` until phase 12, Q17).
-    pub queue: Option<&'a QueueSettings>,
+    /// The compute queue's settings. With `enabled` off no command is held
+    /// for the queue.
+    pub queue: &'a QueueSettings,
     /// The Session's linked directories, as the user picked them.
     pub linked: &'a [PathBuf],
     /// The Workspace's worktree, canonical: the cwd relative paths are in.
@@ -393,16 +392,13 @@ fn shell_refusal(
 /// The refusal for a heavy shell command that must go through the compute
 /// queue, if `kind` is one.
 fn queue_refusal(moment: &Moment<'_>, kind: ToolKind<'_>) -> Option<Refusal> {
-    let (
-        Some(queue),
-        ToolKind::Shell {
-            command: Some(command),
-        },
-    ) = (moment.queue, kind)
+    let ToolKind::Shell {
+        command: Some(command),
+    } = kind
     else {
         return None;
     };
-    shell::heavy(command, queue).map(|found| queued(moment, &found, command))
+    shell::heavy(command, moment.queue).map(|found| queued(moment, &found, command))
 }
 
 /// The verdict on `call`, one of Ensemblr's own control tools, in

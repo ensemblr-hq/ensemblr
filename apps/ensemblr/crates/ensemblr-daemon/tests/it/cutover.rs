@@ -1673,7 +1673,7 @@ async fn confirmed_cutover_root_survives_restart() {
         .await
         .unwrap();
     assert_eq!(
-        client.subscribe_config().await.unwrap().current().root.path,
+        client.subscribe_config().await.unwrap().start().root.path,
         root
     );
     daemon.shutdown().await;
@@ -1681,7 +1681,7 @@ async fn confirmed_cutover_root_survives_restart() {
     let daemon = Daemon::start(config).await.unwrap();
     let client = Client::connect(daemon.socket(), "cutover").await.unwrap();
     assert_eq!(
-        client.subscribe_config().await.unwrap().current().root.path,
+        client.subscribe_config().await.unwrap().start().root.path,
         root
     );
     assert_eq!(client.status().await.unwrap().places.root, root);
@@ -1851,7 +1851,7 @@ async fn cutover_config_write_failure_keeps_all_records_pending() {
     assert!(!config.places.data_dir.join("cutover-applied").exists());
     assert_eq!(client.list_projects().await.unwrap().as_slice(), &[]);
     assert_eq!(
-        client.subscribe_config().await.unwrap().current().root.path,
+        client.subscribe_config().await.unwrap().start().root.path,
         root
     );
     daemon.shutdown().await;
@@ -1905,7 +1905,7 @@ async fn cutover_receipt_failure_retries_without_duplicate_records() {
     assert_eq!(client.list_projects().await.unwrap().len(), 3);
     assert_eq!(client.list_workspaces(None, false).await.unwrap().len(), 5);
     assert_eq!(
-        client.subscribe_config().await.unwrap().current().root.path,
+        client.subscribe_config().await.unwrap().start().root.path,
         root
     );
     daemon.shutdown().await;
@@ -2098,7 +2098,7 @@ async fn assert_root_setup_passes(client: &Client, root: &Path) {
                 && check.facts.contains(&Fact::Path(root.to_owned()))
         })
     };
-    let mut report = setup.current().clone();
+    let mut report = setup.start().clone();
     timeout(PATIENCE, async {
         while !passed(&report) {
             if let Followed::Changed(now) | Followed::Resubscribed(now) =

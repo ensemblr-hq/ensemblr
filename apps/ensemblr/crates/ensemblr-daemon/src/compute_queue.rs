@@ -8,8 +8,7 @@
 //! log goes to `<worktree>/.context/compute-queue/<job>.log`. Its settings are
 //! `config.json`'s `app.computeQueue`, read live.
 //!
-//! The gate refuses a heavy command outside the queue now that the control
-//! layer serves `run_queued` ([`Queue::ops_served`], Q17). Phase 12's
+//! The gate refuses a heavy command outside the queue. Phase 12's
 //! `run_queued`, `wait_for_job` and `cancel_job` call this module's
 //! [`submit`], [`wait`], [`report`] and [`cancel`], and the guardrails count
 //! a tree's unfinished jobs with [`unfinished`]; phase 9's `Admission` seam
@@ -246,23 +245,6 @@ struct Follower {
     dirty: bool,
 }
 
-impl Queue {
-    /// Whether the control layer serves `run_queued`, so the gate refuses
-    /// a heavy command outside the queue: it does (phase 12).
-    #[expect(
-        clippy::unused_self,
-        reason = "the gate asks the queue it reads the settings of"
-    )]
-    /// Whether the gate may read this queue's settings: always.
-    ///
-    /// # Returns
-    ///
-    /// `true`.
-    pub(crate) const fn ops_served(&self) -> bool {
-        true
-    }
-}
-
 /// A heavy command to queue (phase 12's `run_queued`).
 #[derive(Debug, Clone)]
 pub(crate) struct Submit {
@@ -373,18 +355,7 @@ fn enqueue(shared: &Arc<Shared>, job: Job) -> Result<JobView, Failure> {
         .ok_or(Failure::Internal)
 }
 
-/// Waits until `job` ends → how (phase 12's `wait_for_job`).
-///
-/// # Errors
-///
-/// `agent` `unknown_job`.
-pub(crate) async fn wait(shared: &Shared, job: JobId) -> Result<JobState, Failure> {
-    wait_finished(shared, job)
-        .await
-        .map(|finished| finished.state)
-}
-
-/// Waits until `job` ends → how it ended, in full.
+/// Waits until `job` ends → how it ended, in full (phase 12's `wait_for_job`).
 ///
 /// # Arguments
 ///
@@ -394,7 +365,7 @@ pub(crate) async fn wait(shared: &Shared, job: JobId) -> Result<JobState, Failur
 /// # Errors
 ///
 /// `agent` `unknown_job`.
-pub(crate) async fn wait_finished(shared: &Shared, job: JobId) -> Result<Finished, Failure> {
+pub(crate) async fn wait(shared: &Shared, job: JobId) -> Result<Finished, Failure> {
     let unknown = || Failure::Agent(AgentFailure::UnknownJob { job });
     let mut progress = lock(&shared.agent.queue.inner)
         .jobs

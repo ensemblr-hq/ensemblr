@@ -101,7 +101,7 @@ pub struct DataLock {
 /// A listener that removes only its own socket before releasing its claim.
 #[derive(Debug)]
 pub struct Listening {
-    listener: Option<UnixListener>,
+    listener: UnixListener,
     identity: (u64, u64),
     lock: SocketLock,
 }
@@ -152,7 +152,7 @@ impl SocketLock {
         let metadata = fs::symlink_metadata(path).map_err(failed)?;
         let identity = (metadata.dev(), metadata.ino());
         let listening = Listening {
-            listener: Some(listener),
+            listener,
             identity,
             lock: self,
         };
@@ -189,11 +189,8 @@ impl Listening {
     /// # Errors
     /// Returns the listener's accept error; unreadable or foreign peers are skipped.
     pub async fn accept(&self) -> io::Result<(UnixStream, Option<i32>)> {
-        let Some(listener) = self.listener.as_ref() else {
-            return Err(io::Error::other("listener closed"));
-        };
         loop {
-            let (stream, _) = listener.accept().await?;
+            let (stream, _) = self.listener.accept().await?;
             if let Ok(credentials) = stream.peer_cred()
                 && credentials.uid() == own_uid()
             {
@@ -204,9 +201,9 @@ impl Listening {
     }
 }
 impl Drop for Listening {
-    /// Closes acceptance and removes only the inode bound under this claim.
+    /// Removes only the inode bound under this claim, which is still held. The
+    /// fields then drop in order, so the listener closes before the claim is released.
     fn drop(&mut self) {
-        drop(self.listener.take());
         let path = &self.lock.0.path;
         let metadata = match fs::symlink_metadata(path) {
             Ok(metadata) => metadata,
@@ -277,23 +274,19 @@ pub fn prepare_socket_directory(directory: &Path) -> Result<(), SocketError> {
     Ok(())
 }
 
-/// Removes `path` only when nonblocking stream and datagram probes both refuse it.
-/// A live macOS listener can refuse streams when its backlog is full; its socket
-/// type still rejects datagrams independently of that backlog. Any ambiguity or
-/// changed inode returns an error without removing the path.
-fn clear_stale(path: &Path) -> Result<(), SocketError> {
-    let failed = |source| SocketError::Bind {
+/// Returns the error for a system call on `path` that failed while binding.
+fn bind_failed(path: &Path) -> impl Fn(io::Error) -> SocketError + Copy + '_ {
+    |source| SocketError::Bind {
         path: path.to_owned(),
         source,
-    };
-    let metadata = match fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(failed(error)),
-    };
-    if !metadata.file_type().is_socket() {
-        return Err(SocketError::Occupied(path.to_owned()));
     }
+}
+
+/// Succeeds only when a nonblocking stream probe and a datagram probe of the
+/// socket at `path` are both refused. Fails with [`SocketError::InUse`] when
+/// either connects, and with the probe's error otherwise.
+fn probe_refused(path: &Path) -> Result<(), SocketError> {
+    let failed = bind_failed(path);
     let probe = socket(AddressFamily::UNIX, SocketType::STREAM, None)
         .map_err(|error| failed(error.into()))?;
     rustix::fs::fcntl_setfl(&probe, rustix::fs::OFlags::NONBLOCK)
@@ -313,6 +306,24 @@ fn clear_stale(path: &Path) -> Result<(), SocketError> {
         Ok(()) => return Err(SocketError::InUse(path.to_owned())),
         Err(error) => return Err(failed(error)),
     }
+    Ok(())
+}
+
+/// Removes `path` only when nonblocking stream and datagram probes both refuse it.
+/// A live macOS listener can refuse streams when its backlog is full; its socket
+/// type still rejects datagrams independently of that backlog. Any ambiguity or
+/// changed inode returns an error without removing the path.
+fn clear_stale(path: &Path) -> Result<(), SocketError> {
+    let failed = bind_failed(path);
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(failed(error)),
+    };
+    if !metadata.file_type().is_socket() {
+        return Err(SocketError::Occupied(path.to_owned()));
+    }
+    probe_refused(path)?;
     let current = fs::symlink_metadata(path).map_err(failed)?;
     if !current.file_type().is_socket()
         || (current.dev(), current.ino()) != (metadata.dev(), metadata.ino())

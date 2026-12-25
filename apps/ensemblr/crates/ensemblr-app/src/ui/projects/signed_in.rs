@@ -54,7 +54,7 @@ pub(super) fn follow_setup(
                 return;
             }
         };
-        let mut latest = subscription.current().clone();
+        let mut latest = subscription.start().clone();
         let mut sent = forge_key(&latest);
         if sender.send(Ok(latest.clone())).is_err() {
             return;
