@@ -255,6 +255,28 @@ async fn an_included_change_withdraws_an_alias_answer_and_its_pull_request() {
     assert_eq!(named(&world).await.unwrap(), "github.com/third/repo");
 }
 
+/// Workspaces of one checkout that set the forge differently share what `gh`
+/// said of its alias, also while `gh` can't be reached; a new default asks it.
+#[tokio::test]
+async fn workspaces_with_different_forge_settings_share_an_alias_answer() {
+    let world = World::new().await;
+    world.set_origin("git@github-work:octocat/demo.git");
+    let answer = named(&world).await.unwrap();
+    world.write("repo.fail", "error connecting to api.github.com");
+    for setting in [Some(ForgeSetting::Github), None, Some(ForgeSetting::Github)] {
+        world.set_forge(setting);
+        assert_eq!(named(&world).await.as_ref(), Ok(&answer), "{setting:?}");
+    }
+    assert_eq!(world.lookups(), 1);
+
+    git(
+        &world.root(),
+        &["config", "remote.origin.gh-resolved", "base"],
+    );
+    assert!(named(&world).await.is_err());
+    assert_eq!(world.lookups(), 2);
+}
+
 /// Two aliases of one checkout keep an answer each, and asking again about one
 /// leaves the other's verified answer to stand while `gh` can't be reached.
 #[tokio::test]

@@ -66,9 +66,12 @@ impl RemoteKey {
     /// Whether what this is evidence of still stands when the checkout says
     /// `now`.
     pub(crate) fn holds(&self, now: &Self) -> bool {
-        self.setting == now.setting
-            && self.addresses == now.addresses
-            && (self.default.is_none() || self.default == now.default)
+        self.setting == now.setting && self.same_remote(now)
+    }
+
+    /// [`Self::holds`] whatever the setting is, which `gh` doesn't know of.
+    pub(crate) fn same_remote(&self, now: &Self) -> bool {
+        self.addresses == now.addresses && (self.default.is_none() || self.default == now.default)
     }
 
     /// Whether it holds for `remote` in the checkout whose git directory is
