@@ -102,6 +102,8 @@ pub(crate) struct Taker {
     pub(crate) project: ProjectId,
     /// Its root checkout's `[linear] teams`.
     pub(crate) teams: Option<Vec<String>>,
+    /// Its root checkout's `[kaneo] projects`.
+    pub(crate) kaneo: Vec<String>,
 }
 
 /// Returns the Backlog from `shared`'s cached issues and repository claims.
@@ -136,7 +138,7 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
         .into_iter()
         .filter_map(|mut issue| {
             if matches!(issue.key, TrackerKey::Kaneo { .. }) {
-                issue.takers = kaneo_takers(shared, &issue);
+                issue.takers = kaneo_takers(shared, &scopes, &issue);
                 return (!issue.takers.is_empty()).then_some(issue);
             }
             let container = issue.container.as_ref()?;
@@ -224,7 +226,8 @@ fn github_issue(row: GithubRow) -> TrackerIssue {
     }
 }
 
-/// Every Project with its `[linear] teams`, read from its checkout.
+/// Returns every Project in `shared` with what its checkout claims, each
+/// settings file read once and outside the records' lock.
 pub(crate) fn projects(shared: &Shared) -> Vec<Taker> {
     let roots: Vec<(ProjectId, std::path::PathBuf)> = shared
         .state
@@ -235,9 +238,13 @@ pub(crate) fn projects(shared: &Shared) -> Vec<Taker> {
         .collect();
     roots
         .into_iter()
-        .map(|(project, root)| Taker {
-            project,
-            teams: settings::read(&root).settings.linear_teams,
+        .map(|(project, root)| {
+            let settings = settings::read(&root).settings;
+            Taker {
+                project,
+                teams: settings.linear_teams,
+                kaneo: settings.kaneo_projects,
+            }
         })
         .collect()
 }
@@ -402,27 +409,24 @@ pub(crate) fn say_ambiguous(shared: &Shared) {
     }
 }
 
-/// Returns the repository Projects in `shared` explicitly claiming `issue`'s Kaneo project.
-fn kaneo_takers(shared: &Shared, issue: &TrackerIssue) -> Vec<ProjectId> {
+/// Returns the `projects` explicitly claiming `issue`'s Kaneo project, as
+/// the accounts in `shared` name it.
+fn kaneo_takers(shared: &Shared, projects: &[Taker], issue: &TrackerIssue) -> Vec<ProjectId> {
     let Some(container) = &issue.container else {
         return Vec::new();
     };
-    shared
-        .state
-        .records()
-        .projects
-        .values()
-        .filter_map(|entry| {
-            let claims = settings::read(&entry.place.path).settings.kaneo_projects;
+    projects
+        .iter()
+        .filter(|taker| {
             crate::integrations::kaneo::claimed(
                 shared,
-                entry.project.id,
-                &claims,
+                taker.project,
+                &taker.kaneo,
                 &container.id,
                 &container.key,
             )
-            .then_some(entry.project.id)
         })
+        .map(|taker| taker.project)
         .collect()
 }
 
@@ -536,10 +540,12 @@ mod tests {
             Taker {
                 project: project(1),
                 teams: Some(vec!["eng".to_owned()]),
+                kaneo: Vec::new(),
             },
             Taker {
                 project: project(2),
                 teams: None,
+                kaneo: Vec::new(),
             },
         ];
         assert_eq!(taken_by(&both, &team), [project(1), project(2)]);
@@ -548,6 +554,7 @@ mod tests {
             Taker {
                 project: project(2),
                 teams: Some(vec!["OPS".to_owned()]),
+                kaneo: Vec::new(),
             },
         ];
         assert_eq!(taken_by(&scoped, &team), [project(1)]);
@@ -578,6 +585,7 @@ mod tests {
         let by_key = [Taker {
             project: project(1),
             teams: Some(vec!["ENG".to_owned()]),
+            kaneo: Vec::new(),
         }];
         assert_eq!(
             ambiguous(&by_key, &issues),
@@ -590,6 +598,7 @@ mod tests {
         let by_id = [Taker {
             project: project(1),
             teams: Some(vec!["t-a".to_owned()]),
+            kaneo: Vec::new(),
         }];
         assert_eq!(ambiguous(&by_id, &issues), Vec::new());
     }
