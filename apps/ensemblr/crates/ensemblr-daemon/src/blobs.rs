@@ -113,17 +113,19 @@ async fn resolve_media(
 async fn resolve(shared: &Arc<Shared>, place: BlobPlace) -> Result<Source, Failure> {
     match place {
         BlobPlace::Media { session, path } => resolve_media(shared, session, path).await,
-        BlobPlace::WorkspaceFile { workspace, file } => {
-            crate::review::changes::file_path(shared, workspace, file)
-                .await
-                .map(Source::File)
-                .map_err(|failure| match failure {
-                    Failure::Review(
-                        ReviewFailure::NotAFile { .. } | ReviewFailure::FileUnreadable { .. },
-                    ) => refuse(BlobFailure::NotFound),
-                    other => other,
-                })
-        }
+        BlobPlace::WorkspaceFile {
+            workspace,
+            worktree,
+            file,
+        } => crate::review::changes::file_path(shared, workspace, worktree, file)
+            .await
+            .map(Source::File)
+            .map_err(|failure| match failure {
+                Failure::Review(
+                    ReviewFailure::NotAFile { .. } | ReviewFailure::FileUnreadable { .. },
+                ) => refuse(BlobFailure::NotFound),
+                other => other,
+            }),
         BlobPlace::WorkspaceBlob { workspace, hash } => {
             crate::review::changes::git_blob(shared, workspace, hash)
                 .await?

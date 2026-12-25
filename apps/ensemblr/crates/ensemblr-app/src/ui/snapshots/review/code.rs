@@ -37,6 +37,7 @@ pub(super) fn surface(
 /// The preview of the diff of `path` in the selected Workspace.
 pub(super) fn diff_preview(path: &str) -> Preview {
     Preview::Diff {
+        worktree: None,
         workspace: workspace_id(fixtures::SELECTED),
         source: data::SOURCE,
         path: ensemblr_core::RepoPath::parse(path).unwrap_or_else(|_| panic!("{path} is a path")),
@@ -124,6 +125,7 @@ pub(super) fn diff_toggles(chrome: Chrome, w: &mut Window, cx: &mut App, on: boo
 /// The Markdown preview of a file outside the Workspace.
 pub(super) fn markdown(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     let preview = Preview::File {
+        worktree: None,
         workspace: workspace_id(fixtures::SELECTED),
         file: FileRef::External {
             path: "~/notes/release-0.3.md".into(),
@@ -145,6 +147,7 @@ pub(super) fn markdown(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView 
 pub(super) fn picture(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     let path = ".context/attachments/ab/ensemblr-paste-1-0.png";
     let preview = Preview::File {
+        worktree: None,
         workspace: workspace_id(fixtures::SELECTED),
         file: FileRef::Workspace {
             path: ensemblr_core::RepoPath::parse(path).unwrap_or_else(|_| panic!("a path")),

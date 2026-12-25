@@ -244,7 +244,9 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
     let split_on = prefs.split && doc.can_split();
     // The doc measures its rows, which leave the scrollbar's strip.
     let compact = doc.width() > 0. && doc.width() + ensemblr_ui::scrollbars::GUTTER < COMPACT_UNDER;
-    let viewed = doc.path().and_then(|path| {
+    // Viewed marks are the root's, as is the list that holds them then.
+    let marks = doc.worktree().is_none() && !review.read(cx).read_only();
+    let viewed = doc.path().filter(|_| marks).and_then(|path| {
         let list = review.read(cx).shown().changes.as_deref()?;
         list.files
             .iter()

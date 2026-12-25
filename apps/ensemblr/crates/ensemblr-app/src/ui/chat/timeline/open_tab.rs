@@ -4,14 +4,14 @@ use std::path::{Path, PathBuf};
 
 use ensemblr_client::{ChangesProblem, FileRef};
 use ensemblr_core::review::{ChangedFile, DiffSource};
-use ensemblr_core::{RepoPath, WorkspaceId};
+use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use ensemblr_ui::timeline::actions::TabShown;
 use gpui::{App, Entity, Window};
 
 use super::{ignored::repo_path, row};
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::review::{Preview, ReviewState};
-use crate::ui::chat::attachment::review_of;
+use crate::ui::chat::attachment::{review_of, worktree_of};
 
 /// Opens `path` from `timeline` in the clicked `window` as requested by
 /// `shown`. A file preview reveals the requested line, when present.
@@ -27,7 +27,9 @@ pub(super) fn open_tool_file(
     else {
         return;
     };
+    let session = timeline.session();
     let child = row::child_root(timeline, cx);
+    let own = row::app(cx).and_then(|app| worktree_of(app.read(cx), session));
     let path = tool_path(path, child.as_deref().unwrap_or(&root));
     let window = window.window_handle();
     cx.defer(move |cx| {
@@ -39,8 +41,8 @@ pub(super) fn open_tool_file(
         } else {
             None
         };
-        let (preview, line) =
-            tool_tab_preview(workspace, &path, shown, &root, child.as_deref(), changed);
+        let child = own.zip(child.as_deref());
+        let (preview, line) = tool_tab_preview(workspace, &path, shown, &root, child, changed);
         review.update(cx, |review, cx| match line {
             Some(line) => review.open_at(preview, line, cx),
             None => review.open(preview, cx),
@@ -99,40 +101,54 @@ pub(super) fn tool_path(path: &Path, worktree: &Path) -> PathBuf {
 }
 
 /// Chooses what `shown` opens for the anchored `path` in `workspace`, with
-/// its `root`, the Session's `child` folder, and the confirmed diff source `changed`.
-/// Returns the preview and the line to reveal when it opens as a file.
+/// its `root`, the Session's live Child worktree and folder `child`, and the
+/// confirmed diff source `changed`, which the root's list alone gives.
+/// A file in the child's folder opens in the child, one in the root's in the
+/// root, and one outside both as the Session reads it. Returns the preview
+/// and the line to reveal when it opens as a file.
 fn tool_tab_preview(
     workspace: WorkspaceId,
     path: &Path,
     shown: TabShown,
     root: &Path,
-    child: Option<&Path>,
+    child: Option<(WorktreeId, &Path)>,
     changed: Option<DiffSource>,
 ) -> (Preview, Option<u32>) {
-    let inside = !path.starts_with("~") && !child.is_some_and(|child| path.starts_with(child));
-    let file = if inside && let Some(path) = repo_path(path, root) {
+    let line = match shown {
+        TabShown::Change { line } | TabShown::File { line } => line,
+    };
+    let own = child.map(|(id, _)| id);
+    let in_child = child.and_then(|(_, folder)| repo_path(path, folder));
+    let (worktree, file) = if let Some(path) = in_child {
+        (own, FileRef::Workspace { path })
+    } else if !path.starts_with("~")
+        && let Some(path) = repo_path(path, root)
+    {
         if matches!(shown, TabShown::Change { .. })
             && let Some(source) = changed
         {
+            let worktree = None;
             return (
                 Preview::Diff {
                     workspace,
                     source,
+                    worktree,
                     path,
                 },
                 None,
             );
         }
-        FileRef::Workspace { path }
+        (None, FileRef::Workspace { path })
     } else {
-        FileRef::External {
-            path: path.to_owned(),
-        }
+        let path = path.to_owned();
+        (own, FileRef::External { path })
     };
-    let line = match shown {
-        TabShown::Change { line } | TabShown::File { line } => line,
+    let preview = Preview::File {
+        workspace,
+        worktree,
+        file,
     };
-    (Preview::File { workspace, file }, line)
+    (preview, line)
 }
 
 #[cfg(test)]
@@ -166,6 +182,7 @@ mod tests {
                 )
                 .0,
                 Preview::Diff {
+                    worktree: None,
                     workspace,
                     source,
                     path: file.path.clone()
@@ -191,6 +208,7 @@ mod tests {
                 tool_tab_preview(workspace, &path, shown, root, None, changed),
                 (
                     Preview::File {
+                        worktree: None,
                         workspace,
                         file: FileRef::Workspace {
                             path: RepoPath::parse("src/a.rs").unwrap()
@@ -230,10 +248,12 @@ mod tests {
         let child = Path::new("/work/root/.context/child");
         let path = RepoPath::parse("src/a.rs").unwrap();
         let file = Preview::File {
+            worktree: None,
             workspace,
             file: FileRef::Workspace { path: path.clone() },
         };
         let diff = Preview::Diff {
+            worktree: None,
             workspace,
             source: DiffSource::AllChanges,
             path,
@@ -260,21 +280,28 @@ mod tests {
             }
         }
 
-        for (clicked, child, absolute) in [
+        let own = WorktreeId::from_uuid(uuid::Uuid::from_u128(7));
+        let outside = |path: &str| FileRef::External { path: path.into() };
+        let in_child = FileRef::Workspace {
+            path: RepoPath::parse("src/a.rs").unwrap(),
+        };
+        for (clicked, child, worktree, file) in [
+            ("src/a.rs", Some(child), Some(own), in_child.clone()),
             (
-                "src/a.rs",
-                Some(child),
                 "/work/root/.context/child/src/a.rs",
+                Some(child),
+                Some(own),
+                in_child,
             ),
+            ("/other/a.rs", None, None, outside("/other/a.rs")),
+            ("../a.rs", None, None, outside("/work/a.rs")),
+            ("../../../a.rs", None, None, outside("/a.rs")),
             (
-                "/work/root/.context/child/src/a.rs",
+                "~/src/../a.rs",
                 Some(child),
-                "/work/root/.context/child/src/a.rs",
+                Some(own),
+                outside("~/src/../a.rs"),
             ),
-            ("/other/a.rs", None, "/other/a.rs"),
-            ("../a.rs", None, "/work/a.rs"),
-            ("../../../a.rs", None, "/a.rs"),
-            ("~/src/../a.rs", Some(child), "~/src/../a.rs"),
         ] {
             let path = tool_path(Path::new(clicked), child.unwrap_or(root));
             assert_eq!(
@@ -283,15 +310,14 @@ mod tests {
                     &path,
                     TabShown::Change { line: None },
                     root,
-                    child,
+                    child.map(|folder| (own, folder)),
                     Some(DiffSource::AllChanges)
                 )
                 .0,
                 Preview::File {
                     workspace,
-                    file: FileRef::External {
-                        path: absolute.into()
-                    },
+                    worktree,
+                    file,
                 }
             );
         }
@@ -332,6 +358,7 @@ mod tests {
                 )
                 .0,
                 Preview::Diff {
+                    worktree: None,
                     workspace,
                     source,
                     path: file.path,

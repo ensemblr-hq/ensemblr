@@ -296,7 +296,12 @@ fn open_file(
         match review {
             Ok(Some(review)) => review.update(cx, |review, cx| {
                 let file = FileRef::Workspace { path };
-                review.open(Preview::File { workspace, file }, cx);
+                let preview = Preview::File {
+                    workspace,
+                    worktree: None,
+                    file,
+                };
+                review.open(preview, cx);
             }),
             _ => say(window, &toast, cx),
         }

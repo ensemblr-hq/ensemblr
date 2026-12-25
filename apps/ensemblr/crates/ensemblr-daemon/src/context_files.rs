@@ -72,6 +72,14 @@ fn trusted_context(child: &Path, link: &Path) -> Option<PathBuf> {
         .then_some(target)
 }
 
+/// The root's `.context/` that `worktree`'s own `.context` links to, when it
+/// is the link the daemon made for a Child worktree: what is under it is the
+/// child's own. `None` for a root worktree and for any other link.
+pub(crate) fn shared_context(worktree: &Path) -> Option<PathBuf> {
+    let base = fs::canonicalize(worktree).ok()?;
+    trusted_context(&base, &base.join(".context"))
+}
+
 /// `relative` under `worktree`, made when missing, every component a real
 /// directory of the worktree: a link, even one to a directory, is refused
 /// (`InvalidInput`), so the answer is inside the canonical worktree. The one

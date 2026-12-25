@@ -268,6 +268,7 @@ impl Target {
         cx: &mut AsyncApp,
     ) -> Result<(Instant, usize), String> {
         let preview = Preview::Diff {
+            worktree: None,
             workspace: self.workspace,
             source: DiffSource::AllChanges,
             path: file.clone(),

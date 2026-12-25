@@ -55,6 +55,9 @@ review-surface-loading = 開いています…
 # Nothing changed in it.
 review-surface-no-diff = このファイルに変更はありません。
 
+# A picture whose file couldn't be read from its Machine.
+review-surface-picture-unfetched = この画像を読み込めませんでした。
+
 # An empty file.
 review-surface-empty-file = このファイルは空です。
 

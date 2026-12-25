@@ -2,8 +2,10 @@
 //! file or fetches an address itself: it asks here what a reference in an
 //! answer shows as, and gets a file it may draw, or a placeholder's reason.
 //!
-//! - A local file shows only inside the Workspace's worktree, read with
-//!   links and `..` resolved, and only a picture or a video by its name.
+//! - A local file shows only inside the worktree the Session runs in, read
+//!   with links and `..` resolved, and only a picture or a video by its
+//!   name. A Session in a Child worktree also shows the `.context/` it
+//!   shares with the root (ADR 0249).
 //! - A web address is fetched only under *Load images from the web*
 //!   (`app.appearance.loadImagesFromWeb`, on by default) and `https` only,
 //!   from public addresses only, each redirect checked, with no stored
@@ -30,6 +32,7 @@ use ensemblr_media::local::{self, Places, Refused};
 use ensemblr_protocol::{BlockReason, Failure, Media, MediaProblem, MediaRequest, Response};
 use url::Url;
 
+use crate::context_files::shared_context;
 use crate::shared::Shared;
 use crate::workspaces;
 
@@ -57,7 +60,7 @@ pub(crate) enum Asked {
 #[derive(Debug)]
 pub(crate) struct Reach<'a> {
     pub(crate) session: SessionId,
-    /// Its Workspace's worktree: inside it a file shows, and relative
+    /// The worktree it runs in: inside it a file shows, and relative
     /// paths start there.
     pub(crate) worktree: PathBuf,
     /// Where its fetched pictures are kept.
@@ -119,17 +122,28 @@ pub(crate) fn forget(shared: &Shared, sessions: impl IntoIterator<Item = Session
     }
 }
 
-/// What `session`'s answers reach.
+/// What `session`'s answers reach. A Child worktree that is gone keeps its
+/// folder's name, so its files are missing rather than the root's shown in
+/// their place, and web pictures still show.
+///
+/// # Errors
+///
+/// A Session the daemon doesn't know, or whose Workspace isn't live.
 pub(crate) fn reach(shared: &Shared, session: SessionId) -> Result<Reach<'_>, Failure> {
-    let workspace = shared
+    let (workspace, child) = shared
         .state
         .records()
         .session(session)
-        .map(|(entry, _)| entry.workspace.id)
+        .map(|(entry, session)| (entry.workspace.id, session.worktree))
         .ok_or(Failure::UnknownSession { session })?;
+    let root = workspaces::live_worktree(shared, workspace)?;
+    let worktree = match child {
+        Some(child) => workspaces::children::folder(shared, workspace, child)?,
+        None => root,
+    };
     Ok(Reach {
         session,
-        worktree: workspaces::live_worktree(shared, workspace)?,
+        worktree,
         cache: cache_of(shared, session),
         fetcher: FETCHER,
         fetches: &shared.media,
@@ -156,7 +170,9 @@ pub(crate) async fn resolve(reach: &Reach<'_>, reference: &str, link: bool, aske
 /// What a local `path` shows as.
 pub(crate) async fn file(reach: &Reach<'_>, path: &Path) -> Media {
     let places = Places {
-        directories: vec![reach.worktree.clone()],
+        directories: std::iter::once(reach.worktree.clone())
+            .chain(shared_context(&reach.worktree))
+            .collect(),
         files: Vec::new(),
     };
     match local::resolve(&places, &reach.worktree, path).await {

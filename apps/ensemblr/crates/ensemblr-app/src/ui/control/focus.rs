@@ -117,6 +117,7 @@ fn open(workspace: WorkspaceId, view: &OpenView) -> Review {
             path(file).map_or(Review::Show(PanelTab::Changes), |path| {
                 Review::Open(Preview::File {
                     workspace,
+                    worktree: None,
                     file: FileRef::Workspace { path },
                 })
             })
@@ -126,6 +127,7 @@ fn open(workspace: WorkspaceId, view: &OpenView) -> Review {
                 Review::Open(Preview::Diff {
                     workspace,
                     source: DiffSource::AllChanges,
+                    worktree: None,
                     path,
                 })
             })

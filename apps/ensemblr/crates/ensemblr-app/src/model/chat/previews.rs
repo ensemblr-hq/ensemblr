@@ -147,6 +147,7 @@ mod tests {
 
     fn diff(path: &str) -> Preview {
         Preview::Diff {
+            worktree: None,
             workspace: workspace_id(1),
             source: DiffSource::AllChanges,
             path: RepoPath::parse(path).unwrap(),
