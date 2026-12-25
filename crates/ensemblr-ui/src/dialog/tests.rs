@@ -623,17 +623,23 @@ fn a_field_action_after_focus_left_has_no_default(cx: &mut TestAppContext) {
     let shown = probe(window, "primary", |_| {});
     let field = shown.read_with(window, |probe, cx| probe.field.focus_handle(cx));
     let outside = behind.read_with(window, |behind, _| behind.handle.clone());
-    window.update(|window, cx| {
-        outside.focus(window, cx);
-        field.dispatch_action(
-            &gpui_component::input::Enter {
-                secondary: false,
-                shift: false,
-            },
-            window,
-            cx,
-        );
-    });
-    settle(window);
-    assert_eq!(presses(window, &shown), 0);
+    for external in [true, false] {
+        window.update(|window, cx| {
+            if external {
+                outside.focus(window, cx);
+            } else {
+                window.blur(cx);
+            }
+            field.dispatch_action(
+                &gpui_component::input::Enter {
+                    secondary: false,
+                    shift: false,
+                },
+                window,
+                cx,
+            );
+        });
+        settle(window);
+        assert_eq!(presses(window, &shown), 0);
+    }
 }
