@@ -159,15 +159,36 @@ async fn handshake(
     updates: &Arc<Updates>,
 ) -> Result<(String, Option<DesktopConnection>), ensemblr_socket::server::GreetError> {
     use ensemblr_socket::server::{Refused, greet};
-    greet(reader, writer, HANDSHAKE_TIMEOUT, PROTOCOL_VERSION, |hello: &Hello| hello.protocol,
+    greet(
+        reader,
+        writer,
+        HANDSHAKE_TIMEOUT,
+        PROTOCOL_VERSION,
+        |hello: &Hello| hello.protocol,
         |hello| {
             let desktop = updates.register_client(App::Concierge, &hello.client, true);
-            (HelloReply::Welcome { protocol: PROTOCOL_VERSION, daemon: env!("CARGO_PKG_VERSION").to_owned() }, (hello.client, desktop))
+            let welcome = HelloReply::Welcome {
+                protocol: PROTOCOL_VERSION,
+                daemon: env!("CARGO_PKG_VERSION").to_owned(),
+            };
+            (welcome, (hello.client, desktop))
         },
-        |refused| HelloReply::Rejected { protocol: PROTOCOL_VERSION, reason: match refused {
-            Refused::Malformed => "That isn't a Concierge client's hello.".to_owned(),
-            Refused::Version(hello) => format!("Update Concierge, then restart it. These versions don't match: {PROTOCOL_VERSION} here, and {} speaks version {}.", hello.client, hello.protocol),
-        } }).await
+        |refused| {
+            let reason = match refused {
+                Refused::Malformed => "That isn't a Concierge client's hello.".to_owned(),
+                Refused::Version(hello) => format!(
+                    "Update Concierge, then restart it. These versions don't match: \
+                     {PROTOCOL_VERSION} here, and {} speaks version {}.",
+                    hello.client, hello.protocol
+                ),
+            };
+            HelloReply::Rejected {
+                protocol: PROTOCOL_VERSION,
+                reason,
+            }
+        },
+    )
+    .await
 }
 
 /// What a subscription watches.
