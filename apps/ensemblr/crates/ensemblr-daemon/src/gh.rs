@@ -340,7 +340,11 @@ pub(crate) async fn repo_clone(
         Failure::Internal
     })?;
     if status.success() {
-        if let Err(failure) = name_own_repository(config, destination).await {
+        let pin = async {
+            let ran = run(config, Some(destination), ["repo", "set-default", "origin"]).await?;
+            succeeded(ran, GhCommand::RepoClone).map(drop)
+        }.await;
+        if let Err(failure) = pin {
             tracing::warn!(%failure, "couldn't make the clone's own repository gh's default");
         }
         return Ok(());
@@ -360,22 +364,6 @@ pub(crate) async fn repo_clone(
         command: GhCommand::RepoClone,
         status: status.code(),
     })
-}
-
-/// Makes `origin` the repository a bare `gh` acts on in the clone at
-/// `destination`. `gh repo clone` of a fork names the parent instead.
-///
-/// # Errors
-///
-/// `GitFailed` when git can't rewrite the clone's config.
-async fn name_own_repository(config: &Config, destination: &Path) -> Result<(), Failure> {
-    let parent_is_default =
-        crate::git::cli::config_unset(config, destination, "remote.upstream.gh-resolved").await?;
-    if parent_is_default {
-        crate::git::cli::config_set(config, destination, "remote.origin.gh-resolved", "base")
-            .await?;
-    }
-    Ok(())
 }
 
 /// The transports every clone may use: the daemon never lets git reach
@@ -878,4 +866,13 @@ pub(crate) async fn repository_at(config: &Config, root: &Path) -> Result<ensemb
     let (host, path) = ensemblr_core::project_key::authority_and_path(&identity.url)
         .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?;
     Ok(ensemblr_core::forge::ForgeRepo::new(Forge::Github, &host, &path))
+}
+
+/// Reads the current login on `host` without the branch-naming cache.
+/// A failed or empty answer confers no ownership.
+pub(crate) async fn fresh_login(config: &Config, host: &str) -> Option<String> {
+    let ran = run(config, None, ["api", "user", "--hostname", host, "--jq", ".login"]).await.ok()?;
+    let bytes = succeeded(ran, GhCommand::ApiUser).ok()?;
+    let login = String::from_utf8(bytes).ok()?.trim().to_owned();
+    (!login.is_empty()).then_some(login)
 }

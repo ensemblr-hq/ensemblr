@@ -548,7 +548,7 @@ async fn place(
             refresh_base(config, placing, notices).await?;
             let request = (placing.forge, *number);
             let commit =
-                request_head::fetch(config, placing.root, placing.remote, request, head).await?;
+                request_head::fetch(config, placing.root, request, head).await?;
             let branch = new_branch(shared, placing).await?;
             let placement = branch::placement(plan, &BranchFacts::default(), &commit)?;
             Ok((branch, placement))

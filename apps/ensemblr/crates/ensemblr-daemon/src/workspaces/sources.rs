@@ -220,8 +220,6 @@ pub(super) struct Request {
 pub(super) struct Fork {
     /// `owner/name`; `None` when it is gone or can't be read.
     pub(super) repository: Option<String>,
-    /// The account or group it belongs to; `None` as `repository` is.
-    pub(super) owner: Option<String>,
     /// The request's head commit.
     pub(super) commit: CommitId,
 }
@@ -246,10 +244,6 @@ pub(super) async fn pull_request(
                 pull.head_repository_owner.as_ref(),
                 pull.head_repository.as_ref(),
             ),
-            owner: pull
-                .head_repository_owner
-                .map(|owner| owner.login)
-                .filter(|login| !login.is_empty()),
             commit: pull.head_ref_oid,
         });
         return Ok(Request {
@@ -282,9 +276,6 @@ pub(super) async fn pull_request(
             None => None,
         };
         Some(Fork {
-            owner: source
-                .as_ref()
-                .map(|source| source.namespace.full_path.clone()),
             repository: source.map(|source| source.path_with_namespace),
             commit,
         })
@@ -305,17 +296,8 @@ pub(super) async fn pull_request(
 pub(super) struct GitlabProject {
     /// `group/name`, with every group between.
     pub(super) path_with_namespace: String,
-    /// What it belongs to.
-    pub(super) namespace: GitlabNamespace,
     /// The project it was forked from.
     pub(super) forked_from_project: Option<GitlabParent>,
-}
-
-/// The user or group a GitLab project belongs to.
-#[derive(serde::Deserialize)]
-pub(super) struct GitlabNamespace {
-    /// The user's name, or the group's path with its parents'.
-    pub(super) full_path: String,
 }
 
 /// The project a GitLab project was forked from.

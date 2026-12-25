@@ -230,7 +230,7 @@ async fn a_github_login_says_nothing_about_an_owner_on_another_host() {
     let refused = from_request(&daemon, project.id, None).await;
 
     assert!(
-        matches!(refused, Err(Failure::ForkAsks { .. })),
+        matches!(refused, Err(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))),
         "{refused:?}"
     );
     daemon.close();
@@ -335,5 +335,52 @@ async fn a_deleted_forks_request_asks_and_can_still_be_made() {
         git_out(&fixture.worktree(&summary), &["rev-parse", "HEAD"]),
         head
     );
+    daemon.close();
+}
+
+/// Request numbers are read and fetched from origin even when pushes use mine.
+#[tokio::test]
+async fn a_request_is_fetched_from_origin_when_pushes_use_another_remote() {
+    let (fixture, head) = kaneo();
+    request_from(&fixture, Some("usekaneo"), &head);
+    let mine = fixture.temp.path().join("mine.git");
+    git_ok(fixture.temp.path(), &["clone", "--bare", fixture.origin.to_str().unwrap(), mine.to_str().unwrap()]);
+    git_ok(&fixture.root, &["remote", "add", "mine", mine.to_str().unwrap()]);
+    fs::create_dir_all(fixture.root.join(".ensemblr")).unwrap();
+    fs::write(fixture.root.join(".ensemblr/settings.toml"), "[git]\nremote_origin = 'mine'\n").unwrap();
+    let daemon = open(&fixture);
+    let project = add_project(&daemon, &fixture.root).await;
+    let summary = from_request(&daemon, project.id, None).await.unwrap();
+    assert_eq!(git_out(&fixture.root, &["rev-parse", summary.branch.as_str()]), head);
+}
+
+/// A surviving account name cannot authorize a deleted head repository.
+#[tokio::test]
+async fn a_deleted_head_with_the_signed_in_owner_still_asks() {
+    let (fixture, head) = kaneo();
+    request_from(&fixture, Some("psoldunov"), &head);
+    let path = fixture.gh.join("pr-4.json");
+    let mut request: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    request["headRepository"] = serde_json::Value::Null;
+    fs::write(path, request.to_string()).unwrap();
+    let daemon = open(&fixture);
+    let project = add_project(&daemon, &fixture.root).await;
+    assert!(matches!(from_request(&daemon, project.id, None).await, Err(Failure::ForkAsks { .. })));
+    assert_eq!(recorded(&daemon).await, 0);
+    daemon.close();
+}
+
+/// A naming cache must not authorize execution after the account changes.
+#[tokio::test]
+async fn a_cached_login_cannot_authorize_the_former_accounts_fork() {
+    let (fixture, head) = kaneo();
+    request_from(&fixture, Some("psoldunov"), &head);
+    let daemon = open(&fixture);
+    let project = add_project(&daemon, &fixture.root).await;
+    from_request(&daemon, project.id, None).await.unwrap();
+    let before = recorded(&daemon).await;
+    fs::write(fixture.gh.join("login"), "bob\n").unwrap();
+    assert!(matches!(from_request(&daemon, project.id, None).await, Err(Failure::ForkAsks { .. })));
+    assert_eq!(recorded(&daemon).await, before);
     daemon.close();
 }
