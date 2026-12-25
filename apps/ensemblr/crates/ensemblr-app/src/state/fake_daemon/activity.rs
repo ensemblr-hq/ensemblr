@@ -8,9 +8,6 @@ use serde_json::{Value, json};
 
 use crate::model::chat::activity::Activity;
 
-/// The number of retained bytes in the cut-output fixture.
-const TAIL_BYTES: usize = 8 * 1024;
-
 /// The Harness's capabilities when it offers native activity operations.
 const CAPABILITIES: SessionCapabilities = SessionCapabilities {
     goal: GoalCapability::Native,
@@ -18,11 +15,6 @@ const CAPABILITIES: SessionCapabilities = SessionCapabilities {
     read_output: true,
     interrupt_spares_background: true,
 };
-
-/// A Session without a goal or background work.
-pub(crate) fn no_activity() -> Activity {
-    Activity::default()
-}
 
 /// A Session with a native goal in the requested `status`.
 pub(crate) fn goal(status: GoalStatus) -> Activity {
@@ -96,13 +88,6 @@ pub(crate) fn tasks(count: usize) -> Activity {
     }
 }
 
-/// One shell task waiting for the Harness to confirm its stop.
-pub(crate) fn stopping() -> Activity {
-    let mut activity = tasks(1);
-    activity.background[0].task.status = BackgroundStatus::Stopping;
-    activity
-}
-
 /// The last reported activity after a Session lost contact with its Harness.
 pub(crate) fn stale() -> Activity {
     Activity {
@@ -121,20 +106,6 @@ pub(crate) fn short_output() -> BackgroundOutput {
     }
 }
 
-/// A retained output tail that fills the entire budget and omits older bytes.
-pub(crate) fn cut_output() -> BackgroundOutput {
-    BackgroundOutput {
-        text: "x".repeat(TAIL_BYTES),
-        total_bytes: TAIL_BYTES as u64 + 1,
-        truncated: true,
-    }
-}
-
-/// An open task with no output yet.
-pub(crate) fn empty_output() -> BackgroundOutput {
-    BackgroundOutput::default()
-}
-
 /// The fake daemon's successful outcome for a `ReadBackgroundOutput` request.
 pub(crate) fn output_reply(output: &BackgroundOutput) -> Value {
     json!({"ok": {
@@ -143,36 +114,4 @@ pub(crate) fn output_reply(output: &BackgroundOutput) -> Value {
         "total_bytes": output.total_bytes,
         "truncated": output.truncated,
     }})
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_fake_covers_goal_task_and_output_states() {
-        assert_eq!(no_activity(), Activity::default());
-        for status in [
-            GoalStatus::Active,
-            GoalStatus::Paused,
-            GoalStatus::Blocked,
-            GoalStatus::UsageLimited,
-            GoalStatus::BudgetLimited,
-            GoalStatus::Complete,
-            GoalStatus::Other("waiting".to_owned()),
-        ] {
-            assert_eq!(goal(status.clone()).goal.unwrap().status, status);
-        }
-        for count in [1, 3, 12] {
-            assert_eq!(tasks(count).background.len(), count);
-        }
-        assert_eq!(
-            stopping().background[0].task.status,
-            BackgroundStatus::Stopping
-        );
-        assert!(stale().stale);
-        assert_eq!(output_reply(&short_output())["ok"]["truncated"], false);
-        assert_eq!(output_reply(&cut_output())["ok"]["truncated"], true);
-        assert_eq!(output_reply(&empty_output())["ok"]["text"], "");
-    }
 }

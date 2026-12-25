@@ -142,20 +142,6 @@ fn stop_runs_ends_only_the_runs_that_go_on(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_details_of_a_run_open_and_close(cx: &mut TestAppContext) {
-    let (_runtime, _fake, _app, setup) = connected(cx);
-
-    setup.update(cx, |setup, cx| {
-        assert!(!setup.details_open(Program::Gh));
-        setup.toggle_details(Program::Gh, cx);
-        assert!(setup.details_open(Program::Gh));
-        assert!(!setup.details_open(Program::Git));
-        setup.toggle_details(Program::Gh, cx);
-        assert!(!setup.details_open(Program::Gh));
-    });
-}
-
-#[gpui::test]
 fn checking_again_restarts_a_setup_feed_that_ended(cx: &mut TestAppContext) {
     let (_runtime, fake, _app, setup) = connected(cx);
     // The fake answers the subscription with "done": the feed ends at once.

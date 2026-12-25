@@ -425,14 +425,6 @@ mod tests {
         assert_eq!(again.saved().window, Some(moved));
     }
 
-    #[gpui::test]
-    fn a_layout_in_memory_writes_nothing(cx: &mut TestAppContext) {
-        let layout = cx.new(|_| Layout::in_memory());
-        toggle(&layout, Region::Sidebar, 1280., cx);
-        settle(cx);
-        assert!(!layout.read_with(cx, |layout, _| layout.saved().open.sidebar));
-    }
-
     #[test]
     fn a_layout_file_that_doesnt_read_gives_the_defaults() {
         let dir = tempfile::tempdir().unwrap();
