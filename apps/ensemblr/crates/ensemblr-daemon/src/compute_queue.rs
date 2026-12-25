@@ -373,18 +373,7 @@ fn enqueue(shared: &Arc<Shared>, job: Job) -> Result<JobView, Failure> {
         .ok_or(Failure::Internal)
 }
 
-/// Waits until `job` ends → how (phase 12's `wait_for_job`).
-///
-/// # Errors
-///
-/// `agent` `unknown_job`.
-pub(crate) async fn wait(shared: &Shared, job: JobId) -> Result<JobState, Failure> {
-    wait_finished(shared, job)
-        .await
-        .map(|finished| finished.state)
-}
-
-/// Waits until `job` ends → how it ended, in full.
+/// Waits until `job` ends → how it ended, in full (phase 12's `wait_for_job`).
 ///
 /// # Arguments
 ///
@@ -394,7 +383,7 @@ pub(crate) async fn wait(shared: &Shared, job: JobId) -> Result<JobState, Failur
 /// # Errors
 ///
 /// `agent` `unknown_job`.
-pub(crate) async fn wait_finished(shared: &Shared, job: JobId) -> Result<Finished, Failure> {
+pub(crate) async fn wait(shared: &Shared, job: JobId) -> Result<Finished, Failure> {
     let unknown = || Failure::Agent(AgentFailure::UnknownJob { job });
     let mut progress = lock(&shared.agent.queue.inner)
         .jobs
