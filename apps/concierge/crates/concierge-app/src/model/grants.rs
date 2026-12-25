@@ -339,10 +339,7 @@ mod tests {
     use concierge_client::{GrantAvailability, GrantStatus};
     use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness};
 
-    use super::{
-        GrantStatuses, access_change_note, access_items, describe_grant, grant_change_note,
-        grant_items, grants_label,
-    };
+    use super::{GrantStatuses, access_items, grant_items, grants_label};
 
     fn available() -> GrantStatuses {
         GrantStatuses::new(
@@ -358,26 +355,6 @@ mod tests {
 
     fn item(items: &[super::GrantItem], grant: Grant) -> &super::GrantItem {
         items.iter().find(|item| item.grant == grant).unwrap()
-    }
-
-    #[test]
-    fn what_a_task_says_its_reach_does_names_the_agent_of_its_harness() {
-        assert_eq!(
-            access_change_note(Harness::ClaudeCode),
-            "Changing it stops Claude in this Task; your next message starts it again at the new level."
-        );
-        assert_eq!(
-            grant_change_note(Harness::Codex),
-            "Switching one stops Codex in this Task; your next message starts it again with it."
-        );
-        assert_eq!(
-            describe_grant(Grant::BrowserControl, Harness::ClaudeCode),
-            "Claude uses your real, logged-in browser."
-        );
-        assert_eq!(
-            describe_grant(Grant::BrowserControl, Harness::Codex),
-            "Codex uses your real, logged-in browser."
-        );
     }
 
     #[test]

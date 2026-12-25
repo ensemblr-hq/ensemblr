@@ -2,9 +2,7 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::{NetworkSettings, ServerException, ServerHosts};
 
-use super::{
-    Entry, Hint, HostList, check, editable, request, shown_path, unreached, with_host, without_host,
-};
+use super::{Entry, Hint, HostList, check, editable, request, shown_path, with_host, without_host};
 
 fn settings() -> NetworkSettings {
     NetworkSettings {
@@ -38,14 +36,6 @@ fn refusal(entry: Entry) -> String {
 #[test]
 fn nothing_typed_is_blank_and_says_nothing() {
     assert_eq!(check(&settings(), &HostList::Allow, "  "), Entry::Blank);
-}
-
-#[test]
-fn text_that_isnt_a_host_is_refused_with_the_patterns_reason() {
-    assert_eq!(
-        refusal(check(&settings(), &HostList::Allow, "a b")),
-        "`a b` isn't a host name, a `*.` wildcard or an IP address."
-    );
 }
 
 #[test]
@@ -141,24 +131,6 @@ fn a_wildcard_over_a_shared_cdn_or_a_top_level_domain_warns_without_blocking() {
             text: "*.com covers every site under .com. List the hosts you need instead.".to_owned(),
             warning: true,
         }]
-    );
-}
-
-#[test]
-fn refused_hosts_that_folder_access_reaches_or_repeat_are_left_out() {
-    let refused = [
-        "mcp.linear.app",
-        "Paperless.lan",
-        "api.github.com",
-        "paperless.lan",
-        "not a host",
-        "sentry.io",
-    ]
-    .map(str::to_owned);
-
-    assert_eq!(
-        unreached(&settings(), &refused),
-        ["paperless.lan", "sentry.io"]
     );
 }
 

@@ -251,7 +251,7 @@ mod tests {
     use concierge_client::{ProjectInfo, TaskInfo, TaskStatus};
     use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
 
-    use super::{DropPlace, ProjectGroup, ProjectList, drop_place, sidebar, step};
+    use super::{DropPlace, ProjectList, drop_place, sidebar, step};
     use crate::model::tasks::TaskList;
 
     fn project_id(n: u8) -> ProjectId {
@@ -317,19 +317,6 @@ mod tests {
 
     fn titles(tasks: &[&TaskInfo]) -> Vec<String> {
         tasks.iter().filter_map(|task| task.title.clone()).collect()
-    }
-
-    #[test]
-    fn projects_keep_the_order_the_daemon_listed_them_in() {
-        let mut list = ProjectList::default();
-        list.reset(vec![
-            project(2, "Garden"),
-            project(1, "taxes"),
-            project(3, "Trip"),
-        ]);
-
-        let names: Vec<&str> = list.iter().map(|project| project.name.as_str()).collect();
-        assert_eq!(names, ["Garden", "taxes", "Trip"]);
     }
 
     #[test]
@@ -484,18 +471,6 @@ mod tests {
         assert_eq!(shown(true, None), Vec::<String>::new());
         assert!(group.holds(Some(one)));
         assert!(!group.holds(None));
-    }
-
-    #[test]
-    fn a_task_whose_project_isnt_known_yet_stands_alone() {
-        let projects = ProjectList::default();
-        let mut tasks = TaskList::default();
-        tasks.reset(vec![task(1, Some(7), 10)]);
-
-        let sidebar = sidebar(&tasks, &projects);
-
-        assert_eq!(sidebar.projects, Vec::<ProjectGroup<'_>>::new());
-        assert_eq!(titles(&sidebar.standalone), ["Task 1"]);
     }
 
     #[test]

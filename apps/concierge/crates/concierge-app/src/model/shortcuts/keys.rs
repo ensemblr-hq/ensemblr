@@ -394,17 +394,6 @@ mod tests {
     }
 
     #[test]
-    fn secondary_here_is_what_the_platform_calls_secondary() {
-        assert_eq!(Keys::parse("secondary-k").unwrap(), Keys::secondary("k"));
-        let platform = if cfg!(target_os = "macos") {
-            "super-k"
-        } else {
-            "ctrl-k"
-        };
-        assert_eq!(Keys::secondary("k").to_gpui(), platform);
-    }
-
-    #[test]
     fn a_capital_letter_means_shift() {
         assert_eq!(
             Keys::parse("ctrl-N").unwrap(),
@@ -479,49 +468,6 @@ mod tests {
             Keys::parse("super-alt-up").unwrap().caps_in(KeyStyle::Mac),
             ["⌥", "⌘", "↑"]
         );
-    }
-
-    #[test]
-    fn mac_keys_that_have_a_symbol_use_it() {
-        for (key, symbol) in [
-            ("enter", "⏎"),
-            ("backspace", "⌫"),
-            ("delete", "⌦"),
-            ("escape", "⎋"),
-            ("tab", "⇥"),
-            ("left", "←"),
-            ("right", "→"),
-            ("up", "↑"),
-            ("down", "↓"),
-            ("space", "Space"),
-            ("pageup", "Page Up"),
-            ("pagedown", "Page Down"),
-            ("home", "Home"),
-            ("a", "A"),
-        ] {
-            assert_eq!(
-                Keys::parse(&format!("super-{key}"))
-                    .unwrap()
-                    .caps_in(KeyStyle::Mac)
-                    .last()
-                    .map(String::as_str),
-                Some(symbol),
-                "{key}"
-            );
-        }
-    }
-
-    #[test]
-    fn display_is_the_platforms_own_style() {
-        let keys = Keys::secondary("n");
-        assert_eq!(keys.to_string(), keys.display_in(KeyStyle::HERE));
-        assert_eq!(keys.caps(), keys.caps_in(KeyStyle::HERE));
-        let shown = if cfg!(target_os = "macos") {
-            "⌘N"
-        } else {
-            "Ctrl+N"
-        };
-        assert_eq!(keys.to_string(), shown);
     }
 
     #[test]

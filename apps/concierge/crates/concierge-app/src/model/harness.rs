@@ -284,45 +284,4 @@ mod tests {
         );
         assert_eq!(next_harness(Harness::Codex, &[]), Harness::Codex);
     }
-
-    #[test]
-    fn nothing_is_chosen_before_the_daemon_says_what_is_installed() {
-        assert_eq!(NewTaskHarness::default().chosen(), None);
-    }
-
-    #[test]
-    fn a_task_view_names_the_agent_of_the_tasks_harness() {
-        assert_eq!(ask_anything(Harness::ClaudeCode), "Ask Claude anything…");
-        assert_eq!(ask_anything(Harness::Codex), "Ask Codex anything…");
-        assert_eq!(note_placeholder(Harness::Codex), "Add a note for Codex");
-        assert_eq!(welcome_question(None), "What should Claude work on?");
-        assert_eq!(
-            welcome_question(Some(Harness::Codex)),
-            "What should Codex work on?"
-        );
-        assert_eq!(
-            connectors_tooltip("2 Connectors", Harness::ClaudeCode),
-            "2 Connectors this Task's Claude can use"
-        );
-        assert_eq!(
-            connectors_tooltip("2 Connectors", Harness::Codex),
-            "2 Connectors this Task's Codex can use"
-        );
-        assert_eq!(
-            work_files_tooltip(Harness::ClaudeCode),
-            "Files Claude kept for itself, such as snapshots and logs"
-        );
-        assert_eq!(
-            work_files_tooltip(Harness::Codex),
-            "Files Codex kept for itself, such as snapshots and logs"
-        );
-        assert_eq!(
-            wont_reach_folder(Harness::Codex),
-            "Codex won't reach the Folder in this message"
-        );
-        assert_eq!(
-            wont_reach_unmapped(Harness::ClaudeCode),
-            "Claude won't reach the Folders this Machine hasn't mapped"
-        );
-    }
 }

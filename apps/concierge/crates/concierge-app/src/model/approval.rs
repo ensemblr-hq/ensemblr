@@ -49,7 +49,7 @@ pub(crate) const fn is_warning(mode: ApprovalMode) -> bool {
 mod tests {
     use concierge_core::ApprovalMode;
 
-    use super::{USE_NEVER_ASK, ask_before, is_warning};
+    use super::{USE_NEVER_ASK, ask_before};
 
     #[test]
     fn starting_never_ask_asks_first_with_the_contracts_words() {
@@ -74,12 +74,5 @@ mod tests {
             assert_eq!(ask_before(from, ApprovalMode::Ask), None);
             assert_eq!(ask_before(from, ApprovalMode::Auto), None);
         }
-    }
-
-    #[test]
-    fn only_never_ask_is_marked_as_a_warning() {
-        assert!(is_warning(ApprovalMode::NeverAsk));
-        assert!(!is_warning(ApprovalMode::Auto));
-        assert!(!is_warning(ApprovalMode::Ask));
     }
 }

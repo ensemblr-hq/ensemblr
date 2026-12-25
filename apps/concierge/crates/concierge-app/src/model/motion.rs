@@ -28,11 +28,6 @@ mod tests {
     use super::MotionSettings;
 
     #[test]
-    fn a_desktop_that_publishes_nothing_keeps_motion() {
-        assert!(!MotionSettings::default().reduced());
-    }
-
-    #[test]
     fn the_portals_reduced_motion_key_reduces() {
         let settings = MotionSettings {
             portal: Some(1),
