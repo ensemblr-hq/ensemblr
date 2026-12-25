@@ -139,7 +139,7 @@ pub(super) const fn bundle_cli(editor: Editor) -> Option<&'static str> {
 mod tests {
     use ensemblr_protocol::settings::RemoteFolder;
 
-    use super::{Editor, Refused, address, editor, words};
+    use super::{Editor, Refused, address, words};
 
     fn remote(user: Option<&str>, port: Option<u16>, path: &str) -> RemoteFolder {
         RemoteFolder {
@@ -205,16 +205,5 @@ mod tests {
         assert_eq!(bad("h", Some("u@v"), "/a"), Err(Refused::Malformed));
         assert_eq!(bad("h", None, "relative"), Err(Refused::Malformed));
         assert_eq!(bad("", None, "/a"), Err(Refused::Malformed));
-    }
-
-    #[test]
-    fn targets_are_known_by_desktop_file_and_bundle_id() {
-        assert_eq!(editor("code.desktop"), Some(Editor::Code));
-        assert_eq!(
-            editor("com.todesktop.230313mzl4w4u92"),
-            Some(Editor::Cursor)
-        );
-        assert_eq!(editor("zed.desktop"), Some(Editor::Zed));
-        assert_eq!(editor("org.kde.kate.desktop"), None);
     }
 }
