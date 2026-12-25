@@ -15,7 +15,8 @@ use ensemblr_protocol::{
 
 use crate::client::Client;
 use crate::error::ClientError;
-use crate::subscription::{Live, reopen};
+use crate::subscription::Live;
+use ensemblr_socket::Step;
 
 /// The Workspace opened for a Linear issue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -236,7 +237,7 @@ impl Client {
         let (live, info) = open(self).await?;
         Ok(IntegrationsFeed {
             client: self.clone(),
-            live: Some(live),
+            live,
             info,
         })
     }
@@ -265,14 +266,15 @@ pub enum IntegrationsEvent {
 /// Follows the Integrations subscription. Dropping it ends it.
 pub struct IntegrationsFeed {
     client: Client,
-    live: Option<Live>,
+    live: Live,
     info: IntegrationsInfo,
 }
 
 impl fmt::Debug for IntegrationsFeed {
+    /// Writes subscription identity and route presence to `f`, returning its format result.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("IntegrationsFeed")
-            .field("connected", &self.live.is_some())
+            .field("connected", &self.live.connected())
             .finish_non_exhaustive()
     }
 }
@@ -291,32 +293,37 @@ impl IntegrationsFeed {
     ///
     /// A [`ClientError`] that waiting won't fix.
     pub async fn next(&mut self) -> Result<IntegrationsEvent, ClientError> {
-        if let Some(live) = &mut self.live {
-            while let Some(update) = live.recv().await {
-                match update {
-                    Update::Integrations(IntegrationsUpdate::Changed { info }) => {
-                        self.info.clone_from(&info);
-                        return Ok(IntegrationsEvent::Changed(info));
-                    }
-                    Update::Integrations(IntegrationsUpdate::LinearChanged { written }) => {
-                        return Ok(IntegrationsEvent::LinearChanged(written));
-                    }
-                    Update::Integrations(IntegrationsUpdate::Notice { workspace, notice }) => {
-                        return Ok(IntegrationsEvent::Notice { workspace, notice });
-                    }
-                    _ => {}
+        let client = &self.client;
+        loop {
+            let update = match self
+                .live
+                .follow(&mut self.info, || open(client), ClientError::is_transient)
+                .await?
+            {
+                Step::Update(update) => update,
+                Step::Disconnected => return Ok(IntegrationsEvent::Disconnected),
+                Step::Resubscribed(state) => {
+                    return Ok(IntegrationsEvent::Resubscribed(state));
                 }
+            };
+            match update {
+                Update::Integrations(IntegrationsUpdate::Changed { info }) => {
+                    self.info.clone_from(&info);
+                    return Ok(IntegrationsEvent::Changed(info));
+                }
+                Update::Integrations(IntegrationsUpdate::LinearChanged { written }) => {
+                    return Ok(IntegrationsEvent::LinearChanged(written));
+                }
+                Update::Integrations(IntegrationsUpdate::Notice { workspace, notice }) => {
+                    return Ok(IntegrationsEvent::Notice { workspace, notice });
+                }
+                _ => {}
             }
-            self.live = None;
-            return Ok(IntegrationsEvent::Disconnected);
         }
-        let (live, info) = reopen(|| open(&self.client)).await?;
-        self.live = Some(live);
-        self.info.clone_from(&info);
-        Ok(IntegrationsEvent::Resubscribed(info))
     }
 }
 
+/// Opens through `client`, returning its route and initial state or a client error.
 async fn open(client: &Client) -> Result<(Live, IntegrationsInfo), ClientError> {
     client
         .open_subscription(

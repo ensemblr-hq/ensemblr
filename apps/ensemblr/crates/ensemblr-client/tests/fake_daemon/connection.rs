@@ -2,9 +2,7 @@
 //! matched to requests, refusals, and a subscription that drops, falls
 //! behind or loses its Workspace.
 
-use super::{
-    FakeDaemon, UPDATE_BUFFER, changed, detail, project, project_id, summary, within, workspace_id,
-};
+use super::{FakeDaemon, changed, detail, project, project_id, summary, within, workspace_id};
 use ensemblr_client::{Client, ClientError, Failure, WorkspaceEvent, WorkspacesEvent};
 use ensemblr_protocol::{Request, Response, Update};
 
@@ -135,48 +133,6 @@ async fn an_answer_that_doesnt_fit_the_request_is_unexpected() {
 }
 
 #[tokio::test]
-async fn a_dropped_connection_is_reported_and_then_the_subscription_comes_back() {
-    let daemon = FakeDaemon::bind();
-    let server = async {
-        for name in ["before", "after"] {
-            let mut peer = daemon.accept().await;
-            let frame = peer.request().await;
-            assert_eq!(
-                frame.request,
-                Request::SubscribeWorkspace {
-                    workspace: workspace_id()
-                }
-            );
-            peer.respond(
-                frame.id,
-                Response::WorkspaceSubscribed {
-                    detail: detail(name),
-                },
-            )
-            .await;
-            if name == "after" {
-                return peer;
-            }
-            // Dropping the peer hangs up on the client.
-        }
-        unreachable!("the loop returns on its last round");
-    };
-    let client = async {
-        let client = Client::connect(&daemon.socket, "test").await.unwrap();
-        let mut subscription = client.subscribe_workspace(workspace_id()).await.unwrap();
-        let first = subscription.next().await.unwrap();
-        let second = subscription.next().await.unwrap();
-        (first, second, subscription.detail().clone())
-    };
-
-    let (_peer, (first, second, kept)) = within(async { tokio::join!(server, client) }).await;
-
-    assert_eq!(first, WorkspaceEvent::Disconnected);
-    assert_eq!(second, WorkspaceEvent::Resubscribed(detail("after")));
-    assert_eq!(kept, *detail("after"));
-}
-
-#[tokio::test]
 async fn a_detail_subscription_ends_when_its_workspace_is_deleted() {
     let daemon = FakeDaemon::bind();
     let client = Client::connect(&daemon.socket, "test");
@@ -223,77 +179,6 @@ async fn a_detail_subscription_ends_when_its_workspace_is_deleted() {
     assert!(
         matches!(unsubscribe.request, Request::Unsubscribe { .. }),
         "{unsubscribe:?}"
-    );
-}
-
-#[tokio::test]
-async fn a_subscription_that_falls_too_far_behind_is_dropped_and_resubscribed() {
-    let daemon = FakeDaemon::bind();
-    let client = Client::connect(&daemon.socket, "test");
-    let (mut peer, client) = within(async { tokio::join!(daemon.accept(), client) }).await;
-    let client = client.unwrap();
-    let opening = async {
-        let frame = peer.request().await;
-        peer.respond(
-            frame.id,
-            Response::WorkspacesSubscribed {
-                projects: Vec::new(),
-                workspaces: Vec::new(),
-                sessions: Vec::new(),
-                harnesses: Vec::new(),
-            },
-        )
-        .await;
-        frame.id
-    };
-    let (id, subscription) =
-        within(async { tokio::join!(opening, client.subscribe_workspaces()) }).await;
-    let mut subscription = subscription.unwrap();
-
-    // One more update than the client holds, and nobody reading them.
-    for number in 0..=UPDATE_BUFFER {
-        peer.update(id, changed(&format!("w{number}"))).await;
-    }
-    let unsubscribe = within(peer.request()).await;
-
-    assert_eq!(
-        unsubscribe.request,
-        Request::Unsubscribe { subscription: id }
-    );
-    for number in 0..UPDATE_BUFFER {
-        let event = within(subscription.next()).await.unwrap();
-        assert_eq!(
-            event,
-            WorkspacesEvent::WorkspaceChanged(summary(&format!("w{number}")))
-        );
-    }
-    assert_eq!(
-        within(subscription.next()).await.unwrap(),
-        WorkspacesEvent::Disconnected
-    );
-    let reopening = async {
-        let frame = peer.request().await;
-        assert_eq!(frame.request, Request::SubscribeWorkspaces);
-        peer.respond(
-            frame.id,
-            Response::WorkspacesSubscribed {
-                projects: vec![project("again")],
-                workspaces: vec![summary("again")],
-                sessions: Vec::new(),
-                harnesses: Vec::new(),
-            },
-        )
-        .await;
-    };
-    let ((), event) = within(async { tokio::join!(reopening, subscription.next()) }).await;
-    assert_eq!(
-        event.unwrap(),
-        WorkspacesEvent::Resubscribed {
-            projects: vec![project("again")],
-            workspaces: vec![summary("again")],
-            sessions: Vec::new(),
-            harnesses: Vec::new(),
-        }
     );
 }
 

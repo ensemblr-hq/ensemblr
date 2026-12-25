@@ -114,30 +114,30 @@ impl Client {
         Ok(TaskListSubscription::new(self.clone(), live, tasks))
     }
 
+    /// Opens through this client and returns its route and initial state, or a client error.
     pub(crate) async fn open_task_subscription(
         &self,
         task: TaskId,
     ) -> Result<(Live, TaskState), ClientError> {
-        let connection = self.connection().await?;
-        let (id, response, updates) = connection
-            .subscribe(Request::SubscribeTask { task })
-            .await?;
-        let live = Live::new(connection, id, updates);
-        match response {
-            Response::TaskSubscribed { state } => Ok((live, *state)),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.connection()
+            .await?
+            .subscribe(Request::SubscribeTask { task }, |response| match response {
+                Response::TaskSubscribed { state } => Some(*state),
+                _ => None,
+            })
+            .await
     }
 
+    /// Opens through this client and returns its route and initial state, or a client error.
     pub(crate) async fn open_task_list_subscription(
         &self,
     ) -> Result<(Live, Vec<TaskInfo>), ClientError> {
-        let connection = self.connection().await?;
-        let (id, response, updates) = connection.subscribe(Request::SubscribeTaskList).await?;
-        let live = Live::new(connection, id, updates);
-        match response {
-            Response::TaskListSubscribed { tasks } => Ok((live, tasks)),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.connection()
+            .await?
+            .subscribe(Request::SubscribeTaskList, |response| match response {
+                Response::TaskListSubscribed { tasks } => Some(tasks),
+                _ => None,
+            })
+            .await
     }
 }

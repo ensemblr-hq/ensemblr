@@ -14,7 +14,6 @@ use concierge_protocol::{
 use ensemblr_socket::{CallError, Incoming, Protocol};
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::sync::mpsc;
 use tokio::time::{error::Elapsed, timeout};
 
 use crate::error::ClientError;
@@ -25,7 +24,10 @@ use crate::error::ClientError;
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Concierge's protocol, as `ensemblr-socket` carries it.
-enum Wire {}
+pub(crate) enum Wire {}
+
+/// An owned subscription on this protocol.
+pub(crate) type Live = ensemblr_socket::Live<Wire>;
 
 impl Protocol for Wire {
     type Request = Request;
@@ -170,19 +172,14 @@ impl Connection {
     /// response. The subscription's updates go to the receiver from the
     /// moment the request leaves, so none can slip past. Dropping the
     /// future after the request left ends the subscription again.
-    pub(crate) async fn subscribe(
+    pub(crate) async fn subscribe<T>(
         &self,
         request: Request,
-    ) -> Result<(RequestId, Response, mpsc::Receiver<Update>), ClientError> {
-        let (id, response, updates) = self.socket.subscribe(request).await?;
-        Ok((RequestId(id), response, updates))
-    }
-
-    /// Stops routing a subscription's updates and asks the daemon to stop
-    /// sending them, without waiting for it. Does nothing if the reader
-    /// already dropped it.
-    pub(crate) fn end(&self, subscription: RequestId) {
-        self.socket.end(subscription.0);
+        opened: impl FnOnce(Response) -> Option<T>,
+    ) -> Result<(Live, T), ClientError> {
+        let (live, response) = self.socket.subscribe(request).await?;
+        let state = opened(response).ok_or(ClientError::Unexpected)?;
+        Ok((live, state))
     }
 }
 

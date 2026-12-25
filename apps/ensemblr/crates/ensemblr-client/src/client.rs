@@ -642,12 +642,7 @@ impl Client {
         request: Request,
         opened: impl FnOnce(Response) -> Option<T>,
     ) -> Result<(Live, T), ClientError> {
-        let connection = self.connection().await?;
-        let (id, response, updates) = connection.subscribe(request).await?;
-        // Dropping it on an unexpected answer ends the subscription again.
-        let live = Live::new(connection, id, updates);
-        let start = opened(response).ok_or(ClientError::Unexpected)?;
-        Ok((live, start))
+        self.connection().await?.subscribe(request, opened).await
     }
 
     /// Pins update requests to the same daemon connection as their first snapshot.

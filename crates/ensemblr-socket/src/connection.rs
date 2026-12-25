@@ -272,7 +272,7 @@ impl<P: Protocol> Connection<P> {
     pub async fn subscribe(
         &self,
         request: P::Request,
-    ) -> Result<(u64, P::Response, mpsc::Receiver<P::Update>), CallError<P::Failure>> {
+    ) -> Result<(crate::Live<P>, P::Response), CallError<P::Failure>> {
         let id = self.outgoing.next_id();
         let (updates, received) = mpsc::channel(UPDATE_BUFFER);
         lock(&self.routes).updates.insert(id, updates);
@@ -284,10 +284,22 @@ impl<P: Protocol> Connection<P> {
         };
         let answer = self.dispatch(id, request)?;
         opening.sent = true;
+        let _waiting = Waiting {
+            routes: &self.routes,
+            id,
+        };
         match receive::<P>(answer).await {
             Ok(response) => {
                 opening.kept = true;
-                Ok((id, response, received))
+                Ok((
+                    crate::Live::new(Route {
+                        id,
+                        received,
+                        outgoing: self.outgoing.clone(),
+                        routes: Arc::clone(&self.routes),
+                    }),
+                    response,
+                ))
             }
             Err(error) => {
                 // A refused subscription never started.
@@ -336,11 +348,8 @@ impl<P: Protocol> Connection<P> {
     /// Stops routing a subscription's updates and asks the daemon to stop
     /// sending them, without waiting for it. Does nothing if the reader
     /// already dropped it.
-    pub fn end(&self, subscription: u64) {
-        let routed = {
-            let mut routes = lock(&self.routes);
-            routes.updates.remove(&subscription).is_some() && !routes.closed
-        };
+    fn end(&self, subscription: u64) {
+        let routed = withdraw(&self.routes, subscription);
         if routed {
             self.outgoing.unsubscribe(subscription);
         }
@@ -378,6 +387,36 @@ impl<P: Protocol> Drop for Connection<P> {
         self.reader.abort();
         self.writer.abort();
     }
+}
+
+/// An owned update route on its original connection.
+pub(crate) struct Route<P: Protocol> {
+    id: u64,
+    received: mpsc::Receiver<P::Update>,
+    outgoing: Outgoing<P>,
+    routes: Arc<Mutex<Routes<P>>>,
+}
+
+impl<P: Protocol> Route<P> {
+    /// Waits for the next buffered update, or EOF after the buffer drains.
+    pub(crate) async fn recv(&mut self) -> Option<P::Update> {
+        self.received.recv().await
+    }
+}
+
+impl<P: Protocol> Drop for Route<P> {
+    /// Withdraws this route and sends one unsubscribe if it is still active.
+    fn drop(&mut self) {
+        if withdraw(&self.routes, self.id) {
+            self.outgoing.unsubscribe(self.id);
+        }
+    }
+}
+
+/// Removes `id` from `routes`, returning whether its live peer needs notice.
+fn withdraw<P: Protocol>(routes: &Mutex<Routes<P>>, id: u64) -> bool {
+    let mut routes = lock(routes);
+    routes.updates.remove(&id).is_some() && !routes.closed
 }
 
 /// A subscription request on its way. Dropped before the daemon accepted
@@ -630,12 +669,28 @@ mod tests {
             request = read_message::<(u64, String), _>(&mut reader) => request.unwrap().unwrap().0,
         };
         write_message(&mut writer, &(id, "opened")).await.unwrap();
-        let (_, _, mut updates) = later.await.unwrap();
+        let (mut live, _) = later.await.unwrap();
         write_message(&mut writer, &(id, "update")).await.unwrap();
         write_message(&mut writer, &(id, "ended")).await.unwrap();
         write_message(&mut writer, &(id, "update")).await.unwrap();
-        assert_eq!(updates.recv().await.as_deref(), Some("update"));
-        assert!(updates.recv().await.is_none());
+        assert_eq!(
+            live.next(
+                || std::future::pending::<Result<(crate::Live<Echo>, ()), String>>(),
+                |_| false
+            )
+            .await
+            .unwrap(),
+            crate::Step::Update("update".into())
+        );
+        assert_eq!(
+            live.next(
+                || std::future::pending::<Result<(crate::Live<Echo>, ()), String>>(),
+                |_| false
+            )
+            .await
+            .unwrap(),
+            crate::Step::Disconnected
+        );
         let independent = connection.request("independent".into());
         tokio::pin!(independent);
         let request = tokio::select! {

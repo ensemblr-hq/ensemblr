@@ -223,6 +223,31 @@ async fn concierge_notifications_replay_update_and_clear() {
             }),
         )
         .await;
+        drop(peer);
+        let mut peer = daemon.accept().await;
+        let frame = peer.request().await;
+        peer.respond(
+            frame.id,
+            Response::Control(ControlResponse::Subscribed {
+                pending: vec![confirmation(2)],
+                notifications: vec![],
+                work_on_issue: Some(WorkOnIssue::Opened {
+                    workspace: workspace_id(),
+                    seed: false,
+                }),
+            }),
+        )
+        .await;
+        peer.update(
+            frame.id,
+            Update::Control(ControlUpdate::Focus {
+                workspace: workspace_id(),
+                target: FocusTarget::Panel {
+                    panel: FocusPanel::Checks,
+                },
+            }),
+        )
+        .await;
         peer
     };
     let client = async {
@@ -242,6 +267,32 @@ async fn concierge_notifications_replay_update_and_clear() {
             ControlEvent::Notifications(vec![])
         );
         assert_eq!(feed.notifications(), []);
+        assert_eq!(feed.next().await.unwrap(), ControlEvent::Disconnected);
+        assert_eq!(
+            feed.next().await.unwrap(),
+            ControlEvent::Resubscribed(vec![confirmation(2)])
+        );
+        assert_eq!(feed.notifications(), []);
+        assert_eq!(
+            feed.next().await.unwrap(),
+            ControlEvent::Notifications(vec![])
+        );
+        assert_eq!(
+            feed.next().await.unwrap(),
+            ControlEvent::WorkOnIssue(WorkOnIssue::Opened {
+                workspace: workspace_id(),
+                seed: false
+            })
+        );
+        assert_eq!(
+            feed.next().await.unwrap(),
+            ControlEvent::Focus {
+                workspace: workspace_id(),
+                target: FocusTarget::Panel {
+                    panel: FocusPanel::Checks
+                }
+            }
+        );
         client
     };
     let (_peer, _client) = within(async { tokio::join!(server, client) }).await;

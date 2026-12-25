@@ -4,14 +4,12 @@
 
 use std::fmt;
 
-use ensemblr_protocol::{
-    ChangeList, ChecksView, Request, Response, ReviewRequest, ReviewResponse, ReviewUpdate,
-    ReviewView, Update,
-};
+use ensemblr_protocol::{ChangeList, ChecksView, Request, Response, ReviewView, Update};
 
 use crate::client::Client;
 use crate::error::ClientError;
-use crate::subscription::{Live, reopen};
+use crate::subscription::Live;
+use ensemblr_socket::Step;
 
 /// What a [`Feed`] reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,11 +27,11 @@ pub enum FeedEvent<T> {
 /// Follows one review value. Dropping it ends the subscription.
 pub struct Feed<T> {
     client: Client,
-    request: ReviewRequest,
-    live: Option<Live>,
+    request: Request,
+    live: Live,
     start: T,
-    opened: fn(ReviewResponse) -> Option<T>,
-    changed: fn(ReviewUpdate) -> Option<T>,
+    opened: fn(Response) -> Option<T>,
+    changed: fn(Update) -> Option<T>,
 }
 
 /// A change list.
@@ -50,10 +48,10 @@ pub type ReviewFeed = Feed<Box<ReviewView>>;
 pub type ChecksFeed = Feed<Box<ChecksView>>;
 
 impl<T> fmt::Debug for Feed<T> {
+    /// Writes subscription identity and route presence to `f`, returning its format result.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Feed")
-            .field("request", &self.request)
-            .field("connected", &self.live.is_some())
+            .field("connected", &self.live.connected())
             .finish_non_exhaustive()
     }
 }
@@ -63,15 +61,15 @@ impl<T: Clone> Feed<T> {
     /// answer and `changed` from each update.
     pub(crate) async fn open(
         client: &Client,
-        request: ReviewRequest,
-        opened: fn(ReviewResponse) -> Option<T>,
-        changed: fn(ReviewUpdate) -> Option<T>,
+        request: Request,
+        opened: fn(Response) -> Option<T>,
+        changed: fn(Update) -> Option<T>,
     ) -> Result<Self, ClientError> {
-        let (live, start) = open_live(client, request.clone(), opened).await?;
+        let (live, start) = client.open_subscription(request.clone(), opened).await?;
         Ok(Self {
             client: client.clone(),
             request,
-            live: Some(live),
+            live,
             start,
             opened,
             changed,
@@ -84,6 +82,12 @@ impl<T: Clone> Feed<T> {
         &self.start
     }
 
+    /// Returns the opening value of the current route.
+    #[must_use]
+    pub const fn current(&self) -> &T {
+        &self.start
+    }
+
     /// The next change, reconnecting like
     /// [`crate::WorkspacesSubscription::next`]. Cancel safe.
     ///
@@ -92,36 +96,25 @@ impl<T: Clone> Feed<T> {
     /// A [`ClientError`] that waiting won't fix: the Workspace is gone, or
     /// the daemon now speaks another protocol version.
     pub async fn next(&mut self) -> Result<FeedEvent<T>, ClientError> {
-        if let Some(live) = &mut self.live {
-            while let Some(update) = live.recv().await {
-                if let Update::Review(update) = update
-                    && let Some(value) = (self.changed)(update)
-                {
-                    return Ok(FeedEvent::Changed(value));
+        let (client, request, opened) = (&self.client, &self.request, self.opened);
+        loop {
+            match self
+                .live
+                .follow(
+                    &mut self.start,
+                    || client.open_subscription(request.clone(), opened),
+                    ClientError::is_transient,
+                )
+                .await?
+            {
+                Step::Update(update) => {
+                    if let Some(value) = (self.changed)(update) {
+                        return Ok(FeedEvent::Changed(value));
+                    }
                 }
+                Step::Disconnected => return Ok(FeedEvent::Disconnected),
+                Step::Resubscribed(state) => return Ok(FeedEvent::Resubscribed(state)),
             }
-            self.live = None;
-            return Ok(FeedEvent::Disconnected);
         }
-        let opened = self.opened;
-        let (live, start) =
-            reopen(|| open_live(&self.client, self.request.clone(), opened)).await?;
-        self.live = Some(live);
-        self.start = start.clone();
-        Ok(FeedEvent::Resubscribed(start))
     }
-}
-
-/// Opens `request`'s subscription on the current connection.
-async fn open_live<T>(
-    client: &Client,
-    request: ReviewRequest,
-    opened: fn(ReviewResponse) -> Option<T>,
-) -> Result<(Live, T), ClientError> {
-    client
-        .open_subscription(Request::Review(request), |response| match response {
-            Response::Review(response) => opened(response),
-            _ => None,
-        })
-        .await
 }
