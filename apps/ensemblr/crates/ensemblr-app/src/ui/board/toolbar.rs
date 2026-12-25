@@ -11,11 +11,12 @@ use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
+use ensemblr_ui::settings_parts::choices::{Lead, PickRow, pick_button};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
+    Action, Anchor, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -23,10 +24,13 @@ use gpui_component::input::{Input, InputState};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
+use std::rc::Rc;
+
 use super::BoardView;
 use crate::command::NewWorkspace;
 use crate::command::integrations::{IntegrationsCommand, RefreshIssues};
 use crate::model::trackers::{self, AssigneeFilter, Banner, Filters, Sort, SourceFacet, Team};
+use crate::state::app::AppState;
 use crate::strings::board as words;
 use crate::strings::integrations::linear::{ALL_TEAMS, TEAM};
 use crate::strings::integrations::trackers as said;
@@ -232,7 +236,7 @@ fn filters_button(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<AnyEl
                     rows = issue_view_rows(rows, &filters, &people, &facets, &board);
                 }
                 if let Some(teams) = &teams {
-                    rows = team_rows(rows.heading(TEAM), &filters, teams, &board, false);
+                    rows = team_rows(rows.heading(TEAM), &filters, teams, &board);
                 }
                 if let Some(counts) = &counts {
                     rows = column_rows(rows.heading(words::COLUMNS), counts, &board);
@@ -263,62 +267,59 @@ fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoE
         .collect();
     let facet = view.app.read(cx).trackers.backlog.board_project;
     let chosen = facet.and_then(|facet| projects.iter().find(|(id, ..)| *id == facet));
-    let label = match chosen {
-        Some((id, name, _)) => h_flex()
-            .gap_2()
-            .child(project_avatar(&view.app, *id, px(FACET_MARK), cx))
-            .child(name.clone()),
-        None => h_flex().child(words::ALL_PROJECTS),
+    let (shown, avatar) = match chosen {
+        Some((id, name, _)) => (
+            name.clone(),
+            Some(project_avatar(&view.app, *id, px(FACET_MARK), cx)),
+        ),
+        None => (words::ALL_PROJECTS.into(), None),
     };
+    let choices: Vec<Option<Faceted>> = std::iter::once(None)
+        .chain(projects.into_iter().map(Some))
+        .collect();
     let (board, app) = (cx.entity().downgrade(), view.app.clone());
-    Button::new("board-facet")
-        .outline()
-        .dense()
-        .child(label)
-        .dropdown_caret(true)
-        .probe("board-facet")
-        .dropdown_menu(move |menu, window, cx| {
-            let all = {
-                let board = board.clone();
-                PopupMenuItem::element(|_, cx| {
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            Icon::new(IconName::LayoutDashboard)
-                                .size(px(FACET_MARK))
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                        .child(words::ALL_PROJECTS)
-                })
-                .checked(facet.is_none())
-                .on_click(move |_, _, cx| {
-                    let _gone = board.update(cx, |board, cx| board.set_facet(None, cx));
-                })
+    pick_button(
+        Button::new("board-facet")
+            .outline()
+            .dense()
+            .probe("board-facet")
+            .children(avatar.map(|avatar| div().mr_1().child(avatar))),
+        shown,
+        Anchor::TopLeft,
+        false,
+        choices,
+        move |index, project, _| {
+            let (name, checked) = match project {
+                Some((id, name, _)) => (name.clone(), facet == Some(*id)),
+                None => (words::ALL_PROJECTS.into(), facet.is_none()),
             };
-            projects
-                .iter()
-                .fold(
-                    Menu::new().item_with_icon(all).separator(),
-                    |rows, (id, name, _)| {
-                        let (board, id, app) = (board.clone(), *id, app.clone());
-                        let name = name.clone();
-                        rows.item_with_icon(
-                            PopupMenuItem::element(move |_, cx| {
-                                h_flex()
-                                    .gap_2()
-                                    .child(project_avatar(&app, id, px(FACET_MARK), cx))
-                                    .child(name.clone())
-                            })
-                            .checked(facet == Some(id))
-                            .on_click(move |_, _, cx| {
-                                let _gone =
-                                    board.update(cx, |board, cx| board.set_facet(Some(id), cx));
-                            }),
-                        )
-                    },
-                )
-                .build(menu, window, cx)
-        })
+            PickRow {
+                lead: Some(facet_lead(&app, project.as_ref().map(|(id, ..)| *id))),
+                separate: index == 1,
+                ..PickRow::plain(name, checked)
+            }
+        },
+        move |project, _, cx| {
+            let id = project.as_ref().map(|(id, ..)| *id);
+            let _gone = board.update(cx, |board, cx| board.set_facet(id, cx));
+        },
+    )
+}
+
+/// The mark leading a Project facet row: `project`'s avatar, or the Board's
+/// mark for every Project. `app` reads the avatar.
+fn facet_lead(app: &Entity<AppState>, project: Option<ProjectId>) -> Lead {
+    let app = app.clone();
+    Lead {
+        width: FACET_MARK,
+        draw: Rc::new(move |_, cx| match project {
+            Some(id) => project_avatar(&app, id, px(FACET_MARK), cx).into_any_element(),
+            None => Icon::new(IconName::LayoutDashboard)
+                .size(px(FACET_MARK))
+                .text_color(cx.theme().muted_foreground)
+                .into_any_element(),
+        }),
+    }
 }
 
 /// A facet entry's mark's side.
@@ -455,46 +456,69 @@ fn team_button(view: &BoardView, wide: bool, cx: &Context<'_, BoardView>) -> Opt
         .to_owned()
         .into();
     let board = cx.entity().downgrade();
+    let button = Button::new("board-team")
+        .outline()
+        .dense()
+        .max_w(px(if wide { TEAM_WIDEST } else { TEAM_NARROW }))
+        // Only a label longer than "All teams" can truncate.
+        .when(label.len() > ALL_TEAMS.len(), |button| {
+            button.tip(label.clone())
+        })
+        .probe("board-team");
+    let choices = team_options(&teams);
+    let shown_filters = filters.clone();
     Some(
-        Button::new("board-team")
-            .outline()
-            .dense()
-            .label(label.clone())
-            .max_w(px(if wide { TEAM_WIDEST } else { TEAM_NARROW }))
-            // Only a label longer than "All teams" can truncate.
-            .when(label.len() > ALL_TEAMS.len(), |button| button.tip(label))
-            .dropdown_caret(true)
-            .probe("board-team")
-            .dropdown_menu(move |menu, window, cx| {
-                team_rows(Menu::new(), &filters, &teams, &board, true).build(menu, window, cx)
-            })
-            .into_any_element(),
+        pick_button(
+            button,
+            label,
+            Anchor::TopLeft,
+            false,
+            choices,
+            move |index, team, _| PickRow {
+                separate: index == 1,
+                ..PickRow::plain(team_name(team), is_chosen(&filters, team))
+            },
+            move |team, _, cx| {
+                let change = shown_filters.with_team(team.clone());
+                let _gone = board.update(cx, |board, cx| board.set_issue_filters(change, cx));
+            },
+        )
+        .into_any_element(),
     )
 }
 
-/// The team facet's rows: every team, then each team by key, with a
-/// separator between when the menu holds nothing else.
+/// What the team facet offers: every team, then each of `teams`.
+fn team_options(teams: &[Team]) -> Vec<Option<Team>> {
+    std::iter::once(None)
+        .chain(teams.iter().cloned().map(Some))
+        .collect()
+}
+
+/// What the team facet calls `team`, `None` being every team.
+fn team_name(team: &Option<Team>) -> SharedString {
+    team.as_ref()
+        .map_or_else(|| ALL_TEAMS.into(), |team| team.label.clone().into())
+}
+
+/// Whether `filters` show `team`, `None` being every team.
+fn is_chosen(filters: &Filters, team: &Option<Team>) -> bool {
+    filters.team.as_ref().map(|team| &team.id) == team.as_ref().map(|team| &team.id)
+}
+
+/// The team facet's rows in the combined Filters menu.
 fn team_rows(
     rows: Menu,
     filters: &Filters,
     teams: &[Team],
     board: &gpui::WeakEntity<BoardView>,
-    separate: bool,
 ) -> Menu {
-    let row = |label: SharedString, team: Option<Team>| {
-        let board = board.clone();
-        let checked =
-            filters.team.as_ref().map(|team| &team.id) == team.as_ref().map(|team| &team.id);
+    team_options(teams).into_iter().fold(rows, |rows, team| {
+        let (board, checked, name) = (board.clone(), is_chosen(filters, &team), team_name(&team));
         let change = filters.with_team(team);
-        Row::new(label).checked(checked).on_click(move |_, _, cx| {
+        rows.row(Row::new(name).checked(checked).on_click(move |_, _, cx| {
             let change = change.clone();
             let _gone = board.update(cx, |board, cx| board.set_issue_filters(change, cx));
-        })
-    };
-    let rows = rows.row(row(ALL_TEAMS.into(), None));
-    let rows = if separate { rows.separator() } else { rows };
-    teams.iter().fold(rows, |rows, team| {
-        rows.row(row(team.label.clone().into(), Some(team.clone())))
+        }))
     })
 }
 

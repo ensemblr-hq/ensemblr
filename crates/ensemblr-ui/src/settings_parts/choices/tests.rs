@@ -1,17 +1,20 @@
 //! The choices' tests.
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
 use gpui::{
-    AppContext as _, Context, InteractiveElement as _, IntoElement, Keystroke, ParentElement as _,
-    Render, Styled as _, TestAppContext, Window, div, px,
+    Anchor, AppContext as _, Context, InteractiveElement as _, IntoElement, Keystroke,
+    ParentElement as _, Render, Styled as _, TestAppContext, Window, div, px,
 };
+use gpui_component::Root;
 use gpui_component::button::Button;
-use gpui_component::{Disableable as _, Root};
 
 use super::{
-    CHECK_GAP, CHECK_WIDTH, Lead, Pick, PickGroup, RadioKey, choice_with_lead, grouped_picker,
-    next_choice, picker, radio_key, ring,
+    CHECK_GAP, CHECK_WIDTH, Lead, Pick, PickGroup, PickRow, RadioKey, choice_with_lead,
+    grouped_picker, next_choice, pick_button, picker, radio_key, ring,
 };
-use crate::parts::{Dense as _, MenuCaret as _};
+use crate::parts::Dense as _;
 
 /// Two pickers, one with a short choice and one with a long one, each
 /// in a box the size it takes.
@@ -59,26 +62,32 @@ fn pickers_take_the_control_width_whatever_their_choice_so_they_start_in_one_col
     assert_eq!(short.origin.x, long.origin.x);
 }
 
-/// A wide menu trigger that is on over one that is off, each with its label
-/// as a child of its own to measure.
+/// A wide pick button that is on over one that is off, each led by a mark
+/// that stands where its content starts.
 struct Triggers;
 
 impl Render for Triggers {
-    /// Draws the two triggers.
+    /// Draws the two buttons.
     fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
-        let trigger = |name: &'static str, label: &'static str, off: bool| {
-            Button::new(name)
-                .dense()
-                .outline()
-                .min_w(px(super::super::CONTROL_WIDTH))
-                .child(div().debug_selector(move || label.to_owned()).child("On"))
-                .disabled(off)
-                .menu_caret(off)
+        let trigger = |name: &'static str, start: &'static str, off: bool| {
+            pick_button(
+                Button::new(name)
+                    .dense()
+                    .outline()
+                    .min_w(px(super::super::CONTROL_WIDTH))
+                    .child(div().debug_selector(move || start.to_owned()).size(px(1.))),
+                "On",
+                Anchor::TopLeft,
+                off,
+                ["a"],
+                |_, name, _| PickRow::plain(*name, false),
+                |_, _, _| {},
+            )
         };
         gpui_component::v_flex()
             .items_start()
-            .child(trigger("on", "on-label", false))
-            .child(trigger("off", "off-label", true))
+            .child(trigger("on", "on-start", false))
+            .child(trigger("off", "off-start", true))
     }
 }
 
@@ -90,10 +99,10 @@ fn a_trigger_keeps_its_label_and_caret_where_they_were_when_it_goes_off(cx: &mut
         Root::new(view, window, cx)
     });
     cx.run_until_parked();
-    let on = cx.debug_bounds("on-label").unwrap();
-    let off = cx.debug_bounds("off-label").unwrap();
+    let on = cx.debug_bounds("on-start").unwrap();
+    let off = cx.debug_bounds("off-start").unwrap();
     let caret = cx.debug_bounds("menu-caret-off").unwrap();
-    assert_eq!(off.origin.x, on.origin.x, "the label holds still");
+    assert_eq!(off.origin.x, on.origin.x, "the content holds still");
     assert!(
         caret.right() > px(super::super::CONTROL_WIDTH - 20.),
         "the caret stays at the right edge, not at {:?}",
@@ -113,6 +122,20 @@ fn pick(label: &'static str) -> Pick {
 /// An empty picker, a one-pick picker, an all-empty grouped picker and a
 /// grouped picker whose only group holds a note, each in a box of its own.
 struct Drops;
+
+/// A blocked [`pick_button`] named `id` over `values`.
+fn blocked(id: &'static str, values: Vec<&'static str>) -> gpui::AnyElement {
+    pick_button(
+        Button::new(id),
+        "Blocked",
+        Anchor::TopLeft,
+        true,
+        values,
+        |_, name, _| PickRow::plain(*name, false),
+        |_, _, _| {},
+    )
+    .into_any_element()
+}
 
 impl Render for Drops {
     /// Draws the boxes of pickers the test measures or clicks.
@@ -152,6 +175,8 @@ impl Render for Drops {
                 grouped_picker("held-grouped", "Held", false, vec![held], |_, _, _| {})
                     .into_any_element(),
             ))
+            .child(boxed("blocked", blocked("blocked", vec!["a"])))
+            .child(boxed("blocked-empty", blocked("blocked-empty", Vec::new())))
     }
 }
 
@@ -181,6 +206,172 @@ fn a_picker_with_nothing_to_pick_does_not_open(cx: &mut TestAppContext) {
     assert!(!opens(cx, "empty"));
     assert!(!opens(cx, "none-grouped"));
     assert!(opens(cx, "held-grouped"));
+    assert!(!opens(cx, "blocked"));
+    assert!(!opens(cx, "blocked-empty"));
+}
+
+/// A picker of three ids, the first current and the third refused, two of
+/// them named alike, and how often it wrote and described a row.
+struct Picked {
+    writes: Rc<RefCell<Vec<u8>>>,
+    described: Rc<Cell<usize>>,
+}
+
+impl Render for Picked {
+    /// Draws the picker in a box the test clicks.
+    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+        let (writes, described) = (Rc::clone(&self.writes), Rc::clone(&self.described));
+        div()
+            .debug_selector(|| "picked".to_owned())
+            .flex_none()
+            .child(pick_button(
+                Button::new("picked"),
+                "Same",
+                Anchor::TopLeft,
+                false,
+                [(1_u8, "Same"), (2, "Same"), (3, "Gone")],
+                move |_, &(id, name), _| {
+                    described.set(described.get() + 1);
+                    PickRow {
+                        disabled: id == 3,
+                        ..PickRow::plain(name, id == 1)
+                    }
+                },
+                move |&(id, _), _, _| writes.borrow_mut().push(id),
+            ))
+    }
+}
+
+/// Clicks the middle of the element drawn as `name`.
+fn click(cx: &mut gpui::VisualTestContext, name: &'static str) {
+    let bounds = cx.debug_bounds(name).unwrap();
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn only_a_changed_enabled_pick_writes(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let (writes, described) = (
+        Rc::<RefCell<Vec<u8>>>::default(),
+        Rc::<Cell<usize>>::default(),
+    );
+    let (_, cx) = cx.add_window_view({
+        let (writes, described) = (Rc::clone(&writes), Rc::clone(&described));
+        move |window, cx| {
+            let view = cx.new(|_| Picked { writes, described });
+            Root::new(view, window, cx)
+        }
+    });
+    cx.run_until_parked();
+    assert_eq!(described.get(), 0, "a closed picker describes no row");
+
+    click(cx, "picked");
+    assert_eq!(described.get(), 3);
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    assert!(writes.borrow().is_empty(), "the current row writes nothing");
+    assert!(
+        cx.debug_bounds("choice-Gone").is_none(),
+        "and closes the menu"
+    );
+
+    click(cx, "picked");
+    click(cx, "choice-title-Gone");
+    assert!(writes.borrow().is_empty(), "a refused row writes nothing");
+    click(cx, "choice-title-Same");
+    assert_eq!(*writes.borrow(), [2]);
+
+    click(cx, "picked");
+    cx.simulate_keystrokes("down down enter");
+    cx.run_until_parked();
+    assert_eq!(*writes.borrow(), [2, 2]);
+}
+
+/// A grouped picker whose first group is held, and the index it wrote.
+struct Grouped(Rc<Cell<Option<usize>>>);
+
+impl Render for Grouped {
+    /// Draws the picker in a box the test clicks.
+    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+        let wrote = Rc::clone(&self.0);
+        let group =
+            |heading: &'static str, names: [&'static str; 2], held: Option<&'static str>| {
+                PickGroup {
+                    heading: Some(heading.into()),
+                    picks: names.into_iter().map(pick).collect(),
+                    held: held.map(Into::into),
+                }
+            };
+        div()
+            .debug_selector(|| "grouped".to_owned())
+            .flex_none()
+            .child(grouped_picker(
+                "grouped",
+                "Model",
+                false,
+                vec![
+                    group("Held", ["a", "b"], Some("why")),
+                    group("Open", ["c", "d"], None),
+                ],
+                move |index, _, _| wrote.set(Some(index)),
+            ))
+    }
+}
+
+#[gpui::test]
+fn held_groups_keep_their_indices(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let wrote = Rc::<Cell<Option<usize>>>::default();
+    let (_, cx) = cx.add_window_view({
+        let wrote = Rc::clone(&wrote);
+        move |window, cx| {
+            let view = cx.new(|_| Grouped(wrote));
+            Root::new(view, window, cx)
+        }
+    });
+    cx.run_until_parked();
+    click(cx, "grouped");
+    click(cx, "choice-title-d");
+
+    assert_eq!(wrote.get(), Some(3));
+}
+
+/// A blocked pick button with a name far longer than it shows.
+struct Narrow;
+
+impl Render for Narrow {
+    /// Draws the button in a box 240 px wide.
+    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+        div()
+            .debug_selector(|| "narrow".to_owned())
+            .w(px(240.))
+            .flex()
+            .child(pick_button(
+                Button::new("narrow"),
+                "A name far longer than the box it has to fit in",
+                Anchor::TopLeft,
+                true,
+                ["a"],
+                |_, name, _| PickRow::plain(*name, false),
+                |_, _, _| {},
+            ))
+    }
+}
+
+#[gpui::test]
+fn a_long_name_leaves_the_caret_in_sight(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|_| Narrow);
+        Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    let narrow = cx.debug_bounds("narrow").unwrap();
+    let caret = cx.debug_bounds("menu-caret-off").unwrap();
+
+    assert!(caret.size.width > px(0.));
+    assert!(caret.right() <= narrow.right());
 }
 
 /// The radio key the keystroke `text` names, `None` for any other.

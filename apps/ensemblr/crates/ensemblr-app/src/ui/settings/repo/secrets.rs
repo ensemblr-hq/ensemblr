@@ -224,7 +224,7 @@ impl SecretsPane {
         picker(
             "secrets-link-project",
             shown,
-            state.busy || state.projects.is_empty(),
+            state.busy,
             picks,
             move |index, _, cx| {
                 let _gone = pane.update(cx, |pane, cx| {
@@ -263,7 +263,7 @@ impl SecretsPane {
         picker(
             "secrets-link-environment",
             shown,
-            state.busy || environments.is_empty(),
+            state.busy,
             picks,
             move |index, _, cx| {
                 let _gone = pane.update(cx, |pane, cx| {
@@ -307,7 +307,7 @@ impl SecretsPane {
         picker(
             "secrets-link-workspace",
             shown,
-            ids.is_empty(),
+            false,
             picks,
             move |index, window, cx| {
                 let Some(workspace) = ids.get(index).copied() else {
