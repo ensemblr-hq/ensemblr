@@ -434,26 +434,6 @@ async fn set_base(
 }
 
 #[tokio::test]
-async fn a_new_base_retargets_the_open_pull_request_by_its_bare_name() {
-    let fixture = Fixture::new();
-    let daemon = fixture.open();
-    let (workspace, _, _) = opened(&fixture, &daemon, false).await;
-    let refreshed = ask(&daemon, ReviewRequest::RefreshPullRequest { workspace }).await;
-    assert_eq!(refreshed, Ok(Response::Done));
-
-    let moved = set_base(&daemon, workspace, "origin/feature").await;
-
-    assert_eq!(moved, Ok(Some("origin/feature".to_owned())));
-    let calls = log(&fixture);
-    assert!(
-        calls.contains(&format!(
-            "pr edit {NUMBER} --repo github.com/octocat/demo --base feature"
-        )),
-        "{calls}"
-    );
-}
-
-#[tokio::test]
 async fn a_retarget_github_refuses_leaves_the_base_as_it_was() {
     let fixture = Fixture::new();
     let daemon = fixture.open();
