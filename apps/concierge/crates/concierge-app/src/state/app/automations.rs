@@ -1,6 +1,9 @@
 //! What [`AppState`] does with Automations: reading them and their Runs from
 //! the daemon, the requests the editor makes, and renaming, moving,
 //! ordering, turning on and off and deleting one from the sidebar.
+//!
+//! Automations don't notify the app: a view that shows them subscribes to
+//! [`ListChanged`], [`RunsChanged`] or both.
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -10,11 +13,11 @@ use concierge_client::{
     AutomationInfo, AutomationSpec, Client, ClientError, ConnectorChangeSpec, RunInfo, RunNow,
 };
 use concierge_core::{AccountChoice, AutomationId, ProjectId, TaskId};
-use gpui::{Context, Task};
+use gpui::{Context, EventEmitter, Task};
 
-use super::projects::Dropped;
 use super::{AppState, NOT_CONNECTED, failed};
-use crate::model::automations::run_deletion_note;
+use crate::model::automations::{AutomationList, run_deletion_note};
+use crate::model::projects::{DropPlace, drop_place};
 use crate::model::selection::Selection;
 use crate::words::tr;
 
@@ -25,7 +28,42 @@ const RUN_HISTORY_LIMIT: u32 = 50;
 /// Task is a Run. Past it, the question goes without the note.
 const RUN_LOOKUP_WAIT: Duration = Duration::from_millis(500);
 
+/// The Automations in their order, or one of them, changed.
+pub(crate) struct ListChanged;
+
+/// The Runs the open Automation's history shows, or whether reading them
+/// failed, changed.
+pub(crate) struct RunsChanged;
+
+impl EventEmitter<ListChanged> for AppState {}
+
+impl EventEmitter<RunsChanged> for AppState {}
+
+/// The Automations and their Runs, and the reads that keep them current.
+#[derive(Default)]
+pub(super) struct Automations {
+    list: AutomationList,
+    /// The read of the list on its way.
+    listing: Option<Task<()>>,
+    /// The read of the open Automation's Runs on its way.
+    history: Option<Task<()>>,
+    /// The Runs moved during that read, so they are read once more after it.
+    again: bool,
+}
+
+impl Automations {
+    /// Returns the Automations and the Runs read for them.
+    pub(super) const fn list(&self) -> &AutomationList {
+        &self.list
+    }
+}
+
 impl AppState {
+    /// Returns the Automations and the Runs read for them.
+    pub(crate) const fn automations(&self) -> &AutomationList {
+        self.automations.list()
+    }
+
     /// Writes Automations' prompts into `directory` to open them in the
     /// user's own editor (ADR 0062).
     pub(crate) fn keep_prompts_in(&mut self, directory: Option<PathBuf>) {
@@ -42,10 +80,10 @@ impl AppState {
     /// connect, when the Main window comes back to the front, and after this
     /// UI changes one.
     pub(crate) fn load_automations(&mut self, cx: &mut Context<'_, Self>) {
-        self.loading_automations = self.read(
+        self.automations.listing = self.read(
             "Automations",
             |client| async move { client.list_automations().await },
-            |this| this.loading_automations = None,
+            |this| this.automations.listing = None,
             |this, automations, cx| {
                 if let Some(automations) = automations {
                     this.automations_loaded(automations, cx);
@@ -62,79 +100,87 @@ impl AppState {
         automations: Vec<AutomationInfo>,
         cx: &mut Context<'_, Self>,
     ) {
-        self.automations.reset(automations);
+        let moved = self.automations.list.reset(automations);
         self.forget_deleted_automation_tabs(cx);
         if let Some(Selection::Automation(open)) = self.selection
-            && self.automations.get(open).is_none()
+            && self.automations().get(open).is_none()
         {
             // Deleted from another client: nothing left to keep the edits for.
             self.open(None, cx);
         }
-        cx.notify();
+        if moved {
+            cx.emit(ListChanged);
+        }
     }
 
-    /// Reads the Runs of `automation` from the daemon again, dropping a read
-    /// still on its way. When it can't, the history says so and offers to
-    /// try again, unless it already has Runs to show.
-    pub(crate) fn load_runs(&mut self, automation: AutomationId, cx: &mut Context<'_, Self>) {
-        self.runs_stale = false;
-        self.automations.set_runs_failed(automation, false);
-        self.loading_runs = self.read(
+    /// Reads the Automations and the open one's history after a sync brought
+    /// changes to either.
+    pub(super) fn automations_synced(&mut self, cx: &mut Context<'_, Self>) {
+        self.load_automations(cx);
+        self.runs_moved(cx);
+    }
+
+    /// Replaces the read of the open Automation's Runs with a new one, for
+    /// when another Automation opens, the daemon comes back or the user tries
+    /// again. When it can't, the history says so and offers to try again,
+    /// unless it already has Runs to show. With no saved Automation open,
+    /// nothing is read.
+    pub(crate) fn reload_runs(&mut self, cx: &mut Context<'_, Self>) {
+        self.automations.history = None;
+        self.automations.again = false;
+        let Some(Selection::Automation(open)) = self.selection else {
+            return;
+        };
+        if self.automations.list.set_runs_failed(open, false) {
+            cx.emit(RunsChanged);
+        }
+        self.automations.history = self.read(
             "Runs",
-            move |client| async move { client.automation_runs(automation, RUN_HISTORY_LIMIT).await },
-            |this| this.loading_runs = None,
+            move |client| async move { client.automation_runs(open, RUN_HISTORY_LIMIT).await },
+            |this| this.automations.history = None,
             move |this, runs, cx| {
                 match runs {
-                    Some(runs) => this.runs_loaded(automation, runs, cx),
-                    None => this.runs_not_loaded(automation, cx),
+                    Some(runs) => this.runs_loaded(open, runs, cx),
+                    None => this.runs_not_loaded(open, cx),
                 }
-                if std::mem::take(&mut this.runs_stale) {
-                    this.refresh_open_runs(cx);
+                if std::mem::take(&mut this.automations.again) {
+                    this.reload_runs(cx);
                 }
             },
             cx,
         );
-        if self.loading_runs.is_none() {
-            self.runs_not_loaded(automation, cx);
+        if self.automations.history.is_none() {
+            self.runs_not_loaded(open, cx);
         }
     }
 
-    /// The Runs of `automation` couldn't be read.
-    fn runs_not_loaded(&mut self, automation: AutomationId, cx: &mut Context<'_, Self>) {
-        self.automations.set_runs_failed(automation, true);
-        cx.notify();
-    }
-
-    /// Reads the Runs of the open Automation again, because the Task list
-    /// moved and a Run is a Task, or the daemon came back. A burst of updates
-    /// makes one read after the one on its way, not one each.
-    pub(super) fn refresh_open_runs(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(Selection::Automation(open)) = self.selection else {
-            return;
-        };
-        if self.loading_runs.is_some() {
-            self.runs_stale = true;
+    /// Reads the open Automation's Runs again because they may have moved. A
+    /// burst of these makes one read after the one on its way, not one each.
+    fn runs_moved(&mut self, cx: &mut Context<'_, Self>) {
+        if self.automations.history.is_some() {
+            self.automations.again = true;
         } else {
-            self.load_runs(open, cx);
+            self.reload_runs(cx);
         }
     }
 
-    /// Reads the open Automation's Runs again if the Task that just changed
-    /// may be one of them: it is one the history lists, or it is new, and a
-    /// new Task may be a Run that just started. Other Tasks changing, as
-    /// they do while Claude answers, leave the history alone.
-    pub(super) fn refresh_runs_for(&mut self, task: TaskId, new: bool, cx: &mut Context<'_, Self>) {
+    /// Reads the open Automation's Runs again if the Task `task`, which just
+    /// changed or was deleted, may be one of them: it is one the history
+    /// lists, or it is `new`, and a new Task may be a Run that just started.
+    /// Other Tasks changing, as they do while Claude answers, leave the
+    /// history alone.
+    pub(super) fn run_task_changed(&mut self, task: TaskId, new: bool, cx: &mut Context<'_, Self>) {
         let Some(Selection::Automation(open)) = self.selection else {
             return;
         };
         if new
             || self
-                .automations
+                .automations()
                 .runs(open)
                 .iter()
                 .any(|run| run.task == task)
         {
-            self.refresh_open_runs(cx);
+            self.runs_moved(cx);
         }
     }
 
@@ -145,8 +191,30 @@ impl AppState {
         runs: Vec<RunInfo>,
         cx: &mut Context<'_, Self>,
     ) {
-        self.automations.set_runs(automation, runs);
-        cx.notify();
+        if self.automations.list.set_runs(automation, runs) {
+            cx.emit(RunsChanged);
+        }
+    }
+
+    /// Says in the history of `automation` that its Runs couldn't be read.
+    fn runs_not_loaded(&mut self, automation: AutomationId, cx: &mut Context<'_, Self>) {
+        if self.automations.list.set_runs_failed(automation, true) {
+            cx.emit(RunsChanged);
+        }
+    }
+
+    /// Makes `change` to the list ahead of the daemon's next one, dropping a
+    /// read still on its way, which would put the old list back. `change`
+    /// says whether anything shown moved.
+    fn revise(
+        &mut self,
+        change: impl FnOnce(&mut AutomationList) -> bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.automations.listing = None;
+        if change(&mut self.automations.list) {
+            cx.emit(ListChanged);
+        }
     }
 
     /// Makes an Automation from `spec`, saying `connectors` about
@@ -253,9 +321,11 @@ impl AppState {
     }
 
     /// Sends `automation`'s settings as the list shows them, with `change`
-    /// made to them, and shows the change straight away. An Automation the
+    /// made to them, and shows the change straight away, so a second change
+    /// made before the daemon answers builds on the first. An Automation the
     /// list no longer has, or a change that changes nothing, sends nothing;
-    /// a refused one is undone by reading the list again.
+    /// a refused one is undone by reading the list again, and `failure` says
+    /// what couldn't be done.
     fn update_spec(
         &mut self,
         automation: AutomationId,
@@ -266,7 +336,7 @@ impl AppState {
         if self.refuse_new_work(cx) {
             return;
         }
-        let Some(known) = self.automations.get(automation) else {
+        let Some(known) = self.automations().get(automation) else {
             return;
         };
         let mut spec = known.spec.clone();
@@ -278,14 +348,9 @@ impl AppState {
             self.report(NOT_CONNECTED.to_string(), cx);
             return;
         }
-        // The list shows the change at once, so a second one made before
-        // the daemon answers builds on it instead of sending the first one
-        // back. A list read before it would put the old settings back.
         let mut shown = known.clone();
         shown.spec = spec.clone();
-        self.loading_automations = None;
-        self.automations.changed(shown);
-        cx.notify();
+        self.revise(|list| list.changed(shown), cx);
         let updated = self.automation_call(
             failure,
             move |client| async move { client.update_automation(automation, spec).await },
@@ -305,26 +370,30 @@ impl AppState {
     }
 
     /// The Automation `automation` was dropped on the Automation `target`:
-    /// it takes that place among the Automations (see
-    /// [`drop_place`](crate::model::projects::drop_place)).
+    /// it takes that place among the Automations (see [`drop_place`]). A
+    /// drop that changes nothing asks nothing.
     pub(crate) fn drop_automation(
         &mut self,
         automation: AutomationId,
         target: AutomationId,
         cx: &mut Context<'_, Self>,
     ) {
-        let order = self.automations.iter().map(|shown| shown.id).collect();
-        self.place_dropped(
-            &Dropped {
-                order,
-                dragged: automation,
-                target,
-            },
+        let order: Vec<_> = self.automations().iter().map(|shown| shown.id).collect();
+        let before = match drop_place(&order, automation, target) {
+            Some(DropPlace::Above(before)) => Some(before),
+            Some(DropPlace::Last) => None,
+            None => return,
+        };
+        if self.error.take().is_some() {
+            cx.notify();
+        }
+        let placed = self.automation_call(
             tr("app-couldnt-move-the-automation"),
-            move |client, before| async move { client.place_automation(automation, before).await },
-            Self::load_automations,
+            move |client| async move { client.place_automation(automation, before).await },
+            |this, (), cx| this.load_automations(cx),
             cx,
         );
+        Self::report_failure(placed, cx);
     }
 
     /// Deletes `automation` from the sidebar, which shows what went wrong
@@ -342,9 +411,7 @@ impl AppState {
     /// list again: nothing pushes Automations, and a new name or a new one
     /// may move it among those listed by name.
     fn automation_changed(&mut self, automation: AutomationInfo, cx: &mut Context<'_, Self>) {
-        // A list read before this would put the old one back.
-        self.loading_automations = None;
-        self.automations.changed(automation);
+        self.revise(|list| list.changed(automation), cx);
         self.load_automations(cx);
     }
 
@@ -389,7 +456,7 @@ impl AppState {
                 }
             };
             this.update(cx, |this, _| {
-                this.automations
+                this.automations()
                     .get(run.automation)
                     .map(|automation| run_deletion_note(&automation.spec.name))
             })
@@ -408,8 +475,13 @@ impl AppState {
             tr("app-couldnt-delete-the-automation"),
             move |client| async move { client.delete_automation(automation).await },
             move |this, (), cx| {
-                this.loading_automations = None;
-                this.automations.removed(automation);
+                this.revise(
+                    |list| {
+                        list.removed(automation);
+                        true
+                    },
+                    cx,
+                );
                 if this.selection == Some(Selection::Automation(automation)) {
                     // Whatever the editor held went with the Automation.
                     this.open(None, cx);
@@ -434,9 +506,8 @@ impl AppState {
             move |this, run, cx| {
                 // Asked of the Run machines: their Runs arrive in the log.
                 if matches!(run, RunNow::Started(_)) {
-                    this.load_runs(automation, cx);
-                    // The last Run changed.
-                    this.load_automations(cx);
+                    // The last Run and the history changed.
+                    this.automations_synced(cx);
                 }
             },
             cx,
@@ -452,11 +523,7 @@ impl AppState {
         self.automation_call(
             tr("app-couldnt-make-a-new-secret"),
             move |client| async move { client.rotate_webhook_secret(automation).await },
-            |this, rotated, _| {
-                // A list read before this would put the old secret back.
-                this.loading_automations = None;
-                this.automations.changed(rotated.clone());
-            },
+            |this, rotated, cx| this.revise(|list| list.changed(rotated.clone()), cx),
             cx,
         )
     }
@@ -483,7 +550,7 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let finished = finished.await;
             this.update(cx, |this, cx| {
-                let answered = match finished {
+                match finished {
                     Some(Ok(answer)) => {
                         done(this, &answer, cx);
                         Ok(answer)
@@ -491,9 +558,7 @@ impl AppState {
                     Some(Err(error)) => Err(refusal(failure, &error)),
                     // The runtime is shutting down with the app.
                     None => Err(NOT_CONNECTED.to_string()),
-                };
-                cx.notify();
-                answered
+                }
             })
             .unwrap_or_else(|_gone| Err(NOT_CONNECTED.to_string()))
         })

@@ -394,7 +394,7 @@ impl Worker {
                 workspaces::opened(&shared, self.workspace);
             }
             if settings {
-                workspaces::settings_changed(&shared, self.workspace);
+                workspaces::reread_settings(&shared, self.workspace);
             }
             review::worktree_changed(&shared, self.workspace, self.stats.as_ref(), &plan.batch);
         }

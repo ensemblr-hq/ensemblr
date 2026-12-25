@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ensemblr_core::automation::interval::Cause;
+use ensemblr_core::automation::state::Approval;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{AutomationRunView, RunOutcome};
 use rusqlite::{Connection, OptionalExtension as _, Row, params};
@@ -72,22 +73,6 @@ pub(crate) const STOPPED_REASON: &str = "daemon stopped";
 /// The columns of one run, in the order [`raw_run`] reads them.
 const RUN_COLUMNS: &str =
     "id, automation, cause, outcome, queued_at, started_at, ended_at, exit_code, reason";
-
-/// What the user approved when they turned an automation on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(
-    clippy::struct_field_names,
-    reason = "`enabled_at` is the store's column and the view's field"
-)]
-pub(crate) struct Enabled {
-    /// The SHA-256 of the command they were shown.
-    pub(crate) fingerprint: [u8; 32],
-    /// When they turned it on, in milliseconds since the Unix epoch.
-    pub(crate) enabled_at: i64,
-    /// A fetch saw the declared command differ from the approved one; only
-    /// turning it on again clears it, whatever the declaration says since.
-    pub(crate) invalidated: bool,
-}
 
 /// A run row as SQLite holds it, before its text columns are parsed.
 struct RawRun {
@@ -280,7 +265,7 @@ pub(crate) fn disable(
 pub(crate) fn enabled(
     store: &Store,
     project: ProjectId,
-) -> Result<BTreeMap<AutomationName, Enabled>, StoreError> {
+) -> Result<BTreeMap<AutomationName, Approval>, StoreError> {
     store.read(|connection| {
         let mut query = connection.prepare_cached(
             "SELECT automation, fingerprint, enabled_at, invalidated
@@ -301,7 +286,7 @@ pub(crate) fn enabled(
                 .map_err(|_| corrupt("fingerprint", &name))?;
             found.insert(
                 name_of(&name)?,
-                Enabled {
+                Approval {
                     fingerprint,
                     enabled_at,
                     invalidated,

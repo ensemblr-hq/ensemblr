@@ -404,32 +404,39 @@ pub(crate) struct AutomationList {
 }
 
 impl AutomationList {
-    /// Replaces the list with what the daemon answered. The Runs of an
-    /// Automation that is still there stay until they are read again.
-    pub(crate) fn reset(&mut self, automations: Vec<AutomationInfo>) {
+    /// Replaces the list with what the daemon answered, and says whether
+    /// that changed it. The Runs of an Automation that is still there stay
+    /// until they are read again.
+    pub(crate) fn reset(&mut self, automations: Vec<AutomationInfo>) -> bool {
+        if self.automations == automations {
+            return false;
+        }
         self.automations = automations;
         let known = &self.automations;
         self.runs
             .retain(|id, _| known.iter().any(|automation| automation.id == *id));
         self.runs_failed
             .retain(|id| known.iter().any(|automation| automation.id == *id));
+        true
     }
 
-    /// Takes in an Automation that was made or changed. A changed one keeps
-    /// its place; a new one goes last until the daemon lists it again and
-    /// says where it belongs.
-    pub(crate) fn changed(&mut self, automation: AutomationInfo) {
+    /// Takes in an Automation that was made or changed, and says whether
+    /// that changed the list. A changed one keeps its place; a new one goes
+    /// last until the daemon lists it again and says where it belongs.
+    pub(crate) fn changed(&mut self, automation: AutomationInfo) -> bool {
         match self
             .automations
             .iter_mut()
             .find(|known| known.id == automation.id)
         {
+            Some(known) if *known == automation => return false,
             Some(known) => *known = automation,
             None => self.automations.push(automation),
         }
+        true
     }
 
-    /// Forgets a deleted Automation and its Runs.
+    /// Forgets the deleted Automation `id` and its Runs.
     pub(crate) fn removed(&mut self, id: AutomationId) {
         self.automations.retain(|automation| automation.id != id);
         self.runs.remove(&id);
@@ -448,24 +455,29 @@ impl AutomationList {
             .find(|automation| automation.id == id)
     }
 
-    /// Keeps the Runs read for `id`, newest first. Ignored when the
-    /// Automation is gone.
-    pub(crate) fn set_runs(&mut self, id: AutomationId, runs: Vec<RunInfo>) {
-        if self.get(id).is_some() {
-            self.runs.insert(id, runs);
-            self.runs_failed.remove(&id);
+    /// Keeps the Runs read for `id`, newest first, and says whether that
+    /// changed what its history shows. Ignored when the Automation is gone.
+    pub(crate) fn set_runs(&mut self, id: AutomationId, runs: Vec<RunInfo>) -> bool {
+        if self.get(id).is_none() {
+            return false;
         }
+        let failed = self.runs_failed.remove(&id);
+        if self.runs.get(&id) == Some(&runs) {
+            return failed;
+        }
+        self.runs.insert(id, runs);
+        true
     }
 
     /// Notes that the Runs of `id` couldn't be read, or that a read is on its
-    /// way again. A failure is not kept for an Automation whose Runs are
-    /// already shown: the history keeps what it has.
-    pub(crate) fn set_runs_failed(&mut self, id: AutomationId, failed: bool) {
-        if failed && !self.has_runs(id) {
-            self.runs_failed.insert(id);
-        } else if !failed {
-            self.runs_failed.remove(&id);
+    /// way again, and says whether that changed what its history shows. A
+    /// failure is not kept for an Automation whose Runs are already shown:
+    /// the history keeps what it has.
+    pub(crate) fn set_runs_failed(&mut self, id: AutomationId, failed: bool) -> bool {
+        if !failed {
+            return self.runs_failed.remove(&id);
         }
+        !self.has_runs(id) && self.runs_failed.insert(id)
     }
 
     /// Whether the last read of the Runs of `id` failed and nothing is shown.

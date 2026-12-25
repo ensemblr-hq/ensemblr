@@ -53,9 +53,6 @@ chat-timeline-waiting-answer = In attesa della tua risposta
 # A permission request the Harness withdrew.
 chat-timeline-withdrawn = Ritirata
 
-# A Question left unanswered.
-chat-timeline-no-answer = Nessuna risposta
-
 # An interrupted turn, as a notice.
 chat-timeline-you-stopped = Hai fermato il turno
 
@@ -183,52 +180,8 @@ chat-timeline-allow-for-session = Consenti per questa sessione
 
 chat-timeline-deny = Nega
 
-# Under a Question that takes several options.
-chat-timeline-pick-several = Scegli tutte le opzioni che vuoi
-
-# The field under the options.
-chat-timeline-something-else = Altro…
-
-# Opens the note.
-chat-timeline-add-note = Aggiungi una nota
-
-# The question card's buttons.
-chat-timeline-decline = Rifiuta
-
-chat-timeline-back = Indietro
-
-# The last step's tab.
-chat-timeline-review = Rivedi
-
-# After a first Esc.
-chat-timeline-esc-again = Premi di nuovo Esc per rifiutare
-
-# The answers didn't reach the agent.
-chat-timeline-not-sent = Impossibile inviare le risposte. Riprova.
-
 # An approval's answer didn't reach the agent.
 chat-timeline-approval-not-sent = Impossibile inviare la risposta. Scegli di nuovo.
-
-# What the button that goes on says. Case: Next::Question
-chat-timeline-next-next = Avanti
-
-# What the button that goes on says. Case: Next::Review
-chat-timeline-next-review = Rivedi
-
-# What the button that goes on says. Case: Next::SendOne
-chat-timeline-next-send-answer = Invia risposta
-
-# What the button that goes on says. Case: Next::SendAll
-chat-timeline-next-send-answers = Invia risposte
-
-# What Enter does, in a key hint. Case: Next::Question
-chat-timeline-enter-hint-next = avanti
-
-# What Enter does, in a key hint. Case: Next::Review
-chat-timeline-enter-hint-review = rivedi
-
-# What Enter does, in a key hint. Case: Next::SendOne | Next::SendAll
-chat-timeline-enter-hint-send = invia
 
 # The line under a failed turn's sentence: what to do next.
 chat-timeline-next-line-it-didn-t-say = L’agente non ha indicato quando si ripristina il limite. Controlla il piano e la fatturazione.
@@ -430,25 +383,6 @@ chat-timeline-new-chat = Nuova chat con { $agent }
 chat-timeline-wants-to-use = { $agent } vuole usare { $tool }
 # Which of the waiting requests or Questions shows, such as "1 of 3"; keep it short.
 chat-timeline-position = { $index } di { $of }
-# The question card's title with one Question. $agent is the Harness, or "The agent".
-chat-timeline-has-a-question = { $agent } ha una domanda
-# The note field's placeholder. $agent is the Harness.
-chat-timeline-note-for = Una nota per { $agent }…
-# The note field's placeholder when no Harness is known.
-chat-timeline-note-for-agent = Una nota per l’agente…
-# A Question's step whose header is too long for a tab; keep it short. $number counts from 1.
-chat-timeline-step-title = Domanda { $number }
-# The review's progress when every question is answered.
-chat-timeline-all-answered = Tutte le risposte inviate
-# The review's progress, such as "2 of 3 answered".
-chat-timeline-answered-count = Risposte: { $answered } di { $of }
-# The key hint under a Question: the keys that choose, such as "↑↓ 1-4". $max is the highest number key.
-# Same as English.
-chat-timeline-choose-keys = ↑↓ 1-{ $max }
-# The key hint under a Question that takes several options: what the keys do.
-chat-timeline-choose-toggle = attiva o disattiva
-# The key hint under a Question that takes one option: what the keys do.
-chat-timeline-choose-choose = scegli
 
 # A search call's target. $pattern is what it searched for, $path where.
 chat-timeline-grep-in = «{ $pattern }» in { $path }

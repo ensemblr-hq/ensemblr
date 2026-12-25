@@ -16,12 +16,13 @@ use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::{BoardColumn, Lifecycle, WorkspaceId};
 use ensemblr_protocol::{Failure, Response};
 
-use super::{answer, publish, record};
+use super::{answer, record};
 use crate::shared::Shared;
 use crate::state::Records;
 
 /// `SetColumn`: moves `workspace` to `column`, before the card `before`
-/// there, or to its end.
+/// there, or to its end. Each card that takes a rank is held as it is ranked,
+/// so nothing else moves it meanwhile.
 ///
 /// # Errors
 ///
@@ -36,8 +37,6 @@ pub(crate) fn set_column(
 ) -> Result<Response, Failure> {
     let _held = shared.state.workspace_lock(workspace)?;
     let planned = plan_in(&shared.state.records(), workspace, column, before)?;
-    // Each card that takes a rank is held as it is ranked, so nothing else
-    // moves it meanwhile.
     let _others = planned
         .renumber
         .iter()
@@ -50,7 +49,6 @@ pub(crate) fn set_column(
             &WorkspaceEvent::ColumnChanged { column, rank },
             |_| Ok(()),
         )?;
-        publish(shared, card);
     }
     if let Some(rank) = planned.rank {
         record(

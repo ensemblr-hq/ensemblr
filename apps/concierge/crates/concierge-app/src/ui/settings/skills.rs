@@ -17,7 +17,7 @@ use gpui::{
     Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::Button;
-use gpui_component::input::EditorState;
+use gpui_component::input::{EditorState, InputEvent};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use self::editor::editor_card;
@@ -25,6 +25,7 @@ use self::rows::{concierge_row, harness_group};
 use super::parts::sections;
 use super::parts::{Waiting, alert, group, note, waiting};
 use crate::model::skills::{CONCIERGE_LINE, HARNESSES_LINE, NONE_YET};
+use crate::state::app::Draft;
 use crate::state::skills::{Phase, SkillsModel};
 use crate::ui::parts::muted;
 use crate::words::msg;
@@ -59,10 +60,37 @@ impl SkillsPane {
                 .auto_close(false)
                 .placeholder("---\nname: my-skill\ndescription: When to use it\n---")
         });
-        let subscriptions = vec![cx.observe_in(&model, window, |this, _, window, cx| {
-            this.follow(window, cx);
-            cx.notify();
-        })];
+        let subscriptions = vec![
+            cx.observe_in(&model, window, |this, _, window, cx| {
+                this.follow(window, cx);
+                this.report_draft(cx);
+                cx.notify();
+            }),
+            cx.subscribe(&editor, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.report_draft(cx);
+                }
+            }),
+        ];
+        let id = model.entity_id();
+        let app = model.read(cx).app().clone();
+        let (saving, typed, settled) = (model.downgrade(), editor.downgrade(), app.clone());
+        app.update(cx, |app, cx| {
+            app.editing(
+                id,
+                move |cx| {
+                    let text = typed
+                        .upgrade()
+                        .map(|typed| typed.read(cx).value().to_string());
+                    let sent = text
+                        .and_then(|text| saving.update(cx, |model, cx| model.save(text, cx)).ok());
+                    if sent.is_none() {
+                        settled.update(cx, |app, cx| app.save_finished(id, false, cx));
+                    }
+                },
+                cx,
+            );
+        });
         let mut this = Self {
             model,
             editor,
@@ -96,6 +124,25 @@ impl SkillsPane {
             editor.set_value(seed, window, cx);
             editor.focus(window, cx);
         });
+    }
+
+    /// Tells the app what leaving Settings would cost: the text or the
+    /// Account the user changed, or a save still on its way.
+    fn report_draft(&self, cx: &mut Context<'_, Self>) {
+        let model = self.model.read(cx);
+        let draft = match model.editor() {
+            Some(editing) if editing.phase == Phase::Saving => Draft::Saving,
+            Some(editing)
+                if editing.phase == Phase::Ready
+                    && (model.has_picked_account()
+                        || self.editor.read(cx).value().as_ref() != editing.seed) =>
+            {
+                Draft::Unsaved
+            }
+            _ => Draft::Clean,
+        };
+        let (id, app) = (self.model.entity_id(), model.app().clone());
+        app.update(cx, |app, cx| app.drafting(id, draft, cx));
     }
 
     /// A title over `body`, with the line under it and `action` at the

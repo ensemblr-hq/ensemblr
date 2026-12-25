@@ -5,19 +5,22 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use ensemblr_control::Tree;
 use ensemblr_core::paths::Places;
 use ensemblr_core::queue::{JobId, JobOwner};
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::{AutomationName, ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{AgentUpdate, JobState, JobView, RequestId, ServerFrame, Update};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
 
+use super::launch::Preparation;
 use super::{
-    Job, cancel, detail, enqueue, hold_slot, pump, report, runner, session_ended, start_now,
-    subscribe, unfinished, unfinished_of, wait, workspace_closed,
+    Deferred, Job, Launch, Prepared, cancel, defer, detail, enqueue, hold_slot, pump, report,
+    runner, session_ended, start_now, stopping, subscribe, unfinished, unfinished_of, wait,
+    wait_finished, workspace_closed,
 };
 use crate::config::Config;
 use crate::control::ops::workspace::tests::fixture::Fixture;
@@ -78,35 +81,26 @@ fn queue(
 /// A job of `command` for `session` in `workspace`, run in `worktree`.
 fn job(worktree: &Path, workspace: u128, session: Option<SessionId>, command: &str) -> Job {
     let id = JobId::from_uuid(uuid::Uuid::now_v7());
-    Job {
-        view: JobView {
-            id,
-            owner: JobOwner::Workspace {
-                workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(workspace)),
-            },
-            session,
-            label: command.to_owned(),
-            command: command.to_owned(),
-            state: JobState::Queued { position: 0 },
-            queued_at: 0,
-            log: runner::log_path(id),
+    let view = JobView {
+        id,
+        owner: JobOwner::Workspace {
+            workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(workspace)),
         },
-        cwd: worktree.to_owned(),
-        worktree: worktree.to_owned(),
-        child: None,
-        folder: std::path::PathBuf::new(),
-        group: None,
-        history_row: None,
-        env: Vec::new(),
-        redactor: ensemblr_core::terminal::Redactor::none(),
-        cancelling: watch::channel(false).0,
-        ended: watch::channel(None).0,
+        session,
+        label: command.to_owned(),
+        command: command.to_owned(),
+        state: JobState::Queued { position: 0 },
+        queued_at: 0,
+        log: runner::log_path(id),
+    };
+    Job {
         tree: session.map(Tree::Session),
-        started_at: None,
-        ended_at: None,
-        automation: None,
-        timed_out: false,
-        failure: None,
+        ..Job::queued(
+            view,
+            worktree.to_owned(),
+            worktree.to_owned(),
+            Launch::Ready(Vec::new(), ensemblr_core::terminal::Redactor::none()),
+        )
     }
 }
 
@@ -148,8 +142,10 @@ async fn the_queues_debug_form_omits_environment_values() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
     queue(&shared, top.path(), 1, None, "true");
-    lock(&shared.agent.queue.inner).jobs[0].env =
-        vec![("API_KEY".into(), Some("queue-debug-secret-sentinel".into()))];
+    lock(&shared.agent.queue.inner).jobs[0].launch = Launch::Ready(
+        vec![("API_KEY".into(), Some("queue-debug-secret-sentinel".into()))],
+        ensemblr_core::terminal::Redactor::none(),
+    );
 
     let debug = format!("{:?}", shared.agent.queue);
     assert!(debug.contains("env_entries: 1"));
@@ -294,7 +290,7 @@ async fn a_job_whose_workspace_began_archiving_meanwhile_is_refused_and_not_queu
     // Archive began while the job's environment resolved.
     if let Some(entry) = shared
         .state
-        .records()
+        .records_mut()
         .workspaces
         .get_mut(&fixture.workspace)
     {
@@ -789,7 +785,6 @@ async fn job_detail_keeps_the_last_twenty_runs_by_command_and_folder_across_rest
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn job_detail_orders_runs_by_end_time_even_when_logs_finish_out_of_order() {
     use ensemblr_protocol::PastOutcome;
-    use tokio::sync::oneshot;
 
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
@@ -815,7 +810,15 @@ async fn job_detail_orders_runs_by_end_time_even_when_logs_finish_out_of_order()
     ready.await.unwrap();
     let finishing = Arc::clone(shared);
     let writer = tokio::spawn(async move {
-        super::finish_running(&finishing, known_later, PastOutcome::Cancelled, 200).await;
+        super::finish_running(
+            &finishing,
+            known_later,
+            PastOutcome::Cancelled,
+            200,
+            false,
+            None,
+        )
+        .await;
     });
     timeout(PATIENCE, async {
         while state(shared, known_later) != JobState::Cancelled {
@@ -841,6 +844,8 @@ async fn job_detail_orders_runs_by_end_time_even_when_logs_finish_out_of_order()
         known_earlier,
         PastOutcome::Exited { code: Some(1) },
         100,
+        false,
+        None,
     )
     .await;
     let next = queue(
@@ -911,5 +916,169 @@ async fn job_detail_records_running_cancellations_and_ignores_queued_cancellatio
         last.duration_ms,
         actual.ended_at.unwrap() - actual.started_at.unwrap()
     );
+    shared.close();
+}
+
+/// A command that records, when `TERM` reaches it, whether the release had
+/// run: `seen` holds `0` when it had.
+const RELEASE_SEEN: &str =
+    "trap 'test -e released; echo $? > seen; exit 0' TERM; echo > ready; sleep 60 & wait";
+
+/// A deferred job of `command` in `directory`, which `release` follows.
+///
+/// # Arguments
+///
+/// * `directory` - where it runs and logs.
+/// * `command` - its command line.
+/// * `timeout` - how long it may run.
+/// * `release` - what takes away what it was given.
+///
+/// # Returns
+///
+/// The job to defer.
+///
+/// # Panics
+///
+/// When the automation name it borrows is invalid.
+fn deferred(
+    directory: &Path,
+    command: &str,
+    timeout: Duration,
+    release: impl FnOnce(&Shared) + Send + 'static,
+) -> Deferred {
+    Deferred {
+        owner: JobOwner::Automation {
+            project: ProjectId::from_uuid(uuid::Uuid::from_u128(1)),
+            automation: AutomationName::new("nightly").unwrap(),
+        },
+        label: command.to_owned(),
+        command: command.to_owned(),
+        directory: directory.to_owned(),
+        log: directory.join("run.log"),
+        timeout,
+        release: Box::new(release),
+    }
+}
+
+/// A preparation that is ready at once, with nothing added to the environment.
+///
+/// # Arguments
+///
+/// * `_cancelling` - turns when the job is cancelled.
+///
+/// # Returns
+///
+/// The preparation.
+fn ready(_cancelling: watch::Receiver<bool>) -> Preparation {
+    Box::pin(async {
+        Ok(Prepared {
+            env: Vec::new(),
+            redactor: ensemblr_core::terminal::Redactor::none(),
+            held: Arc::new(tokio::sync::Mutex::new(())).lock_owned().await,
+        })
+    })
+}
+
+/// A release that leaves the file `released` in `directory`.
+fn mark_released(directory: &Path) -> impl FnOnce(&Shared) + Send + 'static {
+    let released = directory.join("released");
+    move |_: &Shared| std::fs::write(released, "").unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_finishes_release_before_the_signal() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let job = deferred(
+        top.path(),
+        RELEASE_SEEN,
+        Duration::from_secs(60),
+        mark_released(top.path()),
+    );
+    let (job, _progress) = defer(&shared, job, ready).unwrap();
+    trap_set(top.path()).await;
+
+    cancel(&shared, job.id).unwrap();
+
+    let ended = timeout(PATIENCE, wait(&shared, job.id)).await.unwrap();
+    assert_eq!(ended, Ok(JobState::Cancelled));
+    assert_eq!(
+        std::fs::read_to_string(top.path().join("seen")).unwrap(),
+        "0\n"
+    );
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_timed_out_job_is_released_before_the_signal() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let limit = Duration::from_secs(600);
+    let job = deferred(top.path(), RELEASE_SEEN, limit, mark_released(top.path()));
+    let (job, _progress) = defer(&shared, job, ready).unwrap();
+    trap_set(top.path()).await;
+
+    tokio::time::pause();
+    tokio::time::advance(limit).await;
+    tokio::time::resume();
+
+    let ended = timeout(PATIENCE, wait_finished(&shared, job.id))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(ended.timed_out);
+    assert_eq!(ended.state, JobState::Cancelled);
+    assert_eq!(
+        std::fs::read_to_string(top.path().join("seen")).unwrap(),
+        "0\n"
+    );
+    shared.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_job_cannot_mint_later() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let released = Arc::new(AtomicBool::new(false));
+    let releasing = Arc::clone(&released);
+    let job = deferred(top.path(), "true", PATIENCE, move |_: &Shared| {
+        releasing.store(true, Ordering::SeqCst);
+    });
+    let (mint, blocked) = oneshot::channel::<()>();
+    let (job, _progress) = defer(&shared, job, |cancelling| {
+        Box::pin(async move {
+            drop(blocked.await);
+            ready(cancelling).await
+        })
+    })
+    .unwrap();
+
+    cancel(&shared, job.id).unwrap();
+
+    assert!(released.load(Ordering::SeqCst), "the cancel released");
+    let ended = timeout(PATIENCE, wait_finished(&shared, job.id))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(ended.state, JobState::Cancelled);
+    assert!(
+        ended
+            .failure
+            .is_some_and(|reason| reason.contains("cancelled before it started"))
+    );
+    assert!(mint.send(()).is_err(), "the preparation was dropped");
+    shared.close();
+}
+
+#[tokio::test]
+async fn the_daemons_stop_releases_before_it_returns() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let job = deferred(top.path(), "true", PATIENCE, mark_released(top.path()));
+    let (_job, _progress) = defer(&shared, job, |_| Box::pin(std::future::pending())).unwrap();
+
+    stopping(&shared);
+
+    assert!(top.path().join("released").exists());
     shared.close();
 }

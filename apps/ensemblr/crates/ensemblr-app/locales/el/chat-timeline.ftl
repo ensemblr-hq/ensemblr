@@ -53,9 +53,6 @@ chat-timeline-waiting-answer = Αναμονή για την απάντησή σ�
 # A permission request the Harness withdrew.
 chat-timeline-withdrawn = Ανακλήθηκε
 
-# A Question left unanswered.
-chat-timeline-no-answer = Καμία απάντηση
-
 # An interrupted turn, as a notice.
 chat-timeline-you-stopped = Διακόψατε τον γύρο
 
@@ -183,52 +180,8 @@ chat-timeline-allow-for-session = Να επιτραπεί για αυτή τη �
 
 chat-timeline-deny = Άρνηση
 
-# Under a Question that takes several options.
-chat-timeline-pick-several = Επιλέξτε όσα θέλετε
-
-# The field under the options.
-chat-timeline-something-else = Κάτι άλλο…
-
-# Opens the note.
-chat-timeline-add-note = Σημείωση
-
-# The question card's buttons.
-chat-timeline-decline = Απόρριψη
-
-chat-timeline-back = Πίσω
-
-# The last step's tab.
-chat-timeline-review = Αξιολόγηση
-
-# After a first Esc.
-chat-timeline-esc-again = Πατήστε ξανά Esc για απόρριψη
-
-# The answers didn't reach the agent.
-chat-timeline-not-sent = Δεν ήταν δυνατή η αποστολή των απαντήσεών σας. Δοκιμάστε ξανά.
-
 # An approval's answer didn't reach the agent.
 chat-timeline-approval-not-sent = Δεν ήταν δυνατή η αποστολή της απάντησής σας. Επιλέξτε ξανά.
-
-# What the button that goes on says. Case: Next::Question
-chat-timeline-next-next = Επόμενο
-
-# What the button that goes on says. Case: Next::Review
-chat-timeline-next-review = Αξιολόγηση
-
-# What the button that goes on says. Case: Next::SendOne
-chat-timeline-next-send-answer = Αποστολή απάντησης
-
-# What the button that goes on says. Case: Next::SendAll
-chat-timeline-next-send-answers = Αποστολή απαντήσεων
-
-# What Enter does, in a key hint. Case: Next::Question
-chat-timeline-enter-hint-next = επόμενο
-
-# What Enter does, in a key hint. Case: Next::Review
-chat-timeline-enter-hint-review = αξιολόγηση
-
-# What Enter does, in a key hint. Case: Next::SendOne | Next::SendAll
-chat-timeline-enter-hint-send = αποστολή
 
 # The line under a failed turn's sentence: what to do next.
 chat-timeline-next-line-it-didn-t-say = Δεν είπε πότε γίνεται επαναφορά του ορίου. Ελέγξτε τη συνδρομή και τη χρέωση.
@@ -427,25 +380,6 @@ chat-timeline-new-chat = Νέα συνομιλία με { $agent }
 chat-timeline-wants-to-use = { $agent } θέλει να χρησιμοποιήσει το { $tool }
 # Which of the waiting requests or Questions shows, such as "1 of 3"; keep it short.
 chat-timeline-position = { $index } από { $of }
-# The question card's title with one Question. $agent is the Harness, or "The agent".
-chat-timeline-has-a-question = { $agent } έχει μια ερώτηση
-# The note field's placeholder. $agent is the Harness.
-chat-timeline-note-for = Σημείωση για { $agent }…
-# The note field's placeholder when no Harness is known.
-chat-timeline-note-for-agent = Σημείωση για τον πράκτορα…
-# A Question's step whose header is too long for a tab; keep it short. $number counts from 1.
-chat-timeline-step-title = Ερώτηση { $number }
-# The review's progress when every question is answered.
-chat-timeline-all-answered = Όλες απαντήθηκαν
-# The review's progress, such as "2 of 3 answered".
-chat-timeline-answered-count = { $answered } από { $of } απαντήθηκαν
-# The key hint under a Question: the keys that choose, such as "↑↓ 1-4". $max is the highest number key.
-# Same as English.
-chat-timeline-choose-keys = ↑↓ 1-{ $max }
-# The key hint under a Question that takes several options: what the keys do.
-chat-timeline-choose-toggle = εναλλαγή
-# The key hint under a Question that takes one option: what the keys do.
-chat-timeline-choose-choose = επιλογή
 
 # A search call's target. $pattern is what it searched for, $path where.
 chat-timeline-grep-in = { $pattern } σε { $path }

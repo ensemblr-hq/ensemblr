@@ -79,7 +79,7 @@ async fn prepare_refuses_before_holding_what_cannot_move() {
     fixture
         .shared
         .state
-        .records()
+        .records_mut()
         .workspaces
         .get_mut(&fixture.workspace)
         .unwrap()
@@ -89,7 +89,7 @@ async fn prepare_refuses_before_holding_what_cannot_move() {
     fixture
         .shared
         .state
-        .records()
+        .records_mut()
         .workspaces
         .get_mut(&fixture.workspace)
         .unwrap()

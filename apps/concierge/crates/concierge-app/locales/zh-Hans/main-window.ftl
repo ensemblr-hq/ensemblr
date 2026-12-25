@@ -13,8 +13,6 @@ main-window-harness-pick-detail = 在此计算机上运行 { $program } 命令�
 main-window-harness-default = { $harness } 的默认设置
 # The composer's placeholder. $agent is the agent's name.
 main-window-harness-ask-anything = 向 { $agent } 提问…
-# The question card's note field. $agent is the agent's name.
-main-window-harness-note-placeholder = 添加给 { $agent } 的备注
 # The welcome line. $agent is the agent's name.
 main-window-harness-welcome-question = 你想让 { $agent } 做什么？
 # The Connectors button's tooltip. $count is already worded, such as "2 Connectors"; $agent is the agent's name.
@@ -229,6 +227,7 @@ main-window-automation-keep-editing = 继续编辑
 main-window-automation-discard = 放弃
 # A button in that question; keep it short.
 main-window-automation-save = 保存
+main-window-skill-discard-question = 要保存此技能的变更吗？
 # The sidebar's placeholder when there are no Automations.
 main-window-automations-none = 暂无自动化
 # The sidebar section's heading over the Automations.
@@ -374,7 +373,6 @@ main-window-account-syncs-through = { $name }
 # The line under the new Project's naming box. $account is the Account it will go in.
 main-window-project-in-account = 位于 { $account }
 
-
 # Under that title. $app is the app's version, $daemon the service's.
 main-window-skew-newer-detail = 此应用的版本为 { $app }，其后台服务的版本为 { $daemon }。
 
@@ -398,8 +396,6 @@ main-window-skew-failed = Concierge 无法请求后台服务重启。
 
 # The notice's title while the restart waits for working Tasks. $busy is how many.
 main-window-skew-waiting-title = 等待 { $busy } 个任务完成后重启…
-
-
 
 # The notice's title when the service speaks an older protocol than the app.
 main-window-skew-incompatible-older-title = 请重启服务以完成更新。

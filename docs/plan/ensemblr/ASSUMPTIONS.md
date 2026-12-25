@@ -19,6 +19,29 @@ Each entry gets these fields:
 
 Newest first.
 
+- **Date:** 2026-12-25
+- **Phase:** none; Concierge's `AppState`, part of the codebase revamp (P8).
+- **Decision:** Concierge asks "Save the changes to this Skill?" before Back, closing the window, Quit or a restart would drop text typed in Settings' Skill editor. Leaving either editor while its save is still on its way now waits for that save without asking. While a question is up, a second destination is ignored; before, it replaced the first. Ensemblr gets nothing: the change is to Concierge's own state.
+- **Why:** The Skill text was lost without a word. A save already sent needs no second answer, and one question holding one destination is what keeps it from being answered for something else.
+- **How to undo:** `apps/concierge/crates/concierge-app/src/state/app/leaving.rs` and the registration in `src/ui/settings/skills.rs`; a few hours.
+- **ADR:** none.
+
+### 2026-12-25 · What an agent is told when a control call is refused (phase 12)
+
+- **Phase:** 12, the control layer (TSC-324).
+- **Decision:** chosen without the user: a refusal that lasts (the op, or what it names, isn't the caller's) is told before one that passes (Plan Mode, AFK, the Permission mode), and a withheld op never answers with an argument error. A call that is out of reach no longer asks the user to confirm it first. The Concierge's `focusTab` now brings a linked Project's tab forward, where it always answered `invalid-args`. A caller's own `workspaceId` written with spaces or in upper case is accepted on a write.
+- **Why:** told the mode first, an agent waits for the user to change it and is then refused for good. The Concierge holds `focusTab`, so refusing it for having no Workspace of its own was a bug.
+- **How to undo:** the order is `policy::decide` in `apps/ensemblr/crates/ensemblr-control/src/policy.rs`, one function; `focus_tab` is in `apps/ensemblr/crates/ensemblr-daemon/src/control/ops/workspace/focus.rs`. An hour, and both golden tables to review.
+- **ADR:** 0270.
+
+### 2026-12-25 · One Questions card for both apps
+
+- **Phase:** revamp after phase 19, TSC-312.
+- **Decision:** chosen without the user: Ensemblr's chat shows the card Concierge shows (ADR 0129). Visible changes in Ensemblr: previews of an option now show beside or under the choices; a recommended option carries a "Recommended" tag; the footer shows one Enter hint instead of two, with every key behind the keyboard button; Tab steps between Questions; Enter on a focused button presses it instead of sending; ⌘↵ is listed; the approval card gets the accent edge. A half-made answer is still dropped when the chat tab changes.
+- **Why:** two cards had drifted apart, and three keyboard faults (Tab never stepping in Ensemblr, Enter on Decline sending the answers, Enter in the note leaving the keyboard in a gone field) had to be fixed twice.
+- **How to undo:** `crates/ensemblr-ui/src/question/`, `ensemblr-app/src/ui/chat/questions.rs` and `concierge-app/src/ui/question.rs`.
+- **ADR:** 0129.
+
 ### 2026-12-25 · Concierge history measurement (P5)
 
 - **Phase:** Codebase revamp, P5 (Concierge Task history).
@@ -4282,7 +4305,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
   - the Settings section sits under Scripts in the Repository settings, not in a pane of its own (a new `SettingsPane` variant lives in `ensemblr-core`'s `setup.rs`).
 - **Why:** the contract left them open, and each keeps the daemon's behaviour with no app attached.
 - **Known limits:** Secret rows under four bytes aren't redacted in a Project's logs (the redactor's floor, as for Workspace jobs); a fetch's error is redacted of Secret rows, not of Infisical's values; a run's outcome shows `queued` until the daemon sees its job hold a slot (polled every 100 ms); the values of an automation's secrets are not in the diagnostics redaction set, only in its own log's; a merged change of `command` shows as `changed` once a fetch has seen it, not the moment it merges; `createWorkspace` keeps `name` required for every `source`.
-- **How to undo:** `ensemblr-daemon/src/automation/`, the store migrations (schema 25), `compute_queue/automation.rs`, the `Request::Automation` family in the protocol and its client and CLI, and the app's automations section.
+- **How to undo:** `ensemblr-daemon/src/automation/`, the store migrations (schema 25), `compute_queue/launch.rs`, the `Request::Automation` family in the protocol and its client and CLI, and the app's automations section.
 - **ADR:** 0250, 0251.
 
 ### 2026-12-20 · Project automations, daemon review fixes (phase 31, PS-424)
@@ -4314,7 +4337,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
   - the engine's enabled-Projects query leaves out an invalidated approval.
 - **Supersedes:** the entry above on removal, a fetch's error, the migration (schema 25) and a Project with nothing verified.
 - **Why:** two rounds of patching the gate races each added interleavings; removing a code path (stderr redaction, the second migration, the removal's own gate hand-off) leaves fewer to get wrong.
-- **How to undo:** `automation/mod.rs`'s `removing`, `compute_queue/automation.rs`'s `launch_process`, `automation/fetch.rs`'s `keep` and `automation/store.rs`'s `MIGRATION`.
+- **How to undo:** `automation/mod.rs`'s `removing`, `automation/job.rs`'s `prepare`, `automation/fetch.rs`'s `keep` and `automation/store.rs`'s `MIGRATION`.
 - **ADR:** 0250.
 
 ### 2026-12-20 · Project automations, third review round (phase 31, PS-424)
@@ -4408,3 +4431,19 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** other state and Attachment paths can still exceed the 16 MiB frame limit. A socket path disappears when acceptance ends; the instance claim remains held through store shutdown.
 - **How to undo:** the server adapter and local listener in `crates/ensemblr-socket/src/`, both protocols' `SubscriptionEnded`, and Concierge's `held_messages` projection.
 - **ADR:** 0267.
+
+### 2026-12-25 · A recorded change reaches every screen
+
+- **Decision:** chosen without the user: one module records a Workspace's change and tells whoever shows what differs. Deleting a live Workspace made from an issue returns the issue to the Backlog. A promoted sub-agent reads as an Orchestrator at once, and a message sent while its Harness lets go waits for it. A Session with no Harness running shows its Workspace's Permission mode. The Backlog is recomputed by one task, so it can change a moment after the request that caused it is answered.
+- **Why:** writers that told each screen by hand forgot some, and two at once could leave a screen behind the log until a restart.
+- **Known limits:** the faults were found by reading the code, and only the deleted Workspace's issue was reproduced by a test. Clients can see a Workspace archived or restored one frame before its work state settles.
+- **How to undo:** `ensemblr-daemon/src/workspaces/record.rs`, `sessions::follow` and `SessionFeed::follow`.
+- **ADR:** 0265.
+
+### 2026-12-25 · An update install cancels an automation run that hasn't started
+
+- **Decision:** chosen without the user: a run that holds a slot and is still preparing its environment when an update install begins is cancelled, with the reason "an update is installing". Before, its process started anyway. It doesn't run again until the next interval or Run now.
+- **Why:** a queued Workspace job already waits for an install, and a process started during one outlives the daemon that watches it.
+- **Known limits:** if the install is then refused, that run stays cancelled.
+- **How to undo:** `spawn_unless_cancelled` in `ensemblr-daemon/src/compute_queue/launch.rs`.
+- **ADR:** 0268.

@@ -117,6 +117,13 @@ impl Lineage {
         }
     }
 
+    /// Whether this is a sub-agent `parent` opened itself, one level down:
+    /// not a peer or a review it spawned.
+    #[must_use]
+    pub fn is_child_of(&self, parent: SessionId) -> bool {
+        self.parent == Some(parent) && self.spawn == Some(SpawnKind::Child)
+    }
+
     /// The root of its tree: its own `id` for a root.
     #[must_use]
     pub fn tree_root(&self, id: SessionId) -> SessionId {

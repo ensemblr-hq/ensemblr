@@ -31,6 +31,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::{MainWindow, ToggleSidebar};
+use crate::model::selection::Switch;
 use crate::model::tasks;
 use crate::state::app::AppState;
 use crate::ui::keyboard::{Reach as _, Reachable};
@@ -326,7 +327,7 @@ impl MainWindow {
                     true,
                     WINDOW_CONTROL,
                     move |window, cx| {
-                        if closing.update(cx, AppState::ask_to_close) {
+                        if closing.update(cx, |app, cx| app.leave(Switch::CloseWindow, cx)) {
                             window.remove_window();
                         }
                     },

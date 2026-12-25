@@ -106,7 +106,7 @@ impl Fixture {
         );
         let mut sessions = BTreeMap::new();
         sessions.insert(session, SessionRecord::opened(HarnessId::Fake, None));
-        let mut records = shared.state.records();
+        let mut records = shared.state.records_mut();
         records.projects.insert(
             project,
             ProjectEntry {

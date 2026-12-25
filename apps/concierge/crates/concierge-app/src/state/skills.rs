@@ -162,6 +162,16 @@ impl SkillsModel {
             .unwrap_or_else(|| accounts.default_choice())
     }
 
+    /// Whether the user picked an Account for the new Skill in the editor.
+    pub(crate) fn has_picked_account(&self) -> bool {
+        self.shown.account.is_some()
+            && self
+                .shown
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.previous.is_none())
+    }
+
     /// Picks the Account a new Skill goes in.
     pub(crate) fn set_account(&mut self, account: AccountChoice, cx: &mut Context<'_, Self>) {
         self.shown.account = Some(account);
@@ -344,8 +354,10 @@ impl SkillsModel {
     }
 
     /// Keeps `text` as the Skill in the editor. The editor closes when the
-    /// daemon accepts it, and shows the daemon's words when it doesn't.
-    /// Whether the save went out.
+    /// daemon accepts it, and shows the daemon's words when it doesn't; the
+    /// app hears which with [`AppState::save_finished`]. A draft waiting from
+    /// an Output opens next, unless the user is leaving. Returns whether the
+    /// save went out.
     pub(crate) fn save(&mut self, text: String, cx: &mut Context<'_, Self>) -> bool {
         let Some(editor) = self
             .shown
@@ -365,18 +377,26 @@ impl SkillsModel {
         let ticket = self.next_ticket();
         self.run(
             move |client| async move { client.save_skill_in(previous, text, account).await },
-            move |this, answer, cx| match answer {
-                Ok(list) => {
-                    this.take_list(ticket, list);
-                    this.shown.editor = None;
-                    this.open_waiting_draft(cx);
-                }
-                Err(error) => {
-                    if let Some(editor) = this.shown.editor.as_mut() {
-                        editor.phase = Phase::Ready;
-                        editor.error = Some(error);
+            move |this, answer, cx| {
+                let saved = answer.is_ok();
+                match answer {
+                    Ok(list) => {
+                        this.take_list(ticket, list);
+                        this.shown.editor = None;
+                        if !this.app.read(cx).is_saving_to_switch() {
+                            this.open_waiting_draft(cx);
+                        }
+                    }
+                    Err(error) => {
+                        if let Some(editor) = this.shown.editor.as_mut() {
+                            editor.phase = Phase::Ready;
+                            editor.error = Some(error);
+                        }
                     }
                 }
+                let editor = cx.entity_id();
+                this.app
+                    .update(cx, |app, cx| app.save_finished(editor, saved, cx));
             },
             cx,
         );

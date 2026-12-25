@@ -10,6 +10,8 @@
 //! - [`fetch`]: a fetch under the Project's gate, what it caches and
 //!   persists, and the approvals it invalidates.
 //! - [`engine`]: the tick that decides what is due, and the run's life.
+//! - [`job`]: the run as a job of the compute queue: its environment, its
+//!   token and the last approval check.
 //! - [`ops`]: the socket's requests: list, refresh, enable, disable, run now
 //!   and logs. The Control layer has no op for any of them (security rule 1).
 //! - [`view`]: what the app and the CLI are shown.
@@ -25,6 +27,8 @@ use ensemblr_core::queue::JobId;
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{AutomationFailure, Failure};
+#[cfg(test)]
+use tokio::sync::oneshot;
 use tokio::sync::{Mutex as AsyncMutex, Notify, OwnedMutexGuard};
 use tokio::task::JoinHandle;
 
@@ -34,6 +38,7 @@ use crate::state::lock;
 pub(crate) mod checkout;
 pub(crate) mod engine;
 pub(crate) mod fetch;
+pub(crate) mod job;
 pub(crate) mod ops;
 pub(crate) mod places;
 pub(crate) mod run;
@@ -93,6 +98,8 @@ pub(crate) struct Automations {
     skew: Mutex<Duration>,
     #[cfg(test)]
     preparation: Mutex<Option<Arc<Notify>>>,
+    #[cfg(test)]
+    mint: Mutex<Option<oneshot::Sender<String>>>,
 }
 
 impl Default for Automations {
@@ -117,6 +124,8 @@ impl Default for Automations {
             skew: Mutex::default(),
             #[cfg(test)]
             preparation: Mutex::default(),
+            #[cfg(test)]
+            mint: Mutex::default(),
         }
     }
 }
@@ -278,6 +287,31 @@ impl Automations {
     #[cfg(not(test))]
     #[expect(clippy::unused_async, reason = "the test build waits here")]
     pub(crate) async fn preparation_point(&self) {}
+
+    /// The next token a run's preparation mints, for a test to check.
+    ///
+    /// # Returns
+    ///
+    /// The channel the token's hex arrives on.
+    #[cfg(test)]
+    pub(crate) fn watch_mint(&self) -> oneshot::Receiver<String> {
+        let (sender, receiver) = oneshot::channel();
+        *lock(&self.mint) = Some(sender);
+        receiver
+    }
+
+    /// Hands `token`, a run's, to the test that watches for one.
+    #[cfg(test)]
+    pub(crate) fn mint_point(&self, token: &str) {
+        if let Some(watching) = lock(&self.mint).take() {
+            let _listening = watching.send(token.to_owned());
+        }
+    }
+
+    /// Where a test learns of a run's `_token`; nothing in a release build.
+    #[cfg(not(test))]
+    #[expect(clippy::unused_self, reason = "the test build records here")]
+    pub(crate) fn mint_point(&self, _token: &str) {}
 
     /// Says the engine has something to look at: an automation was turned
     /// on, or one already is. Takes and returns nothing.
