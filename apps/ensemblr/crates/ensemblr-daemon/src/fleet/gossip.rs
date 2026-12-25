@@ -16,6 +16,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
+#[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -62,8 +63,11 @@ pub(super) struct Gossip {
     /// removed by it is in here too, so it learns it was.
     pending: std::sync::Mutex<HashMap<MachineKey, FleetMember>>,
     wake: Notify,
+    /// How many Merges were sent.
+    #[cfg(test)]
     sent: AtomicU64,
     /// Held once more by each pass under way.
+    #[cfg(test)]
     passing: Arc<()>,
     /// How many changes were noted.
     #[cfg(test)]
@@ -94,14 +98,14 @@ impl Gossip {
             .store(self.noted.load(Ordering::Relaxed), Ordering::Relaxed);
     }
 
-    /// Takes who is waiting to be told, and what the pass telling them holds
-    /// until it ends.
-    fn take(&self) -> (HashMap<MachineKey, FleetMember>, Arc<()>) {
-        let mut pending = lock(&self.pending);
-        #[cfg(test)]
+    /// Notes that a pass takes everyone waiting → what it holds until it
+    /// ends. Called with `pending` locked, so [`Gossip::settled`] never sees
+    /// the members gone and no pass under way.
+    #[cfg(test)]
+    fn passes(&self) -> Arc<()> {
         self.taken
             .store(self.noted.load(Ordering::Relaxed), Ordering::Relaxed);
-        (std::mem::take(&mut *pending), Arc::clone(&self.passing))
+        Arc::clone(&self.passing)
     }
 
     /// How many changes were noted, once no pass is under way and, for a
@@ -170,7 +174,16 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
     let Some(secret) = fleet.secret() else {
         return;
     };
-    let (waiting, _passing) = fleet.gossip.take();
+    #[cfg(test)]
+    let _passing;
+    let waiting = {
+        let mut pending = lock(&fleet.gossip.pending);
+        #[cfg(test)]
+        {
+            _passing = fleet.gossip.passes();
+        }
+        std::mem::take(&mut *pending)
+    };
     let list = fleet.list();
     let me = secret.public();
     let channel = shared.config.product.channel;
@@ -384,6 +397,7 @@ async fn tell(
         .map_err(|failure| failure.to_string())?;
     let (mut reader, mut writer) = stream.into_split();
     greet(&mut reader, &mut writer).await?;
+    #[cfg(test)]
     shared.fleet.gossip.sent.fetch_add(1, Ordering::Relaxed);
     let merge = FleetRequest::Merge { list };
     let answer = ask(&mut reader, &mut writer, 1, merge).await?;
