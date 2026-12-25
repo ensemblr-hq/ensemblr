@@ -14,7 +14,6 @@ use gix::ObjectId;
 
 use super::facts::{self, Facts};
 use super::monitor::Known;
-use super::store::Repo;
 use crate::git::read;
 use crate::review::feeds::Topic;
 use crate::review::{changes, comments};
@@ -161,48 +160,6 @@ impl Resolved {
     fn none() -> Self {
         Self::default()
     }
-
-    /// The last verified repository `known` holds, as the answer when the
-    /// remote can't be read: kept under automatic detection, and under an
-    /// explicit GitHub or GitLab setting when it is that forge's repository.
-    fn last_verified(known: Option<Known>, setting: ForgeSetting) -> Self {
-        match (setting, known) {
-            (ForgeSetting::Github, Some(Known::Forge { repo, .. }))
-                if repo.forge.forge == Forge::Github =>
-            {
-                Self::from_repo(repo)
-            }
-            (ForgeSetting::Gitlab, Some(Known::Forge { repo, .. }))
-                if repo.forge.forge == Forge::Gitlab =>
-            {
-                Self::from_repo(repo)
-            }
-            (setting, known) => Self::cached(known, setting),
-        }
-    }
-
-    /// The answer for a verified `repo`.
-    fn from_repo(repo: Repo) -> Self {
-        Self {
-            forge: Some(repo.forge.forge),
-            merge_policy: repo.merge_policy,
-            repos: vec![repo.forge],
-        }
-    }
-
-    /// The forge `known` cached for the project, as the answer when the
-    /// remote names no repository.
-    fn cached(known: Option<Known>, setting: ForgeSetting) -> Self {
-        match (setting, known) {
-            (ForgeSetting::Auto, Some(Known::Forge { repo, .. })) => Self {
-                forge: Some(repo.forge.forge),
-                merge_policy: repo.merge_policy,
-                repos: vec![repo.forge],
-            },
-
-            _ => Self::none(),
-        }
-    }
 }
 
 /// Returns the forge, cached merge policy and repository identities for
@@ -222,10 +179,13 @@ async fn known_forge(shared: &Shared, facts: &Facts) -> Resolved {
         .get(&facts.project)
         .cloned();
     let Ok(url) = super::refresh::remembered_remote(shared, facts).await else {
-        return Resolved::last_verified(known, setting);
+        return Resolved::none();
     };
-    let Some(url) = url else { return Resolved::none(); };
-    let Some(current) = crate::forge::own_repository(shared, &facts.root, &url, setting).await else {
+    let Some(url) = url else {
+        return Resolved::none();
+    };
+    let Some(current) = crate::forge::own_repository(shared, &facts.root, &url, setting).await
+    else {
         return Resolved::none();
     };
     match known {
@@ -309,10 +269,7 @@ mod tests {
         let mut facts = facts::live(&world.shared, world.workspace).unwrap();
         refresh::repo(&world.shared, &facts).await.unwrap();
         git(&facts.root, &["remote", "remove", &facts.remote]);
-        assert_eq!(
-            known_forge(&world.shared, &facts).await.forge,
-            None
-        );
+        assert_eq!(known_forge(&world.shared, &facts).await.forge, None);
         facts.layers.committed.git.forge = Some(ForgeSetting::None);
         assert_eq!(known_forge(&world.shared, &facts).await, Resolved::none());
         facts.layers.committed.git.forge = Some(ForgeSetting::Auto);
@@ -361,16 +318,41 @@ mod tests {
         let world = World::new().await;
         let facts = facts::live(&world.shared, world.workspace).unwrap();
         refresh::repo(&world.shared, &facts).await.unwrap();
-        git(&facts.root, &["remote", "set-url", &facts.remote, "git@github-work:fork/demo.git"]);
+        git(
+            &facts.root,
+            &[
+                "remote",
+                "set-url",
+                &facts.remote,
+                "git@github-work:fork/demo.git",
+            ],
+        );
         assert_eq!(known_forge(&world.shared, &facts).await, Resolved::none());
         assert!(refresh::repo(&world.shared, &facts).await.is_err());
         let metadata = world.gh.join("repo.json");
-        let own = std::fs::read_to_string(&metadata).unwrap().replace("octocat/demo", "fork/demo");
+        let own = std::fs::read_to_string(&metadata)
+            .unwrap()
+            .replace("octocat/demo", "fork/demo");
         std::fs::write(&metadata, own).unwrap();
+        git(
+            &facts.root,
+            &["config", "remote.origin.gh-resolved", "base"],
+        );
         let repo = refresh::repo(&world.shared, &facts).await.unwrap();
         assert_eq!(repo.forge.host_path(), "github.com/fork/demo");
-        git(&facts.root, &["remote", "set-url", &facts.remote, "https://github.com/octocat/demo.git"]);
-        assert_eq!(known_forge(&world.shared, &facts).await.repos[0].path, "octocat/demo");
+        git(
+            &facts.root,
+            &[
+                "remote",
+                "set-url",
+                &facts.remote,
+                "https://github.com/octocat/demo.git",
+            ],
+        );
+        assert_eq!(
+            known_forge(&world.shared, &facts).await.repos[0].path,
+            "octocat/demo"
+        );
     }
 
     /// A remote that can't be read keeps the cached answer instead of hiding the review.
@@ -380,10 +362,7 @@ mod tests {
         let mut facts = facts::live(&world.shared, world.workspace).unwrap();
         refresh::repo(&world.shared, &facts).await.unwrap();
         facts.root = facts.root.join("missing-directory");
-        assert_eq!(
-            known_forge(&world.shared, &facts).await.forge,
-            Some(Forge::Github)
-        );
+        assert_eq!(known_forge(&world.shared, &facts).await.forge, None);
     }
 
     /// Drops the project's cached repository and remembered remotes so the view reads its remote afresh.

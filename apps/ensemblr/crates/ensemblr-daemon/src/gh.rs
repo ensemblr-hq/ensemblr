@@ -343,7 +343,8 @@ pub(crate) async fn repo_clone(
         let pin = async {
             let ran = run(config, Some(destination), ["repo", "set-default", "origin"]).await?;
             succeeded(ran, GhCommand::RepoClone).map(drop)
-        }.await;
+        }
+        .await;
         if let Err(failure) = pin {
             tracing::warn!(%failure, "couldn't make the clone's own repository gh's default");
         }
@@ -856,22 +857,40 @@ mod tests;
 
 /// Reads gh's default repository at `root`, including the host it reports.
 /// Returns the CLI failure or an unreadable repository answer.
-pub(crate) async fn repository_at(config: &Config, root: &Path) -> Result<ensemblr_core::forge::ForgeRepo, Failure> {
+pub(crate) async fn repository_at(
+    config: &Config,
+    root: &Path,
+) -> Result<ensemblr_core::forge::ForgeRepo, Failure> {
     #[derive(Deserialize)]
     struct Identity {
         url: String,
     }
-    let ran = run(config, Some(root), ["repo", "view", "--json", "nameWithOwner,url"]).await?;
+    let ran = run(
+        config,
+        Some(root),
+        ["repo", "view", "--json", "nameWithOwner,url"],
+    )
+    .await?;
     let identity: Identity = parse(&succeeded(ran, GhCommand::RepoView)?, GhCommand::RepoView)?;
     let (host, path) = ensemblr_core::project_key::authority_and_path(&identity.url)
         .ok_or(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))?;
-    Ok(ensemblr_core::forge::ForgeRepo::new(Forge::Github, &host, &path))
+    Ok(ensemblr_core::forge::ForgeRepo::new(
+        Forge::Github,
+        &host,
+        &path,
+    ))
 }
 
 /// Reads the current login on `host` without the branch-naming cache.
 /// A failed or empty answer confers no ownership.
 pub(crate) async fn fresh_login(config: &Config, host: &str) -> Option<String> {
-    let ran = run(config, None, ["api", "user", "--hostname", host, "--jq", ".login"]).await.ok()?;
+    let ran = run(
+        config,
+        None,
+        ["api", "user", "--hostname", host, "--jq", ".login"],
+    )
+    .await
+    .ok()?;
     let bytes = succeeded(ran, GhCommand::ApiUser).ok()?;
     let login = String::from_utf8(bytes).ok()?.trim().to_owned();
     (!login.is_empty()).then_some(login)

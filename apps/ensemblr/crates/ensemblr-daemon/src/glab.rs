@@ -588,9 +588,15 @@ mod tests;
 
 /// Reads the current username on `host`; failure and empty replies confer no ownership.
 pub(crate) async fn fresh_login(config: &Config, host: &str) -> Option<String> {
-    api(config, host, "GET", "user", &[], None).await.ok()
+    api(config, host, "GET", "user", &[], None)
+        .await
+        .ok()
         .filter(ApiAnswer::ok)
         .and_then(|answer| serde_json::from_slice::<Value>(&answer.body).ok())
-        .and_then(|user| user.get("username").and_then(Value::as_str).map(str::to_owned))
+        .and_then(|user| {
+            user.get("username")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
         .filter(|login| !login.is_empty())
 }

@@ -74,9 +74,17 @@ async fn a_cloned_fork_has_its_own_repository_as_ghs_default() {
         let mut config = Config::new(Places::under(dir.path())).without_file_watching();
         config.gh = gh;
         let destination = dir.path().join("kaneo");
-        repo_clone(&config, "psoldunov/kaneo", &destination, &|_| {}).await.unwrap();
+        repo_clone(&config, "psoldunov/kaneo", &destination, &|_| {})
+            .await
+            .unwrap();
         assert!(destination.join(".git").exists());
-        assert_eq!(std::fs::read_to_string(log).unwrap(), format!("repo set-default origin\n{}\n", destination.canonicalize().unwrap().display()));
+        assert_eq!(
+            std::fs::read_to_string(log).unwrap(),
+            format!(
+                "repo set-default origin\n{}\n",
+                destination.canonicalize().unwrap().display()
+            )
+        );
     }
 }
 

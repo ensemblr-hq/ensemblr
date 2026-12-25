@@ -71,3 +71,5 @@ A Workspace's pull request is its branch's. After you push to it, or leave revie
 ## The compute queue
 
 Heavy commands (test suites, builds, type checks, installs, Nix builds) go through one queue for the whole app, so many agents don't swamp the machine. Ensemblr refuses them in a shell or a terminal; run them with `ensemblr_run_queued`. Its log is under `.context/compute-queue/`.
+
+Branches carrying another repository’s commits must keep their IDs. The merge tool defaults to merge for them and refuses squash and rebase. If the repository forbids merge, leave the decision to the user in the app. Ordinary requests still default to squash.

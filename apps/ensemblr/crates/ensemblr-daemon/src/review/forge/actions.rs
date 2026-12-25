@@ -53,8 +53,13 @@ pub(in crate::review) async fn send(
     action: PromptAction,
 ) -> Result<ReviewResponse, Failure> {
     let facts = facts::live(shared, workspace)?;
-    if matches!(action, PromptAction::CreatePr { .. } | PromptAction::UpdatePr { .. } | PromptAction::FixErrors { .. })
-        && refresh::forge_of(shared, &facts).await.is_none() {
+    if matches!(
+        action,
+        PromptAction::CreatePr { .. }
+            | PromptAction::UpdatePr { .. }
+            | PromptAction::FixErrors { .. }
+    ) && refresh::forge_of(shared, &facts).await.is_none()
+    {
         return Err(Failure::Review(ReviewFailure::NotGithub));
     }
     let text = prompt(shared, &facts, &action).await;
@@ -118,11 +123,8 @@ async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String
         | PromptAction::FixErrors { .. } => prompt_repository(shared, facts).await,
         _ => None,
     };
-    let pr = linked(shared, facts).filter(|pr| {
-        repository
-            .as_ref()
-            .is_none_or(|repo| pr.belongs_to(repo))
-    });
+    let pr = linked(shared, facts)
+        .filter(|pr| repository.as_ref().is_none_or(|repo| pr.belongs_to(repo)));
     let co_author = shared.state.user_config().git.co_author_ensemblr;
     let steering = ensemblr_core::layers::prompts::resolved(&facts.layers.layers());
     let carried = facts.carried(None).await;
@@ -139,9 +141,7 @@ async fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String
     prompts::compose_for_forge(
         action,
         &context,
-        repository
-            .as_ref()
-            .map_or(Forge::Github, |repo| repo.forge),
+        repository.as_ref().map_or(Forge::Github, |repo| repo.forge),
     )
 }
 

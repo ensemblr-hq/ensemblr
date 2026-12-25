@@ -131,8 +131,8 @@ pub(crate) enum PrCommand {
         /// The Workspace.
         workspace: WorkspaceRef,
         /// How.
-        #[arg(long, value_enum, default_value_t = Method::Squash)]
-        method: Method,
+        #[arg(long, value_enum)]
+        method: Option<Method>,
         /// Merge despite failing or pending checks, where policy allows.
         #[arg(long)]
         admin: bool,
@@ -458,22 +458,31 @@ fn status_lines(checks: &ChecksView) -> String {
 async fn merge(
     client: &Client,
     workspace: &WorkspaceRef,
-    method: Method,
+    method: Option<Method>,
     admin: bool,
     yes: bool,
 ) -> Result<ExitCode, CliError> {
     let workspace = workspace.resolve(client).await?;
     let preview = client.preview_merge(workspace).await?;
+    let explicit = method.is_some();
+    let method = match method {
+        Some(Method::Squash) => MergeMethod::Squash,
+        Some(Method::Merge) => MergeMethod::Merge,
+        Some(Method::Rebase) => MergeMethod::Rebase,
+        None if preview.preserve_commits => MergeMethod::Merge,
+        None => MergeMethod::Squash,
+    };
     if !yes {
-        out(&preview_lines(&preview))?;
+        out(&format!("{}Method: {method:?}\n", preview_lines(&preview)))?;
         eprintln!("ensemblr: nothing merged; pass --yes to merge");
         return Ok(ExitCode::from(2));
     }
-    let method = match method {
-        Method::Squash => MergeMethod::Squash,
-        Method::Merge => MergeMethod::Merge,
-        Method::Rebase => MergeMethod::Rebase,
-    };
+    if !explicit && preview.preserve_commits && !preview.methods.contains(&method) {
+        eprintln!(
+            "ensemblr: these commits must keep their IDs, but this repository forbids merge. Leave the decision to the user in the app."
+        );
+        return Ok(ExitCode::from(2));
+    }
     let outcome = client
         .merge_pull_request(workspace, method, admin, preview.head)
         .await?;

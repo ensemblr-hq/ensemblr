@@ -298,9 +298,6 @@ async fn view_repo(
 ) -> Result<Repo, Failure> {
     match asked {
         Some(forge) => fetch::repo_view(&shared.config, &facts.root, forge).await,
-        None if setting(facts) == ForgeSetting::Auto => {
-            super::github::fetch::repo_view(&shared.config, &facts.root, None).await
-        }
         None => Err(Failure::Review(ReviewFailure::NotGithub)),
     }
 }

@@ -19,47 +19,96 @@ pub(crate) fn carried(
     source: &Source,
     tip: &str,
 ) -> Option<Carried> {
+    #[cfg(test)]
+    if let Some((entered, release)) = HISTORY_PAUSE.lock().unwrap().remove(worktree) {
+        let _ = entered.send(());
+        release
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+    }
     let admitted = match source {
-        Source::PullRequest { number, url, from: Some(from), .. } => Some((number, url, from)),
+        Source::PullRequest {
+            number,
+            url,
+            from: Some(from),
+            ..
+        } => Some((number, url, from)),
         _ => None,
     };
-    let proven = || admitted.map(|(number, url, from)| Carried {
-        original: Some((*number, url.clone())), repository: from.repository.clone(),
-    });
-    let Ok(repo) = read::open(worktree) else { return proven(); };
-    let Ok(head) = read::resolve(&repo, tip) else { return proven(); };
+    let proven = || {
+        admitted.map(|(number, url, from)| Carried {
+            original: Some((*number, url.clone())),
+            repository: from.repository.clone(),
+        })
+    };
+    let Ok(repo) = read::open(worktree) else {
+        return proven();
+    };
+    let Ok(head) = read::resolve(&repo, tip) else {
+        return proven();
+    };
     let base_tip = base.and_then(|base| {
         let name = base.bare(remote);
-        [format!("refs/remotes/{remote}/{name}"), format!("refs/heads/{name}")]
-            .iter().find_map(|name| read::resolve(&repo, name).ok())
+        [
+            format!("refs/remotes/{remote}/{name}"),
+            format!("refs/heads/{name}"),
+        ]
+        .iter()
+        .find_map(|name| read::resolve(&repo, name).ok())
     });
     if let Some((_, _, from)) = admitted {
         let commit = ObjectId::Sha1(*from.commit.as_bytes());
         if holds(&repo, head, commit) == Some(false)
-            || base_tip.and_then(|base| holds(&repo, base, commit)) == Some(true) {
+            || base_tip.and_then(|base| holds(&repo, base, commit)) == Some(true)
+        {
             return None;
         }
         return proven();
     }
     let address = |name| {
         let remote = repo.find_remote(name).ok()?;
-        let url = remote.url(gix::remote::Direction::Fetch)?.to_bstring().to_string();
+        let url = remote
+            .url(gix::remote::Direction::Fetch)?
+            .to_bstring()
+            .to_string();
         ensemblr_core::project_key::authority_and_path(&url)
     };
     let (own, parent) = address(remote).zip(address("upstream"))?;
     if own.0.eq_ignore_ascii_case(&parent.0) && own.1.eq_ignore_ascii_case(&parent.1) {
         return None;
     }
-    let upstream = read::resolve(&repo, &format!("refs/remotes/upstream/{}", base?.bare(remote))).ok()?;
+    let upstream = read::resolve(
+        &repo,
+        &format!("refs/remotes/upstream/{}", base?.bare(remote)),
+    )
+    .ok()?;
     let common = read::merge_base(&repo, head, upstream).ok()??;
-    if holds(&repo, base_tip?, common) != Some(false) { return None; }
-    Some(Carried { original: None, repository: Some(format!("{}/{}", parent.0, parent.1)) })
+    if holds(&repo, base_tip?, common) != Some(false) {
+        return None;
+    }
+    Some(Carried {
+        original: None,
+        repository: Some(format!("{}/{}", parent.0, parent.1)),
+    })
 }
 
 /// Whether `tip` contains `commit` in `repo`; absent when the graph cannot be read.
 fn holds(repo: &Repository, tip: ObjectId, commit: ObjectId) -> Option<bool> {
-    read::merge_base(repo, commit, tip).ok().map(|base| base == Some(commit))
+    read::merge_base(repo, commit, tip)
+        .ok()
+        .map(|base| base == Some(commit))
 }
+
+#[cfg(test)]
+type HistoryPause = (
+    tokio::sync::oneshot::Sender<()>,
+    std::sync::mpsc::Receiver<()>,
+);
+
+#[cfg(test)]
+pub(crate) static HISTORY_PAUSE: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, HistoryPause>>,
+> = std::sync::LazyLock::new(Default::default);
 
 #[cfg(test)]
 mod tests {
@@ -110,7 +159,10 @@ mod tests {
         let base = BaseBranch::new("main").unwrap();
         let asked = || carried(repo, ("origin", Some(&base)), &source, "HEAD");
 
-        assert_eq!(asked().and_then(|carried| carried.original.map(|(number, _)| number)), Some(4));
+        assert_eq!(
+            asked().and_then(|carried| carried.original.map(|(number, _)| number)),
+            Some(4)
+        );
         git(repo, &["branch", "--move", "renamed"]);
         assert!(asked().is_some(), "a rename keeps the commits");
         git(repo, &["checkout", "--quiet", "main"]);
@@ -129,17 +181,41 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path();
         git(repo, &["init", "--quiet", "--initial-branch", "main"]);
-        git(repo, &["remote", "add", "origin", "https://github.com/me/app"]);
-        git(repo, &["remote", "add", "upstream", "https://github.com/parent/app"]);
+        git(
+            repo,
+            &["remote", "add", "origin", "https://github.com/me/app"],
+        );
+        git(
+            repo,
+            &["remote", "add", "upstream", "https://github.com/parent/app"],
+        );
         git(repo, &["commit", "--quiet", "--allow-empty", "-m", "base"]);
         git(repo, &["checkout", "--quiet", "-b", "sync"]);
-        git(repo, &["commit", "--quiet", "--allow-empty", "-m", "carried"]);
+        git(
+            repo,
+            &["commit", "--quiet", "--allow-empty", "-m", "carried"],
+        );
         let tip = git(repo, &["rev-parse", "HEAD"]);
         git(repo, &["update-ref", "refs/remotes/upstream/main", &tip]);
         let base = BaseBranch::new("main").unwrap();
-        assert!(carried(repo, ("origin", Some(&base)), &Source::DefaultBranch, "HEAD").is_some());
+        assert!(
+            carried(
+                repo,
+                ("origin", Some(&base)),
+                &Source::DefaultBranch,
+                "HEAD"
+            )
+            .is_some()
+        );
         git(repo, &["update-ref", "refs/heads/main", &tip]);
-        assert!(carried(repo, ("origin", Some(&base)), &Source::DefaultBranch, "HEAD").is_none());
+        assert!(
+            carried(
+                repo,
+                ("origin", Some(&base)),
+                &Source::DefaultBranch,
+                "HEAD"
+            )
+            .is_none()
+        );
     }
-
 }

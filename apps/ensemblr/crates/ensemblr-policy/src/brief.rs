@@ -285,7 +285,9 @@ pub fn on_request_block(facts: &BriefFacts<'_>) -> Option<String> {
 /// both off.
 #[must_use]
 pub fn switched_block(facts: &BriefFacts<'_>) -> Option<String> {
-    if !facts.modes.plan && !facts.modes.afk { return None; }
+    if !facts.modes.plan && !facts.modes.afk {
+        return None;
+    }
     let blocks: Vec<String> = [plan_block, afk_block, delivery_block, fork_block]
         .iter()
         .filter_map(|block| block(facts))

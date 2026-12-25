@@ -176,7 +176,12 @@ pub fn compose_for_forge(
             false,
         ),
     };
-    if let (PromptAction::CreatePr { .. }, Some((number, url))) = (action, context.carried.and_then(|carried| carried.original.as_ref())) {
+    if let (PromptAction::CreatePr { .. }, Some((number, url))) = (
+        action,
+        context
+            .carried
+            .and_then(|carried| carried.original.as_ref()),
+    ) {
         let mark = if forge == Forge::Gitlab { '!' } else { '#' };
         let _infallible = write!(
             prompt,

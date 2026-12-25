@@ -174,7 +174,8 @@ pub(super) async fn exit_plan_mode(
 /// preamble too).
 pub(super) async fn session_brief(shared: &Shared, origin: &Origin) -> Reply {
     let session = scope::own(origin)?;
-    let brief = sessions::modes::brief(shared, session).await
+    let brief = sessions::modes::brief(shared, session)
+        .await
         .ok_or_else(|| not_found("Your conversation isn't recorded. Carry on."))?;
     Ok(json!({
         "rolePlaybook": null,

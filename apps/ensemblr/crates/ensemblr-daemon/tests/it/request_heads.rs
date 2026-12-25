@@ -230,7 +230,10 @@ async fn a_github_login_says_nothing_about_an_owner_on_another_host() {
     let refused = from_request(&daemon, project.id, None).await;
 
     assert!(
-        matches!(refused, Err(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))),
+        matches!(
+            refused,
+            Err(Failure::Review(ensemblr_protocol::ReviewFailure::NotGithub))
+        ),
         "{refused:?}"
     );
     daemon.close();
@@ -344,14 +347,32 @@ async fn a_request_is_fetched_from_origin_when_pushes_use_another_remote() {
     let (fixture, head) = kaneo();
     request_from(&fixture, Some("usekaneo"), &head);
     let mine = fixture.temp.path().join("mine.git");
-    git_ok(fixture.temp.path(), &["clone", "--bare", fixture.origin.to_str().unwrap(), mine.to_str().unwrap()]);
-    git_ok(&fixture.root, &["remote", "add", "mine", mine.to_str().unwrap()]);
+    git_ok(
+        fixture.temp.path(),
+        &[
+            "clone",
+            "--bare",
+            fixture.origin.to_str().unwrap(),
+            mine.to_str().unwrap(),
+        ],
+    );
+    git_ok(
+        &fixture.root,
+        &["remote", "add", "mine", mine.to_str().unwrap()],
+    );
     fs::create_dir_all(fixture.root.join(".ensemblr")).unwrap();
-    fs::write(fixture.root.join(".ensemblr/settings.toml"), "[git]\nremote_origin = 'mine'\n").unwrap();
+    fs::write(
+        fixture.root.join(".ensemblr/settings.toml"),
+        "[git]\nremote_origin = 'mine'\n",
+    )
+    .unwrap();
     let daemon = open(&fixture);
     let project = add_project(&daemon, &fixture.root).await;
     let summary = from_request(&daemon, project.id, None).await.unwrap();
-    assert_eq!(git_out(&fixture.root, &["rev-parse", summary.branch.as_str()]), head);
+    assert_eq!(
+        git_out(&fixture.root, &["rev-parse", summary.branch.as_str()]),
+        head
+    );
 }
 
 /// A surviving account name cannot authorize a deleted head repository.
@@ -365,7 +386,10 @@ async fn a_deleted_head_with_the_signed_in_owner_still_asks() {
     fs::write(path, request.to_string()).unwrap();
     let daemon = open(&fixture);
     let project = add_project(&daemon, &fixture.root).await;
-    assert!(matches!(from_request(&daemon, project.id, None).await, Err(Failure::ForkAsks { .. })));
+    assert!(matches!(
+        from_request(&daemon, project.id, None).await,
+        Err(Failure::ForkAsks { .. })
+    ));
     assert_eq!(recorded(&daemon).await, 0);
     daemon.close();
 }
@@ -380,7 +404,10 @@ async fn a_cached_login_cannot_authorize_the_former_accounts_fork() {
     from_request(&daemon, project.id, None).await.unwrap();
     let before = recorded(&daemon).await;
     fs::write(fixture.gh.join("login"), "bob\n").unwrap();
-    assert!(matches!(from_request(&daemon, project.id, None).await, Err(Failure::ForkAsks { .. })));
+    assert!(matches!(
+        from_request(&daemon, project.id, None).await,
+        Err(Failure::ForkAsks { .. })
+    ));
     assert_eq!(recorded(&daemon).await, before);
     daemon.close();
 }

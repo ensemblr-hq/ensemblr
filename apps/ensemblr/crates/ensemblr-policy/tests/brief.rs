@@ -749,9 +749,16 @@ fn a_fork_is_told_which_repository_to_act_on_and_to_keep_the_commits_it_carries(
 #[test]
 fn a_fork_warning_does_not_announce_a_disabled_mode() {
     let brief = BriefFacts {
-        fork: ForkBrief { unverified: true, ..ForkBrief::default() },
+        fork: ForkBrief {
+            unverified: true,
+            ..ForkBrief::default()
+        },
         ..facts(SessionModes::OFF, Role::Root, Mechanism::Ensemblr)
     };
     assert!(switched_block(&brief).is_none());
-    assert!(preamble(&brief).unwrap().contains("Stop before any forge action"));
+    assert!(
+        preamble(&brief)
+            .unwrap()
+            .contains("Stop before any forge action")
+    );
 }

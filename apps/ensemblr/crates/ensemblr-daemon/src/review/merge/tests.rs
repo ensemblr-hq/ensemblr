@@ -224,3 +224,88 @@ async fn an_agents_merge_never_archives_and_the_users_does_when_the_settings_say
     );
     assert_eq!(lifecycle(&world), Lifecycle::Archived);
 }
+
+/// The agent tool keeps carried ids, while ordinary requests retain squash defaults.
+#[tokio::test]
+async fn the_agent_merge_tool_respects_carried_history_and_ordinary_defaults() {
+    use ensemblr_control::args::workspace::{Args, MergeMethod as Asked, MergePullRequest};
+    use ensemblr_control::{Origin, OriginKind};
+    use ensemblr_core::{BranchName, ForkHead, Source};
+    for carried in [false, true] {
+        for method in [
+            None,
+            Some(Asked::Merge),
+            Some(Asked::Squash),
+            Some(Asked::Rebase),
+        ] {
+            let world = World::new().await;
+            git(
+                &world.worktree,
+                &["commit", "--quiet", "--allow-empty", "-m", "carried"],
+            );
+            world.pull_request(NUMBER, "OPEN");
+            if carried {
+                world
+                    .shared
+                    .state
+                    .records_mut()
+                    .workspaces
+                    .get_mut(&world.workspace)
+                    .unwrap()
+                    .workspace
+                    .source = Source::PullRequest {
+                    number: 4,
+                    title: "Parent".to_owned(),
+                    url: "https://github.com/parent/demo/pull/4".to_owned(),
+                    head: BranchName::new("main").unwrap(),
+                    from: Some(ForkHead {
+                        repository: Some("parent/demo".to_owned()),
+                        commit: head(&world),
+                    }),
+                };
+            }
+            let origin = Origin {
+                kind: OriginKind::Terminal {
+                    tree: "test".to_owned(),
+                },
+                workspace: Some(world.workspace),
+                lineage: ensemblr_core::control::Lineage::ROOT,
+                has_chat_tab: false,
+                spelling: ensemblr_policy::Spelling::Bare,
+            };
+            let outcome = crate::control::ops::workspace::run(
+                &world.shared,
+                &origin,
+                Args::MergePullRequest(MergePullRequest {
+                    method,
+                    workspace_id: None,
+                }),
+            )
+            .await
+            .unwrap();
+            let refused = carried && matches!(method, Some(Asked::Squash | Asked::Rebase));
+            assert_eq!(
+                outcome["outcome"],
+                if refused { "failed" } else { "merged" },
+                "{outcome}"
+            );
+            let calls = world.log();
+            if refused {
+                assert!(!calls.contains("pr merge"), "{calls}");
+            } else {
+                let expected = match method {
+                    Some(Asked::Merge) => "--merge",
+                    Some(Asked::Rebase) => "--rebase",
+                    _ if carried => "--merge",
+                    _ => "--squash",
+                };
+                assert!(
+                    calls.lines().any(|line| line.starts_with("pr merge")
+                        && line.contains(expected)
+                        && line.contains("--match-head-commit")),
+                    "{calls}"
+                );
+            }
+        }
+    }
+}

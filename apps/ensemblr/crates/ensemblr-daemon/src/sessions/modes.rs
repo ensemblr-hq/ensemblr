@@ -215,7 +215,11 @@ impl Repositories {
             .own
             .as_ref()
             .zip(self.upstream.as_ref())
-            .filter(|(own, parent)| own.forge != parent.forge || !own.host.eq_ignore_ascii_case(&parent.host) || !own.path.eq_ignore_ascii_case(&parent.path))
+            .filter(|(own, parent)| {
+                own.forge != parent.forge
+                    || !own.host.eq_ignore_ascii_case(&parent.host)
+                    || !own.path.eq_ignore_ascii_case(&parent.path)
+            })
             .map(|(own, parent)| Upstream {
                 own: own.prompt_argument(),
                 parent: parent.prompt_argument(),
@@ -237,8 +241,19 @@ async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
         let records = shared.state.records();
         records.session(session).and_then(|(entry, _)| {
             let project = records.projects.get(&entry.workspace.project)?;
-            Some((entry.workspace.id, entry.workspace.branch.clone(), entry.workspace.base.clone(), entry.workspace.source.clone(),
-                entry.place.path.clone(), project.place.path.clone()))
+            Some((
+                entry.workspace.id,
+                entry.workspace.branch.clone(),
+                entry.workspace.base.clone(),
+                match &entry.workspace.source {
+                    ensemblr_core::Source::PullRequest { from: Some(_), .. } => {
+                        entry.workspace.source.clone()
+                    }
+                    _ => ensemblr_core::Source::DefaultBranch,
+                },
+                entry.place.path.clone(),
+                project.place.path.clone(),
+            ))
         })
     };
     let Some((id, branch, base, source, worktree, root)) = found else {
@@ -251,9 +266,19 @@ async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
     let setting = ensemblr_core::layers::forge(&layers.layers()).0;
     let read_root = root.clone();
     let Ok((url, parent_url, carried)) = tokio::task::spawn_blocking(move || {
-        (remote_url(&read_root, &remote), remote_url(&read_root, "upstream"),
-            carried(&worktree, (&remote, base.as_ref()), &source, &format!("refs/heads/{branch}")))
-    }).await else {
+        (
+            remote_url(&read_root, &remote),
+            remote_url(&read_root, "upstream"),
+            carried(
+                &worktree,
+                (&remote, base.as_ref()),
+                &source,
+                &format!("refs/heads/{branch}"),
+            ),
+        )
+    })
+    .await
+    else {
         return Repositories::default();
     };
     let own = match url.as_deref() {
@@ -516,7 +541,11 @@ pub(crate) struct Preamble {
 /// `crate::plans::approved_for` names: Approve's own prompt while it waits,
 /// else the next turn, and never while Plan Mode is on again, which leaves
 /// the approval for a later turn.
-pub(crate) async fn preamble(shared: &Shared, session: SessionId, prompt: Option<PromptId>) -> Preamble {
+pub(crate) async fn preamble(
+    shared: &Shared,
+    session: SessionId,
+    prompt: Option<PromptId>,
+) -> Preamble {
     let Some(facts) = starting_turn(shared, session) else {
         return Preamble::default();
     };
@@ -643,11 +672,22 @@ mod tests {
     fn gitlab_briefs_keep_the_host_of_the_own_repository() {
         use ensemblr_core::forge::{Forge, ForgeRepo};
         let repositories = super::Repositories {
-            own: Some(ForgeRepo::new(Forge::Gitlab, "git.example.test", "group/sub/app")),
-            upstream: Some(ForgeRepo::new(Forge::Gitlab, "other.example.test", "group/sub/app")),
+            own: Some(ForgeRepo::new(
+                Forge::Gitlab,
+                "git.example.test",
+                "group/sub/app",
+            )),
+            upstream: Some(ForgeRepo::new(
+                Forge::Gitlab,
+                "other.example.test",
+                "group/sub/app",
+            )),
             ..super::Repositories::default()
         };
-        assert_eq!(repositories.fork().upstream.unwrap().own, "https://git.example.test/group/sub/app");
+        assert_eq!(
+            repositories.fork().upstream.unwrap().own,
+            "https://git.example.test/group/sub/app"
+        );
     }
 
     fn facts(afk: bool, running: bool) -> Facts {
@@ -714,5 +754,81 @@ mod tests {
         assert_eq!(role_of(&leaf), Role::Leaf);
         assert_eq!(role_of(&unproven), Role::Leaf);
         assert_eq!(role_of(&peer), Role::Root);
+    }
+    /// A blocked history read leaves the only runtime worker free and reaches the brief.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_brief_reads_history_without_holding_the_runtime_worker() {
+        use crate::control::ops::workspace::tests::fixture::Fixture;
+        use crate::workspaces::carried::HISTORY_PAUSE;
+        use ensemblr_core::{BranchName, ForkHead, Source};
+        let fixture = Fixture::new().await;
+        let origin = fixture.root(SessionModes::OFF);
+        let ensemblr_control::OriginKind::Session { session, .. } = origin.kind else {
+            panic!("session");
+        };
+        let mut command = crate::spawn::script(
+            &fixture.shared.config,
+            "git -c user.name=Test -c user.email=test@example.com commit --quiet --allow-empty -m carried",
+        );
+        assert!(
+            command
+                .current_dir(&fixture.worktree)
+                .status()
+                .await
+                .unwrap()
+                .success()
+        );
+        let repo = crate::git::read::open(&fixture.worktree).unwrap();
+        let commit = crate::git::read::resolve(&repo, "HEAD")
+            .unwrap()
+            .to_string()
+            .parse()
+            .unwrap();
+        fixture
+            .shared
+            .state
+            .records_mut()
+            .workspaces
+            .get_mut(&fixture.workspace)
+            .unwrap()
+            .workspace
+            .source = Source::PullRequest {
+            number: 4,
+            title: "Parent".to_owned(),
+            url: "https://github.com/parent/demo/pull/4".to_owned(),
+            head: BranchName::new("main").unwrap(),
+            from: Some(ForkHead {
+                repository: Some("parent/demo".to_owned()),
+                commit,
+            }),
+        };
+        let (entered, waiting) = tokio::sync::oneshot::channel();
+        let (release, held) = std::sync::mpsc::channel();
+        HISTORY_PAUSE
+            .lock()
+            .unwrap()
+            .insert(fixture.worktree.clone(), (entered, held));
+        let shared = fixture.shared.clone();
+        let brief = tokio::spawn(async move { super::preamble(&shared, session, None).await });
+        tokio::time::timeout(std::time::Duration::from_secs(2), waiting)
+            .await
+            .unwrap()
+            .unwrap();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            tokio::spawn(async { tokio::task::yield_now().await }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        release.send(()).unwrap();
+        assert!(
+            brief
+                .await
+                .unwrap()
+                .text
+                .unwrap()
+                .contains("never rebase or squash")
+        );
     }
 }

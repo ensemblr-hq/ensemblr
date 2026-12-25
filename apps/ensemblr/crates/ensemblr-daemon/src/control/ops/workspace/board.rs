@@ -416,11 +416,6 @@ pub(super) fn fit_list(rows: Vec<Value>) -> (Vec<Value>, usize) {
 /// `merge_pull_request`: merges the Workspace's pull request as an agent.
 pub(super) async fn merge(shared: &Arc<Shared>, origin: &Origin, args: &MergePullRequest) -> Reply {
     let workspace = target(shared, origin, args.workspace_id.as_deref())?;
-    let method = match args.method.unwrap_or(MergeMethod::Squash) {
-        MergeMethod::Squash => ensemblr_core::review::merge::MergeMethod::Squash,
-        MergeMethod::Merge => ensemblr_core::review::merge::MergeMethod::Merge,
-        MergeMethod::Rebase => ensemblr_core::review::merge::MergeMethod::Rebase,
-    };
     let no_pull_request = || {
         Envelope::new(
             Code::NotFound,
@@ -433,6 +428,23 @@ pub(super) async fn merge(shared: &Arc<Shared>, origin: &Origin, args: &MergePul
         Err(Failure::Review(ReviewFailure::NoPullRequest)) => return Err(no_pull_request()),
         Err(failure) => return Ok(merge_failed(&failure)),
     };
+    let method = match args.method.unwrap_or(if preview.preserve_commits {
+        MergeMethod::Merge
+    } else {
+        MergeMethod::Squash
+    }) {
+        MergeMethod::Squash => ensemblr_core::review::merge::MergeMethod::Squash,
+        MergeMethod::Merge => ensemblr_core::review::merge::MergeMethod::Merge,
+        MergeMethod::Rebase => ensemblr_core::review::merge::MergeMethod::Rebase,
+    };
+    if preview.preserve_commits
+        && (method != ensemblr_core::review::merge::MergeMethod::Merge
+            || !preview.methods.contains(&method))
+    {
+        return Ok(
+            json!({ "outcome": "failed", "message": "These commits must keep their IDs. Use merge or leave the decision to the user in the app. If the repository forbids merge, the user must decide in the app." }),
+        );
+    }
     let outcome = crate::review::merge::merge(
         shared,
         workspace,
@@ -450,12 +462,14 @@ pub(super) async fn merge(shared: &Arc<Shared>, origin: &Origin, args: &MergePul
             ..
         }) => Ok(json!({
             "outcome": "merged",
+            "method": method,
             "prNumber": number,
             "closeOut": issue,
             "base": base,
         })),
         Ok(MergeOutcome::Queued { number }) => Ok(json!({
             "outcome": "queued",
+            "method": method,
             "prNumber": number,
         })),
         Err(Failure::Review(ReviewFailure::NoPullRequest)) => Err(no_pull_request()),

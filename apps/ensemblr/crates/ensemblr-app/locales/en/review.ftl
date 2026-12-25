@@ -238,7 +238,7 @@ review-failure-line-out-of-range = That line isn't in the file any more.
 review-failure-discard-stale = The files changed since you looked. Check what will be discarded again.
 
 # A toast: the remote is on neither GitHub nor GitLab.
-review-failure-not-github = This repository isn't on GitHub or GitLab.
+review-failure-not-github = Ensemblr cannot identify this remote. Use a remote with a recognized host, or set gh’s default to this repository.
 
 # A notice: the forge's CLI isn't signed in. A command to run sits beside it. $forge is github (gh) or gitlab (glab); $host is the GitLab host, empty on GitHub.
 review-failure-gh-not-authenticated = { $forge ->

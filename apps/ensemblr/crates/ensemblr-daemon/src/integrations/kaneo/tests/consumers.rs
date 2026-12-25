@@ -223,7 +223,8 @@ async fn assert_consumer_directive(shared: &Arc<Shared>, workspace: ensemblr_cor
         worktree: None,
     };
     crate::workspaces::record(shared, workspace, &event, |_| Ok(())).unwrap();
-    let text = crate::sessions::modes::preamble(shared, session, None).await
+    let text = crate::sessions::modes::preamble(shared, session, None)
+        .await
         .text
         .unwrap();
     assert!(text.contains("in-progress"));

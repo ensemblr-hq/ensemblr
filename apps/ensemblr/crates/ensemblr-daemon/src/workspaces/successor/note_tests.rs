@@ -36,7 +36,8 @@ async fn said(fixture: &Fixture, session: SessionId) -> String {
 
 /// What `session`'s next turn is told when the send fails: nothing is marked.
 async fn said_undelivered(fixture: &Fixture, session: SessionId) -> String {
-    preamble(&fixture.shared, session, None).await
+    preamble(&fixture.shared, session, None)
+        .await
         .text
         .unwrap_or_default()
 }
@@ -130,7 +131,11 @@ async fn a_sub_agent_and_a_session_in_a_child_worktree_are_not_told() {
     );
     continued(&fixture, 3);
     assert_eq!(said(&fixture, leaf).await, "");
-    assert!(!said(&fixture, in_child).await.contains("continued this Workspace"));
+    assert!(
+        !said(&fixture, in_child)
+            .await
+            .contains("continued this Workspace")
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -151,7 +156,11 @@ async fn a_renamed_branch_leaves_no_stale_note() {
         &merged,
         true,
     );
-    assert!(!said(&fixture, session).await.contains("continued this Workspace"));
+    assert!(
+        !said(&fixture, session)
+            .await
+            .contains("continued this Workspace")
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

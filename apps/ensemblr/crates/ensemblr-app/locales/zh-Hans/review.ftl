@@ -238,7 +238,7 @@ review-failure-line-out-of-range = 该行已从文件中移除。
 review-failure-discard-stale = 文件在你查看后发生了变化。请重新确认要丢弃的内容。
 
 # A toast: the remote is on neither GitHub nor GitLab.
-review-failure-not-github = 此仓库不在 GitHub 或 GitLab 上。
+review-failure-not-github = Ensemblr 无法识别此远程仓库。请使用可识别的主机，或将 gh 的默认仓库设为此仓库。
 
 # A notice: the forge's CLI isn't signed in. A command to run sits beside it. $forge is github (gh) or gitlab (glab); $host is the GitLab host, empty on GitHub.
 review-failure-gh-not-authenticated = { $forge ->

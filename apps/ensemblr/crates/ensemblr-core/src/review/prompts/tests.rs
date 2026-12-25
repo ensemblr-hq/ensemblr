@@ -174,8 +174,10 @@ fn a_branch_carrying_another_repositorys_commits_is_merged_into_never_rewritten(
     for (forge, named) in [(Forge::Github, "#4"), (Forge::Gitlab, "!4")] {
         let prompt = compose_for_forge(&create, &context, forge);
         assert!(
-            prompt.contains(&format!("takes the place of {named} ({})", carried.original.as_ref().unwrap().1))
-                && prompt.contains("merge commit")
+            prompt.contains(&format!(
+                "takes the place of {named} ({})",
+                carried.original.as_ref().unwrap().1
+            )) && prompt.contains("merge commit")
                 && !prompt.contains("--force")
                 && !prompt.contains("rebase"),
             "{prompt}"

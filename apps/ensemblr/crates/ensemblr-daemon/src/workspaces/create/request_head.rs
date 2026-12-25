@@ -41,17 +41,28 @@ pub(super) async fn admit(
     if accepted == Some(fork.commit) {
         return Ok(head());
     }
-    let namespace = fork.repository.as_deref().and_then(|path| path.rsplit_once('/'))
+    let namespace = fork
+        .repository
+        .as_deref()
+        .and_then(|path| path.rsplit_once('/'))
         .filter(|(namespace, name)| !namespace.is_empty() && !name.is_empty());
     let repo = if namespace.is_some() {
         match crate::forge::resolve(shared, project) {
             Some(repo) => Some(repo),
-            None => sources::own_repository(shared, project).await.and_then(|key| {
-                let (host, path) = key.split_once('/')?;
-                Some(ensemblr_core::forge::ForgeRepo::new(Forge::Github, host, path))
-            }),
+            None => sources::own_repository(shared, project)
+                .await
+                .and_then(|key| {
+                    let (host, path) = key.split_once('/')?;
+                    Some(ensemblr_core::forge::ForgeRepo::new(
+                        Forge::Github,
+                        host,
+                        path,
+                    ))
+                }),
         }
-    } else { None };
+    } else {
+        None
+    };
     let login = match (namespace, repo) {
         (Some(_), Some(repo)) => match repo.forge {
             Forge::Github => gh::fresh_login(&shared.config, &repo.host).await,
@@ -59,7 +70,8 @@ pub(super) async fn admit(
         },
         _ => None,
     };
-    let own = namespace.zip(login.as_deref())
+    let own = namespace
+        .zip(login.as_deref())
         .is_some_and(|((namespace, _), login)| namespace.eq_ignore_ascii_case(login));
     if own || is_parent(shared, (root, project), fork).await {
         return Ok(head());
@@ -137,8 +149,14 @@ pub(super) async fn fetch(
         command: GitCommand::Fetch,
         status: None,
     };
-    if let Err(problem) =
-        cli::fetch_unreferenced(config, root, ensemblr_core::layers::DEFAULT_REMOTE, &reference, HEAD_FETCH_LIMIT).await
+    if let Err(problem) = cli::fetch_unreferenced(
+        config,
+        root,
+        ensemblr_core::layers::DEFAULT_REMOTE,
+        &reference,
+        HEAD_FETCH_LIMIT,
+    )
+    .await
     {
         tracing::warn!(?problem, %reference, "couldn't fetch the request's head");
         return Err(failed);
