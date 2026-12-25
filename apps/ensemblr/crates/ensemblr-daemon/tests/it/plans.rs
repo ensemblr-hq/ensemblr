@@ -376,14 +376,16 @@ async fn plan_mode_off_while_refining_dismisses_the_plan() {
                 .plan
                 .as_ref()
                 .is_some_and(|plan| plan.state == PlanState::Dismissed)
+                && view.entries.iter().any(|entry| {
+                    entry.kind
+                        == EntryKind::PlanDecided {
+                            decision: PlanDecision::Dismissed,
+                        }
+                })
         })
         .await;
 
     assert_eq!(follow.view.summary.modes, SessionModes::OFF);
-    assert!(follow.view.entries.iter().any(|entry| entry.kind
-        == EntryKind::PlanDecided {
-            decision: PlanDecision::Dismissed
-        }));
     world.shutdown().await;
 }
 
