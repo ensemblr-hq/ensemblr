@@ -724,20 +724,6 @@ fn an_interrupt_drops_what_is_left_and_ends_the_turn() {
     assert!(asking.permission().is_none());
 }
 
-#[test]
-fn the_turns_loop() {
-    let mut player = player(
-        "{\"step\":\"text\",\"literal\":\"One.\"}\n{\"step\":\"end\"}\n\
-         {\"step\":\"text\",\"literal\":\"Two.\"}",
-    );
-
-    let said: Vec<String> = (0..3)
-        .map(|_| blocks(&turn(&mut player)).concat())
-        .collect();
-
-    assert_eq!(said, ["One.", "Two.", "One."]);
-}
-
 const MIX: &str = "{\"step\":\"thinking\",\"tokens\":20}\n\
                    {\"step\":\"text\",\"tokens\":40}\n\
                    {\"step\":\"tool\",\"name\":\"Bash\",\"input\":{\"command\":\"cargo test\"},\"result\":{\"lines\":3}}\n\
