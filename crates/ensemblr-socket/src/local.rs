@@ -277,23 +277,19 @@ pub fn prepare_socket_directory(directory: &Path) -> Result<(), SocketError> {
     Ok(())
 }
 
-/// Removes `path` only when nonblocking stream and datagram probes both refuse it.
-/// A live macOS listener can refuse streams when its backlog is full; its socket
-/// type still rejects datagrams independently of that backlog. Any ambiguity or
-/// changed inode returns an error without removing the path.
-fn clear_stale(path: &Path) -> Result<(), SocketError> {
-    let failed = |source| SocketError::Bind {
+/// Returns the error for a system call on `path` that failed while binding.
+fn bind_failed(path: &Path) -> impl Fn(io::Error) -> SocketError + Copy + '_ {
+    |source| SocketError::Bind {
         path: path.to_owned(),
         source,
-    };
-    let metadata = match fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(failed(error)),
-    };
-    if !metadata.file_type().is_socket() {
-        return Err(SocketError::Occupied(path.to_owned()));
     }
+}
+
+/// Succeeds only when a nonblocking stream probe and a datagram probe of the
+/// socket at `path` are both refused. Fails with [`SocketError::InUse`] when
+/// either connects, and with the probe's error otherwise.
+fn probe_refused(path: &Path) -> Result<(), SocketError> {
+    let failed = bind_failed(path);
     let probe = socket(AddressFamily::UNIX, SocketType::STREAM, None)
         .map_err(|error| failed(error.into()))?;
     rustix::fs::fcntl_setfl(&probe, rustix::fs::OFlags::NONBLOCK)
@@ -313,6 +309,24 @@ fn clear_stale(path: &Path) -> Result<(), SocketError> {
         Ok(()) => return Err(SocketError::InUse(path.to_owned())),
         Err(error) => return Err(failed(error)),
     }
+    Ok(())
+}
+
+/// Removes `path` only when nonblocking stream and datagram probes both refuse it.
+/// A live macOS listener can refuse streams when its backlog is full; its socket
+/// type still rejects datagrams independently of that backlog. Any ambiguity or
+/// changed inode returns an error without removing the path.
+fn clear_stale(path: &Path) -> Result<(), SocketError> {
+    let failed = bind_failed(path);
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(failed(error)),
+    };
+    if !metadata.file_type().is_socket() {
+        return Err(SocketError::Occupied(path.to_owned()));
+    }
+    probe_refused(path)?;
     let current = fs::symlink_metadata(path).map_err(failed)?;
     if !current.file_type().is_socket()
         || (current.dev(), current.ino()) != (metadata.dev(), metadata.ino())

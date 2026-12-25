@@ -255,11 +255,10 @@ fn display_text(text: &str, budget: usize) -> String {
         return text.to_owned();
     }
     let suffix = if budget >= "…".len() { "…" } else { "" };
-    let mut end = budget.saturating_sub(suffix.len()).min(text.len());
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}{suffix}", &text[..end])
+    let mut shown = text.to_owned();
+    shown.truncate(text.floor_char_boundary(budget.saturating_sub(suffix.len())));
+    shown.push_str(suffix);
+    shown
 }
 
 /// What the Task's history says of messages that were dropped.
