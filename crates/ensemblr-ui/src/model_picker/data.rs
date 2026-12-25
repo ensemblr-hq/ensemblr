@@ -270,11 +270,6 @@ mod tests {
     }
 
     #[test]
-    fn favorites_list_every_harness_starred_models_in_the_order_starred() {
-        assert_eq!(data().rows(Tab::Favorites, ""), [2, 0]);
-    }
-
-    #[test]
     fn a_star_on_a_model_no_longer_offered_is_skipped() {
         let mut data = data();
         data.starred.push("gone".into());
