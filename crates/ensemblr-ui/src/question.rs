@@ -21,6 +21,7 @@ use gpui::{
     IntoElement, KeyBinding, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, canvas, div, px,
 };
+use gpui_component::input::Enter;
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::scroll::{ScrollableElement as _, ScrollbarAxis};
 use gpui_component::{ActiveTheme as _, IconName, v_flex};
@@ -140,8 +141,13 @@ pub enum Staged {
     Type(&'static str),
 }
 
-/// Binds Tab and Shift+Tab inside the card. Each app calls it once at start.
+/// Binds navigation and fresh field Enter routing in `cx`; each app calls once at start.
 pub fn bind_keys(cx: &mut App) {
+    use gpui::{Action as _, Unbind};
+    let secondary = if cfg!(target_os = "macos") { "cmd-enter" } else { "ctrl-enter" };
+    cx.bind_keys(["enter", secondary].map(|key| {
+        KeyBinding::new(key, Unbind(Enter::name_for_type().into()), Some("QuestionCard > Input"))
+    }));
     cx.bind_keys([
         KeyBinding::new("tab", FocusNext, Some(CONTEXT)),
         KeyBinding::new("shift-tab", FocusPrevious, Some(CONTEXT)),
@@ -593,6 +599,15 @@ impl Render for QuestionCard {
             .track_focus(&self.focus)
             .role(gpui::Role::Dialog)
             .aria_label(title)
+            .capture_key_down(cx.listener(|card, event: &gpui::KeyDownEvent, window, cx| {
+                if event.keystroke.key == "enter" && card.typing(window, cx) {
+                    if !event.is_held {
+                        let enter = Enter { secondary: event.keystroke.modifiers.secondary(cx), shift: event.keystroke.modifiers.shift };
+                        card.on_field_enter(&enter, window, cx);
+                    }
+                    cx.stop_propagation();
+                }
+            }))
             .on_key_down(cx.listener(Self::on_key_down))
             .on_action(cx.listener(|card, _: &FocusNext, window, cx| card.on_tab(1, window, cx)))
             .on_action(cx.listener(|card, _: &FocusPrevious, window, cx| {

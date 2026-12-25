@@ -5,7 +5,6 @@ use ensemblr_client::integrations::{KaneoAccountInfo, SecretValue};
 use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::note;
-use gpui::base::actions::Confirm;
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, Window,
@@ -228,10 +227,7 @@ impl Render for Connect {
                     .dense()
                     .label(words::BROWSER)
                     .disabled(working)
-                    .on_click(cx.listener(|form, _, window, cx| form.sign_in(window, cx)))
-                    .on_action(cx.listener(|form, _: &Confirm, window, cx| {
-                        form.sign_in(window, cx);
-                    })),
+                    .on_click(cx.listener(|form, _, window, cx| form.sign_in(window, cx))),
             ),
         )
     }

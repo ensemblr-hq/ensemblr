@@ -92,14 +92,20 @@ Both apps open and close dialogs only through `ensemblr_ui::dialog` (ADR
   keeps its own stack per window and closes a dialog only from the top.
 - `on_ok` and `on_cancel` returning `true` close the newest too. The module
   returns `false` from both and closes by itself.
-- The dialog binds Enter to `Confirm`. A focused button clicks on the key's
-  release, so for Enter to press the focused button, `on_ok` has to call
-  `cx.propagate()`. A test that means such a press sends the key down and
-  up; `simulate_keystrokes` sends only the press.
-- A single-line input hands a plain Enter on to the dialog's `Confirm`. ⌘↵
-  reaches ancestors as `input::Enter { secondary: true }` instead.
-- A body control that wants Enter for itself, such as a focused row, handles
-  `Confirm` and calls `dialog::submit`.
+- The host binds Enter to `Confirm` before key-down. Its `on_ok` must
+  propagate so a focused control can receive key-down and click on release.
+  Tests of buttons send both down and up; `simulate_keystrokes` sends down only.
+- DialogBody > Input unbinds only `input::Enter`. Capture consumes held Enter
+  before controls arm; fresh presses dispatch that action synchronously to
+  the focused handle. Input processing and body handlers run first, preserving
+  multiline editing and Link, Reply and attachment actions. Only a passed
+  action defaults to submission in the body bubble.
+- Default Enter belongs to dialog focus or the exact initial list focus,
+  or a field that passes its action on. Only an idle ready Primary or a
+  titleless search result submits. A body button or row owns its keyboard
+  click; a radio chooses on key-down. Cancel leaves, and a focused submit
+  button can activate any ready variant on release. Held presses are consumed
+  over both body and footer, including when a fresh press opened another dialog.
 
 ## Rounded corners
 

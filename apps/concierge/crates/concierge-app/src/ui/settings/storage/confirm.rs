@@ -37,7 +37,7 @@ pub(crate) struct TrashQuestion {
 }
 
 /// Asks before moving `question`'s items to the trash, and has `model` move
-/// exactly those when the user says yes. Cancel, Escape or clicking away
+/// exactly those when the user says yes. Cancel or Escape
 /// moves nothing.
 pub(crate) fn confirm_trash(
     question: TrashQuestion,
@@ -154,7 +154,7 @@ fn body(
 
 /// Asks before deleting the Tasks `bulk` names, each with what goes to the
 /// trash with it, and has `model` delete exactly those when the user says
-/// yes. Cancel, Escape or clicking away deletes nothing.
+/// yes. Cancel or Escape deletes nothing; the guarded sheet ignores backdrop clicks.
 pub(crate) fn confirm_delete_tasks(
     bulk: BulkDeletion,
     model: Entity<StorageModel>,

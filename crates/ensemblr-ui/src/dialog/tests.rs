@@ -32,16 +32,22 @@ struct Probe {
     /// The dialog a press opens once this one is gone.
     opens: Option<Entity<Probe>>,
     presses: usize,
+    child: FocusHandle,
+    choices: usize,
     /// One entry per dismissal: whether the work still counted as under way.
     dismissals: Rc<RefCell<Vec<bool>>>,
 }
 
 impl Render for Probe {
-    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let name = self.name;
         div()
             .debug_selector(move || name.to_owned())
             .child(Input::new(&self.field))
+            .child(gpui_component::button::Button::new("child")
+                .track_focus(&self.child)
+                .label("Rebase")
+                .on_click(cx.listener(|probe, _, _, _| probe.choices += 1)))
     }
 }
 
@@ -147,7 +153,7 @@ fn unopened(
 ) -> Entity<Probe> {
     window.update(|window, cx| {
         let field = cx.new(|cx| InputState::new(window, cx));
-        cx.new(|_| {
+        cx.new(|cx| {
             let mut probe = Probe {
                 name,
                 field,
@@ -160,6 +166,8 @@ fn unopened(
                 focuses: None,
                 opens: None,
                 presses: 0,
+                child: cx.focus_handle().tab_stop(true),
+                choices: 0,
                 dismissals: Rc::default(),
             };
             set(&mut probe);
@@ -427,4 +435,32 @@ fn a_dialog_keeps_its_width_until_the_window_is_too_narrow() {
     assert_eq!(clamped(Size::Medium, px(1440.)), px(560.));
     assert_eq!(clamped(Size::Large, px(600.)), px(552.));
     assert_eq!(clamped(Size::Small, px(10.)), px(0.));
+}
+
+#[gpui::test]
+fn enter_on_a_body_button_only_chooses_that_button(cx: &mut TestAppContext) {
+    let (_, window) = window(cx);
+    let dialog = probe(window, "merge", |_| {});
+    let child = dialog.read_with(window, |probe, _| probe.child.clone());
+    window.update(|window, cx| child.focus(window, cx));
+    enter(window);
+    assert_eq!(presses(window, &dialog), 0);
+    assert_eq!(dialog.read_with(window, |probe, _| probe.choices), 1);
+    assert!(open(window));
+}
+
+#[gpui::test]
+fn a_guarded_sheet_keeps_pending_work_when_the_backdrop_is_pressed(cx: &mut TestAppContext) {
+    let (_, window) = window(cx);
+    let guarded = probe(window, "guarded", |probe| { probe.variant = ButtonVariant::Danger; probe.field_first = false; });
+    let _answer = hold(window, &guarded);
+    click(window, "dialog-ok");
+    guarded.update(window, |probe, _| probe.variant = ButtonVariant::Primary);
+    window.simulate_click(point(px(5.), px(300.)), Modifiers::none());
+    settle(window);
+    assert!(working(guarded.entity_id()));
+    assert!(open(window));
+    keys(window, "escape");
+    assert!(!open(window));
+    assert_eq!(guarded.read_with(window, |probe, _| probe.dismissals.borrow().len()), 1);
 }

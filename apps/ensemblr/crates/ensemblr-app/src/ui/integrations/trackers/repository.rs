@@ -7,7 +7,6 @@ use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
-use gpui::base::actions::Confirm;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -179,7 +178,7 @@ pub(super) fn show(
 
 impl Render for RepositoryChoice {
     /// Renders the eligible repositories in the dialog's `cx`. A focused row
-    /// handles the dialog's Confirm action to create from that row.
+    /// creates from that row on a keyboard click.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let chosen = self.chosen;
         let rows = self.takers(cx).into_iter().map(|(id, name)| {
@@ -205,11 +204,7 @@ impl Render for RepositoryChoice {
                         dialog::submit(window, cx);
                     }
                 }))
-                .on_action(cx.listener(move |this, _: &Confirm, window, cx| {
-                    this.chosen = Some(id);
-                    cx.notify();
-                    dialog::submit(window, cx);
-                }))
+
                 .reachable()
                 .taking_focus()
         });
