@@ -216,7 +216,7 @@ impl AutomationView {
             .outline()
             .icon(IconName::Plus)
             .label(tr("automations-add-folder"))
-            .dropdown_caret(true);
+            .menu_caret(!editable);
         attach_menu_button(button, !editable, Anchor::TopLeft, move |mode, _, cx| {
             model.update(cx, |model, cx| model.add_folder(mode, cx));
         })
