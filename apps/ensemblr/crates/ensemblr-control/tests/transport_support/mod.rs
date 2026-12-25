@@ -72,6 +72,7 @@ impl Dispatch for Shared {
         Audience {
             kind: match (&origin.kind, origin.lineage.depth) {
                 (OriginKind::Terminal { .. }, _) => AudienceKind::Terminal,
+                (OriginKind::Automation { .. }, _) => AudienceKind::Automation,
                 (_, 2) => AudienceKind::Leaf,
                 _ => AudienceKind::Root,
             },

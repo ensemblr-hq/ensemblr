@@ -288,7 +288,7 @@ apps/ensemblr/
     ensemblr-linear/       Linear's client: OAuth with PKCE, GraphQL and uploads (ADR 0103)
     ensemblr-infisical/    Infisical's client: Universal Auth, projects and secrets over its REST API (ADR 0103)
     ensemblr-policy/       the one gate on agent tool calls, the shell classifiers and the per-turn preamble, pure (ADR 0121)
-    ensemblr-control/      the control layer: the MCP tools and `/invoke` ops as one table, and who may call which (ADR 0111, 0122)
+    ensemblr-control/      the control layer: the MCP tools and `/invoke` ops as one table, and who may call which (ADR 0111, 0122, 0270)
     ensemblr-fleet/        the Fleet's connection: preamble, Noise handshake, the adapter carrying the protocol through it, the merge of a Fleet's list (ADR 0192)
     ensemblr-cli/          `ensemblr`, the terminal client
     ensemblr-app/          the GPUI app for Linux and macOS, a thin client of the daemon (ADR 0105, 0116, 0119)
@@ -468,6 +468,13 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - Tests: unit tests in a `#[cfg(test)] mod tests` beside the code, integration
   tests in the crate's own `tests/`. Name tests after the behaviour they
   check.
+- Cargo links one binary per file in `tests/`, and each daemon-sized one is
+  hundreds of megabytes. Both daemons, both CLIs, `ensemblr-protocol` and
+  `concierge-store` have one, `tests/it/`: a new test file goes there with a
+  `mod` line in `tests/it/main.rs`, and what tests share goes in
+  `tests/it/support/` (`common/` in `concierge-store`). Filter by module,
+  `-E 'test(/^triggers::/)'`, and run them with nextest, which gives each
+  test its own process.
 - `Cargo.lock` is committed. Release builds keep `overflow-checks` on.
 - The macOS app ships with a Developer ID, the hardened runtime and no App
   Sandbox (ADR 0010); `just bundle` builds it (ADR 0067). Local builds sign

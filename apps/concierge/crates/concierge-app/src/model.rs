@@ -34,7 +34,6 @@ pub(crate) mod placement;
 pub(crate) mod previews;
 pub(crate) mod projects;
 pub(crate) mod publishing;
-pub(crate) mod question;
 pub(crate) mod quick;
 pub(crate) mod rows;
 pub(crate) mod search;

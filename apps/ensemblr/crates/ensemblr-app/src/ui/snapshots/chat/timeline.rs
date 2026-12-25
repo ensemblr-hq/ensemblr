@@ -11,6 +11,7 @@ mod failure_scenes;
 use ensemblr_client::{ContextUsage, SessionDetail, SessionState, SessionSummary, WorkspacesEvent};
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{HarnessId, ThinkingLevel};
+use ensemblr_ui::question::{QuestionCard, Staged};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
@@ -24,7 +25,6 @@ use crate::model::chat::timeline::Row;
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::app::{AppState, Feed};
 use crate::state::chat::timeline::{LiveView, SessionTimeline};
-use crate::ui::chat::attention::AttentionCard;
 use crate::ui::chat::view::ChatTabsView;
 use crate::ui::main_window::MainWindow;
 
@@ -623,11 +623,11 @@ fn card_scene(
     chrome: Chrome,
     window: &mut Window,
     cx: &mut App,
-    then: impl FnOnce(&Entity<AttentionCard>, &mut Window, &mut App),
+    then: impl FnOnce(&Entity<QuestionCard>, &mut Window, &mut App),
 ) -> AnyView {
     let make = move |cx: &mut App| timeline(rows, Vec::new(), detail, &[], cx);
     scene(state, chrome, window, cx, make, |chat, window, cx| {
-        if let Some(card) = chat.read(cx).card().cloned() {
+        if let Some(card) = chat.read(cx).questions().cloned() {
             then(&card, window, cx);
         }
     })
@@ -653,7 +653,7 @@ fn question_single(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView
         chrome,
         window,
         cx,
-        |card, window, cx| card.update(cx, |card, cx| card.scene(&[], None, window, cx)),
+        |card, window, cx| card.update(cx, |card, cx| card.stage(&[], window, cx)),
     )
 }
 
@@ -667,10 +667,16 @@ fn question_multi(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
         window,
         cx,
         |card, window, cx| {
+            use Staged::{Press, Type};
             card.update(cx, |card, cx| {
-                card.scene(
-                    &[1, 1, 2],
-                    Some("Keep In review expanded whatever the width."),
+                card.stage(
+                    &[
+                        Press("1"),
+                        Press("1"),
+                        Press("2"),
+                        Press("n"),
+                        Type("Keep In review expanded whatever the width."),
+                    ],
                     window,
                     cx,
                 );

@@ -24,6 +24,6 @@ Once a Workspace's PR merged, the only ways to keep working there were a new Wor
 
 ## Consequences
 
-- `ensemblr-daemon`'s `workspaces::successor` holds the op, its naming and its git; `tests/workspace_continue.rs` covers the cases above.
+- `ensemblr-daemon`'s `workspaces::successor` holds the op, its naming and its git; `tests/it/workspace_continue.rs` covers the cases above.
 - An adopted Workspace may continue. It stays marked Adopted, so Ensemblr never deletes or renames the successor it cut.
 - The protocol gains `Failure::NotMerged`, `Failure::UncommittedWouldBeOverwritten`, `Notice::ForkedFromHead` with `ForkedBecause`, and `GitStatusView.head`, which tells the app whether there is work past a merged PR's head.

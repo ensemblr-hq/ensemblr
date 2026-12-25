@@ -339,7 +339,7 @@ test-live-pi:
     CONCIERGE_LIVE_PI=1 cargo nextest run -p ensemblr-pi --locked --test live --no-capture
     CONCIERGE_LIVE_PI=1 cargo nextest run -p ensemblr-sandbox --locked --test live_pi --no-capture
     cargo build -p ensemblr-sandbox --locked --bin concierge-sandbox-init
-    CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-daemon --locked --test live_pi --no-capture
+    CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-daemon --locked --test it -E 'test(/^live_pi::/)' --no-capture
 
 # Needs a microphone and downloads the speech model, so `check` and CI never
 # run it. Record five seconds of speech and transcribe it with whisper.cpp.
@@ -465,30 +465,30 @@ ensemblr-daemon-stop:
 # model, haiku by default.
 # Smoke-test Ensemblr's daemon against the installed, logged-in claude.
 ensemblr-test-live-claude:
-    ENSEMBLR_LIVE_CLAUDE=1 cargo nextest run -p ensemblr-daemon --locked --test live_claude --test modes_live --run-ignored only --no-capture
+    ENSEMBLR_LIVE_CLAUDE=1 cargo nextest run -p ensemblr-daemon --locked --test it -E 'test(/^(live_claude|modes_live)::/)' --run-ignored only --no-capture
 
 # Uses your ChatGPT account, so `check` and CI never run it.
 # ENSEMBLR_LIVE_CODEX_MODEL picks the model, Codex's default otherwise.
 # Smoke-test Ensemblr's daemon against the installed, signed-in codex.
 ensemblr-test-live-codex:
-    ENSEMBLR_LIVE_CODEX=1 cargo nextest run -p ensemblr-daemon --locked --test live_codex --test modes_live --run-ignored only --no-capture
+    ENSEMBLR_LIVE_CODEX=1 cargo nextest run -p ensemblr-daemon --locked --test it -E 'test(/^(live_codex|modes_live)::/)' --run-ignored only --no-capture
 
 # Uses a Pi provider's account, so `check` and CI never run it.
 # ENSEMBLR_LIVE_PI_MODEL names the model as <provider>/<id>; it is required.
 # Smoke-test Ensemblr's daemon against the installed pi.
 ensemblr-test-live-pi:
-    ENSEMBLR_LIVE_PI=1 cargo nextest run -p ensemblr-daemon --locked --test live_pi --test modes_live --run-ignored only --no-capture
+    ENSEMBLR_LIVE_PI=1 cargo nextest run -p ensemblr-daemon --locked --test it -E 'test(/^(live_pi|modes_live)::/)' --run-ignored only --no-capture
 
 # Pushes to and merges in a real GitHub repository, so `check` and CI never
 # run it. ENSEMBLR_LIVE_GH_REPO names a scratch repository you own
 # (owner/name); it is required, and the installed gh must be signed in.
 # Push, open, check and squash-merge a pull request with the real gh.
 ensemblr-test-live-gh:
-    cargo nextest run -p ensemblr-daemon --locked --test review_live_gh --run-ignored only --no-capture
+    cargo nextest run -p ensemblr-daemon --locked --test it -E 'test(/^review_live_gh::/)' --run-ignored only --no-capture
 
 # Push, open, check and squash-merge in ENSEMBLR_LIVE_GLAB_REPO (host/path).
 ensemblr-test-live-glab:
-    cargo nextest run -p ensemblr-daemon --locked --test review_live_glab --run-ignored only --no-capture
+    cargo nextest run -p ensemblr-daemon --locked --test it -E 'test(/^review_live_glab::/)' --run-ignored only --no-capture
 
 # --- Ensemblr's bench (phase 5, ADR 0108) -----------------------------------
 

@@ -148,7 +148,7 @@ ensemblr-client.workspace = true
 # Phase 19, D2: the Fleet's tests speak the handshake with another version.
 ensemblr-fleet = { workspace = true, features = ["test-support"] }
 
-# Phase 5, C: the bench's gate test (`tests/bench_gate.rs`).
+# Phase 5, C: the bench's gate test (`tests/it/bench_gate.rs`).
 ensemblr-bench.workspace = true
 
 # Phase 10, A: the diff engine's Criterion bench (`benches/diff_engine.rs`).
