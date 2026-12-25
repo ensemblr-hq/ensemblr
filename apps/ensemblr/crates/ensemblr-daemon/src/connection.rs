@@ -100,23 +100,13 @@ impl fmt::Display for Peer {
 struct Gone {
     shared: Arc<Shared>,
     connection: ConnectionId,
-    done: bool,
-}
-
-impl Gone {
-    /// Ends them now, once.
-    fn now(&mut self) {
-        if !self.done {
-            self.done = true;
-            live::disconnected(&self.shared, self.connection);
-            crate::cutover::disconnected(&self.shared, self.connection);
-        }
-    }
 }
 
 impl Drop for Gone {
+    /// Withdraws the connection's watches and what a cutover holds for it.
     fn drop(&mut self) {
-        self.now();
+        live::disconnected(&self.shared, self.connection);
+        crate::cutover::disconnected(&self.shared, self.connection);
     }
 }
 
@@ -179,16 +169,15 @@ pub(crate) async fn serve<R, W>(
         |outbox| {
             let (lane, subscriptions) = subscription_lane(&shared, &outbox, peer);
             Dispatch {
-                gone: Gone {
+                subscriptions,
+                _gone: Gone {
                     shared: shared.clone(),
                     connection,
-                    done: false,
                 },
                 shared,
                 stop,
                 outbox,
-                lane: Some(lane),
-                subscriptions,
+                lane,
                 peer,
                 requester,
             }
@@ -207,13 +196,17 @@ pub(crate) async fn serve<R, W>(
 }
 
 /// The daemon-specific arrival lane and shutdown rules for one connection.
+///
+/// `subscriptions` is declared ahead of `_gone` because fields drop in this
+/// order: the lane stops registering before the connection's watches are
+/// withdrawn.
 struct Dispatch {
-    gone: Gone,
+    subscriptions: Owned,
+    _gone: Gone,
     shared: Arc<Shared>,
     stop: Arc<watch::Sender<bool>>,
     outbox: Outbox,
-    lane: Option<mpsc::Sender<(RequestId, Request)>>,
-    subscriptions: Owned,
+    lane: mpsc::Sender<(RequestId, Request)>,
     peer: Peer,
     requester: Option<DesktopProcess>,
 }
@@ -235,10 +228,7 @@ impl ensemblr_socket::server::Requests for Dispatch {
                 self.outbox.respond(id, outcome(result)).await;
             }
             request if is_subscription(&request) => {
-                let Some(lane) = &self.lane else {
-                    return false;
-                };
-                if lane.send((id, request)).await.is_err() {
+                if self.lane.send((id, request)).await.is_err() {
                     tracing::error!(connection = %self.outbox.connection(), "subscription lane ended");
                     return false;
                 }
@@ -269,20 +259,12 @@ impl ensemblr_socket::server::Requests for Dispatch {
         } else {
             jobs.detach_all();
         }
-        drop(self.lane.take());
+        drop(self.lane);
         if reason == ensemblr_socket::server::End::WriterGone {
             self.subscriptions.stop();
         }
         let _ended = timeout(Duration::from_secs(1), &mut self.subscriptions.task).await;
         true
-    }
-}
-
-impl Drop for Dispatch {
-    /// Stops the subscription lane before withdrawing the connection's watches.
-    fn drop(&mut self) {
-        self.subscriptions.stop();
-        self.gone.now();
     }
 }
 
