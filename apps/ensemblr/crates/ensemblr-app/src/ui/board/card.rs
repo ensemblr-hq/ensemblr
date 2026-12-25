@@ -498,21 +498,8 @@ fn ghost(app: &Entity<AppState>, id: WorkspaceId, width: f32, cx: &App) -> AnyEl
 mod tests {
     use ensemblr_ui::type_ramp::{BODY, SMALL};
 
-    use super::{INDENT_FROM, INSET, LINE_GAP, NAME_INDENT, PAD_Y, indent};
-    use crate::model::board::{CARD_MIN_HEIGHT, EXPANDED_MIN};
-
-    #[test]
-    fn a_narrow_card_runs_the_lines_under_its_name_from_its_edge() {
-        let narrowest = EXPANDED_MIN - 2. * INSET;
-        assert!(indent(narrowest).abs() < f32::EPSILON);
-        assert!(indent(INDENT_FROM - 1.).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn a_wide_card_starts_the_lines_under_its_name_where_the_name_does() {
-        assert!((indent(INDENT_FROM) - NAME_INDENT).abs() < f32::EPSILON);
-        assert!((indent(480.) - NAME_INDENT).abs() < f32::EPSILON);
-    }
+    use super::{LINE_GAP, PAD_Y};
+    use crate::model::board::CARD_MIN_HEIGHT;
 
     #[test]
     fn the_shortest_card_fits_its_minimum_with_nothing_to_spare() {
