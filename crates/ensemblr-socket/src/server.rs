@@ -148,6 +148,7 @@ impl Drop for Owned {
     }
 }
 /// Serves `id` on `r` and `w` until `stopping` or loss, using `make` for dispatch and `report` for writes.
+/// A stop wins over a loss that arrives with it, so the daemon's shutdown policy applies.
 pub async fn serve<P: ServerWire, D: Requests>(
     r: impl AsyncRead + Unpin,
     w: impl AsyncWrite + Unpin + Send + 'static,
@@ -170,20 +171,26 @@ pub async fn serve<P: ServerWire, D: Requests>(
     let mut dispatch = make(outbox);
     let mut jobs = JoinSet::new();
     let incoming = read_loop(r, &mut dispatch, &mut jobs);
-    let (reason, writer_ended) = tokio::select! {
-        () = incoming => (End::PeerGone, false),
+    let (ended, writer_ended) = tokio::select! {
+        biased;
         _ = stopping.changed() => (End::Stopping, false),
         finished = &mut writer.0 => {
             if let Err(error) = finished { tracing::warn!(%error, "connection writer failed"); }
             (End::WriterGone, true)
         },
         () = queue.overflow.notified() => (End::WriterGone, false),
+        () = incoming => (End::PeerGone, false),
     };
-    if reason == End::WriterGone && !writer_ended {
+    let mut writer_live = ended != End::WriterGone;
+    if !writer_live && !writer_ended {
         writer.0.abort();
         let _ = (&mut writer.0).await;
     }
-    let mut writer_live = reason != End::WriterGone;
+    let reason = if *stopping.borrow() {
+        End::Stopping
+    } else {
+        ended
+    };
     let finish = dispatch.finish(jobs, reason);
     tokio::pin!(finish);
     let drain = if writer_live {
