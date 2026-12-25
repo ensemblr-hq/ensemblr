@@ -231,6 +231,8 @@ async fn an_included_change_withdraws_an_alias_answer_and_its_pull_request() {
         "[url \"git@elsewhere:\"]\n\tinsteadOf = git@github-work:\n",
         "[remote \"upstream\"]\n\turl = git@github-work:parent/demo.git\n\tgh-resolved = base\n",
         "[remote \"mirror\"]\n\turl = git@github.test:octocat/demo.git\n\tgh-resolved = base\n",
+        "[remote \"origin\"]\n\tpushurl = git@github-work:parent/demo.git\n",
+        "[url \"git@elsewhere:\"]\n\tpushInsteadOf = git@github-work:\n",
     ];
     for change in changes {
         include("");

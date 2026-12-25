@@ -240,13 +240,49 @@ async fn a_second_pull_request_of_a_branch_drops_the_firsts_threads_for_good() {
     assert_eq!(threads.threads[0].comments[0].url, thread_url(FIRST, 8));
 }
 
+/// Remotes and a rewrite beside `origin`.
+const BESIDE: &str = r#"
+[remote "mirror"]
+    url = https://old@git.test/a/mirror.git
+    fetch = +refs/heads/*:refs/remotes/mirror/*
+[remote "backup"]
+    url = short:a/backup.git
+    pushurl = https://old@git.test/a/push.git
+[url "https://old@git.test/"]
+    insteadOf = short:
+"#;
+
+/// [`BESIDE`] in another order and layout, fetching other branches, with new
+/// credentials.
+const BESIDE_EDITED: &str = r#"
+[url "https://new@git.test/"]
+    insteadOf = "short:" ; rotated
+[remote "backup"]
+    # kept off site
+    pushurl = https://new@git.test/a/push.git
+    url = short:a/backup.git
+[remote "mirror"]
+    fetch = +refs/heads/main:refs/remotes/mirror/main
+    url = https://new@git.test/a/mirror.git
+"#;
+
+/// Has `world`'s checkout include a file that says `text`.
+fn include(world: &World, text: &str) {
+    let path = world.temp.path().join("included");
+    std::fs::write(&path, text).unwrap();
+    let path = path.to_str().unwrap();
+    git(&world.root(), &["config", "include.path", path]);
+}
+
 /// A renamed repository's and an alias's merged review are shown after a
-/// restart with no network, no upstream and no call; another remote's isn't.
+/// restart with no network, no upstream and no call, whatever was edited that
+/// names no other repository; another remote's isn't.
 #[tokio::test]
 async fn a_verified_review_is_shown_after_a_restart_without_asking_anyone() {
     for origin in ["https://github.com/old/name.git", ALIAS] {
         let mut world = World::new().await;
         world.set_origin(origin);
+        include(&world, BESIDE);
         world.pull_request(NUMBER, "MERGED");
         write_thread(&world, FIRST, NUMBER);
         press_refresh(&world).await.unwrap();
@@ -254,6 +290,7 @@ async fn a_verified_review_is_shown_after_a_restart_without_asking_anyone() {
         world.write("repo.fail", "error connecting to api.github.com");
         world.write("log", "");
 
+        include(&world, BESIDE_EDITED);
         world.restart();
         start(&world).await;
         assert_eq!(shows(&world).await, MERGED, "{origin}");

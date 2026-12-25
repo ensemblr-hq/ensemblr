@@ -6,6 +6,8 @@ use std::path::Path;
 use ensemblr_core::forge::ForgeSetting;
 use ensemblr_core::project_key;
 use gix::Repository;
+use gix::bstr::BStr;
+use gix::remote::Direction;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -37,14 +39,11 @@ impl RemoteKey {
         setting: ForgeSetting,
     ) -> gix::Result<(Self, Vec<String>)> {
         let urls = read::remote_urls(repo, remote)?;
-        let bare = urls.iter().map(|url| {
-            project_key::authority_and_path(url)
-                .map_or_else(|| url.clone(), |(host, path)| format!("{host}/{path}"))
-        });
+        let bare = urls.iter().map(|url| bare(url));
         let key = Self {
             setting,
             addresses: digest(std::iter::once(remote.to_owned()).chain(bare)),
-            default: Some(remotes_digest(repo)),
+            default: Some(default_digest(repo)),
         };
         Ok((key, urls))
     }
@@ -83,16 +82,39 @@ impl RemoteKey {
     }
 }
 
-/// A digest of everything in effect in `repo` that decides which remote, at
-/// which address, a tool takes for its default: the `remote` and `url` sections
-/// of its own configuration, the user's, and every file they include.
-fn remotes_digest(repo: &Repository) -> String {
+/// A digest of what `gh` picks its default from in `repo`: each remote's name,
+/// its `gh-resolved` mark and where it fetches from and pushes to, in the order
+/// of the names. The addresses are those in effect, so included files and
+/// rewrites count by what they change.
+fn default_digest(repo: &Repository) -> String {
     let config = repo.config_snapshot();
-    let deciding = config.plumbing().sections().filter(|section| {
-        let name = section.header().name();
-        name.eq_ignore_ascii_case(b"remote") || name.eq_ignore_ascii_case(b"url")
-    });
-    digest(deciding.map(|section| section.to_bstring()))
+    digest(repo.remote_names().into_iter().map(|name| {
+        let resolved = config.string(&format!("remote.{name}.gh-resolved"));
+        let marked = [name.to_string(), resolved.unwrap_or_default().to_string()];
+        digest(marked.into_iter().chain(addresses(repo, name.as_ref())))
+    }))
+}
+
+/// Where the remote `name` of `repo` fetches from, empty when nowhere, then
+/// where it pushes to, without credentials. Nothing at all when gix can't read
+/// the remote.
+fn addresses(repo: &Repository, name: &BStr) -> Vec<String> {
+    let Ok(remote) = repo.find_remote(name) else {
+        return Vec::new();
+    };
+    let address = |url: &gix::Url| bare(&url.to_bstring().to_string());
+    let fetched = remote.url(Direction::Fetch).map(address);
+    let pushed = remote.urls(Direction::Push).map(address);
+    std::iter::once(fetched.unwrap_or_default())
+        .chain(pushed)
+        .collect()
+}
+
+/// `url` without its credentials: its host and path, or all of it when it names
+/// no repository on a host.
+fn bare(url: &str) -> String {
+    project_key::authority_and_path(url)
+        .map_or_else(|| url.to_owned(), |(host, path)| format!("{host}/{path}"))
 }
 
 /// The SHA-256 of `parts` in hex, each framed by its length so that no other
