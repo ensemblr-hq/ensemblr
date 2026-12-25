@@ -553,7 +553,7 @@ pub(crate) fn observe(
         return;
     }
     let (shared, batch) = (Arc::clone(shared), batch.clone());
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         for source in moving {
             let (put_by, batch) = (Arc::clone(&shared), batch.clone());
             let refreshed = blocking(&shared, workspace, move |repo, git, caches| {

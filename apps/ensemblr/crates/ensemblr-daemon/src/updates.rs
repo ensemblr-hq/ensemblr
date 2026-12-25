@@ -124,7 +124,7 @@ pub(crate) async fn exchange(shared: &Arc<Shared>, hints: ExchangeUpdates) -> Ex
         .and_then(|version| shared.updates.receive_restart_hint(version))
     {
         let shared = Arc::clone(shared);
-        tokio::spawn(async move {
+        shared.tasks.clone().spawn(async move {
             let _answer = install(&shared, version, InstallAction::Hint).await;
         });
     }

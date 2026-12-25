@@ -133,7 +133,7 @@ pub(crate) fn observe(shared: &Arc<Shared>, workspace: WorkspaceId, batch: &Batc
         return;
     }
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         let loaded = positions::load(&shared, workspace).await;
         let moved = positions::relocate(&shared, workspace, |comment| {
             everything

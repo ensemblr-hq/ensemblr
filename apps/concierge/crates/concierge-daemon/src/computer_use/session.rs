@@ -293,7 +293,7 @@ async fn run(active: &Active, call: &ToolCall) -> Result<ToolOutput, ToolFailure
 /// longer fire, the session ends, the Task's history says why, and its
 /// turn is interrupted.
 fn watch_kill_switch(registry: Arc<Registry>, task: TaskId, mut armed: Armed, active: Arc<Active>) {
-    tokio::spawn(async move {
+    registry.shared.tasks.clone().spawn(async move {
         let mut ended = active.ended.subscribe();
         let fired = tokio::select! {
             fired = armed.fired() => fired,

@@ -612,7 +612,7 @@ async fn run(shared: Weak<Shared>, inner: Arc<Inner>) {
         };
         for workspace in due {
             let shared = Arc::clone(&shared);
-            tokio::spawn(async move {
+            shared.tasks.clone().spawn(async move {
                 let lane = shared.review.forge.inner.lane_for(workspace);
                 if let Err(failure) = super::refresh_in(&shared, workspace, false, lane).await {
                     tracing::debug!(%workspace, %failure, "the pull request's refresh failed");

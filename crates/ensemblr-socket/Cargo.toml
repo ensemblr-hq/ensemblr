@@ -14,6 +14,8 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "rt", "sync", "net", "time"] }
+# `CancellationToken`: what drops a stopping daemon's tasks (ADR 0273).
+tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

@@ -350,6 +350,7 @@ criterion = { version = "0.8.2", default-features = false, features = ["cargo_be
 thiserror = "2.0.21"
 # No default features: each crate turns on the parts of tokio it uses.
 tokio = { version = "1.53.2", default-features = false }
+tokio-util = { version = "0.7.20", default-features = false }
 # No `attributes`: `#[instrument]` would pull in a second major of syn.
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-journald = "0.3.2"

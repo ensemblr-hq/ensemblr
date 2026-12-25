@@ -642,7 +642,10 @@ pub(crate) fn pending(shared: &Shared) -> Vec<PendingArrival> {
 /// ones. An applied arrival waits for an app, however long it takes.
 pub(crate) fn recover(shared: &Arc<Shared>) {
     let shared = Arc::clone(shared);
-    tokio::spawn(async move { recovered(&shared).await });
+    shared
+        .tasks
+        .clone()
+        .spawn(async move { recovered(&shared).await });
 }
 
 pub(super) async fn recovered(shared: &Shared) {

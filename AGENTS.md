@@ -267,7 +267,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
   ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance (ADR 0105)
   ensemblr-runtime/        the UIs' handle on the tokio runtime their client runs on, which GPUI awaits
-  ensemblr-socket/         what both daemon sockets share: instance locks, private listeners, the server pump, the frame and a client's connection (ADR 0012, 0204, 0267)
+  ensemblr-socket/         what both daemon sockets share: instance locks, private listeners, the server pump, the frame and a client's connection, and the tasks a stopping daemon drops (ADR 0012, 0204, 0267, 0273)
   ensemblr-bridge/         the Ensemblr Bridge's wire: Ensemblr's control file and the operations only its Bridge token calls (ADR 0112, 0124)
   ensemblr-secrets/        where an app keeps its users' secrets: the OS keyring, a weaker file store, memory for tests (ADR 0125)
   ensemblr-crypto/         end-to-end encryption of events, blobs and Published copies (ADR 0098)
@@ -327,6 +327,7 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 `README.md`.
 
 - Work an update or an idle restart must not cut off enters through `ensemblr_update::daemon::Updates::admit`, which returns a guard to hold until the daemon's own count shows the work (ADR 0269).
+- A daemon task that keeps no handle and can hold the daemon's state across an `await` is spawned through `ensemblr_socket::tasks::Tasks`, not `tokio::spawn`, so that shutdown can drop it (ADR 0273).
 - Behaviour belongs in the daemon. The UIs only present what it tells them.
   If both UIs would need the same logic, it goes in Rust (ADR 0002, 0003).
 - The app reaches the daemon only through `concierge-client`. Only

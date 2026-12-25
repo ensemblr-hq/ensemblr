@@ -307,7 +307,7 @@ impl Shared {
             return;
         }
         let shared = Arc::clone(self);
-        tokio::spawn(async move {
+        shared.tasks.clone().spawn(async move {
             for harness in missing {
                 if shared.claude_setup.find_harness(harness).await {
                     shared.restart.request(false);

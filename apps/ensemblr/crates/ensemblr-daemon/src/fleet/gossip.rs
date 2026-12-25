@@ -282,13 +282,16 @@ pub(super) async fn ask_members(shared: &Arc<Shared>) -> Heard {
         .into_iter()
         .map(|member| {
             let (secret, list, shared) = (Arc::clone(&secret), list.clone(), Arc::clone(shared));
-            tokio::spawn(async move { tell(&shared, &secret, channel, &member, list, true).await })
+            shared
+                .tasks
+                .clone()
+                .spawn(async move { tell(&shared, &secret, channel, &member, list, true).await })
         })
         .collect();
     let deadline = Instant::now() + EACH;
     let mut completed = Vec::new();
     for task in asked {
-        if let Ok(Ok(Ok(left_out))) = tokio::time::timeout_at(deadline, task).await {
+        if let Ok(Ok(Some(Ok(left_out)))) = tokio::time::timeout_at(deadline, task).await {
             completed.push(left_out);
         }
     }
