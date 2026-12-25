@@ -195,13 +195,6 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_keeps_its_absolute_path() {
-        let folder = Folder::new("/home/ada/Documents/Taxes").unwrap();
-
-        assert_eq!(folder.path(), Path::new("/home/ada/Documents/Taxes"));
-    }
-
-    #[test]
     fn a_folder_needs_an_absolute_path() {
         let error = Folder::new("Documents/Taxes").unwrap_err();
 

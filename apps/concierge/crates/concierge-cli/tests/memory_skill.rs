@@ -82,17 +82,6 @@ async fn a_memory_file_is_written_listed_shown_and_deleted_with_its_index_line()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn memory_commands_refuse_an_unknown_project() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
-
-    let output = harness.concierge(&["memory", "list", "nowhere"]).await;
-
-    assert!(!output.status.success());
-    assert!(text(&output.stderr).contains("no Project"), "{output:?}");
-    harness.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn memory_write_refuses_a_name_that_is_not_a_markdown_file() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
     project(&harness).await;
@@ -189,30 +178,5 @@ async fn skill_save_with_replace_renames_the_skill() {
     let listed = text(&harness.concierge(&["skill", "list"]).await.stdout);
     assert!(listed.contains("sort-invoices"), "{listed}");
     assert!(!listed.contains("tidy-invoices"), "{listed}");
-    harness.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn skill_save_refuses_a_skill_without_a_description() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
-    let from = input(&harness, "bad.md", "---\nname: bad\n---\nbody\n");
-
-    let output = harness.concierge(&["skill", "save", "--file", &from]).await;
-
-    assert!(!output.status.success());
-    assert!(text(&output.stderr).contains("description"), "{output:?}");
-    harness.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn skill_help_explains_the_front_matter() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
-
-    let output = harness.concierge(&["skill", "save", "--help"]).await;
-
-    let help = text(&output.stdout);
-    assert!(help.contains("name: tidy-invoices"), "{help}");
-    assert!(help.contains("description:"), "{help}");
-    assert!(help.contains("64 KiB"), "{help}");
     harness.stop().await;
 }

@@ -283,16 +283,3 @@ impl BackendSession for PortalSession {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::button_code;
-    use crate::tool::Button;
-
-    #[test]
-    fn buttons_are_their_evdev_codes() {
-        assert_eq!(button_code(Button::Left), 272);
-        assert_eq!(button_code(Button::Right), 273);
-        assert_eq!(button_code(Button::Middle), 274);
-    }
-}

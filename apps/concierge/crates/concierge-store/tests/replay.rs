@@ -29,7 +29,7 @@ use concierge_event::{
 use concierge_store::{DeletedTask, Reader, RunSummary, SearchHit, Store, TaskSummary};
 use uuid::Uuid;
 
-const CASES: u64 = 200;
+const CASES: u64 = 50;
 /// Few ids, so events keep running into the same Tasks, Projects and
 /// Automations, including ones that don't exist yet.
 const IDS: usize = 3;

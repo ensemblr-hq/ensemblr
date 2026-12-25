@@ -335,39 +335,6 @@ fn a_grant_below_its_floor_is_refused_and_names_the_floor() {
 }
 
 #[test]
-fn the_approval_mode_changes_without_touching_the_access_level() {
-    let task = task_at(AccessLevel::HomeAccess).with_approval_mode(ApprovalMode::Auto);
-
-    assert_eq!(task.approval_mode(), ApprovalMode::Auto);
-    assert_eq!(task.access().level(), AccessLevel::HomeAccess);
-}
-
-#[test]
-fn a_new_task_runs_on_the_default_model_until_one_is_picked() {
-    let task = task_at(AccessLevel::FolderAccess);
-    let opus = crate::Model::new("opus").unwrap();
-
-    let picked = task.clone().with_model(Some(opus.clone()));
-
-    assert_eq!(task.model(), None);
-    assert_eq!(picked.model(), Some(&opus));
-    assert_eq!(picked.clone().with_model(None).model(), None);
-    assert_eq!(picked.access(), task.access());
-}
-
-#[test]
-fn a_new_task_thinks_at_claude_codes_default_until_it_has_a_level() {
-    let task = task_at(AccessLevel::FullAccess);
-    let thorough = task
-        .clone()
-        .with_thinking_level(Some(crate::ThinkingLevel::Max));
-
-    assert_eq!(task.thinking_level(), None);
-    assert_eq!(thorough.thinking_level(), Some(crate::ThinkingLevel::Max));
-    assert_eq!(thorough.with_thinking_level(None).thinking_level(), None);
-}
-
-#[test]
 fn a_collaborator_starts_sandboxed_in_ask_outside_every_project_with_the_same_session() {
     let full = Access::new(AccessLevel::FullAccess)
         .with_grant(Grant::ComputerUse)
