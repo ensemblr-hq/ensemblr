@@ -283,14 +283,14 @@ impl SignOutModel {
         self.moved = (!moves.is_empty()).then_some(0);
         self.running = true;
         cx.notify();
-        cx.spawn(async move |this, cx| {
+        let retained = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let this = retained;
             for thing in moves {
-                let Ok(moving) = this.update(cx, |this, cx| {
+                let moving = this.update(cx, |this, cx| {
                     this.app
                         .update(cx, |app, cx| app.move_to_account(thing, target, cx))
-                }) else {
-                    return false;
-                };
+                });
                 let refusal = moving.await;
                 let stop = this
                     .update(cx, |this, cx| {
@@ -304,8 +304,7 @@ impl SignOutModel {
                         this.moved = this.moved.map(|moved| moved + 1);
                         cx.notify();
                         false
-                    })
-                    .unwrap_or(true);
+                    });
                 if stop {
                     return false;
                 }
@@ -326,8 +325,8 @@ impl SignOutModel {
                 }
             });
             match sent {
-                Ok(Some(answered)) => answered.await.unwrap_or(false),
-                Ok(None) | Err(_) => false,
+                Some(answered) => answered.await.unwrap_or(false),
+                None => false,
             }
         })
     }

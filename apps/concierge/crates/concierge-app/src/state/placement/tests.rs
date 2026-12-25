@@ -327,3 +327,18 @@ fn the_dialog_stays_open_and_shows_the_daemons_refusal_of_the_sign_out(cx: &mut 
     });
     assert!(!done.get(), "a refused sign-out doesn't close the dialog");
 }
+
+#[gpui::test]
+fn a_confirmed_sign_out_survives_the_dialog_model_being_released(cx: &mut TestAppContext) {
+    let fake = daemon(None);
+    let (app, accounts, _runtime) = connected(&fake, cx);
+    let last = entry(HOME, "ada@home.example", vec![this_machine()]);
+    let model = cx.new(|cx| SignOutModel::new(app, accounts, &last, cx));
+    wait_until(cx, |cx| model.read_with(cx, |model, _| model.leaving().is_some()));
+    let confirmed = model.update(cx, SignOutModel::confirm);
+    drop(model);
+    let done = finished(confirmed, cx);
+    wait_until(cx, |_| done.get());
+    assert_eq!(fake.requests("move_to_account").len(), 1);
+    assert_eq!(fake.requests("sign_out_account").len(), 1);
+}
