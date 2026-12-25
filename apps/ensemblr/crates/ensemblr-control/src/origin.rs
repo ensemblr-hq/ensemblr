@@ -200,6 +200,14 @@ impl Origin {
         }
     }
 
+    /// Whether the token reaches `project`: always, but for a Concierge Task
+    /// token whose Task doesn't link it and an automation run's token of
+    /// another Project.
+    #[must_use]
+    pub fn reaches(&self, project: ProjectId) -> bool {
+        self.linked().is_none_or(|linked| linked.contains(&project))
+    }
+
     /// The automation run the token stands for, if it is one.
     #[must_use]
     pub const fn automation(&self) -> Option<AutomationRunId> {

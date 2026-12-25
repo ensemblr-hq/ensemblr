@@ -847,10 +847,7 @@ pub(crate) fn children(records: &Records, parent: SessionId) -> Vec<SessionId> {
         .workspaces
         .values()
         .flat_map(|entry| entry.workspace.sessions.iter())
-        .filter(|(_, record)| {
-            record.lineage.parent == Some(parent)
-                && record.lineage.spawn == Some(ensemblr_core::control::SpawnKind::Child)
-        })
+        .filter(|(_, record)| record.lineage.is_child_of(parent))
         .map(|(id, _)| *id)
         .collect()
 }

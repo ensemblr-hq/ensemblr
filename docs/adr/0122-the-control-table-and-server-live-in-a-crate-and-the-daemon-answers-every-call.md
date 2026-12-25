@@ -32,3 +32,5 @@ ADR 0111 put the control layer in the daemon and kept Ensemblr 0.2's tools, orig
 - `checkPlanModeTool` stays in the table for the Concierge and for parity, though no Harness calls it.
 
 Update (ADR 0175): a non-blocking op's confirmation ends just before its deadline with `denied-permission`, withdrawing its card.
+
+Update (ADR 0270): `ensemblr-control` decides a call's scope too, from one look the daemon takes at the records.

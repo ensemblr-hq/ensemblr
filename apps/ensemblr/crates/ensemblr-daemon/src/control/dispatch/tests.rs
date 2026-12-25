@@ -1,24 +1,30 @@
 //! The dispatcher on a real daemon in a temporary directory (phase 12's
-//! §8 test 6, the confirmation half, and the scope and spend through it):
-//! Approval required raises one confirmation and the answer runs the call;
-//! AFK approves it; a peer and a settings change under AFK are refused; a
-//! frontier model asks once per Workspace; a hang-up withdraws the question
-//! and refunds the spend; a write may not name another Workspace; a
-//! sub-agent's withheld op.
+//! §8 test 6, the confirmation half, and ADR 0270's look): Approval required
+//! raises one confirmation and the answer runs the call; AFK approves it; a
+//! peer and a settings change under AFK are refused; a frontier model asks
+//! once per Workspace; a hang-up withdraws the question and refunds the
+//! spend; reach is asked again after an approval, and the mode isn't; a call
+//! out of reach asks nobody and spends nothing; what a look finds.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_control::{Code, ConfirmKind, LeaseId, Moment, Op, OpArgs, Origin, OriginKind, Reply};
-use ensemblr_core::control::{Lineage, SpawnKind};
+use ensemblr_control::{Code, ConfirmKind, LeaseId, Op, OpArgs, Origin, OriginKind, Reply};
+use ensemblr_core::control::{ConfirmationId, Lineage, SpawnKind};
+use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::modes::SessionModes;
-use ensemblr_core::{BoardColumn, PermissionMode};
+use ensemblr_core::{BoardColumn, PermissionMode, SessionId};
 use ensemblr_policy::Spelling;
-use ensemblr_protocol::{ConfirmationKind, ControlUpdate, PendingConfirmation};
+use ensemblr_protocol::{
+    ConfirmationKind, ControlUpdate, PendingConfirmation, ServerFrame, Update,
+};
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
 
+use super::automation_tests::run_of;
 use super::confirm::confirm;
 use super::dispatch;
+use super::look::look;
 use crate::control::feed;
 use crate::control::ops::workspace::tests::fixture::{Fixture, updates};
 use crate::shared::Shared;
@@ -210,21 +216,17 @@ async fn afk_refuses_a_settings_change_without_asking() {
 
     // `update_app_settings` is the Concierge's alone, so a Session's call
     // never reaches the confirmation through `dispatch`: ask it directly.
-    let moment = Moment {
-        plan: false,
-        afk: true,
-        mode: PermissionMode::ApprovalRequired,
-    };
+    let args = parsed(
+        Op::UpdateAppSettings,
+        json!({"git": {"setUpstreamOnPush": false}}),
+    );
+    let seen = look(&fixture.shared, &origin, &args).unwrap();
     let reply = confirm(
         &fixture.shared,
         &origin,
-        origin.workspace,
-        &moment,
+        &seen,
         ConfirmKind::AppSettings,
-        &parsed(
-            Op::UpdateAppSettings,
-            json!({"git": {"setUpstreamOnPush": false}}),
-        ),
+        &args,
     )
     .await
     .map(|()| Value::Null);
@@ -362,57 +364,6 @@ async fn a_caller_that_hangs_up_withdraws_its_question_and_spends_nothing() {
     assert_eq!(code(&eleventh), Some(Code::DeniedRate));
 }
 
-#[tokio::test]
-async fn a_write_names_only_its_own_workspace_and_a_read_may_name_another() {
-    let fixture = Fixture::new().await;
-    let origin = fixture.root(SessionModes::OFF);
-    let other = "0190f0e2-6c1e-7b1a-9f00-0000000000ff";
-
-    let write = call(
-        &fixture.shared,
-        &origin,
-        Op::SetWorkspaceStatus,
-        json!({"status": "done", "workspaceId": other}),
-    )
-    .await
-    .unwrap();
-    assert_eq!(code(&write), Some(Code::DeniedScope));
-    let read = call(
-        &fixture.shared,
-        &origin,
-        Op::GetWorkspaceStatus,
-        json!({"workspaceId": other}),
-    )
-    .await
-    .unwrap();
-    assert_eq!(code(&read), Some(Code::NotFound), "a read passes the scope");
-}
-
-#[tokio::test]
-async fn a_sub_agent_is_refused_what_is_withheld_from_it() {
-    let fixture = Fixture::new().await;
-    let root = fixture.session(Lineage::ROOT, SessionModes::OFF);
-    let lineage = Lineage::spawned(root, Some(&Lineage::ROOT), true, SpawnKind::Child);
-    let manager = fixture.session(lineage, SessionModes::OFF);
-    let origin = fixture.origin(manager, lineage);
-
-    for (op, arguments) in [
-        (
-            Op::LinearCreateComment,
-            json!({"issueId": "ENG-1", "commentBody": "x"}),
-        ),
-        (Op::SetWorkspaceStatus, json!({"status": "done"})),
-        (Op::MergePullRequest, json!({})),
-    ] {
-        let reply = call(&fixture.shared, &origin, op, arguments).await.unwrap();
-        assert_eq!(code(&reply), Some(Code::DeniedScope), "{op:?}");
-    }
-    let read = call(&fixture.shared, &origin, Op::GetWorkspaceStatus, json!({}))
-        .await
-        .unwrap();
-    assert!(read.is_ok());
-}
-
 /// A Concierge Task token for `task` linking the fixture's Project.
 fn concierge_for(fixture: &Fixture, task: &str) -> Origin {
     let project = *fixture
@@ -457,67 +408,163 @@ async fn a_concierge_follow_up_asks_in_the_target_workspace_when_it_requires_app
     assert_eq!(code(&asked.await.unwrap()), Some(Code::DeniedPermission));
 }
 
-#[tokio::test]
-async fn a_concierge_follow_up_is_refused_in_a_read_only_target_workspace() {
-    let fixture = Fixture::new().await;
-    fixture.mode(PermissionMode::ReadOnly);
-    let target = fixture.session(Lineage::ROOT, SessionModes::OFF);
-    let origin = concierge_for(&fixture, "task-1");
+/// The id of the next confirmation `app` is told of.
+async fn card(app: &mut mpsc::Receiver<ServerFrame>) -> ConfirmationId {
+    loop {
+        let frame = app.recv().await.expect("the app stays subscribed");
+        if let ServerFrame::Update {
+            update: Update::Control(ControlUpdate::ConfirmationPending { confirmation }),
+            ..
+        } = frame
+        {
+            return confirmation.id;
+        }
+    }
+}
 
-    let reply = dispatch(
-        &fixture.shared,
-        &origin,
-        parsed(
-            Op::SendFollowUp,
-            json!({"agentSessionId": target.to_string(), "prompt": "Go on."}),
-        ),
-    )
-    .await;
-
-    assert_eq!(code(&reply), Some(Code::DeniedPermission));
-    assert!(
-        feed::pending(&fixture.shared).is_empty(),
-        "a read only Workspace asks nobody"
-    );
+/// A Manager under a new root, and its origin.
+fn manager(fixture: &Fixture) -> (SessionId, Lineage, Origin) {
+    let root = fixture.session(Lineage::ROOT, SessionModes::OFF);
+    let lineage = Lineage::spawned(root, Some(&Lineage::ROOT), true, SpawnKind::Child);
+    let manager = fixture.session(lineage, SessionModes::OFF);
+    (manager, lineage, fixture.origin(manager, lineage))
 }
 
 #[tokio::test]
-async fn a_concierge_close_tab_is_refused_in_a_read_only_target_workspace() {
-    let fixture = Fixture::new().await;
-    fixture.mode(PermissionMode::ReadOnly);
-    let target = fixture.session(Lineage::ROOT, SessionModes::OFF);
-    let origin = concierge_for(&fixture, "task-1");
-
-    let reply = dispatch(
-        &fixture.shared,
-        &origin,
-        parsed(Op::CloseTab, json!({"chatTabId": target.to_string()})),
-    )
-    .await;
-
-    assert_eq!(code(&reply), Some(Code::DeniedPermission));
-    assert!(
-        feed::pending(&fixture.shared).is_empty(),
-        "a read only Workspace asks nobody"
-    );
-}
-
-#[tokio::test]
-async fn a_concierge_close_tab_asks_in_the_target_workspace_when_it_requires_approval() {
+async fn a_leaf_promoted_while_the_user_is_asked_is_out_of_reach() {
     let fixture = Fixture::new().await;
     fixture.mode(PermissionMode::ApprovalRequired);
-    let target = fixture.session(Lineage::ROOT, SessionModes::OFF);
-    let origin = concierge_for(&fixture, "task-1");
+    let (parent, lineage, origin) = manager(&fixture);
+    let below = Lineage::spawned(parent, Some(&lineage), true, SpawnKind::Child);
+    let leaf = fixture.session(below, SessionModes::OFF);
+    let mut app = fixture.app();
 
     let asked = call(
         &fixture.shared,
         &origin,
         Op::CloseTab,
-        json!({"chatTabId": target.to_string()}),
+        json!({"chatTabId": leaf.to_string()}),
     );
-    let pending = waiting(&fixture.shared).await;
+    let confirmation = card(&mut app).await;
+    let promoted = WorkspaceEvent::SessionPromoted { session: leaf };
+    crate::workspaces::record(&fixture.shared, fixture.workspace, &promoted, |_| Ok(())).unwrap();
+    feed::answer(&fixture.shared, confirmation, true).unwrap();
 
-    assert_eq!(pending.len(), 1, "the Workspace's app is asked");
-    feed::answer(&fixture.shared, pending[0].id, false).unwrap();
-    assert_eq!(code(&asked.await.unwrap()), Some(Code::DeniedPermission));
+    assert_eq!(code(&asked.await.unwrap()), Some(Code::DeniedScope));
+    let records = fixture.shared.state.records();
+    assert!(!records.workspaces[&fixture.workspace].workspace.sessions[&leaf].closed);
+}
+
+#[tokio::test]
+async fn a_read_only_set_while_the_user_is_asked_doesnt_undo_their_approval() {
+    let fixture = Fixture::new().await;
+    fixture.mode(PermissionMode::ApprovalRequired);
+    let origin = fixture.root(SessionModes::OFF);
+    let mut app = fixture.app();
+
+    let asked = call(
+        &fixture.shared,
+        &origin,
+        Op::SetWorkspaceStatus,
+        json!({"status": "done"}),
+    );
+    let confirmation = card(&mut app).await;
+    fixture.mode(PermissionMode::ReadOnly);
+    feed::answer(&fixture.shared, confirmation, true).unwrap();
+
+    let reply = asked.await.unwrap();
+    assert!(reply.is_ok(), "{reply:?}");
+    assert_eq!(column(&fixture), BoardColumn::Done);
+}
+
+#[tokio::test]
+async fn a_call_out_of_reach_asks_nobody_and_spends_nothing() {
+    let fixture = Fixture::new().await;
+    fixture.mode(PermissionMode::ApprovalRequired);
+    let mut config = fixture.shared.state.user_config();
+    config.control.spawns_per_tree = 0;
+    fixture.shared.state.set_user_config(config);
+    let (_, _, origin) = manager(&fixture);
+
+    let reply = call(
+        &fixture.shared,
+        &origin,
+        Op::StartConversation,
+        json!({"prompt": "Plan it", "planMode": true}),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(code(&reply), Some(Code::DeniedScope), "{reply:?}");
+    assert_eq!(
+        feed::pending(&fixture.shared),
+        Vec::<PendingConfirmation>::new(),
+        "nobody was asked"
+    );
+}
+
+#[tokio::test]
+async fn a_look_finds_the_workspace_a_call_acts_in() {
+    let fixture = Fixture::new().await;
+    let own = fixture.root(SessionModes::OFF);
+    let task = concierge_for(&fixture, "task-1");
+    let project = task.linked().unwrap()[0];
+    let target = fixture.session(Lineage::ROOT, SessionModes::OFF);
+    let closed = fixture.session(Lineage::ROOT, SessionModes::OFF);
+    let close = WorkspaceEvent::SessionClosed {
+        session: closed,
+        at: None,
+    };
+    crate::workspaces::record(&fixture.shared, fixture.workspace, &close, |_| Ok(())).unwrap();
+    let workspace = fixture.workspace.to_string();
+    let look = |origin: &Origin, op, arguments| {
+        look(&fixture.shared, origin, &parsed(op, arguments)).unwrap()
+    };
+
+    let acting = [
+        look(&own, Op::ListTabs, json!({})),
+        look(&task, Op::ListTabs, json!({"workspaceId": workspace})),
+        look(
+            &task,
+            Op::ListTabs,
+            json!({"workspaceId": format!(" {workspace} ")}),
+        ),
+        look(
+            &task,
+            Op::SendFollowUp,
+            json!({"agentSessionId": target.to_string(), "prompt": "Go on."}),
+        ),
+        look(
+            &task,
+            Op::GetLastMessage,
+            json!({"agentSessionId": closed.to_string()}),
+        ),
+    ];
+    for seen in &acting {
+        assert_eq!(seen.workspace, Some(fixture.workspace), "{seen:?}");
+    }
+    for seen in &acting[1..] {
+        assert_eq!(seen.projects[0].id, project, "{seen:?}");
+    }
+    let created = look(
+        &task,
+        Op::CreateWorkspace,
+        json!({"projectId": project.to_string(), "name": "Fix login"}),
+    );
+    assert_eq!(created.projects[0].id, project);
+    let unknown = look(
+        &task,
+        Op::CloseTab,
+        json!({"chatTabId": "0190f0e2-6c1e-7b1a-9f00-0000000000ff"}),
+    );
+    assert_eq!(unknown.workspace, None);
+    assert!(unknown.projects.is_empty() && unknown.sessions.is_empty());
+
+    crate::state::lock(&fixture.shared.control.policy.frontier)
+        .insert((fixture.workspace, "gpt-5.2-pro".to_owned()));
+    let spawn = json!({"workspaceId": workspace, "prompt": "Hi.", "model": " gpt-5.2-pro "});
+    let approved = look(&own, Op::StartConversation, spawn.clone());
+    assert!(!approved.frontier, "the user approved it here");
+    let run = look(&run_of(project), Op::StartConversation, spawn);
+    assert!(run.frontier, "nobody approves for an automation run");
 }
