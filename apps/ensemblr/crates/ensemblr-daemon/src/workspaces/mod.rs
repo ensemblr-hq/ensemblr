@@ -27,7 +27,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::env::{WorkspaceVars, workspace_env};
-use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::layers;
 use ensemblr_core::naming::Taken;
 use ensemblr_core::{Lifecycle, ProjectId, Source, Tracker, WorkspaceId, WorktreeId};
