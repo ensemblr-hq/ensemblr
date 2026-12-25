@@ -445,6 +445,16 @@ overflow-checks = true
 inherits = "release"
 debug = "line-tables-only"
 
+# Dev and test builds keep file and line for this workspace's panics and
+# backtraces, and no debug info for third-party crates. Full debug info cost
+# tens of GB of target/. For a debugger session with variables:
+# `CARGO_PROFILE_DEV_DEBUG=full`.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # The bundled SQLite is C compiled by a build script. Optimise it in debug
 # builds too, or tests and a dev daemon search at a fraction of real speed.
 [profile.dev.package.libsqlite3-sys]
