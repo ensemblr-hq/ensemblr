@@ -35,7 +35,7 @@ fn a_call_reads_as_its_verb_and_its_target_under_the_worktree() {
         (
             ToolKind::Shell,
             "Bash".to_owned(),
-            Some("cargo test".to_owned())
+            Some("cargo test \u{2026}".to_owned())
         )
     );
     assert_eq!(

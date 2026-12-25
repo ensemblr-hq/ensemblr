@@ -1,6 +1,7 @@
 //! What the strip and its popovers say about the data, as plain values the
 //! views draw: no GPUI here, so each rule is tested on its own.
 
+use ensemblr_ui::commands::one_line;
 use std::collections::BTreeMap;
 
 use ensemblr_client::{
@@ -72,28 +73,30 @@ pub(super) fn elapsed_since(started_at: Option<i64>, now_ms: u64) -> Option<Stri
     Some(words::elapsed(now_ms.saturating_sub(started) / 1_000))
 }
 
-/// What names a task in a row: its description, else its command, else
-/// its kind.
+/// What names `task` in a row, on one line: its description, else its command,
+/// else its kind.
 pub(super) fn task_title(task: &BackgroundTask) -> String {
     [Some(&task.description), task.command.as_ref()]
         .into_iter()
         .flatten()
         .find(|text| !text.trim().is_empty())
-        .map_or_else(|| words::kind(&task.kind), |text| text.trim().to_owned())
+        .map_or_else(|| words::kind(&task.kind), |text| one_line(text))
 }
 
-/// The line under a task's title: its summary, else its last tool, else
-/// its command when the title is something else.
+/// The line under `task`'s title: its summary, else its last tool, else its
+/// command when the title is something else; `None` when it has none.
 pub(super) fn task_line(task: &BackgroundTask) -> Option<String> {
     let summary = task.summary.as_ref().filter(|text| !text.trim().is_empty());
-    let command = task
-        .command
-        .as_ref()
-        .filter(|command| **command != task_title(task));
+    let command = || {
+        task.command
+            .as_deref()
+            .map(one_line)
+            .filter(|command| *command != task_title(task))
+    };
     summary
-        .cloned()
+        .map(|summary| one_line(summary))
         .or_else(|| task.last_tool.as_deref().map(words::last_tool))
-        .or_else(|| command.cloned())
+        .or_else(command)
 }
 
 /// The icon of a kind of work, a path in the shared assets: the one table

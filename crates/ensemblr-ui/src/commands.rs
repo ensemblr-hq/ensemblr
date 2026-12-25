@@ -228,3 +228,46 @@ fn fill(cx: &App) -> gpui::Hsla {
     }
     fill
 }
+
+/// `command` as a place with room for one line shows it: a single line as it
+/// is, and of several the first that is neither blank nor a `#` line,
+/// followed by `…`. Lines are never joined, since a joined script can't
+/// always be pasted back. The place shows the whole command in
+/// [`Tip::code`].
+#[must_use]
+pub fn one_line(command: &str) -> String {
+    let lines: Vec<&str> = command
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let Some(shown) = lines
+        .iter()
+        .find(|line| !line.starts_with('#'))
+        .or_else(|| lines.first())
+    else {
+        return String::new();
+    };
+    if lines.len() == 1 {
+        return (*shown).to_owned();
+    }
+    let shown = shown.strip_suffix('\\').map_or(*shown, str::trim_end);
+    format!("{shown} \u{2026}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::one_line;
+
+    #[test]
+    fn a_script_of_several_lines_shows_its_first_line_that_does_something() {
+        assert_eq!(one_line("bun install\n"), "bun install");
+        assert_eq!(one_line("# only a note"), "# only a note");
+        assert_eq!(
+            one_line("#!/bin/sh\n\n# install\nif [ -e /etc/NIXOS ]; then\n  true\nfi\n"),
+            "if [ -e /etc/NIXOS ]; then \u{2026}"
+        );
+        assert_eq!(one_line("cargo test \\\n  -p ui"), "cargo test \u{2026}");
+        assert_eq!(one_line("\n  \n"), "");
+    }
+}
