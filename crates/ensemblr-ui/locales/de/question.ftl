@@ -3,81 +3,85 @@
 ## The question card's footer: its buttons, the one key hint beside them and the keyboard legend.
 
 # The card's button that declines to answer; keep it short, the footer is tight.
-question-decline = Refuser
+ui-question-decline = Ablehnen
 # The card's button that goes back a question; keep it short.
-question-back = Retour
+ui-question-back = Zurück
 # The footer's line while the user confirmed a decline with Esc once.
-question-esc-again = Appuyez de nouveau sur Échap pour refuser
+ui-question-esc-again = Zum Ablehnen erneut Esc drücken
 # The tooltip of the Decline button. $agent is the agent's name.
-question-decline-tip = Dire à { $agent } que vous préférez ne pas répondre
+ui-question-decline-tip = { $agent } mitteilen, dass Sie nicht antworten möchten
 # The button that opens the note box under a question; also the legend's line for the N key.
-question-add-note = Ajouter une note
+ui-question-add-note = Notiz hinzufügen
 # The footer's hint beside the Enter key; keep it to one short word.
-question-hint-send = envoyer
+ui-question-hint-send = senden
 # The footer's hint beside the Enter key; keep it to one short word.
-question-hint-next = suivant
+ui-question-hint-next = weiter
 # The footer's hint beside the Enter key; keep it to one short word.
-question-hint-review = revoir
+ui-question-hint-review = prüfen
 
 ## The keyboard legend's tooltip: one line per key.
 
 # What the number keys do on a multiple-choice question.
-question-key-toggle = Cocher ou décocher un choix
+ui-question-key-toggle = Auswahl umschalten
 # What the Space key does on a multiple-choice question.
-question-key-toggle-highlighted = Cocher ou décocher le choix en surbrillance
+ui-question-key-toggle-highlighted = Markierte Auswahl umschalten
 # What the number keys do when they also move to the next question.
-question-key-pick-and-go = Choisir et passer à la suite
+ui-question-key-pick-and-go = Auswählen und weiter
 # What the number keys do.
-question-key-pick = Choisir
+ui-question-key-pick = Auswählen
 # What the arrow keys do.
-question-key-move = Se déplacer entre les choix
+ui-question-key-move = Option wechseln
 # What Enter does when another question follows.
-question-key-next-question = Question suivante
+ui-question-key-next-question = Nächste Frage
 # What Enter does when the review follows.
-question-key-review = Revoir les réponses
+ui-question-key-review = Antworten prüfen
 # What Enter does on the last step.
-question-key-send = Envoyer
+ui-question-key-send = Senden
 # What the left and right arrows and Tab do on the review.
-question-key-move-questions = Se déplacer entre les questions
+ui-question-key-move-questions = Frage wechseln
 # What pressing Esc twice does in the main window.
-question-key-decline = Refuser de répondre
+ui-question-key-decline = Antwort ablehnen
 # What Esc does in the Quick panel.
-question-key-close-later = Fermer, et répondre plus tard
+ui-question-key-close-later = Schließen, später antworten
 
 ## The button that goes on.
 
 # The card's main button on the review; keep it short.
-question-next-send-answers = Envoyer les réponses
+ui-question-next-send-answers = Antworten senden
 # The card's main button when another question follows; keep it short.
-question-next-next = Suivant
+ui-question-next-next = Weiter
 # The card's main button when the review follows; keep it short.
-question-next-review = Revoir
+ui-question-next-review = Prüfen
 # The card's main button on the last question; keep it short.
-question-next-send-answer = Envoyer la réponse
+ui-question-next-send-answer = Antwort senden
 
 ## The question card's frame.
 
 # The card's title in the Quick panel. $agent is the agent's name.
-question-has-a-question = { $agent } a une question
+ui-question-has-a-question = { $agent } hat eine Frage
 # Where the user is among the questions. $index is the current one, $count how many there are.
-question-progress = { $index } sur { $count }
+ui-question-progress = { $index } von { $count }
 # Where the user is on the review, when every question has an answer.
-question-progress-all-answered = Tout est répondu
+ui-question-progress-all-answered = Alle beantwortet
 # Where the user is on the review, when some questions have no answer. $answered is how many have one.
-question-progress-answered = { $answered } sur { $count } répondues
-# The tooltip of the step bar.
-question-steps-tip = ← → ou Tab pour passer d’une question à l’autre
+ui-question-progress-answered = { $answered } von { $count } beantwortet
 # The card's error when the answers couldn't be sent.
-question-send-failed = Impossible d’envoyer vos réponses. Réessayez.
-# The heading of a choice's preview when no choice is highlighted.
-question-preview = Aperçu
+ui-question-send-failed = Ihre Antworten konnten nicht gesendet werden. Bitte erneut versuchen.
 # The heading of a choice's preview. $label is the choice's label.
-question-preview-of = Aperçu · { $label }
+ui-question-preview-of = Vorschau · { $label }
 # What the preview pane says when the choice has no preview.
-question-preview-none = Rien à prévisualiser pour ce choix.
+ui-question-preview-none = Keine Vorschau für diese Option.
 # A note under a multiple-choice question.
-question-pick-many = Choisissez-en autant que vous voulez
+ui-question-pick-many = Mehrfachauswahl möglich
 # The tag on the recommended choice; keep it short.
-question-recommended = Recommandé
+ui-question-recommended = Empfohlen
 # The placeholder of the free-text choice's field.
-question-other-placeholder = Autre chose…
+ui-question-other-placeholder = Etwas anderes…
+
+# A Question's step whose header is too long for a tab; keep it short. $number counts from 1.
+ui-question-step-title = Frage { $number }
+
+# The question card's note field. $agent is the agent's name.
+ui-question-note-for = Notiz für { $agent } hinzufügen
+
+ui-question-key-send-now = Antworten so senden, wie sie sind

@@ -13,8 +13,6 @@ main-window-harness-pick-detail = Εκτελεί την εντολή { $program 
 main-window-harness-default = Προεπιλογή του { $harness }
 # The composer's placeholder. $agent is the agent's name.
 main-window-harness-ask-anything = Ρωτήστε τον { $agent } οτιδήποτε…
-# The question card's note field. $agent is the agent's name.
-main-window-harness-note-placeholder = Προσθέστε μια σημείωση για τον { $agent }
 # The welcome line. $agent is the agent's name.
 main-window-harness-welcome-question = Σε τι να δουλέψει ο { $agent };
 # The Connectors button's tooltip. $count is already worded, such as "2 Connectors"; $agent is the agent's name.

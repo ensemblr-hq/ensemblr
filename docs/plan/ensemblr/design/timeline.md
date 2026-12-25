@@ -5,7 +5,7 @@ composer's place while an agent waits. The tokens, type and component states
 are in [`../design-language.md`](../design-language.md) (ADR 0119); this
 note records only what the timeline adds and what the taste review changed.
 The rows are drawn in `apps/ensemblr/crates/ensemblr-app/src/ui/chat/timeline/row/`,
-the cards in `ui/chat/attention/`, their words in `strings/chat/timeline.rs`.
+the approval card in `ui/chat/approval.rs` and the Questions card in `ensemblr_ui::question`, their words in `strings/chat/timeline.rs` and `ensemblr-ui`'s `question.ftl`.
 
 ## What the screen answers
 

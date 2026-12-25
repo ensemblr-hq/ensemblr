@@ -92,7 +92,7 @@ const RAMP_EXEMPT: [&str; 5] = [
     "ensemblr-ui/src/markdown.rs",
     "ensemblr-ui/src/markdown/table/measure.rs",
     "ensemblr-ui/src/window_frame.rs",
-    "ui/question/preview.rs",
+    "ensemblr-ui/src/question/preview.rs",
 ];
 
 #[test]

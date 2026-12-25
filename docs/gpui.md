@@ -1053,7 +1053,7 @@ never measures the heading's text at its narrowest.
 ## Measuring
 
 An element can't ask its own size while it renders. To lay a view out by
-its width, as `apps/concierge/crates/concierge-app/src/ui/question.rs` does, give it a
+its width, as `crates/ensemblr-ui/src/question.rs` does, give it a
 `canvas` child with `absolute().top_0().left_0().size_full()` whose prepaint
 stores the bounds on the view and notifies when they changed; the next frame
 uses them. An absolute child fills the box inside its parent's border, so
@@ -1142,7 +1142,7 @@ A key goes to the actions its bindings name first, and only then to
 that action stopped it. Letters and digits typed into a field have no
 binding, so a parent's `on_key_down` sees them too: a view with
 single-key shortcuts and a field inside it, such as
-`apps/concierge/crates/concierge-app/src/ui/question.rs`, ignores its shortcuts while the
+`crates/ensemblr-ui/src/question.rs`, ignores its shortcuts while the
 field has the keyboard and takes Up, Down, Enter and Escape from the field
 with `capture_action`. A key handled by an action may also have moved the
 focus by the time the listeners run, so don't handle the same key in both.

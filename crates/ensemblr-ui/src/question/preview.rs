@@ -1,8 +1,6 @@
 //! The preview of the choice the keyboard is on: Markdown as Markdown, a
 //! drawing as it is in monospace, on a quiet surface under a small label.
 
-use concierge_client::Question;
-use ensemblr_ui::parts::SmallText as _;
 use gpui::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, div, px, rems,
@@ -11,8 +9,9 @@ use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, v_flex};
 
-use crate::model::question::{PreviewStyle, unwrapped};
-use crate::ui::markdown;
+use super::Question;
+use crate::markdown;
+use crate::type_ramp::TypeRamp as _;
 use crate::words::{tr, tr_with};
 
 /// How tall the preview gets before it scrolls: beside the choices, and
@@ -52,21 +51,18 @@ pub(super) fn preview(
         .is_none_or(|text| PreviewStyle::of(text) != PreviewStyle::Code);
     let muted = cx.theme().muted_foreground;
     // Named for the choice it shows.
-    let heading = question.options.get(focus).map_or_else(
-        || tr("question-preview").to_owned(),
-        |option| {
-            tr_with(
-                "question-preview-of",
-                &[("label", option.label.as_str().into())],
-            )
-        },
-    );
+    let heading = question.options.get(focus).map(|option| {
+        tr_with(
+            "ui-question-preview-of",
+            &[("label", ensemblr_base::plain_label(&option.label).into())],
+        )
+    });
     let content = match text {
         Some(text) => preview_text(focus, &text, cx),
         None => div()
             .text_body()
             .text_color(muted)
-            .child(tr("question-preview-none"))
+            .child(tr("ui-question-preview-none"))
             .into_any_element(),
     };
     let height = if side_by_side {
@@ -86,7 +82,7 @@ pub(super) fn preview(
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(muted)
                 .truncate()
-                .child(heading),
+                .children(heading),
         )
         .child(content);
     // The frame stays put around the scroller: the scrollbar wrapper
@@ -113,7 +109,7 @@ fn preview_text(focus: usize, text: &str, cx: &App) -> AnyElement {
             .child(
                 TextView::markdown(("question-preview-text", focus), text)
                     .style(
-                        markdown::text_style(ensemblr_ui::type_ramp::BODY)
+                        markdown::text_style(crate::type_ramp::BODY)
                             .paragraph_gap(rems(0.5))
                             .heading_font_size(|level, base| match level {
                                 1 | 2 => base,
@@ -137,5 +133,125 @@ fn preview_text(focus: usize, text: &str, cx: &App) -> AnyElement {
             .overflow_x_scrollbar()
             .child(SharedString::from(text))
             .into_any_element(),
+    }
+}
+
+/// How an option's preview is set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PreviewStyle {
+    /// As Markdown, its code fences in monospace.
+    Markdown,
+    /// One fenced code block and nothing else: Markdown sets it on a panel
+    /// of its own, so it needs no frame around it.
+    Code,
+    /// As it is, in monospace: a drawing whose spaces line it up.
+    Monospace,
+}
+
+impl PreviewStyle {
+    /// How to set `preview`, once [`unwrapped`]. Markdown unless it looks
+    /// drawn: box-drawing characters, ASCII frames, or runs of spaces that
+    /// line text up outside a Markdown table. A preview with code fences is
+    /// Markdown, which sets them in monospace.
+    fn of(preview: &str) -> Self {
+        let preview = unwrapped(preview);
+        let trimmed = preview.trim();
+        if trimmed.matches("```").count() == 2
+            && trimmed.starts_with("```")
+            && trimmed.ends_with("```")
+        {
+            return Self::Code;
+        }
+        if preview.contains("```") {
+            return Self::Markdown;
+        }
+        let drawn = preview.lines().any(|line| {
+            let text = line.trim();
+            line.chars().any(|c| ('\u{2500}'..='\u{259f}').contains(&c))
+                || text.starts_with("+-")
+                // A Markdown table pads its cells, and isn't drawn.
+                || (text.contains("   ") && !text.starts_with('|'))
+        });
+        if drawn {
+            Self::Monospace
+        } else {
+            Self::Markdown
+        }
+    }
+}
+
+/// `preview` as it is shown: Markdown fenced as a `markdown` or `md` code
+/// block, as Claude sometimes sends a mockup of a document, comes out of
+/// its fence so it reads as the document rather than as its source.
+fn unwrapped(preview: &str) -> &str {
+    let trimmed = preview.trim();
+    if trimmed.matches("```").count() != 2 {
+        return preview;
+    }
+    let Some((language, body)) = trimmed
+        .strip_prefix("```")
+        .and_then(|rest| rest.split_once('\n'))
+    else {
+        return preview;
+    };
+    let markdown = matches!(
+        language.trim().to_ascii_lowercase().as_str(),
+        "markdown" | "md"
+    );
+    match body.trim_end().strip_suffix("```") {
+        Some(body) if markdown => body.trim_end(),
+        _ => preview,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PreviewStyle, unwrapped};
+
+    #[test]
+    fn drawn_previews_are_monospace_and_the_rest_markdown() {
+        assert_eq!(
+            PreviewStyle::of("┌──────┐\n│ Logo │\n└──────┘"),
+            PreviewStyle::Monospace
+        );
+        assert_eq!(
+            PreviewStyle::of("+------+\n| Logo |\n+------+"),
+            PreviewStyle::Monospace
+        );
+        assert_eq!(
+            PreviewStyle::of("Name      Total\nACME      1,240"),
+            PreviewStyle::Monospace
+        );
+        assert_eq!(
+            PreviewStyle::of("```rust\nfn main() {}\n```"),
+            PreviewStyle::Code
+        );
+        assert_eq!(
+            PreviewStyle::of("Before:\n```\nold\n```\nAfter:\n```\nnew\n```"),
+            PreviewStyle::Markdown
+        );
+        assert_eq!(
+            PreviewStyle::of("**Bold** summary with\n- a list"),
+            PreviewStyle::Markdown
+        );
+    }
+
+    #[test]
+    fn a_padded_markdown_table_is_markdown_not_a_drawing() {
+        let table =
+            "| Vendor    | Amount    |\n| --------- | --------: |\n| Linear    |    €96.00 |";
+        assert_eq!(PreviewStyle::of(table), PreviewStyle::Markdown);
+    }
+
+    #[test]
+    fn markdown_fenced_as_markdown_comes_out_of_its_fence() {
+        let fenced = "```markdown\n# March 2026\n\n**Total: €1,419.12**\n```";
+        assert_eq!(unwrapped(fenced), "# March 2026\n\n**Total: €1,419.12**");
+        assert_eq!(PreviewStyle::of(fenced), PreviewStyle::Markdown);
+
+        // Other code stays in its fence, on its panel.
+        let code = "```csv\nvendor,amount\n```";
+        assert_eq!(unwrapped(code), code);
+        assert_eq!(PreviewStyle::of(code), PreviewStyle::Code);
     }
 }

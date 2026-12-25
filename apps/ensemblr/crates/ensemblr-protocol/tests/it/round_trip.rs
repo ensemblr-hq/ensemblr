@@ -147,6 +147,7 @@ fn question() -> QuestionItem {
         options: vec![QuestionChoice {
             label: "parser".to_owned(),
             description: String::new(),
+            preview: None,
         }],
     }
 }

@@ -62,8 +62,6 @@ pub(crate) const STOPPED_EARLY: Msg = msg("chat-timeline-stopped-early");
 pub(crate) const WAITING_ANSWER: Msg = msg("chat-timeline-waiting-answer");
 /// A permission request the Harness withdrew.
 pub(crate) const WITHDRAWN: Msg = msg("chat-timeline-withdrawn");
-/// A Question left unanswered.
-pub(crate) const NO_ANSWER: Msg = msg("chat-timeline-no-answer");
 /// An interrupted turn, as a notice.
 pub(crate) const YOU_STOPPED: Msg = msg("chat-timeline-you-stopped");
 /// The timeline, to a screen reader.
@@ -274,7 +272,7 @@ fn mode_change(now: SessionModes, before: SessionModes) -> &'static str {
 }
 
 /// The Session's Harness by name, once its summary came.
-fn agent_name(agent: Option<HarnessId>) -> &'static str {
+pub(crate) fn agent_name(agent: Option<HarnessId>) -> &'static str {
     agent.map_or(tr("chat-timeline-agent-name-the-agent"), harness)
 }
 
@@ -533,109 +531,8 @@ pub(crate) const ALLOW: Msg = msg("chat-timeline-allow");
 pub(crate) const ALLOW_FOR_SESSION: Msg = msg("chat-timeline-allow-for-session");
 pub(crate) const DENY: Msg = msg("chat-timeline-deny");
 
-/// The question card's title with one Question.
-pub(crate) fn has_a_question(agent: Option<HarnessId>) -> String {
-    tr_with(
-        "chat-timeline-has-a-question",
-        &[("agent", agent_name(agent).into())],
-    )
-}
-
-/// Under a Question that takes several options.
-pub(crate) const PICK_SEVERAL: Msg = msg("chat-timeline-pick-several");
-/// The field under the options.
-pub(crate) const SOMETHING_ELSE: Msg = msg("chat-timeline-something-else");
-/// The note's field.
-pub(crate) fn note_for(agent: Option<HarnessId>) -> String {
-    match agent {
-        Some(agent) => tr_with(
-            "chat-timeline-note-for",
-            &[("agent", harness(agent).into())],
-        ),
-        None => tr("chat-timeline-note-for-agent").to_owned(),
-    }
-}
-/// Opens the note.
-pub(crate) const ADD_NOTE: Msg = msg("chat-timeline-add-note");
-/// The question card's buttons.
-pub(crate) const DECLINE: Msg = msg("chat-timeline-decline");
-pub(crate) const BACK: Msg = msg("chat-timeline-back");
-/// The last step's tab.
-pub(crate) const REVIEW: Msg = msg("chat-timeline-review");
-
-/// A Question's step whose header is too long for a tab: "Question 2".
-pub(crate) fn step_title(index: usize) -> String {
-    tr_with(
-        "chat-timeline-step-title",
-        &[("number", (index + 1).into())],
-    )
-}
-/// After a first Esc.
-pub(crate) const ESC_AGAIN: Msg = msg("chat-timeline-esc-again");
-/// The answers didn't reach the agent.
-pub(crate) const NOT_SENT: Msg = msg("chat-timeline-not-sent");
 /// An approval's answer didn't reach the agent.
 pub(crate) const APPROVAL_NOT_SENT: Msg = msg("chat-timeline-approval-not-sent");
-
-/// What the button that goes on says.
-pub(crate) fn next(step: Next) -> &'static str {
-    match step {
-        Next::Question => tr("chat-timeline-next-next"),
-        Next::Review => tr("chat-timeline-next-review"),
-        Next::SendOne => tr("chat-timeline-next-send-answer"),
-        Next::SendAll => tr("chat-timeline-next-send-answers"),
-    }
-}
-
-/// Where the question card's button goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Next {
-    /// The next Question.
-    Question,
-    /// The review of every answer.
-    Review,
-    /// Sends the one Question's answer.
-    SendOne,
-    /// Sends every answer, from the review.
-    SendAll,
-}
-
-/// The review's progress: "2 of 3 answered", or every one.
-pub(crate) fn answered_count(answered: usize, of: usize) -> String {
-    if answered == of {
-        tr("chat-timeline-all-answered").to_owned()
-    } else {
-        tr_with(
-            "chat-timeline-answered-count",
-            &[("answered", answered.into()), ("of", of.into())],
-        )
-    }
-}
-
-/// The two key hints under a Question: how to choose, and where Enter goes.
-pub(crate) fn choose_hint(choices: usize, several: bool) -> (String, &'static str) {
-    let keys = tr_with(
-        "chat-timeline-choose-keys",
-        &[("max", choices.min(9).into())],
-    );
-    (
-        keys,
-        if several {
-            tr("chat-timeline-choose-toggle")
-        } else {
-            tr("chat-timeline-choose-choose")
-        },
-    )
-}
-
-/// What Enter does, in a key hint.
-pub(crate) fn enter_hint(step: Next) -> &'static str {
-    match step {
-        Next::Question => tr("chat-timeline-enter-hint-next"),
-        Next::Review => tr("chat-timeline-enter-hint-review"),
-        Next::SendOne | Next::SendAll => tr("chat-timeline-enter-hint-send"),
-    }
-}
 
 /// A search call's target: its `pattern` and the `path` it looked in.
 pub(crate) fn grep_in(pattern: &str, path: &str) -> String {

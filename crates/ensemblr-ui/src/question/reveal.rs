@@ -5,7 +5,7 @@
 use gpui::{Bounds, Context, IntoElement, Pixels, Styled as _, WeakEntity, canvas, point, px};
 
 use super::QuestionCard;
-use crate::model::question::Step;
+use super::form::Step;
 
 impl QuestionCard {
     /// Brings the row of `choice` on `step`, drawn at `row`, into view if

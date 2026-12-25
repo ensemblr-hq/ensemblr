@@ -19,6 +19,14 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-25 · One Questions card for both apps
+
+- **Phase:** revamp after phase 19, TSC-312.
+- **Decision:** chosen without the user: Ensemblr's chat shows the card Concierge shows (ADR 0129). Visible changes in Ensemblr: previews of an option now show beside or under the choices; a recommended option carries a "Recommended" tag; the footer shows one Enter hint instead of two, with every key behind the keyboard button; Tab steps between Questions; Enter on a focused button presses it instead of sending; ⌘↵ is listed; the approval card gets the accent edge. A half-made answer is still dropped when the chat tab changes.
+- **Why:** two cards had drifted apart, and three keyboard faults (Tab never stepping in Ensemblr, Enter on Decline sending the answers, Enter in the note leaving the keyboard in a gone field) had to be fixed twice.
+- **How to undo:** `crates/ensemblr-ui/src/question/`, `ensemblr-app/src/ui/chat/questions.rs` and `concierge-app/src/ui/question.rs`.
+- **ADR:** 0129.
+
 ### 2026-12-25 · Concierge history measurement (P5)
 
 - **Phase:** Codebase revamp, P5 (Concierge Task history).

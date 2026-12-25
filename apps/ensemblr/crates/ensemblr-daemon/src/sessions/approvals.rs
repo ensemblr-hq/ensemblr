@@ -545,12 +545,12 @@ impl Actor {
         let questions: Vec<QuestionItem> = request.questions.iter().map(item).collect();
         let shown = PendingQuestion {
             request: request.id.as_str().to_owned(),
-            questions: questions.clone(),
+            questions,
             parent_call: None,
         };
         let kind = EntryKind::QuestionAsked {
             request: shown.request.clone(),
-            questions,
+            questions: without_previews(&shown.questions),
         };
         self.out.record(kind, None).await;
         self.gate.pending.push(Pending::Question { request, shown });
@@ -837,9 +837,20 @@ fn item(question: &ensemblr_harness::Question) -> QuestionItem {
             .map(|option| QuestionChoice {
                 label: option.label.clone(),
                 description: option.description.clone(),
+                preview: option.preview.clone(),
             })
             .collect(),
     }
+}
+
+/// `questions` as the history keeps them: without their previews, which are
+/// only for choosing.
+fn without_previews(questions: &[QuestionItem]) -> Vec<QuestionItem> {
+    let mut kept = questions.to_vec();
+    for option in kept.iter_mut().flat_map(|question| &mut question.options) {
+        option.preview = None;
+    }
+    kept
 }
 
 /// A reply from the wire, as the driver takes it.
