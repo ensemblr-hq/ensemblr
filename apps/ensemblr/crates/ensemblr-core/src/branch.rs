@@ -177,7 +177,9 @@ pub enum BranchPlan {
 #[must_use]
 pub fn plan_for(source: &Source, default_branch: Option<&str>) -> BranchPlan {
     match source {
-        Source::DefaultBranch | Source::Issue { .. } => BranchPlan::Cut { fork_from: None },
+        Source::DefaultBranch
+        | Source::Issue { .. }
+        | Source::PullRequest { from: Some(_), .. } => BranchPlan::Cut { fork_from: None },
         Source::Branch { name, duplicate }
             if *duplicate || default_branch == Some(name.as_str()) =>
         {
@@ -188,7 +190,6 @@ pub fn plan_for(source: &Source, default_branch: Option<&str>) -> BranchPlan {
         Source::Branch { name, .. } => BranchPlan::Adopt {
             branch: name.clone(),
         },
-        Source::PullRequest { from: Some(_), .. } => BranchPlan::Cut { fork_from: None },
         Source::PullRequest { head, .. } => BranchPlan::Adopt {
             branch: head.clone(),
         },

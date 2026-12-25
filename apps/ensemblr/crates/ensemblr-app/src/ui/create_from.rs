@@ -253,13 +253,14 @@ impl CreateFrom {
 
     /// Asks `asks` over the dialog. Agreeing presses the dialog's button
     /// again, with the commit; leaving the question makes nothing.
-    pub(crate) fn ask(&self, asks: ForkQuestion, cx: &mut Context<'_, Self>) {
-        let asked = question(&asks, forge_of(&self.app, self.project, cx));
+    pub(crate) fn ask(&self, asks: &ForkQuestion, cx: &mut Context<'_, Self>) {
+        let asked = question(asks, forge_of(&self.app, self.project, cx));
+        let answer = (asks.number, asks.commit);
         let (view, handle) = (cx.entity(), self.window);
         cx.defer(move |cx| {
             let agree = move |cx: &mut App| {
                 view.update(cx, |this, _| {
-                    this.accepted = Some((asks.number, asks.commit));
+                    this.accepted = Some(answer);
                 });
                 cx.defer(move |cx| {
                     let _window_gone =
@@ -267,7 +268,7 @@ impl CreateFrom {
                 });
             };
             let _window_gone = handle.update(cx, |_, window, cx| {
-                dialog::confirm(asked, agree, window, cx)
+                dialog::confirm(asked, agree, window, cx);
             });
         });
     }
@@ -670,7 +671,7 @@ impl Dialog for CreateFrom {
                 this.follow_listing(cx);
                 this.refilter(false, cx);
                 if let Some(asks) = why.asks {
-                    this.ask(asks, cx);
+                    this.ask(&asks, cx);
                 }
             },
             cx,

@@ -554,7 +554,7 @@ fn fork_question(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
                 author: "a-contributor".to_owned(),
                 commit: CommitId::from_bytes([0xf1; 20]),
             };
-            dialog.ask(asks, cx);
+            dialog.ask(&asks, cx);
         });
     });
     main.into()
