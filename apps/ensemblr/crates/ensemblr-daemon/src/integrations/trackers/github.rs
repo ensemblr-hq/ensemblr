@@ -181,17 +181,9 @@ async fn remote_forge(shared: &Shared, project: ProjectId, root: &Path) -> Optio
         || "origin".to_owned(),
         |data| layers::remote(&data.layers()),
     );
-    let output = crate::git::cli::git(&shared.config, root, &[])
-        .args(["remote", "get-url", "--", &remote])
-        .output()
-        .await
-        .ok()
-        .filter(|output| output.status.success())?;
-    crate::forge::classify_url(
-        shared,
-        String::from_utf8_lossy(&output.stdout).trim(),
-        crate::forge::setting_of(shared, project),
-    )
+    let setting = crate::forge::setting_of(shared, project);
+    let read = crate::forge::Remote::read(shared, root, &remote, setting).await;
+    read.ok()?.forge
 }
 
 /// Asks `gh` through `shared`, at `root`, for `repo`'s open, unassigned
@@ -270,14 +262,14 @@ async fn repository(shared: &Shared, project: ProjectId, root: &Path) -> Option<
     let data = settings::layer_data(shared, project, settings::read(root).settings).ok()?;
     let layers = data.layers();
     if show_upstream(&layers) {
-        if let Some(repo) = remote_github_repository(&shared.config, root, "upstream").await {
+        if let Some(repo) = remote_github_repository(shared, root, "upstream").await {
             return Some(repo);
         }
         if let Some(repo) = set_default(shared, root).await {
             return Some(repo);
         }
     }
-    remote_github_repository(&shared.config, root, &layers::remote(&layers)).await
+    remote_github_repository(shared, root, &layers::remote(&layers)).await
 }
 
 /// `show_upstream_issues` through every layer: committed, personal, then
