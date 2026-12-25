@@ -301,9 +301,11 @@ fn branch_goes(entry: &WorkspaceEntry, layers: &LayerData, notices: &mut Vec<Not
     goes
 }
 
-/// Records the archive and answers with what it reclaimed.
+/// Records the archive of `entry`'s Workspace from `row`, refreshes the
+/// Backlog in `shared`, which no longer counts it as live, and answers with
+/// what it reclaimed and `notices`.
 fn archived(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     entry: &WorkspaceEntry,
     row: ArchiveRow,
     notices: Vec<Notice>,
@@ -322,6 +324,7 @@ fn archived(
         stored.setup = SetupState::NotRun;
         stored.settings = ensemblr_core::settings::Parsed::default();
     }
+    crate::integrations::trackers::changed(shared);
     // An earlier archive's folder was restored from, and this one replaces it.
     if let Some(earlier) = &entry.archive
         && earlier.directory != directory

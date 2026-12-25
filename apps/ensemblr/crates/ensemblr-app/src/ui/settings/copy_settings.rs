@@ -45,7 +45,12 @@ pub(crate) fn open(
     let view = cx.new(|cx| CopyView::new(app.clone(), from, targets, cx));
     let shown = view.clone();
     dialog::open(Kind::Form, Size::Medium, window, cx, move |dialog, _, _| {
-        (words::SETTINGS_TITLE.into(), dialog.child(shown.clone()))
+        let enter = shown.clone();
+        let dialog = dialog.child(shown.clone()).on_ok(move |_, window, cx| {
+            enter.update(cx, |view, cx| view.copy(window, cx));
+            false
+        });
+        (words::SETTINGS_TITLE.into(), dialog)
     });
     Some(view)
 }
@@ -113,8 +118,24 @@ impl CopyView {
             .find(|target| Some(target.id) == self.route.selected)
     }
 
+    /// How many settings the plan would write, once it is counted.
+    fn count(&self) -> Option<usize> {
+        match &self.plan {
+            Some(Ok(plan)) => Some(plan.count),
+            _ => None,
+        }
+    }
+
+    /// Whether the count allows a copy and none is running.
+    fn ready(&self) -> bool {
+        self.count().is_some_and(|count| count > 0) && !self.route.busy
+    }
+
+    /// Copies the settings to the picked target, then closes the dialog in
+    /// `window`; `cx` runs the request. Does nothing while the button is off,
+    /// so Enter and a click behave alike.
     fn copy(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let (Some(target), false) = (self.target().cloned(), self.route.busy) else {
+        let (Some(target), true) = (self.target().cloned(), self.ready()) else {
             return;
         };
         let (from, to, ssh) = {
@@ -158,6 +179,7 @@ impl CopyView {
 }
 
 impl Render for CopyView {
+    /// The dialog's body and footer, redrawn in `window` from the view in `cx`.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let this = cx.entity().downgrade();
         let pick: targets::OnPick = Rc::new(move |id, cx| {
@@ -183,10 +205,7 @@ impl Render for CopyView {
             ),
             _ => note(words::PLANNING, cx).into_any_element(),
         };
-        let count = match &self.plan {
-            Some(Ok(plan)) => Some(plan.count),
-            _ => None,
-        };
+        let count = self.count();
         let label = if self.route.busy {
             words::COPYING.get().to_owned()
         } else {
@@ -195,9 +214,6 @@ impl Render for CopyView {
                 words::settings_ok,
             )
         };
-        let ready = self.route.selected.is_some()
-            && count.is_some_and(|count| count > 0)
-            && !self.route.busy;
         v_flex()
             .debug_selector(|| "environment-copy-settings".to_owned())
             .gap_4()
@@ -251,7 +267,7 @@ impl Render for CopyView {
                             .dense()
                             .primary()
                             .label(label)
-                            .disabled(!ready)
+                            .disabled(self.target().is_none() || !self.ready())
                             .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
                     )
                     .children(dialog::footer_mark()),
@@ -261,10 +277,14 @@ impl Render for CopyView {
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_client::SshTarget;
     use ensemblr_core::EnvironmentId;
     use gpui::TestAppContext;
 
     use super::*;
+    use crate::model::Connection;
+    use crate::model::environment::Reach;
+    use crate::state::environments::EnvironmentConn;
 
     fn env(n: u128) -> EnvironmentId {
         EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
@@ -316,5 +336,39 @@ mod tests {
                 Some("studio")
             );
         });
+    }
+
+    #[gpui::test]
+    fn enter_leaves_copy_settings_open_while_its_button_is_off(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        cx.update(ensemblr_ui::theme::init);
+        let (_, window) = cx.add_window_view(|window, cx| {
+            let body = cx.new(|_| gpui::Empty);
+            gpui::base::Root::new(body, window, cx)
+        });
+        let mut studio = EnvironmentConn::saved(
+            env(2),
+            "studio".to_owned(),
+            Reach::Ssh(
+                SshTarget {
+                    host: "studio.local".to_owned(),
+                    user: None,
+                    port: None,
+                    identity: None,
+                },
+                None,
+            ),
+        );
+        studio.connection = Connection::Ready;
+        let view = window.update(|window, cx| {
+            let app = cx.new(|_| AppState::offline().with_environments(None, vec![studio]));
+            open(&app, window, cx)
+        });
+        assert!(view.is_some(), "there is nowhere to copy to");
+        window.run_until_parked();
+
+        window.simulate_keystrokes("enter");
+        window.run_until_parked();
+        assert!(window.update(gpui_component::WindowExt::has_active_dialog));
     }
 }

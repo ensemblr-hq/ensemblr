@@ -207,3 +207,31 @@ async fn retiring_a_missing_forward_update_wakes_the_worker() {
         .await
         .expect("retirement should wake a new check");
 }
+
+/// An exchange that fails its verification leaves an unknown copy installed,
+/// so the daemon about to stop keeps its admission closed.
+#[test]
+fn an_unsettled_exchange_stops_the_daemon_and_admits_nothing() {
+    let (_folder, worker, staged) = fixture(true);
+    worker.set_state(UpdateState::Installing);
+    worker.swap.send_replace(Swap::Committing);
+    let generation = worker.enabled_generation().unwrap();
+    let kept = Cell::new(None);
+    let exchanged =
+        || crate::UpdateError::AfterExchange(Box::new(crate::UpdateError::InstallSuperseded));
+    let failed = Err(exchanged());
+    let error = exchanged();
+
+    worker.settle_swap(Some(|keep| kept.set(Some(keep))), &failed);
+    worker.install_failed(
+        worker.installation.as_ref().unwrap(),
+        generation,
+        staged.version,
+        &error,
+    );
+
+    assert_eq!(*worker.swap.borrow(), Swap::Unsettled);
+    assert_eq!(kept.get(), Some(true), "turns were let in again");
+    assert!(worker.admit_prompt().is_none());
+    assert!(!worker.before_turn(|| panic!("a turn started")));
+}

@@ -76,7 +76,9 @@ fn in_other(card: &AttentionCard, window: &Window, cx: &App) -> bool {
 
 impl AttentionCard {
     /// The card's own keys, while no field has the keyboard (⌘↵ also from
-    /// a field).
+    /// a field): `event` is the press, `window` and `cx` tell where the
+    /// keyboard is. A held Esc or Enter is swallowed, so key repeat neither
+    /// declines nor sends.
     pub(super) fn on_key_down(
         &mut self,
         event: &KeyDownEvent,
@@ -103,7 +105,9 @@ impl AttentionCard {
         {
             return;
         }
-        let taken = if key == CardKey::Escape {
+        let taken = if event.is_held && matches!(key, CardKey::Escape | CardKey::Enter) {
+            true
+        } else if key == CardKey::Escape {
             self.escape(cx)
         } else {
             self.armed = None;

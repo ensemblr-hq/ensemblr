@@ -717,9 +717,7 @@ impl Updates {
         let live = admission.is_some();
         let installed =
             self.apply_install(installation, &version, (generation, action), live, hint);
-        if let Some(finish) = admission {
-            finish(matches!(installed, Ok(false)));
-        }
+        self.settle_swap(admission, &installed);
         match installed {
             Ok(deferred) => {
                 if !deferred {
@@ -733,17 +731,39 @@ impl Updates {
                 UpdateRestart::Accepted
             }
             Err(error) => {
-                if *self.swap.borrow() == Swap::Committing {
-                    self.swap.send_replace(if error.after_exchange() {
-                        Swap::Unsettled
-                    } else {
-                        Swap::Idle
-                    });
-                }
                 let reason = install_failure_reason(installation, &version, &error);
                 self.install_failed(installation, generation, version, &error);
                 UpdateRestart::Failed { reason }
             }
+        }
+    }
+
+    /// Releases or keeps the local `admission` for how the install ended,
+    /// `installed` being its result, and reports a failed swap. A swap left
+    /// unsettled stops this worker and keeps admission closed: the daemon is
+    /// about to stop.
+    fn settle_swap<G: FnOnce(bool)>(
+        &self,
+        admission: Option<G>,
+        installed: &Result<bool, crate::UpdateError>,
+    ) {
+        let swapping = *self.swap.borrow() == Swap::Committing;
+        let unsettled = swapping
+            && installed
+                .as_ref()
+                .is_err_and(crate::UpdateError::after_exchange);
+        if unsettled {
+            self.stop();
+        }
+        if let Some(finish) = admission {
+            finish(unsettled || matches!(installed, Ok(false)));
+        }
+        if installed.is_err() && swapping {
+            self.swap.send_replace(if unsettled {
+                Swap::Unsettled
+            } else {
+                Swap::Idle
+            });
         }
     }
 

@@ -102,12 +102,17 @@ pub(crate) struct Taker {
     pub(crate) project: ProjectId,
     /// Its root checkout's `[linear] teams`.
     pub(crate) teams: Option<Vec<String>>,
+    /// Its root checkout's `[kaneo] projects`.
+    pub(crate) kaneo: Vec<String>,
 }
 
 /// Returns the Backlog from `shared`'s cached issues and repository claims.
+///
+/// A removed Project keeps its cached GitHub rows, so only those of Projects
+/// still in the records are read.
 pub(crate) fn compute(shared: &Shared) -> Snapshot {
     let scopes = projects(shared);
-    let (rows, sources, dismissed) = shared
+    let (rows, mut sources, dismissed) = shared
         .state
         .store()
         .read(|connection| {
@@ -121,14 +126,19 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
             tracing::warn!(%error, "couldn't read the Backlog's cache");
             Default::default()
         });
+    let known: HashSet<ProjectId> = scopes.iter().map(|taker| taker.project).collect();
+    sources.retain(|project, _| known.contains(project));
     let started = started(shared);
     let mut issues = HashMap::new();
-    let github = rows.into_iter().map(github_issue);
+    let github = rows
+        .into_iter()
+        .filter(|row| known.contains(&row.project))
+        .map(github_issue);
     let linear = TrackerRegistry::backlog(shared)
         .into_iter()
         .filter_map(|mut issue| {
             if matches!(issue.key, TrackerKey::Kaneo { .. }) {
-                issue.takers = kaneo_takers(shared, &issue);
+                issue.takers = kaneo_takers(shared, &scopes, &issue);
                 return (!issue.takers.is_empty()).then_some(issue);
             }
             let container = issue.container.as_ref()?;
@@ -216,7 +226,8 @@ fn github_issue(row: GithubRow) -> TrackerIssue {
     }
 }
 
-/// Every Project with its `[linear] teams`, read from its checkout.
+/// Returns every Project in `shared` with what its checkout claims, each
+/// settings file read once and outside the records' lock.
 pub(crate) fn projects(shared: &Shared) -> Vec<Taker> {
     let roots: Vec<(ProjectId, std::path::PathBuf)> = shared
         .state
@@ -227,9 +238,13 @@ pub(crate) fn projects(shared: &Shared) -> Vec<Taker> {
         .collect();
     roots
         .into_iter()
-        .map(|(project, root)| Taker {
-            project,
-            teams: settings::read(&root).settings.linear_teams,
+        .map(|(project, root)| {
+            let settings = settings::read(&root).settings;
+            Taker {
+                project,
+                teams: settings.linear_teams,
+                kaneo: settings.kaneo_projects,
+            }
         })
         .collect()
 }
@@ -245,6 +260,9 @@ pub(crate) fn taken_by(projects: &[Taker], team: &TeamRef) -> Vec<ProjectId> {
 }
 
 /// Returns the issue keys a live Workspace in `shared` was created from.
+///
+/// A GitLab key takes its host from the Project's repository, as the cache
+/// does: an issue's page may name a port that an ssh `origin` doesn't.
 fn started(shared: &Shared) -> HashSet<TrackerKey> {
     let sources: Vec<(ProjectId, String, Tracker)> = shared
         .state
@@ -271,10 +289,12 @@ fn started(shared: &Shared) -> HashSet<TrackerKey> {
                 issue: issue.issue,
             }),
             Tracker::Gitlab { iid } => {
-                let url = url::Url::parse(&url).ok()?;
-                let path = url.path().split("/-/issues/").next()?;
+                let page = ensemblr_core::forge::parse_issue_url(&url)?;
+                let host = known_repo(shared, project)
+                    .and_then(|repo| Some(repo.split_once('/')?.0.to_owned()))
+                    .unwrap_or(page.host);
                 Some(TrackerKey::Gitlab {
-                    repo: format!("{}/{}", url.host_str()?, path.trim_start_matches('/')),
+                    repo: format!("{host}/{}", page.path),
                     iid,
                 })
             }
@@ -389,27 +409,24 @@ pub(crate) fn say_ambiguous(shared: &Shared) {
     }
 }
 
-/// Returns the repository Projects in `shared` explicitly claiming `issue`'s Kaneo project.
-fn kaneo_takers(shared: &Shared, issue: &TrackerIssue) -> Vec<ProjectId> {
+/// Returns the `projects` explicitly claiming `issue`'s Kaneo project, as
+/// the accounts in `shared` name it.
+fn kaneo_takers(shared: &Shared, projects: &[Taker], issue: &TrackerIssue) -> Vec<ProjectId> {
     let Some(container) = &issue.container else {
         return Vec::new();
     };
-    shared
-        .state
-        .records()
-        .projects
-        .values()
-        .filter_map(|entry| {
-            let claims = settings::read(&entry.place.path).settings.kaneo_projects;
+    projects
+        .iter()
+        .filter(|taker| {
             crate::integrations::kaneo::claimed(
                 shared,
-                entry.project.id,
-                &claims,
+                taker.project,
+                &taker.kaneo,
                 &container.id,
                 &container.key,
             )
-            .then_some(entry.project.id)
         })
+        .map(|taker| taker.project)
         .collect()
 }
 
@@ -523,10 +540,12 @@ mod tests {
             Taker {
                 project: project(1),
                 teams: Some(vec!["eng".to_owned()]),
+                kaneo: Vec::new(),
             },
             Taker {
                 project: project(2),
                 teams: None,
+                kaneo: Vec::new(),
             },
         ];
         assert_eq!(taken_by(&both, &team), [project(1), project(2)]);
@@ -535,6 +554,7 @@ mod tests {
             Taker {
                 project: project(2),
                 teams: Some(vec!["OPS".to_owned()]),
+                kaneo: Vec::new(),
             },
         ];
         assert_eq!(taken_by(&scoped, &team), [project(1)]);
@@ -565,6 +585,7 @@ mod tests {
         let by_key = [Taker {
             project: project(1),
             teams: Some(vec!["ENG".to_owned()]),
+            kaneo: Vec::new(),
         }];
         assert_eq!(
             ambiguous(&by_key, &issues),
@@ -577,6 +598,7 @@ mod tests {
         let by_id = [Taker {
             project: project(1),
             teams: Some(vec!["t-a".to_owned()]),
+            kaneo: Vec::new(),
         }];
         assert_eq!(ambiguous(&by_id, &issues), Vec::new());
     }

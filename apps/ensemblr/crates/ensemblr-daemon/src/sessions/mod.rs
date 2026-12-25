@@ -86,7 +86,7 @@ pub(crate) use self::actor::{
 use self::harnesses::Harnesses;
 use self::writer::EntryWriter;
 use crate::config::Config;
-use crate::hub::sessions::{SessionFeed, deliver};
+use crate::hub::sessions::{SessionFeed, deliver, take_record};
 use crate::metrics::add;
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::shared::Shared;
@@ -611,7 +611,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
 
 /// Takes in the Sessions of `workspace` as the cutover or a move brought
 /// them in (phase 17): a feed for each one the hub doesn't know yet, a
-/// known one's modes, plan, state and close time refreshed, as a new
+/// known one's summary, unread, plan and state refreshed, as a new
 /// feed would read them (a Workspace that moves
 /// away and back keeps its old feeds here), and for every one with no
 /// Harness running here, its timeline's end
@@ -619,6 +619,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
 /// continues after them rather than writing over them from the start. It
 /// forgets whether such a Session said its Connectors are down: the
 /// imported rows may say so, and its next run reads the store again.
+/// Takes `shared` and the `workspace` that arrived.
 pub(crate) fn imported(shared: &Shared, workspace: WorkspaceId) {
     let recorded: Vec<(SessionId, SessionRecord)> = shared
         .state
@@ -640,13 +641,18 @@ pub(crate) fn imported(shared: &Shared, workspace: WorkspaceId) {
         lock(&shared.sessions.connectors_said).remove(&id);
         if let Some(feed) = shared.live.hub.session(id) {
             let hub = &shared.live.hub;
+            let position = timeline_end(shared, id);
+            let unread = unread_at(shared, id, &position, record.read_through.0);
             feed.update_summary(hub, |summary| {
-                summary.modes = record.modes;
-                summary.closed_at = record.closed_at.filter(|_| record.closed);
+                take_record(summary, &record);
+                summary.unread = unread;
             });
-            feed.update_detail(|detail| detail.plan.clone_from(&record.plan));
+            feed.update_detail(|detail| {
+                detail.branch_of.clone_from(&record.branch_of);
+                detail.plan.clone_from(&record.plan);
+            });
             feed.set_state(hub, resting(&record));
-            lock(&shared.sessions.positions).insert(id, timeline_end(shared, id));
+            lock(&shared.sessions.positions).insert(id, position);
         } else {
             register(shared, id, workspace, record);
         }
@@ -688,11 +694,7 @@ fn resting(record: &SessionRecord) -> SessionState {
 /// keeps where its timeline ends for its next turn.
 fn register(shared: &Shared, id: SessionId, workspace: WorkspaceId, record: SessionRecord) {
     let position = timeline_end(shared, id);
-    let unread = if position.seq > record.read_through.0 {
-        unread(shared, id, record.read_through.0)
-    } else {
-        0
-    };
+    let unread = unread_at(shared, id, &position, record.read_through.0);
     let state = resting(&record);
     let feed = Arc::new(SessionFeed::new(id, workspace, record, state, true));
     let hub = &shared.live.hub;
@@ -703,6 +705,16 @@ fn register(shared: &Shared, id: SessionId, workspace: WorkspaceId, record: Sess
     }
     followup::publish(shared, &feed);
     lock(&shared.sessions.positions).insert(id, position);
+}
+
+/// What `session`, whose timeline ends at `position`, has unread after
+/// `through`: the store is read only when something came after it.
+fn unread_at(shared: &Shared, session: SessionId, position: &Position, through: u64) -> u32 {
+    if position.seq > through {
+        unread(shared, session, through)
+    } else {
+        0
+    }
 }
 
 /// What `session` has unread after `through` as the daemon starts: 1 when
