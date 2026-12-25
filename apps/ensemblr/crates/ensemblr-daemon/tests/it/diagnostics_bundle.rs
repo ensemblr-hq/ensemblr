@@ -131,7 +131,7 @@ async fn bundle_omits_raw_failed_forge_sign_in_output() {
         .unwrap();
     let mut subscription = client.subscribe_setup().await.unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        let mut report = subscription.current().clone();
+        let mut report = subscription.start().clone();
         loop {
             if report.checks.iter().any(|check| {
                 check.id == CheckId::GhSignedIn && matches!(check.state, CheckState::Failed(_))

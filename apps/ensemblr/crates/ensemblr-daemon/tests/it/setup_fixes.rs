@@ -161,7 +161,7 @@ async fn until(
     subscription: &mut SetupSubscription,
     done: impl Fn(&SetupReport) -> bool,
 ) -> SetupReport {
-    let mut report = subscription.current().clone();
+    let mut report = subscription.start().clone();
     tokio::time::timeout(PATIENCE, async {
         while !done(&report) {
             match subscription.next().await.unwrap() {
@@ -428,7 +428,7 @@ async fn stop_kills_the_sign_in_and_a_second_start_is_refused_meanwhile() {
     })
     .await
     .expect("the stopped gh is still running");
-    assert!(!passes(subscription.current(), CheckId::GhSignedIn));
+    assert!(!passes(subscription.start(), CheckId::GhSignedIn));
     world.no_sudo();
 }
 
@@ -534,7 +534,7 @@ async fn claude_and_codex_sign_in_by_the_fixes_alone_and_the_bundle_keeps_the_em
         settled(report, claude_id) && settled(report, codex_id)
     })
     .await;
-    assert!(!passes(subscription.current(), claude_id));
+    assert!(!passes(subscription.start(), claude_id));
 
     client
         .start_fix(
@@ -714,7 +714,7 @@ mod installs {
             .await;
         let (client, mut subscription) = follow(&daemon).await;
         until(&mut subscription, |report| settled(report, claude_id)).await;
-        assert!(!passes(subscription.current(), claude_id));
+        assert!(!passes(subscription.start(), claude_id));
 
         client
             .start_fix(
@@ -954,8 +954,8 @@ mod installs {
             settled(report, CheckId::Git) && settled(report, CheckId::GhInstalled)
         })
         .await;
-        assert!(!passes(subscription.current(), CheckId::Git));
-        assert!(!passes(subscription.current(), CheckId::GhInstalled));
+        assert!(!passes(subscription.start(), CheckId::Git));
+        assert!(!passes(subscription.start(), CheckId::GhInstalled));
 
         client
             .start_fix(Program::Git, FixKind::Install, Way::Vendor)

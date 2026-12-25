@@ -48,7 +48,7 @@ impl CopyPlan {
 /// When `from` can't be reached or refuses.
 pub(crate) async fn plan(from: &Client) -> Result<CopyPlan, ClientError> {
     let followed = from.subscribe_config().await?;
-    Ok(CopyPlan::of(&followed.current().values))
+    Ok(CopyPlan::of(&followed.start().values))
 }
 
 /// A sign-in that can be copied.

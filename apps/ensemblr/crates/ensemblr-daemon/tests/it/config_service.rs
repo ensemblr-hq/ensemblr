@@ -115,7 +115,7 @@ async fn a_bad_field_falls_back_alone() {
     .await;
 
     let subscription = client.subscribe_config().await.unwrap();
-    let snapshot = subscription.current();
+    let snapshot = subscription.start();
 
     assert_eq!(snapshot.file, FileState::Parsed);
     assert_eq!(
@@ -150,7 +150,7 @@ async fn schema_version_2_falls_back_whole_file() {
     .await;
 
     let subscription = client.subscribe_config().await.unwrap();
-    let snapshot = subscription.current();
+    let snapshot = subscription.start();
 
     assert_eq!(
         value(snapshot, SettingId::Theme),
@@ -178,7 +178,7 @@ async fn managed_lock_wins_and_refuses_a_patch() {
         .unwrap_err();
 
     assert_eq!(
-        value(subscription.current(), SettingId::Language),
+        value(subscription.start(), SettingId::Language),
         (json!("en"), Source::Managed, true)
     );
     assert_eq!(
@@ -199,7 +199,7 @@ async fn managed_lock_without_value_uses_app_value() {
     .await;
 
     let subscription = client.subscribe_config().await.unwrap();
-    let snapshot = subscription.current();
+    let snapshot = subscription.start();
 
     assert_eq!(
         value(snapshot, SettingId::Language),
@@ -222,7 +222,7 @@ async fn managed_lock_without_value_uses_app_value() {
 async fn an_external_edit_reaches_subscribers_after_debounce() {
     let (_directory, daemon, client, file) = daemon(None).await;
     let mut subscription = client.subscribe_config().await.unwrap();
-    assert_eq!(subscription.current().file, FileState::Missing);
+    assert_eq!(subscription.start().file, FileState::Missing);
 
     // An editor's save: a temporary file renamed over the real one.
     let staged = file.with_extension("json.tmp");
@@ -386,7 +386,7 @@ async fn a_listed_config_recheck_reloads_a_changed_symlink_target() {
         .unwrap();
     let mut subscription = client.subscribe_config().await.unwrap();
     assert_eq!(
-        value(subscription.current(), SettingId::Theme).0,
+        value(subscription.start(), SettingId::Theme).0,
         json!("dark")
     );
     assert!(nothing_more(&mut subscription).await);
@@ -396,10 +396,7 @@ async fn a_listed_config_recheck_reloads_a_changed_symlink_target() {
         .await
         .unwrap();
     let unchanged = client.subscribe_config().await.unwrap();
-    assert_eq!(
-        value(unchanged.current(), SettingId::Theme).0,
-        json!("dark")
-    );
+    assert_eq!(value(unchanged.start(), SettingId::Theme).0, json!("dark"));
     client
         .recheck_setup(Some(vec![CheckId::Config]))
         .await

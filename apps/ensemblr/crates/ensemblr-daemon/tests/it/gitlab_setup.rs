@@ -97,7 +97,7 @@ async fn glab_signed_in_report(
     let client = Client::connect(daemon.socket(), "gitlab setup test").await?;
     let mut subscription = client.subscribe_setup().await?;
     tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        let mut report = subscription.current().clone();
+        let mut report = subscription.start().clone();
         loop {
             if report.checks.iter().any(|check| {
                 check.id == CheckId::GlabSignedIn
@@ -236,7 +236,7 @@ esac
         .await
         .unwrap();
     let mut subscription = client.subscribe_setup().await.unwrap();
-    let mut report = subscription.current().clone();
+    let mut report = subscription.start().clone();
     tokio::time::timeout(std::time::Duration::from_secs(30), async {
         loop {
             if report
