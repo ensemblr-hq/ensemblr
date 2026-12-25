@@ -225,7 +225,7 @@ async fn a_repository_is_read_once_for_each_one_the_remote_names() {
             store::repo(&world.shared, facts.project),
             Some(repo.clone())
         );
-        Ok::<_, Failure>((repo.slug(), world.log()))
+        Ok::<_, Failure>((repo.forge.path, world.log()))
     };
     std::fs::remove_file(world.gh.join("repo.json")).unwrap();
     let missing = read("https://github.com/octocat/demo.git").await;
