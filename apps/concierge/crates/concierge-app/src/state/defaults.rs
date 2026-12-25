@@ -1,136 +1,55 @@
 //! [`DefaultsModel`]: the defaults new Tasks start with, as the daemon
 //! stores them, for Settings' "Defaults for new Tasks" (ADR 0040). Each
 //! change is saved at once; until the daemon answers, the pane shows what
-//! the user asked for. The daemon answers requests concurrently, so at most
-//! one save is on its way: changes made meanwhile collapse into one that is
-//! sent when it answers, and the saves can't land in the wrong order.
+//! the user asked for (see [`crate::state::value`]).
+
+use std::future::Future;
 
 use concierge_client::{
-    ClientError, DefaultsWithModels, FailureKind, ModelOption, NewTaskDefaults,
+    Client, ClientError, DefaultsWithModels, FailureKind, ModelOption, NewTaskDefaults,
 };
 use concierge_core::Harness;
-use gpui::{Context, Entity, Subscription, Task};
+use gpui::{Context, Entity};
 
 use crate::model::defaults::{
     Confirmation, DefaultsChange, apply, confirmation, switched_off, switched_off_note,
 };
-use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::state::app::AppState;
+use crate::state::value::{Setting, Value};
 use crate::words::tr_with;
 
 /// The defaults and what became of the last change.
 pub(crate) struct DefaultsModel {
-    app: Entity<AppState>,
-    /// What the daemon stores, once it said.
-    stored: Option<NewTaskDefaults>,
+    value: Value<NewTaskDefaults>,
     /// The models the latest `claude` offered, as the daemon last said.
     models: Vec<ModelOption>,
     /// The Harnesses installed on this Machine, as the daemon last said.
     installed_harnesses: Vec<Harness>,
-    /// What the user asked for, until the daemon answers.
-    asked: Option<NewTaskDefaults>,
-    /// Why the defaults couldn't be read.
-    load_failed: Option<String>,
-    /// Why the daemon refused the last change.
-    refusal: Option<String>,
     /// What the last change did besides what was clicked, such as
     /// switching a Grant off.
     note: Option<String>,
     /// Why this machine can't sandbox a Task, once the daemon said.
     no_sandbox: Option<String>,
-    /// The connection the defaults were read on.
-    generation: u64,
-    /// Successful saves, used to reject reads they overtook.
-    saved_revision: u64,
-    /// Whether a save is on its way to the daemon.
-    in_flight: bool,
-    /// The save for the changes made while one was on its way, built from
-    /// the latest of them.
-    next: Option<NewTaskDefaults>,
-    loading: Option<Task<()>>,
-    /// The tasks of the saves, until they are done.
-    saving: Vec<Task<()>>,
-    _subscriptions: Vec<Subscription>,
 }
 
 impl DefaultsModel {
     /// Reads the defaults now, and again whenever the daemon comes back.
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
-        let subscriptions = vec![cx.observe(&app, |this, app, cx| {
-            if app.read(cx).generation() != this.generation {
-                this.load(cx);
-            }
-            cx.notify();
-        })];
         let mut this = Self {
-            app,
-            stored: None,
+            value: Value::new(app),
             models: Vec::new(),
             installed_harnesses: Vec::new(),
-            asked: None,
-            load_failed: None,
-            refusal: None,
             note: None,
             no_sandbox: None,
-            generation: 0,
-            saved_revision: 0,
-            in_flight: false,
-            next: None,
-            loading: None,
-            saving: Vec::new(),
-            _subscriptions: subscriptions,
         };
-        this.load(cx);
+        this.follow(cx);
         this
-    }
-
-    /// Reads the defaults from the daemon.
-    pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
-        let app = self.app.read(cx);
-        self.generation = app.generation();
-        let Some(client) = app.client().cloned() else {
-            return;
-        };
-        let read = app
-            .io()
-            .run(async move { client.new_task_defaults().await });
-        let asked_at = self.saved_revision;
-        self.loading = Some(cx.spawn(async move |this, cx| {
-            let Some(read) = read.await else {
-                return;
-            };
-            let _gone = this.update(cx, |this, cx| {
-                this.loading = None;
-                if this.saved_revision != asked_at {
-                    cx.notify();
-                    return;
-                }
-                match read {
-                    Ok(DefaultsWithModels {
-                        defaults,
-                        models,
-                        installed_harnesses,
-                        ..
-                    }) => {
-                        this.stored = Some(defaults);
-                        this.models = models;
-                        this.installed_harnesses = installed_harnesses;
-                        this.load_failed = None;
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, "couldn't read the defaults for new Tasks");
-                        this.load_failed = Some(error.to_string());
-                    }
-                }
-                cx.notify();
-            });
-        }));
-        cx.notify();
     }
 
     /// The defaults the pane shows: what the user asked for while it is
     /// being saved, else what the daemon stores.
     pub(crate) fn shown(&self) -> Option<&NewTaskDefaults> {
-        self.asked.as_ref().or(self.stored.as_ref())
+        self.value.shown()
     }
 
     /// The models the latest `claude` offered: empty until one started.
@@ -167,103 +86,7 @@ impl DefaultsModel {
             return;
         }
         self.note = switched_off_note(&switched_off(&from, &to), to.access);
-        if self.in_flight {
-            self.asked = Some(to.clone());
-            self.next = Some(to);
-            cx.notify();
-        } else {
-            self.send(to, cx);
-        }
-    }
-
-    /// Sends `defaults` to the daemon. Only called with no save on its way.
-    fn send(&mut self, defaults: NewTaskDefaults, cx: &mut Context<'_, Self>) {
-        let app = self.app.read(cx);
-        let Some(client) = app.client().cloned() else {
-            self.asked = None;
-            self.refusal = Some(NOT_CONNECTED.to_string());
-            cx.notify();
-            return;
-        };
-        self.in_flight = true;
-        self.refusal = None;
-        self.asked = Some(defaults.clone());
-        // The Account section sets the Default Account: this pane's copy may
-        // be stale, and `None` keeps the daemon's (ADR 0099).
-        let request = NewTaskDefaults {
-            account: None,
-            ..defaults
-        };
-        let saved = app
-            .io()
-            .run(async move { client.set_new_task_defaults(request).await });
-        self.saving.retain(|task| !task.is_ready());
-        self.saving.push(cx.spawn(async move |this, cx| {
-            let Some(saved) = saved.await else {
-                // The runtime stopped, as it does when the app quits: no
-                // answer is coming, and nothing more can be sent.
-                let _gone = this.update(cx, |this, cx| {
-                    this.in_flight = false;
-                    this.next = None;
-                    this.asked = None;
-                    cx.notify();
-                });
-                return;
-            };
-            let _gone = this.update(cx, |this, cx| this.saved(saved, cx));
-        }));
-        cx.notify();
-    }
-
-    /// Takes in the daemon's answer to the save on its way. What it stored
-    /// is taken in. If the user changed the defaults meanwhile, those go
-    /// next, and a refusal of this one is dropped, being about defaults the
-    /// user has since changed; otherwise the wait ends and a refusal shows.
-    fn saved(
-        &mut self,
-        saved: Result<DefaultsWithModels, ClientError>,
-        cx: &mut Context<'_, Self>,
-    ) {
-        self.in_flight = false;
-        if let Ok(DefaultsWithModels {
-            defaults,
-            models,
-            installed_harnesses,
-            ..
-        }) = &saved
-        {
-            self.saved_revision += 1;
-            self.stored = Some(defaults.clone());
-            self.models.clone_from(models);
-            self.installed_harnesses.clone_from(installed_harnesses);
-            let (installed, default) = (installed_harnesses.clone(), defaults.harness);
-            let account = defaults.account;
-            self.app.update(cx, |app, cx| {
-                app.take_in_default_account(account, cx);
-                app.take_in_harnesses(installed, default, cx);
-            });
-        }
-        if let Err(error) = &saved {
-            if let ClientError::Daemon(failure) = error
-                && failure.kind == FailureKind::SandboxUnavailable
-            {
-                self.no_sandbox = Some(failure.message.clone());
-            }
-            tracing::warn!(%error, "couldn't save the defaults for new Tasks");
-        }
-        if let Some(next) = self.next.take() {
-            self.send(next, cx);
-            return;
-        }
-        self.asked = None;
-        if let Err(error) = saved {
-            self.note = None;
-            self.refusal = Some(tr_with(
-                "settings-m-defaults-change-failed",
-                &[("error", error.to_string().into())],
-            ));
-        }
-        cx.notify();
+        self.change_to(to, cx);
     }
 
     /// Takes in defaults and offered models read elsewhere, as the
@@ -275,7 +98,7 @@ impl DefaultsModel {
         models: Vec<ModelOption>,
         cx: &mut Context<'_, Self>,
     ) {
-        self.stored = Some(defaults);
+        self.value.seed(defaults);
         self.models = models;
         cx.notify();
     }
@@ -300,25 +123,92 @@ impl DefaultsModel {
     }
 
     pub(crate) fn refusal(&self) -> Option<&str> {
-        self.refusal.as_deref()
+        self.value.refusal()
     }
 
+    /// What the last change did besides what was clicked, unless it was
+    /// refused.
     pub(crate) fn note(&self) -> Option<&str> {
-        self.note.as_deref()
+        self.note
+            .as_deref()
+            .filter(|_| self.value.refusal().is_none())
     }
 
     pub(crate) fn load_failed(&self) -> Option<&str> {
-        self.load_failed.as_deref()
-    }
-
-    /// Whether the latest change is on its way to the daemon.
-    #[cfg(test)]
-    pub(crate) const fn is_saving(&self) -> bool {
-        self.asked.is_some()
+        self.value.load_failed()
     }
 
     pub(crate) const fn app(&self) -> &Entity<AppState> {
-        &self.app
+        self.value.app()
+    }
+}
+
+impl Setting for DefaultsModel {
+    type Data = NewTaskDefaults;
+    type Reply = DefaultsWithModels;
+
+    fn value(&mut self) -> &mut Value<NewTaskDefaults> {
+        &mut self.value
+    }
+
+    async fn read(client: Client) -> Result<DefaultsWithModels, ClientError> {
+        client.new_task_defaults().await
+    }
+
+    /// Sends the wanted defaults whole.
+    ///
+    /// The Account section sets the Default Account: this pane's copy may be
+    /// stale, and `None` keeps the daemon's (ADR 0099).
+    fn write(
+        client: Client,
+        _stored: &NewTaskDefaults,
+        wanted: &NewTaskDefaults,
+    ) -> impl Future<Output = Result<DefaultsWithModels, ClientError>> + Send + 'static + use<>
+    {
+        let request = NewTaskDefaults {
+            account: None,
+            ..wanted.clone()
+        };
+        async move { client.set_new_task_defaults(request).await }
+    }
+
+    /// Takes in the models and Harnesses, and after a save tells the app the
+    /// Default Account and Harness.
+    fn accept(
+        &mut self,
+        reply: DefaultsWithModels,
+        saved: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> NewTaskDefaults {
+        let DefaultsWithModels {
+            defaults,
+            models,
+            installed_harnesses,
+            ..
+        } = reply;
+        self.models = models;
+        self.installed_harnesses = installed_harnesses;
+        if saved {
+            let (installed, default) = (self.installed_harnesses.clone(), defaults.harness);
+            let account = defaults.account;
+            self.value.app().update(cx, |app, cx| {
+                app.take_in_default_account(account, cx);
+                app.take_in_harnesses(installed, default, cx);
+            });
+        }
+        defaults
+    }
+
+    fn refused(&mut self, error: &ClientError) -> String {
+        if let ClientError::Daemon(failure) = error
+            && failure.kind == FailureKind::SandboxUnavailable
+        {
+            self.no_sandbox = Some(failure.message.clone());
+        }
+        tr_with(
+            "settings-m-defaults-change-failed",
+            &[("error", error.to_string().into())],
+        )
     }
 }
 
@@ -332,7 +222,7 @@ impl crate::state::loading::Loading for DefaultsModel {
     }
 
     fn load(&mut self, cx: &mut Context<'_, Self>) {
-        DefaultsModel::load(self, cx);
+        self.reload(cx);
     }
 }
 

@@ -1,134 +1,159 @@
 //! [`MediaSettingsModel`]: *Load images from the web*, as the daemon keeps
 //! it, for Settings' Network section (ADR 0132). A change saves at once;
-//! until the daemon answers, the switch shows what the user asked for.
+//! until the daemon answers, the switch shows what the user asked for (see
+//! [`crate::state::value`]).
 
-use concierge_client::MediaSettings;
-use gpui::{Context, Entity, Subscription, Task};
+use std::future::Future;
+
+use concierge_client::{Client, ClientError, MediaSettings};
+use gpui::{Context, Entity};
 
 use crate::state::app::AppState;
+use crate::state::value::{Setting, Value};
 
 /// The setting and what became of the last change.
 pub(crate) struct MediaSettingsModel {
-    app: Entity<AppState>,
-    /// What the daemon said, once it did.
-    stored: Option<MediaSettings>,
-    /// What the user asked for, until the daemon answers.
-    asked: Option<MediaSettings>,
-    /// Why the daemon refused the last change, or couldn't be read.
-    problem: Option<String>,
-    /// The connection the setting was read on.
-    generation: u64,
-    task: Option<Task<()>>,
-    _subscriptions: Vec<Subscription>,
+    value: Value<MediaSettings>,
 }
 
 impl MediaSettingsModel {
     /// Reads the setting now, and again whenever the daemon comes back.
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
-        let observed = cx.observe(&app, |this, app, cx| this.app_changed(&app, cx));
         let mut this = Self {
-            app,
-            stored: None,
-            asked: None,
-            problem: None,
-            generation: 0,
-            task: None,
-            _subscriptions: vec![observed],
+            value: Value::new(app),
         };
-        this.load(cx);
+        this.follow(cx);
         this
     }
 
-    /// Reads the setting again on a new connection to the daemon.
-    fn app_changed(&mut self, app: &Entity<AppState>, cx: &mut Context<'_, Self>) {
-        if app.read(cx).generation() != self.generation {
-            self.load(cx);
-        }
-        cx.notify();
-    }
-
     /// The app the setting belongs to.
-    pub(crate) fn app(&self) -> &Entity<AppState> {
-        &self.app
+    pub(crate) const fn app(&self) -> &Entity<AppState> {
+        self.value.app()
     }
 
     /// The setting the switch shows.
     pub(crate) fn shown(&self) -> Option<MediaSettings> {
-        self.asked.or(self.stored)
+        self.value.shown().copied()
     }
 
-    /// Why the last read or change didn't work.
+    /// Why the last change or read didn't work.
     pub(crate) fn problem(&self) -> Option<&str> {
-        self.problem.as_deref()
+        self.value.refusal().or_else(|| self.value.load_failed())
     }
 
     /// Whether a change is on its way.
-    pub(crate) fn saving(&self) -> bool {
-        self.asked.is_some()
-    }
-
-    fn load(&mut self, cx: &mut Context<'_, Self>) {
-        let app = self.app.read(cx);
-        self.generation = app.generation();
-        let Some(client) = app.client().cloned() else {
-            return;
-        };
-        let read = app.io().run(async move { client.media_settings().await });
-        self.task = Some(cx.spawn(async move |this, cx| {
-            let Some(read) = read.await else {
-                return;
-            };
-            let _gone = this.update(cx, |this, cx| {
-                this.answered(read, "couldn't read whether pictures load from the web");
-                cx.notify();
-            });
-        }));
+    pub(crate) const fn saving(&self) -> bool {
+        self.value.is_saving()
     }
 
     /// Turns *Load images from the web* on or off.
     pub(crate) fn set(&mut self, load_from_web: bool, cx: &mut Context<'_, Self>) {
-        let app = self.app.read(cx);
-        let Some(client) = app.client().cloned() else {
-            return;
-        };
-        let settings = MediaSettings { load_from_web };
-        self.asked = Some(settings);
-        self.problem = None;
-        let saved = app
-            .io()
-            .run(async move { client.set_media_settings(settings).await });
-        self.task = Some(cx.spawn(async move |this, cx| {
-            let Some(saved) = saved.await else {
-                return;
-            };
-            let _gone = this.update(cx, |this, cx| {
-                this.asked = None;
-                let changed = saved.is_ok();
-                this.answered(saved, "couldn't change whether pictures load from the web");
-                // Pictures answered under the old setting are asked again.
-                if changed {
-                    ensemblr_ui::markdown::forget_answers(cx);
-                }
-                cx.notify();
-            });
-        }));
-        cx.notify();
+        self.change_to(MediaSettings { load_from_web }, cx);
+    }
+}
+
+impl Setting for MediaSettingsModel {
+    type Data = MediaSettings;
+    type Reply = MediaSettings;
+
+    fn value(&mut self) -> &mut Value<MediaSettings> {
+        &mut self.value
     }
 
-    fn answered(
+    async fn read(client: Client) -> Result<MediaSettings, ClientError> {
+        client.media_settings().await
+    }
+
+    fn write(
+        client: Client,
+        _stored: &MediaSettings,
+        wanted: &MediaSettings,
+    ) -> impl Future<Output = Result<MediaSettings, ClientError>> + Send + 'static + use<> {
+        let wanted = *wanted;
+        async move { client.set_media_settings(wanted).await }
+    }
+
+    /// Asks pictures answered under the old setting again after a save.
+    fn accept(
         &mut self,
-        answer: Result<MediaSettings, concierge_client::ClientError>,
-        context: &str,
-    ) {
-        match answer {
-            Ok(settings) => {
-                self.stored = Some(settings);
-                self.problem = None;
-            }
-            Err(error) => {
-                tracing::warn!(%error, "{context}");
-                self.problem = Some(error.to_string());
-            }
+        reply: MediaSettings,
+        saved: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> MediaSettings {
+        if saved {
+            ensemblr_ui::markdown::forget_answers(cx);
         }
+        reply
+    }
+
+    fn refused(&mut self, error: &ClientError) -> String {
+        error.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_client::TaskListEvent;
+    use gpui::{AppContext as _, TestAppContext};
+    use serde_json::json;
+
+    use super::MediaSettingsModel;
+    use crate::runtime::{self, Io};
+    use crate::state::app::{AppState, ListFeed};
+    use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
+
+    #[gpui::test]
+    fn a_reconnect_during_a_save_leaves_the_switch_usable(cx: &mut TestAppContext) {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = std::sync::Mutex::new(held);
+        let fake = FakeDaemon::start_concurrent(move |request| {
+            let load_from_web = match request["action"].as_str() {
+                Some("settings") => false,
+                Some("set_settings") => {
+                    let _released = held
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .recv_timeout(std::time::Duration::from_secs(10));
+                    true
+                }
+                _ => return refused("unsupported", "not in this test"),
+            };
+            json!({"ok": {"type": "media_settings", "settings": {"load_from_web": load_from_web}}})
+        });
+        let runtime = runtime::start().unwrap();
+        let client = fake.client(&runtime, cx);
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        app.update(cx, |app, cx| {
+            app.receive(
+                ListFeed::Connected {
+                    client,
+                    tasks: Vec::new(),
+                },
+                cx,
+            );
+        });
+        let model = cx.new(|cx| MediaSettingsModel::new(app.clone(), cx));
+        wait_until(cx, |cx| {
+            model.read_with(cx, |model, _| model.shown().is_some())
+        });
+
+        model.update(cx, |model, cx| model.set(true, cx));
+        app.update(cx, |app, cx| {
+            app.receive(ListFeed::Event(TaskListEvent::Resubscribed(Vec::new())), cx);
+        });
+        wait_until(cx, |_| {
+            let asked = fake.requests("media");
+            asked
+                .iter()
+                .filter(|request| request["action"] == "settings")
+                .count()
+                == 2
+        });
+        release.send(()).unwrap();
+
+        wait_until(cx, |cx| model.read_with(cx, |model, _| !model.saving()));
+        model.read_with(cx, |model, _| {
+            assert!(model.shown().is_some_and(|shown| shown.load_from_web));
+        });
     }
 }
