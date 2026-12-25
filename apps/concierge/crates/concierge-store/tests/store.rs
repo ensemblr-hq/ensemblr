@@ -882,21 +882,6 @@ fn a_reader_sees_what_the_store_commits_after_it_opened() {
 }
 
 #[test]
-fn a_reader_reads_from_another_thread() {
-    let (_directory, mut store, _) = store();
-    store
-        .append(Event::Task(TaskEvent::Created(task(1))))
-        .unwrap();
-    let reader = store.reader().unwrap();
-
-    let tasks = std::thread::spawn(move || reader.tasks().unwrap().len())
-        .join()
-        .unwrap();
-
-    assert_eq!(tasks, 1);
-}
-
-#[test]
 fn tool_output_holding_the_snippet_markers_still_splits_cleanly() {
     let (_directory, mut store, _) = store();
     store

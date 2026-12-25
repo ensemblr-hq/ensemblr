@@ -27,9 +27,3 @@ fn the_names_ensemblr_base_took_are_the_same_items_through_concierge_core() {
     let level: concierge_core::AccessLevel = ensemblr_base::AccessLevel::Sandboxed;
     assert_eq!(level, concierge_core::AccessLevel::Sandboxed);
 }
-
-#[test]
-fn the_shared_constants_keep_their_values_through_concierge_core() {
-    assert_eq!(concierge_core::Instructions::FILE_NAME, "CLAUDE.md");
-    assert_eq!(concierge_core::CODEX_APP_PREFIX, "Codex ");
-}

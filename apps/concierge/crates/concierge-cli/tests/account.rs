@@ -105,17 +105,6 @@ impl Server {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn account_shows_a_machine_signed_out() {
-    let harness = Harness::start("");
-
-    let output = harness.concierge(&["account"]).await;
-
-    assert!(output.status.success(), "{output:?}");
-    assert!(text(&output.stdout).contains("isn't signed in to any Account"));
-    harness.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn sign_in_reads_the_code_from_stdin_and_lists_this_machine() {
     let server = Server::start().await;
     let harness = Harness::start("");

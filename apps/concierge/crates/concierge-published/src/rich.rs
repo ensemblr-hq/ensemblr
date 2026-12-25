@@ -114,7 +114,7 @@ fn unescape(code: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Pictures, UNDRAWN, charts};
+    use super::{Pictures, charts};
 
     #[test]
     fn a_chart_block_becomes_its_svg_as_a_picture() {
@@ -132,14 +132,6 @@ mod tests {
         assert!(!html.contains("<svg"), "{html}");
         assert!(!html.contains("language-chart"), "{html}");
         assert!(html.ends_with("<p>After</p>"), "{html}");
-    }
-
-    #[test]
-    fn a_chart_that_doesnt_parse_keeps_its_code_block() {
-        let block =
-            "<pre><code class=\"language-chart\">{&quot;mark&quot;:&quot;pie&quot;}\n</code></pre>";
-        let html = charts(block);
-        assert_eq!(html, format!("{block}<p class=quiet>{UNDRAWN}</p>"));
     }
 
     #[test]

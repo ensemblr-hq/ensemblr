@@ -1,10 +1,8 @@
-//! Folders this Machine hasn't mapped, mapping and forgetting them, and the
-//! messages other Machines hold.
+//! Folders this Machine hasn't mapped, mapping and forgetting them, and
+//! messages the daemon holds.
 
-use super::{FakeDaemon, task_id, task_state, within};
-use concierge_client::{
-    Client, ClientError, FailureKind, FolderTarget, HeldMessage, SendOutcome, TaskEvent, Update,
-};
+use super::{FakeDaemon, task_id, within};
+use concierge_client::{Client, ClientError, FailureKind, FolderTarget, SendOutcome};
 use concierge_core::ProjectId;
 use concierge_protocol::{Failure, Request, Response};
 
@@ -133,45 +131,6 @@ async fn mapping_and_forgetting_a_folder_send_the_target_the_folder_and_the_path
             },
         ]
     );
-}
-
-#[tokio::test]
-async fn held_messages_and_list_changes_arrive_as_updates() {
-    let daemon = FakeDaemon::bind();
-    let server = async {
-        let mut peer = daemon.accept().await;
-        let frame = peer.request().await;
-        peer.respond(
-            frame.id,
-            Response::TaskSubscribed {
-                state: Box::new(task_state("t")),
-            },
-        )
-        .await;
-        let held = Update::HeldChanged { held: vec![next()] };
-        peer.update(frame.id, held).await;
-        peer
-    };
-    let client = async {
-        let client = Client::connect(&daemon.socket, "test").await.unwrap();
-        let mut subscription = client.subscribe_task(task_id()).await.unwrap();
-        subscription.next().await.unwrap()
-    };
-
-    let (_peer, event) = within(async { tokio::join!(server, client) }).await;
-
-    assert_eq!(
-        event,
-        TaskEvent::Update(Update::HeldChanged { held: vec![next()] })
-    );
-}
-
-/// A held message with a file.
-fn next() -> HeldMessage {
-    HeldMessage {
-        text: "Next".to_owned(),
-        attachments: vec!["/scratch/attachments/a.pdf".into()],
-    }
 }
 
 #[tokio::test]

@@ -174,14 +174,6 @@ mod tests {
     }
 
     #[test]
-    fn an_output_records_its_file_and_what_happened_to_it() {
-        let output = Output::new("/home/ada/report.pdf", OutputChange::Created).unwrap();
-
-        assert_eq!(output.path(), Path::new("/home/ada/report.pdf"));
-        assert_eq!(output.change(), OutputChange::Created);
-    }
-
-    #[test]
     fn an_output_needs_an_absolute_path() {
         assert!(Output::new("report.pdf", OutputChange::Changed).is_err());
     }

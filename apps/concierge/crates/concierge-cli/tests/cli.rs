@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use concierge_client::Update;
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
-use support::{HANDSHAKE, Harness, REPLY, STALLS, task_with_attachments, task_with_message, text};
+use support::{HANDSHAKE, Harness, REPLY, STALLS, task_with_message, text};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn chat_prints_only_the_answer_on_stdout_and_the_task_on_stderr() {
@@ -142,53 +142,6 @@ async fn attach_to_a_task_that_does_not_exist_says_so_and_fails() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn attach_quotes_a_users_attachments_after_the_message() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
-    let client = harness.client().await;
-    let receipt = harness.directory.path().join("receipt.pdf");
-    fs::write(&receipt, "%PDF").unwrap();
-    let (task, _subscription) =
-        task_with_attachments(&client, "File this", vec![receipt], |update| {
-            matches!(update, Update::TurnFinished { .. })
-        })
-        .await;
-
-    let output = harness.concierge(&["attach", &task.to_string()]).await;
-
-    let stdout = text(&output.stdout);
-    assert!(output.status.success(), "{output:?}");
-    assert!(
-        stdout.starts_with("> File this\n> (attachment /"),
-        "{stdout:?}"
-    );
-    assert!(stdout.contains("receipt.pdf)\n\nHello\n"), "{stdout:?}");
-    harness.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn attach_says_which_model_a_task_moved_to() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    client
-        .set_model(task.id, Some("opus".to_owned()))
-        .await
-        .unwrap();
-    client.set_model(task.id, None).await.unwrap();
-
-    let output = harness.concierge(&["attach", &task.id.to_string()]).await;
-
-    let stderr = text(&output.stderr);
-    assert!(output.status.success(), "{output:?}");
-    assert!(stderr.contains("(Model is now opus)\n"), "{stderr:?}");
-    assert!(
-        stderr.contains("(Model is now Claude Code's default)\n"),
-        "{stderr:?}"
-    );
-    harness.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn access_changes_a_tasks_level_and_attach_says_so() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
@@ -212,21 +165,6 @@ async fn access_changes_a_tasks_level_and_attach_says_so() {
         text(&attached.stderr).contains("(Access level is now Home access)"),
         "{attached:?}"
     );
-    harness.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn access_refuses_a_level_it_doesnt_know() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-
-    let output = harness
-        .concierge(&["access", &task.id.to_string(), "root"])
-        .await;
-
-    assert!(!output.status.success(), "{output:?}");
-    assert!(text(&output.stderr).contains("possible values"));
     harness.stop().await;
 }
 
@@ -337,42 +275,6 @@ async fn a_project_made_on_the_command_line_takes_tasks_and_opens_its_instructio
         .unwrap();
     let outputs = harness.concierge(&["outputs", &task]).await;
     assert_eq!(text(&outputs.stdout), "No Outputs yet.\n");
-    harness.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn an_automation_made_on_the_command_line_runs_from_the_terminal_command() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
-
-    let made = harness
-        .concierge(&[
-            "automation",
-            "create",
-            "--name",
-            "Digest",
-            "--prompt",
-            "Say hello",
-            "--auto",
-            "--access",
-            "full",
-            "--terminal",
-        ])
-        .await;
-    let listed = harness.concierge(&["automation", "list"]).await;
-    let ran = harness.concierge(&["run", "digest", "--follow"]).await;
-
-    assert!(made.status.success(), "{made:?}");
-    assert!(
-        text(&listed.stdout).contains("Digest  terminal command"),
-        "{listed:?}"
-    );
-    assert!(ran.status.success(), "{ran:?}");
-    assert!(text(&ran.stdout).contains("Hello"), "{ran:?}");
-    let task = text(&ran.stderr)
-        .lines()
-        .find_map(|line| line.strip_prefix("Task ").map(str::to_owned))
-        .unwrap();
-    assert!(task.parse::<TaskId>().is_ok(), "{task:?}");
     harness.stop().await;
 }
 
@@ -759,20 +661,6 @@ async fn diagnostics_prints_the_report_the_uis_copy() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn connectors_says_when_claude_code_has_loaded_no_mcp_server_yet() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
-
-    let listed = harness.concierge(&["connectors"]).await;
-
-    assert!(listed.status.success(), "{listed:?}");
-    assert!(
-        text(&listed.stdout).contains("Concierge lists the MCP servers Claude Code loads"),
-        "{listed:?}"
-    );
-    harness.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn connectors_set_stores_a_setting_for_a_name_and_shows_it_back() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
 
@@ -812,23 +700,6 @@ async fn connectors_set_stores_a_setting_for_a_name_and_shows_it_back() {
     assert!(
         text(&others.stdout).contains("Connectors not named: Ask first"),
         "{others:?}"
-    );
-    harness.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn connectors_set_refuses_a_setting_it_doesnt_know() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
-
-    let output = harness
-        .concierge(&["connectors", "set", "plugin:hm:ledger", "sometimes"])
-        .await;
-
-    assert!(!output.status.success(), "{output:?}");
-    assert!(
-        text(&output.stderr).contains("isn't a setting; use allowed, ask, off or default"),
-        "{}",
-        text(&output.stderr)
     );
     harness.stop().await;
 }

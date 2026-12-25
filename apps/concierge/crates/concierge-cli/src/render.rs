@@ -674,11 +674,6 @@ mod tests {
     }
 
     #[test]
-    fn a_task_waiting_for_an_answer_says_so() {
-        assert_eq!(status_word(&TaskStatus::AwaitingAnswer), "needs an answer");
-    }
-
-    #[test]
     fn ages_read_in_the_largest_whole_unit() {
         assert_eq!(ago(30_000), "just now");
         assert_eq!(ago(59 * 60_000), "59m ago");

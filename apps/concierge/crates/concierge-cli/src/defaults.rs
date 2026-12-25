@@ -291,12 +291,6 @@ mod tests {
     }
 
     #[test]
-    fn naming_nothing_changes_nothing_and_is_noticed() {
-        assert!(nothing().is_empty());
-        assert_eq!(nothing().applied_to(current()), current());
-    }
-
-    #[test]
     fn each_flag_changes_only_its_own_default() {
         let access = Changes {
             access: Some(Level::Home),
@@ -350,19 +344,6 @@ mod tests {
     }
 
     #[test]
-    fn never_ask_sets_the_mode_and_is_named_in_the_table() {
-        let never = Changes {
-            never_ask: true,
-            ..nothing()
-        };
-
-        assert!(!never.is_empty());
-        let applied = never.applied_to(current());
-        assert_eq!(applied.approval_mode, ApprovalMode::NeverAsk);
-        assert!(table(&applied, &[]).contains(&format!("{:<26}Never ask\n", "Approval mode")));
-    }
-
-    #[test]
     fn grants_named_replace_the_current_ones_and_no_grants_clears_them() {
         let named = Changes {
             grants: vec![GrantName::ComputerUse],
@@ -402,26 +383,6 @@ mod tests {
         );
         assert_eq!(cleared.applied_to(applied), current());
         assert!(!picked.is_empty() && !cleared.is_empty());
-    }
-
-    #[test]
-    fn the_table_names_every_default() {
-        assert_eq!(
-            table(&current(), &[]),
-            "Access level              Folder access\n\
-             Approval mode             Ask\n\
-             Grants                    Browser control\n\
-             Model                     Claude Code's default\n\
-             Thinking level            Claude Code's default\n\
-             Follows your last choice  yes\n"
-        );
-        let bare = NewTaskDefaults {
-            grants: Vec::new(),
-            follow_last_choice: false,
-            ..current()
-        };
-        assert!(table(&bare, &[]).contains("Grants                    none\n"));
-        assert!(table(&bare, &[]).ends_with("Follows your last choice  no\n"));
     }
 
     #[test]

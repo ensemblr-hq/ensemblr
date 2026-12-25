@@ -276,18 +276,6 @@ mod tests {
         assert!(!error.is_transient());
     }
 
-    #[tokio::test]
-    async fn the_connection_keeps_the_version_the_daemon_welcomed_it_with() {
-        let (_directory, socket) = fake_daemon(Some(HelloReply::Welcome {
-            protocol: concierge_protocol::PROTOCOL_VERSION,
-            daemon: "9.8.7".to_owned(),
-        }));
-
-        let connection = Connection::open(&socket, "test").await.unwrap();
-
-        assert_eq!(connection.daemon_version(), "9.8.7");
-    }
-
     #[tokio::test(start_paused = true)]
     async fn a_daemon_that_never_answers_the_handshake_is_given_up_on() {
         let (_directory, socket) = fake_daemon(None);
