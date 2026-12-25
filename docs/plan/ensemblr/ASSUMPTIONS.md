@@ -1944,7 +1944,7 @@ Newest first.
 ### 2026-10-26 07:00 · Phase 15 (TSC-327)
 - **Decision:** `app.general.desktopNotifications` and `notificationSound` leave `INERT`.
 - **Why:** phase 8's notifier reads them now.
-- **How to undo:** put them back in `INERT` and in `inert_settings_are_listed`.
+- **How to undo:** put them back in `INERT`.
 - **ADR:** none.
 
 ### 2026-10-26 07:00 · Phase 15 (TSC-327)

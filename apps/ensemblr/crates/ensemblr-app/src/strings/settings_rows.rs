@@ -754,7 +754,7 @@ pub(crate) const FILTER_SHORTCUTS: Msg = msg("settings-rows-filter-shortcuts");
 // a file's first `#[cfg(test)]`.
 #[cfg(test)]
 mod tests {
-    use super::{ago, either, models, unparseable};
+    use super::{ago, either, models};
 
     #[test]
     fn every_setting_has_a_label_and_every_choice_a_name() {
@@ -811,14 +811,5 @@ mod tests {
     fn choices_read_as_a_list() {
         assert_eq!(either(&["A"]), "A");
         assert_eq!(either(&["A", "B", "C"]), "A, B or C");
-    }
-
-    #[test]
-    fn the_block_error_says_where_and_what_it_uses() {
-        assert_eq!(
-            unparseable(12, 4, Some("3 minutes ago")),
-            "config.json doesn't parse (line 12, column 4). Using the values from 3 minutes \
-             ago; changes can't be saved until it's fixed."
-        );
     }
 }

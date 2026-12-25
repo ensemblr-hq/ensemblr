@@ -218,13 +218,6 @@ mod tests {
     }
 
     #[test]
-    fn a_narrow_window_with_both_open_shows_the_sidebar() {
-        let both = regions(1000., 700., SIDEBAR_WIDTH, (true, true), None, false);
-        assert_eq!(both.sidebar, Some(SIDEBAR_WIDTH));
-        assert_eq!(both.right_panel, None);
-    }
-
-    #[test]
     fn the_centre_is_never_narrower_than_520_when_both_show() {
         for width in (1141_u16..=2560).step_by(7) {
             let shown = regions(

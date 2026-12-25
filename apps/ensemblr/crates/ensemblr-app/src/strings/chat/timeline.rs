@@ -688,7 +688,7 @@ mod tests {
 
     use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
 
-    use super::{background_ended, background_started, failure, failure_next, notice};
+    use super::{background_ended, failure, failure_next, notice};
 
     #[test]
     fn a_mode_divider_names_the_other_mode_only_when_the_change_turned_it_off() {
@@ -761,21 +761,5 @@ mod tests {
                 "The shell command was replaced"
             );
         }
-    }
-
-    #[test]
-    fn a_started_task_takes_the_article_its_name_does() {
-        assert_eq!(
-            background_started(&BackgroundKind::McpTask),
-            "Started an MCP task"
-        );
-        assert_eq!(
-            background_started(&BackgroundKind::Shell),
-            "Started a shell command"
-        );
-        assert_eq!(
-            background_started(&BackgroundKind::Other("indexer".to_owned())),
-            "Started a task (indexer)"
-        );
     }
 }

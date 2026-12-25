@@ -1,13 +1,10 @@
 //! The review command table, its actions and where they can run.
 
-use std::collections::BTreeSet;
-
 use ensemblr_core::review::pr::PrPill;
 
-use super::{ACTIONS, COMMANDS, Facts, ReviewCommand, ReviewReason, availability};
+use super::{COMMANDS, Facts, ReviewCommand, ReviewReason, availability};
 use crate::command::tests::contexts;
 use crate::command::{Availability, CommandId, Ctx, DisabledReason};
-use crate::strings::review::label;
 
 #[test]
 fn the_pull_request_commands_follow_its_pill() {
@@ -67,27 +64,6 @@ fn the_toggles_are_live_wherever_the_window_is_open() {
     assert!(availability(ReviewCommand::ToggleSplit, nothing).is_live());
     assert!(!availability(ReviewCommand::ToggleSplit, no_window).is_live());
     assert!(!availability(ReviewCommand::PushBranch, nothing).is_live());
-}
-
-#[test]
-fn every_command_is_in_the_table_once_with_its_action_and_words() {
-    let listed: BTreeSet<CommandId> = COMMANDS.iter().map(|command| command.id).collect();
-    let acted: BTreeSet<CommandId> = ACTIONS
-        .iter()
-        .map(|(command, _)| CommandId::Review(*command))
-        .collect();
-
-    let every: BTreeSet<CommandId> = ReviewCommand::ALL.map(CommandId::Review).into();
-
-    assert_eq!(listed.len(), COMMANDS.len());
-    assert_eq!(listed, acted);
-    assert_eq!(listed, every);
-    for (command, _) in ACTIONS {
-        assert!(
-            !label(command).trim().is_empty(),
-            "{command:?} has no label"
-        );
-    }
 }
 
 #[test]

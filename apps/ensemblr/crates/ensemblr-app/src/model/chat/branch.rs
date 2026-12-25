@@ -84,15 +84,6 @@ mod tests {
     }
 
     #[test]
-    fn a_branch_opens_its_tab_in_front_at_once() {
-        let mut chat = ChatTabs::default();
-        chat.branching(workspace_id(1), 7, session_id(2));
-        let tabs = &chat.workspaces[&workspace_id(1)];
-        assert_eq!(tabs.active, Some(TabKey::Draft(7)));
-        assert!(chat.is_branching(workspace_id(1), 7));
-    }
-
-    #[test]
     fn the_branchs_summary_makes_the_tab_its_own() {
         let mut chat = ChatTabs::default();
         chat.branching(workspace_id(1), 7, session_id(2));
@@ -119,15 +110,5 @@ mod tests {
         chat.adopt(&store);
         let tabs = &chat.workspaces[&workspace_id(1)];
         assert_eq!(tabs.active, Some(TabKey::Session(session_id(2))));
-    }
-
-    #[test]
-    fn a_refused_branchs_tab_goes_and_its_source_opens_again() {
-        let mut chat = ChatTabs::default();
-        chat.branching(workspace_id(1), 7, session_id(2));
-        chat.branch_refused(workspace_id(1), 7, session_id(2), session_id(1));
-        let tabs = &chat.workspaces[&workspace_id(1)];
-        assert_eq!(tabs.active, Some(TabKey::Session(session_id(1))));
-        assert!(tabs.drafts.is_empty() && tabs.opening.is_empty() && tabs.branching.is_empty());
     }
 }

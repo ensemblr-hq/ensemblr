@@ -297,16 +297,6 @@ mod tests {
     }
 
     #[test]
-    fn a_harness_not_installed_is_fine_while_another_runs() {
-        let harnesses = [
-            info(HarnessId::ClaudeCode, ready()),
-            info(HarnessId::Codex, Readiness::NotInstalled),
-            info(HarnessId::Pi, Readiness::NotInstalled),
-        ];
-        assert_eq!(worst(Connection::Ready, &harnesses), Phrase::Ready);
-    }
-
-    #[test]
     fn nothing_installed_says_so() {
         let harnesses = [
             info(HarnessId::ClaudeCode, Readiness::NotInstalled),

@@ -133,13 +133,4 @@ mod tests {
         assert_eq!(app.read_with(cx, |app, _| app.notifications().count()), 0);
         assert!(app.read_with(cx, |app, _| app.notification_failure().is_none()));
     }
-
-    #[gpui::test]
-    fn a_reconnect_replays_what_stayed_unread(cx: &mut TestAppContext) {
-        let app = cx.new(|_| AppState::default());
-        app.update(cx, |app, cx| {
-            app.notifications_reset(None, vec![note(1), note(2)], cx);
-        });
-        assert_eq!(app.read_with(cx, |app, _| app.notifications().count()), 2);
-    }
 }

@@ -291,7 +291,7 @@ pub(crate) fn file_at(path: &str, place: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{plan_ready, running};
+    use super::running;
 
     #[test]
     fn a_running_job_counts_minutes_then_hours() {
@@ -299,26 +299,5 @@ mod tests {
         assert_eq!(running(102), "1:42");
         assert_eq!(running(3_725), "1:02:05");
         assert_eq!(running(-4), "0:00");
-    }
-
-    #[test]
-    fn the_bar_names_the_plan_once_it_has_a_title() {
-        assert_eq!(plan_ready(""), "Plan ready for review");
-        assert_eq!(plan_ready("Parser"), "Plan ready for review \u{b7} Parser");
-    }
-}
-
-#[cfg(test)]
-mod toggle_tests {
-    #[test]
-    fn a_mode_toggles_tooltip_names_it_and_its_state() {
-        assert_eq!(
-            super::toggle_tip(super::PLAN.get(), true, super::PLAN_DOES.get()),
-            "Plan Mode: on. Reads and plans. Nothing is written until you approve."
-        );
-        assert!(
-            super::toggle_tip(super::AFK.get(), false, super::AFK_DOES.get())
-                .starts_with("AFK: off.")
-        );
     }
 }

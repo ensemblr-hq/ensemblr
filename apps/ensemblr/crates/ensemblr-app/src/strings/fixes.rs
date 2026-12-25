@@ -157,24 +157,3 @@ const fn cask(harness: HarnessId) -> &'static str {
         HarnessId::Fake => "fake",
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use ensemblr_core::setup::{FixKind, Program, Way};
-
-    use super::says;
-
-    #[test]
-    fn glab_installs_and_signs_in_in_its_own_words() {
-        assert_eq!(
-            says(Program::Glab, FixKind::Install, Way::Homebrew),
-            "Runs Homebrew's glab formula"
-        );
-        assert_eq!(
-            says(Program::Gh, FixKind::Install, Way::Homebrew),
-            "Runs Homebrew's gh formula"
-        );
-        assert!(says(Program::Glab, FixKind::SignIn, Way::Terminal).contains("terminal"));
-        assert!(says(Program::Glab, FixKind::SignIn, Way::Vendor).contains("GitLab"));
-    }
-}

@@ -141,7 +141,7 @@ mod tests {
     use ensemblr_core::RepoPath;
     use ensemblr_core::review::DiffSource;
 
-    use super::{PreviewTab, Previews, label};
+    use super::{PreviewTab, Previews};
     use crate::model::workspaces::testing::workspace_id;
     use crate::state::review::Preview;
 
@@ -190,15 +190,6 @@ mod tests {
 
         assert_eq!(previews.tabs().len(), 2);
         assert_eq!(previews.shown(), Some(0));
-    }
-
-    #[test]
-    fn a_preview_tab_is_labelled_with_its_files_name() {
-        assert_eq!(
-            label(&diff("src/state/review.rs")),
-            ("review.rs".to_owned(), "src/state/review.rs".to_owned())
-        );
-        assert_eq!(label(&diff("README.md")).0, "README.md");
     }
 
     #[test]

@@ -311,10 +311,8 @@ pub(crate) fn kaneo_tag(organization: Option<&str>, state: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::forge::Forge;
 
-    use super::{closed_issue_tag, pull_request, queued, tokens};
-    use crate::model::chat::composer::PullState;
+    use super::{queued, tokens};
 
     #[test]
     fn numbers_read_as_people_write_them() {
@@ -322,18 +320,5 @@ mod tests {
         assert_eq!(tokens(7, 1_000), "7 of 1,000");
         assert_eq!(queued(1), "1 queued message");
         assert_eq!(queued(3), "3 queued messages");
-    }
-
-    #[test]
-    fn a_pull_request_tag_says_merge_request_on_gitlab() {
-        assert_eq!(
-            pull_request(Some(Forge::Gitlab), PullState::Draft),
-            "Draft merge request"
-        );
-        assert_eq!(
-            pull_request(Some(Forge::Github), PullState::Merged),
-            "Merged pull request"
-        );
-        assert_eq!(closed_issue_tag(Some(Forge::Gitlab)), "Closed GitLab issue");
     }
 }

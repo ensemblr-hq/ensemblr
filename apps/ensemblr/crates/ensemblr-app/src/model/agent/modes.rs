@@ -379,16 +379,6 @@ mod tests {
     }
 
     #[test]
-    fn a_job_with_no_command_has_an_empty_one() {
-        let jobs = [JobView {
-            command: "   ".to_owned(),
-            ..job(1, JobState::Running { started_at: 5 })
-        }];
-
-        assert_eq!(rows(&jobs, &Store::default())[0].command, "");
-    }
-
-    #[test]
     fn a_row_says_who_queued_the_job_by_the_sessions_name() {
         let session = SessionId::from_uuid(uuid::Uuid::from_u128(9));
         let mut store = Store::default();

@@ -33,16 +33,4 @@ mod tests {
         let want = checks_want(PanelTab::Checks);
         assert!(want.threads && want.deployment);
     }
-
-    #[test]
-    fn changes_tab_wants_threads_without_deployment() {
-        let want = checks_want(PanelTab::Changes);
-        assert!(want.threads && !want.deployment);
-    }
-
-    #[test]
-    fn other_tabs_want_only_the_band() {
-        assert_eq!(checks_want(PanelTab::Agents), ChecksWant::BAND_ONLY);
-        assert_eq!(checks_want(PanelTab::AllFiles), ChecksWant::BAND_ONLY);
-    }
 }

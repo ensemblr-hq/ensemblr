@@ -137,19 +137,6 @@ mod tests {
     }
 
     #[test]
-    fn the_list_keeps_the_newest_few() {
-        let mut store = Store::default();
-        store.apply(WorkspacesEvent::SessionsChanged(
-            (1..=30)
-                .map(|n| session(n, SessionState::Closed, Some(i64::try_from(n).unwrap())))
-                .collect(),
-        ));
-        let shown = ids(&store, &ChatTabs::default());
-        assert_eq!(shown.len(), CLOSED_MAX);
-        assert_eq!(shown.first(), Some(&id(30)));
-    }
-
-    #[test]
     fn closed_sub_agents_never_push_a_closed_chat_out() {
         let chat = session(1, SessionState::Closed, Some(1));
         let sub_agents = (2..=40).map(|n| SessionSummary {

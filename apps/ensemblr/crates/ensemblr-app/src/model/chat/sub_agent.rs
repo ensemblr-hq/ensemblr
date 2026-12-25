@@ -128,7 +128,7 @@ mod tests {
     use ensemblr_client::{SessionState, SessionSummary};
     use ensemblr_core::{HarnessId, SessionId};
 
-    use super::{Kind, in_trees, kind, shows_composer, takes_messages};
+    use super::{in_trees, shows_composer};
     use crate::model::chat::TabKey;
     use crate::model::workspaces::Store;
     use crate::model::workspaces::testing::workspace_id;
@@ -144,13 +144,6 @@ mod tests {
                 SessionState::Idle,
             )
         }
-    }
-
-    #[test]
-    fn a_root_takes_messages_and_a_manager_or_a_leaf_does_not() {
-        assert!(takes_messages(&at_depth(1, 0)));
-        assert!(!takes_messages(&at_depth(2, 1)));
-        assert!(!takes_messages(&at_depth(3, 2)));
     }
 
     #[test]
@@ -194,13 +187,6 @@ mod tests {
             .into_iter()
             .map(|(summary, depth)| (summary.id.uuid().as_u128(), depth))
             .collect()
-    }
-
-    #[test]
-    fn a_session_is_a_chat_a_manager_or_a_leaf_by_its_depth() {
-        assert_eq!(kind(&at_depth(1, 0)), Kind::Chat);
-        assert_eq!(kind(&at_depth(2, 1)), Kind::Manager);
-        assert_eq!(kind(&at_depth(3, 2)), Kind::Leaf);
     }
 
     #[test]

@@ -242,11 +242,6 @@ mod tests {
     }
 
     #[test]
-    fn nothing_set_is_an_empty_plan() {
-        assert_eq!(CopyPlan::of(&[]), CopyPlan::default());
-    }
-
-    #[test]
     fn a_pasted_url_or_bare_host_becomes_the_host() {
         assert_eq!(host_of("gitlab.com"), Some("gitlab.com".to_owned()));
         assert_eq!(

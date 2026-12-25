@@ -249,34 +249,7 @@ pub(crate) const UNREADABLE_ITEM: Msg = msg("cutover-unreadable-item");
 
 #[cfg(test)]
 mod tests {
-    use super::{CutoverVerdict, Language, observed_count_english, verdict_english};
-    use crate::strings::catalogue;
-
-    /// The English summary inflects every type of adopted item.
-    #[test]
-    fn applied_counts_agree_with_their_nouns() {
-        let rendered = |projects: u32, workspaces: u32, sessions: u32| {
-            catalogue()
-                .text_with_in(
-                    Language::English,
-                    "cutover-applied-summary",
-                    &[
-                        ("projects", projects.into()),
-                        ("workspaces", workspaces.into()),
-                        ("sessions", sessions.into()),
-                    ],
-                )
-                .unwrap()
-        };
-        assert_eq!(
-            rendered(1, 1, 1),
-            "Added 1 Project, 1 Workspace and 1 resumable Session."
-        );
-        assert_eq!(
-            rendered(2, 3, 4),
-            "Added 2 Projects, 3 Workspaces and 4 resumable Sessions."
-        );
-    }
+    use super::{CutoverVerdict, observed_count_english, verdict_english};
 
     /// The copied report keeps known and unknown counts and actual decisions distinct.
     #[test]

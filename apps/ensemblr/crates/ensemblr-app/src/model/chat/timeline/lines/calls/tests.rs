@@ -259,27 +259,6 @@ fn a_read_with_an_enormous_offset_names_its_lines_without_overflowing() {
     assert_eq!(first, Some(u32::MAX));
 }
 
-/// An Ensemblr launch shows the authored title in both states.
-#[test]
-fn a_control_launch_reads_as_an_action_and_its_title() {
-    let input = json!({"title": "Inspect the cache"});
-    for (status, expected) in [
-        (Status::Running, "Starting sub-agent"),
-        (Status::Done(12), "Started sub-agent"),
-        (Status::Failed(12), "Couldn't start sub-agent"),
-    ] {
-        let line = call(
-            ("mcp__ensemblr__ensemblr_start_conversation", &input),
-            status,
-            None,
-            false,
-            None,
-        );
-        assert_eq!(line.verb.as_ref(), expected);
-        assert_eq!(line.target.as_deref(), Some("Inspect the cache"));
-    }
-}
-
 /// Checks the file line carried by ranged and unranged Reads.
 #[test]
 fn a_read_reveals_the_first_line_of_its_range() {

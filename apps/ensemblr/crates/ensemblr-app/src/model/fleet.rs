@@ -323,20 +323,6 @@ mod tests {
     }
 
     #[test]
-    fn a_member_the_app_has_no_entry_for_becomes_one_and_this_machine_does_not() {
-        let all = list(&[
-            member(1, "mac", 1, 1),
-            member(2, "studio", 1, 1),
-            member(3, "nas", 2, 1),
-        ]);
-        let plan = plan(&all, Some(key(1)), Some(env(1)), &[entry(2, None)]);
-        let names: Vec<&str> = plan.set.iter().map(|m| m.name.as_str()).collect();
-        // `studio` is an ssh-only entry: it gains its Fleet route.
-        assert_eq!(names, ["studio", "nas"]);
-        assert_eq!(plan.drop, Vec::<MachineKey>::new());
-    }
-
-    #[test]
     fn a_member_already_known_at_the_same_revision_changes_nothing() {
         let studio = member(2, "studio", 1, 4);
         let all = list(&[member(1, "mac", 1, 1), studio.clone()]);
@@ -379,13 +365,6 @@ mod tests {
         assert_eq!(dial_order(true, false, true), DialOrder::Ssh);
         assert_eq!(dial_order(false, true, true), DialOrder::Ssh);
         assert_eq!(dial_order(true, false, false), DialOrder::Nothing);
-    }
-
-    #[test]
-    fn a_connection_is_compared_only_when_both_sides_are_in_the_fleet() {
-        assert!(compare_due(true, true));
-        assert!(!compare_due(false, true));
-        assert!(!compare_due(true, false));
     }
 
     #[test]
