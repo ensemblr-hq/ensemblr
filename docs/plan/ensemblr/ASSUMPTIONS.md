@@ -4424,6 +4424,14 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **How to undo:** `listing_for` in `ensemblr-app/src/state/app/place.rs`, `picker-clone-failed` and `picker-clone-unreachable`, and `NAME_WIDTH` in `ensemblr-app/src/ui/environments/picker.rs`.
 - **ADR:** 0263.
 
+### 2026-12-25 · A recorded change reaches every screen
+
+- **Decision:** chosen without the user: one module records a Workspace's change and tells whoever shows what differs. Deleting a live Workspace made from an issue returns the issue to the Backlog. A promoted sub-agent reads as an Orchestrator at once, and a message sent while its Harness lets go waits for it. A Session with no Harness running shows its Workspace's Permission mode. The Backlog is recomputed by one task, so it can change a moment after the request that caused it is answered.
+- **Why:** writers that told each screen by hand forgot some, and two at once could leave a screen behind the log until a restart.
+- **Known limits:** the faults were found by reading the code, and only the deleted Workspace's issue was reproduced by a test. Clients can see a Workspace archived or restored one frame before its work state settles.
+- **How to undo:** `ensemblr-daemon/src/workspaces/record.rs`, `sessions::follow` and `SessionFeed::follow`.
+- **ADR:** 0265.
+
 ### 2026-12-25 · An update install cancels an automation run that hasn't started
 
 - **Decision:** chosen without the user: a run that holds a slot and is still preparing its environment when an update install begins is cancelled, with the reason "an update is installing". Before, its process started anyway. It doesn't run again until the next interval or Run now.

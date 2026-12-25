@@ -299,7 +299,7 @@ async fn untouched_deletion_refuses_an_unresolved_base() {
     fixture
         .shared
         .state
-        .records()
+        .records_mut()
         .workspaces
         .get_mut(&fixture.workspace)
         .unwrap()

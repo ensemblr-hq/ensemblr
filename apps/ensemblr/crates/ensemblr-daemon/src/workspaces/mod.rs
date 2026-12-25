@@ -13,6 +13,7 @@ mod head;
 mod names;
 #[cfg(test)]
 pub(crate) mod pause;
+mod record;
 mod restore;
 mod setup;
 mod sources;
@@ -26,7 +27,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::env::{WorkspaceVars, workspace_env};
-use ensemblr_core::events::{self, WorkspaceEvent, fold_workspace};
 use ensemblr_core::layers;
 use ensemblr_core::naming::Taken;
 use ensemblr_core::{Lifecycle, ProjectId, Source, Tracker, WorkspaceId, WorktreeId};
@@ -46,6 +46,7 @@ pub(crate) use head::checked_out_branch;
 pub(crate) use names::{
     propose_name, rename, repair_at_start, retitle, set_base, set_branch_name, set_pinned,
 };
+pub(crate) use record::{change, insert, publish, publish_all, record, record_events};
 pub(crate) use restore::restore;
 pub(crate) use setup::stop_all as stop_setups;
 pub(crate) use sources::{branches, issues, pull_requests};
@@ -145,14 +146,8 @@ pub(crate) fn opened(shared: &Arc<Shared>, workspace: WorkspaceId) {
     setup::start(shared, workspace);
 }
 
-/// `workspace`'s `.ensemblr/settings.toml` may have changed: read it again
-/// and put the Workspace's new detail to the hub.
-pub(crate) fn settings_changed(shared: &Arc<Shared>, workspace: WorkspaceId) {
-    reread_settings(shared, workspace);
-    publish(shared, workspace);
-}
-
-/// Reads `workspace`'s settings file again, if its worktree is there.
+/// Reads `workspace`'s settings file again, if its worktree is there, and
+/// shows what it says.
 pub(crate) fn reread_settings(shared: &Shared, workspace: WorkspaceId) {
     let Some(path) = shared
         .state
@@ -165,9 +160,7 @@ pub(crate) fn reread_settings(shared: &Shared, workspace: WorkspaceId) {
         return;
     };
     let parsed = settings::read(&path);
-    if let Some(entry) = shared.state.records().workspaces.get_mut(&workspace) {
-        entry.settings = parsed;
-    }
+    change(shared, workspace, |entry| entry.settings = parsed);
 }
 
 /// `entry` as every list shows it.
@@ -222,40 +215,12 @@ fn detail_of(shared: &Shared, records: &Records, entry: &WorkspaceEntry) -> Work
     }
 }
 
-/// Puts `workspace`'s detail to the hub.
-pub(crate) fn publish(shared: &Shared, workspace: WorkspaceId) {
-    let records = shared.state.records();
-    let detail = records
-        .workspaces
-        .get(&workspace)
-        .map(|entry| detail_of(shared, &records, entry));
-    drop(records);
-    if let Some(detail) = detail {
-        shared.live.hub.put_workspace(detail);
-    }
-}
-
-/// Every Workspace's detail, for the hub as the daemon starts.
-pub(crate) fn publish_all(shared: &Shared) {
-    let records = shared.state.records();
-    let details: Vec<_> = records
-        .workspaces
-        .values()
-        .map(|entry| detail_of(shared, &records, entry))
-        .collect();
-    drop(records);
-    for detail in details {
-        shared.live.hub.put_workspace(detail);
-    }
-}
-
-/// Publishes `workspace` and answers with its summary and `notices`.
+/// Answers with `workspace`'s summary and `notices`.
 pub(crate) fn answer(
     shared: &Shared,
     workspace: WorkspaceId,
     notices: Vec<Notice>,
 ) -> Result<Response, Failure> {
-    publish(shared, workspace);
     let records = shared.state.records();
     let summary = records
         .workspaces
@@ -286,77 +251,9 @@ pub(crate) fn list(shared: &Shared, project: Option<ProjectId>, archived: bool) 
     Response::Workspaces { workspaces }
 }
 
-/// Sets what is happening to `workspace`, and tells the hub.
+/// Sets what is happening to `workspace`, and shows it.
 fn set_work(shared: &Shared, workspace: WorkspaceId, work: WorkState) {
-    if let Some(entry) = shared.state.records().workspaces.get_mut(&workspace) {
-        entry.work = work;
-    }
-    publish(shared, workspace);
-}
-
-/// Appends `event` about `workspace`, with `local` in the same
-/// transaction, then folds it into the record.
-pub(crate) fn record(
-    shared: &Shared,
-    workspace: WorkspaceId,
-    event: &WorkspaceEvent,
-    local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
-) -> Result<(), Failure> {
-    record_events(shared, workspace, std::slice::from_ref(event), local)
-}
-
-/// Records `events` and `local` for `workspace` in one transaction, then
-/// folds them into the Workspace. A batch opening a Session takes the
-/// Workspace operation lock for this write and checks that every opening
-/// still has a live worktree.
-pub(crate) fn record_events(
-    shared: &Shared,
-    workspace: WorkspaceId,
-    events: &[WorkspaceEvent],
-    local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
-) -> Result<(), Failure> {
-    let opening = events
-        .iter()
-        .any(|event| matches!(event, WorkspaceEvent::SessionOpened { .. }));
-    let _held = opening
-        .then(|| shared.state.workspace_lock(workspace))
-        .transpose()?;
-    if opening {
-        live_worktree(shared, workspace)?;
-        for event in events {
-            if let WorkspaceEvent::SessionOpened {
-                worktree: Some(child),
-                ..
-            } = event
-            {
-                live_child(shared, workspace, *child)?;
-            }
-        }
-    }
-    shared
-        .state
-        .store()
-        .record_events(events::WORKSPACE, workspace.uuid(), events, local)
-        .map_err(|error| internal(&error))?;
-    let mut records = shared.state.records();
-    let current = records
-        .workspaces
-        .get(&workspace)
-        .map(|entry| entry.workspace.clone());
-    let folded = events.iter().fold(current, |record, event| {
-        record.and_then(|record| fold_workspace(Some(record), workspace, event))
-    });
-    match folded {
-        Some(folded) => {
-            if let Some(entry) = records.workspaces.get_mut(&workspace) {
-                entry.workspace = folded;
-            }
-        }
-        None => {
-            records.workspaces.remove(&workspace);
-        }
-    }
-    Ok(())
+    change(shared, workspace, |entry| entry.work = work);
 }
 
 /// The worktree of `workspace` while it is live and ready: what the

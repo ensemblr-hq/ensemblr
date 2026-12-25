@@ -7,9 +7,7 @@
 use std::sync::Arc;
 
 use ensemblr_core::SessionId;
-use ensemblr_core::plan::PlanState;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
-use ensemblr_protocol::SessionState;
 
 use super::super::actor::{Actor, Command};
 use crate::shared::Shared;
@@ -48,7 +46,7 @@ async fn told(shared: &Shared, session: SessionId, entries: &[EntryKind]) -> boo
 }
 
 /// Writes `entries` after `session`'s last entry, for a Session whose
-/// Harness doesn't run, and shows the state its plan leaves it in.
+/// Harness doesn't run.
 async fn idle(shared: &Shared, session: SessionId, entries: Vec<EntryKind>) {
     let hub = &shared.live.hub;
     let Some(feed) = hub.session(session) else {
@@ -79,19 +77,6 @@ async fn idle(shared: &Shared, session: SessionId, entries: Vec<EntryKind>) {
         }
     }
     lock(&shared.sessions.positions).insert(session, position);
-    let pending = super::super::recorded(shared, session)
-        .ok()
-        .and_then(|(_, record)| record.plan)
-        .is_some_and(|plan| plan.state == PlanState::Pending);
-    let state = feed.summary().state;
-    if matches!(state, SessionState::Idle | SessionState::AwaitingPlanReview) {
-        let state = if pending {
-            SessionState::AwaitingPlanReview
-        } else {
-            SessionState::Idle
-        };
-        feed.set_state(hub, state);
-    }
 }
 
 impl Actor {

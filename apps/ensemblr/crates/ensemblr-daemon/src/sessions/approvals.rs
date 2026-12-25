@@ -34,7 +34,7 @@ use ensemblr_core::permission::{
     allowance_key, classify, decide,
 };
 use ensemblr_core::timeline::{EntryKind, QuestionChoice, QuestionItem};
-use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+use ensemblr_core::{HarnessId, SessionId};
 use ensemblr_harness::{
     BackgroundStarted, PermissionDecision, PermissionRequest, PermissionRequestId, QuestionRequest,
     Reply, ReplyError, STOPPED, Session, SessionError,
@@ -187,7 +187,6 @@ impl Gate {
     pub(super) fn load(
         shared: &Arc<Shared>,
         session: SessionId,
-        workspace: WorkspaceId,
         harness: HarnessId,
         worktree: &Path,
     ) -> Self {
@@ -210,7 +209,7 @@ impl Gate {
                 BTreeSet::new()
             });
         let worktree = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.to_owned());
-        let root = root_worktree(shared, workspace, session);
+        let root = root_worktree(shared, session);
         // Resolved as a write's path is, so the two compare.
         let claude_projects =
             matches!(harness, HarnessId::ClaudeCode | HarnessId::Fake).then(|| {
@@ -331,12 +330,12 @@ pub(super) fn context_of(worktree: &Path, root: Option<&Path>) -> PathBuf {
     root.unwrap_or(worktree).join(".context")
 }
 
-/// The root worktree of `workspace`, canonical, when `session` works in one
+/// The root worktree of `session`'s Workspace, canonical, when it works in one
 /// of its Child worktrees; `None` when it works in the root.
-fn root_worktree(shared: &Shared, workspace: WorkspaceId, session: SessionId) -> Option<PathBuf> {
+fn root_worktree(shared: &Shared, session: SessionId) -> Option<PathBuf> {
     let records = shared.state.records();
-    let entry = records.workspaces.get(&workspace)?;
-    entry.workspace.sessions.get(&session)?.worktree?;
+    let (entry, record) = records.session(session)?;
+    record.worktree?;
     let root = &entry.place.path;
     Some(std::fs::canonicalize(root).unwrap_or_else(|_| root.clone()))
 }

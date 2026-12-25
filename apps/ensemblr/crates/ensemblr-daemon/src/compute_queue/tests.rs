@@ -290,7 +290,7 @@ async fn a_job_whose_workspace_began_archiving_meanwhile_is_refused_and_not_queu
     // Archive began while the job's environment resolved.
     if let Some(entry) = shared
         .state
-        .records()
+        .records_mut()
         .workspaces
         .get_mut(&fixture.workspace)
     {

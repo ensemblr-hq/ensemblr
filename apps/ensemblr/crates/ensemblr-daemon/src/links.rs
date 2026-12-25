@@ -235,12 +235,8 @@ fn worktree_of(shared: &Shared, session: SessionId) -> Result<PathBuf, Failure> 
     let workspace = shared
         .state
         .records()
-        .workspaces
-        .values()
-        .find_map(|entry| {
-            let record = entry.workspace.sessions.get(&session)?;
-            Some((entry.workspace.id, record.closed))
-        });
+        .session(session)
+        .map(|(entry, record)| (entry.workspace.id, record.closed));
     match workspace {
         None => Err(Failure::UnknownSession { session }),
         Some((_, true)) => Err(Failure::SessionClosed { session }),

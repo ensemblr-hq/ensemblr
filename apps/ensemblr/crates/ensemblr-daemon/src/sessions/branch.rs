@@ -190,7 +190,9 @@ fn fork(
 /// tab for it fills in at once. A message sent to it meanwhile waits for
 /// the Harness, as a reopening Session's does; a Harness that doesn't
 /// start leaves the branch closed. The Session's start lock keeps sends
-/// waiting until its actor runs.
+/// waiting until its actor runs. A branch starts with no linked directories,
+/// its modes off, as a root of its own (phase 12), and runs where its parent
+/// does.
 pub(super) async fn branch(
     shared: &Arc<Shared>,
     session: SessionId,
@@ -216,15 +218,12 @@ pub(super) async fn branch(
     let launch = Launch {
         model: open::harness_model(&fork.parent),
         thinking: fork.parent.thinking,
-        // A branch starts with no linked directories and its modes off,
-        // and as a root of its own (phase 12).
         linked: Vec::new(),
         control: Some(Caller {
             session: id,
             harness,
             lineage: Lineage::ROOT,
         }),
-        // A branch runs where its parent does.
         worktree: fork.parent.worktree,
     };
     let settings = launch::settings(shared, fork.workspace, launch)?;
@@ -246,7 +245,7 @@ pub(super) async fn branch(
     let mut started = match started {
         Ok(started) => started,
         Err(error) => {
-            abandon(shared, fork.workspace, id, &feed)?;
+            abandon(shared, fork.workspace, id)?;
             return Err(match error {
                 StartError::BranchUnsupported => Failure::BranchUnsupported { harness },
                 error => open::start_failed(shared, fork.workspace, harness, &error),
@@ -314,7 +313,7 @@ fn record_branch(
         ..SessionRecord::opened(harness, fork.parent.model.clone())
     };
     let tail = fork.point.clone().map(|point| (TAIL, point));
-    let rank = super::tabs::record_opened(shared, workspace, id, &record, |sql| {
+    super::tabs::record_opened(shared, workspace, id, &record, |sql| {
         copy(sql, origin.session, id, origin.at)?;
         put_point(sql, id, tail.as_ref())
     })?;
@@ -326,27 +325,17 @@ fn record_branch(
     if seq > 0 {
         super::edit::read_through(shared, workspace, id, seq)?;
     }
-    let state = SessionState::Starting;
-    let record = SessionRecord { rank, ..record };
-    let feed = Arc::new(SessionFeed::new(id, workspace, record, state, true));
-    shared.live.hub.put_session(Arc::clone(&feed));
-    Ok(feed)
+    super::opened(shared, id, SessionState::Starting, true)
 }
 
 /// Closes the branch `id`, recorded before its Harness failed to start, so
-/// its tab goes and nothing tries to resume a conversation that never was.
-fn abandon(
-    shared: &Arc<Shared>,
-    workspace: WorkspaceId,
-    id: SessionId,
-    feed: &SessionFeed,
-) -> Result<(), Failure> {
-    // Untimed, so the Closed tabs list leaves out a branch that never ran.
+/// its tab goes and nothing tries to resume a conversation that never was. It
+/// carries no time, so the Closed tabs list leaves out a branch that never
+/// ran.
+fn abandon(shared: &Arc<Shared>, workspace: WorkspaceId, id: SessionId) -> Result<(), Failure> {
     let event = WorkspaceEvent::SessionClosed {
         session: id,
         at: None,
     };
-    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
-    feed.set_state(&shared.live.hub, SessionState::Closed);
-    Ok(())
+    workspaces::record(shared, workspace, &event, |_| Ok(()))
 }

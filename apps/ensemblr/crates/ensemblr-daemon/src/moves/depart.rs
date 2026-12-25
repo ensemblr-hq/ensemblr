@@ -441,7 +441,9 @@ pub(crate) async fn finish(shared: &Arc<Shared>, mv: MoveId) -> Result<(), MoveF
 
 /// Writes `MovedAway` and the ledger's `Finished` in one transaction, and
 /// drops the Sessions' approvals the package carried, then lifts the hold
-/// and deletes the package. The copy is archived already.
+/// and deletes the package. The copy is archived already. The source isn't
+/// told the target's Machine by name (`Prepare` names its Environment only),
+/// so a row says where from the Environment.
 fn mark_moved(shared: &Shared, workspace: WorkspaceId, held: &Held) -> Result<(), MoveFailure> {
     let mv = held.mv;
     let sessions: Vec<SessionId> = shared
@@ -453,8 +455,6 @@ fn mark_moved(shared: &Shared, workspace: WorkspaceId, held: &Held) -> Result<()
         .unwrap_or_default();
     let event = WorkspaceEvent::MovedAway {
         to: held.to,
-        // The source isn't told the target's Machine by name (`Prepare` names
-        // its Environment only); a row says where from the Environment.
         machine: String::new(),
         mv,
     };
@@ -474,7 +474,6 @@ fn mark_moved(shared: &Shared, workspace: WorkspaceId, held: &Held) -> Result<()
         ));
     }
     crate::plans::moved(shared, &sessions, &[]);
-    workspaces::publish(shared, workspace);
     hold::lift(shared, workspace, None);
     Ok(())
 }

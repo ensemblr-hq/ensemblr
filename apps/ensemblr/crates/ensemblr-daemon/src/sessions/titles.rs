@@ -55,7 +55,7 @@ pub(super) fn generate(
     provisional: String,
     names_workspace: bool,
 ) {
-    let asks = asks(shared, workspace, session);
+    let asks = asks(shared, session);
     if asks.is_empty() {
         return;
     }
@@ -93,7 +93,7 @@ pub(super) fn generate(
 /// the Session's own, as long as a model was chosen to fall back from.
 /// Empty when no small model runs here: the first line stays, as it did
 /// before ADR 0147.
-fn asks(shared: &Shared, workspace: WorkspaceId, session: SessionId) -> Vec<Ask> {
+fn asks(shared: &Shared, session: SessionId) -> Vec<Ask> {
     let config = shared.state.user_config();
     let harnesses = &shared.sessions.harnesses;
     let catalogue = harnesses.catalogue();
@@ -124,19 +124,14 @@ fn asks(shared: &Shared, workspace: WorkspaceId, session: SessionId) -> Vec<Ask>
             "the Text generation model can't run here; the Session's own titles it"
         ),
     }
-    asks.extend(own(shared, workspace, session).filter(|own| !asks.contains(own)));
+    asks.extend(own(shared, session).filter(|own| !asks.contains(own)));
     asks
 }
 
 /// The Session's own Harness, model and level.
-fn own(shared: &Shared, workspace: WorkspaceId, session: SessionId) -> Option<Ask> {
+fn own(shared: &Shared, session: SessionId) -> Option<Ask> {
     let records = shared.state.records();
-    let record = records
-        .workspaces
-        .get(&workspace)?
-        .workspace
-        .sessions
-        .get(&session)?;
+    let (_, record) = records.session(session)?;
     let model = record
         .model
         .as_deref()

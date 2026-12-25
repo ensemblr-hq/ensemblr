@@ -15,7 +15,6 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ensemblr_core::Lifecycle;
 use ensemblr_core::cutover::CutoverRootIdentity;
 use ensemblr_core::paths::Isolation;
 use ensemblr_core::paths::Places;
@@ -24,6 +23,7 @@ use ensemblr_core::root::{
     ManagedDir, RootInfo, RootListing, RootProblem, RootSource, RootVerdict, verdict,
 };
 use ensemblr_core::setup::CheckId;
+use ensemblr_core::{Lifecycle, WorkspaceId};
 use ensemblr_protocol::settings::{SettingsFailure, SettingsNotice, SettingsResponse};
 use ensemblr_protocol::{Failure, Notice, Response, WorkState};
 
@@ -355,21 +355,23 @@ fn home() -> PathBuf {
 
 /// Every live Workspace whose worktree isn't there any more is `Missing`.
 fn recheck_missing(shared: &Shared) {
-    let changed = {
-        let mut records = shared.state.records();
-        let mut changed = false;
-        for entry in records.workspaces.values_mut() {
-            if entry.workspace.lifecycle == Lifecycle::Live
-                && entry.work == WorkState::Ready
-                && !workspaces::is_worktree(&entry.place.path)
-            {
-                entry.work = WorkState::Missing;
-                changed = true;
-            }
+    let ready: Vec<(WorkspaceId, PathBuf)> = shared
+        .state
+        .records()
+        .workspaces
+        .iter()
+        .filter(|(_, entry)| {
+            entry.workspace.lifecycle == Lifecycle::Live && entry.work == WorkState::Ready
+        })
+        .map(|(id, entry)| (*id, entry.place.path.clone()))
+        .collect();
+    for (workspace, path) in ready {
+        if !workspaces::is_worktree(&path) {
+            workspaces::change(shared, workspace, |entry| {
+                if entry.work == WorkState::Ready {
+                    entry.work = WorkState::Missing;
+                }
+            });
         }
-        changed
-    };
-    if changed {
-        workspaces::publish_all(shared);
     }
 }

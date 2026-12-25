@@ -19,10 +19,8 @@ pub(super) fn directive(
     let reference = {
         let records = shared.state.records();
         records
-            .workspaces
-            .values()
-            .find(|e| e.workspace.sessions.contains_key(&session))
-            .and_then(|e| match &e.workspace.source {
+            .session(session)
+            .and_then(|(entry, _)| match &entry.workspace.source {
                 Source::Issue {
                     tracker: Tracker::Kaneo(r),
                     ..
