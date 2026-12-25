@@ -18,9 +18,7 @@ use tokio::time::Instant;
 
 use super::facts::{self, Facts};
 use super::lanes::Lane;
-use super::monitor::{
-    Awaiting, ConfigStamp, Extra, Known, Negative, RemoteCache, RemoteRef, Scope, Watched,
-};
+use super::monitor::{Awaiting, Extra, Known, Negative, RemoteRef, Scope, Watched};
 use super::store::{self, Repo};
 use super::{fetch, view};
 use crate::git::RequestCommits;
@@ -117,24 +115,17 @@ pub(in crate::review) fn load(shared: &Shared, workspace: WorkspaceId) {
 
 /// Keeps what the probes need to know of `facts`' Workspace: its Project,
 /// its branch, its repository as its remote's address says and whether it
-/// has an upstream. Only a successful remote read is remembered; a failed
-/// one leaves the last verified address in place.
+/// has an upstream. A failed remote read leaves the last address in place.
 pub(in crate::review) async fn note_scope(shared: &Shared, facts: &Facts, upstream: bool) {
-    let stamp = config_stamp(facts).await;
-    let read = crate::git::cli::remote_url(&shared.config, &facts.root, &facts.remote).await;
-    let remote = read.as_ref().ok().cloned().flatten();
-    let forge = remote
-        .as_deref()
-        .and_then(|url| crate::forge::classify_url(shared, url, setting(facts)));
+    let read = crate::forge::remote_urls(&facts.root, &facts.remote).await;
+    let forge = read
+        .as_ref()
+        .ok()
+        .and_then(|urls| crate::forge::classify_remote(shared, urls, setting(facts)));
     shared.review.forge.inner.with(facts.workspace, |watched| {
-        if read.is_ok() {
-            watched.remote_cache = Some(RemoteCache {
-                name: facts.remote.clone(),
-                config: stamp,
-                url: remote.clone(),
-            });
+        if let Ok(urls) = read {
+            watched.remote_url = urls.into_iter().next();
         }
-        watched.remote_url = remote;
         watched.scope = Some(Scope {
             project: facts.project,
             branch: facts.branch.clone(),
@@ -148,17 +139,10 @@ pub(in crate::review) async fn note_scope(shared: &Shared, facts: &Facts, upstre
 /// The repository `facts`' remote's address names, if its host has a forge
 /// under the `git.forge` setting (ADR 0239); no request is sent.
 pub(in crate::review) async fn forge_of(shared: &Shared, facts: &Facts) -> Option<ForgeRepo> {
-    let url = remote_of(shared, facts).await?;
-    crate::forge::own_repository(shared, &facts.root, &url, setting(facts)).await
-}
-
-/// `facts`' selected remote's raw address in `shared`, if it has one that
-/// git can read.
-pub(in crate::review) async fn remote_of(shared: &Shared, facts: &Facts) -> Option<String> {
-    crate::git::cli::remote_url(&shared.config, &facts.root, &facts.remote)
+    let urls = crate::forge::remote_urls(&facts.root, &facts.remote)
         .await
-        .ok()
-        .flatten()
+        .ok()?;
+    crate::forge::own_repository(shared, &facts.root, &urls, setting(facts)).await
 }
 
 /// `facts`' `git.forge` setting.
@@ -610,7 +594,10 @@ async fn failed(shared: &Arc<Shared>, facts: &Facts, failure: &Failure) {
         return;
     }
     if matches!(failure, Failure::Review(ReviewFailure::NotGithub)) {
-        let remote = remote_of(shared, facts).await;
+        let remote = crate::forge::remote_urls(&facts.root, &facts.remote)
+            .await
+            .ok()
+            .and_then(|urls| urls.into_iter().next());
         let negative = Negative {
             setting: setting(facts),
             remote: remote.clone(),
@@ -662,19 +649,11 @@ async fn failed(shared: &Arc<Shared>, facts: &Facts, failure: &Failure) {
 }
 
 /// Drops `project`'s cached repository answer in `shared`, and the negative
-/// lookup state and remembered remote address of each of its Workspaces, so
-/// the next lookup asks again.
+/// lookup state of each of its Workspaces, so the next lookup asks again.
 pub(in crate::review) fn forget_repo(shared: &Shared, project: ProjectId) {
     let mut state = lock(&shared.review.forge.inner.state);
     state.repos.remove(&project);
     for watched in state.watched.values_mut() {
-        if watched
-            .scope
-            .as_ref()
-            .is_none_or(|scope| scope.project == project)
-        {
-            watched.remote_cache = None;
-        }
         if watched
             .scope
             .as_ref()
@@ -683,84 +662,6 @@ pub(in crate::review) fn forget_repo(shared: &Shared, project: ProjectId) {
             watched.negative = None;
         }
     }
-}
-
-/// The stamp of the git `config` shared by `facts`' worktree, found through
-/// the repository's own common directory (a worktree's `.git` is a file), as
-/// a second guard beside the watcher; `None` when it can't be read or pulls
-/// in other files (`include`, `includeIf`), or doesn't hold the selected
-/// remote's own section (so its address may come from a global config), whose
-/// changes it can't see; nothing is remembered against it then.
-async fn config_stamp(facts: &Facts) -> Option<ConfigStamp> {
-    let (worktree, remote) = (facts.worktree.clone(), facts.remote.clone());
-    tokio::task::spawn_blocking(move || {
-        let repo = crate::git::read::open(&worktree).ok()?;
-        let path = repo.common_dir().join("config");
-        let meta = std::fs::metadata(&path).ok()?;
-        let text = std::fs::read_to_string(&path).ok()?;
-        let lower = text.to_ascii_lowercase();
-        let section = format!("[remote \"{remote}\"]");
-        let local_url = text
-            .lines()
-            .skip_while(|line| line.trim() != section)
-            .skip(1)
-            .take_while(|line| !line.trim_start().starts_with('['))
-            .any(|line| {
-                line.trim_start()
-                    .split_once('=')
-                    .is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case("url"))
-            });
-        if lower.contains("[include") || !local_url {
-            return None;
-        }
-        Some((meta.modified().ok()?, meta.len()))
-    })
-    .await
-    .ok()
-    .flatten()
-}
-
-/// Drops `workspace`'s remembered remote address in `shared`, because its
-/// refs or configuration may have changed under the watcher.
-pub(in crate::review) fn forget_remote(shared: &Shared, workspace: WorkspaceId) {
-    shared
-        .review
-        .forge
-        .inner
-        .with(workspace, |watched| watched.remote_cache = None);
-}
-
-/// `facts`' selected remote's raw address in `shared`, from the address
-/// remembered for its name when there is one, else read from git and
-/// remembered. A read failure is returned and remembers nothing.
-///
-/// # Errors
-///
-/// The git failure when the remote can't be read.
-pub(super) async fn remembered_remote(
-    shared: &Shared,
-    facts: &Facts,
-) -> Result<Option<String>, Failure> {
-    let stamp = config_stamp(facts).await;
-    let hit = shared.review.forge.inner.with(facts.workspace, |watched| {
-        watched
-            .remote_cache
-            .as_ref()
-            .filter(|cache| cache.name == facts.remote && stamp.is_some() && cache.config == stamp)
-            .map(|cache| cache.url.clone())
-    });
-    if let Some(url) = hit {
-        return Ok(url);
-    }
-    let url = crate::git::cli::remote_url(&shared.config, &facts.root, &facts.remote).await?;
-    shared.review.forge.inner.with(facts.workspace, |watched| {
-        watched.remote_cache = Some(RemoteCache {
-            name: facts.remote.clone(),
-            config: stamp,
-            url: url.clone(),
-        });
-    });
-    Ok(url)
 }
 
 /// Whether `watched`, the Workspace of `facts`, found no forge under the

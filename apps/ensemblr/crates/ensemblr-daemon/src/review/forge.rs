@@ -389,7 +389,6 @@ pub(crate) fn observe(shared: &Arc<Shared>, workspace: WorkspaceId, batch: &Batc
     if !(batch.refs || batch.rescan) {
         return;
     }
-    refresh::forget_remote(shared, workspace);
     let shared = Arc::clone(shared);
     tokio::spawn(async move {
         let Ok(facts) = facts::live(&shared, workspace) else {
@@ -580,6 +579,8 @@ pub(in crate::review) fn threads(shared: &Shared, workspace: WorkspaceId) -> Git
 
 #[cfg(test)]
 mod host_tests;
+#[cfg(test)]
+mod lookup_tests;
 #[cfg(test)]
 mod ownership_tests;
 #[cfg(test)]

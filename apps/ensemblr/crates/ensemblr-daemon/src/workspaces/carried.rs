@@ -73,7 +73,7 @@ pub(crate) fn carried(
         return proven();
     }
     let address = |name| {
-        let url = read::remote_url(&repo, name)?;
+        let url = read::remote_urls(&repo, name).ok()?.into_iter().next()?;
         ensemblr_core::project_key::authority_and_path(&url)
     };
     let (own, parent) = address(remote).zip(address("upstream"))?;

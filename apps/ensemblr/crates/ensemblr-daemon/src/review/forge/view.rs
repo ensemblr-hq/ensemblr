@@ -165,7 +165,7 @@ impl Resolved {
 /// Returns the forge, cached merge policy and repository identities for
 /// `facts`' selected remote in `shared`. Repository identity ignores path
 /// case and display URLs. Only a verified target can retain cached forge
-/// fields. The remote address is remembered until git configuration changes.
+/// fields.
 async fn known_forge(shared: &Shared, facts: &Facts) -> Resolved {
     let setting = ensemblr_core::layers::forge(&facts.layers.layers()).0;
     if setting == ForgeSetting::None {
@@ -175,13 +175,10 @@ async fn known_forge(shared: &Shared, facts: &Facts) -> Resolved {
         .repos
         .get(&facts.project)
         .cloned();
-    let Ok(url) = super::refresh::remembered_remote(shared, facts).await else {
+    let Ok(urls) = crate::forge::remote_urls(&facts.root, &facts.remote).await else {
         return Resolved::none();
     };
-    let Some(url) = url else {
-        return Resolved::none();
-    };
-    let Some(current) = crate::forge::own_repository(shared, &facts.root, &url, setting).await
+    let Some(current) = crate::forge::own_repository(shared, &facts.root, &urls, setting).await
     else {
         return Resolved::none();
     };
@@ -435,21 +432,16 @@ mod tests {
         assert!(!view.checking);
     }
 
-    /// The remote is remembered with `.git/config`'s stamp, and a rewritten config is read again.
+    /// A remote changed without the watcher hearing is read by the next view,
+    /// as is an address an included config supplies.
     #[tokio::test]
-    async fn the_remote_is_remembered_until_the_config_changes() {
+    async fn a_changed_remote_is_read_on_the_next_view() {
         let world = World::new().await;
-        let facts = facts::live(&world.shared, world.workspace).unwrap();
-        refresh::remembered_remote(&world.shared, &facts)
-            .await
-            .unwrap();
-        let cached = world
-            .shared
-            .review
-            .forge
-            .inner
-            .with(world.workspace, |watched| watched.remote_cache.clone());
-        assert!(cached.is_some_and(|cache| cache.config.is_some()));
+        let mut facts = facts::live(&world.shared, world.workspace).unwrap();
+        assert_eq!(
+            known_forge(&world.shared, &facts).await.repos[0].path,
+            "octocat/demo"
+        );
         git(
             &facts.root,
             &[
@@ -459,7 +451,23 @@ mod tests {
                 "https://github.com/other/repo.git",
             ],
         );
-        let after = known_forge(&world.shared, &facts).await;
-        assert_eq!(after.repos[0].path, "other/repo");
+        assert_eq!(
+            known_forge(&world.shared, &facts).await.repos[0].path,
+            "other/repo"
+        );
+        let included = world.temp.path().join("included");
+        git(
+            &facts.root,
+            &["config", "include.path", included.to_str().unwrap()],
+        );
+        facts.remote = "review".to_owned();
+        for path in ["more/repo", "third/repo"] {
+            std::fs::write(
+                &included,
+                format!("[remote \"review\"]\n\turl = https://github.com/{path}.git\n"),
+            )
+            .unwrap();
+            assert_eq!(known_forge(&world.shared, &facts).await.repos[0].path, path);
+        }
     }
 }
