@@ -44,14 +44,11 @@ impl Facts {
 
     /// The other repository's request whose commits this branch still
     /// carries, read on a blocking thread for a Workspace cut from one.
-    pub(in crate::review) async fn carried(&self) -> Option<Carried> {
-        if !matches!(self.source, Source::PullRequest { from: Some(_), .. }) {
-            return None;
-        }
-        let facts = self.clone();
+    pub(in crate::review) async fn carried(&self, tip: Option<ensemblr_core::review::CommitId>) -> Option<Carried> {
+        let (worktree, remote, base, source, branch) = (self.worktree.clone(), self.remote.clone(), self.base.clone(), self.source.clone(), self.branch.clone());
+        let tip = tip.map_or_else(|| format!("refs/heads/{branch}"), |tip| tip.to_string());
         tokio::task::spawn_blocking(move || {
-            let onto = (facts.remote.as_str(), facts.base.as_ref());
-            carried(&facts.worktree, onto, &facts.source)
+            carried(&worktree, (&remote, base.as_ref()), &source, &tip)
         })
         .await
         .inspect_err(|error| tracing::warn!(%error, "couldn't ask what the branch carries"))

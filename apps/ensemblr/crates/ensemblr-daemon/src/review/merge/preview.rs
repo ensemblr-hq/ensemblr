@@ -84,7 +84,7 @@ pub(super) async fn preview(
         open_todos: count(open_todos),
         conflicts,
         after,
-        methods: merge_commit_first(repo.methods, facts.carried().await.is_some()),
+        methods: merge_commit_first(repo.methods, facts.carried(Some(snapshot.head)).await.is_some()),
         unmerged_worktrees,
         override_available: repo.forge.forge == ensemblr_core::forge::Forge::Github,
         merge_policy: repo.merge_policy,

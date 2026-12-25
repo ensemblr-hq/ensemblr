@@ -27,3 +27,5 @@ A Project can be a fork the user keeps as their own version. The parent's change
 - The original request closes by itself only when its commits reach the base unchanged.
 - A head that moves after a Workspace was made is not followed. Creating again takes the newer commits, and asks again for a stranger's.
 - Protocol version 88.
+
+When a branch is adopted again, locally fetched history from a distinct parent repository can still establish that its commits must keep their ids. The Owned branch, rather than the worktree's current HEAD, decides local instructions; a refreshed request head decides merge protection. Unreadable admitted history stays protected. Another clone with neither recorded provenance nor relevant fetched refs cannot infer that history: if a branch may carry another repository's commits, keep their ids until the user can establish otherwise.

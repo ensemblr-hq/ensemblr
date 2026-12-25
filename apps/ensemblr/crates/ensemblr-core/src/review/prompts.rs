@@ -67,10 +67,8 @@ pub enum PromptAction {
 /// carries, which have to keep their ids (ADR 0272).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Carried {
-    /// The request's number.
-    pub number: u64,
-    /// Its page.
-    pub url: String,
+    /// The original request number and page, absent for locally inferred history.
+    pub original: Option<(u64, String)>,
     /// `owner/name` of its head's repository; `None` when it can't be named.
     pub repository: Option<String>,
 }
@@ -178,13 +176,13 @@ pub fn compose_for_forge(
             false,
         ),
     };
-    if let (PromptAction::CreatePr { .. }, Some(carried)) = (action, context.carried) {
+    if let (PromptAction::CreatePr { .. }, Some((number, url))) = (action, context.carried.and_then(|carried| carried.original.as_ref())) {
         let mark = if forge == Forge::Gitlab { '!' } else { '#' };
         let _infallible = write!(
             prompt,
             "\n\nIt takes the place of {mark}{} ({}). Say so in the description, and that it \
              should be merged with a merge commit.",
-            carried.number, carried.url
+            number, url
         );
     }
     if let Some(steer) = steer.map(str::trim).filter(|steer| !steer.is_empty()) {

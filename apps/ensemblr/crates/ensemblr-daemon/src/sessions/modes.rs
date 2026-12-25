@@ -215,10 +215,10 @@ impl Repositories {
             .own
             .as_ref()
             .zip(self.upstream.as_ref())
-            .filter(|(own, parent)| !own.path.eq_ignore_ascii_case(&parent.path))
+            .filter(|(own, parent)| own.forge != parent.forge || !own.host.eq_ignore_ascii_case(&parent.host) || !own.path.eq_ignore_ascii_case(&parent.path))
             .map(|(own, parent)| Upstream {
-                own: &own.path,
-                parent: &parent.path,
+                own: own.prompt_argument(),
+                parent: parent.prompt_argument(),
             });
         ForkBrief {
             upstream,
@@ -237,11 +237,11 @@ async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
         let records = shared.state.records();
         records.session(session).and_then(|(entry, _)| {
             let project = records.projects.get(&entry.workspace.project)?;
-            Some((entry.workspace.id, entry.workspace.base.clone(), entry.workspace.source.clone(),
+            Some((entry.workspace.id, entry.workspace.branch.clone(), entry.workspace.base.clone(), entry.workspace.source.clone(),
                 entry.place.path.clone(), project.place.path.clone()))
         })
     };
-    let Some((id, base, source, worktree, root)) = found else {
+    let Some((id, branch, base, source, worktree, root)) = found else {
         return Repositories::default();
     };
     let Ok(layers) = crate::settings::workspace_layers(shared, id) else {
@@ -252,7 +252,7 @@ async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
     let read_root = root.clone();
     let Ok((url, parent_url, carried)) = tokio::task::spawn_blocking(move || {
         (remote_url(&read_root, &remote), remote_url(&read_root, "upstream"),
-            carried(&worktree, (&remote, base.as_ref()), &source))
+            carried(&worktree, (&remote, base.as_ref()), &source, &format!("refs/heads/{branch}")))
     }).await else {
         return Repositories::default();
     };
@@ -327,7 +327,7 @@ pub(crate) async fn brief(shared: &Shared, session: SessionId) -> Option<Brief> 
 /// A Session's per-turn blocks, each `None` when it has nothing to say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Brief {
-    /// Plan Mode's block and the linked directories'.
+    /// Plan Mode, linked directories and the fork's repository and history instructions.
     pub(crate) upkeep: Option<String>,
     /// The refinement's, while its plan is sent back.
     pub(crate) refinement: Option<String>,
@@ -637,6 +637,18 @@ mod tests {
     use ensemblr_policy::brief::Mechanism;
 
     use super::{Facts, Modes, role_of};
+
+    /// Repositories with equal paths on different hosts need a full target.
+    #[test]
+    fn gitlab_briefs_keep_the_host_of_the_own_repository() {
+        use ensemblr_core::forge::{Forge, ForgeRepo};
+        let repositories = super::Repositories {
+            own: Some(ForgeRepo::new(Forge::Gitlab, "git.example.test", "group/sub/app")),
+            upstream: Some(ForgeRepo::new(Forge::Gitlab, "other.example.test", "group/sub/app")),
+            ..super::Repositories::default()
+        };
+        assert_eq!(repositories.fork().upstream.unwrap().own, "https://git.example.test/group/sub/app");
+    }
 
     fn facts(afk: bool, running: bool) -> Facts {
         Facts {

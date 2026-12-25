@@ -705,8 +705,7 @@ fn the_delivery_loop_and_afk_speak_gitlab_when_the_workspace_is_on_it() {
 #[test]
 fn a_fork_is_told_which_repository_to_act_on_and_to_keep_the_commits_it_carries() {
     let carried = Carried {
-        number: 4,
-        url: "https://github.com/psoldunov/kaneo/pull/4".to_owned(),
+        original: Some((4, "https://github.com/psoldunov/kaneo/pull/4".to_owned())),
         repository: Some("usekaneo/kaneo".to_owned()),
     };
     let fork = ForkBrief {
@@ -745,4 +744,14 @@ fn a_fork_is_told_which_repository_to_act_on_and_to_keep_the_commits_it_carries(
         said.find("rebase").unwrap() < said.find(&github).unwrap(),
         "the fork's rule comes after the delivery loop's rebase: {said}"
     );
+}
+
+#[test]
+fn a_fork_warning_does_not_announce_a_disabled_mode() {
+    let brief = BriefFacts {
+        fork: ForkBrief { unverified: true, ..ForkBrief::default() },
+        ..facts(SessionModes::OFF, Role::Root, Mechanism::Ensemblr)
+    };
+    assert!(switched_block(&brief).is_none());
+    assert!(preamble(&brief).unwrap().contains("Stop before any forge action"));
 }

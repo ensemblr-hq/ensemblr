@@ -150,8 +150,7 @@ fn the_repositorys_prompts_steer_their_actions() {
 fn a_branch_carrying_another_repositorys_commits_is_merged_into_never_rewritten() {
     let (prompts, branch, base) = (Prompts::default(), branch(), base());
     let carried = Carried {
-        number: 4,
-        url: "https://github.com/me/kaneo/pull/4".to_owned(),
+        original: Some((4, "https://github.com/me/kaneo/pull/4".to_owned())),
         repository: Some("usekaneo/kaneo".to_owned()),
     };
     let context = BriefContext {
@@ -175,7 +174,7 @@ fn a_branch_carrying_another_repositorys_commits_is_merged_into_never_rewritten(
     for (forge, named) in [(Forge::Github, "#4"), (Forge::Gitlab, "!4")] {
         let prompt = compose_for_forge(&create, &context, forge);
         assert!(
-            prompt.contains(&format!("takes the place of {named} ({})", carried.url))
+            prompt.contains(&format!("takes the place of {named} ({})", carried.original.as_ref().unwrap().1))
                 && prompt.contains("merge commit")
                 && !prompt.contains("--force")
                 && !prompt.contains("rebase"),

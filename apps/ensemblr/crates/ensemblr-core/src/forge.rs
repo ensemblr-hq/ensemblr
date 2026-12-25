@@ -80,6 +80,15 @@ impl ForgeRepo {
         format!("{}/{}", self.host, self.path)
     }
 
+    /// The explicit repository argument for prompts: GitHub's slug or a hosted URL.
+    #[must_use]
+    pub fn prompt_argument(&self) -> &str {
+        match self.forge {
+            Forge::Github if self.host == GITHUB_HOST => &self.path,
+            Forge::Github | Forge::Gitlab => &self.web_url,
+        }
+    }
+
     /// The path the way `gh` names a repository, `owner/name`; the whole
     /// path on GitLab.
     #[must_use]
