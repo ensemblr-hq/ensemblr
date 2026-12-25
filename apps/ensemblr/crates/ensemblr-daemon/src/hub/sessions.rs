@@ -37,6 +37,7 @@ use std::time::Duration;
 #[cfg(test)]
 use ensemblr_core::message::PromptId;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
+use ensemblr_core::PermissionMode;
 use ensemblr_core::{SessionId, SessionRecord, WorkspaceId};
 use ensemblr_protocol::{
     ActivityBrief, LAST_LINE_MAX, LiveBlock, LiveKind, LiveStatus, SessionActivity, SessionChange,
@@ -47,6 +48,7 @@ use tokio::time::{Instant, sleep_until};
 
 use super::{FRAME, Hub};
 use crate::outbox::{Delivery, Subscriber};
+use crate::sessions::at_rest;
 use crate::state::lock;
 
 /// The most a watcher's pending changes may weigh before it gets a resync
@@ -100,9 +102,9 @@ struct Feed {
 }
 
 /// Writes into `summary` everything it takes from the Session's `record`:
-/// what a new feed starts with, and what a kept one takes again after a Move
-/// brought the Session back.
-pub(crate) fn take_record(summary: &mut SessionSummary, record: &SessionRecord) {
+/// what a new feed starts with, and what a kept one takes again each time its
+/// record changes.
+fn take_record(summary: &mut SessionSummary, record: &SessionRecord) {
     summary.harness = record.harness;
     summary.model.clone_from(&record.model);
     summary.thinking.clone_from(&record.thinking);
@@ -117,6 +119,22 @@ pub(crate) fn take_record(summary: &mut SessionSummary, record: &SessionRecord) 
         .lineage
         .automation
         .filter(|_| record.lineage.depth == 0);
+}
+
+/// The state a Session in `now` shows once its record is `record`: `Closed`
+/// when it is closed; at rest ([`at_rest`]) when no actor runs a turn in it
+/// (`Closed`, `Idle` or `AwaitingPlanReview`); else `now`, which is the
+/// actor's.
+fn recorded_state(now: SessionState, record: &SessionRecord) -> SessionState {
+    if record.closed {
+        return SessionState::Closed;
+    }
+    match now {
+        SessionState::Closed | SessionState::Idle | SessionState::AwaitingPlanReview => {
+            at_rest(record)
+        }
+        running => running,
+    }
 }
 
 /// How a change altered a Session's summary, least first.
@@ -360,6 +378,28 @@ impl SessionFeed {
             feed.keep(entry, bytes);
             Altered::quietly(changed)
         });
+    }
+
+    /// Shows what `record` says: every summary field [`take_record`] maps,
+    /// the branch point, the plan, and the state a record decides
+    /// ([`recorded_state`]).
+    pub(crate) fn follow(&self, hub: &Hub, record: &SessionRecord) {
+        self.update_summary(hub, |summary| {
+            take_record(summary, record);
+            summary.state = recorded_state(summary.state, record);
+        });
+        self.update_detail(|detail| {
+            detail.branch_of.clone_from(&record.branch_of);
+            detail.plan.clone_from(&record.plan);
+        });
+    }
+
+    /// The Permission mode its Workspace runs in. The same mode clones and
+    /// tells nothing.
+    pub(crate) fn set_mode(&self, mode: PermissionMode) {
+        if lock(&self.feed).detail.mode != mode {
+            self.update_detail(|detail| detail.mode = mode);
+        }
     }
 
     /// The Session's state changed.

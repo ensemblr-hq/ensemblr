@@ -16,8 +16,9 @@
 //! in `workspaces::create`) takes [`linear_source`]; `IssueSeed` writes
 //! the issue as an Attachment through phase 8's store.
 //!
-//! The frozen surface the other parts use: [`changed`] (B, when the Linear
-//! cache changes).
+//! The frozen surface the other parts use: [`changed`], when the Linear
+//! cache or a record changes. It only marks the Backlog stale; [`started`]'s
+//! task recomputes it off the caller's path, once for a burst (ADR 0265).
 
 mod backlog;
 mod feed;
@@ -36,7 +37,7 @@ use ensemblr_protocol::{
     Failure, GhCommand, GlabCommand, IntegrationsRequest, IntegrationsResponse, RequestId,
     Response, ReviewFailure, SourceFreshness, SourceProblem, TrackerSource,
 };
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tokio::task::JoinSet;
 
 pub(crate) use seed::{kaneo_source, linear_source};
@@ -68,6 +69,9 @@ pub(crate) struct Trackers {
     forges: Mutex<HashMap<ProjectId, Forge>>,
     /// The ambiguous team keys already said this run, per Project.
     said: Mutex<HashSet<(ProjectId, String)>>,
+    /// The Backlog may no longer be `current`. A notification while it is
+    /// recomputed is kept.
+    stale: Arc<Notify>,
 }
 
 /// One source's refresh: a run holds `lock`; `runs` counts the finished.
@@ -146,11 +150,34 @@ pub(super) fn disconnected(shared: &Shared, connection: ConnectionId) {
     shared.integrations.trackers.feed.disconnected(connection);
 }
 
-/// Recomputes the Backlog and tells every subscriber what changed, within
-/// a frame. B calls it after a sync, a write, a sign-in or a sign-out
-/// changed the cache; C after a refresh, a dismissal or a Workspace made
-/// from an issue.
-pub(crate) fn changed(shared: &Arc<Shared>) {
+/// The Backlog may have changed: [`started`]'s task recomputes it and sends
+/// what did. Cheap, and safe under any lock.
+pub(crate) fn changed(shared: &Shared) {
+    shared.integrations.trackers.stale.notify_one();
+}
+
+/// Starts the task that recomputes the Backlog each time it is marked stale
+/// ([`changed`]). It stops with the daemon.
+pub(crate) fn started(shared: &Arc<Shared>) {
+    let stale = Arc::clone(&shared.integrations.trackers.stale);
+    let daemon = Arc::downgrade(shared);
+    let task = tokio::spawn(async move {
+        loop {
+            stale.notified().await;
+            let Some(shared) = daemon.upgrade() else {
+                return;
+            };
+            if let Err(error) = tokio::task::spawn_blocking(move || recompute(&shared)).await {
+                tracing::error!(%error, "recomputing the Backlog panicked");
+            }
+        }
+    });
+    shared.state.keep_task(task.abort_handle());
+}
+
+/// Recomputes the Backlog, tells every subscriber what changed, within a
+/// frame, and says which team keys became ambiguous.
+fn recompute(shared: &Arc<Shared>) {
     swap(shared, None);
     backlog::say_ambiguous(shared);
 }
@@ -263,7 +290,7 @@ pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFres
             force
         )
     );
-    changed(shared);
+    recompute(shared);
     lock(&shared.integrations.trackers.current)
         .freshness
         .clone()

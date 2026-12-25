@@ -86,7 +86,7 @@ pub(crate) use self::actor::{
 use self::harnesses::Harnesses;
 use self::writer::EntryWriter;
 use crate::config::Config;
-use crate::hub::sessions::{SessionFeed, deliver, take_record};
+use crate::hub::sessions::{SessionFeed, deliver};
 use crate::metrics::add;
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::shared::Shared;
@@ -325,18 +325,6 @@ fn set_permission_mode(
         let event = WorkspaceEvent::PermissionModeChanged { mode };
         workspaces::record(shared, workspace, &event, |_| Ok(()))?;
     }
-    let records = shared.state.records();
-    let effective = records
-        .workspaces
-        .get(&workspace)
-        .map(|entry| mode_of(shared, &records, entry))
-        .unwrap_or_default();
-    drop(records);
-    for feed in shared.live.hub.session_feeds() {
-        if feed.summary().workspace == workspace {
-            feed.update_detail(|detail| detail.mode = effective);
-        }
-    }
     workspaces::answer(shared, workspace, Vec::new())
 }
 
@@ -485,12 +473,8 @@ pub(crate) fn recorded(
     shared
         .state
         .records()
-        .workspaces
-        .values()
-        .find_map(|entry| {
-            let record = entry.workspace.sessions.get(&session)?;
-            Some((entry.workspace.id, record.clone()))
-        })
+        .session(session)
+        .map(|(entry, record)| (entry.workspace.id, record.clone()))
         .ok_or(Failure::UnknownSession { session })
 }
 
@@ -592,34 +576,26 @@ pub(crate) fn started(shared: &Arc<Shared>) {
         let recorded: Vec<_> = records
             .workspaces
             .values()
-            .flat_map(|entry| {
-                let workspace = entry.workspace.id;
-                entry
-                    .workspace
-                    .sessions
-                    .iter()
-                    .map(move |(id, record)| (*id, workspace, record.clone()))
-            })
+            .flat_map(|entry| &entry.workspace.sessions)
+            .map(|(id, record)| (*id, record.clone()))
             .collect();
         (recorded, projects)
     };
     lock(&shared.sessions.projects).extend(projects);
-    for (id, workspace, record) in recorded {
-        register(shared, id, workspace, record);
+    for (id, record) in recorded {
+        register(shared, id, &record);
     }
 }
 
-/// Takes in the Sessions of `workspace` as the cutover or a move brought
-/// them in (phase 17): a feed for each one the hub doesn't know yet, a
-/// known one's summary, unread, plan and state refreshed, as a new
-/// feed would read them (a Workspace that moves
-/// away and back keeps its old feeds here), and for every one with no
-/// Harness running here, its timeline's end
-/// as the store has it now, after the imported rows, so the next turn
-/// continues after them rather than writing over them from the start. It
-/// forgets whether such a Session said its Connectors are down: the
-/// imported rows may say so, and its next run reads the store again.
-/// Takes `shared` and the `workspace` that arrived.
+/// Takes in the Sessions of `workspace` as a Move brought them in: a feed
+/// for each one the hub doesn't know yet, and for every one with no Harness
+/// running here, its timeline's end as the store has it now, after the
+/// imported rows, so the next turn continues after them rather than writing
+/// over them from the start. A feed kept here since the Workspace moved away
+/// already follows the record ([`follow`]); it gets its unread count and comes
+/// to rest, whatever it was when it left. It forgets whether such a Session
+/// said its Connectors are down: the imported rows may say so, and its next
+/// run reads the store again.
 pub(crate) fn imported(shared: &Shared, workspace: WorkspaceId) {
     let recorded: Vec<(SessionId, SessionRecord)> = shared
         .state
@@ -643,31 +619,79 @@ pub(crate) fn imported(shared: &Shared, workspace: WorkspaceId) {
             let hub = &shared.live.hub;
             let position = timeline_end(shared, id);
             let unread = unread_at(shared, id, &position, record.read_through.0);
-            feed.update_summary(hub, |summary| {
-                take_record(summary, &record);
-                summary.unread = unread;
-            });
-            feed.update_detail(|detail| {
-                detail.branch_of.clone_from(&record.branch_of);
-                detail.plan.clone_from(&record.plan);
-            });
+            feed.update_summary(hub, |summary| summary.unread = unread);
             feed.set_state(hub, resting(&record));
             lock(&shared.sessions.positions).insert(id, position);
         } else {
-            register(shared, id, workspace, record);
+            register(shared, id, &record);
         }
     }
+}
+
+/// Whether `record`'s plan waits for the user.
+pub(crate) fn plan_pending(record: &SessionRecord) -> bool {
+    record
+        .plan
+        .as_ref()
+        .is_some_and(|plan| plan.state == ensemblr_core::plan::PlanState::Pending)
+}
+
+/// `session`'s record is `record` now: its feed, the gate's facts, its plan's
+/// submissions and the sleep inhibitor follow it. Called with
+/// [`State::recording`](crate::state::State::recording) held; doing it twice
+/// changes nothing. A Session with no feed yet gets one from [`opened`].
+pub(crate) fn follow(shared: &Shared, session: SessionId, record: &SessionRecord) {
+    let hub = &shared.live.hub;
+    if let Some(feed) = hub.session(session) {
+        feed.follow(hub, record);
+    }
+    let pending = plan_pending(record);
+    shared.agent.modes.change(session, |facts| {
+        facts.modes = record.modes;
+        facts.plan_pending = pending;
+    });
+    if !pending {
+        shared.agent.plans.settled(session);
+    }
+    crate::power::update(shared);
+}
+
+/// Puts the feed of `session`, just recorded, in the hub in `state`;
+/// `earlier` as [`SessionFeed::new`] has it. The record is read under
+/// `recording`, so no change falls between it and the feed.
+///
+/// # Errors
+///
+/// `unknown_session`.
+pub(super) fn opened(
+    shared: &Shared,
+    session: SessionId,
+    state: SessionState,
+    earlier: bool,
+) -> Result<Arc<SessionFeed>, Failure> {
+    let _recording = shared.state.recording();
+    let (workspace, record, mode) = {
+        let records = shared.state.records();
+        let (entry, record) = records
+            .session(session)
+            .ok_or(Failure::UnknownSession { session })?;
+        (
+            entry.workspace.id,
+            record.clone(),
+            mode_of(shared, &records, entry),
+        )
+    };
+    let feed = Arc::new(SessionFeed::new(session, workspace, record, state, earlier));
+    feed.set_mode(mode);
+    shared.live.hub.put_session(Arc::clone(&feed));
+    Ok(feed)
 }
 
 /// The state an open Session with no turn running shows, from its
 /// `record`: `AwaitingPlanReview` while its plan waits, so the review bar
 /// and the refusal of `check_send` agree, else `Idle`.
 pub(crate) fn at_rest(record: &SessionRecord) -> SessionState {
-    if record
-        .plan
-        .as_ref()
-        .is_some_and(|plan| plan.state == ensemblr_core::plan::PlanState::Pending)
-    {
+    if plan_pending(record) {
         SessionState::AwaitingPlanReview
     } else {
         SessionState::Idle
@@ -690,16 +714,15 @@ fn resting(record: &SessionRecord) -> SessionState {
     }
 }
 
-/// Tells the hub of the recorded Session `id`, at rest (or closed), and
-/// keeps where its timeline ends for its next turn.
-fn register(shared: &Shared, id: SessionId, workspace: WorkspaceId, record: SessionRecord) {
+/// Tells the hub of the recorded Session `id`, at rest (or closed) as
+/// `record` says, and keeps where its timeline ends for its next turn.
+fn register(shared: &Shared, id: SessionId, record: &SessionRecord) {
     let position = timeline_end(shared, id);
     let unread = unread_at(shared, id, &position, record.read_through.0);
-    let state = resting(&record);
-    let feed = Arc::new(SessionFeed::new(id, workspace, record, state, true));
-    let hub = &shared.live.hub;
-    hub.put_session(Arc::clone(&feed));
-    feed.update_summary(hub, |summary| summary.unread = unread);
+    let Ok(feed) = opened(shared, id, resting(record), true) else {
+        return;
+    };
+    feed.update_summary(&shared.live.hub, |summary| summary.unread = unread);
     if let Err(error) = followup::name_legacy(shared, id) {
         tracing::warn!(session = %id, %error, "couldn't name old queued prompts");
     }
