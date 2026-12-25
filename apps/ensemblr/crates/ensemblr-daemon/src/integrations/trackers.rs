@@ -156,6 +156,12 @@ pub(crate) fn changed(shared: &Shared) {
     shared.integrations.trackers.stale.notify_one();
 }
 
+/// Whether the Backlog was marked stale since this last said so.
+#[cfg(test)]
+pub(crate) fn marked(shared: &Shared) -> bool {
+    std::pin::pin!(shared.integrations.trackers.stale.notified()).enable()
+}
+
 /// Starts the task that recomputes the Backlog each time it is marked stale
 /// ([`changed`]). It stops with the daemon.
 pub(crate) fn started(shared: &Arc<Shared>) {
