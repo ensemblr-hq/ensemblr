@@ -4405,7 +4405,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
 
 - **Decision:** chosen without the user: one module records a Workspace's change and tells whoever shows what differs. Deleting a live Workspace made from an issue returns the issue to the Backlog. A promoted sub-agent reads as an Orchestrator at once, and a message sent while its Harness lets go waits for it. A Session with no Harness running shows its Workspace's Permission mode. The Backlog is recomputed by one task, so it can change a moment after the request that caused it is answered.
 - **Why:** writers that told each screen by hand forgot some, and two at once could leave a screen behind the log until a restart.
-- **Known limits:** the faults were found by reading the code and not reproduced. Clients can see a Workspace archived or restored one frame before its work state settles.
+- **Known limits:** the faults were found by reading the code, and only the deleted Workspace's issue was reproduced by a test. Clients can see a Workspace archived or restored one frame before its work state settles.
 - **How to undo:** `ensemblr-daemon/src/workspaces/record.rs`, `sessions::follow` and `SessionFeed::follow`.
 - **ADR:** 0265.
 

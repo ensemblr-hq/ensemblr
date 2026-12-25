@@ -8,7 +8,7 @@ writer recorded an event and then told the others by hand, and some forgot. A
 Session that moved away and back showed its old name and model, and deleting a
 live Workspace left the Backlog wrong. Two writers at once could also leave
 memory in another order than the log. These faults were found by reading the
-code and not reproduced.
+code. Only the Backlog one was reproduced, by a test.
 
 ## Decision
 
