@@ -84,9 +84,7 @@ pub(super) async fn resolve(
             }
         }
         SourceRequest::Issue { repo, number } => {
-            let issue =
-                sources::issue(shared, root, project, repo.as_deref(), number)
-                    .await?;
+            let issue = sources::issue(shared, root, project, repo.as_deref(), number).await?;
             Resolved {
                 prompt: Some(issue.title.clone()),
                 ..resolved(Source::Issue {
