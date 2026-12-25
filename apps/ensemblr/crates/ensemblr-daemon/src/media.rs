@@ -32,6 +32,7 @@ use ensemblr_media::local::{self, Places, Refused};
 use ensemblr_protocol::{BlockReason, Failure, Media, MediaProblem, MediaRequest, Response};
 use url::Url;
 
+use crate::context_files::shared_context;
 use crate::shared::Shared;
 use crate::workspaces;
 
@@ -62,8 +63,6 @@ pub(crate) struct Reach<'a> {
     /// The worktree it runs in: inside it a file shows, and relative
     /// paths start there.
     pub(crate) worktree: PathBuf,
-    /// The root's `.context/`, which a Child worktree links to.
-    pub(crate) shared_context: Option<PathBuf>,
     /// Where its fetched pictures are kept.
     pub(crate) cache: PathBuf,
     pub(crate) fetcher: Fetcher,
@@ -138,17 +137,13 @@ pub(crate) fn reach(shared: &Shared, session: SessionId) -> Result<Reach<'_>, Fa
         .map(|(entry, session)| (entry.workspace.id, session.worktree))
         .ok_or(Failure::UnknownSession { session })?;
     let root = workspaces::live_worktree(shared, workspace)?;
-    let (worktree, shared_context) = match child {
-        Some(child) => (
-            workspaces::children::folder(shared, workspace, child)?,
-            Some(root.join(".context")),
-        ),
-        None => (root, None),
+    let worktree = match child {
+        Some(child) => workspaces::children::folder(shared, workspace, child)?,
+        None => root,
     };
     Ok(Reach {
         session,
         worktree,
-        shared_context,
         cache: cache_of(shared, session),
         fetcher: FETCHER,
         fetches: &shared.media,
@@ -176,7 +171,7 @@ pub(crate) async fn resolve(reach: &Reach<'_>, reference: &str, link: bool, aske
 pub(crate) async fn file(reach: &Reach<'_>, path: &Path) -> Media {
     let places = Places {
         directories: std::iter::once(reach.worktree.clone())
-            .chain(reach.shared_context.clone())
+            .chain(shared_context(&reach.worktree))
             .collect(),
         files: Vec::new(),
     };

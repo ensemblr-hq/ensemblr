@@ -11,6 +11,7 @@ use gix::Repository;
 
 use super::Fault;
 use super::engine::{Caches, answer};
+use crate::context_files::shared_context;
 use crate::git::read::Ignores;
 use crate::stats::side::{self, Reader};
 
@@ -38,13 +39,14 @@ pub(super) fn read(
         .ok()
         .and_then(Path::to_str)
         .map(str::to_owned);
+    let shared = shared_context(&root).is_some_and(|context| real.starts_with(context));
     let side = match &inside {
         Some(relative) => Reader::new(repo)?.worktree(relative)?.ok_or(unreadable)?,
         None => side::raw_file(&real)?,
     };
     let known = caches.put_text(&side);
     let resolved = matches!(file, FileRef::External { .. }).then_some(real);
-    Ok(answer(&known, inside.is_none(), resolved))
+    Ok(answer(&known, inside.is_none() && !shared, resolved))
 }
 
 /// The refusal for a `file` that can't be read.
@@ -134,9 +136,16 @@ pub(super) fn list(
         )
     };
     let full = dir.map_or_else(|| root.clone(), |dir| root.join(dir.as_str()));
+    let context = shared_context(&root);
     let real = fs::canonicalize(&full)
         .ok()
-        .filter(|real| real.is_dir() && real.starts_with(&root))
+        .filter(|real| {
+            real.is_dir()
+                && (real.starts_with(&root)
+                    || context
+                        .as_ref()
+                        .is_some_and(|context| real.starts_with(context)))
+        })
         .ok_or_else(not_a_directory)?;
     let mut ignores = Ignores::new(repo)?;
     let ignored_dir = dir.is_some_and(|dir| ignores.ignores(Path::new(dir.as_str()), true));
@@ -150,7 +159,9 @@ pub(super) fn list(
                 None => RepoPath::parse(&name).ok()?,
             };
             let kind = entry.file_type().ok()?;
-            let kind = if kind.is_symlink() {
+            let kind = if context.is_some() && path.as_str() == ".context" {
+                DirEntryKind::Directory
+            } else if kind.is_symlink() {
                 DirEntryKind::Symlink
             } else if kind.is_dir() {
                 DirEntryKind::Directory

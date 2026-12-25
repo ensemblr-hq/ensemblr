@@ -24,7 +24,7 @@ use ensemblr_core::review::DiffSource;
 use ensemblr_core::terminal::TerminalKind;
 use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use ensemblr_daemon::Daemon;
-use ensemblr_protocol::{NewSession, WorktreeSummary};
+use ensemblr_protocol::{DirEntryKind, NewSession, WorktreeSummary};
 use serde_json::json;
 
 /// A daemon, a client and a Workspace.
@@ -280,6 +280,59 @@ fn picture(workspace: WorkspaceId, worktree: Option<WorktreeId>) -> BlobPlace {
             path: path("shot.png"),
         },
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_childs_shared_context_is_inside_it_and_no_other_link_out_is() {
+    let world = world(Fixture::new(), false).await;
+    let (child, folder) = world.cut("feature").await;
+    let away = tempfile::tempdir().unwrap();
+    fs::write(away.path().join("note.txt"), "elsewhere\n").unwrap();
+    std::os::unix::fs::symlink(away.path(), folder.join("away")).unwrap();
+    fs::write(folder.join(".context/note.txt"), "shared\n").unwrap();
+    let read = |file: &str| {
+        world.client.read_text_in(
+            world.workspace,
+            Some(child.id),
+            TextRef::File {
+                file: FileRef::Workspace { path: path(file) },
+            },
+        )
+    };
+    let list = |dir: &str| {
+        world
+            .client
+            .list_directory_in(world.workspace, Some(child.id), Some(path(dir)), 0, 500)
+    };
+
+    let shared = read(".context/note.txt").await.unwrap();
+    let elsewhere = read("away/note.txt").await.unwrap();
+    let listed = list(".context").await.unwrap();
+    let refused = list("away").await;
+    let top = world
+        .client
+        .list_directory_in(world.workspace, Some(child.id), None, 0, 500)
+        .await
+        .unwrap();
+
+    assert!(!shared.outside, "the .context link read as leading outside");
+    assert!(elsewhere.outside);
+    assert!(
+        listed
+            .entries
+            .iter()
+            .any(|entry| entry.path.as_str() == ".context/note.txt")
+    );
+    assert!(refused.is_err(), "{refused:?}");
+    let kind = |name: &str| {
+        top.entries
+            .iter()
+            .find(|entry| entry.path.as_str() == name)
+            .map(|entry| entry.kind)
+    };
+    assert_eq!(kind(".context"), Some(DirEntryKind::Directory));
+    assert_eq!(kind("away"), Some(DirEntryKind::Symlink));
+    world.daemon.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
