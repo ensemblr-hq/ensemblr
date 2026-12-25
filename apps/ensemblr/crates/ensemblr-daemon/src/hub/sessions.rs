@@ -382,15 +382,35 @@ impl SessionFeed {
 
     /// Shows what `record` says: every summary field [`take_record`] maps,
     /// the branch point, the plan, and the state a record decides
-    /// ([`recorded_state`]).
+    /// ([`recorded_state`]). A watcher gets the summary and the detail in
+    /// one batch, so none sees a plan decided by one and waiting by the
+    /// other.
     pub(crate) fn follow(&self, hub: &Hub, record: &SessionRecord) {
-        self.update_summary(hub, |summary| {
-            take_record(summary, record);
-            summary.state = recorded_state(summary.state, record);
-        });
-        self.update_detail(|detail| {
-            detail.branch_of.clone_from(&record.branch_of);
-            detail.plan.clone_from(&record.plan);
+        self.change(hub, |feed| {
+            let summary = feed.summary.clone();
+            let detail = feed.detail.clone();
+            take_record(&mut feed.summary, record);
+            feed.summary.state = recorded_state(feed.summary.state, record);
+            feed.detail.branch_of.clone_from(&record.branch_of);
+            feed.detail.plan.clone_from(&record.plan);
+            let altered = Altered::between(&summary, &feed.summary);
+            let detailed = feed.detail != detail;
+            if altered != Altered::Nothing || detailed {
+                for watcher in &feed.watchers {
+                    watcher.add(|changes| {
+                        let mut bytes = 0;
+                        if altered != Altered::Nothing {
+                            changes.push(feed.summary_change());
+                            bytes += feed.summary_bytes();
+                        }
+                        if detailed {
+                            bytes += replace_detail(changes, &feed.detail);
+                        }
+                        bytes
+                    });
+                }
+            }
+            altered
         });
     }
 
@@ -567,15 +587,21 @@ impl SessionFeed {
 impl Feed {
     /// Queues the current summary for every watcher of this Session.
     fn publish_summary(&self) {
-        let bytes = CHANGE_BYTES + self.summary.last_line.len();
         for watcher in &self.watchers {
-            watcher.push(
-                SessionChange::Summary {
-                    summary: self.summary.clone(),
-                },
-                bytes,
-            );
+            watcher.push(self.summary_change(), self.summary_bytes());
         }
+    }
+
+    /// The change that carries the current summary.
+    fn summary_change(&self) -> SessionChange {
+        SessionChange::Summary {
+            summary: self.summary.clone(),
+        }
+    }
+
+    /// What [`Self::summary_change`] weighs against a watcher's bounds.
+    fn summary_bytes(&self) -> usize {
+        CHANGE_BYTES + self.summary.last_line.len()
     }
 
     fn view(&self) -> SessionView {
@@ -701,6 +727,22 @@ pub(crate) enum Flushed {
     Gone,
 }
 
+/// `detail` is the latest: a `Detail` change still pending in `changes`
+/// goes, and this one joins the end, after everything it may reflect.
+/// Answers the weight added, none when it took another's place.
+fn replace_detail(changes: &mut Vec<SessionChange>, detail: &SessionDetail) -> usize {
+    let pending = changes
+        .iter()
+        .rposition(|change| matches!(change, SessionChange::Detail { .. }));
+    if let Some(pending) = pending {
+        changes.remove(pending);
+    }
+    changes.push(SessionChange::Detail {
+        detail: Box::new(detail.clone()),
+    });
+    if pending.is_some() { 0 } else { CHANGE_BYTES }
+}
+
 impl Watcher {
     fn new(subscriber: Subscriber) -> Self {
         Self {
@@ -750,21 +792,9 @@ impl Watcher {
         });
     }
 
-    /// `detail` is the latest: a `Detail` change still pending goes, and
-    /// this one joins the end, after everything it may reflect.
+    /// Queues `detail` in place of any still pending ([`replace_detail`]).
     fn push_detail(&self, detail: &SessionDetail) {
-        self.add(|changes| {
-            let pending = changes
-                .iter()
-                .rposition(|change| matches!(change, SessionChange::Detail { .. }));
-            if let Some(pending) = pending {
-                changes.remove(pending);
-            }
-            changes.push(SessionChange::Detail {
-                detail: Box::new(detail.clone()),
-            });
-            if pending.is_some() { 0 } else { CHANGE_BYTES }
-        });
+        self.add(|changes| replace_detail(changes, detail));
     }
 
     /// Adds to the pending changes with `add`, which answers what it added

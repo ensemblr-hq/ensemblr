@@ -12,6 +12,7 @@ use ensemblr_core::paths::Places;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::task::JoinSet;
 use tokio::time::timeout;
 
 use super::accept::CONNECTIONS_PER_PEER;
@@ -29,11 +30,17 @@ struct Node {
 }
 
 async fn node() -> Node {
+    node_with(|_| {}).await
+}
+
+/// [`node`], its daemon's configuration as `tweak` leaves it.
+async fn node_with(tweak: fn(&mut Config)) -> Node {
     let top = tempfile::tempdir().unwrap();
-    let config = Config {
+    let mut config = Config {
         harnesses: false,
         ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
     };
+    tweak(&mut config);
     let daemon = Daemon::start(config).await.unwrap();
     let client = Client::connect(daemon.socket(), "fleet-test")
         .await
@@ -362,40 +369,65 @@ fn held_by(node: &Node, peer: &MachineKey) -> usize {
         .count()
 }
 
+/// Sends the captured first message `replay` to `address`, and reads the
+/// responder's answer: it passed `admit`.
+async fn replayed(address: SocketAddr, replay: &[u8]) -> TcpStream {
+    let mut socket = TcpStream::connect(address).await.unwrap();
+    socket.write_all(replay).await.unwrap();
+    let mut length = [0_u8; 2];
+    socket.read_exact(&mut length).await.unwrap();
+    let mut second = vec![0_u8; usize::from(u16::from_be_bytes(length))];
+    socket.read_exact(&mut second).await.unwrap();
+    socket
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_replayed_first_message_holds_no_more_than_the_per_peer_cap_of_connections() {
-    let (a, b) = (node().await, node().await);
+    let a = node_with(|config| config.fleet_hello_wait = PATIENCE).await;
+    let b = node().await;
     pair(&a, &b).await;
     quiet(&[&a.daemon, &b.daemon]).await;
     let replay = first_message(&b, &a).await;
     let from = b.client.fleet_view().await.unwrap().me.unwrap().key;
     let address = address(&a).await;
-    let already = held_by(&a, &from);
+    b.daemon.shutdown().await;
+    until("the member's own connections never ended", || async {
+        held_by(&a, &from) == 0
+    })
+    .await;
 
-    let mut sockets = Vec::new();
+    let mut sockets = JoinSet::new();
     for _ in 0..CONNECTIONS_PER_PEER + 4 {
-        let mut socket = TcpStream::connect(address).await.unwrap();
-        socket.write_all(&replay).await.unwrap();
-        // The responder's answer: it passed `admit`, so it is registered.
-        let mut length = [0_u8; 2];
-        socket.read_exact(&mut length).await.unwrap();
-        let mut second = vec![0_u8; usize::from(u16::from_be_bytes(length))];
-        socket.read_exact(&mut second).await.unwrap();
-        sockets.push(socket);
+        let mut socket = replayed(address, &replay).await;
+        sockets.spawn(async move { socket.read(&mut [0_u8; 1]).await.ok() });
     }
 
-    until("the replays never reached the cap", || async {
-        held_by(&a, &from) >= CONNECTIONS_PER_PEER
-    })
-    .await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(held_by(&a, &from), CONNECTIONS_PER_PEER.max(already));
-    // None of them can send a `Hello`, so they don't stay.
+    for _ in 0..4 {
+        timeout(PATIENCE, sockets.join_next())
+            .await
+            .expect("a replay past the cap stayed open")
+            .unwrap()
+            .unwrap();
+    }
+    assert_eq!(held_by(&a, &from), CONNECTIONS_PER_PEER);
+    sockets.shutdown().await;
     until("the replays were never let go", || async {
-        held_by(&a, &from) == already
+        held_by(&a, &from) == 0
     })
     .await;
-    drop(sockets);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replayed_first_message_that_says_no_hello_is_let_go() {
+    let (a, b) = (node().await, node().await);
+    pair(&a, &b).await;
+    let replay = first_message(&b, &a).await;
+    let mut socket = replayed(address(&a).await, &replay).await;
+
+    timeout(PATIENCE, socket.read(&mut [0_u8; 1]))
+        .await
+        .expect("a silent replay stayed open")
+        .ok();
 }
 
 #[tokio::test(flavor = "multi_thread")]

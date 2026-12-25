@@ -273,6 +273,9 @@ pub struct Config {
     /// [`CUTOVER_GIT_LIMIT`] in [`Config::new`], which tests raise for the
     /// same reason.
     pub cutover_git_limit: Duration,
+    /// How long a Fleet connection gets to send its `Hello`
+    /// ([`HELLO_WAIT`](crate::fleet::HELLO_WAIT)).
+    pub fleet_hello_wait: Duration,
 }
 
 /// The programs and addresses an Install or a Sign-in uses. The default is
@@ -393,6 +396,7 @@ impl Config {
             watch_files: true,
             checkpoint_limit: Duration::from_millis(ensemblr_core::checkpoint::CAPTURE_LIMIT_MS),
             cutover_git_limit: CUTOVER_GIT_LIMIT,
+            fleet_hello_wait: crate::fleet::HELLO_WAIT,
         }
     }
 
