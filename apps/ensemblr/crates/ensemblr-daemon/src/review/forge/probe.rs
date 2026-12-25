@@ -692,10 +692,9 @@ mod tests {
         let mut state = lock(&inner.state);
         state.repos.insert(
             project,
-            Known::Forge {
+            Known {
                 repo,
-                asked: Some(forge.clone()),
-                source: None,
+                asked: forge.clone(),
             },
         );
         let project_probe = state.projects.entry(project).or_default();
@@ -877,9 +876,7 @@ mod tests {
         let repo = lock(&inner.state)
             .repos
             .values()
-            .map(|known| match known {
-                Known::Forge { repo, .. } => repo.clone(),
-            })
+            .map(|known| known.repo.clone())
             .next()
             .unwrap();
         timeline(&world, pushed, "success", "new-head", false);

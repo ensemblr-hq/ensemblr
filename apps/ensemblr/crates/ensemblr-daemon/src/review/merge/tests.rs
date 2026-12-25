@@ -224,3 +224,145 @@ async fn an_agents_merge_never_archives_and_the_users_does_when_the_settings_say
     );
     assert_eq!(lifecycle(&world), Lifecycle::Archived);
 }
+
+/// Builds a request tool fixture, with carried provenance when `carried`,
+/// and a Concierge caller under `squash_only`; returns the world and caller.
+async fn merge_tool_world(carried: bool, squash_only: bool) -> (World, ensemblr_control::Origin) {
+    use ensemblr_control::{Origin, OriginKind};
+    use ensemblr_core::{BranchName, ForkHead, Source};
+    let world = World::new().await;
+    if squash_only {
+        let file = world.gh.join("repo.json");
+        let metadata = std::fs::read_to_string(&file).unwrap().replace(
+            "\"mergeCommitAllowed\":true",
+            "\"mergeCommitAllowed\":false",
+        );
+        std::fs::write(file, metadata).unwrap();
+    }
+    git(
+        &world.worktree,
+        &["commit", "--quiet", "--allow-empty", "-m", "carried"],
+    );
+    world.pull_request(NUMBER, "OPEN");
+    if carried {
+        world
+            .shared
+            .state
+            .records_mut()
+            .workspaces
+            .get_mut(&world.workspace)
+            .unwrap()
+            .workspace
+            .source = Source::PullRequest {
+            number: 4,
+            title: "Parent".to_owned(),
+            url: "https://github.com/parent/demo/pull/4".to_owned(),
+            head: BranchName::new("main").unwrap(),
+            from: Some(ForkHead {
+                repository: Some("parent/demo".to_owned()),
+                commit: head(&world),
+            }),
+        };
+    }
+    if carried {
+        git(
+            &world.worktree,
+            &["checkout", "--quiet", "--detach", "main"],
+        );
+    }
+    let origin = Origin {
+        kind: if squash_only {
+            let project = world
+                .shared
+                .state
+                .records()
+                .workspaces
+                .get(&world.workspace)
+                .unwrap()
+                .workspace
+                .project;
+            OriginKind::Concierge {
+                task: "test".to_owned(),
+                title: "Test".to_owned(),
+                lease: ensemblr_control::LeaseId::from_bytes([1; 16]),
+                projects: vec![project],
+            }
+        } else {
+            OriginKind::Terminal {
+                tree: "test".to_owned(),
+            }
+        },
+        workspace: if squash_only {
+            None
+        } else {
+            Some(world.workspace)
+        },
+        lineage: ensemblr_core::control::Lineage::ROOT,
+        has_chat_tab: false,
+        spelling: ensemblr_policy::Spelling::Bare,
+    };
+    (world, origin)
+}
+
+/// The agent tool keeps carried ids after a checkout switch, reports queued writes,
+/// and retains ordinary squash defaults; unsafe carried methods make no forge write.
+#[tokio::test]
+async fn the_agent_merge_tool_respects_carried_history_and_ordinary_defaults() {
+    use ensemblr_control::args::workspace::{Args, MergeMethod as Asked, MergePullRequest};
+    for (carried, squash_only) in [(false, false), (true, false), (true, true)] {
+        for method in [
+            None,
+            Some(Asked::Merge),
+            Some(Asked::Squash),
+            Some(Asked::Rebase),
+        ] {
+            let (world, origin) = merge_tool_world(carried, squash_only).await;
+            let queued = !carried && matches!(method, Some(Asked::Merge));
+            if queued {
+                world.write("merge-7.queued", "");
+            }
+            let outcome = crate::control::ops::workspace::run(
+                &world.shared,
+                &origin,
+                Args::MergePullRequest(MergePullRequest {
+                    method,
+                    workspace_id: squash_only.then(|| world.workspace.to_string()),
+                }),
+            )
+            .await
+            .unwrap();
+            let refused =
+                carried && (squash_only || matches!(method, Some(Asked::Squash | Asked::Rebase)));
+            assert_eq!(
+                outcome["outcome"],
+                if refused {
+                    "failed"
+                } else if queued {
+                    "queued"
+                } else {
+                    "merged"
+                },
+                "carried={carried}, squash_only={squash_only}, method={method:?}: {outcome}\n{}",
+                world.log()
+            );
+            let calls = world.log();
+            if refused {
+                assert!(!calls.contains("pr merge"), "{calls}");
+            } else {
+                let expected = match method {
+                    Some(Asked::Merge) => "--merge",
+                    Some(Asked::Rebase) => "--rebase",
+                    _ if carried => "--merge",
+                    _ => "--squash",
+                };
+                assert_eq!(outcome["method"], &expected[2..]);
+                assert!(
+                    calls.lines().any(|line| line.starts_with("pr merge")
+                        && line.contains(expected)
+                        && line.contains("--match-head-commit")),
+                    "{calls}"
+                );
+            }
+        }
+    }
+}

@@ -4,6 +4,7 @@
 use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::settings::{RunIcon, RunMode, RunScript};
+use ensemblr_ui::commands::one_line;
 use ensemblr_ui::menu::Menu;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
@@ -14,7 +15,7 @@ use gpui::{
     Styled as _, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::InputState;
+use gpui_component::input::TextareaState;
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{Disableable as _, Icon, IconName, h_flex};
 
@@ -120,7 +121,7 @@ pub(super) fn run_script(
     view: &RepoSettingsView,
     index: usize,
     script: &RunScript,
-    command: &Entity<InputState>,
+    command: &Entity<TextareaState>,
     off: bool,
     cx: &Context<'_, ScriptsPane>,
 ) -> AnyElement {
@@ -193,7 +194,7 @@ pub(super) fn default_script(
         .iter()
         .map(|script| Pick {
             label: script.name.clone().into(),
-            detail: script.command.clone().into(),
+            detail: one_line(&script.command).into(),
             checked: Some(&script.name) == current.as_ref(),
         })
         .collect();

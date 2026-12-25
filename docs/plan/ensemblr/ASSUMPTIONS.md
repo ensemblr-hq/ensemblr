@@ -4020,11 +4020,11 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **How to undo:** the variants, one by one; none is read by an old client.
 - **ADR:** 0239, 0240.
 
-### 2026-12-11 · The `gh repo view` fallback stays
+### 2026-12-11 · The `gh repo view` fallback stays (superseded by ADR 0272)
 
 - **Phase:** 27.
 - **Decision:** chosen without the user: a checkout whose `origin` gives no forge URL, with `git.forge = auto`, still asks `gh repo view`, as before.
-- **Why:** existing review tests use a local-path origin and depend on it; it is the only way a fork-by-remote-name checkout resolves.
+- **Superseded:** ADR 0272 accepts an unclassified remote only when `gh repo view` reports the same repository path, ignoring ASCII case. Every later call names that answer with its host. A missing or mismatched answer refuses forge actions. Local-path test origins now use classified URLs with local transport.
 - **Known limits:** it asks `gh` about a host the classifier didn't recognise; only for a checkout with no usable remote address.
 - **How to undo:** `refresh::view_repo`.
 - **ADR:** 0239.

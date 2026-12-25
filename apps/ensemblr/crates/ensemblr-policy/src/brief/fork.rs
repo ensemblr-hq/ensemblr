@@ -14,6 +14,8 @@ pub struct ForkBrief<'a> {
     pub upstream: Option<Upstream<'a>>,
     /// The other repository's request whose commits the branch carries.
     pub carried: Option<&'a Carried>,
+    /// The remote could not be tied to the Project's repository.
+    pub unverified: bool,
 }
 
 /// A fork's two repositories, each `owner/name`.
@@ -41,14 +43,17 @@ pub fn fork_block(facts: &BriefFacts<'_>) -> Option<String> {
         )
     });
     let carried = facts.fork.carried.map(|carried| {
+        let origin = carried.original.as_ref().map_or_else(
+            || carried.source(),
+            |(number, _)| format!("{mark}{number} from {}", carried.source()),
+        );
         format!(
-            "This branch carries the commits of {mark}{} from {}, which have to keep their ids: \
+            "This branch carries the commits of {origin}, which have to keep their ids: \
              merge the base branch into it, never rebase or squash it, and never force-push it, \
-             even where an instruction above says to.",
-            carried.number,
-            carried.source()
+             even where an instruction above says to."
         )
     });
-    let said: Vec<String> = [upstream, carried].into_iter().flatten().collect();
+    let stop = facts.fork.unverified.then(|| "Ensemblr cannot identify this remote's repository. Stop before any forge action: do not use bare gh or glab, open a request, or merge. Ask the user to select a recognized remote or correct gh's default to this repository.".to_owned());
+    let said: Vec<String> = [upstream, carried, stop].into_iter().flatten().collect();
     (!said.is_empty()).then(|| said.join(" "))
 }

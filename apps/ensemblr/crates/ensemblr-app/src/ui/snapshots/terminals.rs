@@ -37,6 +37,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("dock-collapsed", collapsed),
         scene("dock-setup", setup),
+        scene("dock-setup-script", setup_script),
         scene("dock-run", run),
         scene("dock-run-menu", run_menu),
         scene("dock-resized", resized),
@@ -48,6 +49,16 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("dock-no-run-scripts", no_run_scripts),
     ]
 }
+
+/// A setup script of several lines, as a Project's settings file writes one.
+pub(super) const SETUP_SCRIPT: &str = "\
+#!/usr/bin/env bash
+# Prisma's engine comes from the system on NixOS.
+if [ -e /etc/NIXOS ]; then
+    export PRISMA_SCHEMA_ENGINE_BINARY=/run/current-system/sw/bin/true
+fi
+bun install
+";
 
 /// The terminals: setup (1), the dev server (2), two Shells (3, 4).
 fn setup_terminal() -> TerminalInfo {
@@ -128,6 +139,18 @@ fn busy() -> DockFacts {
 
 fn collapsed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     docked(chrome, window, cx, busy(), Vec::new(), None).into()
+}
+
+/// The finished setup of a script of several lines, which the header draws as
+/// its first command.
+fn setup_script(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut facts = facts(
+        workspace_id(WORKSPACE),
+        vec![exited(setup_terminal(), 0), shell(3, 1)],
+    );
+    facts.scripts.setup = Some(SETUP_SCRIPT.to_owned());
+    let outputs = vec![(1, output::setup())];
+    docked(chrome, window, cx, facts, outputs, Some(DockTab::Setup)).into()
 }
 
 fn setup(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {

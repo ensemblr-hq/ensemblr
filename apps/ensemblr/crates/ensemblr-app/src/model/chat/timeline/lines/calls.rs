@@ -4,6 +4,7 @@
 //! (`ensemblr-codex`, `ensemblr-pi`), so a call reads the same whichever
 //! Harness made it; the lower-case names are the raw ones some still send.
 
+use ensemblr_ui::commands::one_line;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -234,6 +235,13 @@ fn base(tool: &str, input: &Value, root: Option<&Path>) -> Said {
             )
         }
         Target::Text(text) => (Some(text).filter(|text| !text.is_empty()), None, None, None),
+        Target::Command(command) if command.trim().is_empty() => (None, None, None, None),
+        Target::Command(command) => (
+            Some(one_line(&command)),
+            Some(command.trim().to_owned().into()),
+            None,
+            None,
+        ),
     };
     let diff = edits::diff(tool, input);
     let shown_input = match (&kind, &diff) {
@@ -291,6 +299,8 @@ enum Target {
         range: Option<String>,
         first: Option<u32>,
     },
+    /// A shell command, as written.
+    Command(String),
     /// Anything else.
     Text(String),
 }
@@ -363,7 +373,7 @@ fn known(tool: &str, input: &Value) -> (Option<ToolKind>, String, Target) {
         tool if is_shell(tool) => (
             Some(ToolKind::Shell),
             tr_with("chat-timeline-tool-bash", &target_place()),
-            Target::Text(field(&["command", "cmd"])),
+            Target::Command(command(input)),
         ),
         "Grep" | "grep" => (
             Some(ToolKind::Search),

@@ -13,6 +13,7 @@ use ensemblr_client::settings::{
 };
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::layers::prompts::PromptKey;
+use ensemblr_core::settings::Scripts;
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
@@ -20,6 +21,7 @@ use serde_json::{Value, json};
 
 use super::fixtures::crowded;
 use super::settings::{snapshot, usual};
+use super::terminals::SETUP_SCRIPT;
 use super::{Chromes, Scene};
 use crate::model::View;
 use crate::model::automations::OpenLog;
@@ -330,7 +332,7 @@ fn checkout() -> RepoSettingsView {
         ),
         key(
             RepoKey::SetupScript,
-            vec![layer(Committed, json!("nix develop -c just setup"))],
+            vec![layer(Committed, json!(SETUP_SCRIPT))],
             None,
         ),
         key(RepoKey::ArchiveScript, Vec::new(), None),
@@ -364,7 +366,10 @@ fn checkout() -> RepoSettingsView {
         path: PathBuf::from("/home/you/code/concierge/.ensemblr/settings.toml"),
         file: RepoFile::Parsed,
         keys,
-        scripts: parsed.settings.scripts,
+        scripts: Scripts {
+            setup: Some(SETUP_SCRIPT.to_owned()),
+            ..parsed.settings.scripts
+        },
         infisical: parsed.settings.infisical,
         diagnostics: parsed.diagnostics,
         stranded: true,

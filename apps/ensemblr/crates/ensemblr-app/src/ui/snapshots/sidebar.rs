@@ -19,7 +19,6 @@ use crate::model::create_from::Tab;
 use crate::model::workspaces::testing::{project_id, workspace_id};
 use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
-use crate::ui::create_from::ForkQuestion;
 use crate::ui::main_window::MainWindow;
 use ensemblr_core::review::CommitId;
 
@@ -548,13 +547,13 @@ fn fork_question(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         let dialog = crate::ui::create_from::open(&app, project_id(1), window, cx);
         dialog.update(cx, |dialog, cx| {
             dialog.receive(Tab::PullRequests, sources(&held, None), 3, window, cx);
-            let asks = ForkQuestion {
+            let asks = Failure::ForkAsks {
                 number: 91,
                 repository: Some(FORKED.to_owned()),
                 author: "a-contributor".to_owned(),
                 commit: CommitId::from_bytes([0xf1; 20]),
             };
-            dialog.ask(&asks, cx);
+            dialog.ask(asks, cx);
         });
     });
     main.into()
