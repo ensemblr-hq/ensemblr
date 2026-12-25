@@ -11,7 +11,7 @@ use std::mem;
 
 use concierge_core::{AccessLevel, Harness};
 use ensemblr_harness::{
-    McpServer, McpServerState, McpServerStatus, PendingMcpStatus, Session as _, SessionError,
+    McpServer, McpServerState, McpServerStatus, PendingMcpStatus, SessionError,
 };
 
 use super::{Actor, Slot, describe};

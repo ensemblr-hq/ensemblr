@@ -37,7 +37,7 @@ use ensemblr_core::timeline::{EntryKind, QuestionChoice, QuestionItem};
 use ensemblr_core::{HarnessId, SessionId};
 use ensemblr_harness::{
     BackgroundStarted, PermissionDecision, PermissionRequest, PermissionRequestId, QuestionRequest,
-    Reply, ReplyError, STOPPED, Session, SessionError,
+    Reply, ReplyError, STOPPED, SessionError,
 };
 use ensemblr_policy::{Gate as Verdict, Refusal, reason};
 use ensemblr_protocol::{

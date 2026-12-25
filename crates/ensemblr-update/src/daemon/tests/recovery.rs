@@ -168,7 +168,7 @@ async fn a_local_reverification_failure_keeps_the_offer_retryable() {
                 approved: 0,
                 desktop: None,
             },
-            |_| Ok(|_| {}),
+            || 0,
             async {},
         )
         .await;
@@ -193,7 +193,7 @@ async fn retiring_a_missing_forward_update_wakes_the_worker() {
                 approved: 0,
                 desktop: None,
             },
-            |_| Ok(|_| {}),
+            || 0,
             async {},
         )
         .await;
@@ -216,13 +216,12 @@ fn an_unsettled_exchange_stops_the_daemon_and_admits_nothing() {
     worker.set_state(UpdateState::Installing);
     worker.swap.send_replace(Swap::Committing);
     let generation = worker.enabled_generation().unwrap();
-    let kept = Cell::new(None);
     let exchanged =
         || crate::UpdateError::AfterExchange(Box::new(crate::UpdateError::InstallSuperseded));
     let failed = Err(exchanged());
     let error = exchanged();
 
-    worker.settle_swap(Some(|keep| kept.set(Some(keep))), &failed);
+    worker.settle_swap(&failed);
     worker.install_failed(
         worker.installation.as_ref().unwrap(),
         generation,
@@ -231,7 +230,6 @@ fn an_unsettled_exchange_stops_the_daemon_and_admits_nothing() {
     );
 
     assert_eq!(*worker.swap.borrow(), Swap::Unsettled);
-    assert_eq!(kept.get(), Some(true), "turns were let in again");
-    assert!(worker.admit_prompt().is_none());
-    assert!(!worker.before_turn(|| panic!("a turn started")));
+    assert!(worker.admit().is_none());
+    assert!(worker.is_stopping());
 }

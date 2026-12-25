@@ -6,7 +6,6 @@ use std::mem;
 use concierge_core::Model;
 use concierge_event::TaskEvent;
 use concierge_protocol::{ClaudeOptions, Failure, Update};
-use ensemblr_harness::Session;
 use tokio::time::timeout;
 
 use super::session::WIND_DOWN;

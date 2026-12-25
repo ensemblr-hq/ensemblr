@@ -5,7 +5,7 @@
 use concierge_core::{ApprovalMode, AskReason, Decision};
 use concierge_event::TaskActivity;
 use concierge_protocol::{Failure, FailureKind, Resolution, Update};
-use ensemblr_harness::{PermissionDecision, PermissionRequest, PermissionRequestId, Session};
+use ensemblr_harness::{PermissionDecision, PermissionRequest, PermissionRequestId};
 use serde_json::Value;
 
 use super::{Actor, Slot, Waiting, describe};

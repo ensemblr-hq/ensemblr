@@ -177,9 +177,6 @@ async fn list_mcp_servers(
 impl Backend for CodexBackend {
     type Session = CodexSession;
 
-    /// A declined approval carries no text (`translate/asks.rs`).
-    const REFUSAL_REACHES_MODEL: bool = false;
-
     /// Spawns `codex app-server`, checks the sign-in, and starts or resumes
     /// the thread.
     ///
@@ -576,7 +573,7 @@ pub fn thread_not_found(error: &StartError) -> bool {
 /// The start error for a process that ended, or is ended now, before the
 /// session started; `why` is Codex's own word for it, which goes last so
 /// the error's summary quotes it.
-async fn exited(session: CodexSession, why: Option<String>) -> StartError {
+async fn exited(mut session: CodexSession, why: Option<String>) -> StartError {
     match session.stop().await {
         Ok(Exit { code, stderr }) => exited_with(code, stderr, why),
         Err(error) => StartError::Handshake(error),
@@ -621,13 +618,6 @@ pub struct CodexSession {
 }
 
 impl CodexSession {
-    /// Whether the stream ends after the final Result because the driver retired
-    /// Codex on a deadline or a change of reviewer.
-    #[must_use]
-    pub const fn retired_after_grace(&self) -> bool {
-        self.retired
-    }
-
     /// Returns a Session with `session_id` and `translator` for `process`,
     /// reading incoming frames from `stdout`.
     fn attach(
@@ -785,7 +775,19 @@ impl Outbox for CodexSession {
     }
 }
 
+#[async_trait::async_trait]
 impl Session for CodexSession {
+    /// Returns false: a declined Codex approval carries no denial text.
+    fn refusal_reaches_model(&self) -> bool {
+        false
+    }
+
+    /// Returns whether this process has been retired and must start no turn.
+    fn retired(&self) -> bool {
+        self.retired
+    }
+
+    /// Returns the conversation id this Session holds.
     fn session_id(&self) -> SessionId {
         self.session_id
     }
@@ -797,17 +799,14 @@ impl Session for CodexSession {
 
     /// Starts a turn on the message, or keeps it for the next one while a
     /// turn runs.
-    fn send_user_message(
-        &mut self,
-        text: &str,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+    async fn send_user_message(&mut self, text: &str) -> Result<(), SessionError> {
         let sent = if lock(&self.waiting).is_none() {
             Err(SessionError::Exited)
         } else {
             let outputs = self.translator.user_message(text);
             self.deliver(outputs)
         };
-        ready(sent)
+        sent
     }
 
     /// Adds the message to the turn that runs (`turn/steer`), or starts a
@@ -859,38 +858,29 @@ impl Session for CodexSession {
     }
 
     /// Codex has no permission modes: every command and edit asks.
-    fn set_permission_mode(
-        &mut self,
-        _mode: PermissionMode,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        ready(Ok(()))
+    async fn set_permission_mode(&mut self, _mode: PermissionMode) -> Result<(), SessionError> {
+        Ok(())
     }
 
     /// Takes effect from the next turn, which names the model.
-    fn set_model(
-        &mut self,
-        model: Option<&str>,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+    async fn set_model(&mut self, model: Option<&str>) -> Result<(), SessionError> {
         let model = match model {
             Some(name) => Model::new(name)
                 .map(|model| model.as_str().to_owned())
                 .map_err(|invalid| SessionError::InvalidModel(invalid.0)),
             // shortcut: with no default listed, the last model a turn
-            // named stays; Codex keeps a turn's model for the next.
             None => Ok(self.default_model.clone().unwrap_or_default()),
         };
-        ready(model.map(|model| self.translator.set_model(model)))
+        model.map(|model| self.translator.set_model(model))
     }
 
     /// Takes effect from the next turn, which names the effort.
-    fn set_thinking_level(
-        &mut self,
-        level: ThinkingLevel,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+    async fn set_thinking_level(&mut self, level: ThinkingLevel) -> Result<(), SessionError> {
         self.translator.set_effort(level);
-        ready(Ok(()))
+        Ok(())
     }
 
+    /// Returns the models and commands offered by this Session.
     fn options(&self) -> &SessionOptions {
         &self.options
     }
@@ -903,6 +893,7 @@ impl Session for CodexSession {
         Ok(Box::pin(ready(Ok(None))))
     }
 
+    /// Requests the loaded MCP servers, returning a detached reply or a request failure.
     fn request_mcp_status(&mut self) -> Result<PendingMcpStatus, SessionError> {
         let params = json!({"threadId": self.translator.thread(), "detail": "toolsAndAuthOnly"});
         let answer = self.request("mcpServerStatus/list", params, REQUEST_TIMEOUT)?;
@@ -911,32 +902,34 @@ impl Session for CodexSession {
         }))
     }
 
-    fn answer_permission(
+    /// Answers `request` with `decision`, or returns an unknown-request or transport failure.
+    async fn answer_permission(
         &mut self,
         request: &PermissionRequestId,
         decision: PermissionDecision,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+    ) -> Result<(), SessionError> {
         if self
             .gate
             .as_mut()
             .is_some_and(|gate| gate.answer(request, &decision))
         {
-            return self.after_gate(&decision);
+            return self.after_gate(&decision).await;
         }
         let answered = self
             .translator
             .answer(request, &decision)
             .and_then(|outputs| self.deliver(outputs));
-        Box::pin(ready(answered))
+        answered
     }
 
+    /// Returns whether this Session's process has exited.
     fn has_exited(&mut self) -> bool {
         self.process.has_exited()
     }
 
     /// Reaps app-server after closing stdin, or terminates its group after grace expired.
     /// Returns the process exit and retained stderr, or a wait error.
-    async fn stop(mut self) -> Result<Exit, SessionError> {
+    async fn stop(&mut self) -> Result<Exit, SessionError> {
         if self.retired {
             self.process.terminate().await
         } else {
@@ -944,7 +937,8 @@ impl Session for CodexSession {
         }
     }
 
-    async fn terminate(mut self) -> Result<Exit, SessionError> {
+    /// Terminates the process group and returns its exit or a failure; the caller drops the Session next.
+    async fn terminate(&mut self) -> Result<Exit, SessionError> {
         self.process.terminate().await
     }
 }

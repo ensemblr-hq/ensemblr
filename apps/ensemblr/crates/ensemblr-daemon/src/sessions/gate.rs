@@ -9,7 +9,7 @@
 //!
 //! - `Refuse`: answer deny with its message, record `ToolRefused` with its
 //!   code, and on a Harness whose refusal doesn't reach the model
-//!   (`HarnessSession::refusal_reaches_model`, Codex) steer the message in
+//!   (`Session::refusal_reaches_model`, Codex) steer the message in
 //!   after;
 //! - `SubmitPlan`: `crate::plans::submit` (once per tool call), then deny
 //!   with `ensemblr_policy::reason::PLAN_SUBMITTED` and `interrupt`, the
@@ -25,9 +25,7 @@ use std::path::Path;
 use ensemblr_core::HarnessId;
 use ensemblr_core::permission::{AskReason, PermissionMode, RefuseReason};
 use ensemblr_core::timeline::EntryKind;
-use ensemblr_harness::{
-    PermissionDecision, PermissionRequest, PermissionRequestId, STOPPED, Session as _,
-};
+use ensemblr_harness::{PermissionDecision, PermissionRequest, PermissionRequestId, STOPPED};
 use ensemblr_policy::{Call, Gate, Moment, Refusal, Spelling, ToolKind, reason};
 use ensemblr_protocol::{AgentFailure, Failure};
 use tokio::time::Instant;

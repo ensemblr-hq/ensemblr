@@ -360,12 +360,9 @@ fn enqueue(shared: &Arc<Shared>, job: Job) -> Result<JobView, Failure> {
             shared.state.refuse_if_held(workspace)?;
             workspaces::live_worktree(shared, workspace)?;
         }
-        if !shared.updates.before_turn(|| {
-            prune(&mut inner);
-            inner.jobs.push(job);
-        }) {
-            return Err(Failure::UpdateInProgress);
-        }
+        let _admitted = shared.updates.admit().ok_or(Failure::UpdateInProgress)?;
+        prune(&mut inner);
+        inner.jobs.push(job);
         Ok::<(), Failure>(())
     })?;
     pump(shared);

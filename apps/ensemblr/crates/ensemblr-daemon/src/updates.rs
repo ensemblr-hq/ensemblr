@@ -6,7 +6,7 @@ use std::time::Duration;
 use ensemblr_bridge::updates::ExchangeUpdates;
 use ensemblr_core::config::{patch::ConfigChange, spec::SettingId};
 use ensemblr_protocol::{Failure, Response, UpdateRequest, UpdateRestart};
-use ensemblr_update::daemon::{DesktopProcess, InstallAction, check_approval};
+use ensemblr_update::daemon::{DesktopProcess, InstallAction};
 use tokio::sync::{Mutex, oneshot};
 use tokio::time::Instant;
 
@@ -78,7 +78,7 @@ async fn install(shared: &Arc<Shared>, version: String, action: InstallAction) -
         .install(
             version,
             action,
-            move |approved| approve_restart(&state, approved),
+            move || interrupted_by_restart(&state),
             async move {
                 if matches!(action, InstallAction::Restart { .. }) {
                     publish(&hints.update_hints, hint_version).await;
@@ -88,15 +88,8 @@ async fn install(shared: &Arc<Shared>, version: String, action: InstallAction) -
         .await
 }
 
-/// Lets the restart or Bridge hint proceed if `approved` covers this Machine's work.
-/// An admitted Ensemblr restart needs no completion callback beyond the shared updater.
-pub(crate) fn approve_restart(shared: &Shared, approved: u32) -> Result<fn(bool), UpdateRestart> {
-    check_approval(approved, interrupted_by_restart(shared))?;
-    Ok(|_| {})
-}
-
 /// Counts running turns, Dock work and unfinished compute jobs on this Machine.
-fn interrupted_by_restart(shared: &Shared) -> usize {
+pub(crate) fn interrupted_by_restart(shared: &Shared) -> usize {
     shared.agent.modes.running_turns()
         + crate::terminals::interrupted_by_restart(shared)
         + crate::compute_queue::interrupted_by_restart(shared)

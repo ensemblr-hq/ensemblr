@@ -13,7 +13,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::sleep;
 
-use crate::admission::Admissions;
+use ensemblr_update::daemon::Updates;
 
 /// How the daemon exits when it stops to be restarted: `EX_TEMPFAIL`. It is
 /// not zero, so `Restart=on-failure` in the systemd unit starts the new
@@ -81,20 +81,20 @@ impl Restart {
     }
 
     /// Completes once a restart has been asked for and the Tasks allow it,
-    /// with `admissions` closed: from then on no turn or Run starts, so
+    /// with `updates` closed: from then on no turn or Run starts, so
     /// none is cut off by the stop that follows. A restart that waits
     /// closes them only at a moment when `busy` (how many Tasks are working
     /// or waiting for an answer) is 0 and nothing is coming in.
-    pub(crate) async fn due(&self, admissions: &Admissions, busy: impl Fn() -> usize + Send) {
+    pub(crate) async fn due(&self, updates: &Updates, busy: impl Fn() -> usize + Send) {
         let mut plan = self.plan.subscribe();
         loop {
             let current = *plan.borrow_and_update();
             match current {
                 Plan::Now => {
-                    admissions.close();
+                    updates.stop();
                     break;
                 }
-                Plan::WhenIdle if admissions.close_if_idle(&busy) => break,
+                Plan::WhenIdle if updates.stop_if_idle(&busy) => break,
                 Plan::WhenIdle => {
                     tokio::select! {
                         _ = plan.changed() => {}
@@ -143,7 +143,7 @@ mod tests {
     use tokio::time::timeout;
 
     use super::{PendingRestart, Restart};
-    use crate::admission::Admissions;
+    use ensemblr_update::daemon::Updates;
 
     const POLL: Duration = Duration::from_millis(10);
     /// Long enough for several polls, short enough to keep the tests quick.
@@ -162,67 +162,67 @@ mod tests {
     #[tokio::test]
     async fn nothing_is_due_until_someone_asks() {
         let restart = restart();
-        let admissions = Admissions::default();
+        let updates = Updates::new(ensemblr_update::App::Concierge, "0.0.0", false);
 
-        assert!(timeout(WAIT, restart.due(&admissions, || 0)).await.is_err());
-        assert!(!admissions.is_closed());
+        assert!(timeout(WAIT, restart.due(&updates, || 0)).await.is_err());
+        assert!(!updates.is_stopping());
         assert_eq!(restart.pending(), PendingRestart::None);
     }
 
     #[tokio::test]
     async fn a_restart_that_waits_is_due_once_the_tasks_are_done() {
         let restart = restart();
-        let admissions = Admissions::default();
+        let updates = Updates::new(ensemblr_update::App::Concierge, "0.0.0", false);
         let tasks = Arc::new(AtomicUsize::new(2));
         restart.request(false);
 
-        let early = timeout(WAIT, restart.due(&admissions, busy(&tasks))).await;
-        let open_while_waiting = !admissions.is_closed();
+        let early = timeout(WAIT, restart.due(&updates, busy(&tasks))).await;
+        let open_while_waiting = !updates.is_stopping();
         tasks.store(0, Ordering::Relaxed);
-        let late = timeout(PATIENCE, restart.due(&admissions, busy(&tasks))).await;
+        let late = timeout(PATIENCE, restart.due(&updates, busy(&tasks))).await;
 
         assert!(early.is_err(), "it didn't wait for the Tasks");
         assert!(open_while_waiting, "it stopped taking work while it waited");
         assert!(late.is_ok(), "it didn't notice the Tasks were done");
-        assert!(admissions.is_closed(), "a turn could still start");
+        assert!(updates.is_stopping(), "a turn could still start");
     }
 
     #[tokio::test]
     async fn a_turn_coming_in_holds_a_restart_that_waits_until_it_works() {
         let restart = restart();
-        let admissions = Admissions::default();
+        let updates = Updates::new(ensemblr_update::App::Concierge, "0.0.0", false);
         let tasks = Arc::new(AtomicUsize::new(0));
         restart.request(false);
         // Recorded, but its Task doesn't show as working yet.
-        let sending = admissions.admit(|| true).unwrap();
+        let sending = updates.admit().unwrap();
 
-        let early = timeout(WAIT, restart.due(&admissions, busy(&tasks))).await;
+        let early = timeout(WAIT, restart.due(&updates, busy(&tasks))).await;
         // Now it works, and the admission ends.
         tasks.store(1, Ordering::Relaxed);
         drop(sending);
-        let working = timeout(WAIT, restart.due(&admissions, busy(&tasks))).await;
+        let working = timeout(WAIT, restart.due(&updates, busy(&tasks))).await;
         tasks.store(0, Ordering::Relaxed);
-        let done = timeout(PATIENCE, restart.due(&admissions, busy(&tasks))).await;
+        let done = timeout(PATIENCE, restart.due(&updates, busy(&tasks))).await;
 
         assert!(early.is_err(), "it stopped while a message was coming in");
         assert!(working.is_err(), "it stopped while the turn worked");
         assert!(done.is_ok());
-        assert!(admissions.admit(|| true).is_none());
+        assert!(updates.admit().is_none());
     }
 
     #[tokio::test]
     async fn restarting_now_doesnt_wait_for_the_tasks() {
         let restart = restart();
-        let admissions = Admissions::default();
+        let updates = Updates::new(ensemblr_update::App::Concierge, "0.0.0", false);
         restart.request(false);
         restart.request(true);
 
         assert!(
-            timeout(PATIENCE, restart.due(&admissions, || 5))
+            timeout(PATIENCE, restart.due(&updates, || 5))
                 .await
                 .is_ok()
         );
-        assert!(admissions.is_closed());
+        assert!(updates.is_stopping());
     }
 
     #[tokio::test]
@@ -233,9 +233,15 @@ mod tests {
 
         assert_eq!(restart.pending(), PendingRestart::Now);
         assert!(
-            timeout(PATIENCE, restart.due(&Admissions::default(), || 5))
-                .await
-                .is_ok()
+            timeout(
+                PATIENCE,
+                restart.due(
+                    &Updates::new(ensemblr_update::App::Concierge, "0.0.0", false),
+                    || 5
+                )
+            )
+            .await
+            .is_ok()
         );
     }
 
@@ -251,14 +257,26 @@ mod tests {
 
         assert_eq!(waiting.pending(), PendingRestart::None);
         assert!(
-            timeout(WAIT, waiting.due(&Admissions::default(), || 0))
-                .await
-                .is_err()
+            timeout(
+                WAIT,
+                waiting.due(
+                    &Updates::new(ensemblr_update::App::Concierge, "0.0.0", false),
+                    || 0
+                )
+            )
+            .await
+            .is_err()
         );
         assert!(
-            timeout(PATIENCE, now.due(&Admissions::default(), || 5))
-                .await
-                .is_ok()
+            timeout(
+                PATIENCE,
+                now.due(
+                    &Updates::new(ensemblr_update::App::Concierge, "0.0.0", false),
+                    || 5
+                )
+            )
+            .await
+            .is_ok()
         );
     }
 }

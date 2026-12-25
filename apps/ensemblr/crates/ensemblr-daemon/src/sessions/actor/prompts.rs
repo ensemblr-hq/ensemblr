@@ -10,9 +10,9 @@ use ensemblr_core::failure::ContinueBy;
 use ensemblr_core::followup::{Disposition, SendHow, on_message};
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::{EntryKind, SessionNotice, TimelineEntry, TimelineSeq, TurnFailure};
-use ensemblr_harness::{Session, SessionError};
+use ensemblr_harness::SessionError;
 use ensemblr_protocol::{AgentFailure, Failure, SessionState};
-use ensemblr_update::daemon::PromptAdmission;
+use ensemblr_update::daemon::Admitted;
 
 use super::super::modes;
 use super::{Actor, Publisher, Started, conversation, followup};
@@ -32,7 +32,7 @@ impl Actor {
             .out
             .shared
             .updates
-            .admit_prompt()
+            .admit()
             .ok_or(Failure::UpdateInProgress)?;
         if let Some(prompt_id) = prompt_id
             && followup::recorded(&self.out.shared, self.out.id, prompt_id)?
@@ -62,7 +62,7 @@ impl Actor {
         how: SendHow,
         prompt_id: Option<PromptId>,
         continued_by: Option<ContinueBy>,
-        admission: Option<&PromptAdmission>,
+        admission: Option<&Admitted>,
     ) -> Result<Disposition, Failure> {
         let mode = self.out.shared.state.user_config().follow_up;
         let disposition = match on_message(self.out.turn_open, mode, how) {
@@ -102,7 +102,7 @@ impl Actor {
             .out
             .shared
             .updates
-            .admit_prompt()
+            .admit()
             .ok_or(Failure::UpdateInProgress)?;
         self.send_claimed(prompt_id, None, &admitted).await
     }
@@ -116,7 +116,7 @@ impl Actor {
         &mut self,
         prompt_id: PromptId,
         continued_by: Option<ContinueBy>,
-        admission: &PromptAdmission,
+        admission: &Admitted,
     ) -> Result<Disposition, Failure> {
         let shared = Arc::clone(&self.out.shared);
         let id = self.out.id;
@@ -211,7 +211,7 @@ impl Actor {
         message: Message,
         prompt_id: Option<PromptId>,
         continued_by: Option<ContinueBy>,
-        admission: Option<&PromptAdmission>,
+        admission: Option<&Admitted>,
     ) -> Result<(), Failure> {
         modes::check_send(&self.out.shared, self.out.id)?;
         self.start_ready_turn(message, prompt_id, continued_by, admission, true)
@@ -222,7 +222,7 @@ impl Actor {
     pub(super) async fn start_clear(
         &mut self,
         prompt_id: Option<PromptId>,
-        admission: Option<&PromptAdmission>,
+        admission: Option<&Admitted>,
     ) -> Result<(), Failure> {
         self.start_ready_turn(
             Message::text("/goal clear"),
@@ -241,22 +241,22 @@ impl Actor {
         message: Message,
         prompt_id: Option<PromptId>,
         continued_by: Option<ContinueBy>,
-        admission: Option<&PromptAdmission>,
+        admission: Option<&Admitted>,
         check_plan: bool,
     ) -> Result<(), Failure> {
         let owned;
-        let admission = if let Some(admission) = admission {
+        let _admission = if let Some(admission) = admission {
             admission
         } else {
             owned = self
                 .out
                 .shared
                 .updates
-                .admit_prompt()
+                .admit()
                 .ok_or(Failure::UpdateInProgress)?;
             &owned
         };
-        if !self.reserve_turn(admission) {
+        if !self.reserve_turn() {
             return Err(Failure::UpdateInProgress);
         }
         crate::power::update(&self.out.shared);
@@ -522,7 +522,7 @@ impl Actor {
         {
             return;
         }
-        let Some(admitted) = self.out.shared.updates.admit_prompt() else {
+        let Some(admitted) = self.out.shared.updates.admit() else {
             self.drain_on_update = true;
             return;
         };
@@ -559,7 +559,7 @@ impl Actor {
     }
 
     /// Marks this Session as running under update admission and returns whether it was reserved.
-    fn reserve_turn(&self, admission: &PromptAdmission) -> bool {
+    fn reserve_turn(&self) -> bool {
         let shared = &self.out.shared;
         let id = self.out.id;
         let modes = &shared.agent.modes;
@@ -571,7 +571,10 @@ impl Actor {
         } else {
             None
         };
-        admission.before_turn(|| {
+        if shared.updates.is_stopping() {
+            return false;
+        }
+        {
             if let Some(facts) = fallback {
                 modes.put(
                     id,
@@ -583,7 +586,8 @@ impl Actor {
             } else {
                 modes.change(id, |facts| facts.running = true);
             }
-        })
+        }
+        true
     }
 }
 

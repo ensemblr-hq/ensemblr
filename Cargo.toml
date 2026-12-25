@@ -12,6 +12,7 @@ authors = ["Philipp Soldunov"]
 publish = false
 
 [workspace.dependencies]
+async-trait = "0.1.92"
 concierge-client = { path = "apps/concierge/crates/concierge-client" }
 concierge-computer-use = { path = "apps/concierge/crates/concierge-computer-use" }
 concierge-core = { path = "apps/concierge/crates/concierge-core" }

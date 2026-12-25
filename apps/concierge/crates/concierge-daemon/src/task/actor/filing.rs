@@ -14,7 +14,7 @@ use std::sync::Arc;
 use concierge_core::{Name, ProjectId, TaskId};
 use concierge_event::TaskEvent;
 use concierge_protocol::{Failure, WaitingChange};
-use ensemblr_harness::{PendingTitle, Session, SessionError};
+use ensemblr_harness::{PendingTitle, SessionError};
 
 use super::{Actor, Slot, describe};
 use crate::projects::unknown_project;

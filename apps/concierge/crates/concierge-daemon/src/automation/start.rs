@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use super::engine::is_newer_checkpoint;
 use super::spec::invalid;
-use crate::admission::Refusal;
+
 use crate::registry::{Beginning, Registry, internal};
 use crate::remembered;
 
@@ -58,7 +58,7 @@ pub(crate) enum RunStart {
 #[derive(Debug, thiserror::Error)]
 pub(super) enum StartFailure {
     #[error("Run admission refused: {0:?}")]
-    Admission(Refusal),
+    Refused(Failure),
     #[error(transparent)]
     Run(#[from] Failure),
 }
@@ -97,7 +97,7 @@ impl Registry {
         self.try_start_run(automation, cause, meta)
             .await
             .map_err(|failure| match failure {
-                StartFailure::Admission(refusal) => refusal.into(),
+                StartFailure::Refused(failure) => failure,
                 StartFailure::Run(failure) => failure,
             })
     }
@@ -113,7 +113,7 @@ impl Registry {
         meta: Vec<(String, String)>,
     ) -> Result<RunStart, StartFailure> {
         let _starting = self.starting.lock(automation).await;
-        let _admitted = self.shared.try_admit().map_err(StartFailure::Admission)?;
+        let _admitted = self.shared.admit().map_err(StartFailure::Refused)?;
         let automation = self.automation(automation).await?;
         if let RunCause::Trigger(kind) = cause {
             if !automation.enabled() {
@@ -598,15 +598,11 @@ mod tests {
         let before = registry.shared.store.meta(&key).await.unwrap();
         let meta = vec![(key.clone(), value.clone())];
         let cause = RunCause::Trigger(TriggerKind::Schedule);
-        let reservation = registry
-            .shared
-            .admissions
-            .reserve_update(0, || 0, || false)
-            .unwrap();
+        registry.shared.updates.worker.set_installing_for_test(true);
 
         assert!(matches!(
             registry.try_start_run(id, cause, meta.clone()).await,
-            Err(StartFailure::Admission(Refusal::Updating))
+            Err(StartFailure::Refused(_))
         ));
         assert_eq!(registry.shared.store.meta(&key).await.unwrap(), before);
         assert_eq!(
@@ -626,7 +622,11 @@ mod tests {
         );
         let reopen = async {
             assert_eq!(registry.shared.store.meta(&key).await.unwrap(), before);
-            reservation.finish(false);
+            registry
+                .shared
+                .updates
+                .worker
+                .set_installing_for_test(false);
             worker.set_enabled(!enabled);
         };
         tokio::time::timeout(std::time::Duration::from_secs(5), async {

@@ -16,8 +16,8 @@ use tokio::time::Instant;
 
 use super::sending::Outgoing;
 use super::{Actor, Command, HeldDelivery};
-use crate::admission::{Admitted, Refusal};
 use crate::task::{Sent, attachments as task_attachments};
+use ensemblr_update::daemon::Admitted;
 
 /// How much of a message the notice about it quotes.
 const QUOTED: usize = 40;
@@ -142,10 +142,10 @@ impl Actor {
 
     /// Reserves the delivery before anything is removed from a waiting queue.
     pub(super) fn admit_held(&mut self) -> Option<Arc<Admitted>> {
-        match self.shared.try_admit() {
+        match self.shared.admit() {
             Ok(admission) => Some(Arc::new(admission)),
-            Err(refusal) => {
-                if refusal == Refusal::Updating {
+            Err(_) => {
+                if !self.shared.is_stopping() {
                     self.held_delivery = HeldDelivery::WaitingForUpdate;
                 }
                 None
@@ -290,20 +290,14 @@ pub(super) mod tests {
     async fn a_waiting_delivery_does_not_dequeue_when_an_install_closes_admission() {
         use concierge_protocol::UpdateState;
         for bridge in [false, true] {
-            for (busy, outcome) in [
-                (
-                    1,
-                    UpdateState::Ready {
-                        version: "1.0.0".into(),
-                    },
-                ),
-                (0, UpdateState::Idle),
-                (
-                    0,
-                    UpdateState::Failed {
-                        reason: "fixture".into(),
-                    },
-                ),
+            for outcome in [
+                UpdateState::Ready {
+                    version: "1.0.0".into(),
+                },
+                UpdateState::Idle,
+                UpdateState::Failed {
+                    reason: "fixture".into(),
+                },
             ] {
                 let (folder, mut actor) = waiting_actor().await;
                 let attachment = folder.path().join("attachment");
@@ -331,13 +325,6 @@ pub(super) mod tests {
                     assert!(attachment.exists());
                 }
                 assert_eq!(shared.busy_tasks(), 1);
-                match shared.admissions.reserve_update(0, || busy, || false) {
-                    Ok(reservation) => reservation.finish(false),
-                    Err(error) => assert_eq!(
-                        error,
-                        concierge_protocol::UpdateRestart::TurnsRunning { count: 1 }
-                    ),
-                }
                 worker.set_state_for_test(outcome);
                 actor.retry_after_update().await;
                 if bridge {

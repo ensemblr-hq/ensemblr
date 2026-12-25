@@ -249,22 +249,10 @@ pub(crate) async fn install(
         .shared
         .updates
         .worker
-        .install(
-            version,
-            action,
-            move |approved| {
-                let reservation = shared.admissions.reserve_update(
-                    approved,
-                    || shared.busy_tasks(),
-                    || shared.updates.worker.cancelled_admission(),
-                )?;
-                Ok(move |installed| reservation.finish(installed))
-            },
-            async move {
-                if matches!(action, InstallAction::Restart { .. }) {
-                    crate::ensemblr::updates::publish(&hints, hint_version).await;
-                }
-            },
-        )
+        .install(version, action, move || shared.busy_tasks(), async move {
+            if matches!(action, InstallAction::Restart { .. }) {
+                crate::ensemblr::updates::publish(&hints, hint_version).await;
+            }
+        })
         .await
 }

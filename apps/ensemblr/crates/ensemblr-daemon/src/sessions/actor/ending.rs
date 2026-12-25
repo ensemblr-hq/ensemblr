@@ -5,7 +5,7 @@ use std::sync::Arc;
 use ensemblr_core::SessionId;
 use ensemblr_core::failure::DetailSource;
 use ensemblr_core::timeline::{EntryKind, TurnFailure};
-use ensemblr_harness::{Exit, Session, SessionError, build};
+use ensemblr_harness::{Exit, SessionError, build};
 use ensemblr_protocol::{Failure, Response, SessionActivity, SessionState};
 
 use super::{Actor, Command, Ending, Position, Publisher};
@@ -68,7 +68,7 @@ impl Actor {
             Ending::Closed(_) | Ending::Dropped => {}
         }
         let Self {
-            session,
+            mut session,
             mut out,
             gate,
             ..
@@ -78,6 +78,7 @@ impl Actor {
         } else {
             session.stop().await
         };
+        drop(session);
         out.feed.update_detail(|detail| {
             detail.approvals.clear();
             detail.questions.clear();

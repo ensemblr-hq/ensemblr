@@ -7,7 +7,7 @@ use std::time::Duration;
 use concierge_core::{Harness, Model, SessionId};
 use concierge_event::TaskEvent;
 use concierge_protocol::{TaskStatus, TurnOutcome};
-use ensemblr_harness::{Event as ClaudeEvent, Exit, Session, SessionStart};
+use ensemblr_harness::{Event as ClaudeEvent, Exit, SessionStart};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
 
@@ -64,7 +64,7 @@ impl Actor {
                     .start(&settings, start, fallback)
                     .await
                     .map(|session| Started {
-                        session: Box::new(session),
+                        session,
                         working_directory: settings.working_directory,
                         sandbox,
                         computer_use,
@@ -226,8 +226,8 @@ impl Actor {
     /// Stops the running `claude` and nothing else: the turn, the messages
     /// waiting and the status stay for the one that starts next.
     pub(super) async fn stop_running(&mut self) {
-        if let Slot::Running(session) = mem::replace(&mut self.session, Slot::Stopped)
-            && let Err(error) = (*session).stop().await
+        if let Slot::Running(mut session) = mem::replace(&mut self.session, Slot::Stopped)
+            && let Err(error) = session.stop().await
         {
             tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't stop claude cleanly");
         }
@@ -282,8 +282,8 @@ impl Actor {
     /// Unread messages can retry, and messages held after an interrupt
     /// go to the next Harness.
     pub(super) async fn exited(&mut self) {
-        let session = match mem::replace(&mut self.session, Slot::Stopped) {
-            Slot::Running(session) => *session,
+        let mut session = match mem::replace(&mut self.session, Slot::Stopped) {
+            Slot::Running(session) => session,
             other => {
                 self.session = other;
                 return;
@@ -305,6 +305,7 @@ impl Actor {
                 describe(&error)
             ),
         };
+        drop(session);
         self.sandbox = None;
         self.computer_use = None;
         self.ensemblr = None;
@@ -392,8 +393,8 @@ impl Actor {
             self.wind_down().await;
         }
         match mem::replace(&mut self.session, Slot::Stopped) {
-            Slot::Running(session) => {
-                if let Err(error) = (*session).stop().await {
+            Slot::Running(mut session) => {
+                if let Err(error) = session.stop().await {
                     tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't stop claude cleanly");
                 }
             }
@@ -427,8 +428,8 @@ impl Actor {
     /// straight away.
     pub(super) async fn force_stop(&mut self) {
         tracing::warn!(task = %self.task.id(), "claude didn't stop in time; stopping it");
-        if let Slot::Running(session) = mem::replace(&mut self.session, Slot::Stopped) {
-            match (*session).terminate().await {
+        if let Slot::Running(mut session) = mem::replace(&mut self.session, Slot::Stopped) {
+            match session.terminate().await {
                 Ok(exit) => {
                     tracing::info!(task = %self.task.id(), code = ?exit.code, "claude stopped");
                 }

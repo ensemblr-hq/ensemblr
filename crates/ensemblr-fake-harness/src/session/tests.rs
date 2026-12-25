@@ -394,7 +394,7 @@ async fn a_crash_ends_the_session() {
 
 #[tokio::test(start_paused = true)]
 async fn a_session_that_did_not_crash_exits_cleanly() {
-    let session = session(TWO_TURNS).await;
+    let mut session = session(TWO_TURNS).await;
 
     assert_eq!(session.terminate().await.unwrap().code, Some(0));
 }

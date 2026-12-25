@@ -9,6 +9,7 @@ publish.workspace = true
 license = "Apache-2.0"
 
 [dependencies]
+async-trait.workspace = true
 ensemblr-base.workspace = true
 ensemblr-harness.workspace = true
 serde_json.workspace = true

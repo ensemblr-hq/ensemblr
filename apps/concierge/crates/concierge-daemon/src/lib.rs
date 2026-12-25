@@ -76,7 +76,6 @@
 //!   out.
 
 mod account;
-mod admission;
 mod automation;
 mod claude_setup;
 mod computer_use;

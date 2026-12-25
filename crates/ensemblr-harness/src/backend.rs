@@ -19,12 +19,7 @@ use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
 /// Starts sessions.
 pub trait Backend: Send + Sync {
     /// A running session.
-    type Session: Session;
-
-    /// Whether a denial's message reaches the model. Codex's declined call
-    /// carries no text, so a caller that refuses one tells the agent why
-    /// some other way, a Steer say (ADR 0104's mechanism, phase 11).
-    const REFUSAL_REACHES_MODEL: bool = true;
+    type Session: Session + 'static;
 
     /// Starts a session with `settings`, new or resumed.
     ///
@@ -67,20 +62,19 @@ pub struct BranchPoint(pub String);
 /// keep arriving while a control request waits for its answer, and
 /// [`Session::next_event`] is cancel safe, so the owner can `select!`
 /// between it and its own commands. Dropping a session ends its process.
-pub trait Session: Send + Sized {
+/// Operations may default to an explicit refusal; driver facts have no default.
+#[async_trait::async_trait]
+pub trait Session: std::fmt::Debug + Send {
     /// The Claude Code session this process holds.
     fn session_id(&self) -> SessionId;
 
     /// The next event, or `None` once the process has exited and everything
     /// it wrote has been read. Cancel safe.
-    fn next_event(&mut self) -> impl Future<Output = Option<Event>> + Send;
+    async fn next_event(&mut self) -> Option<Event>;
 
     /// Sends the user's next message. Claude starts on it at once, or after
     /// the turn in progress.
-    fn send_user_message(
-        &mut self,
-        text: &str,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send;
+    async fn send_user_message(&mut self, text: &str) -> Result<(), SessionError>;
 
     /// Sends a message into the turn in progress, so the agent takes it
     /// into account before the turn ends (a Steer); with no turn running it
@@ -89,48 +83,37 @@ pub trait Session: Send + Sized {
     /// mid-turn into the turn by itself. A Harness that can't take one into
     /// the turn running answers [`SessionError::Refused`], and the message
     /// isn't sent.
-    fn steer(&mut self, text: &str) -> impl Future<Output = Result<(), SessionError>> + Send {
-        self.send_user_message(text)
+    async fn steer(&mut self, text: &str) -> Result<(), SessionError> {
+        self.send_user_message(text).await
     }
 
-    /// Stops the turn in progress. Its [`Event::Result`] still arrives.
+    /// Stops the turn in progress, including one the Harness has not started yet. Its [`Event::Result`] still arrives.
     /// Claude Code stops the Subagents and background shell commands along
     /// with it, except where the Session asked to stop them one by one
     /// ([`SessionCapabilities::interrupt_spares_background`]). The Harness
     /// may still start a run by itself for work it already holds;
     /// [`StopHold`](crate::StopHold) stops those.
-    fn interrupt(&mut self) -> impl Future<Output = Result<(), SessionError>> + Send;
+    async fn interrupt(&mut self) -> Result<(), SessionError>;
 
     /// Stops one piece of work Claude Code runs beside the conversation,
     /// such as a Subagent, by the id from its
     /// [`BackgroundStarted`](crate::BackgroundStarted). Its
     /// [`BackgroundEnded`](crate::BackgroundEnded) still arrives, with
     /// [`BackgroundOutcome::Stopped`](crate::BackgroundOutcome::Stopped).
-    fn stop_background(
-        &mut self,
-        id: &str,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send;
+    async fn stop_background(&mut self, id: &str) -> Result<(), SessionError>;
 
     /// Stops the task with `id` if its Harness `run` is still current.
     /// Reports whether the Stop was handled or the run had already gone.
     /// Harnesses with unique task IDs or no run tracking use the task ID alone.
-    fn stop_background_run(
+    async fn stop_background_run(
         &mut self,
         id: &str,
         run: Option<&str>,
-    ) -> impl Future<Output = Result<BackgroundStop, SessionError>> + Send {
+    ) -> Result<BackgroundStop, SessionError> {
         let _ = run;
-        let stop = self.stop_background(id);
-        async move { stop.await.map(|()| BackgroundStop::Sent) }
-    }
-
-    /// Returns the retained output tail and its size for the task with `id`.
-    fn background_output(
-        &mut self,
-        id: &str,
-    ) -> impl Future<Output = Result<BackgroundOutput, SessionError>> + Send {
-        let pending = self.request_background_output(id);
-        async move { pending?.await }
+        self.stop_background(id)
+            .await
+            .map(|()| BackgroundStop::Sent)
     }
 
     /// Requests a tail for `id`, returning a reply future independent of this Session.
@@ -165,26 +148,24 @@ pub trait Session: Send + Sized {
 
     /// Applies the user's native goal `change`, returning success once accepted.
     /// The default refuses the request.
-    fn change_goal(
-        &mut self,
-        change: GoalChange,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+    async fn change_goal(&mut self, change: GoalChange) -> Result<(), SessionError> {
         let _ = change;
-        std::future::ready(Err(SessionError::Refused(
+        Err(SessionError::Refused(
             "native goal changes are unsupported".to_owned(),
-        )))
+        ))
     }
 
     /// Returns the activity operations supported by this running session.
-    fn capabilities(&self) -> SessionCapabilities {
-        SessionCapabilities::default()
-    }
+    fn capabilities(&self) -> SessionCapabilities;
+
+    /// Returns whether a denial's message reaches the model.
+    fn refusal_reaches_model(&self) -> bool;
+
+    /// Returns whether the driver has given its process up, so no new turn may start.
+    fn retired(&self) -> bool;
 
     /// Switches the permission mode for the rest of the session.
-    fn set_permission_mode(
-        &mut self,
-        mode: PermissionMode,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send;
+    async fn set_permission_mode(&mut self, mode: PermissionMode) -> Result<(), SessionError>;
 
     /// Switches the model from the next turn on. `None` goes back to
     /// Claude Code's default.
@@ -193,10 +174,7 @@ pub trait Session: Send + Sized {
     /// name `--model` takes; one that is empty, too long, or holds
     /// whitespace or control characters fails with
     /// [`SessionError::InvalidModel`] before anything is sent.
-    fn set_model(
-        &mut self,
-        model: Option<&str>,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send;
+    async fn set_model(&mut self, model: Option<&str>) -> Result<(), SessionError>;
 
     /// Switches the thinking level, Claude Code's effort, from the next
     /// request to the model on, so a turn under way may finish on it.
@@ -207,10 +185,7 @@ pub trait Session: Send + Sized {
     /// again without `--effort`. Claude Code accepts a level the model
     /// doesn't offer without a word, so pick one from
     /// [`SessionOptions::models`].
-    fn set_thinking_level(
-        &mut self,
-        level: ThinkingLevel,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send;
+    async fn set_thinking_level(&mut self, level: ThinkingLevel) -> Result<(), SessionError>;
 
     /// The models and slash commands the session offers, as Claude Code
     /// last reported them: its handshake, then what each turn adds.
@@ -238,24 +213,24 @@ pub trait Session: Send + Sized {
     fn request_mcp_status(&mut self) -> Result<PendingMcpStatus, SessionError>;
 
     /// Answers an [`Event::PermissionRequest`].
-    fn answer_permission(
+    async fn answer_permission(
         &mut self,
         request: &PermissionRequestId,
         decision: PermissionDecision,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send;
+    ) -> Result<(), SessionError>;
 
     /// Whether the process has already exited.
     fn has_exited(&mut self) -> bool;
 
     /// Ends the session: lets the process exit by itself if it does so
-    /// quickly, and kills it otherwise.
-    fn stop(self) -> impl Future<Output = Result<Exit, SessionError>> + Send;
+    /// quickly, and kills it otherwise. The caller drops this Session next.
+    async fn stop(&mut self) -> Result<Exit, SessionError>;
 
     /// Ends the session now, whatever it is doing: asks the process and
     /// everything it started to terminate, and kills them if the process
     /// hasn't exited within a short grace. For a `claude` that won't end
-    /// its turn.
-    fn terminate(self) -> impl Future<Output = Result<Exit, SessionError>> + Send;
+    /// its turn. The caller drops this Session next.
+    async fn terminate(&mut self) -> Result<Exit, SessionError>;
 }
 
 /// Outcome of a run-aware Stop.
