@@ -19,6 +19,24 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-25 · A pull request whose repository can't be verified is stored and shown nowhere
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: the remote's repository is identified in one place, and Checks, the pill and number on the Workspace, the review's threads, Add all to chat and the action prompts all follow it. While the remote names another repository, or `gh` can't say which it names, they show nothing of the stored pull request. If the lookup itself failed, Checks says so and since when, and keeps its Refresh button.
+- **Why:** after a remote changed, Checks hid the old pull request while the Workspace's badge and the review still showed its status and comments as this Workspace's.
+- **Known limits:** when a remote is an SSH alias and the daemon starts offline, the badge is missing until `gh` answers. A renamed repository's badge returns with the first refresh after a start. A remote edited by hand is noticed at the next refresh or file change.
+- **How to undo:** `view::shown` in `apps/ensemblr/crates/ensemblr-daemon/src/review/forge/view.rs` and its callers.
+- **ADR:** 0239.
+
+### 2026-12-25 · A daemon its service manager didn't bring up reads as unreachable
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: the no-daemon screen says "Can't reach the Ensemblr daemon." with the service manager's own reason, instead of asking whether Ensemblr is installed. When systemd won't start the unit, the reason also names what the daemon last refused to start over.
+- **Why:** the unit is installed and may even be running, so the old hint was wrong.
+- **Known limits:** the last refusal can be older than what holds the unit back now, so it comes second and is named as the last one.
+- **How to undo:** `DaemonDown::Service` in `apps/ensemblr/crates/ensemblr-app/src/model/daemon_down.rs` and `Unit::start` in `apps/ensemblr/crates/ensemblr-client/src/start.rs`.
+- **ADR:** 0193.
+
 ### 2026-12-25 · Enter no longer does anything destructive by itself
 
 - **Phase:** codebase revamp.
