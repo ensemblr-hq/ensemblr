@@ -18,6 +18,7 @@ use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::review::changes::change_list;
 use crate::review::comments;
 use crate::stats::Stats;
+use crate::watch::Batch;
 use crate::workspaces;
 
 /// The fixture's repository, whose review is stored first.
@@ -240,13 +241,49 @@ async fn a_second_pull_request_of_a_branch_drops_the_firsts_threads_for_good() {
     assert_eq!(threads.threads[0].comments[0].url, thread_url(FIRST, 8));
 }
 
+/// Remotes and a rewrite beside `origin`.
+const BESIDE: &str = r#"
+[remote "mirror"]
+    url = https://old@git.test/a/mirror.git
+    fetch = +refs/heads/*:refs/remotes/mirror/*
+[remote "backup"]
+    url = short:a/backup.git
+    pushurl = https://old@git.test/a/push.git
+[url "https://old@git.test/"]
+    insteadOf = short:
+"#;
+
+/// [`BESIDE`] in another order and layout, fetching other branches, with new
+/// credentials.
+const BESIDE_EDITED: &str = r#"
+[url "https://new@git.test/"]
+    insteadOf = "short:" ; rotated
+[remote "backup"]
+    # kept off site
+    pushurl = https://new@git.test/a/push.git
+    url = short:a/backup.git
+[remote "mirror"]
+    fetch = +refs/heads/main:refs/remotes/mirror/main
+    url = https://new@git.test/a/mirror.git
+"#;
+
+/// Has `world`'s checkout include a file that says `text`.
+fn include(world: &World, text: &str) {
+    let path = world.temp.path().join("included");
+    std::fs::write(&path, text).unwrap();
+    let path = path.to_str().unwrap();
+    git(&world.root(), &["config", "include.path", path]);
+}
+
 /// A renamed repository's and an alias's merged review are shown after a
-/// restart with no network, no upstream and no call; another remote's isn't.
+/// restart with no network, no upstream and no call, whatever was edited that
+/// names no other repository; another remote's isn't.
 #[tokio::test]
 async fn a_verified_review_is_shown_after_a_restart_without_asking_anyone() {
     for origin in ["https://github.com/old/name.git", ALIAS] {
         let mut world = World::new().await;
         world.set_origin(origin);
+        include(&world, BESIDE);
         world.pull_request(NUMBER, "MERGED");
         write_thread(&world, FIRST, NUMBER);
         press_refresh(&world).await.unwrap();
@@ -254,6 +291,7 @@ async fn a_verified_review_is_shown_after_a_restart_without_asking_anyone() {
         world.write("repo.fail", "error connecting to api.github.com");
         world.write("log", "");
 
+        include(&world, BESIDE_EDITED);
         world.restart();
         start(&world).await;
         assert_eq!(shows(&world).await, MERGED, "{origin}");
@@ -264,6 +302,85 @@ async fn a_verified_review_is_shown_after_a_restart_without_asking_anyone() {
         assert_eq!(shows(&world).await, NOTHING, "{origin}");
         assert_eq!(asked(&world), 0, "{origin}");
     }
+}
+
+/// When `world`'s monitor asks a forge next.
+fn deadline(world: &World) -> Option<tokio::time::Instant> {
+    let inner = &world.shared.review.forge.inner;
+    crate::state::lock(&inner.state).queue.next()
+}
+
+/// Waits until the hub has `pill` for `world`'s Workspace.
+async fn until_pill(world: &World, pill: Option<PrPill>) {
+    tokio::time::timeout(crate::PATIENCE, async {
+        while world.shared.live.hub.pr(world.workspace) != pill {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// A merged pull request has no deadline until a local read hides it. Any
+/// reader then sets one, later reads leave it alone, and the refresh it brings
+/// shows the pull request again.
+#[tokio::test]
+async fn a_read_that_hides_a_merged_review_has_it_verified_again() {
+    let world = World::new().await;
+    let (shared, workspace) = (&world.shared, world.workspace);
+    world.set_origin(ALIAS);
+    world.pull_request(NUMBER, "MERGED");
+    refresh(shared, workspace, false).await.unwrap();
+    assert!(super::current(shared, workspace).await.is_some());
+    assert_eq!(deadline(&world), None);
+
+    include(
+        &world,
+        "[remote \"mirror\"]\n\turl = git@git.test:a/b.git\n\tgh-resolved = base\n",
+    );
+    assert_eq!(super::current(shared, workspace).await, None);
+    let due = deadline(&world).unwrap();
+    refresh::put(shared, workspace, false).await;
+    assert_eq!(shared.live.hub.pr(workspace), None);
+    assert_eq!(deadline(&world), Some(due));
+
+    shared.review.forge.inner.start(shared);
+    tokio::time::pause();
+    tokio::time::advance(due - tokio::time::Instant::now()).await;
+    tokio::time::resume();
+    until_pill(&world, Some(PrPill::Merged)).await;
+    super::stopping(shared);
+}
+
+/// A remote switched with no tip moved clears the sidebar's pill and number
+/// though nobody follows Checks, before a forge says anything. An edited file
+/// has nothing sent.
+#[tokio::test]
+async fn a_switched_remote_clears_the_sidebar_with_no_checks_open() {
+    let world = World::new().await;
+    let (shared, workspace) = (&world.shared, world.workspace);
+    world.pull_request(NUMBER, "MERGED");
+    refresh(shared, workspace, false).await.unwrap();
+    assert_eq!(shared.live.hub.pr_number(workspace), Some(NUMBER));
+    let before = asked(&world);
+    world.set_origin("https://github.com/other/repo.git");
+
+    let edited = Batch {
+        paths: ["README.md".into()].into(),
+        ..Batch::default()
+    };
+    crate::review::worktree_changed(shared, workspace, None, &edited);
+    let inner = &shared.review.forge.inner;
+    assert!(!inner.with(workspace, |watched| watched.resending));
+    let moved = Batch {
+        refs: true,
+        ..Batch::default()
+    };
+    crate::review::worktree_changed(shared, workspace, None, &moved);
+    until_pill(&world, None).await;
+    assert_eq!(shared.live.hub.pr_number(workspace), None);
+    assert!(deadline(&world).is_some());
+    assert_eq!(asked(&world), before);
 }
 
 /// Local work on a review never waits for `gh` or asks it anything, and shows
@@ -323,8 +440,7 @@ async fn a_refresh_the_remote_moved_under_is_thrown_away() {
     assert!(shared.review.records.read(workspace, |state| {
         state.pr.is_none() && state.closed_out.is_empty()
     }));
-    let inner = &shared.review.forge.inner;
-    assert!(crate::state::lock(&inner.state).queue.next().is_some());
+    assert!(deadline(&world).is_some());
 }
 
 /// While `gh` can't say whose repository an alias is, Checks says the refresh

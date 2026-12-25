@@ -120,7 +120,8 @@ pub(in crate::review) fn load(shared: &Shared, workspace: WorkspaceId) {
 
 /// Reads `workspace`'s settings and git for where its pull request is looked
 /// for, keeps that for the readers of [`Watched::current`], and returns it with
-/// the Workspace's facts. It never asks a forge and never waits for a refresh.
+/// its facts. It asks no forge and waits for no refresh, but schedules one when
+/// it hides the pull request.
 ///
 /// # Errors
 ///
@@ -140,9 +141,9 @@ pub(super) async fn look(
         tip: view::tip(&facts, facts.tracking_ref()).await,
         archived: facts.archived,
     };
-    inner.with(workspace, |watched| {
-        watched.keep_scope(place, scope.clone());
-    });
+    if inner.with(workspace, |known| known.keep_scope(place, scope.clone())) {
+        schedule_next(shared, workspace);
+    }
     Ok((facts, scope))
 }
 
@@ -602,8 +603,8 @@ pub(in crate::review) async fn put(
     }
 }
 
-/// The Checks tab's words for `failure`, since `now`.
-fn refresh_failure(failure: &Failure, now: i64) -> RefreshFailure {
+/// The Checks tab's words for `failure`, which began at `since`.
+fn refresh_failure(failure: &Failure, since: i64) -> RefreshFailure {
     let problem = match failure {
         Failure::GhUnavailable => RefreshProblem::GhUnavailable,
         Failure::Review(ReviewFailure::GhNotAuthenticated) => RefreshProblem::GhNotAuthenticated,
@@ -628,10 +629,7 @@ fn refresh_failure(failure: &Failure, now: i64) -> RefreshFailure {
         }
         _ => RefreshProblem::GhFailed,
     };
-    RefreshFailure {
-        problem,
-        since: now,
-    }
+    RefreshFailure { problem, since }
 }
 
 /// Applies `failure` of a refresh of `workspace` that looked in `scope`. Keeps

@@ -447,21 +447,19 @@ pub(crate) fn base_moved(shared: &Shared, project: ProjectId, base: &str) {
     }
 }
 
-/// `workspace`'s worktree changed: while its Checks feed is followed, send
-/// the view again, so the PR band's uncommitted, unpushed and conflicting
-/// work follows edits, commits and pushes rather than the next GitHub
-/// refresh. One send at a time per Workspace; changes that come meanwhile
-/// fold into one more, [`RESEND_GAP`] later.
-pub(crate) fn worktree_changed(shared: &Arc<Shared>, workspace: WorkspaceId) {
-    if !shared.review.feeds.followed(&Topic::Checks(workspace)) {
-        return;
-    }
+/// `workspace`'s worktree changed: publish its pull request again while its
+/// Checks feed is followed, so the PR band's uncommitted, unpushed and
+/// conflicting work follows edits, commits and pushes rather than the next
+/// refresh. With `refs`, its refs or git configuration may have changed, which
+/// can hide a stored pull request, followed or not. One send at a time per
+/// Workspace; changes meanwhile fold into one more, [`RESEND_GAP`] later.
+pub(crate) fn worktree_changed(shared: &Arc<Shared>, workspace: WorkspaceId, refs: bool) {
+    let followed = shared.review.feeds.followed(&Topic::Checks(workspace));
     let inner = &shared.review.forge.inner;
     let start = inner.with(workspace, |watched| {
-        if watched.resending {
-            watched.resend_again = true;
-        }
-        !std::mem::replace(&mut watched.resending, true)
+        let wanted = followed || (refs && watched.stored.snapshot.is_some());
+        watched.resend_again |= wanted && watched.resending;
+        wanted && !std::mem::replace(&mut watched.resending, true)
     });
     if !start {
         return;

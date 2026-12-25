@@ -256,12 +256,14 @@ impl Watched {
     }
 
     /// Keeps `scope`, which read `place` found, unless a read that began later
-    /// was kept already: that one saw the newer remote.
-    pub(super) fn keep_scope(&mut self, place: u64, scope: Scope) {
+    /// was kept already: that one saw the newer remote. Whether it hid the pull
+    /// request.
+    pub(super) fn keep_scope(&mut self, place: u64, scope: Scope) -> bool {
+        let shown = self.current().is_some();
         if place > self.scope_read {
-            self.scope_read = place;
-            self.scope = Some(scope);
+            (self.scope_read, self.scope) = (place, Some(scope));
         }
+        shown && self.current().is_none()
     }
 
     /// [`Stored::repository`] in its scope.

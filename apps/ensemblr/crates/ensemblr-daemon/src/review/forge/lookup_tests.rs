@@ -231,6 +231,8 @@ async fn an_included_change_withdraws_an_alias_answer_and_its_pull_request() {
         "[url \"git@elsewhere:\"]\n\tinsteadOf = git@github-work:\n",
         "[remote \"upstream\"]\n\turl = git@github-work:parent/demo.git\n\tgh-resolved = base\n",
         "[remote \"mirror\"]\n\turl = git@github.test:octocat/demo.git\n\tgh-resolved = base\n",
+        "[remote \"origin\"]\n\tpushurl = git@github-work:parent/demo.git\n",
+        "[url \"git@elsewhere:\"]\n\tpushInsteadOf = git@github-work:\n",
     ];
     for change in changes {
         include("");
@@ -253,6 +255,28 @@ async fn an_included_change_withdraws_an_alias_answer_and_its_pull_request() {
     include("[remote \"origin\"]\n\turl = https://github.com/third/repo.git\n");
     git(&world.root(), &["config", "--unset", "remote.origin.url"]);
     assert_eq!(named(&world).await.unwrap(), "github.com/third/repo");
+}
+
+/// Workspaces of one checkout that set the forge differently share what `gh`
+/// said of its alias, also while `gh` can't be reached; a new default asks it.
+#[tokio::test]
+async fn workspaces_with_different_forge_settings_share_an_alias_answer() {
+    let world = World::new().await;
+    world.set_origin("git@github-work:octocat/demo.git");
+    let answer = named(&world).await.unwrap();
+    world.write("repo.fail", "error connecting to api.github.com");
+    for setting in [Some(ForgeSetting::Github), None, Some(ForgeSetting::Github)] {
+        world.set_forge(setting);
+        assert_eq!(named(&world).await.as_ref(), Ok(&answer), "{setting:?}");
+    }
+    assert_eq!(world.lookups(), 1);
+
+    git(
+        &world.root(),
+        &["config", "remote.origin.gh-resolved", "base"],
+    );
+    assert!(named(&world).await.is_err());
+    assert_eq!(world.lookups(), 2);
 }
 
 /// Two aliases of one checkout keep an answer each, and asking again about one

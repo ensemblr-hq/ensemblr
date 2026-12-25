@@ -19,14 +19,30 @@ Each entry gets these fields:
 
 Newest first.
 
-### 2026-12-25 · A pull request whose repository can't be verified is stored and shown nowhere
+### 2026-12-26 · Continue refuses a merge into another repository
 
 - **Phase:** codebase revamp.
-- **Decision:** chosen without the user: the remote's repository is identified in one place, and Checks, the pill and number on the Workspace, the review's threads, Add all to chat and the action prompts all follow it. While the remote names another repository, or `gh` can't say which it names, they show nothing of the stored pull request. If the lookup itself failed, Checks says so and since when, and keeps its Refresh button.
-- **Why:** after a remote changed, Checks hid the old pull request while the Workspace's badge and the review still showed its status and comments as this Workspace's.
-- **Known limits:** when a remote is an SSH alias and the daemon starts offline, the badge is missing until `gh` answers. A renamed repository's badge returns with the first refresh after a start. A remote edited by hand is noticed at the next refresh or file change.
-- **How to undo:** `view::shown` in `apps/ensemblr/crates/ensemblr-daemon/src/review/forge/view.rs` and its callers.
-- **ADR:** 0239.
+- **Decision:** chosen without the user: Continue answers "not merged" when the remote no longer names the repository the pull request merged into, also when that changes while it fetches the base.
+- **Why:** it could move the branch onto another repository's base and leave the Workspace's commits behind.
+- **How to undo:** the second check in `apps/ensemblr/crates/ensemblr-daemon/src/workspaces/successor.rs`; minutes.
+- **ADR:** 0272, 0156.
+
+### 2026-12-26 · Prompts take the pull request from the last refresh only
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: prompts, the compare link and Mark ready no longer fall back to the pull request in the log. In a Workspace never refreshed on this Machine, the agent looks the pull request up by branch.
+- **Why:** the log could bring back a pull request the last refresh had rejected.
+- **How to undo:** the commit "fix: decide locally whose a stored pull request is"; an hour.
+- **ADR:** 0272.
+
+### 2026-12-25 · A pull request whose repository can't be verified is stored and shown nowhere
+
+- **Phase:** codebase revamp; corrected 2026-12-26.
+- **Decision:** chosen without the user: a refresh stores the repository it verified beside the pull request. From then on this Machine decides alone, from that record and the git configuration, whether the pull request may be shown or acted on, so no view waits for `gh`. Checks, the sidebar's pill and number, the review's threads, Add all to chat and the action prompts all follow that one answer. While the remote names another repository, they show nothing of the stored pull request, and a refresh is scheduled. The sidebar follows a switched remote with Checks closed too. If the lookup itself failed, Checks says so and since when, and keeps its Refresh button. For an SSH alias, only a change to a remote's name, its `gh-resolved` mark or the addresses it fetches from and pushes to hides the pull request. Comments, fetch refspecs, the order of sections and credentials don't.
+- **Why:** after a remote changed, Checks hid the old pull request while the sidebar and the review still showed it as this Workspace's. Asking `gh` each time lost the merged mark of an alias or a renamed repository after a restart offline, and could hold a comment for 45 seconds.
+- **Known limits:** after the update, a stored pull request of an SSH alias or a renamed repository stays hidden until its first refresh, because the earlier version didn't record what it had verified. Threads it stored are read again before they show, on every kind of address. When a remote's change hides a pull request that `gh` still confirms, it takes about two minutes to come back unless you press Refresh.
+- **How to undo:** `Stored::current` in `apps/ensemblr/crates/ensemblr-daemon/src/review/forge/store.rs` is the test, `RemoteKey` in `src/git/remote.rs` what it compares; an hour. The extra field in the store is ignored without them.
+- **ADR:** 0272.
 
 ### 2026-12-25 · A daemon its service manager didn't bring up reads as unreachable
 
