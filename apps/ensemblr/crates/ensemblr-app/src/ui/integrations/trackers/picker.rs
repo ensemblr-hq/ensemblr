@@ -6,24 +6,21 @@ use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
 use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::language::FollowsLanguage as _;
-use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::base::actions::Confirm;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle,
+    Anchor, AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle,
     Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::menu::DropdownMenu as _;
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::create_from::Tab;
 use crate::model::environment::At;
@@ -448,28 +445,23 @@ impl IssuePicker {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let picker = cx.entity().downgrade();
-        Button::new("issue-project")
-            .outline()
-            .dense()
-            .child(h_flex().gap_2().children(avatar).child(label))
-            .disabled(projects.is_empty() || making)
-            .tip(crate::strings::create_from::REPOSITORY_TIP)
-            .menu_caret(projects.is_empty() || making)
-            .dropdown_menu(move |menu, window, cx| {
-                projects
-                    .iter()
-                    .fold(Menu::new(), |rows, (id, name)| {
-                        let (id, picker) = (*id, picker.clone());
-                        let row = Row::new(name.clone()).checked(current == Some(id));
-                        rows.row(row.on_click(move |_, _, cx| {
-                            let _gone = picker.update(cx, |picker, cx| {
-                                picker.choose_repository(id, cx);
-                            });
-                        }))
-                    })
-                    .build(menu, window, cx)
-            })
-            .into_any_element()
+        pick_button(
+            Button::new("issue-project")
+                .outline()
+                .dense()
+                .children(avatar.map(|avatar| div().mr_1().child(avatar)))
+                .tip(crate::strings::create_from::REPOSITORY_TIP),
+            label,
+            Anchor::TopLeft,
+            making,
+            projects,
+            move |_, (id, name), _| PickRow::plain(name.clone(), current == Some(*id)),
+            move |(id, _), _, cx| {
+                let id = *id;
+                let _gone = picker.update(cx, |picker, cx| picker.choose_repository(id, cx));
+            },
+        )
+        .into_any_element()
     }
 
     /// Builds the assignee menu for `assignees` with `label` on its button.
@@ -481,42 +473,41 @@ impl IssuePicker {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let picker = cx.entity().downgrade();
-        Button::new("issue-assignee")
-            .outline()
-            .dense()
-            .label(label)
-            .disabled(making)
-            .menu_caret(making)
-            .dropdown_menu(move |menu, window, cx| {
-                let item = |label: SharedString, filter: AssigneeFilter| {
-                    let picker = picker.clone();
-                    Row::new(label)
-                        .checked(current == filter)
-                        .on_click(move |_, _, cx| {
-                            let filter = filter.clone();
-                            let _gone = picker.update(cx, |picker, cx| {
-                                picker.assignee = filter;
-                                picker.narrowed(cx);
-                                cx.notify();
-                            });
-                        })
-                };
-                let rows = Menu::new()
-                    .row(item(words::ANYONE.into(), AssigneeFilter::Anyone))
-                    .row(item(words::ME.into(), AssigneeFilter::Me))
-                    .row(item(words::UNASSIGNED.into(), AssigneeFilter::Unassigned))
-                    .separator();
-                assignees
-                    .iter()
-                    .fold(rows, |rows, person| {
-                        rows.row(item(
-                            person.name.clone().into(),
-                            AssigneeFilter::Person(person.id.clone()),
-                        ))
-                    })
-                    .build(menu, window, cx)
-            })
-            .into_any_element()
+        let fixed: [(AssigneeFilter, SharedString); 3] = [
+            (AssigneeFilter::Anyone, words::ANYONE.into()),
+            (AssigneeFilter::Me, words::ME.into()),
+            (AssigneeFilter::Unassigned, words::UNASSIGNED.into()),
+        ];
+        let people_from = fixed.len();
+        let choices: Vec<(AssigneeFilter, SharedString)> = fixed
+            .into_iter()
+            .chain(assignees.into_iter().map(|person| {
+                (
+                    AssigneeFilter::Person(person.id),
+                    SharedString::from(person.name),
+                )
+            }))
+            .collect();
+        pick_button(
+            Button::new("issue-assignee").outline().dense(),
+            label,
+            Anchor::TopLeft,
+            making,
+            choices,
+            move |index, (filter, name), _| PickRow {
+                separate: index == people_from,
+                ..PickRow::plain(name.clone(), *filter == current)
+            },
+            move |(filter, _), _, cx| {
+                let filter = filter.clone();
+                let _gone = picker.update(cx, |picker, cx| {
+                    picker.assignee = filter;
+                    picker.narrowed(cx);
+                    cx.notify();
+                });
+            },
+        )
+        .into_any_element()
     }
 }
 

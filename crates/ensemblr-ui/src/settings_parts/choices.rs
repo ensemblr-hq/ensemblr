@@ -1,6 +1,6 @@
-//! The two ways a Settings pane offers one of several choices: radios in a
-//! group's box, and a picker that drops a menu down from a row, its items
-//! drawn by [`choice`] (Concierge's `ui/access.rs`, moved with them).
+//! The two ways to offer one of several choices: radios in a group's box,
+//! and [`picker`]'s pick control, whose menu items are drawn like
+//! [`choice`]'s (Concierge's `ui/access.rs`, moved with them).
 //!
 //! gpui-component's `RadioGroup` makes every radio a Tab stop and has no
 //! arrow keys, so the radios here are a list of their own: the list is the
@@ -12,26 +12,23 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::menu::Menu;
-use crate::parts::{Dense as _, MenuCaret as _, SmallText as _};
-use crate::probe::Probe as _;
+use crate::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Anchor, AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, Keystroke, ParentElement as _, SharedString, Styled as _, Window,
-    div, px,
+    AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
+    KeyDownEvent, Keystroke, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_component::menu::PopupMenuItem;
 use gpui_component::radio::Radio;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, ThemeStyled as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Icon, IconName, Sizable as _, ThemeStyled as _, h_flex, v_flex,
 };
 
 use super::{group, note};
 
+mod picker;
 mod segmented;
+pub use picker::{Pick, PickGroup, PickRow, grouped_picker, pick_button, picker, wide_pick_button};
 pub use segmented::{INSET as SEGMENT_INSET, fills as segment_fills, segmented};
 
 /// One choice: its name, the line under it, and whether it can be chosen.
@@ -63,8 +60,7 @@ struct Entry {
 }
 
 /// What a choice does when picked: it gets the choice's index.
-/// What a picker runs with the index of the item picked.
-pub type Choose = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+pub(super) type Choose = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// The keyboard focus of a list of radios: its one Tab stop, and the radio
 /// the focus ring is on while the list has the keyboard.
@@ -396,172 +392,6 @@ pub fn next_choice(enabled: &[bool], from: Option<usize>, forward: bool) -> Opti
         .filter(|index| Some(*index) != from)
 }
 
-/// One item of a [`picker`]'s menu.
-#[derive(Debug, Clone)]
-pub struct Pick {
-    /// Its name.
-    pub label: SharedString,
-    /// The line under it.
-    pub detail: SharedString,
-    /// It is the current one.
-    pub checked: bool,
-}
-
-/// A button showing `shown` that drops down `picks`, each with its line
-/// and the current one checked, as the composer's Model picker does.
-/// `choose` runs with the index of the item picked, the checked one too:
-/// it may stand in for a saved choice that is gone. It draws disabled when
-/// `disabled` is set or `picks` is empty: nothing to pick, nothing to open.
-pub fn picker(
-    id: impl Into<ElementId>,
-    shown: impl Into<SharedString>,
-    disabled: bool,
-    picks: Vec<Pick>,
-    choose: impl Fn(usize, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    picker_marked(id, shown, disabled, false, picks, choose)
-}
-
-/// [`picker`], in the theme's warning colour when `warning`: for the one
-/// choice that deserves a second look, such as Never ask. Disabled when
-/// `disabled` is set or `picks` is empty.
-///
-/// `id` names the button, `shown` is what it reads, and `choose` gets the
-/// index of the item clicked. Pickers sit at a row's right end, so the menu
-/// opens leftwards from there and stays over its card and off the window's
-/// edge.
-pub fn picker_marked(
-    id: impl Into<ElementId>,
-    shown: impl Into<SharedString>,
-    disabled: bool,
-    warning: bool,
-    picks: Vec<Pick>,
-    choose: impl Fn(usize, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    let choose: Choose = Rc::new(choose);
-    let empty = picks.is_empty();
-    let group = PickGroup {
-        picks,
-        ..PickGroup::default()
-    };
-    let id = id.into();
-    let probe = id.to_string();
-    let button = Button::new(id).dense().outline().probe(probe);
-    let button = if warning { button.warning() } else { button };
-    button
-        .min_w(px(super::CONTROL_WIDTH))
-        .max_w_full()
-        .label(shown)
-        .disabled(disabled || empty)
-        .menu_caret(disabled || empty)
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
-            pick_menu(
-                menu,
-                MENU_WIDTH,
-                std::slice::from_ref(&group),
-                &choose,
-                window,
-                cx,
-            )
-        })
-}
-
-/// A run of a picker's items under a heading, such as one provider's
-/// models.
-#[derive(Debug, Clone, Default)]
-pub struct PickGroup {
-    /// The heading over it, if any.
-    pub heading: Option<SharedString>,
-    /// Its items.
-    pub picks: Vec<Pick>,
-    /// Why none of its items can be chosen now, said under them.
-    pub held: Option<SharedString>,
-}
-
-/// [`picker`] with its items in `groups`, each after a separator and its
-/// heading: a model picker by provider. `choose` counts items across the
-/// groups. Disabled when `disabled` is set or no group has an item or a
-/// `held` note to read.
-pub fn grouped_picker(
-    id: impl Into<ElementId>,
-    shown: impl Into<SharedString>,
-    disabled: bool,
-    groups: Vec<PickGroup>,
-    choose: impl Fn(usize, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    let choose: Choose = Rc::new(choose);
-    let nothing = groups
-        .iter()
-        .all(|group| group.picks.is_empty() && group.held.is_none());
-    let id = id.into();
-    let probe = id.to_string();
-    Button::new(id)
-        .dense()
-        .outline()
-        .probe(probe)
-        .min_w(px(super::CONTROL_WIDTH))
-        .max_w_full()
-        .label(shown)
-        .disabled(disabled || nothing)
-        .menu_caret(disabled || nothing)
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
-            pick_menu(menu, MENU_WIDTH, &groups, &choose, window, cx)
-        })
-}
-
-/// `groups` as `menu`'s items, `width` wide and scrolling only when they
-/// outgrow the window: each group under its heading, every item a
-/// [`choice`], a held group's items disabled with why under them. `choose`
-/// runs with an item's index across the groups.
-pub fn pick_menu(
-    menu: PopupMenu,
-    width: f32,
-    groups: &[PickGroup],
-    choose: &Choose,
-    window: &Window,
-    cx: &App,
-) -> PopupMenu {
-    let mut rows = Menu::new();
-    let mut index = 0;
-    for group in groups {
-        if let Some(heading) = &group.heading {
-            rows = rows.heading(heading.clone());
-        }
-        for pick in &group.picks {
-            let (choose, picked) = (choose.clone(), index);
-            index += 1;
-            rows = rows.tall_item(
-                choice(
-                    width,
-                    pick.label.clone(),
-                    pick.detail.clone(),
-                    pick.checked,
-                    group.held.is_some(),
-                )
-                .on_click(move |_, window, cx| choose(picked, window, cx)),
-                choice_extra(width, 0., &pick.detail),
-            );
-        }
-        if let Some(why) = group.held.clone() {
-            let text = text_width(width);
-            let extra = lines_extra(text, &why);
-            rows = rows.tall_item(
-                PopupMenuItem::element(move |_, cx| {
-                    div()
-                        .ml(px(CHECK_WIDTH + CHECK_GAP))
-                        .w(px(text))
-                        .text_small()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(why.clone())
-                })
-                .disabled(true),
-                extra,
-            );
-        }
-    }
-    rows.build(menu.min_w(px(width)).max_w(px(width)), window, cx)
-}
-
 /// About how wide a character of [`crate::type_ramp::SMALL`] text is, on
 /// the wide side, so a reason's lines are counted high.
 const SMALL_CHAR: f32 = 7.;
@@ -694,10 +524,7 @@ pub fn choice_with_icon(
     checked: bool,
     disabled: bool,
 ) -> PopupMenuItem {
-    let lead = icon.map(|icon| Lead {
-        width: ICON_WIDTH,
-        draw: Rc::new(move |_, _| icon.clone().small().into_any_element()),
-    });
+    let lead = icon.map(Lead::icon);
     choice_with_lead(width, lead, title, detail, checked, disabled)
 }
 
@@ -712,6 +539,17 @@ pub struct Lead {
     pub width: f32,
     /// Draws it.
     pub draw: DrawLead,
+}
+
+impl Lead {
+    /// `icon` as a lead, a small icon wide.
+    #[must_use]
+    pub fn icon(icon: Icon) -> Self {
+        Self {
+            width: ICON_WIDTH,
+            draw: Rc::new(move |_, _| icon.clone().small().into_any_element()),
+        }
+    }
 }
 
 impl std::fmt::Debug for Lead {

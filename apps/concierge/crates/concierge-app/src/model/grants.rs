@@ -193,18 +193,28 @@ impl AccessItem {
 pub(crate) fn access_items(current: AccessLevel, grants: &[Grant]) -> Vec<AccessItem> {
     LEVELS
         .into_iter()
-        .map(|level| AccessItem {
-            level,
-            current: level == current,
-            note: describe_level(level),
-            switches_off: grants
-                .iter()
-                .copied()
-                .filter(|grant| !level.permits(*grant))
-                .collect(),
-            held_back: false,
-        })
+        .map(|level| access_item(level, current, grants))
         .collect()
+}
+
+/// The picker's item for `level`, offered to something at `current` that
+/// holds `grants`.
+pub(crate) fn access_item(
+    level: AccessLevel,
+    current: AccessLevel,
+    grants: &[Grant],
+) -> AccessItem {
+    AccessItem {
+        level,
+        current: level == current,
+        note: describe_level(level),
+        switches_off: grants
+            .iter()
+            .copied()
+            .filter(|grant| !level.permits(*grant))
+            .collect(),
+        held_back: false,
+    }
 }
 
 /// `items` while a Computer use session runs: a level above the current
