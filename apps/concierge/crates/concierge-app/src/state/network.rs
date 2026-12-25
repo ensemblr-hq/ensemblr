@@ -31,6 +31,8 @@ pub(crate) struct NetworkModel {
     refusal: Option<String>,
     /// The connection the settings were read on.
     generation: u64,
+    /// Successful saves, used to reject reads they overtook.
+    saved_revision: u64,
     loading: Option<Task<()>>,
     saves: Saves,
     _subscriptions: Vec<Subscription>,
@@ -64,6 +66,7 @@ impl NetworkModel {
             load_failed: None,
             refusal: None,
             generation: 0,
+            saved_revision: 0,
             loading: None,
             saves: Saves::default(),
             _subscriptions: subscriptions,
@@ -80,12 +83,17 @@ impl NetworkModel {
             return;
         };
         let read = app.io().run(async move { client.network_settings().await });
+        let asked_at = self.saved_revision;
         self.loading = Some(cx.spawn(async move |this, cx| {
             let Some(read) = read.await else {
                 return;
             };
             let _gone = this.update(cx, |this, cx| {
                 this.loading = None;
+                if this.saved_revision != asked_at {
+                    cx.notify();
+                    return;
+                }
                 match read {
                     Ok(settings) => {
                         this.stored = Some(settings);
@@ -227,7 +235,10 @@ impl NetworkModel {
     fn saved(&mut self, saved: Result<NetworkSettings, ClientError>, cx: &mut Context<'_, Self>) {
         self.saves.in_flight = false;
         match &saved {
-            Ok(settings) => self.stored = Some(settings.clone()),
+            Ok(settings) => {
+                self.saved_revision += 1;
+                self.stored = Some(settings.clone());
+            }
             Err(error) => tracing::warn!(%error, "couldn't save the network settings"),
         }
         if let Some(next) = self.saves.next.take() {

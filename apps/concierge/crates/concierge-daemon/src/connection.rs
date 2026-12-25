@@ -291,11 +291,32 @@ async fn reject(writer: &mut OwnedWriteHalf, reason: String) {
     }
 }
 
+/// Writes `outgoing` to `writer`, dropping oversized updates and failing only
+/// the affected oversized response. Returns when the outbox or connection closes.
 async fn send_frames(mut writer: OwnedWriteHalf, mut outgoing: mpsc::Receiver<ServerFrame>) {
     while let Some(frame) = outgoing.recv().await {
-        if let Err(error) = write_message(&mut writer, &frame).await {
-            tracing::error!(%error, "couldn't write to a client; closing its connection");
-            break;
+        match write_message(&mut writer, &frame).await {
+            Ok(()) => {}
+            Err(FrameError::BadLength { length }) => {
+                tracing::warn!(bytes = length, "a frame is too big to send; dropping it");
+                if let ServerFrame::Response { id, .. } = frame {
+                    let failed = ServerFrame::Response {
+                        id,
+                        outcome: Outcome::Err(Failure::new(
+                            FailureKind::Internal,
+                            "Something went wrong. Try again.",
+                        )),
+                    };
+                    if let Err(error) = write_message(&mut writer, &failed).await {
+                        tracing::error!(%error, "couldn't write to a client; closing its connection");
+                        break;
+                    }
+                }
+            }
+            Err(error) => {
+                tracing::error!(%error, "couldn't write to a client; closing its connection");
+                break;
+            }
         }
     }
 }
@@ -757,5 +778,66 @@ mod tests {
 
         assert!(matches!(answer, Ok(Response::Held)), "{answer:?}");
         assert!(copy.exists());
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn oversized_frames_leave_the_connection_usable() {
+        let (server, mut client) = UnixStream::pair().unwrap();
+        let (_, writer) = server.into_split();
+        let (outgoing, receiver) = mpsc::channel(4);
+        let sending = tokio::spawn(send_frames(writer, receiver));
+        outgoing
+            .send(ServerFrame::Update {
+                subscription: RequestId(1),
+                update: Update::Text {
+                    delta: "x".repeat(17 * 1024 * 1024),
+                },
+            })
+            .await
+            .unwrap();
+        outgoing
+            .send(ServerFrame::Response {
+                id: RequestId(2),
+                outcome: Outcome::Ok(Response::SkillText {
+                    text: "x".repeat(17 * 1024 * 1024),
+                }),
+            })
+            .await
+            .unwrap();
+        outgoing
+            .send(ServerFrame::Response {
+                id: RequestId(3),
+                outcome: Outcome::Ok(Response::SkillText {
+                    text: "small".into(),
+                }),
+            })
+            .await
+            .unwrap();
+        drop(outgoing);
+        let failed: ServerFrame = read_message(&mut client).await.unwrap().unwrap();
+        assert!(matches!(
+            failed,
+            ServerFrame::Response {
+                id: RequestId(2),
+                outcome: Outcome::Err(Failure {
+                    kind: FailureKind::Internal,
+                    ..
+                })
+            }
+        ));
+        let next: ServerFrame = read_message(&mut client).await.unwrap().unwrap();
+        assert!(matches!(
+            next,
+            ServerFrame::Response {
+                id: RequestId(3),
+                outcome: Outcome::Ok(_)
+            }
+        ));
+        sending.await.unwrap();
     }
 }

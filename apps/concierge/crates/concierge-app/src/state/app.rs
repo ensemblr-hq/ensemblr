@@ -442,7 +442,10 @@ impl AppState {
             // Another Machine changed them: read them again, as after a
             // change made here.
             ListFeed::Event(TaskListEvent::ProjectsChanged) => self.load_projects(cx),
-            ListFeed::Event(TaskListEvent::AutomationsChanged) => self.load_automations(cx),
+            ListFeed::Event(TaskListEvent::AutomationsChanged) => {
+                self.load_automations(cx);
+                self.refresh_open_runs(cx);
+            }
             ListFeed::Event(TaskListEvent::Disconnected) => {
                 self.connection = Connection::Reconnecting;
                 self.disconnect_updates(cx);

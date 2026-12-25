@@ -364,6 +364,7 @@ async fn a_conflicting_edit_of_a_projects_instructions_leaves_a_conflict_copy_an
 #[tokio::test(flavor = "multi_thread")]
 async fn a_folder_one_machine_attached_is_unmapped_on_the_other_until_it_maps_it() {
     let pair = Pair::start().await;
+    let mut list = pair.bc.subscribe_task_list().await.unwrap();
     let taxes = pair.a.folder("Taxes");
     let task = pair
         .ac
@@ -389,6 +390,16 @@ async fn a_folder_one_machine_attached_is_unmapped_on_the_other_until_it_maps_it
         }
     };
 
+    loop {
+        let update = timeout(PATIENCE, list.next()).await.unwrap().unwrap();
+        if let TaskListEvent::Changed(changed) = update
+            && changed.id == task.id
+        {
+            assert_eq!(changed.places.len(), 1);
+            assert_eq!(changed.places[0].folder, taxes);
+            break;
+        }
+    }
     let on_b = until("the Task on B", || listed(&pair.bc)).await;
     assert_eq!(on_b.places.len(), 1);
     assert_eq!(on_b.places[0].folder, taxes);
