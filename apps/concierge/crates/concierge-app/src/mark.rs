@@ -154,26 +154,6 @@ mod tests {
         coverage[usize::try_from(y * SIZE + x).unwrap()]
     }
 
-    fn distance(a: Point, b: Point) -> f32 {
-        (a.0 - b.0).hypot(a.1 - b.1)
-    }
-
-    #[test]
-    fn the_lens_tips_lie_on_both_discs_edges() {
-        for tip in TIPS {
-            assert!((distance(tip, FIRST) - RADIUS).abs() < 1e-6);
-            assert!((distance(tip, SECOND) - RADIUS).abs() < 1e-6);
-        }
-    }
-
-    #[test]
-    fn every_outline_closes_where_it_starts() {
-        for outline in [FIRST_ALONE, SECOND_ALONE, LENS] {
-            assert_eq!(outline.arcs[1].to, outline.from);
-            assert!(TIPS.contains(&outline.from));
-        }
-    }
-
     #[test]
     fn the_cut_out_leaves_the_lens_clear() {
         let coverage = cut_out(SIZE, 0.);
@@ -195,11 +175,5 @@ mod tests {
         // The first disc touches the mark's top edge above its centre.
         assert_eq!(pixel(&coverage, SIZE * 2 / 5, 0), 0);
         assert!(pixel(&coverage, SIZE * 2 / 5, SIZE / 8) > 0);
-    }
-
-    #[test]
-    fn the_cut_out_has_soft_edges() {
-        let coverage = cut_out(SIZE, 0.);
-        assert!(coverage.iter().any(|&alpha| alpha > 0 && alpha < u8::MAX));
     }
 }

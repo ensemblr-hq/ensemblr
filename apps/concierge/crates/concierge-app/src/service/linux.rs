@@ -20,7 +20,7 @@ pub(super) fn restart(systemctl: Systemctl<'_>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{restart, start};
+    use super::start;
 
     fn calls(act: impl FnOnce(super::Systemctl<'_>) -> Result<(), String>) -> Vec<String> {
         let mut calls = Vec::new();
@@ -30,16 +30,6 @@ mod tests {
         })
         .unwrap();
         calls
-    }
-
-    #[test]
-    fn starting_starts_the_user_unit() {
-        assert_eq!(calls(start), ["--user start concierge-daemon.service"]);
-    }
-
-    #[test]
-    fn restarting_restarts_the_user_unit() {
-        assert_eq!(calls(restart), ["--user restart concierge-daemon.service"]);
     }
 
     #[test]

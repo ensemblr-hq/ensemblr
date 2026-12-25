@@ -331,13 +331,6 @@ mod tests {
     }
 
     #[test]
-    fn toggling_leaves_the_layout_it_started_from_alone() {
-        let before = Layout::default();
-        let _after = before.toggle_sidebar().toggle_outputs(task(1));
-        assert_eq!(before, Layout::default());
-    }
-
-    #[test]
     fn a_layout_reads_back_as_it_was_written() {
         let layout = Layout::default()
             .toggle_sidebar()

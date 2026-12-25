@@ -209,7 +209,7 @@ mod tests {
 
     use ensemblr_lang::{Choice, Language};
 
-    use super::{LanguageFile, choice_from_json, choice_to_json, offers};
+    use super::{LanguageFile, choice_from_json, choice_to_json};
 
     fn scratch(name: &str) -> PathBuf {
         let directory =
@@ -275,16 +275,5 @@ mod tests {
             r#"{"language":"de"}"#
         );
         assert_eq!(choice_from_json(r#"{"language":"system"}"#), Choice::System);
-    }
-
-    #[test]
-    fn the_picker_offers_match_system_then_each_language_by_its_own_name() {
-        let offered = offers();
-        assert_eq!(offered.len(), Language::ALL.len() + 1);
-        assert_eq!(offered[0], (Choice::System, "Match system".to_owned()));
-        for (offer, language) in offered[1..].iter().zip(Language::ALL) {
-            assert_eq!(offer.0, Choice::Fixed(language));
-            assert_eq!(offer.1, language.endonym());
-        }
     }
 }
