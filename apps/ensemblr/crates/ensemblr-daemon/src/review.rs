@@ -61,7 +61,7 @@ pub(crate) fn project_forge_changed(shared: &Arc<Shared>, project: ensemblr_core
         .map(|entry| entry.workspace.id)
         .collect();
     for workspace in workspaces {
-        forge::worktree_changed(shared, workspace);
+        forge::worktree_changed(shared, workspace, false);
         forge::poke(shared, workspace);
     }
 }
@@ -318,7 +318,9 @@ pub(crate) fn stopping(shared: &Shared) {
 
 /// `workspace`'s worker saw `batch` and worked its changes out (`stats`,
 /// while it is watched): All files and Changes subscribers, relocation,
-/// the PR monitor's push trigger and the Checks feed hear of it.
+/// the PR monitor's push trigger, the Checks feed and the sidebar's pull
+/// request hear of it, and with moved refs the child worktrees, which may be
+/// ahead of and behind the root by other counts.
 pub(crate) fn worktree_changed(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -334,9 +336,7 @@ pub(crate) fn worktree_changed(
     changes::observe(shared, workspace, stats, batch);
     comments::observe(shared, workspace, batch);
     forge::observe(shared, workspace, batch);
-    forge::worktree_changed(shared, workspace);
-    // The root's `HEAD` or a branch moved: each child is ahead and behind
-    // it by another count.
+    forge::worktree_changed(shared, workspace, batch.refs || batch.rescan);
     if batch.refs {
         workspaces::children::refresh_soon(shared, workspace);
     }
