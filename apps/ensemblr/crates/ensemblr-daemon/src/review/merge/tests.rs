@@ -304,7 +304,8 @@ async fn merge_tool_world(carried: bool, squash_only: bool) -> (World, ensemblr_
     (world, origin)
 }
 
-/// The agent tool keeps carried ids, while ordinary requests retain squash defaults.
+/// The agent tool keeps carried ids after a checkout switch, reports queued writes,
+/// and retains ordinary squash defaults; unsafe carried methods make no forge write.
 #[tokio::test]
 async fn the_agent_merge_tool_respects_carried_history_and_ordinary_defaults() {
     use ensemblr_control::args::workspace::{Args, MergeMethod as Asked, MergePullRequest};
@@ -316,6 +317,10 @@ async fn the_agent_merge_tool_respects_carried_history_and_ordinary_defaults() {
             Some(Asked::Rebase),
         ] {
             let (world, origin) = merge_tool_world(carried, squash_only).await;
+            let queued = !carried && matches!(method, Some(Asked::Merge));
+            if queued {
+                world.write("merge-7.queued", "");
+            }
             let outcome = crate::control::ops::workspace::run(
                 &world.shared,
                 &origin,
@@ -330,8 +335,15 @@ async fn the_agent_merge_tool_respects_carried_history_and_ordinary_defaults() {
                 carried && (squash_only || matches!(method, Some(Asked::Squash | Asked::Rebase)));
             assert_eq!(
                 outcome["outcome"],
-                if refused { "failed" } else { "merged" },
-                "{outcome}"
+                if refused {
+                    "failed"
+                } else if queued {
+                    "queued"
+                } else {
+                    "merged"
+                },
+                "carried={carried}, squash_only={squash_only}, method={method:?}: {outcome}\n{}",
+                world.log()
             );
             let calls = world.log();
             if refused {
@@ -343,6 +355,7 @@ async fn the_agent_merge_tool_respects_carried_history_and_ordinary_defaults() {
                     _ if carried => "--merge",
                     _ => "--squash",
                 };
+                assert_eq!(outcome["method"], &expected[2..]);
                 assert!(
                     calls.lines().any(|line| line.starts_with("pr merge")
                         && line.contains(expected)
