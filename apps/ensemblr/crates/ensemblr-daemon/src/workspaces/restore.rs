@@ -130,7 +130,7 @@ async fn finish(
         .store()
         .local(|sql| store::put_mark(sql, workspace, None))
         .map_err(|error| workspaces::internal(&error))?;
-    if let Some(stored) = shared.state.records().workspaces.get_mut(&workspace) {
+    if let Some(stored) = shared.state.records_mut().workspaces.get_mut(&workspace) {
         stored.mark = None;
     }
     Ok(notices)

@@ -108,7 +108,7 @@ async fn lifecycle_contract(case: Case) {
     let origin = fixture.root(SessionModes::OFF);
     let linked = case.linked();
     {
-        let mut records = shared.state.records();
+        let mut records = shared.state.records_mut();
         records
             .workspaces
             .get_mut(&fixture.workspace)

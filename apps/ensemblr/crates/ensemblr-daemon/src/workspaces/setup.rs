@@ -73,7 +73,7 @@ fn end(running: &Running) {
 
 /// Sets `workspace`'s setup state and tells the hub.
 fn set(shared: &Shared, workspace: WorkspaceId, setup: SetupState) {
-    if let Some(entry) = shared.state.records().workspaces.get_mut(&workspace) {
+    if let Some(entry) = shared.state.records_mut().workspaces.get_mut(&workspace) {
         entry.setup = setup;
     }
     workspaces::publish(shared, workspace);
@@ -178,7 +178,7 @@ fn keep_mark(shared: &Shared, workspace: WorkspaceId, mark: SetupMark) {
         .local(|sql| store::put_mark(sql, workspace, Some(&mark)));
     if let Err(error) = stored {
         tracing::error!(%error, %workspace, "couldn't keep the setup mark");
-    } else if let Some(entry) = shared.state.records().workspaces.get_mut(&workspace) {
+    } else if let Some(entry) = shared.state.records_mut().workspaces.get_mut(&workspace) {
         entry.mark = Some(mark);
     }
 }

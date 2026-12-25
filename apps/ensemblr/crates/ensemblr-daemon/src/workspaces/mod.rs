@@ -165,7 +165,7 @@ pub(crate) fn reread_settings(shared: &Shared, workspace: WorkspaceId) {
         return;
     };
     let parsed = settings::read(&path);
-    if let Some(entry) = shared.state.records().workspaces.get_mut(&workspace) {
+    if let Some(entry) = shared.state.records_mut().workspaces.get_mut(&workspace) {
         entry.settings = parsed;
     }
 }
@@ -288,7 +288,7 @@ pub(crate) fn list(shared: &Shared, project: Option<ProjectId>, archived: bool) 
 
 /// Sets what is happening to `workspace`, and tells the hub.
 fn set_work(shared: &Shared, workspace: WorkspaceId, work: WorkState) {
-    if let Some(entry) = shared.state.records().workspaces.get_mut(&workspace) {
+    if let Some(entry) = shared.state.records_mut().workspaces.get_mut(&workspace) {
         entry.work = work;
     }
     publish(shared, workspace);
@@ -338,7 +338,7 @@ pub(crate) fn record_events(
         .store()
         .record_events(events::WORKSPACE, workspace.uuid(), events, local)
         .map_err(|error| internal(&error))?;
-    let mut records = shared.state.records();
+    let mut records = shared.state.records_mut();
     let current = records
         .workspaces
         .get(&workspace)

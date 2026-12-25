@@ -167,7 +167,7 @@ fn live(
     shared.review.records.rebuild(workspace, &read);
     let folded = folded.ok_or_else(|| failed("the arrived Workspace doesn't fold"))?;
     let settings = settings::read(&place.path);
-    shared.state.records().workspaces.insert(
+    shared.state.records_mut().workspaces.insert(
         workspace,
         WorkspaceEntry {
             workspace: folded,

@@ -90,7 +90,7 @@ pub(crate) fn set_package(shared: &Shared, workspace: WorkspaceId, package: Path
 pub(crate) fn set_work(shared: &Shared, workspace: WorkspaceId, from: WorkState, to: WorkState) {
     let changed = shared
         .state
-        .records()
+        .records_mut()
         .workspaces
         .get_mut(&workspace)
         .filter(|entry| entry.work == from)

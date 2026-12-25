@@ -719,7 +719,7 @@ fn register(
         personal: ensemblr_core::layers::PersonalSettings::default(),
     };
     let project = info(shared, &entry);
-    shared.state.records().projects.insert(id, entry);
+    shared.state.records_mut().projects.insert(id, entry);
     shared.live.hub.put_project(project.clone());
     crate::setup::projects_changed(shared);
     Ok(Response::Project { project })
@@ -859,7 +859,7 @@ pub(crate) async fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<R
         .projects
         .get(&project)
         .map(|entry| entry.place.path.clone());
-    shared.state.records().projects.remove(&project);
+    shared.state.records_mut().projects.remove(&project);
     shared.live.hub.remove_project(project);
     crate::automation::project_removed(shared, project, clone);
     crate::setup::projects_changed(shared);
@@ -884,7 +884,7 @@ pub(crate) fn set_personal(
         .map_err(|error| workspaces::internal(&error))?;
     let mode = matches!(setting, PersonalSetting::PermissionMode(_));
     let forge = matches!(setting, PersonalSetting::Forge(_));
-    if let Some(entry) = shared.state.records().projects.get_mut(&project) {
+    if let Some(entry) = shared.state.records_mut().projects.get_mut(&project) {
         entry.personal = entry.personal.with(setting);
     }
     if forge {

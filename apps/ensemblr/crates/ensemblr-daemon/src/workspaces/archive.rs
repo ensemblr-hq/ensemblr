@@ -318,7 +318,7 @@ fn archived(
         store::put_archive(sql, workspace, &row)
     })?;
     let (directory, bytes_reclaimed) = (row.directory.clone(), row.bytes_reclaimed);
-    if let Some(stored) = shared.state.records().workspaces.get_mut(&workspace) {
+    if let Some(stored) = shared.state.records_mut().workspaces.get_mut(&workspace) {
         stored.archive = Some(row);
         stored.work = WorkState::Ready;
         stored.setup = SetupState::NotRun;

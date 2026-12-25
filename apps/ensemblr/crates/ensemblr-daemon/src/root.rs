@@ -356,7 +356,7 @@ fn home() -> PathBuf {
 /// Every live Workspace whose worktree isn't there any more is `Missing`.
 fn recheck_missing(shared: &Shared) {
     let changed = {
-        let mut records = shared.state.records();
+        let mut records = shared.state.records_mut();
         let mut changed = false;
         for entry in records.workspaces.values_mut() {
             if entry.workspace.lifecycle == Lifecycle::Live

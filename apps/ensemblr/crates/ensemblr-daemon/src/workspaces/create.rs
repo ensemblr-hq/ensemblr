@@ -704,7 +704,7 @@ fn insert(
             store::put_workspace_place(sql, id, &place)
         })
         .map_err(|error| workspaces::internal(&error))?;
-    shared.state.records().workspaces.insert(
+    shared.state.records_mut().workspaces.insert(
         id,
         WorkspaceEntry {
             workspace,
