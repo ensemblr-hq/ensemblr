@@ -78,8 +78,8 @@ impl Lookups {
     }
 
     /// The lookup of `remote` in `root`, whatever the `git.forge` setting, a new
-    /// one when the git configuration says something else. A call still running for the old one answers only its own
-    /// readers.
+    /// one when the git configuration says something else. A call still running
+    /// for the old one answers only its own readers.
     fn entry(&self, root: &Path, remote: &Remote) -> Arc<Lookup> {
         let at = (root.to_path_buf(), remote.name.clone());
         let mut lookups = lock(&self.0);

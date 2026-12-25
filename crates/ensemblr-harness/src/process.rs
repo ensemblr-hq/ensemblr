@@ -530,7 +530,7 @@ mod tests {
     async fn a_clean_stop_ends_what_the_process_left_running_in_its_group() {
         let child = Command::new("/bin/sh")
             .arg("-c")
-            .arg("sleep 60 >/dev/null 2>&1 & echo $!")
+            .arg("sleep 600 >/dev/null 2>&1 & echo $!")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -564,7 +564,7 @@ mod tests {
         // it too.
         let child = Command::new("/bin/sh")
             .arg("-c")
-            .arg("(trap '' TERM; exec sleep 60) >/dev/null 2>&1 & echo $!")
+            .arg("(trap '' TERM; exec sleep 600) >/dev/null 2>&1 & echo $!")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -613,7 +613,7 @@ mod tests {
         let file = dir.path().join("left");
         let child = Command::new("/bin/sh")
             .arg("-c")
-            .arg("sleep 60 >/dev/null 2>&1 & echo $! > \"$0\"; wait")
+            .arg("sleep 600 >/dev/null 2>&1 & echo $! > \"$0\"; wait")
             .arg(&file)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
