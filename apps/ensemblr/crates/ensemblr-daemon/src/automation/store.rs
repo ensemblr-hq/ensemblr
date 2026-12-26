@@ -527,7 +527,7 @@ pub(crate) fn record_run(
 
 /// Deletes `automation`'s runs but the newest [`KEEP_RUNS`], newest by the
 /// order they were recorded in, never by their clock; a queued or running
-/// run is never deleted, whatever its place.
+/// run is never deleted, whatever its place. A record with no run goes too.
 ///
 /// # Arguments
 ///
@@ -565,11 +565,17 @@ fn prune(
         ],
         |row| row.get::<_, String>(0),
     )?;
-    rows.map(|row| {
-        let text = row?;
-        text.parse().map_err(|_| corrupt("id", &text))
-    })
-    .collect()
+    let pruned = rows
+        .map(|row| {
+            let text = row?;
+            text.parse().map_err(|_| corrupt("id", &text))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    connection.execute(
+        "DELETE FROM automation_pickup_runs WHERE run NOT IN (SELECT id FROM automation_runs)",
+        [],
+    )?;
+    Ok(pruned)
 }
 
 /// What a run came to.
@@ -749,6 +755,7 @@ pub(crate) fn drop_project(store: &mut Store, project: ProjectId) -> Result<(), 
             "automation_state",
             "automation_runs",
             "automation_checkout",
+            "automation_pickup_runs",
         ] {
             sql.execute(
                 &format!("DELETE FROM {table} WHERE project = ?1"),

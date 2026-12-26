@@ -290,6 +290,15 @@ fn the_issue_cache_gains_the_forge_id_without_raising_the_schema_version() {
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
     assert_eq!(version, RELEASED_SCHEMA);
+    let added: u32 = connection
+        .query_row(
+            "SELECT count(*) FROM sqlite_schema
+             WHERE type = 'table' AND name IN ('automation_pickup_runs', 'fleet_automations')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(added, 2);
     assert_eq!(id(&connection, 1), None);
     connection.execute(insert, [2]).unwrap();
     connection
