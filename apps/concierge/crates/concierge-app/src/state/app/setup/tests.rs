@@ -31,6 +31,7 @@ fn claude(state: &str) -> Value {
             "subscription": "max",
         })),
         "sign_in": null,
+        "fixes": {"install_ways": [], "install": null},
         "restarting": false,
     })
 }
