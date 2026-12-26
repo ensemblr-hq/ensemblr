@@ -134,7 +134,7 @@ fn account_row(app: &Entity<AppState>, account: &KaneoAccountInfo, cx: &App) -> 
             account.id
         )))
         .child(row(
-            account.label().to_owned(),
+            account.label(),
             Some(words::account_line(account).into()),
             h_flex()
                 .gap_2()
@@ -155,7 +155,7 @@ fn copy_button(app: &Entity<AppState>, account: &KaneoAccountInfo, cx: &App) -> 
     let action = app.clone();
     let id = account.id;
     let label = app.read(cx).issues().info.as_ref().map_or_else(
-        || account.label().to_owned(),
+        || account.label(),
         |info| words::account_name(account, &info.kaneo),
     );
     let expires_at = account.expires_at;

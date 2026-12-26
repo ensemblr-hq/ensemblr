@@ -80,7 +80,7 @@ impl TrackerAccounts for Implementation {
                 account: a.id.into(),
                 local_id: TrackerAccountRef::Kaneo(a.id).to_string(),
                 owner: IssueOwner {
-                    name: a.label().to_owned(),
+                    name: a.label(),
                     id: a.address.clone(),
                 },
                 viewer: a.user,
@@ -189,7 +189,7 @@ impl TrackerAccounts for Implementation {
                 if let Some(problem) = failure {
                     merged.notices.push(AccountFailure {
                         account: account.id.into(),
-                        organization_name: account.label().to_owned(),
+                        organization_name: account.label(),
                         problem,
                     });
                     if !problem::paced(problem) {

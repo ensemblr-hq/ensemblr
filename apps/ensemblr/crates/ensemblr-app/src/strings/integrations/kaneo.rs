@@ -63,7 +63,7 @@ pub(crate) fn account_name(account: &KaneoAccountInfo, all: &[KaneoAccountInfo])
         .then(|| account.user.name.clone());
     let host = others()
         .any(|other| other.address != account.address && other.label() == account.label())
-        .then(|| account.authority().to_owned());
+        .then(|| account.authority());
     let name = ("name", account.label().into());
     match (host, person) {
         (Some(host), Some(person)) => tr_with(
@@ -74,7 +74,7 @@ pub(crate) fn account_name(account: &KaneoAccountInfo, all: &[KaneoAccountInfo])
             "integrations-kaneo-account-name",
             &[name, ("detail", detail.into())],
         ),
-        (None, None) => account.label().to_owned(),
+        (None, None) => account.label(),
     }
 }
 
@@ -221,6 +221,14 @@ mod tests {
                 "b.example · Grace",
             ]
         );
+    }
+    #[test]
+    fn a_shared_name_adds_the_host_as_a_url_parser_writes_it() {
+        let all = [
+            at("EXAMPLE.org:0443/team", "Ada", "Team"),
+            at("other.example", "Ada", "Team"),
+        ];
+        assert_eq!(account_name(&all[0], &all), "Team · example.org");
     }
     /// Verifies expiry names its local day in the system's date format.
     #[test]
