@@ -215,7 +215,9 @@ async fn an_existing_admission_can_start_its_turn_while_install_waits() {
     assert!(waiting.await.unwrap().is_ok());
 }
 
-/// Creates a self-updating worker with an isolated Linux staging layout on either host.
+/// Creates a self-updating worker with an isolated Linux staging layout on
+/// either host, its update preference set to `enabled`. Returns the temporary
+/// folder that holds the layout, the worker and the staged release.
 fn fixture(enabled: bool) -> (tempfile::TempDir, Arc<Updates>, Staged) {
     let folder = tempfile::tempdir().unwrap();
     let image = folder.path().join("Ensemblr.AppImage");

@@ -26,7 +26,10 @@ impl WatchGate {
     }
 }
 
-/// Connects `controls` to `endpoint`, letting only its initial watch answer.
+/// Connects `controls` to `endpoint` on `runtime`, driven by the test
+/// context `cx`, letting only its initial watch answer. Returns the semaphore
+/// a permit added to which lets one more watch answer, and the receiver that
+/// gets a message as each watch opens.
 fn delay_refresh(
     controls: &gpui::Entity<super::super::Updates<Fake>>,
     mut endpoint: Fake,

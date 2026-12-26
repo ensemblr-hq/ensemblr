@@ -374,7 +374,8 @@ fn wrap(column: &Column, id: &Id, path: &Path, element: AnyElement, cx: &mut App
 }
 
 /// `content`, the bubble of `prompt` on the line `id` of `column`, with what
-/// its state says under it. Returns it.
+/// its state says under it, muted as the theme of `cx` writes it, with a
+/// failed send's recovery controls. Returns it.
 fn state_under(
     column: &Column,
     id: &Id,

@@ -31,7 +31,8 @@ const SHOWN_LINES: usize = 40;
 /// named hidden under it. An image read's Details are its own disclosure, so
 /// its input isn't labelled Details again under it; a block's Copy takes the
 /// input as written or the output's start, a diff or a test run having none;
-/// and an edit whose result is its diff shows the diff once.
+/// and an edit whose result is its diff shows the diff once. `cx` supplies
+/// the theme and the state of its controls.
 pub(super) fn detail(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> AnyElement {
     let rich = call
         .rich

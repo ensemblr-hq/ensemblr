@@ -70,7 +70,8 @@ fn noting(asked: &Rc<RefCell<Vec<Asked>>>) -> Actions {
 }
 
 /// `line` drawn `width` wide under `actions`, measured and fitted: the first
-/// frame measures the column, the second fits the chips to it.
+/// frame measures the column, the second fits the chips to it. Opens the
+/// window in `cx` and returns its visual test context.
 fn drawn(
     cx: &mut TestAppContext,
     line: Line,

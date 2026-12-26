@@ -34,7 +34,8 @@ const OPEN_PICTURE: Msg = msg("ui-timeline-draw-open-picture");
 
 /// What the opened read `call` of `image` shows, on the line `id` of
 /// `column`: the picture, its Details control and, once open, the raw call.
-/// Returns it.
+/// `cx` supplies what drawing the picture and the disclosure reads of the
+/// app. Returns it.
 pub(super) fn detail(
     column: &Column,
     id: &Id,
