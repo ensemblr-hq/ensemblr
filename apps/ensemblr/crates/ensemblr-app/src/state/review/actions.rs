@@ -18,6 +18,7 @@ use gpui::{AnyWindowHandle, App, Context, Task};
 use gpui_component::notification::Notification;
 
 use super::{ReviewState, ToChat};
+use crate::runtime::Io;
 use crate::strings::review::said;
 
 /// A draft tab an action claimed for its new Session: the Workspace, the
@@ -501,14 +502,32 @@ impl ReviewState {
         let (Some(client), Some(io)) = (client.cloned(), app.io()) else {
             return;
         };
+        let env_of = |at: Option<WorkspaceId>| {
+            at.map_or_else(|| app.environments.own_key(), |at| app.key(at).env)
+        };
+        let left = self
+            .visibility_sent
+            .and_then(|(shown, _)| shown)
+            .map(|shown| env_of(Some(shown)))
+            .filter(|left| *left != env_of(workspace))
+            .and_then(|left| app.client_for(left).cloned());
         self.visibility_sent = Some((workspace, active));
-        // `run` spawns at once and a dropped tokio handle doesn't cancel.
-        drop(io.run(async move {
-            if let Err(error) = client.app_visibility(workspace, active).await {
-                tracing::debug!(%error, "the daemon didn't take the visibility hint");
-            }
-        }));
+        if let Some(left) = left {
+            tell_visibility(io, left, None, active);
+        }
+        tell_visibility(io, client, workspace, active);
     }
+}
+
+/// Tells the daemon behind `client` that this app shows `workspace`, or none,
+/// and whether its window is `active`. Runs on `io` and only logs a refusal.
+fn tell_visibility(io: &Io, client: Client, workspace: Option<WorkspaceId>, active: bool) {
+    // `run` spawns at once and a dropped tokio handle doesn't cancel.
+    drop(io.run(async move {
+        if let Err(error) = client.app_visibility(workspace, active).await {
+            tracing::debug!(%error, "the daemon didn't take the visibility hint");
+        }
+    }));
 }
 
 /// A refusal, logged and said in `window`.

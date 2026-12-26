@@ -569,6 +569,9 @@ fn the_daemon_hears_of_activation_deactivation_and_a_workspace_switch_once_each(
         .app
         .update(cx, |app, cx| app.select(workspace_id(1), cx));
     wait_until(cx, |_| counted(&remote.own, "review", "app_visibility") > 0);
+    wait_until(cx, |_| {
+        counted(&remote.other, "review", "\"workspace\":null") == 1
+    });
 }
 
 #[gpui::test]
