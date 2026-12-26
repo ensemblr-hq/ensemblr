@@ -21,18 +21,19 @@ pub const SLUG_MAX: usize = 40;
 pub const TAB_TITLE_MAX: usize = 40;
 
 /// A Session's tab name from `text`: its first line with something on
-/// it, cut to [`TAB_TITLE_MAX`] characters at a word where it can be.
-/// `None` for text with nothing on it.
+/// it, cut to [`TAB_TITLE_MAX`] characters at a word where it can be. A
+/// word that ends exactly at the limit is kept. `None` for text with
+/// nothing on it.
 #[must_use]
 pub fn tab_title(text: &str) -> Option<String> {
     let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
     let Some((end, _)) = line.char_indices().nth(TAB_TITLE_MAX) else {
         return Some(line.to_owned());
     };
-    let cut = line.get(..end).unwrap_or(line);
+    let (cut, rest) = line.split_at_checked(end).unwrap_or((line, ""));
     let at_word = cut
         .rfind(char::is_whitespace)
-        .filter(|space| *space > 0)
+        .filter(|space| *space > 0 && !rest.starts_with(char::is_whitespace))
         .map_or(cut, |space| cut.get(..space).unwrap_or(cut));
     Some(at_word.trim_end().to_owned())
 }
@@ -697,5 +698,10 @@ mod tests {
         assert!(cut.chars().count() <= 40);
         let unbroken = "x".repeat(60);
         assert_eq!(super::tab_title(&unbroken).unwrap().chars().count(), 40);
+        let exact = format!("{} test more", "a".repeat(35));
+        assert_eq!(
+            super::tab_title(&exact),
+            Some(format!("{} test", "a".repeat(35)))
+        );
     }
 }
