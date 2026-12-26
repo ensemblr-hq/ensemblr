@@ -91,15 +91,31 @@ pub(crate) async fn resolve_for_project(
 }
 
 /// `found`'s variables, with notices and the names list kept for `workspace`
-/// when the process is a Workspace's.
+/// when the process is a Workspace's. The list is replaced on every launch, so
+/// one that gets nothing leaves it empty.
 async fn resolve_found(
     shared: &Shared,
     found: Option<link::Found>,
     workspace: Option<WorkspaceId>,
 ) -> Vec<(String, Secret)> {
-    let Some(found) = found else {
-        return Vec::new();
+    let values = match found {
+        Some(found) => values_of(shared, found, workspace).await,
+        None => Vec::new(),
     };
+    if let Some(workspace) = workspace {
+        let names = values.iter().map(|(name, _)| name.clone()).collect();
+        lock(&shared.integrations.infisical.names).insert(workspace, names);
+    }
+    values
+}
+
+/// The variables `found`'s link resolves to in `shared`, with a notice to
+/// `workspace` when no Machine Identity or no value answers for it.
+async fn values_of(
+    shared: &Shared,
+    found: link::Found,
+    workspace: Option<WorkspaceId>,
+) -> Vec<(String, Secret)> {
     let account = match link::account_for(shared, found.project, &found.link) {
         AccountMatch::Chosen { account } | AccountMatch::Matched { account } => account,
         AccountMatch::None | AccountMatch::Ambiguous { .. } => {
@@ -119,7 +135,7 @@ async fn resolve_found(
         recursive: link.recursive.unwrap_or(false),
     };
     let resolved = shared_resolution(shared, account, scope).await;
-    let values = match &*resolved {
+    match &*resolved {
         Resolved::Live(values) => values.clone(),
         Resolved::Fallback { values, since } => {
             feed::notice(
@@ -133,12 +149,7 @@ async fn resolve_found(
             feed::notice(shared, workspace, IntegrationsNotice::InfisicalUnavailable);
             Vec::new()
         }
-    };
-    if let Some(workspace) = workspace {
-        let names = values.iter().map(|(name, _)| name.clone()).collect();
-        lock(&shared.integrations.infisical.names).insert(workspace, names);
     }
-    values
 }
 
 /// The resolution of `scope` with `account`: the one running, or a new one
@@ -396,18 +407,23 @@ mod tests {
 
     use ensemblr_core::integrations::InfisicalAccountId;
     use ensemblr_core::paths::Places;
+    use ensemblr_core::settings::Infisical;
+    use ensemblr_core::{ProjectId, WorkspaceId};
     use ensemblr_infisical::Scope;
     use ensemblr_infisical::fake::{FakeInfisical, Project};
+    use ensemblr_protocol::LinkOrigin;
     use ensemblr_protocol::SecretValue;
     use ensemblr_secrets::Key;
     use tokio::sync::{Barrier, Notify};
     use tokio::task::JoinSet;
 
     use super::{
-        FALLBACK_WRITES, Resolved, enqueue_fallback_write, fallback_key, keep, shared_resolution,
+        FALLBACK_WRITES, Resolved, enqueue_fallback_write, fallback_key, keep, resolve_found,
+        shared_resolution,
     };
     use crate::config::Config;
     use crate::integrations::infisical::account;
+    use crate::integrations::infisical::link::Found;
     use crate::shared::Shared;
     use crate::state::lock;
 
@@ -462,6 +478,51 @@ mod tests {
             account,
             scope,
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_launch_no_identity_resolves_forgets_the_last_names() {
+        let Opened {
+            _temp,
+            fake,
+            shared,
+            ..
+        } = opened().await;
+        let workspace = WorkspaceId::from_uuid(uuid::Uuid::from_u128(1));
+        let found = || {
+            Some(Found {
+                project: ProjectId::from_uuid(uuid::Uuid::from_u128(2)),
+                link: Infisical {
+                    project_id: "shared-project".to_owned(),
+                    environment: "dev".to_owned(),
+                    path: None,
+                    recursive: None,
+                    site_url: Some(fake.url()),
+                    project_name: None,
+                },
+                origin: LinkOrigin::Committed,
+            })
+        };
+        assert_eq!(
+            resolve_found(&shared, found(), Some(workspace)).await.len(),
+            1
+        );
+        assert_eq!(shared.integrations.infisical.names(workspace), ["API_KEY"]);
+        fake.identity("second-machine", "second-secret");
+        account::add(
+            &shared,
+            Some("Second".to_owned()),
+            &fake.url(),
+            "second-machine",
+            &SecretValue::new("second-secret".to_owned()),
+        )
+        .await
+        .unwrap();
+
+        let values = resolve_found(&shared, found(), Some(workspace)).await;
+
+        assert!(values.is_empty());
+        assert!(shared.integrations.infisical.names(workspace).is_empty());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
