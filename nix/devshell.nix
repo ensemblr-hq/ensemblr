@@ -6,6 +6,7 @@
 # uses come from the user's Xcode, which Nix cannot provide.
 {
   lib,
+  callPackage,
   stdenv,
   mkShell,
   mkShellNoCC,
@@ -35,13 +36,7 @@
   pkg-config,
   fontconfig,
   freetype,
-  libglvnd,
-  libx11,
-  libxcb,
-  libxkbcommon,
   pipewire,
-  vulkan-loader,
-  wayland,
 }:
 
 let
@@ -72,16 +67,7 @@ let
     curl
   ];
 
-  # GPUI opens these with dlopen at runtime, so linking alone does not find
-  # them; they also have to be on the library path.
-  gpuiRuntimeLibraries = [
-    libglvnd
-    libx11
-    libxcb
-    libxkbcommon
-    vulkan-loader
-    wayland
-  ];
+  gpuiRuntimeLibraries = callPackage ./gpui-runtime-libraries.nix { };
 
   linux = mkShell {
     packages = tools ++ [

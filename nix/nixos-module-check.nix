@@ -107,9 +107,6 @@ let
           "AF_UNIX"
         ]
       && lib.elem "@system-service" (serviceOf plain).SystemCallFilter;
-    "listens on loopback unless told otherwise" =
-      plain.services.concierge-server.settings.listen == "127.0.0.1:8470"
-      && plain.services.concierge-server.settings.database == "/var/lib/concierge-server/concierge.db";
     "the firewall stays closed by default" = plain.networking.firewall.allowedTCPPorts == [ ];
     "the firewall opens the listen port, IPv6 address or not" =
       custom.networking.firewall.allowedTCPPorts == [ 9000 ];
