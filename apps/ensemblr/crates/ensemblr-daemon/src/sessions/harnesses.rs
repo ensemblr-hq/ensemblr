@@ -370,8 +370,10 @@ impl Harnesses {
         }
         let mut models = lock(&self.models);
         let earlier = models.remove(&harness).unwrap_or_default();
-        let fresh = catalogue::entries(harness, options);
-        models.insert(harness, catalogue::keeping_defaults(&earlier, fresh));
+        models.insert(
+            harness,
+            catalogue::keeping_defaults(&earlier, harness, options),
+        );
     }
 
     /// A live session of `harness` in `workspace` listed `commands`: a
