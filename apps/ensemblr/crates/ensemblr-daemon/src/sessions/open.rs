@@ -346,8 +346,11 @@ async fn begin(
             return Err(failure);
         }
     };
-    if backend.picks_id() {
-        named(shared, workspace, id, session.as_ref())?;
+    if backend.picks_id()
+        && let Err(failure) = named(shared, workspace, id, session.as_ref())
+    {
+        feed.set_state(&shared.live.hub, SessionState::Idle);
+        return Err(failure);
     }
     crate::control::launch::ready(session.as_mut(), harness).await;
     let spawn = Spawn {
@@ -703,8 +706,11 @@ async fn reopen(
             return Err(failure);
         }
     };
-    if way == Opening::Fresh {
-        named(shared, workspace, session, started.as_ref())?;
+    if way == Opening::Fresh
+        && let Err(failure) = named(shared, workspace, session, started.as_ref())
+    {
+        feed.set_state(&shared.live.hub, before);
+        return Err(failure);
     }
     crate::control::launch::ready(started.as_mut(), harness).await;
     feed.set_state(&shared.live.hub, super::at_rest_now(shared, session));

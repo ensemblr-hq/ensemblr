@@ -214,6 +214,42 @@ async fn a_harness_picked_id_is_recorded_before_the_first_message() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_reopen_that_cant_record_the_picked_id_does_not_stay_starting() {
+    let mut world = World::new(fake(50.0), None).await;
+    let session = world.open("hello", "go").await.id;
+    world.follow(session).await.until_idle().await;
+    let journal = FakeJournal::default();
+    let config = FakeConfig {
+        picks_id: true,
+        journal: Some(journal.clone()),
+        ..fake(50.0)
+    };
+    world.restart(Some(config)).await;
+    rusqlite::Connection::open(world.fixture.config().places.database())
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse BEFORE INSERT ON events
+             BEGIN SELECT RAISE(ABORT, 'test'); END;",
+        )
+        .unwrap();
+
+    let refused = world.client.send_message(session, "again").await;
+    let summaries = world.client.subscribe_workspaces().await.unwrap();
+
+    assert!(refused.is_err(), "{refused:?}");
+    assert!(
+        matches!(journal.calls().first(), Some(FakeCall::Start(_))),
+        "{:?}",
+        journal.calls()
+    );
+    let state =
+        support::sessions::session_in(summaries.sessions(), session).map(|summary| summary.state);
+    assert_eq!(state, Some(SessionState::Idle));
+    drop(summaries);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_closed_session_takes_no_message_after_a_restart() {
     let mut world = World::new(fake(50.0), None).await;
     let session = world.open("hello", "go").await.id;

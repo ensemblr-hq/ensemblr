@@ -252,8 +252,11 @@ pub(super) async fn branch(
             });
         }
     };
-    if backend.picks_id() {
-        open::named(shared, fork.workspace, id, started.as_ref())?;
+    if backend.picks_id()
+        && let Err(failure) = open::named(shared, fork.workspace, id, started.as_ref())
+    {
+        abandon(shared, fork.workspace, id)?;
+        return Err(failure);
     }
     let launched = clock.elapsed();
     crate::control::launch::ready(started.as_mut(), harness).await;
