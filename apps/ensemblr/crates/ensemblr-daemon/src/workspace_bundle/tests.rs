@@ -140,7 +140,7 @@ async fn carry(
         dir: from,
     };
     let place = place_of(from);
-    let now = bundle::now(source, &place, workspace, branch, (false, &staging))
+    let now = bundle::now(source, &place, workspace, &staging)
         .await
         .unwrap();
     let mut staged = Staged::default();
@@ -148,7 +148,6 @@ async fn carry(
         source,
         (&place, workspace, branch),
         &now,
-        &[],
         (&staging, &mut staged),
     )
     .await

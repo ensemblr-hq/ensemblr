@@ -4,13 +4,12 @@
 //! included, `.context/` and ignored files not, through a temporary index
 //! (`git::cli::snapshot`, so the user's index is never touched), points
 //! `refs/ensemblr/wip/<ws>` at it, and bundles the Owned branch, that WIP
-//! commit and the Workspace's checkpoint and archive refs, with
-//! what origin has (the Base branch's and the branch's remote tips) and,
-//! for a part after part 0, what the part before held left out.
+//! commit and the Workspace's checkpoint refs, with what origin has (the Base
+//! branch's and the branch's remote tips) left out.
 //!
 //! The reader fetches what a part needs from origin, by branch and then
 //! by commit, checks the bundle, takes its objects in and creates its
-//! refs, never moving one that exists, and puts the newest part's branch
+//! refs, never moving one that exists, and puts the part's branch
 //! and files into the worktree: the WIP comes back as unstaged changes,
 //! new files untracked again.
 
@@ -22,7 +21,6 @@ use std::time::Duration;
 
 use ensemblr_core::bundle::{BundleBase, BundleRecord, BundledRef, GitOid, REF_ROOT};
 use ensemblr_core::{BranchName, WorkspaceId};
-use sha2::{Digest as _, Sha256};
 
 use ensemblr_host::files::{Staged, create_private};
 
@@ -30,10 +28,6 @@ use super::files;
 use super::git::Git;
 use super::{BundleError, PREFIX, blocking, disk_failed};
 use crate::git::{WorkspaceGit, cli};
-
-/// After how many parts since the last part 0 the next is a part 0 again,
-/// so a claimer never applies a long chain.
-pub(super) const REWRITE_AFTER: usize = 16;
 
 /// How much of a bundle's start its header may take.
 const HEADER_MOST: u64 = 16 * 1024 * 1024;
@@ -46,15 +40,10 @@ pub(super) fn wip_ref(workspace: WorkspaceId) -> String {
     format!("{REF_ROOT}wip/{workspace}")
 }
 
-/// The refs a part of `workspace` carries besides its branch and WIP:
-/// its checkpoints, and its archive ref when it is being
-/// archived.
-fn prefixes(workspace: WorkspaceId, archived: bool) -> Vec<String> {
-    let mut prefixes = vec![format!("{REF_ROOT}checkpoints/{workspace}/")];
-    if archived {
-        prefixes.push(format!("{REF_ROOT}archived/{workspace}"));
-    }
-    prefixes
+/// The refs a part of `workspace` carries besides its branch and WIP: its
+/// checkpoints.
+fn prefixes(workspace: WorkspaceId) -> Vec<String> {
+    vec![format!("{REF_ROOT}checkpoints/{workspace}/")]
 }
 
 /// Whether `name` is a ref a part of `workspace` may create: under its
@@ -88,23 +77,17 @@ pub(super) struct Now {
     pub(super) head: GitOid,
     /// A WIP commit of its files, on `head`.
     pub(super) wip: GitOid,
-    /// The WIP's tree.
-    pub(super) tree: GitOid,
     /// The Workspace's refs a part carries.
     pub(super) refs: Vec<BundledRef>,
-    /// What tells this state from another: `head`, the WIP's tree, the
-    /// branch and the refs.
-    pub(super) digest: Vec<u8>,
 }
 
-/// What `workspace`'s worktree at `place` holds now, on `branch`, with its
-/// archive ref when `archived`.
+/// What `workspace`'s worktree at `place` holds now, the WIP commit's index
+/// made in `staging`.
 pub(super) async fn now(
     git: Git<'_>,
     place: &WorkspaceGit,
     workspace: WorkspaceId,
-    branch: &BranchName,
-    (archived, staging): (bool, &Path),
+    staging: &Path,
 ) -> Result<Now, BundleError> {
     let mut staged = Staged::default();
     let index = staged.add(files::temporary_in(staging, PREFIX));
@@ -129,46 +112,8 @@ pub(super) async fn now(
         .resolve(&format!("{wip}^"))
         .await
         .ok_or_else(|| BundleError::Failed("the WIP commit has no parent".to_owned()))?;
-    let tree = git.tree(&wip).await?;
-    let refs = git.refs(&prefixes(workspace, archived)).await?;
-    let digest = digest(&head, &tree, branch, &refs);
-    Ok(Now {
-        head,
-        wip,
-        tree,
-        refs,
-        digest,
-    })
-}
-
-/// `now` with `workspace`'s refs read again, after one was made.
-pub(super) async fn refreshed(
-    git: Git<'_>,
-    (workspace, branch): (WorkspaceId, &BranchName),
-    now: Now,
-) -> Result<Now, BundleError> {
-    let refs = git.refs(&prefixes(workspace, false)).await?;
-    Ok(Now {
-        digest: digest(&now.head, &now.tree, branch, &refs),
-        refs,
-        ..now
-    })
-}
-
-/// The digest of a state.
-fn digest(head: &GitOid, tree: &GitOid, branch: &BranchName, refs: &[BundledRef]) -> Vec<u8> {
-    let mut hasher = Sha256::new();
-    for field in [head.as_str(), tree.as_str(), branch.as_str()] {
-        hasher.update(field);
-        hasher.update([0]);
-    }
-    for bundled in refs {
-        hasher.update(&bundled.name);
-        hasher.update(" ");
-        hasher.update(bundled.tip.as_str());
-        hasher.update([0]);
-    }
-    hasher.finalize().to_vec()
+    let refs = git.refs(&prefixes(workspace)).await?;
+    Ok(Now { head, wip, refs })
 }
 
 /// A bundle written into the staging directory, and its record without
@@ -221,9 +166,7 @@ async fn origin(
     (base, upstream)
 }
 
-/// Writes the next part of `workspace` as `now` holds it, after `chain`, the
-/// parts since the last part 0: part 0 when there is none, when there are
-/// [`REWRITE_AFTER`], or when this clone lacks what the last brought. `git` runs
+/// Writes part 0 of `workspace` as `now` holds it. `git` runs
 /// in the clone, and `place` and `branch`, the Owned branch, say which refs go in
 /// and what origin already has. The files are made in `staging` and noted in
 /// `staged` for their removal. Returns the bundle's file and its record.
@@ -235,18 +178,12 @@ pub(super) async fn write(
     git: Git<'_>,
     (place, workspace, branch): (&WorkspaceGit, WorkspaceId, &BranchName),
     now: &Now,
-    chain: &[BundleRecord],
     (staging, staged): (&Path, &mut Staged),
 ) -> Result<Written, BundleError> {
     git.set_ref(&wip_ref(workspace), &now.wip).await?;
     let (base, upstream) = origin(git, place, branch).await;
-    let previous = match chain.last() {
-        Some(last) if chain.len() < REWRITE_AFTER && holds(git, last).await => Some(last),
-        _ => None,
-    };
     let mut exclude: Vec<GitOid> = base.iter().map(|base| base.tip.clone()).collect();
     exclude.extend(upstream);
-    exclude.extend(previous.into_iter().flat_map(tips).cloned());
     let mut include = vec![wip_ref(workspace)];
     let local = format!("refs/heads/{branch}");
     if git.resolve(&local).await.is_some() {
@@ -256,7 +193,7 @@ pub(super) async fn write(
     let made = create(git, &include, &exclude, (staging, staged)).await?;
     Ok(Written {
         record: BundleRecord {
-            part: previous.map_or(0, |last| last.part.saturating_add(1)),
+            part: 0,
             head: now.head.clone(),
             branch: branch.clone(),
             base,

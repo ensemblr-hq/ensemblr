@@ -125,13 +125,12 @@ pub(crate) async fn write_for_move(
     };
     let lock = shared.state.project_lock(project);
     let _one_at_a_time = lock.lock().await;
-    let now = bundle::now(git, &place, workspace, &branch, (false, &staging)).await?;
+    let now = bundle::now(git, &place, workspace, &staging).await?;
     let mut staged = Staged::default();
     let written = bundle::write(
         git,
         (&place, workspace, &branch),
         &now,
-        &[],
         (&staging, &mut staged),
     )
     .await?;
