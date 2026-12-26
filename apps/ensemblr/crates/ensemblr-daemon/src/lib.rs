@@ -131,7 +131,7 @@ mod workspaces;
 
 pub use config::{Config, Homes, Installs};
 pub use daemon::Daemon;
-pub use fake::{FakeEnvError, fake_from_env, fake_from_env_for};
+pub use fake::{FakeEnvError, fake_from_env_for};
 pub use integrations::{IntegrationsConfig, StoreChoice};
 pub use shared::StartError;
 
