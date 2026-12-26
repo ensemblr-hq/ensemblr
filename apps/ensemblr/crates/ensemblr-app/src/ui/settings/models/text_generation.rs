@@ -106,18 +106,13 @@ impl TextGeneration {
     }
 }
 
-/// config.json's title instructions now.
+/// Returns `config`'s title instructions as shown, a change still on its way
+/// included.
 fn instructions_of(config: &Entity<ConfigModel>, cx: &App) -> String {
     config
         .read(cx)
-        .snapshot()
-        .and_then(|snapshot| {
-            snapshot
-                .values
-                .iter()
-                .find(|resolved| resolved.id == SettingId::TitleInstructions)
-                .and_then(|resolved| resolved.value.as_str().map(str::to_owned))
-        })
+        .value(SettingId::TitleInstructions)
+        .and_then(|value| value.as_str().map(str::to_owned))
         .unwrap_or_default()
 }
 

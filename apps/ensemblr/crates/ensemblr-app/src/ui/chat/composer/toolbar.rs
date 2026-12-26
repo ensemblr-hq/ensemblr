@@ -14,7 +14,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, App, Context, Div, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Styled as _, Window, div, px,
+    ParentElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
@@ -30,11 +30,11 @@ use crate::strings::chat::composer as words;
 const GAUGE_WIDTH: f32 = 260.;
 
 impl ComposerView {
-    /// The row of buttons, Concierge's sizes and spacing: attach, how it
-    /// runs (Plan and AFK, then the model), and, at the right, the gauge,
-    /// the microphone and Send or Stop.
-    pub(super) fn toolbar(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
-        let _ = window;
+    /// Returns the row of buttons as `cx` draws it now, Concierge's sizes and
+    /// spacing: attach, how it runs after a hairline from what goes in (Plan
+    /// and AFK, then the model), and, at the right, the gauge, the microphone
+    /// and Send or Stop.
+    pub(super) fn toolbar(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         h_flex()
             .w_full()
             .flex_wrap()
@@ -55,16 +55,13 @@ impl ComposerView {
                                 window.dispatch_action(Box::new(AttachFile), cx);
                             }),
                     )
-                    // How it runs, after a hairline from what goes in.
-                    .children(crate::ui::agent::modes::toggles(&self.state, cx).map(
-                        |toggles| {
-                            h_flex()
-                                .flex_none()
-                                .gap(px(GROUP_GAP))
-                                .child(ensemblr_ui::composer_frame::group_rule(cx))
-                                .child(toggles)
-                        },
-                    ))
+                    .child(
+                        h_flex()
+                            .flex_none()
+                            .gap(px(GROUP_GAP))
+                            .child(ensemblr_ui::composer_frame::group_rule(cx))
+                            .child(crate::ui::agent::modes::toggles(&self.state, cx)),
+                    )
                     .child(
                         h_flex()
                             .flex_none()

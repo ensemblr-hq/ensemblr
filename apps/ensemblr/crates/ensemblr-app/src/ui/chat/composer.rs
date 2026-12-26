@@ -553,11 +553,16 @@ impl ComposerView {
         })
     }
 
-    /// The column it draws, top down: the plan bar, the notices, the
-    /// queue, the tray, the offer and an empty chat's suggestions, then
-    /// the frame with the quiet line under it, measured as it paints. The
-    /// popup rises from the frame's top, over what stands above it.
-    fn stack(&self, window: &Window, cx: &Context<'_, Self>) -> gpui::Div {
+    /// Returns the column it draws as `cx` shows it now, top down: the plan
+    /// bar, the notices, the queue, the tray, the offer and an empty chat's
+    /// suggestions, then the frame with the quiet line under it, measured as
+    /// it paints. The popup rises from the frame's top, over what stands above
+    /// it.
+    ///
+    /// The measure reads before it writes: gpui-fast draws every view that
+    /// read the composer again after it is updated, changed or not, and the
+    /// measure runs on every frame.
+    fn stack(&self, cx: &Context<'_, Self>) -> gpui::Div {
         let measured = cx.entity().downgrade();
         v_flex()
             .relative()
@@ -591,7 +596,7 @@ impl ComposerView {
                     .gap_1()
                     .child(match self.cloning(cx) {
                         Some(cloning) => cloning,
-                        None => self.field_box(window, cx).into_any_element(),
+                        None => self.field_box(cx).into_any_element(),
                     })
                     .child(self.footer(cx))
                     .children(self.popup(cx)),
@@ -601,9 +606,6 @@ impl ComposerView {
                     move |bounds: Bounds<Pixels>, _, cx| {
                         let height = f32::from(bounds.size.height) + BOTTOM + ABOVE;
                         let width = f32::from(bounds.size.width);
-                        // Read before writing: gpui-fast draws every view
-                        // that read the composer again after it is updated,
-                        // changed or not, and this runs on every frame.
                         if let Some(composer) = measured.upgrade() {
                             let held = composer.read(cx);
                             if (held.width - width).abs() > 0.5
@@ -622,12 +624,13 @@ impl ComposerView {
             )
     }
 
-    /// The box: the field, the shell command's cue, the problem, and the
-    /// toolbar.
-    fn field_box(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
+    /// Returns the box as `cx` shows it now: the field, the shell command's
+    /// cue, the problem, and the toolbar. The frame is Concierge's; AFK's
+    /// edge (grey and dashed, the plan's Q20) and a drop's light are
+    /// Ensemblr's.
+    fn field_box(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let problem = state.problem().cloned();
-        // AFK's border: grey and dashed (the plan's Q20).
         let afk = crate::ui::agent::modes::border(&self.state, cx);
         let tokens = parts::token_renderer(&self.state, &self.input);
         let field = Textarea::new(&self.input)
@@ -645,7 +648,6 @@ impl ComposerView {
                 false
             }
         };
-        // Concierge's frame; AFK's edge and a drop's light are Ensemblr's.
         ensemblr_ui::composer_frame::frame(cx)
             .id("composer")
             .debug_selector(|| "chat-composer".to_owned())
@@ -667,7 +669,7 @@ impl ComposerView {
             })
             .children(self.dictation_status(cx))
             .children(self.switch_error(cx))
-            .child(self.toolbar(window, cx))
+            .child(self.toolbar(cx))
             .child(ensemblr_ui::composer_frame::drop_cue::<ExternalPaths>(
                 lit, cx,
             ))
@@ -681,23 +683,24 @@ impl Focusable for ComposerView {
 }
 
 impl Render for ComposerView {
+    /// Returns the composer as it is drawn in `window`, sized from it and
+    /// `cx`. The root takes no pointer events, so the timeline under its empty
+    /// top scrolls and clicks as if nothing were there. The column is read
+    /// before it is written, as [`ComposerView::stack`]'s measure does.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         #[cfg(test)]
         self.renders.set(self.renders.get() + 1);
         self.grow.fit(&self.input, LINE, window, cx);
-        let stack = self.stack(window, cx);
+        let stack = self.stack(cx);
         let column = cx.entity().downgrade();
         let heading = self.heading(cx);
         let centred = heading.is_some();
-        // The root takes no pointer events, so the timeline under its
-        // empty top scrolls and clicks as if nothing were there.
         div()
             .size_full()
             .child(
                 canvas(
                     move |bounds: Bounds<Pixels>, _, cx| {
                         let height = f32::from(bounds.size.height);
-                        // Read before writing, as `measured` does.
                         if let Some(column) = column.upgrade()
                             && (column.read(cx).column - height).abs() > 0.5
                         {
