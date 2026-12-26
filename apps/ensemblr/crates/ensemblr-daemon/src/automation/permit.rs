@@ -8,11 +8,13 @@ use ensemblr_core::{AutomationName, ProjectId};
 use super::run::{Refused, logged};
 use super::store;
 use crate::fleet::runner;
+use crate::leftovers;
 use crate::shared::Shared;
 
 /// The approval `automation` of `project` may start under: this Environment is
-/// the one that runs automations (ADR 0276), the Project is still there, the user has the automation on and, with `declared`, what they
-/// approved is what is declared.
+/// the one that runs automations (ADR 0276), the Project is still there, the
+/// user has the automation on, with `declared` what they approved is what is
+/// declared, and no process is left that may be a run of any Project.
 ///
 /// # Arguments
 ///
@@ -26,7 +28,9 @@ use crate::shared::Shared;
 /// [`Refused::Held`] when this Environment starts nothing now,
 /// [`Refused::Unknown`] without the Project, [`Refused::Off`] when the
 /// automation isn't on, [`Refused::Changed`] when the approval doesn't cover
-/// `declared` and [`Refused::Store`] when the store fails.
+/// `declared`, [`Refused::Store`] when the store fails, and [`Refused::Busy`]
+/// when an earlier daemon left a process that can't be told from a run, which
+/// counts as one of this automation's.
 pub(super) fn permit(
     shared: &Shared,
     project: ProjectId,
@@ -41,8 +45,13 @@ pub(super) fn permit(
         .map_err(logged)?
         .remove(&automation)
         .ok_or(Refused::Off)?;
-    match declared {
-        Some(declared) if !approval.approves(declared) => Err(Refused::Changed),
-        _ => Ok(approval),
+    if declared.is_some_and(|declared| !approval.approves(declared)) {
+        return Err(Refused::Changed);
     }
+    if leftovers::unknown_left(shared) {
+        return Err(Refused::Busy {
+            running: automation,
+        });
+    }
+    Ok(approval)
 }

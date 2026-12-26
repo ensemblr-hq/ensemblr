@@ -22,11 +22,13 @@ const TABLES: &str = "
         PRIMARY KEY (grp, started)
     ) STRICT;";
 
-/// Makes the tables that are missing.
+/// Makes the tables that are missing, and marks the process groups the last
+/// daemon left that may be an automation's ([`crate::leftovers::link_unknown`]).
 ///
 /// # Errors
 ///
-/// SQLite's error when one can't be made.
+/// SQLite's error when either can't be done.
 pub(super) fn add(connection: &Connection) -> rusqlite::Result<()> {
-    connection.execute_batch(TABLES)
+    connection.execute_batch(TABLES)?;
+    crate::leftovers::link_unknown(connection)
 }
