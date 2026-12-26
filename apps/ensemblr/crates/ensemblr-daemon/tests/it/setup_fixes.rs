@@ -136,41 +136,33 @@ impl World {
     }
 }
 
-/// A setup subscription and the last report it saw, so that each wait goes on
-/// from where the one before ended.
-struct Reports {
-    subscription: SetupSubscription,
-    latest: SetupReport,
-}
-
 /// Connects a client to `daemon` and subscribes it to the setup report.
-async fn follow(daemon: &Daemon) -> (Client, Reports) {
+async fn follow(daemon: &Daemon) -> (Client, SetupSubscription) {
     let client = Client::connect(daemon.socket(), "setup fixes test")
         .await
         .unwrap();
     let subscription = client.subscribe_setup().await.unwrap();
-    let latest = subscription.start().clone();
-    let reports = Reports {
-        subscription,
-        latest,
-    };
-    (client, reports)
+    (client, subscription)
 }
 
-/// The first report, the latest one of `reports` included, that `done` holds
-/// of; panics when none does in time.
-async fn until(reports: &mut Reports, done: impl Fn(&SetupReport) -> bool) -> SetupReport {
+/// The report of `subscription` once `done` holds of it; panics when it does not
+/// in time.
+async fn until(
+    subscription: &mut SetupSubscription,
+    done: impl Fn(&SetupReport) -> bool,
+) -> SetupReport {
+    let mut report = subscription.start().clone();
     tokio::time::timeout(PATIENCE, async {
-        while !done(&reports.latest) {
-            match reports.subscription.next().await.unwrap() {
-                Followed::Changed(now) | Followed::Resubscribed(now) => reports.latest = now,
+        while !done(&report) {
+            match subscription.next().await.unwrap() {
+                Followed::Changed(now) | Followed::Resubscribed(now) => report = now,
                 Followed::Disconnected => {}
             }
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("the report never got there: {:#?}", reports.latest));
-    reports.latest.clone()
+    .unwrap_or_else(|_| panic!("the report never got there: {report:#?}"));
+    report
 }
 
 fn run_of(report: &SetupReport, program: Program) -> Option<&FixRun> {
@@ -199,16 +191,19 @@ fn nothing(world: &World) -> PathBuf {
 
 /// A daemon of `world` running the `gh` at `gh` and no Harness, a client of it
 /// and its setup reports, once GitHub's sign-in check has an answer.
-async fn gh_checked(world: &World, gh: &Path) -> (Daemon, Client, Reports) {
+async fn gh_checked(world: &World, gh: &Path) -> (Daemon, Client, SetupSubscription) {
     let none = nothing(world);
     let daemon = world
         .daemon([&none, &none, &none], NO_HARNESSES, |config| {
             gh.clone_into(&mut config.gh);
         })
         .await;
-    let (client, mut reports) = follow(&daemon).await;
-    until(&mut reports, |report| settled(report, CheckId::GhSignedIn)).await;
-    (daemon, client, reports)
+    let (client, mut subscription) = follow(&daemon).await;
+    until(&mut subscription, |report| {
+        settled(report, CheckId::GhSignedIn)
+    })
+    .await;
+    (daemon, client, subscription)
 }
 
 /// Waits until no process has the id in `pid`; panics, naming `what` it was,
@@ -394,7 +389,7 @@ async fn stop_kills_the_sign_in_and_a_second_start_is_refused_meanwhile() {
     until(&mut subscription, |report| report.runs.is_empty()).await;
     let pid = fs::read_to_string(world.bin().join("pid")).unwrap();
     until_gone(&pid, "gh").await;
-    assert!(!passes(&subscription.latest, CheckId::GhSignedIn));
+    assert!(!passes(subscription.start(), CheckId::GhSignedIn));
     world.no_sudo();
 }
 
@@ -495,7 +490,7 @@ async fn claude_and_codex_sign_in_by_the_fixes_alone_and_the_bundle_keeps_the_em
         settled(report, claude_id) && settled(report, codex_id)
     })
     .await;
-    assert!(!passes(&subscription.latest, claude_id));
+    assert!(!passes(subscription.start(), claude_id));
 
     client
         .start_fix(
@@ -668,7 +663,7 @@ mod installs {
             .await;
         let (client, mut subscription) = follow(&daemon).await;
         until(&mut subscription, |report| settled(report, claude_id)).await;
-        assert!(!passes(&subscription.latest, claude_id));
+        assert!(!passes(subscription.start(), claude_id));
 
         client
             .start_fix(
@@ -896,8 +891,8 @@ mod installs {
             settled(report, CheckId::Git) && settled(report, CheckId::GhInstalled)
         })
         .await;
-        assert!(!passes(&subscription.latest, CheckId::Git));
-        assert!(!passes(&subscription.latest, CheckId::GhInstalled));
+        assert!(!passes(subscription.start(), CheckId::Git));
+        assert!(!passes(subscription.start(), CheckId::GhInstalled));
 
         client
             .start_fix(Program::Git, FixKind::Install, Way::Vendor)
