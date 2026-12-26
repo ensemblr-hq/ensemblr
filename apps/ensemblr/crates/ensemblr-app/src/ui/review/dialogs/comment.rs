@@ -18,7 +18,7 @@ use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::state::review::ReviewState;
-use crate::state::review::actions::toast;
+use crate::state::toast::push as toast;
 use crate::strings::review::{checks as checks_words, dialogs as words, surface};
 
 /// A line of the Reply field: 14 px text at the windows' 1.45 line height.

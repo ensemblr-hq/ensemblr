@@ -16,7 +16,7 @@ use gpui_component::input::TextareaState;
 
 use super::{COMPOSER_LINE, CodeDoc, Composer, Content, slot_mut};
 use crate::model::review::diff_rows::{self, DiffRow, Kind, Piece};
-use crate::state::review::actions::toast;
+use crate::state::toast::push as toast;
 use crate::strings::review::surface as words;
 
 /// How long the scroll rests before the words near it are asked for.

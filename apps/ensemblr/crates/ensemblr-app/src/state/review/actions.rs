@@ -19,6 +19,7 @@ use gpui_component::notification::Notification;
 
 use super::{ReviewState, ToChat};
 use crate::runtime::Io;
+use crate::state::toast::push as toast;
 use crate::strings::review::said;
 
 /// A draft tab an action claimed for its new Session: the Workspace, the
@@ -520,9 +521,10 @@ impl ReviewState {
 }
 
 /// Tells the daemon behind `client` that this app shows `workspace`, or none,
-/// and whether its window is `active`. Runs on `io` and only logs a refusal.
+/// and whether its window is `active`. Runs on `io` and only logs a refusal;
+/// the handle can be dropped, since `run` spawns at once and a dropped tokio
+/// handle doesn't cancel.
 fn tell_visibility(io: &Io, client: Client, workspace: Option<WorkspaceId>, active: bool) {
-    // `run` spawns at once and a dropped tokio handle doesn't cancel.
     drop(io.run(async move {
         if let Err(error) = client.app_visibility(workspace, active).await {
             tracing::debug!(%error, "the daemon didn't take the visibility hint");
@@ -530,15 +532,11 @@ fn tell_visibility(io: &Io, client: Client, workspace: Option<WorkspaceId>, acti
     }));
 }
 
-/// A refusal, logged and said in `window`.
+/// Logs the refusal `error` and says it in `window`, if there is one, with
+/// `cx`.
 fn refused(error: &ClientError, window: Option<AnyWindowHandle>, cx: &mut App) {
     tracing::warn!(%error, "the daemon refused a review request");
     if let Some(window) = window {
         toast(window, crate::state::toast::refusal(error), cx);
     }
-}
-
-/// `note`, in a toast in `window`; a closed window hears nothing.
-pub(crate) fn toast(window: AnyWindowHandle, note: Notification, cx: &mut App) {
-    crate::state::toast::push(window, note, cx);
 }

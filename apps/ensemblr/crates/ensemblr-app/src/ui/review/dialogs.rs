@@ -26,7 +26,7 @@ use super::parts;
 use crate::model::review::checks::{forge_of, tally};
 use crate::model::review::merge::{Confirm, confirm, initial_method, method_for, methods, squash};
 use crate::state::review::ReviewState;
-use crate::state::review::actions::toast;
+use crate::state::toast::push as toast;
 use ensemblr_ui::dialog::{self as dialog_kit, Dialog, Size};
 
 use crate::strings::failures;

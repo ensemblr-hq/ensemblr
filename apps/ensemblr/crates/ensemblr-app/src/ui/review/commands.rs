@@ -205,7 +205,9 @@ fn create_or_update(review: &Entity<ReviewState>, cx: &App) -> PromptAction {
     }
 }
 
-/// Asks the agent to resolve the conflicts the daemon lists now.
+/// Asks the agent to resolve the conflicts the daemon lists now for the
+/// Workspace `review` shows, using `window` for toasts and `cx`. Nothing is
+/// asked once another Workspace shows: its agent isn't the one asked.
 fn resolve_conflicts(review: &Entity<ReviewState>, window: &Window, cx: &mut App) {
     let handle = Some(window.window_handle());
     let asked = review.read(cx).shown().workspace;
@@ -225,13 +227,12 @@ fn resolve_conflicts(review: &Entity<ReviewState>, window: &Window, cx: &mut App
             .chain(conflicts.against_base)
             .collect();
         review.update(cx, |review, cx| {
-            // Another Workspace shows now: its agent isn't the one asked.
             if review.shown().workspace != asked {
                 return;
             }
             if files.is_empty() {
                 if let Some(handle) = handle {
-                    crate::state::review::actions::toast(
+                    crate::state::toast::push(
                         handle,
                         gpui_component::notification::Notification::info(
                             crate::strings::review::said::NOTHING_CONFLICTS,
