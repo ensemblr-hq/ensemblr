@@ -598,16 +598,22 @@ async fn merge_tree_names_the_files_that_would_conflict_with_the_base() {
     let world = world().await;
     let tree = &world.worktree;
     fs::write(tree.join("README.md"), "demo\nours\n").unwrap();
-    git(tree, &["commit", "--quiet", "--all", "--message", "ours"]);
+    fs::write(tree.join("café.txt"), "ours\n").unwrap();
+    git(tree, &["add", "--all"]);
+    git(tree, &["commit", "--quiet", "--message", "ours"]);
     let clean = world.client.list_conflicts(world.workspace).await.unwrap();
     assert_eq!((clean.in_progress.len(), clean.against_base.len()), (0, 0));
 
     fs::write(world.fixture.seed.join("README.md"), "demo\ntheirs\n").unwrap();
+    fs::write(world.fixture.seed.join("café.txt"), "theirs\n").unwrap();
     world.fixture.push_main("theirs");
     git(tree, &["fetch", "--quiet", "origin"]);
 
     let conflicts = world.client.list_conflicts(world.workspace).await.unwrap();
-    assert_eq!(conflicts.against_base, [path("README.md")]);
+    assert_eq!(
+        conflicts.against_base,
+        [path("README.md"), path("café.txt")]
+    );
     assert_eq!(
         conflicts
             .base

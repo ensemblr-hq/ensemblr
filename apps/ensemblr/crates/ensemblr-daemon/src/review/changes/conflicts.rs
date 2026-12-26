@@ -35,6 +35,10 @@ pub(super) fn heads(
 }
 
 /// The files merging `head` with `tip` would leave conflicted.
+///
+/// git is asked for `-z`: without it a name outside ASCII comes quoted and
+/// escaped, which no path reads. Its output on a conflict is the tree's id,
+/// then each name, each ended by a NUL.
 pub(super) async fn against_base(
     config: &Config,
     git: &WorkspaceGit,
@@ -46,19 +50,19 @@ pub(super) async fn against_base(
         "--write-tree",
         "--name-only",
         "--no-messages",
+        "-z",
         &head,
         &tip,
     ];
     let ran = run::git(config, &git.worktree, args, ReviewGit::MergeTree).await?;
     match ran.status {
         Some(0) => Ok(Vec::new()),
-        // Conflicts: the tree's id, then one name a line.
         Some(1) => Ok(ran
             .stdout
-            .lines()
+            .split_str(b"\0")
             .skip(1)
-            .take_while(|line| !line.is_empty())
-            .filter_map(|line| RepoPath::parse(line.to_str().ok()?).ok())
+            .take_while(|name| !name.is_empty())
+            .filter_map(|name| RepoPath::parse(name.to_str().ok()?).ok())
             .collect()),
         status => {
             tracing::warn!(error = ran.first_error_line(), "git merge-tree failed");
