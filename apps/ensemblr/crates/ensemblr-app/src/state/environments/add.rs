@@ -413,18 +413,20 @@ impl AppState {
         self.change_environments(|all| all.remove(index), cx);
     }
 
-    /// Dials `slot` again now.
+    /// Dials `slot` again now, notifying through `cx`. A route with nothing
+    /// to dial, one the Fleet removed or a Fleet member this Machine can't
+    /// reach, stays down rather than showing Connecting for good.
     pub(crate) fn reconnect_environment(&mut self, slot: Slot, cx: &mut Context<'_, Self>) {
         if slot == Slot::Own {
             self.retry(cx);
             return;
         }
-        // A route the Fleet removed has nothing to dial: it stays down.
-        let Some(conn) = self
-            .environments
-            .slot_mut(slot)
-            .filter(|conn| !matches!(conn.reach, Reach::Removed))
-        else {
+        let Some(conn) = self.environments.slot_mut(slot).filter(|conn| {
+            let stranded = conn.reach.member().is_some()
+                && conn.dial.is_none()
+                && conn.reach.ssh_target().is_none();
+            !stranded && !matches!(conn.reach, Reach::Removed)
+        }) else {
             return;
         };
         if let Some(id) = conn.id {

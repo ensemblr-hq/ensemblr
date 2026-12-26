@@ -17,7 +17,7 @@ use gpui::{
 };
 
 use super::palette::{hsla, resolve};
-use crate::model::terminal::{Cells, Screen, grid_size};
+use crate::model::terminal::{Cells, Screen, glyph_at, grid_size};
 
 /// The pane's padding around the grid: its left edge is the dock's.
 pub(super) const PAD_X: f32 = crate::ui::dock::EDGE;
@@ -89,17 +89,11 @@ pub(crate) fn resolve_font(font: &TerminalFont, text: &gpui::TextSystem) -> Term
 }
 
 impl Face {
-    /// `font`'s family at its size in points, as [`resolve_font`] left it: a blank
-    /// one is the bundled default. Looks nothing up.
+    /// `font`'s family at its size in points, as [`resolve_font`] left it or
+    /// the default `TerminalFont` has it. Looks nothing up.
     pub(super) fn new(font: &TerminalFont) -> Self {
-        let family = font.family.trim();
-        let family = if family.is_empty() {
-            DEFAULT_FONT
-        } else {
-            family
-        };
         Self {
-            font: gpui::font(SharedString::from(family.to_owned())),
+            font: gpui::font(SharedString::from(font.family.clone())),
             size: px(f32::from(font.size)),
         }
     }
@@ -341,7 +335,9 @@ fn cursor(prepared: &mut Prepared, screen: &Screen, look: &Look, window: &mut Wi
     prepared.cursor.push(quad);
 }
 
-/// The glyph a block cursor covers, again, in the ground's colour.
+/// Draws again, in the ground's colour of `look`, the glyph that a block
+/// cursor covers: the one at (`line`, `col`) of `screen`, into `prepared`,
+/// shaped through `window`.
 fn under_cursor(
     prepared: &mut Prepared,
     screen: &Screen,
@@ -357,20 +353,16 @@ fn under_cursor(
         return;
     };
     let glyph = if cells.wide {
-        Some(cells.text.to_string())
+        Some(cells.text.as_ref())
     } else {
-        cells
-            .text
-            .chars()
-            .nth(usize::from(col - cells.col))
-            .map(String::from)
+        glyph_at(&cells.text, usize::from(col - cells.col))
     };
     let Some(glyph) = glyph.filter(|glyph| !glyph.trim().is_empty()) else {
         return;
     };
     let geometry = prepared.geometry;
     let advance = geometry.cell.width * if cells.wide { 2. } else { 1. };
-    let text = SharedString::from(glyph);
+    let text = SharedString::from(glyph.to_owned());
     let ground = hsla(look.palette.bg, 1.);
     let shaped = shape(&text, &cells.style, ground, advance, &look.face, window);
     let at = if cells.wide { cells.col } else { col };

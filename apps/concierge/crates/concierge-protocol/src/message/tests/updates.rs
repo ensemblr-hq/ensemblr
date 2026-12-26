@@ -54,40 +54,13 @@ pub(super) fn failed_task_info() -> TaskInfo {
 }
 
 #[test]
-fn a_task_from_a_daemon_from_before_links_has_no_ensemblr_project_of_its_own() {
-    let mut json = serde_json::to_value(failed_task_info()).unwrap();
+fn a_task_writes_its_own_links_and_harness() {
+    let json = serde_json::to_value(failed_task_info()).unwrap();
+
     assert_eq!(json["ensemblr_projects"][0]["name"], "Website");
-    json.as_object_mut().unwrap().remove("ensemblr_projects");
-
-    let read: TaskInfo = serde_json::from_value(json).unwrap();
-
-    assert_eq!(read.ensemblr_projects, []);
-}
-
-#[test]
-fn a_task_from_before_harnesses_runs_on_claude_code_and_is_not_missing_its_harness() {
-    let mut json = serde_json::to_value(failed_task_info()).unwrap();
     assert_eq!(json["harness"], "codex");
     assert_eq!(json["harness_missing"], true);
-    let fields = json.as_object_mut().unwrap();
-    fields.remove("harness");
-    fields.remove("harness_missing");
-
-    let read: TaskInfo = serde_json::from_value(json).unwrap();
-
-    assert_eq!(read.harness, Harness::ClaudeCode);
-    assert!(!read.harness_missing);
-}
-
-#[test]
-fn a_task_from_a_daemon_that_cant_change_its_harness_keeps_it() {
-    let mut json = serde_json::to_value(failed_task_info()).unwrap();
     assert_eq!(json["can_change_harness"], true);
-    json.as_object_mut().unwrap().remove("can_change_harness");
-
-    let read: TaskInfo = serde_json::from_value(json).unwrap();
-
-    assert!(!read.can_change_harness);
 }
 
 #[test]
@@ -151,6 +124,9 @@ fn updates_survive_the_wire() {
                     text: "Usage: 12%".to_owned(),
                 },
             ),
+        },
+        Update::AnswerStarted {
+            answer: "00000000-0000-0000-0000-00000000000a".parse().unwrap(),
         },
         Update::Text {
             delta: "Hi".to_owned(),
@@ -227,13 +203,6 @@ fn an_entry_names_its_subagent_only_when_it_has_one() {
 
     assert!(round_trip(&own).get("subagent").is_none());
     assert_eq!(round_trip(&subagents)["subagent"], json!("toolu_agent"));
-    let older: Entry = serde_json::from_value(json!({
-        "id": {"machine": MACHINE, "sequence": 1},
-        "at": 1,
-        "kind": {"type": "created"}
-    }))
-    .unwrap();
-    assert_eq!(older, own);
 }
 
 #[test]

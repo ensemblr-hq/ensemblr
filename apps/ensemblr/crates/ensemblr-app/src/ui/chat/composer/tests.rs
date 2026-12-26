@@ -13,7 +13,6 @@ use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::message::Message;
 use ensemblr_core::terminal::{TerminalId, TerminalKind, TerminalState};
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
-use gpui_component::input::InlineToken;
 use serde_json::json;
 
 use crate::command::chat::ChatTabCommand;
@@ -342,14 +341,7 @@ fn a_bang_alone_is_not_sent_and_says_to_type_a_command(cx: &mut TestAppContext) 
     cx.simulate_keystrokes("enter");
 
     assert_eq!(field(&chat, cx), "!");
-    let view = composer(&chat, cx);
-    let said = cx.update(|_, cx| {
-        view.read(cx)
-            .state()
-            .read(cx)
-            .problem()
-            .map(ToString::to_string)
-    });
+    let said = said(&chat, cx);
     assert_eq!(
         said.as_deref(),
         Some(crate::strings::chat::composer::SHELL_EMPTY.get())
@@ -363,9 +355,12 @@ fn backspace_removes_an_inline_attachment_whole(cx: &mut TestAppContext) {
     let view = composer(&chat, cx);
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
+            let token = view
+                .state()
+                .update(cx, |state, _| state.storing_token("lib.rs"));
             view.input().update(cx, |input, cx| {
                 input
-                    .replace_range_with_token(0..0, InlineToken::new("a9", "lib.rs"), window, cx)
+                    .replace_range_with_token(0..0, token, window, cx)
                     .unwrap();
                 input.insert(" ", window, cx);
             });
@@ -440,7 +435,9 @@ fn escape_closes_autocomplete_first(cx: &mut TestAppContext) {
     assert_eq!(field(&chat, cx), "see @li");
     cx.simulate_input("b");
     assert!(!popup(cx), "the popup came back for the word Escape closed");
-    // With nothing open, Escape leaves the draft alone.
+    cx.simulate_input("r");
+    assert!(!popup(cx), "a second letter reopened the dismissed word");
+    cx.simulate_keystrokes("backspace");
     cx.simulate_keystrokes("escape");
     assert_eq!(field(&chat, cx), "see @lib");
 }
@@ -879,4 +876,22 @@ fn a_summary_clicked_twice_before_it_is_stored_is_attached_once(cx: &mut TestApp
         .count();
     assert_eq!(tokens, 1, "one token in the field");
     assert_eq!(stored, 1, "one store asked for");
+}
+
+#[gpui::test]
+fn a_late_file_answer_leaves_another_sigils_rows(cx: &mut TestAppContext) {
+    let app = offline(Vec::new(), cx);
+    let (chat, cx) = window(&app, cx);
+    let view = composer(&chat, cx);
+    cx.simulate_input("see #");
+    let state = cx.update(|_, cx| view.read(cx).state().clone());
+    let rows = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| state.read(cx).popup().map(|popup| popup.items.clone()))
+    };
+    let issues = rows(cx);
+    assert!(issues.is_some(), "# opened no popup");
+
+    cx.update(|_, cx| state.update(cx, |state, cx| state.files_searched(None, cx)));
+
+    assert_eq!(rows(cx), issues);
 }

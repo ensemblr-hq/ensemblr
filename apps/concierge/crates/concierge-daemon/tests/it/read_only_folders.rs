@@ -8,13 +8,17 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use std::fs;
-use std::path::PathBuf;
+use crate::support::refused_as;
+use crate::support::started_run;
+use std::path::{Path, PathBuf};
 
-use crate::support::{Fake, Gate, HANDSHAKE, Harness, REPLY, turn_finished, updates_until};
+use crate::support::{
+    Gate, HANDSHAKE, Harness, OBEYS_THE_INTERRUPT, REPLY, directory, notices, start_turn,
+    turn_finished, updates_until,
+};
 use concierge_client::{
-    AutomationSpec, Client, ClientError, EntryKind, FailureKind, FolderTarget, NoticeRemedy,
-    TaskInfo, TaskSubscription, TriggerSpec, TurnOutcome, Update, WaitingChange,
+    AutomationSpec, Client, EntryKind, FailureKind, FolderTarget, NewTask, NoticeRemedy, TaskInfo,
+    TriggerSpec, TurnOutcome, Update, WaitingChange,
 };
 use concierge_core::{AccessLevel, ApprovalMode, FolderMode, TaskId};
 
@@ -28,29 +32,6 @@ const END: &str = r#"> {"type":"assistant","message":{"id":"m1","content":[{"typ
 > {"type":"result","subtype":"success","is_error":false,"result":"Hello","session_id":"{{session_id}}"}
 "#;
 
-/// After [`BEGIN`], waits for an interrupt and obeys it.
-const OBEYS_THE_INTERRUPT: &str = r#"<
-> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
-> {"type":"result","subtype":"error_during_execution","is_error":true}
-"#;
-
-/// A daemon whose `claude` plays `scenario`, with a stand-in sandbox, so
-/// a Task with a read-only Folder starts at any Access level.
-fn harness(scenario: &str) -> Harness {
-    Harness::with(&Fake {
-        scenario,
-        sandbox: true,
-        ..Fake::default()
-    })
-}
-
-/// A new directory called `name` in the harness's, as the daemon names it.
-fn directory(harness: &Harness, name: &str) -> PathBuf {
-    let path = harness.directory.path().join(name);
-    fs::create_dir(&path).unwrap();
-    fs::canonicalize(path).unwrap()
-}
-
 async fn task_info(client: &Client, task: TaskId) -> TaskInfo {
     client
         .list_tasks(false)
@@ -61,39 +42,28 @@ async fn task_info(client: &Client, task: TaskId) -> TaskInfo {
         .unwrap()
 }
 
-fn refused_as(error: &ClientError, kind: FailureKind) -> bool {
-    matches!(error, ClientError::Daemon(failure) if failure.kind == kind)
-}
-
-/// Sends `text` to `task` and waits until Claude is answering it.
-async fn start_turn(client: &Client, task: TaskId, text: &str) -> TaskSubscription {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::Text { .. })
-    })
-    .await;
-    subscription
-}
-
-/// The notices in `task`'s history, with their remedies.
-async fn notices(client: &Client, task: TaskId) -> Vec<(String, Option<NoticeRemedy>)> {
+/// A Full access Task in a new Project, Album, that keeps `photos` read only.
+async fn task_in_an_album(client: &Client, photos: &Path) -> TaskInfo {
+    let folders = vec![photos.to_owned()];
+    let project = client
+        .create_project_in("Album", folders.clone(), folders, None)
+        .await
+        .unwrap();
     client
-        .history(task, None, 100)
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project.id),
+            Vec::new(),
+        )
         .await
         .unwrap()
-        .entries
-        .into_iter()
-        .filter_map(|entry| match entry.kind {
-            EntryKind::Notice { text, remedy } => Some((text, remedy)),
-            _ => None,
-        })
-        .collect()
 }
 
+/// Attaching it again read and write changes its mode.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_folder_attached_read_only_is_read_only_in_the_task_and_its_history() {
-    let harness = harness("");
+    let harness = Harness::sandboxed("");
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
     let task = client.create_task(ApprovalMode::Auto).await.unwrap();
@@ -113,7 +83,6 @@ async fn a_folder_attached_read_only_is_read_only_in_the_task_and_its_history() 
             read_only: true,
         }));
 
-    // Attaching it again read and write changes its mode.
     client.attach_folder(task.id, &photos).await.unwrap();
 
     assert_eq!(
@@ -124,13 +93,13 @@ async fn a_folder_attached_read_only_is_read_only_in_the_task_and_its_history() 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_keeps_its_read_only_folders_until_they_become_writable() {
-    let harness = harness("");
+    let harness = Harness::sandboxed("");
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
     let notes = directory(&harness, "Notes");
 
     let project = client
-        .create_project_reading("Album", vec![photos.clone()], vec![photos.clone()])
+        .create_project_in("Album", vec![photos.clone()], vec![photos.clone()], None)
         .await
         .unwrap();
     let attached = client
@@ -156,7 +125,7 @@ async fn a_project_keeps_its_read_only_folders_until_they_become_writable() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_can_make_a_project_folder_read_only_for_itself_alone() {
-    let harness = harness("");
+    let harness = Harness::sandboxed("");
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
     let project = client
@@ -191,22 +160,10 @@ async fn a_task_can_make_a_project_folder_read_only_for_itself_alone() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_cannot_write_a_folder_its_project_keeps_read_only() {
-    let harness = harness("");
+    let harness = Harness::sandboxed("");
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
-    let project = client
-        .create_project_reading("Album", vec![photos.clone()], vec![photos.clone()])
-        .await
-        .unwrap();
-    let task = client
-        .create_task_at(
-            AccessLevel::FullAccess,
-            ApprovalMode::Auto,
-            Some(project.id),
-            Vec::new(),
-        )
-        .await
-        .unwrap();
+    let task = task_in_an_album(&client, &photos).await;
 
     let refused = client
         .set_folder_mode(
@@ -229,7 +186,7 @@ async fn a_task_cannot_write_a_folder_its_project_keeps_read_only() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_task_or_project_can_only_make_its_own_folders_read_only() {
-    let harness = harness("");
+    let harness = Harness::sandboxed("");
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
     let elsewhere = directory(&harness, "Elsewhere");
@@ -239,31 +196,27 @@ async fn a_new_task_or_project_can_only_make_its_own_folders_read_only() {
         .unwrap();
 
     let reading = client
-        .create_task_reading(
-            None,
-            Some(AccessLevel::FullAccess),
-            Some(ApprovalMode::Auto),
-            Some(project.id),
-            Vec::new(),
-            vec![photos.clone()],
-            None,
-        )
+        .create_task_from(NewTask {
+            access: Some(AccessLevel::FullAccess),
+            approval_mode: Some(ApprovalMode::Auto),
+            project: Some(project.id),
+            read_only: vec![photos.clone()],
+            ..NewTask::default()
+        })
         .await
         .unwrap();
     let task = client
-        .create_task_reading(
-            None,
-            Some(AccessLevel::FullAccess),
-            Some(ApprovalMode::Auto),
-            Some(project.id),
-            Vec::new(),
-            vec![elsewhere.clone()],
-            None,
-        )
+        .create_task_from(NewTask {
+            access: Some(AccessLevel::FullAccess),
+            approval_mode: Some(ApprovalMode::Auto),
+            project: Some(project.id),
+            read_only: vec![elsewhere.clone()],
+            ..NewTask::default()
+        })
         .await
         .unwrap_err();
     let other_project = client
-        .create_project_reading("Notes", Vec::new(), vec![elsewhere])
+        .create_project_in("Notes", Vec::new(), vec![elsewhere], None)
         .await
         .unwrap_err();
 
@@ -279,7 +232,7 @@ async fn a_new_task_or_project_can_only_make_its_own_folders_read_only() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn making_a_folder_read_only_while_claude_works_stops_the_turn_and_says_why() {
-    let harness = harness(&format!("{HANDSHAKE}<\n{BEGIN}{OBEYS_THE_INTERRUPT}"));
+    let harness = Harness::sandboxed(&format!("{HANDSHAKE}<\n{BEGIN}{OBEYS_THE_INTERRUPT}"));
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
     let task = client
@@ -321,9 +274,10 @@ async fn making_a_folder_read_only_while_claude_works_stops_the_turn_and_says_wh
     );
 }
 
+/// The Project's change reaches the Task after the request is answered.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_folder_made_read_only_stops_its_working_tasks() {
-    let harness = harness(&format!("{HANDSHAKE}<\n{BEGIN}{OBEYS_THE_INTERRUPT}"));
+    let harness = Harness::sandboxed(&format!("{HANDSHAKE}<\n{BEGIN}{OBEYS_THE_INTERRUPT}"));
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
     let project = client
@@ -357,7 +311,6 @@ async fn a_project_folder_made_read_only_stops_its_working_tasks() {
             outcome: TurnOutcome::Interrupted
         })
     );
-    // The Project's change reaches the Task after the request is answered.
     updates_until(&mut subscription, |update| {
         matches!(update, Update::Entry { entry } if matches!(entry.kind, EntryKind::Notice { .. }))
     })
@@ -377,7 +330,7 @@ async fn a_project_folder_made_read_only_stops_its_working_tasks() {
 #[tokio::test(flavor = "multi_thread")]
 async fn making_a_folder_writable_while_claude_works_waits_for_the_turn() {
     let gate = Gate::new();
-    let harness = harness(&format!("{HANDSHAKE}<\n{BEGIN}{}{END}", gate.wait()));
+    let harness = Harness::sandboxed(&format!("{HANDSHAKE}<\n{BEGIN}{}{END}", gate.wait()));
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
     let task = client.create_task(ApprovalMode::Auto).await.unwrap();
@@ -418,7 +371,7 @@ async fn making_a_folder_writable_while_claude_works_waits_for_the_turn() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_automation_keeps_its_read_only_folders_and_its_runs_get_them() {
-    let harness = harness(&format!("{HANDSHAKE}{REPLY}"));
+    let harness = Harness::sandboxed(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
     let spec = AutomationSpec {
@@ -435,12 +388,7 @@ async fn an_automation_keeps_its_read_only_folders_and_its_runs_get_them() {
     };
 
     let automation = client.create_automation(spec).await.unwrap();
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
 
     assert_eq!(automation.spec.read_only, std::slice::from_ref(&photos));
     assert_eq!(
@@ -452,7 +400,7 @@ async fn an_automation_keeps_its_read_only_folders_and_its_runs_get_them() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_automation_stays_editable_after_its_project_detaches_a_folder_it_kept_read_only() {
-    let harness = harness(&format!("{HANDSHAKE}{REPLY}"));
+    let harness = Harness::sandboxed(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
     let elsewhere = directory(&harness, "Elsewhere");
@@ -500,22 +448,10 @@ async fn an_automation_stays_editable_after_its_project_detaches_a_folder_it_kep
 
 #[tokio::test(flavor = "multi_thread")]
 async fn attaching_a_folder_its_project_keeps_read_only_as_the_tasks_own_cannot_make_it_writable() {
-    let harness = harness("");
+    let harness = Harness::sandboxed("");
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
-    let project = client
-        .create_project_reading("Album", vec![photos.clone()], vec![photos.clone()])
-        .await
-        .unwrap();
-    let task = client
-        .create_task_at(
-            AccessLevel::FullAccess,
-            ApprovalMode::Auto,
-            Some(project.id),
-            Vec::new(),
-        )
-        .await
-        .unwrap();
+    let task = task_in_an_album(&client, &photos).await;
 
     let refused = client.attach_folder(task.id, &photos).await.unwrap_err();
 
@@ -531,22 +467,10 @@ async fn attaching_a_folder_its_project_keeps_read_only_as_the_tasks_own_cannot_
 
 #[tokio::test(flavor = "multi_thread")]
 async fn attaching_again_a_folder_the_project_keeps_read_only_cannot_make_it_writable() {
-    let harness = harness("");
+    let harness = Harness::sandboxed("");
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
-    let project = client
-        .create_project_reading("Album", vec![photos.clone()], vec![photos.clone()])
-        .await
-        .unwrap();
-    let task = client
-        .create_task_at(
-            AccessLevel::FullAccess,
-            ApprovalMode::Auto,
-            Some(project.id),
-            Vec::new(),
-        )
-        .await
-        .unwrap();
+    let task = task_in_an_album(&client, &photos).await;
     client
         .attach_folder_as(task.id, &photos, FolderMode::ReadOnly)
         .await
@@ -564,7 +488,7 @@ async fn attaching_again_a_folder_the_project_keeps_read_only_cannot_make_it_wri
 #[tokio::test(flavor = "multi_thread")]
 async fn attaching_a_project_folder_the_task_keeps_read_only_as_writable_waits_for_the_turn() {
     let gate = Gate::new();
-    let harness = harness(&format!("{HANDSHAKE}<\n{BEGIN}{}{END}", gate.wait()));
+    let harness = Harness::sandboxed(&format!("{HANDSHAKE}<\n{BEGIN}{}{END}", gate.wait()));
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
     let project = client
@@ -572,15 +496,13 @@ async fn attaching_a_project_folder_the_task_keeps_read_only_as_writable_waits_f
         .await
         .unwrap();
     let task = client
-        .create_task_reading(
-            None,
-            Some(AccessLevel::FullAccess),
-            Some(ApprovalMode::Auto),
-            Some(project.id),
-            Vec::new(),
-            vec![photos.clone()],
-            None,
-        )
+        .create_task_from(NewTask {
+            access: Some(AccessLevel::FullAccess),
+            approval_mode: Some(ApprovalMode::Auto),
+            project: Some(project.id),
+            read_only: vec![photos.clone()],
+            ..NewTask::default()
+        })
         .await
         .unwrap();
     let mut subscription = start_turn(&client, task.id, "start").await;

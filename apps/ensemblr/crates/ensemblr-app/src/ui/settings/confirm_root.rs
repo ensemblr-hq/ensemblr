@@ -125,7 +125,6 @@ impl Dialog for UseRoot {
 /// What the daemon said of the folder, as a line under the body: a refusal
 /// in the failed colour, managed folders already in use as a warning.
 fn verdict(confirm: &Confirm, cx: &App) -> Option<gpui::AnyElement> {
-    use gpui::IntoElement as _;
     let (icon, color, text) = if let Some(problem) = confirm.problem() {
         (
             IconName::TriangleAlert,

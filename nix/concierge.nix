@@ -12,6 +12,7 @@
 # (phase 11). The AppImage is the build for everyone not on Nix.
 {
   lib,
+  callPackage,
   stdenv,
   rustPlatform,
   pkg-config,
@@ -21,13 +22,7 @@
   bubblewrap,
   fontconfig,
   freetype,
-  libglvnd,
-  libx11,
-  libxcb,
-  libxkbcommon,
   pipewire,
-  vulkan-loader,
-  wayland,
   # The commit and its day (YYYY-MM-DD) that Settings' About shows (ADR
   # 0040). The flake passes its own; left out, About says "development
   # build".
@@ -54,16 +49,7 @@ let
     "concierge-app"
   ];
 
-  # GPUI opens these with dlopen at runtime, so linking alone does not put
-  # them on the app's rpath.
-  gpuiRuntimeLibraries = [
-    libglvnd
-    libx11
-    libxcb
-    libxkbcommon
-    vulkan-loader
-    wayland
-  ];
+  gpuiRuntimeLibraries = callPackage ./gpui-runtime-libraries.nix { };
 
   appId = "dev.ensemblr.concierge";
   # The id the daemon gives the desktop portal when it binds the Computer use

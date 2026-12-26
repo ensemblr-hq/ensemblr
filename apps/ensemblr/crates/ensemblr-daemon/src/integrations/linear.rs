@@ -73,19 +73,21 @@ use std::time::Instant;
 
 use ensemblr_core::Tracker;
 use ensemblr_core::integrations::{
-    LinearAccountId, LinearIssueId, LinearIssueRef, SignInId, TeamRef, TrackerIssue,
+    IssueLink, LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId,
+    LinearProjectRef, LinkKind, SignInId, TeamRef, TrackerIssue,
 };
 use ensemblr_core::setup::{CheckProblem, CheckState};
 use ensemblr_protocol::{
     AccountFailure, Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse,
-    IssuePatch, IssueScope, LinearAccountInfo, Response, SourceFreshness, SourceProblem,
-    TrackerAccountState, TrackerProblem, TrackerSource,
+    IssuePatch, IssueScope, LinearAccountInfo, LinkChoice, Response, SourceFreshness,
+    SourceProblem, TrackerAccountState, TrackerProblem, TrackerSource,
 };
 use tokio::sync::{Mutex as AsyncMutex, RwLock, Semaphore, watch};
 
-pub(crate) use self::close_out::Closer;
 pub(crate) use self::directive::directive;
+pub(super) use self::ready::carries_marker;
 use super::tracker::TrackerAccounts as _;
+use super::trackers::{self, now_ms};
 use crate::shared::Shared;
 use crate::state;
 use ensemblr_core::integrations::TrackerAccountRef;
@@ -97,7 +99,7 @@ use ensemblr_core::integrations::TrackerAccountRef;
 pub(crate) struct Linear {
     sign_ins: Mutex<HashMap<SignInId, sign_in::Attempt>>,
     /// Callbacks this Environment holds for another's relayed sign-in.
-    callbacks: Mutex<HashMap<ensemblr_core::CallbackId, relay::Bound>>,
+    callbacks: trackers::relay::Callbacks,
     pub(crate) connecting: tokio::sync::Mutex<()>,
     /// Serializes reopening or creating a Workspace from Linear's custom script.
     opening: tokio::sync::Mutex<()>,
@@ -112,7 +114,8 @@ pub(crate) struct Linear {
 }
 
 /// A Linear issue as a new Workspace takes it: its `Source::Issue`'s
-/// tracker, title and page, and its team for `[linear] teams`.
+/// tracker, title and page, and its team and Linear project for the
+/// Project's Issue links.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LinearIssueSource {
     /// `Tracker::Linear` with the organization, id, identifier and team.
@@ -123,6 +126,8 @@ pub(crate) struct LinearIssueSource {
     pub(crate) url: String,
     /// Its team.
     pub(crate) team: TeamRef,
+    /// Its Linear project, if it is in one.
+    pub(crate) project: Option<LinearProjectRef>,
 }
 
 /// Runs tracker `request` on `shared` and returns its response or typed refusal.
@@ -355,15 +360,11 @@ pub(crate) async fn issue_source(
     account: LinearAccountId,
     issue: &LinearIssueId,
 ) -> Result<LinearIssueSource, Failure> {
-    let accounts = accounts::all(shared);
-    if accounts.is_empty() {
-        return Err(Failure::Integrations(
-            IntegrationsFailure::LinearNotConnected,
-        ));
-    }
-    let row = accounts
+    let (live, reconnect) = reach(shared, Some(account))?;
+    let row = live
         .into_iter()
-        .find(|row| row.id == account)
+        .chain(reconnect)
+        .next()
         .ok_or(Failure::Integrations(
             IntegrationsFailure::UnknownLinearAccount { account },
         ))?;
@@ -385,17 +386,75 @@ pub(crate) async fn issue_source(
         title: found.title,
         url: found.url,
         team,
+        project: found.project.map(project_ref),
     })
 }
 
+/// The Linear project the cached `issue` of `organization` is in
+/// ([`cache::project_of`]).
+pub(crate) fn project_of(
+    shared: &Shared,
+    organization: &LinearOrganizationId,
+    issue: &LinearIssueId,
+) -> Option<LinearProjectRef> {
+    cache::project_of(shared, organization, issue)
+}
+
+/// Linear's `project` of an issue, as an Issue link is matched against it.
+fn project_ref(project: ensemblr_linear::model::ProjectRef) -> LinearProjectRef {
+    LinearProjectRef {
+        id: project.id,
+        name: project.name,
+    }
+}
+
+/// Every team and project the accounts in `shared` have cached, each with its
+/// organization.
+pub(super) fn offered(shared: &Shared) -> super::links::view::Offered {
+    let mut offered = super::links::view::Offered::default();
+    for row in accounts::all(shared) {
+        let Some((metadata, _)) = cache::metadata(shared, row.id) else {
+            continue;
+        };
+        let choice = |kind, id: &str, name: &str, key: &str| LinkChoice {
+            link: IssueLink {
+                kind,
+                id: id.to_owned(),
+                name: name.to_owned(),
+                teams: Vec::new(),
+            },
+            key: key.to_owned(),
+            organization: row.organization_name.clone(),
+            linked: false,
+        };
+        let (teams, projects) = (&metadata.teams, &metadata.projects);
+        offered.more_teams |= teams.has_next_page();
+        offered.more_projects |= projects.has_next_page();
+        offered.choices.extend(
+            teams
+                .nodes
+                .iter()
+                .map(|team| choice(LinkKind::Container, &team.id, &team.name, &team.key)),
+        );
+        offered.choices.extend(
+            projects
+                .nodes
+                .iter()
+                .map(|project| choice(LinkKind::Project, &project.id, &project.name, "")),
+        );
+    }
+    offered
+}
+
 /// The unstarted issues of every connected account, from the cache, each
-/// with its team and organization; `takers` empty, as C fills them.
-pub(crate) fn backlog(shared: &Shared) -> Vec<TrackerIssue> {
+/// with its team and organization and its Linear project; `takers`
+/// empty, as C fills them.
+pub(crate) fn backlog(shared: &Shared) -> Vec<(TrackerIssue, Option<LinearProjectRef>)> {
     let connected: Vec<accounts::Row> = accounts::all(shared)
         .into_iter()
         .filter(|row| !row.reconnect)
         .collect();
-    cache::rows(
+    cache::rows_in_projects(
         shared,
         &connected,
         crate::integrations::local::SCOPE_UNSTARTED,
@@ -443,7 +502,7 @@ pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFres
 /// Tells the Backlog and Integrations followers about a cache change or a
 /// successful write to `written` through Ensemblr.
 fn changed(shared: &Arc<Shared>, written: Option<&LinearIssueId>) {
-    super::trackers::changed(shared);
+    trackers::changed(shared);
     super::feed::linear_changed(shared, written);
 }
 
@@ -493,11 +552,6 @@ const fn state_of(reconnect: bool) -> TrackerAccountState {
     } else {
         TrackerAccountState::Connected
     }
-}
-
-/// Now, in ms since the epoch.
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
 }
 
 /// The accounts a call reaches and the ones it must leave out: `named`

@@ -60,16 +60,6 @@ struct Entry {
     computed: Arc<Computed>,
 }
 
-/// One changed file as a list shows it, renames paired.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Listed<'stats> {
-    path: &'stats str,
-    status: FileStatus,
-    old: Option<ContentHash>,
-    new: Option<ContentHash>,
-    computed: Arc<Computed>,
-}
-
 impl Stats {
     /// Works everything out: the merge base, ahead and behind, and every
     /// file that differs from the merge base. Renames of `before`, the
@@ -186,15 +176,15 @@ impl Stats {
     /// The totals every list shows.
     pub(crate) fn totals(&self) -> ChangeTotals {
         let listed = self.listed();
-        let (added, removed) = listed.iter().filter_map(|file| file.computed.lines).fold(
-            (0_u64, 0_u64),
-            |(added, removed), lines| {
+        let (added, removed) = listed
+            .iter()
+            .filter_map(|(_, file)| file.computed.lines)
+            .fold((0_u64, 0_u64), |(added, removed), lines| {
                 (
                     added.saturating_add(lines.added.into()),
                     removed.saturating_add(lines.removed.into()),
                 )
-            },
-        );
+            });
         ChangeTotals {
             files: u32::try_from(listed.len()).unwrap_or(u32::MAX),
             added,
@@ -208,8 +198,8 @@ impl Stats {
     pub(crate) fn files(&self) -> Vec<FileChange> {
         self.listed()
             .into_iter()
-            .map(|file| FileChange {
-                path: file.path.to_owned(),
+            .map(|(path, file)| FileChange {
+                path: path.to_owned(),
                 status: file.status,
                 lines: file.computed.lines.map(|lines| LineCounts {
                     added: lines.added.into(),
@@ -224,8 +214,8 @@ impl Stats {
     pub(crate) fn changed(&self) -> Vec<(ChangedFile, Arc<Computed>)> {
         self.listed()
             .into_iter()
-            .filter_map(|file| {
-                let path = RepoPath::parse(file.path).ok()?;
+            .filter_map(|(path, file)| {
+                let path = RepoPath::parse(path).ok()?;
                 let status = match file.status {
                     FileStatus::Added => ChangeStatus::Added,
                     FileStatus::Modified => ChangeStatus::Modified,
@@ -253,8 +243,9 @@ impl Stats {
         self.tip
     }
 
-    /// The files by path, each rename one file under its new path.
-    fn listed(&self) -> Vec<Listed<'_>> {
+    /// The files by path, renames paired: each rename one file under its new
+    /// path.
+    fn listed(&self) -> Vec<(&str, Entry)> {
         let left: BTreeSet<&str> = self
             .renames
             .values()
@@ -263,23 +254,19 @@ impl Stats {
         self.files
             .iter()
             .filter(|(path, _)| !left.contains(path.as_str()))
-            .map(|(path, entry)| match self.renames.get(path) {
-                Some(rename) => Listed {
-                    path,
-                    status: FileStatus::Renamed {
-                        from: rename.from.clone(),
+            .map(|(path, entry)| {
+                let entry = match self.renames.get(path) {
+                    Some(rename) => Entry {
+                        status: FileStatus::Renamed {
+                            from: rename.from.clone(),
+                        },
+                        old: rename.computed.old.hash,
+                        new: rename.computed.new.hash,
+                        computed: Arc::clone(&rename.computed),
                     },
-                    old: rename.computed.old.hash,
-                    new: rename.computed.new.hash,
-                    computed: Arc::clone(&rename.computed),
-                },
-                None => Listed {
-                    path,
-                    status: entry.status.clone(),
-                    old: entry.old,
-                    new: entry.new,
-                    computed: Arc::clone(&entry.computed),
-                },
+                    None => entry.clone(),
+                };
+                (path.as_str(), entry)
             })
             .collect()
     }

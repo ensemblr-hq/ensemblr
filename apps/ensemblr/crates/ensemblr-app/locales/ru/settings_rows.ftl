@@ -39,6 +39,9 @@ settings-rows-pane-repo-environment = Переменные этого проек
 # What a Project's Secrets pane is for, under its title.
 settings-rows-pane-repo-secrets = Секреты, которые получают агенты этого проекта.
 
+# What the Repository pane Issues is for, under its title. New Workspace is the command's name.
+settings-rows-pane-repo-issues = Выберите, какие задачи Linear и Kaneo относятся к этому репозиторию. Бэклог доски и «Новое пространство» показывают только их.
+
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = Как рабочие пространства этого проекта ветвятся, отправляются и вливаются.
 
@@ -185,9 +188,6 @@ settings-rows-off-disconnected = Ensemblr не подключён к своем�
 settings-rows-off-locked = Эту настройку задаёт ваша организация.
 
 # Why a row's control is off, in its tooltip.
-settings-rows-off-inert = Ensemblr пока не использует эту настройку. Её значение в config.json сохраняется.
-
-# Why a row's control is off, in its tooltip.
 settings-rows-off-needs-another = Сначала включите настройку выше.
 
 # Why a row's control is off, in its tooltip.
@@ -195,9 +195,6 @@ settings-rows-off-app-only = Это читает только Ensemblr на то
 
 # The tooltip of the mark after a label whose value config.json sets.
 settings-rows-set-in-config = Задано в config.json
-
-# What an inert setting shows in place of its control.
-settings-rows-inert = Пока недоступно
 
 # The tooltip on a number's − button.
 settings-rows-less = Уменьшить
@@ -529,21 +526,6 @@ settings-rows-models-no-models = Пока ни у одного харнесса 
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = Нет моделей по запросу «{ $filter }».
 
-# A thinking level's name.
-settings-rows-models-level-low = Низкий
-
-# A thinking level's name.
-settings-rows-models-level-medium = Средний
-
-# A thinking level's name.
-settings-rows-models-level-high = Высокий
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = Очень высокий
-
-# A thinking level's name.
-settings-rows-models-level-max = Максимальный
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = Неизвестно
 
@@ -651,3 +633,11 @@ settings-rows-forges-account = Аккаунт
 
 # Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
 settings-rows-forges-optional = Необязательно. Настройте, чтобы работать с проектами { $forge }.
+
+# Under a script's password field: the answer never reached Ensemblr's daemon.
+settings-rows-prompt-unsent = Ensemblr не удалось отправить пароль.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } и { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

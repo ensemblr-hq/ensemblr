@@ -28,7 +28,12 @@ const AVATAR: f32 = 16.;
 #[derive(Debug, Clone)]
 pub(super) enum Target {
     /// An exact Issues view row, including when it is absent from the Backlog.
-    Selected(Box<ensemblr_core::integrations::TrackerIssue>),
+    Selected {
+        /// It.
+        issue: Box<ensemblr_core::integrations::TrackerIssue>,
+        /// The Projects that take it, as their daemons said.
+        takers: Vec<ProjectId>,
+    },
     /// A Backlog issue, which the Projects in its `takers` take.
     Backlog(TrackerKey),
     /// A Linear issue the Issues view asked a Workspace for, which several
@@ -64,9 +69,7 @@ impl RepositoryChoice {
                 None => return Vec::new(),
             },
             Target::Linear { projects, .. } => Some(projects),
-            Target::Selected(issue) => {
-                Some(issue.takers.as_slice()).filter(|takers| !takers.is_empty())
-            }
+            Target::Selected { takers, .. } => Some(takers),
         };
         super::repositories(app, takes)
     }
@@ -79,7 +82,7 @@ impl RepositoryChoice {
         };
         let handle = window.window_handle();
         match &self.target {
-            Target::Selected(issue) => {
+            Target::Selected { issue, .. } => {
                 crate::state::trackers::create(&self.app, issue, project, Some(handle), cx);
             }
             Target::Backlog(key) => {
@@ -166,7 +169,7 @@ pub(super) fn show(
         };
         choice.chosen = match &choice.target {
             Target::Backlog(key) => super::default_repository(app.read(cx), Some(key)),
-            Target::Linear { .. } | Target::Selected(_) => {
+            Target::Linear { .. } | Target::Selected { .. } => {
                 choice.takers(cx).first().map(|(id, _)| *id)
             }
         };
@@ -218,15 +221,13 @@ impl Render for RepositoryChoice {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_client::integrations::TrackersEvent;
     use ensemblr_core::integrations::LinearAccountId;
-    use ensemblr_core::paths::Places;
-    use gpui::{AppContext as _, KeyUpEvent, Keystroke, TestAppContext};
+    use gpui::{KeyUpEvent, Keystroke, TestAppContext};
     use serde_json::json;
 
     use crate::model::workspaces::testing::{project, project_id, workspace_id};
     use crate::state::app::AppState;
-    use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+    use crate::state::fake_daemon::{FakeDaemon, done, subscribed};
 
     /// Checks that the dialog lists only eligible repositories and Enter confirms a focused row.
     #[gpui::test]
@@ -246,44 +247,15 @@ mod tests {
             }
             _ => done(),
         });
-        FakeDaemon::allow(cx);
-        cx.update(|cx| {
-            gpui_component::init(cx);
-            ensemblr_ui::theme::init(cx);
-            cx.set_reduce_motion(true);
-        });
-        let places = Places {
-            root: fake.socket().with_file_name("root"),
-            config_dir: fake.socket().with_file_name("config"),
-            data_dir: fake.socket().with_file_name("data"),
-            socket: fake.socket().to_path_buf(),
-        };
-        let runtime = crate::runtime::start().expect("the runtime starts");
-        let io = crate::runtime::Io::new(runtime.handle().clone());
-        let app = cx.new(|cx| AppState::connect(&io, places, cx));
-        wait_until(cx, |cx| {
-            app.read_with(cx, |app, _| app.store().project(project_id(3)).is_some())
-        });
+        let (app, _runtime, window) = super::super::connected(&fake, cx);
+        wait_until_projects(&app, window);
         let account = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42));
-        let (_, window) = cx.add_window_view(|window, cx| {
-            let body = cx.new(|_| gpui::Empty);
-            gpui::base::Root::new(body, window, cx)
-        });
+        let mut issue = crate::ui::create_from::testing::long_backlog().remove(0);
+        issue.takers = vec![project_id(1), project_id(3)];
+        issue.account = Some(account.into());
+        let key = issue.key.clone();
+        crate::ui::create_from::testing::relist(&app, vec![issue], window);
         window.update(|window, cx| {
-            let mut issue = crate::ui::create_from::testing::long_backlog().remove(0);
-            issue.takers = vec![project_id(1), project_id(3)];
-            issue.account = Some(account.into());
-            let key = issue.key.clone();
-            app.update(cx, |app, cx| {
-                crate::state::trackers::receive(
-                    &mut app.trackers.backlog,
-                    TrackersEvent::Resubscribed {
-                        issues: vec![issue],
-                        freshness: Vec::new(),
-                    },
-                );
-                cx.notify();
-            });
             super::super::choose(&app, Some(key), window, cx);
         });
         window.run_until_parked();

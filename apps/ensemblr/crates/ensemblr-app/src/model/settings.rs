@@ -2,14 +2,16 @@
 //! its parts' modules, the rows each pane shows. No GPUI, no I/O.
 //!
 //! - `panes`: which rows each You pane has and in which group, and
-//!   `HIDDEN`'s and `INERT`'s rows (C);
+//!   `HIDDEN`'s rows (C);
 //! - `rows`: a pane's rows from the config snapshot, each with its value,
-//!   badge, lock, inert mark, diagnostic and the row it depends on (C);
+//!   badge, lock, diagnostic and the row it depends on (C);
 //! - `root`: the root directory's row and its confirmation (C);
+//! - `issue_links`: the search in Repository › Issues' dialog;
 //! - `repo`: the Repository panes' rows from a Project's layers (A);
 //! - `roles`: Delegation's roles, and the array with one given or taken.
 
 pub(crate) mod forge_row;
+pub(crate) mod issue_links;
 pub(crate) mod panes;
 pub(crate) mod repo;
 pub(crate) mod roles;

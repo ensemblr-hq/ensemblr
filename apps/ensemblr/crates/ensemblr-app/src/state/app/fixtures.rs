@@ -21,7 +21,7 @@ impl AppState {
     }
 
     /// Two Environments that both clone `github.com/o/r`, one Workspace each,
-    /// and a Project and Workspace only the second has.
+    /// and a Project and Workspace only the second has. Its limits are the tests'.
     ///
     /// Returns this computer (Environment 1, Project 1, Workspace 1) with
     /// `Studio` (Environment 2, Projects 101 and 102) connected.
@@ -36,7 +36,7 @@ impl AppState {
         theirs.origin = origin;
         mine.origin_url = Some("git@github.com:o/r.git".to_owned());
         theirs.origin_url.clone_from(&mine.origin_url);
-        let mut app = Self::offline();
+        let mut app = Self::offline().patient();
         app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
             projects: vec![mine],
             workspaces: vec![workspace(1, 1, "mine")],
@@ -52,6 +52,14 @@ impl AppState {
                 ..Everything::default()
             },
         )
+    }
+
+    /// The state with each of its limits at the tests' patience, which only
+    /// guards against a hang.
+    #[cfg(test)]
+    pub(crate) const fn patient(mut self) -> Self {
+        self.limits.issue_takers = crate::state::fake_daemon::PATIENCE;
+        self
     }
 
     /// The state running on `io`, so its requests have a runtime to go
@@ -77,12 +85,30 @@ impl AppState {
         env: EnvironmentId,
         client: ensemblr_client::Client,
     ) -> Self {
+        self.set_environment_client(env, client);
+        self
+    }
+
+    /// Makes `client` what Environment `env` is reached through, as a
+    /// connection made again does.
+    #[cfg(test)]
+    pub(crate) fn set_environment_client(
+        &mut self,
+        env: EnvironmentId,
+        client: ensemblr_client::Client,
+    ) {
         if let Some(slot) = self.environments.slot_of(env)
             && let Some(conn) = self.environments.slot_mut(slot)
         {
             conn.client = Some(client);
         }
-        self
+    }
+
+    /// Takes this Machine's own client away, as before its daemon first
+    /// answers.
+    #[cfg(test)]
+    pub(crate) fn drop_own_client(&mut self) {
+        self.environments.own.client = None;
     }
 
     /// Puts this Machine's own connection at `connection`.

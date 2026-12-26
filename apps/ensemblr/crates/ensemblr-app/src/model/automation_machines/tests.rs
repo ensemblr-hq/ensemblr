@@ -315,6 +315,44 @@ fn what_runs_on_the_selected_machine_with_the_same_text_is_ticked() {
     assert!(!ticked(survey(1, "just audit", AutomationState::Off)));
 }
 
+/// `survey` with its automation a pickup that goes by the links `rows`, whose
+/// fingerprint is `print`.
+fn picking_up(survey: Survey, rows: &[&str], print: u8) -> Survey {
+    use crate::model::pickup::testing::{link, picked, pickup, view};
+    use ensemblr_core::integrations::{LinkKind, LinkTracker};
+    let block = pickup("Ready", "/go", "15m");
+    let list = &survey.lists[0];
+    let teams = rows.iter().map(|name| link(LinkKind::Container, name, &[]));
+    let next = ensemblr_client::AutomationList {
+        automations: vec![view(
+            "audit",
+            &block,
+            list.automations[0].state,
+            ensemblr_core::automation::pickup::PickupScope::default(),
+        )],
+        links: vec![picked(LinkTracker::Linear, teams.collect())],
+        links_shown: [print; 32],
+        ..list.clone()
+    };
+    Survey {
+        lists: vec![next],
+        ..survey
+    }
+}
+
+#[test]
+fn a_pickup_is_offered_with_the_targets_links_and_ticked_only_when_they_are_the_same() {
+    let off = survey(2, "", AutomationState::Off);
+    let on = survey(1, "", AutomationState::On);
+    let target = picking_up(off, &["Platform"], 1);
+    let planned = |other| plan(&target, &[other], Some(env(1))).offers.remove(0);
+
+    let other_links = planned(picking_up(on.clone(), &["Website"], 2));
+    assert_eq!(other_links.links, target.lists[0].links);
+    assert!(!other_links.automations[0].ticked);
+    assert!(planned(picking_up(on, &["Platform"], 1)).automations[0].ticked);
+}
+
 #[test]
 fn a_changed_automation_is_never_ticked() {
     let target = survey(2, "just audit", AutomationState::Changed);
@@ -346,7 +384,7 @@ fn a_repository_the_target_lacks_is_named_and_unticking_turns_off() {
     assert_eq!(planned.changes(), Vec::new());
     let name = planned.offers[0].automations[0].view.name;
     let unticked = planned.ticked(project(2), name, false);
-    assert!(matches!(unticked.changes().as_slice(), [(_, _, false)]));
+    assert!(matches!(unticked.changes().as_slice(), [(_, offered)] if !offered.ticked));
     assert_eq!(unticked.carrying(&unticked), unticked);
     assert_eq!(planned.carrying(&unticked), unticked);
 }

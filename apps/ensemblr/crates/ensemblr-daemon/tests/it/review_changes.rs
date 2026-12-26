@@ -16,10 +16,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crate::support::{Fixture, git, git_ok, git_out};
+use crate::support::{Fixture, git, git_ok, git_out, until_watching};
 use ensemblr_client::{
     ChangeList, Client, ClientError, ConflictKind, DiscardScope, Failure, FeedEvent, FilesFeed,
-    GitOperation, NewWorkspace, ReviewFailure, SourceRequest, WatchState, WorkspaceEvent,
+    GitOperation, NewWorkspace, ReviewFailure, SourceRequest,
 };
 use ensemblr_core::review::{ChangeStatus, CommitId, DiffSource, Lines};
 use ensemblr_core::{RepoPath, WorkspaceId};
@@ -28,18 +28,21 @@ use tokio::time::timeout;
 
 /// The budget for an edit to reach a follower (ADR 0108).
 const WITHIN: Duration = Duration::from_secs(1);
-struct World {
-    fixture: Fixture,
-    daemon: Daemon,
-    client: Client,
-    workspace: WorkspaceId,
-    worktree: PathBuf,
+/// A daemon, a client and one Workspace with its worktree, for the review
+/// tests.
+pub(super) struct World {
+    pub(super) fixture: Fixture,
+    pub(super) daemon: Daemon,
+    pub(super) client: Client,
+    pub(super) workspace: WorkspaceId,
+    pub(super) worktree: PathBuf,
 }
 
-async fn world() -> World {
+/// Starts a [`World`], whose daemon watches files with `watch_files`.
+pub(super) async fn world(watch_files: bool) -> World {
     let fixture = Fixture::new();
     let daemon = Daemon::start(Config {
-        watch_files: true,
+        watch_files,
         ..fixture.config()
     })
     .await
@@ -70,7 +73,8 @@ async fn world() -> World {
     }
 }
 
-fn path(text: &str) -> RepoPath {
+/// `text` as a path in the repository.
+pub(super) fn path(text: &str) -> RepoPath {
     RepoPath::parse(text).unwrap()
 }
 
@@ -118,7 +122,7 @@ fn commit_id(world: &World, revision: &str) -> CommitId {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn every_source_lists_its_files_and_a_stopped_rebase_puts_conflicts_first() {
-    let world = world().await;
+    let world = world(true).await;
     let tree = &world.worktree;
     fs::write(tree.join("README.md"), "demo\nfirst\n").unwrap();
     git(tree, &["commit", "--quiet", "--all", "--message", "one"]);
@@ -184,7 +188,7 @@ async fn every_source_lists_its_files_and_a_stopped_rebase_puts_conflicts_first(
 
     let commits = world
         .client
-        .list_commits(world.workspace, 10)
+        .list_commits_in(world.workspace, None, 10)
         .await
         .unwrap();
     let subjects: Vec<(&str, CommitId)> = commits
@@ -239,26 +243,15 @@ async fn a_stopped_rebase_puts_conflicts_first(world: &World) {
     assert_ne!(conflict.diff.hunks.len(), 0);
 }
 
-/// Opens the Workspace as the app does and waits until it is watched.
+/// Opens the Workspace of `world` as the app does, waits until it is watched
+/// and returns the subscription.
 async fn watch(world: &World) -> ensemblr_client::WorkspaceSubscription {
     let mut detail = world
         .client
         .subscribe_workspace(world.workspace)
         .await
         .unwrap();
-    let mut watch = detail.detail().watch;
-    timeout(PATIENCE, async {
-        while watch != WatchState::Watching {
-            match detail.next().await.unwrap() {
-                WorkspaceEvent::Changed(now) | WorkspaceEvent::Resubscribed(now) => {
-                    watch = now.watch;
-                }
-                other => panic!("{other:?}"),
-            }
-        }
-    })
-    .await
-    .expect("the Workspace is watched");
+    until_watching(&mut detail).await;
     detail
 }
 
@@ -287,7 +280,7 @@ async fn next_list(
 /// refs says the file is tracked now.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_changes_feed_follows_a_change_only_the_index_saw() {
-    let world = world().await;
+    let world = world(true).await;
     let _detail = watch(&world).await;
     let mut all = world
         .client
@@ -315,7 +308,7 @@ fn added(list: &ChangeList, lines: usize) -> bool {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_changes_feed_follows_an_edit_within_a_second_and_viewed_marks_hold_until_it_changes() {
-    let world = world().await;
+    let world = world(true).await;
     let _detail = watch(&world).await;
     let mut all = world
         .client
@@ -380,11 +373,14 @@ async fn moved(feed: &mut FilesFeed) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_files_feed_hears_an_entry_come_and_go_an_ignored_one_too() {
-    let world = world().await;
+    let world = world(true).await;
     let _detail = watch(&world).await;
-    let mut files = world.client.subscribe_files(world.workspace).await.unwrap();
+    let mut files = world
+        .client
+        .subscribe_files_in(world.workspace, None)
+        .await
+        .unwrap();
 
-    // Git ignores it, so no change list moves: only All files hears of it.
     fs::write(world.worktree.join("secret.txt"), "shh\n").unwrap();
     moved(&mut files).await;
 
@@ -397,7 +393,7 @@ async fn the_files_feed_hears_an_entry_come_and_go_an_ignored_one_too() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn discard_confirms_against_its_token_and_leaves_ignored_files() {
-    let world = world().await;
+    let world = world(true).await;
     let tree = &world.worktree;
     fs::write(tree.join("README.md"), "changed\n").unwrap();
     fs::write(tree.join("s.txt"), "staged\n").unwrap();
@@ -465,10 +461,8 @@ async fn discard_confirms_against_its_token_and_leaves_ignored_files() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn discard_all_keeps_a_staged_change_its_preview_never_showed() {
-    let world = world().await;
+    let world = world(true).await;
     let tree = &world.worktree;
-    // README.md's index differs from HEAD while its working copy matches it:
-    // the Uncommitted view, HEAD against the worktree, doesn't show it.
     fs::write(tree.join("b.txt"), "b\n").unwrap();
     git(tree, &["add", "b.txt"]);
     git(tree, &["commit", "-qm", "b"]);
@@ -498,7 +492,7 @@ async fn discard_all_keeps_a_staged_change_its_preview_never_showed() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn discarding_an_uncommitted_move_brings_the_old_path_back() {
-    let world = world().await;
+    let world = world(true).await;
     let tree = &world.worktree;
     fs::rename(tree.join("README.md"), tree.join("moved.md")).unwrap();
 
@@ -535,7 +529,7 @@ async fn discarding_an_uncommitted_move_brings_the_old_path_back() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn discard_all_keeps_a_file_only_the_discarded_ignore_rule_hid() {
-    let world = world().await;
+    let world = world(true).await;
     let tree = &world.worktree;
     let rules = fs::read_to_string(tree.join(".gitignore")).unwrap_or_default();
     fs::write(tree.join(".gitignore"), &rules).unwrap();
@@ -564,11 +558,11 @@ async fn discard_all_keeps_a_file_only_the_discarded_ignore_rule_hid() {
     world.daemon.shutdown().await;
 }
 
+/// `RepoPath` refuses a leading dash, so the preview can't show such a file.
 #[tokio::test(flavor = "multi_thread")]
 async fn discard_all_cleans_only_the_untracked_files_it_previewed() {
-    let world = world().await;
+    let world = world(true).await;
     let tree = &world.worktree;
-    // `RepoPath` refuses a leading dash, so the preview can't show it.
     fs::write(tree.join("-draft.md"), "hidden from the preview\n").unwrap();
     fs::write(tree.join("shown.txt"), "previewed\n").unwrap();
 
@@ -594,7 +588,7 @@ async fn discard_all_cleans_only_the_untracked_files_it_previewed() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn merge_tree_names_the_files_that_would_conflict_with_the_base() {
-    let world = world().await;
+    let world = world(true).await;
     let tree = &world.worktree;
     fs::write(tree.join("README.md"), "demo\nours\n").unwrap();
     git(tree, &["commit", "--quiet", "--all", "--message", "ours"]);

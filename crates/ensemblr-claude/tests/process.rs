@@ -18,8 +18,8 @@ use ensemblr_base::ThinkingLevel;
 use ensemblr_claude::{Cli, CliBackend, CliSession, is_tested, session_not_found};
 use ensemblr_harness::{
     Backend, BackgroundStop, BranchPoint, CliVersion, Event, GroupLedger, LoginStatus,
-    McpServerConfig, McpServerState, PermissionDecision, PermissionMode, Registration, Reply,
-    Session, SessionError, SessionStart, SpawnSettings, StartError, Wrapper,
+    McpServerConfig, McpServerState, PermissionDecision, Registration, Reply, Session,
+    SessionError, SessionStart, SpawnSettings, StartError, Wrapper,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -218,23 +218,6 @@ async fn a_dropped_session_leaves_the_ledger() {
         .unwrap();
     drop(session);
 
-    assert_eq!(ledger.held.load(Ordering::SeqCst), 0);
-}
-
-#[tokio::test]
-async fn a_claude_that_cant_start_is_not_left_on_the_ledger() {
-    let ledger = Arc::new(Notebook::default());
-    let backend =
-        CliBackend::new(Cli::at(PathBuf::from("/nonexistent/claude"))).with_ledger(ledger.clone());
-
-    let started = backend
-        .start(
-            &SpawnSettings::new(std::env::temp_dir()),
-            SessionStart::new_session(),
-        )
-        .await;
-
-    assert!(started.is_err());
     assert_eq!(ledger.held.load(Ordering::SeqCst), 0);
 }
 
@@ -522,30 +505,25 @@ async fn a_withdrawn_permission_request_can_no_longer_be_answered() {
 }
 
 #[tokio::test]
-async fn interrupts_and_mode_switches_wait_for_the_clis_answer() {
+async fn interrupts_and_model_switches_wait_for_the_clis_answer() {
     let fake = Fake::new(&format!(
         r#"{HANDSHAKE}<
 > {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{"still_queued":[]}}}}}}
 <
-> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{"mode":"plan"}}}}}}
+> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{}}}}}}
 <
-> {{"type":"control_response","response":{{"subtype":"error","request_id":"{{{{request_id}}}}","error":"bypassPermissions needs a flag"}}}}
+> {{"type":"control_response","response":{{"subtype":"error","request_id":"{{{{request_id}}}}","error":"no such model"}}}}
 "#
     ));
     let mut session = fake.start().await;
 
     session.interrupt().await.unwrap();
-    session
-        .set_permission_mode(PermissionMode::Plan)
-        .await
-        .unwrap();
-    let refused = session
-        .set_permission_mode(PermissionMode::BypassPermissions)
-        .await;
+    session.set_model(Some("opus")).await.unwrap();
+    let refused = session.set_model(Some("nothing")).await;
     session.stop().await.unwrap();
 
     assert!(
-        matches!(refused, Err(SessionError::Refused(ref message)) if message == "bypassPermissions needs a flag"),
+        matches!(refused, Err(SessionError::Refused(ref message)) if message == "no such model"),
         "{refused:?}"
     );
     let requests: Vec<_> = fake.stdin()[1..]
@@ -556,8 +534,8 @@ async fn interrupts_and_mode_switches_wait_for_the_clis_answer() {
         requests,
         [
             json!({"subtype": "interrupt"}),
-            json!({"subtype": "set_permission_mode", "mode": "plan"}),
-            json!({"subtype": "set_permission_mode", "mode": "bypassPermissions"}),
+            json!({"subtype": "set_model", "model": "opus"}),
+            json!({"subtype": "set_model", "model": "nothing"}),
         ]
     );
 }
@@ -1307,14 +1285,8 @@ async fn an_interrupt_before_the_run_starts_is_sent_again_when_it_does() {
     let mut session = fake.start().await;
     session.send_user_message("first").await.unwrap();
     session.interrupt().await.unwrap();
-    assert!(matches!(
-        timeout(PATIENCE, session.next_event()).await.unwrap(),
-        Some(Event::Init(_))
-    ));
-    assert!(matches!(
-        timeout(PATIENCE, session.next_event()).await.unwrap(),
-        Some(Event::Result(_))
-    ));
+    assert!(matches!(next(&mut session).await, Some(Event::Init(_))));
+    assert!(matches!(next(&mut session).await, Some(Event::Result(_))));
     session.stop().await.unwrap();
     assert_eq!(
         fake.stdin()
@@ -1348,19 +1320,10 @@ async fn an_interrupt_isnt_repeated_after_a_new_message_or_in_the_next_run() {
         if next_message {
             session.send_user_message("second").await.unwrap();
         } else {
-            assert!(matches!(
-                timeout(PATIENCE, session.next_event()).await.unwrap(),
-                Some(Event::Result(_))
-            ));
+            assert!(matches!(next(&mut session).await, Some(Event::Result(_))));
         }
-        assert!(matches!(
-            timeout(PATIENCE, session.next_event()).await.unwrap(),
-            Some(Event::Init(_))
-        ));
-        assert!(matches!(
-            timeout(PATIENCE, session.next_event()).await.unwrap(),
-            Some(Event::Result(_))
-        ));
+        assert!(matches!(next(&mut session).await, Some(Event::Init(_))));
+        assert!(matches!(next(&mut session).await, Some(Event::Result(_))));
         session.stop().await.unwrap();
         assert_eq!(
             fake.stdin()

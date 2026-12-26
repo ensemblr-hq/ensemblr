@@ -12,23 +12,25 @@
 use std::collections::BTreeMap;
 
 use ensemblr_base::{CODEX_APP_PREFIX, ConnectorSetting};
-use ensemblr_harness::{McpServerConfig, McpServerState, McpServerStatus, mcp_tool_prefix};
+use ensemblr_harness::{
+    McpServerConfig, McpServerState, McpServerStatus, McpTool, mcp_tool_prefix,
+};
 use serde_json::{Map, Value};
 
-use crate::{config::USER_REVIEWER, options};
+use crate::{
+    config::{ASK_EVERY_CALL, USER_REVIEWER},
+    options,
+};
 
 /// The name of Codex's own server for the apps of the user's account.
 pub(crate) const SERVER: &str = "codex_apps";
-
-/// The approval mode requested for app tools, subject to Codex's managed requirements.
-const ASK_EVERY_CALL: &str = "prompt";
 
 /// One app, as its tools describe it.
 #[derive(Default)]
 struct App {
     ids: Vec<String>,
     tool_prefixes: Vec<String>,
-    status: Option<McpServerStatus>,
+    tools: Vec<McpTool>,
 }
 
 /// `status`, Codex's report of `codex_apps` as `server` holds it, as one
@@ -57,11 +59,8 @@ pub(crate) fn split(server: &Value, status: McpServerStatus) -> Vec<McpServerSta
         let mut tool = options::tool(key, value);
         let app = apps.entry(app.to_owned()).or_default();
         push_new(&mut app.ids, id);
-        // shortcut: a tool without `<app>.` is matched by its whole call
-        // name, which a longer one could start with; every app Codex 0.163
-        // lists names its tools `<app>.<tool>`.
+        // shortcut: a tool without `<app>.` matches by its whole call name, which a longer one could start with; fine while every app Codex 0.163 lists names its tools `<app>.<tool>`.
         let prefix = match tool.name.find('.') {
-            // `github.` leaves the tool's name and ends the prefix.
             Some(dot) => {
                 let namespace: String = tool.name.drain(..=dot).collect();
                 format!("{}{namespace}", mcp_tool_prefix(SERVER))
@@ -69,13 +68,7 @@ pub(crate) fn split(server: &Value, status: McpServerStatus) -> Vec<McpServerSta
             None => format!("{}{}", mcp_tool_prefix(SERVER), tool.name),
         };
         push_new(&mut app.tool_prefixes, &prefix);
-        app.status
-            .get_or_insert_with(|| McpServerStatus {
-                tools: Vec::new(),
-                ..status.clone()
-            })
-            .tools
-            .push(tool);
+        app.tools.push(tool);
     }
     if apps.is_empty() {
         let connected = answered || status.state == McpServerState::Connected;
@@ -92,10 +85,10 @@ pub(crate) fn split(server: &Value, status: McpServerStatus) -> Vec<McpServerSta
         };
     }
     apps.into_iter()
-        .filter_map(|(name, app)| {
+        .map(|(name, app)| {
             let mut ids = app.ids;
             ids.sort();
-            Some(McpServerStatus {
+            McpServerStatus {
                 name: format!("{CODEX_APP_PREFIX}{name}"),
                 state: state.clone(),
                 source: Some("codex".to_owned()),
@@ -103,8 +96,9 @@ pub(crate) fn split(server: &Value, status: McpServerStatus) -> Vec<McpServerSta
                     ids,
                     tool_prefixes: app.tool_prefixes,
                 },
-                ..app.status?
-            })
+                tools: app.tools,
+                ..status.clone()
+            }
         })
         .collect()
 }

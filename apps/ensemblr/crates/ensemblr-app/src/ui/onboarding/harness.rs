@@ -200,8 +200,10 @@ fn facts(check: &Check, cx: &App) -> AnyElement {
     }
 }
 
-/// The fix: a command to run in a command box, or a button that opens a
-/// page or a Settings pane.
+/// The row for `harness`'s `fix`: a command to run in a command box, or a
+/// button that opens a page or a Settings pane, lined up under the name. The
+/// button does the fix where every fix is done, as the setup rollup does.
+/// `cx` reads the theme.
 fn fix_row(harness: HarnessId, fix: &Fix, cx: &App) -> AnyElement {
     let indent = gpui::px(super::parts::MARK + NAME_GAP);
     if let Fix::Copy { command } = fix {
@@ -215,7 +217,6 @@ fn fix_row(harness: HarnessId, fix: &Fix, cx: &App) -> AnyElement {
             .into_any_element();
     }
     let applied = fix.clone();
-    // The one place every fix is done, as the setup rollup does it.
     let button = Button::new(ElementId::from(SharedString::from(format!(
         "fix-{harness:?}"
     ))))
@@ -225,13 +226,5 @@ fn fix_row(harness: HarnessId, fix: &Fix, cx: &App) -> AnyElement {
     .on_click(move |_, window, cx| {
         crate::ui::setup::apply(&applied, CheckId::Harness(harness), window, cx);
     });
-    row_with(button)
-}
-
-/// `button` alone, lined up under the name.
-fn row_with(button: Button) -> AnyElement {
-    h_flex()
-        .pl(gpui::px(super::parts::MARK + NAME_GAP))
-        .child(button)
-        .into_any_element()
+    h_flex().pl(indent).child(button).into_any_element()
 }

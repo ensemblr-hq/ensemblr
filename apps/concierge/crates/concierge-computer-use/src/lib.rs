@@ -57,41 +57,19 @@ pub const SERVER_NAME: &str = "concierge-computer-use";
 /// The binary `claude` starts, installed next to the daemon.
 pub const MCP_BINARY: &str = "concierge-computer-use-mcp";
 
-// What runs Computer use here: the portals on Linux, ScreenCaptureKit and
-// an event tap on macOS.
 #[cfg(target_os = "linux")]
 use linux::{PortalBackend as PlatformBackend, PortalKillSwitch as PlatformKillSwitch};
 #[cfg(target_os = "macos")]
 use macos::{EventTapKillSwitch as PlatformKillSwitch, MacBackend as PlatformBackend};
 
-/// Why Computer use refuses on any other platform.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-const UNSUPPORTED: &str = "Computer use isn't available on this platform yet.";
-
 /// This platform's backend.
 #[must_use]
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn platform_backend() -> Arc<dyn Backend> {
     Arc::new(PlatformBackend::new())
 }
 
-/// This platform's backend.
-#[must_use]
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub fn platform_backend() -> Arc<dyn Backend> {
-    Arc::new(UnavailableBackend::new(UNSUPPORTED))
-}
-
 /// This platform's kill switch.
 #[must_use]
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn platform_kill_switch() -> Arc<dyn KillSwitch> {
     Arc::new(PlatformKillSwitch::new())
-}
-
-/// This platform's kill switch.
-#[must_use]
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub fn platform_kill_switch() -> Arc<dyn KillSwitch> {
-    Arc::new(UnavailableKillSwitch::new(UNSUPPORTED))
 }

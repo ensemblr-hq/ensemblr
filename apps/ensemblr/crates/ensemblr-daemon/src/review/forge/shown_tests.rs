@@ -12,6 +12,7 @@ use ensemblr_protocol::{
 use tokio::sync::mpsc::Receiver;
 
 use super::fixture::{NUMBER, World, git};
+use super::monitor::RemoteRef;
 use super::refresh::{self, refresh};
 use super::{facts, store, view};
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
@@ -114,23 +115,22 @@ const NOTHING: (Option<PrPill>, Option<u64>, bool, usize) = (None, None, false, 
 const MERGED: (Option<PrPill>, Option<u64>, bool, usize) =
     (Some(PrPill::Merged), Some(NUMBER), true, 1);
 
-/// Starts `world`'s monitor and waits until it published, then stops it.
+/// Has `world`'s monitor publish what a starting daemon shows, and waits until
+/// it did. Its timers are stopped before they first run: a probe of the
+/// repository or a due refresh would ask the forge under load.
 async fn start(world: &World) {
     let shared = &world.shared;
     super::started(shared);
+    super::stopping(shared);
     tokio::time::timeout(crate::PATIENCE, async {
-        while shared
-            .review
-            .forge
-            .inner
-            .with(world.workspace, |watched| watched.scope.is_none())
-        {
+        while shared.review.forge.inner.with(world.workspace, |watched| {
+            watched.remote_ref == RemoteRef::Unread
+        }) {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
     })
     .await
     .unwrap();
-    super::stopping(shared);
     refresh::put(shared, world.workspace, false).await;
 }
 
@@ -295,12 +295,13 @@ async fn a_verified_review_is_shown_after_a_restart_without_asking_anyone() {
         world.restart();
         start(&world).await;
         assert_eq!(shows(&world).await, MERGED, "{origin}");
-        assert_eq!(asked(&world), 0, "{origin}");
+        assert_eq!(deadline(&world), None, "{origin}");
+        assert_eq!(asked(&world), 0, "{origin}: {}", world.log());
 
         world.set_origin("https://github.com/other/repo.git");
         refresh::put(&world.shared, world.workspace, false).await;
         assert_eq!(shows(&world).await, NOTHING, "{origin}");
-        assert_eq!(asked(&world), 0, "{origin}");
+        assert_eq!(asked(&world), 0, "{origin}: {}", world.log());
     }
 }
 

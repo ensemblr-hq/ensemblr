@@ -6,26 +6,14 @@
 use std::path::{Path, PathBuf};
 
 use ensemblr_ui::parts::DENSE_CONTROL;
+use ensemblr_ui::source_scan::{code_of, rust_files, small_controls};
 
 /// The dense size is the hit target floor.
 const _: () = assert!(DENSE_CONTROL >= 28.);
 
-/// The controls that take a size, and the sizes under the 28 px floor.
-const CONTROLS: [&str; 9] = [
-    "Button::new",
-    "Input::new",
-    "Switch::new",
-    "Checkbox::new",
-    "Select::new",
-    "ButtonGroup",
-    "Clipboard",
-    "DropdownButton",
-    "Toggle",
-];
-const UNDER_THE_FLOOR: [&str; 4] = [".xsmall()", ".small()", "Size::XSmall", "Size::Small"];
-/// What else takes those sizes: the nearest of these before a size means
-/// the size is the icon's, the tag's, the mark's or the text area's type,
-/// not a control's.
+/// What else takes a control's sizes: the nearest of these before a size
+/// means the size is the icon's, the tag's, the mark's or the text area's
+/// type, not a control's.
 const NOT_CONTROLS: [&str; 8] = [
     "Icon::new",
     "Tag::",
@@ -41,26 +29,10 @@ const NOT_CONTROLS: [&str; 8] = [
 /// `#[expect]` does for a lint.
 const ON_PURPOSE: &str = "// under the floor:";
 
-/// Each line in `source` where a control is set under the floor.
-fn small_controls(source: &str) -> Vec<usize> {
-    let mut found = Vec::new();
-    for size in UNDER_THE_FLOOR {
-        for (at, _) in source.match_indices(size) {
-            let before = &source[at.saturating_sub(600)..at];
-            let nearest = |names: &[&str]| names.iter().filter_map(|name| before.rfind(name)).max();
-            let control = nearest(&CONTROLS);
-            let other = nearest(&NOT_CONTROLS);
-            let line = source[..at].matches('\n').count() + 1;
-            let said = source
-                .lines()
-                .nth(line - 1)
-                .is_some_and(|text| text.contains(ON_PURPOSE));
-            if control.is_some() && control > other && !said {
-                found.push(line);
-            }
-        }
-    }
-    found
+/// Each line in `source` where a control is set under the floor, but those
+/// set so on purpose.
+fn under_the_floor(source: &str) -> Vec<usize> {
+    small_controls(source, &NOT_CONTROLS, Some(ON_PURPOSE))
 }
 
 /// The builder chain that starts at `at`: up to the comma, semicolon or
@@ -117,43 +89,23 @@ fn unnamed_icon_buttons(source: &str) -> Vec<usize> {
         .collect()
 }
 
-fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            // Scenes, tests and these scans' own examples draw nothing.
-            if !["snapshots", "tests", "keyboard"]
-                .iter()
-                .any(|skip| path.ends_with(skip))
-            {
-                sources(&path, into);
-            }
-        } else if path.extension().is_some_and(|ext| ext == "rs") && !path.ends_with("tests.rs") {
-            into.push(path);
-        }
-    }
-}
-
-/// Ensemblr's views, and the shared parts it draws through.
+/// Ensemblr's views, and the shared parts it draws through, each with its
+/// source before its own tests. Scenes, tests and these scans' own examples
+/// draw nothing.
 fn views() -> Vec<(PathBuf, String)> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    sources(&manifest.join("src/ui"), &mut files);
-    sources(
-        &manifest.join("../../../../crates/ensemblr-ui/src"),
-        &mut files,
-    );
-    files
-        .into_iter()
-        .map(|file| {
-            let mut source = std::fs::read_to_string(&file).unwrap();
-            // A file's own tests draw nothing either.
-            if let Some(tests) = source.find("#[cfg(test)]\nmod tests {") {
-                source.truncate(tests);
-            }
-            (file, source)
-        })
-        .collect()
+    [
+        manifest.join("src/ui"),
+        manifest.join("../../../../crates/ensemblr-ui/src"),
+    ]
+    .iter()
+    .flat_map(|dir| rust_files(dir, &["snapshots", "tests", "keyboard"], &["tests.rs"]).unwrap())
+    .map(|file| {
+        let source = std::fs::read_to_string(&file).unwrap();
+        let code = code_of(&source).to_owned();
+        (file, code)
+    })
+    .collect()
 }
 
 /// `file:line` for each line `find` finds, in every view.
@@ -170,7 +122,7 @@ fn misses(find: fn(&str) -> Vec<usize>) -> Vec<String> {
 
 #[test]
 fn no_control_is_set_under_the_28_px_floor() {
-    let misses = misses(small_controls);
+    let misses = misses(under_the_floor);
     assert!(
         misses.is_empty(),
         "controls under 28 px:\n{}",
@@ -191,12 +143,12 @@ fn every_icon_only_button_has_a_tooltip() {
 #[test]
 fn the_scan_finds_a_small_button_and_an_unnamed_icon() {
     let small = "Button::new(\"x\")\n    .ghost()\n    .small()\n    .label(\"Go\")";
-    assert_eq!(small_controls(small), vec![3]);
+    assert_eq!(under_the_floor(small), vec![3]);
     let meant = "Button::new(\"x\")\n    .small() // under the floor: it sits in a 30 px band";
-    assert!(small_controls(meant).is_empty(), "{meant}");
+    assert!(under_the_floor(meant).is_empty(), "{meant}");
     let icon = "Icon::new(IconName::Plus).small()";
     assert!(
-        small_controls(icon).is_empty(),
+        under_the_floor(icon).is_empty(),
         "an icon's size isn't a control's"
     );
     let bare = "row.child(Button::new(\"close\").dense().icon(IconName::Close));";

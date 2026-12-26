@@ -20,10 +20,6 @@ integrations-secrets-failure-infisical-auth-failed = Το Infisical απέρρι
 integrations-secrets-failure-infisical-unreachable = Το Infisical δεν ήταν προσβάσιμο.
 # What `failure` says. Case: unknown-infisical-account.
 integrations-secrets-failure-unknown-infisical-account = Αυτή η Machine Identity δεν υπάρχει πλέον σε αυτόν τον υπολογιστή.
-# What `failure` says. Case: infisical-no-account.
-integrations-secrets-failure-infisical-no-account = Καμία Machine Identity δεν έχει πρόσβαση στη συνδεδεμένη εγκατάσταση Infisical.
-# What `failure` says. Case: infisical-ambiguous-account.
-integrations-secrets-failure-infisical-ambiguous-account = Επιλέξτε ποια Machine Identity θα χρησιμοποιείται για αυτόν τον σύνδεσμο μυστικών.
 # What `failure` says. Case: invalid-env-name.
 integrations-secrets-failure-invalid-env-name = Χρησιμοποιήστε όνομα μεταβλητής περιβάλλοντος όπως API_KEY. Τα ονόματα ENSEMBLR_ είναι δεσμευμένα.
 # What `notice` says. Case: infisical-fallback-used.

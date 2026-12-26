@@ -4,7 +4,7 @@ use crate::client::Client;
 pub(crate) use crate::connection::Live;
 use crate::error::ClientError;
 use concierge_core::TaskId;
-use concierge_protocol::{ComputerUseState, TaskInfo, TaskState, Update};
+use concierge_protocol::{AnswerId, ComputerUseState, TaskInfo, TaskState, Update};
 use ensemblr_socket::Step;
 use std::fmt;
 
@@ -34,6 +34,15 @@ pub struct TaskSubscription {
     task: TaskId,
     live: Live,
     state: TaskState,
+    /// The last answer the updates said started, which a new subscription asks
+    /// about.
+    showing: Option<AnswerId>,
+}
+
+/// The answer being written as of `state`. Returns `None` while none is.
+fn being_written(state: &TaskState) -> Option<AnswerId> {
+    let answer = state.partial.as_ref().and(state.answers.last());
+    answer.map(|answer| answer.id)
 }
 
 impl fmt::Debug for TaskSubscription {
@@ -48,12 +57,14 @@ impl fmt::Debug for TaskSubscription {
 
 impl TaskSubscription {
     /// Owns `live` with its `client`, identity and opening state until dropped.
-    pub(crate) const fn new(client: Client, task: TaskId, live: Live, state: TaskState) -> Self {
+    pub(crate) fn new(client: Client, task: TaskId, live: Live, state: TaskState) -> Self {
+        let showing = being_written(&state);
         Self {
             client,
             task,
             live,
             state,
+            showing,
         }
     }
 
@@ -78,19 +89,27 @@ impl TaskSubscription {
     /// A [`ClientError`] that waiting won't fix: the Task is gone, or the
     /// daemon now speaks another protocol version.
     pub async fn next(&mut self) -> Result<TaskEvent, ClientError> {
-        let (client, task) = (&self.client, self.task);
+        let (client, task, showing) = (&self.client, self.task, self.showing);
         let followed = self
             .live
             .follow(
                 &mut self.state,
-                || client.open_task_subscription(task),
+                || client.open_task_subscription(task, showing),
                 ClientError::is_transient,
             )
             .await?;
         Ok(match followed {
-            Step::Update(update) => TaskEvent::Update(update),
+            Step::Update(update) => {
+                if let Update::AnswerStarted { answer } = &update {
+                    self.showing = Some(*answer);
+                }
+                TaskEvent::Update(update)
+            }
             Step::Disconnected => TaskEvent::Disconnected,
-            Step::Resubscribed(state) => TaskEvent::Resubscribed(state),
+            Step::Resubscribed(state) => {
+                self.showing = being_written(&state);
+                TaskEvent::Resubscribed(state)
+            }
         })
     }
 }

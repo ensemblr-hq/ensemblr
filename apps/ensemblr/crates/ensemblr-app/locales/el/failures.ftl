@@ -41,7 +41,6 @@ failures-folder-denied = Το Ensemblr δεν μπορεί να διαβάσει
 
 # Why the one-time move from Ensemblr 0.2 was refused.
 failures-cutover-wrong-channel = Αυτό μπορεί να γίνει μόνο από εγκατεστημένο αντίγραφο του Ensemblr.
-failures-cutover-unsupported-platform = Αυτό το λειτουργικό σύστημα δεν υποστηρίζει την προσθήκη στοιχείων από το Ensemblr 0.2.
 failures-cutover-legacy-running = Κλείστε το Ensemblr 0.2 και ελέγξτε ξανά.
 failures-cutover-stale-plan = Τα αρχεία του Ensemblr 0.2 άλλαξαν μετά τον έλεγχο. Ελέγξτε τα ξανά πριν την εφαρμογή.
 failures-cutover-unsafe-source = Ο φάκελος του Ensemblr 0.2 έχει μη ασφαλή διαδρομή. Επιλέξτε άλλον φάκελο.
@@ -134,12 +133,16 @@ failures-invalid-reply = Αυτές οι απαντήσεις δεν ταιρι�
 # The composer's strip when a Harness refused a change to a Session setting, with the value asked for.
 failures-change-refused-value = Το { $harness } δεν δέχτηκε { $setting ->
     [model] το μοντέλο
-    [thinking] το επίπεδο σκέψης
-   *[permission] τη λειτουργία δικαιωμάτων
+   *[thinking] το επίπεδο σκέψης
 } { $value }.
 # The same, when the value isn't known.
 failures-change-refused = Το { $harness } δεν δέχτηκε { $setting ->
     [model] την αλλαγή του μοντέλου
-    [thinking] την αλλαγή του επιπέδου σκέψης
-   *[permission] την αλλαγή της λειτουργίας δικαιωμάτων
+   *[thinking] την αλλαγή του επιπέδου σκέψης
 }.
+
+failures-move-moving = Αυτό το Workspace μεταφέρεται αυτή τη στιγμή.
+failures-move-refused = Δεν ήταν δυνατή η μεταφορά του Workspace.
+failures-fleet-not-joined = Αυτός ο υπολογιστής δεν ανήκει σε Fleet.
+failures-fleet-keyring = Η κλειδοθήκη αυτού του υπολογιστή δεν μπορεί να κρατήσει το κλειδί του Fleet.
+failures-fleet-unknown-member = Το Fleet δεν έχει τέτοιο μέλος.

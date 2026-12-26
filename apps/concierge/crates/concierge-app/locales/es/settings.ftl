@@ -244,6 +244,11 @@ settings-m-storage-trashed = { $count ->
 # Storage settings, tooltip on a deleted Task that can't be picked for bulk cleanup.
 settings-m-storage-nothing-to-clean = Solo quedan los archivos en tus carpetas o en la carpeta personal. Puedes quitarlos uno por uno.
 
+settings-m-storage-hidden-tasks = { $count ->
+    [one] Se oculta { $count } tarea eliminada que ya no tiene nada en el disco.
+   *[other] Se ocultan { $count } tareas eliminadas que ya no tienen nada en el disco.
+}
+
 # Storage settings, bulk summary under the list. "Tasks" are Concierge Tasks.
 settings-m-storage-bulk-summary = { $count ->
     [one] { $count } tarea, { $size }
@@ -356,6 +361,11 @@ settings-m-network-already-in-list = `{ $host }` ya está en la lista.
 # Refusal under the host field when a listed pattern covers the typed host.
 settings-m-network-list-covers = `{ $listed }`, que ya está en la lista, cubre `{ $host }`.
 
+settings-m-network-invalid = `{ $host }` no es un nombre de host, un comodín `*.` ni una dirección IP.
+settings-m-network-apex = Esto cubre los subdominios de { $apex }, no { $apex }. Añade { $apex } aparte si también lo necesitas.
+settings-m-network-shared-service = { $service } aloja sitios de cualquiera, así que *.{ $service } permite a las tareas llegar a todos, incluidos los de desconocidos. Indica el host exacto.
+settings-m-network-top-level = *.{ $domain } cubre todos los sitios bajo .{ $domain }. Indica en su lugar los hosts que necesitas.
+
 # Refusal under the host field when a built-in host is reached at every access level.
 settings-m-network-reached-every-level = Todos los niveles ya pueden acceder a `{ $host }`.
 
@@ -372,6 +382,7 @@ settings-m-network-reached-folder-access-through = «Acceso a carpetas» ya pued
 settings-m-about-development-build = Compilación de desarrollo
 
 # About, "Installed" row: the app was built from source, not installed as an AppImage or from Nix.
+settings-m-about-install-mac-app = Aplicación para Mac
 settings-m-about-install-source = Compilado desde el código fuente
 
 # Copied version info line. { $build } is a commit and date, or the development build text.
@@ -828,9 +839,6 @@ settings-hotkeys-turned-off = Desactivado por { $switch }.
 
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = Asigna este comando a una tecla en la configuración del escritorio:
-
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = Copiar el comando
 
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = Agregar

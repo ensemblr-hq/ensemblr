@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use ensemblr_client::settings::RepoSettingsView;
 use ensemblr_client::{
     AutomationList, AutomationRunView, AutomationView, Failure, LeftOut, LeftOutReason, PickedUp,
-    PickedUpState, PickupIssue, PickupNotice, PickupReport, RunOutcome, SessionState,
+    PickedUpState, PickupIssue, PickupLinks, PickupNotice, PickupReport, RunOutcome, SessionState,
     SessionSummary, StartProblem, WorkspacesEvent,
 };
 use ensemblr_core::automation::declaration::{Action, Automation};
@@ -14,7 +14,7 @@ use ensemblr_core::automation::interval::Cause;
 use ensemblr_core::automation::pickup::{PickupLimit, PickupScope, PickupSettings};
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::forge::{Forge, ForgeCapabilities};
-use ensemblr_core::integrations::IssueSource;
+use ensemblr_core::integrations::{IssueSource, LinkKind, LinkTracker};
 use ensemblr_core::{
     AutomationRef, AutomationRunId, Diagnostic, DiagnosticCode, HarnessId, SessionId, Severity,
     WorkspaceId,
@@ -28,7 +28,9 @@ use super::chat::fixtures::NOW;
 use super::repo_settings::{PROJECT, framed_with, on_workspace};
 use super::surface::{Act, Surface};
 use crate::model::automations::{LogState, OpenLog};
-use crate::model::pickup::testing::{name, pickup, view as merged_view};
+use crate::model::pickup::testing::{
+    link, long_links, name, picked as picks, pickup, view as merged_view,
+};
 use crate::model::pickup_choices::testing::{container, read, table};
 use crate::model::pickup_choices::{Labels, Sources};
 use crate::model::settings::Pane;
@@ -54,10 +56,17 @@ const PROMPT: &str = "/ensemblr-factory:maintain implement";
 pub(super) fn surfaces() -> Vec<Surface> {
     let scene = Surface::both;
     let scrolled: Option<Act> = Some(|d| d.scroll_to_top(SECTION, PANE));
+    let to_links: Act = |d| {
+        d.scroll_to_top(SECTION, PANE);
+        d.click("pickup-links-linear");
+    };
     let mut surfaces = vec![
         scene("pickup-empty", empty, scrolled),
         scene("pickup-loading", loading, scrolled),
         scene("pickup-list", list, scrolled),
+        scene("pickup-picked", picked, scrolled),
+        scene("pickup-picked-folded", picked_long, scrolled),
+        scene("pickup-picked-long", picked_long, Some(to_links)),
         scene("pickup-not-merged", not_merged, scrolled),
         scene("pickup-edited", edited, scrolled),
         scene("pickup-removed", removed, scrolled),
@@ -302,6 +311,8 @@ fn listed(views: Vec<AutomationView>) -> AutomationList {
         busy: false,
         fetch_error: None,
         active_pickups: 1,
+        links: Vec::new(),
+        links_shown: [0; 32],
     }
 }
 
@@ -455,6 +466,36 @@ fn list(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     scene(shown, chrome, window, cx)
 }
 
+/// The links picked in the app: Linear's in place of the file's teams, and for
+/// Kaneo none.
+fn picked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let linear = vec![
+        link(LinkKind::Container, "API Platform", &[]),
+        link(LinkKind::Project, "Website relaunch", &["WEB", "API"]),
+    ];
+    let links = vec![
+        picks(LinkTracker::Linear, linear),
+        picks(LinkTracker::Kaneo, Vec::new()),
+    ];
+    let shown = usual(Some(going_by(links)), file(&blocks(), scope()));
+    scene(shown, chrome, window, cx)
+}
+
+/// Eleven long links picked in the app.
+fn picked_long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let list = going_by(vec![picks(LinkTracker::Linear, long_links())]);
+    let shown = usual(Some(list), file(&blocks(), PickupScope::default()));
+    scene(shown, chrome, window, cx)
+}
+
+/// The usual list, its pickups going by `links`.
+fn going_by(links: Vec<PickupLinks>) -> AutomationList {
+    AutomationList {
+        links,
+        ..usual_list()
+    }
+}
+
 /// A block only the Workspace holds.
 fn not_merged(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut held = blocks();
@@ -490,16 +531,15 @@ fn removed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     scene(shown, chrome, window, cx)
 }
 
-/// A merged change turned a pickup off.
+/// A merged change turned one pickup off, and another pick of Issue links the
+/// other.
 fn changed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let held = blocks();
-    let shown = listed(vec![merged_view(
-        held[0].0,
-        &held[0].1,
-        AutomationState::Changed,
-        scope(),
-    )]);
-    let shown = usual(Some(shown), file(&held[..1], scope()));
+    let states = [AutomationState::Changed, AutomationState::LinksChanged];
+    let views = held.iter().zip(states);
+    let views = views.map(|((name, block), state)| merged_view(name, block, state, scope()));
+    let shown = listed(views.collect());
+    let shown = usual(Some(shown), file(&held, scope()));
     scene(shown, chrome, window, cx)
 }
 

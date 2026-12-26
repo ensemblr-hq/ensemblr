@@ -25,7 +25,6 @@ use gpui_component::text::{
 pub use self::chart::UNDRAWN;
 pub(crate) use self::media::openable;
 pub use self::media::{Media, NOT_SHOWN, NoMedia, Opened, Resolver, Resolving, is_web, name_of};
-pub use self::picture::LOAD_IMAGE;
 pub use self::store::forget_answers;
 use super::path_chips::PathChips;
 use super::table::{self, Surface};
@@ -67,12 +66,6 @@ impl Shown {
             | bit(self.video, 1)
             | bit(self.link_cards, 2)
             | bit(self.charts, 3)
-    }
-}
-
-impl Default for Shown {
-    fn default() -> Self {
-        Self::DEFAULT
     }
 }
 

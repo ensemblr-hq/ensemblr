@@ -23,7 +23,6 @@ tokio = { workspace = true, features = ["net", "rt", "sync", "time"] }
 tracing.workspace = true
 ureq.workspace = true
 url.workspace = true
-zeroize.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

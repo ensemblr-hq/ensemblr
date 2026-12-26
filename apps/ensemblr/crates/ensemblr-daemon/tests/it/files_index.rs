@@ -12,14 +12,13 @@ use crate::support::PATIENCE;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::support::Fixture;
+use crate::support::{Fixture, until_watching};
 use ensemblr_client::{
-    Client, ClientError, Failure, FileMatches, IndexState, NewWorkspace, SourceRequest, WatchState,
-    WorkspaceEvent, WorkspaceSubscription,
+    Client, ClientError, Failure, FileMatches, IndexState, NewWorkspace, SourceRequest,
 };
 use ensemblr_core::WorkspaceId;
 use ensemblr_daemon::{Config, Daemon};
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep};
 
 /// A daemon, a client and a live Workspace, with its worktree.
 struct World {
@@ -122,17 +121,6 @@ async fn a_followed_workspace_ranks_the_name_first_and_bolds_the_match() {
     );
     drop(world.client);
     world.daemon.shutdown().await;
-}
-
-/// Waits until `following` says the watcher watches its Workspace.
-async fn until_watching(following: &mut WorkspaceSubscription) {
-    let mut watch = following.detail().watch;
-    while watch != WatchState::Watching {
-        match timeout(PATIENCE, following.next()).await.unwrap().unwrap() {
-            WorkspaceEvent::Changed(detail) => watch = detail.watch,
-            other => panic!("expected a detail, got {other:?}"),
-        }
-    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

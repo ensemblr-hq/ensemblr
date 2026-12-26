@@ -5,8 +5,9 @@
 
 mod fixtures;
 
-use ensemblr_client::{AutomationList, AutomationView};
+use ensemblr_client::{AutomationList, AutomationView, PickupLinks};
 use ensemblr_core::automation::state::AutomationState;
+use ensemblr_core::integrations::{LinkKind, LinkTracker};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
@@ -19,6 +20,7 @@ use super::fleet_scenes::{key, scroll_to_fleet};
 use super::surface::{Act, Surface};
 use crate::model::Connection;
 use crate::model::automation_machines::choice::{Plan, Repo, Survey, plan};
+use crate::model::pickup::testing::{link, long_links, picked};
 use crate::model::settings::Pane;
 use crate::ui::fleet::{choose_machine, remove};
 
@@ -91,6 +93,14 @@ pub(super) fn surfaces() -> Vec<Surface> {
         dialog("choose-machine-unread", choose_unread),
         dialog("choose-machine-changed", choose_changed),
         dialog("choose-machine-long", choose_long),
+        surface(
+            "choose-machine-long-links",
+            choose_long_links,
+            Some(|driver| {
+                let project = crate::model::workspaces::testing::project_id(1);
+                driver.click(&format!("choose-machine-links-{project}"));
+            }),
+        ),
         dialog("fleet-remove-selected", remove_selected),
         dialog("fleet-remove-stopping", remove_stopping),
     ]
@@ -252,7 +262,13 @@ fn repo(n: u128, label: &str) -> Repo {
 
 /// What the dialog plans over `repos`, each with its automations, when this
 /// Machine runs `here` of the first one and also has `elsewhere`.
-fn planned(repos: Vec<(&str, Vec<AutomationView>)>, elsewhere: &[&str]) -> Plan {
+///
+/// The first repository goes by `links`.
+fn planned(
+    repos: Vec<(&str, Vec<AutomationView>)>,
+    links: &[PickupLinks],
+    elsewhere: &[&str],
+) -> Plan {
     let mut target = Survey {
         env: env(2),
         repos: Vec::new(),
@@ -262,6 +278,7 @@ fn planned(repos: Vec<(&str, Vec<AutomationView>)>, elsewhere: &[&str]) -> Plan 
         let project = repo(n, label);
         target.lists.push(AutomationList {
             project: project.project,
+            links: links.iter().filter(|_| n == 1).cloned().collect(),
             ..fixtures::list_of(automations)
         });
         target.repos.push(project);
@@ -293,6 +310,16 @@ fn usual_plan() -> Plan {
                 vec![pickup(AutomationState::On, Vec::new()), audit()],
             ),
             ("acme/docs", vec![sweep(AutomationState::Off)]),
+        ],
+        &[
+            picked(
+                LinkTracker::Linear,
+                vec![
+                    link(LinkKind::Container, "API Platform", &[]),
+                    link(LinkKind::Project, "Website relaunch", &["WEB", "API"]),
+                ],
+            ),
+            picked(LinkTracker::Kaneo, Vec::new()),
         ],
         &["acme/api", "acme/tools"],
     )
@@ -337,7 +364,7 @@ fn choose_reading(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
 
 /// The Machine chooser over a plan with no repositories of its own. Takes the chrome, window and app and returns the scene's view.
 fn choose_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let loaded = choose_machine::Loaded::Read(planned(Vec::new(), &["acme/api"]));
+    let loaded = choose_machine::Loaded::Read(planned(Vec::new(), &[], &["acme/api"]));
     choose(&Fleet::new(), loaded, None, chrome, window, cx)
 }
 
@@ -381,9 +408,22 @@ fn choose_long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         .collect();
     let loaded = choose_machine::Loaded::Read(planned(
         repos,
+        &[],
         &["a-rather-long-organisation-name/and-an-even-longer-repository-name"],
     ));
     choose(&long_fleet().selected(1), loaded, None, chrome, window, cx)
+}
+
+/// The Machine chooser over one repository linked to eleven teams and projects with
+/// long names.
+fn choose_long_links(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let repos = vec![(
+        "acme/website",
+        vec![pickup(AutomationState::Off, Vec::new())],
+    )];
+    let links = [picked(LinkTracker::Linear, long_links())];
+    let loaded = choose_machine::Loaded::Read(planned(repos, &links, &[]));
+    choose(&Fleet::new(), loaded, None, chrome, window, cx)
 }
 
 /// The removal of member `n`, called `name`, over `fleet`.

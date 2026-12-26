@@ -250,6 +250,13 @@ settings-m-storage-trashed = { $count ->
 # Storage settings, tooltip on a deleted Task that can't be picked for bulk cleanup.
 settings-m-storage-nothing-to-clean = Остались только файлы в ваших папках или в домашней папке: удаляйте их по одному.
 
+settings-m-storage-hidden-tasks = { $count ->
+    [one] Скрыта { $count } удалённая задача, от которой на диске ничего не осталось.
+    [few] Скрыты { $count } удалённые задачи, от которых на диске ничего не осталось.
+    [many] Скрыто { $count } удалённых задач, от которых на диске ничего не осталось.
+   *[other] Скрыто { $count } удалённой задачи, от которой на диске ничего не осталось.
+}
+
 # Storage settings, bulk summary under the list. "Tasks" are Concierge Tasks.
 settings-m-storage-bulk-summary = { $count ->
     [one] { $count } задача, { $size }
@@ -368,6 +375,11 @@ settings-m-network-already-in-list = `{ $host }` уже есть в этом с�
 # Refusal under the host field when a listed pattern covers the typed host.
 settings-m-network-list-covers = `{ $listed }` в этом списке уже охватывает `{ $host }`.
 
+settings-m-network-invalid = `{ $host }` не является именем хоста, шаблоном `*.` или IP-адресом.
+settings-m-network-apex = Это охватывает поддомены { $apex }, но не сам { $apex }. Добавьте { $apex } отдельно, если он тоже нужен.
+settings-m-network-shared-service = { $service } размещает сайты кого угодно, поэтому *.{ $service } открывает задачам доступ ко всем из них, включая чужие. Укажите точный хост.
+settings-m-network-top-level = *.{ $domain } охватывает все сайты в .{ $domain }. Вместо этого перечислите нужные хосты.
+
 # Refusal under the host field when a built-in host is reached at every access level.
 settings-m-network-reached-every-level = Каждый уровень уже обращается к `{ $host }`.
 
@@ -384,6 +396,7 @@ settings-m-network-reached-folder-access-through = Доступ к папкам 
 settings-m-about-development-build = Сборка для разработки
 
 # About, "Installed" row: the app was built from source, not installed as an AppImage or from Nix.
+settings-m-about-install-mac-app = Приложение для Mac
 settings-m-about-install-source = Собрано из исходников
 
 # Copied version info line. { $build } is a commit and date, or the development build text.
@@ -838,9 +851,6 @@ settings-hotkeys-turned-off = Выключено через { $switch }.
 
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = Назначьте эту команду на клавишу в настройках рабочего стола:
-
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = Копировать команду
 
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = Добавить

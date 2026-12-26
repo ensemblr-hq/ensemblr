@@ -4,11 +4,12 @@
 //! with the reason, while this Machine isn't signed in to a Sync server.
 
 use concierge_client::PublishedCopy;
+use ensemblr_ui::markdown::is_web;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -21,8 +22,8 @@ use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use crate::model::publishing::{
-    NO_COPIES, NOTE, SIGN_IN_FIRST, TOOLTIP, UNPUBLISH_NOTE, UNPUBLISH_TITLE, badge,
-    is_web_address, publish_label, published_line,
+    NO_COPIES, NOTE, SIGN_IN_FIRST, TOOLTIP, UNPUBLISH_NOTE, UNPUBLISH_TITLE, badge, publish_label,
+    published_line,
 };
 use crate::model::selection::SettingsSection;
 use crate::state::task::TaskModel;
@@ -169,6 +170,11 @@ fn copy_list(
 
 /// One copy: when it was published, its address, and its buttons, which
 /// wrap when their words outrun the card.
+///
+/// Takes the Task's `model`, the copy's place `index` in the list, the `copy`,
+/// the time `now`, whether a change is `busy`, and the app's `cx`; returns the
+/// row. The address is cut short to fit the panel, so the whole of it is a
+/// hover away.
 fn copy_row(
     model: &Entity<TaskModel>,
     index: usize,
@@ -179,7 +185,7 @@ fn copy_row(
 ) -> AnyElement {
     let theme = cx.theme();
     let (copy_url, open_url) = (copy.url.clone(), copy.url.clone());
-    let web = is_web_address(&copy.url);
+    let web = is_web(&copy.url);
     let (model, id) = (model.clone(), copy.id.clone());
     v_flex()
         .debug_selector(move || format!("published-copy-{index}"))
@@ -195,7 +201,6 @@ fn copy_row(
                 .child(published_line(copy, now)),
         )
         .child({
-            // Cut short to fit the panel, so the whole of it is a hover away.
             let whole = SharedString::from(copy.url.clone());
             div()
                 .id(("published-copy-url", index))

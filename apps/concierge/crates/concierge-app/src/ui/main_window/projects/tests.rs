@@ -1,5 +1,6 @@
 use concierge_client::{AccountEntry, ProjectInfo};
 use concierge_core::{AccountChoice, ProjectId};
+use ensemblr_ui::test_support::draw;
 use gpui::{AppContext as _, Entity, TestAppContext};
 
 use super::MainWindow;
@@ -51,22 +52,32 @@ fn a_blank_project_name_sends_nothing_and_keeps_the_box_open(cx: &mut TestAppCon
     );
 }
 
-#[gpui::test]
-fn a_project_opens_on_its_screen_and_its_screen_goes_when_it_does(cx: &mut TestAppContext) {
-    let runtime = runtime::start().unwrap();
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    let id: ProjectId = PROJECT.parse().unwrap();
-    let taxes = ProjectInfo {
-        id,
+/// Returns the Project [`PROJECT`], Taxes, in `account`.
+///
+/// # Panics
+///
+/// If [`PROJECT`] is not a Project id.
+fn taxes(account: AccountChoice) -> ProjectInfo {
+    ProjectInfo {
+        id: PROJECT.parse().unwrap(),
         name: "Taxes".to_owned(),
         folders: Vec::new(),
         read_only: Vec::new(),
         places: Vec::new(),
         conflicts: Vec::new(),
-        account: AccountChoice::ThisMachineOnly,
+        account,
         ensemblr_projects: Vec::new(),
-    };
-    app.update(cx, |app, cx| app.projects_loaded(vec![taxes], cx));
+    }
+}
+
+#[gpui::test]
+fn a_project_opens_on_its_screen_and_its_screen_goes_when_it_does(cx: &mut TestAppContext) {
+    let runtime = runtime::start().unwrap();
+    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    let id: ProjectId = PROJECT.parse().unwrap();
+    app.update(cx, |app, cx| {
+        app.projects_loaded(vec![taxes(AccountChoice::ThisMachineOnly)], cx);
+    });
     let (main, cx) = window(&app, cx);
 
     app.update(cx, |app, cx| app.select_project(id, cx));
@@ -76,7 +87,6 @@ fn a_project_opens_on_its_screen_and_its_screen_goes_when_it_does(cx: &mut TestA
     });
     assert_eq!(shown, Some(id));
 
-    // Deleted by another client: the next list doesn't have it.
     app.update(cx, |app, cx| app.projects_loaded(Vec::new(), cx));
     cx.run_until_parked();
     assert!(main.read_with(cx, |main, _| main.project_view().is_none()));
@@ -144,19 +154,7 @@ fn a_blank_or_unchanged_project_name_sends_nothing_and_a_new_one_goes_out(cx: &m
     let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
     let id: ProjectId = PROJECT.parse().unwrap();
     app.update(cx, |app, cx| {
-        app.projects_loaded(
-            vec![ProjectInfo {
-                id,
-                name: "Taxes".to_owned(),
-                folders: Vec::new(),
-                read_only: Vec::new(),
-                conflicts: Vec::new(),
-                places: Vec::new(),
-                account: AccountChoice::ThisMachineOnly,
-                ensemblr_projects: Vec::new(),
-            }],
-            cx,
-        );
+        app.projects_loaded(vec![taxes(AccountChoice::ThisMachineOnly)], cx);
     });
     let (main, cx) = window(&app, cx);
     let rename = |value: &'static str, cx: &mut gpui::VisualTestContext| {
@@ -178,7 +176,6 @@ fn a_blank_or_unchanged_project_name_sends_nothing_and_a_new_one_goes_out(cx: &m
         None
     );
 
-    // The new name went to the daemon, which isn't there.
     rename("Taxes 2026", cx);
     assert_eq!(
         app.read_with(cx, |app, _| app.error().map(str::to_owned)),
@@ -213,13 +210,6 @@ fn signed_in_to_two(app: &Entity<AppState>, cx: &mut TestAppContext) -> [Account
         AccountChoice::Account(home.parse().unwrap()),
         AccountChoice::Account(work.parse().unwrap()),
     ]
-}
-
-fn draw(cx: &mut gpui::VisualTestContext) {
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
 }
 
 #[gpui::test]
@@ -267,17 +257,7 @@ fn the_sidebar_draws_grouped_with_this_machine_only_and_an_empty_account(cx: &mu
     let runtime = runtime::start().unwrap();
     let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
     let [home, _work] = signed_in_to_two(&app, cx);
-    let taxes = ProjectInfo {
-        id: PROJECT.parse().unwrap(),
-        name: "Taxes".to_owned(),
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        places: Vec::new(),
-        conflicts: Vec::new(),
-        account: home,
-        ensemblr_projects: Vec::new(),
-    };
-    app.update(cx, |app, cx| app.projects_loaded(vec![taxes], cx));
+    app.update(cx, |app, cx| app.projects_loaded(vec![taxes(home)], cx));
     let (main, cx) = window(&app, cx);
 
     draw(cx);

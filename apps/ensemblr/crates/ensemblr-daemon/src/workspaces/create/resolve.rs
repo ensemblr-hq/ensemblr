@@ -4,10 +4,11 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use ensemblr_core::{BranchName, ProjectId, Source, Tracker};
+use ensemblr_core::integrations::LinkTracker;
+use ensemblr_core::{BranchName, ProjectId, Source};
 use ensemblr_protocol::{Failure, SourceRequest};
 
-use crate::settings;
+use crate::integrations::links;
 use crate::shared::Shared;
 use crate::workspaces::sources;
 
@@ -29,9 +30,9 @@ pub(super) struct Resolved {
     pub(super) prompt: Option<String>,
 }
 
-/// Resolves the `request` in `shared` for the checkout at `root` and its
-/// using GitHub or the Project's allowed Linear `teams` as
-/// needed. Returns the source or a validation or lookup failure. A duplicate
+/// Resolves the `request` in `shared` for `project`, whose checkout is at
+/// `root`, using its forge or the Issue links in effect for it as needed.
+/// Returns the source or a validation or lookup failure. A duplicate
 /// uses its source branch as the Base branch so its diff shows only new work.
 ///
 /// # Errors
@@ -39,22 +40,21 @@ pub(super) struct Resolved {
 pub(super) async fn resolve(
     shared: &Arc<Shared>,
     root: &Path,
-    (project, teams): (ProjectId, Option<Vec<String>>),
+    project: ProjectId,
     request: SourceRequest,
 ) -> Result<Resolved, Failure> {
-    let resolved = unresolved_source;
     Ok(match request {
         SourceRequest::KaneoIssue { account, issue } => {
             resolve_kaneo(shared, project, root, account, &issue).await?
         }
-        SourceRequest::DefaultBranch => resolved(Source::DefaultBranch),
+        SourceRequest::DefaultBranch => unresolved_source(Source::DefaultBranch),
         SourceRequest::Branch { name, duplicate } => {
             let branch = BranchName::new(name.clone())
                 .map_err(|_| Failure::InvalidBranchName { branch: name })?;
             Resolved {
                 base: duplicate.then(|| branch.to_string()),
                 label: branch.as_str().rsplit('/').next().map(str::to_owned),
-                ..resolved(Source::Branch {
+                ..unresolved_source(Source::Branch {
                     name: branch,
                     duplicate,
                 })
@@ -75,7 +75,7 @@ pub(super) async fn resolve(
                 base: Some(pull.base),
                 label: Some(pull.title.clone()),
                 prompt: from.is_some().then(|| pull.title.clone()),
-                ..resolved(Source::PullRequest {
+                ..unresolved_source(Source::PullRequest {
                     number: pull.number,
                     url: pull.url,
                     title: pull.title,
@@ -88,7 +88,7 @@ pub(super) async fn resolve(
             let issue = sources::issue(shared, root, project, repo.as_deref(), number).await?;
             Resolved {
                 prompt: Some(issue.title.clone()),
-                ..resolved(Source::Issue {
+                ..unresolved_source(Source::Issue {
                     title: issue.title,
                     url: issue.url,
                     tracker: issue.tracker,
@@ -96,33 +96,22 @@ pub(super) async fn resolve(
             }
         }
         SourceRequest::LinearIssue { account, issue } => {
+            let links = links::in_effect(shared, project, root, LinkTracker::Linear)?;
             let linked = crate::integrations::trackers::linear_source(
-                shared,
-                project,
-                teams.as_deref(),
-                account,
-                &issue,
+                shared, project, &links, account, &issue,
             )
             .await?;
             Resolved {
                 prompt: Some(linked.prompt),
-                ..resolved(linked.source)
+                ..unresolved_source(linked.source)
             }
         }
-        SourceRequest::IssueLink { title, url } => Resolved {
-            prompt: Some(title.clone()),
-            ..resolved(Source::Issue {
-                title,
-                url,
-                tracker: Tracker::Other,
-            })
-        },
     })
 }
 
 /// Resolves `issue` as `account` through `shared` for repository `project` at `root`.
 /// # Errors
-/// Returns Tracker lookup failures or a repository claim refusal.
+/// Returns Tracker lookup failures, a repository claim refusal, or that the picked links can't be read.
 async fn resolve_kaneo(
     shared: &Arc<Shared>,
     project: ProjectId,
@@ -130,16 +119,13 @@ async fn resolve_kaneo(
     account: ensemblr_core::integrations::KaneoAccountId,
     issue: &ensemblr_core::integrations::KaneoIssueId,
 ) -> Result<Resolved, Failure> {
-    let claims = settings::read(root).settings.kaneo_projects;
+    let claims = links::in_effect(shared, project, root, LinkTracker::Kaneo)?;
     let linked =
         crate::integrations::trackers::kaneo_source(shared, project, &claims, account, issue)
             .await?;
     Ok(Resolved {
-        request_forge: None,
-        source: linked.source,
-        base: None,
-        label: None,
         prompt: Some(linked.prompt),
+        ..unresolved_source(linked.source)
     })
 }
 

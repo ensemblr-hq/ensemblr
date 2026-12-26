@@ -1,11 +1,11 @@
 //! Linear's implementation wraps its existing account, cache and API modules.
-use crate::control::ops::workspace::linear::{Change, Issue, NewIssue, Trouble};
+use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
 use crate::integrations::tracker::{
     AccountInfo, Answer, IssueDetail, IssueFilter, IssueMetadata, Merged, ReadDepth,
     TrackerAccounts,
 };
 use crate::integrations::trackers::ready::{Ask, Ready};
-use crate::review::merge::{Closing, LinkedIssueCloser};
+use crate::review::merge::Closing;
 use crate::shared::Shared;
 use ensemblr_core::integrations::{IssueCapabilities, TrackerAccountRef};
 use ensemblr_core::review::merge::LinkedIssue;
@@ -34,12 +34,7 @@ impl TrackerAccounts for Implementation {
                     id: account.organization.to_string(),
                     name: account.organization_name,
                 },
-                viewer: ensemblr_core::integrations::Person {
-                    id: account.viewer_id,
-                    name: account.viewer_name,
-                },
                 state: account.state,
-                capabilities: self.capabilities(),
             })
             .collect()
     }
@@ -211,9 +206,7 @@ impl TrackerAccounts for Implementation {
         Box::pin(async move {
             super::port::Daemon::comment(
                 shared,
-                &linear_id(account)
-                    .map_err(|_| Trouble::NotConnected)?
-                    .to_string(),
+                linear_id(account).map_err(|_| Trouble::NotConnected)?,
                 id,
                 body,
             )
@@ -230,9 +223,7 @@ impl TrackerAccounts for Implementation {
         Box::pin(async move {
             super::port::Daemon::create(
                 shared,
-                &linear_id(account)
-                    .map_err(|_| Trouble::NotConnected)?
-                    .to_string(),
+                linear_id(account).map_err(|_| Trouble::NotConnected)?,
                 new,
             )
             .await
@@ -249,9 +240,7 @@ impl TrackerAccounts for Implementation {
         Box::pin(async move {
             super::port::Daemon::update(
                 shared,
-                &linear_id(account)
-                    .map_err(|_| Trouble::NotConnected)?
-                    .to_string(),
+                linear_id(account).map_err(|_| Trouble::NotConnected)?,
                 id,
                 change,
             )
@@ -260,7 +249,7 @@ impl TrackerAccounts for Implementation {
     }
     /// Completes `issue` in `shared`, leaving completed and canceled issues alone.
     fn close_out<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a> {
-        super::Closer.complete(shared, issue)
+        Box::pin(super::close_out::complete(shared, issue))
     }
     /// Builds the directive from `shared`'s cache for `session` and `facts`, appending to `preamble`.
     fn directive(
@@ -286,18 +275,7 @@ impl TrackerAccounts for Implementation {
     }
     /// Returns the implementation's supported operations and controls.
     fn capabilities(&self) -> IssueCapabilities {
-        IssueCapabilities {
-            label_filter: true,
-            assignee_filter: true,
-            search: true,
-            create: true,
-            update_state: true,
-            container_filter: true,
-            update_assignee: true,
-            update_priority: true,
-            comments: true,
-            assets: true,
-        }
+        IssueCapabilities::LINEAR
     }
 }
 
@@ -355,7 +333,7 @@ async fn control_list(
     };
     for id in accounts {
         rows.extend(
-            super::port::Daemon::issues(shared, &id, query, filter.container.as_deref(), refresh)
+            super::port::list(shared, &id, query, filter.container.as_deref(), refresh)
                 .await
                 .map_err(|problem| control_failure(problem, &id))?,
         );

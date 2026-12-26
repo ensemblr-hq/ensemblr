@@ -17,16 +17,16 @@ use std::time::Duration;
 
 use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
-    Backend, BranchPoint, Event, Exit, GoalChange, GroupLedger, HarnessProcess, McpServerStatus,
-    Outbox, PendingBackgroundOutput, PendingMcpStatus, PendingTitle, PermissionDecision,
-    PermissionMode, PermissionRequestId, Session, SessionCapabilities, SessionError,
-    SessionOptions, SessionStart, SpawnSettings, StartError, Turns, apply_environment,
+    Backend, BranchPoint, Event, Exit, Forget, GoalChange, GroupLedger, HarnessProcess,
+    McpServerStatus, Outbox, PendingBackgroundOutput, PendingMcpStatus, PendingTitle,
+    PermissionDecision, PermissionRequestId, Session, SessionCapabilities, SessionError,
+    SessionOptions, SessionStart, SpawnSettings, StartError, Turns, apply_environment, await_reply,
+    check_working_directory, lock,
 };
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
-use tokio::time;
 
 use crate::codex::Codex;
 use crate::gate::{self, Relay};
@@ -34,7 +34,7 @@ use crate::translate::Translator;
 use crate::wire::{self, Incoming};
 use crate::{config, options};
 use activity::Activity;
-use pipes::{Waiter, Waiting, lock};
+use pipes::{Waiter, Waiting};
 
 /// How long a new process gets to answer `initialize`.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -273,6 +273,9 @@ impl Opening {
     }
 }
 
+/// Starts `codex`'s app-server with `settings`, puts it on `ledger` and opens
+/// the thread `opening` names. Returns the session; on a failure it is dropped,
+/// which kills the process.
 async fn start_session(
     codex: &Codex,
     ledger: Option<Arc<dyn GroupLedger>>,
@@ -280,15 +283,7 @@ async fn start_session(
     opening: Opening,
 ) -> Result<CodexSession, StartError> {
     let directory = &settings.working_directory;
-    let usable = match tokio::fs::metadata(directory).await {
-        Ok(metadata) if metadata.is_dir() => Ok(()),
-        Ok(_) => Err(io::Error::from(ErrorKind::NotADirectory)),
-        Err(error) => Err(error),
-    };
-    usable.map_err(|source| StartError::WorkingDirectory {
-        path: directory.clone(),
-        source,
-    })?;
+    check_working_directory(directory).await?;
     let mcp_servers =
         ensemblr_harness::mcp_servers(&settings.mcp_configs, "Codex", config::codex_server).await;
     let mut session = spawn(codex, ledger, settings, opening.session_id()).await?;
@@ -305,7 +300,6 @@ async fn start_session(
             session.open_activity(opening.reopens()).await;
             Ok(session)
         }
-        // Dropping the session kills the process.
         Err(Step::Failed(error)) => Err(error),
         Err(Step::Exited(why)) => Err(exited(session, why).await),
     }
@@ -645,8 +639,8 @@ impl CodexSession {
         }
     }
 
-    /// Sends a request and returns the wait for its answer, up to
-    /// `timeout`. The wait doesn't borrow the session.
+    /// Sends `message`, the request `id`, and returns the wait for its answer,
+    /// up to `timeout`. The wait doesn't borrow the session.
     fn request(
         &mut self,
         method: &str,
@@ -670,7 +664,8 @@ impl CodexSession {
         Ok(async move { pending.await.map_err(SessionError::from) })
     }
 
-    /// Sends the JSON request under `id`, preserving the RPC error code in its timed wait.
+    /// Sends the JSON request `message` under `id` and returns the wait for its
+    /// answer, up to `timeout`, which keeps the RPC error code.
     fn send_rpc(
         &mut self,
         id: u64,
@@ -694,19 +689,14 @@ impl CodexSession {
                     goal_thread,
                 },
             );
-        let forget = Forget {
-            waiting: Arc::clone(&self.waiting),
-            id,
-        };
+        let forget = Forget::new(Arc::clone(&self.waiting), id);
         self.send_value(message)?;
         Ok(async move {
             let _forget = forget;
-            match time::timeout(timeout, answer).await {
-                Ok(Ok(Ok(result))) => Ok(result),
-                Ok(Ok(Err(error))) => Err(CallError::Rpc(error)),
-                Ok(Err(_)) => Err(CallError::Session(SessionError::Exited)),
-                Err(_) => Err(CallError::Session(SessionError::Timeout(timeout))),
-            }
+            await_reply(answer, timeout)
+                .await
+                .map_err(CallError::Session)?
+                .map_err(CallError::Rpc)
         })
     }
 
@@ -817,7 +807,7 @@ impl Session for CodexSession {
             return self.send_user_message(text).await;
         };
         self.send_request(id, &message, REQUEST_TIMEOUT)?.await?;
-        let replay = self.translator.steered(text);
+        let replay = self.translator.replay(text);
         self.ready.push_back(replay);
         Ok(())
     }
@@ -854,11 +844,6 @@ impl Session for CodexSession {
     /// Reports the activity support still available on this Session.
     fn capabilities(&self) -> SessionCapabilities {
         self.activity.capabilities
-    }
-
-    /// Codex has no permission modes: every command and edit asks.
-    async fn set_permission_mode(&mut self, _mode: PermissionMode) -> Result<(), SessionError> {
-        Ok(())
     }
 
     /// Takes effect from the next turn, which names the model.
@@ -945,20 +930,6 @@ impl Drop for CodexSession {
         // The process itself goes with `process`.
         self.stdout_reader.abort();
         pipes::close(&self.waiting);
-    }
-}
-
-/// A request the session waits on, forgotten when the wait ends.
-struct Forget {
-    waiting: Arc<Mutex<Waiting>>,
-    id: u64,
-}
-
-impl Drop for Forget {
-    fn drop(&mut self) {
-        if let Some(answers) = lock(&self.waiting).as_mut() {
-            answers.remove(&self.id);
-        }
     }
 }
 

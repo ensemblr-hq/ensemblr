@@ -53,19 +53,21 @@ A daemon in a Fleet starts a run only when all of these hold:
 
 - it starts nothing more;
 - none of its runs is queued or running, and no process of an earlier daemon is left that it couldn't account for;
-- none of its pickups still has its Session at work on an issue that carries the ready marker.
+- none of its pickups' Sessions is at work, and no issue such a Session was started for still carries the ready marker of its block.
 
 A running command ends by itself, and so does a pickup's Session. A pickup run under way creates no further Workspace. A Session waiting for a usage limit to reset with Continue at reset armed is still at work.
 
 **A confirmation is bound to the exact selection it stops for.** The Machine writes that selection's number as its `stopped`. If it is selected again meanwhile, the new number is higher and the old confirmation doesn't cover it.
 
-**What can't be told counts as still at work:** a tracker that can't be read, a list of issues that was cut off, a key with two meanings, a report that has been pruned.
+**The tracker is asked for that one issue, by its own identity,** and no board is read for it. The answer doesn't depend on the repository's Issue links or its present remote. An issue Linear or Kaneo no longer has, or one that is closed, is let go. Another block's marker doesn't count: the issue has been handed on.
+
+**What can't be told counts as still at work:** a tracker that can't be read or doesn't find the issue on GitHub or GitLab, an account that is gone. When the marker is no longer known, because the block is gone and its report pruned, the tracker is asked all the same: a closed issue is let go, and an open one holds the Machine back while its status, or a label it has, could be the marker.
 
 **The start of a run and a confirmation take the same lock,** the one every change to the list takes. A run is recorded only while the rule holds, and a stop is confirmed only while no run is open. The order is the Project's gate, then this lock, then the Project's lock, then the store. Nothing that holds this lock waits for a gate.
 
 ### From the last check to the process
 
-**The queue gets both guards.** ADR 0268 has an automation hand its Project's gate to the Compute queue, which keeps it until the process has its watcher. The Fleet's lock now goes with it. A move or a leave lands before the last check, and nothing starts, or after the process is watched. A pickup asks again under the lock right before the Workspace is recorded and right before the Session is opened. It lets the lock go once the Session is recorded, so a slow start holds back neither a move nor another Project. Its run stays open until the Session has its first message, so the Machine confirms no stop before then.
+**The queue gets both guards.** ADR 0268 has an automation hand its Project's gate to the Compute queue, which keeps it until the process has its watcher. The Fleet's lock now goes with it. A move or a leave lands before the last check, and nothing starts, or after the process is watched. A pickup holds the lock only while its run is recorded. It asks again right before the Workspace is recorded and right before the Session is opened, without the lock, so git at work on a Workspace holds back no request of the Fleet. Its run stays open until the Session has its first message, so the Machine confirms no stop before then.
 
 **An automation's process waits on a pipe before it runs its command.** A daemon could be killed after it started a process and before it wrote down the process group. The next daemon would find no trace of the command and confirm a stop while it still ran. The process therefore waits until its group is recorded for that run. If the pipe closes first, the process ends. If the group can't be recorded, nothing runs. A recorded group that the sweep at start can't settle counts as an open run, for starting and for confirming, until a later sweep settles it. The release before recorded no run for a group, so one it left that the sweep can't settle counts as an open run of every Project.
 

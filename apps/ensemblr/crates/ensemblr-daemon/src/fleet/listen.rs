@@ -267,7 +267,6 @@ mod tests {
     async fn a_taken_port_is_a_problem_in_words_not_a_failure() {
         let taken = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = taken.local_addr().unwrap().port();
-        // The listener above is still bound to the port.
         let (bound, problem) = bind(
             &ListenSetting {
                 mode: Listen::Addresses(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]),

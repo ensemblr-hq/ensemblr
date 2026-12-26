@@ -4,8 +4,8 @@
 use std::rc::Rc;
 
 use concierge_client::{CommandOption, FileMatch};
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::state::Fill;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, MouseButton,

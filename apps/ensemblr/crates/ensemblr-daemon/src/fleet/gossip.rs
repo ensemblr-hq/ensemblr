@@ -256,10 +256,10 @@ impl Heard {
     }
 }
 
-/// Exchanges with every other member at once and says which completed it
-/// within [`EACH`]. One that takes longer isn't cut off: what it brings is
-/// still taken in.
-pub(super) async fn ask_members(shared: &Arc<Shared>) -> Heard {
+/// Exchanges with every other member of `shared`'s Fleet at once and says
+/// which completed it within [`EACH`] → what was heard of them. One that
+/// takes longer isn't cut off: what it brings is still taken in.
+pub(crate) async fn ask_members(shared: &Arc<Shared>) -> Heard {
     let fleet = &shared.fleet;
     let list = fleet.list();
     let Some(me) = items::me(shared) else {
@@ -538,10 +538,13 @@ async fn tell(
     if !shared.integrations.keyring.unlocked().await {
         return Err("this Machine's keyring doesn't answer".to_owned());
     }
-    let (stamps, pending) = items::offer(shared, me)
+    let offer = items::offer(shared, me)
         .await
         .map_err(|error| error.to_string())?;
-    let exchange = FleetRequest::Exchange { stamps };
+    let exchange = FleetRequest::Exchange {
+        stamps: offer.stamps,
+        left_out: offer.left_out,
+    };
     let FleetResponse::Exchanged {
         items,
         want,
@@ -550,17 +553,14 @@ async fn tell(
     else {
         return Err("it answered the exchange with something else".to_owned());
     };
-    let given = items::give(shared, me, Some(member.key), &want, pending).await?;
+    let give = items::give(shared, me, Some(member.key), &want).await?;
     #[cfg(test)]
-    shared.fleet.count_values(&given.items);
-    let give = FleetRequest::Give {
-        items: given.items,
-        left_out: given.left_out,
-    };
+    shared.fleet.count_values(&give);
+    let give = FleetRequest::Give { items: give };
     let given = ask(&mut reader, &mut writer, 3, give).await;
     let taken = items::take_in(shared, me, Some(member.key), items).await?;
     let left_out = left_out.into_iter().chain(taken.left_out).collect();
     given?;
-    items::raise(shared, me, &left_out).await;
+    items::completed(shared);
     Ok(left_out)
 }

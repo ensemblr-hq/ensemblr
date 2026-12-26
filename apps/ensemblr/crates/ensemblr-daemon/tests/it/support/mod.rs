@@ -16,15 +16,22 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use ensemblr_client::{WatchState, WorkspaceEvent, WorkspaceSubscription};
 use ensemblr_core::paths::Places;
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_daemon::Config;
 use ensemblr_daemon::testing::InProcess;
+use ensemblr_protocol::frame::{read_message, write_message};
+use ensemblr_protocol::handshake::{Hello, HelloReply, PROTOCOL_VERSION};
+use ensemblr_protocol::settings::{AppFacts, SettingsRequest, SettingsResponse};
 use ensemblr_protocol::{
     Failure, NewWorkspace, Notice, ProjectInfo, Request, Response, SetupState, SourceRequest,
     WorkspaceSummary,
 };
+use rustix::process::{Pid, Signal, kill_process};
 use tempfile::TempDir;
+use tokio::net::UnixStream;
+use tokio::time::timeout;
 
 // Phase 6: each part's own helpers, so their patches don't touch the same
 // lines. B the Sessions' (a daemon on the fake, its journal), C the
@@ -35,13 +42,57 @@ pub(crate) mod fleet;
 pub(crate) mod gitlab;
 pub(crate) mod gitlab_review;
 pub(crate) mod integrations;
+pub(crate) mod link;
 pub(crate) mod live;
 pub(crate) mod live_control;
+pub(crate) mod live_forge;
 pub(crate) mod modes;
 pub(crate) mod review;
 pub(crate) mod sessions;
+pub(crate) mod setup;
 pub(crate) mod terminals;
 pub(crate) mod timeline;
+
+/// A connection to the daemon at `socket` that has said hello as `client` and
+/// been welcomed on this protocol version.
+pub(crate) async fn hello(socket: &Path, client: &str) -> UnixStream {
+    let mut stream = UnixStream::connect(socket).await.unwrap();
+    write_message(&mut stream, &Hello::new(client))
+        .await
+        .unwrap();
+    let reply: HelloReply = read_message(&mut stream).await.unwrap().unwrap();
+    assert!(matches!(reply, HelloReply::Welcome { protocol, .. } if protocol == PROTOCOL_VERSION));
+    stream
+}
+
+/// Sends `daemon` the settings `request`: its answer, or why it refused.
+pub(crate) async fn settings(
+    daemon: &InProcess,
+    request: SettingsRequest,
+) -> Result<SettingsResponse, Failure> {
+    match daemon.request(Request::Settings(request)).await? {
+        Response::Settings(response) => Ok(response),
+        other => panic!("not a settings answer: {other:?}"),
+    }
+}
+
+/// Waits until `following` says the watcher watches its Workspace; panics
+/// when it never does.
+pub(crate) async fn until_watching(following: &mut WorkspaceSubscription) {
+    let mut watch = following.detail().watch;
+    timeout(PATIENCE, async {
+        while watch != WatchState::Watching {
+            match following.next().await.unwrap() {
+                WorkspaceEvent::Changed(now) | WorkspaceEvent::Resubscribed(now) => {
+                    watch = now.watch;
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    })
+    .await
+    .expect("the Workspace is watched");
+}
 
 /// Long enough that only a hang runs into it, however busy the machine: every
 /// wait for something that happens shares it.
@@ -211,37 +262,28 @@ impl Fixture {
         fs::set_permissions(&glab, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    /// The files that make the fake `gh` or `glab` answer `method` `path`
-    /// with `status`, an optional `ETag` and `body` (`api/<METHOD>/<path>`
-    /// with `/` as `_`, and without a query string).
-    pub(crate) fn api_files(
+    /// The files the fake `gh` or `glab` answers `method` `path` from,
+    /// without their extension.
+    pub(crate) fn api_answer(
         &self,
         forge: ensemblr_core::forge::Forge,
         method: &str,
         path: &str,
-        status: u16,
-        etag: Option<&str>,
-        body: &str,
-    ) -> Vec<(PathBuf, String)> {
+    ) -> PathBuf {
         let state = match forge {
             ensemblr_core::forge::Forge::Github => &self.gh,
             ensemblr_core::forge::Forge::Gitlab => &self.glab,
         };
         let name = path.split('?').next().unwrap_or_default().replace('/', "_");
-        let directory = state.join("api").join(method);
-        let file = |extension: &str| {
-            directory.join(format!("{}.{extension}", name.trim_start_matches('_')))
-        };
-        let mut files = vec![
-            (file("json"), body.to_owned()),
-            (file("status"), status.to_string()),
-        ];
-        files.extend(etag.map(|etag| (file("etag"), etag.to_owned())));
-        files
+        state
+            .join("api")
+            .join(method)
+            .join(name.trim_start_matches('_'))
     }
 
-    /// Makes the fake `gh` or `glab` answer `method` `path` as
-    /// [`Self::api_files`] says.
+    /// Makes the fake `gh` or `glab` answer `method` `path` with `status`, an
+    /// optional `ETag` and `body` (`api/<METHOD>/<path>` with `/` as `_`, and
+    /// without a query string).
     pub(crate) fn write_api(
         &self,
         forge: ensemblr_core::forge::Forge,
@@ -251,9 +293,15 @@ impl Fixture {
         etag: Option<&str>,
         body: &str,
     ) {
-        for (file, contents) in self.api_files(forge, method, path, status, etag, body) {
-            fs::create_dir_all(file.parent().unwrap()).unwrap();
-            fs::write(file, contents).unwrap();
+        let answer = self.api_answer(forge, method, path);
+        fs::create_dir_all(answer.parent().unwrap()).unwrap();
+        let write = |extension: &str, contents: &str| {
+            fs::write(format!("{}.{extension}", answer.display()), contents).unwrap();
+        };
+        write("json", body);
+        write("status", &status.to_string());
+        if let Some(etag) = etag {
+            write("etag", etag);
         }
     }
 
@@ -328,11 +376,16 @@ impl Fixture {
         commit
     }
 
+    /// Sets the root clone's `origin` to `url`.
+    pub(crate) fn set_origin(&self, url: &str) {
+        git(&self.root, &["remote", "set-url", "origin", url]);
+    }
+
     /// Sets the root clone's `origin` to `url`, a forge's address, and returns
     /// the daemon's config under which its git reaches the fixture's origin
     /// there.
     pub(crate) fn config_at(&self, url: &str) -> Config {
-        git(&self.root, &["remote", "set-url", "origin", url]);
+        self.set_origin(url);
         let rewrite = format!("url.{}.insteadOf", path(&self.origin));
         let mut config = self.config();
         config.git_env.extend(
@@ -408,6 +461,34 @@ impl Fixture {
     }
 }
 
+/// Ends a daemon the test started, should the test fail before it stops
+/// it: the daemon has a session of its own and would outlive the test.
+pub(crate) struct Running(pub(crate) Option<Pid>);
+
+impl Drop for Running {
+    /// Asks the daemon, if one is still noted, to stop.
+    fn drop(&mut self) {
+        if let Some(pid) = self.0 {
+            let _gone = kill_process(pid, Signal::TERM);
+        }
+    }
+}
+
+/// Non-sensitive app facts for a diagnostics bundle.
+pub(crate) fn facts() -> AppFacts {
+    AppFacts {
+        version: "ensemblr-app 0.0.0".to_owned(),
+        display: Some("wayland".to_owned()),
+        chrome: "linux-csd".to_owned(),
+        scale_percent: 150,
+        window_width: 1280,
+        window_height: 800,
+        reduce_motion: false,
+        increase_contrast: true,
+        palette: "default".to_owned(),
+    }
+}
+
 /// `path` as text, for an argument.
 pub(crate) fn path(path: &Path) -> &str {
     path.to_str().unwrap()
@@ -424,14 +505,20 @@ fn git_command(dir: &Path, args: &[&str]) -> Command {
     command
 }
 
-/// Runs `git args` in `dir`, which must succeed.
-pub(crate) fn git(dir: &Path, args: &[&str]) {
+/// What `git args` in `dir` writes to its standard output; it must succeed.
+fn git_stdout(dir: &Path, args: &[&str]) -> Vec<u8> {
     let output = git_command(dir, args).output().unwrap();
     assert!(
         output.status.success(),
         "git {args:?} failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    output.stdout
+}
+
+/// Runs `git args` in `dir`, which must succeed.
+pub(crate) fn git(dir: &Path, args: &[&str]) {
+    git_stdout(dir, args);
 }
 
 /// Runs `git args` in `dir` with `date` as the committer date, which must
@@ -450,13 +537,10 @@ pub(crate) fn git_dated(dir: &Path, date: &str, args: &[&str]) {
 
 /// What `git args` in `dir` prints, trimmed; it must succeed.
 pub(crate) fn git_out(dir: &Path, args: &[&str]) -> String {
-    let output = git_command(dir, args).output().unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?} failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    String::from_utf8(git_stdout(dir, args))
+        .unwrap()
+        .trim()
+        .to_owned()
 }
 
 /// Whether `git args` in `dir` succeeds.

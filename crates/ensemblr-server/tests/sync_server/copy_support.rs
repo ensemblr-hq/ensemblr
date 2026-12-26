@@ -7,7 +7,6 @@
 )]
 
 use std::fs;
-use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use base64::Engine as _;
@@ -15,13 +14,14 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use ensemblr_base::AccountId;
 use ensemblr_event::{BlobHash, Hlc};
 use ensemblr_server::Clock as _;
+use ensemblr_server::testing::opaque;
 use ensemblr_sync::wire::{
     EventBatch, MachineToken, PublishedCopyInfo, PublishedFile, PublishedUpload,
     PublishedUploadFile, WireEvent,
 };
 use uuid::Uuid;
 
-use crate::envelope::opaque;
+use crate::blobs::files_under;
 use crate::support::{TestServer, machine};
 
 pub(crate) const ADA: &str = "ada@example.com";
@@ -87,22 +87,12 @@ pub(crate) fn publish(
     server.run(server.client().publish(token, copy)).unwrap()
 }
 
-/// Whether the server keeps a file for the blob `hash`, whichever Account's.
+/// Whether `server` keeps a file for the blob `hash`, whichever Account's.
 pub(crate) fn on_disk(server: &TestServer, hash: &BlobHash) -> bool {
-    fn find(directory: &Path, name: &str) -> bool {
-        let Ok(entries) = fs::read_dir(directory) else {
-            return false;
-        };
-        entries.flatten().any(|entry| {
-            let path = entry.path();
-            if path.is_dir() {
-                find(&path, name)
-            } else {
-                path.file_name().is_some_and(|found| found == name)
-            }
-        })
-    }
-    find(&server.blobs_dir(), &hash.to_string())
+    let name = hash.to_string();
+    files_under(&server.blobs_dir())
+        .iter()
+        .any(|path| path.file_name().is_some_and(|found| found == name.as_str()))
 }
 
 /// The envelope of an event about `id` that Machine `writer` sent, as

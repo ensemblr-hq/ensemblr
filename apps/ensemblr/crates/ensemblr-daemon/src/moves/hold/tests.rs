@@ -15,6 +15,7 @@ use crate::compute_queue::{self, Submit};
 use crate::state::Held;
 use tokio::time::Instant;
 
+/// A hold for the Move numbered `mv`, of a Ready Workspace with no package.
 fn held(mv: u128) -> Held {
     Held {
         mv: MoveId::from_uuid(uuid::Uuid::from_u128(mv)),
@@ -183,7 +184,7 @@ async fn a_second_move_cannot_hold_a_held_workspace() {
 
     assert_eq!(again, Err(MoveFailure::Moving { workspace }));
     assert_eq!(holding(shared, workspace), Some(held(1).mv));
-    assert!(release(shared, workspace).is_some());
+    assert!(release(shared, workspace, held(1).mv).is_some());
     assert_eq!(holding(shared, workspace), None);
 }
 
@@ -231,6 +232,7 @@ async fn lifting_a_hold_puts_back_what_the_workspace_was_doing() {
     let lifted = lift(
         shared,
         workspace,
+        held(1).mv,
         Some(ensemblr_protocol::MoveState::Abandoned),
     );
 
@@ -238,4 +240,21 @@ async fn lifting_a_hold_puts_back_what_the_workspace_was_doing() {
     assert_eq!(fixture.work(), WorkState::Ready);
     assert!(!package.exists());
     assert_eq!(holding(shared, workspace), None);
+}
+
+#[tokio::test]
+async fn a_move_whose_hold_ran_out_touches_nothing_of_the_next_ones() {
+    let fixture = Fixture::new();
+    let (shared, workspace) = (&fixture.shared, fixture.workspace);
+    hold(shared, workspace, held(2)).unwrap();
+
+    assert!(!super::set_package(
+        shared,
+        held(1).mv,
+        fixture.dir.path().join("first.pack")
+    ));
+    assert!(lift(shared, workspace, held(1).mv, None).is_none());
+
+    assert_eq!(holding(shared, workspace), Some(held(2).mv));
+    assert!(find(shared, held(2).mv).unwrap().1.package.is_none());
 }

@@ -27,6 +27,7 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use super::{commands, parts};
 use crate::command::review::ReviewCommand;
 use crate::state::review::ReviewState;
+use crate::strings::failures;
 use crate::strings::review::panel as words;
 
 /// How long typing rests before the index is asked.
@@ -47,6 +48,8 @@ pub(crate) struct FileSearch {
     selected: usize,
     scroll: UniformListScrollHandle,
     searching: Option<Task<()>>,
+    /// Why the last search failed.
+    failed: Option<SharedString>,
     /// The next submit attaches the file to the chat: ⌘↵ was pressed.
     attach: bool,
     _subscriptions: Vec<Subscription>,
@@ -65,6 +68,8 @@ pub(crate) fn show(view: &Entity<FileSearch>, window: &mut Window, cx: &mut App)
 }
 
 impl FileSearch {
+    /// Builds Go to File over `review`'s Workspace: its field, made in `window`,
+    /// asks the index as it changes through `cx`.
     pub(crate) fn new(
         review: Entity<ReviewState>,
         window: &mut Window,
@@ -88,6 +93,7 @@ impl FileSearch {
             selected: 0,
             scroll: UniformListScrollHandle::new(),
             searching: None,
+            failed: None,
             attach: false,
             _subscriptions: subscriptions,
         }
@@ -114,9 +120,10 @@ impl FileSearch {
                     cx,
                 )
             });
-            let Ok(found) = asked.await else { return };
-            let _gone = this.update(cx, |search, cx| {
-                search.receive(found.matches, found.state, cx);
+            let answer = asked.await;
+            let _gone = this.update(cx, |search, cx| match answer {
+                Ok(found) => search.receive(found.matches, found.state, cx),
+                Err(error) => search.fail(failures::of(&error), cx),
             });
         }));
     }
@@ -130,6 +137,16 @@ impl FileSearch {
     ) {
         self.matches = matches;
         self.state = Some(state);
+        self.failed = None;
+        self.selected = 0;
+        cx.notify();
+    }
+
+    /// Says `why` the search failed, leaving no earlier query's match to
+    /// open.
+    fn fail(&mut self, why: String, cx: &mut Context<'_, Self>) {
+        self.matches.clear();
+        self.failed = Some(why.into());
         self.selected = 0;
         cx.notify();
     }
@@ -173,6 +190,7 @@ impl FileSearch {
         true
     }
 
+    /// Returns the rows of the matches in `range`, drawn through `cx`.
     fn rows(&self, range: Range<usize>, cx: &mut Context<'_, Self>) -> Vec<AnyElement> {
         range
             .filter_map(|index| self.matches.get(index).map(|found| (index, found)))
@@ -180,6 +198,8 @@ impl FileSearch {
             .collect()
     }
 
+    /// Returns match `found`'s row at `index`, drawn through `cx`. A folder
+    /// opens nothing and takes no hover; the selected row keeps its fill.
     fn row(&self, index: usize, found: &FileMatch, cx: &mut Context<'_, Self>) -> AnyElement {
         let text = found.path.display().to_string();
         let bold = HighlightStyle {
@@ -187,16 +207,7 @@ impl FileSearch {
             color: Some(cx.theme().foreground),
             ..HighlightStyle::default()
         };
-        let highlights: Vec<(Range<usize>, HighlightStyle)> = text
-            .char_indices()
-            .enumerate()
-            .filter(|(at, _)| {
-                found
-                    .positions
-                    .contains(&u32::try_from(*at).unwrap_or(u32::MAX))
-            })
-            .map(|(_, (byte, character))| (byte..byte + character.len_utf8(), bold))
-            .collect();
+        let highlights = crate::ui::palette::styled_at(&text, &found.positions, bold);
         let icon = if found.dir {
             ensemblr_ui::file_icon::folder_at(&found.path, false)
         } else {
@@ -214,7 +225,6 @@ impl FileSearch {
             .when(index == self.selected, |row| {
                 row.bg(parts::selected_fill(cx))
             })
-            // A folder opens nothing; the selected row keeps its fill.
             .when(!found.dir && index != self.selected, |row| {
                 row.hover(|style| style.bg(parts::hover_fill(cx)))
             })
@@ -241,13 +251,19 @@ fn repo_path(path: &std::path::Path) -> Option<RepoPath> {
 }
 
 impl Render for FileSearch {
+    /// Draws the field, the matches and, with a match, the keys' hint, which
+    /// act on a match, so with none it promises nothing. Returns the dialog's
+    /// body, read through `cx`.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let shown = self.matches.len();
         let rows = f32::from(u16::try_from(shown.max(1)).unwrap_or(u16::MAX));
         let height = px(ROW * VISIBLE.min(rows));
-        let note = match (&self.state, shown) {
-            (Some(IndexState::Building), _) => Some(words::INDEXING),
-            (Some(_), 0) if !self.input.read(cx).value().is_empty() => Some(words::NO_MATCH),
+        let note: Option<SharedString> = match (&self.failed, &self.state, shown) {
+            (Some(why), ..) => Some(why.clone()),
+            (None, Some(IndexState::Building), _) => Some(words::INDEXING.into()),
+            (None, Some(_), 0) if !self.input.read(cx).value().is_empty() => {
+                Some(words::NO_MATCH.into())
+            }
             _ => None,
         };
         v_flex()
@@ -290,7 +306,6 @@ impl Render for FileSearch {
                 )
             })
             .children(note.map(|note| parts::quiet(note, cx).px_0()))
-            // The keys act on a match: with none, the hint promises nothing.
             .when(shown > 0, |body| {
                 body.child(
                     div()
@@ -319,5 +334,39 @@ impl Dialog for FileSearch {
     ) -> Task<Result<bool, SharedString>> {
         let attach = std::mem::take(&mut self.attach);
         Task::ready(Ok(self.choose(attach, window, cx)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::{FileMatch, IndexState};
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::{DEBOUNCE, FileSearch};
+    use crate::ui::review::tests::offline;
+
+    #[gpui::test]
+    fn a_failed_search_leaves_no_earlier_match_to_open(cx: &mut TestAppContext) {
+        let (_, review) = offline(cx);
+        let (_, window) = cx.add_window_view(|_, _| gpui::Empty);
+        let search =
+            window.update(|window, cx| cx.new(|cx| FileSearch::new(review.clone(), window, cx)));
+        let found = FileMatch {
+            path: "src/merge.rs".into(),
+            dir: false,
+            positions: Vec::new(),
+        };
+        search.update(window, |search, cx| {
+            search.receive(vec![found], IndexState::Ready, cx);
+            search.search("other".to_owned(), cx);
+        });
+
+        window.executor().advance_clock(DEBOUNCE);
+        window.run_until_parked();
+
+        search.read_with(window, |search, _| {
+            assert_eq!(search.matches, Vec::new());
+            assert!(search.failed.is_some());
+        });
     }
 }

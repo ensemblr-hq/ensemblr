@@ -14,48 +14,12 @@ use crate::support;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::support::link::Link;
 use crate::support::sessions::{Follow, World, fake};
 use ensemblr_client::{
-    AttachmentSource, BlobFailure, BlobPlace, Client, ClientError, Dial, DialError, Dialing,
-    Failure, FileRef, Reader, Writer,
+    AttachmentSource, BlobFailure, BlobPlace, Client, ClientError, Failure, FileRef,
 };
 use ensemblr_core::WorkspaceId;
-use tokio::net::UnixStream;
-
-/// A way to a daemon's socket that never hands the client the socket: the
-/// bytes go through a `tokio::io::duplex` pair, like a forwarded port.
-struct Forwarded {
-    socket: PathBuf,
-}
-
-impl Dial for Forwarded {
-    fn dial(&self) -> Dialing<'_> {
-        Box::pin(async move {
-            let stream =
-                UnixStream::connect(&self.socket)
-                    .await
-                    .map_err(|source| DialError::Socket {
-                        socket: self.socket.clone(),
-                        source,
-                    })?;
-            let (mut socket_in, mut socket_out) = stream.into_split();
-            let (near, far) = tokio::io::duplex(64 * 1024);
-            let (mut far_in, mut far_out) = tokio::io::split(far);
-            tokio::spawn(async move {
-                let _copied = tokio::io::copy(&mut far_in, &mut socket_out).await;
-            });
-            tokio::spawn(async move {
-                let _copied = tokio::io::copy(&mut socket_in, &mut far_out).await;
-            });
-            let (reader, writer) = tokio::io::split(near);
-            Ok((Box::new(reader) as Reader, Box::new(writer) as Writer))
-        })
-    }
-
-    fn describe(&self) -> String {
-        format!("forwarded {}", self.socket.display())
-    }
-}
 
 /// The one Workspace worktree of the fixture's Project.
 fn worktree(world: &World) -> PathBuf {
@@ -93,6 +57,12 @@ fn refused_blob(error: &ClientError) -> Option<BlobFailure> {
     }
 }
 
+/// Each daemon is an Environment of its own, with an id another connection
+/// reads the same, and lists its own Project under the shared `origin`. A turn
+/// runs on the second through the forwarded route. A picture's bytes come in
+/// chunks that join to the file, with refusals that leave nothing readable
+/// outside it, and a file the app uploads is stored with the same bytes, the
+/// upload gone. The first Environment has none of the second's.
 #[expect(
     clippy::too_many_lines,
     reason = "one scenario, read top to bottom, as the plan lays it out"
@@ -104,15 +74,11 @@ async fn two_environments_answer_for_themselves_and_bytes_cross_a_forwarded_rout
     share_origin(&first);
     share_origin(&second);
     let forwarded = Client::dial(
-        Arc::new(Forwarded {
-            socket: second.daemon.as_ref().unwrap().socket().to_owned(),
-        }),
+        Arc::new(Link::new(second.daemon.as_ref().unwrap().socket())),
         "two environments test",
     )
     .await
     .unwrap();
-
-    // Each is an Environment of its own, and says what it is.
     let (one, two) = (
         first.client.status().await.unwrap(),
         forwarded.status().await.unwrap(),
@@ -120,13 +86,10 @@ async fn two_environments_answer_for_themselves_and_bytes_cross_a_forwarded_rout
     assert_ne!(one.environment, two.environment);
     assert!(!two.home.as_os_str().is_empty());
     assert_ne!(two.machine, "");
-    // The id is kept: another connection to the first reads the same one.
     assert_eq!(
         first.client.status().await.unwrap().environment,
         one.environment
     );
-
-    // Each lists its own Project; both carry the same `origin`.
     let (mine, theirs) = (
         first.client.list_projects().await.unwrap(),
         forwarded.list_projects().await.unwrap(),
@@ -139,8 +102,6 @@ async fn two_environments_answer_for_themselves_and_bytes_cross_a_forwarded_rout
         theirs[0].origin_url.as_deref(),
         Some("git@github.com:Octocat/Demo.git")
     );
-
-    // A turn on the second Environment, through the forwarded route.
     let started = forwarded
         .start_session(second.workspace, "fake/e2e".to_owned(), "go")
         .await
@@ -148,9 +109,6 @@ async fn two_environments_answer_for_themselves_and_bytes_cross_a_forwarded_rout
     let subscription = forwarded.subscribe_session(started.id).await.unwrap();
     let view = subscription.view().clone();
     Follow { subscription, view }.until_idle().await;
-
-    // A picture's bytes, in chunks that join to the file, and refusals that
-    // leave nothing readable outside it.
     let picture = png();
     std::fs::write(worktree(&second).join("picture.png"), &picture).unwrap();
     let place = |file: &str| BlobPlace::WorkspaceFile {
@@ -166,9 +124,6 @@ async fn two_environments_answer_for_themselves_and_bytes_cross_a_forwarded_rout
     assert_eq!(stat.media_type.as_deref(), Some("image/png"));
     let missing = forwarded.stat_blob(place("none.png")).await.unwrap_err();
     assert_eq!(refused_blob(&missing), Some(BlobFailure::NotFound));
-
-    // A file the app uploads, attached from the upload: the store holds the
-    // same bytes, and the upload is gone.
     let note = b"remember the milk\n".to_vec();
     let upload = forwarded
         .upload(second.workspace, "note.txt", &note)
@@ -202,8 +157,6 @@ async fn two_environments_answer_for_themselves_and_bytes_cross_a_forwarded_rout
     let leftovers = std::fs::read_dir(second.fixture.places.data_dir.join("uploads"))
         .map_or(0, Iterator::count);
     assert_eq!(leftovers, 0);
-
-    // The first Environment has none of the second's.
     let (theirs_here, mine_here): (Vec<WorkspaceId>, Vec<WorkspaceId>) = (
         first
             .client

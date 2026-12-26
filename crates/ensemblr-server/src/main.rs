@@ -29,11 +29,6 @@ use ensemblr_server::{
     Admin, Config, DEFAULT_CONFIG_PATH, SignedOutMachine, mailer_from_config, start,
 };
 use tokio::signal::unix::{SignalKind, signal};
-use tracing::level_filters::LevelFilter;
-use tracing_subscriber::filter::Targets;
-use tracing_subscriber::layer::SubscriberExt as _;
-use tracing_subscriber::util::SubscriberInitExt as _;
-use tracing_subscriber::{Layer as _, fmt};
 
 /// The variable that names the config file when `--config` doesn't.
 const CONFIG_VARIABLE: &str = "CONCIERGE_SERVER_CONFIG";
@@ -106,9 +101,12 @@ enum MachinesCommand {
     },
 }
 
+/// Runs the `concierge-server` command line on the process's arguments, with
+/// logs on stderr as `LOG_VARIABLE` filters them. Returns failure, with the
+/// reason on stderr, when the command fails.
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    init_logging();
+    ensemblr_host::logging::to_stderr(LOG_VARIABLE);
     match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
@@ -340,15 +338,4 @@ fn print_table(headers: &[&str], rows: Vec<Vec<String>>) {
     for row in rows {
         line(row);
     }
-}
-
-/// Logs to stderr, filtered by `CONCIERGE_SERVER_LOG`.
-fn init_logging() {
-    let filter = env::var(LOG_VARIABLE)
-        .ok()
-        .and_then(|targets| targets.parse::<Targets>().ok())
-        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
-    tracing_subscriber::registry()
-        .with(fmt::layer().with_writer(io::stderr).with_filter(filter))
-        .init();
 }

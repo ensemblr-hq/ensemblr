@@ -18,7 +18,7 @@ use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
-use ensemblr_harness::{Background, Event, QuestionRequest, Session, StopHold};
+use ensemblr_harness::{Background, Event, QuestionRequest, Session, StopHold, wait_until};
 use ensemblr_protocol::{Failure, QuestionAnswer, Response, SessionSetting, SessionState};
 use tokio::sync::{mpsc, oneshot};
 
@@ -271,14 +271,6 @@ pub(super) struct Publisher {
     pub(super) unkept: Vec<u64>,
 }
 
-/// Sleeps until `deadline`, or for ever without one.
-async fn until(deadline: Option<tokio::time::Instant>) {
-    match deadline {
-        Some(deadline) => tokio::time::sleep_until(deadline).await,
-        None => std::future::pending().await,
-    }
-}
-
 /// What a prompt's turn started with (phase 11).
 struct Started {
     /// The Session's linked directories.
@@ -332,11 +324,11 @@ impl Actor {
                     None => break Ending::Exited { after_grace: false },
                 },
                 Ok(()) = updates.changed(), if self.drain_on_update => self.drain().await,
-                () = until(self.status.deadline()) => self.silence_expired(),
-                () = until(self.activity.deadline) => self.publish_activity(),
-                () = until(self.activity.clear_deadline) => self.expire_pending_clear(),
-                () = until(self.activity.stop_deadline()) => self.settle_background_stops(),
-                () = until(self.gate.next_deadline()) => self.refuse_unanswered().await,
+                () = wait_until(self.status.deadline()) => self.silence_expired(),
+                () = wait_until(self.activity.deadline) => self.publish_activity(),
+                () = wait_until(self.activity.clear_deadline) => self.expire_pending_clear(),
+                () = wait_until(self.activity.stop_deadline()) => self.settle_background_stops(),
+                () = wait_until(self.gate.next_deadline()) => self.refuse_unanswered().await,
                 Some(finished) = self.activity.output.jobs.join_next_with_id() => {
                     self.output_finished(finished);
                 }
@@ -582,7 +574,9 @@ impl Actor {
     }
 
     /// Applies a normalized Harness `change` to the Session feed or timeline.
-    /// A state that ends a turn settles its reset before it is published.
+    /// A state that ends a turn settles its reset before it is published. A
+    /// main thread's tool result marks a Steer delivered, since the Harness
+    /// hands it to the model with one (phase 12's §3.10).
     async fn apply(&mut self, change: Change) {
         let hub = &self.out.shared.live.hub;
         match change {
@@ -600,12 +594,10 @@ impl Actor {
                 parent_call,
                 completes,
             } => {
-                // The Harness hands a Steer to the model with a main
-                // thread's tool result (phase 12's §3.10).
                 if parent_call.is_none() && matches!(kind, EntryKind::ToolResult { .. }) {
                     conversation::delivered(&self.out.shared, self.out.id);
                 }
-                self.out.entry(kind, parent_call, completes).await;
+                self.out.add(kind, parent_call, completes).await;
             }
             Change::Kept { branch_point } => self.out.kept(branch_point),
             Change::Tail { point } => self.out.tail(&point),
@@ -738,24 +730,15 @@ impl Publisher {
             .unwrap_or_default()
     }
 
-    /// An entry of the turn that runs, ending live block `completes`.
-    async fn entry(
-        &mut self,
-        kind: EntryKind,
-        parent_call: Option<String>,
-        completes: Option<u32>,
-    ) {
-        self.add(kind, parent_call, completes).await;
-    }
-
     /// An entry of the turn that runs, ending no live block.
     pub(super) async fn record(&mut self, kind: EntryKind, parent_call: Option<String>) {
         self.add(kind, parent_call, None).await;
     }
 
-    /// Adds an entry: encoded once, queued for the store, published, and
-    /// counted unread unless it is the user's own prompt; nothing when the
-    /// Session doesn't record `kind` (`sessions::records`).
+    /// Adds an entry of the turn that runs, `kind` under `parent_call`,
+    /// ending live block `completes`: encoded once, queued for the store,
+    /// published, and counted unread unless it is the user's own prompt;
+    /// nothing when the Session doesn't record `kind` (`sessions::records`).
     async fn add(&mut self, kind: EntryKind, parent_call: Option<String>, completes: Option<u32>) {
         if !super::records(&self.shared, self.id, &self.feed, &kind) {
             return;

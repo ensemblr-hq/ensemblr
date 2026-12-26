@@ -44,17 +44,12 @@ impl Client {
         replace: bool,
         changes: Vec<ConnectorChangeSpec>,
     ) -> Result<(), ClientError> {
-        match self
-            .request(Request::SetConnectors(ConnectorChanges {
-                scope,
-                replace,
-                changes,
-            }))
-            .await?
-        {
-            Response::Done => Ok(()),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.done(Request::SetConnectors(ConnectorChanges {
+            scope,
+            replace,
+            changes,
+        }))
+        .await
     }
 
     /// Makes `task` the Bridge Task, which receives the messages
@@ -69,10 +64,7 @@ impl Client {
     /// an archived one with
     /// [`FailureKind::Archived`](concierge_protocol::FailureKind::Archived).
     pub async fn set_ensemblr_task(&self, task: Option<TaskId>) -> Result<(), ClientError> {
-        match self.request(Request::SetEnsemblrTask { task }).await? {
-            Response::Done => Ok(()),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.done(Request::SetEnsemblrTask { task }).await
     }
 
     /// Links every Task in `project` to `projects`, instead of what it
@@ -112,16 +104,19 @@ impl Client {
         self.set_ensemblr_projects(owner, projects).await
     }
 
+    /// Links `owner`, a Task or a Project, to the Ensemblr `projects`, in
+    /// place of its earlier links.
+    ///
+    /// # Errors
+    ///
+    /// The daemon can't be reached or refuses.
     async fn set_ensemblr_projects(
         &self,
         owner: EnsemblrLinkOwner,
         projects: Vec<EnsemblrProjectInfo>,
     ) -> Result<(), ClientError> {
         let links = EnsemblrLinks { owner, projects };
-        match self.request(Request::SetEnsemblrProjects(links)).await? {
-            Response::Done => Ok(()),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.done(Request::SetEnsemblrProjects(links)).await
     }
 
     /// The Projects Ensemblr has on this Machine, to link from.

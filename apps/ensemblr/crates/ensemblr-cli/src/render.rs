@@ -2,72 +2,13 @@
 //! with fields two spaces apart, and every string from the daemon made
 //! [`visible`].
 
-use std::borrow::Cow;
 use std::collections::HashMap;
-use std::error::Error;
 use std::fmt::Write as _;
 
 use ensemblr_client::{Notice, ProjectInfo, SetupState, WorkState, WorkspaceSummary};
 use ensemblr_core::{Lifecycle, ProjectId};
 
-pub(crate) use ensemblr_base::visible;
-
-/// Text an agent or a repository wrote, as stdout gets it: on a terminal
-/// [`visible`], so it can't repaint the screen; piped, untouched, so a
-/// patch or a plan round-trips.
-pub(crate) fn for_stdout(text: &str, terminal: bool) -> Cow<'_, str> {
-    if terminal {
-        Cow::Owned(visible(text))
-    } else {
-        Cow::Borrowed(text)
-    }
-}
-
-/// An error and its sources, one after the other, made [`visible`].
-pub(crate) fn error_chain(error: &dyn Error) -> String {
-    let causes = std::iter::successors(error.source(), |&cause| cause.source());
-    let text = causes.fold(error.to_string(), |mut text, cause| {
-        let cause = cause.to_string();
-        // thiserror's `transparent` repeats the inner message.
-        if !text.ends_with(&cause) {
-            text.push_str(": ");
-            text.push_str(&cause);
-        }
-        text
-    });
-    visible(&text)
-}
-
-/// `bytes` the way a file manager says it: "512 bytes", "2.1 KB", "240 KB",
-/// in powers of 1000 (Concierge's `readable_size`).
-pub(crate) fn readable_size(bytes: u64) -> String {
-    const UNITS: [(u128, &str); 4] = [
-        (1_000, "KB"),
-        (1_000_000, "MB"),
-        (1_000_000_000, "GB"),
-        (1_000_000_000_000, "TB"),
-    ];
-    if bytes < 1_000 {
-        return format!("{bytes} bytes");
-    }
-    let bytes = u128::from(bytes);
-    UNITS
-        .iter()
-        .enumerate()
-        .find_map(|(n, &(scale, unit))| {
-            // Rounded half up, to tenths under ten and to wholes above.
-            let tenths = (bytes * 10 + scale / 2) / scale;
-            let whole = (bytes + scale / 2) / scale;
-            if tenths < 100 {
-                Some(format!("{}.{} {unit}", tenths / 10, tenths % 10))
-            } else if whole < 1_000 || n + 1 == UNITS.len() {
-                Some(format!("{whole} {unit}"))
-            } else {
-                None
-            }
-        })
-        .unwrap_or_default()
-}
+pub(crate) use ensemblr_base::{error_chain, for_stdout, readable_size, visible};
 
 /// One Project's line: id, name and checkout.
 pub(crate) fn project_line(project: &ProjectInfo) -> String {
@@ -174,10 +115,7 @@ mod tests {
     use ensemblr_client::{Notice, ProjectInfo, RefreshSkip, SetupState, WorkState};
     use ensemblr_core::Lifecycle;
 
-    use super::{
-        error_chain, for_stdout, notices, project_table, readable_size, workspace_line,
-        workspace_table,
-    };
+    use super::{error_chain, notices, project_table, workspace_line, workspace_table};
     use crate::tests::{project, workspace};
 
     #[test]
@@ -197,14 +135,6 @@ mod tests {
             error_chain(&error),
             "couldn't work out where the daemon is: XDG_RUNTIME_DIR is not set"
         );
-    }
-
-    #[test]
-    fn sizes_read_like_a_file_managers() {
-        assert_eq!(readable_size(512), "512 bytes");
-        assert_eq!(readable_size(2_140), "2.1 KB");
-        assert_eq!(readable_size(240_400), "240 KB");
-        assert_eq!(readable_size(1_200_000_000), "1.2 GB");
     }
 
     #[test]
@@ -250,7 +180,7 @@ mod tests {
     #[test]
     fn each_notice_is_a_line_of_its_own() {
         let text = notices(&[
-            Notice::SetupSkipped,
+            Notice::NoBaseBranch,
             Notice::BaseRefreshSkipped {
                 reason: RefreshSkip::Offline,
             },
@@ -261,13 +191,5 @@ mod tests {
             text.lines().all(|line| line.starts_with("note: ")),
             "{text}"
         );
-    }
-
-    #[test]
-    fn a_document_is_escaped_on_a_terminal_and_untouched_when_piped() {
-        let patch = "+evil\u{1b}[2J\r\n";
-
-        assert_eq!(for_stdout(patch, true), "+evil\\u{1b}[2J\\u{d}\n");
-        assert_eq!(for_stdout(patch, false), patch);
     }
 }

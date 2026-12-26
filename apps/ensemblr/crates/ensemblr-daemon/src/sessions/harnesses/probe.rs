@@ -15,8 +15,8 @@ use tokio::time::timeout;
 
 use super::readiness::{self, Probed, Program};
 use super::{
-    CATALOGUE_TIMEOUT, Found, Harnesses, PI_DIRECTORY, READINESS_TIMEOUT, catalogue, commands,
-    home, model_list_failure, pi_extension, without_inherited_ensemblr,
+    CATALOGUE_TIMEOUT, Found, Harnesses, PI_DIRECTORY, READINESS_TIMEOUT, can_run, catalogue,
+    commands, home, model_list_failure, without_inherited_ensemblr,
 };
 use crate::sessions::harness::HarnessBackend;
 use crate::shared::Shared;
@@ -109,8 +109,10 @@ impl Harnesses {
         shared.live.hub.put_harnesses(self.infos());
     }
 
-    /// The backend that runs `program`, its process groups on the daemon's
-    /// ledger (ADR 0203); `None` when Pi's extension can't be written.
+    /// The backend that runs `program`, its process groups on the ledger of the
+    /// daemon in `shared` (ADR 0203). Claude Code's context meter reads against the
+    /// window it compacts at (ADR 0176); `home` is where Pi looks for its own folder.
+    /// Returns `None` when Pi's extension can't be written.
     async fn backend_for(
         &self,
         shared: &Arc<Shared>,
@@ -119,8 +121,6 @@ impl Harnesses {
     ) -> Option<HarnessBackend> {
         let ledger = crate::leftovers::ledger(shared);
         match program {
-            // The context meter reads against the window Claude Code
-            // compacts at (ADR 0176).
             Program::Claude(cli) => Some(HarnessBackend::ClaudeCode(
                 CliBackend::new(cli.clone())
                     .reading_compact_window()
@@ -131,7 +131,7 @@ impl Harnesses {
             )),
             Program::Pi(pi) => {
                 let directory = shared.config.places.data_dir.join(PI_DIRECTORY);
-                match pi_extension(&directory).await {
+                match ensemblr_pi::install_extension(&directory).await {
                     Ok(extension) => Some(HarnessBackend::Pi(
                         PiBackend::new(pi.clone(), extension, pi.home_directory(home))
                             .with_ledger(ledger),
@@ -171,8 +171,7 @@ impl Harnesses {
             }
             outcome => model_list_failure(harness, outcome),
         };
-        let runs = readiness.is_ready()
-            || matches!(readiness, Readiness::ModelsUnreadable) && harness != HarnessId::Pi;
+        let runs = can_run(harness, &readiness);
         self.put(
             harness,
             Found { readiness, ..found },

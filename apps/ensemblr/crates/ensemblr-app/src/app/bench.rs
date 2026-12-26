@@ -33,7 +33,8 @@ use std::time::{Duration, Instant};
 use gpui::base::Root;
 use gpui::{
     App, AppContext as _, AsyncApp, Entity, FrameEvent, FrameTiming, FrameTimingCollector,
-    Keystroke, PresentTiming, WindowHandle,
+    InputLatencySnapshot, Keystroke, Modifiers, Pixels, PlatformInput, Point, PresentTiming,
+    ScrollDelta, ScrollEvent, TouchPhase, WindowHandle, point, px,
 };
 use report::{Phase, Report, Scenario, Stats, Step, ViewName};
 
@@ -349,9 +350,120 @@ async fn wait(duration: Duration, frames: &mut Frames, cx: &mut AsyncApp) {
     }
 }
 
+/// How long an open waits for a frame once its content is in, before it
+/// asks the window to draw one.
+const FRAME_WAIT: Duration = Duration::from_millis(50);
+
+/// Runs `act` on `main`'s window alone, in `cx`.
+///
+/// Not through `main.update`: that would hold the root view, and a keystroke
+/// draws the window first, which renders that view again.
+fn in_window(
+    main: WindowHandle<Root>,
+    cx: &mut AsyncApp,
+    act: &dyn Fn(&mut gpui::Window, &mut App),
+) -> Result<(), String> {
+    cx.update_window(main.into(), |_, window, cx| act(window, cx))
+        .map_err(|error| error.to_string())
+}
+
+/// The Main window's view, from `main` through `cx`.
+fn main_window(main: WindowHandle<Root>, cx: &mut AsyncApp) -> Result<Entity<MainWindow>, String> {
+    cx.update(|cx| {
+        main.update(cx, |root, _, _| {
+            root.view().clone().downcast::<MainWindow>().ok()
+        })
+    })
+    .map_err(|error| error.to_string())?
+    .ok_or_else(|| "the Main window isn't Ensemblr's".to_owned())
+}
+
+/// The input latency `main`'s window has recorded so far, read in `cx`.
+fn input_latency(
+    main: WindowHandle<Root>,
+    cx: &mut AsyncApp,
+) -> Result<InputLatencySnapshot, String> {
+    cx.update(|cx| main.update(cx, |_, window, _| window.input_latency_snapshot()))
+        .map_err(|error| error.to_string())
+}
+
+/// How long the input `main`'s window got since `before` took to reach a
+/// frame, read in `cx`.
+///
+/// # Errors
+/// `unreached` when no input reached one, or why the window couldn't be read.
+fn input_since(
+    main: WindowHandle<Root>,
+    before: &InputLatencySnapshot,
+    unreached: &str,
+    cx: &mut AsyncApp,
+) -> Result<Stats, String> {
+    let mut latency = input_latency(main, cx)?.latency_histogram;
+    latency
+        .subtract(&before.latency_histogram)
+        .map_err(|error| error.to_string())?;
+    if latency.is_empty() {
+        return Err(unreached.to_owned());
+    }
+    Ok(Stats {
+        p50: ns_ms(latency.value_at_quantile(0.5)),
+        p99: ns_ms(latency.value_at_quantile(0.99)),
+        max: ns_ms(latency.max()),
+    })
+}
+
+/// Sends `main`'s window, through `cx`, a wheel event at `position` that
+/// moves the content `by` pixels, down when positive.
+fn wheel(
+    main: WindowHandle<Root>,
+    position: Point<Pixels>,
+    by: f32,
+    cx: &mut AsyncApp,
+) -> Result<(), String> {
+    let event = PlatformInput::Scroll(ScrollEvent {
+        position,
+        delta: ScrollDelta::Pixels(point(px(0.), px(by))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        ..Default::default()
+    });
+    cx.update(|cx| {
+        main.update(cx, |_, window, cx| {
+            let _handled = window.dispatch_event(event, cx);
+        })
+    })
+    .map_err(|error| error.to_string())
+}
+
+/// Asks `main`'s window to draw again, through `cx`.
+fn refresh(main: WindowHandle<Root>, cx: &mut AsyncApp) {
+    let _gone = cx.update(|cx| main.update(cx, |_, window, _| window.refresh()));
+}
+
+/// The frame of `frames` that painted what `main`'s window had in at
+/// `ready`, drawn anew when nothing changed after it landed.
+///
+/// The frame must be drawn within `patience` of `ready`, the caller's own
+/// bound on one open. It waits through `cx`.
+async fn painted(
+    main: WindowHandle<Root>,
+    ready: Instant,
+    patience: Duration,
+    frames: &mut Frames,
+    cx: &mut AsyncApp,
+) -> Result<Frame, String> {
+    if let Ok(frame) = frames.first_after(ready, FRAME_WAIT, cx).await {
+        return Ok(frame);
+    }
+    refresh(main, cx);
+    frames.first_after(ready, patience, cx).await
+}
+
 /// A `ms` long typing step into the sidebar's filter, `keys_per_s` keys a
 /// second. The filter loses focus after it, so the idle window has no
 /// caret blinking.
+///
+/// It types into `main` through `cx`.
 async fn typing(
     ms: u64,
     keys_per_s: u32,
@@ -362,60 +474,32 @@ async fn typing(
         .iter()
         .map(|key| Keystroke::parse(key).map_err(|error| error.to_string()))
         .collect::<Result<Vec<_>, _>>()?;
-    // Through the window alone: `main.update` would hold the root view, and
-    // a keystroke draws the window first, which renders that view again.
-    let in_window = |cx: &mut AsyncApp, act: &dyn Fn(&mut gpui::Window, &mut App)| {
-        cx.update_window(main.into(), |_, window, cx| act(window, cx))
-            .map_err(|error| error.to_string())
-    };
-    let view = cx
-        .update(|cx| {
-            main.update(cx, |root, _, _| {
-                root.view().clone().downcast::<MainWindow>().ok()
-            })
-        })
-        .map_err(|error| error.to_string())?
-        .ok_or("the Main window isn't Ensemblr's")?;
-    in_window(cx, &|window, cx| {
+    let view = main_window(main, cx)?;
+    in_window(main, cx, &|window, cx| {
         let sidebar = view.read(cx).sidebar().clone();
         sidebar.update(cx, |sidebar, cx| sidebar.focus_filter(window, cx));
     })?;
-    let before = cx
-        .update(|cx| main.update(cx, |_, window, _| window.input_latency_snapshot()))
-        .map_err(|error| error.to_string())?;
+    let before = input_latency(main, cx)?;
     let every = Duration::from_secs_f64(1.0 / f64::from(keys_per_s.max(1)));
     let from = Instant::now();
     let end = from + Duration::from_millis(ms);
     let mut sent = 0_usize;
     while Instant::now() < end {
         let key = keys[sent % keys.len()].clone();
-        in_window(cx, &move |window, cx| {
+        in_window(main, cx, &move |window, cx| {
             let _handled = window.dispatch_keystroke(key.clone(), cx);
         })?;
         sent += 1;
         cx.background_executor().timer(every).await;
     }
     let to = Instant::now();
-    in_window(cx, &|window, cx| window.blur(cx))?;
-    let mut latency = cx
-        .update(|cx| main.update(cx, |_, window, _| window.input_latency_snapshot()))
-        .map_err(|error| error.to_string())?
-        .latency_histogram;
-    latency
-        .subtract(&before.latency_histogram)
-        .map_err(|error| error.to_string())?;
-    if latency.is_empty() {
-        return Err("no key reached a frame".to_owned());
-    }
+    in_window(main, cx, &|window, cx| window.blur(cx))?;
+    let input_ms = input_since(main, &before, "no key reached a frame", cx)?;
     Ok(Phase::Typing {
         from_ns: monotonic_ns(from),
         to_ns: monotonic_ns(to),
         keys: count(sent),
-        input_ms: Stats {
-            p50: ns_ms(latency.value_at_quantile(0.5)),
-            p99: ns_ms(latency.value_at_quantile(0.99)),
-            max: ns_ms(latency.max()),
-        },
+        input_ms,
     })
 }
 

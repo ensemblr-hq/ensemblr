@@ -212,13 +212,9 @@ pub(crate) const fn in_workspace_submenu(id: CommandId) -> Option<Msg> {
 
 /// The menu bar's menus, and the Linux title-band menu's submenus.
 pub(crate) const MENU_FILE: Msg = msg("commands-menu-file");
-/// Edit.
 pub(crate) const MENU_EDIT: Msg = msg("commands-menu-edit");
-/// View.
 pub(crate) const MENU_VIEW: Msg = msg("commands-menu-view");
-/// Window.
 pub(crate) const MENU_WINDOW: Msg = msg("commands-menu-window");
-/// Help.
 pub(crate) const MENU_HELP: Msg = msg("commands-menu-help");
 /// The app menu: the app's name.
 pub(crate) const MENU_APP: &str = super::tray::APP_NAME;
@@ -227,15 +223,10 @@ pub(crate) const MENU_SERVICES: Msg = msg("commands-menu-services");
 
 /// Edit's items, which macOS's text fields answer themselves.
 pub(crate) const UNDO: Msg = msg("commands-undo");
-/// Redo.
 pub(crate) const REDO: Msg = msg("commands-redo");
-/// Cut.
 pub(crate) const CUT: Msg = msg("commands-cut");
-/// Copy.
 pub(crate) const COPY: Msg = msg("commands-copy");
-/// Paste.
 pub(crate) const PASTE: Msg = msg("commands-paste");
-/// Select All.
 pub(crate) const SELECT_ALL: Msg = msg("commands-select-all");
 
 /// A Board column, as a menu item.

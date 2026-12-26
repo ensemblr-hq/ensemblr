@@ -93,7 +93,7 @@ integrations-linear-priority = 우선순위
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = 연결된 조직이에요. 이슈를 프로젝트에 연결하려면 { settings-rows-repository } › { settings-pane-settings-file }에서 [linear] teams를 설정하세요.
+integrations-linear-accounts-line = 연결된 조직이에요. 저장소에 속하는 이슈는 { settings-rows-repository } › { settings-pane-issues }에서 고르세요.
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = 연결된 Linear 계정이 없어요
 # All organizations.
@@ -210,7 +210,7 @@ integrations-linear-script-refused-not-found = 연결된 Linear 조직 중에 { 
 # A toast: the issue is in more than one connected organization.
 integrations-linear-script-refused-ambiguous = 연결된 Linear 조직 여러 곳에 { $identifier }이(가) 있어요. 이슈 보기에서 이슈의 조직을 고른 다음 ‘{ integrations-linear-new-workspace }’을 선택하세요.
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = { $identifier }에 맞는 프로젝트가 없어요. Linear에서 이슈를 받는 프로젝트의 폴더를 고르거나 프로젝트 설정 파일의 [linear] teams에 이슈의 팀을 추가하세요.
+integrations-linear-script-refused-no-project = { $identifier }에 맞는 프로젝트가 없어요. Linear에서 이슈를 받는 프로젝트의 폴더를 고르거나 설정 › { settings-rows-repository } › { settings-pane-issues }에서 이슈의 팀이나 프로젝트를 추가하세요.
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = { $identifier }은(는) 여러 프로젝트에 해당해요: { $projects }. Linear에서 그중 한 프로젝트의 폴더를 고르세요.
 # A toast: several Projects fit the issue.
@@ -229,7 +229,7 @@ integrations-linear-open-in-view = 이슈 보기에서 열기
 integrations-linear-open-in-browser = 브라우저에서 열기
 integrations-linear-another-organization = 다른 조직
 integrations-linear-waiting-for-organization = 다시 연결하려면 브라우저에서 { $organization }을 선택하세요.
-integrations-issues-view-refused-project = { $identifier }을(를) 받는 프로젝트에서 작업 공간을 선택한 뒤 여기서 다시 시도하세요. 프로젝트 설정 파일의 [linear] teams로 이슈를 배정할 수 있어요.
+integrations-issues-view-refused-project = { $identifier }을(를) 받는 프로젝트에서 작업 공간을 선택한 뒤 여기서 다시 시도하세요. 프로젝트가 받는 이슈는 설정 › { settings-rows-repository } › { settings-pane-issues }에서 고를 수 있어요.
 integrations-issues-view-refused-several-projects = { $identifier }은(는) 여러 프로젝트에 해당해요: { $projects }. 그중 하나의 작업 공간을 선택한 뒤 여기서 다시 시도하세요.
 
 integrations-linear-waiting = 플릿을 기다리는 중

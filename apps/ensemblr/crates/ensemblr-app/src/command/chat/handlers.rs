@@ -5,7 +5,7 @@
 //! Workspace's open tab.
 
 use ensemblr_ui::timeline::rail::{NextPrompt, PreviousPrompt};
-use gpui::{Div, Entity};
+use gpui::{Action, Div, Entity};
 
 use super::{
     AttachFile, ChatTabCommand, CloseTab, CollapseToolCalls, CycleThinking, FocusComposer,
@@ -16,39 +16,13 @@ use crate::command::handlers::on;
 use crate::command::{CommandId, Ctx};
 use crate::ui::chat::view::ChatTabsView;
 
-/// `root` with every chat tab command's handler that is live in `ctx`.
+/// `root` with every chat tab command's handler that is live in `ctx`, each
+/// acting on `view`. ⌘1–⌘8 share one action and one availability.
 pub(crate) fn attach(root: Div, ctx: &Ctx, view: &Entity<ChatTabsView>) -> Div {
     let root = crate::command::activity::attach(root, ctx, view);
     let root = crate::command::failures::attach(root, ctx, view);
-    let run = |id: ChatTabCommand| {
-        let view = view.clone();
-        move |window: &mut gpui::Window, cx: &mut gpui::App| {
-            view.update(cx, |view, cx| view.run(id, window, cx));
-        }
-    };
-    let id = CommandId::ChatTab;
-    let root = on(root, id(ChatTabCommand::NewTab), ctx, {
-        let run = run(ChatTabCommand::NewTab);
-        move |_: &NewChatTab, window, cx| run(window, cx)
-    });
-    let root = on(root, id(ChatTabCommand::CloseTab), ctx, {
-        let run = run(ChatTabCommand::CloseTab);
-        move |_: &CloseTab, window, cx| run(window, cx)
-    });
-    let root = on(root, id(ChatTabCommand::ReopenClosedTab), ctx, {
-        let run = run(ChatTabCommand::ReopenClosedTab);
-        move |_: &ReopenClosedTab, window, cx| run(window, cx)
-    });
-    let root = on(root, id(ChatTabCommand::NextTab), ctx, {
-        let run = run(ChatTabCommand::NextTab);
-        move |_: &NextTab, window, cx| run(window, cx)
-    });
-    let root = on(root, id(ChatTabCommand::PreviousTab), ctx, {
-        let run = run(ChatTabCommand::PreviousTab);
-        move |_: &PreviousTab, window, cx| run(window, cx)
-    });
-    // ⌘1–⌘8 share one action and one availability.
-    let root = on(root, id(ChatTabCommand::GoToTab(1)), ctx, {
+    let go_to = CommandId::ChatTab(ChatTabCommand::GoToTab(1));
+    let root = on(root, go_to, ctx, {
         let view = view.clone();
         move |go: &GoToTab, window, cx| {
             view.update(cx, |view, cx| {
@@ -56,66 +30,41 @@ pub(crate) fn attach(root: Div, ctx: &Ctx, view: &Entity<ChatTabsView>) -> Div {
             });
         }
     });
-    let root = on(root, id(ChatTabCommand::GoToLastTab), ctx, {
-        let run = run(ChatTabCommand::GoToLastTab);
-        move |_: &GoToLastTab, window, cx| run(window, cx)
-    });
-    let root = sending(root, ctx, &run);
-    let root = on(root, id(ChatTabCommand::CollapseToolCalls), ctx, {
-        let run = run(ChatTabCommand::CollapseToolCalls);
-        move |_: &CollapseToolCalls, window, cx| run(window, cx)
-    });
-    let root = on(root, id(ChatTabCommand::FocusComposer), ctx, {
-        let run = run(ChatTabCommand::FocusComposer);
-        move |_: &FocusComposer, window, cx| run(window, cx)
-    });
-    let root = on(root, id(ChatTabCommand::JumpToLatest), ctx, {
-        let run = run(ChatTabCommand::JumpToLatest);
-        move |_: &JumpToLatest, window, cx| run(window, cx)
-    });
-    let root = on(root, id(ChatTabCommand::PreviousPrompt), ctx, {
-        let run = run(ChatTabCommand::PreviousPrompt);
-        move |_: &PreviousPrompt, window, cx| run(window, cx)
-    });
-    let root = on(root, id(ChatTabCommand::NextPrompt), ctx, {
-        let run = run(ChatTabCommand::NextPrompt);
-        move |_: &NextPrompt, window, cx| run(window, cx)
-    });
-    on(root, id(ChatTabCommand::AttachFile), ctx, {
-        let run = run(ChatTabCommand::AttachFile);
-        move |_: &AttachFile, window, cx| run(window, cx)
-    })
+    let root = forward::<NewChatTab>(root, ctx, view, ChatTabCommand::NewTab);
+    let root = forward::<CloseTab>(root, ctx, view, ChatTabCommand::CloseTab);
+    let root = forward::<ReopenClosedTab>(root, ctx, view, ChatTabCommand::ReopenClosedTab);
+    let root = forward::<NextTab>(root, ctx, view, ChatTabCommand::NextTab);
+    let root = forward::<PreviousTab>(root, ctx, view, ChatTabCommand::PreviousTab);
+    let root = forward::<GoToLastTab>(root, ctx, view, ChatTabCommand::GoToLastTab);
+    let root = forward::<SendMessage>(root, ctx, view, ChatTabCommand::Send);
+    let root = forward::<SendNow>(root, ctx, view, ChatTabCommand::SendNow);
+    let root = forward::<QueueMessage>(root, ctx, view, ChatTabCommand::Queue);
+    let root = forward::<StopTurn>(root, ctx, view, ChatTabCommand::Stop);
+    let root = forward::<ToggleModelPicker>(root, ctx, view, ChatTabCommand::ToggleModelPicker);
+    let root = forward::<CycleThinking>(root, ctx, view, ChatTabCommand::CycleThinking);
+    let root = forward::<CollapseToolCalls>(root, ctx, view, ChatTabCommand::CollapseToolCalls);
+    let root = forward::<FocusComposer>(root, ctx, view, ChatTabCommand::FocusComposer);
+    let root = forward::<JumpToLatest>(root, ctx, view, ChatTabCommand::JumpToLatest);
+    let root = forward::<PreviousPrompt>(root, ctx, view, ChatTabCommand::PreviousPrompt);
+    let root = forward::<NextPrompt>(root, ctx, view, ChatTabCommand::NextPrompt);
+    forward::<AttachFile>(root, ctx, view, ChatTabCommand::AttachFile)
 }
 
-/// Send, Send now, Queue, Stop and the model picker's two.
-fn sending<R, F>(root: Div, ctx: &Ctx, run: &R) -> Div
-where
-    R: Fn(ChatTabCommand) -> F,
-    F: Fn(&mut gpui::Window, &mut gpui::App) + 'static,
-{
-    let id = CommandId::ChatTab;
-    let root = on(root, id(ChatTabCommand::Send), ctx, {
-        let run = run(ChatTabCommand::Send);
-        move |_: &SendMessage, window, cx| run(window, cx)
-    });
-    let root = on(root, id(ChatTabCommand::SendNow), ctx, {
-        let run = run(ChatTabCommand::SendNow);
-        move |_: &SendNow, window, cx| run(window, cx)
-    });
-    let root = on(root, id(ChatTabCommand::Queue), ctx, {
-        let run = run(ChatTabCommand::Queue);
-        move |_: &QueueMessage, window, cx| run(window, cx)
-    });
-    let root = on(root, id(ChatTabCommand::Stop), ctx, {
-        let run = run(ChatTabCommand::Stop);
-        move |_: &StopTurn, window, cx| run(window, cx)
-    });
-    let root = on(root, id(ChatTabCommand::ToggleModelPicker), ctx, {
-        let run = run(ChatTabCommand::ToggleModelPicker);
-        move |_: &ToggleModelPicker, window, cx| run(window, cx)
-    });
-    on(root, id(ChatTabCommand::CycleThinking), ctx, {
-        let run = run(ChatTabCommand::CycleThinking);
-        move |_: &CycleThinking, window, cx| run(window, cx)
-    })
+/// `root` with `A`'s handler when `command` is live in `ctx`: it hands the
+/// command to `view`.
+fn forward<A: Action>(
+    root: Div,
+    ctx: &Ctx,
+    view: &Entity<ChatTabsView>,
+    command: ChatTabCommand,
+) -> Div {
+    let view = view.clone();
+    on(
+        root,
+        CommandId::ChatTab(command),
+        ctx,
+        move |_: &A, window, cx| {
+            view.update(cx, |view, cx| view.run(command, window, cx));
+        },
+    )
 }

@@ -160,13 +160,3 @@ fn the_two_events_keep_their_wire_form() {
         "moved_away"
     );
 }
-
-#[test]
-fn a_workspace_stored_before_moves_reads_with_no_place_it_went() {
-    let mut json = serde_json::to_value(fold(&[created(project(1))]).unwrap()).unwrap();
-    json.as_object_mut().unwrap().remove("moved_to");
-
-    let workspace: Workspace = serde_json::from_value(json).unwrap();
-
-    assert_eq!(workspace.moved_to, None);
-}

@@ -28,7 +28,6 @@ impl Trouble {
         match error {
             DictationError::NoMicrophone => Self::NoMicrophone,
             DictationError::AudioServer(_) => Self::AudioServer,
-            DictationError::Unsupported => Self::Daemon(DictationProblem::Unsupported),
             DictationError::UnsupportedProcessor => {
                 Self::Daemon(DictationProblem::UnsupportedProcessor)
             }

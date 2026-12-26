@@ -121,6 +121,8 @@ pub enum HarnessProblem {
     NoModels,
     /// It didn't answer in time.
     ProbeTimedOut,
+    /// It answered, but its models couldn't be read.
+    ModelsUnreadable,
     /// It runs, at a version older than any its driver was tested with: a
     /// warning. A newer one passes ([`Fact::NewerVersion`]).
     Untested {
@@ -206,6 +208,11 @@ pub enum CheckProblem {
         /// The claimed project key or id.
         project: String,
     },
+    /// Several Kaneo projects have the claimed key, so it names none of them.
+    KaneoKeyAmbiguous {
+        /// The claimed key.
+        key: String,
+    },
     /// Linear accounts need connecting again: a warning.
     LinearReconnect {
         /// How many.
@@ -252,6 +259,8 @@ pub enum SettingsPane {
     RepoEnvironment,
     /// Repository: Secrets (phase 14's body).
     RepoSecrets,
+    /// Repository: Issues, the Linear and Kaneo links (ADR 0278).
+    RepoIssues,
     /// Repository: Git.
     RepoGit,
     /// Repository: Scripts.
@@ -282,9 +291,10 @@ impl SettingsPane {
     ];
 
     /// The Repository panes, in the nav's order.
-    pub const REPO: [Self; 7] = [
+    pub const REPO: [Self; 8] = [
         Self::RepoEnvironment,
         Self::RepoSecrets,
+        Self::RepoIssues,
         Self::RepoGit,
         Self::RepoScripts,
         Self::RepoSettingsFile,
@@ -294,17 +304,8 @@ impl SettingsPane {
 
     /// Whether it is about one Project.
     #[must_use]
-    pub const fn is_repo(self) -> bool {
-        matches!(
-            self,
-            Self::RepoEnvironment
-                | Self::RepoSecrets
-                | Self::RepoGit
-                | Self::RepoScripts
-                | Self::RepoSettingsFile
-                | Self::RepoActions
-                | Self::RepoSecurity
-        )
+    pub fn is_repo(self) -> bool {
+        Self::REPO.contains(&self)
     }
 
     /// Whether it shows one Environment's own settings, so Settings can show
@@ -399,8 +400,6 @@ pub enum Fact {
     Path(PathBuf),
     /// A size.
     Bytes(u64),
-    /// A count.
-    Count(u32),
     /// Who a program is signed in as: an account's email or login. The app
     /// shows it; the diagnostics bundle leaves it out (ADR 0050).
     Account(String),

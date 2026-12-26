@@ -1,7 +1,7 @@
 //! Claude Code's activity capabilities and background control replies.
 
 use ensemblr_harness::{
-    BackgroundOutput, CliVersion, GoalCapability, SessionCapabilities, SessionError,
+    BackgroundOutput, CliVersion, GoalCapability, SessionCapabilities, SessionError, plain_text,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -68,46 +68,6 @@ pub(super) fn output(reply: Result<Value, SessionError>) -> Result<BackgroundOut
         total_bytes: wire.total_bytes,
         truncated: wire.truncated,
     })
-}
-
-/// Removes terminal escape sequences and control characters from a task's output.
-fn plain_text(text: &str) -> String {
-    let mut chars = text.chars();
-    let mut clean = String::with_capacity(text.len());
-    while let Some(character) = chars.next() {
-        let control = if character == '\u{1b}' {
-            chars.next()
-        } else {
-            Some(character)
-        };
-        match (character, control) {
-            ('\u{1b}', Some('[')) | ('\u{9b}', _) => {
-                chars.by_ref().find(|ch| ('\u{40}'..='\u{7e}').contains(ch));
-            }
-            ('\u{1b}', Some(']' | 'P' | 'X' | '^' | '_'))
-            | ('\u{90}' | '\u{98}' | '\u{9d}'..='\u{9f}', _) => {
-                while let Some(ch) = chars.next() {
-                    if matches!(ch, '\u{07}' | '\u{9c}')
-                        || (ch == '\u{1b}' && chars.as_str().starts_with('\\'))
-                    {
-                        if ch == '\u{1b}' {
-                            chars.next();
-                        }
-                        break;
-                    }
-                }
-            }
-            ('\u{1b}', Some('\u{20}'..='\u{2f}')) => {
-                chars
-                    .by_ref()
-                    .find(|ch| !('\u{20}'..='\u{2f}').contains(ch));
-            }
-            ('\u{1b}', _) => {}
-            (ch, _) if !ch.is_control() || matches!(ch, '\n' | '\t') => clean.push(ch),
-            _ => {}
-        }
-    }
-    clean
 }
 
 #[cfg(test)]

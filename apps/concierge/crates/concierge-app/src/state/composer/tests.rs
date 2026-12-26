@@ -1,13 +1,10 @@
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use concierge_client::{
-    ClaudeOptions, CommandOption, ModelOption, TaskInfo, TaskState, TaskStatus, Update,
-};
-use concierge_core::{AccessLevel, ApprovalMode, Harness, TaskId, ThinkingLevel};
+use concierge_client::{ClaudeOptions, CommandOption, ModelOption, TaskState, TaskStatus, Update};
+use concierge_core::{Harness, TaskId, ThinkingLevel};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
 use tokio::runtime::Runtime;
@@ -18,10 +15,13 @@ use crate::model::composer::Edit;
 use crate::model::draft::DraftFor;
 use crate::model::grants::HELD_BACK;
 use crate::runtime::{self, Io};
-use crate::state::app::{AppState, ListFeed};
+use crate::state::app::AppState;
 use crate::state::fake_daemon::{
-    FakeDaemon, done, files, gate, refused, refusing_when_released, wait_until,
+    FakeDaemon, accepting_when_released, done, files, gate, refused, refusing_when_released,
+    wait_until,
 };
+use crate::state::placement::tests::{HOME, entry};
+use crate::state::task::tests::info;
 use crate::state::task::{TaskFeed, TaskModel};
 
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
@@ -62,34 +62,6 @@ fn options() -> ClaudeOptions {
     }
 }
 
-fn info() -> TaskInfo {
-    TaskInfo {
-        id: TASK.parse::<TaskId>().unwrap(),
-        title: Some("Notes".to_owned()),
-        archived: false,
-        pinned: None,
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FullAccess,
-        grants: Vec::new(),
-        approval_mode: ApprovalMode::Ask,
-        model: None,
-        thinking_level: None,
-        harness: Harness::ClaudeCode,
-        harness_missing: false,
-        can_change_harness: false,
-        status: TaskStatus::Idle,
-        created: 0,
-        last_activity: 0,
-        place: 0,
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        can_change_account: false,
-        ensemblr_projects: Vec::new(),
-    }
-}
-
 /// A composer for a Task already attached, its app on `app`.
 fn composer_on(app: Entity<AppState>, cx: &mut TestAppContext) -> Entity<ComposerState> {
     let id = TASK.parse::<TaskId>().unwrap();
@@ -99,8 +71,9 @@ fn composer_on(app: Entity<AppState>, cx: &mut TestAppContext) -> Entity<Compose
             TaskFeed::Attached {
                 history: Vec::new(),
                 state: Box::new(TaskState {
-                    task: info(),
+                    task: info(TaskStatus::Idle),
                     last_entry: None,
+                    answers: Vec::new(),
                     partial: None,
                     prompts: Vec::new(),
                     questions: Vec::new(),
@@ -129,19 +102,7 @@ fn offline(cx: &mut TestAppContext) -> (Entity<ComposerState>, Runtime) {
 
 /// A composer whose app reached `fake`.
 fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<ComposerState>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let io = Io::new(runtime.handle().clone());
-    let app = cx.new(|_| AppState::new(io));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, runtime) = crate::state::app::tests::connected(fake, cx);
     (composer_on(app, cx), runtime)
 }
 
@@ -356,6 +317,29 @@ fn a_message_with_only_attachments_goes_out_and_they_leave_the_composer_with_it(
 }
 
 #[gpui::test]
+fn a_warning_about_other_files_goes_when_the_daemon_cant_be_asked(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|_| refused("unsupported", "not in this test"));
+    let (composer, _runtime) = connected(&fake, cx);
+    let app = composer.read_with(cx, |composer, cx| composer.task().read(cx).app().clone());
+    app.update(cx, |app, cx| {
+        app.take_in_accounts(&[entry(HOME, "ada@home.example", Vec::new())], cx);
+    });
+    composer.update(cx, |composer, cx| {
+        composer.show_reach("From Work: a.txt", cx);
+    });
+    let directory = tempfile::tempdir().unwrap();
+    let report = directory.path().join("report.pdf");
+    std::fs::write(&report, "pdf").unwrap();
+
+    composer.update(cx, |composer, cx| composer.add_attachments([report], cx));
+
+    wait_until(cx, |cx| {
+        !fake.requests("account_reach").is_empty()
+            && composer.read_with(cx, |composer, _| composer.reach().is_none())
+    });
+}
+
+#[gpui::test]
 fn nothing_sends_until_a_dropped_file_is_in_the_composer(cx: &mut TestAppContext) {
     let fake = FakeDaemon::start(|request| match request["type"].as_str() {
         Some("send_message") => done(),
@@ -423,21 +407,10 @@ fn nothing_sends_while_a_paste_is_still_reading_the_clipboard(cx: &mut TestAppCo
     });
 }
 
+/// The report went with the message, which the history shows.
 #[gpui::test]
 fn an_attachment_added_while_a_message_is_on_its_way_stays_for_the_next(cx: &mut TestAppContext) {
-    // The daemon holds its answer to the message until the test lets it go.
-    let (release, held) = std::sync::mpsc::channel::<()>();
-    let held = std::sync::Mutex::new(held);
-    let arrived = Arc::new(AtomicBool::new(false));
-    let arrival = Arc::clone(&arrived);
-    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
-        Some("send_message") => {
-            arrival.store(true, Ordering::SeqCst);
-            let _waited = held.lock().unwrap().recv_timeout(Duration::from_secs(10));
-            done()
-        }
-        _ => refused("unsupported", "not in this test"),
-    });
+    let (fake, release, arrived) = accepting_when_released();
     let (composer, _runtime) = connected(&fake, cx);
     let directory = tempfile::tempdir().unwrap();
     let report = directory.path().join("report.pdf");
@@ -453,7 +426,6 @@ fn an_attachment_added_while_a_message_is_on_its_way_stays_for_the_next(cx: &mut
         composer.send("Here's the report".to_owned(), cx);
     });
     wait_until(cx, |_| arrived.load(Ordering::SeqCst));
-    // The report went with the message, which the history shows.
     composer.read_with(cx, |composer, _| {
         assert_eq!(composer.attachments(), Vec::<PathBuf>::new());
     });
@@ -479,21 +451,10 @@ fn an_attachment_added_while_a_message_is_on_its_way_stays_for_the_next(cx: &mut
     );
 }
 
+/// Added again for the next message.
 #[gpui::test]
 fn an_attachment_added_again_while_its_message_is_on_its_way_stays(cx: &mut TestAppContext) {
-    // The daemon holds its answer to the message until the test lets it go.
-    let (release, held) = std::sync::mpsc::channel::<()>();
-    let held = std::sync::Mutex::new(held);
-    let arrived = Arc::new(AtomicBool::new(false));
-    let arrival = Arc::clone(&arrived);
-    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
-        Some("send_message") => {
-            arrival.store(true, Ordering::SeqCst);
-            let _waited = held.lock().unwrap().recv_timeout(Duration::from_secs(10));
-            done()
-        }
-        _ => refused("unsupported", "not in this test"),
-    });
+    let (fake, release, arrived) = accepting_when_released();
     let (composer, _runtime) = connected(&fake, cx);
     let directory = tempfile::tempdir().unwrap();
     let report = directory.path().join("report.pdf");
@@ -508,7 +469,6 @@ fn an_attachment_added_again_while_its_message_is_on_its_way_stays(cx: &mut Test
     });
     wait_until(cx, |_| arrived.load(Ordering::SeqCst));
 
-    // Added again for the next message.
     composer.update(cx, |composer, cx| {
         composer.add_attachments([report.clone()], cx);
     });

@@ -4,47 +4,33 @@
 //! own. Concierge's scan covers the shared crate; this one covers
 //! Ensemblr's own views.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-/// Every `.rs` file under `dir`, but tests and snapshot scenes.
-fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            if !path.ends_with("snapshots") && !path.ends_with("tests") {
-                sources(&path, into);
-            }
-        } else if path.extension().is_some_and(|ext| ext == "rs")
-            && !path.ends_with("tests.rs")
-            && !path.ends_with("source_scan.rs")
-        {
-            into.push(path);
-        }
-    }
-}
+use ensemblr_ui::source_scan::{
+    OFF_THE_RAMP, STATE_GLYPHS, calls_in, code_of, off_scale_helpers, rust_files,
+};
 
 /// Ensemblr's views, each with its source before its own tests.
 fn views() -> Vec<(String, String)> {
     code_under("src/ui")
 }
 
-/// Every source file under `dir`, a folder of this crate, each with its
-/// source before its own tests.
+/// Every source file under `dir`, a folder of this crate, but tests, snapshot
+/// scenes and this scan, each with its source before its own tests.
 fn code_under(dir: &str) -> Vec<(String, String)> {
-    let mut files = Vec::new();
-    sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join(dir), &mut files);
-    files
-        .into_iter()
-        .map(|file| {
-            let source = std::fs::read_to_string(&file).unwrap();
-            let code = source
-                .split("#[cfg(test)]")
-                .next()
-                .unwrap_or(&source)
-                .to_owned();
-            (file.display().to_string(), code)
-        })
-        .collect()
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
+    rust_files(
+        &root,
+        &["snapshots", "tests"],
+        &["tests.rs", "source_scan.rs"],
+    )
+    .unwrap()
+    .into_iter()
+    .map(|file| {
+        let source = std::fs::read_to_string(&file).unwrap();
+        (file.display().to_string(), code_of(&source).to_owned())
+    })
+    .collect()
 }
 
 /// What writes a date or a time by hand: every one belongs to
@@ -58,20 +44,29 @@ const HAND_WRITTEN_DATES: [&str; 5] = [
 ];
 
 #[test]
+fn a_view_is_read_past_a_gated_item_and_not_into_its_tests() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("view.rs"),
+        "#[cfg(test)]\nconst SEEN: u8 = 0;\nfn view() { div().text_xs(); }\n\
+         #[cfg(test)]\nmod tests {\n    fn hidden() { div().text_sm(); }\n}\n",
+    )
+    .unwrap();
+
+    let found: Vec<String> = code_under(dir.path().to_str().unwrap())
+        .into_iter()
+        .flat_map(|(file, code)| calls_in(&file, &code, &OFF_THE_RAMP))
+        .collect();
+
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].ends_with("view.rs:3: .text_xs()"), "{found:?}");
+}
+
+#[test]
 fn every_date_comes_from_the_clock() {
     let found: Vec<String> = code_under("src")
         .into_iter()
-        .flat_map(|(file, code)| {
-            HAND_WRITTEN_DATES
-                .iter()
-                .flat_map(move |call| {
-                    let file = file.clone();
-                    code.match_indices(call)
-                        .map(|(at, _)| format!("{file}:{}: {call}", code[..at].lines().count()))
-                        .collect::<Vec<_>>()
-                })
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|(file, code)| calls_in(&file, &code, &HAND_WRITTEN_DATES))
         .collect();
     assert!(
         found.is_empty(),
@@ -83,40 +78,12 @@ fn every_date_comes_from_the_clock() {
 /// Where a call from `banned` sits, but in a file ending with one of
 /// `exempt`: `path:line: call`.
 fn misses(banned: &[&str], exempt: &[&str]) -> Vec<String> {
-    let mut found = Vec::new();
-    for (file, code) in views() {
-        if exempt.iter().any(|end| file.ends_with(end)) {
-            continue;
-        }
-        for call in banned {
-            for (at, _) in code.match_indices(call) {
-                found.push(format!("{file}:{}: {call}", code[..at].lines().count()));
-            }
-        }
-    }
-    found
+    views()
+        .into_iter()
+        .filter(|(file, _)| !exempt.iter().any(|end| file.ends_with(end)))
+        .flat_map(|(file, code)| calls_in(&file, &code, banned))
+        .collect()
 }
-
-/// Text sizes, line heights and weights off the ramp: Concierge's list.
-const OFF_THE_RAMP: [&str; 17] = [
-    ".text_xs()",
-    ".text_sm()",
-    ".text_base()",
-    ".text_lg()",
-    ".text_xl()",
-    ".text_2xl()",
-    ".text_3xl()",
-    ".text_size(",
-    ".line_height(px",
-    ".line_height(rems",
-    ".line_height(relative",
-    ".line_height(gpui",
-    "FontWeight::THIN",
-    "FontWeight::LIGHT",
-    "FontWeight::BOLD",
-    "FontWeight::EXTRA_BOLD",
-    "FontWeight::BLACK",
-];
 
 /// The Project avatar's letter scales with the avatar, as a mark does.
 const RAMP_EXEMPT: [&str; 1] = ["ui/avatar.rs"];
@@ -131,25 +98,16 @@ fn every_text_is_set_on_the_type_ramp() {
     );
 }
 
-/// Spacing helpers off the 4/8 scale (`_0p5` 2 px, `_1p5` 6, `_2p5` 10,
-/// `_3p5` 14, `_5` 20), but the 2 px nudges that line an icon up with text.
+/// Spacing calls off the 4/8 scale, helpers and gaps written in px, but the
+/// 2 px nudges that line an icon up with text.
 fn off_the_scale() -> Vec<String> {
-    const PROPS: [&str; 17] = [
-        "p", "px", "py", "pt", "pb", "pl", "pr", "m", "mx", "my", "mt", "mb", "ml", "mr", "gap",
-        "gap_x", "gap_y",
-    ];
-    const STEPS: [&str; 5] = ["0p5", "1p5", "2p5", "3p5", "5"];
-    const NUDGES: [&str; 2] = [".pt_0p5()", ".pr_0p5()"];
-    PROPS
-        .iter()
-        .flat_map(|prop| STEPS.iter().map(move |step| format!(".{prop}_{step}()")))
-        .filter(|call| !NUDGES.contains(&call.as_str()))
-        .chain(
-            ["2.", "6.", "10.", "14.", "18.", "20."]
-                .iter()
-                .map(|px| format!(".gap(px({px}))")),
-        )
-        .collect()
+    let mut banned = off_scale_helpers(&[".pt_0p5()", ".pr_0p5()"]);
+    banned.extend(
+        ["2.", "6.", "10.", "14.", "18.", "20."]
+            .iter()
+            .map(|px| format!(".gap(px({px}))")),
+    );
+    banned
 }
 
 #[test]
@@ -270,20 +228,6 @@ fn the_scan_finds_a_clamp_without_its_ellipsis() {
         Vec::<usize>::new()
     );
 }
-
-/// The icons only a state mark draws (ADR 0138): a view that wants one
-/// takes `ensemblr_ui::status_mark`, so no view draws a mark of its own.
-const STATE_GLYPHS: [&str; 9] = [
-    "IconName::LoaderCircle",
-    "IconName::Bell",
-    "icons/git-pull-request-draft",
-    "icons/git-pull-request-closed",
-    "icons/git-pull-request-ready",
-    "icons/git-merge",
-    "icons/circle-dashed",
-    "icons/circle-stop",
-    "icons/cloud-off",
-];
 
 #[test]
 fn no_view_draws_a_state_mark_of_its_own() {

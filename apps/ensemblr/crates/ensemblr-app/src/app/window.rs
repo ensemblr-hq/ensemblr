@@ -20,11 +20,7 @@ use crate::ui::main_window::MainWindow;
 
 /// The Wayland app id and the macOS bundle id's stand-in (phase 7 Q15),
 /// fixed by this build's channel.
-pub(crate) const APP_ID: &str = app_id(Product::built());
-
-const fn app_id(product: Product) -> &'static str {
-    product.channel.spec().app_id
-}
+pub(crate) const APP_ID: &str = Product::built().channel.spec().app_id;
 
 /// The window's title, which the desktop shows in its task switcher.
 const TITLE: &str = "Ensemblr";

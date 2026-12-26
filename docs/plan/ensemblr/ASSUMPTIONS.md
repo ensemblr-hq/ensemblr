@@ -19,6 +19,19 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-26 · Issue pickup follows the picked Issue links
+
+- **Phase:** 33, PS-430.
+- **Decision:** chosen without the user, when the two features were merged:
+  - A pickup takes its Linear and Kaneo issues from the Issue links in effect, so a pick in Settings counts in place of the file there too. Turning the pickup on approves the pick, and it runs only while that pick is in effect.
+  - An empty pick, or one that can't be read, starts nothing.
+  - `[linear] projects` narrows `teams` for the Backlog and New Workspace too, and alone it takes those projects' issues from any team.
+- **Why:** a pick wins over the file everywhere else, and two rules for the same question would show one set of issues and start agents on another. A merge reviews the file, but nothing reviews a pick, so the approval does.
+- **Known limit:** a pick starts from the file in the clone, and pickup without a pick reads the file on the Base branch. When the clone is behind, the first pick starts from the older list, which the pane shows.
+- **How to undo:** `find` in `src/integrations/trackers/ready.rs` of `apps/ensemblr/crates/ensemblr-daemon/` would read the verified settings alone again; an hour, plus the wording in the pane and the guide.
+- **Decided after the review of the merge:** the approval holds the picks, so nothing waits for the Fleet's picks and no run compares links. A pick that is changed back leaves the pickup off. A file list with a mistake in it can't be the start of a pick, for Kaneo as for Linear. An idle Session holds a move of the automations Machine while its issue still carries its own block's marker, and so does an issue that no connected account can tell of. Pickups that a development build turned on before this have to be turned on again.
+- **ADR:** 0275, 0278.
+
 ### 2026-12-26 · Issue pickup: small choices in finding and starting
 
 - **Phase:** 33, PS-430.
@@ -43,7 +56,7 @@ Newest first.
   - The app greys a Machine it can't reach in the picker, since it can't show what would run there. The CLI can still select it.
 - **Why:** each trades a late run for the promise that two Machines never run at once.
 - **How to undo:** `may_fire` and `select` in `ensemblr-core`, and the picker in the app; small, but a change to `may_fire` needs ADR 0276's argument checked again.
-- **ADR:** 0276.
+- **ADR:** 0278.
 
 ### 2026-12-26 · Settings and the CLI for issue pickup
 
@@ -4744,3 +4757,12 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** if the install is then refused, that run stays cancelled.
 - **How to undo:** `spawn_unless_cancelled` in `ensemblr-daemon/src/compute_queue/launch.rs`.
 - **ADR:** 0268.
+
+### 2026-12-26 · A repository's Issue links are picked in Settings and shared with the Fleet
+
+- **Decision:** chosen without the user: a pick wins over `settings.toml` and is never merged with it, a Linear project can be linked as well as a team, and in a Fleet the pick is always shared, with no "Only on this Machine" mark. The pane shows **Use settings.toml** whenever both a pick and a list in the file exist, even when they name the same things.
+- **Why:** the user asked to associate a Linear or Kaneo project with a repository, and wants every Machine to show the same issues. Telling equal lists apart needs every account's answer, so the button would come and go as they load.
+- **Also decided without the user:** a pick made before the repository had an `origin` stays with that clone until **Share** or another change, and goes with the Project if that is removed first. Of two different Secret rows from before a first sync, one becomes the Fleet's and the other is marked "Only on this Machine"; both were marked before. A pick that can't be read is never replaced by another Machine's version, only by **Use settings.toml** on that Machine.
+- **Known limits:** when two Machines changed a list while apart, one of the two lists is lost. An unlinked repository still takes every issue, also those another repository links. A Machine that leaves the Fleet right after an exchange broke off can forget an account or a row that no other member got.
+- **How to undo:** the picks are one table, `issue_links`, read only by `ensemblr-daemon/src/integrations/links.rs`. Without a row, or with one that has no list, the file counts, as before.
+- **ADR:** 0278.

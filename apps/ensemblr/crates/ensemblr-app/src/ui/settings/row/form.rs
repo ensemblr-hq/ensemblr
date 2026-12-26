@@ -29,7 +29,7 @@ use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 use serde_json::{Value, json};
 
-use super::{Badge, Off, RowState, heading, setting_row_over};
+use super::{Badge, RowState, heading, setting_row_over};
 use crate::model::settings::Pane;
 use crate::model::settings::panes::{self, GroupId};
 use crate::model::settings::rows::{self, Facts, RowModel};
@@ -248,32 +248,23 @@ impl Form {
         section(words::group(id), words::group_line(id), body, cx).into_any_element()
     }
 
-    /// A group that is `row`'s radios alone: the group's title with the
+    /// The group `id`, which is `row`'s radios alone: its title with the
     /// setting's badge beside it, the setting's line, the radios, and what
-    /// went wrong.
+    /// went wrong. A locked one has no choice to offer: it is one row with its
+    /// value and Locked beside it, as a locked switch's is. Returns it, drawn in
+    /// `window` and `cx`.
     fn radio_section(&self, id: GroupId, row: &RowModel, window: &Window, cx: &App) -> AnyElement {
         let state = self.state(row, cx);
         let line = words::description(row.id).or(words::group_line(id));
-        // An inert setting's radios would offer a choice that does nothing:
-        // it is one disabled row in a card under the group's title.
-        if state.off == Some(Off::Inert) {
-            let body = group(vec![self.setting(row, window, cx)], cx);
-            return section(words::group(id), line, body, cx).into_any_element();
-        }
-        // A locked one has no choice to offer: one row with its value and
-        // Locked beside it, as a locked switch's is.
         if state.badge == Some(Badge::Locked) {
             let body = group(vec![self.locked_radios(row, cx)], cx);
             return section(words::group(id), line, body, cx).into_any_element();
         }
         let head = heading(words::group(id), line, true, &state, cx);
-        let inert = false;
         v_flex()
             .gap_3()
             .child(head)
-            .when(!inert, |block| {
-                block.child(self.radio_list(row, window, cx))
-            })
+            .child(self.choices(row, radios, window, cx))
             .when_some(state.problem, |block, problem| {
                 block.child(problem_note(problem, cx))
             })
@@ -282,6 +273,7 @@ impl Form {
 
     /// `settings` as rows, boxed together, each radio setting in a block of
     /// its own, then `extra`, more rows the pane draws, in the last box.
+    /// Returns them, drawn in `window` and `cx`.
     pub(crate) fn body(
         &self,
         settings: &[SettingId],
@@ -297,10 +289,6 @@ impl Form {
             };
             match control_of(id) {
                 Control::Pane => {}
-                // An inert radio setting is a disabled row with the others.
-                Control::Radios if self.state(&row, cx).off == Some(Off::Inert) => {
-                    boxed.push(self.setting(&row, window, cx));
-                }
                 Control::Radios => {
                     if !boxed.is_empty() {
                         blocks.push(group(std::mem::take(&mut boxed), cx).into_any_element());
@@ -457,21 +445,20 @@ impl Form {
             .into_any_element()
     }
 
-    /// A radio setting's block: its label and badge, its radios, and what
-    /// went wrong with it.
+    /// The block of the radio setting `row`: its label and badge, its
+    /// radios, and what went wrong with it. The label line sits on the pane, the
+    /// radios in their box. Returns it, drawn in `window` and `cx`.
     fn radio_block(&self, row: &RowModel, window: &Window, cx: &App) -> AnyElement {
         let id = row.id;
         let state = self.state(row, cx);
-        let inert = state.off == Some(Off::Inert);
         if state.badge == Some(Badge::Locked) {
             return group(vec![self.setting(row, window, cx)], cx).into_any_element();
         }
         let head = heading(words::label(id), words::description(id), false, &state, cx);
         v_flex()
             .gap_2()
-            // The label line sits on the pane, the radios in their box.
             .child(head)
-            .when(!inert, |block| block.child(self.radio_list(row, window, cx)))
+            .child(self.choices(row, radios, window, cx))
             .when_some(state.problem, |block, problem| {
                 block.child(problem_note(problem, cx))
             })
@@ -489,11 +476,6 @@ impl Form {
             None,
             cx,
         )
-    }
-
-    /// `row`'s radios in their box.
-    fn radio_list(&self, row: &RowModel, window: &Window, cx: &App) -> AnyElement {
-        self.choices(row, radios, window, cx)
     }
 
     /// `row`'s choices drawn by `draw`: radios, or segments.
@@ -583,7 +565,7 @@ fn list(row: &RowModel, cx: &App) -> AnyElement {
 
 /// What a field does when it loses the keyboard or gets ↵.
 #[derive(Debug, PartialEq, Eq)]
-enum BlurAction {
+pub(crate) enum BlurAction {
     /// The user edited it: save the text.
     Commit,
     /// Untouched, but the setting changed meanwhile: show the new text.
@@ -594,7 +576,7 @@ enum BlurAction {
 
 /// `value` is the field's text, `shown` what the form last showed in it and
 /// `current` what the setting has now.
-fn blur_action(value: &str, shown: &str, current: &str) -> BlurAction {
+pub(crate) fn blur_action(value: &str, shown: &str, current: &str) -> BlurAction {
     if value != shown {
         BlurAction::Commit
     } else if current != value {
@@ -605,7 +587,7 @@ fn blur_action(value: &str, shown: &str, current: &str) -> BlurAction {
 }
 
 /// `id`'s value as a field shows it.
-fn current_text(config: &Entity<ConfigModel>, id: SettingId, cx: &App) -> String {
+pub(crate) fn current_text(config: &Entity<ConfigModel>, id: SettingId, cx: &App) -> String {
     let config = config.read(cx);
     let pending = config.pending(id).map(|pending| pending.value);
     let value = match pending {
@@ -656,7 +638,7 @@ pub(crate) fn pane_view<V: gpui::Render>(
     make: impl FnOnce(Entity<ConfigModel>, &mut Window, &mut Context<'_, V>) -> V,
 ) -> gpui::AnyView {
     let Some(config) = context.config.clone() else {
-        return super::super::pane::Blank::view(cx);
+        return super::super::pane::blank(cx);
     };
     cx.new(|cx| make(config, window, cx)).into()
 }

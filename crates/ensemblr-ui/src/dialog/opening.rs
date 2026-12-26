@@ -237,22 +237,29 @@ pub(super) fn open<V: Dialog>(
     window.defer(cx, move |window, cx| opening.focus_first(window, cx));
 }
 
-/// Presses the top dialog's button in `window`, after the current event.
-pub(super) fn submit(window: &mut Window, cx: &mut App) {
+/// Presses the button of `window`'s top dialog, for a control in its body: a
+/// row clicked twice, a second way in. Runs after the current event, through
+/// `cx`, so a listener may call it.
+pub fn submit(window: &mut Window, cx: &mut App) {
     if let Some(top) = top(window) {
         window.defer(cx, move |window, cx| top.press(window, cx));
     }
 }
 
-/// Leaves the top dialog of `window`, after the current event.
-pub(super) fn dismiss(window: &mut Window, cx: &mut App) {
+/// Leaves `window`'s top dialog as Esc does, for a Cancel in its body and
+/// the window's own Dismiss command. Runs after the current event, through
+/// `cx`.
+pub fn dismiss(window: &mut Window, cx: &mut App) {
     if let Some(top) = top(window) {
         window.defer(cx, move |window, cx| top.leave(window, cx));
     }
 }
 
-/// Whether `view`'s dialog waits for the work it submitted.
-pub(super) fn working(view: EntityId) -> bool {
+/// Whether `view`'s dialog is open and waiting for the work it submitted.
+/// Its fields are off while it is, and work that must stop once the user
+/// leaves asks it before its next step.
+#[must_use]
+pub fn working(view: EntityId) -> bool {
     STACKS.with_borrow(|stacks| {
         stacks
             .values()

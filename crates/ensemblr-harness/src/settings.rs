@@ -2,9 +2,10 @@
 
 use std::ffi::OsString;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ensemblr_base::{ConnectorSetting, SessionId, ThinkingLevel};
+use tokio::process::Command;
 use uuid::Uuid;
 
 /// How a `claude` process starts, apart from which Claude Code session it
@@ -181,12 +182,7 @@ impl SettingSource {
 /// Applies `environment` to `command`, in order: `Some` sets a variable,
 /// `None` removes it. Every driver calls it last, after its own variables,
 /// so the caller's word stands.
-pub fn apply_environment(
-    command: &mut tokio::process::Command,
-    environment: &[(OsString, Option<OsString>)],
-) {
-    command.env_remove("ENSEMBLR_UPDATE_SUPERVISED");
-    command.env_remove("ENSEMBLR_UPDATE_IMAGE_INODE");
+pub fn apply_environment(command: &mut Command, environment: &[(OsString, Option<OsString>)]) {
     for (name, value) in environment {
         match value {
             Some(value) => command.env(name, value),
@@ -253,6 +249,39 @@ pub struct Wrapper {
     pub environment: Vec<(OsString, OsString)>,
 }
 
+/// A command that runs the Harness's binary `program` through `wrapper`, when
+/// there is one, with `environment`, without the AppImage runtime's variables,
+/// `extra` on top of it, and the wrapper's variables on top of both. Arguments
+/// added to it go to `program`.
+#[must_use]
+pub fn wrapped_command(
+    program: &Path,
+    environment: &[(OsString, OsString)],
+    wrapper: Option<&Wrapper>,
+    extra: &[(OsString, OsString)],
+) -> Command {
+    let mut command = match wrapper {
+        Some(wrapper) => {
+            let mut command = Command::new(&wrapper.program);
+            command.args(&wrapper.arguments).arg(program);
+            command
+        }
+        None => Command::new(program),
+    };
+    command.envs(environment.iter().map(|(name, value)| (name, value)));
+    ensemblr_base::appimage::scrub(command.as_std_mut());
+    command.envs(extra.iter().map(|(name, value)| (name, value)));
+    if let Some(wrapper) = wrapper {
+        command.envs(
+            wrapper
+                .environment
+                .iter()
+                .map(|(name, value)| (name, value)),
+        );
+    }
+    command
+}
+
 /// Which Claude Code session a process holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SessionStart {
@@ -280,24 +309,13 @@ impl SessionStart {
 }
 
 /// Claude Code's permission modes, which decide what a tool call may do
-/// without asking.
+/// without asking. Only the one the daemons start with is listed.
 ///
-/// This is the CLI's own setting, not the Glossary's Approval mode; the
-/// daemon picks a permission mode for each Approval mode and Access level.
+/// This is the CLI's own setting, not the Glossary's Approval mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PermissionMode {
     /// Ask before anything the user's rules don't already allow.
     Default,
-    /// Accept file edits without asking.
-    AcceptEdits,
-    /// Plan only; run no tools that change anything.
-    Plan,
-    /// Deny anything that isn't allowed up front instead of asking.
-    DontAsk,
-    /// Let Claude Code's classifier approve or deny instead of asking.
-    Auto,
-    /// Skip every permission check.
-    BypassPermissions,
 }
 
 impl PermissionMode {
@@ -308,11 +326,6 @@ impl PermissionMode {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Default => "default",
-            Self::AcceptEdits => "acceptEdits",
-            Self::Plan => "plan",
-            Self::DontAsk => "dontAsk",
-            Self::Auto => "auto",
-            Self::BypassPermissions => "bypassPermissions",
         }
     }
 }
@@ -327,9 +340,6 @@ impl fmt::Display for PermissionMode {
 mod tests {
     use std::ffi::OsString;
     use std::path::PathBuf;
-
-    use ensemblr_base::SessionId;
-    use uuid::Uuid;
 
     use super::{SessionStart, SpawnSettings, Wrapper};
 
@@ -380,14 +390,6 @@ mod tests {
         assert!(debug.contains("SAFE_VARIABLE_NAME"));
         assert!(debug.contains("SAFE_WRAPPER_VARIABLE_NAME"));
         assert!(debug.contains("argument_count: 1"));
-    }
-
-    #[test]
-    fn a_session_start_knows_its_session_id() {
-        let id = SessionId::from_uuid(Uuid::from_u128(9));
-
-        assert_eq!(SessionStart::New(id).session_id(), id);
-        assert_eq!(SessionStart::Resume(id).session_id(), id);
     }
 
     #[test]

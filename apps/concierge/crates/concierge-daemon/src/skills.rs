@@ -8,7 +8,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -19,11 +18,12 @@ use concierge_protocol::{
 };
 use concierge_store::{Reader, SkillEntry, Thing};
 use ensemblr_harness::SKILLS_DIRECTORY;
+use ensemblr_host::files::private_directory;
 use tokio::sync::Mutex;
 
 use crate::registry::{Registry, Shared, internal};
 use crate::remembered;
-use crate::replace::write_replacing;
+use ensemblr_host::replace::write_replacing;
 
 /// The plugin's manifest, which names it `concierge`, so Claude Code shows
 /// its Skills as `concierge:<name>`.
@@ -157,14 +157,6 @@ fn write_if_changed(path: &Path, text: &str) -> io::Result<()> {
         return Ok(());
     }
     write_replacing(path, text.as_bytes(), 0o600)
-}
-
-/// Makes `directory`, private to the user, if it isn't there.
-fn private_directory(directory: &Path) -> io::Result<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(directory)
 }
 
 /// The skills a Harness keeps in `directories`: each `<name>/SKILL.md`,

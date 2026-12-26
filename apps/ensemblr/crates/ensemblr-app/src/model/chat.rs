@@ -33,13 +33,16 @@ pub(crate) mod summaries;
 pub(crate) mod tabs;
 pub(crate) mod timeline;
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use ensemblr_client::SessionDetail;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::followup::FollowUp;
 use ensemblr_core::message::Message;
 use ensemblr_core::{SessionId, WorkspaceId};
+use gpui::SharedString;
 use serde_json::Value;
 
 use crate::model::workspaces::Store;
@@ -160,6 +163,23 @@ pub(crate) struct Notifications {
     pub(crate) sound: bool,
 }
 
+/// The tokens and tray items of one composer the user took out while they
+/// were being stored, by id. Their stores, which outlive the composer, share it.
+pub(crate) type Unwanted = Rc<RefCell<HashSet<SharedString>>>;
+
+/// An attachment on its way to the daemon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Storing {
+    /// The tab whose composer asked.
+    pub(crate) tab: TabKey,
+    /// How often the tab had been discarded then ([`ChatTabs::discards`]).
+    pub(crate) asked: u32,
+    /// The token's or tray item's id in that composer.
+    pub(crate) id: SharedString,
+    /// What that composer no longer wants.
+    pub(crate) unwanted: Unwanted,
+}
+
 /// Every Workspace's chat tabs, as the app keeps them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct ChatTabs {
@@ -172,6 +192,19 @@ pub(crate) struct ChatTabs {
     /// Messages refused after their tab changed hands, with why, for that
     /// tab's composer to take back once it is open.
     pub(crate) given_back: HashMap<TabKey, (Message, String)>,
+    /// What composers since gone couldn't store, with why, for the tab's
+    /// composer to take back. Apart from `given_back`, whose taking back also
+    /// ends the composer's send.
+    pub(crate) unstored: HashMap<TabKey, (Message, String)>,
+    /// Each draft tab that became its Session's, so what was on its way for
+    /// it follows.
+    pub(crate) became: HashMap<TabKey, TabKey>,
+    /// How often what each tab held unsent was discarded, so a store asked
+    /// before then leaves nothing behind.
+    pub(crate) discards: HashMap<TabKey, u32>,
+    /// Every attachment the daemon hasn't answered for yet, whichever composer
+    /// asked: closing a tab asks first while it has one.
+    pub(crate) storing: Vec<Storing>,
     /// Each tab's prompts sent and not yet recorded ([`echo`]).
     pub(crate) echoes: HashMap<TabKey, Vec<echo::Echo>>,
     /// The last echo's id.
@@ -203,7 +236,7 @@ impl ChatCtx {
             Some(TabKey::Session(session)) => store
                 .sessions
                 .get(&session)
-                .is_some_and(|session| crate::model::workspaces::in_turn(&session.state)),
+                .is_some_and(|session| session.state.in_turn()),
             _ => false,
         };
         let closed =

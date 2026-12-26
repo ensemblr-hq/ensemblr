@@ -164,6 +164,24 @@ impl Installed {
         Err(UpdateError::InstallSuperseded)
     }
 
+    /// Fails unless the copy at `path` is the recorded one: an AppImage by
+    /// the `digest` of its contents, a bundle, which has none, by the
+    /// requirement recorded for the backup.
+    ///
+    /// # Errors
+    ///
+    /// The copy can't be read or fails the check.
+    fn verify_contents_at(&self, path: &Path, digest: Option<[u8; 32]>) -> Result<(), UpdateError> {
+        if let Some(digest) = digest {
+            if crate::inspect::appimage_hash(&mut crate::inspect::open_image(path)?)? != digest {
+                return Err(UpdateError::InstallSuperseded);
+            }
+        } else {
+            Self::verify_requirement(path, self.marker.backup_requirement.as_deref())?;
+        }
+        Ok(())
+    }
+
     /// Verifies the installed candidate's identity and contents before any exec or rollback.
     /// Returns its fresh stamp or an error if verification fails.
     pub(crate) fn verify_installed(&self) -> Result<crate::inspect::CopyStamp, UpdateError> {
@@ -177,13 +195,7 @@ impl Installed {
             return Err(UpdateError::InstallSuperseded);
         }
         let current = stamp.read_again(path)?;
-        if let Some(digest) = self.marker.candidate_digest {
-            if crate::inspect::appimage_hash(&mut crate::inspect::open_image(path)?)? != digest {
-                return Err(UpdateError::InstallSuperseded);
-            }
-        } else {
-            Self::verify_requirement(path, self.marker.backup_requirement.as_deref())?;
-        }
+        self.verify_contents_at(path, self.marker.candidate_digest)?;
         if stamp.read_again(path)? != current {
             return Err(UpdateError::InstallSuperseded);
         }
@@ -196,14 +208,7 @@ impl Installed {
         if !self.matches_backup(path)? {
             return Err(UpdateError::InstallSuperseded);
         }
-        if let Some(digest) = self.marker.backup_digest {
-            if crate::inspect::appimage_hash(&mut crate::inspect::open_image(path)?)? != digest {
-                return Err(UpdateError::InstallSuperseded);
-            }
-        } else {
-            Self::verify_requirement(path, self.marker.backup_requirement.as_deref())?;
-        }
-        Ok(())
+        self.verify_contents_at(path, self.marker.backup_digest)
     }
 
     /// Rolls back while holding the instance and install locks. A successful

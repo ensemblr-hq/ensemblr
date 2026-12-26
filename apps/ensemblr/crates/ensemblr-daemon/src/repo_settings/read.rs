@@ -14,7 +14,9 @@ use ensemblr_core::config::resolve::{Resolved, Source};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::config::{BranchPrefixSource, RepoLayer};
 use ensemblr_core::layers::prompts::{PromptKey, effective};
-use ensemblr_core::layers::{BUILT_IN_FILES_TO_COPY, DEFAULT_REMOTE, Layers, Provenance};
+use ensemblr_core::layers::{
+    BUILT_IN_FILES_TO_COPY, DEFAULT_REMOTE, Layers, Provenance, include_patterns,
+};
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::settings::RunMode;
 use ensemblr_protocol::settings::{LayerValue, RepoKey, RepoKeyView};
@@ -25,7 +27,8 @@ use serde_json::{Value, json};
 pub(super) struct Inputs<'a> {
     /// The Project's layers, the file read as the committed one.
     pub(super) layers: Layers<'a>,
-    /// The `.worktreeinclude` beside that file, if there is one.
+    /// The `.worktreeinclude` in use: the one beside that file, else the
+    /// checkout's.
     pub(super) include: Option<&'a str>,
     /// `gh`'s login, for the branch prefix it makes.
     pub(super) gh_login: Option<&'a str>,
@@ -108,19 +111,13 @@ fn view(key: RepoKey, candidates: Vec<Candidate>, built_in: Option<Value>) -> Re
     }
 }
 
-/// `config.json`'s two layers of a key: the last rule that matches, then
-/// `repositoryDefaults`.
+/// Returns `config.json`'s two layers of the value `key` reads for the
+/// Project of `layers`: the last rule that matches, then `repositoryDefaults`.
 fn user<T>(
     layers: &Layers<'_>,
     key: impl Fn(&RepoLayer) -> Option<T>,
 ) -> [(Provenance, Option<T>); 2] {
-    let rule = layers
-        .config
-        .repository_rules
-        .iter()
-        .rev()
-        .filter(|rule| rule.applies_to(layers.project_path))
-        .find_map(|rule| key(&rule.settings));
+    let rule = layers.config.rule_value(layers.project_path, &key);
     [
         (Provenance::UserRule, rule),
         (
@@ -269,14 +266,14 @@ fn show_upstream_issues(inputs: &Inputs<'_>) -> RepoKeyView {
     )
 }
 
+/// Returns the pane's view of the files-to-copy patterns: every layer of
+/// `inputs` that declares some, and which one is in use.
 fn files_to_copy(inputs: &Inputs<'_>) -> RepoKeyView {
     let layers = &inputs.layers;
     let included: Vec<&str> = inputs
         .include
         .into_iter()
-        .flat_map(str::lines)
-        .map(str::trim_end)
-        .filter(|line| !line.trim_start().is_empty() && !line.starts_with('#'))
+        .flat_map(include_patterns)
         .collect();
     let globs = |globs: Option<&Vec<String>>| globs.map(|globs| json!(globs));
     let mut candidates = vec![

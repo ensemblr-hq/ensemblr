@@ -50,7 +50,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     scenes
 }
 
-/// An option with what picking it means.
+/// An option `label` with what picking it means.
 fn choice(label: &str, description: &str) -> QuestionChoice {
     QuestionChoice {
         label: label.to_owned(),
@@ -220,26 +220,15 @@ fn longest(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         header.clone_into(&mut question.header);
     }
     if let Some(first) = questions.first_mut() {
-        first.options = vec![
-            choice(label, "Nothing is lost if 0.3 has to be rolled back."),
-            choice(
-                "In the store",
-                "One SQLite file per Machine; copies travel with a sync.",
-            ),
-            choice(
-                "Beside the worktree",
-                "Under .context/attachments, removed with the Workspace.",
-            ),
-            choice(
-                "Both",
-                "The store keeps a copy; the worktree keeps the file.",
-            ),
+        let longest = choice(label, "Nothing is lost if 0.3 has to be rolled back.");
+        first.options.insert(0, longest);
+        first.options.extend([
             choice("Nowhere", ""),
             choice(
                 "Ask the user each time a Session closes",
                 "A question like this one, once per Session.",
             ),
-        ];
+        ]);
     }
     card_scene(questions, &[], chrome, window, cx)
 }

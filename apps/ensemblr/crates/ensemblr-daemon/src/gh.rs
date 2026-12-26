@@ -207,9 +207,23 @@ pub(crate) struct Issue {
     pub(crate) state: Option<String>,
     /// Who it is assigned to; only whether anyone is matters.
     pub(crate) assignees: Option<Vec<serde_json::Value>>,
+    /// Its labels.
+    pub(crate) labels: Option<Vec<Label>>,
 }
 
-/// Runs `gh` with `args` in `dir`, with a deadline.
+/// A label of an issue.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(crate) struct Label {
+    /// Its name.
+    pub(crate) name: String,
+}
+
+/// Runs `gh` with `args`, in `dir` when given, as `config` says, with a
+/// deadline.
+///
+/// # Errors
+///
+/// `GhUnavailable` when `gh` couldn't be started.
 async fn run<I, S>(config: &Config, dir: Option<&Path>, args: I) -> Result<Ran, Failure>
 where
     I: IntoIterator<Item = S>,
@@ -305,7 +319,7 @@ const PR_VIEW: View = View {
 /// `gh issue view`.
 const ISSUE_VIEW: View = View {
     noun: "issue",
-    fields: "number,id,title,url,state,assignees",
+    fields: "number,id,title,url,state,assignees,labels",
     command: GhCommand::IssueView,
 };
 

@@ -13,6 +13,8 @@
 //!   (the Integrations subscription).
 //! - Builder C: `trackers` (GitHub's issues, the Backlog, dismissals, the
 //!   Trackers subscription, Workspaces from issues).
+//! - `links`: which teams and projects a repository takes issues from
+//!   (ADR 0278).
 //!
 //! [`local::LOCAL`] holds the local tables every part writes, the store's
 //! `LOCAL_V11`. Nothing here
@@ -24,6 +26,7 @@ pub(crate) mod infisical;
 pub(crate) mod kaneo;
 pub(crate) mod keyring;
 pub(crate) mod linear;
+pub(crate) mod links;
 pub(crate) mod local;
 pub(crate) mod secrets;
 pub(crate) mod tracker;
@@ -103,6 +106,8 @@ pub(crate) struct Integrations {
     pub(crate) secrets: secrets::Secrets,
     /// The Backlog, its refreshes and its subscribers (C).
     pub(crate) trackers: trackers::Trackers,
+    /// The `origin` each Project's Issue links were last read under.
+    pub(crate) links: links::Origins,
 }
 
 impl Integrations {
@@ -116,6 +121,7 @@ impl Integrations {
             infisical: infisical::Infisical::default(),
             secrets: secrets::Secrets::default(),
             trackers: trackers::Trackers::default(),
+            links: links::Origins::default(),
         }
     }
 }
@@ -178,7 +184,14 @@ pub(crate) async fn handle(
         request @ (R::RefreshTrackers { .. }
         | R::DismissTrackerIssue { .. }
         | R::RestoreTrackerIssue { .. }
+        | R::IssueTakers { .. }
         | R::IssueSeed { .. }) => trackers::handle(shared, request).await,
+        R::IssueLinks { project } => links::view::answer(shared, project).await,
+        R::ChangeIssueLinks {
+            project,
+            tracker,
+            change,
+        } => links::change(shared, project, tracker, &change).await,
     }
 }
 

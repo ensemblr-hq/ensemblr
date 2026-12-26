@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::ProjectInfo;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,

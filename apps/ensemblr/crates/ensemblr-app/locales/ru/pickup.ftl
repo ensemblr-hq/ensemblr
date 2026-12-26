@@ -25,6 +25,7 @@ pickup-file-unwritable = Ничего не сохранено. При запис
 pickup-scope-title = Задачи из
 pickup-scope-linear-teams = Команды Linear
 pickup-scope-linear-teams-hint = Также определяет, какие задачи Linear показывает здесь бэклог.
+pickup-scope-linear-teams-all = Все команды этих проектов
 pickup-scope-linear-projects = Проекты Linear
 pickup-scope-linear-projects-all = Все проекты этих команд
 pickup-scope-kaneo-projects = Проекты Kaneo
@@ -38,6 +39,9 @@ pickup-scope-remove-tip = Удалить { $name }
 # Under a list that the Workspace changes. $entries is the list on the base branch.
 pickup-scope-merged = На базовой ветке: { $entries }
 pickup-scope-merged-none = На базовой ветке: нет
+# Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
+pickup-scope-picked = Не используется: вместо этого действует выбор для { $tracker } в разделе «{ settings-pane-issues }».
+pickup-scope-from-app = Выбрано в разделе «{ settings-pane-issues }».
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = Ни одному подключённому аккаунту этот элемент не известен.
 
@@ -52,6 +56,8 @@ pickup-row-latest = Последний запуск { $ago } назад: нач�
 # $ago is a span such as 4m.
 pickup-row-latest-none = Последний запуск { $ago } назад: готовых задач не было
 pickup-row-changed = Статус или промпт изменился после включения. Проверьте и включите снова.
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = Выбор в разделе «{ settings-pane-issues }» изменился после включения. Проверьте его и включите снова.
 pickup-row-not-merged = Merge не выполнен
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = После merge ветки { $branch }:
@@ -60,8 +66,10 @@ pickup-row-removed = Ветка { $branch } удаляет это правило
 # Tooltip of the switch of a pickup that isn't merged.
 pickup-row-switch-not-merged = Сначала выполните merge: работает только то, что есть на базовой ветке.
 
-pickup-skip-linear = Задачи Linear не подхватываются: укажите хотя бы одну команду.
+pickup-skip-linear = Задачи Linear не подхватываются: укажите хотя бы одну команду или один проект.
 pickup-skip-kaneo = Задачи Kaneo не подхватываются: укажите хотя бы один проект.
+# $tracker is Linear or Kaneo. The pick made in Repository → Issues is damaged on that Machine.
+pickup-skip-links-unreadable = Задачи из { $tracker } не подхватываются: не удаётся прочитать выбор в разделе «{ settings-pane-issues }».
 # $key is a Linear team's key.
 pickup-skip-team-ambiguous = Ключ { $key } используется командами в нескольких организациях Linear, поэтому пропущен. Выберите нужную команду из списка.
 # $key is a Kaneo project's key.
@@ -108,6 +116,8 @@ pickup-choices-reading-labels = Чтение меток…
 pickup-choices-failed = Сейчас не удаётся прочитать { $tracker }. Имя всё равно можно ввести вручную.
 pickup-choices-no-team = Сначала укажите команду.
 pickup-choices-no-project = Сначала укажите проект.
+# $tracker is Linear or Kaneo. Every link was removed under Repository → Issues, which counts instead of the file.
+pickup-choices-none-picked = Задачи из { $tracker } не подхватываются: в разделе «{ settings-pane-issues }» ничего не выбрано.
 pickup-choices-no-status = В { $tracker } нет статуса с таким именем.
 pickup-choices-no-label = В { $tracker } нет метки с таким именем.
 # $teams is a list of team or project keys.

@@ -24,6 +24,7 @@ use ensemblr_protocol::{
 };
 
 use super::lists::{self, Listing};
+use super::requests::diff_of;
 use super::sources::{change_list_of, old_base, resolve};
 use super::{PatchText, WholeFiles, blocking_in, engine};
 use crate::git::WorkspaceGit;
@@ -37,7 +38,6 @@ use crate::workspaces::children;
 #[derive(Debug, Clone)]
 pub(crate) struct Child {
     workspace: WorkspaceId,
-    worktree: WorktreeId,
     git: WorkspaceGit,
 }
 
@@ -55,7 +55,6 @@ impl Child {
     ) -> Result<Self, Failure> {
         Ok(Self {
             workspace,
-            worktree,
             git: children::git(shared, workspace, worktree)?,
         })
     }
@@ -210,7 +209,13 @@ pub(crate) async fn commits(
     .await
 }
 
-/// `ReadFileDiff` of a child.
+/// Answers `ReadFileDiff` of `child`: the diff of `path` in `source` of the
+/// Child worktree, read through the daemon's `shared` state, with the texts
+/// whose hashes aren't in `have`, those the client holds already.
+///
+/// # Errors
+///
+/// A list, a base or a side of the file that can't be read.
 pub(crate) async fn file_diff(
     shared: &Arc<Shared>,
     child: &Child,
@@ -224,22 +229,7 @@ pub(crate) async fn file_diff(
         child.workspace,
         child.git.clone(),
         move |repo, git, caches| {
-            let entry = known.find(&path);
-            let base = old_base(repo, git, source)?;
-            let resolved = resolve(
-                repo,
-                caches,
-                (source, base),
-                &path,
-                entry.map(|(file, _)| file),
-            )?;
-            engine::file_diff(
-                repo,
-                caches,
-                resolved,
-                entry.map(|(_, computed)| computed),
-                &have,
-            )
+            diff_of(repo, git, caches, source, &path, known.find(&path), &have)
         },
     )
     .await

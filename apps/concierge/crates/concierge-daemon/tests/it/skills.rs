@@ -1,25 +1,14 @@
 //! Concierge Skills and a Project's Memory reaching the Harness, driven
 //! through `concierge-client`, with the fake `claude` recording what it's
 //! given (ADR 0090).
-#![expect(
-    clippy::unwrap_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
-)]
-
 use std::fs;
 
-use crate::support::{HANDSHAKE, Harness, REPLY, turn_finished, updates_until};
-use concierge_client::{Client, ClientError, FailureKind, Update};
-use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+use crate::support::{HANDSHAKE, Harness, REPLY, say};
+use concierge_client::{ClientError, FailureKind};
+use concierge_core::{AccessLevel, ApprovalMode};
 
 const REPORT: &str =
     "---\nname: weekly-report\ndescription: Writes the weekly report\n---\nSteps.\n";
-
-async fn turn(client: &Client, task: TaskId, text: &str) -> Vec<Update> {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, turn_finished).await
-}
 
 fn refused(error: &ClientError) -> bool {
     matches!(error, ClientError::Daemon(failure) if failure.kind == FailureKind::InvalidRequest)
@@ -31,7 +20,7 @@ async fn an_enabled_skill_is_written_for_the_harnesses_and_a_disabled_one_taken_
     let client = harness.client().await;
     let file = harness.data().join("skills/skills/weekly-report/SKILL.md");
 
-    let saved = client.save_skill(None, REPORT).await.unwrap();
+    let saved = client.save_skill_in(None, REPORT, None).await.unwrap();
 
     assert_eq!(saved.concierge.len(), 1);
     assert!(saved.concierge[0].enabled);
@@ -64,17 +53,17 @@ async fn an_enabled_skill_is_written_for_the_harnesses_and_a_disabled_one_taken_
 async fn renaming_a_skill_keeps_it_off_and_refuses_a_name_in_use() {
     let harness = Harness::start("");
     let client = harness.client().await;
-    client.save_skill(None, REPORT).await.unwrap();
+    client.save_skill_in(None, REPORT, None).await.unwrap();
     client
         .set_skill_enabled("weekly-report", false)
         .await
         .unwrap();
     let other = "---\nname: other\ndescription: Another\n---\n";
-    client.save_skill(None, other).await.unwrap();
+    client.save_skill_in(None, other, None).await.unwrap();
 
     let renamed = REPORT.replace("weekly-report", "monthly-report");
     let skills = client
-        .save_skill(Some("weekly-report".to_owned()), renamed.clone())
+        .save_skill_in(Some("weekly-report".to_owned()), renamed.clone(), None)
         .await
         .unwrap();
 
@@ -86,7 +75,7 @@ async fn renaming_a_skill_keeps_it_off_and_refuses_a_name_in_use() {
     assert_eq!(names, [("monthly-report", false), ("other", true)]);
     assert_eq!(client.read_skill("monthly-report").await.unwrap(), renamed);
     let taken = client
-        .save_skill(Some("monthly-report".to_owned()), other)
+        .save_skill_in(Some("monthly-report".to_owned()), other, None)
         .await
         .unwrap_err();
     assert!(refused(&taken), "{taken:?}");
@@ -96,16 +85,18 @@ async fn renaming_a_skill_keeps_it_off_and_refuses_a_name_in_use() {
 async fn a_new_skill_never_takes_the_place_of_one_already_called_so() {
     let harness = Harness::start("");
     let client = harness.client().await;
-    client.save_skill(None, REPORT).await.unwrap();
+    client.save_skill_in(None, REPORT, None).await.unwrap();
     let other = REPORT.replace("description:", "description: Another");
 
-    let taken = client.save_skill(None, other.clone()).await.unwrap_err();
+    let taken = client
+        .save_skill_in(None, other.clone(), None)
+        .await
+        .unwrap_err();
     assert!(refused(&taken), "{taken:?}");
     assert_eq!(client.read_skill("weekly-report").await.unwrap(), REPORT);
 
-    // Saved again under its own name, it changes.
     client
-        .save_skill(Some("weekly-report".to_owned()), other.clone())
+        .save_skill_in(Some("weekly-report".to_owned()), other.clone(), None)
         .await
         .unwrap();
     assert_eq!(client.read_skill("weekly-report").await.unwrap(), other);
@@ -118,11 +109,11 @@ async fn a_text_that_isnt_a_skill_and_an_unknown_skill_are_refused() {
 
     for error in [
         client
-            .save_skill(None, "# No front matter")
+            .save_skill_in(None, "# No front matter", None)
             .await
             .unwrap_err(),
         client
-            .save_skill(None, "---\nname: Bad Name\ndescription: x\n---\n")
+            .save_skill_in(None, "---\nname: Bad Name\ndescription: x\n---\n", None)
             .await
             .unwrap_err(),
         client.read_skill("missing").await.unwrap_err(),
@@ -137,7 +128,7 @@ async fn a_text_that_isnt_a_skill_and_an_unknown_skill_are_refused() {
 async fn claude_code_gets_the_skills_as_a_plugin_and_the_projects_memory_as_its_auto_memory() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
-    client.save_skill(None, REPORT).await.unwrap();
+    client.save_skill_in(None, REPORT, None).await.unwrap();
     let project = client.create_project("Taxes", Vec::new()).await.unwrap();
     let task = client
         .create_task_at(
@@ -150,7 +141,7 @@ async fn claude_code_gets_the_skills_as_a_plugin_and_the_projects_memory_as_its_
         .unwrap();
     client.move_task(task.id, Some(project.id)).await.unwrap();
 
-    turn(&client, task.id, "hello").await;
+    say(&client, task.id, "hello").await;
 
     let arguments = harness.arguments();
     let plugin = format!("--plugin-dir={}", harness.data().join("skills").display());

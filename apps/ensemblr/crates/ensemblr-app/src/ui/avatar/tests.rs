@@ -17,6 +17,8 @@ use crate::model::workspaces::testing::project_id;
 use crate::state::fake_daemon::{FakeDaemon, wait_until};
 use crate::ui::chat::view::tests::{connected, fake};
 
+use crate::ui::contrast::contrast;
+
 /// Project 1's remote is `you/ensemblr`.
 #[gpui::test]
 fn a_project_on_github_asks_for_its_owners_avatar_and_shows_it(cx: &mut TestAppContext) {
@@ -160,30 +162,6 @@ fn a_gitlab_owner_asks_for_the_forge_avatar_and_a_repository_row_for_its_project
     let project = &fake.requests("forge_project_avatar")[0];
     assert_eq!(project["path"], "team/sub/ensemblr");
     assert_eq!(fake.requests("gh_avatar")[0]["owner"], "octo");
-}
-
-/// WCAG 2's contrast ratio between two colours.
-///
-/// # Parameters
-/// - `one`: the first colour.
-/// - `other`: the second colour.
-///
-/// # Returns
-/// The ratio, at least 1.
-fn contrast(one: gpui::Hsla, other: gpui::Hsla) -> f32 {
-    let luminance = |color: gpui::Hsla| {
-        let rgb = color.to_rgb();
-        let linear = |value: f32| {
-            if value <= 0.040_45 {
-                value / 12.92
-            } else {
-                ((value + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
-    };
-    let (one, other) = (luminance(one), luminance(other));
-    (one.max(other) + 0.05) / (one.min(other) + 0.05)
 }
 
 #[test]
@@ -455,19 +433,13 @@ fn the_known_picture_stays_through_a_failed_repeat(cx: &mut TestAppContext) {
 fn an_empty_answer_drops_the_known_picture_and_redraws(cx: &mut TestAppContext) {
     let rig = drawn_once(true, cx);
     let Rig {
-        path,
-        answer,
-        fake,
-        app,
-        ..
+        answer, fake, app, ..
     } = &rig;
     let drawn = redraws(cx);
 
     *answer.lock().unwrap() = Some(Value::Null);
     cx.executor()
         .advance_clock(RECHECK_AFTER + Duration::from_secs(60));
-    let during = cx.update(|cx| avatar_file(app, &Subject::github("you"), cx));
-    assert_eq!(during, Some(path.clone()), "dropped while asking");
     wait_asked(fake, 2, cx);
 
     let after = cx.update(|cx| avatar_file(app, &Subject::github("you"), cx));

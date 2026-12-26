@@ -4,7 +4,7 @@
 //! the same way), Codex's `Edit` (a unified `diff`), a `Write`'s
 //! `content`, and a raw `apply_patch`.
 
-use ensemblr_ui::timeline::{DiffLine, DiffSide};
+use ensemblr_ui::timeline::{DiffLine, DiffSide, unified_lines};
 use serde_json::Value;
 
 /// The −/+ lines a call of `tool` with `input` makes; `None` for a call
@@ -12,7 +12,7 @@ use serde_json::Value;
 pub(super) fn diff(tool: &str, input: &Value) -> Option<Vec<DiffLine>> {
     let field = |name: &str| input.get(name).and_then(Value::as_str);
     match tool {
-        "Edit" | "edit" => field("diff").map(unified).or_else(|| {
+        "Edit" | "edit" => field("diff").map(unified_lines).or_else(|| {
             let old = field("old_string").or_else(|| field("oldText"))?;
             let new = field("new_string")
                 .or_else(|| field("newText"))
@@ -34,16 +34,12 @@ pub(super) fn diff(tool: &str, input: &Value) -> Option<Vec<DiffLine>> {
                 .collect(),
         ),
         "Write" | "write" => field("content").map(|content| {
-            if looks_unified(content) {
-                unified(content)
-            } else {
-                content
-                    .lines()
-                    .map(|text| line(DiffSide::Added, text))
-                    .collect()
-            }
+            content
+                .lines()
+                .map(|text| line(DiffSide::Added, text))
+                .collect()
         }),
-        "apply_patch" => field("input").or_else(|| field("patch")).map(unified),
+        "apply_patch" => field("input").or_else(|| field("patch")).map(unified_lines),
         _ => None,
     }
 }
@@ -88,62 +84,7 @@ fn replaced(old: &str, new: &str) -> Vec<DiffLine> {
         .collect()
 }
 
-/// Whether `text` reads as a unified diff rather than a file's content.
-fn looks_unified(text: &str) -> bool {
-    text.lines()
-        .next()
-        .is_some_and(|first| first.starts_with("@@") || first.starts_with("--- "))
-}
-
-/// A unified diff or a patch's lines, its headers left out. Inside a hunk
-/// a line starting `--- ` or `+++ ` is a change (a removed `-- ` comment,
-/// an added `++ ` line), unless a `--- ` and `+++ ` pair opens a file.
-fn unified(text: &str) -> Vec<DiffLine> {
-    let mut lines = text.lines().peekable();
-    let mut in_hunk = false;
-    let mut kept = Vec::new();
-    while let Some(text) = lines.next() {
-        let opens_file =
-            text.starts_with("--- ") && lines.peek().is_some_and(|next| next.starts_with("+++ "));
-        if opens_file {
-            lines.next();
-            in_hunk = false;
-            continue;
-        }
-        let changes = in_hunk && (text.starts_with("--- ") || text.starts_with("+++ "));
-        if !changes && is_header(text) {
-            // A patch's file lines are followed by its changes; a hunk
-            // goes on past "\ No newline".
-            in_hunk = text.starts_with("@@")
-                || text.starts_with("***")
-                || (in_hunk && text.starts_with('\\'));
-            continue;
-        }
-        kept.push(match text.split_at_checked(1) {
-            Some(("+", rest)) => line(DiffSide::Added, rest),
-            Some(("-", rest)) => line(DiffSide::Removed, rest),
-            Some((" ", rest)) => line(DiffSide::Context, rest),
-            _ => line(DiffSide::Context, text),
-        });
-    }
-    kept
-}
-
-/// Whether `text` is a diff's or a patch's header rather than a line.
-fn is_header(text: &str) -> bool {
-    [
-        "@@",
-        "--- ",
-        "+++ ",
-        "diff ",
-        "index ",
-        "***",
-        "\\ No newline",
-    ]
-    .iter()
-    .any(|head| text.starts_with(head))
-}
-
+/// A diff line of `side` holding `text`.
 fn line(side: DiffSide, text: &str) -> DiffLine {
     DiffLine {
         side,
@@ -158,6 +99,7 @@ mod tests {
 
     use super::{counts, diff};
 
+    /// The side and text of each line `tool`'s `input` edits.
     fn sides(tool: &str, input: &serde_json::Value) -> Vec<(DiffSide, String)> {
         diff(tool, input)
             .unwrap_or_default()
@@ -201,6 +143,38 @@ mod tests {
                 (DiffSide::Added, "++ new".to_owned()),
                 (DiffSide::Removed, "x".to_owned()),
                 (DiffSide::Added, "y".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_written_file_that_starts_like_a_diff_is_still_its_content() {
+        let written = json!({"content": "--- title\nbody"});
+        assert_eq!(counts(&diff("Write", &written).unwrap()), (2, 0));
+    }
+
+    #[test]
+    fn adjacent_lines_that_look_like_file_headers_stay_changes_inside_a_hunk() {
+        let diff = "@@ -1 +1 @@\n--- old\n+++ new";
+        assert_eq!(
+            sides("Edit", &json!({"diff": diff})),
+            [
+                (DiffSide::Removed, "-- old".to_owned()),
+                (DiffSide::Added, "++ new".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn header_look_alikes_that_end_a_hunk_before_the_next_stay_changes() {
+        let diff = "@@ -1 +1 @@\n--- old\n+++ new\n@@ -10 +10 @@\n-a\n+b";
+        assert_eq!(
+            sides("Edit", &json!({"diff": diff})),
+            [
+                (DiffSide::Removed, "-- old".to_owned()),
+                (DiffSide::Added, "++ new".to_owned()),
+                (DiffSide::Removed, "a".to_owned()),
+                (DiffSide::Added, "b".to_owned()),
             ]
         );
     }

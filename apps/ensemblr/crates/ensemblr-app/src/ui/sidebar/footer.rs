@@ -5,7 +5,7 @@
 //! design language, §3.5). Phase 15 (Builder B) adds the setup rollup to
 //! the popover: what wants a look, and Open Diagnostics.
 
-use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
@@ -18,8 +18,8 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
-use super::Sidebar;
-use super::nav::chord_of;
+use super::nav::tip_with_global_keys;
+use super::{OpenPopover, Sidebar};
 use crate::command::settings::{OpenSettings, OpenSettingsPane, SettingsCommand};
 use crate::command::{CommandId, ShowShortcuts};
 use crate::model::health::{self, Line, Phrase, Tone};
@@ -38,23 +38,22 @@ const POPOVER_WIDTH: f32 = 300.;
 /// The most checks the popover lists; Diagnostics has them all.
 const ROLLUP_ROWS: usize = 4;
 
-/// The footer.
+/// Returns `sidebar`'s footer for `app`, drawn through `cx`: the health mark
+/// alone, its phrase in the tooltip, agreeing with the popover's lines, so a
+/// setup check that breaks work warns here too (ADR 0139's quiet rule keeps
+/// the rest in the popover).
 pub(super) fn footer(
     sidebar: &Sidebar,
     app: &AppState,
     cx: &Context<'_, Sidebar>,
 ) -> impl IntoElement {
     let harnesses = app.store().harnesses();
-    // The phrase agrees with the popover: a setup check that breaks work
-    // warns here too (ADR 0139's quiet rule keeps the rest in the popover).
     let report = Prefs::get(cx).and_then(|prefs| prefs.setup.read(cx).report());
     let phrase = health::with_setup(
         health::worst(app.connection(), harnesses),
         rollup::broken(report),
     );
     let lines: Rc<Vec<(Line, Phrase, Tone)>> = Rc::new(health::lines(app.connection(), harnesses));
-    // The mark alone, its phrase in the tooltip: the same words the
-    // popover's lines agree with.
     let trigger = Button::new("health")
         .ghost()
         .dense()
@@ -65,8 +64,10 @@ pub(super) fn footer(
     let popover = ensemblr_ui::chrome::overlay(Popover::new("health-popover"), cx)
         .anchor(Anchor::BottomLeft)
         .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
-        .open(sidebar.health_open)
-        .on_open_change(cx.listener(|this, open: &bool, _, cx| this.set_health_open(*open, cx)))
+        .open(sidebar.popover == Some(OpenPopover::Health))
+        .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+            this.set_popover_open(OpenPopover::Health, *open, cx);
+        }))
         .trigger(trigger)
         .content(move |_, _, cx| panel(&lines, cx))
         .child(top_probe(cx));
@@ -75,7 +76,7 @@ pub(super) fn footer(
         .dense()
         .icon(Icon::new(gpui::assets::IconName::Settings))
         .probe("sidebar-settings")
-        .tip(with_keys(
+        .tip(tip_with_global_keys(
             setup_words::SETTINGS.get(),
             CommandId::Settings(SettingsCommand::OpenSettings),
         ))
@@ -84,7 +85,10 @@ pub(super) fn footer(
         .ghost()
         .dense()
         .icon(Icon::new(gpui::assets::IconName::Keyboard))
-        .tip(with_keys(words::SHORTCUTS.get(), CommandId::ShowShortcuts))
+        .tip(tip_with_global_keys(
+            words::SHORTCUTS.get(),
+            CommandId::ShowShortcuts,
+        ))
         .on_click(|_, window, cx| window.dispatch_action(ShowShortcuts.boxed_clone(), cx));
     h_flex()
         .h(px(HEIGHT))
@@ -182,8 +186,8 @@ fn panel(lines: &[(Line, Phrase, Tone)], cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// What the setup checks say, under a hairline: one phrase, the checks
-/// that want a look, and Open Diagnostics.
+/// Returns the popover's Setup rows, read through `cx`, once Setup is there.
+/// A warning works, so it draws the idle ring, never the failed mark.
 fn setup_rollup(cx: &App) -> Option<AnyElement> {
     let setup = Prefs::get(cx)?.setup.read(cx);
     let report = setup.report();
@@ -222,7 +226,6 @@ fn setup_rollup(cx: &App) -> Option<AnyElement> {
                     .h(px(26.))
                     .gap_2()
                     .text_body()
-                    // A warning works: the idle ring, never the failed mark.
                     .child(mark(if failed { Tone::Problem } else { Tone::Absent }, cx))
                     .child(
                         div()
@@ -259,13 +262,4 @@ fn setup_rollup(cx: &App) -> Option<AnyElement> {
             )
             .into_any_element(),
     )
-}
-
-/// `label`'s tooltip, with the chord `id` is bound to muted at its right.
-fn with_keys(label: &'static str, id: CommandId) -> Tip {
-    let tip = Tip::new(label);
-    match chord_of(id) {
-        Some(keys) => tip.shortcut(keys),
-        None => tip,
-    }
 }

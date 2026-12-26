@@ -235,6 +235,8 @@ settings-m-storage-trashed = 已將 { $count } 個項目（{ $size }）移到垃
 # Storage settings, tooltip on a deleted Task that can't be picked for bulk cleanup.
 settings-m-storage-nothing-to-clean = 只剩你的資料夾或家目錄中的檔案，請逐一移除。
 
+settings-m-storage-hidden-tasks = 已隱藏 { $count } 個磁碟上沒有任何內容的已刪除任務。
+
 # Storage settings, bulk summary under the list. "Tasks" are Concierge Tasks.
 settings-m-storage-bulk-summary = { $count } 個任務，共 { $size }
 
@@ -338,6 +340,11 @@ settings-m-network-already-in-list = 清單中已有 `{ $host }`。
 # Refusal under the host field when a listed pattern covers the typed host.
 settings-m-network-list-covers = 清單中的 `{ $listed }` 已涵蓋 `{ $host }`。
 
+settings-m-network-invalid = `{ $host }` 不是主機名稱、`*.` 萬用字元或 IP 位址。
+settings-m-network-apex = 這涵蓋 { $apex } 的子網域，但不包括 { $apex } 本身。如果也需要，請另外加入 { $apex }。
+settings-m-network-shared-service = { $service } 為任何人代管網站，因此 *.{ $service } 會讓任務連到其中所有網站，包括陌生人的。請改填確切的主機。
+settings-m-network-top-level = *.{ $domain } 涵蓋 .{ $domain } 底下的所有網站。請改填你需要的主機。
+
 # Refusal under the host field when a built-in host is reached at every access level.
 settings-m-network-reached-every-level = 所有層級都已可連線至 `{ $host }`。
 
@@ -354,6 +361,7 @@ settings-m-network-reached-folder-access-through = 「資料夾存取」已可�
 settings-m-about-development-build = 開發版本
 
 # About, "Installed" row: the app was built from source, not installed as an AppImage or from Nix.
+settings-m-about-install-mac-app = Mac 應用程式
 settings-m-about-install-source = 從原始碼建置
 
 # Copied version info line. { $build } is a commit and date, or the development build text.
@@ -808,9 +816,6 @@ settings-hotkeys-turned-off = 已由 { $switch } 關閉。
 
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = 請在桌面環境的設定中，為下列指令設定快速鍵：
-
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = 複製指令
 
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = 新增

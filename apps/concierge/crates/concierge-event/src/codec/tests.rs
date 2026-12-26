@@ -32,13 +32,6 @@ fn round_trip(event: &Event) -> Option<Event> {
 }
 
 #[test]
-fn an_event_survives_a_round_trip_through_json() {
-    let event = Event::Task(TaskEvent::Created(task()));
-
-    assert_eq!(round_trip(&event), Some(event));
-}
-
-#[test]
 fn a_notice_survives_a_round_trip_through_json() {
     for remedy in [
         None,
@@ -124,12 +117,8 @@ fn a_webhook_without_a_secret_is_corrupt() {
 #[test]
 fn an_automation_saved_before_it_could_be_turned_off_reads_as_turned_on() {
     let json = r#"{"group":"automation","kind":"saved","automation":{"id":"00000000-0000-0000-0000-000000000001","name":"A","prompt":"p","project":null,"folders":[],"access":{"level":"sandboxed","browser_control":false,"computer_use":false},"approval_mode":"ask","trigger":{"kind":"terminal_command"},"home_machine":"00000000-0000-0000-0000-000000000002"}}"#;
-    let back: StoredEvent = from_json(json).unwrap();
+    let automation = saved_automation(json);
 
-    let Some(Event::Automation(AutomationEvent::Saved(automation))) = back.to_event().unwrap()
-    else {
-        panic!("not a saved Automation");
-    };
     assert!(automation.enabled());
     assert_eq!(automation.slug().as_str(), "a");
 }
@@ -646,9 +635,7 @@ fn pinning_and_moving_are_written_down_as_the_log_keeps_them() {
         ),
     ];
     for (event, json) in cases {
-        let event = Event::Task(event);
-        assert_eq!(to_json(&StoredEvent::from_event(&event)).unwrap(), json);
-        assert_eq!(round_trip(&event), Some(event));
+        pins(&Event::Task(event), json);
     }
 }
 
@@ -1173,7 +1160,6 @@ fn a_tombstone_names_its_task_and_nothing_else_and_changes_nothing() {
         .unwrap(),
         payload
     );
-    assert_eq!(super::tombstoned(&payload), Some(task));
     assert_eq!(super::decode_event(&payload).unwrap(), None);
 }
 
@@ -1182,8 +1168,6 @@ fn only_a_tombstone_reads_as_one() {
     let renamed =
         format!(r#"{{"group":"task","kind":"renamed","task":"{TASK_JSON}","title":"x"}}"#);
 
-    assert_eq!(super::tombstoned(&renamed), None);
-    assert_eq!(super::tombstoned("not json"), None);
     assert!(!super::is_tombstone(&renamed));
     assert!(!super::is_tombstone("not json"));
 }
@@ -1199,7 +1183,6 @@ fn a_bare_tombstone_names_nothing_and_changes_nothing() {
     );
     assert_eq!(super::tombstone_of(None), super::BARE_TOMBSTONE);
     assert_eq!(super::tombstone_of(Some(task)), super::tombstone(task));
-    assert_eq!(super::tombstoned(super::BARE_TOMBSTONE), None);
     assert!(super::is_tombstone(super::BARE_TOMBSTONE));
     assert!(super::is_tombstone(&super::tombstone(task)));
     assert_eq!(super::decode_event(super::BARE_TOMBSTONE).unwrap(), None);

@@ -178,7 +178,7 @@ async fn measure(source: Source) -> Result<(BlobStat, Source), Failure> {
         Source::Bytes(bytes) => {
             let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
             let stat = BlobStat {
-                hash: hash_of(bytes),
+                hash: BlobHash::of(bytes),
                 size,
                 media_type: sniff(bytes).map(str::to_owned),
             };
@@ -190,10 +190,6 @@ async fn measure(source: Source) -> Result<(BlobStat, Source), Failure> {
         tracing::error!(%error, "measuring a blob failed");
         Failure::Internal
     })?
-}
-
-fn hash_of(bytes: &[u8]) -> BlobHash {
-    BlobHash(format!("{:x}", Sha256::digest(bytes)))
 }
 
 /// `path`'s hash and size, from the memory when nothing changed.
@@ -269,7 +265,7 @@ fn hash_open(file: &File) -> Result<(BlobHash, u64), Failure> {
 fn read(source: &Source, hash: &BlobHash, offset: u64, len: u32) -> Result<Vec<u8>, Failure> {
     match source {
         Source::Bytes(bytes) => {
-            if hash_of(bytes) != *hash {
+            if BlobHash::of(bytes) != *hash {
                 return Err(refuse(BlobFailure::Changed));
             }
             let from = usize::try_from(offset)
@@ -333,7 +329,7 @@ fn sniff(bytes: &[u8]) -> Option<&'static str> {
 mod tests {
     use ensemblr_protocol::{BlobFailure, BlobHash, Failure};
 
-    use super::{Source, hash_file, hash_of, hash_open, media_type, read, sniff};
+    use super::{Source, hash_file, hash_open, media_type, read, sniff};
 
     #[test]
     fn a_file_is_read_in_pieces_that_join_to_it() {
@@ -363,6 +359,8 @@ mod tests {
         assert!(matches!(refused, Err(Failure::Blob(BlobFailure::Changed))));
     }
 
+    /// The sleep passes a coarse clock's tick, so the rewrite's change time
+    /// differs.
     #[test]
     fn a_file_rewritten_at_its_size_and_time_is_hashed_again() {
         let dir = tempfile::tempdir().unwrap();
@@ -370,7 +368,6 @@ mod tests {
         std::fs::write(&path, b"one").unwrap();
         let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
         let (before, _) = hash_file(&path).unwrap();
-        // Past a coarse clock's tick, so the rewrite's change time differs.
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(&path, b"two").unwrap();
         std::fs::File::options()
@@ -383,13 +380,13 @@ mod tests {
         let (after, _) = hash_file(&path).unwrap();
 
         assert_ne!(before, after);
-        assert_eq!(after, hash_of(b"two"));
+        assert_eq!(after, BlobHash::of(b"two"));
     }
 
     #[test]
     fn bytes_are_checked_against_their_hash_too() {
         let bytes = b"abc".to_vec();
-        let hash = hash_of(&bytes);
+        let hash = BlobHash::of(&bytes);
 
         assert_eq!(
             read(&Source::Bytes(bytes.clone()), &hash, 1, 5).unwrap(),

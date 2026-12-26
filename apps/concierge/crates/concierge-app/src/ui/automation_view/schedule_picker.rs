@@ -2,8 +2,9 @@
 //! schedule's cron line as they are picked. A cron line the picker can't
 //! show stays in the cron field, which is under Advanced otherwise.
 
-use ensemblr_ui::parts::{Dense as _, SmallText as _};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, Context, Entity, IntoElement, ParentElement as _, Styled as _, div,
@@ -16,8 +17,8 @@ use crate::model::automations::AutomationDraft;
 use crate::model::automations::simple_schedule::{DAYS, MINUTES, SimpleSchedule};
 use crate::model::automations::words::hour_label;
 use crate::state::automation::AutomationModel;
-use crate::ui::settings::choices::{PickRow, pick_button};
 use crate::words::msg;
+use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
 
 impl AutomationView {
     /// The days and the time, when the draft's schedule is days at a time

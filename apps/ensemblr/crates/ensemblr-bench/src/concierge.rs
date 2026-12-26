@@ -30,7 +30,9 @@ use ensemblr_core::{SessionId, WorkspaceId};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::task::JoinHandle;
 
+use crate::control;
 use crate::stats::{float, percentile};
 use crate::{BenchError, ConciergeInfo, Scenario};
 
@@ -55,12 +57,16 @@ const LISTS: usize = 200;
 const TIMELINE_PAGE: u32 = 500;
 
 /// Runs the Concierge load beside the load window of `scenario`, with an
-/// agent for each of its Sessions, round-robin over `workspaces`.
+/// agent for each of its Sessions, round-robin over `workspaces`, opened and
+/// read through `client`. The bench plays Concierge's daemon with the control
+/// file under `root`. Once the window is over the agents are interrupted, and
+/// one that already stopped is fine. Returns what it measured: the delivery
+/// times, the `tools/list` time and the early polls.
 ///
 /// # Errors
 ///
-/// No control file, a mint or an agent that doesn't start, a timeline the
-/// daemon doesn't give.
+/// No control file, a mint or an agent that doesn't start, a poll that
+/// fails, a timeline the daemon doesn't give.
 pub(crate) async fn alongside(
     client: &Client,
     workspaces: &[WorkspaceId],
@@ -72,15 +78,12 @@ pub(crate) async fn alongside(
     let early = Arc::new(AtomicU64::new(0));
     let poller = tokio::spawn(poll(file.clone(), Arc::clone(&early)));
     let tools_list_p99_ms = tools_list(&file).await?;
-    let count =
-        scenario.projects * scenario.workspaces_per_project * scenario.sessions_per_workspace;
-    let agents = start(client, workspaces, usize::try_from(count).unwrap_or(0)).await?;
+    let agents = control::open(client, workspaces, scenario, SCRIPT).await?;
     tokio::time::sleep(scenario.load.saturating_sub(started.elapsed())).await;
     for agent in &agents {
-        // The window is over; an agent that already stopped is fine.
         let _stopped = client.interrupt_session(*agent).await;
     }
-    poller.abort();
+    stop(poller).await?;
     let mut deliveries = Vec::new();
     for agent in &agents {
         deliveries.extend(delivered(client, *agent).await?);
@@ -95,6 +98,21 @@ pub(crate) async fn alongside(
     })
 }
 
+/// Aborts `poller` and waits for it to be gone.
+///
+/// # Errors
+///
+/// The error its failed poll returned, even one that came as it was being
+/// aborted, or that it panicked.
+async fn stop(poller: JoinHandle<BenchError>) -> Result<(), BenchError> {
+    poller.abort();
+    match poller.await {
+        Ok(error) => Err(error),
+        Err(error) if error.is_cancelled() => Ok(()),
+        Err(error) => Err(BenchError::Run(format!("the Concierge poller: {error}"))),
+    }
+}
+
 /// The root's control file, as Concierge would read it.
 fn control_file(root: &Path) -> Result<ControlFile, BenchError> {
     let path = Places::under(root).control_file();
@@ -104,9 +122,10 @@ fn control_file(root: &Path) -> Result<ControlFile, BenchError> {
         .map_err(|error| BenchError::Setup(format!("the control file: {error}")))
 }
 
-/// Polls until aborted, acknowledging each message with the next poll,
-/// and counts the empty answers that came early.
-async fn poll(file: ControlFile, early: Arc<AtomicU64>) {
+/// Polls `file`'s server until aborted, acknowledging each message with the
+/// next poll, and counts in `early` the empty answers that came early. It
+/// returns only when a poll fails, with why.
+async fn poll(file: ControlFile, early: Arc<AtomicU64>) -> BenchError {
     let mut acks = Vec::new();
     loop {
         let args = TakeConciergeMessages {
@@ -115,11 +134,15 @@ async fn poll(file: ControlFile, early: Arc<AtomicU64>) {
         };
         let asked = Instant::now();
         let body = ops::invoke_body(ops::TAKE, &args).to_string();
-        let Ok(answer) = post(&file, &file.token, "/invoke", &body).await else {
-            return;
+        let answer = match post(&file, &file.token, "/invoke", &body).await {
+            Ok(answer) => answer,
+            Err(error) => return error,
         };
-        let Ok(taken) = ops::answer::<Taken>(&answer) else {
-            return;
+        let taken = match ops::answer::<Taken>(&answer) {
+            Ok(taken) => taken,
+            Err(error) => {
+                return BenchError::Run(format!("taking Concierge's messages: {error}"));
+            }
         };
         if taken.messages.is_empty()
             && asked.elapsed() + EARLY < Duration::from_millis(u64::from(WAIT_MS))
@@ -169,23 +192,6 @@ async fn tools_list(file: &ControlFile) -> Result<Option<f64>, BenchError> {
     }
     took.sort_unstable();
     Ok(percentile(&took, 990).map(|took| took.as_secs_f64() * 1e3))
-}
-
-/// Opens `count` agents, round-robin over `workspaces`.
-async fn start(
-    client: &Client,
-    workspaces: &[WorkspaceId],
-    count: usize,
-) -> Result<Vec<SessionId>, BenchError> {
-    let mut agents = Vec::with_capacity(count);
-    for workspace in workspaces.iter().cycle().take(count) {
-        let summary = client
-            .start_session(*workspace, SCRIPT, "go")
-            .await
-            .map_err(|error| BenchError::Setup(format!("starting a Concierge agent: {error}")))?;
-        agents.push(summary.id);
-    }
-    Ok(agents)
 }
 
 /// Each `message_concierge` call `agent` made that was answered, refusals
@@ -242,4 +248,34 @@ async fn post(
         .position(|window| window == b"\r\n\r\n")
         .ok_or_else(|| BenchError::Run("an answer with no body".to_owned()))?;
     Ok(read.split_off(split + 4))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_poll_the_server_never_answers_says_why() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let mut file = ControlFile::new(0, "t", "0", "/");
+        file.url = url;
+
+        let error = poll(file, Arc::new(AtomicU64::new(0))).await;
+
+        assert!(error.to_string().contains("control server"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn stopping_a_poller_keeps_the_failure_of_a_finished_one() {
+        let finished = tokio::spawn(async { BenchError::Run("a poll failed".to_owned()) });
+        while !finished.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        let failed = stop(finished).await.unwrap_err();
+        assert!(failed.to_string().contains("a poll failed"), "{failed}");
+
+        stop(tokio::spawn(std::future::pending())).await.unwrap();
+    }
 }

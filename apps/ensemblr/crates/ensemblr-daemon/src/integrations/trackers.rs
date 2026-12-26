@@ -4,7 +4,7 @@
 //! no issues and no failure; `origin`'s repository, or with
 //! `show_upstream_issues` the `upstream` or default one) and every
 //! connected Tracker account's cached unstarted issues, each
-//! with its takers from the Projects' `[linear] teams`, less this
+//! with its takers from the Projects' Issue links, less this
 //! Machine's dismissals and the issues a live Workspace was created from.
 //!
 //! `SubscribeTrackers` sends every issue once, then deltas through a
@@ -18,13 +18,15 @@
 //!
 //! The frozen surface the other parts use: [`changed`], when the Linear
 //! cache or a record changes. It only marks the Backlog stale; [`started`]'s
-//! task recomputes it off the caller's path, once for a burst (ADR 0265).
+//! task recomputes it off the caller's path, once for a burst (ADR 0265), and
+//! Setup's Kaneo check with it.
 
 mod backlog;
 mod feed;
 mod github;
 mod gitlab;
 pub(crate) mod ready;
+pub(super) mod relay;
 mod seed;
 mod source;
 mod store;
@@ -108,6 +110,12 @@ pub(super) async fn handle(
             changed(shared);
             Ok(Response::Done)
         }
+        IntegrationsRequest::IssueTakers { issue, container } => {
+            let projects = backlog::takers_of(shared, &issue, &container);
+            Ok(Response::Integrations(IntegrationsResponse::IssueTakers {
+                projects,
+            }))
+        }
         IntegrationsRequest::IssueSeed { workspace } => seed::seed(shared, workspace).await,
         _ => Err(Failure::Unsupported),
     }
@@ -116,7 +124,7 @@ pub(super) async fn handle(
 /// Opens a subscription for `subscriber`: every Tracker issue now, then
 /// deltas; the stale sources refresh meanwhile.
 pub(super) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Response {
-    let (issues, freshness) = swap(shared, Some(subscriber));
+    let (issues, freshness, _) = swap(shared, Some(subscriber));
     let now = now_ms();
     let linear_stale = freshness.iter().any(|source| {
         matches!(
@@ -168,8 +176,8 @@ pub(crate) fn marked(shared: &Shared) -> bool {
     std::pin::pin!(shared.integrations.trackers.stale.notified()).enable()
 }
 
-/// Starts the task that recomputes the Backlog each time it is marked stale
-/// ([`changed`]). It stops with the daemon.
+/// Starts the task that recomputes the Backlog of `shared` each time it is
+/// marked stale ([`changed`]). It stops with the daemon.
 pub(crate) fn started(shared: &Arc<Shared>) {
     let stale = Arc::clone(&shared.integrations.trackers.stale);
     let daemon = Arc::downgrade(shared);
@@ -187,39 +195,48 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     shared.state.keep_task(task.abort_handle());
 }
 
-/// Recomputes the Backlog, tells every subscriber what changed, within a
-/// frame, and says which team keys became ambiguous.
+/// Recomputes the Backlog of `shared`, tells every subscriber what changed,
+/// within a frame, and says which team keys became ambiguous. Setup's Kaneo
+/// check follows, and a repository found with another `origin` has Settings
+/// hear of its links too. The links are read once, for all of it: a read opens
+/// every repository.
 fn recompute(shared: &Arc<Shared>) {
-    swap(shared, None);
-    backlog::say_ambiguous(shared);
+    let (_, _, projects) = swap(shared, None);
+    backlog::say_ambiguous(shared, &projects);
+    super::links::tell_moved(shared);
+    let claims = projects.into_iter().filter_map(|taker| taker.links.kaneo);
+    crate::setup::follow_kaneo(shared, claims.flatten().collect());
 }
 
 /// Recomputes the Backlog, hands the followers its delta, then follows
 /// `joining`, which gets the Backlog as it is now from its answer: under
-/// one lock, so no change falls between the two.
+/// one lock, so no change falls between the two. Returns its issues and
+/// sources, and the Projects with the links it was worked out from.
 fn swap(
     shared: &Arc<Shared>,
     joining: Option<Subscriber>,
 ) -> (
     Vec<ensemblr_core::integrations::TrackerIssue>,
     Vec<SourceFreshness>,
+    Vec<backlog::Taker>,
 ) {
     let trackers = &shared.integrations.trackers;
-    let (now, plan) = {
+    let (issues, freshness, projects, plan) = {
         let mut current = lock(&trackers.current);
-        let next = backlog::compute(shared);
+        let projects = backlog::projects(shared);
+        let next = backlog::compute(shared, &projects);
         let delta = backlog::diff(&current, &next);
         *current = next;
         let plan = !delta.is_empty() && trackers.feed.put(&delta);
         if let Some(joining) = joining {
             trackers.feed.follow(joining);
         }
-        ((current.issues(), current.freshness.clone()), plan)
+        (current.issues(), current.freshness.clone(), projects, plan)
     };
     if plan {
         plan_flush(shared);
     }
-    now
+    (issues, freshness, projects)
 }
 
 /// Flushes the feed a frame from now.
@@ -347,7 +364,7 @@ fn is_stale(source: &SourceFreshness, now: i64) -> bool {
 }
 
 /// Now, in ms since the epoch.
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
@@ -380,6 +397,30 @@ mod tests {
     use ensemblr_protocol::{SourceFreshness, TrackerSource};
 
     use super::{Flight, STALE_MS, is_stale, single_flight};
+    use crate::control::ops::workspace::tests::open_harnessless;
+
+    #[tokio::test]
+    async fn forgetting_a_project_drops_the_source_a_gitlab_remote_left() {
+        let temp = tempfile::tempdir().unwrap();
+        let shared = open_harnessless(temp.path());
+        let project = ProjectId::from_uuid(uuid::Uuid::from_u128(1));
+        shared
+            .state
+            .store()
+            .local(|sql| {
+                sql.execute(
+                    "INSERT INTO tracker_sources (source, fetched_at) VALUES (?1, 1)",
+                    [format!("gitlab:{project}")],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        super::store::forget(&shared, project);
+
+        let left = shared.state.store().read(super::store::sources).unwrap();
+        assert!(left.is_empty());
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_refresh_asked_during_a_run_joins_it() {

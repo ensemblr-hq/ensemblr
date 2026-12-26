@@ -1,46 +1,17 @@
 //! What a Session in a Child worktree may write (ADR 0207), through the
 //! daemon's socket: the root's `.context/` without asking, and nothing else
 //! of the root, even through a symlink the gate can't see past.
-#![expect(
-    clippy::unwrap_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
-)]
 
 use std::fs;
-use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::support::sessions::{World, fake};
+use crate::support::modes::writes;
+use crate::support::sessions::{World, fake, worktree as root};
 use ensemblr_client::{ClientError, Failure, NewSession, SessionView};
 use ensemblr_core::WorktreeId;
 use ensemblr_core::message::Message;
 use ensemblr_core::permission::RefuseReason;
 use ensemblr_core::timeline::EntryKind;
-
-/// A script that writes `path`, relative to the Session's worktree, through
-/// the file tool, asking first.
-fn writes(path: &str) -> ensemblr_fake_harness::Script {
-    let step = serde_json::json!({
-        "step": "tool",
-        "name": "Write",
-        "input": { "file_path": path, "content": "x" },
-        "result": "ok",
-        "permission": { "wait_ms": 30_000_000, "on_timeout": "deny" },
-    });
-    ensemblr_fake_harness::Script::parse(Path::new("write-child.jsonl"), &step.to_string()).unwrap()
-}
-
-/// The world's Workspace's root worktree.
-async fn root(world: &World) -> PathBuf {
-    let summaries = world.client.subscribe_workspaces().await.unwrap();
-    let summary = summaries
-        .workspaces()
-        .iter()
-        .find(|summary| summary.id == world.workspace)
-        .unwrap()
-        .clone();
-    world.fixture.worktree(&summary)
-}
 
 /// Why the first refused call in `view` was refused.
 fn refused(view: &SessionView) -> Option<RefuseReason> {
@@ -77,6 +48,32 @@ async fn open(world: &World, child: WorktreeId, model: &str) -> ensemblr_core::S
     panic!("{model}: the Workspace stayed busy");
 }
 
+/// Opens `script` in the child `worktree` of `world` and fails the test if
+/// its call is asked about or refused.
+async fn writes_unasked(world: &World, worktree: WorktreeId, script: &str) {
+    let session = open(world, worktree, script).await;
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| {
+            view.entries.iter().any(|entry| {
+                matches!(
+                    entry.kind,
+                    EntryKind::ToolResult { .. }
+                        | EntryKind::ToolRefused { .. }
+                        | EntryKind::ApprovalRequested { .. }
+                )
+            })
+        })
+        .await;
+    let asked_or_refused = follow.kinds().into_iter().any(|kind| {
+        matches!(
+            kind,
+            EntryKind::ToolRefused { .. } | EntryKind::ApprovalRequested { .. }
+        )
+    });
+    assert!(!asked_or_refused, "{:?}", follow.kinds());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_child_writes_the_roots_context_and_is_refused_the_root_even_through_a_link() {
     let mut config = fake(50.0);
@@ -101,27 +98,7 @@ async fn a_child_writes_the_roots_context_and_is_refused_the_root_even_through_a
     follow.until(|view| refused(view).is_some()).await;
     assert_eq!(refused(&follow.view), Some(RefuseReason::OtherWorktree));
 
-    let context = open(&world, cut.summary.id, "write-context").await;
-    let mut follow = world.follow(context).await;
-    follow
-        .until(|view| {
-            view.entries.iter().any(|entry| {
-                matches!(
-                    entry.kind,
-                    EntryKind::ToolResult { .. }
-                        | EntryKind::ToolRefused { .. }
-                        | EntryKind::ApprovalRequested { .. }
-                )
-            })
-        })
-        .await;
-    let asked_or_refused = follow.kinds().into_iter().any(|kind| {
-        matches!(
-            kind,
-            EntryKind::ToolRefused { .. } | EntryKind::ApprovalRequested { .. }
-        )
-    });
-    assert!(!asked_or_refused, "{:?}", follow.kinds());
+    writes_unasked(&world, cut.summary.id, "write-context").await;
     world.shutdown().await;
 }
 
@@ -144,26 +121,6 @@ async fn a_child_writes_through_its_own_context_link_without_asking() {
         fs::canonicalize(root.join(".context")).unwrap()
     );
 
-    let session = open(&world, cut.summary.id, "write-link").await;
-    let mut follow = world.follow(session).await;
-    follow
-        .until(|view| {
-            view.entries.iter().any(|entry| {
-                matches!(
-                    entry.kind,
-                    EntryKind::ToolResult { .. }
-                        | EntryKind::ToolRefused { .. }
-                        | EntryKind::ApprovalRequested { .. }
-                )
-            })
-        })
-        .await;
-    let asked_or_refused = follow.kinds().into_iter().any(|kind| {
-        matches!(
-            kind,
-            EntryKind::ToolRefused { .. } | EntryKind::ApprovalRequested { .. }
-        )
-    });
-    assert!(!asked_or_refused, "{:?}", follow.kinds());
+    writes_unasked(&world, cut.summary.id, "write-link").await;
     world.shutdown().await;
 }

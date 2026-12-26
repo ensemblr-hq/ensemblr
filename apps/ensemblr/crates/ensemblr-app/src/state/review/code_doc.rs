@@ -12,6 +12,7 @@
 pub(crate) mod interact;
 mod load;
 
+use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -32,6 +33,7 @@ use gpui_component::input::TextareaState;
 use super::highlight::{Highlighted, Look};
 use super::{Prefs, Preview, ReviewState};
 use crate::model::review::diff_rows::{self, DiffRow, Layout, Note, Notes, Texts};
+use crate::model::review::markdown_doc;
 use crate::model::review::text::Lines;
 
 /// A line row's height: `mono` 13/20 (DL §2.7).
@@ -130,6 +132,8 @@ pub(crate) struct CodeDoc {
     review: Entity<ReviewState>,
     preview: Preview,
     content: Content,
+    /// What the Markdown preview renders of the content, once it has.
+    preview_body: OnceCell<SharedString>,
     /// The old side's colours, then the new's.
     colours: [Option<Arc<Highlighted>>; 2],
     /// The look those colours were made for.
@@ -199,6 +203,7 @@ impl CodeDoc {
             review,
             preview,
             content: Content::Loading,
+            preview_body: OnceCell::new(),
             colours: [None, None],
             look: Look::now(cx),
             expanded: Expanded::default(),
@@ -328,6 +333,31 @@ impl CodeDoc {
         &self.content
     }
 
+    /// What the Markdown preview renders of a file's text: the body past
+    /// its frontmatter, with its images made drawable. Worked out once for
+    /// each content, as the images take a parse; empty for other content.
+    pub(crate) fn preview_body(&self) -> SharedString {
+        self.preview_body
+            .get_or_init(|| {
+                let Content::File {
+                    lines: Some(lines),
+                    root,
+                    ..
+                } = &self.content
+                else {
+                    return SharedString::default();
+                };
+                let body = markdown_doc::split(lines.text()).body;
+                match self.path() {
+                    Some(document) => {
+                        markdown_doc::rewrite_images(body, document, root.as_deref()).into()
+                    }
+                    None => body.to_owned().into(),
+                }
+            })
+            .clone()
+    }
+
     /// Whether it shows a diff, two sides, rather than a file.
     pub(crate) const fn content_is_diff(&self) -> bool {
         matches!(self.content, Content::Diff { .. })
@@ -422,7 +452,9 @@ impl CodeDoc {
             .get(&line)
             .map_or(&[], Vec::as_slice)
     }
+}
 
+impl CodeDoc {
     /// Whether the surface is wide enough to split. `width` leaves out the
     /// scrollbar's gutter; the threshold is the pane's, as Split's tip says.
     pub(crate) fn can_split(&self) -> bool {

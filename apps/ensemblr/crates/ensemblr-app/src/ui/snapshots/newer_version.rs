@@ -13,7 +13,7 @@ use super::fixtures::crowded;
 use super::onboarding::wizard;
 use super::settings::{on_settings_in, snapshot, usual};
 use super::surface::Surface;
-use super::{Chromes, Scene};
+use super::{Chromes, Scene, scene};
 use crate::model::fix_row::testing::with;
 use crate::model::onboarding::Start;
 use crate::model::onboarding::testing::{none_ready, ready};
@@ -31,12 +31,6 @@ const REST: u64 = 600;
 
 /// Returns the scenes with the mark: each place that shows it.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("settings-harnesses-newer", in_harnesses),
         scene("settings-diagnostics-newer", in_diagnostics),

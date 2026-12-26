@@ -53,6 +53,17 @@ pub enum Media {
 }
 
 impl Media {
+    /// The placeholder of a picture `reference` names that couldn't be asked
+    /// about: `reason` says so, and it isn't loaded.
+    #[must_use]
+    pub fn unasked(reference: &str, reason: impl Into<SharedString>) -> Self {
+        Self::Blocked {
+            name: name_of(reference).into(),
+            reason: reason.into(),
+            load: false,
+        }
+    }
+
     /// A file with no poster or length.
     #[must_use]
     pub fn file(path: impl Into<PathBuf>) -> Self {

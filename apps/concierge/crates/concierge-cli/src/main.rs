@@ -522,6 +522,10 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
 
 /// Carries out a command that can follow a Task, and so decides the exit
 /// code.
+///
+/// A message to an existing Task leaves its mode alone, so there is nothing to
+/// confirm. `client` is the daemon that runs `command`; `account` is the
+/// Account a new Chat or an `automation` command is for.
 async fn followed(
     client: &Client,
     command: Command,
@@ -544,8 +548,6 @@ async fn followed(
             message,
         } => {
             let approval_mode = flagged_mode(auto, ask, never_ask);
-            // A message to an existing Task leaves its mode alone, so
-            // there is nothing to confirm.
             if task.is_none() && !never_ask::confirm(approval_mode, yes)? {
                 return Ok(ExitCode::SUCCESS);
             }
@@ -561,7 +563,9 @@ async fn followed(
             };
             chat(client, task, new, message).await
         }
-        Command::Attach { task, follow } => attach(client, &task, follow).await,
+        Command::Attach { task, follow } => {
+            attach_task(client, task.resolve(client).await?, follow).await
+        }
         Command::Automation { command } => automation::automation(client, command, account).await,
         Command::Run { automation, follow } => {
             automation::run_from_terminal(client, &automation, follow).await
@@ -660,46 +664,60 @@ async fn show(client: &Client, command: Command) -> Result<(), CliError> {
     Ok(())
 }
 
-/// Carries out a command that tells one Task to do something.
+/// Carries out `command`, one that tells one Task to do something, asking
+/// `client`.
+///
+/// # Errors
+///
+/// No Task matches, or the daemon refuses.
 async fn act(client: &Client, command: Command) -> Result<(), CliError> {
     match command {
         Command::Interrupt { task } => client.interrupt(task.resolve(client).await?).await?,
-        Command::Mode { task, mode, yes } => {
-            let mode = ApprovalMode::from(mode);
-            if !never_ask::confirm(Some(mode), yes)? {
-                return Ok(());
-            }
-            let task = task.resolve(client).await?;
-            client.set_approval_mode(task, mode).await?;
-        }
-        Command::Access { task, level } => {
-            let task = task.resolve(client).await?;
-            let level = AccessLevel::from(level);
-            client.set_access_level(task, level).await?;
-            let id = task.to_string();
-            eprintln!(
-                "Task {} is at {} from its next message.",
-                id.get(..13).unwrap_or(&id),
-                render::access_level(level)
-            );
-        }
-        command
-        @ (Command::Archive { .. } | Command::Unarchive { .. } | Command::Delete { .. }) => {
-            file(client, command).await?;
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-/// Archives a Task, brings it back, or deletes it.
-async fn file(client: &Client, command: Command) -> Result<(), CliError> {
-    match command {
+        Command::Mode { task, mode, yes } => set_mode(client, &task, mode.into(), yes).await?,
+        Command::Access { task, level } => set_access(client, &task, level.into()).await?,
         Command::Archive { task } => client.archive(task.resolve(client).await?).await?,
         Command::Unarchive { task } => client.unarchive(task.resolve(client).await?).await?,
         Command::Delete { task } => client.delete_task(task.resolve(client).await?).await?,
         _ => {}
     }
+    Ok(())
+}
+
+/// Sets the Approval mode of `task` to `mode` through `client`, after asking
+/// about Never ask unless `yes`.
+///
+/// # Errors
+///
+/// No Task matches, the question can't be asked, or the daemon refuses.
+async fn set_mode(
+    client: &Client,
+    task: &TaskRef,
+    mode: ApprovalMode,
+    yes: bool,
+) -> Result<(), CliError> {
+    if never_ask::confirm(Some(mode), yes)? {
+        client
+            .set_approval_mode(task.resolve(client).await?, mode)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Sets the Access level of `task` to `level` through `client` and says when
+/// it takes effect.
+///
+/// # Errors
+///
+/// No Task matches, or the daemon refuses.
+async fn set_access(client: &Client, task: &TaskRef, level: AccessLevel) -> Result<(), CliError> {
+    let task = task.resolve(client).await?;
+    client.set_access_level(task, level).await?;
+    let id = task.to_string();
+    eprintln!(
+        "Task {} is at {} from its next message.",
+        id.get(..13).unwrap_or(&id),
+        level
+    );
     Ok(())
 }
 
@@ -737,13 +755,16 @@ async fn switch_grant(
     Ok(())
 }
 
-/// Shows a Task's history, then follows it until it's idle, or until
-/// Ctrl-C with `follow`.
-async fn attach(client: &Client, task: &TaskRef, follow: bool) -> Result<ExitCode, CliError> {
-    attach_task(client, task.resolve(client).await?, follow).await
-}
-
-/// [`attach`] for a Task that is already named.
+/// Shows the history of `task`, then follows it until it's idle, or until
+/// Ctrl-C with `follow`, asking the daemon through `client`. Returns how the
+/// CLI exits.
+///
+/// A Failed Task that isn't followed fails here, as it does when the
+/// reconnect path finds it so.
+///
+/// # Errors
+///
+/// The Task is gone, or the daemon can't be asked.
 pub(crate) async fn attach_task(
     client: &Client,
     task: TaskId,
@@ -766,7 +787,6 @@ pub(crate) async fn attach_task(
         TaskStatus::Idle | TaskStatus::Failed { .. }
     );
     if !follow && !busy {
-        // A Failed Task fails here as it does when the reconnect path finds it so.
         if let TaskStatus::Failed { message } = &state.task.status {
             eprintln!("{}", render::visible(message));
             return Ok(ExitCode::FAILURE);

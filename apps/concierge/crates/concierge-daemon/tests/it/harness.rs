@@ -8,15 +8,18 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::automation;
+use crate::support::started_run;
+use crate::support::{codex_task, replies};
 use std::fs;
 use std::path::PathBuf;
 
-use crate::support::{Fake, HANDSHAKE, Harness, turn_finished, updates_until};
+use crate::support::{Fake, HANDSHAKE, Harness, turn, turn_finished, updates_until};
 use concierge_client::{
-    Author, AutomationSpec, Client, ClientError, EntryKind, FailureKind, PermissionAnswer,
-    TaskInfo, TriggerSpec, TurnOutcome, Update,
+    Author, Client, ClientError, EntryKind, FailureKind, PermissionAnswer, TaskInfo, TriggerSpec,
+    TurnOutcome, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Harness as TaskHarness, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, Harness as TaskHarness};
 use ensemblr_pi::EXTENSION;
 
 fn harness() -> Harness {
@@ -59,27 +62,11 @@ async fn an_automations_run_starts_on_the_same_choice() {
     let harness = codex_only_ready();
     let client = harness.client().await;
     let automation = client
-        .create_automation(AutomationSpec {
-            name: "Receipts".to_owned(),
-            prompt: "Sort the new receipts".to_owned(),
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FullAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Auto,
-            trigger: TriggerSpec::TerminalCommand,
-            machines: None,
-        })
+        .create_automation(automation("Receipts", TriggerSpec::TerminalCommand))
         .await
         .unwrap();
 
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
 
     let started = client
         .list_tasks(false)
@@ -236,50 +223,6 @@ fn with_codex() -> Harness {
     })
 }
 
-async fn codex_task(client: &Client) -> TaskInfo {
-    client
-        .create_task_on(
-            Some(TaskHarness::Codex),
-            Some(AccessLevel::FullAccess),
-            Some(ApprovalMode::Ask),
-            None,
-            Vec::new(),
-            Some(Vec::new()),
-        )
-        .await
-        .unwrap()
-}
-
-/// Sends `text` and returns how the turn it starts ends.
-async fn turn(client: &Client, task: TaskId, text: &str) -> TurnOutcome {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    let updates = updates_until(&mut subscription, turn_finished).await;
-    match updates.last() {
-        Some(Update::TurnFinished { outcome }) => outcome.clone(),
-        other => panic!("not a turn's end: {other:?}"),
-    }
-}
-
-/// What the agent said in `task`, newest first.
-async fn replies(client: &Client, task: TaskId) -> Vec<String> {
-    client
-        .history(task, None, 100)
-        .await
-        .unwrap()
-        .entries
-        .into_iter()
-        .filter_map(|entry| match entry.kind {
-            EntryKind::Message {
-                author: Author::Claude,
-                text,
-                ..
-            } => Some(text),
-            _ => None,
-        })
-        .collect()
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_codex_task_runs_on_codex_and_resumes_the_thread_codex_picked() {
     let mut harness = with_codex();
@@ -326,6 +269,24 @@ async fn a_codex_task_that_codex_isnt_signed_in_for_says_how_to_sign_in() {
     fs::write(harness.directory.path().join("codex-logged-out"), "").unwrap();
     let client = harness.client().await;
     let task = codex_task(&client).await;
+
+    let outcome = turn(&client, task.id, "hello").await;
+
+    assert_eq!(
+        outcome,
+        TurnOutcome::Failed {
+            message: "Codex isn't signed in. Run `codex login`, then send your message again."
+                .to_owned()
+        }
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_that_exits_and_then_is_signed_out_says_how_to_sign_in() {
+    let harness = with_codex();
+    let client = harness.client().await;
+    let task = codex_task(&client).await;
+    fs::write(harness.directory.path().join("codex-signs-out"), "").unwrap();
 
     let outcome = turn(&client, task.id, "hello").await;
 

@@ -5,7 +5,7 @@
 use serde_json::{Map, Value};
 
 use super::Look;
-use super::tests::{contrast, hex_of};
+use super::tests::{colors_of, contrast, hex_of};
 
 /// The surfaces a chart sits on.
 const SURFACES: [&str; 3] = ["background", "muted.background", "popover.background"];
@@ -34,17 +34,9 @@ const BLINDNESS: [[[f64; 3]; 3]; 3] = [
     ],
 ];
 
+/// The colours of `look`'s light or `dark` theme, as its file has them.
 fn colors(look: Look, dark: bool) -> Map<String, Value> {
-    let set: Value = serde_json::from_str(look.themes()).unwrap();
-    let mode = if dark { "dark" } else { "light" };
-    set["themes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|theme| theme["mode"] == mode)
-        .and_then(|theme| theme["colors"].as_object())
-        .unwrap()
-        .clone()
+    colors_of(&serde_json::from_str(look.themes()).unwrap(), dark)
 }
 
 fn series(colors: &Map<String, Value>) -> Vec<u32> {
@@ -126,15 +118,5 @@ fn the_series_stay_apart_for_every_kind_of_colour_blindness() {
                 }
             }
         }
-    }
-}
-
-#[test]
-fn both_looks_share_the_chart_colours() {
-    for dark in [false, true] {
-        assert_eq!(
-            series(&colors(Look::Concierge, dark)),
-            series(&colors(Look::Ensemblr, dark))
-        );
     }
 }

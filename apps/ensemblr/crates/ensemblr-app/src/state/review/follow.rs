@@ -22,7 +22,7 @@ const COMMITS: u32 = 50;
 
 /// The pause before a feed that failed to open, in a way waiting can fix,
 /// is opened again; it doubles up to [`RETRY_MOST`].
-const RETRY_FIRST: Duration = Duration::from_secs(1);
+pub(crate) const RETRY_FIRST: Duration = Duration::from_secs(1);
 
 /// The longest pause between two tries.
 const RETRY_MOST: Duration = Duration::from_secs(30);
@@ -349,31 +349,52 @@ where
     }
 }
 
-/// What `open` opens, tried again after a pause that grows from `pause`
-/// while it fails in a way waiting can fix (a route or a connection that
-/// dropped), so a feed doesn't stay closed while its Workspace shows.
-/// `None`, the failure sent, once waiting won't fix it. A feed open already
-/// reconnects by itself.
+/// Returns what `open` opens, or `None` once it fails in a way waiting can't
+/// fix, that failure sent to `sender`. Other failures are tried again by
+/// [`retried`], starting at `pause`, so a feed doesn't stay closed while its
+/// Workspace shows. A feed open already reconnects by itself.
 async fn opened<V, T, F>(
     open: impl Fn() -> F,
     sender: &UnboundedSender<Got<T>>,
-    mut pause: Duration,
+    pause: Duration,
 ) -> Option<V>
+where
+    F: Future<Output = Result<V, ClientError>>,
+{
+    retried(open, pause, |error, _| {
+        tracing::debug!(%error, "a review feed didn't open; trying again");
+    })
+    .await
+    .map_err(|error| {
+        let _gone = sender.send(Got::Failed(error));
+    })
+    .ok()
+}
+
+/// Calls `open` until it succeeds, trying again while it fails in a way
+/// waiting can fix (a route or a connection that dropped), after a pause that
+/// starts at `pause` and doubles up to [`RETRY_MOST`]. `retrying` hears each
+/// such failure and the pause that follows it.
+///
+/// # Errors
+///
+/// The first failure waiting won't fix.
+pub(crate) async fn retried<V, F>(
+    open: impl Fn() -> F,
+    mut pause: Duration,
+    retrying: impl Fn(&ClientError, Duration),
+) -> Result<V, ClientError>
 where
     F: Future<Output = Result<V, ClientError>>,
 {
     loop {
         match open().await {
-            Ok(feed) => return Some(feed),
             Err(error) if error.is_transient() => {
-                tracing::debug!(%error, "a review feed didn't open; trying again");
+                retrying(&error, pause);
                 tokio::time::sleep(pause).await;
                 pause = (pause * 2).min(RETRY_MOST);
             }
-            Err(error) => {
-                let _gone = sender.send(Got::Failed(error));
-                return None;
-            }
+            done => return done,
         }
     }
 }

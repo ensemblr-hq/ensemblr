@@ -206,6 +206,8 @@ connectors-bridge-tip-no-links = Ensemblr 橋接。{ $no_links }
 # Tooltip while the Bridge is Off. $names lists Projects.
 connectors-bridge-tip-off = 此任務的 Ensemblr 橋接已關閉。請開啟以存取 { $names }。
 
+connectors-bridge-tip-pending = 已連結 { $names }。
+
 # Tooltip while Ensemblr isn't running. $word says how Ensemblr is; $names lists Projects.
 connectors-bridge-tip-not-running = { $word }。此任務開始執行後即可存取 { $names }。
 

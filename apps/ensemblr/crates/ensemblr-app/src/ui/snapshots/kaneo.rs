@@ -1,5 +1,5 @@
 //! Kaneo connect, account health and Setup check scenes at every size and chrome.
-use super::{Chromes, Scene};
+use super::{Scene, scene};
 use crate::{
     model::{issues::IssuesModel, settings::Pane},
     state::prefs::Prefs,
@@ -11,7 +11,7 @@ use ensemblr_core::{
     integrations::{IssueCapabilities, KaneoAccountId, Person},
     setup::{CheckId, CheckProblem, CheckState},
 };
-use ensemblr_ui::{snapshots::SIZES, title_bar::Chrome};
+use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
 /// Returns Kaneo scenes for each connect and account state.
@@ -71,16 +71,6 @@ pub(super) fn scenes() -> Vec<Scene> {
             setup(CheckProblem::KaneoSpecRefused, c, w, x)
         }),
     ]
-}
-
-/// Builds the `name` scene with `build`; returns its standard size and chrome configuration.
-fn scene(name: &'static str, build: fn(Chrome, &mut Window, &mut App) -> AnyView) -> Scene {
-    Scene {
-        name,
-        build,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-    }
 }
 
 /// Builds a Kaneo account fixture with `state`; returns public account data only.

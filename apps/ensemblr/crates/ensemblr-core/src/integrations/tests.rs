@@ -2,8 +2,7 @@ use serde_json::json;
 
 use super::{
     EnvNameProblem, IssueSource, IssueState, LinearIssueId, LinearIssueRef, LinearOrganizationId,
-    LinearTeamId, Person, SecretScope, TeamRef, TrackerIssue, TrackerKey, takers, team_claims,
-    valid_env_name,
+    LinearTeamId, Person, SecretScope, TrackerIssue, TrackerKey, valid_env_name,
 };
 use crate::{ProjectId, Tracker};
 
@@ -11,13 +10,6 @@ fn project(n: u8) -> ProjectId {
     format!("0192f2a0-7c1e-7d3a-9b4e-0000000000{n:02}")
         .parse()
         .unwrap()
-}
-
-fn eng() -> TeamRef {
-    TeamRef {
-        id: LinearTeamId::new("team-uuid"),
-        key: "ENG".to_owned(),
-    }
 }
 
 /// Returns a GitHub row assigned to the user `assignee`, listed by an account
@@ -69,32 +61,6 @@ fn a_rows_viewer_travels_and_a_row_without_one_still_decodes() {
     assert_eq!(
         serde_json::from_value::<TrackerIssue>(wire).unwrap().viewer,
         None
-    );
-}
-
-#[test]
-fn a_team_is_claimed_by_its_key_in_any_case_or_its_exact_id() {
-    let team = eng();
-    assert!(team_claims(&["eng".to_owned()], &team));
-    assert!(team_claims(&["team-uuid".to_owned()], &team));
-    assert!(!team_claims(&["TEAM-UUID".to_owned()], &team));
-    assert!(!team_claims(&["OPS".to_owned()], &team));
-}
-
-#[test]
-fn a_repository_that_names_no_team_takes_every_issue() {
-    let ops = ["OPS".to_owned()];
-    let eng_too = ["ENG".to_owned()];
-    let repos = [
-        (project(1), Some(&ops[..])),
-        (project(2), None),
-        (project(3), Some(&eng_too[..])),
-        (project(4), Some(&[][..])),
-    ];
-    assert_eq!(takers(repos, &eng()), [project(2), project(3), project(4)]);
-    assert_eq!(
-        takers([(project(1), Some(&ops[..]))], &eng()),
-        Vec::<ProjectId>::new()
     );
 }
 
@@ -219,23 +185,6 @@ fn kaneo_projects_are_read_and_the_schema_recognizes_the_block() {
     assert_eq!(
         schema["properties"]["kaneo"]["properties"]["projects"]["type"],
         "array"
-    );
-}
-
-/// Verifies kaneo claims match keys case insensitively and ids exactly; takes no inputs and returns nothing.
-#[test]
-fn kaneo_claims_match_keys_case_insensitively_and_ids_exactly() {
-    let team = super::KaneoProjectRef {
-        id: super::KaneoProjectId::new("project-id"),
-        key: "KAN".into(),
-    };
-    assert!(team_claims(&["kan".into()], &team));
-    assert!(team_claims(&["project-id".into()], &team));
-    assert!(!team_claims(&["PROJECT-ID".into()], &team));
-    let claims = ["kan".into()];
-    assert_eq!(
-        takers([(project(1), Some(&claims[..])), (project(2), None)], &team),
-        [project(1), project(2)]
     );
 }
 

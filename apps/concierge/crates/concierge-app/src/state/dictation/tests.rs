@@ -3,11 +3,12 @@
 //! phases around them.
 
 use std::cell::RefCell;
+use std::fs::File;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use ensemblr_dictation::DictationError;
+use ensemblr_dictation::{DictationError, ModelState, partial_path};
 use gpui::{AppContext as _, Entity, EntityId, TestAppContext};
 use tempfile::TempDir;
 
@@ -168,6 +169,26 @@ fn a_microphone_that_answers_after_it_was_stopped_is_dropped(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_download_elsewhere_that_ends_without_the_model_is_offered_again(cx: &mut TestAppContext) {
+    let (dictation, _models) = missing_model(cx);
+    let owner = composer(cx);
+    stage(
+        &dictation,
+        Phase::Downloading {
+            progress: Arc::default(),
+            ours: false,
+        },
+        owner,
+        cx,
+    );
+
+    let going = dictation.update(cx, DictationModel::on_tick);
+
+    assert!(!going);
+    assert!(is_confirming(&dictation, cx));
+}
+
+#[gpui::test]
 fn releasing_the_owner_stops_what_it_started(cx: &mut TestAppContext) {
     let (dictation, _models) = missing_model(cx);
     let owner = composer(cx);
@@ -313,4 +334,48 @@ fn downloading_again_shows_at_once_so_a_second_press_does_nothing(cx: &mut TestA
     assert!(first.cancelled.load(Ordering::Relaxed));
     cx.run_until_parked();
     assert!(is_idle(&dictation, cx));
+}
+
+#[gpui::test]
+fn another_download_is_followed_until_it_ends(cx: &mut TestAppContext) {
+    let (dictation, _models) = missing_model(cx);
+    let owner = composer(cx);
+    let model = dictation.read_with(cx, |dictation, _| {
+        dictation.dictation.model_path().to_path_buf()
+    });
+    let partial = partial_path(&model);
+    std::fs::create_dir_all(model.parent().unwrap()).unwrap();
+    std::fs::write(&partial, b"part").unwrap();
+    let theirs = || Phase::Downloading {
+        progress: Arc::new(Progress::default()),
+        ours: false,
+    };
+    let writer = File::open(&partial).unwrap();
+
+    writer.lock().unwrap();
+    stage(&dictation, theirs(), owner, cx);
+    assert!(dictation.update(cx, DictationModel::on_tick));
+    assert_eq!(download(&dictation, cx).unwrap().get().0, 4);
+
+    writer.unlock().unwrap();
+    assert!(!dictation.update(cx, DictationModel::on_tick));
+    assert!(is_confirming(&dictation, cx));
+
+    let ModelState::Partial { total, .. } =
+        dictation.read_with(cx, |dictation, _| dictation.dictation.model_state())
+    else {
+        panic!("the partial file is there");
+    };
+    File::options()
+        .write(true)
+        .open(&partial)
+        .unwrap()
+        .set_len(total)
+        .unwrap();
+    std::fs::rename(&partial, &model).unwrap();
+    stage(&dictation, theirs(), owner, cx);
+    assert!(!dictation.update(cx, DictationModel::on_tick));
+    dictation.read_with(cx, |dictation, _| {
+        assert!(matches!(dictation.phase(), Phase::Starting));
+    });
 }

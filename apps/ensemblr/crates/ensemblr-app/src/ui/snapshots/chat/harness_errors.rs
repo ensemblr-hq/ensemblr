@@ -4,7 +4,6 @@
 //! responding), each trigger alone and with its popover open.
 
 use ensemblr_client::{LiveStatus, SessionActivity, SessionState, SessionSummary};
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
@@ -17,7 +16,7 @@ use crate::model::chat::TabKey;
 use crate::model::chat::echo::EchoState;
 use crate::state::chat::activity::ActivityPopover;
 use crate::state::chat::timeline::SessionTimeline;
-use crate::ui::snapshots::{Chromes, Scene};
+use crate::ui::snapshots::{Scene, scene};
 
 /// The open Session of a start-block scene: the `index`th problem of
 /// [`errors::problems`] on its summary.
@@ -154,12 +153,6 @@ status_scene!(unresponsive_popover, 3, true);
 
 /// This part's scenes.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("chat-start-failed-signed-out", start_signed_out),
         scene("chat-start-failed-directory", start_directory),

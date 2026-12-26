@@ -190,7 +190,10 @@ pub(crate) fn linked_of(composer: &ComposerState, cx: &App) -> (Vec<PathBuf>, bo
 
 /// Sets `composer`'s tab's linked directories to `dirs`: its Session's
 /// through the daemon, whose detail brings them back, its draft's in the
-/// draft. A refusal is said in `window`.
+/// draft. A Session lives on the Environment that holds its Workspace, so
+/// that one's daemon is asked. A refusal is said in `window`.
+///
+/// Runs in `cx`.
 fn set_links(composer: &Entity<ComposerState>, dirs: Vec<PathBuf>, window: &Window, cx: &mut App) {
     let state = composer.read(cx);
     let (tab, app) = (state.tab(), state.app().clone());
@@ -202,14 +205,8 @@ fn set_links(composer: &Entity<ComposerState>, dirs: Vec<PathBuf>, window: &Wind
         return;
     };
     let handle = window.window_handle();
-    // The Session lives on the Environment that holds its Workspace.
-    let link = {
-        let state = app.read(cx);
-        let held = state.client_of(state.key(composer.read(cx).workspace()));
-        held.cloned().zip(state.io().cloned())
-    };
-    let Some((client, io)) = link else {
-        window_say(window, failure(None), cx);
+    let Some((client, io)) = client(&app, composer.read(cx).workspace(), cx) else {
+        crate::state::toast::error(handle, failure(None), cx);
         return;
     };
     let asked = io.run(async move {
@@ -226,11 +223,6 @@ fn set_links(composer: &Entity<ComposerState>, dirs: Vec<PathBuf>, window: &Wind
         None => say(handle, failure(None), cx),
     })
     .detach();
-}
-
-/// Says `text` in `window` now.
-fn window_say(window: &Window, text: SharedString, cx: &mut App) {
-    crate::state::toast::error(window.window_handle(), text, cx);
 }
 
 /// Links `dirs` to `composer`'s tab after the ones it has; an offer of
@@ -325,7 +317,11 @@ pub(crate) fn pick_to_attach(composer: &Entity<ComposerState>, window: &Window, 
 
 /// Attaches `dirs` to `composer`: a folder of the Workspace as a token, as
 /// a drop would; one outside it is offered to link instead
-/// (`folder_outside_workspace`).
+/// (`folder_outside_workspace`). This computer's folders can't go to a
+/// Workspace on another one, so there it is refused in `window`: that
+/// computer's own browser (Link Directory…) picks folders.
+///
+/// Runs in `cx`.
 pub(crate) fn attach_folders(
     composer: &Entity<ComposerState>,
     dirs: Vec<PathBuf>,
@@ -333,6 +329,7 @@ pub(crate) fn attach_folders(
     cx: &mut App,
 ) {
     let app = composer.read(cx).app().clone();
+    let handle = window.window_handle();
     let remote = {
         let state = app.read(cx);
         state
@@ -341,31 +338,22 @@ pub(crate) fn attach_folders(
             .is_some_and(|client| client.socket().is_none())
     };
     if remote {
-        // This computer's folders can't go to another one: its own browser
-        // (Link Directory…) picks folders on that computer.
-        window_say(
-            window,
-            crate::strings::chat::composer::FOLDER_REMOTE.into(),
-            cx,
-        );
+        crate::state::toast::error(handle, crate::strings::chat::composer::FOLDER_REMOTE, cx);
         return;
     }
     let Some((client, io, workspace)) = app.read(cx).selected().and_then(|workspace| {
         client(&app, workspace, cx).map(|(client, io)| (client, io, workspace))
     }) else {
-        window_say(window, failure(None), cx);
+        crate::state::toast::error(handle, failure(None), cx);
         return;
     };
-    let handle = window.window_handle();
     for dir in dirs {
         let (client, composer) = (client.clone(), composer.clone());
         let source = AttachmentSource::External {
             path: dir.clone(),
             remove_after: false,
         };
-        // shortcut: a folder of the Workspace is asked for twice, once here
-        // to tell it from one outside and once by the composer's own
-        // attach; ask once when phase 8's attach reports the refusal here.
+        // shortcut: a Workspace folder is stored twice (here and by the composer), until phase 8's attach reports the refusal here
         let asked = io.run(async move { client.store_attachment(workspace, source).await });
         cx.spawn(async move |cx| match asked.await {
             Some(Ok(_)) => cx.update(|cx| {
@@ -421,9 +409,7 @@ pub(crate) enum Load<T> {
 pub(crate) struct Picker {
     /// Where it opens the restore dialog from.
     pub(crate) app: Entity<AppState>,
-    /// The Workspace.
     pub(crate) workspace: WorkspaceId,
-    /// Its checkpoints.
     pub(crate) rows: Load<Vec<CheckpointInfo>>,
     /// The open tab's Session, when its Harness can branch: a checkpoint of
     /// its turn offers to branch there too.
@@ -534,9 +520,7 @@ type Answered = (
 /// restore once confirmed.
 pub(crate) struct Restore {
     app: Entity<AppState>,
-    /// The Workspace.
     pub(crate) workspace: WorkspaceId,
-    /// The checkpoint.
     pub(crate) turn: TurnId,
     /// The first line of its turn's prompt, once known.
     pub(crate) prompt: Option<String>,

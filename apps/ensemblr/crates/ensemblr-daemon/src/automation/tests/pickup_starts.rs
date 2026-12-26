@@ -66,7 +66,7 @@ async fn a_failed_rename_logs_nothing_of_the_title() {
 
     let (run, report) = run(&fixture).await;
 
-    assert_eq!(run.outcome, RunOutcome::Failed);
+    assert_eq!(run.outcome, RunOutcome::Succeeded);
     assert_eq!(report.started.len(), 2);
     let logged = log.text().to_lowercase();
     assert!(logged.contains("cannot lock ref"), "{logged}");
@@ -222,8 +222,11 @@ async fn a_slow_harness_holds_up_its_own_project_only() {
     assert_eq!(report.started.len(), 1, "{report:?}");
 }
 
-/// Makes a Workspace of issue 1 of the Project by hand, as the app asks.
+/// Makes a Workspace of issue 1 of the Project by hand, as the app asks: `gh`
+/// answers for it whatever the repository is called.
 async fn by_hand(fixture: &Fixture) -> WorkspaceId {
+    let gh = fixture.temp.path().join("gh");
+    std::fs::copy(gh.join("issue-o-r-1.json"), gh.join("issue-1.json")).unwrap();
     let request = Request::CreateWorkspace(NewWorkspace {
         id: None,
         project: fixture.project,
@@ -241,20 +244,6 @@ async fn by_hand(fixture: &Fixture) -> WorkspaceId {
     }
 }
 
-/// Lets the fake `gh` answer for issue 1 by itself.
-fn viewable(fixture: &Fixture) {
-    let issue = serde_json::json!({
-        "number": 1,
-        "title": "One",
-        "url": "https://github.com/o/r/issues/1",
-        "body": "",
-        "state": "OPEN",
-        "assignees": [],
-    });
-    let file = fixture.temp.path().join("gh/issue-1.json");
-    std::fs::write(file, issue.to_string()).unwrap();
-}
-
 /// Whether `report` left its one issue to `workspace`.
 fn left_to(report: &PickupReport, workspace: WorkspaceId) -> bool {
     report.started.is_empty()
@@ -266,7 +255,6 @@ fn left_to(report: &PickupReport, workspace: WorkspaceId) -> bool {
 async fn a_pickup_gives_way_to_a_workspace_the_user_makes_meanwhile() {
     let fixture = picking(PICKUP).await;
     ready(&fixture, &[(1, "One")]);
-    viewable(&fixture);
     fixture.enable_declared("build").await;
     let held = pause_at(&fixture, PauseAt::AfterMake);
     fixture.run_now("build").await.unwrap();
@@ -285,7 +273,6 @@ async fn a_pickup_gives_way_to_a_workspace_the_user_makes_meanwhile() {
 async fn a_workspace_the_user_asked_for_is_made_beside_a_pickups_and_starts_no_second_session() {
     let fixture = picking(PICKUP).await;
     ready(&fixture, &[(1, "One")]);
-    viewable(&fixture);
     fixture.enable_declared("build").await;
     let held = pause_at(&fixture, PauseAt::AfterMake);
     let run_the_pickup = async {

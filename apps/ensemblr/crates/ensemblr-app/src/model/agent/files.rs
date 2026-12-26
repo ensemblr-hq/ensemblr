@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use ensemblr_client::{AttachmentProblem, ClientError, Failure, FileStatus};
+pub(crate) use ensemblr_ui::paths::shown_path;
 
 /// Why a prompt's "Restore files to before this turn…" is off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,15 +82,6 @@ pub(crate) fn without_link(current: &[PathBuf], gone: &Path) -> Vec<PathBuf> {
         .filter(|path| path.as_path() != gone)
         .cloned()
         .collect()
-}
-
-/// `path` as the linked row shows it: under `home` as `~/…`.
-pub(crate) fn shown_path(path: &Path, home: Option<&Path>) -> String {
-    match home.and_then(|home| path.strip_prefix(home).ok()) {
-        Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
-    }
 }
 
 /// The folder the daemon wouldn't attach because it is outside the

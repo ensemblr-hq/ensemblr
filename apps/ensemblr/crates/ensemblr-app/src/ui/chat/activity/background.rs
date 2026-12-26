@@ -380,21 +380,18 @@ fn row(
 /// synced working mark turns for Running and for Stopping…; Paused has the
 /// pause glyph; after contact was lost every mark is still, a clock, and
 /// the word says what was last seen.
+///
+/// `status` is the task's, `stopping` that a stop is on its way, `stale` that
+/// contact was lost, and `cx` the theme.
 fn state_cell(status: BackgroundStatus, stopping: bool, stale: bool, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let word = |text: &'static str| div().text_small().text_color(muted).child(text);
     if stale {
-        return h_flex()
-            .flex_none()
-            .gap_1()
-            .child(
-                Icon::default()
-                    .path("icons/clock.svg")
-                    .size(px(icon_size::META))
-                    .text_color(muted),
-            )
-            .child(word(words::state_stale(status)))
-            .into_any_element();
+        return super::trigger::glyph_words(
+            Icon::default().path("icons/clock.svg"),
+            words::state_stale(status),
+            muted,
+        );
     }
     if stopping {
         return h_flex()
@@ -421,6 +418,7 @@ fn state_cell(status: BackgroundStatus, stopping: bool, stale: bool, cx: &App) -
 
 /// Handles a key in the list: ↑ and ↓ move the selection, ↵ shows the
 /// selected task's output, ⌫ stops it. Whether it was one of those.
+/// `handles` are the popover's, `key` the one pressed, `cx` the app.
 fn keyed(handles: &Handles, key: &str, cx: &mut App) -> bool {
     let step = match key {
         "up" => Some(Step::Up),
@@ -444,7 +442,7 @@ fn keyed(handles: &Handles, key: &str, cx: &mut App) -> bool {
     }
     match key {
         "enter" => {
-            timeline.update(cx, |timeline, cx| ensure_selected(timeline, cx, true));
+            timeline.update(cx, ensure_selected);
             true
         }
         "backspace" | "delete" => {
@@ -455,12 +453,9 @@ fn keyed(handles: &Handles, key: &str, cx: &mut App) -> bool {
     }
 }
 
-/// Selects the first task when none is, then shows (or hides) the output.
-fn ensure_selected(
-    timeline: &mut SessionTimeline,
-    cx: &mut gpui::Context<'_, SessionTimeline>,
-    show: bool,
-) {
+/// Selects the first task of `timeline` when none is, then shows the output.
+/// `cx` is its context.
+fn ensure_selected(timeline: &mut SessionTimeline, cx: &mut gpui::Context<'_, SessionTimeline>) {
     if timeline.activity_ui().selected.is_none()
         && let Some(first) = timeline
             .activity()
@@ -470,7 +465,7 @@ fn ensure_selected(
     {
         timeline.select_background(&first, cx);
     }
-    timeline.show_background_output(show, cx);
+    timeline.show_background_output(true, cx);
 }
 
 /// Stops the selected task, when its Stop is on.

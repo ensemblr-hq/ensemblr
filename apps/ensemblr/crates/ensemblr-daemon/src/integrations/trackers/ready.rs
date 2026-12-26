@@ -7,9 +7,9 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
-use ensemblr_core::automation::pickup::PickupScope;
+use ensemblr_core::automation::pickup::marks;
 use ensemblr_core::forge::Forge;
-use ensemblr_core::integrations::{IssueSource, TrackerAccountRef};
+use ensemblr_core::integrations::{IssueLink, IssueSource, TrackerAccountRef};
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{ProjectId, Source, Tracker};
 use ensemblr_protocol::{PickupNotice, SourceProblem};
@@ -17,7 +17,9 @@ use ensemblr_protocol::{PickupNotice, SourceProblem};
 use super::github::{self, GhIssue};
 use super::gitlab;
 use super::source::source;
+use crate::integrations::links::Links;
 use crate::integrations::tracker::{TrackerAccounts as _, TrackerRegistry};
+use crate::integrations::{kaneo, linear};
 use crate::shared::Shared;
 
 /// The most issues one tracker is read for, over all its accounts, projects
@@ -28,8 +30,9 @@ pub(crate) const MOST: usize = 1000;
 pub(crate) struct Ask<'a> {
     /// The ready marker: a workflow status's or a label's name.
     pub(crate) marker: &'a str,
-    /// The containers the Project's verified settings scope it to.
-    pub(crate) scope: &'a PickupScope,
+    /// The Project's Issue links in effect: the user's pick, else what its
+    /// verified settings name.
+    pub(crate) links: &'a Links,
 }
 
 /// What the trackers answered.
@@ -70,17 +73,24 @@ impl Ready {
 }
 
 /// The notice a tracker earns when it isn't asked: a `connected` account and
-/// no declared scope, or a declared scope (`scoped`) and no account.
-pub(crate) fn notice(tracker: IssueSource, connected: bool, scoped: bool) -> Option<PickupNotice> {
-    match (connected, scoped) {
-        (true, false) => Some(PickupNotice::NoScope { tracker }),
-        (false, true) => Some(PickupNotice::NotConnected { tracker }),
+/// `links` that name nothing or can't be read, or links and no account. A
+/// person reads every issue an empty list shows on the Backlog; pickup would
+/// start an agent on each, in every repository that names none (ADR 0275).
+pub(crate) fn notice(
+    tracker: IssueSource,
+    connected: bool,
+    links: Option<&[IssueLink]>,
+) -> Option<PickupNotice> {
+    match (connected, links) {
+        (true, None) => Some(PickupNotice::LinksUnreadable { tracker }),
+        (true, Some([])) => Some(PickupNotice::NoScope { tracker }),
+        (false, Some([_, ..])) => Some(PickupNotice::NotConnected { tracker }),
         _ => None,
     }
 }
 
-/// The notices Linear and Kaneo earn now for `scope`, without asking them.
-pub(crate) fn unasked(shared: &Shared, scope: &PickupScope) -> Vec<PickupNotice> {
+/// The notices Linear and Kaneo earn now for `links`, without asking them.
+pub(crate) fn unasked(shared: &Shared, links: &Links) -> Vec<PickupNotice> {
     let accounts = TrackerRegistry.accounts(shared);
     let linear = accounts
         .iter()
@@ -89,8 +99,8 @@ pub(crate) fn unasked(shared: &Shared, scope: &PickupScope) -> Vec<PickupNotice>
         .iter()
         .any(|info| matches!(info.account, TrackerAccountRef::Kaneo(_)));
     [
-        notice(IssueSource::Linear, linear, !scope.linear_teams.is_empty()),
-        notice(IssueSource::Kaneo, kaneo, !scope.kaneo_projects.is_empty()),
+        notice(IssueSource::Linear, linear, links.linear.as_deref()),
+        notice(IssueSource::Kaneo, kaneo, links.kaneo.as_deref()),
     ]
     .into_iter()
     .flatten()
@@ -106,22 +116,19 @@ pub(crate) fn unasked(shared: &Shared, scope: &PickupScope) -> Vec<PickupNotice>
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
 /// * `root` - its checkout.
-/// * `committed` - the verified settings: the forge, the remote, whether
-///   upstream issues count and the scopes are read from these, never from the
-///   checkout.
+/// * `committed` - the verified settings: the forge, the remote and whether
+///   upstream issues count are read from these, never from the checkout.
+/// * `links` - the Issue links the user approved.
 /// * `marker` - the ready marker.
 pub(crate) async fn find(
     shared: &Arc<Shared>,
     project: ProjectId,
     root: &Path,
     committed: &RepoSettings,
+    links: &Links,
     marker: &str,
 ) -> Ready {
-    let scope = PickupScope::of(committed);
-    let ask = Ask {
-        marker,
-        scope: &scope,
-    };
+    let ask = Ask { marker, links };
     let mut found = forge(shared, project, root, committed, marker).await;
     found.merge(TrackerRegistry.ready(shared, &ask).await);
     let mut pages = HashSet::new();
@@ -130,6 +137,28 @@ pub(crate) async fn find(
         _ => false,
     });
     found
+}
+
+/// Whether the issue of `tracker` at `url` is still open and carries one of
+/// `markers`, or anything a marker can name while they are `None`, unknown. It is asked for alone, by the id its tracker gave it and, for a
+/// forge, the repository its page is in. A tracker that can't tell of it counts
+/// as yes; an issue that Linear or Kaneo no longer has counts as no.
+pub(crate) async fn still_ready(
+    shared: &Arc<Shared>,
+    tracker: &Tracker,
+    url: &str,
+    markers: Option<&[String]>,
+) -> bool {
+    let carries =
+        |name: &str| markers.is_none_or(|markers| markers.iter().any(|marker| marks(marker, name)));
+    let answered = match tracker {
+        Tracker::Linear(issue) => linear::carries_marker(shared, issue, carries).await,
+        Tracker::Kaneo(issue) => kaneo::carries_marker(shared, issue, carries).await,
+        Tracker::Github { .. } => github::carries_marker(shared, url, carries).await,
+        Tracker::Gitlab { .. } => gitlab::carries_marker(shared, url, carries).await,
+        Tracker::Other => None,
+    };
+    answered.unwrap_or(true)
 }
 
 /// The forge's part of [`find`]: nothing for a Project whose forge is off or

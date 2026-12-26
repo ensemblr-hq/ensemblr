@@ -2,9 +2,7 @@
 //! stays over it.
 
 use ensemblr_core::config::spec::SettingId;
-use ensemblr_core::paths::Places;
-use ensemblr_ui::title_bar::Chrome;
-use gpui::{AppContext as _, Entity, TestAppContext, WindowControls};
+use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
 
 use crate::model::View;
@@ -14,20 +12,8 @@ use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::config::ConfigModel;
 use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
-use crate::state::layout::Layout;
 use crate::state::onboarding::Onboarding;
 use crate::state::prefs::Prefs;
-use crate::ui::main_window::MainWindow;
-
-fn places(socket: &std::path::Path) -> Places {
-    let dir = std::env::temp_dir().join("ensemblr-app-test-wizard");
-    Places {
-        root: dir.join("root"),
-        config_dir: dir.join("config"),
-        data_dir: dir.join("data"),
-        socket: socket.to_path_buf(),
-    }
-}
 
 /// The wizard's and the config's entities, offline, the config fed
 /// `completed_at`.
@@ -59,7 +45,13 @@ fn wizard_completes_against_fakes(cx: &mut TestAppContext) {
     });
     let runtime = runtime::start().expect("the runtime starts");
     let io = Io::new(runtime.handle().clone());
-    let app = cx.new(|cx| AppState::connect(&io, places(fake.socket()), cx));
+    let app = cx.new(|cx| {
+        AppState::connect(
+            &io,
+            crate::state::app::tests::places_in("ensemblr-app-test-wizard", fake.socket()),
+            cx,
+        )
+    });
     cx.update(|cx| Prefs::start(&app, &io, cx));
     let onboarding = cx.read(|cx| {
         Prefs::get(cx)
@@ -90,10 +82,6 @@ fn wizard_completes_against_fakes(cx: &mut TestAppContext) {
 
     assert_eq!(start, Some(Start::New), "Ready opens Quick start");
     wait_until(cx, |_| fake.requests("finish_onboarding").len() == 1);
-    assert_eq!(
-        onboarding.read_with(cx, |onboarding, _| onboarding.performed()),
-        Some(Start::New)
-    );
     assert_eq!(app.read_with(cx, |app, _| app.view()), View::Workspace);
 }
 
@@ -147,19 +135,7 @@ fn rerun_doesnt_clear_completed_at(cx: &mut TestAppContext) {
 fn the_title_band_stays_over_the_wizard(cx: &mut TestAppContext) {
     cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
     let (app, _, onboarding) = offline(None, cx);
-    let chrome = Chrome::Linux {
-        controls: WindowControls {
-            fullscreen: true,
-            maximize: true,
-            minimize: true,
-            window_menu: true,
-        },
-        decorated: true,
-    };
-    let layout = cx.new(|_| Layout::in_memory());
-    let shown = app.clone();
-    let (_, cx) =
-        cx.add_window_view(|window, cx| MainWindow::new(shown, layout, chrome, window, cx));
+    let cx = crate::ui::cutover::tests::open_window(app.clone(), cx);
     onboarding.update(cx, Onboarding::first_run);
     cx.run_until_parked();
 

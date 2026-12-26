@@ -20,10 +20,11 @@ use std::time::Duration;
 
 use concierge_core::{AccountChoice, AccountId, TaskId};
 use concierge_protocol::SyncStatus;
+use ensemblr_harness::wait_until;
 use ensemblr_sync::wire::Push;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinError, JoinHandle, JoinSet};
-use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep_until};
+use tokio::time::{Instant, MissedTickBehavior, interval_at};
 
 use super::backoff::Backoff;
 use super::hub::{Lane, Request, Standing};
@@ -248,6 +249,8 @@ impl Engine {
         })
     }
 
+    /// Runs the engine until the daemon stops, its hub is gone, or the Account is
+    /// signed out, which an Account gone without a word is too.
     async fn run(mut self) {
         let shared = Arc::clone(&self.registry.shared);
         let mut stopping = shared.sync.stopping();
@@ -256,11 +259,9 @@ impl Engine {
         loop {
             self.start_round_if_due();
             tokio::select! {
-                // The daemon stopping, or the hub gone: either way, end.
                 _ = stopping.changed() => break,
                 ended = finished(&mut self.round) => self.round_ended(ended).await,
                 signal = self.signals.recv() => {
-                    // The Account gone without a word is a sign-out too.
                     let signal = signal.unwrap_or(Signal::SignedOut);
                     if matches!(signal, Signal::SignedOut) {
                         self.leave().await;
@@ -272,11 +273,8 @@ impl Engine {
                 Ok(()) = self.written.changed() => {
                     self.debounce_at.get_or_insert_with(|| Instant::now() + DEBOUNCE);
                 }
-                () = alarm(self.debounce_at) => {
-                    self.debounce_at = None;
-                    self.wanted = self.unsent() > 0;
-                }
-                () = alarm(self.retry_at) => {
+                () = wait_until(self.debounce_at) => self.debounce_due(),
+                () = wait_until(self.retry_at) => {
                     self.retry_at = None;
                     self.wanted = true;
                 }
@@ -291,6 +289,14 @@ impl Engine {
             }
         }
         self.stop().await;
+    }
+
+    /// The debounce after a write ran out: a round is due if the server
+    /// lacks any of the stream. One already due, for events the server
+    /// pushed, stays due.
+    fn debounce_due(&mut self) {
+        self.debounce_at = None;
+        self.wanted |= self.unsent() > 0;
     }
 
     /// What a background job of the engine needs.
@@ -318,8 +324,9 @@ impl Engine {
         last.saturating_sub(self.lane.standing().held)
     }
 
-    /// Starts a round if one is due and none runs. A turn waiting for one
-    /// gets it at once, whatever the wait after a failure says.
+    /// Starts a round if one is due and none runs. A turn waiting for one gets it
+    /// at once, whatever the wait after a failure says. Signed out there is
+    /// nothing to sync with, so the turns waiting go on without.
     fn start_round_if_due(&mut self) {
         if self.round.is_some() {
             return;
@@ -329,7 +336,6 @@ impl Engine {
             return;
         }
         if !self.signed_in {
-            // Nothing to sync with: the turns waiting go on without.
             self.waiting.clear();
             self.wanted = false;
             return;
@@ -388,10 +394,6 @@ impl Engine {
     /// Machine or the server's operator, nothing goes: the Account waits to
     /// be signed in again or removed (ADR 0097).
     async fn leave(&mut self) {
-        self.signed_in = false;
-        self.wanted = false;
-        self.retry_at = None;
-        self.debounce_at = None;
         if let Some(running) = self.round.take() {
             running.task.abort();
         }
@@ -582,20 +584,12 @@ async fn finished(round: &mut Option<Running>) -> Result<Outcome, JoinError> {
     }
 }
 
-/// Resolves at `deadline`, never without one. Cancel safe.
-async fn alarm(deadline: Option<Instant>) {
-    match deadline {
-        Some(deadline) => sleep_until(deadline).await,
-        None => pending().await,
-    }
-}
-
 /// What a socket that just opened means: the Account's Machines may have
 /// been renamed, turns may have started and ended, and Runs may have been
-/// asked for, while it wasn't.
+/// asked for, while it wasn't. Refreshes `account`, so that Tasks at work
+/// elsewhere are shown with their Machines' names, then `lane`'s turns through
+/// `registry`, and starts the Runs waiting.
 async fn socket_opened(registry: &Arc<Registry>, account: &Arc<Account>, lane: &Arc<Lane>) {
-    // Refreshes the names of the Machines, which Tasks at work elsewhere
-    // are shown with.
     account.refresh().await;
     refresh_turns(registry, account, lane).await;
     if account.is_signed_in() {
@@ -632,4 +626,40 @@ async fn refresh_turns(registry: &Arc<Registry>, account: &Arc<Account>, lane: &
 /// Now, in milliseconds since the Unix epoch.
 fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::sync::Arc;
+
+    use super::Engine;
+    use crate::layout::Layout;
+    use crate::registry::{Registry, Shared};
+    use crate::store::StoreHandle;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_round_already_due_stays_due_when_the_debounce_finds_nothing_unsent() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().to_owned();
+        let layout = Layout::new(path.clone(), path.clone());
+        let saved = serde_json::json!({"version": 2, "accounts": [{
+            "server": "http://127.0.0.1:9",
+            "email": "ada@example.com",
+            "account": "0198c3a5-6e0b-7c2a-9d41-5a3f8e2b1c07",
+            "token": "secret-token",
+            "stream": "67e55044-10b1-426f-9247-bb680e5fe0c8",
+        }]});
+        fs::write(layout.accounts(), saved.to_string()).unwrap();
+        let (store, _thread) = StoreHandle::open(&path.join("concierge.db")).unwrap();
+        let shared = Shared::for_tests(store, layout, path, "none in this test", 0);
+        let registry = Arc::new(Registry::new(shared));
+        let account = registry.shared.accounts.all().remove(0);
+        let mut engine = Engine::new(Arc::clone(&registry), account).unwrap();
+        engine.wanted = true;
+
+        engine.debounce_due();
+
+        assert!(engine.wanted);
+    }
 }

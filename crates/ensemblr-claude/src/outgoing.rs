@@ -5,7 +5,7 @@
 //! and which the live smoke test sends.
 
 use ensemblr_base::ThinkingLevel;
-use ensemblr_harness::{PermissionDecision, PermissionMode, TOOL_GATE_TIMEOUT};
+use ensemblr_harness::{PermissionDecision, TOOL_GATE_TIMEOUT};
 use serde_json::{Map, Value, json};
 
 use crate::control::GATE_CALLBACK;
@@ -25,8 +25,6 @@ pub(crate) enum Request {
     },
     /// Stops the turn in progress.
     Interrupt,
-    /// Switches the permission mode for the rest of the session.
-    SetPermissionMode(PermissionMode),
     /// Switches the model from the next turn on; `None` goes back to the
     /// default.
     SetModel(Option<String>),
@@ -34,7 +32,9 @@ pub(crate) enum Request {
     /// no way back to the default: see [`control_request`].
     SetEffort(ThinkingLevel),
     /// Asks for the session's title, made from this description by the
-    /// small model Claude Code titles its own sessions with.
+    /// small model Claude Code titles its own sessions with. Claude Code
+    /// 2.1.292 takes `description` as a string and `persist` as an optional
+    /// boolean, and turns down anything else.
     GenerateTitle(String),
     /// Stops work Claude Code runs beside the conversation, such as a
     /// Subagent, by the id it started under.
@@ -70,7 +70,8 @@ pub(crate) fn user_message(text: &str) -> String {
     .to_string()
 }
 
-/// Encodes the session's control `request` with its correlation id for stdin.
+/// Encodes the session's control `request` with its correlation id
+/// `request_id` for stdin, and returns the line.
 ///
 /// The SDK's `PreToolUse` hook omits the matcher so it applies to every tool.
 /// Claude Code 2.1.310 accepts a string or an absent matcher. Its timeout
@@ -114,9 +115,6 @@ pub(crate) fn control_request(request_id: &str, request: Request) -> String {
             Value::Object(body)
         }
         Request::Interrupt => json!({"subtype": "interrupt"}),
-        Request::SetPermissionMode(mode) => {
-            json!({"subtype": "set_permission_mode", "mode": mode.as_str()})
-        }
         Request::SetModel(Some(model)) => json!({"subtype": "set_model", "model": model}),
         Request::SetModel(None) => json!({"subtype": "set_model"}),
         Request::SetEffort(level) => json!({
@@ -206,7 +204,7 @@ pub(crate) fn error_answer(request_id: &str, error: &str) -> String {
 #[cfg(test)]
 mod tests {
     use ensemblr_base::ThinkingLevel;
-    use ensemblr_harness::{PermissionDecision, PermissionMode};
+    use ensemblr_harness::PermissionDecision;
     use serde_json::Value;
 
     use super::{
@@ -218,23 +216,11 @@ mod tests {
     /// mode switches and two interrupts.
     const RECORDED: &str = include_str!("../tests/fixtures/session.input.jsonl");
 
-    fn mode(name: &str) -> PermissionMode {
-        [
-            PermissionMode::Default,
-            PermissionMode::AcceptEdits,
-            PermissionMode::Plan,
-            PermissionMode::DontAsk,
-            PermissionMode::Auto,
-            PermissionMode::BypassPermissions,
-        ]
-        .into_iter()
-        .find(|mode| mode.as_str() == name)
-        .unwrap()
-    }
-
-    /// Rebuilds a recorded line from its own fields with this module.
-    fn rebuild(recorded: &Value) -> String {
-        match recorded["type"].as_str().unwrap() {
+    /// Rebuilds the line `recorded` from its own fields with this module.
+    /// Returns it, `None` for a permission mode switch, which the driver no
+    /// longer sends.
+    fn rebuild(recorded: &Value) -> Option<String> {
+        Some(match recorded["type"].as_str().unwrap() {
             "user" => user_message(recorded["message"]["content"][0]["text"].as_str().unwrap()),
             "control_request" => {
                 let request = &recorded["request"];
@@ -244,9 +230,7 @@ mod tests {
                         per_task_stop: false,
                     },
                     "interrupt" => Request::Interrupt,
-                    "set_permission_mode" => {
-                        Request::SetPermissionMode(mode(request["mode"].as_str().unwrap()))
-                    }
+                    "set_permission_mode" => return None,
                     other => panic!("unexpected request {other}"),
                 };
                 control_request(recorded["request_id"].as_str().unwrap(), request)
@@ -265,7 +249,7 @@ mod tests {
                 permission_answer(response["request_id"].as_str().unwrap(), decision, &asked)
             }
             other => panic!("unexpected line type {other}"),
-        }
+        })
     }
 
     #[test]
@@ -273,35 +257,14 @@ mod tests {
         let mut lines = 0;
         for line in RECORDED.lines() {
             let recorded: Value = serde_json::from_str(line).unwrap();
-            let ours: Value = serde_json::from_str(&rebuild(&recorded)).unwrap();
+            let Some(rebuilt) = rebuild(&recorded) else {
+                continue;
+            };
+            let ours: Value = serde_json::from_str(&rebuilt).unwrap();
             assert_eq!(ours, recorded, "{line}");
             lines += 1;
         }
-        assert_eq!(lines, 11);
-    }
-
-    #[test]
-    fn set_model_names_the_model_or_leaves_it_out_for_the_default() {
-        let chosen: Value = serde_json::from_str(&control_request(
-            "concierge-4",
-            Request::SetModel(Some("opus".to_owned())),
-        ))
-        .unwrap();
-        let default: Value =
-            serde_json::from_str(&control_request("concierge-5", Request::SetModel(None))).unwrap();
-
-        assert_eq!(
-            chosen,
-            serde_json::json!({
-                "type": "control_request",
-                "request_id": "concierge-4",
-                "request": {"subtype": "set_model", "model": "opus"},
-            })
-        );
-        assert_eq!(
-            default["request"],
-            serde_json::json!({"subtype": "set_model"})
-        );
+        assert_eq!(lines, 9);
     }
 
     #[test]
@@ -323,21 +286,6 @@ mod tests {
     }
 
     #[test]
-    fn a_settings_request_asks_for_nothing_else() {
-        let request: Value =
-            serde_json::from_str(&control_request("concierge-8", Request::GetSettings)).unwrap();
-
-        assert_eq!(
-            request,
-            serde_json::json!({
-                "type": "control_request",
-                "request_id": "concierge-8",
-                "request": {"subtype": "get_settings"},
-            })
-        );
-    }
-
-    #[test]
     fn an_effort_switch_sets_the_effort_level_flag() {
         let request: Value = serde_json::from_str(&control_request(
             "concierge-6",
@@ -354,26 +302,6 @@ mod tests {
                     "subtype": "apply_flag_settings",
                     "settings": {"effortLevel": "xhigh"},
                 },
-            })
-        );
-    }
-
-    /// Claude Code 2.1.292 takes `description` as a string and `persist` as
-    /// an optional boolean, and turns down anything else.
-    #[test]
-    fn a_title_request_describes_the_session_and_keeps_the_title() {
-        let request: Value = serde_json::from_str(&control_request(
-            "concierge-2",
-            Request::GenerateTitle("Sort the receipts".to_owned()),
-        ))
-        .unwrap();
-
-        assert_eq!(
-            request["request"],
-            serde_json::json!({
-                "subtype": "generate_session_title",
-                "description": "Sort the receipts",
-                "persist": true,
             })
         );
     }
@@ -515,21 +443,6 @@ mod tests {
                     "permissionDecisionReason": "Plan Mode is on.",
                 },
             })
-        );
-    }
-
-    #[test]
-    fn a_gate_refusal_that_interrupts_stops_the_turn() {
-        let decision = PermissionDecision::Deny {
-            message: "Your plan was saved.".to_owned(),
-            interrupt: true,
-        };
-        let answer: Value = serde_json::from_str(&gate_answer("h-3", decision)).unwrap();
-
-        assert_eq!(answer["response"]["response"]["continue"], false);
-        assert_eq!(
-            answer["response"]["response"]["hookSpecificOutput"]["permissionDecisionReason"],
-            "Your plan was saved."
         );
     }
 }

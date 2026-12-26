@@ -99,35 +99,22 @@ pub(crate) fn marked(mut marks: Vec<Folder>, folder: Folder, mode: FolderMode) -
     marks
 }
 
+/// `marks`, a list of read-only Folders' paths, with `folder` marked read
+/// only, or no longer marked, as `mode` says. Each path is marked once, at
+/// the end; the order of the others stays.
+#[must_use]
+pub fn marked_paths(marks: &[PathBuf], folder: &Path, mode: FolderMode) -> Vec<PathBuf> {
+    let others = marks.iter().filter(|marked| *marked != folder).cloned();
+    if mode.is_read_only() {
+        others.chain([folder.to_path_buf()]).collect()
+    } else {
+        others.collect()
+    }
+}
+
 /// The mode `marks` give `folder`.
 pub(crate) fn mode_in(marks: &[Folder], folder: &Folder) -> FolderMode {
     FolderMode::read_only_if(marks.contains(folder))
-}
-
-/// The private directory every Task gets for the files it makes.
-///
-/// It isn't a Folder, because the user never granted it. Keeping it a
-/// separate type means a Scratch can't be passed where a Folder is expected.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Scratch {
-    path: PathBuf,
-}
-
-impl Scratch {
-    /// The Scratch at `path`.
-    ///
-    /// # Errors
-    ///
-    /// [`RelativePath`] when `path` isn't absolute.
-    pub fn new(path: impl Into<PathBuf>) -> Result<Self, RelativePath> {
-        absolute(path.into()).map(|path| Self { path })
-    }
-
-    /// Where the Scratch is on disk.
-    #[must_use]
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
 }
 
 /// A path that had to be absolute and wasn't.
@@ -163,9 +150,21 @@ pub(crate) fn absolute(path: PathBuf) -> Result<PathBuf, RelativePath> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
-    use super::{Folder, FolderMode, Scratch, marked, mode_in};
+    use super::{Folder, FolderMode, marked, marked_paths, mode_in};
+
+    #[test]
+    fn marking_a_path_adds_it_once_and_unmarking_takes_it_out() {
+        let paths = |paths: &[&str]| paths.iter().map(PathBuf::from).collect::<Vec<_>>();
+        let marks = paths(&["/a", "/b"]);
+        let mark = |folder: &str, mode| marked_paths(&marks, folder.as_ref(), mode);
+
+        assert_eq!(mark("/c", FolderMode::ReadOnly), paths(&["/a", "/b", "/c"]));
+        assert_eq!(mark("/a", FolderMode::ReadOnly), paths(&["/b", "/a"]));
+        assert_eq!(mark("/a", FolderMode::ReadAndWrite), paths(&["/b"]));
+        assert_eq!(mark("/c", FolderMode::ReadAndWrite), marks);
+    }
 
     #[test]
     fn a_folder_is_read_and_write_unless_marked_read_only() {
@@ -199,11 +198,5 @@ mod tests {
         let error = Folder::new("Documents/Taxes").unwrap_err();
 
         assert_eq!(error.path(), Path::new("Documents/Taxes"));
-    }
-
-    #[test]
-    fn a_scratch_needs_an_absolute_path() {
-        assert!(Scratch::new("/var/lib/concierge/scratch/1").is_ok());
-        assert!(Scratch::new("scratch/1").is_err());
     }
 }

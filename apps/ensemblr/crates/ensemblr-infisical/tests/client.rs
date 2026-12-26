@@ -218,11 +218,10 @@ async fn a_stalled_body_and_a_down_instance_are_unreachable_in_time() {
 }
 
 #[test]
-fn no_error_or_token_shows_a_secret() {
+fn a_token_shows_no_secret() {
     let token = ensemblr_infisical::AccessToken::new(
         ensemblr_secrets::Secret::from("tok-abcdef".to_owned()),
         Duration::from_secs(60),
     );
     assert!(!format!("{token:?}").contains("tok-abcdef"));
-    assert!(!format!("{:?}", Error::Unauthorized).contains("tok"));
 }

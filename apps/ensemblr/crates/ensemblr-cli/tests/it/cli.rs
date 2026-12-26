@@ -10,14 +10,18 @@ use std::path::Path;
 use std::process::{Output, Stdio};
 use std::time::Duration;
 
+use ensemblr_core::env::DISPLAY_VARIABLES;
 use ensemblr_core::paths::Places;
 use ensemblr_core::product::{Channel, Product, UpdatePolicy};
+use ensemblr_core::{BranchName, WorkspaceName};
 use ensemblr_daemon::{Config, Daemon};
 use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{Hello, HelloReply};
+use ensemblr_protocol::settings::{LaunchEnv, SettingsRequest};
 use ensemblr_protocol::{
     ClientFrame, Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse,
     LinearScriptKind, LinearScriptState, Outcome, PROTOCOL_VERSION, Request, Response, ServerFrame,
+    WorkspaceSummary,
 };
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::UnixListener;
@@ -25,11 +29,22 @@ use tokio::process::Command;
 use tokio::time::timeout;
 
 /// Long enough for a slow machine, short enough that a hang fails the test.
-const PATIENCE: Duration = Duration::from_secs(20);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Runs `ensemblr --socket <socket> <arguments>` as [`ensemblr_within`] does,
+/// waiting up to [`PATIENCE`], and returns its output.
+pub(crate) async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
+    ensemblr_within(PATIENCE, socket, arguments).await
+}
 
 /// Runs `ensemblr --socket <socket> <arguments>`, stdin closed, without the
-/// `ENSEMBLR_*` variables this process inherited.
-async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
+/// `ENSEMBLR_*` variables this process inherited, and returns its output.
+/// Fails the test when it runs longer than `patience`.
+pub(crate) async fn ensemblr_within(
+    patience: Duration,
+    socket: &Path,
+    arguments: &[&str],
+) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ensemblr"));
     for (name, _) in std::env::vars_os() {
         if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
@@ -42,7 +57,7 @@ async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
         .args(arguments)
         .stdin(Stdio::null())
         .kill_on_drop(true);
-    timeout(PATIENCE, command.output()).await.unwrap().unwrap()
+    timeout(patience, command.output()).await.unwrap().unwrap()
 }
 
 /// Runs the CLI at `socket` with `arguments` and sends `input` to its confirmation prompt.
@@ -64,7 +79,8 @@ async fn ensemblr_with_input(socket: &Path, arguments: &[&str], input: &[u8]) ->
         .unwrap()
 }
 
-fn stderr(output: &Output) -> String {
+/// Returns what `output` printed on standard error, lossily decoded.
+pub(crate) fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
@@ -296,29 +312,7 @@ async fn a_developer_cli_refuses_the_installed_socket() {
 
 /// Answers one request on `listener` with `outcome` and returns the request sent by the CLI.
 async fn linear_request(listener: UnixListener, outcome: Outcome) -> Request {
-    let (mut stream, _) = listener.accept().await.unwrap();
-    let _: Hello = read_message(&mut stream).await.unwrap().unwrap();
-    write_message(
-        &mut stream,
-        &HelloReply::Welcome {
-            protocol: PROTOCOL_VERSION,
-            daemon: "test".to_owned(),
-            cutover_review_pending: false,
-        },
-    )
-    .await
-    .unwrap();
-    let frame: ClientFrame = read_message(&mut stream).await.unwrap().unwrap();
-    write_message(
-        &mut stream,
-        &ServerFrame::Response {
-            id: frame.id,
-            outcome,
-        },
-    )
-    .await
-    .unwrap();
-    frame.request
+    kaneo::sequence(listener, vec![outcome]).await.remove(0)
 }
 
 /// Checks which inputs the CLI sends and how it reports success or refusal.
@@ -413,6 +407,93 @@ async fn linear_open_sends_flags_or_environment_and_returns_the_daemon_result() 
         );
         std::fs::remove_file(&socket).unwrap();
     }
+}
+
+/// Serves the CLI's `open-in` on `listener`: lists `workspace` as the only
+/// live Workspace, accepts the launch, and returns the request that asked for
+/// it.
+async fn open_in_daemon(listener: UnixListener, workspace: WorkspaceSummary) -> Request {
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let _: Hello = read_message(&mut stream).await.unwrap().unwrap();
+    write_message(
+        &mut stream,
+        &HelloReply::Welcome {
+            protocol: PROTOCOL_VERSION,
+            daemon: "test".to_owned(),
+            cutover_review_pending: false,
+        },
+    )
+    .await
+    .unwrap();
+    loop {
+        let frame: ClientFrame = read_message(&mut stream).await.unwrap().unwrap();
+        let (response, asked) = match frame.request {
+            Request::ListWorkspaces { archived, .. } => {
+                let workspaces = if archived {
+                    Vec::new()
+                } else {
+                    vec![workspace.clone()]
+                };
+                (Response::Workspaces { workspaces }, None)
+            }
+            request => (Response::Done, Some(request)),
+        };
+        write_message(
+            &mut stream,
+            &ServerFrame::Response {
+                id: frame.id,
+                outcome: Outcome::Ok(response),
+            },
+        )
+        .await
+        .unwrap();
+        if let Some(asked) = asked {
+            return asked;
+        }
+    }
+}
+
+#[tokio::test]
+async fn open_in_sends_every_session_variable_the_app_sends() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket = directory.path().join("open-in.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let workspace = ensemblr_protocol::testing::workspace_summary(
+        "0192f2a0-7c1e-7d3a-9b4e-ffffffffffff".parse().unwrap(),
+        "0192f2a0-7c1e-7d3a-9b4e-eeeeeeeeeeee".parse().unwrap(),
+        WorkspaceName::new("bach").unwrap(),
+        BranchName::new("me/bach").unwrap(),
+    );
+    let id = workspace.id;
+    let daemon = tokio::spawn(open_in_daemon(listener, workspace));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ensemblr"));
+    command
+        .arg("--socket")
+        .arg(&socket)
+        .args(["open-in", "bach", "zed"])
+        .env("XDG_ACTIVATION_TOKEN", "token")
+        .kill_on_drop(true);
+    for name in DISPLAY_VARIABLES {
+        command.env(name, format!("{name} value"));
+    }
+
+    let output = timeout(PATIENCE, command.output()).await.unwrap().unwrap();
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        timeout(PATIENCE, daemon).await.unwrap().unwrap(),
+        Request::Settings(SettingsRequest::OpenIn {
+            workspace: id,
+            path: None,
+            target: "zed".to_owned(),
+            launch: LaunchEnv {
+                activation_token: Some("token".to_owned()),
+                display: DISPLAY_VARIABLES
+                    .map(|name| (name.to_owned(), format!("{name} value")))
+                    .to_vec(),
+            },
+        })
+    );
 }
 
 /// Checks that an empty issue variable produces usage status without touching the socket.

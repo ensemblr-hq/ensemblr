@@ -18,15 +18,14 @@ use ensemblr_ui::chrome;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AnyView, App, AppContext as _, Context, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    AnyElement, AnyView, App, AppContext as _, Context, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::model::onboarding::{Outcome, Step, gate};
 use crate::state::app::AppState;
-use crate::state::layout::Layout;
 use crate::state::onboarding::Onboarding;
 use crate::state::prefs::Prefs;
 use crate::strings::onboarding as words;
@@ -56,14 +55,8 @@ impl std::fmt::Debug for OnboardingView {
 }
 
 impl OnboardingView {
-    /// The wizard for `app`.
-    pub(crate) fn new(
-        app: Entity<AppState>,
-        layout: Entity<Layout>,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> Self {
-        let _ = (layout, window);
+    /// The wizard for `app`, made with `cx`. Returns it.
+    pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
         let onboarding = Prefs::get(cx).map(|prefs| prefs.onboarding.clone());
         let subscriptions = onboarding
             .iter()
@@ -72,14 +65,16 @@ impl OnboardingView {
         Self {
             app,
             onboarding,
-            lockup: cx.new(|_| Lockup::word()),
+            lockup: cx.new(|_| Lockup),
             scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
         }
     }
 
-    /// The header: the brand's wordmark on Welcome, the progress on the
-    /// others, then the step's title and its sentence.
+    /// The header of `onboarding`'s step: the brand's wordmark on Welcome,
+    /// the progress on the steps that show it, then the step's title and its
+    /// sentence. Ready shows neither: its tally sits in its card, and dots
+    /// there would read as step 1 again.
     fn header(&self, onboarding: &Onboarding, cx: &App) -> AnyElement {
         let wizard = onboarding.wizard();
         let step = wizard.step;
@@ -91,8 +86,6 @@ impl OnboardingView {
                     .into_any_element(),
             ),
             step if shows_progress(step) => Some(progress(onboarding, cx)),
-            // Ready's tally sits in its card: dots here would read as
-            // step 1 again.
             _ => None,
         };
         v_flex()
@@ -101,12 +94,7 @@ impl OnboardingView {
             .child(
                 v_flex()
                     .gap_1()
-                    .child(
-                        div()
-                            .text_xl()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title(step, onboarding)),
-                    )
+                    .child(div().text_title().child(title(step, onboarding)))
                     .child(
                         div()
                             .text_body()
@@ -117,15 +105,13 @@ impl OnboardingView {
             .into_any_element()
     }
 
-    /// The step's body.
-    fn body(&self, onboarding: &Onboarding, cx: &App) -> AnyElement {
-        let Some(entity) = self.onboarding.clone() else {
-            return div().into_any_element();
-        };
+    /// The body of the step `onboarding` is on, read from `entity` with `cx`.
+    /// Returns it.
+    fn body(entity: &Entity<Onboarding>, onboarding: &Onboarding, cx: &App) -> AnyElement {
         match onboarding.wizard().step {
-            Step::Welcome => welcome::body(&entity, onboarding, cx),
+            Step::Welcome => welcome::body(entity, onboarding, cx),
             Step::Harness => harness::body(onboarding, cx),
-            Step::Forge => forge::body(&entity, onboarding, cx),
+            Step::Forge => forge::body(entity, onboarding, cx),
             Step::Trackers => linear::body(onboarding, cx),
             Step::Ready => ready::body(onboarding, cx),
         }
@@ -180,13 +166,15 @@ fn progress(onboarding: &Onboarding, cx: &App) -> AnyElement {
 }
 
 impl Render for OnboardingView {
+    /// Draws the wizard's current step, or an empty panel without the
+    /// onboarding entity; `cx` reads it.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let Some(entity) = self.onboarding.clone() else {
             return chrome::panel(true, div().into_any_element(), cx).into_any_element();
         };
         let onboarding = entity.read(cx);
         let header = self.header(onboarding, cx);
-        let body = self.body(onboarding, cx);
+        let body = Self::body(&entity, onboarding, cx);
         let footer = footer::footer(&self.app, &entity, onboarding, cx);
         let column = v_flex()
             .debug_selector(|| "wizard".to_owned())

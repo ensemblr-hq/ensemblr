@@ -205,6 +205,8 @@ connectors-bridge-tip-no-links = Ensemblr ブリッジ。{ $no_links }
 # Tooltip while the Bridge is Off. $names lists Projects.
 connectors-bridge-tip-off = このタスクでは Ensemblr ブリッジがオフです。{ $names } にアクセスするにはオンにしてください。
 
+connectors-bridge-tip-pending = { $names }にリンクしています。
+
 # Tooltip while Ensemblr isn't running. $word says how Ensemblr is; $names lists Projects.
 connectors-bridge-tip-not-running = { $word }。Ensemblr が実行されると、このタスクは { $names } にアクセスできます。
 

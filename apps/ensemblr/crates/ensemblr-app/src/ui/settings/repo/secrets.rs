@@ -2,7 +2,10 @@
 
 use crate::model::View;
 use crate::model::settings::{Pane, Route};
-use ensemblr_client::integrations::{AccountMatch, LinkOrigin, SecretRow, SecretRowReach};
+use ensemblr_client::integrations::{
+    AccountMatch, InfisicalAccountInfo, InfisicalEnvironment, InfisicalProject, LinkOrigin,
+    SecretRow, SecretRowReach,
+};
 use ensemblr_core::integrations::InfisicalAccountId;
 use ensemblr_core::settings::Infisical;
 use ensemblr_ui::language::FollowsLanguage as _;
@@ -13,7 +16,7 @@ use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{alert, alert_of, chips, group, note, row, section};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AnyView, App, AppContext as _, Context, Entity, Focusable as _, IntoElement,
+    AnyElement, AnyView, App, AppContext as _, Context, Div, Entity, Focusable as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
@@ -23,7 +26,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_fle
 
 use super::super::pane::PaneContext;
 use crate::model::secrets::{RowScope, masked};
-use crate::state::secrets::RepoSecrets;
+use crate::state::secrets::{RepoSecrets, RowWritten};
 use crate::strings::integrations::secrets as words;
 
 const FIELD: f32 = 260.;
@@ -43,10 +46,13 @@ struct SecretsPane {
     path_shown: Option<String>,
     name: Entity<InputState>,
     value: Entity<InputState>,
-    _state: Subscription,
+    /// The name and value Add sent last, until the daemon wrote them.
+    adding: Option<(String, String)>,
+    _state: [Subscription; 2],
 }
 
 impl SecretsPane {
+    /// The pane of `context`'s Project, in `window` of `cx`.
     fn new(context: &PaneContext, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let state = cx.new(|cx| RepoSecrets::new(context.app.clone(), context.project, cx));
         let path = cx.new(|cx| InputState::new(window, cx).placeholder("/"));
@@ -62,6 +68,9 @@ impl SecretsPane {
             this.sync_path(window, cx);
             cx.notify();
         });
+        let written = cx.subscribe_in(&state, window, |this, _, _: &RowWritten, window, cx| {
+            this.clear_added(window, cx);
+        });
         let mut pane = Self {
             app: context.app.clone(),
             state,
@@ -71,7 +80,8 @@ impl SecretsPane {
             path_shown: None,
             name,
             value,
-            _state: followed,
+            adding: None,
+            _state: [followed, written],
         };
         pane.sync_path(window, cx);
         pane
@@ -134,29 +144,40 @@ impl SecretsPane {
         })
     }
 
-    fn save(&mut self, cx: &mut Context<'_, Self>) {
-        let state = self.state.read(cx);
-        let Some(project_index) = self.project_index(state) else {
-            return;
-        };
-        let Some(project) = state.projects.get(project_index) else {
-            return;
-        };
-        let Some(environment_index) = self.environment_index(state, project_index) else {
-            return;
-        };
-        let Some(environment) = project.environments.get(environment_index) else {
-            return;
-        };
-        let Some(account) = state
+    /// Returns what the pickers of `state` hold: the chosen project, its
+    /// chosen environment and the account that reads it. `None` until all
+    /// three are there.
+    fn chosen<'a>(
+        &self,
+        state: &'a RepoSecrets,
+    ) -> Option<(
+        &'a InfisicalProject,
+        &'a InfisicalEnvironment,
+        &'a InfisicalAccountInfo,
+    )> {
+        let project_index = self.project_index(state)?;
+        let project = state.projects.get(project_index)?;
+        let environment = project
+            .environments
+            .get(self.environment_index(state, project_index)?)?;
+        let account = state
             .accounts
             .iter()
-            .find(|account| account.id == project.account)
-        else {
+            .find(|account| account.id == project.account)?;
+        Some((project, environment, account))
+    }
+
+    /// Saves what the pickers and the path field hold as the Workspace's
+    /// link, through `cx`.
+    ///
+    /// Untouched, the path field may not show the answer yet: the answer's
+    /// path is saved then, never a blank field's root. What is saved is the
+    /// pane's from then on, so the next answer may replace it.
+    fn save(&mut self, cx: &mut Context<'_, Self>) {
+        let state = self.state.read(cx);
+        let Some((project, environment, account)) = self.chosen(state) else {
             return;
         };
-        // Untouched, the field may not show the answer yet: the answer's
-        // path is saved, never a blank field's root.
         let raw_path = if self.path_untouched(cx) {
             let Some(loaded) = self.loaded_path(cx) else {
                 return;
@@ -179,23 +200,41 @@ impl SecretsPane {
             site_url: Some(account.site_url.clone()),
             project_name: Some(project.name.clone()),
         };
-        // What is saved is the pane's now: the next answer may replace it.
         self.path_shown = Some(self.path.read(cx).value().to_string());
         self.state.update(cx, |state, cx| state.save_link(link, cx));
     }
 
-    fn add_row(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let name = self.name.read(cx).value().trim().to_owned();
-        let value = self.value.read(cx).value().to_string();
-        if name.is_empty() || value.is_empty() {
+    /// The new row's name and value as typed, read in `cx`.
+    fn typed(&self, cx: &App) -> (String, String) {
+        (
+            self.name.read(cx).value().trim().to_owned(),
+            self.value.read(cx).value().to_string(),
+        )
+    }
+
+    /// Writes the typed Secret row into the shown scope, unless a field is
+    /// blank or the pane has nothing to write the scope into. The fields keep
+    /// their text until the daemon wrote it. `cx` sends the request.
+    fn add_row(&mut self, cx: &mut Context<'_, Self>) {
+        let (name, value) = self.typed(cx);
+        if name.is_empty() || value.is_empty() || self.state.read(cx).selected_scope().is_none() {
             return;
         }
+        self.adding = Some((name.clone(), value.clone()));
         self.state
             .update(cx, |state, cx| state.set_row(name, value, cx));
-        self.name
-            .update(cx, |field, cx| field.set_value("", window, cx));
-        self.value
-            .update(cx, |field, cx| field.set_value("", window, cx));
+    }
+
+    /// Empties the new row's fields in `window` of `cx`, now that the daemon
+    /// wrote what Add sent, unless they hold something else by then.
+    fn clear_added(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let added = self.adding.take();
+        if added != Some(self.typed(cx)) {
+            return;
+        }
+        for field in [&self.name, &self.value] {
+            field.update(cx, |field, cx| field.set_value("", window, cx));
+        }
     }
 }
 
@@ -237,11 +276,13 @@ impl SecretsPane {
         .into_any_element()
     }
 
+    /// Returns the picker of the chosen project's environments, drawn with
+    /// `cx`.
     fn environment_picker(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let state = self.state.read(cx);
         let project = self.project_index(state);
         let chosen = project.and_then(|project| self.environment_index(state, project));
-        let environments: &[ensemblr_client::integrations::InfisicalEnvironment] = project
+        let environments: &[InfisicalEnvironment] = project
             .and_then(|project| state.projects.get(project))
             .map_or(&[], |project| project.environments.as_slice());
         let shown: SharedString = chosen
@@ -374,21 +415,19 @@ impl SecretsPane {
         ))
     }
 
+    /// Returns the Secrets link's section: the Workspace written through, the
+    /// link's pickers and its buttons, drawn with `cx`.
+    ///
+    /// Save link is on only when a click saves something: with a Workspace,
+    /// a project, an environment and its account.
     fn link_section(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let state = self.state.read(cx);
-        let origin =
-            state
-                .link
-                .as_ref()
-                .and_then(|status| status.origin)
-                .map(|origin| match origin {
-                    LinkOrigin::Committed => words::COMMITTED,
-                    LinkOrigin::Detected => words::DETECTED,
-                });
-        let detected = matches!(
-            state.link.as_ref().and_then(|status| status.origin),
-            Some(LinkOrigin::Detected)
-        );
+        let origin = state.link.as_ref().and_then(|status| status.origin);
+        let detected = matches!(origin, Some(LinkOrigin::Detected));
+        let origin = origin.map(|origin| match origin {
+            LinkOrigin::Committed => words::COMMITTED,
+            LinkOrigin::Detected => words::DETECTED,
+        });
         let busy = state.busy;
         let no_link = state
             .link
@@ -409,11 +448,15 @@ impl SecretsPane {
             .primary_action(!busy && !no_projects && self.can_save(cx), cx)
             .dense()
             .label(words::SAVE_LINK)
-            // Off until a project and an environment are chosen: then a
-            // click always saves something.
             .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
         let mut rows = vec![
-            row(words::WORKSPACE, None, self.workspace_picker(cx), None, cx),
+            row(
+                words::WORKSPACE,
+                state.workspace.is_none().then(no_workspace),
+                self.workspace_picker(cx),
+                None,
+                cx,
+            ),
             row(
                 words::LINK_PROJECT,
                 origin.map(SharedString::from),
@@ -431,7 +474,7 @@ impl SecretsPane {
             row(
                 words::LINK_PATH,
                 Some(words::LINK_PATH_LINE.into()),
-                field(Input::new(&self.path).dense()),
+                super::field(Input::new(&self.path).dense(), FIELD),
                 None,
                 cx,
             ),
@@ -478,8 +521,12 @@ impl SecretsPane {
         link_content(rows, &narrowed, unmatched, cx)
     }
 
+    /// Returns the Secret rows' section: the scope picker, its rows and the
+    /// row that adds one, drawn with `cx`. A scope with nothing to write into
+    /// says so and can't be added to.
     fn rows_section(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let state = self.state.read(cx);
+        let writable = state.selected_scope().is_some();
         let selected = state.scope;
         let busy = state.busy;
         let secrets = state.shown_rows().to_vec();
@@ -508,9 +555,14 @@ impl SecretsPane {
             },
         )
         .into_any_element();
+        let line = if writable {
+            scope_line(selected).into()
+        } else {
+            no_workspace()
+        };
         let mut rows = vec![row(
             crate::strings::appearance::SCOPE,
-            Some(scope_line(selected).into()),
+            Some(line),
             scope_picker,
             None,
             cx,
@@ -528,16 +580,16 @@ impl SecretsPane {
                 .flex_wrap()
                 .gap_2()
                 .gap_y_2()
-                .child(field(Input::new(&self.name).dense()))
-                .child(field(Input::new(&self.value).dense()))
+                .child(super::field(Input::new(&self.name).dense(), FIELD))
+                .child(super::field(Input::new(&self.value).dense(), FIELD))
                 .child(
                     Button::new("secret-row-add")
                         .probe("secret-row-add")
                         .outline()
                         .dense()
                         .label(words::ADD)
-                        .disabled(busy)
-                        .on_click(cx.listener(|this, _, window, cx| this.add_row(window, cx))),
+                        .disabled(busy || !writable)
+                        .on_click(cx.listener(|this, _, _, cx| this.add_row(cx))),
                 )
                 .into_any_element(),
             None,
@@ -685,9 +737,10 @@ fn confirm_share(
     );
 }
 
-/// The link no Machine Identity here can read, and where one is added.
-fn no_identity(app: &Entity<crate::state::app::AppState>, cx: &App) -> AnyElement {
-    let app = app.clone();
+/// Returns a warning notice saying `notice`, with `trailing`, its buttons,
+/// at its right, drawn in `cx`'s theme. The buttons overhang the text's line,
+/// so the icon stays level with it.
+pub(crate) fn trailing_notice(notice: impl IntoElement, trailing: Div, cx: &App) -> AnyElement {
     alert_of(
         IconName::Info,
         cx.theme().warning,
@@ -696,22 +749,30 @@ fn no_identity(app: &Entity<crate::state::app::AppState>, cx: &App) -> AnyElemen
             .items_center()
             .justify_between()
             .gap_3()
-            .child(div().min_w_0().child(words::NO_IDENTITY))
-            // Overhangs the text's line, so the icon stays level with it.
-            .child(
-                div().my_neg_1().child(
-                Button::new("secrets-add-identity")
-                    .ghost()
-                    .dense()
-                    .label(words::ADD_IDENTITY)
-                    .on_click(move |_, _, cx| {
-                        app.update(cx, |app, cx| {
-                            // Back in Repository, the picked Project stays.
-                            let route = Route::opened_from(app.view(), Pane::Integrations);
-                            app.show(View::Settings(route), cx);
-                        });
-                    }),
-            )),
+            .child(div().min_w_0().child(notice))
+            .child(trailing.my_neg_1()),
+        cx,
+    )
+}
+
+/// The link no Machine Identity here can read, and where one is added: back
+/// in Repository, the picked Project stays.
+fn no_identity(app: &Entity<crate::state::app::AppState>, cx: &App) -> AnyElement {
+    let app = app.clone();
+    trailing_notice(
+        words::NO_IDENTITY,
+        div().child(
+            Button::new("secrets-add-identity")
+                .ghost()
+                .dense()
+                .label(words::ADD_IDENTITY)
+                .on_click(move |_, _, cx| {
+                    app.update(cx, |app, cx| {
+                        let route = Route::opened_from(app.view(), Pane::Integrations);
+                        app.show(View::Settings(route), cx);
+                    });
+                }),
+        ),
         cx,
     )
 }
@@ -763,12 +824,11 @@ impl Render for SecretsPane {
     }
 }
 
-fn field(input: impl IntoElement) -> AnyElement {
-    div()
-        .w(gpui::px(FIELD))
-        .max_w_full()
-        .child(input)
-        .into_any_element()
+/// Returns the line that says there is no Workspace to write to.
+fn no_workspace() -> SharedString {
+    crate::strings::repo_settings::NO_WORKSPACE_TITLE
+        .get()
+        .into()
 }
 
 fn account_label(state: &RepoSecrets, id: InfisicalAccountId) -> String {
@@ -799,19 +859,11 @@ fn scope_line(scope: RowScope) -> &'static str {
 }
 
 impl SecretsPane {
-    /// Whether Save link has a project, an environment and its account to
-    /// save.
+    /// Whether Save link has, in `cx`, a Workspace to write through, and a
+    /// project, an environment and its account to save.
     fn can_save(&self, cx: &App) -> bool {
         let state = self.state.read(cx);
-        self.project_index(state).is_some_and(|project| {
-            self.environment_index(state, project).is_some()
-                && state.projects.get(project).is_some_and(|chosen| {
-                    state
-                        .accounts
-                        .iter()
-                        .any(|account| account.id == chosen.account)
-                })
-        })
+        state.workspace.is_some() && self.chosen(state).is_some()
     }
 }
 
@@ -822,104 +874,4 @@ fn untouched(value: &str, shown: Option<&str>) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    #[gpui::test]
-    fn overwriting_a_fleet_secret_requires_the_guarded_button(cx: &mut gpui::TestAppContext) {
-        use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
-        use gpui::AppContext as _;
-        use serde_json::json;
-        FakeDaemon::allow(cx);
-        let fake = FakeDaemon::start(|request| {
-            if request["type"] == "subscribe_workspaces" {
-                subscribed(
-                    &json!([crate::model::workspaces::testing::project(1, "repo")]),
-                    &json!([]),
-                )
-            } else {
-                done()
-            }
-        });
-        let runtime = crate::runtime::start().expect("runtime");
-        let io = crate::runtime::Io::new(runtime.handle().clone());
-        let app = cx.new(|cx| {
-            crate::state::app::AppState::connect(
-                &io,
-                crate::state::app::tests::places(fake.socket()),
-                cx,
-            )
-        });
-        wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
-        cx.update(ensemblr_ui::theme::init);
-        let mut pane = None;
-        let (_, window) = cx.add_window_view(|window, cx| {
-            let context = super::PaneContext {
-                app: app.clone(),
-                project: Some(crate::model::workspaces::testing::project_id(1)),
-                scroll: gpui::ScrollHandle::new(),
-                config: None,
-            };
-            let view = cx.new(|cx| super::SecretsPane::new(&context, window, cx));
-            pane = Some(view.clone());
-            gpui_component::Root::new(view, window, cx)
-        });
-        let pane = pane.expect("pane");
-        for explicit in [false, true] {
-            window.update(|window, cx| {
-                super::confirm_share(pane.downgrade(), "TOKEN".into(), window, cx);
-            });
-            window.run_until_parked();
-            window.update(|window, cx| window.draw(cx).clear(cx));
-            if explicit {
-                window.simulate_keystrokes("tab");
-            }
-            let keystroke = gpui::Keystroke::parse("enter").expect("Enter");
-            window.simulate_event(gpui::KeyDownEvent {
-                keystroke: keystroke.clone(),
-                is_held: false,
-                prefer_character_input: false,
-            });
-            window.simulate_event(gpui::KeyUpEvent { keystroke });
-            window.run_until_parked();
-            if explicit {
-                wait_until(window, |_| {
-                    fake.requests("integrations")
-                        .iter()
-                        .any(|r| r["integrations"] == "share_secret_row")
-                });
-            } else {
-                assert!(
-                    !fake
-                        .requests("integrations")
-                        .iter()
-                        .any(|r| r["integrations"] == "share_secret_row")
-                );
-                assert!(!window.update(gpui_component::WindowExt::has_active_dialog));
-            }
-        }
-    }
-
-    #[test]
-    fn a_row_with_nothing_to_share_with_shows_no_switch() {
-        assert_eq!(super::only_here_switch(super::SecretRowReach::Alone), None);
-    }
-
-    #[test]
-    fn sharing_a_marked_row_asks_when_the_fleet_has_that_name() {
-        let asks = |covers_shared| {
-            super::only_here_switch(super::SecretRowReach::OnlyHere { covers_shared })
-                .map(|switch| (switch.on, switch.asks))
-        };
-        assert_eq!(asks(true), Some((true, true)));
-        assert_eq!(asks(false), Some((true, false)));
-    }
-
-    use super::untouched;
-
-    #[test]
-    fn a_path_field_is_untouched_only_as_the_pane_filled_it() {
-        assert!(untouched("", None), "blank before the answer");
-        assert!(!untouched("/payments", None), "typed before the answer");
-        assert!(untouched("/payments", Some("/payments")));
-        assert!(!untouched("/support", Some("/payments")));
-    }
-}
+mod tests;

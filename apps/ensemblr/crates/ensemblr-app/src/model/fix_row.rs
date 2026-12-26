@@ -217,17 +217,11 @@ pub(crate) fn account(check: &Check) -> Option<&str> {
 mod tests {
     use ensemblr_core::setup::{CheckState, Role, RunState};
 
+    use super::testing::{run, step};
     use super::*;
     use crate::model::setup::testing::check;
 
-    fn step(way: Way, runs: &str, from: &str) -> Step {
-        Step {
-            way,
-            runs: runs.to_owned(),
-            from: from.to_owned(),
-        }
-    }
-
+    /// An Install of `program` by `ways`; returns the Fix.
     fn install(program: Program, ways: Vec<Step>) -> Fix {
         Fix::Install {
             program,
@@ -236,16 +230,7 @@ mod tests {
         }
     }
 
-    fn run(program: Program, kind: FixKind, state: RunState) -> FixRun {
-        FixRun {
-            program,
-            kind,
-            way: Way::Vendor,
-            state,
-            details: Vec::new(),
-        }
-    }
-
+    /// Returns a check for a missing `gh`, offering two ways.
     fn gh_missing() -> Check {
         check(
             CheckId::GhInstalled,
@@ -318,6 +303,7 @@ mod tests {
             FixKind::SignIn,
             RunState::Failed {
                 message: "Sign-in didn't finish.".to_owned(),
+                why: None,
                 lines: vec!["error".to_owned()],
             },
         );

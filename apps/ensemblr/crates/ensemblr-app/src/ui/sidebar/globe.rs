@@ -18,7 +18,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
-use super::Sidebar;
+use super::{OpenPopover, Sidebar};
 use crate::command::settings::OpenSettingsPane;
 use crate::model::environment_picker::{self as picker, Down, EnvState};
 use crate::state::app::AppState;
@@ -38,7 +38,8 @@ const DETAIL_LINES: usize = 3;
 const BADGE: f32 = 7.;
 
 /// The globe and its popover, or `None` while the app has only its own
-/// Environment.
+/// Environment. `app` gives the Environment rows, `sidebar` says whether
+/// the popover is open, and `cx` gives the theme and the popover's listener.
 pub(super) fn globe(
     sidebar: &Sidebar,
     app: &AppState,
@@ -78,10 +79,10 @@ pub(super) fn globe(
         ensemblr_ui::chrome::overlay(Popover::new("environments-popover"), cx)
             .anchor(Anchor::BottomLeft)
             .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
-            .open(sidebar.environments_open)
-            .on_open_change(
-                cx.listener(|this, open: &bool, _, cx| this.set_environments_open(*open, cx)),
-            )
+            .open(sidebar.popover == Some(OpenPopover::Environments))
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                this.set_popover_open(OpenPopover::Environments, *open, cx);
+            }))
             .trigger(trigger)
             .content(move |_, _, cx| panel(&rows, &app, cx))
             .child(super::footer::top_probe(cx))
@@ -146,7 +147,9 @@ fn environment(row: &Down, app: &gpui::Entity<AppState>, cx: &App) -> AnyElement
         .into_any_element()
 }
 
-/// The row: mark, name, state; an unreachable one retries on a click.
+/// Returns the popover's row for `row`, the one `tag` numbers, drawn in
+/// `cx`'s theme: mark, name, state; an unreachable one retries on a click
+/// through `app`.
 fn line(row: &Down, tag: u64, app: &gpui::Entity<AppState>, cx: &App) -> AnyElement {
     let slot = row.slot;
     let app = app.clone();
@@ -176,7 +179,7 @@ fn line(row: &Down, tag: u64, app: &gpui::Entity<AppState>, cx: &App) -> AnyElem
         .when(retry, |row| {
             row.cursor_pointer()
                 .tip(words::RETRY_TIP)
-                .hover(|style| style.bg(super::rows::hover_fill(cx)))
+                .hover(|style| style.bg(ensemblr_ui::nav_row::hover_bg(cx)))
                 .on_click(move |_, _, cx| {
                     app.update(cx, |app, cx| app.reconnect_environment(slot, cx));
                 })
@@ -196,7 +199,9 @@ fn detail_lines(row: &Down) -> Vec<String> {
         EnvState::Incompatible(Some(ensemblr_client::Older::App)) if row.slot == Slot::Own => {
             vec![ensemblr_ui::updates::reopen_label().to_owned()]
         }
-        EnvState::Incompatible(older) => vec![words::update(older, &row.name)],
+        EnvState::Incompatible(older) => {
+            vec![crate::strings::environments::mismatch(&row.name, older)]
+        }
         EnvState::Unreachable => {
             let from = row.details.len().saturating_sub(DETAIL_LINES);
             row.details.iter().skip(from).cloned().collect()
@@ -252,7 +257,10 @@ mod tests {
     #[test]
     fn an_update_row_says_what_to_update() {
         let row = down(EnvState::Incompatible(None), &["ignored"]);
-        assert_eq!(detail_lines(&row), [words::update(None, "Mini")]);
+        assert_eq!(
+            detail_lines(&row),
+            [crate::strings::environments::mismatch("Mini", None)]
+        );
     }
 
     #[test]
@@ -264,6 +272,9 @@ mod tests {
             ..remote.clone()
         };
         assert_eq!(detail_lines(&local), [ensemblr_ui::updates::reopen_label()]);
-        assert_eq!(detail_lines(&remote), [words::update(older, "Mini")]);
+        assert_eq!(
+            detail_lines(&remote),
+            [crate::strings::environments::mismatch("Mini", older)]
+        );
     }
 }

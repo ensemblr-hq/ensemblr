@@ -10,8 +10,14 @@ use serde::{Deserialize, Serialize};
 
 mod account;
 pub mod kaneo;
+mod links;
 mod wire;
 pub use kaneo::{KaneoColumn, KaneoProjectClaim, KaneoStates};
+pub use links::{
+    IssueLink, KaneoNamed, LinearProjectRef, LinkChange, LinkKind, LinkTracker, MAX_ISSUE_LINKS,
+    PickedLinks, file_links, linear_file_links, links_name, links_reach_team, links_take,
+    names_team, takers, teams_named,
+};
 
 use crate::{ProjectId, WorkspaceId};
 
@@ -102,13 +108,6 @@ impl From<String> for IssueOwner {
     }
 }
 
-impl From<IssueOwner> for String {
-    /// Returns `owner`'s display name in the legacy wire shape.
-    fn from(owner: IssueOwner) -> Self {
-        owner.name
-    }
-}
-
 /// Controls and operations a Tracker account supports.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -137,6 +136,22 @@ pub struct IssueCapabilities {
     pub comments: bool,
     /// Fetch issue assets.
     pub assets: bool,
+}
+
+impl IssueCapabilities {
+    /// What Linear supports: every control and operation.
+    pub const LINEAR: Self = Self {
+        label_filter: true,
+        assignee_filter: true,
+        search: true,
+        create: true,
+        update_state: true,
+        container_filter: true,
+        update_assignee: true,
+        update_priority: true,
+        comments: true,
+        assets: true,
+    };
 }
 
 /// An id Linear gave: opaque text, compared exactly.
@@ -334,7 +349,12 @@ pub struct TeamRef {
 
 /// A Tracker issue as the Backlog, the picker and the Issues view list
 /// it: no description, no comments.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+///
+/// The derives write their code as inherent methods (`remote = "Self"`), so
+/// [`wire`]'s trait impls can fill in the owner's id after decoding: the
+/// wire carries the organization's name alone (ADR 0255).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct TrackerIssue {
     /// What names it.
     pub key: TrackerKey,
@@ -365,7 +385,12 @@ pub struct TrackerIssue {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub viewer: Option<String>,
     /// Its owner, encoded as the legacy Linear organization name.
-    #[serde(rename = "organization_name", serialize_with = "wire::owner")]
+    #[serde(
+        rename = "organization_name",
+        default,
+        serialize_with = "wire::owner",
+        deserialize_with = "wire::read_owner"
+    )]
     pub owner: Option<IssueOwner>,
     /// The Linear account on this Machine it came through.
     pub account: Option<TrackerAccountRef>,
@@ -392,71 +417,6 @@ impl TrackerIssue {
                 .is_some_and(|held| held.id == *viewer)
         })
     }
-}
-
-/// A numbering container whose key or exact id can be claimed by a repository.
-pub trait ClaimedContainer {
-    /// Returns this container's opaque id as text.
-    fn claim_id(&self) -> &str;
-    /// Returns this container's numbering key.
-    fn claim_key(&self) -> &str;
-}
-
-impl ClaimedContainer for TeamRef {
-    /// Returns the Linear team's exact id.
-    fn claim_id(&self) -> &str {
-        self.id.as_str()
-    }
-    /// Returns the Linear team's numbering key.
-    fn claim_key(&self) -> &str {
-        &self.key
-    }
-}
-
-/// The Kaneo project that numbers an issue.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KaneoProjectRef {
-    /// Its exact id.
-    pub id: KaneoProjectId,
-    /// Its numbering key.
-    pub key: String,
-}
-impl ClaimedContainer for KaneoProjectRef {
-    /// Returns the Kaneo project's exact id.
-    fn claim_id(&self) -> &str {
-        self.id.as_str()
-    }
-    /// Returns the Kaneo project's numbering key.
-    fn claim_key(&self) -> &str {
-        &self.key
-    }
-}
-
-/// Whether `teams`, a repository's `[linear] teams`, claims `team`: a key
-/// matches case-insensitively, an id exactly.
-#[must_use]
-pub fn team_claims(teams: &[String], team: &impl ClaimedContainer) -> bool {
-    teams
-        .iter()
-        .any(|named| *named == team.claim_id() || named.eq_ignore_ascii_case(team.claim_key()))
-}
-
-/// The Projects that take an issue of `team`, from each Project's
-/// `[linear] teams`: one that names none (or isn't set) takes every
-/// issue. An issue no Project takes stays off the Backlog.
-#[must_use]
-pub fn takers<'a>(
-    repos: impl IntoIterator<Item = (ProjectId, Option<&'a [String]>)>,
-    team: &impl ClaimedContainer,
-) -> Vec<ProjectId> {
-    repos
-        .into_iter()
-        .filter(|(_, teams)| match teams {
-            Some(teams) if !teams.is_empty() => team_claims(teams, team),
-            _ => true,
-        })
-        .map(|(project, _)| project)
-        .collect()
 }
 
 /// A Linear workflow state.

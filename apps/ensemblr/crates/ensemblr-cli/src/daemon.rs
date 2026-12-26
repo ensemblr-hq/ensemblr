@@ -16,7 +16,7 @@ use tokio::time::{Instant, sleep, timeout, timeout_at};
 use crate::render::visible;
 use crate::{CliError, Target};
 
-mod pipe;
+pub(crate) mod pipe;
 
 /// The name `daemon pipe` gives itself in the daemon's log.
 const PIPE_CLIENT_NAME: &str = "ensemblr daemon pipe";
@@ -47,11 +47,6 @@ pub(crate) enum DaemonCommand {
     /// the daemon first. The app runs this over `ssh` to reach an
     /// Environment on this Machine; there is no reason to run it by hand.
     Pipe,
-}
-
-/// `daemon pipe`.
-pub(crate) async fn pipe() -> Result<ExitCode, CliError> {
-    pipe::run().await
 }
 
 /// `daemon start`: connects, starting the daemon when needed, and says

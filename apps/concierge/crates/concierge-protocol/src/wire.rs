@@ -1,255 +1,58 @@
 //! How domain types from `concierge-core` go on the wire. The core stays
 //! free of serde, so the protocol says here how each one is written.
 
-/// An id as its hyphenated UUID string.
-pub(crate) mod id {
-    use std::fmt::Display;
-    use std::str::FromStr;
+use concierge_core::{
+    AccessLevel, ApprovalMode, AskReason, ConnectorKind, ConnectorSetting, OutputChange,
+};
+use serde::{Deserialize, Serialize};
 
-    use serde::{Deserialize, Deserializer, Serializer, de};
-
-    pub(crate) fn serialize<T: Display, S: Serializer>(
-        id: &T,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(id)
-    }
-
-    pub(crate) fn deserialize<'de, T, D>(deserializer: D) -> Result<T, D::Error>
-    where
-        T: FromStr<Err: Display>,
-        D: Deserializer<'de>,
-    {
-        let text = String::deserialize(deserializer)?;
-        text.parse().map_err(de::Error::custom)
-    }
-}
-
-/// A list of ids, each as its hyphenated UUID string.
-pub(crate) mod ids {
-    use std::fmt::Display;
-    use std::str::FromStr;
-
-    use serde::{Deserialize, Deserializer, Serializer, de};
-
-    pub(crate) fn serialize<T: Display, S: Serializer>(
-        ids: &[T],
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(ids.iter().map(ToString::to_string))
-    }
-
-    pub(crate) fn deserialize<'de, T, D>(deserializer: D) -> Result<Vec<T>, D::Error>
-    where
-        T: FromStr<Err: Display>,
-        D: Deserializer<'de>,
-    {
-        Vec::<String>::deserialize(deserializer)?
-            .iter()
-            .map(|text| text.parse().map_err(de::Error::custom))
-            .collect()
-    }
-}
-
-/// An optional id as its hyphenated UUID string, or `null`.
-pub(crate) mod optional_id {
-    use std::fmt::Display;
-    use std::str::FromStr;
-
-    use serde::{Deserialize, Deserializer, Serializer, de};
-
-    #[expect(
-        clippy::ref_option,
-        reason = "serde's `with` hands the value over by reference"
-    )]
-    pub(crate) fn serialize<T: Display, S: Serializer>(
-        id: &Option<T>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        match id {
-            Some(id) => serializer.collect_str(id),
-            None => serializer.serialize_none(),
-        }
-    }
-
-    pub(crate) fn deserialize<'de, T, D>(deserializer: D) -> Result<Option<T>, D::Error>
-    where
-        T: FromStr<Err: Display>,
-        D: Deserializer<'de>,
-    {
-        Option::<String>::deserialize(deserializer)?
-            .map(|text| text.parse().map_err(de::Error::custom))
-            .transpose()
-    }
-}
+pub(crate) use ensemblr_base::serde_text::{id, opt_id as optional_id, texts as ids};
 
 /// An [`OutputChange`](concierge_core::OutputChange) as `created` or
 /// `changed`.
-pub(crate) mod output_change {
-    use concierge_core::OutputChange;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    #[derive(Serialize, Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    enum Wire {
-        Created,
-        Changed,
-    }
-
-    #[expect(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde's `with` hands the value over by reference"
-    )]
-    pub(crate) fn serialize<S: Serializer>(
-        change: &OutputChange,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        match change {
-            OutputChange::Created => Wire::Created,
-            OutputChange::Changed => Wire::Changed,
-        }
-        .serialize(serializer)
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<OutputChange, D::Error> {
-        Ok(match Wire::deserialize(deserializer)? {
-            Wire::Created => OutputChange::Created,
-            Wire::Changed => OutputChange::Changed,
-        })
-    }
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "OutputChange", rename_all = "snake_case")]
+pub(crate) enum OutputChangeWire {
+    Created,
+    Changed,
 }
+pub(crate) use OutputChangeWire as output_change;
 
 /// An [`ApprovalMode`](concierge_core::ApprovalMode) as `ask`, `auto` or
 /// `never_ask`.
-pub(crate) mod approval_mode {
-    use concierge_core::ApprovalMode;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    #[derive(Serialize, Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    enum Wire {
-        Ask,
-        Auto,
-        NeverAsk,
-    }
-
-    #[expect(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde's `with` hands the value over by reference"
-    )]
-    pub(crate) fn serialize<S: Serializer>(
-        mode: &ApprovalMode,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        match mode {
-            ApprovalMode::Ask => Wire::Ask,
-            ApprovalMode::Auto => Wire::Auto,
-            ApprovalMode::NeverAsk => Wire::NeverAsk,
-        }
-        .serialize(serializer)
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<ApprovalMode, D::Error> {
-        Ok(match Wire::deserialize(deserializer)? {
-            Wire::Ask => ApprovalMode::Ask,
-            Wire::Auto => ApprovalMode::Auto,
-            Wire::NeverAsk => ApprovalMode::NeverAsk,
-        })
-    }
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "ApprovalMode", rename_all = "snake_case")]
+pub(crate) enum ApprovalModeWire {
+    Ask,
+    Auto,
+    NeverAsk,
 }
+pub(crate) use ApprovalModeWire as approval_mode;
 
 /// An [`AskReason`](concierge_core::AskReason) in snake case:
 /// `approval_mode`, `permanent_delete`, `outside_access_level` or
 /// `connector_asks_first`.
-pub(crate) mod ask_reason {
-    use concierge_core::AskReason;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    #[derive(Serialize, Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    enum Wire {
-        ApprovalMode,
-        PermanentDelete,
-        OutsideAccessLevel,
-        ConnectorAsksFirst,
-    }
-
-    #[expect(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde's `with` hands the value over by reference"
-    )]
-    pub(crate) fn serialize<S: Serializer>(
-        reason: &AskReason,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        match reason {
-            AskReason::ApprovalMode => Wire::ApprovalMode,
-            AskReason::PermanentDelete => Wire::PermanentDelete,
-            AskReason::OutsideAccessLevel => Wire::OutsideAccessLevel,
-            AskReason::ConnectorAsksFirst => Wire::ConnectorAsksFirst,
-        }
-        .serialize(serializer)
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<AskReason, D::Error> {
-        Ok(match Wire::deserialize(deserializer)? {
-            Wire::ApprovalMode => AskReason::ApprovalMode,
-            Wire::PermanentDelete => AskReason::PermanentDelete,
-            Wire::OutsideAccessLevel => AskReason::OutsideAccessLevel,
-            Wire::ConnectorAsksFirst => AskReason::ConnectorAsksFirst,
-        })
-    }
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "AskReason", rename_all = "snake_case")]
+pub(crate) enum AskReasonWire {
+    ApprovalMode,
+    PermanentDelete,
+    OutsideAccessLevel,
+    ConnectorAsksFirst,
 }
+pub(crate) use AskReasonWire as ask_reason;
 
 /// An [`AccessLevel`](concierge_core::AccessLevel) in snake case:
 /// `sandboxed`, `folder_access`, `home_access` or `full_access`.
-pub(crate) mod access_level {
-    use concierge_core::AccessLevel;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    #[derive(Serialize, Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    enum Wire {
-        Sandboxed,
-        FolderAccess,
-        HomeAccess,
-        FullAccess,
-    }
-
-    #[expect(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde's `with` hands the value over by reference"
-    )]
-    pub(crate) fn serialize<S: Serializer>(
-        level: &AccessLevel,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        match level {
-            AccessLevel::Sandboxed => Wire::Sandboxed,
-            AccessLevel::FolderAccess => Wire::FolderAccess,
-            AccessLevel::HomeAccess => Wire::HomeAccess,
-            AccessLevel::FullAccess => Wire::FullAccess,
-        }
-        .serialize(serializer)
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<AccessLevel, D::Error> {
-        Ok(match Wire::deserialize(deserializer)? {
-            Wire::Sandboxed => AccessLevel::Sandboxed,
-            Wire::FolderAccess => AccessLevel::FolderAccess,
-            Wire::HomeAccess => AccessLevel::HomeAccess,
-            Wire::FullAccess => AccessLevel::FullAccess,
-        })
-    }
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "AccessLevel", rename_all = "snake_case")]
+pub(crate) enum AccessLevelWire {
+    Sandboxed,
+    FolderAccess,
+    HomeAccess,
+    FullAccess,
 }
+pub(crate) use AccessLevelWire as access_level;
 
 /// An optional [`ApprovalMode`](concierge_core::ApprovalMode) as `ask`,
 /// `auto`, `never_ask` or `null`.
@@ -572,44 +375,15 @@ pub(crate) mod optional_thinking_levels {
 
 /// A [`ConnectorSetting`](concierge_core::ConnectorSetting) by its word:
 /// `allowed`, `ask` or `off`.
-pub(crate) mod connector_setting {
-    use concierge_core::ConnectorSetting;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    #[derive(Serialize, Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    enum Wire {
-        Allowed,
-        Ask,
-        Off,
-    }
-
-    #[expect(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde's `with` hands the value over by reference"
-    )]
-    pub(crate) fn serialize<S: Serializer>(
-        setting: &ConnectorSetting,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        match setting {
-            ConnectorSetting::Allowed => Wire::Allowed,
-            ConnectorSetting::AskFirst => Wire::Ask,
-            ConnectorSetting::Off => Wire::Off,
-        }
-        .serialize(serializer)
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<ConnectorSetting, D::Error> {
-        Ok(match Wire::deserialize(deserializer)? {
-            Wire::Allowed => ConnectorSetting::Allowed,
-            Wire::Ask => ConnectorSetting::AskFirst,
-            Wire::Off => ConnectorSetting::Off,
-        })
-    }
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "ConnectorSetting", rename_all = "snake_case")]
+pub(crate) enum ConnectorSettingWire {
+    Allowed,
+    #[serde(rename = "ask")]
+    AskFirst,
+    Off,
 }
+pub(crate) use ConnectorSettingWire as connector_setting;
 
 /// An optional [`ConnectorSetting`](concierge_core::ConnectorSetting) by
 /// its word, or `null`.
@@ -641,44 +415,14 @@ pub(crate) mod optional_connector_setting {
 
 /// A [`ConnectorKind`](concierge_core::ConnectorKind) in snake case:
 /// `online_service`, `app_on_this_computer` or `program_on_this_computer`.
-pub(crate) mod connector_kind {
-    use concierge_core::ConnectorKind;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    #[derive(Serialize, Deserialize)]
-    #[serde(rename_all = "snake_case")]
-    enum Wire {
-        OnlineService,
-        AppOnThisComputer,
-        ProgramOnThisComputer,
-    }
-
-    #[expect(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde's `with` hands the value over by reference"
-    )]
-    pub(crate) fn serialize<S: Serializer>(
-        kind: &ConnectorKind,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        match kind {
-            ConnectorKind::OnlineService => Wire::OnlineService,
-            ConnectorKind::AppOnThisComputer => Wire::AppOnThisComputer,
-            ConnectorKind::ProgramOnThisComputer => Wire::ProgramOnThisComputer,
-        }
-        .serialize(serializer)
-    }
-
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<ConnectorKind, D::Error> {
-        Ok(match Wire::deserialize(deserializer)? {
-            Wire::OnlineService => ConnectorKind::OnlineService,
-            Wire::AppOnThisComputer => ConnectorKind::AppOnThisComputer,
-            Wire::ProgramOnThisComputer => ConnectorKind::ProgramOnThisComputer,
-        })
-    }
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "ConnectorKind", rename_all = "snake_case")]
+pub(crate) enum ConnectorKindWire {
+    OnlineService,
+    AppOnThisComputer,
+    ProgramOnThisComputer,
 }
+pub(crate) use ConnectorKindWire as connector_kind;
 
 /// An [`AccountChoice`](concierge_core::AccountChoice) as `this-machine`
 /// or the Account's id (ADR 0097).
@@ -702,12 +446,6 @@ pub(crate) mod account_choice {
         let word = String::deserialize(deserializer)?;
         parse_account_choice(&word)
             .ok_or_else(|| D::Error::custom(format!("{word:?} isn't an Account")))
-    }
-
-    /// This Machine only, for a field a daemon from before Accounts left
-    /// out.
-    pub(crate) const fn this_machine_only() -> AccountChoice {
-        AccountChoice::ThisMachineOnly
     }
 }
 

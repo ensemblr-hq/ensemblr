@@ -8,8 +8,9 @@ use concierge_event::{
     AutomationEvent, Event, NoticeRemedy, PermissionOutcome, Recorded, TaskActivity, TaskEvent,
 };
 use concierge_protocol::{
-    Failure, FailureKind, PermissionPrompt, QuestionPrompt, QuestionResolution, RequestId,
-    Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update, turn_failed_notice,
+    AnswerId, Author, Entry, EntryKind, Failure, FailureKind, PermissionPrompt, QuestionPrompt,
+    QuestionResolution, RequestId, Resolution, TaskInfo, TaskState, TaskStatus, TurnOutcome,
+    Update, turn_failed_notice,
 };
 
 use concierge_store::SealedKey;
@@ -41,7 +42,28 @@ impl Actor {
         self.take_recorded(recorded).await
     }
 
-    /// Folds what an append recorded into the actor and tells subscribers.
+    /// The Task's roots, read only when `recorded` holds an Output, else
+    /// none, as nothing else is judged by them. Returns them.
+    pub(super) async fn roots_of(&mut self, recorded: &[Recorded]) -> Roots {
+        let outputs = recorded.iter().any(|recorded| {
+            matches!(
+                recorded.event,
+                Event::Activity(TaskActivity::OutputRecorded { .. })
+            )
+        });
+        if outputs {
+            roots(Arc::clone(&self.shared), self.task.clone()).await
+        } else {
+            Roots::default()
+        }
+    }
+
+    /// Folds what an append recorded, `recorded`, into the actor and tells
+    /// subscribers.
+    ///
+    /// # Errors
+    ///
+    /// A [`Failure`] when the append failed.
     pub(super) async fn take_recorded(
         &mut self,
         recorded: Result<Vec<Recorded>, crate::store::StoreFailure>,
@@ -52,17 +74,7 @@ impl Actor {
                 format!("Couldn't save this Task's history. ({})", describe(&error)),
             )
         })?;
-        let outputs = recorded.iter().any(|recorded| {
-            matches!(
-                recorded.event,
-                Event::Activity(TaskActivity::OutputRecorded { .. })
-            )
-        });
-        let roots = if outputs {
-            roots(Arc::clone(&self.shared), self.task.clone()).await
-        } else {
-            Roots::default()
-        };
+        let roots = self.roots_of(&recorded).await;
         let accesses = accesses_before(&self.shared, self.task.id(), &recorded).await;
         self.fold_recorded(&recorded, &accesses, &roots, Origin::Here);
         Ok(())
@@ -72,8 +84,11 @@ impl Actor {
     /// subscribers, as the events came: written here, or written by another
     /// Machine and taken in by the store. The calls `claude` left open are
     /// followed only for what was written here: another Machine's calls
-    /// are its own to close. `accesses` holds the Task's Access just before
-    /// each of `recorded`, as [`accesses_before`] reads it.
+    /// are its own to close, and so are its answers. `accesses` holds the
+    /// Task's Access just before each of `recorded`, as [`accesses_before`]
+    /// reads it. `roots` tell the Task's Work files from its Outputs, and
+    /// `origin` says who wrote the events. What another Account allowed is its
+    /// own (ADR 0066).
     pub(super) fn fold_recorded(
         &mut self,
         recorded: &[Recorded],
@@ -93,7 +108,6 @@ impl Actor {
             if let Some(place) = recorded.event.place(recorded.at) {
                 self.place = place;
             }
-            // What another Account allowed is its own (ADR 0066).
             if let Event::Activity(TaskActivity::PermissionAsked {
                 deleter: Some(deleter),
                 outcome: PermissionOutcome::AllowedForTask,
@@ -111,6 +125,9 @@ impl Actor {
             if let Some(entry) = record::entry(recorded, before, roots) {
                 let entry = self.company.senders.name(entry, recorded);
                 self.last_entry = Some(entry.id);
+                if origin == Origin::Here && is_own_answer(&entry) {
+                    self.answers.recorded(entry.id);
+                }
                 self.broadcast(&Update::Entry { entry });
             }
         }
@@ -160,20 +177,19 @@ impl Actor {
         self.record_activities(activities).await;
     }
 
-    /// Tells subscribers a turn ended, and the history why when it failed.
-    /// The caller settles the status.
+    /// Tells subscribers a turn ended as `outcome`, and the history why when it
+    /// failed. The caller settles the status.
     ///
-    /// When the Task is a Run, its first turn ending is the Run's end.
+    /// When the Task is a Run, its first turn ending is the Run's end. A
+    /// Computer use session lasts one turn; the next asks again. Nobody waits
+    /// to write to a Run, so its Harness stops once the Task has nothing left
+    /// to do; a Chat's waits for a reply (ADR 0168).
     pub(super) async fn finish_turn(&mut self, outcome: TurnOutcome) {
-        self.partial.clear();
+        self.answers.end();
         if let TurnOutcome::Failed { message } = &outcome {
             self.notice(turn_failed_notice(message)).await;
         }
-        // A Computer use session lasts one turn; the next asks again.
         self.shared.computer_use.turn_ended(self.task.id());
-        // Nobody waits to write to a Run, so its Harness stops once the
-        // Task has nothing left to do; a Chat's waits for a reply
-        // (ADR 0168).
         self.idle_stop = if self.run.is_some() {
             RUN_IDLE
         } else {
@@ -400,6 +416,7 @@ impl Actor {
         !self.subscribers.is_empty()
     }
 
+    /// The Task as the Task list shows it. Returns it.
     pub(super) fn info(&self) -> TaskInfo {
         TaskInfo {
             id: self.task.id(),
@@ -412,7 +429,7 @@ impl Actor {
             read_only: record::folder_paths(self.task.read_only_marks()),
             places: files::task_places_now(&self.shared, &self.task),
             access: self.task.access().level(),
-            grants: record::grant_list(self.task.access().grants()),
+            grants: self.task.access().grants().iter().collect(),
             approval_mode: self.task.approval_mode(),
             model: self.task.model().map(ToString::to_string),
             thinking_level: self.task.thinking_level(),
@@ -428,11 +445,14 @@ impl Actor {
         }
     }
 
-    pub(super) fn state(&self) -> TaskState {
+    /// The Task as a subscriber is first told of it, one that was `showing`
+    /// that answer when it was cut off, if any. Returns it.
+    pub(super) fn state(&self, showing: Option<AnswerId>) -> TaskState {
         TaskState {
             task: self.info(),
             last_entry: self.last_entry,
-            partial: (!self.partial.is_empty()).then(|| self.partial.clone()),
+            partial: self.answers.partial(),
+            answers: self.answers.told(showing),
             prompts: self
                 .prompts
                 .iter()
@@ -449,9 +469,21 @@ impl Actor {
             held: self.held_messages(),
             waiting: self.waiting(),
             sharing: self.sharing(),
-            typing: self.typing(),
+            typing: self.company.typing_now(),
         }
     }
+}
+
+/// Returns whether `entry` is a message of Claude's own, not a Subagent's.
+const fn is_own_answer(entry: &Entry) -> bool {
+    entry.subagent.is_none()
+        && matches!(
+            entry.kind,
+            EntryKind::Message {
+                author: Author::Claude,
+                ..
+            }
+        )
 }
 
 /// Where events an actor takes in came from.

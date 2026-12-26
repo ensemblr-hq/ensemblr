@@ -172,17 +172,7 @@ pub(crate) fn allocate(
     if path.exists() {
         return Err(Failure::DestinationExists { path });
     }
-    let ports = shared
-        .state
-        .records()
-        .workspaces
-        .values()
-        .map(|entry| entry.place.port)
-        .collect();
-    let port = port::allocate(workspace, &shared.config.ports, &ports).ok_or_else(|| {
-        tracing::error!("every Workspace port is taken");
-        Failure::Internal
-    })?;
+    let port = free_port(shared, workspace, None)?;
     Ok(Allocated { path, slug, port })
 }
 
@@ -212,9 +202,7 @@ pub(crate) async fn arrived(shared: &Arc<Shared>, workspace: WorkspaceId) {
             Err(failure) => tracing::warn!(?failure, "couldn't read the layers for an arrival"),
         }
     }
-    if let Ok(git) = workspaces::git(shared, workspace) {
-        shared.live.worktree_changed(workspace, Some(&git));
-    }
+    names::branch_moved(shared, workspace);
     setup::start(shared, workspace);
 }
 
@@ -240,7 +228,7 @@ pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Re
         &root,
         plan,
         made,
-        (&|_| Ok(None), async { Ok(()) }),
+        (&|_| Ok(None), || Ok(())),
     )
     .await
     .map_err(Unmade::failure)
@@ -271,8 +259,7 @@ async fn plan(shared: &Arc<Shared>, root: &Path, new: NewWorkspace) -> Result<Cr
     let layers = settings::layer_data(shared, new.project, settings::read(root).settings)?;
     let configured = layers::remote(&layers.layers());
     let remote = base::remote(&shared.config, root, configured).await?;
-    let teams = layers.committed.linear_teams.clone();
-    let resolved = resolve(shared, root, (new.project, teams), new.source).await?;
+    let resolved = resolve(shared, root, new.project, new.source).await?;
     let asked = (new.base, new.prompt);
     planned(shared, root, layers, remote, explicit, asked, resolved).await
 }
@@ -413,21 +400,21 @@ async fn make(
 /// * `plan` - what the creation resolved.
 /// * `made` - the worktree git made.
 /// * `holder` - the Workspace that holds the source already, if one does.
-/// * `admit` - awaited before the record, under no lock; what it answers is
-///   held while the Workspace is recorded.
+/// * `admit` - asked right before the record, under the Project's lock, so no
+///   git another creation runs there comes in between.
 ///
 /// # Errors
 ///
 /// [`Unmade`] when the Workspace can't be named or recorded, its Project is
 /// gone, or `holder` names another or can't tell; the worktree is rolled back
 /// then.
-async fn finish<G>(
+async fn finish(
     shared: &Arc<Shared>,
     (id, project): (WorkspaceId, ProjectId),
     root: &Path,
     plan: Creation,
     made: Made,
-    (holder, admit): (Holder<'_>, impl Future<Output = Result<G, Unmade>>),
+    (holder, admit): (Holder<'_>, impl FnOnce() -> Result<(), Unmade>),
 ) -> Result<Response, Unmade> {
     let Creation {
         explicit,
@@ -462,25 +449,29 @@ async fn finish<G>(
         source: resolved.source,
         column: BoardColumn::default(),
     };
-    let recorded = match admit.await {
-        Ok(_admitted) => {
-            let git_lock = shared.state.project_lock(project);
-            let _held = git_lock.lock().await;
-            insert(shared, id, &event, &made, worktree_settings, holder)
-        }
-        Err(refused) => Err(refused),
+    let recorded = {
+        let git_lock = shared.state.project_lock(project);
+        let _held = git_lock.lock().await;
+        admit().and_then(|()| insert(shared, id, &event, &made, worktree_settings, holder))
     };
     if let Err(failure) = recorded {
         roll_back(shared, root, &made.path, made.cut.then_some(&made.branch)).await;
         return Err(failure);
     }
     if let Some(prompt) = prompt {
-        let _named = shared.state.workspace_lock(id)?;
-        notices.extend(names::provisional(shared, id, &prompt).await?);
+        let named = async {
+            let _named = shared.state.workspace_lock(id)?;
+            names::provisional(shared, id, &prompt).await
+        };
+        match named.await {
+            Ok(kept) => notices.extend(kept),
+            Err(failure) => {
+                tracing::warn!(%failure, workspace = %id, "couldn't name the new Workspace from its prompt");
+                notices.push(Notice::NameKept);
+            }
+        }
     }
-    if let Ok(git) = workspaces::git(shared, id) {
-        shared.live.worktree_changed(id, Some(&git));
-    }
+    names::branch_moved(shared, id);
     workspaces::publish(shared, id);
     setup::start(shared, id);
     Ok(workspaces::answer(shared, id, notices)?)
@@ -608,17 +599,7 @@ fn insert(
     if let Some(held) = holder(shared)? {
         return Err(Unmade::Taken(held));
     }
-    let ports = shared
-        .state
-        .records()
-        .workspaces
-        .values()
-        .map(|entry| entry.place.port)
-        .collect();
-    let port = port::allocate(id, &shared.config.ports, &ports).ok_or_else(|| {
-        tracing::error!("every Workspace port is taken");
-        Failure::Internal
-    })?;
+    let port = free_port(shared, id, None)?;
     let place = WorkspacePlace {
         path: made.path.clone(),
         slug: made.slug.clone(),
@@ -672,19 +653,33 @@ pub(crate) fn choosing_port(
     workspace: WorkspaceId,
 ) -> Result<(MutexGuard<'static, ()>, u16), Failure> {
     let choosing = crate::state::lock(&PORT_CHOICE);
+    let port = free_port(shared, workspace, Some(workspace))?;
+    Ok((choosing, port))
+}
+
+/// Returns a port block for `workspace` that no Workspace of `shared`'s
+/// records holds, the record of `excluding` not counted.
+///
+/// # Errors
+///
+/// [`Failure::Internal`] when every port is taken.
+fn free_port(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    excluding: Option<WorkspaceId>,
+) -> Result<u16, Failure> {
     let ports = shared
         .state
         .records()
         .workspaces
         .iter()
-        .filter(|(id, _)| **id != workspace)
+        .filter(|(id, _)| Some(**id) != excluding)
         .map(|(_, entry)| entry.place.port)
         .collect();
-    let port = port::allocate(workspace, &shared.config.ports, &ports).ok_or_else(|| {
+    port::allocate(workspace, &shared.config.ports, &ports).ok_or_else(|| {
         tracing::error!("every Workspace port is taken");
         Failure::Internal
-    })?;
-    Ok((choosing, port))
+    })
 }
 
 /// Held while a new Workspace's port is chosen and recorded: the store

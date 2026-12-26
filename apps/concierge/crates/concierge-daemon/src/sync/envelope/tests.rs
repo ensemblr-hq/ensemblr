@@ -8,29 +8,33 @@ use concierge_core::{
 };
 use concierge_event::{Author, Event, TaskActivity, TaskEvent};
 use concierge_store::{Outgoing, SealedKey, Store, TaskKey};
-use ensemblr_crypto::{AccountKey, CollaboratorKeyPair, seal_task_key, task_key};
+use ensemblr_crypto::{AccountKey, seal_task_key, task_key};
 use tempfile::TempDir;
 use uuid::Uuid;
 
 use super::Keyring;
 use crate::account::AccountKeys;
 
-const ADA: u128 = 0xa1;
-const BO: u128 = 0xb0;
+pub(in crate::sync) const ADA: u128 = 0xa1;
+pub(in crate::sync) const BO: u128 = 0xb0;
 
-fn account(n: u128) -> AccountId {
+/// The Account numbered `n`.
+pub(in crate::sync) fn account(n: u128) -> AccountId {
     AccountId::from_uuid(Uuid::from_u128(n))
 }
 
-fn keys(byte: u8) -> AccountKeys {
+/// The keys of the Account whose key is all `byte`.
+pub(in crate::sync) fn keys(byte: u8) -> AccountKeys {
     AccountKeys::new(AccountKey::from_bytes([byte; 32]))
 }
 
-fn task_id() -> TaskId {
+/// The one Task these tests write in.
+pub(in crate::sync) fn task_id() -> TaskId {
     TaskId::from_uuid(Uuid::from_u128(9))
 }
 
-fn message(text: &str) -> Event {
+/// A message of the user in the Task of [`task_id`] saying `text`.
+pub(in crate::sync) fn message(text: &str) -> Event {
     Event::Activity(TaskActivity::Message {
         task: task_id(),
         author: Author::User,
@@ -121,12 +125,10 @@ fn a_changed_envelope_or_another_accounts_key_doesnt_open() {
     assert_eq!(stranger.open(&wire).unwrap(), None);
 }
 
-#[test]
-fn an_invitation_hands_the_task_key_to_the_invited_account_alone() {
-    let (_directory, mut store) = ada();
-    let ada_keys = keys(1);
-    let (bo_keys, eve_keys) = (keys(2), keys(3));
-    let bo_public = CollaboratorKeyPair::of(bo_keys.key()).public();
+/// Appends to `store` Ada's invitation of Bo into the Task of [`task_id`],
+/// with the Task's first key sealed to Bo.
+pub(in crate::sync) fn invite_bo(store: &mut Store) {
+    let (ada_keys, bo_public) = (keys(1), keys(2).public());
     let task = task_id().uuid();
     let sealed = seal_task_key(
         ada_keys.pair(),
@@ -151,6 +153,18 @@ fn an_invitation_hands_the_task_key_to_the_invited_account_alone() {
             }],
         )
         .unwrap();
+}
+
+/// Bo's Machine has a store of its own, which knows nothing of the Task, and
+/// opens nothing without Ada's public key. With it, the key comes from the
+/// invitation and then the Task opens. Eve's key pair opens nothing, even when
+/// the key is addressed to her.
+#[test]
+fn an_invitation_hands_the_task_key_to_the_invited_account_alone() {
+    let (_directory, mut store) = ada();
+    let ada_keys = keys(1);
+    let (bo_keys, eve_keys) = (keys(2), keys(3));
+    invite_bo(&mut store);
     let reader = store.reader().unwrap();
     let events = outgoing(&store);
     let wires: Vec<_> = {
@@ -172,15 +186,12 @@ fn an_invitation_hands_the_task_key_to_the_invited_account_alone() {
 
     let from_ada = || wires.iter().map(|wire| (wire, account(ADA)));
     let trusting_ada = || HashMap::from([(account(ADA), ada_keys.public())]);
-    // Bo's Machine has a store of its own, which knows nothing of the Task.
     let (_bo_dir, bo_store) = empty();
     let reader = bo_store.reader().unwrap();
 
-    // Without Ada's public key, Bo's Machine opens nothing.
     let mut unsure = Keyring::new(&reader, account(BO), &bo_keys);
     assert_eq!(unsure.open_sealed(from_ada()).unwrap(), []);
 
-    // Bo's Machine opens the key from the invitation, then the Task.
     let mut bo = Keyring::new(&reader, account(BO), &bo_keys).trusting(trusting_ada());
     assert_eq!(
         bo.open(&wires[said]).unwrap(),
@@ -191,60 +202,46 @@ fn an_invitation_hands_the_task_key_to_the_invited_account_alone() {
     assert_eq!(kept.len(), 1);
     assert_eq!(bo.open(&wires[said]).unwrap().unwrap(), events[said].event);
 
-    // Eve's key pair opens nothing, even when the key is addressed to her.
     let mut eve = Keyring::new(&reader, account(BO), &eve_keys).trusting(trusting_ada());
     assert_eq!(eve.open_sealed(from_ada()).unwrap(), []);
     assert_eq!(eve.open(&wires[said]).unwrap(), None);
 }
 
+/// The server makes up a whole invitation: a Task key of its own, sealed to Bo
+/// with a key pair it holds, and the event encrypted with that key, all passed
+/// off as Ada's, with the event that starts the Task and names her as its
+/// starter. Bo's Machine, which pinned her real key, takes none of it. Only a
+/// Machine handed the server's key as hers would, which is what the
+/// fingerprints show when the server swaps her key.
 #[test]
 fn an_invitation_a_server_forges_with_a_key_pair_of_its_own_is_refused() {
     let (_directory, store) = empty();
     let reader = store.reader().unwrap();
     let (ada_keys, bo_keys, server_keys) = (keys(1), keys(2), keys(4));
     let task = task_id().uuid();
-    // A whole invitation the server made up: a Task key of its own, sealed
-    // to Bo with a key pair it holds, and the event encrypted with that key,
-    // all passed off as Ada's.
     let forged_key = task_key(server_keys.key(), task, 0);
-    let forged =
-        seal_task_key(server_keys.pair(), &bo_keys.public(), task, 0, &forged_key).unwrap();
-    let mut invitation = ensemblr_sync::wire::WireEvent {
-        machine: concierge_core::MachineId::from_uuid(Uuid::from_u128(0xa1)),
-        sequence: 1,
-        hlc: concierge_event::Hlc::new(1_700_000_000_000, 0).to_packed(),
-        task: Some(task_id().uuid()),
-        scope: Some(task),
-        key: "task:0".to_owned(),
-        starts_task: false,
-        invites: Some(account(BO)),
-        removes: None,
-        sealed: vec![ensemblr_sync::wire::SealedKeyFor {
-            account: account(BO),
-            epoch: 0,
-            key: forged.to_base64(),
-        }],
-        blobs: Vec::new(),
-        tombstone: false,
-        moved_in: false,
-        payload: String::new(),
-    };
     let event = Event::Task(TaskEvent::CollaboratorInvited {
         task: task_id(),
         account: account(BO),
         email: EmailAddress::parse("bo@example.com").unwrap(),
         public_key: Some(bo_keys.public().to_base64()),
     });
-    let sealed = forged_key
-        .seal(
-            invitation.machine.uuid(),
-            invitation.sequence,
-            &invitation.associated_data(),
-            concierge_event::encode_event(&event).unwrap().as_bytes(),
-        )
-        .unwrap();
-    invitation.payload = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, sealed);
-    // The event that starts the Task, which names Ada as its starter.
+    let invitation = sealed_under(
+        ensemblr_sync::wire::WireEvent {
+            hlc: concierge_event::Hlc::new(1_700_000_000_000, 0).to_packed(),
+            invites: Some(account(BO)),
+            sealed: vec![sealed_for(
+                &server_keys,
+                &bo_keys,
+                account(BO),
+                0,
+                &forged_key,
+            )],
+            ..blank(ADA, 1, "task:0")
+        },
+        &forged_key,
+        &event,
+    );
     let start = ensemblr_sync::wire::WireEvent {
         starts_task: true,
         invites: None,
@@ -253,7 +250,6 @@ fn an_invitation_a_server_forges_with_a_key_pair_of_its_own_is_refused() {
         ..invitation.clone()
     };
 
-    // Bo's Machine, which pinned Ada's real key, takes none of it.
     let mut bo = Keyring::new(&reader, account(BO), &bo_keys)
         .trusting(HashMap::from([(account(ADA), ada_keys.public())]));
     assert_eq!(
@@ -263,8 +259,6 @@ fn an_invitation_a_server_forges_with_a_key_pair_of_its_own_is_refused() {
     );
     assert_eq!(bo.open(&invitation).unwrap(), None);
 
-    // Only a Machine handed the server's key as Ada's would: what the
-    // fingerprints show when the server swaps her key.
     let mut fooled = Keyring::new(&reader, account(BO), &bo_keys)
         .trusting(HashMap::from([(account(ADA), server_keys.public())]));
     assert_eq!(

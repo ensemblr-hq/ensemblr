@@ -179,25 +179,44 @@ async fn derive_branch(
         .filter(|name| *name != workspace.branch))
 }
 
-/// Renames the Workspace's branch in git, unless a branch of that name
-/// exists.
-async fn rename_in_git(
+/// Renames `current`'s branch in the repository at `root` to `new`, if any,
+/// unless a branch of that name exists, and records `event`, both under the
+/// Project's lock. A failed write renames the branch back, so git and the
+/// record keep agreeing; a rename that can't be undone is logged.
+///
+/// # Errors
+///
+/// A taken branch name, a git failure or a failed write.
+async fn rename_and_record(
     shared: &Shared,
-    workspace: &Workspace,
+    current: &Workspace,
     root: &std::path::Path,
-    new: &BranchName,
+    new: Option<&BranchName>,
+    event: &WorkspaceEvent,
 ) -> Result<(), Failure> {
-    let git_lock = shared.state.project_lock(workspace.project);
+    let git_lock = shared.state.project_lock(current.project);
     let _held = git_lock.lock().await;
-    if base::exists(root, &format!("refs/heads/{new}"))? {
-        return Err(Failure::BranchExists {
-            branch: new.clone(),
-        });
+    if let Some(new) = new {
+        if base::exists(root, &format!("refs/heads/{new}"))? {
+            return Err(Failure::BranchExists {
+                branch: new.clone(),
+            });
+        }
+        cli::branch_rename(&shared.config, root, &current.branch, new).await?;
+        #[cfg(test)]
+        workspaces::pause::pause_for_test(shared, workspaces::pause::PauseAt::BranchRenamed).await;
     }
-    cli::branch_rename(&shared.config, root, &workspace.branch, new).await?;
-    #[cfg(test)]
-    workspaces::pause::pause_for_test(shared, workspaces::pause::PauseAt::BranchRenamed).await;
-    Ok(())
+    let recorded = workspaces::record(shared, current.id, event, |_| Ok(()));
+    if recorded.is_err()
+        && let Some(new) = new
+        && let Err(failure) = cli::branch_rename(&shared.config, root, new, &current.branch).await
+    {
+        tracing::error!(%failure, workspace = %current.id, branch = %new, "couldn't undo the branch rename");
+    }
+    if new.is_some() {
+        branch_moved(shared, current.id);
+    }
+    recorded
 }
 
 /// Tells the watcher the Workspace's branch moved.
@@ -269,7 +288,6 @@ pub(crate) async fn rename(
     let explicitly = explicit.is_some();
     let new_branch = new_branch(shared, (&current, &root), name.as_ref(), explicit).await?;
     if let Some(new_branch) = &new_branch {
-        rename_in_git(shared, &current, &root, new_branch).await?;
         let follows = shared.state.user_config().git.rename_workspace_on_branch;
         if name.is_none() && explicitly && follows {
             name = new_branch
@@ -284,10 +302,7 @@ pub(crate) async fn rename(
         branch: new_branch.clone(),
         by: NamedBy::User,
     };
-    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
-    if new_branch.is_some() {
-        branch_moved(shared, workspace);
-    }
+    rename_and_record(shared, &current, &root, new_branch.as_ref(), &event).await?;
     workspaces::answer(shared, workspace, Vec::new())
 }
 
@@ -375,19 +390,12 @@ async fn name_briefly(
     if new_branch.is_none() && brief.name == current.name {
         return Ok(());
     }
-    if let Some(new_branch) = &new_branch {
-        rename_in_git(shared, current, root, new_branch).await?;
-    }
     let event = WorkspaceEvent::Named {
         name: Some(brief.name),
         branch: new_branch.clone(),
         by: NamedBy::Provisional,
     };
-    workspaces::record(shared, current.id, &event, |_| Ok(()))?;
-    if new_branch.is_some() {
-        branch_moved(shared, current.id);
-    }
-    Ok(())
+    rename_and_record(shared, current, root, new_branch.as_ref(), &event).await
 }
 
 /// Records the event `change` makes of the Workspace's record, if any,
@@ -433,9 +441,6 @@ pub(crate) async fn set_branch_name(
         BranchName::new(name.clone()).map_err(|_| Failure::InvalidBranchName { branch: name })?
     };
     let new_branch = branch::rename_branch(&current, BranchRename::Explicit(prefixed))?;
-    if let Some(new_branch) = &new_branch {
-        rename_in_git(shared, &current, &root, new_branch).await?;
-    }
     let event = WorkspaceEvent::Named {
         name: asked
             .as_str()
@@ -445,10 +450,7 @@ pub(crate) async fn set_branch_name(
         branch: new_branch.clone(),
         by: NamedBy::Agent,
     };
-    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
-    if new_branch.is_some() {
-        branch_moved(shared, workspace);
-    }
+    rename_and_record(shared, &current, &root, new_branch.as_ref(), &event).await?;
     workspaces::answer(shared, workspace, Vec::new())
 }
 

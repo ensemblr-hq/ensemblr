@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use concierge_client::{
     AnsweredQuestion, FailureKind, Question, QuestionAnswer, QuestionOption, QuestionPrompt,
-    QuestionReply,
+    QuestionReply, plain_label,
 };
 
 use crate::render::visible;
@@ -91,8 +91,10 @@ fn question_block(question: &Question, index: usize, total: usize) -> String {
     text
 }
 
+/// `option` as the terminal lists it: its label, marked when Claude
+/// recommends it. Returns the line.
 fn option_line(option: &QuestionOption) -> String {
-    let label = flat(option.plain_label());
+    let label = flat(plain_label(&option.label));
     if option.recommended {
         format!("{label} (recommended)")
     } else {
@@ -335,13 +337,11 @@ impl Dialog {
         )
     }
 
+    /// What to type for the current Question, as a line under it.
     fn hint(&self) -> String {
-        let last = self
-            .question()
-            .map_or(1, |question| question.options.len() + 1);
-        let multi_select = self
-            .question()
-            .is_some_and(|question| question.multi_select);
+        let (last, multi_select) = self.question().map_or((1, false), |question| {
+            (question.options.len() + 1, question.multi_select)
+        });
         let how = if multi_select {
             format!("Pick any of 1-{last}, comma separated")
         } else {

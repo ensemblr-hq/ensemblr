@@ -45,7 +45,7 @@ pub(crate) fn refresh(
     Box::pin(async move {
         let before = shared.automations.cached(shared, project);
         let kept = match checkout::refresh(shared, project).await {
-            Ok(refreshed) => keep(shared, project, &refreshed.revision).await,
+            Ok(revision) => keep(shared, project, &revision).await,
             Err(error) => Err(error),
         };
         let (result, invalidated) = match kept {
@@ -126,10 +126,11 @@ fn shows_differently(before: &Cached, after: &Cached) -> bool {
         || scope(before) != scope(after)
 }
 
-/// The automations the user turned on whose declared command in `cached` no
-/// longer matches the one they approved and whose approval a fetch has not
-/// invalidated yet: each stays off until they turn it on again, even when the
-/// declaration is reverted.
+/// The automations the user turned on whose declared command, or marker and
+/// prompt, in `cached` no longer matches the one they approved and whose approval
+/// a fetch has not invalidated yet: each stays off until they turn it on again,
+/// even when the declaration is reverted. The picked Issue links aren't declared:
+/// each start compares those (`super::permit`).
 ///
 /// # Arguments
 ///
@@ -156,7 +157,8 @@ fn changed_approvals(
         .into_iter()
         .filter(|(name, approved)| {
             declared.get(name).is_some_and(|automation| {
-                !approved.invalidated && !approved.approves(automation.fingerprint())
+                let declared = automation.action.fingerprint(&[]);
+                !approved.invalidated && approved.fingerprint.action != declared.action
             })
         })
         .map(|(name, _)| name)

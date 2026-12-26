@@ -3,7 +3,7 @@
 fleet-section-title = 플릿
 
 # The note under the Fleet section's title.
-fleet-section-note = 플릿에 속한 기기들은 로그인 없이 서로의 환경에 연결하고 Linear, Kaneo, Infisical 계정과 시크릿을 공유해요. 각 기기는 자체 키를 보관해요.
+fleet-section-note = 플릿에 속한 기기들은 로그인 없이 서로의 환경에 연결하고 Linear, Kaneo, Infisical 계정과 시크릿, 저장소별 이슈 연결을 공유해요. 각 기기는 자체 키를 보관해요.
 
 # Heading of the card describing this computer.
 fleet-this-title = 이 기기
@@ -208,4 +208,4 @@ fleet-remove-lost-rows-step = { $count ->
        *[other] 발급한 곳에서 값을 교체하세요.
     }
 
-fleet-shared-notice = 이제 플릿에서 Linear, Kaneo, Infisical 계정과 시크릿을 공유해요. 기기마다 값이 달랐던 항목은 각 기기에 남고 ‘이 기기에만’으로 표시돼요.
+fleet-shared-notice = 이제 플릿에서 Linear, Kaneo, Infisical 계정과 시크릿, 저장소별 이슈 연결을 공유해요. 기기마다 값이 달랐던 시크릿은 각 기기에 남고 ‘이 기기에만’으로 표시돼요.

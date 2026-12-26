@@ -348,22 +348,28 @@ mod tests {
     use crate::model::chat::{ChatCtx, TabKey};
     use crate::strings::commands::reason;
 
-    #[test]
-    fn chat_tab_commands_are_live_on_a_selected_workspace_stop_while_a_turn_runs_and_reopen_after_a_close()
-     {
-        let contexts = contexts();
-        let selected = &contexts[3].1;
-        let running = crate::command::Ctx {
+    /// `selected` with Session 9 in front, a turn running and a closed tab;
+    /// `sub_agent` says whether that tab is a sub-agent's.
+    fn busy(selected: &crate::command::Ctx, sub_agent: bool) -> crate::command::Ctx {
+        crate::command::Ctx {
             chat: ChatCtx {
                 active: Some(TabKey::Session(SessionId::from_uuid(
                     uuid::Uuid::from_u128(9),
                 ))),
                 running: true,
                 closed: true,
-                sub_agent: false,
+                sub_agent,
             },
             ..selected.clone()
-        };
+        }
+    }
+
+    #[test]
+    fn chat_tab_commands_are_live_on_a_selected_workspace_stop_while_a_turn_runs_and_reopen_after_a_close()
+     {
+        let contexts = contexts();
+        let selected = &contexts[3].1;
+        let running = busy(selected, false);
         for command in COMMANDS {
             let CommandId::ChatTab(id) = command.id else {
                 continue;
@@ -388,17 +394,7 @@ mod tests {
 
         let contexts = contexts();
         let selected = &contexts[3].1;
-        let sub_agent = crate::command::Ctx {
-            chat: ChatCtx {
-                active: Some(TabKey::Session(SessionId::from_uuid(
-                    uuid::Uuid::from_u128(9),
-                ))),
-                running: true,
-                closed: true,
-                sub_agent: true,
-            },
-            ..selected.clone()
-        };
+        let sub_agent = busy(selected, true);
         for command in COMMANDS {
             let CommandId::ChatTab(id) = command.id else {
                 continue;

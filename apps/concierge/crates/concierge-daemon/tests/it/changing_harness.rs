@@ -3,14 +3,12 @@
 //! and the fake `codex` in `support/fake-codex`.
 #![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use std::process::Command;
 use std::time::Duration;
 
-use crate::support::{Fake, HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until};
+use crate::support::{Fake, HANDSHAKE, Harness, REPLY, alive, eventually, turn, updates_until};
 use concierge_client::{
     Client, ClientError, FailureKind, NewTaskDefaults, TaskInfo, TurnOutcome, Update,
 };
@@ -34,17 +32,6 @@ async fn listed(client: &Client, task: TaskId) -> TaskInfo {
         .into_iter()
         .find(|listed| listed.id == task)
         .unwrap()
-}
-
-/// Sends `text` and returns how the turn it starts ends.
-async fn turn(client: &Client, task: TaskId, text: &str) -> TurnOutcome {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    let updates = updates_until(&mut subscription, turn_finished).await;
-    match updates.last() {
-        Some(Update::TurnFinished { outcome }) => outcome.clone(),
-        other => panic!("not a turn's end: {other:?}"),
-    }
 }
 
 fn refusal(result: Result<(), ClientError>) -> String {
@@ -179,18 +166,6 @@ async fn a_restarted_daemon_keeps_the_harness_a_task_moved_to() {
 
     assert_eq!(after.harness, TaskHarness::Codex);
     assert!(after.can_change_harness);
-}
-
-/// Whether process `pid` runs. A process that exited and wasn't reaped yet
-/// doesn't.
-fn alive(pid: u32) -> bool {
-    let output = Command::new("ps")
-        .args(["-o", "stat=", "-p", &pid.to_string()])
-        .output()
-        .expect("ps to run");
-    let state = String::from_utf8_lossy(&output.stdout);
-    let state = state.trim();
-    !state.is_empty() && !state.starts_with('Z')
 }
 
 #[tokio::test(flavor = "multi_thread")]

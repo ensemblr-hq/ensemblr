@@ -4,7 +4,7 @@
 //! A menu's highlighted row, under the pointer or the keyboard, is painted
 //! with `accent.background`; so are a list's hovered row and a ghost
 //! button's hover. It takes the selected row's fill
-//! ([`crate::row_fill::RowFill::Selected`]) laid on the menu's surface,
+//! ([`crate::state::Fill::Selected`]) laid on the menu's surface,
 //! opaque, so arrowing through a menu reads like selecting in the sidebar.
 //! Where that would leave a choice's secondary line under 4.5:1, the fill
 //! eases off until it holds. In Ensemblr's look it is a neutral grey, as
@@ -12,10 +12,10 @@
 
 use serde_json::{Map, Value};
 
-use crate::row_fill::RowFill;
+use crate::state::Fill;
 
 /// The state a menu's highlighted row shows.
-const MENU_HIGHLIGHT: RowFill = RowFill::Selected;
+const MENU_HIGHLIGHT: Fill = Fill::Selected;
 
 /// How much more of the selected fill a dark menu's highlight takes: the
 /// same white step reads about two thirds as strong on the menu's raised
@@ -27,7 +27,8 @@ const DARK_MENU_BOOST: f32 = 1.6;
 /// 4.5:1, so rounding never lands it under.
 const FLOOR: f64 = 4.6;
 
-/// Sets one theme's `colors`' state fills, neutral grey when `neutral`.
+/// Sets one theme's `colors`' state fills, neutral grey when `neutral`. A
+/// `dark` theme starts the menu highlight stronger.
 pub(super) fn paint(colors: &mut Map<String, Value>, dark: bool, neutral: bool) {
     let color = |key: &str| colors.get(key).and_then(Value::as_str).and_then(parse);
     let (Some(fill), Some(surface), Some(secondary)) = (
@@ -38,7 +39,7 @@ pub(super) fn paint(colors: &mut Map<String, Value>, dark: bool, neutral: bool) 
         return;
     };
     let boost = if dark { DARK_MENU_BOOST } else { 1. };
-    let mut strength = MENU_HIGHLIGHT.strength(dark) * boost;
+    let mut strength = MENU_HIGHLIGHT.strength() * boost;
     let highlight = loop {
         let laid = over(fill, strength, surface);
         let laid = if neutral { grey(laid) } else { laid };

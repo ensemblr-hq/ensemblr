@@ -16,8 +16,6 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 pub struct ServerAddress {
     /// The normal form, which every path is appended to.
     base: String,
-    /// Whether it is `https://`.
-    secure: bool,
 }
 
 impl ServerAddress {
@@ -57,7 +55,7 @@ impl ServerAddress {
             Some(port) if port != default_port => format!("{scheme}://{}:{port}", host.text),
             _ => format!("{scheme}://{}", host.text),
         };
-        Ok(Self { base, secure })
+        Ok(Self { base })
     }
 
     /// The address in its normal form.
@@ -72,16 +70,11 @@ impl ServerAddress {
         format!("{}{path}", self.base)
     }
 
-    /// The WebSocket URL of `path`: `wss://` for `https://`, `ws://` for
-    /// `http://`.
+    /// The WebSocket URL of `path`, which starts with `/`: `wss://` for
+    /// `https://`, `ws://` for `http://`.
     #[must_use]
     pub fn socket_url(&self, path: &str) -> String {
-        let scheme = if self.secure { "wss" } else { "ws" };
-        let authority = self
-            .base
-            .split_once("://")
-            .map_or(self.base.as_str(), |(_, authority)| authority);
-        format!("{scheme}://{authority}{path}")
+        format!("{}{path}", self.base.replacen("http", "ws", 1))
     }
 }
 

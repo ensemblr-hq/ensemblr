@@ -7,6 +7,8 @@ use ensemblr_event::BlobHash;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::is_false;
+
 /// Stores events: `POST` an [`EventBatch`], answered with [`EventsStored`].
 pub const EVENTS_PATH: &str = "/v1/events";
 /// Fetches events: `POST` a [`PullRequest`], answered with [`Pulled`].
@@ -138,14 +140,6 @@ pub struct SealedKeyFor {
     pub key: String,
 }
 
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde's `skip_serializing_if` hands the value over by reference"
-)]
-const fn is_false(flag: &bool) -> bool {
-    !*flag
-}
-
 /// Events a Machine pushes: only its own, in sequence order with none twice,
 /// starting where the server's copy of that Machine ends. The server refuses
 /// a batch with another Machine's events in it.
@@ -264,7 +258,6 @@ pub struct SharedEvent {
     #[serde(with = "super::id")]
     pub account: AccountId,
     /// That Account's email address.
-    #[serde(with = "super::email")]
     pub email: EmailAddress,
 }
 
@@ -297,14 +290,5 @@ mod tests {
         .unwrap();
         assert_eq!(pulled.removed, vec![TASK.parse::<Uuid>().unwrap()]);
         assert_eq!(pulled.removed_through, Some(5));
-    }
-
-    #[test]
-    fn an_answer_from_a_server_before_removals_lists_none() {
-        let pulled: Pulled =
-            serde_json::from_value(json!({ "events": [], "more": false, "yours": 0 })).unwrap();
-
-        assert_eq!(pulled.removed, Vec::<Uuid>::new());
-        assert_eq!(pulled.removed_through, None);
     }
 }

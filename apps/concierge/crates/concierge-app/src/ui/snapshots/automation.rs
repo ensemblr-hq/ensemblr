@@ -3,18 +3,18 @@
 //! schedule it reads back in words, and after Save with the fields it
 //! found wrong marked and their tabs' dots red.
 
+use super::open_main_window;
 use std::path::Path;
 
 use concierge_client::{GrantAvailability, GrantStatus};
 use concierge_core::{AccessLevel, ApprovalMode, Grant};
-use gpui::{AppContext as _, Entity, px, size};
-use gpui_component::{Theme, ThemeMode};
+use gpui::{Entity, px, size};
+use gpui_component::ThemeMode;
 
 use super::{automations, headless_app, project_id, projects};
 use crate::model::automations::form::Field;
 use crate::model::automations::tabs::AutomationTab;
 use crate::state::automation::AutomationModel;
-use crate::ui::main_window::MainWindow;
 
 /// What the form shows.
 #[derive(Clone, Copy)]
@@ -72,6 +72,7 @@ fn fill(scene: Scene, model: &Entity<AutomationModel>, cx: &mut gpui::App) {
     });
 }
 
+/// Writes `scene`'s window in `mode`'s theme to `path`.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| {
@@ -82,19 +83,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             app.start_new_automation(cx);
         });
     });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(1280.), px(HEIGHT)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main: Entity<MainWindow> = main.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
+    let (main, window) = open_main_window(&mut cx, &app, size(px(1280.), px(HEIGHT)), mode);
     cx.update(|cx| {
         let model = main
             .read(cx)
@@ -104,7 +93,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         fill(scene, &model, cx);
     });
     if matches!(scene, Scene::Filled) {
-        cx.update_window(window.into(), |_, window, cx| {
+        cx.update_window(window, |_, window, cx| {
             let view = main.read(cx).automation_view().cloned().unwrap();
             view.update(cx, |view, cx| {
                 view.show_tab(AutomationTab::Settings, window, cx);
@@ -113,7 +102,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         .unwrap();
     }
     super::settle(&main, &mut cx);
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let image = cx.capture_screenshot(window).unwrap();
     super::save(&image, path);
 }
 

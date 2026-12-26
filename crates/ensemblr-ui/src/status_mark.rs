@@ -205,22 +205,17 @@ pub enum Tone {
     Merged,
 }
 
-/// `hex` (`0xrrggbb`) as a colour.
-fn hex(hex: u32) -> Hsla {
-    rgb(hex).into()
-}
-
 /// A tone's colour in the theme's mode, in the colour-blind palette the
 /// user picked; "needs you" is attention yellow, never the accent
-/// (ADR 0138).
+/// (ADR 0138). `cx` gives the theme. Returns the colour.
 #[must_use]
 pub fn tone_color(tone: Tone, cx: &App) -> Hsla {
     let dark = cx.theme().is_dark();
     let hues = theme::hues(cx);
     match (tone, dark) {
         (Tone::Ink, _) => cx.theme().foreground,
-        (Tone::Idle, false) => hex(0x006e_6a63),
-        (Tone::Idle, true) => hex(0x008f_8b84),
+        (Tone::Idle, false) => rgb(0x006e_6a63).into(),
+        (Tone::Idle, true) => rgb(0x008f_8b84).into(),
         (Tone::Needs, _) => hues.attention,
         (Tone::Failed, _) => hues.failed,
         (Tone::Finished, _) => hues.finished,

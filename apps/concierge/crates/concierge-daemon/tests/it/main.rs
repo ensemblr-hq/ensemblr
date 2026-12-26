@@ -43,7 +43,6 @@ mod prompt;
 mod published;
 mod questions;
 mod read_only_folders;
-mod record_event_fixtures;
 mod remembered;
 mod restart;
 mod sandbox;

@@ -1,5 +1,7 @@
 //! Stable control reply and write shapes, independent of the protocol.
+use ensemblr_core::integrations::LinearProjectRef;
 use serde::Serialize;
+
 /// An issue, as an op shows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -8,9 +10,12 @@ pub(crate) struct Issue {
     pub(crate) identifier: String,
     pub(crate) title: String,
     pub(crate) team_id: String,
-    /// The team key for matching a Project's `[linear] teams`.
+    /// The team key for matching a Project's Issue links.
     #[serde(skip)]
     pub(crate) team_key: String,
+    /// Its Linear project, for the same.
+    #[serde(skip)]
+    pub(crate) project: Option<LinearProjectRef>,
     pub(crate) state_id: String,
     pub(crate) state: Option<String>,
     pub(crate) assignee_id: Option<String>,

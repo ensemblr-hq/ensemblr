@@ -5,7 +5,7 @@
 //!
 //! - `view`: [`SettingsView`], the nav and the pane, Back and Escape (C);
 //!   `nav`: the nav's groups and the Project picker (C); `row`: a setting's
-//!   row with its badge, lock, inert mark and diagnostic, which every pane
+//!   row with its badge, lock and diagnostic, which every pane
 //!   builds from (C);
 //! - `pane`: the registry that builds each pane the first time it shows
 //!   (the lead's);

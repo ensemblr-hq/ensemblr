@@ -88,7 +88,7 @@ pub(super) fn mono(text: impl Into<SharedString>, cx: &App) -> gpui::Div {
 /// `harness`'s mark, in `color`.
 pub(super) fn mark(harness: HarnessId, color: Hsla) -> AnyElement {
     svg()
-        .path(crate::ui::settings::harnesses::mark_path(harness))
+        .path(crate::ui::model_picks::mark(harness).path())
         .flex_none()
         .size(px(MARK))
         .text_color(color)

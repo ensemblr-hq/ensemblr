@@ -249,24 +249,40 @@ impl<'repo> Ignores<'repo> {
     }
 
     /// Whether git leaves out `path`, relative to the worktree, because it
-    /// or a directory above it is ignored.
+    /// or a directory above it is ignored. A tracked file is never left out,
+    /// and nor is a directory that holds one. `is_dir` says what `path` is.
     pub(crate) fn ignores(&mut self, path: &Path, is_dir: bool) -> bool {
-        let mut above = PathBuf::new();
-        let mut parts = path.components();
-        let leaf = parts.next_back();
-        for part in parts {
-            above.push(part);
-            if self.directory(&above) {
-                return true;
-            }
+        if is_dir {
+            return self.within_ignored(path) && !self.holds_tracked(path);
         }
-        match leaf {
-            None => false,
-            Some(_) if is_dir => self.directory(path),
-            Some(_) => self.excluded(path, Mode::FILE) && !tracked(&self.index, path),
+        if path.as_os_str().is_empty() || tracked(&self.index, path) {
+            return false;
         }
+        path.parent()
+            .is_some_and(|parent| self.within_ignored(parent))
+            || self.excluded(path, Mode::FILE)
     }
 
+    /// Whether the directory `path`, or one above it, is ignored.
+    fn within_ignored(&mut self, path: &Path) -> bool {
+        let mut above = PathBuf::new();
+        path.components().any(|part| {
+            above.push(part);
+            self.directory(&above)
+        })
+    }
+
+    /// Whether the index tracks a file under the directory `path`.
+    fn holds_tracked(&self, path: &Path) -> bool {
+        gix::path::into_bstr(path).is_ok_and(|path| {
+            let mut prefix = path.into_owned();
+            prefix.push(b'/');
+            self.index.prefixed_entries(prefix.as_ref()).is_some()
+        })
+    }
+
+    /// Whether the rules ignore the directory `path`, or it is another
+    /// repository; looked up once.
     fn directory(&mut self, path: &Path) -> bool {
         if let Some(&ignored) = self.directories.get(path) {
             return ignored;
@@ -277,9 +293,10 @@ impl<'repo> Ignores<'repo> {
         ignored
     }
 
+    /// Whether a rule excludes `path`, looked up as `mode` says it is. A
+    /// rule that can't be read leaves the path in: one batch too many beats a
+    /// change that never shows.
     fn excluded(&mut self, path: &Path, mode: Mode) -> bool {
-        // A rule that can't be read leaves the path in: one batch too many
-        // beats a change that never shows.
         self.stack
             .at_path(path, Some(mode))
             .is_ok_and(|platform| platform.is_excluded())
@@ -297,27 +314,28 @@ pub(crate) mod tests {
         resolve, status_paths, tree,
     };
 
-    /// Runs `git` in `dir` with no user or system config and none of
-    /// Ensemblr's variables (ADR 0106).
-    pub(crate) fn git(dir: &Path, args: &[&str]) {
+    /// Runs `git args` in `dir` with [`crate::GIT_ENV`] and none of
+    /// Ensemblr's variables (ADR 0106), which must succeed → what it
+    /// printed, trimmed.
+    pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
         let mut command = Command::new("git");
         for (name, _) in std::env::vars_os() {
             if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
                 command.env_remove(name);
             }
         }
-        let status = command
+        let output = command
             .current_dir(dir)
             .args(args)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com")
-            .status()
+            .envs(crate::GIT_ENV)
+            .output()
             .unwrap();
-        assert!(status.success(), "git {args:?} failed");
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
     }
 
     #[test]
@@ -425,5 +443,25 @@ pub(crate) mod tests {
         assert!(!ignores.ignores(Path::new("kept.log"), false));
         assert!(!ignores.ignores(Path::new("src/main.rs"), false));
         assert!(!ignores.ignores(Path::new("vendor"), true));
+    }
+
+    #[test]
+    fn a_tracked_file_in_an_ignored_directory_is_not_left_out() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        fs::write(root.join(".gitignore"), "build/\n").unwrap();
+        fs::create_dir_all(root.join("build/cache")).unwrap();
+        fs::write(root.join("build/keep.txt"), "tracked anyway\n").unwrap();
+        git(root, &["add", "--force", ".gitignore", "build/keep.txt"]);
+        git(root, &["commit", "--quiet", "--message", "first"]);
+
+        let repo = open(root).unwrap();
+        let mut ignores = Ignores::new(&repo).unwrap();
+
+        assert!(!ignores.ignores(Path::new("build"), true));
+        assert!(!ignores.ignores(Path::new("build/keep.txt"), false));
+        assert!(ignores.ignores(Path::new("build/out.o"), false));
+        assert!(ignores.ignores(Path::new("build/cache"), true));
     }
 }

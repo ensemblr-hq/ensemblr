@@ -39,11 +39,6 @@ use gpui::{
 };
 use gpui_component::{Theme, TitleBar};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
-use tracing::level_filters::LevelFilter;
-use tracing_subscriber::filter::Targets;
-use tracing_subscriber::layer::SubscriberExt as _;
-use tracing_subscriber::util::SubscriberInitExt as _;
-use tracing_subscriber::{Layer as _, fmt};
 
 use crate::clipboard;
 use crate::command::{Received, ShareRequest, ShareTarget, Source, UiCommand};
@@ -108,14 +103,25 @@ struct Startup {
 }
 
 /// Runs the UI until the user quits, or hands this launch to the UI already
-/// running.
+/// running. It reads the launch from the process's arguments and returns the
+/// process's exit code: failure when the launch is refused, the I/O runtime
+/// can't start, or the running app didn't take the request.
+///
+/// A refused launch prints its reason last and plain, since `concierge share`
+/// shows the last line. On macOS every start launches into the menu bar
+/// without a Dock icon, and the Main window turns it on when it opens. So a
+/// start that opens no window never shows one: `--hidden`, `--quick-panel`,
+/// and a login item, which macOS starts with no arguments, so the app learns
+/// what it is only once it runs (ADR 0067). Only macOS asks a running app to
+/// show itself again, on a click on its Dock icon or on opening it from
+/// Finder. The bus name is given up before the runtime it runs on stops, and
+/// tasks still waiting on the daemon are dropped, not waited for.
 pub(crate) fn run() -> ExitCode {
     let started = Instant::now();
-    init_logging();
+    ensemblr_host::logging::to_stderr("CONCIERGE_LOG");
     let launch = match read_launch() {
         Ok(launch) => launch,
         Err(refusal) => {
-            // Plain, and last: `concierge share` shows the last line.
             eprintln!("concierge-app: {refusal}");
             return ExitCode::FAILURE;
         }
@@ -162,7 +168,6 @@ pub(crate) fn run() -> ExitCode {
             (None, None)
         }
     };
-    // This process is the app now, and starts with what it was given.
     announce(launch.json, "opened");
     if launch.json {
         let_go_of_stdio();
@@ -188,35 +193,34 @@ pub(crate) fn run() -> ExitCode {
     let application = gpui::application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::Explicit);
-    // Every start launches into the menu bar without a Dock icon, and the
-    // Main window turns it on when it opens. So a start that opens no window
-    // never shows one: `--hidden`, `--quick-panel`, and a login item, which
-    // macOS starts with no arguments, so the app learns what it is only once
-    // it runs (ADR 0067).
     #[cfg(target_os = "macos")]
     let application = application.with_windowing(gpui::WindowingRequest::Headless);
-    // A click on the Dock icon, or opening the app again from Finder, while
-    // it runs. Only macOS asks.
     application.on_reopen(show_main_window);
     application.run(move |cx| start(&io, startup, commands, cx));
-    // Gives up the bus name before the runtime it runs on stops.
     drop(control);
-    // Tasks still waiting on the daemon are dropped, not waited for.
     runtime.shutdown_background();
     ExitCode::SUCCESS
 }
 
+/// Starts the app in `cx`: its globals, menus, tray, windows and services. `io`
+/// runs the client, `startup` says what to open and `commands` brings what
+/// later launches ask for. macOS says a login item started the app only while
+/// it handles the launch, so that is read first. The daemon's agent and the app
+/// start at login once the app from the bundle registered them. The menu bar's
+/// own keys go before the user's shortcuts, so a shortcut put on one of them
+/// keeps it, and the menus, which show the shortcuts, come after. A daemon that
+/// doesn't answer is started through its service manager (ADR 0064). Computer
+/// use refuses to start while no UI hosts its consent prompts and overlays, so
+/// the app hosts them for as long as it runs. A Share that couldn't go where it
+/// was sent comes back to the picker.
 fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>>, cx: &mut App) {
-    // macOS says so only while the app handles the launch, which is now.
     #[cfg(target_os = "macos")]
-    let at_login = crate::login_item::launched_at_login();
+    let at_login = ensemblr_desktop::login::main_app::launched_at_login();
     #[cfg(not(target_os = "macos"))]
     let at_login = false;
     if at_login {
         tracing::info!("started as a login item; no window opens");
     }
-    // The daemon's agent and the app itself start at login once the app
-    // from the bundle registered them.
     #[cfg(target_os = "macos")]
     crate::login_item::start();
     theme::init(cx);
@@ -224,8 +228,6 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     theme::use_desktop_ui_font(cx);
     Theme::sync_system_appearance(None, cx);
     ensemblr_ui::clock::tick(cx);
-    // The menu bar's own keys go first, so a shortcut the user put on one of
-    // them keeps it; the menus show the shortcuts, so they come after.
     #[cfg(target_os = "macos")]
     crate::menus::bind_keys(cx);
     crate::ui::keyboard::bind_keys(cx);
@@ -251,20 +253,13 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
         if let Some(problem) = startup.install_problem {
             app.report(problem, cx);
         }
-        // A daemon that doesn't answer is started through its service
-        // manager (ADR 0064).
         app.supervise(Supervisor::system(), cx);
         app.connect(cx);
     });
-    // Computer use refuses to start while no UI hosts its consent prompts
-    // and overlays, so the app hosts them for as long as it runs.
     computer_use::start(&app, cx);
-    // The composer's microphone, where this machine can dictate.
     dictation::start(cx);
-    // Files and pictures pasted into a composer.
     let drafts = app.clone();
     clipboard::start(move |cx| drafts.read(cx).draft_files(), cx);
-    // Whether the desktop asks for reduced motion.
     motion::start(io, cx);
     cx.set_global(Concierge {
         app,
@@ -276,14 +271,12 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     #[cfg(target_os = "macos")]
     cx.on_app_quit(dock_quit).detach();
 
-    // A Share that couldn't go where it was sent comes back to the picker.
     let shares = cx.global::<Concierge>().app.clone();
     cx.subscribe(&shares, |_, returned: &ShareReturned, cx| {
         open_share_picker(&returned.share, false, Some(returned.problem.clone()), cx);
     })
     .detach();
 
-    // The tray asks for attention while Tasks wait for the user.
     let (waiting, waiting_seen) = tokio::sync::watch::channel(0);
     let watched = cx.global::<Concierge>().app.clone();
     cx.observe(&watched, move |app, cx| {
@@ -547,12 +540,10 @@ fn open_share_picker(share: &Share, for_selection: bool, problem: Option<String>
 }
 
 /// The Share went to a Task: shows it in the Main window, then closes the
-/// picker, so a window stays open throughout.
+/// picker, so a window stays open throughout. `cx` opens and closes them.
 fn picked(cx: &mut App) {
     show_main_window(cx);
-    if let Some((picker, _)) = cx.global_mut::<Concierge>().share_picker.take() {
-        let _closed = picker.update(cx, |_, window, _| window.remove_window());
-    }
+    resident::close_share_picker(cx);
 }
 
 /// Opens the Quick panel and logs how long after the command that came from
@@ -919,17 +910,6 @@ fn print_text(out: &mut impl io::Write, text: &str) -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-/// Plain lines on stderr, filtered by `CONCIERGE_LOG` like the daemon's.
-fn init_logging() {
-    let filter = env::var("CONCIERGE_LOG")
-        .ok()
-        .and_then(|targets| targets.parse::<Targets>().ok())
-        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
-    tracing_subscriber::registry()
-        .with(fmt::layer().with_writer(io::stderr).with_filter(filter))
-        .init();
 }
 
 #[cfg(test)]

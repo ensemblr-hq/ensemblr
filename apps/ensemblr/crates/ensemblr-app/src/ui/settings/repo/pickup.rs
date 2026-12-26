@@ -9,9 +9,12 @@ mod record;
 mod row;
 mod scope;
 
+use std::collections::HashSet;
+
 use ensemblr_client::AutomationList;
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
 use ensemblr_core::automation::pickup::PickupSettings;
+use ensemblr_core::integrations::LinkTracker;
 use ensemblr_core::{AutomationName, WorkspaceId};
 use ensemblr_ui::dialog::{self, Question};
 use ensemblr_ui::parts::Dense as _;
@@ -70,6 +73,8 @@ pub(super) struct PickupSection {
     settings: Entity<RepoSettings>,
     automations: Entity<Automations>,
     choices: Entity<PickupChoices>,
+    /// The trackers whose long list of links picked in the app is open.
+    open_links: HashSet<LinkTracker>,
     /// Why the last write was refused, and the Workspace it was to.
     refused: Option<(Option<WorkspaceId>, SharedString)>,
 }
@@ -95,6 +100,7 @@ impl PickupSection {
             settings,
             automations,
             choices,
+            open_links: HashSet::new(),
             refused: None,
         }
     }

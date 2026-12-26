@@ -4,7 +4,6 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
@@ -15,12 +14,13 @@ use ensemblr_core::paths::Places;
 use ensemblr_core::{AutomationName, ProjectId};
 use ensemblr_protocol::{
     AutomationFailure, AutomationList, AutomationRequest, AutomationResponse, AutomationRunView,
-    AutomationView, Failure, Request, Response,
+    AutomationView, Failure, Request, Response, RunOutcome,
 };
 use tempfile::TempDir;
 
 use crate::automation::{engine, handle, store};
 use crate::config::Config;
+pub(super) use crate::git::read::tests::git;
 use crate::ops;
 use crate::shared::Shared;
 
@@ -39,15 +39,6 @@ const EXT_ENV: [(&str, &str); 3] = [
     ("GIT_CONFIG_COUNT", "1"),
     ("GIT_CONFIG_KEY_0", "protocol.ext.allow"),
     ("GIT_CONFIG_VALUE_0", "always"),
-];
-
-const GIT_ENV: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-    ("GIT_AUTHOR_NAME", "Test"),
-    ("GIT_AUTHOR_EMAIL", "test@example.com"),
-    ("GIT_COMMITTER_NAME", "Test"),
-    ("GIT_COMMITTER_EMAIL", "test@example.com"),
 ];
 
 /// The daemon, its Project and the fake remote.
@@ -69,20 +60,15 @@ pub(super) async fn pair(a: &Client, b: &Client) {
     b.fleet_merge(from_a).await.unwrap();
 }
 
-/// Runs `git args` in `dir` and returns its trimmed output.
-pub(super) fn git(dir: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .envs(GIT_ENV)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+/// A settings file with one automation, `job`, every minute, running
+/// `command`.
+pub(super) fn one(command: &str) -> String {
+    settings(&[("job", "1m", command, "30s")])
+}
+
+/// Lets a spawned task run until it waits for something.
+pub(super) async fn settle() {
+    tokio::time::sleep(Duration::from_millis(300)).await;
 }
 
 /// A settings file declaring `blocks`, each `(name, every, command, timeout)`.
@@ -122,6 +108,8 @@ impl Fixture {
     ///
     /// When the fake remote, the wrapper, the daemon or the Project can't be
     /// made.
+    ///
+    /// `settings` is the text of its checkout's settings file.
     pub(super) async fn with_git(settings: &str, slow_lookups: bool) -> Self {
         Self::configured(settings, slow_lookups, |_, config| config).await
     }
@@ -172,7 +160,7 @@ impl Fixture {
             } else {
                 PathBuf::from("git")
             },
-            git_env: GIT_ENV
+            git_env: crate::GIT_ENV
                 .iter()
                 .chain(EXT_ENV.iter())
                 .map(|(key, value)| (OsString::from(key), OsString::from(value)))
@@ -384,10 +372,11 @@ impl Fixture {
         .await
     }
 
-    /// Turns `automation` on with the command the checkout declares.
+    /// Turns `automation` on with what the checkout declares and the links in
+    /// effect.
     pub(super) async fn enable_declared(&self, automation: &str) {
-        self.refresh().await;
-        let shown = self.view(automation).await.action.shown();
+        let links = self.refresh().await.links_shown;
+        let shown = self.view(automation).await.action.shown(links);
         self.request(AutomationRequest::Enable {
             project: self.project,
             automation: name(automation),
@@ -470,6 +459,26 @@ impl Fixture {
                 return run;
             }
             assert!(Instant::now() < deadline, "{automation}'s run never ended");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Waits until `automation`'s newest run is running.
+    ///
+    /// # Panics
+    ///
+    /// When it isn't after 40 seconds.
+    pub(super) async fn wait_running(&self, automation: &str) {
+        let deadline = Instant::now() + Duration::from_secs(40);
+        while !matches!(
+            self.latest(automation).map(|run| run.outcome),
+            Some(RunOutcome::Running)
+        ) {
+            assert!(
+                Instant::now() < deadline,
+                "the run never started: {:?}",
+                self.latest(automation)
+            );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }

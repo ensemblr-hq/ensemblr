@@ -198,7 +198,8 @@ pub(super) fn merge_request_part(endpoint: &str) -> Option<&str> {
     Some(parts.next().unwrap_or_default())
 }
 
-/// Whether `args` (the words after `status` of `glab auth status`) ask
+/// Whether `args` (the words after `status` of `glab auth status` or `gh
+/// auth status`) ask
 /// for the token: `-t`, `--show-token`, in a cluster or abbreviated.
 pub(super) fn shows_token(args: &[&str]) -> bool {
     args.iter().any(|word| {

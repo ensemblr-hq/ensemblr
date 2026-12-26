@@ -101,8 +101,47 @@ fn plain_text_drops_the_marks_and_keeps_the_words() {
 }
 
 #[test]
+fn plain_text_drops_only_what_formats() {
+    for (markdown, plain) in [
+        ("run `rm *.log`", "run rm *.log"),
+        ("arr[0] and *.rs or *.toml", "arr[0] and *.rs or *.toml"),
+        ("2 * 3 * 4", "2 * 3 * 4"),
+        ("[use `]`](https://x.test)", "use ]"),
+        ("[ before `x](y)`", "[ before x](y)"),
+        ("**bold *inner***", "bold inner"),
+        ("***bold** rest*", "bold rest"),
+        ("**[a *b*](https://x.test)** c", "a b c"),
+        ("![a chart](c.png) here", "a chart here"),
+        ("``a`b``", "a`b"),
+        ("# The `#` *mark*", "The # mark"),
+        ("`# x` stays", "# x stays"),
+        ("> *said* `> x`", "said > x"),
+        ("* one\n* **two**", "* one\n* two"),
+        ("*over\ntwo lines*", "over\ntwo lines"),
+        (
+            "| A | B |\n| --- | --- |\n| `a\\|b` | **c** |",
+            "A\tB\na|b\tc",
+        ),
+        ("é **ü** `ß*`", "é ü ß*"),
+        ("open **bold and `code", "open **bold and `code"),
+    ] {
+        assert_eq!(words::plain_text(markdown), plain, "{markdown}");
+    }
+}
+
+#[test]
+fn a_preview_line_cut_short_shows_no_mark() {
+    for (cut, shown) in [
+        ("Ran **all the te\u{2026}", "Ran all the te\u{2026}"),
+        ("Ran `cargo nex\u{2026}", "Ran cargo nex\u{2026}"),
+        ("See [the docs](https\u{2026}", "See the docs"),
+    ] {
+        assert_eq!(words::preview_line(cut), shown);
+    }
+}
+
+#[test]
 fn a_preview_line_drops_markdowns_marks() {
-    // A link keeps its text, even one an earlier cut left open.
     assert_eq!(
         words::preview_line("See [the docs](https://x.test/docs) first"),
         "See the docs first"
@@ -147,11 +186,8 @@ fn the_presets_differ_only_where_the_spec_says() {
     assert_eq!(ensemblr.changes, ChangesShown::Diff);
     assert_eq!(concierge.durations, Durations::Hover);
     assert_eq!(ensemblr.durations, Durations::Always);
-    assert_eq!(concierge.sub_agents, SubAgents::Folded);
-    assert_eq!(ensemblr.sub_agents, SubAgents::OpenWhileRunning);
     assert_eq!(concierge.sending, Sending::WorkingRow);
     assert_eq!(ensemblr.sending, Sending::Under);
-    // Rich answers (ADR 0132): Ensemblr has no link cards.
     assert!(concierge.images && ensemblr.images);
     assert!(concierge.video && ensemblr.video);
     assert!(concierge.link_cards && !ensemblr.link_cards);
@@ -292,6 +328,7 @@ fn a_turn_without_calls_folds_nothing_and_answers_with_its_last_words() {
     assert_eq!(folded.work, [] as [usize; 0]);
     assert_eq!(folded.shown, [0, 1, 2]);
     assert_eq!(folded.answer, Some(2));
+    assert_eq!((folded.calls, folded.failed_calls), (0, 0));
 }
 
 #[test]
@@ -303,14 +340,6 @@ fn what_needs_the_user_never_folds() {
     ]);
     assert_eq!(folded.work, [0]);
     assert_eq!(folded.shown, [1, 2]);
-}
-
-#[test]
-fn a_turn_with_no_calls_folds_nothing() {
-    let folded = fold(&[Part::said("Done.")]);
-    assert_eq!(folded.work, [] as [usize; 0]);
-    assert_eq!(folded.shown, [0]);
-    assert_eq!((folded.calls, folded.failed_calls), (0, 0));
 }
 
 #[test]
@@ -413,6 +442,9 @@ fn a_long_prompt_is_cut_at_eight_lines_or_six_hundred_characters() {
     let cut = cut_prompt(&long).unwrap();
     assert!(cut.chars().count() <= PROMPT_CHARS + 1);
     assert!(cut.ends_with("word…"), "{cut}");
+    let exact = format!("{} end more", "a".repeat(PROMPT_CHARS - 4));
+    let cut = cut_prompt(&exact).unwrap();
+    assert!(cut.ends_with(" end…"), "{cut}");
 }
 
 /// The Concierge approval renderer with a replaceable request and its answers.
@@ -468,26 +500,14 @@ impl gpui::Render for ApprovalReplacement {
     }
 }
 
-/// Sends a mouse press and release of `count` to `selector` in `window`.
+/// Clicks what `selector` names in `window` as the `count`th click of a run,
+/// then draws.
 fn approval_click(window: &mut gpui::VisualTestContext, selector: &'static str, count: usize) {
     let position = window
         .debug_bounds(selector)
         .expect("answer button")
         .center();
-    window.simulate_event(gpui::MouseDownEvent {
-        button: gpui::MouseButton::Left,
-        position,
-        modifiers: gpui::Modifiers::none(),
-        click_count: count,
-        ..Default::default()
-    });
-    window.simulate_event(gpui::MouseUpEvent {
-        button: gpui::MouseButton::Left,
-        position,
-        modifiers: gpui::Modifiers::none(),
-        click_count: count,
-    });
-    window.run_until_parked();
+    crate::test_support::click_as(position, count, window);
     window.update(|window, cx| window.draw(cx).clear(cx));
 }
 

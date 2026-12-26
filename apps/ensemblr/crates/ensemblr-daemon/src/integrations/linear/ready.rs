@@ -1,6 +1,6 @@
 //! Linear's part of issue pickup (ADR 0275): the open issues in the ready
-//! status of the teams a Project claims, read from every connected account.
-//! Which teams and Linear projects the claims name is settled over all
+//! status that a Project's Issue links take, read from every connected account.
+//! Which teams and Linear projects the links name is settled over all
 //! accounts before any issue is read, so a name two organizations share
 //! starts none of theirs.
 
@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ensemblr_core::integrations::{
-    IssueSource, LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinearTeamId,
+    IssueLink, IssueSource, LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId,
+    LinearTeamId, LinkKind, TeamRef, links_name, names_team, teams_named,
 };
 use ensemblr_core::{Source, Tracker};
 use ensemblr_linear::model::{Issue, IssuesPage, Nodes, ReadyProjects, ReadyTeams};
@@ -19,7 +20,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::problem::Problem;
-use super::{accounts, call};
+use super::{accounts, call, reads};
 use crate::integrations::trackers::ready::{Ask, MOST, Ready, ReadyIssue, notice};
 use crate::shared::Shared;
 
@@ -28,11 +29,37 @@ use crate::shared::Shared;
 struct Container {
     /// Linear's id of it.
     id: String,
-    /// What a claim may name it by: a team's key or a Linear project's name.
+    /// What a link may name it by: a team's key or a Linear project's name.
     text: String,
 }
 
-/// The claimed containers one account sees.
+/// What the links name, each once: a link's own team or project, and the teams
+/// it is narrowed to.
+struct Named {
+    /// Teams, by key or id.
+    teams: Vec<String>,
+    /// Linear projects, by name or id.
+    projects: Vec<String>,
+}
+
+impl Named {
+    /// What `links` name.
+    fn of(links: &[IssueLink]) -> Self {
+        let projects = links.iter().filter(|link| link.kind == LinkKind::Project);
+        Self {
+            teams: teams_named(links).into_iter().map(str::to_owned).collect(),
+            projects: once(projects.map(|link| link.id.clone())),
+        }
+    }
+}
+
+/// `texts` in their order, each once.
+fn once(texts: impl Iterator<Item = String>) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    texts.filter(|text| seen.insert(text.clone())).collect()
+}
+
+/// The linked containers one account sees.
 struct Seen {
     /// The account.
     account: LinearAccountId,
@@ -40,11 +67,11 @@ struct Seen {
     organization: LinearOrganizationId,
     /// Its teams.
     teams: Vec<Container>,
-    /// Its Linear projects, none when the Project claims none.
+    /// Its Linear projects, none when no link names one.
     projects: Vec<Container>,
 }
 
-/// The ready issues of the teams `ask` claims, from every account, at most
+/// The ready issues `ask`'s links take, from every account, at most
 /// [`MOST`] of them. One account that can't be read starts none, since a name
 /// could stand for something it didn't answer for.
 pub(super) async fn ready(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
@@ -55,12 +82,32 @@ pub(super) async fn ready(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
             return unread(Problem::Unreachable);
         }
     };
-    let claims = &ask.scope.linear_teams;
-    if rows.is_empty() || claims.is_empty() {
-        let connected = !rows.is_empty();
-        return Ready::unasked(notice(IssueSource::Linear, connected, !claims.is_empty()));
+    let links = ask.links.linear.as_deref();
+    let (false, Some(named @ [_, ..])) = (rows.is_empty(), links) else {
+        return Ready::unasked(notice(IssueSource::Linear, !rows.is_empty(), links));
+    };
+    found(shared, rows, named, ask.marker)
+        .await
+        .unwrap_or_else(unread)
+}
+
+/// Whether `issue` is open in a status whose name `carries` accepts, in whatever
+/// team or project it is by now; `None` when no account here can tell.
+pub(in crate::integrations) async fn carries_marker(
+    shared: &Arc<Shared>,
+    issue: &LinearIssueRef,
+    carries: impl Fn(&str) -> bool,
+) -> Option<bool> {
+    let account = accounts::by_organization(shared, &issue.organization)?.id;
+    match reads::lookup(shared, account, issue.issue.as_str()).await {
+        Ok(found) => {
+            let gone = found.archived_at.is_some() || found.trashed == Some(true);
+            let done = matches!(found.state.kind.as_str(), "completed" | "canceled");
+            Some(!gone && !done && carries(&found.state.name))
+        }
+        Err(Problem::NotFound) => Some(false),
+        Err(_) => None,
     }
-    found(shared, rows, ask).await.unwrap_or_else(unread)
 }
 
 /// The answer of a Linear that couldn't be read.
@@ -73,7 +120,7 @@ fn unread(problem: Problem) -> Ready {
     }))
 }
 
-/// The ready issues `ask` finds on the accounts `rows`.
+/// The issues in the status `marker` that `links` take on the accounts `rows`.
 ///
 /// # Errors
 ///
@@ -81,18 +128,16 @@ fn unread(problem: Problem) -> Ready {
 async fn found(
     shared: &Arc<Shared>,
     rows: Vec<accounts::Row>,
-    ask: &Ask<'_>,
+    links: &[IssueLink],
+    marker: &str,
 ) -> Result<Ready, Problem> {
-    let (claimed_teams, claimed_projects) = (&ask.scope.linear_teams, &ask.scope.linear_projects);
+    let wanted = Named::of(links);
     let mut accounts = Vec::new();
     for row in rows {
-        let seen = see(shared, row, claimed_teams, claimed_projects).await?;
-        if !seen.teams.is_empty() {
-            accounts.push(seen);
-        }
+        accounts.push(see(shared, row, &wanted).await?);
     }
-    let (teams, mut doubled) = resolve(claimed_teams, &accounts, |seen| &seen.teams);
-    let (projects, doubled_projects) = resolve(claimed_projects, &accounts, |seen| &seen.projects);
+    let (teams, mut doubled) = resolve(&wanted.teams, &accounts, |seen| &seen.teams);
+    let (projects, doubled_projects) = resolve(&wanted.projects, &accounts, |seen| &seen.projects);
     doubled.extend(doubled_projects);
 
     let tracker = IssueSource::Linear;
@@ -105,23 +150,19 @@ async fn found(
     };
     let mut cut = false;
     for seen in accounts {
-        let taken = |all: &[Container], taken: &BTreeSet<String>| -> Vec<String> {
-            let ids = all.iter().map(|container| container.id.clone());
-            ids.filter(|id| taken.contains(id)).collect()
-        };
-        let teams = taken(&seen.teams, &teams);
-        let projects = (!claimed_projects.is_empty()).then(|| taken(&seen.projects, &projects));
-        if teams.is_empty() || projects.as_ref().is_some_and(Vec::is_empty) {
+        let any = terms(links, &seen, &teams, &projects);
+        if any.is_empty() {
             continue;
         }
-        let filter = filter(ask.marker, &teams, projects.as_deref());
         let left = MOST - ready.issues.len();
+        let filter = filter(marker, &any);
         let (issues, more) = issues(shared, seen.account, &filter, left).await?;
         cut |= more;
         let organization = seen.organization;
         ready.issues.extend(
             issues
                 .into_iter()
+                .filter(|issue| taken(links, issue))
                 .map(|issue| ready_issue(organization.clone(), issue)),
         );
     }
@@ -131,54 +172,96 @@ async fn found(
     Ok(ready)
 }
 
-/// What the account `row` sees of the claimed `teams` and `projects`.
+/// Whether `links` take `issue`, by the rule the Backlog and New Workspace go by.
+fn taken(links: &[IssueLink], issue: &Issue) -> bool {
+    let team = TeamRef {
+        id: LinearTeamId::new(issue.team.id.clone()),
+        key: issue.team.key.clone(),
+    };
+    let project = issue.project.clone().map(super::project_ref);
+    links_name(links, &team, project.as_ref())
+}
+
+/// The issue filter's terms for the account `seen`, one for each of `links` that
+/// names something of it: its team, or its Linear project in the teams the link
+/// is narrowed to. Only the `teams` and `projects` with these ids count.
+fn terms(
+    links: &[IssueLink],
+    seen: &Seen,
+    teams: &BTreeSet<String>,
+    projects: &BTreeSet<String>,
+) -> Vec<Value> {
+    let team_ids = |named: &dyn Fn(&Container) -> bool| -> Vec<&str> {
+        let all = seen.teams.iter().filter(|team| teams.contains(&team.id));
+        all.filter(|team| named(team))
+            .map(|team| team.id.as_str())
+            .collect()
+    };
+    let term = |link: &IssueLink| {
+        if link.kind == LinkKind::Container {
+            let ids = team_ids(&|team| link.names_container(&team.id, &team.text));
+            return (!ids.is_empty()).then(|| json!({"team": {"id": {"in": ids}}}));
+        }
+        let ids: Vec<&str> = seen
+            .projects
+            .iter()
+            .filter(|project| projects.contains(&project.id))
+            .filter(|project| link.names_project(Some(&project.id), Some(&project.text)))
+            .map(|project| project.id.as_str())
+            .collect();
+        if ids.is_empty() {
+            return None;
+        }
+        let project = json!({"id": {"in": ids}});
+        if link.teams.is_empty() {
+            return Some(json!({ "project": project }));
+        }
+        let within = team_ids(&|team| {
+            let mut named = link.teams.iter();
+            named.any(|named| names_team(named, &team.id, &team.text))
+        });
+        (!within.is_empty()).then(|| json!({"project": project, "team": {"id": {"in": within}}}))
+    };
+    links.iter().filter_map(term).collect()
+}
+
+/// What the account `row` sees of what is `named`.
 ///
 /// # Errors
 ///
 /// The [`Problem`] of the request that failed.
-async fn see(
-    shared: &Arc<Shared>,
-    row: accounts::Row,
-    teams: &[String],
-    projects: &[String],
-) -> Result<Seen, Problem> {
-    let teams = every(
-        shared,
-        row.id,
-        queries::READY_TEAMS,
-        &any_of(teams, "key"),
-        |page: ReadyTeams| page.teams,
-    )
-    .await?
-    .into_iter()
-    .map(|team| Container {
-        id: team.id,
-        text: team.key,
-    })
-    .collect();
-    let projects = if projects.is_empty() {
+async fn see(shared: &Arc<Shared>, row: accounts::Row, named: &Named) -> Result<Seen, Problem> {
+    let teams = if named.teams.is_empty() {
         Vec::new()
     } else {
-        every(
-            shared,
-            row.id,
-            queries::READY_PROJECTS,
-            &any_of(projects, "name"),
-            |page: ReadyProjects| page.projects,
-        )
-        .await?
-        .into_iter()
-        .map(|project| Container {
-            id: project.id,
-            text: project.name,
-        })
-        .collect()
+        let filter = any_of(&named.teams, "key");
+        let teams = |page: ReadyTeams| page.teams;
+        every(shared, row.id, queries::READY_TEAMS, &filter, teams).await?
+    };
+    let projects = if named.projects.is_empty() {
+        Vec::new()
+    } else {
+        let filter = any_of(&named.projects, "name");
+        let projects = |page: ReadyProjects| page.projects;
+        every(shared, row.id, queries::READY_PROJECTS, &filter, projects).await?
     };
     Ok(Seen {
         account: row.id,
         organization: row.organization,
-        teams,
-        projects,
+        teams: teams
+            .into_iter()
+            .map(|team| Container {
+                id: team.id,
+                text: team.key,
+            })
+            .collect(),
+        projects: projects
+            .into_iter()
+            .map(|project| Container {
+                id: project.id,
+                text: project.name,
+            })
+            .collect(),
     })
 }
 
@@ -256,21 +339,14 @@ fn any_of(claims: &[String], field: &str) -> Value {
     json!({"or": ids.into_iter().chain(by_text).collect::<Vec<_>>()})
 }
 
-/// The issue filter: the status `marker` names, in any open workflow type, in
-/// the teams with the ids `teams` and, when the Project claims any, in the
-/// Linear projects with the ids `projects`.
-fn filter(marker: &str, teams: &[String], projects: Option<&[String]>) -> Value {
+/// The issue filter: the status `marker` names, in any open workflow type, and
+/// any one of `terms`.
+fn filter(marker: &str, terms: &[Value]) -> Value {
     let state = json!({
         "name": {"eqIgnoreCase": marker.trim()},
         "type": {"nin": ["completed", "canceled"]},
     });
-    let team = json!({"id": {"in": teams}});
-    match projects {
-        Some(projects) => {
-            json!({"state": state, "team": team, "project": {"id": {"in": projects}}})
-        }
-        None => json!({"state": state, "team": team}),
-    }
+    json!({"state": state, "or": terms})
 }
 
 /// The ids `claims` take of the containers `of` gives for each of `accounts`:
@@ -331,6 +407,8 @@ fn ready_issue(organization: LinearOrganizationId, issue: Issue) -> ReadyIssue {
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_core::integrations::linear_file_links;
+
     use super::*;
 
     /// An account of `organization` that sees `teams`, each an id and a key.
@@ -364,17 +442,45 @@ mod tests {
             any_of(&claims, "key"),
             json!({"or": [{"id": {"in": [id]}}, {"key": {"eqIgnoreCase": "ENG"}}]})
         );
-        let (team, project) = (["a".to_owned()], ["p".to_owned()]);
         let state =
             json!({"name": {"eqIgnoreCase": "Ready"}, "type": {"nin": ["completed", "canceled"]}});
+        let terms = [json!({"team": {"id": {"in": ["a"]}}})];
         assert_eq!(
-            filter(" Ready ", &team, None),
-            json!({"state": state, "team": {"id": {"in": ["a"]}}})
+            filter(" Ready ", &terms),
+            json!({"state": state, "or": [{"team": {"id": {"in": ["a"]}}}]})
         );
-        assert_eq!(
-            filter("Ready", &team, Some(&project)),
-            json!({"state": state, "team": {"id": {"in": ["a"]}}, "project": {"id": {"in": ["p"]}}})
-        );
+    }
+
+    #[test]
+    fn a_link_asks_for_its_team_or_for_its_project_in_the_teams_it_is_narrowed_to() {
+        let (web, api) = (("web-id", "WEB"), ("api-id", "API"));
+        let account = Seen {
+            projects: vec![Container {
+                id: "site-id".to_owned(),
+                text: "Site".to_owned(),
+            }],
+            ..seen("one", &[web, api])
+        };
+        let asked = |links: &[IssueLink]| {
+            let named = Named::of(links);
+            let accounts = std::slice::from_ref(&account);
+            let (teams, _) = resolve(&named.teams, accounts, |seen| &seen.teams);
+            let (projects, _) = resolve(&named.projects, accounts, |seen| &seen.projects);
+            terms(links, &account, &teams, &projects)
+        };
+        let owned = |text: &str| vec![text.to_owned()];
+        let site = json!({"id": {"in": ["site-id"]}});
+        let in_web = json!({"project": site, "team": {"id": {"in": ["web-id"]}}});
+
+        let file = linear_file_links(&owned("web"), &owned("site"));
+        assert_eq!(asked(&file), std::slice::from_ref(&in_web));
+        let picked = [file, linear_file_links(&owned("api-id"), &[])].concat();
+        let api = json!({"team": {"id": {"in": ["api-id"]}}});
+        assert_eq!(asked(&picked), [in_web, api]);
+        let alone = linear_file_links(&[], &owned("site-id"));
+        assert_eq!(asked(&alone), [json!({ "project": site })]);
+        let elsewhere = linear_file_links(&owned("OPS"), &owned("Site"));
+        assert_eq!(asked(&elsewhere), Vec::<Value>::new());
     }
 
     #[test]

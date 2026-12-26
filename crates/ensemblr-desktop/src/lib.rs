@@ -14,6 +14,8 @@
 //!   listens on a private socket; a second launch hands it one line and
 //!   exits.
 //!
+//! - [`files`]: replacing a file whole, for what an app writes there and
+//!   in its own caches.
 //! - [`a11y`]: what the desktop asks of the app's look, less motion and
 //!   more contrast, read from the settings portal on Linux and from
 //!   Accessibility on macOS (phase 15).
@@ -22,6 +24,7 @@
 //! for and who decides open-at-login are each app's.
 
 pub mod a11y;
+pub mod files;
 pub mod launchd;
 pub mod login;
 pub mod service;

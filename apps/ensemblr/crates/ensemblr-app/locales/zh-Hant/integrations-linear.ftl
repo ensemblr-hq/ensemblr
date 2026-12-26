@@ -92,7 +92,7 @@ integrations-linear-priority = 優先順序
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = 已連線的組織。 在 { settings-rows-repository } › { settings-pane-settings-file } 中設定 [linear] teams，將議題連結至專案。
+integrations-linear-accounts-line = 已連線的組織。在 { settings-rows-repository } › { settings-pane-issues } 中選擇哪些議題屬於某個儲存庫。
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = 尚未連線至任何 Linear 帳號
 # All organizations.
@@ -209,7 +209,7 @@ integrations-linear-script-refused-not-found = 已連線的 Linear 組織中沒�
 # A toast: the issue is in more than one connected organization.
 integrations-linear-script-refused-ambiguous = 已連線的多個 Linear 組織都有 { $identifier }。請在議題檢視中選擇議題所屬的組織，再點選「{ integrations-linear-new-workspace }」。
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = 沒有專案適用於 { $identifier }。請在 Linear 中選擇接收該議題的專案資料夾，或在專案設定檔的 [linear] teams 中加入該議題所屬的團隊。
+integrations-linear-script-refused-no-project = 沒有專案適用於 { $identifier }。請在 Linear 中選擇接收該議題的專案資料夾，或在設定 › { settings-rows-repository } › { settings-pane-issues } 中新增該議題所屬的團隊或專案。
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = { $identifier } 適用於多個專案：{ $projects }。請在 Linear 中選擇其中一個專案裡的資料夾。
 # A toast: several Projects fit the issue.
@@ -228,7 +228,7 @@ integrations-linear-open-in-view = 在議題檢視中開啟
 integrations-linear-open-in-browser = 在瀏覽器中開啟
 integrations-linear-another-organization = 其他組織
 integrations-linear-waiting-for-organization = 請在瀏覽器中選擇 { $organization } 以重新連線。
-integrations-issues-view-refused-project = 請在接收 { $identifier } 的專案中選擇工作區，再回到這裡重試。你可以在專案設定檔中用 [linear] teams 指定接收哪些團隊的議題。
+integrations-issues-view-refused-project = 請在接收 { $identifier } 的專案中選擇工作區，再回到這裡重試。你可以在設定 › { settings-rows-repository } › { settings-pane-issues } 中選擇專案接收哪些議題。
 integrations-issues-view-refused-several-projects = { $identifier } 適用於多個專案：{ $projects }。請在其中一個專案中選擇工作區，再回到這裡重試。
 
 integrations-linear-waiting = 正在等待裝置群組

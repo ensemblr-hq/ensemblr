@@ -1,6 +1,6 @@
 //! The frozen control DTOs over Kaneo REST operations.
 use super::{Arc, Failure, KaneoAccountId, Shared, accounts, cache, call, changed, reads, sync};
-use crate::control::ops::workspace::linear::{Change, Issue, NewIssue};
+use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue};
 use ensemblr_core::integrations::KaneoStates;
 use ensemblr_protocol::{ContainerChoice, NamedChoice, StateChoice};
 use serde_json::{Value, json};
@@ -42,14 +42,13 @@ pub(super) async fn metadata_scoped(
         tables
     };
     let account = accounts::get(shared, id)?;
-    let containers = containers(&tables);
-    let control = crate::control::ops::workspace::linear::Metadata {
+    let containers = containers(&tables, &account.organizations);
+    let control = crate::control::ops::workspace::trackers::Metadata {
         states: containers
             .iter()
             .flat_map(|p| {
-                p.states
-                    .iter()
-                    .map(|s| crate::control::ops::workspace::linear::WorkflowState {
+                p.states.iter().map(
+                    |s| crate::control::ops::workspace::trackers::WorkflowState {
                         id: s.id.clone(),
                         name: s.name.clone(),
                         kind: s
@@ -57,12 +56,13 @@ pub(super) async fn metadata_scoped(
                             .and_then(|s| serde_json::to_value(s).ok())
                             .and_then(|v| v.as_str().map(str::to_owned)),
                         team_id: p.id.clone(),
-                    })
+                    },
+                )
             })
             .collect(),
         teams: containers
             .iter()
-            .map(|p| crate::control::ops::workspace::linear::Team {
+            .map(|p| crate::control::ops::workspace::trackers::Team {
                 id: p.id.clone(),
                 key: None,
                 name: p.name.clone(),
@@ -71,7 +71,7 @@ pub(super) async fn metadata_scoped(
         users: tables
             .users
             .iter()
-            .map(|u| crate::control::ops::workspace::linear::Named {
+            .map(|u| crate::control::ops::workspace::trackers::Named {
                 id: u.id.clone(),
                 name: u.name.clone(),
             })
@@ -81,7 +81,7 @@ pub(super) async fn metadata_scoped(
             .labels
             .iter()
             .take(250)
-            .map(|l| crate::control::ops::workspace::linear::Named {
+            .map(|l| crate::control::ops::workspace::trackers::Named {
                 id: l.id.clone(),
                 name: l.name.clone(),
             })
@@ -271,8 +271,12 @@ pub(super) async fn update(
     Ok(reads::control(&value, &row, account, &tables))
 }
 
-/// Builds numbering containers and ordered workflow choices from cached `tables`.
-fn containers(tables: &cache::Tables) -> Vec<ContainerChoice> {
+/// Builds numbering containers and ordered workflow choices from cached `tables`,
+/// each with the name `organizations` gives the one it is in.
+fn containers(
+    tables: &cache::Tables,
+    organizations: &[ensemblr_protocol::KaneoOrganization],
+) -> Vec<ContainerChoice> {
     tables
         .projects
         .iter()
@@ -287,6 +291,10 @@ fn containers(tables: &cache::Tables) -> Vec<ContainerChoice> {
                 id: p.id.clone(),
                 key: p.slug.clone(),
                 name: p.name.clone(),
+                organization: organizations
+                    .iter()
+                    .find(|organization| organization.id.as_str() == p.workspace_id)
+                    .map(|organization| organization.name.clone()),
                 states: columns
                     .into_iter()
                     .map(|c| StateChoice {

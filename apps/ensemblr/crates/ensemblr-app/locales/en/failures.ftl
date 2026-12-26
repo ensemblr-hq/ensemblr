@@ -41,7 +41,6 @@ failures-folder-denied = Ensemblr can't read that folder.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
 failures-cutover-wrong-channel = Only an installed copy of Ensemblr can do this.
-failures-cutover-unsupported-platform = This operating system can't add items from Ensemblr 0.2.
 failures-cutover-legacy-running = Quit Ensemblr 0.2, then check again.
 failures-cutover-stale-plan = The Ensemblr 0.2 files changed after review. Check them again before applying.
 failures-cutover-unsafe-source = The Ensemblr 0.2 folder has an unsafe path. Choose another folder.
@@ -137,12 +136,21 @@ failures-invalid-reply = Those answers don't fit the questions.
 # The composer's strip when a Harness refused a change to a Session setting, with the value asked for.
 failures-change-refused-value = { $harness } didn't take the { $setting ->
     [model] model
-    [thinking] Thinking level
-   *[permission] Permission mode
+   *[thinking] Thinking level
 } { $value }.
 # The same, when the value isn't known.
 failures-change-refused = { $harness } didn't take that { $setting ->
     [model] model
-    [thinking] Thinking level
-   *[permission] Permission mode
+   *[thinking] Thinking level
 } change.
+
+# Toast: a change was asked of a Workspace that a Move holds.
+failures-move-moving = This Workspace is being moved.
+# Beside a control: a Move refused a request.
+failures-move-refused = The Workspace couldn't be moved.
+# Fleet pane: a request needs a Fleet and this computer has joined none.
+failures-fleet-not-joined = This computer isn't in a Fleet.
+# Fleet pane: the keyring can't hold this computer's key.
+failures-fleet-keyring = This computer's keyring can't keep its Fleet key.
+# Fleet pane: the member asked about is not in the list.
+failures-fleet-unknown-member = The Fleet has no such member.

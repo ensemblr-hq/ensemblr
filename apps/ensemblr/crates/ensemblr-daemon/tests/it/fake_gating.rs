@@ -11,14 +11,19 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 
-use ensemblr_core::env::{
-    FAKE_HARNESS, FAKE_RATE, FAKE_SCRIPTS, FAKE_SEED, FAKE_STALL_MS, FAKE_STAMP_EVERY,
-};
 use ensemblr_core::paths::Places;
+use ensemblr_core::product::Channel;
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_daemon::testing::InProcess;
-use ensemblr_daemon::{Config, FakeEnvError, fake_from_env};
+use ensemblr_daemon::{Config, FakeEnvError, fake_from_env_for};
 use ensemblr_protocol::{Failure, NewSession, Request};
+
+const FAKE_HARNESS: &str = "ENSEMBLR_FAKE_HARNESS";
+const FAKE_SCRIPTS: &str = "ENSEMBLR_FAKE_SCRIPTS";
+const FAKE_RATE: &str = "ENSEMBLR_FAKE_RATE";
+const FAKE_SEED: &str = "ENSEMBLR_FAKE_SEED";
+const FAKE_STAMP_EVERY: &str = "ENSEMBLR_FAKE_STAMP_EVERY";
+const FAKE_STALL_MS: &str = "ENSEMBLR_FAKE_STALL_MS";
 
 /// The scripts the daemon's tests and the bench play.
 fn scripts() -> String {
@@ -29,7 +34,7 @@ fn scripts() -> String {
         .to_owned()
 }
 
-/// What `fake_from_env` reads when these are the variables set.
+/// What `fake_from_env_for` reads when these are the variables set.
 fn vars<'a>(set: &'a [(&'static str, String)]) -> impl Fn(&str) -> Option<OsString> + use<'a> {
     move |name| {
         set.iter()
@@ -99,11 +104,20 @@ async fn a_daemon_without_the_fake_refuses_its_models_and_ids_that_name_no_harne
 
 #[test]
 fn the_fake_is_off_unless_its_switch_is_one() {
-    assert!(fake_from_env(vars(&[])).unwrap().is_none());
+    assert!(
+        fake_from_env_for(Channel::Release, vars(&[]))
+            .unwrap()
+            .is_none()
+    );
     let scripts = (FAKE_SCRIPTS, scripts());
     for off in ["0", "true", ""] {
         let set = [(FAKE_HARNESS, off.to_owned()), scripts.clone()];
-        assert!(fake_from_env(vars(&set)).unwrap().is_none(), "{off:?}");
+        assert!(
+            fake_from_env_for(Channel::Release, vars(&set))
+                .unwrap()
+                .is_none(),
+            "{off:?}"
+        );
     }
 }
 
@@ -111,8 +125,11 @@ fn the_fake_is_off_unless_its_switch_is_one() {
 fn the_switch_without_an_absolute_scripts_directory_is_refused() {
     let on = (FAKE_HARNESS, "1".to_owned());
 
-    let unset = fake_from_env(vars(std::slice::from_ref(&on)));
-    let relative = fake_from_env(vars(&[on, (FAKE_SCRIPTS, "bench/scripts".to_owned())]));
+    let unset = fake_from_env_for(Channel::Release, vars(std::slice::from_ref(&on)));
+    let relative = fake_from_env_for(
+        Channel::Release,
+        vars(&[on, (FAKE_SCRIPTS, "bench/scripts".to_owned())]),
+    );
 
     assert!(
         matches!(unset, Err(FakeEnvError::Scripts { .. })),
@@ -140,7 +157,7 @@ fn a_value_that_does_not_read_is_refused() {
             (variable, value.to_owned()),
         ];
 
-        let refused = fake_from_env(vars(&set));
+        let refused = fake_from_env_for(Channel::Release, vars(&set));
 
         assert!(
             matches!(
@@ -164,8 +181,12 @@ fn the_variables_set_the_fake() {
         (FAKE_STALL_MS, "5".to_owned()),
     ];
 
-    let config = fake_from_env(vars(&set)).unwrap().unwrap();
-    let defaults = fake_from_env(vars(&set[..2])).unwrap().unwrap();
+    let config = fake_from_env_for(Channel::Release, vars(&set))
+        .unwrap()
+        .unwrap();
+    let defaults = fake_from_env_for(Channel::Release, vars(&set[..2]))
+        .unwrap()
+        .unwrap();
 
     assert!(config.scripts.contains_key("e2e"));
     assert!((config.rate - 2.5).abs() < f64::EPSILON);

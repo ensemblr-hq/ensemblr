@@ -194,8 +194,8 @@ impl Broker {
         Ok(acknowledged)
     }
 
-    /// Makes `active` the Task's session, unless the start allowed under
-    /// `request` was ended meanwhile.
+    /// Makes `active` the session of `task`, unless the start allowed under
+    /// `request` was ended meanwhile. Answers whether it did.
     fn activate(&self, task: TaskId, request: &str, active: &Arc<Active>) -> bool {
         let mut inner = self.lock();
         let ready = matches!(
@@ -203,14 +203,6 @@ impl Broker {
             Some(Phase::Starting { request: allowed, overlay: true, .. }) if allowed == request
         );
         if !ready {
-            return false;
-        }
-        let taken = inner
-            .tasks
-            .iter()
-            .any(|(other, phase)| *other != task && matches!(phase, Phase::Active(_)));
-        if taken {
-            end(&mut inner, task, Some(BUSY));
             return false;
         }
         inner.tasks.insert(task, Phase::Active(Arc::clone(active)));

@@ -464,7 +464,6 @@ pub(crate) const COMMANDS: &[Command] = &[
         Keys::None,
         Scope::App,
     ),
-    // File.
     command(
         CommandId::NewWorkspace,
         &[(MenuPlace::File, 0)],
@@ -497,7 +496,6 @@ pub(crate) const COMMANDS: &[Command] = &[
         Keys::Global("secondary-shift-w"),
         Scope::Window,
     ),
-    // View.
     command(
         CommandId::ShowBoard,
         &[(MenuPlace::View, 0)],
@@ -565,7 +563,6 @@ pub(crate) const COMMANDS: &[Command] = &[
         Keys::Context(SIDEBAR_CONTEXT, "alt-down"),
         Scope::Workspace,
     ),
-    // Window.
     command(
         CommandId::Minimize,
         &[(MenuPlace::Window, 0)],
@@ -596,7 +593,6 @@ pub(crate) const COMMANDS: &[Command] = &[
         Keys::Context(WINDOW_CONTEXT, "escape"),
         Scope::Window,
     ),
-    // Help.
     command(
         CommandId::ShowShortcuts,
         &[(MenuPlace::Help, 0)],
@@ -689,7 +685,6 @@ pub(crate) const COMMANDS: &[Command] = &[
         Keys::None,
         Scope::Workspace,
     ),
-    // The Board's keys.
     command(
         CommandId::SelectLeft,
         &[],

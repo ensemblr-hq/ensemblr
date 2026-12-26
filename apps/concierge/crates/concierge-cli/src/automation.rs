@@ -14,6 +14,7 @@ use concierge_client::{
 use concierge_core::{
     AccessLevel, AccountChoice, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL,
 };
+use ensemblr_base::same_name;
 
 use crate::connectors::{limit_to, resolve_names};
 use crate::project::{ProjectRef, absolute};
@@ -280,6 +281,12 @@ impl AutomationRef {
     /// matches, ignoring case, which wins over one whose id starts with it.
     /// No two Automations share a slug, so only a name or the start of an
     /// id can match several.
+    ///
+    /// `automations` are those to pick from. Returns the one picked's id.
+    ///
+    /// # Errors
+    ///
+    /// Nothing was typed, or none or several match.
     fn pick(&self, automations: &[AutomationInfo]) -> Result<AutomationId, CliError> {
         if self.0.is_empty() {
             return Err(CliError::Usage(
@@ -289,7 +296,7 @@ impl AutomationRef {
         let prefix = self.0.to_ascii_lowercase();
         let tests: [&dyn Fn(&AutomationInfo) -> bool; 3] = [
             &|automation| automation.slug == self.0,
-            &|automation| automation.spec.name.eq_ignore_ascii_case(&self.0),
+            &|automation| same_name(&automation.spec.name, &self.0),
             &|automation| automation.id.to_string().starts_with(&prefix),
         ];
         let matching = tests
@@ -397,6 +404,14 @@ async fn create(
     Ok(())
 }
 
+/// Changes the Automation `automation` names as `fields` and `trigger` say,
+/// and drops what `removals` names, resolving the names and storing the result
+/// through `client`. Returns once the daemon stored it, or without a change
+/// when the user declines Never ask.
+///
+/// # Errors
+///
+/// Nothing matches, a word can't be resolved, or the daemon refuses.
 async fn edit(
     client: &Client,
     automation: &AutomationRef,
@@ -410,7 +425,7 @@ async fn edit(
     }
     let connectors = std::mem::take(&mut fields.connectors);
     let names = limit_names(client, &connectors, fields.unseen).await?;
-    let current = current_spec(client, id).await?;
+    let current = current_info(client, id).await?.spec;
     let project = match &fields.project {
         Some(project) => Some(project.resolve(client).await?),
         None => None,
@@ -421,7 +436,6 @@ async fn edit(
         machines: machines.or(spec.machines),
         ..spec
     };
-    // What it says about Connectors changes in the same write as the rest.
     let changes = match &names {
         Some(names) => Some(limit_to(names)),
         None => removals.all_connectors.then(Vec::new),
@@ -608,10 +622,6 @@ async fn current_info(client: &Client, id: AutomationId) -> Result<AutomationInf
         .into_iter()
         .find(|automation| automation.id == id)
         .ok_or_else(|| CliError::Usage(format!("there's no Automation {id}")))
-}
-
-async fn current_spec(client: &Client, id: AutomationId) -> Result<AutomationSpec, CliError> {
-    Ok(current_info(client, id).await?.spec)
 }
 
 /// The webhook's URL and secret, or why there are none.

@@ -246,6 +246,11 @@ settings-m-storage-trashed = { $count ->
 # Storage settings, tooltip on a deleted Task that can't be picked for bulk cleanup.
 settings-m-storage-nothing-to-clean = Es sind nur Dateien in Ihren Ordnern oder im Home-Verzeichnis übrig: Entfernen Sie sie einzeln.
 
+settings-m-storage-hidden-tasks = { $count ->
+    [one] { $count } gelöschte Aufgabe ohne Dateien auf der Festplatte ist ausgeblendet.
+   *[other] { $count } gelöschte Aufgaben ohne Dateien auf der Festplatte sind ausgeblendet.
+}
+
 # Storage settings, bulk summary under the list. "Tasks" are Concierge Tasks.
 settings-m-storage-bulk-summary = { $count ->
     [one] { $count } Aufgabe, { $size }
@@ -358,6 +363,11 @@ settings-m-network-already-in-list = `{ $host }` steht schon in dieser Liste.
 # Refusal under the host field when a listed pattern covers the typed host.
 settings-m-network-list-covers = `{ $listed }` in dieser Liste deckt `{ $host }` schon ab.
 
+settings-m-network-invalid = `{ $host }` ist weder ein Hostname noch ein `*.`-Platzhalter noch eine IP-Adresse.
+settings-m-network-apex = Das deckt die Subdomains von { $apex } ab, nicht { $apex } selbst. Fügen Sie { $apex } zusätzlich hinzu, wenn Sie es auch brauchen.
+settings-m-network-shared-service = { $service } hostet Websites für beliebige Personen, daher erreichen Aufgaben mit *.{ $service } jede davon, auch die von Fremden. Tragen Sie stattdessen den genauen Host ein.
+settings-m-network-top-level = *.{ $domain } deckt jede Website unter .{ $domain } ab. Tragen Sie stattdessen die Hosts ein, die Sie brauchen.
+
 # Refusal under the host field when a built-in host is reached at every access level.
 settings-m-network-reached-every-level = Jede Stufe erreicht `{ $host }` schon.
 
@@ -374,6 +384,7 @@ settings-m-network-reached-folder-access-through = Ordnerzugriff erreicht `{ $ho
 settings-m-about-development-build = Entwicklungs-Build
 
 # About, "Installed" row: the app was built from source, not installed as an AppImage or from Nix.
+settings-m-about-install-mac-app = Mac-App
 settings-m-about-install-source = Aus dem Quellcode gebaut
 
 # Copied version info line. { $build } is a commit and date, or the development build text.
@@ -837,9 +848,6 @@ settings-hotkeys-turned-off = Ausgeschaltet durch { $switch }.
 
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = Legen Sie diesen Befehl in den Einstellungen Ihres Desktops auf eine Taste:
-
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = Befehl kopieren
 
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = Hinzufügen

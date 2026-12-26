@@ -29,13 +29,16 @@ use gpui::{
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::v_flex;
 
-use crate::command::{BOARD_CONTEXT, Ctx, Dismiss};
+use crate::command::{BOARD_CONTEXT, Dismiss};
 use crate::model::board::{self, COLUMNS, Column, Direction};
 use crate::model::trackers::Filters;
 use crate::state::app::{AppState, Ask};
 use crate::state::board::BoardState;
 use crate::state::layout::SavedLayout;
-use crate::ui::sidebar::menu::{OpenMenu, runner};
+use crate::ui::sidebar::menu::{OpenMenu, workspace_menu};
+
+/// The selected card's Workspace and where it was last laid out.
+type CursorBounds = Cell<Option<(WorkspaceId, Bounds<Pixels>)>>;
 
 /// The Board's view.
 pub(crate) struct BoardView {
@@ -64,7 +67,7 @@ pub(crate) struct BoardView {
     menu: Option<OpenMenu>,
     menu_asked: bool,
     /// The selected card's bounds, for a menu opened from the keyboard.
-    cursor_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    cursor_bounds: Rc<CursorBounds>,
     window: Option<AnyWindowHandle>,
     /// A lifted card is drawn over its placeholder: snapshots only, where
     /// no pointer drags (a real drag's preview follows the pointer).
@@ -380,30 +383,16 @@ impl BoardView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(pinned) = self
-            .app
-            .read(cx)
-            .store()
-            .workspace(workspace)
-            .map(|w| w.pinned)
-        else {
+        let Some(build) = workspace_menu(&self.app, &SavedLayout::default(), workspace, cx) else {
             return;
         };
         self.app
             .update(cx, |app, cx| app.set_cursor(Some(workspace), cx));
-        let ctx =
-            Ctx::of(self.app.read(cx), &SavedLayout::default(), true, cx).for_workspace(workspace);
-        let app = self.app.clone();
         self.menu = Some(OpenMenu::open(
             at,
             window,
             cx,
-            move |menu, window, cx| {
-                let run = runner(app.clone());
-                crate::command::menus::workspace_items(
-                    menu, &ctx, workspace, pinned, &run, window, cx,
-                )
-            },
+            build,
             |this: &mut Self, cx| {
                 this.menu = None;
                 cx.notify();
@@ -458,17 +447,18 @@ impl BoardView {
 }
 
 impl Render for BoardView {
+    /// Returns the Board drawn through `cx` in `window`. A menu asked for from the
+    /// keyboard opens beside its card once the card has been laid out, so the card
+    /// stays in sight.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.window = Some(window.window_handle());
         let filter = self.filter_field(window, cx);
-        // A menu asked for from the keyboard opens under its card, once the
-        // card has been laid out.
         if self.menu_asked
-            && let (Some(card), Some(bounds)) =
+            && let (Some(card), Some((measured, bounds))) =
                 (self.app.read(cx).cursor(), self.cursor_bounds.get())
+            && card == measured
         {
             self.menu_asked = false;
-            // Beside its card, so the card stays in sight.
             self.open_menu(
                 card,
                 bounds.top_right() + gpui::point(px(4.), px(0.)),
@@ -507,8 +497,6 @@ impl Render for BoardView {
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.cancel_drag(window, cx)),
             )
-            // Escape puts a drag back before it closes anything else (the
-            // design language, §4.3).
             .when(self.state.over.is_some(), |board| {
                 board.capture_action(cx.listener(|this, _: &Dismiss, window, cx| {
                     this.cancel_drag(window, cx);

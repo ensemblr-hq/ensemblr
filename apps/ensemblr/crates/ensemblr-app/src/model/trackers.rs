@@ -35,8 +35,6 @@ pub(crate) struct Backlog {
     pub(crate) board_project: Option<ProjectId>,
     /// The Board's filters.
     pub(crate) board: Filters,
-    /// The picker's Assignee filter, its own (plan §1.2).
-    pub(crate) picker_assignee: AssigneeFilter,
 }
 
 impl Backlog {

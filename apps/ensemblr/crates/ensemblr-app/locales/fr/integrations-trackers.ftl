@@ -3,9 +3,14 @@
 # What `failure` says. Case: no-linked-issue.
 integrations-trackers-failure-no-linked-issue = Cet espace de travail n'a pas été créé à partir d'un ticket.
 # What `failure` says. Case: issue-not-taken.
-integrations-trackers-failure-issue-not-taken = Les équipes [linear] de ce dépôt n'incluent pas l'équipe de ce ticket. Choisissez un autre dépôt ou ajoutez l'équipe dans .ensemblr/settings.toml.
+integrations-trackers-failure-issue-not-taken = Ce ticket ne concerne pas ce dépôt. Choisissez un autre dépôt ou ajoutez l'équipe ou le projet du ticket dans Réglages › { settings-rows-repository } › { settings-pane-issues }.
+integrations-trackers-failure-issue-links-unreadable = Le choix fait pour ce dépôt dans Réglages › { settings-rows-repository } › { settings-pane-issues } est illisible. Il n'accepte aucun ticket et ne peut pas être modifié sur cette machine.
+# A change under Repository → Issues was refused, because it would have copied a list the settings file has a mistake in. $key is where, such as linear.projects.
+integrations-trackers-failure-issue-links-file-unread = Rien n'a été modifié : { $key } est illisible dans .ensemblr/settings.toml. Corrigez-le dans ce fichier, puis réessayez.
+# The same for a settings file that doesn't parse at all.
+integrations-trackers-failure-issue-links-file-unparseable = Rien n'a été modifié : .ensemblr/settings.toml est illisible. Corrigez le fichier, puis réessayez.
 # What `notice` says.
-integrations-trackers-notice-team-key-ambiguous = La clé d'équipe { $key } est utilisée dans { $organizations }. Désignez l'équipe par son ID dans les équipes [linear].
+integrations-trackers-notice-team-key-ambiguous = La clé d'équipe { $key } est utilisée dans { $organizations }. Choisissez la bonne équipe dans Réglages › { settings-rows-repository } › { settings-pane-issues }.
 # The toast after a dismissal.
 integrations-trackers-dismissed = Ticket masqué du backlog de cet ordinateur.
 # The source facet's choices. Case: all.

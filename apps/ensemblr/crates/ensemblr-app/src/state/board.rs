@@ -6,7 +6,7 @@
 use ensemblr_core::{BoardColumn, WorkspaceId};
 use gpui::SharedString;
 
-use crate::model::board::{CardRef, Column, before};
+use crate::model::board::{CardRef, Column};
 
 /// A card being dragged, and what its preview shows.
 #[derive(Debug, Clone, PartialEq)]
@@ -69,7 +69,8 @@ impl BoardState {
 
     /// The card was dropped where the placeholder was: the request to
     /// send, `(column, before)`, with the card waiting there meanwhile.
-    /// `columns` are the Board's columns as the daemon ordered them.
+    /// `columns` are the Board's columns as the daemon ordered them. `None`
+    /// with no card over a place, or with it back where it was.
     pub(crate) fn drop(
         &mut self,
         columns: &[Column; 5],
@@ -83,11 +84,10 @@ impl BoardState {
                 .map(|index| (column.kind, index))
         });
         if from == Some((spot.column, spot.index)) {
-            // Back where it was.
             return None;
         }
         self.pending = Some(spot);
-        Some((spot.workspace, spot.column, before(&others, spot.index)))
+        Some((spot.workspace, spot.column, others.get(spot.index).copied()))
     }
 
     /// The daemon answered the pending move, either way.

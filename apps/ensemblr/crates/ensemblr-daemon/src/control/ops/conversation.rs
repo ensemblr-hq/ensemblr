@@ -36,16 +36,20 @@ use std::sync::{Arc, Mutex};
 
 use ensemblr_control::args::conversation::{Args, NotifyReason};
 use ensemblr_control::{Origin, Reply};
-use ensemblr_core::SessionId;
+use ensemblr_core::events::WorkspaceEvent;
+use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_protocol::Failure;
 use tokio::sync::watch;
 
 use crate::shared::Shared;
 use crate::state::lock;
+use crate::store::StoreError;
+use crate::workspaces;
 
 /// What the conversation ops keep while the daemon runs: each Session's
-/// turns, the signals sub-agents raised, the user's steers, and the names
-/// and summaries agents set. Lineage itself is in the log.
-#[derive(Debug)]
+/// turns, the signals sub-agents raised, the user's steers, and the
+/// summaries agents set. Lineage itself is in the log.
+#[derive(Debug, Default)]
 pub(crate) struct Conversations {
     inner: Mutex<Inner>,
     /// Bumped whenever a turn starts or ends, or a signal is raised: every
@@ -56,16 +60,6 @@ pub(crate) struct Conversations {
     steered: watch::Sender<u64>,
 }
 
-impl Default for Conversations {
-    fn default() -> Self {
-        Self {
-            inner: Mutex::default(),
-            changed: watch::Sender::new(0),
-            steered: watch::Sender::new(0),
-        }
-    }
-}
-
 #[derive(Debug, Default)]
 struct Inner {
     turns: HashMap<SessionId, Turns>,
@@ -73,9 +67,6 @@ struct Inner {
     /// it.
     signals: HashMap<SessionId, Signal>,
     steers: HashMap<SessionId, Steers>,
-    /// The name an agent or the first-message namer last gave each tab:
-    /// one that differs is the user's, which outranks `set_name`.
-    names: HashMap<SessionId, String>,
     /// What `set_summary` captured last, per Session.
     summaries: HashMap<SessionId, Summary>,
 }
@@ -164,12 +155,19 @@ async fn records(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
         Args::GetLastMessage(args) => read::last_message(shared, origin, &args).await,
         Args::ReadConversation(args) => read::conversation(shared, origin, &args).await,
         Args::CloseTab(args) => record::close_tab(shared, origin, &args).await,
-        Args::SetName(args) => record::set_name(shared, origin, &args).await,
+        Args::SetName(args) => record::set_name(shared, origin, &args),
         Args::SetBranchName(args) => record::set_branch_name(shared, origin, &args).await,
         args => asks(shared, origin, args).await,
     }
 }
 
+/// Runs the conversation ops that ask the user or tell the daemon something:
+/// `args` for `origin`, answering the handler's reply.
+///
+/// `shared` holds what they read and change.
+///
+/// `run` and `records` took every other op, so one left over is answered as
+/// not available.
 async fn asks(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
     match args {
         Args::SetSummary(args) => record::set_summary(shared, origin, args).await,
@@ -180,8 +178,7 @@ async fn asks(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
         }
         Args::GetSessionBrief(_) => ask::session_brief(shared, origin).await,
         Args::ReportToolInventory(args) => ask::tool_inventory(shared, origin, args),
-        // `run` and `records` took every other op.
-        args => super::unavailable(origin, ensemblr_control::OpArgs::Conversation(args).op()),
+        args => super::unavailable(ensemblr_control::OpArgs::Conversation(args).op()),
     }
 }
 
@@ -297,12 +294,62 @@ pub(crate) fn delivered(shared: &Shared, session: SessionId) {
     }
 }
 
-/// The daemon named `session`'s tab `name` (not the user): an agent's
-/// `set_name` may replace it.
-pub(crate) fn named(shared: &Shared, session: SessionId, name: &str) {
-    lock(&shared.control.conversations.inner)
-        .names
-        .insert(session, name.to_owned());
+/// Names `session` of `workspace` `name` and keeps in `shared`'s store that
+/// the daemon or an agent chose it, not the user, in one transaction, so an
+/// agent's `set_name` may replace it, after a restart too.
+///
+/// # Errors
+///
+/// A failed write; the tab keeps the name it had.
+pub(crate) fn rename_tab(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    session: SessionId,
+    name: &str,
+) -> Result<(), Failure> {
+    let key = given_name_key(session);
+    let event = WorkspaceEvent::SessionRenamed {
+        session,
+        name: name.to_owned(),
+    };
+    workspaces::record(shared, workspace, &event, |sql| {
+        crate::store::put_local_setting(sql, &key, Some(name))
+    })
+}
+
+/// Forgets in `sql` the name the daemon gave `session`'s tab, in the same
+/// transaction as the user's own name for it: even the same name is the user's
+/// from then on, and an agent's `set_name` leaves it.
+///
+/// # Errors
+///
+/// A failed write.
+pub(crate) fn forget_given_name(
+    sql: &rusqlite::Transaction<'_>,
+    session: SessionId,
+) -> Result<(), StoreError> {
+    crate::store::put_local_setting(sql, &given_name_key(session), None)
+}
+
+/// The name the daemon last gave `session`'s tab, from `shared`'s store: a tab
+/// called otherwise was named by the user, which outranks `set_name`. `None`
+/// for none, or once the user named the tab.
+///
+/// # Errors
+///
+/// What reading the store failed with. `None` says the user named the tab, so
+/// a read that failed must never answer it.
+fn given_name(shared: &Shared, session: SessionId) -> Result<Option<String>, StoreError> {
+    let key = given_name_key(session);
+    shared
+        .state
+        .store()
+        .read(|sql| crate::store::local_setting(sql, &key))
+}
+
+/// `session`'s key in `local_settings` for the name the daemon gave its tab.
+fn given_name_key(session: SessionId) -> String {
+    format!("tab_name/{session}")
 }
 
 /// Whether a turn of `session`'s runs now.

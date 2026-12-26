@@ -30,6 +30,7 @@ mod redact;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::naming::capitalised_words;
 use crate::settings::RunScript;
 
 pub use config::{
@@ -142,18 +143,14 @@ pub enum SpawnFailure {
     ExecFailed,
 }
 
-/// A run script's name as the dock shows it: `dev-server` is `Dev server`.
+/// A run script's `name` as the dock shows it: `dev-server` is `Dev server`.
 #[must_use]
 pub fn script_label(name: &str) -> String {
     let words: Vec<&str> = name
         .split(|character: char| character == '-' || character == '_' || character.is_whitespace())
         .filter(|word| !word.is_empty())
         .collect();
-    let joined = words.join(" ");
-    let mut characters = joined.chars();
-    characters.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(characters).collect()
-    })
+    capitalised_words(&words)
 }
 
 /// Whether `script` is offered on this Machine: its `available_in` is

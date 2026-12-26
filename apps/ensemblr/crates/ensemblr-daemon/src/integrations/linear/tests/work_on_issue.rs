@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ensemblr_core::integrations::{
+    IssueLink, LinearIssueId, LinearOrganizationId, LinkChange, LinkKind, LinkTracker,
+};
 use ensemblr_core::{ProjectId, Source, Tracker, WorkspaceId};
 use ensemblr_protocol::{
     ControlRequest, ControlResponse, ControlUpdate, Failure, IntegrationsFailure,
@@ -413,4 +416,111 @@ async fn script_requests_read_and_write_the_injected_home() {
         );
     }
     assert!(file.is_file());
+}
+
+/// Has `project` follow its settings file's teams no more, and take issues from
+/// `link` instead, through the request dispatcher.
+async fn pick(shared: &Arc<Shared>, project: ProjectId, team: &str, link: IssueLink) {
+    let team = LinkChange::Remove {
+        kind: LinkKind::Container,
+        id: team.to_owned(),
+    };
+    for change in [team, LinkChange::Add { link }] {
+        let request = Request::Integrations(IntegrationsRequest::ChangeIssueLinks {
+            project,
+            tracker: LinkTracker::Linear,
+            change,
+        });
+        assert_eq!(
+            crate::ops::answer(shared, request).await,
+            Ok(Response::Done)
+        );
+    }
+}
+
+/// Verifies that a picked link wins over the settings file, chooses the Project
+/// and refuses the issues it doesn't name.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picked_link_chooses_the_project_and_refuses_other_issues() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    fake.put_in_project("a-1", "next", "Ensemblr Next");
+    sign_in(shared, &fake, "org-a").await;
+    let first = shared.state.records().workspaces[&fixture.workspace]
+        .workspace
+        .project;
+    let (other, second) = second_project(&fixture).await;
+    takes(&other, "OTHER");
+    takes(&fixture.temp.path().join("repo"), "ENG");
+    let next = IssueLink {
+        kind: LinkKind::Project,
+        id: "next".to_owned(),
+        name: "Ensemblr Next".to_owned(),
+        teams: Vec::new(),
+    };
+    pick(shared, second, "OTHER", next.clone()).await;
+    pick(
+        shared,
+        first,
+        "ENG",
+        IssueLink {
+            id: "elsewhere".to_owned(),
+            ..next
+        },
+    )
+    .await;
+
+    let (workspace, _, _) = opened(&open(shared, "ENG-1", None).await.unwrap());
+    assert_eq!(
+        shared.state.records().workspaces[&workspace]
+            .workspace
+            .project,
+        second
+    );
+    assert!(matches!(
+        open(shared, "ENG-2", Some(other)).await,
+        Err(Failure::Integrations(IntegrationsFailure::IssueNotTaken { project }))
+            if project == second
+    ));
+}
+
+/// Verifies that an issue cached before its project's id was asked for gets it
+/// from the next sync though nothing else about the issue changed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cached_issue_without_its_projects_id_gets_it_from_the_next_sync() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    for issue in ["a-1", "a-2"] {
+        fake.put_in_project(issue, "next", "Ensemblr Next");
+    }
+    sign_in(shared, &fake, "org-a").await;
+    let refresh = || {
+        crate::ops::answer(
+            shared,
+            Request::Integrations(IntegrationsRequest::RefreshTrackers { force: true }),
+        )
+    };
+    refresh().await.unwrap();
+    let next = |issue: &str| {
+        let organization = LinearOrganizationId::new("org-a");
+        super::super::project_of(shared, &organization, &LinearIssueId::new(issue))
+            .and_then(|project| project.id)
+    };
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(
+                "UPDATE linear_issues SET project_id = NULL WHERE id = 'a-1'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!((next("a-1"), next("a-2")), (None, Some("next".to_owned())));
+
+    refresh().await.unwrap();
+
+    assert_eq!(next("a-1").as_deref(), Some("next"));
+    assert_eq!(next("a-2").as_deref(), Some("next"));
 }

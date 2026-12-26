@@ -9,13 +9,16 @@
 )]
 
 use crate::common;
+use crate::common::accounts::{
+    HERE, account, deliver_via, events_of, in_account, live, project_automation, stream,
+};
 use std::path::PathBuf;
 
+use crate::common::stream_after;
 use crate::common::{folder, name, project, project_id, store, task, task_id};
 use concierge_core::{
-    Access, AccessLevel, AccountChoice, AccountId, ApprovalMode, Automation, AutomationId,
-    EmailAddress, MachineId, Run, RunCause, RunId, RunMachines, Skill, SkillName, TaskDefinition,
-    Trigger, TriggerKind,
+    AccountChoice, Automation, EmailAddress, MachineId, Run, RunCause, RunId, Skill, SkillName,
+    TriggerKind,
 };
 use concierge_event::{
     Author, AutomationEvent, Event, FileContent, FilesEvent, ProjectEvent, ProjectFile,
@@ -23,16 +26,6 @@ use concierge_event::{
 };
 use concierge_store::{Store, StoreError, Thing};
 use uuid::Uuid;
-
-const HERE: AccountChoice = AccountChoice::ThisMachineOnly;
-
-fn account(n: u128) -> AccountId {
-    AccountId::from_uuid(Uuid::from_u128(0xa00 + n))
-}
-
-fn in_account(n: u128) -> AccountChoice {
-    AccountChoice::Account(account(n))
-}
 
 fn said(task: u128, author: Author, text: &str) -> Event {
     Event::Activity(TaskActivity::Message {
@@ -60,26 +53,6 @@ fn project_created(n: u128) -> Event {
     Event::Project(ProjectEvent::Created(project(n, "Taxes")))
 }
 
-fn automation(n: u128, project: Option<u128>) -> Automation {
-    let definition = TaskDefinition::new(
-        "Summarise my inbox",
-        Access::new(AccessLevel::Sandboxed),
-        ApprovalMode::Auto,
-    )
-    .unwrap();
-    let definition = match project {
-        Some(project) => definition.in_project(project_id(project)),
-        None => definition,
-    };
-    Automation::new(
-        AutomationId::from_uuid(Uuid::from_u128(0x300 + n)),
-        name("Inbox digest"),
-        definition,
-        Trigger::LoginOrWake,
-        RunMachines::one(MachineId::from_uuid(Uuid::from_u128(0x500))),
-    )
-}
-
 fn run(n: u128, automation: &Automation) -> Run {
     Run::new(
         RunId::from_uuid(Uuid::from_u128(0x400 + n)),
@@ -94,41 +67,6 @@ fn skill(name: &str) -> Skill {
         "---\nname: {name}\ndescription: Does {name}\n---\nBody\n"
     ))
     .unwrap()
-}
-
-/// Every event of `stream`, in sequence order.
-fn events_of(store: &Store, stream: MachineId) -> Vec<concierge_event::Replicated> {
-    store
-        .stream_events_after(stream, 0, usize::MAX, usize::MAX)
-        .unwrap()
-}
-
-fn stream(store: &Store, account: AccountChoice) -> MachineId {
-    store.stream_for(account).unwrap()
-}
-
-fn live(store: &Store, stream: MachineId) -> Vec<String> {
-    events_of(store, stream)
-        .into_iter()
-        .map(|event| event.payload)
-        .filter(|payload| !is_tombstone(payload))
-        .collect()
-}
-
-/// Hands `to` what `from` wrote in its stream of `account` and `to` doesn't
-/// hold yet, as that Account's server would.
-fn deliver_via(from: &Store, to: &mut Store, account: AccountId) -> concierge_store::Ingested {
-    let stream = stream(from, AccountChoice::Account(account));
-    let held = to
-        .holds_for(account)
-        .unwrap()
-        .into_iter()
-        .find_map(|(machine, top)| (machine == stream).then_some(top))
-        .unwrap_or(0);
-    let events = from
-        .stream_events_after(stream, held, usize::MAX, usize::MAX)
-        .unwrap();
-    to.ingest_via(account, events).unwrap()
 }
 
 fn history(store: &Store, task: u128) -> Vec<(concierge_event::Hlc, Event)> {
@@ -183,19 +121,19 @@ fn each_accounts_stream_is_numbered_without_gaps() {
     assert_eq!(events_of(&store, store.machine()), []);
 }
 
+/// An Automation in a Project goes where the Project is, whatever the caller
+/// says.
 #[test]
 fn every_event_goes_into_the_stream_of_the_account_its_thing_lives_in() {
     let (_directory, mut store, _) = store();
     store.add_stream(account(1)).unwrap();
     store.add_stream(account(2)).unwrap();
-    let in_project = automation(1, Some(1));
-    let outside = automation(2, None);
+    let in_project = project_automation(1, Some(1));
+    let outside = project_automation(2, None);
 
     store
         .append_in(in_account(1), [project_created(1)], &[])
         .unwrap();
-    // An Automation in a Project goes where the Project is, whatever the
-    // caller says.
     let saved = store
         .append_in(
             in_account(2),
@@ -526,7 +464,7 @@ fn a_project_with_everything(store: &mut Store) -> (tempfile::TempDir, Store, Au
     store.add_stream(account(1)).unwrap();
     store.add_stream(account(2)).unwrap();
     other.add_stream(account(1)).unwrap();
-    let automation = automation(7, Some(1));
+    let automation = project_automation(7, Some(1));
     store
         .append_in(
             in_account(1),
@@ -572,6 +510,9 @@ fn a_project_with_everything(store: &mut Store) -> (tempfile::TempDir, Store, Au
     (directory, other, automation)
 }
 
+/// Nothing of the Project is left in the first Account, where the other
+/// Machine has its Folder stays with it, and the first Account can remove what
+/// moved and still have it come back.
 #[test]
 fn a_project_moves_with_its_tasks_automations_runs_and_files() {
     let (_directory, mut store, _) = store();
@@ -587,7 +528,6 @@ fn a_project_moves_with_its_tasks_automations_runs_and_files() {
     assert_eq!(moved.projects, [project_id(1)]);
     assert_eq!(moved.tasks, [task_id(1), task_id(7)]);
     assert_eq!(moved.automations, [automation.id()]);
-    // Nothing of it is left in Account 1, here.
     assert_eq!(
         live(&store, stream(&store, in_account(1))),
         Vec::<String>::new()
@@ -598,7 +538,6 @@ fn a_project_moves_with_its_tasks_automations_runs_and_files() {
             .iter()
             .any(|payload| payload.contains("From the other Machine"))
     );
-    // Where the other Machine has the Folder stays with it.
     assert!(
         !copies
             .iter()
@@ -607,7 +546,7 @@ fn a_project_moves_with_its_tasks_automations_runs_and_files() {
     let reader = store.reader().unwrap();
     assert!(reader.project(project_id(1)).unwrap().is_some());
     assert_eq!(reader.project_files(project_id(1)).unwrap().len(), 1);
-    assert_eq!(reader.runs(automation.id()).unwrap().len(), 1);
+    assert_eq!(reader.run_history(automation.id(), 500).unwrap().len(), 1);
     assert_eq!(
         reader.task(task_id(1)).unwrap().unwrap().task.project(),
         Some(project_id(1))
@@ -624,7 +563,6 @@ fn a_project_moves_with_its_tasks_automations_runs_and_files() {
             "{thing:?}"
         );
     }
-    // Account 1 removes what moved, and it can still come back there.
     let back = store
         .move_to(&Thing::Project(project_id(1)), in_account(1))
         .unwrap();
@@ -794,9 +732,14 @@ fn this_machine_only_and_other_accounts_never_show_in_an_accounts_holds() {
 fn a_machine_that_came_through_one_account_is_refused_through_another() {
     let (_directory, mut store, _) = store();
     let (_other_directory, other, _) = a_project_with_everything(&mut store);
-    let other_events = other
-        .stream_events_after(other.stream_for(in_account(1)).unwrap(), 0, 100, usize::MAX)
-        .unwrap();
+    let other_events = stream_after(
+        &other,
+        other.stream_for(in_account(1)).unwrap(),
+        0,
+        100,
+        usize::MAX,
+    )
+    .unwrap();
     let own = events_of(&store, stream(&store, in_account(1)));
 
     let through_two = store.ingest_via(account(2), other_events.clone()).unwrap();

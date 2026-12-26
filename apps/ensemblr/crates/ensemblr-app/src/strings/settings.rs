@@ -64,6 +64,7 @@ pub(crate) fn pane_name(pane: SettingsPane) -> &'static str {
         SettingsPane::Shortcuts => tr("settings-pane-shortcuts"),
         SettingsPane::Experimental => tr("settings-pane-experimental"),
         SettingsPane::RepoSecrets => tr("settings-pane-secrets"),
+        SettingsPane::RepoIssues => tr("settings-pane-issues"),
         SettingsPane::RepoScripts => tr("settings-pane-scripts"),
         SettingsPane::RepoSettingsFile => tr("settings-pane-settings-file"),
         SettingsPane::RepoActions => tr("settings-pane-actions"),

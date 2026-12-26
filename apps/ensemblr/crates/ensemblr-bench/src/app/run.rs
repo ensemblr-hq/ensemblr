@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use ensemblr_core::product::Product;
 use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_fake_harness::monotonic_nanos;
 use serde::{Deserialize, Serialize};
 use tokio::process::Child;
 use tokio::time::sleep;
@@ -463,8 +464,18 @@ pub(crate) struct Running {
     soak: bool,
 }
 
-/// Times the app's cold starts, then plays the measured run with the
-/// agents streaming, and leaves it open.
+/// Times the cold starts of the app at `binary` on `root`'s daemon, each of
+/// which quits once it reported, then plays the measured run, or the soak's
+/// with `soak`, with the agents streaming. Each scenario shows the first of
+/// `workspaces`, assumes a screen of `refresh_hz` and waits for `environments`
+/// other Environments to be connected; the run also switches round
+/// `workspaces`. Returns the app
+/// still running, with its resource sampler and its report.
+///
+/// # Errors
+///
+/// No graphical session, no Workspace, or an app that doesn't start, quits
+/// early or doesn't report in time.
 pub(crate) async fn start(
     binary: &Path,
     root: &Path,
@@ -478,14 +489,13 @@ pub(crate) async fn start(
         .ok_or_else(|| BenchError::Setup("no Workspace".to_owned()))?;
     let mut cold_starts_ms = Vec::new();
     for run in 0..COLD_STARTS {
-        let started = monotonic_ns();
+        let started = monotonic_nanos();
         let scenario = AppScenario {
             environments,
             ..cold(visible, refresh_hz)
         };
         let (mut child, report) = launch(binary, root, &scenario, run)?;
         let report = wait_for(&report, COLD_PATIENCE, &mut child).await?;
-        // It quits once it reported.
         let _quit = child.wait().await;
         let ms = float(report.interactive_at_monotonic_ns.saturating_sub(started)) / 1e6;
         if run > 0 {
@@ -692,7 +702,8 @@ fn launch(
 }
 
 /// The report the app writes to `file`, within `patience`; an error when
-/// the app quits without one.
+/// the app quits without one. `child` is asked whether it quit before `file`
+/// is read, so a report written just before quitting is never missed.
 async fn wait_for(
     file: &Path,
     patience: Duration,
@@ -700,12 +711,13 @@ async fn wait_for(
 ) -> Result<AppReport, BenchError> {
     let deadline = Instant::now() + patience;
     loop {
+        let quit = child.try_wait();
         if let Ok(text) = std::fs::read_to_string(file) {
             return serde_json::from_str(&text).map_err(|error| {
                 BenchError::Run(format!("the app's report {}: {error}", file.display()))
             });
         }
-        if let Ok(Some(status)) = child.try_wait() {
+        if let Ok(Some(status)) = quit {
             return Err(BenchError::Run(format!(
                 "the app quit ({status}) without a report; its log is beside {}",
                 file.display()
@@ -721,16 +733,9 @@ async fn wait_for(
     }
 }
 
-/// `CLOCK_MONOTONIC` now, in nanoseconds: what the app's report times are
-/// on.
-fn monotonic_ns() -> u64 {
-    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
-    u64::try_from(now.tv_sec).unwrap_or(0) * 1_000_000_000 + u64::try_from(now.tv_nsec).unwrap_or(0)
-}
-
 /// The `Instant` of `ns` on `CLOCK_MONOTONIC`.
 fn instant_of(ns: u64) -> Instant {
-    let (now, clock) = (Instant::now(), monotonic_ns());
+    let (now, clock) = (Instant::now(), monotonic_nanos());
     if ns <= clock {
         now.checked_sub(Duration::from_nanos(clock - ns))
             .unwrap_or(now)
@@ -822,7 +827,7 @@ mod tests {
     #[test]
     fn report_times_come_back_as_instants() {
         let now = Instant::now();
-        let back = instant_of(monotonic_ns());
+        let back = instant_of(monotonic_nanos());
 
         assert!(back.saturating_duration_since(now) < Duration::from_secs(1));
     }

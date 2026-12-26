@@ -4,9 +4,9 @@
 
 use concierge_client::{Author, EntryKind, PermissionPrompt, Resolution, TaskStatus};
 use concierge_core::AskReason;
-use gpui::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, px, size};
+use gpui::{Modifiers, TestAppContext, px, size};
 
-use super::{attach, attach_asking, draw, entry, history, task_view};
+use super::{attach, attach_asking, draw, entry, history, said, task_view};
 use crate::model::timeline::Item;
 use crate::state::app::NOT_CONNECTED;
 use crate::state::task::TaskModel;
@@ -26,10 +26,6 @@ fn delete_prompt(allow_for_task: Option<&str>) -> PermissionPrompt {
     }
 }
 
-fn bounds(selector: &'static str, cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
-    cx.debug_bounds(selector)
-}
-
 #[gpui::test]
 fn a_prompt_says_why_it_asks_and_quotes_what_made_it_ask(cx: &mut TestAppContext) {
     let (_view, model, cx, kept) = task_view(cx);
@@ -43,11 +39,10 @@ fn a_prompt_says_why_it_asks_and_quotes_what_made_it_ask(cx: &mut TestAppContext
     cx.simulate_resize(size(px(1200.), px(800.)));
     draw(cx);
 
-    let heading = bounds("permission-heading", cx).unwrap();
-    let why = bounds("permission-why", cx).unwrap();
-    let trigger = bounds("permission-trigger", cx).unwrap();
+    let heading = cx.debug_bounds("permission-heading").unwrap();
+    let why = cx.debug_bounds("permission-why").unwrap();
+    let trigger = cx.debug_bounds("permission-trigger").unwrap();
 
-    // The reason comes under the heading, then the quote.
     assert!(why.top() >= heading.bottom(), "{heading:?} {why:?}");
     assert!(trigger.top() >= why.bottom(), "{why:?} {trigger:?}");
 }
@@ -64,7 +59,7 @@ fn the_third_answer_shows_only_on_a_prompt_that_offers_it(cx: &mut TestAppContex
     );
     cx.simulate_resize(size(px(1200.), px(800.)));
     draw(cx);
-    assert_eq!(bounds("allow-for-task-perm-1", cx), None);
+    assert_eq!(cx.debug_bounds("allow-for-task-perm-1"), None);
 
     attach_asking(
         &model,
@@ -74,7 +69,7 @@ fn the_third_answer_shows_only_on_a_prompt_that_offers_it(cx: &mut TestAppContex
         cx,
     );
     draw(cx);
-    assert!(bounds("allow-for-task-perm-1", cx).is_some());
+    assert!(cx.debug_bounds("allow-for-task-perm-1").is_some());
 }
 
 #[gpui::test]
@@ -91,15 +86,13 @@ fn the_third_answer_stays_inside_a_narrow_card_and_answers_on_a_click(cx: &mut T
     cx.simulate_resize(size(px(400.), px(800.)));
     draw(cx);
 
-    let card = bounds("permission-perm-1", cx).unwrap();
-    let button = bounds("allow-for-task-perm-1", cx).unwrap();
+    let card = cx.debug_bounds("permission-perm-1").unwrap();
+    let button = cx.debug_bounds("allow-for-task-perm-1").unwrap();
     assert!(
         button.left() >= card.left() && button.right() <= card.right(),
         "{card:?} {button:?}"
     );
 
-    // No daemon is here, so the answer is refused at once, which shows the
-    // click reached the model.
     cx.simulate_click(button.center(), Modifiers::none());
     draw(cx);
     model.read_with(cx, |model, _| {
@@ -113,16 +106,7 @@ fn a_prompt_that_ended_is_one_quiet_line_in_the_history(cx: &mut TestAppContext)
     attach(
         &model,
         vec![
-            entry(
-                1,
-                EntryKind::Message {
-                    author: Author::User,
-                    text: "Clean up".to_owned(),
-                    attachments: Vec::new(),
-                    mentions: Vec::new(),
-                    sender: None,
-                },
-            ),
+            said(1, Author::User, "Clean up", None),
             entry(
                 2,
                 EntryKind::PermissionAsked {
@@ -151,7 +135,7 @@ fn a_prompt_that_ended_is_one_quiet_line_in_the_history(cx: &mut TestAppContext)
         })
         .unwrap();
     let selector: &'static str = Box::leak(format!("permission-line-{index}").into_boxed_str());
-    let line = bounds(selector, cx).unwrap();
+    let line = cx.debug_bounds(selector).unwrap();
 
     assert!(line.right() <= px(400.), "{line:?}");
 }

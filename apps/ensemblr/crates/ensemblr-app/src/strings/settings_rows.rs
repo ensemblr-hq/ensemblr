@@ -2,6 +2,7 @@
 //! badges' words (phase 15, Builder C). The settings' labels and the
 //! lines under them are in `labels`, their choices' names in `options`.
 
+use ensemblr_base::Install;
 use ensemblr_core::config::spec::{Kind, SettingId as S};
 use ensemblr_core::product::Product;
 use ensemblr_core::setup::SettingsPane;
@@ -18,11 +19,16 @@ mod options;
 pub(crate) use labels::{description, label};
 pub(crate) use options::{option, option_line};
 
+/// The daemon couldn't be asked: a script's password didn't arrive. Here
+/// because this catalogue is the one its change may add to in every language.
+pub(crate) const PROMPT_UNSENT: Msg = msg("settings-rows-prompt-unsent");
+
 /// What a pane is for, under its title.
 pub(crate) fn pane_line(pane: SettingsPane) -> &'static str {
     match pane {
         SettingsPane::RepoEnvironment
         | SettingsPane::RepoSecrets
+        | SettingsPane::RepoIssues
         | SettingsPane::RepoGit
         | SettingsPane::RepoScripts
         | SettingsPane::RepoSettingsFile
@@ -56,6 +62,7 @@ fn project_pane_line(pane: SettingsPane) -> &'static str {
     match pane {
         SettingsPane::RepoEnvironment => tr("settings-rows-pane-repo-environment"),
         SettingsPane::RepoSecrets => tr("settings-rows-pane-repo-secrets"),
+        SettingsPane::RepoIssues => tr("settings-rows-pane-repo-issues"),
         SettingsPane::RepoGit => tr("settings-rows-pane-repo-git"),
         SettingsPane::RepoScripts => tr("settings-rows-pane-repo-scripts"),
         SettingsPane::RepoSettingsFile => tr("settings-rows-pane-repo-settings-file"),
@@ -157,13 +164,13 @@ pub(crate) fn badge(badge: Badge) -> &'static str {
     }
 }
 
-/// Why a row's control is off, in its tooltip.
+/// Why a row's control is off, as `off` says, for its tooltip. Returns the
+/// words.
 pub(crate) fn off(off: Off) -> &'static str {
     match off {
         Off::Unparseable => tr("settings-rows-off-unparseable"),
         Off::Disconnected => tr("settings-rows-off-disconnected"),
         Off::Locked => tr("settings-rows-off-locked"),
-        Off::Inert => tr("settings-rows-off-inert"),
         Off::NeedsAnother => tr("settings-rows-off-needs-another"),
         Off::AppOnly => tr("settings-rows-off-app-only"),
     }
@@ -171,9 +178,6 @@ pub(crate) fn off(off: Off) -> &'static str {
 
 /// The tooltip of the mark after a label whose value config.json sets.
 pub(crate) const SET_IN_CONFIG: Msg = msg("settings-rows-set-in-config");
-
-/// What an inert setting shows in place of its control.
-pub(crate) const INERT: Msg = msg("settings-rows-inert");
 
 /// The tooltips on a number's − and + buttons.
 pub(crate) const LESS: Msg = msg("settings-rows-less");
@@ -432,19 +436,6 @@ pub(crate) fn installed(kind: Install) -> &'static str {
     }
 }
 
-/// How the running program was installed, as About says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Install {
-    /// An AppImage.
-    AppImage,
-    /// A Nix package.
-    Nix,
-    /// The Mac app's bundle.
-    MacApp,
-    /// A build from this checkout.
-    Source,
-}
-
 /// Models' words.
 pub(crate) mod text_generation;
 
@@ -505,18 +496,10 @@ pub(crate) mod models {
         }
     }
 
-    /// A thinking level's name.
-    pub(crate) fn level(level: ThinkingLevel) -> &'static str {
-        match level {
-            ThinkingLevel::Low => tr("settings-rows-models-level-low"),
-            ThinkingLevel::Medium => tr("settings-rows-models-level-medium"),
-            ThinkingLevel::High => tr("settings-rows-models-level-high"),
-            ThinkingLevel::Xhigh => tr("settings-rows-models-level-extra-high"),
-            ThinkingLevel::Max => tr("settings-rows-models-level-max"),
-        }
-    }
+    pub(crate) use ensemblr_ui::labels::thinking_level as level;
 
-    /// A stored level's name, as `config.json` writes it.
+    /// Returns the name of the level `config.json` writes as `word`, or says
+    /// it is unknown.
     pub(crate) fn level_of(word: &str) -> &'static str {
         ThinkingLevel::ALL
             .into_iter()

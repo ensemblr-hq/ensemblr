@@ -9,7 +9,7 @@ use subtle::ConstantTimeEq as _;
 use zeroize::{Zeroize as _, Zeroizing};
 
 use crate::CryptoError;
-use crate::aead::{NONCE_LEN, TAG_LEN, siv_open, siv_seal, split_nonce};
+use crate::aead::{NONCE_LEN, Siv, TAG_LEN, open, seal, split_nonce};
 use crate::secret::{AccountKey, random};
 
 const KEK_INFO: &[u8] = b"concierge recovery key v1";
@@ -152,14 +152,7 @@ impl WrappedKey {
     ///
     /// [`CryptoError::Malformed`] when `text` isn't base64 of the right length.
     pub fn from_base64(text: &str) -> Result<Self, CryptoError> {
-        let bytes = STANDARD
-            .decode(text.trim())
-            .map_err(|_| CryptoError::Malformed { what: "WrappedKey" })?;
-        if bytes.len() == Self::LEN {
-            Ok(Self(bytes))
-        } else {
-            Err(CryptoError::Malformed { what: "WrappedKey" })
-        }
+        decode_exact(text, Self::LEN, "WrappedKey").map(Self)
     }
 }
 
@@ -171,6 +164,24 @@ impl fmt::Debug for WrappedKey {
     }
 }
 
+/// Decodes `text`, standard base64 with any outer whitespace, into exactly
+/// `len` bytes.
+///
+/// # Errors
+///
+/// [`CryptoError::Malformed`], naming `what`, when it isn't.
+pub(crate) fn decode_exact(
+    text: &str,
+    len: usize,
+    what: &'static str,
+) -> Result<Vec<u8>, CryptoError> {
+    STANDARD
+        .decode(text.trim())
+        .ok()
+        .filter(|bytes| bytes.len() == len)
+        .ok_or(CryptoError::Malformed { what })
+}
+
 /// Seals `account` under `recovery`.
 ///
 /// # Errors
@@ -178,7 +189,7 @@ impl fmt::Debug for WrappedKey {
 /// [`CryptoError::Randomness`] when the operating system has no random bytes.
 pub fn wrap(account: &AccountKey, recovery: &RecoveryKey) -> Result<WrappedKey, CryptoError> {
     let nonce = random::<NONCE_LEN>()?;
-    let sealed = siv_seal(&recovery.kek(), nonce, WRAP_AAD, account.as_bytes())?;
+    let sealed = seal::<Siv>(&recovery.kek(), nonce, WRAP_AAD, account.as_bytes())?;
     Ok(WrappedKey([nonce.as_slice(), &sealed].concat()))
 }
 
@@ -190,7 +201,7 @@ pub fn wrap(account: &AccountKey, recovery: &RecoveryKey) -> Result<WrappedKey, 
 /// wrapped under, or the bytes were changed.
 pub fn unwrap(wrapped: &WrappedKey, recovery: &RecoveryKey) -> Result<AccountKey, CryptoError> {
     let (nonce, ciphertext) = split_nonce(&wrapped.0, "WrappedKey")?;
-    let mut plain = siv_open(&recovery.kek(), nonce, WRAP_AAD, ciphertext)
+    let mut plain = open::<Siv>(&recovery.kek(), nonce, WRAP_AAD, ciphertext)
         .map_err(|_| CryptoError::WrongRecoveryKey)?;
     let key = <[u8; 32]>::try_from(plain.as_slice())
         .map(AccountKey::from_bytes)

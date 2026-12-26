@@ -37,6 +37,7 @@ use std::time::Duration;
 use ensemblr_core::PermissionMode;
 #[cfg(test)]
 use ensemblr_core::message::PromptId;
+use ensemblr_core::text_generation;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
 use ensemblr_core::{SessionId, SessionRecord, WorkspaceId};
 use ensemblr_protocol::{
@@ -666,10 +667,7 @@ fn last_line(text: &str) -> Option<&str> {
 /// shows the start of the line, so it stops changing once the line is
 /// that long.
 fn cut(line: &str) -> &str {
-    match line.char_indices().nth(LAST_LINE_MAX) {
-        Some((end, _)) => line.get(..end).unwrap_or(line).trim_end(),
-        None => line,
-    }
+    text_generation::cut(line, LAST_LINE_MAX).trim_end()
 }
 
 /// Sets `last_line` to `line` if there is one; whether that changed it.

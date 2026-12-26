@@ -14,12 +14,14 @@ use ensemblr_client::{
     ClientError, NewWorkspace, SourceRequest, WorkspaceSummary, WorkspacesEvent,
 };
 use ensemblr_core::integrations::TrackerIssue;
+use ensemblr_core::message::Message;
 use ensemblr_core::queue::JobOwner;
 use ensemblr_core::{EnvironmentId, Ownership, ProjectId, WorkspaceId};
-use gpui::{AnyWindowHandle, Context};
+use gpui::Context;
 
 use super::place::{Place, why};
 use super::{AppState, Ask, Feed};
+use crate::model::chat::TabKey;
 use crate::model::environment::At;
 use crate::model::environment_picker::{self, PickerFacts, Switching, environment_name, untouched};
 use crate::model::project;
@@ -121,15 +123,72 @@ impl AppState {
         })
     }
 
+    /// Returns whether a switch's work on `workspace` still runs, cancelled or
+    /// not: its worktree may go at any moment, and every file in it.
+    pub(crate) fn switch_works(&self, workspace: WorkspaceId) -> bool {
+        self.switch_tasks.contains_key(&workspace)
+    }
+
+    /// Takes in an attachment about to be stored in `workspace`'s worktree
+    /// and tells `cx`. Returns whether it may be: not from a switch's start
+    /// until its work ended, cancelled or not, as that work removes the
+    /// worktree. One let in is counted until [`Self::store_ended`].
+    pub(crate) fn admit_store(
+        &mut self,
+        workspace: WorkspaceId,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        if self.switch_works(workspace) {
+            return false;
+        }
+        *self.storing.entry(workspace).or_default() += 1;
+        cx.notify();
+        true
+    }
+
+    /// Ends what [`Self::admit_store`] let into `workspace`, stored or not,
+    /// once the draft it was for holds it, and tells `cx`.
+    pub(crate) fn store_ended(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
+        if let Some(count) = self.storing.get_mut(&workspace) {
+            *count -= 1;
+            if *count == 0 {
+                self.storing.remove(&workspace);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Whether a file is in `workspace`'s worktree for one of its draft tabs,
+    /// which would lose it when they move, or on its way there. Links,
+    /// Sessions and terminals are no file.
+    fn drafts_hold_files(&self, workspace: WorkspaceId) -> bool {
+        let holds_file = |message: &Message| {
+            !message.tray.is_empty()
+                || message
+                    .tokens
+                    .iter()
+                    .any(|token| !token.attachment.kind.is_reference())
+        };
+        self.storing.contains_key(&workspace)
+            || self
+                .chat
+                .workspaces
+                .get(&workspace)
+                .into_iter()
+                .flat_map(|tabs| &tabs.drafts)
+                .map(|draft| TabKey::Draft(*draft))
+                .any(|tab| {
+                    let draft = self.chat.drafts.get(&tab).map(|draft| &draft.message);
+                    let refused = self.chat.given_back.get(&tab).map(|(message, _)| message);
+                    draft.into_iter().chain(refused).any(holds_file)
+                })
+    }
+
     /// What the composer's Environment button shows for `workspace`: `None`
     /// unless the app has several Environments and the Workspace is
-    /// untouched. `held`: the draft holds attachments, which stay in the
-    /// first Workspace's store.
-    pub(crate) fn environment_picker(
-        &self,
-        workspace: WorkspaceId,
-        held: bool,
-    ) -> Option<PickerFacts> {
+    /// untouched. It is held while any draft tab holds a file or has one on
+    /// its way into the first Workspace.
+    pub(crate) fn environment_picker(&self, workspace: WorkspaceId) -> Option<PickerFacts> {
         let summary = self.store().workspace(workspace)?;
         if !self.is_untouched(workspace) {
             return None;
@@ -149,21 +208,21 @@ impl AppState {
             project,
             current,
             origin,
-            held,
+            self.drafts_hold_files(workspace),
             self.switching.get(&workspace),
         )
     }
 
-    /// Moves `workspace` to Environment `to`: the Workspace is made there
+    /// Moves `workspace` to Environment `to`, notifying through `cx`: the Workspace is made there
     /// from the same request, the Project cloned first when it isn't there,
     /// and the empty one removed. The draft stays with the new Workspace.
     /// A failure leaves the first as it was and says why in the composer, as
-    /// does asking again while a cancelled switch's work still holds it.
+    /// does asking again while a cancelled switch's work still holds it. A
+    /// Workspace whose drafts hold a file, or have one on its way, stays too.
     pub(crate) fn switch_environment(
         &mut self,
         workspace: WorkspaceId,
         to: EnvironmentId,
-        window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) {
         let from = self.key(workspace);
@@ -175,7 +234,7 @@ impl AppState {
         {
             return;
         }
-        if self.switch_tasks.contains_key(&workspace) {
+        if self.switch_works(workspace) {
             let machine = environment_name(&self.environments, to);
             self.fail(workspace, &machine, words::CANCEL_FINISHING.get(), cx);
             return;
@@ -183,7 +242,7 @@ impl AppState {
         let Some(summary) = self.store().workspace(workspace).cloned() else {
             return;
         };
-        if !self.is_untouched(workspace) {
+        if !self.is_untouched(workspace) || self.drafts_hold_files(workspace) {
             return;
         }
         let machine = environment_name(&self.environments, to);
@@ -232,7 +291,7 @@ impl AppState {
             let made = made
                 .await
                 .unwrap_or(Err(AcrossError::Client(ClientError::Disconnected)));
-            let _gone = this.update(cx, |app, cx| app.switched(workspace, to, made, window, cx));
+            let _gone = this.update(cx, |app, cx| app.switched(workspace, to, made, cx));
         });
         self.switch_tasks.insert(workspace, (task, cancelled));
     }
@@ -255,15 +314,14 @@ impl AppState {
         }
     }
 
-    /// The work ended: the Workspace is on `to`, or it stays and the composer
-    /// says why. A cancelled switch that made nothing ends quietly. The
+    /// The work ended with `made`: the Workspace is on `to`, or it stays and
+    /// the composer says why, telling `cx`. A cancelled switch that made nothing ends quietly. The
     /// draft, its text and its model, move to the new Workspace's tabs.
     pub(crate) fn switched(
         &mut self,
         workspace: WorkspaceId,
         to: EnvironmentId,
         made: Result<Option<WorkspaceSummary>, AcrossError>,
-        _window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) {
         let cancelled = self
@@ -476,14 +534,14 @@ mod tests {
                 app.switch_tasks.contains_key(&mine),
                 "its result is awaited"
             );
-            app.switch_environment(mine, env(2), None, cx);
+            app.switch_environment(mine, env(2), cx);
             let refused = app.switching.get(&mine).and_then(|s| s.error.as_deref());
             assert!(
                 refused.is_some_and(|error| error.ends_with(words::CANCEL_FINISHING.get())),
                 "no second switch starts while the first one's work runs, and the composer says why"
             );
             let made = Ok(Some(workspace(103, 101, "mine")));
-            app.switched(mine, env(2), made, None, cx);
+            app.switched(mine, env(2), made, cx);
             assert_eq!(app.successor(mine), Some(workspace_id(103)));
         });
     }
@@ -636,7 +694,7 @@ mod tests {
                 prompt: None,
             };
             app.remember_made(workspace_id(1), (env(1), new), Some(issue), cx);
-            app.switch_environment(workspace_id(1), env(2), None, cx);
+            app.switch_environment(workspace_id(1), env(2), cx);
         });
 
         wait_until(cx, |_| !fake.requests("create_workspace").is_empty());
@@ -680,7 +738,7 @@ mod tests {
                 prompt: None,
             };
             app.remember_made(workspace_id(1), (env(1), new), Some(issue), cx);
-            app.switch_environment(workspace_id(1), env(3), None, cx);
+            app.switch_environment(workspace_id(1), env(3), cx);
         });
 
         wait_until(cx, |cx| {

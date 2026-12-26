@@ -10,8 +10,7 @@
 //!   new Machine.
 //! - Everything below it is derived with HKDF-SHA256: [`task_key`],
 //!   [`project_key`], [`account_events_key`], [`blob_key`], [`published_key`],
-//!   [`scope_id`], the [`CollaboratorKeyPair`], and Ensemblr's
-//!   [`subject_key`].
+//!   [`scope_id`] and the [`CollaboratorKeyPair`].
 //! - [`EventKey`] seals events deterministically (AES-256-GCM-SIV, a nonce
 //!   from the Machine and sequence number); [`BlobKey`] seals blobs
 //!   deterministically; [`PublishedKey`] seals Published copies with
@@ -34,9 +33,7 @@ mod secret;
 
 pub use blob::BlobKey;
 pub use collaborator::{CollaboratorKeyPair, PublicKey, SealedKey, open_task_key, seal_task_key};
-pub use derive::{
-    account_events_key, blob_key, project_key, published_key, scope_id, subject_key, task_key,
-};
+pub use derive::{account_events_key, blob_key, project_key, published_key, scope_id, task_key};
 pub use error::CryptoError;
 pub use event::EventKey;
 pub use published::PublishedKey;
@@ -45,13 +42,6 @@ pub use secret::AccountKey;
 
 #[cfg(test)]
 mod test_util {
-    use std::fmt::Write as _;
-
     /// Lowercase hex, for the known-answer tests.
-    pub(crate) fn hex(bytes: &[u8]) -> String {
-        bytes.iter().fold(String::new(), |mut text, byte| {
-            let _ = write!(text, "{byte:02x}");
-            text
-        })
-    }
+    pub(crate) use ensemblr_base::hex::encode as hex;
 }

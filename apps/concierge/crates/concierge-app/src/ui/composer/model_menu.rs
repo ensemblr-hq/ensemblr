@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use concierge_core::{AccessLevel, ApprovalMode, StarredModels};
+use concierge_core::{ApprovalMode, StarredModels};
 use ensemblr_ui::model_picker::{FooterMenu, FooterOption, ModelPicker, OnPick, Pick};
 use ensemblr_ui::model_trigger::model_trigger;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -195,7 +195,7 @@ fn on_pick(
         }
         Pick::Footer { menu: 0, option } => {
             if let Some(level) = LEVELS.get(option).copied() {
-                set_access(&task, level, cx);
+                task.update(cx, |task, cx| task.set_access_level(level, cx));
             }
         }
         Pick::Footer { option, .. } => {
@@ -212,9 +212,4 @@ fn on_pick(
         }
         Pick::Fast(_) => {}
     })
-}
-
-/// Moves `task` to `level`, as the header's menu does.
-fn set_access(task: &Entity<TaskModel>, level: AccessLevel, cx: &mut App) {
-    task.update(cx, |task, cx| task.set_access_level(level, cx));
 }

@@ -15,12 +15,6 @@ config-diag-unknown-key = Ensemblr가 이 키를 인식하지 못해요
 # The value is not one the setting takes.
 config-diag-invalid-value = 이 설정에 사용할 수 없는 값이에요
 
-# A setting that takes a fixed set of values; $choices is a quoted list such as "a", "b" or "c".
-config-diag-expected-choice = 사용할 수 있는 값: { $choices }
-
-# The quoted choices joined: $rest is a comma-separated list, $last the final choice.
-config-diag-choice-list = { $rest } 또는 { $last }
-
 # A required key is missing; $key is its name.
 config-diag-missing-required = { $key } 키가 필요해요
 

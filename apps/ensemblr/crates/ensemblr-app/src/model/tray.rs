@@ -10,8 +10,8 @@
 use std::collections::BTreeMap;
 
 use ensemblr_client::WorkspaceSummary;
+use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::{Mark, NeedsYou};
-use ensemblr_core::{Lifecycle, WorkspaceId};
 
 use crate::command::{Command, CommandId, MenuPlace};
 use crate::model::workspaces::Store;
@@ -135,8 +135,7 @@ const fn is_data(id: CommandId) -> bool {
 /// first, each group by creation.
 fn busy(store: &Store) -> Vec<&WorkspaceSummary> {
     let mut busy: Vec<&WorkspaceSummary> = store
-        .workspaces()
-        .filter(|workspace| workspace.lifecycle == Lifecycle::Live)
+        .live()
         .filter(|workspace| {
             workspace.activity.running > 0 || workspace.activity.waiting > 0 || waits(workspace)
         })
@@ -154,8 +153,7 @@ fn waits(workspace: &WorkspaceSummary) -> bool {
 /// what.
 pub(crate) fn needing_you(store: &Store) -> BTreeMap<WorkspaceId, NeedsYou> {
     store
-        .workspaces()
-        .filter(|workspace| workspace.lifecycle == Lifecycle::Live)
+        .live()
         .filter_map(|workspace| match workspace.activity.mark {
             Mark::NeedsYou { why } => Some((workspace.id, why)),
             _ => None,
@@ -203,14 +201,12 @@ mod tests {
         assert_eq!(shown.picked(Shown::id(first, 1)), None);
     }
 
-    use ensemblr_client::{SetupState, WorkState};
+    use ensemblr_core::Lifecycle;
     use ensemblr_core::activity::Activity;
-    use ensemblr_core::{
-        BoardColumn, BranchName, NameState, Ownership, PermissionMode, WorkspaceName,
-    };
 
     use super::*;
     use crate::command::{Keys, Scope};
+    use crate::model::workspaces::testing;
 
     /// The tray's commands as the table places them.
     const TABLE: &[Command] = &[
@@ -242,34 +238,9 @@ mod tests {
 
     /// Returns test Workspace `n` with the given `activity`.
     fn workspace(n: u8, activity: Activity) -> WorkspaceSummary {
-        WorkspaceSummary {
-            id: format!("0192f2a0-7c1e-7d3a-9b4e-0000000000{n:02x}")
-                .parse()
-                .unwrap(),
-            project: "0192f2a0-7c1e-7d3a-9b4e-ffffffffffff".parse().unwrap(),
-            name: WorkspaceName::new(format!("workspace-{n}")).unwrap(),
-            naming: NameState::default(),
-            branch: BranchName::new(format!("me/workspace-{n}")).unwrap(),
-            ownership: Ownership::Cut,
-            base: None,
-            column: BoardColumn::InProgress,
-            rank: String::new(),
-            pinned: false,
-            locked: false,
-            lifecycle: Lifecycle::Live,
-            state: WorkState::Ready,
-            setup: SetupState::Succeeded,
-            changes: None,
-            permission_mode: PermissionMode::WorkspaceTrusted,
-            activity,
-            pr: None,
-            pr_number: None,
-            moved_to: None,
-            children: Vec::new(),
-            asked_from_another_machine: false,
-            running: Vec::new(),
-            linear_issue: None,
-        }
+        let mut summary = testing::workspace(n.into(), 1, &format!("workspace-{n}"));
+        summary.activity = activity;
+        summary
     }
 
     fn running(count: u32) -> Activity {

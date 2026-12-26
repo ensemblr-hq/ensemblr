@@ -39,6 +39,9 @@ settings-rows-pane-repo-environment = Οι μεταβλητές αυτού το�
 # What a Project's Secrets pane is for, under its title.
 settings-rows-pane-repo-secrets = Τα μυστικά που παίρνουν οι πράκτορες αυτού του έργου.
 
+# What the Repository pane Issues is for, under its title. New Workspace is the command's name.
+settings-rows-pane-repo-issues = Επιλέξτε ποια ζητήματα Linear και Kaneo ανήκουν σε αυτό το αποθετήριο. Οι εκκρεμότητες του πίνακα και ο «Νέος χώρος εργασίας» δείχνουν μόνο αυτά.
+
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = Πώς κάνουν branch, push και merge οι χώροι εργασίας αυτού του έργου.
 
@@ -186,9 +189,6 @@ settings-rows-off-disconnected = Το Ensemblr δεν είναι συνδεδε�
 settings-rows-off-locked = Αυτή τη ρύθμιση τη διαχειρίζεται ο οργανισμός σας.
 
 # Why a row's control is off, in its tooltip.
-settings-rows-off-inert = Το Ensemblr δεν χρησιμοποιεί ακόμη αυτή τη ρύθμιση. Η τιμή της στο config.json διατηρείται.
-
-# Why a row's control is off, in its tooltip.
 settings-rows-off-needs-another = Ενεργοποιήστε πρώτα την παραπάνω ρύθμιση.
 
 # Why a row's control is off, in its tooltip.
@@ -196,9 +196,6 @@ settings-rows-off-app-only = Το διαβάζει μόνο το Ensemblr σε �
 
 # The tooltip of the mark after a label whose value config.json sets.
 settings-rows-set-in-config = Ορίζεται στο config.json
-
-# What an inert setting shows in place of its control.
-settings-rows-inert = Δεν είναι διαθέσιμο ακόμη
 
 # The tooltip on a number's − button.
 settings-rows-less = Μείωση
@@ -524,21 +521,6 @@ settings-rows-models-no-models = Κανένα Harness δεν προσφέρει 
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = Κανένα μοντέλο δεν ταιριάζει με «{ $filter }».
 
-# A thinking level's name.
-settings-rows-models-level-low = Χαμηλό
-
-# A thinking level's name.
-settings-rows-models-level-medium = Μεσαίο
-
-# A thinking level's name.
-settings-rows-models-level-high = Υψηλό
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = Πολύ υψηλό
-
-# A thinking level's name.
-settings-rows-models-level-max = Μέγιστο
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = Άγνωστο
 
@@ -646,3 +628,11 @@ settings-rows-forges-account = Λογαριασμός
 
 # Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
 settings-rows-forges-optional = Προαιρετικό. Ρυθμίστε το για να εργάζεστε με έργα { $forge }.
+
+# Under a script's password field: the answer never reached Ensemblr's daemon.
+settings-rows-prompt-unsent = Το Ensemblr δεν μπόρεσε να στείλει τον κωδικό πρόσβασης.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } και { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

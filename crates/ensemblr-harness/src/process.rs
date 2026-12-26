@@ -6,7 +6,9 @@
 //! the daemon's [`GroupLedger`]. [`HarnessProcess`] owns all of it but
 //! stdout, which each Harness reads in its own protocol.
 
+use std::collections::HashMap;
 use std::fmt::{self, Debug};
+use std::hash::Hash;
 use std::io::ErrorKind;
 use std::process::ExitStatus;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -15,7 +17,7 @@ use std::time::Duration;
 use rustix::process::{Pid, Signal, kill_process_group};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time;
 
@@ -115,7 +117,7 @@ impl HarnessProcess {
             leftovers: None,
             exit: None,
         };
-        process.registration = register(ledger, pid, name).await;
+        process.registration = register_group(ledger, pid, name).await;
         Some((process, stdout, weak))
     }
 
@@ -293,9 +295,12 @@ async fn end_leftovers(group: Pid, registration: Option<Registration>, name: &'s
     drop(registration);
 }
 
-/// Tells `ledger` of the group `group` leads, off the async threads: a
-/// ledger writes a file and may ask the system about the process.
-async fn register(
+/// Tells `ledger` of the process group `group` leads, off the async threads: a
+/// ledger writes a file and may ask the system about the process. `name` says
+/// what leads it in the log. Returns the registration, which holds the group on
+/// the ledger until dropped; `None` without a ledger or a group, or when
+/// recording failed.
+pub async fn register_group(
     ledger: Option<Arc<dyn GroupLedger>>,
     group: Option<u32>,
     name: &'static str,
@@ -304,7 +309,7 @@ async fn register(
     match tokio::task::spawn_blocking(move || ledger.started(group)).await {
         Ok(registration) => Some(registration),
         Err(error) => {
-            tracing::warn!(%error, program = name, "couldn't record the process group");
+            tracing::warn!(%error, program = name, group, "couldn't record the process group");
             None
         }
     }
@@ -365,14 +370,10 @@ pub struct Lines<R> {
 impl<R: AsyncRead + Unpin> Lines<R> {
     /// The lines of `pipe`.
     pub fn new(pipe: R) -> Self {
-        Self::with_max_line(pipe, MAX_LINE)
-    }
-
-    fn with_max_line(pipe: R, max_line: usize) -> Self {
         Self {
             reader: BufReader::new(pipe),
             buffer: Vec::new(),
-            max_line,
+            max_line: MAX_LINE,
         }
     }
 
@@ -444,8 +445,52 @@ enum Read {
     End,
 }
 
-pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+/// Returns the guard of `mutex`, one a panicking thread left behind included.
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Waits for `answer` to a request for at most `timeout`. Returns what was
+/// sent.
+///
+/// # Errors
+///
+/// [`SessionError::Exited`] when whoever would send it is gone, as when the
+/// process's output ends, and [`SessionError::Timeout`] after `timeout`.
+pub async fn await_reply<T>(
+    answer: oneshot::Receiver<T>,
+    timeout: Duration,
+) -> Result<T, SessionError> {
+    match time::timeout(timeout, answer).await {
+        Ok(Ok(reply)) => Ok(reply),
+        Ok(Err(_)) => Err(SessionError::Exited),
+        Err(_) => Err(SessionError::Timeout(timeout)),
+    }
+}
+
+/// A request a driver waits on, forgotten when the wait ends.
+#[derive(Debug)]
+pub struct Forget<K: Eq + Hash, V> {
+    waiting: Arc<Mutex<Option<HashMap<K, V>>>>,
+    id: K,
+}
+
+impl<K: Eq + Hash, V> Forget<K, V> {
+    /// Returns a guard that takes the request `id` out of `waiting` when
+    /// dropped. `waiting` is `None` once the process's output has ended.
+    #[must_use]
+    pub fn new(waiting: Arc<Mutex<Option<HashMap<K, V>>>>, id: K) -> Self {
+        Self { waiting, id }
+    }
+}
+
+impl<K: Eq + Hash, V> Drop for Forget<K, V> {
+    /// Takes the request out of the map of those waited on.
+    fn drop(&mut self) {
+        if let Some(answers) = lock(&self.waiting).as_mut() {
+            answers.remove(&self.id);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -502,15 +547,35 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn repeated_shutdown_returns_the_same_status_and_stderr() {
-        let child = Command::new("/bin/sh")
-            .args(["-c", "echo retained >&2; echo ready; exit 7"])
+    /// A `/bin/sh` running `script` with its stdio piped, in a process group
+    /// of its own, as a Harness is started.
+    fn shell(script: &str) -> Command {
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", script])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0)
-            .kill_on_drop(true)
+            .kill_on_drop(true);
+        command
+    }
+
+    /// Whether the process `pid` ends within [`PATIENCE`].
+    async fn ends(pid: Pid) -> bool {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        while tokio::time::Instant::now() < deadline {
+            if test_kill_process(pid).is_err() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn repeated_shutdown_returns_the_same_status_and_stderr() {
+        let child = shell("echo retained >&2; echo ready; exit 7")
             .spawn()
             .unwrap();
         let (mut process, stdout, _) = HarnessProcess::attach(child, "sh", None).await.unwrap();
@@ -528,14 +593,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_clean_stop_ends_what_the_process_left_running_in_its_group() {
-        let child = Command::new("/bin/sh")
-            .arg("-c")
-            .arg("sleep 600 >/dev/null 2>&1 & echo $!")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .kill_on_drop(true)
+        let child = shell("sleep 600 >/dev/null 2>&1 & echo $!")
             .spawn()
             .unwrap();
         let (mut process, stdout, _) = HarnessProcess::attach(child, "sh", None).await.unwrap();
@@ -546,30 +604,14 @@ mod tests {
 
         process.stop().await.unwrap();
 
-        let mut ended = false;
-        let deadline = tokio::time::Instant::now() + PATIENCE;
-        while tokio::time::Instant::now() < deadline {
-            if test_kill_process(left).is_err() {
-                ended = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        assert!(ended, "the background sleep still runs");
+        assert!(ends(left).await, "the background sleep still runs");
     }
 
+    /// An ignored signal stays ignored across `exec`, so `sleep` ignores it
+    /// too.
     #[tokio::test]
     async fn a_stop_kills_what_the_process_left_running_that_ignores_sigterm() {
-        // An ignored signal stays ignored across `exec`, so `sleep` ignores
-        // it too.
-        let child = Command::new("/bin/sh")
-            .arg("-c")
-            .arg("(trap '' TERM; exec sleep 600) >/dev/null 2>&1 & echo $!")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .kill_on_drop(true)
+        let child = shell("(trap '' TERM; exec sleep 600) >/dev/null 2>&1 & echo $!")
             .spawn()
             .unwrap();
         let (mut process, stdout, _) = HarnessProcess::attach(child, "sh", None).await.unwrap();
@@ -579,17 +621,10 @@ mod tests {
 
         process.stop().await.unwrap();
 
-        // Killed by the end of the stop; init reaps it a moment later.
-        let mut ended = false;
-        let deadline = tokio::time::Instant::now() + PATIENCE;
-        while tokio::time::Instant::now() < deadline {
-            if test_kill_process(left).is_err() {
-                ended = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        assert!(ended, "the sleep that ignores SIGTERM still runs");
+        assert!(
+            ends(left).await,
+            "the sleep that ignores SIGTERM still runs"
+        );
     }
 
     /// Holds every registration until the sender drops; says it was asked.
@@ -611,15 +646,8 @@ mod tests {
     async fn an_attach_cancelled_while_the_ledger_is_busy_ends_the_group() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("left");
-        let child = Command::new("/bin/sh")
-            .arg("-c")
-            .arg("sleep 600 >/dev/null 2>&1 & echo $! > \"$0\"; wait")
+        let child = shell("sleep 600 >/dev/null 2>&1 & echo $! > \"$0\"; wait")
             .arg(&file)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .kill_on_drop(true)
             .spawn()
             .unwrap();
         let (release, waiting) = std::sync::mpsc::channel();
@@ -647,15 +675,7 @@ mod tests {
         attaching.abort();
         let _ = attaching.await;
 
-        let mut ended = false;
-        let deadline = tokio::time::Instant::now() + PATIENCE;
-        while tokio::time::Instant::now() < deadline {
-            if test_kill_process(left).is_err() {
-                ended = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+        let ended = ends(left).await;
         drop(release);
         assert!(ended, "the background sleep still runs");
     }

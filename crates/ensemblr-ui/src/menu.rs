@@ -244,12 +244,6 @@ impl Row {
         self
     }
 
-    /// Its label.
-    #[must_use]
-    pub fn label(&self) -> &SharedString {
-        &self.label
-    }
-
     /// The gpui-component item that draws it.
     #[must_use]
     pub fn into_item(self, cx: &App) -> PopupMenuItem {

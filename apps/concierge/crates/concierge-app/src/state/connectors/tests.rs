@@ -1,3 +1,4 @@
+use crate::state::app::tests::connected;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -11,17 +12,19 @@ use tokio::runtime::Runtime;
 
 use super::{ConnectorsModel, Target};
 use crate::model::grants::HELD_BACK;
-use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 use crate::state::loading::Loading as _;
 
+/// A connected Connector as the daemon reports it, called `name`, of `kind`,
+/// with one read-only tool and its default, inherited and effective settings
+/// all `default`.
 fn connector(name: &str, kind: &str, default: &str) -> Value {
     json!({
         "name": name,
         "kind": kind,
         "status": "connected",
-        "tools": [{"name": "list_threads", "read_only": true}],
+        "tools": [{"name": "list_threads", "read_only": true, "destructive": false}],
         "default": default,
         "inherited": default,
         "effective": default,
@@ -114,23 +117,6 @@ fn loaded(
         model.read_with(cx, |model, _| model.shown().is_some())
     });
     (app, model, runtime)
-}
-
-/// The app connected to `fake`, before a particular model reads it.
-fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
-    (app, runtime)
 }
 
 fn effective(model: &Entity<ConnectorsModel>, name: &str, cx: &TestAppContext) -> ConnectorSetting {
@@ -393,6 +379,19 @@ fn a_new_automation_is_saved_with_its_choices_and_sends_only_later_ones(cx: &mut
             Target::Scope(ConnectorScope::Automation { automation })
         );
     });
+}
+
+#[gpui::test]
+fn a_saved_choice_shows_until_the_automations_report_arrives(cx: &mut TestAppContext) {
+    let fake = daemon(None);
+    let (_app, model, _runtime) = loaded(&fake, Target::Unsaved { project: None }, cx);
+    let automation: AutomationId = "0190f0e2-6c1e-7b1a-9f00-000000000201".parse().unwrap();
+    set(&model, None, ConnectorSetting::Off, cx);
+    let (_, through) = model.read_with(cx, |model, _| model.choices().unwrap());
+
+    model.update(cx, |model, cx| model.saved(automation, through, cx));
+
+    assert_eq!(effective(&model, SLACK, cx), ConnectorSetting::Off);
 }
 
 #[gpui::test]

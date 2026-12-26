@@ -161,6 +161,26 @@ fn an_update_that_names_a_directory_works_out_every_file() {
 }
 
 #[test]
+fn a_folder_replaced_by_a_file_shows_its_files_deleted() {
+    let repo = repo("bach");
+    let worktree = &repo.git.worktree;
+    fs::create_dir(worktree.join("a")).unwrap();
+    write_and_commit(worktree, "a/b", "b\n");
+    fs::remove_dir_all(worktree.join("a")).unwrap();
+    fs::write(worktree.join("a"), "a\n").unwrap();
+
+    let stats = Stats::uncommitted(&repo.git).unwrap();
+
+    assert_eq!(
+        stats.files(),
+        [
+            change("a", FileStatus::Untracked, Some((1, 0))),
+            change("a/b", FileStatus::Deleted, Some((0, 1))),
+        ]
+    );
+}
+
+#[test]
 fn a_staged_rename_is_one_file_and_a_crlf_checkout_is_no_change() {
     let repo = repo("bach");
     let worktree = &repo.git.worktree;
@@ -336,9 +356,7 @@ fn the_base_is_the_remote_tracking_branch_when_there_is_one() {
 ///
 /// Returns the new commit.
 fn commit(dir: &Path, path: &str) -> ObjectId {
-    fs::write(dir.join(path), "new\n").unwrap();
-    git(dir, &["add", path]);
-    git(dir, &["commit", "--quiet", "--message", path]);
+    write_and_commit(dir, path, "new\n");
     tip(dir)
 }
 

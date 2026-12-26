@@ -3,7 +3,7 @@
 use crate::support::Fixture;
 use ensemblr_core::forge::Forge;
 use ensemblr_protocol::settings::{ForgeOwnerKind, SettingsRequest, SettingsResponse};
-use ensemblr_protocol::{Request, Response};
+use ensemblr_protocol::{Failure, Request, Response, ReviewFailure};
 
 /// The GitLab user namespace is offered when no groups are returned.
 #[tokio::test]
@@ -34,6 +34,36 @@ async fn the_user_namespace_is_available_without_groups() {
     assert_eq!(owners[0].path, "ann");
     assert_eq!(owners[0].kind, ForgeOwnerKind::User);
     assert_eq!(last, None);
+    daemon.close();
+}
+
+/// A signed-out host is answered with the sign-in repair, not a bare failure.
+#[tokio::test]
+async fn a_signed_out_host_asks_for_a_sign_in() {
+    let fixture = Fixture::new();
+    fixture.write_api(
+        Forge::Gitlab,
+        "GET",
+        "user",
+        401,
+        None,
+        r#"{"message":"401 Unauthorized"}"#,
+    );
+    let daemon = fixture.open();
+
+    let answer = daemon
+        .request(Request::Settings(SettingsRequest::ListForgeOwners {
+            forge: Forge::Gitlab,
+            host: "gitlab.com".to_owned(),
+        }))
+        .await;
+
+    assert_eq!(
+        answer,
+        Err(Failure::Review(ReviewFailure::GlabNotAuthenticated {
+            host: "gitlab.com".to_owned()
+        }))
+    );
     daemon.close();
 }
 

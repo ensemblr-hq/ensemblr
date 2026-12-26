@@ -40,26 +40,17 @@ impl Queue {
         self.origin + Duration::from_millis(u64::try_from(rounded).unwrap_or(u64::MAX))
     }
 
-    /// `workspace` is due at `at`, unless it is due sooner already. Whether
-    /// that changed its deadline.
+    /// Makes `workspace` due at `at`, unless it is due sooner already.
+    /// Returns whether that changed its deadline.
     pub(super) fn schedule(&mut self, workspace: WorkspaceId, at: Instant) -> bool {
-        match self.due.get(&workspace) {
-            Some(due) if *due <= at => false,
-            Some(due) => {
-                self.order.remove(&(*due, workspace));
-                self.insert(workspace, at);
-                true
-            }
-            None => {
-                self.insert(workspace, at);
-                true
-            }
+        if self.due.get(&workspace).is_some_and(|due| *due <= at) {
+            return false;
         }
-    }
-
-    fn insert(&mut self, workspace: WorkspaceId, at: Instant) {
+        if let Some(due) = self.due.insert(workspace, at) {
+            self.order.remove(&(due, workspace));
+        }
         self.order.insert((at, workspace));
-        self.due.insert(workspace, at);
+        true
     }
 
     /// When the next Workspace is due.

@@ -39,7 +39,7 @@ fn replacement_claim(dismissed: bool, applying: bool, same: bool, cx: &mut TestA
         click(window, "cutover-close");
     }
     if applying {
-        let mut model = reviewed_nothing();
+        let mut model = scanned(Ok(empty_plan()));
         model.begin_apply().unwrap();
         app.update(window, |app, cx| app.set_cutover_fixture(model, cx));
     }
@@ -223,7 +223,7 @@ fn scan_reply_keeps_palette_keyboard_focus(cx: &mut TestAppContext) {
     window.run_until_parked();
     let field = window.update(|window, cx| window.focused(cx));
     app.update(window, |app, cx| {
-        app.set_cutover_fixture(reviewed_nothing(), cx);
+        app.set_cutover_fixture(scanned(Ok(empty_plan())), cx);
     });
     window.run_until_parked();
     window.simulate_input("rename");

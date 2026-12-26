@@ -49,12 +49,6 @@ impl CodeLook {
     };
 }
 
-impl Default for CodeLook {
-    fn default() -> Self {
-        Self::DEFAULT
-    }
-}
-
 static LOOK: RwLock<CodeLook> = RwLock::new(CodeLook::DEFAULT);
 
 /// What code and Markdown draw with now.

@@ -138,38 +138,33 @@ mod tests {
     use std::collections::HashSet;
     use std::path::PathBuf;
 
-    use concierge_client::{Entry, EntryId, EntryKind, Update};
-    use concierge_core::{MachineId, OutputChange};
+    use concierge_client::EntryKind;
+    use concierge_core::OutputChange;
 
     use super::{OutputList, PanelRow, flipped, touches, watched, work_files_heading};
+    use crate::model::rows::tests::add;
     use crate::model::timeline::Timeline;
     use std::collections::HashMap;
 
-    const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
-
-    /// A Task that made `files`, each a path and whether it is a Work file.
+    /// Returns a Task that made `files`, each a path and whether it is a Work
+    /// file.
     fn timeline(files: &[(&str, bool)]) -> Timeline {
         let mut timeline = Timeline::default();
         for (sequence, &(path, work_file)) in (1..).zip(files) {
-            timeline.apply(Update::Entry {
-                entry: Entry {
-                    id: EntryId {
-                        machine: MACHINE.parse::<MachineId>().unwrap(),
-                        sequence,
-                    },
-                    at: 0,
-                    kind: EntryKind::Output {
-                        path: path.into(),
-                        change: OutputChange::Created,
-                        work_file,
-                    },
-                    subagent: None,
+            add(
+                &mut timeline,
+                sequence,
+                EntryKind::Output {
+                    path: path.into(),
+                    change: OutputChange::Created,
+                    work_file,
                 },
-            });
+            );
         }
         timeline
     }
 
+    /// Returns `paths` as path buffers.
     fn paths(paths: &[&str]) -> Vec<PathBuf> {
         paths.iter().map(PathBuf::from).collect()
     }

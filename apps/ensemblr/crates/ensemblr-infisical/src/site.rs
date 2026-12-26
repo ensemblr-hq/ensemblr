@@ -12,7 +12,9 @@ pub const US_CLOUD: &str = "https://app.infisical.com";
 /// Infisical's EU cloud.
 pub const EU_CLOUD: &str = "https://eu.infisical.com";
 
-/// `site` as the one form it is kept, compared and reached in.
+/// `site` as the one form it is kept, compared and reached in: `Url`
+/// lowercases the scheme and the host and drops a default port, and a
+/// trailing slash and `/api` path go.
 ///
 /// # Errors
 ///
@@ -37,9 +39,8 @@ pub fn normalize(site: &str) -> Result<String, Error> {
     if !secure || !bare {
         return Err(Error::InsecureUrl);
     }
-    // `Url` lowercases the scheme and the host, and drops a default port.
     let mut text = url.as_str().trim_end_matches('/').to_owned();
-    if text.ends_with("/api") {
+    if url.path().trim_end_matches('/').ends_with("/api") {
         text.truncate(text.len() - "/api".len());
     }
     Ok(text)
@@ -68,6 +69,8 @@ mod tests {
             "http://127.0.0.1:8080"
         );
         assert_eq!(normalize("http://[::1]:9/").unwrap(), "http://[::1]:9");
+        assert_eq!(normalize("https://api/").unwrap(), "https://api");
+        assert_eq!(normalize("https://api/api").unwrap(), "https://api");
         assert_eq!(
             normalize("http://LOCALHOST:3000").unwrap(),
             "http://localhost:3000"

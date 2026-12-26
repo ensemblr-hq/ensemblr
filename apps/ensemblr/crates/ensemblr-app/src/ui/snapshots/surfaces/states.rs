@@ -3,18 +3,15 @@
 //! pressed button, a tooltip on an icon-only title-band button, and a
 //! toast of each kind the app raises.
 
-use ensemblr_ui::title_bar::Chrome;
-use gpui::{AnyView, App, Window};
 use gpui_component::WindowExt as _;
 use gpui_component::notification::Notification;
 
-use super::super::board::on_board;
-use super::super::fixtures;
-use super::super::sidebar::main_window;
 use super::super::surface::{Driver, Surface};
+use super::board::board;
+use super::shell::crowded;
 use super::surface;
 use crate::model::workspaces::testing::{project_id, workspace_id};
-use crate::strings::review::dialogs::merged;
+use crate::strings::review::dialogs::merged_on;
 use ensemblr_core::review::merge::MergeOutcome;
 
 /// How long the pointer rests before a tooltip shows, with room.
@@ -138,7 +135,7 @@ fn toasts() -> Vec<Surface> {
         surface("surface-toast-success", crowded, |d| {
             toast(
                 d,
-                Notification::success(merged(&MergeOutcome::Queued { number: 97 })),
+                Notification::success(merged_on(&MergeOutcome::Queued { number: 97 }, None)),
             );
         }),
         surface("surface-toast-error", crowded, |d| {
@@ -168,16 +165,6 @@ fn beside_selected() -> Vec<Surface> {
             |d| d.hover("settings-nav-Integrations"),
         ),
     ]
-}
-
-/// The crowded sidebar, nothing open.
-fn crowded(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    main_window(chrome, window, cx).into()
-}
-
-/// The Board, nothing open.
-fn board(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    on_board(fixtures::crowded(), |_, _| {}, chrome, window, cx)
 }
 
 /// Workspace `n`'s row.

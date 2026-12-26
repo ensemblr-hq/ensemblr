@@ -48,6 +48,8 @@ use ensemblr_protocol::{
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use super::round_trip::round_trip;
+
 fn workspace() -> WorkspaceId {
     "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f".parse().unwrap()
 }
@@ -206,20 +208,9 @@ fn snapshot() -> PrSnapshot {
     }
 }
 
-/// Writes `value`, checks its outer `field` and its `review` tag, and
-/// reads it back.
-fn round_trip<T>(value: &T, field: &str, tag: &str)
-where
-    T: Serialize + DeserializeOwned + PartialEq + Debug,
-{
-    let json = serde_json::to_value(value).unwrap();
-    assert_eq!(json[field], "review", "{json}");
-    assert_eq!(json["review"], tag, "{json}");
-    let read: T = serde_json::from_value(json).unwrap();
-    assert_eq!(&read, value);
-}
-
-/// Checks every sample, and that no two share a tag.
+/// Checks that every one of `samples`, made a `T` by `wrap`, reads back with
+/// `field` saying `review` and the tag `tag` gives it, and that no two share a
+/// tag.
 fn check_all<T, U>(samples: Vec<U>, wrap: fn(U) -> T, field: &str, tag: fn(&U) -> &'static str)
 where
     T: Serialize + DeserializeOwned + PartialEq + Debug,
@@ -228,7 +219,8 @@ where
     for sample in samples {
         let name = tag(&sample);
         assert!(tags.insert(name), "two samples of {name}");
-        round_trip(&wrap(sample), field, name);
+        let json = round_trip(&wrap(sample), field, "review");
+        assert_eq!(json["review"], name, "{json}");
     }
 }
 
@@ -256,7 +248,8 @@ const fn request_tag(request: &ReviewRequest) -> &'static str {
     }
 }
 
-/// The tags of the `ReviewRequest` variants `request_tag` leaves to this one.
+/// Returns the tag of `request`, one of the `ReviewRequest` variants
+/// `request_tag` leaves to this one.
 const fn request_tag_rest(request: &ReviewRequest) -> &'static str {
     match request {
         ReviewRequest::SubscribeChanges { .. }
@@ -285,7 +278,6 @@ const fn request_tag_rest(request: &ReviewRequest) -> &'static str {
         ReviewRequest::SubscribeChecks { .. } => "subscribe_checks",
         ReviewRequest::SetChecksWant { .. } => "set_checks_want",
         ReviewRequest::RefreshPullRequest { .. } => "refresh_pull_request",
-        ReviewRequest::AppFocused { .. } => "app_focused",
         ReviewRequest::AppVisibility { .. } => "app_visibility",
         ReviewRequest::Push { .. } => "push",
         ReviewRequest::SendAction { .. } => "send_action",
@@ -362,6 +354,7 @@ fn every_early_review_request_reads_back_as_it_was_written() {
             ReviewRequest::IgnoredPaths {
                 workspace,
                 paths: vec![RepoPath::parse(".context/plan.md").unwrap()],
+                worktree: Some(worktree()),
             },
             ReviewRequest::ExistingFiles {
                 workspace,
@@ -444,9 +437,6 @@ fn every_late_review_request_reads_back_as_it_was_written() {
                 want: ChecksWant::default(),
             },
             ReviewRequest::RefreshPullRequest { workspace },
-            ReviewRequest::AppFocused {
-                workspace: Some(workspace),
-            },
             ReviewRequest::AppVisibility {
                 workspace: Some(workspace),
                 active: false,
@@ -888,7 +878,7 @@ fn every_review_failure_reads_back_as_it_was_written() {
                 retry_after_s: None,
             },
             ReviewFailure::GlabFailed {
-                command: ReviewGlab::Merge,
+                command: ReviewGlab::Project,
                 status: Some(405),
             },
             ReviewFailure::NoPullRequest,

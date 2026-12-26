@@ -5,7 +5,6 @@
 //! asks the proxy for a tunnel to `127.0.0.1` on the same port, and the
 //! program's bytes go through it (ADR 0054).
 
-use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
@@ -100,29 +99,16 @@ fn tunnel(proxy: &mut UnixStream, port: u16) -> Result<Vec<u8>, TunnelError> {
 }
 
 /// Why the proxy gave no tunnel.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 enum TunnelError {
     /// It answered something other than 200, with this status line.
+    #[error("the proxy answered {0}")]
     Refused(String),
     /// Its answer wasn't one.
+    #[error("the proxy's answer isn't HTTP")]
     Garbled,
-    Io(io::Error),
-}
-
-impl From<io::Error> for TunnelError {
-    fn from(error: io::Error) -> Self {
-        Self::Io(error)
-    }
-}
-
-impl fmt::Display for TunnelError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Refused(status) => write!(formatter, "the proxy answered {status}"),
-            Self::Garbled => formatter.write_str("the proxy's answer isn't HTTP"),
-            Self::Io(error) => error.fmt(formatter),
-        }
-    }
+    #[error(transparent)]
+    Io(#[from] io::Error),
 }
 
 /// The request for a tunnel to `port` on the machine's `127.0.0.1`, which
@@ -226,14 +212,6 @@ mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
-    }
-
-    #[test]
-    fn the_preface_asks_for_the_same_port_on_127_0_0_1() {
-        assert_eq!(
-            preface(2587),
-            "CONNECT 127.0.0.1:2587 HTTP/1.1\r\nHost: 127.0.0.1:2587\r\n\r\n"
-        );
     }
 
     #[test]

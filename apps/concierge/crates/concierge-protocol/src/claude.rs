@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use ensemblr_base::ClaudeSignInFailure;
 use serde::{Deserialize, Serialize};
 
 use crate::fix::Fixes;
@@ -48,7 +49,6 @@ pub struct ClaudeCheck {
     pub sign_in: Option<SignInProgress>,
     /// Installing it from here, and the Install the daemon started
     /// (ADR 0199).
-    #[serde(default)]
     pub fixes: Fixes,
     /// The daemon started without a `claude`, has found this one, and
     /// restarts as soon as no Task is busy to run Tasks with it. Clients
@@ -117,23 +117,26 @@ pub enum SignInProgress {
         /// What it signs in to.
         method: SignInMethod,
         /// The last lines it printed, oldest first, for "Show details".
-        #[serde(default)]
         lines: Vec<String>,
     },
     /// It ended without signing in.
     Failed {
         /// What it was signing in to.
         method: SignInMethod,
-        /// Why, in words a person can act on.
+        /// Why, in English a person can act on.
         message: String,
+        /// The same as data, for the app to word: a sign-in to Claude Code
+        /// has it, one to Codex doesn't.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<ClaudeSignInFailure>,
         /// The last lines it printed, oldest first.
-        #[serde(default)]
         lines: Vec<String>,
     },
 }
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_base::ClaudeSignInFailure;
     use serde_json::json;
 
     use super::{
@@ -160,6 +163,10 @@ mod tests {
             sign_in: Some(SignInProgress::Failed {
                 method: SignInMethod::Console,
                 message: "claude auth login exited with code 1.".to_owned(),
+                why: Some(ClaudeSignInFailure::Ended {
+                    code: Some(1),
+                    said: String::new(),
+                }),
                 lines: vec!["Error: no browser".to_owned()],
             }),
             fixes: Fixes::default(),
@@ -186,6 +193,7 @@ mod tests {
                     "state": "failed",
                     "method": "console",
                     "message": "claude auth login exited with code 1.",
+                    "why": {"why": "ended", "code": 1, "said": ""},
                     "lines": ["Error: no browser"],
                 },
                 "fixes": {"install_ways": [], "install": null},

@@ -1,8 +1,7 @@
 //! The fake's GraphQL: each operation of [`crate::queries`] by name, over
 //! the organization whose token the request carries.
 
-use std::collections::BTreeMap;
-use std::time::Duration;
+use std::collections::BTreeSet;
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -31,6 +30,8 @@ const STATES: [(&str, &str, &str); 6] = [
 pub(super) struct Org {
     pub(super) data: Organization,
     pub(super) issues: Vec<Held>,
+    /// Its projects, each an id and a name.
+    pub(super) projects: Vec<(String, String)>,
     /// Whether its labels go on past `Metadata`'s page.
     pub(super) more_labels: bool,
 }
@@ -47,7 +48,8 @@ pub(super) struct Held {
 }
 
 impl Org {
-    /// Keeps the seeded organization and turns its issues into editable rows.
+    /// Keeps the seeded organization `data`, turns its issues into editable rows
+    /// and lists the projects they are in.
     pub(super) fn new(mut data: Organization) -> Self {
         let issues = std::mem::take(&mut data.issues)
             .into_iter()
@@ -59,10 +61,15 @@ impl Org {
                 comments: Vec::new(),
                 archived: false,
             })
+            .collect::<Vec<_>>();
+        let named: BTreeSet<(String, String)> = issues
+            .iter()
+            .filter_map(|held| held.data.project.clone())
             .collect();
         Self {
             data,
             issues,
+            projects: named.into_iter().collect(),
             more_labels: false,
         }
     }
@@ -112,7 +119,7 @@ impl Org {
             "state": Self::state(held),
             "team": {"id": issue.team_id, "key": key},
             "assignee": assignee,
-            "project": issue.project.as_ref().map(|(_, name)| json!({"name": name})),
+            "project": issue.project.as_ref().map(|(id, name)| json!({"id": id, "name": name})),
             "archivedAt": held.archived.then_some(&held.data.updated_at),
             "trashed": false,
         })
@@ -207,10 +214,6 @@ pub(super) async fn answer(State(fake): State<Fake>, headers: HeaderMap, body: B
                 axum::Json(body),
             )
                 .into_response();
-        }
-        Some(Failure::Stall) => {
-            tokio::time::sleep(Duration::from_secs(60)).await;
-            return StatusCode::GATEWAY_TIMEOUT.into_response();
         }
         Some(Failure::InvalidDeltaCursor)
             if operation == "IssuesDelta"
@@ -363,6 +366,8 @@ fn create_comment(org: &mut Org, variables: &Value) -> Response {
     data(&json!({"commentCreate": {"success": true, "comment": {"id": id}}}))
 }
 
+/// Returns the answer to a query for the teams with their states, the people,
+/// the projects and the labels of `org`.
 fn metadata(org: &Org) -> Value {
     let teams: Vec<Value> = org
         .data
@@ -380,13 +385,18 @@ fn metadata(org: &Org) -> Value {
             json!({"id": team.id, "key": team.key, "name": team.name, "states": {"nodes": states}})
         })
         .collect();
+    let projects: Vec<Value> = org
+        .projects
+        .iter()
+        .map(|(id, name)| json!({"id": id, "name": name}))
+        .collect();
     let viewer = json!({"id": org.data.viewer.0, "name": org.data.viewer.1});
     let last = json!({"hasNextPage": false});
     json!({
         "viewer": viewer,
         "teams": {"nodes": teams, "pageInfo": last},
         "users": {"nodes": [viewer], "pageInfo": last},
-        "projects": {"nodes": [], "pageInfo": last},
+        "projects": {"nodes": projects, "pageInfo": last},
         "issueLabels": {"nodes": [], "pageInfo": {"hasNextPage": org.more_labels}},
     })
 }
@@ -456,17 +466,11 @@ fn ready_teams(org: &Org, variables: &Value) -> Value {
     json!({"teams": listed(named, variables, 50)})
 }
 
-/// `org`'s answer to `ReadyProjects`: a page of the projects `filter` names,
-/// of those its issues are in.
+/// `org`'s answer to `ReadyProjects`: a page of the projects `filter` names.
 fn ready_projects(org: &Org, variables: &Value) -> Value {
-    let projects: BTreeMap<&String, &String> = org
-        .issues
+    let named = org
+        .projects
         .iter()
-        .filter_map(|held| held.data.project.as_ref())
-        .map(|(id, name)| (id, name))
-        .collect();
-    let named = projects
-        .into_iter()
         .filter(|(id, name)| any_of(variables.get("filter"), id, "name", name))
         .map(|(id, name)| json!({"id": id, "name": name}))
         .collect();
@@ -492,10 +496,11 @@ fn listed(nodes: Vec<Value>, variables: &Value, first: usize) -> Value {
 /// keeps, oldest update first.
 fn ready(org: &Org, variables: &Value) -> Value {
     let filter = variables.get("filter").unwrap_or(&Value::Null);
-    let has_id = |container: &str, id: &str| {
-        let ids = filter.pointer(&format!("/{container}/id/in"));
-        ids.and_then(Value::as_array)
-            .is_some_and(|ids| ids.iter().any(|named| named.as_str() == Some(id)))
+    let has_id = |term: &Value, container: &str, id: Option<&str>| {
+        term.get(container).is_none_or(|narrowed| {
+            let ids = narrowed.pointer("/id/in").and_then(Value::as_array);
+            ids.is_some_and(|ids| id.is_some() && ids.iter().any(|named| named.as_str() == id))
+        })
     };
     let marker = filter
         .pointer("/state/name/eqIgnoreCase")
@@ -517,10 +522,15 @@ fn ready(org: &Org, variables: &Value) -> Value {
                 .and_then(Value::as_str)
                 .is_some_and(|name| name.to_lowercase() == marker)
         })
-        .filter(|held| has_id("team", &held.data.team_id))
         .filter(|held| {
-            let project = held.data.project.as_ref();
-            filter.get("project").is_none() || project.is_some_and(|(id, _)| has_id("project", id))
+            let project = held.data.project.as_ref().map(|(id, _)| id.as_str());
+            let terms = filter.get("or").and_then(Value::as_array);
+            terms.into_iter().flatten().any(|term| {
+                let itself = term.pointer("/id/in").and_then(Value::as_array);
+                itself.is_none_or(|ids| ids.iter().any(|id| id == held.data.id.as_str()))
+                    && has_id(term, "team", Some(&held.data.team_id))
+                    && has_id(term, "project", project)
+            })
         })
         .collect();
     matching.sort_by(|a, b| a.data.updated_at.cmp(&b.data.updated_at));

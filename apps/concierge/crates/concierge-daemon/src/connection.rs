@@ -6,14 +6,14 @@ use std::future::{Future, ready};
 use std::mem;
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use concierge_core::{FolderMode, TaskId};
 use concierge_protocol::handshake::{HANDSHAKE_TIMEOUT, Hello, HelloReply};
 use concierge_protocol::{
-    ClientFrame, Failure, FailureKind, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
-    ServerFrame, Update,
+    AnswerId, ClientFrame, Failure, FailureKind, Outcome, PROTOCOL_VERSION, Request, RequestId,
+    Response, ServerFrame, Update,
 };
 use ensemblr_socket::tasks::Tasks;
 use ensemblr_update::{
@@ -30,6 +30,7 @@ use crate::folder;
 use crate::options;
 use crate::peer;
 use crate::registry::Registry;
+use crate::registry::lock;
 use crate::remembered::{self, Choice};
 use crate::task::{Pending, Sent, TaskHandle, attachments, record};
 use order::Line;
@@ -244,7 +245,9 @@ impl Client {
                     crate::updates::answer(&registry, update, desktop).await
                 }))
             }
-            Request::SubscribeTask { task } => self.subscribe_task(id, task).await,
+            Request::SubscribeTask { task, showing } => {
+                self.subscribe_task(id, task, showing).await
+            }
             Request::SubscribeTaskList => self.subscribe_list(id),
             Request::SubscribeComputerUse => {
                 peer::may_host(self.peer)?;
@@ -340,13 +343,20 @@ impl Client {
         }))
     }
 
-    /// Registers `task` under `id` and returns its opening answer, or a lookup or duplicate-id failure.
-    async fn subscribe_task(&self, id: RequestId, task: TaskId) -> Result<Answer, Failure> {
+    /// Registers `task` under `id` for a client that was `showing` that answer
+    /// when it was cut off, if any. Returns its opening answer, or a lookup or
+    /// duplicate-id failure.
+    async fn subscribe_task(
+        &self,
+        id: RequestId,
+        task: TaskId,
+        showing: Option<AnswerId>,
+    ) -> Result<Answer, Failure> {
         let handle = self.registry.task(task).await?;
         let pending = {
             let mut subscriptions = lock(&self.subscriptions);
             check_new(&subscriptions, id)?;
-            let pending = handle.subscribe(Subscriber::new(id, self.outbox.clone()));
+            let pending = handle.subscribe(Subscriber::new(id, self.outbox.clone()), showing);
             subscriptions.insert(id, Watched::Task(handle));
             pending
         };
@@ -658,10 +668,6 @@ fn misrouted(request: &Request) -> Failure {
         FailureKind::Internal,
         format!("Something went wrong. Try again. (misrouted {request:?})"),
     )
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]

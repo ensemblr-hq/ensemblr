@@ -44,16 +44,13 @@ pub enum ProjectEvent {
     Created(Project),
     /// The Project got a new name.
     Renamed {
-        /// The Project.
         project: ProjectId,
         /// Its new name.
         name: Name,
     },
     /// A Folder was attached to the Project.
     FolderAttached {
-        /// The Project.
         project: ProjectId,
-        /// The Folder.
         folder: Folder,
         /// Whether its Tasks may write it (ADR 0093).
         mode: FolderMode,
@@ -61,7 +58,6 @@ pub enum ProjectEvent {
     /// One of the Project's Folders became read only, or read and write
     /// again (ADR 0093).
     FolderModeChanged {
-        /// The Project.
         project: ProjectId,
         /// The Folder, as it was attached.
         folder: Folder,
@@ -69,15 +65,9 @@ pub enum ProjectEvent {
         mode: FolderMode,
     },
     /// A Folder was detached from the Project.
-    FolderDetached {
-        /// The Project.
-        project: ProjectId,
-        /// The Folder.
-        folder: Folder,
-    },
+    FolderDetached { project: ProjectId, folder: Folder },
     /// The user put the Project somewhere else in the list.
     Placed {
-        /// The Project.
         project: ProjectId,
         /// Where it sits among the Projects the user placed: the lowest
         /// rank first, and every one of them above the Projects never
@@ -85,13 +75,9 @@ pub enum ProjectEvent {
         rank: i64,
     },
     /// The user deleted the Project. Its Tasks left it first.
-    Deleted {
-        /// The Project.
-        project: ProjectId,
-    },
+    Deleted { project: ProjectId },
     /// What the Project says about Connectors changed (ADR 0056).
     ConnectorsChanged {
-        /// The Project.
         project: ProjectId,
         /// What it says from now on.
         choices: ConnectorChoices,
@@ -99,7 +85,6 @@ pub enum ProjectEvent {
     /// The Machine that wrote this event says where one of the Project's
     /// Folders is on it, or that it no longer says (ADR 0065).
     FolderMapped {
-        /// The Project.
         project: ProjectId,
         /// The Folder as it was attached: a path on the Machine that
         /// attached it.
@@ -111,7 +96,6 @@ pub enum ProjectEvent {
     /// The Ensemblr Projects every Task in the Project reaches became
     /// these, each id once.
     EnsemblrProjectsSet {
-        /// The Project.
         project: ProjectId,
         /// Its links from now on, none for none.
         projects: Vec<EnsemblrProject>,
@@ -127,27 +111,21 @@ pub enum TaskEvent {
     /// The Task got a title: one Claude Code made for it, one taken from its
     /// first message, or one the user chose.
     Renamed {
-        /// The Task.
         task: TaskId,
         /// Its new title.
         title: Name,
     },
     /// The user pinned the Task, or moved it among the pinned Tasks.
     Pinned {
-        /// The Task.
         task: TaskId,
         /// Where it sits among the pinned Tasks: the lowest rank first.
         rank: i64,
     },
     /// The user unpinned the Task.
-    Unpinned {
-        /// The Task.
-        task: TaskId,
-    },
+    Unpinned { task: TaskId },
     /// The user dragged the Task to another place among the unpinned
     /// Tasks of its list.
     Placed {
-        /// The Task.
         task: TaskId,
         /// Its place from now on: the highest first. A Task's place is
         /// otherwise when it started or when the user last wrote in it,
@@ -158,16 +136,13 @@ pub enum TaskEvent {
     /// The Task moved into a Project, into another one, or out of its
     /// Project. It runs in its new place from its next `claude` on.
     Moved {
-        /// The Task.
         task: TaskId,
         /// Its Project from now on, or `None` for none.
         project: Option<ProjectId>,
     },
     /// A Folder was attached to the Task.
     FolderAttached {
-        /// The Task.
         task: TaskId,
-        /// The Folder.
         folder: Folder,
         /// Whether the Task may write it (ADR 0093).
         mode: FolderMode,
@@ -175,7 +150,6 @@ pub enum TaskEvent {
     /// The Task made one of its Folders, or of its Project's, read only for
     /// itself, or read and write again (ADR 0093).
     FolderModeChanged {
-        /// The Task.
         task: TaskId,
         /// The Folder, as it was attached.
         folder: Folder,
@@ -184,17 +158,11 @@ pub enum TaskEvent {
         mode: FolderMode,
     },
     /// A Folder was detached from the Task.
-    FolderDetached {
-        /// The Task.
-        task: TaskId,
-        /// The Folder.
-        folder: Folder,
-    },
+    FolderDetached { task: TaskId, folder: Folder },
     /// The Machine that wrote this event says where one of the Folders the
     /// Task attached itself is on it, or that it no longer says. Not
     /// activity.
     FolderMapped {
-        /// The Task.
         task: TaskId,
         /// The Folder as it was attached: a path on the Machine that
         /// attached it.
@@ -205,28 +173,24 @@ pub enum TaskEvent {
     },
     /// The Task's Access level or Grants changed.
     AccessChanged {
-        /// The Task.
         task: TaskId,
         /// Its Access level and Grants from now on.
         access: Access,
     },
     /// The Task's Approval mode changed.
     ApprovalModeChanged {
-        /// The Task.
         task: TaskId,
         /// Its Approval mode from now on.
         approval_mode: ApprovalMode,
     },
     /// The user picked another model for the Task.
     ModelChanged {
-        /// The Task.
         task: TaskId,
         /// Its model from now on, or `None` for Claude Code's default.
         model: Option<Model>,
     },
     /// The Task's thinking level changed.
     ThinkingLevelChanged {
-        /// The Task.
         task: TaskId,
         /// Its thinking level from now on, or `None` for Claude Code's
         /// default.
@@ -239,7 +203,6 @@ pub enum TaskEvent {
     /// started, so a change that crossed the first message on another
     /// Machine changes nothing anywhere.
     HarnessChanged {
-        /// The Task.
         task: TaskId,
         /// Its Harness from now on.
         harness: Harness,
@@ -256,7 +219,6 @@ pub enum TaskEvent {
     /// started, and for a Task in a Project, which goes where its Project
     /// is. Not activity.
     AccountPicked {
-        /// The Task.
         task: TaskId,
         /// Where its first message moves it.
         account: AccountChoice,
@@ -264,7 +226,6 @@ pub enum TaskEvent {
     /// The Task's Harness started a new session for it: Codex picked the
     /// thread the Task's turns run in (ADR 0087). Not activity.
     SessionStarted {
-        /// The Task.
         task: TaskId,
         /// The Harness's session, which the Task resumes from now on.
         session: SessionId,
@@ -272,7 +233,6 @@ pub enum TaskEvent {
     /// What the Task says about Connectors changed (ADR 0056). It runs
     /// with them from its next `claude` on.
     ConnectorsChanged {
-        /// The Task.
         task: TaskId,
         /// What it says from now on.
         choices: ConnectorChoices,
@@ -280,34 +240,23 @@ pub enum TaskEvent {
     /// The Ensemblr Projects the Task linked itself became these, each id
     /// once. Its Project's links stay.
     EnsemblrProjectsSet {
-        /// The Task.
         task: TaskId,
         /// Its own links from now on, none for none.
         projects: Vec<EnsemblrProject>,
     },
     /// The user archived the Task.
-    Archived {
-        /// The Task.
-        task: TaskId,
-    },
+    Archived { task: TaskId },
     /// The user brought the archived Task back.
-    Unarchived {
-        /// The Task.
-        task: TaskId,
-    },
+    Unarchived { task: TaskId },
     /// The user deleted the Task. It leaves every projection, its
     /// Outputs and the search index; its events stay in the log, which
     /// never changes (ADR 0011, 0030).
-    Deleted {
-        /// The Task.
-        task: TaskId,
-    },
+    Deleted { task: TaskId },
     /// The Account that started the Task invited another Account on its
     /// Sync server into it as a Collaborator (ADR 0066, 0086). The Sync
     /// server starts passing the Task to the Collaborator's Machines when
     /// it stores this event.
     CollaboratorInvited {
-        /// The Task.
         task: TaskId,
         /// The Account invited.
         account: AccountId,
@@ -325,7 +274,6 @@ pub enum TaskEvent {
     /// Collaborator's Machines get the Task's events up to this one, and
     /// none after it.
     CollaboratorRemoved {
-        /// The Task.
         task: TaskId,
         /// The Account removed.
         account: AccountId,
@@ -345,9 +293,7 @@ pub enum TaskEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TaskActivity {
-    /// A message.
     Message {
-        /// The Task.
         task: TaskId,
         /// Who wrote it.
         author: Author,
@@ -366,7 +312,6 @@ pub enum TaskActivity {
     },
     /// Claude, or a Subagent, called a tool.
     ToolCalled {
-        /// The Task.
         task: TaskId,
         /// Ties the call to its result.
         call: String,
@@ -382,7 +327,6 @@ pub enum TaskActivity {
     /// Subagent finished, with its final answer; one that was stopped gets
     /// none.
     ToolFinished {
-        /// The Task.
         task: TaskId,
         /// The call it answers.
         call: String,
@@ -399,7 +343,6 @@ pub enum TaskActivity {
     },
     /// The Task created or changed a file.
     OutputRecorded {
-        /// The Task.
         task: TaskId,
         /// The file.
         output: Output,
@@ -407,7 +350,6 @@ pub enum TaskActivity {
     /// Something the daemon tells the user about the Task, such as an MCP
     /// server that didn't start inside the sandbox.
     Notice {
-        /// The Task.
         task: TaskId,
         /// What it says.
         text: String,
@@ -417,7 +359,6 @@ pub enum TaskActivity {
     /// What a slash command Claude Code runs itself, without the model,
     /// printed, such as `/mcp` or `/context`. Not something Claude said.
     CommandOutput {
-        /// The Task.
         task: TaskId,
         /// The command, without the slash, when Claude Code named it.
         command: Option<String>,
@@ -426,7 +367,6 @@ pub enum TaskActivity {
     },
     /// Claude asked the user Questions, and the user answered or declined.
     QuestionsAnswered {
-        /// The Task.
         task: TaskId,
         /// The tool call that asked them, when Claude Code gave its id.
         call: Option<String>,
@@ -438,7 +378,6 @@ pub enum TaskActivity {
     /// The Task stopped to ask the user before a tool call, and the prompt
     /// ended: the user answered it, or it was taken back (ADR 0084).
     PermissionAsked {
-        /// The Task.
         task: TaskId,
         /// The tool call it asked about, when Claude Code gave its id.
         call: Option<String>,
@@ -515,7 +454,6 @@ pub struct AnsweredQuestion {
 /// Who wrote a message in a Task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Author {
-    /// The user.
     User,
     /// Claude.
     Claude,
@@ -528,13 +466,9 @@ pub enum AutomationEvent {
     /// The Automation was made, or replaced by a new version of itself.
     Saved(Automation),
     /// The Automation was deleted. Its Runs stay.
-    Deleted {
-        /// The Automation.
-        automation: AutomationId,
-    },
+    Deleted { automation: AutomationId },
     /// The user put the Automation somewhere else in the list.
     Placed {
-        /// The Automation.
         automation: AutomationId,
         /// Where it sits among the Automations the user placed: the lowest
         /// rank first, and every one of them above the Automations never
@@ -544,7 +478,6 @@ pub enum AutomationEvent {
     /// What the Automation says about Connectors changed (ADR 0056). Its
     /// Runs follow it from their next `claude` on.
     ConnectorsChanged {
-        /// The Automation.
         automation: AutomationId,
         /// What it says from now on.
         choices: ConnectorChoices,
@@ -555,7 +488,6 @@ pub enum AutomationEvent {
     /// The Run ended. The first of these a Run gets is its outcome; later
     /// ones, such as a second recovery pass after a crash, change nothing.
     RunEnded {
-        /// The Run.
         run: RunId,
         /// How it ended.
         outcome: RunOutcome,
@@ -570,16 +502,12 @@ pub enum SkillEvent {
     Saved(Skill),
     /// The Skill was turned on or off for new Tasks.
     Enabled {
-        /// The Skill.
         skill: SkillName,
         /// Whether new Tasks get it from now on.
         enabled: bool,
     },
     /// The Skill was deleted.
-    Deleted {
-        /// The Skill.
-        skill: SkillName,
-    },
+    Deleted { skill: SkillName },
 }
 
 /// What a Machine stored on the Sync server for the others to fetch (ADR
@@ -589,7 +517,6 @@ pub enum SkillEvent {
 pub enum FilesEvent {
     /// The files in a Task's Scratch as they stood when a turn ended.
     ScratchStored {
-        /// The Task.
         task: TaskId,
         /// The files that are new or changed, or that were removed, since
         /// the last time the Task's Scratch was stored.
@@ -597,7 +524,6 @@ pub enum FilesEvent {
     },
     /// One part of a Task's Claude Code transcript.
     SessionStored {
-        /// The Task.
         task: TaskId,
         /// The Claude Code session the transcript belongs to.
         session: SessionId,
@@ -609,9 +535,7 @@ pub enum FilesEvent {
     },
     /// A file of a Project's Instructions or Memory.
     ProjectFileStored {
-        /// The Project.
         project: ProjectId,
-        /// The file.
         file: ProjectFile,
         /// What the file holds now.
         content: FileContent,
@@ -807,18 +731,6 @@ impl From<TaskActivity> for Event {
 impl From<AutomationEvent> for Event {
     fn from(event: AutomationEvent) -> Self {
         Self::Automation(event)
-    }
-}
-
-impl From<SkillEvent> for Event {
-    fn from(event: SkillEvent) -> Self {
-        Self::Skill(event)
-    }
-}
-
-impl From<FilesEvent> for Event {
-    fn from(event: FilesEvent) -> Self {
-        Self::Files(event)
     }
 }
 

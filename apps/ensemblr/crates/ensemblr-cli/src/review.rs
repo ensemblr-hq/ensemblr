@@ -201,13 +201,10 @@ async fn changes(
     out(&text)
 }
 
+/// Returns the `changes` line for `file`: its status, path and line counts.
 fn file_line(file: &ChangedFile) -> String {
-    let status = format!("{:?}", file.status).to_lowercase();
-    let status = status
-        .split_whitespace()
-        .next()
-        .unwrap_or_default()
-        .to_owned();
+    let lowered = format!("{:?}", file.status).to_lowercase();
+    let status = lowered.split_whitespace().next().unwrap_or_default();
     let path = visible(file.path.as_str());
     match &file.lines {
         Some(lines) => format!("{status:<10} {path}  +{} -{}", lines.added, lines.removed),

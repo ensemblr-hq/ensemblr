@@ -7,12 +7,13 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::users_messages;
 use std::fs;
 use std::path::PathBuf;
 
 use crate::support::{HANDSHAKE, Harness, REPLY, eventually};
-use concierge_client::{Author, Client, ClientError, EntryKind};
-use concierge_core::{ApprovalMode, TaskId};
+use concierge_client::ClientError;
+use concierge_core::ApprovalMode;
 
 /// The largest file an Attachment can be.
 const MAX_ATTACHMENT: u64 = 50 * 1024 * 1024;
@@ -28,23 +29,6 @@ fn large_files(harness: &Harness, count: usize) -> Vec<PathBuf> {
                 .set_len(MAX_ATTACHMENT)
                 .unwrap();
             path
-        })
-        .collect()
-}
-
-/// What the user said to `task`, oldest first.
-async fn users_messages(client: &Client, task: TaskId) -> Vec<String> {
-    let history = client.history(task, None, 100).await.unwrap().entries;
-    history
-        .iter()
-        .rev()
-        .filter_map(|entry| match &entry.kind {
-            EntryKind::Message {
-                author: Author::User,
-                text,
-                ..
-            } => Some(text.clone()),
-            _ => None,
         })
         .collect()
 }

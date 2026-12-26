@@ -183,12 +183,12 @@
 		},
 		"linear": {
 			"type": "object",
-			"description": "Which Linear teams this repository's work is filed under. Linear issues are not tied to a repository by themselves, so without this block every connected account's issues show next to every repository.",
+			"description": "Which Linear teams and projects this repository's work is filed under.Linear issues are not tied to a repository by themselves, so without this block every connected account's issues show next to every repository.",
 			"additionalProperties": false,
 			"properties": {
 				"projects": {
 					"type": "array",
-					"description": "Linear projects that narrow `teams` for issue pickup, each named by its name (matched without regard to case) or its id. Omitted, or an empty list, narrows nothing.",
+					"description": "Linear projects whose issues belong to this repository, each named by its name (matched without regard to case) or its id. With `teams` too, only those teams' issues in these projects belong to it. Omitted, or an empty list, narrows nothing.",
 					"items": {
 						"type": "string",
 						"minLength": 1
@@ -196,7 +196,7 @@
 				},
 				"teams": {
 					"type": "array",
-					"description": "Linear teams whose issues belong to this repository, each named by its key (`THE`, matched case-insensitively) or its id. The create-from picker's Issues tab lists only these teams' issues for this repository. On the Board, a repository filter keeps only the Linear issues of the repositories it picks, and an issue whose team no repository on the Board takes is left off the Backlog. Omitted, or an empty list, scopes nothing: every team's issues show. A team id pins one organization's team when two connected organizations use the same key.",
+					"description": "Linear teams whose issues belong to this repository, each named by its key (`THE`, matched case-insensitively) or its id. The create-from picker's Issues tab lists only these teams' issues for this repository. On the Board, a repository filter keeps only the Linear issues of the repositories it picks, and an issue whose team no repository on the Board takes is left off the Backlog. Omitted, or an empty list, scopes nothing: every team's issues show, or those of `projects`. A team id pins one organization's team when two connected organizations use the same key.",
 					"items": {
 						"type": "string",
 						"minLength": 1

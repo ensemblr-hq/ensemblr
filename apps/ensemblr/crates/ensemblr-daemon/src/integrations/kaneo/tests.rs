@@ -8,6 +8,7 @@ mod sign_in;
 mod sign_out;
 use super::*;
 use crate::control::ops::workspace::tests::fixture::Fixture;
+use crate::control::ops::workspace::trackers::{Backend, Trouble};
 use crate::integrations::tracker::{IssueFilter, ReadDepth, TrackerAccounts as _, TrackerRegistry};
 use ensemblr_core::{
     Tracker,
@@ -45,44 +46,91 @@ async fn fake() -> FakeKaneo {
     fake.set("/task/issue",json!({"id":"issue","projectId":"project","number":1,"title":"Fix the bug","status":"to-do","priority":"high","description":"Description","createdAt":"2026-01-01"}));
     fake
 }
-/// Connects `fake` through the public integration request on `shared`, returning the local identity.
-async fn connect(shared: &Arc<Shared>, fake: &FakeKaneo) -> KaneoAccountId {
-    let response = handle(
+/// Asks `shared` to connect `fake` with a credential of `kind`, a browser
+/// session's expiring in an hour; returns the request's answer.
+async fn ask_to_connect(
+    shared: &Arc<Shared>,
+    fake: &FakeKaneo,
+    kind: KaneoCredentialKind,
+) -> Result<Response, Failure> {
+    let (key, expires_at) = match kind {
+        KaneoCredentialKind::Session => (
+            "fake-session",
+            Some(chrono::Utc::now().timestamp_millis() + 3_600_000),
+        ),
+        KaneoCredentialKind::ApiKey => ("fixture-value", None),
+    };
+    handle(
         shared,
         R::KaneoConnect {
             address: fake.endpoints.web.clone(),
             api_address: None,
-            key: SecretValue::new("fixture-value".into()),
-            kind: KaneoCredentialKind::ApiKey,
-            expires_at: None,
+            key: SecretValue::new(key.into()),
+            kind,
+            expires_at,
         },
     )
     .await
-    .unwrap();
-    match response {
+}
+/// Connects `fake` on `shared` as [`ask_to_connect`] does, returning the local
+/// identity.
+async fn connect_as(
+    shared: &Arc<Shared>,
+    fake: &FakeKaneo,
+    kind: KaneoCredentialKind,
+) -> KaneoAccountId {
+    match ask_to_connect(shared, fake, kind).await.unwrap() {
         Response::Integrations(IntegrationsResponse::KaneoSignedIn { account }) => account.id,
         _ => panic!("unexpected response"),
     }
 }
+/// Connects `fake` through the public integration request on `shared`, returning the local identity.
+async fn connect(shared: &Arc<Shared>, fake: &FakeKaneo) -> KaneoAccountId {
+    connect_as(shared, fake, KaneoCredentialKind::ApiKey).await
+}
 /// Connects `fake` on `shared` with a browser session token that expires in an
 /// hour, returning the local identity.
 async fn connect_session(shared: &Arc<Shared>, fake: &FakeKaneo) -> KaneoAccountId {
-    let response = handle(
-        shared,
-        R::KaneoConnect {
-            address: fake.endpoints.web.clone(),
-            api_address: None,
-            key: SecretValue::new("fake-session".into()),
-            kind: KaneoCredentialKind::Session,
-            expires_at: Some(chrono::Utc::now().timestamp_millis() + 3_600_000),
-        },
-    )
-    .await
-    .unwrap();
-    match response {
-        Response::Integrations(IntegrationsResponse::KaneoSignedIn { account }) => account.id,
-        _ => panic!("unexpected response"),
-    }
+    connect_as(shared, fake, KaneoCredentialKind::Session).await
+}
+/// Returns how many of `fake`'s requests are `request`.
+fn count(fake: &FakeKaneo, request: &str) -> usize {
+    fake.requests().iter().filter(|r| *r == request).count()
+}
+/// Moves both the daemon's clock and `fake`'s on by `seconds`.
+async fn pass(fake: &FakeKaneo, seconds: u64) {
+    tokio::time::advance(std::time::Duration::from_secs(seconds)).await;
+    fake.advance(std::time::Duration::from_secs(seconds));
+}
+/// Reads the seeded issue through `account`'s lane in `shared`, as a user's
+/// read does; returns its failure.
+async fn read_issue(shared: &Arc<Shared>, account: KaneoAccountId) -> Result<(), Failure> {
+    call::request::<serde_json::Value>(shared, account, "GET", "/task/issue", None)
+        .await
+        .map(|_| ())
+}
+/// Writes `text` as the `.ensemblr/settings.toml` of the checkout of
+/// `fixture`'s Project.
+fn write_settings(fixture: &Fixture, text: &str) {
+    let shared = &fixture.shared;
+    let project = shared.state.records().workspaces[&fixture.workspace]
+        .workspace
+        .project;
+    let root = shared.state.records().projects[&project].place.path.clone();
+    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
+    std::fs::write(root.join(".ensemblr/settings.toml"), text).unwrap();
+}
+/// Adds the organization `id`, named `name`, to `fake`'s.
+fn seed_organization(fake: &FakeKaneo, id: &str, name: &str) {
+    fake.seed(ensemblr_kaneo::model::Organization {
+        id: id.into(),
+        name: name.into(),
+        slug: id.into(),
+        logo: None,
+        description: None,
+        created_at: "x".into(),
+        role: None,
+    });
 }
 /// Returns what an instance that names no limit and no reset says when it has
 /// `remaining` calls left.
@@ -211,17 +259,7 @@ async fn spec_is_checked_on_connect_and_full_sync() {
     ));
     assert!(crate::integrations::linear::tests::notices(&mut received).iter().any(|notice|matches!(notice,ensemblr_protocol::IntegrationsNotice::KaneoSpecRefused {missing,floor} if floor=="v2.29.3" && missing.iter().any(|operation|operation=="GET /task/{id}"))));
     let other = Fixture::with_config(|_| {}).await;
-    let response = handle(
-        &other.shared,
-        R::KaneoConnect {
-            address: fake.endpoints.web.clone(),
-            api_address: None,
-            key: SecretValue::new("fixture-value".into()),
-            kind: KaneoCredentialKind::ApiKey,
-            expires_at: None,
-        },
-    )
-    .await;
+    let response = ask_to_connect(&other.shared, &fake, KaneoCredentialKind::ApiKey).await;
     assert_eq!(
         response.unwrap_err(),
         problem::shared_failure(ensemblr_protocol::TrackerProblem::SpecRefused)
@@ -329,8 +367,14 @@ async fn paced_sync_resumes_without_losing_cached_rows() {
             .len(),
         1
     );
-    tokio::time::advance(std::time::Duration::from_secs(60)).await;
-    fake.advance(std::time::Duration::from_secs(60));
+    let control = Backend(Arc::new(Implementation), true, None);
+    let local = control.accounts(shared);
+    let listed = control
+        .issues(shared, &local[0], None, None, false)
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1, "a paced account keeps its cached rows");
+    pass(&fake, 60).await;
     sync::refresh(shared, account, false).await.unwrap();
     assert_eq!(
         Implementation
@@ -357,6 +401,94 @@ async fn paced_sync_resumes_without_losing_cached_rows() {
     );
     assert_eq!(Implementation.freshness(shared)[0].failure, None);
     assert!(Implementation.freshness(shared)[0].fetched_at.is_some());
+}
+/// Verifies a paced account answers one organization's control list from its
+/// cached rows and refuses another that has none.
+#[tokio::test(start_paused = true)]
+async fn paced_control_list_refuses_an_organization_without_cached_rows() {
+    let fake = fake().await;
+    fake.without_rate_headers();
+    fake.seed(ensemblr_kaneo::model::Organization {
+        id: "other".into(),
+        name: "Other".into(),
+        slug: "other".into(),
+        logo: None,
+        description: None,
+        created_at: "2026-01-01".into(),
+        role: None,
+    });
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    sync::refresh(shared, account, true).await.unwrap();
+    call::lane(shared, account)
+        .lock()
+        .await
+        .observe(tokio::time::Instant::now(), left(0), None);
+    let listed = async |organization: &str| {
+        let control = Backend(Arc::new(Implementation), true, Some(organization.into()));
+        let local = control.accounts(shared);
+        control
+            .issues(shared, &local[0], None, None, true)
+            .await
+            .map(|rows| rows.len())
+    };
+    assert!(matches!(listed("org").await, Ok(1)));
+    assert!(matches!(
+        listed("other").await,
+        Err(Trouble::RateLimited { .. })
+    ));
+}
+/// Verifies a refused list with no cached rows tells the agent how long the
+/// instance asked it to wait, more than an hour too.
+#[tokio::test(start_paused = true)]
+async fn refused_control_list_without_cached_rows_gives_the_retry_interval() {
+    let fake = fake().await;
+    fake.without_rate_headers();
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    connect(shared, &fake).await;
+    let control = Backend(Arc::new(Implementation), true, None);
+    let local = control.accounts(shared);
+    for asked in [90, 7200] {
+        fake.fail(ensemblr_kaneo::fake::Failure::RateLimitedFor(asked));
+        let refused = control.issues(shared, &local[0], None, None, true).await;
+        let Err(Trouble::RateLimited {
+            retry_after_s: Some(told),
+        }) = refused
+        else {
+            panic!("{:?}", refused.map(|rows| rows.len()));
+        };
+        assert!((asked - 60..=asked).contains(&told), "{told} of {asked}");
+        pass(&fake, asked).await;
+    }
+}
+/// Verifies a list refused during a backoff already running, with no cached
+/// rows, tells the agent what is left of it.
+#[tokio::test(start_paused = true)]
+async fn control_list_during_a_backoff_gives_the_time_left() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    call::lane(shared, account).lock().await.refused(
+        tokio::time::Instant::now(),
+        Some(std::time::Duration::from_mins(3)),
+    );
+    tokio::time::advance(std::time::Duration::from_secs(10)).await;
+    let control = Backend(Arc::new(Implementation), true, None);
+    let local = control.accounts(shared);
+    let refused = control.issues(shared, &local[0], None, None, true).await;
+    assert!(
+        matches!(
+            refused,
+            Err(Trouble::RateLimited {
+                retry_after_s: Some(170)
+            })
+        ),
+        "{:?}",
+        refused.map(|rows| rows.len())
+    );
 }
 /// Verifies a cached row names the user its account signed in as.
 #[tokio::test]
@@ -410,17 +542,7 @@ async fn unreachable_connect_installs_nothing() {
     let fake = fake().await;
     fake.fail(ensemblr_kaneo::fake::Failure::Unreachable);
     let fixture = Fixture::with_config(|_| {}).await;
-    let result = handle(
-        &fixture.shared,
-        R::KaneoConnect {
-            address: fake.endpoints.web.clone(),
-            api_address: None,
-            key: SecretValue::new("fixture-value".into()),
-            kind: KaneoCredentialKind::ApiKey,
-            expires_at: None,
-        },
-    )
-    .await;
+    let result = ask_to_connect(&fixture.shared, &fake, KaneoCredentialKind::ApiKey).await;
     assert!(result.is_err());
     assert_eq!(accounts::all(&fixture.shared).len(), 0);
 }
@@ -436,26 +558,14 @@ async fn short_rate_limit_is_retried_once() {
             .await
             .unwrap();
     assert_eq!(task.id, "issue");
-    assert_eq!(
-        fake.requests()
-            .iter()
-            .filter(|r| *r == "GET /task/issue")
-            .count(),
-        2
-    );
+    assert_eq!(count(&fake, "GET /task/issue"), 2);
     fake.fail(ensemblr_kaneo::fake::Failure::RateLimited);
     assert!(
         call::request::<serde_json::Value>(&fixture.shared, account, "GET", "/task/issue", None)
             .await
             .is_err()
     );
-    assert_eq!(
-        fake.requests()
-            .iter()
-            .filter(|r| *r == "GET /task/issue")
-            .count(),
-        3
-    );
+    assert_eq!(count(&fake, "GET /task/issue"), 3);
 }
 
 /// Verifies a control call names a Kaneo organization by its id or its slug.
@@ -548,7 +658,7 @@ async fn directives_use_column_targets_and_missing_accounts_skip_close_out() {
 /// Verifies seam writes update the cached list immediately, including opaque ids ending in digits.
 #[tokio::test]
 async fn writes_update_the_cached_rows() {
-    use crate::control::ops::workspace::linear::{Change, NewIssue};
+    use crate::control::ops::workspace::trackers::{Change, NewIssue};
     let fake = fake().await;
     let fixture = Fixture::with_config(|_| {}).await;
     let shared = &fixture.shared;
@@ -604,15 +714,9 @@ async fn full_sync_staleness_is_five_minutes() {
     let fixture = Fixture::with_config(|_| {}).await;
     let account = connect(&fixture.shared, &fake).await;
     sync::refresh(&fixture.shared, account, true).await.unwrap();
-    let count = || {
-        fake.requests()
-            .iter()
-            .filter(|r| *r == "GET /openapi")
-            .count()
-    };
+    let count = || count(&fake, "GET /openapi");
     let before = count();
-    tokio::time::advance(std::time::Duration::from_secs(299)).await;
-    fake.advance(std::time::Duration::from_secs(299));
+    pass(&fake, 299).await;
     sync::refresh(&fixture.shared, account, false)
         .await
         .unwrap();
@@ -709,4 +813,51 @@ async fn kaneo_due_date_and_deferred_description() {
         .unwrap();
     assert_eq!(detail.due_date.as_deref(), Some("2026-12-31"));
     assert_eq!(detail.description.as_deref(), Some("## Deferred Markdown"));
+}
+
+#[tokio::test]
+async fn a_kaneo_issue_is_ready_by_its_own_status_in_whatever_project_it_is() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let fake = fake().await;
+    connect(shared, &fake).await;
+    let task = |project: &str, status: &str| {
+        json!({"id":"issue","projectId":project,"number":1,"title":"Fix the bug",
+            "status":status,"priority":"high","createdAt":"2026-01-01"})
+    };
+    let column = |slug: &str, is_final: bool| {
+        json!({"id":format!("{slug}-id"),"projectId":"moved","name":format!("Now {slug}"),
+            "slug":slug,"position":0,"isFinal":is_final,"createdAt":"x","updatedAt":"x"})
+    };
+    fake.set(
+        "/column/moved",
+        json!([column("ready", false), column("done", true)]),
+    );
+    let ready = async |organization: &str, marker: &str| {
+        let issue = KaneoIssueRef {
+            organization: KaneoOrganizationId::new(organization),
+            issue: KaneoIssueId::new("issue"),
+            key: "KAN-1".to_owned(),
+            project: KaneoProjectId::new("project"),
+        };
+        carries_marker(shared, &issue, |name| name == marker).await
+    };
+
+    fake.set("/task/issue", task("moved", "ready"));
+    let before = fake.requests().len();
+    assert_eq!(ready("org", "ready").await, Some(true));
+    let asked = fake.requests()[before..].to_vec();
+    assert_eq!(asked, ["GET /task/issue", "GET /column/moved"]);
+    assert_eq!(ready("org", "Now ready").await, Some(true));
+    assert_eq!(ready("org", "done").await, Some(false));
+    assert_eq!(ready("elsewhere", "ready").await, None);
+
+    fake.set("/task/issue", task("moved", "done"));
+    assert_eq!(ready("org", "done").await, Some(false), "it is over");
+    fake.set("/task/issue", task("moved", "planned"));
+    assert_eq!(ready("org", "planned").await, Some(true));
+    fake.set("/task/issue", task("moved", "archived"));
+    assert_eq!(ready("org", "archived").await, Some(false));
+    fake.set("/task/issue", task("unread", "ready"));
+    assert_eq!(ready("org", "ready").await, None);
 }

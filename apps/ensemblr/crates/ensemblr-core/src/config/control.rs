@@ -143,21 +143,14 @@ pub(crate) fn read(notes: &mut Notes, path: &str, value: &Value) {
         };
         match value.as_u64() {
             Some(number) if (low..=high).contains(&number) => {}
-            Some(_) => notes.warn(
+            None if !value.is_number() => notes.wrong_type(&path, ValueKind::Number),
+            _ => notes.warn(
                 &path,
                 DiagnosticCode::OutOfRange {
                     min: low.into(),
                     max: high.into(),
                 },
             ),
-            None if value.is_number() => notes.warn(
-                &path,
-                DiagnosticCode::OutOfRange {
-                    min: low.into(),
-                    max: high.into(),
-                },
-            ),
-            None => notes.wrong_type(&path, ValueKind::Number),
         }
     }
 }

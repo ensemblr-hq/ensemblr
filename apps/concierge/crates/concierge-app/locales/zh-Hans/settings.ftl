@@ -235,6 +235,8 @@ settings-m-storage-trashed = 已将 { $count } 项（{ $size }）移至废纸篓
 # Storage settings, tooltip on a deleted Task that can't be picked for bulk cleanup.
 settings-m-storage-nothing-to-clean = 剩余文件都在你的文件夹或主目录中，请逐个移除。
 
+settings-m-storage-hidden-tasks = 已隐藏 { $count } 个磁盘上没有任何内容的已删除任务。
+
 # Storage settings, bulk summary under the list. "Tasks" are Concierge Tasks.
 settings-m-storage-bulk-summary = { $count } 个任务，{ $size }
 
@@ -338,6 +340,11 @@ settings-m-network-already-in-list = `{ $host }` 已在此列表中。
 # Refusal under the host field when a listed pattern covers the typed host.
 settings-m-network-list-covers = 此列表中的 `{ $listed }` 已涵盖 `{ $host }`。
 
+settings-m-network-invalid = `{ $host }` 不是主机名、`*.` 通配符或 IP 地址。
+settings-m-network-apex = 这涵盖 { $apex } 的子域名，但不包括 { $apex } 本身。如果也需要，请单独添加 { $apex }。
+settings-m-network-shared-service = { $service } 为任何人托管网站，因此 *.{ $service } 会让任务访问其中所有网站，包括陌生人的。请改为填写确切的主机。
+settings-m-network-top-level = *.{ $domain } 涵盖 .{ $domain } 下的所有网站。请改为填写你需要的主机。
+
 # Refusal under the host field when a built-in host is reached at every access level.
 settings-m-network-reached-every-level = 所有访问级别均已能访问 `{ $host }`。
 
@@ -354,6 +361,7 @@ settings-m-network-reached-folder-access-through = 文件夹访问已能通过 `
 settings-m-about-development-build = 开发版
 
 # About, "Installed" row: the app was built from source, not installed as an AppImage or from Nix.
+settings-m-about-install-mac-app = Mac 应用
 settings-m-about-install-source = 从源代码构建
 
 # Copied version info line. { $build } is a commit and date, or the development build text.
@@ -808,9 +816,6 @@ settings-hotkeys-turned-off = 已由 { $switch } 关闭。
 
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = 请在桌面设置中为此命令绑定快捷键：
-
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = 复制命令
 
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = 添加

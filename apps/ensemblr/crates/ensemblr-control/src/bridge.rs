@@ -101,12 +101,6 @@ impl Default for Mailbox {
 }
 
 impl Mailbox {
-    /// Whether a Concierge is listening now.
-    #[must_use]
-    pub fn listening(&self) -> bool {
-        self.lock().listening(Instant::now())
-    }
-
     /// Posts `message` from `sender` for `reason`, for the Concierge Task
     /// `task` names when its tree is one a Task started, and waits for what
     /// became of it: delivered, failed with Concierge's reason, or failed

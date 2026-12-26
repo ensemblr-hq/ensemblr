@@ -293,14 +293,30 @@ async fn blocking(
         })
 }
 
-/// [`look_once`] off the runtime's workers, for no longer than
+/// [`look_once`] off the runtime's workers, as [`off_the_runtime`] runs it.
+///
+/// # Errors
+///
+/// Why `path` can't be looked at, or that it didn't answer in time.
+async fn look_at(path: &Path) -> Result<Looked, DesktopError> {
+    off_the_runtime(path, look_once).await
+}
+
+/// Runs `look` on `path` on a thread of its own, giving up on it after
 /// [`LOOK_PATIENCE`]. The thread is left to finish whenever the mount
 /// answers.
-async fn look_at(path: &Path) -> Result<Looked, DesktopError> {
+///
+/// # Errors
+///
+/// What `look` failed with, or that it didn't answer in time.
+async fn off_the_runtime<T: Send + 'static>(
+    path: &Path,
+    look: impl FnOnce(&Path) -> Result<T, DesktopError> + Send + 'static,
+) -> Result<T, DesktopError> {
     let owned = path.to_path_buf();
     match tokio::time::timeout(
         LOOK_PATIENCE,
-        tokio::task::spawn_blocking(move || look_once(&owned)),
+        tokio::task::spawn_blocking(move || look(&owned)),
     )
     .await
     {
@@ -312,18 +328,15 @@ async fn look_at(path: &Path) -> Result<Looked, DesktopError> {
 
 /// Where `path` really is, links resolved, as [`look_at`] finds it but
 /// without reading anything: what Show in folder needs.
+///
+/// # Errors
+///
+/// Why `path` can't be resolved, or that it didn't answer in time.
 async fn real_path(path: &Path) -> Result<PathBuf, DesktopError> {
-    let owned = path.to_path_buf();
-    match tokio::time::timeout(
-        LOOK_PATIENCE,
-        tokio::task::spawn_blocking(move || fs::canonicalize(&owned)),
-    )
+    off_the_runtime(path, |owned| {
+        fs::canonicalize(owned).map_err(|error| unreadable(owned, error))
+    })
     .await
-    {
-        Ok(Ok(real)) => real.map_err(|error| unreadable(path, error)),
-        Ok(Err(error)) => Err(unreadable(path, std::io::Error::other(error))),
-        Err(_late) => Err(DesktopError::NotAnswering(path.to_path_buf())),
-    }
 }
 
 /// Looks at what `path` is: its type, and for a plain file its executable

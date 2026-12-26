@@ -8,12 +8,15 @@
 //! words through [`Dictated`], and only it can finish or cancel it; when it
 //! goes, [`DictationModel::release`] stops what it started.
 
+use std::fs::File;
+use std::io;
 use std::ops::ControlFlow;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use ensemblr_dictation::{Dictation, DictationError, ModelState, Recording};
+use ensemblr_dictation::{Dictation, DictationError, ModelState, Recording, partial_path};
 use ensemblr_ui::dictation::{Hold, Stage};
 use gpui::{App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global};
 
@@ -48,7 +51,7 @@ pub(crate) fn start(cx: &mut App) {
 
 /// Sets up dictation with its model in `directory`, for the snapshots.
 #[cfg(any(test, feature = "ui-snapshots"))]
-pub(crate) fn install(directory: &std::path::Path, cx: &mut App) -> Entity<DictationModel> {
+pub(crate) fn install(directory: &Path, cx: &mut App) -> Entity<DictationModel> {
     let model = cx.new(|_| DictationModel::new(Dictation::new(directory)));
     cx.set_global(DictationGlobal(model.clone()));
     model
@@ -312,13 +315,16 @@ impl DictationModel {
         }
     }
 
+    /// Starts a new recording, named `Concierge`: enters the starting phase,
+    /// redraws through `cx` and opens the microphone off the UI thread.
+    /// `started` takes what it answers.
     fn start_recording(&mut self, cx: &mut Context<'_, Self>) {
         self.starts += 1;
         let start = self.starts;
         self.hold.phase = Phase::Starting;
         cx.notify();
         let dictation = Arc::clone(&self.dictation);
-        let started = cx.background_spawn(async move { dictation.start() });
+        let started = cx.background_spawn(async move { dictation.start("Concierge") });
         cx.spawn(async move |this, cx| {
             let started = started.await;
             let _gone = this.update(cx, |this, cx| this.started(start, started, cx));
@@ -500,6 +506,10 @@ impl DictationModel {
 
     /// One tick: finishes a recording that reached its limit, and starts
     /// recording once another download put the model in place.
+    ///
+    /// Whether that download was given up is asked before the model is
+    /// looked at: one that finishes in between renames its partial file away,
+    /// and the model then reads as there.
     fn on_tick(&mut self, cx: &mut Context<'_, Self>) -> bool {
         match &self.hold.phase {
             Phase::Recording(recording) if recording.reached_limit() => {
@@ -509,18 +519,27 @@ impl DictationModel {
             Phase::Downloading {
                 progress,
                 ours: false,
-            } => match self.dictation.model_state() {
-                ModelState::Ready => {
-                    self.downloaded(Ok(()), cx);
-                    false
+            } => {
+                let abandoned = download_abandoned(self.dictation.model_path());
+                match self.dictation.model_state() {
+                    ModelState::Ready => {
+                        self.downloaded(Ok(()), cx);
+                        false
+                    }
+                    left if abandoned => {
+                        tracing::info!(?left, "another download ended without the model");
+                        self.hold.phase = Phase::Confirming;
+                        cx.notify();
+                        false
+                    }
+                    ModelState::Partial { downloaded, total } => {
+                        progress.set(downloaded, total);
+                        cx.notify();
+                        true
+                    }
+                    ModelState::Missing => true,
                 }
-                ModelState::Partial { downloaded, total } => {
-                    progress.set(downloaded, total);
-                    cx.notify();
-                    true
-                }
-                ModelState::Missing => true,
-            },
+            }
             Phase::Recording(_) | Phase::Downloading { .. } => {
                 cx.notify();
                 true
@@ -531,6 +550,15 @@ impl DictationModel {
             | Phase::Transcribing
             | Phase::Failed { .. } => false,
         }
+    }
+}
+
+/// Returns whether no download is writing the model at `model` any more: its
+/// partial file is gone or nothing holds its lock.
+fn download_abandoned(model: &Path) -> bool {
+    match File::open(partial_path(model)) {
+        Ok(partial) => partial.try_lock_shared().is_ok(),
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
     }
 }
 

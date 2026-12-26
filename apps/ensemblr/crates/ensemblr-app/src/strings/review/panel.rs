@@ -2,7 +2,7 @@
 //! The Agents tab's are in `agents`.
 
 use ensemblr_client::{ChangesProblem, CommitInfo, GitOperation};
-use ensemblr_core::review::ChangeStatus;
+use ensemblr_core::review::{ChangeStatus, CommitId};
 use ensemblr_lang::Msg;
 
 use crate::model::review::PanelTab;
@@ -27,9 +27,9 @@ pub(crate) const UNCOMMITTED: Msg = msg("review-panel-uncommitted");
 /// The source menu's group of commits.
 pub(crate) const COMMITS: Msg = msg("review-panel-commits");
 
-/// A commit's short id, its badge in the source menu.
-pub(crate) fn commit_id(commit: &CommitInfo) -> String {
-    commit.id.to_string().chars().take(7).collect()
+/// A commit's short id, on its chip and as its badge in the source menu.
+pub(crate) fn commit_id(commit: CommitId) -> String {
+    commit.to_string().chars().take(7).collect()
 }
 
 /// A commit in the source menu: its first line, cut short.
@@ -195,7 +195,7 @@ mod tests {
             author: "Philipp".to_owned(),
             at: 0,
         };
-        assert_eq!(commit_id(&info), "abababa");
+        assert_eq!(commit_id(info.id), "abababa");
         let subject = commit_subject(&info);
         assert!(subject.starts_with("Lay out"));
         assert!(subject.ends_with('…'));

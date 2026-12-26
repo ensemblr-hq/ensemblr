@@ -26,37 +26,34 @@ const FRAME_PADDING: f32 = 12.;
 /// options has one, on a quiet surface under a small label. It stays in
 /// place while the keyboard is on a choice without one, so the list doesn't
 /// jump. One code block needs no surface of its own: Markdown sets it on a
-/// panel.
+/// panel. `question` is the one asked, `side_by_side` whether the preview is
+/// beside the list, and `cx` gives the theme. A frame's padding comes out of
+/// the height, so a framed pane is as tall as a plain one, and the frame stays
+/// around the scroller, whose wrapper would scroll its own background and
+/// corners with the text. Returns `None` when there is nothing to preview.
 pub(super) fn preview(
     question: &Question,
     focus: usize,
     side_by_side: bool,
     cx: &App,
 ) -> Option<AnyElement> {
-    // Something else has nothing to preview: its field takes the room.
-    if focus >= question.options.len()
-        || !question
-            .options
-            .iter()
-            .any(|option| option.preview.is_some())
+    let option = question.options.get(focus)?;
+    if !question
+        .options
+        .iter()
+        .any(|option| option.preview.is_some())
     {
         return None;
     }
-    let text = question
-        .options
-        .get(focus)
-        .and_then(|option| option.preview.clone());
+    let text = option.preview.clone();
     let framed = text
         .as_deref()
         .is_none_or(|text| PreviewStyle::of(text) != PreviewStyle::Code);
     let muted = cx.theme().muted_foreground;
-    // Named for the choice it shows.
-    let heading = question.options.get(focus).map(|option| {
-        tr_with(
-            "ui-question-preview-of",
-            &[("label", ensemblr_base::plain_label(&option.label).into())],
-        )
-    });
+    let heading = tr_with(
+        "ui-question-preview-of",
+        &[("label", ensemblr_base::plain_label(&option.label).into())],
+    );
     let content = match text {
         Some(text) => preview_text(focus, &text, cx),
         None => div()
@@ -72,8 +69,11 @@ pub(super) fn preview(
     };
     let pane = v_flex()
         .id("question-preview")
-        // A frame's padding comes out of the height, so it is as tall framed.
-        .max_h(px(if framed { height - 2. * FRAME_PADDING } else { height }))
+        .max_h(px(if framed {
+            height - 2. * FRAME_PADDING
+        } else {
+            height
+        }))
         .gap_2()
         .overflow_y_scrollbar()
         .child(
@@ -82,11 +82,9 @@ pub(super) fn preview(
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(muted)
                 .truncate()
-                .children(heading),
+                .child(heading),
         )
         .child(content);
-    // The frame stays put around the scroller: the scrollbar wrapper
-    // scrolls its element's own background and corners with the text.
     Some(if framed {
         div()
             .p(px(FRAME_PADDING))

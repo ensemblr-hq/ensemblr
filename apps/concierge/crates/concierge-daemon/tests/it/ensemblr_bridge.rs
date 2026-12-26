@@ -6,6 +6,7 @@
     reason = "a broken process fixture should fail where its assumption broke"
 )]
 
+use crate::ensemblr::{ANSWER, INIT, RESULT, bridge_state, connector_on};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,19 +14,14 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::support::{Fake, Gate, HANDSHAKE, Harness, PATIENCE, updates_until};
-use concierge_client::{Client, ConnectorChangeSpec, ConnectorScope, TaskStatus, Update};
-use concierge_core::{ApprovalMode, ConnectorSetting, TaskId};
+use concierge_client::{Client, TaskStatus, Update};
+use concierge_core::{ApprovalMode, TaskId};
 use concierge_protocol::EnsemblrState;
 use ensemblr_bridge::ControlFile;
 use ensemblr_bridge::ops::GRACE_MS;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
-
-const INIT: &str =
-    "> {\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{session_id}}\"}\n";
-const ANSWER: &str = "> {\"type\":\"assistant\",\"message\":{\"id\":\"m1\",\"content\":[{\"type\":\"text\",\"text\":\"Hello\"}]},\"session_id\":\"{{session_id}}\",\"parent_tool_use_id\":null}\n";
-const RESULT: &str = "> {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Hello\",\"session_id\":\"{{session_id}}\"}\n";
 
 struct Binaries {
     daemon: PathBuf,
@@ -43,6 +39,7 @@ struct ProcessFixture {
 }
 
 impl ProcessFixture {
+    /// Starts Ensemblr's daemon in a temporary directory of its own.
     fn start() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().to_owned();
@@ -51,7 +48,6 @@ impl ProcessFixture {
         let dirs = root.join("e");
         for path in [&home, &scripts, &dirs] {
             fs::create_dir(path).unwrap();
-            assert!(path.starts_with(&root));
         }
         write_scripts(&scripts);
         let binaries = binaries();
@@ -74,10 +70,9 @@ impl ProcessFixture {
         }
     }
 
+    /// Where Ensemblr's daemon writes its control file.
     fn control_file(&self) -> PathBuf {
-        let path = self.dirs.join("run/control.json");
-        assert!(path.starts_with(&self.root));
-        path
+        self.dirs.join("run/control.json")
     }
 
     fn cli(&self, arguments: &[&OsStr]) -> Output {
@@ -117,14 +112,17 @@ impl Drop for ProcessFixture {
     }
 }
 
+/// Full access keeps the linked clone read-only in the sandbox
+/// (ADR 0187), so the Task needs the stand-in.
+///
+/// The script's second turn starts only once Concierge has stopped and
+/// its last poll's grace has run out, however long the stop took.
 #[tokio::test(flavor = "multi_thread")]
 async fn both_daemons_supervise_a_workspace_and_deliver_an_agent_message() {
     let mut ensemblr = ProcessFixture::start();
     let control = ensemblr.wait_for_control().await;
     let gate = Gate::new();
     let scenario = format!("{HANDSHAKE}<\n{INIT}{}{ANSWER}{RESULT}", gate.wait());
-    // Full access keeps the linked clone read-only in the sandbox
-    // (ADR 0187), so the Task needs the stand-in.
     let mut concierge = Harness::with(&Fake {
         scenario: &scenario,
         ensemblr: Some(&ensemblr.control_file()),
@@ -132,7 +130,7 @@ async fn both_daemons_supervise_a_workspace_and_deliver_an_agent_message() {
         ..Fake::default()
     });
     let client = concierge.client().await;
-    bridge_running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     add_project(&ensemblr);
     let task = linked_task(&client).await;
     let mut task_updates = client.subscribe_task(task).await.unwrap();
@@ -196,8 +194,6 @@ async fn both_daemons_supervise_a_workspace_and_deliver_an_agent_message() {
     )
     .unwrap();
 
-    // The script's second turn starts only once Concierge has stopped and
-    // its last poll's grace has run out, however long the stop took.
     concierge.stop().await;
     sleep(Duration::from_millis(GRACE_MS + 1_000)).await;
     let sent = ensemblr.cli(&[
@@ -253,17 +249,7 @@ async fn linked_task(client: &Client) -> TaskId {
     let linked = client.ensemblr_projects().await.unwrap();
     assert_eq!(linked.len(), 1, "{linked:?}");
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
-    client
-        .set_connectors(
-            ConnectorScope::Task { task },
-            false,
-            vec![ConnectorChangeSpec {
-                connector: Some("ensemblr".to_owned()),
-                setting: Some(ConnectorSetting::Allowed),
-            }],
-        )
-        .await
-        .unwrap();
+    connector_on(client, task).await;
     client
         .set_task_ensemblr_projects(task, linked)
         .await
@@ -317,23 +303,6 @@ async fn prove_agent_round_trip(mcp: &str, token: &str, workspace: &str) {
     )
     .unwrap();
     assert_eq!(last["message"], "Done.");
-}
-
-async fn bridge_running(client: &Client) {
-    timeout(PATIENCE, async {
-        loop {
-            let report = client.connectors(ConnectorScope::Defaults).await.unwrap();
-            if report
-                .ensemblr
-                .is_some_and(|bridge| bridge.state == EnsemblrState::Running)
-            {
-                return;
-            }
-            sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("Concierge to discover Ensemblr");
 }
 
 async fn start_when_ready(mcp: &str, token: &str, workspace: &str, script: &str) -> Value {
@@ -399,6 +368,7 @@ fn call(mcp: &str, token: &str, name: &str, arguments: &Value) -> Result<Value, 
     }
 }
 
+/// A git repository with one commit under `root`, returned as its path.
 fn repository(root: &Path) -> PathBuf {
     let repository = root.join("repository");
     fs::create_dir(&repository).unwrap();
@@ -418,7 +388,6 @@ fn repository(root: &Path) -> PathBuf {
             .unwrap();
         assert!(output.status.success(), "{}", self::output(&output));
     }
-    assert!(repository.starts_with(root));
     repository
 }
 

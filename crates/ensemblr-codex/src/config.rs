@@ -81,21 +81,18 @@ pub(crate) fn thread_params(
         params.insert("model".to_owned(), model.as_str().into());
     }
     let mut config = Map::new();
-    let mut features = json!({"default_mode_request_user_input": true});
-    if !settings.native_subagents
-        && let Some(features) = features.as_object_mut()
-    {
+    let mut features =
+        Map::from_iter([("default_mode_request_user_input".to_owned(), true.into())]);
+    if !settings.native_subagents {
         features.insert("multi_agent".to_owned(), false.into());
         features.insert("multi_agent_v2".to_owned(), false.into());
     }
     if let Some(hooks) = hooks {
-        if let Some(features) = features.as_object_mut() {
-            features.insert("hooks".to_owned(), true.into());
-            features.insert("tool_call_mcp_elicitation".to_owned(), true.into());
-        }
+        features.insert("hooks".to_owned(), true.into());
+        features.insert("tool_call_mcp_elicitation".to_owned(), true.into());
         config.insert("hooks".to_owned(), hooks.clone());
     }
-    config.insert("features".to_owned(), features);
+    config.insert("features".to_owned(), Value::Object(features));
     config.insert(
         "apps".to_owned(),
         apps::thread_config(&settings.codex_apps, effective),
@@ -184,7 +181,7 @@ pub(crate) fn codex_server(server: &Value) -> Option<Value> {
 
 /// Codex's approval mode that asks before every call of a server's tools,
 /// whatever the tool says about itself.
-const ASK_EVERY_CALL: &str = "prompt";
+pub(crate) const ASK_EVERY_CALL: &str = "prompt";
 
 /// The thread's entries for the user's own MCP servers, from `config/read`'s
 /// effective config: each asks about every call, its tools that the user

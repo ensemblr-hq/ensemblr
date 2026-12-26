@@ -11,7 +11,7 @@
 //! changes leave them alone. Grants, the model and the thinking level never
 //! follow a Task: they change only when the user sets the defaults.
 
-use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness};
+use concierge_core::{AccessLevel, AccountChoice, ApprovalMode, Grant, Harness};
 use concierge_protocol::{Failure, FailureKind, NewTaskDefaults};
 
 use crate::grants;
@@ -261,6 +261,28 @@ pub(crate) async fn set(
     })
 }
 
+/// Makes `choice` the Default Account of the daemon whose state is `shared` and
+/// leaves every other default as it is stored, so a change another client made
+/// meanwhile stays. Answers the defaults as they are stored afterwards.
+///
+/// # Errors
+///
+/// When `choice` names an Account this Machine isn't signed in to, or the store
+/// fails.
+pub(crate) async fn set_default_account(
+    shared: &Shared,
+    choice: AccountChoice,
+) -> Result<NewTaskDefaults, Failure> {
+    let pairs = account::set(shared, choice).await?;
+    let _writing = shared.defaults.lock().await;
+    shared
+        .store
+        .append_with_meta(Vec::new(), pairs)
+        .await
+        .map_err(|error| internal(&error))?;
+    read(shared).await
+}
+
 /// The meta pairs that store the defaults that aren't about the model: the
 /// Access level, Approval mode, Grants, the follow switch and the Harness.
 fn meta(defaults: &NewTaskDefaults) -> Vec<(String, String)> {
@@ -423,13 +445,14 @@ fn parse_grants(words: &str) -> Option<Vec<Grant>> {
     Some(in_order(&grants))
 }
 
-/// A stored Harness that is readable: `None` inside for Claude Code, which
-/// an empty value stores.
+/// A stored choice that is readable: `None` inside for the one an empty
+/// value stores.
 #[derive(Debug, PartialEq, Eq)]
-struct Chosen(Option<Harness>);
+struct Chosen<T>(Option<T>);
 
-/// A stored Harness, or `None` for a word this version doesn't know.
-fn parse_harness(word: &str) -> Option<Chosen> {
+/// The Harness `word` stores, an empty one Claude Code, or `None` for a
+/// word this version doesn't know.
+fn parse_harness(word: &str) -> Option<Chosen<Harness>> {
     if word.is_empty() {
         return Some(Chosen(None));
     }

@@ -276,6 +276,8 @@ impl AppState {
         });
     }
 
+    /// Asks the own daemon to make the Fleet change `ask` with `cx` and takes
+    /// the view it answers; a refusal becomes the pane's notice.
     fn change_fleet<F, Fut>(&mut self, cx: &mut Context<'_, Self>, ask: F)
     where
         F: FnOnce(Client) -> Fut + Send + 'static,
@@ -297,7 +299,9 @@ impl AppState {
                 app.fleet.busy = None;
                 match answer {
                     Some(Ok(view)) => app.take_fleet_view(view, cx),
-                    Some(Err(error)) => app.fleet.notice = Some(error.to_string()),
+                    Some(Err(error)) => {
+                        app.fleet.notice = Some(crate::strings::failures::of(&error));
+                    }
                     None => app.fleet.notice = Some(words::SAVE_FAILED.get().to_owned()),
                 }
                 cx.notify();

@@ -42,9 +42,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ensemblr_base::SessionId;
-/// The Harness traits and events this crate implements, for a caller that
-/// drives a fake session without depending on `ensemblr-harness` itself.
-pub use ensemblr_harness as harness;
 use ensemblr_harness::{
     Backend, BranchPoint, GoalCapability, HarnessWarning, SessionStart, SpawnSettings, StartError,
 };
@@ -191,12 +188,6 @@ impl FakeJournal {
         if let Ok(mut journal) = self.0.lock() {
             journal.sessions.push(id);
         }
-    }
-
-    /// Takes in the session `id` another fake started, as a transcript a
-    /// hand-over brought would let a real Harness resume it (phase 16).
-    pub fn learn(&self, id: SessionId) {
-        self.started(id);
     }
 
     /// Whether the session `id` ever started.

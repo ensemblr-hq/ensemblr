@@ -75,9 +75,6 @@ fn a_restart_from_an_unidentified_desktop_waits_the_full_limit() {
 /// and at the deadline if the same process is still running.
 #[test]
 fn desktop_wait_tracks_exactly_the_requesting_process() {
-    use std::cell::Cell;
-    use std::time::Duration;
-
     let desktop = DesktopProcess {
         pid: 42,
         started: 7,
@@ -167,7 +164,7 @@ fn failed_exec_only_restores_an_unclaimed_compatible_copy() {
                 attempt: Some("this boot".into()),
                 ..installed.marker.clone()
             };
-            marker::arm(&installed.layout.marker(), &attempted).unwrap();
+            installed.layout.lock().unwrap().arm(&attempted).unwrap();
         }
         let calls = Cell::new(0);
         let result = handoff(installed.clone()).run_with(

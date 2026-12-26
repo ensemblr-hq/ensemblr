@@ -3,7 +3,7 @@
 fleet-section-title = Flota
 
 # The note under the Fleet section's title.
-fleet-section-note = Los equipos de tu flota acceden a los entornos de los demás sin iniciar sesión y comparten sus cuentas de Linear, Kaneo e Infisical y sus secretos. Cada equipo conserva su propia clave.
+fleet-section-note = Los equipos de tu flota acceden a los entornos de los demás sin iniciar sesión y comparten sus cuentas de Linear, Kaneo e Infisical, sus secretos y los vínculos de incidencias de cada repositorio. Cada equipo conserva su propia clave.
 
 # Heading of the card describing this computer.
 fleet-this-title = Este equipo
@@ -210,4 +210,4 @@ fleet-remove-lost-rows-step = { $count ->
        *[other] Sustituye sus valores en el origen.
     }
 
-fleet-shared-notice = Tu flota ya comparte las cuentas de Linear, Kaneo e Infisical y los secretos. Los que diferían entre equipos se quedan en cada uno, marcados como «Solo en este equipo».
+fleet-shared-notice = Tu flota ya comparte las cuentas de Linear, Kaneo e Infisical, los secretos y los vínculos de incidencias de cada repositorio. Los secretos que diferían entre equipos se quedan en cada uno, marcados como «Solo en este equipo».

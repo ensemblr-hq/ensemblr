@@ -1,94 +1,15 @@
 //! The local daemon's connection to the shared update controls.
 
-use ensemblr_client::{Client, ClientError, UpdateFeed, UpdateRestart, UpdateSnapshot};
-use ensemblr_ui::updates::{
-    RequestFailure, RunningWork, UpdateEndpoint, UpdateSubscription, Updates,
-};
+use ensemblr_client::ClientError;
+#[cfg(any(test, feature = "ui-snapshots"))]
+use ensemblr_client::UpdateSnapshot;
+use ensemblr_ui::updates::{RequestFailure, RunningWork, Updates};
 use gpui::{App, AppContext as _, Context, Entity};
 use std::sync::Arc;
-use tokio::sync::OnceCell;
 
 use crate::state::app::AppState;
 
-/// A desktop update endpoint always built from this Machine's client.
-#[derive(Clone)]
-pub(crate) struct Local(Client, Arc<OnceCell<Client>>);
-
-impl Local {
-    /// Returns this desktop update session's pinned connection.
-    async fn client(&self) -> Result<&Client, RequestFailure> {
-        self.1
-            .get_or_try_init(|| self.0.pin_update_connection())
-            .await
-            .map_err(|error| update_error(&error))
-    }
-}
-
-struct LocalFeed(UpdateFeed);
-
-impl UpdateSubscription for LocalFeed {
-    /// Returns the initial local update snapshot.
-    fn snapshot(&self) -> &UpdateSnapshot {
-        self.0.snapshot()
-    }
-
-    /// Waits for the local daemon's next snapshot.
-    async fn next(&mut self) -> Result<UpdateSnapshot, RequestFailure> {
-        self.0.next().await.map_err(|error| update_error(&error))
-    }
-}
-
-impl UpdateEndpoint for Local {
-    /// Opens the local daemon's update feed.
-    async fn subscribe(&self) -> Result<impl UpdateSubscription, RequestFailure> {
-        self.client()
-            .await?
-            .subscribe_updates()
-            .await
-            .map(LocalFeed)
-            .map_err(|error| update_error(&error))
-    }
-
-    /// Asks the local daemon to save the preference and reports any refusal.
-    async fn set_automatic(&self, enabled: bool) -> Result<(), RequestFailure> {
-        self.client()
-            .await?
-            .set_automatic_updates(enabled)
-            .await
-            .map_err(|error| update_error(&error))
-    }
-
-    /// Asks the local daemon to check now and returns the snapshot it left.
-    async fn check(&self) -> Result<UpdateSnapshot, RequestFailure> {
-        self.client()
-            .await?
-            .check_updates()
-            .await
-            .map_err(|error| update_error(&error))
-    }
-
-    /// Asks the local daemon to install the shown version and returns its disposition.
-    async fn restart(
-        &self,
-        version: String,
-        approved: u32,
-    ) -> Result<UpdateRestart, RequestFailure> {
-        self.client()
-            .await?
-            .restart_update(version, approved)
-            .await
-            .map_err(|error| update_error(&error))
-    }
-
-    /// Asks the local daemon to record the shown version for its next start.
-    async fn defer(&self, version: String) -> Result<UpdateRestart, RequestFailure> {
-        self.client()
-            .await?
-            .defer_update(version)
-            .await
-            .map_err(|error| update_error(&error))
-    }
-}
+ensemblr_ui::updates::local_endpoint!(ensemblr_client);
 
 /// Logs the raw update error and returns only supported user-facing client copy.
 fn update_error(error: &ClientError) -> RequestFailure {
@@ -168,7 +89,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use ensemblr_client::SocketDial;
+    use ensemblr_client::{Client, SocketDial, UpdateRestart};
     use gpui::TestAppContext;
     use serde_json::json;
 

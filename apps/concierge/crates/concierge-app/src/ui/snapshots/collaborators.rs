@@ -3,18 +3,18 @@
 //! Collaborator whose key changed since they were invited, and as a
 //! Collaborator sees it, with the starter's key changed since they joined.
 
+use super::open_main_window;
 use std::path::Path;
 
 use concierge_client::{
     ClaudeOptions, Collaborator, CollaboratorKey, Sharing, TaskState, TaskStatus,
 };
 use concierge_core::AccountId;
-use gpui::{AppContext as _, Entity, px, size};
-use gpui_component::{Theme, ThemeMode};
+use gpui::{px, size};
+use gpui_component::ThemeMode;
 
 use super::{HEIGHT, headless_app, history, task, task_id};
 use crate::state::task::TaskFeed;
-use crate::ui::main_window::MainWindow;
 
 /// Who looks at the panel.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -84,22 +84,11 @@ pub(super) fn open_as_starter(mode: ThemeMode) -> super::surfaces::Opened {
     open(Scene::Starter, mode)
 }
 
+/// The Task view of `scene`, open in `mode`'s theme.
 fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
     let (mut cx, app, runtime) = headless_app();
     cx.update(|cx| app.update(cx, |app, cx| app.select(Some(task_id(2)), cx)));
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(1280.), px(HEIGHT)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main: Entity<MainWindow> = main.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
+    let (main, window) = open_main_window(&mut cx, &app, size(px(1280.), px(HEIGHT)), mode);
     cx.update(|cx| {
         let view = main.read(cx).task_view().cloned().unwrap();
         let model = view.read(cx).model().clone();
@@ -121,7 +110,7 @@ fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
             model.collaborator_keys_loaded(keys(scene), cx);
         });
     });
-    super::surfaces::Opened::new(cx, app, main, window.into(), runtime)
+    super::surfaces::Opened::new(cx, app, main, window, runtime)
 }
 
 #[cfg_attr(test, test)]

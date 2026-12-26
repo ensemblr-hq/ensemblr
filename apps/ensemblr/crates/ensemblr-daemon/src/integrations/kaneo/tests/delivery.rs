@@ -1,5 +1,26 @@
 //! Delivery review regressions through daemon and agent seams.
 use super::*;
+use crate::control::ops::workspace::tests::run;
+
+/// Asks `shared` to reconnect `old`'s account at `new`'s API endpoint with a
+/// second key; returns the request's answer.
+async fn repoint(
+    shared: &Arc<Shared>,
+    old: &FakeKaneo,
+    new: &FakeKaneo,
+) -> Result<Response, Failure> {
+    handle(
+        shared,
+        R::KaneoConnect {
+            address: old.endpoints.web.clone(),
+            api_address: Some(new.endpoints.api.clone()),
+            key: SecretValue::new("second-endpoint-fixture".into()),
+            kind: KaneoCredentialKind::ApiKey,
+            expires_at: None,
+        },
+    )
+    .await
+}
 
 /// Verifies a failed endpoint change leaves the previous account's credential usable only at its original endpoint.
 #[tokio::test]
@@ -14,20 +35,7 @@ async fn reconnect_save_failure_preserves_endpoint_credential() {
         sql.execute_batch("CREATE TRIGGER refuse_kaneo_save BEFORE INSERT ON kaneo_accounts BEGIN SELECT RAISE(ABORT, 'fixture save failure'); END;")?;
         Ok(())
     }).unwrap();
-    assert!(
-        handle(
-            shared,
-            R::KaneoConnect {
-                address: old.endpoints.web.clone(),
-                api_address: Some(new.endpoints.api.clone()),
-                key: SecretValue::new("second-endpoint-fixture".into()),
-                kind: KaneoCredentialKind::ApiKey,
-                expires_at: None,
-            }
-        )
-        .await
-        .is_err()
-    );
+    assert!(repoint(shared, &old, &new).await.is_err());
     let _: ensemblr_kaneo::model::User = call::request(shared, account, "GET", "/user/me", None)
         .await
         .unwrap();
@@ -36,7 +44,7 @@ async fn reconnect_save_failure_preserves_endpoint_credential() {
 /// Verifies both dashboard links and agent detail calls use opaque ids without trying the ticket route.
 #[tokio::test]
 async fn opaque_ids_resolve_dashboard_and_agent_detail() {
-    use ensemblr_control::{Op, OpArgs, args};
+    use ensemblr_control::Op;
     use ensemblr_core::modes::SessionModes;
     let fake = fake().await;
     let fixture = Fixture::with_config(|_| {}).await;
@@ -53,17 +61,11 @@ async fn opaque_ids_resolve_dashboard_and_agent_detail() {
     )
     .await;
     assert!(response.is_ok(), "{response:?}");
-    let OpArgs::Workspace(parsed) = args::parse(
-        Op::KaneoGetIssue,
-        json!({"organization":"org","issueId":"issue"}),
-    )
-    .unwrap() else {
-        panic!("workspace operation")
-    };
-    let reply = crate::control::ops::workspace::run(
+    let reply = run(
         &fixture.shared,
         &fixture.root(SessionModes::OFF),
-        parsed,
+        Op::KaneoGetIssue,
+        json!({"organization":"org","issueId":"issue"}),
     )
     .await
     .unwrap();
@@ -79,7 +81,7 @@ async fn opaque_ids_resolve_dashboard_and_agent_detail() {
 /// Verifies a title-only create succeeds through the agent tool after its required list.
 #[tokio::test]
 async fn title_only_create_uses_valid_body() {
-    use ensemblr_control::{Op, OpArgs, args};
+    use ensemblr_control::Op;
     use ensemblr_core::modes::SessionModes;
     let fake = fake().await;
     let fixture = Fixture::with_config(|_| {}).await;
@@ -92,21 +94,10 @@ async fn title_only_create_uses_valid_body() {
             json!({"organization":"org","teamId":"project","title":"Minimal"}),
         ),
     ] {
-        let OpArgs::Workspace(parsed) = args::parse(op, input).unwrap() else {
-            panic!("workspace operation")
-        };
-        let reply = crate::control::ops::workspace::run(&fixture.shared, &origin, parsed)
-            .await
-            .unwrap();
+        let reply = run(&fixture.shared, &origin, op, input).await.unwrap();
         assert_eq!(reply["status"], "ok", "{reply}");
     }
-    assert_eq!(
-        fake.requests()
-            .iter()
-            .filter(|r| *r == "POST /task/project")
-            .count(),
-        1
-    );
+    assert_eq!(count(&fake, "POST /task/project"), 1);
 }
 
 /// Verifies an explicit edit is blocked after spec refusal and allowed only after a passing recheck.
@@ -137,20 +128,9 @@ async fn spec_refusal_blocks_explicit_update_and_recovers() {
     assert_eq!(fake.requests().len(), before);
     fake.set("/openapi", serde_json::Value::Null);
     fake.restore_operation("GET", "/asset/{id}");
-    let before_recovery = fake
-        .requests()
-        .iter()
-        .filter(|r| *r == "GET /openapi")
-        .count();
+    let before_recovery = count(&fake, "GET /openapi");
     sync::refresh(shared, account, true).await.unwrap();
-    assert_eq!(
-        fake.requests()
-            .iter()
-            .filter(|r| *r == "GET /openapi")
-            .count()
-            - before_recovery,
-        1
-    );
+    assert_eq!(count(&fake, "GET /openapi") - before_recovery, 1);
     assert!(crate::integrations::handle(shared, edit()).await.is_ok());
 }
 
@@ -200,7 +180,7 @@ async fn label_failure_returns_created_issue_without_second_post() {
     let created = port::create(
         shared,
         account,
-        &crate::control::ops::workspace::linear::NewIssue {
+        &crate::control::ops::workspace::trackers::NewIssue {
             team_id: "project".into(),
             title: "Keep me".into(),
             description: Some("Description".into()),
@@ -216,19 +196,13 @@ async fn label_failure_returns_created_issue_without_second_post() {
     let value = serde_json::to_value(created.unwrap()).unwrap();
     assert!(value["id"].as_str().is_some_and(|id| !id.is_empty()));
     assert!(value.to_string().contains("Important"));
-    assert_eq!(
-        fake.requests()
-            .iter()
-            .filter(|r| *r == "POST /task/project")
-            .count(),
-        1
-    );
+    assert_eq!(count(&fake, "POST /task/project"), 1);
 }
 
 /// Verifies the agent receives chronological comments and reports comments excluded by the reply limit.
 #[tokio::test]
 async fn agent_comments_are_ordered_and_bounded() {
-    use ensemblr_control::{Op, OpArgs, args};
+    use ensemblr_control::Op;
     use ensemblr_core::modes::SessionModes;
     let fake = fake().await;
     let fixture = Fixture::with_config(|_| {}).await;
@@ -238,14 +212,12 @@ async fn agent_comments_are_ordered_and_bounded() {
         fake.comment_on("issue",json!({"id":id,"taskId":"issue","userId":"user","content":id,"createdAt":format!("2026-01-{day}T00:00:00Z"),"updatedAt":"x","user":{"name":"User","image":null}}));
     }
     let get = || {
-        let OpArgs::Workspace(parsed) = args::parse(
+        run(
+            &fixture.shared,
+            &origin,
             Op::KaneoGetIssue,
             json!({"organization":"org","issueId":"issue"}),
         )
-        .unwrap() else {
-            panic!("workspace operation")
-        };
-        crate::control::ops::workspace::run(&fixture.shared, &origin, parsed)
     };
     let reply = get().await.unwrap();
     assert_eq!(reply["issue"]["comments"][0]["id"], "earlier");
@@ -281,15 +253,7 @@ async fn agent_comments_are_ordered_and_bounded() {
 async fn project_discovery_keeps_organization_cursor_across_pause() {
     let fake = fake().await;
     fake.without_rate_headers();
-    fake.seed(ensemblr_kaneo::model::Organization {
-        id: "other".into(),
-        name: "Other".into(),
-        slug: "other".into(),
-        logo: None,
-        description: None,
-        created_at: "x".into(),
-        role: None,
-    });
+    seed_organization(&fake, "other", "Other");
     fake.set("/project",json!([
         {"id":"project","workspaceId":"org","slug":"KAN","name":"First","createdAt":"x","position":0,"lastTaskNumber":1},
         {"id":"other-project","workspaceId":"other","slug":"OTHER","name":"Second","createdAt":"x","position":1,"lastTaskNumber":1}
@@ -307,23 +271,10 @@ async fn project_discovery_keeps_organization_cursor_across_pause() {
             .iter()
             .any(|r| r == "GET /project?workspaceId=org")
     );
-    tokio::time::advance(std::time::Duration::from_secs(61)).await;
-    fake.advance(std::time::Duration::from_secs(61));
+    pass(&fake, 61).await;
     sync::refresh(shared, account, false).await.unwrap();
-    assert_eq!(
-        fake.requests()
-            .iter()
-            .filter(|r| *r == "GET /project?workspaceId=org")
-            .count(),
-        1
-    );
-    assert_eq!(
-        fake.requests()
-            .iter()
-            .filter(|r| *r == "GET /project?workspaceId=other")
-            .count(),
-        1
-    );
+    assert_eq!(count(&fake, "GET /project?workspaceId=org"), 1);
+    assert_eq!(count(&fake, "GET /project?workspaceId=other"), 1);
     assert_eq!(
         port::metadata(shared, account, false)
             .await
@@ -399,8 +350,7 @@ async fn related_labels_resume_after_quota_pause() {
             .iter()
             .any(|r| r.ends_with("page=1&limit=100&relatedPage=2"))
     );
-    tokio::time::advance(std::time::Duration::from_secs(61)).await;
-    fake.advance(std::time::Duration::from_secs(61));
+    pass(&fake, 61).await;
     sync::refresh(shared, account, false).await.unwrap();
     assert_eq!(
         cache::tables(shared, account).unwrap().issue_labels["issue"].len(),
@@ -443,18 +393,7 @@ async fn reconnect_cleans_previous_endpoint_credential() {
     let fixture = Fixture::with_config(|_| {}).await;
     let shared = &fixture.shared;
     let account = connect(shared, &old).await;
-    handle(
-        shared,
-        R::KaneoConnect {
-            address: old.endpoints.web.clone(),
-            api_address: Some(new.endpoints.api.clone()),
-            key: SecretValue::new("second-endpoint-fixture".into()),
-            kind: KaneoCredentialKind::ApiKey,
-            expires_at: None,
-        },
-    )
-    .await
-    .unwrap();
+    repoint(shared, &old, &new).await.unwrap();
     assert!(
         shared
             .integrations
@@ -477,18 +416,7 @@ async fn sign_out_cleans_endpoint_family_and_restores_on_failure() {
     let fixture = Fixture::with_config(|_| {}).await;
     let shared = &fixture.shared;
     let account = connect(shared, &old).await;
-    handle(
-        shared,
-        R::KaneoConnect {
-            address: old.endpoints.web.clone(),
-            api_address: Some(new.endpoints.api.clone()),
-            key: SecretValue::new("second-endpoint-fixture".into()),
-            kind: KaneoCredentialKind::ApiKey,
-            expires_at: None,
-        },
-    )
-    .await
-    .unwrap();
+    repoint(shared, &old, &new).await.unwrap();
     let old_key = crate::integrations::keyring::kaneo_key(account, &old.endpoints.api);
     let new_key = crate::integrations::keyring::kaneo_key(account, &new.endpoints.api);
     let legacy_key = ensemblr_secrets::Key::new(format!("kaneo:{account}:credential"));
@@ -573,7 +501,7 @@ async fn create_cache_failure_keeps_created_identity() {
     let result = port::create(
         shared,
         account,
-        &crate::control::ops::workspace::linear::NewIssue {
+        &crate::control::ops::workspace::trackers::NewIssue {
             team_id: "project".into(),
             title: "Keep me".into(),
             description: None,
@@ -587,13 +515,7 @@ async fn create_cache_failure_keeps_created_identity() {
     .await
     .unwrap();
     assert_ne!(result.id, "");
-    assert_eq!(
-        fake.requests()
-            .iter()
-            .filter(|r| *r == "POST /task/project")
-            .count(),
-        1
-    );
+    assert_eq!(count(&fake, "POST /task/project"), 1);
 }
 
 /// Verifies a created task whose row can't be interpreted is still named by its id.

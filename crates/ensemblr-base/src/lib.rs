@@ -8,14 +8,26 @@ mod access;
 mod account;
 pub mod appimage;
 pub mod build;
+mod capital;
+mod claude_sign_in;
 mod connector;
+mod fence;
+pub mod fuzzy;
 mod harness;
 pub mod harness_activity;
+pub mod hex;
 mod host;
 mod id;
+mod install;
+mod link;
 mod model;
+mod path;
 mod question;
+mod same_name;
+#[cfg(feature = "serde")]
+pub mod serde_text;
 mod sign_in;
+mod size;
 mod terminal_text;
 #[cfg(feature = "serde")]
 mod text_serde;
@@ -24,14 +36,22 @@ pub mod update;
 
 pub use access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
 pub use account::{EmailAddress, InvalidEmailAddress};
+pub use capital::capitalised;
+pub use claude_sign_in::ClaudeSignInFailure;
 pub use connector::{CODEX_APP_PREFIX, ConnectorSetting};
+pub use fence::fenced;
 pub use harness::{Harness, INSTRUCTIONS_FILE_NAME};
 pub use host::{HostAdvice, HostPattern, InvalidHostPattern, SHARED_SERVICES};
 pub use id::{AccountId, MachineId, ParseIdError, SessionId};
+pub use install::Install;
+pub use link::trim_link;
 pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
+pub use path::lexical;
 pub use question::{RECOMMENDED, plain_label};
+pub use same_name::same_name;
 pub use sign_in::{InvalidSignInCode, SignInCode};
-pub use terminal_text::visible;
+pub use size::readable_size;
+pub use terminal_text::{describe, error_chain, for_stdout, visible};
 pub use thinking::ThinkingLevel;
 
 /// What [`id!`] expands to, so the crate that calls it needs no `uuid` of

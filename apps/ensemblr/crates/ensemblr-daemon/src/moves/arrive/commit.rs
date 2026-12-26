@@ -52,9 +52,8 @@ pub(crate) async fn commit(
     };
     let staged = staging_dir(shared, mv).join("state.json");
     let moved: MovedState = {
-        let bytes = tokio::task::spawn_blocking(move || std::fs::read(&staged))
-            .await
-            .map_err(|_| failed("the daemon is stopping"))?
+        let bytes = super::blocking(move || std::fs::read(&staged))
+            .await?
             .map_err(|error| {
                 tracing::error!(%error, "an applied arrival's state.json is gone");
                 failed("the applied arrival's state.json is gone")

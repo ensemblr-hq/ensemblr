@@ -20,7 +20,7 @@ use ensemblr_core::terminal::Redactor;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_policy::Role;
-use ensemblr_protocol::{ContextUsage, Request, Response, SessionState, TimelinePage};
+use ensemblr_protocol::{ContextUsage, Request, Response, TimelinePage};
 use serde_json::{Value, json};
 
 use super::scope::{self, Caller, not_found, tool};
@@ -35,20 +35,6 @@ const PAGE_ENTRIES: u32 = 100;
 const TURN_PAGES: usize = 8;
 /// A context window this full gets a note, in percent.
 const PRESSURE_PERCENT: u64 = 50;
-
-/// `state` as a wait or a status names it.
-pub(super) const fn status_word(state: &SessionState) -> &'static str {
-    match state {
-        SessionState::Starting => "starting",
-        SessionState::Running => "running",
-        SessionState::AwaitingApproval => "awaiting-approval",
-        SessionState::AwaitingAnswer => "awaiting-answer",
-        SessionState::AwaitingPlanReview => "awaiting-plan-review",
-        SessionState::Idle => "idle",
-        SessionState::Failed { .. } => "failed",
-        SessionState::Closed => "closed",
-    }
-}
 
 /// A context window's reading as the model reads it.
 pub(super) fn usage(context: ContextUsage) -> Value {
@@ -305,6 +291,8 @@ pub(super) async fn tabs(shared: &Arc<Shared>, origin: &Origin, args: &ListTabs)
 /// # Errors
 ///
 /// `internal` when the Session's timeline can't be read.
+///
+/// `id` and `record` are the tab's Session; `shared` holds its feed.
 async fn tab_row(
     shared: &Arc<Shared>,
     hidden: Option<&Redactor>,
@@ -333,8 +321,8 @@ async fn tab_row(
         (_, name) => name.map(str::to_owned),
     };
     let mut row = json!({
-        "chatTabId": scope::id(id),
-        "agentSessionId": scope::id(id),
+        "chatTabId": id.to_string(),
+        "agentSessionId": id.to_string(),
         "title": title,
         "status": tab_status(shared, id, record.closed),
         "subAgent": record.lineage.spawn == Some(SpawnKind::Child),
@@ -351,8 +339,8 @@ async fn tab_row(
     Ok(row)
 }
 
-/// The word for what `session` is doing: `closed` for a closed tab, else its
-/// live state, `idle` when the daemon holds none.
+/// Returns the word for what `session` is doing: `closed` for a `closed`
+/// tab, else its live state in `shared`, `idle` when the daemon holds none.
 fn tab_status(shared: &Shared, session: SessionId, closed: bool) -> &'static str {
     if closed {
         return "closed";
@@ -361,7 +349,7 @@ fn tab_status(shared: &Shared, session: SessionId, closed: bool) -> &'static str
         .live
         .hub
         .session(session)
-        .map_or("idle", |feed| status_word(&feed.summary().state))
+        .map_or("idle", |feed| feed.summary().state.word())
 }
 
 /// `session`'s first top-level user message, whole, found by reading its
@@ -411,8 +399,9 @@ async fn first_user_prompt(
     }
 }
 
-/// `get_conversation_status`: a conversation's state and how full its
-/// window is, the caller's own when it names none.
+/// `get_conversation_status`: returns the state of the conversation `args`
+/// names, and how full its window is, as `shared` holds it; the one of
+/// `origin`, the caller, when `args` names none.
 pub(super) async fn status(
     shared: &Arc<Shared>,
     origin: &Origin,
@@ -429,10 +418,10 @@ pub(super) async fn status(
         .session(target)
         .map(|feed| feed.summary())
         .ok_or_else(|| not_found(format!("There is no conversation `{target}`.")))?;
-    let final_message = !last_turn(shared, target).await.trim().is_empty();
+    let final_message = !last_turn(shared, target).await?.trim().is_empty();
     let mut answer = json!({
-        "agentSessionId": scope::id(target),
-        "status": status_word(&summary.state),
+        "agentSessionId": target.to_string(),
+        "status": summary.state.word(),
         "hasFinalMessage": final_message,
         "contextUsage": summary.context.map(usage),
     });
@@ -451,11 +440,11 @@ pub(super) async fn status(
             }),
         );
     }
-    let full = summary
-        .context
-        .map(usage)
-        .and_then(|usage| usage.get("percent").and_then(Value::as_u64));
-    if full.is_some_and(|percent| percent >= PRESSURE_PERCENT) {
+    if answer
+        .pointer("/contextUsage/percent")
+        .and_then(Value::as_u64)
+        .is_some_and(|percent| percent >= PRESSURE_PERCENT)
+    {
         scope::put(
             &mut answer,
             "note",
@@ -490,8 +479,9 @@ fn pressure(origin: &Origin, own: bool) -> String {
     }
 }
 
-/// `get_last_message`: a conversation's last turn, its answer joined, cut
-/// from the front to 32 000 characters.
+/// `get_last_message`: the last turn of the conversation `args` names, its
+/// answer joined, cut from the front to 32 000 characters, as `shared` holds
+/// it for `origin`; `internal` when it can't be read.
 pub(super) async fn last_message(
     shared: &Arc<Shared>,
     origin: &Origin,
@@ -499,24 +489,31 @@ pub(super) async fn last_message(
 ) -> Reply {
     let target = scope::session_id(&args.agent_session_id)?;
     scope::recorded(shared, origin, target)?;
-    let message = last_turn(shared, target).await;
+    let message = last_turn(shared, target).await?;
     let fitted = fit::tail(&message, MAX_AGENT_PAYLOAD_CHARS);
     Ok(json!({
-        "agentSessionId": scope::id(target),
+        "agentSessionId": target.to_string(),
         "message": fitted.text,
         "truncated": fitted.omitted > 0,
     }))
 }
 
-/// What `session`'s last turn said: its main thread's text, joined.
-pub(super) async fn last_turn(shared: &Arc<Shared>, session: SessionId) -> String {
+/// What `session`'s last turn said, read from `shared`'s timeline: its main
+/// thread's text, joined; empty when it has said nothing.
+///
+/// # Errors
+///
+/// `internal` when a page can't be read, so a lost report never reads as an
+/// empty or shorter one.
+pub(super) async fn last_turn(
+    shared: &Arc<Shared>,
+    session: SessionId,
+) -> Result<String, Envelope> {
     let mut texts: Vec<String> = Vec::new();
     let mut turn = None;
     let mut before = None;
     for _ in 0..TURN_PAGES {
-        let Some(page) = page(shared, session, before, None, PAGE_ENTRIES).await else {
-            break;
-        };
+        let page = page(shared, session, before, None, PAGE_ENTRIES).await?;
         let Some(first) = page.entries.first() else {
             break;
         };
@@ -535,17 +532,22 @@ pub(super) async fn last_turn(shared: &Arc<Shared>, session: SessionId) -> Strin
         }
     }
     texts.reverse();
-    secrets::redact_text(shared, None, &texts.join("\n\n")).0
+    Ok(secrets::redact_text(shared, None, &texts.join("\n\n")).0)
 }
 
-/// One page of `session`'s timeline, through phase 6's `ReadTimeline`.
+/// One page of `session`'s timeline in `shared`, through phase 6's
+/// `ReadTimeline`: at most `limit` entries before `before` or after `after`.
+///
+/// # Errors
+///
+/// `internal` when the daemon can't read it, which is logged.
 async fn page(
     shared: &Arc<Shared>,
     session: SessionId,
     before: Option<TimelineSeq>,
     after: Option<TimelineSeq>,
     limit: u32,
-) -> Option<TimelinePage> {
+) -> Result<TimelinePage, Envelope> {
     let read = Request::ReadTimeline {
         session,
         before,
@@ -553,17 +555,27 @@ async fn page(
         limit,
     };
     match sessions::handle(shared, read).await {
-        Ok(Response::Timeline { page }) => Some(page),
-        Ok(_) => None,
+        Ok(Response::Timeline { page }) => Ok(page),
+        Ok(_) => Err(unreadable()),
         Err(failure) => {
             tracing::warn!(%session, ?failure, "couldn't read a conversation for an agent");
-            None
+            Err(unreadable())
         }
     }
 }
 
-/// `read_conversation`: how many entries (`stat`), one entry whole
-/// (`ordinal`), or a page from `fromOrdinal`, honoured in that order.
+/// What an agent is told when the daemon can't read a conversation.
+fn unreadable() -> Envelope {
+    Envelope::new(
+        Code::Internal,
+        "Ensemblr couldn't read that conversation. Retry once.",
+    )
+}
+
+/// `read_conversation`: of the conversation `args` names, how many entries
+/// (`stat`), one entry whole (`ordinal`), or a page from `fromOrdinal`,
+/// honoured in that order, as `shared` holds it for `origin`; `not-found` for
+/// an entry it doesn't have, `internal` when it can't be read.
 pub(super) async fn conversation(
     shared: &Arc<Shared>,
     origin: &Origin,
@@ -577,8 +589,10 @@ pub(super) async fn conversation(
     if let Some(ordinal) = args.ordinal {
         let after = Some(TimelineSeq(ordinal.saturating_sub(1)));
         let entry = page(shared, target, None, after, 1)
-            .await
-            .and_then(|page| page.entries.into_iter().next())
+            .await?
+            .entries
+            .into_iter()
+            .next()
             .filter(|entry| entry.seq.0 == ordinal)
             .ok_or_else(|| missing(origin, ordinal))?;
         let hidden = Redactor::with(secrets::pairs(shared, None));
@@ -587,9 +601,7 @@ pub(super) async fn conversation(
     }
     let from = args.from_ordinal.unwrap_or(1);
     let after = Some(TimelineSeq(from.saturating_sub(1)));
-    let Some(page) = page(shared, target, None, after, PAGE_ENTRIES).await else {
-        return Err(missing(origin, from));
-    };
+    let page = page(shared, target, None, after, PAGE_ENTRIES).await?;
     let mut cut = false;
     let hidden = Redactor::with(secrets::pairs(shared, None));
     let entries: Vec<(u64, Value)> = page
@@ -657,7 +669,8 @@ fn redacted(hidden: &Redactor, value: Value) -> Value {
     }
 }
 
-/// How many entries `session` has, and the first and last ordinals.
+/// How many entries `session` has in `shared`'s store, and the first and last
+/// ordinals; `internal` when they can't be counted.
 async fn stat(shared: &Arc<Shared>, session: SessionId) -> Reply {
     let reading = Arc::clone(shared);
     let counted = tokio::task::spawn_blocking(move || {
@@ -682,17 +695,11 @@ async fn stat(shared: &Arc<Shared>, session: SessionId) -> Reply {
         })),
         Ok(Err(error)) => {
             tracing::error!(%session, %error, "couldn't count a conversation's entries");
-            Err(Envelope::new(
-                Code::Internal,
-                "Ensemblr couldn't read that conversation. Retry once.",
-            ))
+            Err(unreadable())
         }
         Err(error) => {
             tracing::error!(%session, %error, "counting a conversation's entries panicked");
-            Err(Envelope::new(
-                Code::Internal,
-                "Ensemblr couldn't read that conversation. Retry once.",
-            ))
+            Err(unreadable())
         }
     }
 }

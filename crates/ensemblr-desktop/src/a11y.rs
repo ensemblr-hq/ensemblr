@@ -18,6 +18,11 @@ use linux as platform;
 #[cfg(target_os = "macos")]
 use macos as platform;
 
+/// [`follow`] on Linux, handing the failure back to a caller that logs it
+/// in its own words.
+#[cfg(target_os = "linux")]
+pub use linux::watch;
+
 use tokio::sync::mpsc::UnboundedSender;
 
 /// What the desktop asks for; `None` where it says nothing.

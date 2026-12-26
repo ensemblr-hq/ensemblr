@@ -34,9 +34,7 @@ use crate::command::{Received, Source, UiCommand};
 
 // What the tests beside this file reach through it.
 #[cfg(test)]
-use ensemblr_desktop::single_instance::{LOCK, MAX_LINE_BYTES, READ_PATIENCE, SOCKET};
-#[cfg(test)]
-use std::os::unix::fs::PermissionsExt as _;
+use ensemblr_desktop::single_instance::{LOCK, SOCKET};
 #[cfg(test)]
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 

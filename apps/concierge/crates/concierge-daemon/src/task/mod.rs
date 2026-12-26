@@ -27,7 +27,7 @@ use concierge_core::{
 };
 use concierge_event::Recorded;
 use concierge_protocol::{
-    Failure, FailureKind, PermissionAnswer, QuestionAnswer, RequestId, TaskState,
+    AnswerId, Failure, FailureKind, PermissionAnswer, QuestionAnswer, RequestId, TaskState,
 };
 use ensemblr_sync::wire::AccountInfo;
 use tokio::sync::{mpsc, oneshot};
@@ -231,6 +231,8 @@ enum Command {
     },
     Subscribe {
         subscriber: Subscriber,
+        /// The answer the client was showing when it was cut off.
+        showing: Option<AnswerId>,
         reply: Reply<TaskState>,
     },
     Unsubscribe {
@@ -593,9 +595,19 @@ impl TaskHandle {
         });
     }
 
-    /// Adds a subscriber; the answer is the state it starts from.
-    pub(crate) fn subscribe(&self, subscriber: Subscriber) -> Pending<TaskState> {
-        self.enqueue(|reply| Command::Subscribe { subscriber, reply })
+    /// Adds `subscriber`, whose client was `showing` that answer when it was
+    /// cut off, if any. Returns the state it starts from, which says what became
+    /// of that answer.
+    pub(crate) fn subscribe(
+        &self,
+        subscriber: Subscriber,
+        showing: Option<AnswerId>,
+    ) -> Pending<TaskState> {
+        self.enqueue(|reply| Command::Subscribe {
+            subscriber,
+            showing,
+            reply,
+        })
     }
 
     /// Removes a subscriber. Removing one that isn't there does nothing.

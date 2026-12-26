@@ -85,12 +85,6 @@ impl TrackerAccountRef {
             Self::Kaneo(_) => None,
         }
     }
-
-    /// Wraps a legacy Linear `uuid`, returning a selector.
-    #[must_use]
-    pub const fn from_uuid(uuid: ensemblr_base::__private::Uuid) -> Self {
-        Self::Linear(LinearAccountId::from_uuid(uuid))
-    }
 }
 impl PartialEq<LinearAccountId> for TrackerAccountRef {
     /// Compares this selector to Linear's `other`, rejecting a different tracker.

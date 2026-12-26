@@ -151,7 +151,7 @@ impl Service {
         let url = format!("{}/{}.png?size={SIZE}", self.base, slot.key);
         let path = path.to_owned();
         tokio::task::spawn_blocking(move || {
-            match fetch(&url, &dir, &path) {
+            match download(&url).and_then(|bytes| save(&bytes, &dir, &path)) {
                 Ok(()) => slot.saved = true,
                 Err(why) => tracing::debug!(owner = slot.key, why, "couldn't fetch an avatar"),
             }
@@ -191,15 +191,6 @@ fn is_image(bytes: &[u8]) -> bool {
         || bytes.starts_with(b"\xff\xd8\xff")
         || bytes.starts_with(b"GIF8")
         || (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP".as_slice()))
-}
-
-/// Fetches `url` into `path` in `dir` and replaces the file atomically. Blocks.
-///
-/// # Errors
-///
-/// Returns the failed step when the request, validation or cache write fails.
-fn fetch(url: &str, dir: &Path, path: &Path) -> Result<(), &'static str> {
-    save(&download(url)?, dir, path)
 }
 
 /// Downloads `url` without credentials. Blocks.
@@ -280,10 +271,10 @@ mod tests {
     use super::{Service, is_image};
 
     /// The smallest start of a PNG `is_image` takes.
-    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+    pub(super) const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
 
     /// Serves `body` once on a local port; its base URL.
-    fn serve_once(body: &'static [u8]) -> String {
+    pub(super) fn serve_once(body: &'static [u8]) -> String {
         serve_after(body, || {})
     }
 

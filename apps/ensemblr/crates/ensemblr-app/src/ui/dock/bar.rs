@@ -28,13 +28,13 @@ use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
 use super::{BAR, DockView, run_button, run_icon};
+use crate::command::CommandId;
 use crate::command::terminals::TerminalCommand;
-use crate::command::{CommandId, find};
 use crate::model::dock::{self, DockFacts, Shown, Tab, TabIcon};
 use crate::state::dock::{select, stop};
 use crate::state::layout::Region;
-use crate::strings::commands::chord;
 use crate::strings::terminals as words;
+use crate::ui::sidebar::nav::tip_with_global_keys;
 use crate::ui::status_mark::tab_icon;
 
 /// A tab's pill: every control in the bar is this tall.
@@ -56,15 +56,6 @@ const LABEL_MIN: f32 = 20.;
 /// gap and `LABEL_MIN`. The tab and its pill give way to this floor, not to
 /// their content, which a label's measured width would otherwise hold open.
 const TAB_MIN: f32 = 2. * TAB_PAD + 14. + 8. + LABEL_MIN;
-
-/// `label`'s tooltip, with the chord `id` is bound to muted at its right.
-fn with_chord(label: &str, id: CommandId) -> Tip {
-    let tip = Tip::new(label.to_owned());
-    match find(id).and_then(|command| command.keys.global()) {
-        Some(keys) => tip.shortcut(chord(keys)),
-        None => tip,
-    }
-}
 
 /// Returns `view`'s bar, drawn with `cx`: its `tabs`, and the buttons for
 /// the dock and tab in `shown`. `open` says whether the dock is open.
@@ -102,7 +93,7 @@ pub(super) fn bar(
                 TAB,
             )
             .selector("dock-toggle")
-            .tip(with_chord(toggle_label, CommandId::ToggleDock))
+            .tip(tip_with_global_keys(toggle_label, CommandId::ToggleDock))
             .on_click(cx.listener(|this, _, window, cx| {
                 let Some(workspace) = this.app.read(cx).selected() else {
                     return;
@@ -131,7 +122,7 @@ pub(super) fn bar(
             row.child(
                 Inner::icon("dock-new-terminal", IconName::Plus, TAB)
                     .selector("dock-new-terminal")
-                    .tip(with_chord(
+                    .tip(tip_with_global_keys(
                         words::label(TerminalCommand::NewTerminal),
                         CommandId::Terminal(TerminalCommand::NewTerminal),
                     ))
@@ -172,13 +163,12 @@ fn open_port(port: u16, address: String) -> impl IntoElement {
         )
 }
 
-/// What a tab's icon shows at rest.
+/// Returns what `icon`'s tab shows at rest. The Run tab keeps the play
+/// triangle whatever the script's own icon: the run button carries that.
 fn identity(icon: TabIcon) -> Icon {
     let path: SharedString = match icon {
         TabIcon::Setup => "icons/wrench.svg".into(),
-        // The Run tab keeps the play triangle whatever the script's own
-        // icon: the run button carries that.
-        TabIcon::Run(_) => run_icon(ensemblr_core::settings::RunIcon::Play),
+        TabIcon::Run => run_icon(ensemblr_core::settings::RunIcon::Play),
         TabIcon::Shell => "icons/terminal.svg".into(),
     };
     Icon::default().path(path)

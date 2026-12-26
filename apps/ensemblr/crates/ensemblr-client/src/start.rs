@@ -339,7 +339,7 @@ async fn start<'a>(
                 .ok_or_else(|| {
                     "the process left its app bundle before launchd started".to_owned()
                 })?;
-            agent.start()
+            agent.start().map_err(|error| error.to_string())
         })
         .await
         .map_err(|error| ClientError::Service {

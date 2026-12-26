@@ -1,13 +1,13 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::state::app::tests::connected;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
 use super::NetworkModel;
 use crate::model::network::{Entry, HostList};
-use crate::runtime::{self, Io};
-use crate::state::app::{AppState, ListFeed};
+use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 
 /// What the fake's `sandbox.json` says before the test changes anything.
@@ -20,6 +20,7 @@ fn file() -> Value {
         "servers": [{
             "name": "notes",
             "read": ["/home/ada/Notes"],
+            "write": [],
             "hosts": ["api.notes.app"],
         }],
     })
@@ -61,18 +62,7 @@ fn loaded(
     fake: &FakeDaemon,
     cx: &mut TestAppContext,
 ) -> (Entity<AppState>, Entity<NetworkModel>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, runtime) = connected(fake, cx);
     let model = cx.new(|cx| NetworkModel::new(app.clone(), cx));
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.shown().is_some())
@@ -204,6 +194,9 @@ fn a_read_only_or_invalid_file_takes_no_changes(cx: &mut TestAppContext) {
         "file": "/home/ada/.config/concierge/sandbox.json",
         "problem": "expected `,` or `}` at line 4 column 3",
         "claude_hosts": ["anthropic.com"],
+        "folder_access_hosts": [],
+        "allow": [],
+        "servers": [],
     });
 
     for start in [read_only, invalid] {

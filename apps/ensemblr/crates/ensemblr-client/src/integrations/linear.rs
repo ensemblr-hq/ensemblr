@@ -38,7 +38,9 @@ pub struct SignIn {
     pub url: String,
 }
 
-fn info(response: IntegrationsResponse) -> Result<IntegrationsInfo, ClientError> {
+/// The integrations snapshot `response` carries. Returns it, or
+/// [`ClientError::Unexpected`] for any other answer.
+pub(super) fn info(response: IntegrationsResponse) -> Result<IntegrationsInfo, ClientError> {
     match response {
         IntegrationsResponse::Info { info } => Ok(info),
         _ => Err(ClientError::Unexpected),

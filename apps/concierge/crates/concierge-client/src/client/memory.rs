@@ -1,7 +1,7 @@
 //! A Project's Memory and Concierge Skills (ADR 0090).
 
 use concierge_core::{AccountChoice, ProjectId};
-use concierge_protocol::{ProjectMemory, Request, Response, SkillsList};
+use concierge_protocol::{ProjectMemory, Request, Response, SkillRequest, SkillsList};
 
 use super::Client;
 use crate::error::ClientError;
@@ -83,7 +83,7 @@ impl Client {
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn skills(&self) -> Result<SkillsList, ClientError> {
-        skills(self.request(Request::ListSkills).await?)
+        skills(self.request(Request::Skill(SkillRequest::List)).await?)
     }
 
     /// The whole `SKILL.md` of the Concierge Skill `name`.
@@ -94,7 +94,10 @@ impl Client {
     /// example because there is no such Skill.
     pub async fn read_skill(&self, name: impl Into<String>) -> Result<String, ClientError> {
         let name = name.into();
-        match self.request(Request::ReadSkill { name }).await? {
+        match self
+            .request(Request::Skill(SkillRequest::Read { name }))
+            .await?
+        {
             Response::SkillText { text } => Ok(text),
             _ => Err(ClientError::Unexpected),
         }
@@ -103,28 +106,15 @@ impl Client {
     /// Keeps the Concierge Skill `text` is, under the `name:` its front
     /// matter gives, replacing `previous` when that names another one.
     /// `previous` is the Skill's own name to save it again; `None` makes a
-    /// new one.
+    /// new one, which goes in `account`, or the Default Account with `None`
+    /// (ADR 0097). Returns the Skills as they are now.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses, for
     /// example because `text` has no `description:`, or `previous` is
-    /// `None` and a Skill is already called so.
-    pub async fn save_skill(
-        &self,
-        previous: Option<String>,
-        text: impl Into<String>,
-    ) -> Result<SkillsList, ClientError> {
-        self.save_skill_in(previous, text, None).await
-    }
-
-    /// Keeps a Skill like [`Client::save_skill`]; a new one goes in
-    /// `account`, or the Default Account with `None` (ADR 0097).
-    ///
-    /// # Errors
-    ///
-    /// As [`Client::save_skill`], and an Account the Machine isn't signed
-    /// in to.
+    /// `None` and a Skill is already called so, or the Machine isn't signed
+    /// in to `account`.
     pub async fn save_skill_in(
         &self,
         previous: Option<String>,
@@ -133,11 +123,11 @@ impl Client {
     ) -> Result<SkillsList, ClientError> {
         let text = text.into();
         skills(
-            self.request(Request::SaveSkill {
+            self.request(Request::Skill(SkillRequest::Save {
                 previous,
                 text,
                 account,
-            })
+            }))
             .await?,
         )
     }
@@ -155,7 +145,7 @@ impl Client {
     ) -> Result<SkillsList, ClientError> {
         let name = name.into();
         skills(
-            self.request(Request::SetSkillEnabled { name, enabled })
+            self.request(Request::Skill(SkillRequest::SetEnabled { name, enabled }))
                 .await?,
         )
     }
@@ -168,7 +158,10 @@ impl Client {
     /// example because there is no such Skill.
     pub async fn delete_skill(&self, name: impl Into<String>) -> Result<SkillsList, ClientError> {
         let name = name.into();
-        skills(self.request(Request::DeleteSkill { name }).await?)
+        skills(
+            self.request(Request::Skill(SkillRequest::Delete { name }))
+                .await?,
+        )
     }
 }
 

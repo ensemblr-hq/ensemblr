@@ -638,6 +638,31 @@ fn a_long_tool_output_is_cut_on_a_character_boundary() {
 }
 
 #[test]
+fn an_image_block_in_a_tool_result_reads_as_its_note() {
+    let mut normalizer = Normalizer::default();
+    let content = json!([{
+        "type": "image",
+        "source": { "type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo=" },
+    }]);
+
+    let changes = run(
+        &mut normalizer,
+        vec![tool_result("call-1", content, None, None)],
+    );
+
+    let [
+        Change::Entry {
+            kind: EntryKind::ToolResult { output, .. },
+            ..
+        },
+    ] = &changes[..]
+    else {
+        panic!("{changes:?}");
+    };
+    assert_eq!(output, "[an image, image/png]");
+}
+
+#[test]
 fn a_tool_calls_long_input_strings_are_cut_and_the_rest_kept() {
     let content = "é".repeat(super::TOOL_INPUT_STRING_MAX);
     let mut input = json!({

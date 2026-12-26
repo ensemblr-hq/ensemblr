@@ -25,7 +25,7 @@ One Ensemblr daemon and the Projects and Workspaces it holds. A Machine hosts on
 _Avoid_: Server, Host, Node, Instance
 
 **Fleet**:
-One user's paired Machines. A Machine joins once, through any Machine already in the Fleet, and its app then reaches every Environment there. The Fleet shares its Linear, Kaneo and Infisical accounts and its Secret rows, and a Machine that leaves forgets them (ADR 0259).
+One user's paired Machines. A Machine joins once, through any Machine already in the Fleet, and its app then reaches every Environment there. The Fleet shares its Linear, Kaneo and Infisical accounts, its Secret rows and the picked Issue links of each repository, and a Machine that leaves forgets them (ADR 0259, 0278).
 _Avoid_: Group, Mesh, Cluster, Account
 
 **Cutover plan**:
@@ -206,7 +206,7 @@ One run of an Automation, owned by its Project. A command's is a Compute queue j
 _Avoid_: Run, Job, Execution
 
 **Issue pickup**:
-An Automation that creates a Workspace from each ready Tracker issue and starts an AFK root Orchestrator in it (ADR 0275).
+An Automation that creates a Workspace from each ready Tracker issue and starts an AFK root Orchestrator in it (ADR 0275). Its Linear and Kaneo issues are those the repository's Issue links take, and a repository with none gets none. Turning it on approves its Ready marker, its prompt and the picked Issue links. A change to the first two turns it off, and it runs only while the approved links are the ones picked.
 _Avoid_: Dispatcher, Claim, Issue queue, Auto-assign
 
 **Ready marker**:
@@ -334,6 +334,10 @@ _Avoid_: Infisical login, Service token
 **Secrets link**:
 What ties a repository to one Infisical project, environment and path: the committed `[infisical]` block, or a detected `.infisical.json`.
 _Avoid_: Infisical binding, Infisical config
+
+**Issue link**:
+A Linear team, Linear project or Kaneo project whose issues belong to a repository. The user picks a repository's Issue links in Settings, one list per tracker, and the committed `[linear]` and `[kaneo]` blocks are the default until they do. A repository with none takes every issue. Picked lists are shared with the Fleet (ADR 0278).
+_Avoid_: Tracker binding, Team claim, Linked project
 
 **Secret row**:
 An environment variable whose value Ensemblr keeps in the keyring, set for the app, one Project or one Workspace. Only its name and length are shown again. The app's and a Project's rows are shared with the Fleet unless the user marks one "Only on this Machine"; a Workspace's never are (ADR 0259).

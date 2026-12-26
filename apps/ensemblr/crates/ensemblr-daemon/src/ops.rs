@@ -278,7 +278,7 @@ async fn environments(shared: &Arc<Shared>, request: Request) -> Result<Response
             workspaces::forge_labels(shared, project).await
         }
         Request::Automation(request) => crate::automation::handle(shared, request).await,
-        Request::ListFolder { path, files } => crate::folders::handle(shared, path, files).await,
+        Request::ListFolder { path, files } => crate::folders::handle(path, files).await,
         Request::LogTail { lines } => crate::environment::log_tail(shared, lines).await,
         request => handle(shared, request).await,
     }
@@ -343,8 +343,8 @@ fn log_strays(shared: &Shared) {
     }
 }
 
-/// Runs as the daemon stops: ends the Sessions it started and writes what
-/// they left to store, then ends the setup scripts and the rest. The
+/// Runs as the daemon stops: ends the Sessions `shared` started and writes
+/// what they left to store, then ends the setup scripts and the rest. The
 /// Sessions go first: terminals wait seconds for their processes, and the
 /// timeline entries mustn't wait behind them.
 pub(crate) fn stopping(shared: &Shared) {
@@ -354,6 +354,6 @@ pub(crate) fn stopping(shared: &Shared) {
     terminals::stopping(shared);
     review::stopping(shared);
     crate::automation::stopping(shared);
-    agent::stopping(shared);
+    crate::compute_queue::stopping(shared);
     crate::control::stopping(shared);
 }

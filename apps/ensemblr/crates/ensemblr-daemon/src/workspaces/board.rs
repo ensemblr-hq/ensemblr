@@ -61,22 +61,38 @@ pub(crate) fn set_column(
     answer(shared, workspace, Vec::new())
 }
 
-/// What one move records.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Move {
-    /// The card's new rank; `None` when it is where it was asked to go.
-    rank: Option<String>,
-    /// The cards after it that take a rank first, with it.
-    renumber: Vec<(WorkspaceId, String)>,
+/// What one move of a ranked thing, a card or a chat tab named by `I`,
+/// records.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Move<I> {
+    /// Its new rank; `None` when it is where it was asked to go.
+    pub(crate) rank: Option<String>,
+    /// Those after it that take a rank first, with it.
+    pub(crate) renumber: Vec<(I, String)>,
 }
 
-/// The move of `workspace` to `column` before `before`, from the records.
+impl<I> Default for Move<I> {
+    /// A move that records nothing.
+    fn default() -> Self {
+        Self {
+            rank: None,
+            renumber: Vec::new(),
+        }
+    }
+}
+
+/// The move of `workspace` to `column` before `before`, from `records`.
+///
+/// # Errors
+///
+/// `UnknownWorkspace`, and `InvalidRequest` for a `before` that isn't a card
+/// of that column.
 fn plan_in(
     records: &Records,
     workspace: WorkspaceId,
     column: BoardColumn,
     before: Option<WorkspaceId>,
-) -> Result<Move, Failure> {
+) -> Result<Move<WorkspaceId>, Failure> {
     let moving = &records
         .workspaces
         .get(&workspace)
@@ -108,37 +124,39 @@ fn plan_in(
     Ok(plan(&cards, current, at))
 }
 
-/// The move into `cards`, a column's live cards but the moving one sorted
-/// by `(rank, id)`, at `at` (before `cards[at]`, or last). `current` is
-/// the moving card's rank and id when it is in that column already.
-fn plan(cards: &[(WorkspaceId, String)], current: Option<(&str, WorkspaceId)>, at: usize) -> Move {
+/// The move into `others`, the column's live cards or the open tabs but the
+/// moving one sorted by `(rank, id)`, at `at` (before `others[at]`, or last).
+/// `current` is the moving one's rank and id when it is among them already.
+pub(crate) fn plan<I: Copy + Ord>(
+    others: &[(I, String)],
+    current: Option<(&str, I)>,
+    at: usize,
+) -> Move<I> {
     if let Some((rank, id)) = current {
-        let now =
-            cards.partition_point(|(card, card_rank)| (card_rank.as_str(), *card) < (rank, id));
+        let now = others.partition_point(|(other, held)| (held.as_str(), *other) < (rank, id));
         if now == at {
             return Move::default();
         }
     }
     let below = at
         .checked_sub(1)
-        .and_then(|index| cards.get(index))
+        .and_then(|index| others.get(index))
         .map(|(_, rank)| rank.as_str());
-    // The first card from `at` on whose rank a key can go under.
-    let above = cards
+    let above = others
         .iter()
         .skip(at)
         .position(|(_, rank)| rank.as_str() > below.unwrap_or_default())
-        .map_or(cards.len(), |offset| at + offset);
-    let ceiling = cards.get(above).map(|(_, rank)| rank.as_str());
+        .map_or(others.len(), |offset| at + offset);
+    let ceiling = others.get(above).map(|(_, rank)| rank.as_str());
     let rank = rank_between(below, ceiling);
     let mut last = rank.clone();
-    let renumber = cards
+    let renumber = others
         .get(at..above)
         .unwrap_or_default()
         .iter()
-        .map(|(card, _)| {
+        .map(|(other, _)| {
             last = rank_between(Some(&last), ceiling);
-            (*card, last.clone())
+            (*other, last.clone())
         })
         .collect();
     Move {
@@ -160,7 +178,11 @@ mod tests {
     }
 
     /// `cards` with `moved` put in, sorted by `(rank, id)`.
-    fn order(cards: &[(WorkspaceId, String)], moved: WorkspaceId, plan: &Move) -> Vec<WorkspaceId> {
+    fn order(
+        cards: &[(WorkspaceId, String)],
+        moved: WorkspaceId,
+        plan: &Move<WorkspaceId>,
+    ) -> Vec<WorkspaceId> {
         let mut all: Vec<(WorkspaceId, String)> = cards
             .iter()
             .map(|(card, rank)| {

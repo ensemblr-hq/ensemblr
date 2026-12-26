@@ -289,6 +289,7 @@ fn sandboxed_shows_no_folder_and_a_path_that_isnt_a_folder_adds_nothing() {
     assert_eq!(home.shown(&stray, "Photos/Album"), Show::Omit);
 }
 
+/// Inside a writable Folder it is read-only too.
 #[test]
 fn a_read_only_path_that_isnt_a_folder_takes_writes_away_where_the_task_has_them() {
     let home = Fixture::new(&FILES);
@@ -306,16 +307,10 @@ fn a_read_only_path_that_isnt_a_folder_takes_writes_away_where_the_task_has_them
         );
         assert!(!reach.editable().get(&root.join("pic.txt")), "{level}");
         let settings = claude_settings(&reach);
-        let deny: Vec<&str> = settings["permissions"]["deny"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|rule| rule.as_str())
-            .collect();
+        let deny = denied(&settings);
         assert!(covers(&deny, "Edit", &root), "{level}: {deny:?}");
         assert!(!covers(&deny, "Read", &root), "{level}: {deny:?}");
     }
-    // Inside a writable Folder it is read-only too.
     let photos = home.home.join("Photos");
     let reach = home
         .read_only_reach(AccessLevel::FolderAccess, vec![photos], vec![root.clone()])
@@ -357,12 +352,7 @@ fn an_ensemblr_root_beats_writable_folder_descendants_at_every_level() {
         );
         assert!(!reach.editable().get(&folder.join("file.txt")), "{level}");
         let settings = claude_settings(&reach);
-        let deny: Vec<&str> = settings["permissions"]["deny"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|rule| rule.as_str())
-            .collect();
+        let deny = denied(&settings);
         assert!(covers(&deny, "Edit", &folder), "{level}: {deny:?}");
     }
 }
@@ -385,12 +375,7 @@ fn an_ensemblr_root_attached_as_a_folder_still_beats_writable_child_folders() {
         assert_eq!(reach.shown().get(&folder), Show::Read, "{level}");
         assert!(!reach.editable().get(&folder.join("file.txt")), "{level}");
         let settings = claude_settings(&reach);
-        let deny: Vec<&str> = settings["permissions"]["deny"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|rule| rule.as_str())
-            .collect();
+        let deny = denied(&settings);
         assert!(covers(&deny, "Edit", &folder), "{level}: {deny:?}");
         #[cfg(target_os = "linux")]
         assert!(
@@ -451,12 +436,7 @@ fn a_mandatory_root_inside_writable_scratch_is_read_only_at_every_level() {
         assert_eq!(home.shown(&reach, "scratch"), Show::Write, "{level}");
         assert!(reach.required_read_only.is_none(), "{level}");
         let settings = claude_settings(&reach);
-        let deny: Vec<&str> = settings["permissions"]["deny"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|rule| rule.as_str())
-            .collect();
+        let deny = denied(&settings);
         assert!(covers(&deny, "Edit", &root), "{level}: {deny:?}");
     }
 }
@@ -604,6 +584,16 @@ fn full_access_with_a_read_only_folder_keeps_everything_else_as_it_is() {
     assert_eq!(reach.read_only(), [album]);
 }
 
+/// The deny rules in Claude Code's `settings`.
+fn denied(settings: &serde_json::Value) -> Vec<&str> {
+    settings["permissions"]["deny"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|rule| rule.as_str())
+        .collect()
+}
+
 /// Whether one of `deny` keeps `tool` from `path`: a rule on it or on a
 /// directory above it.
 fn covers(deny: &[&str], tool: &str, path: &std::path::Path) -> bool {
@@ -611,6 +601,8 @@ fn covers(deny: &[&str], tool: &str, path: &std::path::Path) -> bool {
         .any(|directory| deny.contains(&format!("{tool}(/{}/**)", directory.display()).as_str()))
 }
 
+/// Above Folder access the rule names the Folder alone, not the directory
+/// around it, and at Full access nothing else is kept.
 #[test]
 fn claude_code_may_read_a_read_only_folder_but_never_edit_it() {
     let home = Fixture::new(&FILES);
@@ -625,23 +617,16 @@ fn claude_code_may_read_a_read_only_folder_but_never_edit_it() {
             .unwrap();
 
         let settings = claude_settings(&reach);
-        let deny: Vec<&str> = settings["permissions"]["deny"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|rule| rule.as_str())
-            .collect();
+        let deny = denied(&settings);
 
         assert!(covers(&deny, "Edit", &album), "{level}: {deny:?}");
         assert!(!covers(&deny, "Read", &album), "{level}: {deny:?}");
         if level != AccessLevel::FolderAccess {
-            // The Folder alone, not the directory around it.
             let edit = format!("Edit(/{}/**)", album.display());
             assert!(deny.contains(&edit.as_str()), "{level}: {deny:?}");
             assert!(!covers(&deny, "Edit", &home.home.join("Photos")), "{level}");
         }
         if level == AccessLevel::FullAccess {
-            // Nothing else is kept from Full access.
             assert_eq!(deny, [format!("Edit(/{}/**)", album.display())]);
         }
     }

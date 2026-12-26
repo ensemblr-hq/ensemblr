@@ -29,14 +29,14 @@ use ensemblr_ui::tooltip::Tipped as _;
 use std::time::Duration;
 
 use concierge_client::SearchHit;
-use concierge_core::{AccountChoice, ProjectId, TaskId};
+use concierge_core::{AccountChoice, AutomationId, ProjectId, TaskId};
 // The content panel and the raised controls, shared with Ensemblr (ADR 0119).
 use ensemblr_ui::chrome::{
     PANEL_INSET, PANEL_RADIUS, panel, raised, raised_edge, raised_fill_color,
 };
 use ensemblr_ui::language::FollowsLanguage as _;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::title_bar::Chrome;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,
@@ -70,12 +70,11 @@ use crate::ui::settings::SettingsView;
 use crate::ui::task_view::TaskView;
 use crate::ui::window_frame;
 use crate::words::tr;
-use automations::AutomationRenaming;
 pub(crate) use chrome::status_mark;
 use chrome::{callout, notice_banner, sidebar_footer};
-use projects::{Naming, ProjectRenaming, new_menu};
+pub(crate) use projects::delete_project_row;
+use projects::{Naming, new_menu};
 use sidebar_row::placeholder;
-use task_rows::Renaming;
 
 actions!(
     concierge,
@@ -127,6 +126,15 @@ enum Search {
     Failed(String),
 }
 
+/// The box a row is being renamed in, in place of the row.
+struct Renaming<Id> {
+    id: Id,
+    /// The name the row showed, so an unchanged one sends nothing.
+    was: String,
+    input: Entity<InputState>,
+    _events: Subscription,
+}
+
 /// The Main window's root view.
 pub(crate) struct MainWindow {
     app: Entity<AppState>,
@@ -151,16 +159,16 @@ pub(crate) struct MainWindow {
     /// The box a new Project is being named in.
     naming: Option<Naming>,
     /// The box a Task is being renamed in.
-    renaming: Option<Renaming>,
+    renaming: Option<Renaming<TaskId>>,
     /// The box a Project is being renamed in.
-    renaming_project: Option<ProjectRenaming>,
+    renaming_project: Option<Renaming<ProjectId>>,
     /// The Account groups the user folded to their heading, for this run.
     folded_accounts: std::collections::HashSet<AccountChoice>,
     /// The Account groups the user opened that start folded to their
     /// heading: an empty one, or one they aren't working in.
     opened_empty: std::collections::HashSet<AccountChoice>,
     /// The box an Automation is being renamed in.
-    renaming_automation: Option<AutomationRenaming>,
+    renaming_automation: Option<Renaming<AutomationId>>,
     /// The title bar was pressed; moving the pointer now moves the window.
     moving_window: bool,
     /// Where the sidebar's list is scrolled to.
@@ -317,20 +325,22 @@ impl MainWindow {
 
     /// Opens the Task, Project, Automation or Settings the app has
     /// selected, unless it is already open.
+    ///
+    /// Draws it in `window` through `cx`. The Automation editor goes when
+    /// Settings opens, as its edits are gone by then; the Task stays for when
+    /// the user comes back.
     fn open_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let selection = self.app.read(cx).selection();
         let leaving_settings =
             self.settings.is_some() && !matches!(selection, Some(Selection::Settings(_)));
         match selection {
             Some(Selection::Settings(_)) => {
-                // The editor's edits are gone by now, so it goes; the Task
-                // stays for when the user comes back.
                 self.automation = None;
                 self.project = None;
                 self.open_settings_view(window, cx);
                 return;
             }
-            Some(Selection::Automation(_) | Selection::NewAutomation(_)) => {
+            Some(selection @ (Selection::Automation(_) | Selection::NewAutomation(_))) => {
                 self.task = None;
                 self.project = None;
                 self.settings = None;
@@ -368,16 +378,61 @@ impl MainWindow {
         cx.notify();
     }
 
-    /// Opens the editor for `selection`, a saved Automation or a new one.
-    fn open_automation(
+    /// Shows the box `id` is renamed in, in the field of `self` that `slot`
+    /// picks: it holds what `name` reads for it, focused and all selected,
+    /// and calls `finish` on Enter or when the keyboard leaves it, so clicking
+    /// away keeps the name. Does nothing for an `id` with no name.
+    ///
+    /// `window` and `cx` make the field and subscribe to it.
+    fn open_rename<Id: Copy>(
         &mut self,
-        selection: Option<Selection>,
+        id: Id,
+        name: fn(&AppState, Id) -> Option<String>,
+        slot: fn(&mut Self) -> &mut Option<Renaming<Id>>,
+        finish: fn(&mut Self, &mut Context<'_, Self>),
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(selection) = selection else {
+        let Some(was) = name(self.app.read(cx), id) else {
             return;
         };
+        let held = was.clone();
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(held));
+        let events =
+            cx.subscribe_in(
+                &input,
+                window,
+                move |this, _, event: &InputEvent, _, cx| match event {
+                    InputEvent::PressEnter { .. } | InputEvent::Blur => finish(this, cx),
+                    InputEvent::Change | InputEvent::Focus => {}
+                },
+            );
+        input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+        *slot(self) = Some(Renaming {
+            id,
+            was,
+            input,
+            _events: events,
+        });
+        cx.notify();
+    }
+
+    /// Opens the editor for `selection`, a saved Automation or a new one, in
+    /// `window` through `cx`.
+    ///
+    /// A new Automation just saved stays in its editor, which now follows it,
+    /// since its Connectors may still have changes on their way. A new one
+    /// starts with its name, a saved one with the tab it opens on, so the
+    /// screen's keys work at once.
+    fn open_automation(
+        &mut self,
+        selection: Selection,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         if self
             .automation
             .as_ref()
@@ -391,8 +446,6 @@ impl MainWindow {
             Selection::NewAutomation(project) => (None, project),
             Selection::Task(_) | Selection::Project(_) | Selection::Settings(_) => (None, None),
         };
-        // A new Automation just saved stays in its editor, which now follows
-        // it: its Connectors may still have changes on their way.
         if let Some((Selection::NewAutomation(_), view)) = &self.automation
             && id.is_some()
             && view.read(cx).model().read(cx).id() == id
@@ -407,8 +460,6 @@ impl MainWindow {
             None => AutomationModel::new_in(app.clone(), project, cx),
         });
         let view = cx.new(|cx| AutomationView::new(model, app, window, cx));
-        // A new Automation starts with its name, a saved one with the tab it
-        // opens on, so the screen's keys work at once.
         view.update(cx, |view, cx| view.focus_first(window, cx));
         self.automation = Some((selection, view));
         cx.notify();
@@ -624,6 +675,8 @@ impl MainWindow {
         v_flex().gap_3().children(pinned).children(groups)
     }
 
+    /// The sidebar's search results: a row per hit in `hits`, or that nothing
+    /// matched, read through `cx`.
     fn results(&self, hits: &[SearchHit], cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
         let highlight = HighlightStyle {
@@ -632,7 +685,7 @@ impl MainWindow {
             background_color: Some(brand(cx).opacity(0.25)),
             ..HighlightStyle::default()
         };
-        let rows: Vec<AnyElement> = hits
+        let mut rows: Vec<AnyElement> = hits
             .iter()
             .enumerate()
             .map(|(index, hit)| {
@@ -674,21 +727,14 @@ impl MainWindow {
                     .into_any_element()
             })
             .collect();
-        let empty = rows.is_empty();
-        section(
-            tr("main-window-search-results"),
-            None,
-            if empty {
-                vec![placeholder(
-                    IconName::Search,
-                    tr("main-window-search-no-match"),
-                    cx,
-                )]
-            } else {
-                rows
-            },
-            cx,
-        )
+        if rows.is_empty() {
+            rows.push(placeholder(
+                IconName::Search,
+                tr("main-window-search-no-match"),
+                cx,
+            ));
+        }
+        section(tr("main-window-search-results"), None, rows, cx)
     }
 
     /// Stacks the daemon's notices above the panel, avoiding a duplicate offline notice

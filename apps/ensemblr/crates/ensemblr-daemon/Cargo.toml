@@ -12,6 +12,7 @@ publish.workspace = true
 # patches don't touch the same lines. Phase 5: A the fake (none here), B the
 # sessions layer, C the bench (its dev-dependency below).
 [dependencies]
+ensemblr-host.workspace = true
 ensemblr-socket.workspace = true
 ensemblr-update = { workspace = true, features = ["daemon"] }
 # Every part.
@@ -47,6 +48,7 @@ tokio = { workspace = true, features = [
 ] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
+subtle.workspace = true
 tracing.workspace = true
 zeroize.workspace = true
 
@@ -118,10 +120,12 @@ ensemblr-fleet.workspace = true
 # the three ops it serves (ADR 0124).
 ensemblr-bridge.workspace = true
 
+# Polling a future that is ready at once, and on Linux the bus streams.
+futures-util.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
 # Phase 11, B: logind's sleep inhibitor over the system bus, and the Secret
 # Service coming up on the session bus.
-[target.'cfg(target_os = "linux")'.dependencies]
-futures-util.workspace = true
 zbus.workspace = true
 
 # Phase 18: Launch Services discovery and an IOPMAssertion while agents run.

@@ -77,6 +77,11 @@ impl Roots {
         }
     }
 
+    /// The directories files are judged from.
+    pub(crate) fn paths(&self) -> &[PathBuf] {
+        &self.roots
+    }
+
     /// Whether the file at `path` is a Work file rather than an Output.
     pub(crate) fn is_work_file(&self, path: &Path) -> bool {
         is_work_file(path, &self.roots)
@@ -147,19 +152,6 @@ mod tests {
         // Without its Project, the Project's Folder judges nothing.
         let alone = Roots::of(&layout, &task, None);
         assert!(!alone.is_work_file(Path::new("/home/ada/Receipts/.cache/index")));
-    }
-
-    #[test]
-    fn roots_judge_work_files_from_the_scratch_and_the_folders() {
-        let roots = Roots::of_paths(vec![
-            PathBuf::from("/data/scratch/1"),
-            PathBuf::from("/home/ada/.notes"),
-        ]);
-
-        assert!(roots.is_work_file(Path::new("/data/scratch/1/.work/a.png")));
-        assert!(roots.is_work_file(Path::new("/home/ada/.notes/.cache/b")));
-        assert!(!roots.is_work_file(Path::new("/home/ada/.notes/today.md")));
-        assert!(!roots.is_work_file(Path::new("/home/ada/.config/c.toml")));
     }
 
     #[test]

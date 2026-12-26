@@ -15,6 +15,7 @@ use super::super::Column;
 use super::super::changes::{chips_that_fit, fold_lift};
 use super::{FileGrid, line, selector};
 use crate::focus::RING;
+use crate::test_support;
 use crate::timeline::actions::{Actions, FileAction, FilesPress};
 use crate::timeline::model::{Changes, Entry, FileDiff, Line};
 use crate::timeline::preset::Preset;
@@ -69,7 +70,8 @@ fn noting(asked: &Rc<RefCell<Vec<Asked>>>) -> Actions {
 }
 
 /// `line` drawn `width` wide under `actions`, measured and fitted: the first
-/// frame measures the column, the second fits the chips to it.
+/// frame measures the column, the second fits the chips to it. Opens the
+/// window in `cx` and returns its visual test context.
 fn drawn(
     cx: &mut TestAppContext,
     line: Line,
@@ -87,12 +89,7 @@ fn drawn(
         Root::new(view, window, cx)
     });
     cx.update(|window, _| window.activate_window());
-    for _ in 0..2 {
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            let _drawn = window.draw(cx);
-        });
-    }
+    settle(cx);
     cx
 }
 
@@ -283,14 +280,12 @@ impl Render for Folding {
     }
 }
 
-/// Presses and lets go of `key`, as a keyboard does: GPUI clicks on the
-/// release, which `simulate_keystrokes` doesn't send. Then draws.
+/// [`test_support::press`] of `key`, then a second pass of drawing, which
+/// fits what the first one measured. Both the key event and the extra draw
+/// go to `cx`'s test window.
 fn press(cx: &mut VisualTestContext, key: &'static str) {
-    cx.simulate_keystrokes(key);
-    cx.simulate_event(gpui::KeyUpEvent {
-        keystroke: gpui::Keystroke::parse(key).expect("a key"),
-    });
-    settle(cx);
+    test_support::press(key, cx);
+    test_support::draw(cx);
 }
 
 /// Draws the window twice, the first measuring what the second fits to.

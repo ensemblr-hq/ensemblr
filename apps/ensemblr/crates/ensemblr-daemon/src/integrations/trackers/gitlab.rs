@@ -6,7 +6,7 @@ use super::ready::MOST;
 use crate::forge::api::ApiAnswer;
 use crate::shared::Shared;
 use ensemblr_core::automation::pickup::marks;
-use ensemblr_core::forge::ForgeRepo;
+use ensemblr_core::forge::{ForgeRepo, parse_issue_url};
 use ensemblr_protocol::SourceProblem;
 use serde::Deserialize;
 
@@ -38,9 +38,16 @@ struct Issue {
     iid: u64,
     title: String,
     web_url: String,
-    labels: Vec<String>,
     updated_at: String,
-    author: Option<Author>,
+    #[serde(default)]
+    labels: Vec<String>,
+}
+
+/// One issue as it is asked for by its number.
+#[derive(Deserialize)]
+struct Asked {
+    state: String,
+    labels: Vec<String>,
 }
 
 impl From<Issue> for GhIssue {
@@ -51,9 +58,7 @@ impl From<Issue> for GhIssue {
             id: issue.id.map(|id| id.to_string()),
             title: issue.title,
             url: issue.web_url,
-            labels: issue.labels,
             updated_at: issue.updated_at,
-            author: issue.author.map(|author| author.username),
         }
     }
 }
@@ -62,12 +67,6 @@ impl From<Issue> for GhIssue {
 #[derive(Deserialize)]
 struct Label {
     name: String,
-}
-
-/// The public username of an issue's author.
-#[derive(Deserialize)]
-struct Author {
-    username: String,
 }
 
 /// Fetches unassigned open issues of `target`, or of the project it was
@@ -191,6 +190,19 @@ pub(super) async fn ready(
         }
     }
     Ok((found, false))
+}
+
+/// Whether the issue whose page is `url` is open with a label `carries` accepts,
+/// in the project of that page; `None` when GitLab can't tell.
+pub(super) async fn carries_marker(
+    shared: &Shared,
+    url: &str,
+    carries: impl Fn(&str) -> bool,
+) -> Option<bool> {
+    let page = parse_issue_url(url)?;
+    let path = format!("projects/{}/issues/{}", query(&page.path), page.number);
+    let issue: Asked = get(shared, &page.host, &path).await.ok()?;
+    Some(issue.state == "opened" && issue.labels.iter().any(|label| carries(label)))
 }
 
 /// The names of the labels of the project `id` on `host` that `marker` names.

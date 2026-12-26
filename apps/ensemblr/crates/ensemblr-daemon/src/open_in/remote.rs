@@ -10,7 +10,11 @@
 //! The editors use the user's own `ssh` setup, not Ensemblr's askpass.
 
 use std::fmt::Write as _;
+#[cfg(any(target_os = "linux", test))]
+use std::path::Path;
 
+#[cfg(any(target_os = "linux", test))]
+use ensemblr_core::desktop_entry::{self, DesktopEntry};
 use ensemblr_protocol::settings::RemoteFolder;
 
 /// An editor with an SSH mode.
@@ -123,6 +127,45 @@ pub(super) fn words(editor: Editor, address: String) -> Vec<String> {
     }
 }
 
+/// The argv that opens `address` in `editor`, started as the desktop entry
+/// `entry` at `file` says: its whole `Exec` line, the address where its file
+/// code stood, or after it; `None` when the line names no program. The line
+/// stays whole because a launcher such as `flatpak run` needs its options and
+/// app id before the address.
+///
+/// Zed takes the address inside the code's own word, so a `--uri=%u` stays
+/// one argument. The VS Code family takes `--folder-uri` and the address as
+/// their own words, and only the address when the line already has the flag.
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn entry_argv(
+    editor: Editor,
+    entry: &DesktopEntry,
+    file: &Path,
+    address: String,
+) -> Option<Vec<String>> {
+    let slot = "\u{1}";
+    let mut argv = desktop_entry::expand_exec(entry, file, Path::new(slot));
+    let at = argv
+        .iter()
+        .position(|word| word.contains(slot))
+        .filter(|&at| at > 0)?;
+    if editor == Editor::Zed {
+        return Some(
+            argv.iter()
+                .map(|word| word.replace(slot, &address))
+                .collect(),
+        );
+    }
+    let flagged = argv.get(at - 1).is_some_and(|word| word == "--folder-uri");
+    argv.splice(
+        at..=at,
+        words(editor, address)
+            .into_iter()
+            .skip(usize::from(flagged)),
+    );
+    Some(argv)
+}
+
 /// The command line tool inside `editor`'s app bundle, for the VS Code
 /// family on macOS, as a path under the bundle; `None` for Zed.
 #[cfg(target_os = "macos")]
@@ -137,10 +180,15 @@ pub(super) const fn bundle_cli(editor: Editor) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    use ensemblr_core::desktop_entry::DesktopEntry;
     use ensemblr_protocol::settings::RemoteFolder;
 
-    use super::{Editor, Refused, address, editor, words};
+    use super::{Editor, Refused, address, editor, entry_argv, words};
 
+    /// A folder `path` on the host `build.example`, reached as `user` on
+    /// `port` when they are given.
     fn remote(user: Option<&str>, port: Option<u16>, path: &str) -> RemoteFolder {
         RemoteFolder {
             host: "build.example".to_owned(),
@@ -216,5 +264,68 @@ mod tests {
         );
         assert_eq!(editor("zed.desktop"), Some(Editor::Zed));
         assert_eq!(editor("org.kde.kate.desktop"), None);
+    }
+
+    #[test]
+    fn a_remote_folder_takes_the_file_codes_place_in_the_exec_line() {
+        let argv = |exec: &str| {
+            let entry = DesktopEntry {
+                name: "Zed".to_owned(),
+                exec: exec.to_owned(),
+                ..DesktopEntry::default()
+            };
+            entry_argv(
+                Editor::Zed,
+                &entry,
+                Path::new("zed.desktop"),
+                "ssh://host/srv".to_owned(),
+            )
+        };
+
+        assert_eq!(
+            argv("flatpak run --command=zed --file-forwarding dev.zed.Zed @@u %U @@").unwrap(),
+            [
+                "flatpak",
+                "run",
+                "--command=zed",
+                "--file-forwarding",
+                "dev.zed.Zed",
+                "@@u",
+                "ssh://host/srv",
+                "@@",
+            ]
+        );
+        assert_eq!(argv("zeditor %U").unwrap(), ["zeditor", "ssh://host/srv"]);
+        assert_eq!(argv("zeditor").unwrap(), ["zeditor", "ssh://host/srv"]);
+        assert_eq!(argv("%U"), None);
+        assert_eq!(
+            argv("wrapper --uri=%u").unwrap(),
+            ["wrapper", "--uri=ssh://host/srv"]
+        );
+    }
+
+    #[test]
+    fn a_folder_uri_flag_the_exec_line_already_has_is_not_doubled() {
+        let entry = DesktopEntry {
+            name: "Code".to_owned(),
+            exec: "code --folder-uri %U".to_owned(),
+            ..DesktopEntry::default()
+        };
+
+        let argv = entry_argv(
+            Editor::Code,
+            &entry,
+            Path::new("code.desktop"),
+            "vscode-remote://ssh-remote+host/srv".to_owned(),
+        );
+
+        assert_eq!(
+            argv.unwrap(),
+            [
+                "code",
+                "--folder-uri",
+                "vscode-remote://ssh-remote+host/srv"
+            ]
+        );
     }
 }

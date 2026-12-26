@@ -32,13 +32,10 @@ impl Updates {
         let mut ended = self.checks.subscribe();
         let woken = self.begun.load(Ordering::SeqCst).wrapping_add(1);
         self.check_soon();
-        let waited =
-            tokio::time::timeout(CHECK_WAIT, ended.wait_for(|(count, _)| *count >= woken)).await;
-        let left = match waited {
-            Ok(Ok(checked)) => Some(checked.1.clone()),
-            _ => None,
-        };
-        left.unwrap_or_else(|| self.snapshot())
+        match tokio::time::timeout(CHECK_WAIT, ended.wait_for(|(count, _)| *count >= woken)).await {
+            Ok(Ok(checked)) => checked.1.clone(),
+            _ => self.snapshot(),
+        }
     }
 
     /// Retries rollback history, then checks and stages one update for `generation`.
@@ -206,9 +203,6 @@ impl Updates {
         available: Available,
         previous: &UpdateState,
     ) -> Result<Option<String>, UpdateError> {
-        if self.enabled_generation() != Some(generation) {
-            return Ok(None);
-        }
         let version = available.version.to_string();
         {
             let mut gate = self.gate();

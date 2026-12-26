@@ -1,6 +1,6 @@
 use ensemblr_client::{WorkState, WorkspaceSummary, WorkspacesEvent};
 use ensemblr_core::{Lifecycle, WorkspaceId};
-use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, px, size};
 use serde_json::json;
 
 use super::{HistoryView, rows};
@@ -102,18 +102,10 @@ fn history(
     (app, view, window)
 }
 
-/// Clicks the middle of what `selector` names, then draws again.
+/// Clicks the middle of what `selector` names in `window`, then draws. The
+/// selector is leaked, as GPUI's lookup asks for a static one.
 fn click(window: &mut VisualTestContext, selector: String) {
-    let selector: &'static str = selector.leak();
-    let at = window
-        .debug_bounds(selector)
-        .unwrap_or_else(|| panic!("{selector} draws"))
-        .center();
-    window.simulate_click(at, Modifiers::none());
-    window.run_until_parked();
-    window.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
+    ensemblr_ui::test_support::click(selector.leak(), window);
 }
 
 /// The ticked rows' Workspaces, by number.
@@ -262,16 +254,15 @@ fn app_on(
         ensemblr_ui::theme::init(cx);
         cx.set_reduce_motion(true);
     });
-    let dir = std::env::temp_dir().join("ensemblr-app-test-history");
-    let places = ensemblr_core::paths::Places {
-        root: dir.join("root"),
-        config_dir: dir.join("config"),
-        data_dir: dir.join("data"),
-        socket: fake.socket().to_path_buf(),
-    };
     let runtime = crate::runtime::start().expect("the runtime starts");
     let io = crate::runtime::Io::new(runtime.handle().clone());
-    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    let app = cx.new(|cx| {
+        AppState::connect(
+            &io,
+            crate::state::app::tests::places_in("ensemblr-app-test-history", fake.socket()),
+            cx,
+        )
+    });
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.store().workspaces().count() == 3)
     });

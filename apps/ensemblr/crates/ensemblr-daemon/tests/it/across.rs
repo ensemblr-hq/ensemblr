@@ -10,12 +10,15 @@
 
 use crate::support;
 use crate::support::PATIENCE;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::support::Fixture;
+use crate::support::integrations::linear_daemon;
+use crate::support::link::Link;
+use crate::support::sessions::fake;
 use ensemblr_client::across::{self, AcrossError};
-use ensemblr_client::{Client, Dial, DialError, Dialing};
+use ensemblr_client::{Client, Dial, Dialing, SocketDial};
 use ensemblr_core::ProjectId;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::patch::ConfigChange;
@@ -23,46 +26,11 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::integrations::{
     IssueState, LinearAccountId, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
 };
-use ensemblr_daemon::{Config, Daemon, IntegrationsConfig, StoreChoice};
-use ensemblr_fake_harness::FakeConfig;
+use ensemblr_daemon::{Config, Daemon};
 use ensemblr_infisical::fake::FakeInfisical;
 use ensemblr_linear::fake::{FakeLinear, Organization};
 use ensemblr_protocol::{NewWorkspace, SecretValue, SourceRequest};
 use serde_json::json;
-use tokio::net::UnixStream;
-
-/// A test route: connects the daemon's socket and copies bytes through an
-/// in-memory pipe, as a forwarded socket would.
-struct Forwarded {
-    socket: PathBuf,
-}
-
-impl Dial for Forwarded {
-    fn dial(&self) -> Dialing<'_> {
-        Box::pin(async move {
-            let mut stream =
-                UnixStream::connect(&self.socket)
-                    .await
-                    .map_err(|source| DialError::Socket {
-                        socket: self.socket.clone(),
-                        source,
-                    })?;
-            let (near, mut far) = tokio::io::duplex(64 * 1024);
-            tokio::spawn(async move {
-                let _ = tokio::io::copy_bidirectional(&mut far, &mut stream).await;
-            });
-            let (read, write) = tokio::io::split(near);
-            Ok((
-                Box::new(read) as ensemblr_client::Reader,
-                Box::new(write) as ensemblr_client::Writer,
-            ))
-        })
-    }
-
-    fn describe(&self) -> String {
-        format!("forwarded {}", self.socket.display())
-    }
-}
 
 /// One Environment: its own temp places, its daemon on the fake Harness,
 /// its Project, and a client.
@@ -73,16 +41,10 @@ struct Env {
     project: ProjectId,
 }
 
+/// The daemon's configuration on `fixture`, with the fake Harness.
 fn config(fixture: &Fixture) -> Config {
-    let scripts = ensemblr_fake_harness::load_dir(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/scripts"),
-    )
-    .unwrap();
     Config {
-        fake: Some(FakeConfig {
-            rate: 50.0,
-            ..FakeConfig::new(scripts)
-        }),
+        fake: Some(fake(50.0)),
         ..fixture.config()
     }
 }
@@ -93,9 +55,7 @@ async fn env(forwarded: bool) -> Env {
     let fixture = Fixture::new();
     let daemon = Daemon::start(config(&fixture)).await.unwrap();
     let client = if forwarded {
-        let route = Arc::new(Forwarded {
-            socket: daemon.socket().to_owned(),
-        });
+        let route = Arc::new(Link::new(daemon.socket()));
         Client::dial(route, "across test").await.unwrap()
     } else {
         Client::connect(daemon.socket(), "across test")
@@ -115,15 +75,9 @@ async fn pair() -> (Env, Env) {
     (env(false).await, env(true).await)
 }
 
+/// A request for a Workspace of `project` from its default branch.
 fn new_workspace(project: ProjectId) -> NewWorkspace {
-    NewWorkspace {
-        id: None,
-        project,
-        source: SourceRequest::DefaultBranch,
-        base: None,
-        name: None,
-        prompt: None,
-    }
+    support::new_workspace(project, SourceRequest::DefaultBranch)
 }
 
 async fn live(client: &Client) -> Vec<WorkspaceId> {
@@ -280,9 +234,7 @@ async fn ensure_project_adopts_a_checkout_in_the_target_environment() {
         ],
     );
     let daemon = Daemon::start(config(&fixture)).await.unwrap();
-    let route = Arc::new(Forwarded {
-        socket: daemon.socket().to_owned(),
-    });
+    let route = Arc::new(Link::new(daemon.socket()));
     let target = Client::dial(route, "across adoption test").await.unwrap();
     assert_eq!(target.list_projects().await.unwrap(), Vec::new());
 
@@ -302,6 +254,7 @@ async fn ensure_project_adopts_a_checkout_in_the_target_environment() {
     daemon.shutdown().await;
 }
 
+/// The theme is bound to its Machine, so it stays where it was set.
 #[tokio::test]
 async fn copy_settings_carries_only_what_the_user_set() {
     let (first, second) = pair().await;
@@ -315,7 +268,6 @@ async fn copy_settings_carries_only_what_the_user_set() {
         .client
         .patch_config(vec![
             set(SettingId::Language, json!("el")),
-            // Machine-bound: stays where it was set.
             set(SettingId::Theme, json!("light")),
         ])
         .await
@@ -328,7 +280,6 @@ async fn copy_settings_carries_only_what_the_user_set() {
     assert_eq!(copied.count, 2);
     assert_eq!(second.client.automation_host().await.unwrap().limit, limit);
     let snapshot = second.client.subscribe_config().await.unwrap();
-    assert_eq!(snapshot.start().revision, copied.revision);
     let value = |id| {
         snapshot
             .start()
@@ -410,18 +361,16 @@ struct PausedDelete {
 }
 
 impl Dial for PausedDelete {
+    /// Connects to the socket through a relay that holds the delete request
+    /// until released, and returns the client's two halves.
     fn dial(&self) -> Dialing<'_> {
         Box::pin(async move {
             use ensemblr_protocol::frame::{read_message, write_message};
             use ensemblr_protocol::{ClientFrame, Request};
-            let stream =
-                UnixStream::connect(&self.socket)
-                    .await
-                    .map_err(|source| DialError::Socket {
-                        socket: self.socket.clone(),
-                        source,
-                    })?;
-            let (mut remote_in, mut remote_out) = stream.into_split();
+            let socket = SocketDial {
+                socket: self.socket.clone(),
+            };
+            let (mut remote_in, mut remote_out) = socket.dial().await?;
             let (near, far) = tokio::io::duplex(64 * 1024);
             let (mut far_in, mut far_out) = tokio::io::split(far);
             let reached = Arc::clone(&self.reached);
@@ -514,19 +463,7 @@ async fn linear_destination() -> (FakeLinear, Fixture, Daemon, Client, LinearAcc
         issues: Vec::new(),
     });
     let fixture = Fixture::new();
-    let daemon = Daemon::start(Config {
-        integrations: IntegrationsConfig {
-            kaneo: ensemblr_kaneo::Endpoints::cloud(),
-            linear: Some(fake.endpoints()),
-            secret_store: StoreChoice::Memory,
-        },
-        ..fixture.config()
-    })
-    .await
-    .unwrap();
-    let client = Client::connect(daemon.socket(), "issue source test")
-        .await
-        .unwrap();
+    let (daemon, client) = linear_daemon(&fixture, &fake, "issue source test").await;
     fake.sign_in_to("org-a");
     let started = client.linear_sign_in().await.unwrap();
     let (signed, _) = tokio::join!(

@@ -7,6 +7,7 @@ use concierge_protocol::{QuestionResolution, Resolution, TurnOutcome, Update};
 use ensemblr_harness::{
     AssistantMessage, Background, ContentBlock, Delta, Event as ClaudeEvent, PartialMessage,
     PermissionRequest, QuestionRequest, ResultSubtype, StreamEvent, TurnResult, UserMessage,
+    plain_text,
 };
 use tokio::time::Instant;
 
@@ -69,7 +70,7 @@ impl Actor {
         }
     }
 
-    /// A complete assistant message, Claude's or a Subagent's. A
+    /// Records `message`, a complete one, Claude's or a Subagent's. A
     /// Subagent's goes into history under the call that started it, and
     /// the files it writes are the Task's Outputs all the same; only
     /// Claude's own answer says how full the context window is and
@@ -87,7 +88,7 @@ impl Actor {
         let activities = record::assistant_activities(self.task.id(), message);
         self.record_activities(activities).await;
         if own && wrote_text {
-            self.partial.clear();
+            self.answers.end();
         }
     }
 
@@ -165,13 +166,15 @@ impl Actor {
         self.on_result(result).await;
     }
 
+    /// Streams the text `partial` adds to Claude's own answer to subscribers,
+    /// saying first when it starts another answer. A Subagent's is left out.
     pub(super) fn on_partial(&mut self, partial: PartialMessage) {
         if partial.parent_tool_use_id.is_some() {
             return;
         }
         let delta = match partial.event {
             StreamEvent::MessageStart { .. } => {
-                self.partial.clear();
+                self.answers.end();
                 return;
             }
             StreamEvent::ContentBlockStart {
@@ -185,7 +188,9 @@ impl Actor {
             _ => return,
         };
         if !delta.is_empty() {
-            self.partial.push_str(&delta);
+            if let Some(answer) = self.answers.write(&delta) {
+                self.broadcast(&Update::AnswerStarted { answer });
+            }
             self.broadcast(&Update::Text { delta });
         }
     }
@@ -320,10 +325,10 @@ fn text_of(message: &UserMessage) -> String {
 /// Why `agent`'s turn failed, as its result says.
 fn describe_result(result: &TurnResult, agent: &str) -> String {
     if !result.errors.is_empty() {
-        return record::sanitize(&result.errors.join("; "));
+        return plain_text(&result.errors.join("; "));
     }
     match (result.result.as_deref(), &result.subtype) {
-        (Some(text), _) if !text.trim().is_empty() => record::sanitize(text),
+        (Some(text), _) if !text.trim().is_empty() => plain_text(text),
         (_, ResultSubtype::ErrorMaxTurns) => format!("{agent} took as many steps as it may."),
         (_, ResultSubtype::ErrorMaxBudgetUsd) => format!("{agent} reached its spending limit."),
         _ => format!("{agent} stopped with an error. Send a message to try again."),

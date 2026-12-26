@@ -15,8 +15,12 @@ use ensemblr_core::activity::Mark;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::forge::Forge;
-use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, FixRun, SettingsPane, SetupReport};
+use ensemblr_core::setup::{
+    Check, CheckId, CheckProblem, CheckState, Fix, FixRun, HarnessProblem, SettingsPane,
+    SetupReport,
+};
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_lang::Msg;
 use ensemblr_ui::parts::{Dense as _, command_chip};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
@@ -91,22 +95,21 @@ pub(crate) fn newer_mark(harness: HarnessId, cx: &App) -> AnyElement {
 }
 
 /// Whether `check` is a Harness's probe that failed because its models
-/// couldn't be read, which the daemon words as a timeout.
-pub(crate) fn models_unreadable(check: &Check, cx: &App) -> bool {
-    let (CheckId::Harness(harness), CheckState::Failed(_) | CheckState::Warning(_)) =
-        (check.id, &check.state)
-    else {
-        return false;
-    };
-    Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).models_unreadable(harness, cx))
+/// couldn't be read. Returns the answer.
+pub(crate) fn models_unreadable(check: &Check) -> bool {
+    matches!(
+        check.state,
+        CheckState::Failed(CheckProblem::Harness {
+            problem: HarnessProblem::ModelsUnreadable
+        }) | CheckState::Warning(CheckProblem::Harness {
+            problem: HarnessProblem::ModelsUnreadable
+        })
+    )
 }
 
-/// What the line under a check's name says: the problem, else its facts,
-/// else what passing means.
-fn line(check: &Check, cx: &App) -> String {
-    if models_unreadable(check, cx) {
-        return words::MODELS_UNREADABLE.get().to_owned();
-    }
+/// What the line under `check`'s name says: the problem, else its facts,
+/// else what passing means. Returns the line.
+fn line(check: &Check) -> String {
     match &check.state {
         CheckState::Warning(problem) | CheckState::Failed(problem) => words::problem(problem),
         CheckState::Pending => words::pending(check.id).to_owned(),
@@ -171,8 +174,9 @@ pub(crate) fn check_row_in_step(check: &Check, dimmed: bool, own: bool, cx: &App
 /// couldn't be read still starts with a known model, so its pill and grey
 /// mark are quiet, as the footer shows it. `own` is whether the row is for
 /// this computer's Environment. Returns the row.
+/// `cx` gives the theme.
 fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> AnyElement {
-    let unreadable = models_unreadable(check, cx);
+    let unreadable = models_unreadable(check);
     let (tone, state) = if unreadable {
         (PillTone::Neutral, words::MODELS_UNREADABLE_STATE.get())
     } else if dimmed {
@@ -263,6 +267,7 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> Any
 /// its failure reads "Optional" in place of what the missing CLI breaks, and
 /// its fixes stay. `own` is whether the check is for this computer's
 /// Environment.
+/// Returns them, drawn in `cx`'s theme.
 fn what_next(
     check: &Check,
     heading: Option<&str>,
@@ -276,7 +281,7 @@ fn what_next(
     let (id, key) = (check.id, format!("{:?}", check.id));
     let line = match quiet {
         Some(forge) if failing => forge_words::optional(forge.name()),
-        _ => line(check, cx),
+        _ => line(check),
     };
     let repeats = heading.is_some_and(|heading| line.trim_end_matches('.') == heading);
     let beside = matches!(plan, Plan::Offer { .. });
@@ -350,10 +355,10 @@ pub(crate) fn retry(check: &Check) -> Option<AnyElement> {
 }
 
 /// A Harness whose models couldn't be read: the line on what Check again
-/// does, for a row that has the refresh icon at its right. None for any
-/// other check.
+/// does, for a row that has the refresh icon at its right. Returns the line
+/// about `check` in `cx`'s theme, or None for any other check.
 pub(crate) fn models_unreadable_hint(check: &Check, cx: &App) -> Option<AnyElement> {
-    models_unreadable(check, cx).then(|| {
+    models_unreadable(check).then(|| {
         div()
             .text_small()
             .text_color(cx.theme().muted_foreground)
@@ -364,7 +369,7 @@ pub(crate) fn models_unreadable_hint(check: &Check, cx: &App) -> Option<AnyEleme
 
 /// A Harness whose models couldn't be read: the line on what Check again
 /// does and its labelled button, for a card with no refresh icon of its own.
-/// None for any other check.
+/// Returns both for `check` in `cx`'s theme, or None for any other check.
 pub(crate) fn models_unreadable_recovery(check: &Check, cx: &App) -> Option<AnyElement> {
     let hint = models_unreadable_hint(check, cx)?;
     let id = check.id;
@@ -395,23 +400,7 @@ pub(crate) fn models_unreadable_recovery(check: &Check, cx: &App) -> Option<AnyE
 /// * `checks`: the checks the button covers.
 /// * `cx`: the app, for whether a recheck is in flight.
 pub(crate) fn check_all(checks: &[&Check], cx: &App) -> AnyElement {
-    let ids: Vec<CheckId> = checks.iter().map(|check| check.id).collect();
-    let running = checks
-        .iter()
-        .any(|check| check.state == CheckState::Running)
-        || Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).rechecking(&ids));
-    Refresh::new("retry-all", running)
-        .map(|button| button.ghost().dense().tip(words::CHECK_ALL))
-        .on_click(move |_, _, cx| {
-            if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
-                setup.update(cx, |setup, cx| {
-                    if !setup.rechecking(&ids) {
-                        setup.recheck(Some(ids.clone()), cx);
-                    }
-                });
-            }
-        })
-        .into_any_element()
+    recheck_button("retry-all", words::CHECK_ALL, checks, cx)
 }
 
 /// The Forges section's own Check again: the four forge checks run again,
@@ -423,19 +412,24 @@ pub(crate) fn check_all(checks: &[&Check], cx: &App) -> AnyElement {
 /// * `report`: the setup report, for the forge checks and whether any runs.
 /// * `cx`: the app, for whether a recheck is in flight.
 pub(crate) fn check_forges(report: &SetupReport, cx: &App) -> AnyElement {
-    let ids: Vec<CheckId> = report
+    let forges: Vec<&Check> = report
         .checks
         .iter()
-        .map(|check| check.id)
-        .filter(|id| id.forge().is_some())
+        .filter(|check| check.id.forge().is_some())
         .collect();
-    let running = report
-        .checks
+    recheck_button("retry-forges", words::RETRY, &forges, cx)
+}
+
+/// Returns the Refresh button `id`, saying `tip`, that runs `checks` again.
+/// `cx` says whether one of them is already being checked.
+fn recheck_button(id: &'static str, tip: Msg, checks: &[&Check], cx: &App) -> AnyElement {
+    let ids: Vec<CheckId> = checks.iter().map(|check| check.id).collect();
+    let running = checks
         .iter()
-        .any(|check| ids.contains(&check.id) && check.state == CheckState::Running)
+        .any(|check| check.state == CheckState::Running)
         || Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).rechecking(&ids));
-    Refresh::new("retry-forges", running)
-        .map(|button| button.ghost().dense().tip(words::RETRY))
+    Refresh::new(id, running)
+        .map(|button| button.ghost().dense().tip(tip))
         .on_click(move |_, _, cx| {
             if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
                 setup.update(cx, |setup, cx| {

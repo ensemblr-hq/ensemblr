@@ -673,115 +673,73 @@ pub(crate) fn exit_code(code: i64) -> String {
 /// A number of things, in words: "1 model", "3 models".
 pub(crate) type Noun = fn(usize) -> String;
 
-/// Models.
-pub(crate) const MODELS: Noun = models;
-
-/// The count and its noun.
-fn models(count: usize) -> String {
+/// `count` and its noun: models.
+pub(crate) fn models(count: usize) -> String {
     tr_with("control-calls-count-models", &[("count", count.into())])
 }
 
-/// Run scripts, as an agent's list names them.
-pub(crate) const SCRIPTS: Noun = scripts;
-
-/// The count and its noun.
-fn scripts(count: usize) -> String {
+/// `count` and its noun: run scripts, as an agent's list names them.
+pub(crate) fn scripts(count: usize) -> String {
     tr_with("control-calls-count-scripts", &[("count", count.into())])
 }
 
-/// Terminals.
-pub(crate) const TERMINALS: Noun = terminals;
-
-/// The count and its noun.
-fn terminals(count: usize) -> String {
+/// `count` and its noun: terminals.
+pub(crate) fn terminals(count: usize) -> String {
     tr_with("control-calls-count-terminals", &[("count", count.into())])
 }
 
-/// Projects.
-pub(crate) const PROJECTS: Noun = projects;
-
-/// The count and its noun.
-fn projects(count: usize) -> String {
+/// `count` and its noun: projects.
+pub(crate) fn projects(count: usize) -> String {
     tr_with("control-calls-count-projects", &[("count", count.into())])
 }
 
-/// Workspaces.
-pub(crate) const WORKSPACES: Noun = workspaces;
-
-/// The count and its noun.
-fn workspaces(count: usize) -> String {
+/// `count` and its noun: workspaces.
+pub(crate) fn workspaces(count: usize) -> String {
     tr_with("control-calls-count-workspaces", &[("count", count.into())])
 }
 
-/// Child worktrees.
-pub(crate) const WORKTREES: Noun = worktrees;
-
-/// The count and its noun.
-fn worktrees(count: usize) -> String {
+/// `count` and its noun: child worktrees.
+pub(crate) fn worktrees(count: usize) -> String {
     tr_with("control-calls-count-worktrees", &[("count", count.into())])
 }
 
-/// Tabs.
-pub(crate) const TABS: Noun = tabs;
-
-/// The count and its noun.
-fn tabs(count: usize) -> String {
+/// `count` and its noun: tabs.
+pub(crate) fn tabs(count: usize) -> String {
     tr_with("control-calls-count-tabs", &[("count", count.into())])
 }
 
-/// Files.
-pub(crate) const FILES: Noun = files;
-
-/// The count and its noun.
-fn files(count: usize) -> String {
+/// `count` and its noun: files.
+pub(crate) fn files(count: usize) -> String {
     tr_with("control-calls-count-files", &[("count", count.into())])
 }
 
-/// Comments.
-pub(crate) const COMMENTS: Noun = comments;
-
-/// The count and its noun.
-fn comments(count: usize) -> String {
+/// `count` and its noun: comments.
+pub(crate) fn comments(count: usize) -> String {
     tr_with("control-calls-count-comments", &[("count", count.into())])
 }
 
-/// Questions.
-pub(crate) const QUESTIONS: Noun = questions;
-
-/// The count and its noun.
-fn questions(count: usize) -> String {
+/// `count` and its noun: questions.
+pub(crate) fn questions(count: usize) -> String {
     tr_with("control-calls-count-questions", &[("count", count.into())])
 }
 
-/// Issues.
-pub(crate) const ISSUES: Noun = issues;
-
-/// The count and its noun.
-fn issues(count: usize) -> String {
+/// `count` and its noun: issues.
+pub(crate) fn issues(count: usize) -> String {
     tr_with("control-calls-count-issues", &[("count", count.into())])
 }
 
-/// Teams.
-pub(crate) const TEAMS: Noun = teams;
-
-/// The count and its noun.
-fn teams(count: usize) -> String {
+/// `count` and its noun: teams.
+pub(crate) fn teams(count: usize) -> String {
     tr_with("control-calls-count-teams", &[("count", count.into())])
 }
 
-/// Entries.
-pub(crate) const ENTRIES: Noun = entries;
-
-/// The count and its noun.
-fn entries(count: usize) -> String {
+/// `count` and its noun: entries.
+pub(crate) fn entries(count: usize) -> String {
     tr_with("control-calls-count-entries", &[("count", count.into())])
 }
 
-/// Jobs.
-pub(crate) const JOBS: Noun = jobs;
-
-/// The count and its noun.
-fn jobs(count: usize) -> String {
+/// `count` and its noun: jobs.
+pub(crate) fn jobs(count: usize) -> String {
     tr_with("control-calls-count-jobs", &[("count", count.into())])
 }
 

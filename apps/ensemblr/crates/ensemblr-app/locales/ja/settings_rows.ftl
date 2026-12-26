@@ -39,6 +39,9 @@ settings-rows-pane-repo-environment = このプロジェクトの変数（共有
 # What a Project's Secrets pane is for, under its title.
 settings-rows-pane-repo-secrets = このプロジェクトのエージェントが受け取るシークレット。
 
+# What the Repository pane Issues is for, under its title. New Workspace is the command's name.
+settings-rows-pane-repo-issues = このリポジトリに属する Linear と Kaneo の課題を選びます。ボードのバックログと「新規ワークスペース」には、それだけが表示されます。
+
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = このプロジェクトのワークスペースがブランチを作り、プッシュし、マージする方法。
 
@@ -184,9 +187,6 @@ settings-rows-off-disconnected = Ensemblr がデーモンに接続されてい�
 settings-rows-off-locked = この設定は組織が管理しています。
 
 # Why a row's control is off, in its tooltip.
-settings-rows-off-inert = Ensemblr はこの設定をまだ使いません。config.json の値は保持されます。
-
-# Why a row's control is off, in its tooltip.
 settings-rows-off-needs-another = 先に上の設定をオンにしてください。
 
 # Why a row's control is off, in its tooltip.
@@ -194,9 +194,6 @@ settings-rows-off-app-only = そのコンピューターの Ensemblr だけが�
 
 # The tooltip of the mark after a label whose value config.json sets.
 settings-rows-set-in-config = config.json で設定済み
-
-# What an inert setting shows in place of its control.
-settings-rows-inert = まだ利用できません
 
 # The tooltip on a number's − button.
 settings-rows-less = 減らす
@@ -516,21 +513,6 @@ settings-rows-models-no-models = モデルを提供するハーネスがまだ�
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = 「{ $filter }」に一致するモデルはありません。
 
-# A thinking level's name.
-settings-rows-models-level-low = 低
-
-# A thinking level's name.
-settings-rows-models-level-medium = 中
-
-# A thinking level's name.
-settings-rows-models-level-high = 高
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = 超高
-
-# A thinking level's name.
-settings-rows-models-level-max = 最大
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = 不明
 
@@ -638,3 +620,11 @@ settings-rows-forges-account = アカウント
 
 # Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
 settings-rows-forges-optional = 任意です。{ $forge } のプロジェクトで使うには設定してください。
+
+# Under a script's password field: the answer never reached Ensemblr's daemon.
+settings-rows-prompt-unsent = Ensemblr はパスワードを送信できませんでした。
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest }と{ $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {"、"}

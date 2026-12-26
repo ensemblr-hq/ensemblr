@@ -17,8 +17,9 @@ use crate::shared::Shared;
 /// The most lines `LogTail` returns.
 const LOG_TAIL_MAX: u16 = 200;
 
-/// Serialises the first start's mint, so two readers never mint two ids.
-static MINT: Mutex<()> = Mutex::new(());
+/// The id minted for a file that couldn't keep it, so it lasts the run; the
+/// lock also serialises the mint, so two readers never mint two ids.
+static UNKEPT: Mutex<Option<(PathBuf, EnvironmentId)>> = Mutex::new(None);
 
 /// What `Status` says about the Environment itself.
 pub(crate) struct EnvironmentFacts {
@@ -45,18 +46,24 @@ pub(crate) fn facts(shared: &Shared) -> EnvironmentFacts {
     }
 }
 
-/// The id kept in `file`; a new one, kept, if there is none that parses.
+/// The id kept in `file`; if there is none that parses, a new one, kept
+/// there. One that can't be kept is answered again until a later call keeps
+/// it.
 fn id(file: &Path) -> EnvironmentId {
-    let _turn = MINT.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut unkept = UNKEPT.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(id) = std::fs::read_to_string(file)
         .ok()
         .and_then(|text| text.trim().parse().ok())
     {
         return id;
     }
-    let id = EnvironmentId::from_uuid(Uuid::now_v7());
+    let id = unkept
+        .take()
+        .filter(|(at, _)| at == file)
+        .map_or_else(|| EnvironmentId::from_uuid(Uuid::now_v7()), |(_, id)| id);
     if let Err(error) = keep(file, &id.to_string()) {
         tracing::warn!(%error, "couldn't keep the Environment's id; it lasts this run only");
+        *unkept = Some((file.to_owned(), id));
     }
     id
 }
@@ -182,6 +189,22 @@ mod tests {
 
         let first = id(&file);
 
+        assert_eq!(id(&file), first);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap().trim(),
+            first.to_string()
+        );
+    }
+
+    #[test]
+    fn an_id_that_cannot_be_kept_lasts_the_run_and_is_kept_later() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("missing").join("environment-id");
+
+        let first = id(&file);
+        assert_eq!(id(&file), first);
+
+        std::fs::create_dir(directory.path().join("missing")).unwrap();
         assert_eq!(id(&file), first);
         assert_eq!(
             std::fs::read_to_string(&file).unwrap().trim(),

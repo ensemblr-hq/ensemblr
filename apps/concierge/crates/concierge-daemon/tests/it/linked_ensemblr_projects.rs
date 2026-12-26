@@ -3,20 +3,10 @@
 //! refused, and Ensemblr's Projects can't be listed while it isn't running.
 
 use crate::support::Harness;
-use concierge_client::{ClientError, EnsemblrProjectInfo, FailureKind};
+use crate::support::linked;
+use crate::support::refused_as;
+use concierge_client::FailureKind;
 use concierge_core::{AccessLevel, ApprovalMode};
-/// Returns an Ensemblr Project fixture for the supplied identifiers.
-fn linked(id: &str, name: &str) -> EnsemblrProjectInfo {
-    EnsemblrProjectInfo {
-        origin: None,
-        id: id.to_owned(),
-        name: name.to_owned(),
-    }
-}
-
-fn refused_as(error: &ClientError, kind: FailureKind) -> bool {
-    matches!(error, ClientError::Daemon(failure) if failure.kind == kind)
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_projects_links_and_a_tasks_own_are_kept_apart() {

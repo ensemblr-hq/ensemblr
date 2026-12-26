@@ -77,10 +77,7 @@ impl Translator {
         let turn = params.get("turn").unwrap_or(&Value::Null);
         let id = turn.get("id").and_then(Value::as_str);
         let status = text(turn.get("status"));
-        let Some(id) = id else {
-            return;
-        };
-        if Some(id) == self.turn.id() {
+        if id.is_some() && id == self.turn.id() {
             self.emit_turn_result(status, turn, out);
             self.after_turn(out);
         }

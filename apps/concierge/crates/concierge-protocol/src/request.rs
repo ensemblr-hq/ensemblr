@@ -15,7 +15,7 @@ use crate::message::RequestId;
 use crate::network::ServerHosts;
 use crate::project::FolderTarget;
 use crate::question::QuestionAnswer;
-use crate::task::{HistoryCursor, PermissionAnswer};
+use crate::task::{AnswerId, HistoryCursor, PermissionAnswer};
 use crate::wire;
 
 /// What a client can ask the daemon for.
@@ -193,45 +193,6 @@ pub enum Request {
         #[serde(with = "wire::id")]
         project: ProjectId,
         /// The file's name.
-        name: String,
-    },
-    /// Concierge Skills and each installed Harness's own. Answered with
-    /// [`Response::Skills`](crate::Response::Skills).
-    ListSkills,
-    /// The whole `SKILL.md` of a Concierge Skill. Answered with
-    /// [`Response::SkillText`](crate::Response::SkillText).
-    ReadSkill {
-        /// The Skill's name.
-        name: String,
-    },
-    /// Keeps a Concierge Skill, named by the `name:` in its front matter:
-    /// a new one starts on. With `previous` naming another Skill, it
-    /// replaces that one, renamed. Answered with
-    /// [`Response::Skills`](crate::Response::Skills).
-    SaveSkill {
-        /// The Skill this edits: its own name to save it again, another to
-        /// rename it. `None` makes a new Skill, refused when one is already
-        /// called what `text` names.
-        #[serde(default)]
-        previous: Option<String>,
-        /// The whole `SKILL.md`.
-        text: String,
-        /// A new Skill's Account, or `None` for the Default Account.
-        #[serde(default, with = "wire::optional_account_choice")]
-        account: Option<AccountChoice>,
-    },
-    /// Turns a Concierge Skill on or off for new Tasks. Answered with
-    /// [`Response::Skills`](crate::Response::Skills).
-    SetSkillEnabled {
-        /// The Skill's name.
-        name: String,
-        /// Whether new Tasks get it.
-        enabled: bool,
-    },
-    /// Deletes a Concierge Skill on every Machine. Answered with
-    /// [`Response::Skills`](crate::Response::Skills).
-    DeleteSkill {
-        /// The Skill's name.
         name: String,
     },
     /// The Outputs of every Task in a Project, archived ones included,
@@ -733,6 +694,14 @@ pub enum Request {
         /// The Task.
         #[serde(with = "wire::id")]
         task: TaskId,
+        /// The answer a client that was cut off was showing. The state says what
+        /// became of it, however many answers streamed since.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "wire::optional_id"
+        )]
+        showing: Option<AnswerId>,
     },
     /// Subscribes to the list of Tasks. Answered with
     /// [`Response::TaskListSubscribed`](crate::Response::TaskListSubscribed), then every Task that changes
@@ -860,6 +829,14 @@ pub enum Request {
     SetNewTaskDefaults {
         /// What new Tasks start with from now on.
         defaults: NewTaskDefaults,
+    },
+    /// Makes `account` the Default Account (ADR 0097) and leaves every
+    /// other default as it is stored. Answered with
+    /// [`Response::NewTaskDefaults`](crate::Response::NewTaskDefaults).
+    SetDefaultAccount {
+        /// The Default Account from now on.
+        #[serde(with = "wire::account_choice")]
+        account: AccountChoice,
     },
     /// Stars a model or takes its star off (ADR 0144). Answered with
     /// [`Response::NewTaskDefaults`](crate::Response::NewTaskDefaults).
@@ -990,4 +967,9 @@ pub enum Request {
         /// The id of the request that opened it.
         subscription: RequestId,
     },
+    /// A request about Concierge Skills, on the wire as one of this enum's
+    /// own variants. It stays last: serde reads an untagged variant after
+    /// the tagged ones.
+    #[serde(untagged)]
+    Skill(crate::SkillRequest),
 }

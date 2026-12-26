@@ -6,6 +6,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::transcript::{INIT, RESULT};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -47,13 +48,6 @@ fn tool_call_in(
     .unwrap();
     steps
 }
-
-/// The init line that starts a turn.
-const INIT: &str =
-    "> {\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{session_id}}\"}\n";
-
-/// The result line that ends a turn.
-const RESULT: &str = "> {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"session_id\":\"{{session_id}}\"}\n";
 
 /// The paths of the Outputs among `updates`, in the order they came.
 fn streamed_outputs(updates: &[Update]) -> Vec<&Path> {
@@ -151,6 +145,7 @@ async fn work_files_reach_clients_marked_and_a_deleted_file_leaves_the_list() {
     assert_eq!(client.outputs(task.id).await.unwrap(), [work_file]);
 }
 
+/// Each Output reached the Task's subscribers once, before the turn ended.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_outputs_match_the_files_a_task_wrote_through_its_file_tools_and_the_shell() {
     let harness = Harness::start("");
@@ -171,9 +166,7 @@ async fn the_outputs_match_the_files_a_task_wrote_through_its_file_tools_and_the
     let report = scratch.join("report.md");
     let chart = scratch.join("charts").join("plot.svg");
     let never = scratch.join("never.md");
-    let mut scenario = format!(
-        "{HANDSHAKE}<\n> {{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{{{session_id}}}}\"}}\n"
-    );
+    let mut scenario = format!("{HANDSHAKE}<\n{INIT}");
     scenario.push_str(&tool_call(
         "write-1",
         "Write",
@@ -209,9 +202,7 @@ async fn the_outputs_match_the_files_a_task_wrote_through_its_file_tools_and_the
         "",
         true,
     ));
-    scenario.push_str(
-        "> {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Done\",\"session_id\":\"{{session_id}}\"}\n",
-    );
+    scenario.push_str(RESULT);
     harness.play(&scenario);
 
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
@@ -237,7 +228,6 @@ async fn the_outputs_match_the_files_a_task_wrote_through_its_file_tools_and_the
         );
     }
     assert!(!never.exists());
-    // Each Output reached the Task's subscribers once, before the turn ended.
     assert_eq!(streamed_outputs(&updates).len(), 3, "{updates:?}");
 }
 

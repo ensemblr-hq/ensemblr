@@ -193,6 +193,8 @@ app-couldnt-open-the-prompt-in-your-editor = Prompt konnte nicht in Ihrem Editor
 # What the Automation editor says once it took in a save from the user's editor.
 app-took-in-the-prompt-you-saved-in = Der in Ihrem Editor gespeicherte Prompt wurde übernommen. „Speichern“ behält ihn.
 
+app-couldnt-read-the-prompt-you-saved = Der in Ihrem Editor gespeicherte Prompt konnte nicht gelesen werden
+
 # The notice when the composer's @ file search failed. `error` says why.
 app-couldnt-look-for-files = Dateisuche fehlgeschlagen. ({ $error })
 

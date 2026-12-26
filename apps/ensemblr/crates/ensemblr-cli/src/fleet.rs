@@ -9,6 +9,7 @@ use std::io::{self, Write as _};
 use std::net::IpAddr;
 
 use clap::{Args, Subcommand};
+use ensemblr_base::same_name;
 use ensemblr_client::Client;
 use ensemblr_core::fleet::{FleetList, FleetMember, Listen, ListenSetting, MachineKey};
 
@@ -170,7 +171,7 @@ pub(crate) fn find(list: &FleetList, text: &str) -> Result<MachineKey, CliError>
         })
         .collect();
     let named: Vec<&FleetMember> = members()
-        .filter(|member| member.name.eq_ignore_ascii_case(wanted))
+        .filter(|member| same_name(&member.name, wanted))
         .collect();
     let matches = if !whole.is_empty() {
         whole
@@ -310,6 +311,13 @@ async fn listen(client: &Client, args: ListenArgs) -> Result<(), CliError> {
     out(&format!("Listens: {}\n", describe(&view.setting)))
 }
 
+/// Runs `fleet hostname add|remove` through `client` and prints what this
+/// Machine's hostnames are afterwards.
+///
+/// # Errors
+///
+/// [`CliError::Usage`] outside a Fleet, or when `remove` names a hostname
+/// this Machine doesn't have; otherwise what the daemon refuses.
 async fn hostname(client: &Client, command: HostnameCommand) -> Result<(), CliError> {
     let view = client.fleet_view().await?;
     let Some(me) = view.me else {
@@ -326,6 +334,12 @@ async fn hostname(client: &Client, command: HostnameCommand) -> Result<(), CliEr
             format!("Added {host}.")
         }
         HostnameCommand::Remove { host } => {
+            if !hostnames.contains(&host) {
+                return Err(CliError::Usage(format!(
+                    "{host} isn't one of this Machine's hostnames: {}",
+                    join_or_none(hostnames.into_iter())
+                )));
+            }
             hostnames.retain(|existing| *existing != host);
             format!("Removed {host}.")
         }
@@ -375,6 +389,15 @@ mod tests {
         assert_eq!(find(&list, "Mini").unwrap(), MachineKey([0xab; 32]));
         assert_eq!(find(&list, "abab").unwrap(), MachineKey([0xab; 32]));
         assert_eq!(find(&list, "abab abab").unwrap(), MachineKey([0xab; 32]));
+    }
+
+    #[test]
+    fn a_members_name_matches_in_any_case_outside_ascii() {
+        let mut list = list();
+        let peer = member(0xcc, "Küche");
+        list.members.insert(peer.key, peer);
+
+        assert_eq!(find(&list, "KÜCHE").unwrap(), MachineKey([0xcc; 32]));
     }
 
     #[test]

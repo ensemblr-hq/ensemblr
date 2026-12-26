@@ -4,19 +4,16 @@
 
 use std::path::Path;
 
+use crate::type_ramp::TypeRamp as _;
 use crate::words::msg;
 
 use gpui::{
-    App, FontWeight, ImageFormat, InteractiveElement, IntoElement, MouseButton, ParentElement as _,
+    App, Div, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement as _,
     SharedString, Styled, div, px,
 };
 use gpui_component::{
     ActiveTheme as _, Disableable as _, GlobalState, Icon, IconName, Sizable as _,
 };
-
-/// The ramp's roles, under the name views have imported it by. The ramp
-/// itself is in [`crate::type_ramp`].
-pub use crate::type_ramp::TypeRamp as SmallText;
 
 /// The smallest a control either app draws, in px: the floor for a hit
 /// target. A regular control is gpui-component's medium size, 32 px.
@@ -117,36 +114,22 @@ pub fn sunken(cx: &App) -> gpui::Hsla {
     }
 }
 
-pub fn attention_card(cx: &App) -> gpui::Div {
+/// The card that asks for the user: a bordered column on the raised surface,
+/// read from the theme in `cx`. Returns it empty for the caller to fill.
+///
+/// The fill is a step above the page in dark, where the shadow doesn't show.
+pub fn attention_card(cx: &App) -> Div {
     gpui_component::v_flex()
         .gap_3()
         .p_4()
         .rounded_xl()
         .border_1()
         .border_color(cx.theme().border)
-        // The raised surface: a step above the page in dark, where the
-        // shadow doesn't show.
         .bg(cx.theme().popover)
         .shadow_sm()
 }
 
 pub use crate::commands::{code_chip, command_chip, output_box};
-
-/// The one "Details" disclosure of rows, notices, the sign-in run, the
-/// start block and the popovers: Settings' disclosure, a chevron and
-/// secondary text with no underline and no accent.
-///
-/// It keeps its padding on both sides, so its quiet hover fill doesn't end
-/// flush on the label, and is pulled out by it, so at rest its chevron sits
-/// where it would without it. The caller adds `on_click`.
-pub fn disclosure(
-    id: impl Into<gpui::ElementId>,
-    label: impl Into<SharedString>,
-    open: bool,
-    cx: &App,
-) -> gpui_component::button::Button {
-    crate::settings_parts::disclosure(id, open, label, cx)
-}
 
 /// Retry, the one way every row, notice and popover draws it: a text
 /// button with no refresh icon, `busy` as its label and disabled
@@ -173,8 +156,9 @@ pub const KEYCAP_HEIGHT: f32 = 20.;
 
 /// A chord, or a key, as the one keycap both apps draw: `⌘J` on macOS,
 /// `Ctrl+J` on Linux, in one cap, on the sunken fill. The sidebar, the
-/// palette, the hints and Settings all draw their keys with it.
-pub fn keycap(key: impl Into<SharedString>, cx: &App) -> gpui::Div {
+/// palette, the hints and Settings all draw their keys with it. Returns the
+/// keycap for `key`, with its radius, border and colours from `cx`'s theme.
+pub fn keycap(key: impl Into<SharedString>, cx: &App) -> Div {
     gpui_component::h_flex()
         .flex_none()
         .h(px(KEYCAP_HEIGHT))
@@ -227,23 +211,6 @@ pub fn muted(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
         .child(text.into())
 }
 
-/// The file name extension for a picture in `format`, as a pasted one is
-/// written with.
-#[must_use]
-pub const fn extension(format: ImageFormat) -> &'static str {
-    match format {
-        ImageFormat::Png => "png",
-        ImageFormat::Jpeg => "jpg",
-        ImageFormat::Webp => "webp",
-        ImageFormat::Gif => "gif",
-        ImageFormat::Svg => "svg",
-        ImageFormat::Bmp => "bmp",
-        ImageFormat::Tiff => "tiff",
-        ImageFormat::Ico => "ico",
-        ImageFormat::Pnm => "pnm",
-    }
-}
-
 /// The last part of `path`, or all of it when it has none, as `/` has.
 #[must_use]
 pub fn file_name(path: &Path) -> String {
@@ -278,6 +245,43 @@ pub fn no_text_selection<E: InteractiveElement>(element: E) -> E {
     })
 }
 
+/// The line and character of byte `at` of `text`, both from 0, as a text
+/// field's cursor counts them. An `at` that isn't a boundary in `text`
+/// counts as its end.
+#[must_use]
+pub fn position_of(text: &str, at: usize) -> (u32, u32) {
+    let before = text.get(..at).unwrap_or(text);
+    let line = before.matches('\n').count();
+    let column = before
+        .rsplit('\n')
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .count();
+    (
+        u32::try_from(line).unwrap_or(u32::MAX),
+        u32::try_from(column).unwrap_or(u32::MAX),
+    )
+}
+
+/// What follows the pointer while a row or a tab is dragged: `label` on a
+/// chip, in `cx`'s theme. Returns the chip.
+pub fn drag_chip(label: SharedString, cx: &App) -> Div {
+    div()
+        .max_w(px(220.))
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .truncate()
+        .text_body()
+        .bg(cx.theme().popover)
+        .text_color(cx.theme().popover_foreground)
+        .border_1()
+        .border_color(cx.theme().border)
+        .shadow_md()
+        .child(label)
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::base::{Root, TextSelection};
@@ -288,7 +292,14 @@ mod tests {
     use gpui_component::text::{TextView, TextViewState};
     use gpui_component::v_flex;
 
-    use super::no_text_selection;
+    use super::{no_text_selection, position_of};
+
+    #[test]
+    fn positions_count_lines_and_characters() {
+        assert_eq!(position_of("", 0), (0, 0));
+        assert_eq!(position_of("ab\ncd", 4), (1, 1));
+        assert_eq!(position_of("ü\nüx", "ü\nüx".len()), (1, 2));
+    }
 
     /// Two dense buttons, one with a label and one with only an icon, each
     /// in a box the size it takes.

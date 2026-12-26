@@ -60,7 +60,10 @@ pub enum StartError {
     BranchUnsupported,
 }
 
-fn exit_summary(code: Option<i32>, stderr: &str) -> String {
+/// How a process ended, for a person: its exit `code`, or that a signal
+/// stopped it, then the last line of `stderr` when there is one.
+#[must_use]
+pub fn exit_summary(code: Option<i32>, stderr: &str) -> String {
     let code = code.map_or_else(
         || "stopped by a signal".to_owned(),
         |code| format!("exit code {code}"),

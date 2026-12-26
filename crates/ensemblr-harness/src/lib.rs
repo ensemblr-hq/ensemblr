@@ -14,10 +14,10 @@
 //!   [`TurnResult::context_window`] and [`SystemMessage::compaction`] say
 //!   how full a session's context window is.
 //! - [`Backend`] starts a [`Session`]. A session reads [`Event`]s, answers
-//!   [`PermissionRequest`]s and [`QuestionRequest`]s, switches
-//!   [`PermissionMode`]s and models, interrupts and stops, and says which
-//!   models and slash commands it offers ([`SessionOptions`]) and which MCP
-//!   servers it loaded ([`McpServerStatus`]). [`SessionError`] and
+//!   [`PermissionRequest`]s and [`QuestionRequest`]s, switches models,
+//!   interrupts and stops, and says which models and slash commands it offers
+//!   ([`SessionOptions`]) and which MCP servers it loaded
+//!   ([`McpServerStatus`]). [`SessionError`] and
 //!   [`StartError`] say what went wrong.
 //! - [`SpawnSettings`] and [`SessionStart`] say what a process starts with,
 //!   and a [`Wrapper`] such as an OS sandbox can start it; nothing in them
@@ -43,6 +43,7 @@ mod brew;
 pub mod build;
 mod child_run;
 mod context_window;
+mod deadline;
 mod discovery;
 mod error;
 mod event;
@@ -53,6 +54,7 @@ mod locate;
 mod mcp;
 mod options;
 mod permission;
+mod plain_text;
 mod probe;
 mod process;
 mod question;
@@ -63,16 +65,18 @@ mod version;
 
 pub use backend::{
     Backend, BackgroundStop, BranchPoint, Exit, PendingBackgroundOutput, PendingMcpStatus,
-    PendingTitle, Session,
+    PendingTitle, Session, check_working_directory,
 };
 pub use brew::{BREW_DIRECTORIES, find_brew, find_brew_in};
 pub use child_run::{ChildEnd, ChildRun, DEFAULT_KEPT_LINES, EndKind, LineSink, RunOptions};
 pub use context_window::{Compaction, context_window};
+pub use deadline::wait_until;
 pub use discovery::{
     DiscoveryBudget, DiscoveryError, DiscoveryItem, DiscoveryLimits, DiscoveryOverflow,
-    bounded_directories, directory_entries, discover_for_cwd, first_json_record, sort_newest_first,
+    bounded_directories, directory_entries, discover_for_cwd, first_json_record, index_directory,
+    sort_newest_first,
 };
-pub use error::{CliError, LocateError, SessionError, StartError};
+pub use error::{CliError, LocateError, SessionError, StartError, exit_summary};
 pub use event::{
     AssistantError, AssistantMessage, BRANCH_POINT, Background, BackgroundEnded, BackgroundKind,
     BackgroundOutcome, BackgroundOutput, BackgroundStarted, BackgroundStatus, BackgroundTask,
@@ -80,7 +84,7 @@ pub use event::{
     GoalStatus, HarnessFailure, HarnessWarning, HarnessWarningSource, IMAGE_NOTE, Init, LimitKind,
     McpServer, Message, MessageDelta, PartialMessage, RateLimit, ResultSubtype, Retry, StreamEvent,
     SystemMessage, TOOL_GATE_HOLD, TOOL_GATE_TIMEOUT, TaskUsage, TurnResult, UserContent,
-    UserMessage, image_note, result_image, starts_subagent,
+    UserMessage, background_kind, image_note, result_image, starts_subagent,
 };
 pub use install::{
     INSTALL_TIMEOUT, InstallContext, InstallError, InstallPlan, InstallWay, install_command,
@@ -99,14 +103,15 @@ pub use options::{
     SlashCommand, default_model,
 };
 pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId};
+pub use plain_text::plain_text;
 pub use probe::{LoginStatus, ask, check_version, probe};
-pub use process::{HarnessProcess, Lines};
+pub use process::{Forget, HarnessProcess, Lines, await_reply, lock, register_group};
 pub use question::{
-    Answers, DECLINED, Question, QuestionOption, QuestionRequest, Reply, ReplyError,
+    Answers, DECLINED, QUESTION_TOOL, Question, QuestionOption, QuestionRequest, Reply, ReplyError,
 };
 pub use settings::{
     PermissionMode, SKILLS_DIRECTORY, SessionStart, SettingSource, SpawnSettings, Wrapper,
-    apply_environment,
+    apply_environment, wrapped_command,
 };
 pub use stop_hold::{STOPPED, StopHold, StopStep};
 pub use translate::{Outbox, Output, RequestIds, Turns, collect, deliver, try_collect};

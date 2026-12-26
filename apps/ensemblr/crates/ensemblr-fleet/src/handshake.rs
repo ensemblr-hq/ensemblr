@@ -59,29 +59,24 @@ pub async fn connect<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
-    connect_as(stream, ours, theirs, channel, WIRE_VERSION).await
+    connect_with_version(stream, ours, theirs, channel, WIRE_VERSION).await
 }
 
-/// [`connect`] speaking another wire version, for the version tests.
+/// [`connect`] speaking wire `version` on `stream`: the Machine `ours` calls
+/// the one holding `theirs` over `channel`. Only the version tests pass a
+/// version that isn't [`WIRE_VERSION`].
+///
+/// The first message's payload stays empty: IK's first message can be
+/// replayed.
 ///
 /// # Errors
 ///
 /// As [`connect`].
-#[cfg(feature = "test-support")]
+#[cfg_attr(
+    not(feature = "test-support"),
+    expect(unreachable_pub, reason = "exported only with `test-support`")
+)]
 pub async fn connect_with_version<S>(
-    stream: S,
-    ours: &MachineSecret,
-    theirs: &MachineKey,
-    channel: Channel,
-    version: u16,
-) -> Result<FleetStream<S>, FleetError>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send,
-{
-    connect_as(stream, ours, theirs, channel, version).await
-}
-
-pub(crate) async fn connect_as<S>(
     mut stream: S,
     ours: &MachineSecret,
     theirs: &MachineKey,
@@ -99,7 +94,6 @@ where
         .build_initiator()?;
 
     let mut first = [0_u8; FIRST_MESSAGE_MOST];
-    // The payload stays empty: IK's first message can be replayed.
     let length = state.write_message(&[], &mut first)?;
     let mut out = Vec::with_capacity(16 + 2 + length);
     out.extend_from_slice(&preamble(version));
@@ -153,29 +147,21 @@ pub async fn accept<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
-    accept_as(stream, ours, channel, admit, WIRE_VERSION).await
+    accept_with_version(stream, ours, channel, admit, WIRE_VERSION).await
 }
 
-/// [`accept`] speaking another wire version, for the version tests.
+/// [`accept`] speaking wire `version` on `stream`: the Machine `ours` answers
+/// over `channel` the callers `admit` takes. Only the version tests pass a
+/// version that isn't [`WIRE_VERSION`].
 ///
 /// # Errors
 ///
 /// As [`accept`].
-#[cfg(feature = "test-support")]
+#[cfg_attr(
+    not(feature = "test-support"),
+    expect(unreachable_pub, reason = "exported only with `test-support`")
+)]
 pub async fn accept_with_version<S>(
-    stream: S,
-    ours: &MachineSecret,
-    channel: Channel,
-    admit: impl FnOnce(&MachineKey) -> bool,
-    version: u16,
-) -> Result<(MachineKey, FleetStream<S>), FleetError>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send,
-{
-    accept_as(stream, ours, channel, admit, version).await
-}
-
-pub(crate) async fn accept_as<S>(
     stream: S,
     ours: &MachineSecret,
     channel: Channel,
@@ -222,21 +208,18 @@ where
     Ok((key, FleetStream::new(stream, Arc::new(transport), key)))
 }
 
-/// The caller's preamble and first message, checked for ours and its length.
+/// The caller's preamble and first message off `stream`, checked for ours,
+/// for the wire `version` spoken here, and for its length.
 async fn read_first<S>(stream: &mut S, version: u16) -> Result<Vec<u8>, FleetError>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
     let mut head = [0_u8; 16];
     read_exact(stream, &mut head).await?;
-    let (magic, rest) = head.split_at(14);
-    if magic != MAGIC {
+    if !head.starts_with(MAGIC) {
         return Err(FleetError::NotFleet);
     }
-    let theirs = u16::from_be_bytes([
-        rest.first().copied().unwrap_or(0),
-        rest.get(1).copied().unwrap_or(0),
-    ]);
+    let theirs = u16::from_be_bytes([head[14], head[15]]);
     if theirs != version {
         answer_version(stream, version).await?;
         return Err(FleetError::Version {
@@ -350,9 +333,10 @@ mod tests {
         let (a, b) = (secret(), secret());
         let known = b.public();
         let (left, right) = duplex(1 << 16);
-        let accepting =
-            tokio::spawn(async move { accept_as(right, &b, CHANNEL, |_| true, responder).await });
-        let caller = connect_as(left, &a, &known, CHANNEL, caller)
+        let accepting = tokio::spawn(async move {
+            accept_with_version(right, &b, CHANNEL, |_| true, responder).await
+        });
+        let caller = connect_with_version(left, &a, &known, CHANNEL, caller)
             .await
             .expect_err("refused");
         let responder = accepting.await.expect("task").expect_err("refused");
@@ -389,7 +373,7 @@ mod tests {
         let mut bytes = preamble(7).to_vec();
         bytes.extend_from_slice(&[0xAA; 98]);
         raw.write_all(&bytes).await.expect("write");
-        let result = accept_as(right, &b, CHANNEL, |_| true, 2).await;
+        let result = accept_with_version(right, &b, CHANNEL, |_| true, 2).await;
         assert!(matches!(
             result,
             Err(FleetError::Version { ours: 2, theirs: 7 })
@@ -449,24 +433,5 @@ mod tests {
             b"ensemblr-fleet\x00\x01release"
         );
         assert_ne!(prologue(1, Channel::Release), prologue(2, Channel::Release));
-    }
-
-    #[cfg(feature = "test-support")]
-    #[tokio::test]
-    async fn the_test_support_functions_speak_the_version_they_are_given() {
-        let (a, b) = (secret(), secret());
-        let known = b.public();
-        let (left, right) = duplex(1 << 16);
-        let accepting =
-            tokio::spawn(async move { accept_with_version(right, &b, CHANNEL, |_| true, 2).await });
-        let caller = connect_with_version(left, &a, &known, CHANNEL, 1).await;
-        assert!(matches!(
-            caller,
-            Err(FleetError::Version { ours: 1, theirs: 2 })
-        ));
-        assert!(matches!(
-            accepting.await.expect("task"),
-            Err(FleetError::Version { ours: 2, theirs: 1 })
-        ));
     }
 }

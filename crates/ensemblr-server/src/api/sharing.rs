@@ -5,10 +5,9 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use ensemblr_base::AccountId;
 use ensemblr_sync::wire::{AccountInfo, ErrorKind, FindAccount, Push, Typing};
-use uuid::Uuid;
 
 use super::extract::{Authenticated, ClientIp, JsonBody};
-use super::{ApiError, AppState};
+use super::{ApiError, AppState, task_id};
 use crate::rate::{Rule, ip_key};
 
 pub(super) async fn find_account(
@@ -66,15 +65,16 @@ pub(super) async fn account_key(
     found.map(Json).ok_or_else(not_found)
 }
 
+/// `POST /v1/typing/{task}`: tells the Task's other Machines that the asking
+/// one's user is, or stopped, typing, as `body` says, answering 204, or the
+/// refusal of a Task that isn't shared with `signed_in`'s Account.
 pub(super) async fn typing(
     State(state): State<AppState>,
     signed_in: Authenticated,
     Path(task): Path<String>,
     JsonBody(body): JsonBody<Typing>,
 ) -> Result<StatusCode, ApiError> {
-    let task: Uuid = task
-        .parse()
-        .map_err(|_| ApiError::invalid("that isn't a Task id"))?;
+    let task = task_id(&task)?;
     let account = signed_in.owner.account.id;
     let app = signed_in.owner.app;
     let others = state

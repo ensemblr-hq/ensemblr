@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use ensemblr_client::{Client, NewWorkspace, SourceRequest, WorkspacesEvent, places};
 use ensemblr_core::SessionId;
-use ensemblr_core::env::is_inherited_ensemblr;
+use ensemblr_core::env::{GIT_ELSEWHERE, is_inherited_ensemblr};
 use ensemblr_core::paths::{self, Places};
 use ensemblr_core::product::Product;
 use tempfile::TempDir;
@@ -160,20 +160,7 @@ pub(crate) fn setup_failed(what: &str, error: &dyn std::fmt::Display) -> BenchEr
     BenchError::Setup(format!("{what}: {error}"))
 }
 
-/// The variables that point git at another repository, which a hook can
-/// export; the daemon's `ELSEWHERE` list.
-pub const GIT_ELSEWHERE: [&str; 8] = [
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_COMMON_DIR",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_PREFIX",
-    "GIT_NAMESPACE",
-];
-
-/// `command` without the inherited variables it must not keep: every
+/// Removes from `command` the variables of `inherited` it must not keep: every
 /// `ENSEMBLR_*` (ADR 0106), the [`GIT_ELSEWHERE`] ones and `JOURNAL_STREAM`,
 /// which would send the daemon's log to the journal.
 pub(crate) fn scrub(command: &mut Command, inherited: &[(OsString, OsString)]) {

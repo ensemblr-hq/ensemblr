@@ -7,15 +7,12 @@ use std::cmp::Reverse;
 use std::path::Path;
 
 use concierge_client::{AutomationInfo, ProjectOutput, TaskInfo};
-use concierge_core::{ProjectId, TaskId};
+use concierge_core::{MEMORY_INDEX, ProjectId, TaskId, capitalised};
 
 use crate::model::automations::{AutomationList, relative};
 use crate::model::tasks::{self, TaskList};
 use crate::words::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
-
-/// The file Claude Code keeps as the index of a Project's Memory.
-const MEMORY_INDEX: &str = "MEMORY.md";
 
 /// A tab of the Project screen, in the order the bar shows them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -186,10 +183,7 @@ pub(crate) fn memory_name(path: &Path) -> String {
         .strip_suffix(".md")
         .unwrap_or(&file)
         .replace(['_', '-'], " ");
-    let mut letters = words.chars();
-    letters.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(letters).collect()
-    })
+    capitalised(&words)
 }
 
 /// What the question before detaching a Folder from a Project says.

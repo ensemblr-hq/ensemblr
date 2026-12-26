@@ -348,6 +348,35 @@ fn a_github_thread_document_names_its_place_status_link_and_every_comment() {
 }
 
 #[test]
+fn a_gitlab_discussion_is_named_for_gitlab() {
+    let thread = ForgeThread {
+        path: None,
+        line: None,
+        original_line: None,
+        side: Side::New,
+        resolved: true,
+        outdated: false,
+        comments: vec![ForgeComment {
+            login: "tanuki".to_owned(),
+            body: "Squash these.".to_owned(),
+            url: "https://git.example.test/a/b/c/-/merge_requests/3#note_55".to_owned(),
+            at: 1,
+        }],
+    };
+
+    let document = github_thread_document(&thread);
+
+    assert_eq!(document.file_name, "gitlab-merge-request-55.md");
+    assert!(
+        document.markdown.starts_with(
+            "# GitLab review thread on the merge request\n\n- Status: resolved on GitLab\n"
+        ),
+        "{}",
+        document.markdown
+    );
+}
+
+#[test]
 fn a_push_not_yet_reported_counts_as_checking_whatever_the_old_head_said() {
     let failed = snapshot(PrState::Open, vec![check(CheckState::Fail)]);
     let pushed = Some(CommitId::from_bytes([2; 20]));

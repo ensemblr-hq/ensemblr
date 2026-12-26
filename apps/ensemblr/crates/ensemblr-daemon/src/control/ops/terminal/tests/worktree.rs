@@ -1,23 +1,15 @@
 //! What a Session in a Child worktree starts runs in that child's folder
 //! (ADR 0205): its queued jobs, and the environment its terminals get.
 
-use std::ffi::OsString;
-
 use ensemblr_control::args::terminal::RunQueued;
 use ensemblr_core::control::Lineage;
 use ensemblr_core::env::{ROOT_WORKTREE, WORKSPACE_PATH};
 use ensemblr_core::modes::SessionModes;
 
+use crate::control::launch::tests::variable;
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::terminals;
 use crate::workspaces::children;
-
-fn var(env: &[(OsString, Option<OsString>)], name: &str) -> Option<OsString> {
-    env.iter()
-        .rev()
-        .find(|(key, _)| key == name)
-        .and_then(|(_, value)| value.clone())
-}
 
 #[tokio::test]
 async fn a_terminal_in_a_child_gets_the_childs_folder_and_names_the_root() {
@@ -35,20 +27,20 @@ async fn a_terminal_in_a_child_gets_the_childs_folder_and_names_the_root() {
 
     assert_eq!(cwd, folder);
     assert_eq!(
-        var(&child_env, WORKSPACE_PATH),
-        Some(folder.into_os_string())
+        variable(&child_env, WORKSPACE_PATH),
+        Some(folder.as_os_str())
     );
     assert_eq!(
-        var(&child_env, ROOT_WORKTREE),
-        Some(fixture.worktree.clone().into_os_string())
+        variable(&child_env, ROOT_WORKTREE),
+        Some(fixture.worktree.as_os_str())
     );
     assert_eq!(root_cwd, fixture.worktree);
     assert_eq!(
-        var(&root_env, WORKSPACE_PATH),
-        Some(fixture.worktree.clone().into_os_string())
+        variable(&root_env, WORKSPACE_PATH),
+        Some(fixture.worktree.as_os_str())
     );
     assert_eq!(
-        var(&root_env, ROOT_WORKTREE),
+        variable(&root_env, ROOT_WORKTREE),
         None,
         "the root names no other root"
     );
@@ -211,9 +203,14 @@ async fn a_restart_from_a_child_stops_only_the_childs_setup() {
     let root_setup = start(None).await.unwrap();
     let child_setup = start(Some(parser)).await.unwrap();
 
-    super::super::stop_running_setup(&fixture.shared, fixture.workspace, Some(parser))
-        .await
-        .unwrap();
+    super::super::stop_running_setup_as(
+        &fixture.shared,
+        fixture.workspace,
+        Some(parser),
+        ensemblr_policy::Spelling::Bare,
+    )
+    .await
+    .unwrap();
 
     let Ok(Response::Terminal(TerminalResponse::List { terminals: all })) = terminals::handle(
         &fixture.shared,
@@ -230,4 +227,57 @@ async fn a_restart_from_a_child_stops_only_the_childs_setup() {
     assert_eq!(root_now.kind, TerminalKind::Setup);
     assert_eq!(root_now.state, TerminalState::Running);
     assert_ne!(child_now.state, TerminalState::Running);
+}
+
+#[tokio::test]
+async fn a_childs_setup_kind_names_the_childs_setup_and_not_the_roots() {
+    use ensemblr_control::args::terminal::ScriptKind;
+    use ensemblr_core::settings::Scripts;
+    use ensemblr_protocol::StartTerminal;
+
+    let fixture = Fixture::new().await;
+    let parser = fixture.child("parser");
+    let folder = children::path(&fixture.shared, fixture.workspace, parser).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    let scripts = Scripts {
+        setup: Some("sleep 60".to_owned()),
+        ..Scripts::default()
+    };
+    crate::settings::write_scripts(&fixture.shared, fixture.workspace, &scripts)
+        .await
+        .unwrap();
+    let start = |worktree| {
+        terminals::start_as(
+            &fixture.shared,
+            fixture.workspace,
+            worktree,
+            StartTerminal::Setup,
+            true,
+            None,
+        )
+    };
+    let root_setup = start(None).await.unwrap();
+    let child_setup = start(Some(parser)).await.unwrap();
+    let manager = fixture.session(Lineage::ROOT, SessionModes::default());
+    let leaf = Lineage {
+        parent: Some(manager),
+        root: Some(manager),
+        depth: 2,
+        ..Lineage::ROOT
+    };
+    let session = fixture.session_in(leaf, SessionModes::default(), Some(parser));
+    let origin = fixture.origin(session, leaf);
+
+    let (_, found) = super::super::find(
+        &fixture.shared,
+        &origin,
+        None,
+        Some(ScriptKind::Setup),
+        None,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(found.id, child_setup.id);
+    assert_ne!(found.id, root_setup.id);
 }

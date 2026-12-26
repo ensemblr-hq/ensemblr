@@ -168,7 +168,6 @@ pub struct Minted {
     /// The Concierge Task token, 32 lowercase hex digits.
     pub token: String,
     /// The Projects it reaches: those of the mint's that Ensemblr knows.
-    #[serde(default)]
     pub projects: Vec<EnsemblrProject>,
 }
 
@@ -424,16 +423,7 @@ pub struct Sender {
 /// cut to [`TITLE_MAX`] characters.
 #[must_use]
 pub fn fit_title(title: &str) -> String {
-    let one_line: String = title
-        .chars()
-        .map(|character| {
-            if character.is_control() {
-                ' '
-            } else {
-                character
-            }
-        })
-        .collect();
+    let one_line = title.replace(char::is_control, " ");
     let cut: String = one_line.trim().chars().take(TITLE_MAX).collect();
     cut.trim_end().to_owned()
 }

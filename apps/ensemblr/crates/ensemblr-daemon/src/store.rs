@@ -307,7 +307,7 @@ CREATE TABLE moves_in (
 ";
 
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 26] = [
+const MIGRATIONS: [&str; 27] = [
     LOG_V1,
     LOCAL_V1,
     LOCAL_V2,
@@ -337,6 +337,7 @@ const MIGRATIONS: [&str; 26] = [
     crate::automation::store::MIGRATION,
     crate::integrations::kaneo::MIGRATION,
     crate::integrations::local::LOCAL_FLEET,
+    crate::integrations::local::LOCAL_ISSUE_LINKS,
 ];
 
 /// The schema written as SQLite's `user_version` after applying all migrations.
@@ -462,6 +463,9 @@ pub(crate) enum StoreError {
     /// Something couldn't be written as JSON, or a path as text.
     #[error("couldn't encode {0}")]
     Encode(String),
+    /// What a write commits with no longer lets it.
+    #[error("nothing was written: {0}")]
+    Refused(&'static str),
 }
 
 /// How many prepared statements the store's connection keeps: room for
@@ -655,7 +659,7 @@ impl Store {
             for event in events {
                 let payload =
                     ensemblr_event::to_json(event).map_err(|error| StoreError::Encode(error.0))?;
-                write.append(Some(Subject { kind, id }), &payload, None)?;
+                write.append(Some(Subject { kind, id }), &payload)?;
             }
             local(write.sql())
         })

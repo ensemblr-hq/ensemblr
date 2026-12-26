@@ -7,6 +7,7 @@ use std::fmt::Display;
 use std::time::Instant;
 
 use x11rb::connection::Connection as _;
+use x11rb::errors::ReplyOrIdError;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, GetPropertyReply, Window, WindowClass,
@@ -45,22 +46,7 @@ pub(super) fn file_list(deadline: Instant) -> Result<Option<Vec<u8>>, ReadError>
         .map_err(failed)?
         .reply()
         .map_err(failed)?;
-    let window = connection.generate_id().map_err(failed)?;
-    connection
-        .create_window(
-            x11rb::COPY_DEPTH_FROM_PARENT,
-            window,
-            root,
-            0,
-            0,
-            1,
-            1,
-            0,
-            WindowClass::INPUT_ONLY,
-            x11rb::COPY_FROM_PARENT,
-            &CreateWindowAux::new(),
-        )
-        .map_err(failed)?;
+    let window = selection_window(&connection, root).map_err(failed)?;
     let reader = Reader {
         connection,
         window,
@@ -78,6 +64,33 @@ pub(super) fn file_list(deadline: Instant) -> Result<Option<Vec<u8>>, ReadError>
         return Ok(None);
     };
     Ok(reader.convert(target)?.map(|list| list.value))
+}
+
+/// Creates a window on `root` over `connection` that is never shown, to own
+/// the selection or to receive it, and returns it.
+///
+/// # Errors
+///
+/// Why the server wouldn't make it.
+pub(super) fn selection_window(
+    connection: &RustConnection,
+    root: Window,
+) -> Result<Window, ReplyOrIdError> {
+    let window = connection.generate_id()?;
+    connection.create_window(
+        x11rb::COPY_DEPTH_FROM_PARENT,
+        window,
+        root,
+        0,
+        0,
+        1,
+        1,
+        0,
+        WindowClass::INPUT_ONLY,
+        x11rb::COPY_FROM_PARENT,
+        &CreateWindowAux::new(),
+    )?;
+    Ok(window)
 }
 
 fn failed(error: impl Display) -> ReadError {

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId};
 use concierge_protocol::{AccountsStatus, FailureKind, SyncStatus};
+use ensemblr_socket::tasks::Tasks;
 use ensemblr_sync::client::{ServerAddress, SyncClient, SyncError};
 use ensemblr_sync::wire::{ErrorBody, ErrorKind, MachineToken};
 use tokio::time::{sleep, timeout};
@@ -71,7 +72,7 @@ impl Rig {
             saved::write(&file, &[saved]).unwrap();
         }
         Self {
-            accounts: Accounts::load(file, store),
+            accounts: Accounts::load(file, store, Tasks::default()),
             directory,
             _store: thread,
         }
@@ -491,6 +492,61 @@ async fn a_bare_401_from_a_gateway_is_a_problem_not_a_sign_out() {
 }
 
 #[tokio::test]
+async fn a_sign_out_whose_client_goes_away_is_still_forgotten() {
+    let mut stand_in = StandIn::start(|line| {
+        if line.starts_with("DELETE ") {
+            Answer::held("200 OK", r#"{"account_deleted":false}"#)
+        } else {
+            Answer::now("200 OK", ACCOUNT_STATE)
+        }
+    })
+    .await;
+    let rig = Arc::new(Rig::new(Some(&stand_in.address)).await);
+    let leaving = tokio::spawn({
+        let rig = Arc::clone(&rig);
+        async move { rig.accounts.sign_out(account(), false).await }
+    });
+    stand_in.arrives("DELETE ").await;
+    leaving.abort();
+    assert!(leaving.await.is_err(), "the request ran on to its answer");
+    stand_in.release();
+
+    timeout(crate::PATIENCE, async {
+        while rig.saved() != 0 {
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the Account stayed after the server signed this Machine out");
+}
+
+#[tokio::test]
+async fn a_stopping_daemon_drops_a_sign_out_the_server_has_not_answered() {
+    let mut stand_in = StandIn::start(|line| {
+        if line.starts_with("DELETE ") {
+            Answer::held("200 OK", r#"{"account_deleted":false}"#)
+        } else {
+            Answer::now("200 OK", ACCOUNT_STATE)
+        }
+    })
+    .await;
+    let rig = Arc::new(Rig::new(Some(&stand_in.address)).await);
+    let leaving = tokio::spawn({
+        let rig = Arc::clone(&rig);
+        async move { rig.accounts.sign_out(account(), false).await }
+    });
+    stand_in.arrives("DELETE ").await;
+
+    rig.accounts.inner.tasks.end();
+
+    let ended = timeout(crate::PATIENCE, leaving)
+        .await
+        .expect("the sign-out outlived the daemon's tasks");
+    assert!(ended.unwrap().is_err());
+    assert_eq!(rig.saved(), 1);
+}
+
+#[tokio::test]
 async fn a_sign_out_during_a_slow_status_read_goes_through_and_wins() {
     let mut stand_in = StandIn::start(|line| {
         if line.starts_with("GET /v1/account") {
@@ -517,6 +573,7 @@ async fn a_sign_out_during_a_slow_status_read_goes_through_and_wins() {
     assert_eq!(rig.saved(), 0);
 }
 
+/// The client goes away while the server is answering.
 #[tokio::test]
 async fn a_client_gone_mid_sign_in_keeps_the_token_the_server_issued() {
     let mut stand_in = StandIn::start(|line| {
@@ -546,25 +603,10 @@ async fn a_client_gone_mid_sign_in_keeps_the_token_the_server_issued() {
     });
     stand_in.arrives("POST /v1/sign-in").await;
 
-    // The client goes away while the server is answering.
     request.abort();
     assert!(request.await.unwrap_err().is_cancelled());
     stand_in.release();
 
-    // The completion saves the token, then signs the Machine in here.
-    // Up to 10 s, for a loaded machine running every suite at once.
-    let mut status = rig.accounts.status().await;
-    for _ in 0..500 {
-        if !status.accounts.is_empty() {
-            break;
-        }
-        sleep(Duration::from_millis(20)).await;
-        status = rig.accounts.status().await;
-    }
-    assert_eq!(status.accounts.len(), 1, "not signed in: {status:?}");
-    assert_eq!(status.signing_in, None);
-    // The Account is listed a moment before the file holding its token is
-    // written, so wait for the file too.
     let mut saved = saved::read(&rig.file()).unwrap();
     for _ in 0..500 {
         if !saved.is_empty() {
@@ -573,6 +615,9 @@ async fn a_client_gone_mid_sign_in_keeps_the_token_the_server_issued() {
         sleep(Duration::from_millis(20)).await;
         saved = saved::read(&rig.file()).unwrap();
     }
+    let status = rig.accounts.status().await;
+    assert_eq!(status.accounts.len(), 1, "not signed in: {status:?}");
+    assert_eq!(status.signing_in, None);
     assert_eq!(saved.len(), 1, "the token was lost");
     assert_eq!(saved[0].token, MachineToken::new("fresh-token".to_owned()));
     rig.accounts.stop();
@@ -629,6 +674,8 @@ async fn a_lost_reply_to_a_new_accounts_first_sign_in_keeps_its_recovery_key() {
     rig.accounts.stop();
 }
 
+/// The key this Machine made for the new Account. `accounts.json` was set
+/// aside, and the store still has the Account's stream from before.
 #[tokio::test]
 async fn signing_in_again_retires_a_stream_left_from_a_list_that_couldnt_be_read() {
     let stand_in = StandIn::start(|line| {
@@ -640,7 +687,6 @@ async fn signing_in_again_retires_a_stream_left_from_a_list_that_couldnt_be_read
         } else if line.starts_with("GET /v1/account") {
             Answer::now("200 OK", ACCOUNT_STATE)
         } else if line.starts_with("PUT ") {
-            // The key this Machine made for the new Account.
             Answer::now("200 OK", "{}")
         } else {
             Answer::now("404 Not Found", "")
@@ -649,15 +695,14 @@ async fn signing_in_again_retires_a_stream_left_from_a_list_that_couldnt_be_read
     .await;
     let directory = tempfile::tempdir().unwrap();
     let (store, _thread) = StoreHandle::open(&directory.path().join("concierge.db")).unwrap();
-    // `accounts.json` was set aside, and the store still has the Account's
-    // stream from before.
     let left: MachineId = THIS.parse().unwrap();
     let id = account();
     store
         .with(move |store| store.add_stream_as(left, id))
         .await
         .unwrap();
-    let accounts = Accounts::load(directory.path().join("accounts.json"), store.clone());
+    let file = directory.path().join("accounts.json");
+    let accounts = Accounts::load(file, store.clone(), Tasks::default());
     accounts.inner.sign_in.lock().await.pending = Some(Pending {
         id: 0,
         client: SyncClient::new(ServerAddress::parse(&stand_in.address).unwrap()),
@@ -671,6 +716,7 @@ async fn signing_in_again_retires_a_stream_left_from_a_list_that_couldnt_be_read
     assert_eq!(status.accounts.len(), 1, "{status:?}");
     let notice = status.notice.unwrap_or_default();
     assert!(notice.contains("kept what it held"), "{notice}");
+    assert!(!notice.contains("  "), "{notice}");
     let stream = store
         .read(move |reader| reader.stream_for(AccountChoice::Account(id)))
         .await

@@ -23,7 +23,15 @@ use crate::sync::pin;
 
 impl Actor {
     /// Every epoch of the Task's key so far, sealed to `found`, the Account
-    /// being invited.
+    /// being invited, whose key is pinned from here on.
+    ///
+    /// # Errors
+    ///
+    /// A [`Failure`] when the Account has no key or one other than the one
+    /// pinned, or the pin or the Task's keys can't be read.
+    ///
+    /// The key this Machine pinned for the Account is used, or else this one,
+    /// pinned from here on, as a server that swaps it mustn't get the keys.
     pub(super) async fn invitation_keys(
         &mut self,
         found: &AccountInfo,
@@ -42,10 +50,10 @@ impl Actor {
                     ),
                 )
             })?;
-        // The key this Machine pinned for the Account, or else this one,
-        // pinned from here on: a server that swaps it mustn't get the keys.
         let current = public.to_base64();
-        let pinned = pin(&self.shared, found.id, Some(&current)).await;
+        let pinned = pin(&self.shared, found.id, Some(&current))
+            .await
+            .map_err(|error| internal(&error))?;
         if let Some(pinned) = pinned.filter(|pinned| *pinned != current) {
             let was = PublicKey::from_base64(&pinned)
                 .map(|key| key.fingerprint())
@@ -69,7 +77,12 @@ impl Actor {
     }
 
     /// The epoch after this one, which the removal names, and the Task's
-    /// key of it, sealed to each Collaborator but `removed`.
+    /// key of it, sealed to each Collaborator but `removed`. Returns both.
+    ///
+    /// # Errors
+    ///
+    /// A [`Failure`] when the store can't be read or the Task's Account is
+    /// locked here.
     pub(super) async fn removal_keys(
         &mut self,
         removed: AccountId,
@@ -85,7 +98,6 @@ impl Actor {
         let keys = self.task_keys()?;
         let staying = self
             .company_collaborators()
-            .into_iter()
             .filter(|account| *account != removed);
         let mut sealed = Vec::new();
         for account in staying {

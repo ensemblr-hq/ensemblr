@@ -19,7 +19,7 @@ use super::GOAL_WIDTH;
 use crate::state::chat::activity::ActivityPopover;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::activity as words;
-use crate::strings::chat::composer::thousands;
+use crate::strings::chat::composer::{thousands, ungrouped};
 use crate::ui::review::parts::neutral_primary;
 
 /// The objective field's rows: it starts at the first and grows to the
@@ -40,13 +40,15 @@ enum Invalid {
 /// # Errors
 ///
 /// What is wrong with the fields: an empty objective, or a budget that is
-/// not a whole number of tokens (commas and spaces are ignored).
+/// not a whole number of tokens (commas, spaces and the language's digit
+/// group mark are ignored).
+/// `objective` and `budget` are the fields' text.
 fn change_of(objective: &str, budget: Option<&str>) -> Result<GoalChange, Invalid> {
     let objective = objective.trim();
     if objective.is_empty() {
         return Err(Invalid::Objective);
     }
-    let token_budget = match budget.map(|text| text.replace([',', ' '], "")) {
+    let token_budget = match budget.map(ungrouped) {
         Some(text) if !text.is_empty() => Some(text.parse::<u64>().map_err(|_| Invalid::Budget)?),
         _ => None,
     };
@@ -158,6 +160,7 @@ impl GoalEditor {
     }
 
     /// Enter in the budget saves; leaving it groups its digits.
+    /// `field` sends `event` in `window`; `cx` is the editor's.
     fn on_budget(
         &mut self,
         field: &Entity<InputState>,
@@ -169,7 +172,7 @@ impl GoalEditor {
             InputEvent::PressEnter { .. } => self.save(cx),
             InputEvent::Blur => {
                 cx.notify();
-                let text = field.read(cx).value().replace([',', ' '], "");
+                let text = ungrouped(&field.read(cx).value());
                 if let Ok(tokens) = text.parse::<u64>() {
                     let regrouped = thousands(tokens);
                     if regrouped != field.read(cx).value().as_ref() {
@@ -232,7 +235,8 @@ impl GoalEditor {
 
     /// Goes back to the goal, or closes where the Harness showed none (Claude
     /// reports no goal to a local host), once the request that saved it has
-    /// settled without a failure; a failure stays under the fields.
+    /// settled without a failure; a failure stays under the fields. `timeline` is
+    /// the Session's, `cx` the editor's.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "cx.observe hands the observed entity over by value"
@@ -258,14 +262,7 @@ impl GoalEditor {
         if !pending && (self.seen_pending || confirmed) {
             self.submitted = None;
             if !failed {
-                timeline.update(cx, |timeline, cx| {
-                    let back = timeline
-                        .activity()
-                        .goal
-                        .is_some()
-                        .then_some(ActivityPopover::Goal);
-                    timeline.set_activity_popover(back, cx);
-                });
+                self.cancel(cx);
             }
         }
         cx.notify();
@@ -480,14 +477,6 @@ mod tests {
                 token_budget: None
             })
         );
-    }
-
-    #[test]
-    fn a_budget_is_shown_in_groups_of_three_digits() {
-        assert_eq!(thousands(0), "0");
-        assert_eq!(thousands(999), "999");
-        assert_eq!(thousands(50_000), "50,000");
-        assert_eq!(thousands(1_234_567), "1,234,567");
     }
 
     #[test]

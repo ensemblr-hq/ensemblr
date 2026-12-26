@@ -5,8 +5,7 @@
 //! preview, the merge and discard dialogs, and the conflict view.
 //!
 //! The Main window shows [`RightPanel`] where phase 7's placeholder tabs
-//! were, with the window's `ReviewState` and its activation hook
-//! (`Client::app_focused`). Phase 8's tab strip hosts a
+//! were, with the window's `ReviewState`. Phase 8's tab strip hosts a
 //! [`code_surface::CodeSurface`] for each preview tab.
 
 pub(crate) mod agents;

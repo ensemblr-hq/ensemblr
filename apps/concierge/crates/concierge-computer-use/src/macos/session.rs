@@ -60,10 +60,11 @@ pub(crate) struct MacSession {
 
 /// Starts a session on the main display, once the daemon holds both
 /// permissions. macOS shows no dialog of its own here.
+///
+/// `CoreGraphics` connects to the window server on its first display call, which
+/// `ScreenCaptureKit` counts on in a process without AppKit.
 pub(crate) fn start() -> Result<MacSession, BackendError> {
-    permission::require(true).map_err(BackendError::Unavailable)?;
-    // CoreGraphics connects to the window server on its first display
-    // call, which ScreenCaptureKit counts on in a process without AppKit.
+    permission::require().map_err(BackendError::Unavailable)?;
     let display = CGMainDisplayID();
     Ok(MacSession {
         display,
@@ -83,8 +84,10 @@ impl MacSession {
     }
 }
 
-/// The display's size in whole points, which [`Mapping`] takes.
-fn points(edge: f64) -> u32 {
+/// `edge`, a length such as a display's width in points, rounded to whole
+/// units as [`Mapping`] takes it. Returns one for a length that is no
+/// positive `u32`.
+pub(super) fn whole(edge: f64) -> u32 {
     let edge = edge.round();
     if edge.is_finite() && edge >= 1.0 && edge <= f64::from(u32::MAX) {
         #[expect(
@@ -100,6 +103,8 @@ fn points(edge: f64) -> u32 {
 }
 
 impl BackendSession for MacSession {
+    /// Takes a screenshot of the display, after the settle time since the
+    /// last input. Returns it.
     fn capture(&mut self) -> BoxFuture<'_, Result<Screenshot, BackendError>> {
         Box::pin(async move {
             if let Some(last_input) = self.last_input {
@@ -116,7 +121,7 @@ impl BackendSession for MacSession {
             self.placement = Some(Placement {
                 mapping: Mapping::new(
                     (screenshot.width, screenshot.height),
-                    (points(bounds.size.width), points(bounds.size.height)),
+                    (whole(bounds.size.width), whole(bounds.size.height)),
                 ),
                 origin: (bounds.origin.x, bounds.origin.y),
             });
@@ -182,7 +187,7 @@ impl BackendSession for MacSession {
 mod tests {
     use objc2_core_foundation::CGPoint;
 
-    use super::{Placement, points};
+    use super::{Placement, whole};
     use crate::frame::Mapping;
 
     #[test]
@@ -203,9 +208,9 @@ mod tests {
 
     #[test]
     fn a_display_measures_in_whole_points() {
-        assert_eq!(points(1512.0), 1512);
-        assert_eq!(points(981.6), 982);
-        assert_eq!(points(f64::NAN), 1);
-        assert_eq!(points(-5.0), 1);
+        assert_eq!(whole(1512.0), 1512);
+        assert_eq!(whole(981.6), 982);
+        assert_eq!(whole(f64::NAN), 1);
+        assert_eq!(whole(-5.0), 1);
     }
 }

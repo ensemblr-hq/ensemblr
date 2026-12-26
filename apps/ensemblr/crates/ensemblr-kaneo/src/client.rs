@@ -217,54 +217,6 @@ pub async fn get<T: DeserializeOwned + Send + 'static>(
     request(endpoints, Some(credential), "GET", path, body).await
 }
 
-/// Sends a post request to `path` as `credential`, decoding the response.
-/// # Errors
-/// Returns a typed HTTP, transport or decoding error.
-pub async fn post<T: DeserializeOwned + Send + 'static>(
-    endpoints: &Endpoints,
-    credential: &Credential,
-    path: &str,
-    body: Option<Value>,
-) -> Result<Answer<T>, KaneoError> {
-    request(endpoints, Some(credential), "POST", path, body).await
-}
-
-/// Sends a patch request to `path` as `credential`, decoding the response.
-/// # Errors
-/// Returns a typed HTTP, transport or decoding error.
-pub async fn patch<T: DeserializeOwned + Send + 'static>(
-    endpoints: &Endpoints,
-    credential: &Credential,
-    path: &str,
-    body: Option<Value>,
-) -> Result<Answer<T>, KaneoError> {
-    request(endpoints, Some(credential), "PATCH", path, body).await
-}
-
-/// Sends a put request to `path` as `credential`, decoding the response.
-/// # Errors
-/// Returns a typed HTTP, transport or decoding error.
-pub async fn put<T: DeserializeOwned + Send + 'static>(
-    endpoints: &Endpoints,
-    credential: &Credential,
-    path: &str,
-    body: Option<Value>,
-) -> Result<Answer<T>, KaneoError> {
-    request(endpoints, Some(credential), "PUT", path, body).await
-}
-
-/// Sends a delete request to `path` as `credential`, decoding the response.
-/// # Errors
-/// Returns a typed HTTP, transport or decoding error.
-pub async fn delete<T: DeserializeOwned + Send + 'static>(
-    endpoints: &Endpoints,
-    credential: &Credential,
-    path: &str,
-    body: Option<Value>,
-) -> Result<Answer<T>, KaneoError> {
-    request(endpoints, Some(credential), "DELETE", path, body).await
-}
-
 /// Decodes a JSON answer while preserving its response headers.
 /// # Errors
 /// Returns `Malformed` for a payload outside the requested response shape.

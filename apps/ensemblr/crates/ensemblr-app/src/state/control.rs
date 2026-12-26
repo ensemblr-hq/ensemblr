@@ -19,6 +19,7 @@ use gpui::{App, Context, Entity, EventEmitter, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::state::app::AppState;
+use crate::state::review::follow::retried;
 
 /// An agent asked the app to bring something forward.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -332,24 +333,20 @@ async fn follow_control(client: Client, sender: UnboundedSender<ControlEvent>) {
     }
 }
 
-/// Opens the subscription, trying again while the connection is only down
-/// (a pause that doubles, up to 30 s); `None` on an error that won't pass.
+/// Returns `client`'s control subscription, trying again while the
+/// connection is only down (a pause that doubles, up to 30 s); `None` on an
+/// error that won't pass.
 async fn subscribe(client: &Client) -> Option<ControlFeed> {
-    let mut pause = Duration::from_millis(500);
-    loop {
-        match client.subscribe_control().await {
-            Ok(feed) => return Some(feed),
-            Err(error) if error.is_transient() => {
-                tracing::debug!(%error, ?pause, "the control layer is out of reach; trying again");
-                tokio::time::sleep(pause).await;
-                pause = (pause * 2).min(Duration::from_secs(30));
-            }
-            Err(error) => {
-                tracing::warn!(%error, "the control layer can't be followed");
-                return None;
-            }
-        }
-    }
+    retried(
+        || client.subscribe_control(),
+        Duration::from_millis(500),
+        |error, pause| {
+            tracing::debug!(%error, ?pause, "the control layer is out of reach; trying again");
+        },
+    )
+    .await
+    .inspect_err(|error| tracing::warn!(%error, "the control layer can't be followed"))
+    .ok()
 }
 
 /// Hands on every event: the unread notifications and the confirmations
@@ -384,8 +381,7 @@ async fn pump(client: &Client, sender: &UnboundedSender<ControlEvent>) {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{self, Read as _, Write as _};
-    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::os::unix::net::UnixListener;
     use std::sync::mpsc as std_mpsc;
     use std::time::Duration;
 
@@ -395,9 +391,10 @@ mod tests {
     use ensemblr_core::control::ConfirmationId;
     use ensemblr_core::{EnvironmentId, WorkspaceId};
     use gpui::{AppContext as _, TestAppContext};
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::Confirmations;
+    use crate::state::fake_daemon::{read_frame, serve_subscribe, write_frame};
 
     fn pending(n: u128) -> PendingConfirmation {
         PendingConfirmation {
@@ -463,36 +460,9 @@ mod tests {
         assert_eq!(taken.get(), 1, "this computer's own is taken up");
     }
 
-    /// One frame: a 4-byte big-endian length, then that much JSON.
-    fn read_frame(stream: &mut UnixStream) -> Option<Value> {
-        let mut length = [0; 4];
-        stream.read_exact(&mut length).ok()?;
-        let mut body = vec![0; usize::try_from(u32::from_be_bytes(length)).ok()?];
-        stream.read_exact(&mut body).ok()?;
-        serde_json::from_slice(&body).ok()
-    }
-
-    fn write_frame(stream: &mut UnixStream, frame: &Value) -> io::Result<()> {
-        let body = serde_json::to_vec(frame).map_err(io::Error::other)?;
-        let length = u32::try_from(body.len()).map_err(io::Error::other)?;
-        stream.write_all(&length.to_be_bytes())?;
-        stream.write_all(&body)
-    }
-
-    /// Accepts a client, welcomes it and answers its Subscribe with no
-    /// confirmations waiting.
-    fn serve_subscribe(listener: &UnixListener) -> Option<UnixStream> {
-        let (mut stream, _addr) = listener.accept().ok()?;
-        read_frame(&mut stream)?;
-        let welcome = json!({"outcome": "welcome", "protocol": PROTOCOL_VERSION, "daemon": "fake"});
-        write_frame(&mut stream, &welcome).ok()?;
-        let request = read_frame(&mut stream)?;
-        let outcome = json!({"ok": {"type": "control", "control": "subscribed", "pending": []}});
-        let response = json!({"frame": "response", "id": request["id"], "outcome": outcome});
-        write_frame(&mut stream, &response).ok()?;
-        Some(stream)
-    }
-
+    /// The daemon welcomes the client, then goes for good (no connection, no
+    /// listener, no socket file) and comes back at the same path once the
+    /// first subscribe has had time to fail and sleep.
     #[tokio::test]
     async fn a_subscribe_that_fails_while_the_connection_is_down_is_tried_again() {
         let path = std::env::temp_dir().join(format!(
@@ -505,8 +475,6 @@ mod tests {
         let (hung_up, hang_up_seen) = tokio::sync::mpsc::unbounded_channel::<()>();
         let daemon_path = path.clone();
         let daemon = std::thread::spawn(move || {
-            // Welcome the client, then hang up for good: no connection,
-            // no listener, no socket file.
             let (mut stream, _addr) = listener.accept().expect("the client connects");
             read_frame(&mut stream).expect("the client says hello");
             let welcome =
@@ -516,10 +484,10 @@ mod tests {
             drop(listener);
             let _removed = std::fs::remove_file(&daemon_path);
             let _gone = hung_up.send(());
-            // Come back at the same path.
             daemon_commands.recv().ok();
             let listener = UnixListener::bind(&daemon_path).expect("the socket can be rebound");
-            let _kept = serve_subscribe(&listener).expect("the subscribe is served");
+            let outcome = json!({"ok": {"type": "control", "control": "subscribed", "pending": [], "notifications": []}});
+            let _kept = serve_subscribe(&listener, &outcome).expect("the subscribe is served");
             daemon_commands.recv().ok();
         });
 
@@ -531,7 +499,6 @@ mod tests {
             hang_up_seen.recv().await.expect("the daemon hangs up");
             let (sender, mut events) = tokio::sync::mpsc::unbounded_channel();
             let pump = tokio::spawn(async move { super::pump(&client, &sender).await });
-            // Long enough for the first subscribe to fail and sleep.
             tokio::time::sleep(Duration::from_millis(200)).await;
             commands.send(()).expect("the daemon thread listens");
             let notifications = events.recv().await;

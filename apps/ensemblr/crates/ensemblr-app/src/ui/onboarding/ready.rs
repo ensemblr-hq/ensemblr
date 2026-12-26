@@ -93,30 +93,14 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
 /// open, or the Quick start dialog.
 pub(super) fn perform(app: &Entity<AppState>, start: Start, window: &mut Window, cx: &mut App) {
     match start {
-        Start::Remote => crate::ui::projects::open_project(app, window, cx),
-        Start::New => crate::ui::projects::quick_start(app, window, cx),
+        Start::Remote => {
+            crate::ui::projects::show_open_project(app, window, cx);
+        }
+        Start::New => {
+            crate::ui::projects::show_quick_start(app, window, cx);
+        }
         Start::Folder => {
-            let own = crate::state::folders::own(app, cx);
-            let picked = crate::state::folders::pick(
-                app,
-                own,
-                crate::state::folders::Pick::folder(words::OPEN_FOLDER_PROMPT.get()),
-                window,
-                cx,
-            );
-            let (app, handle) = (app.clone(), window.window_handle());
-            cx.spawn(async move |cx| {
-                let Some(picked) = picked.await else {
-                    return;
-                };
-                let Some(path) = picked.paths.into_iter().next() else {
-                    return;
-                };
-                cx.update(|cx| {
-                    crate::state::folders::add_project_at(&app, picked.env, path, Some(handle), cx);
-                });
-            })
-            .detach();
+            crate::state::folders::pick_project(app, words::OPEN_FOLDER_PROMPT.get(), window, cx);
         }
     }
 }

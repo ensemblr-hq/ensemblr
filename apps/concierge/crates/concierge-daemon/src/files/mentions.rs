@@ -4,12 +4,15 @@
 //! The composer inserts a file's path after "@" at the start of the text or
 //! after whitespace: relative to the Task's working directory when inside
 //! it, absolute otherwise, in double quotes when it has whitespace
-//! (`search::mention`). Reading one back takes the quoted text whole, or
+//! or starts with one (`search::mention`), where `\\` is a backslash and
+//! `\"` a quote the name holds. Reading one back takes the quoted text
+//! whole, or
 //! the word up to the next whitespace; a word that names no file is tried
 //! again without the punctuation that ends it, so "@notes.md," finds
 //! `notes.md`. An "@" inside a word, as in an email address, mentions
 //! nothing.
 
+use std::borrow::Cow;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -27,22 +30,57 @@ pub(crate) struct Written<'a> {
 }
 
 impl<'a> Written<'a> {
-    /// The paths it may mean, most likely first: the text, then, for one
-    /// not in quotes, the text without the punctuation that ends it.
-    fn candidates(self) -> impl Iterator<Item = &'a str> {
+    /// The paths it may mean, most likely first: the text, [`unescaped`] in
+    /// one that was quoted, then, for one not in quotes, the
+    /// text without the punctuation that ends it.
+    fn candidates(self) -> impl Iterator<Item = Cow<'a, str>> {
+        let text = if self.quoted {
+            unescaped(self.text)
+        } else {
+            Cow::Borrowed(self.text)
+        };
         let trimmed = (!self.quoted)
             .then(|| self.text.trim_end_matches(TRAILING))
             .filter(|trimmed| !trimmed.is_empty() && *trimmed != self.text);
-        std::iter::once(self.text).chain(trimmed)
+        std::iter::once(text).chain(trimmed.map(Cow::Borrowed))
     }
 }
 
+/// `text` from inside quotes with `\\` read as a backslash and `\"` as a
+/// quote; a `\` before anything else stays.
+fn unescaped(text: &str) -> Cow<'_, str> {
+    if !text.contains('\\') {
+        return Cow::Borrowed(text);
+    }
+    let mut read = String::with_capacity(text.len());
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        let escaped = (character == '\\')
+            .then(|| characters.next_if(|next| matches!(next, '\\' | '"')))
+            .flatten();
+        read.push(escaped.unwrap_or(character));
+    }
+    Cow::Owned(read)
+}
+
+/// Where the quote that closes `quoted` is: the first `"` with an even run
+/// of `\` before it, or `None` when there is none.
+fn closing_quote(quoted: &str) -> Option<usize> {
+    quoted.match_indices('"').map(|(at, _)| at).find(|&at| {
+        let before = quoted.get(..at).unwrap_or_default();
+        (before.len() - before.trim_end_matches('\\').len()).is_multiple_of(2)
+    })
+}
+
 /// The mentions in `text`, in order.
+///
+/// Every index below is just past an "@", a quote or a mention, so each
+/// `get` finds a character boundary.
+///
+/// What a mention took isn't looked through for another.
 pub(crate) fn written(text: &str) -> Vec<Written<'_>> {
     let mut found = Vec::new();
     let mut from = 0;
-    // Every index below is just past an "@", a quote or a mention, so each
-    // `get` finds a character boundary.
     while let Some(offset) = text.get(from..).and_then(|rest| rest.find('@')) {
         let at = from + offset;
         from = at + 1;
@@ -57,8 +95,7 @@ pub(crate) fn written(text: &str) -> Vec<Written<'_>> {
         }
         let rest = text.get(from..).unwrap_or_default();
         let mention = if let Some(quoted) = rest.strip_prefix('"') {
-            quoted
-                .find('"')
+            closing_quote(quoted)
                 .filter(|&end| end > 0)
                 .and_then(|end| quoted.get(..end).map(|text| (text, end + 2)))
                 .map(|(text, length)| (Written { text, quoted: true }, length))
@@ -74,7 +111,6 @@ pub(crate) fn written(text: &str) -> Vec<Written<'_>> {
                 )
             })
         };
-        // What a mention took isn't looked through for another.
         if let Some((mention, length)) = mention {
             found.push(mention);
             from += length;
@@ -94,7 +130,7 @@ pub(crate) fn resolve(
     let mut files: Vec<PathBuf> = Vec::new();
     for mention in written(text).into_iter().take(MAX_MENTIONS) {
         let file = mention.candidates().find_map(|candidate| {
-            let path = fs::canonicalize(working_directory.join(candidate)).ok()?;
+            let path = fs::canonicalize(working_directory.join(candidate.as_ref())).ok()?;
             let is_file = fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file());
             (is_file && reaches(&path)).then_some(path)
         });
@@ -182,6 +218,11 @@ mod tests {
             working.join("My Notes.md"),
             elsewhere.join("receipt 2026.pdf"),
             elsewhere.join("plain.csv"),
+            working.join("my \"final\" notes.md"),
+            working.join("my notes\\"),
+            working.join("a \\\"b\\\\ c"),
+            working.join("\"draft\".md"),
+            working.join("plain\\"),
         ];
         for file in &files {
             fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -196,6 +237,12 @@ mod tests {
                 "{text}"
             );
         }
+        let all = files
+            .iter()
+            .map(|file| format!("@{}", mention(file, &working)))
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(resolve(&all, &working, everything), files, "{all}");
     }
 
     #[test]

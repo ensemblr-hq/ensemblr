@@ -90,8 +90,9 @@ pub(crate) struct Translator {
     messages: u64,
     /// The assistant message being written.
     writing: String,
-    /// Tool calls started and not finished, in the order they started.
-    open: Vec<Open>,
+    /// Pi's ids of the tool calls started and not finished, in the order
+    /// they started.
+    open: Vec<String>,
     asks: asks::Asks,
 }
 
@@ -120,13 +121,6 @@ struct Run {
     /// milliseconds.
     first: Option<u64>,
     last: Option<u64>,
-}
-
-/// A tool call whose result hasn't come.
-#[derive(Debug, Clone)]
-struct Open {
-    /// Pi's id for the call.
-    call: String,
 }
 
 impl Translator {

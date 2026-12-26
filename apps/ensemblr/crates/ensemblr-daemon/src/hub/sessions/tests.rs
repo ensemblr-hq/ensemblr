@@ -9,13 +9,12 @@ use ensemblr_core::plan::{PlanRecord, PlanState};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_core::{HarnessId, SessionId, SessionRecord};
 use ensemblr_protocol::{
-    LiveKind, QueuedMessage, ServerFrame, SessionChange, SessionState, SessionView, Update,
+    LiveKind, QueuedMessage, SessionChange, SessionState, SessionView, Update,
 };
-use tokio::sync::mpsc;
 
 use super::{Flushed, Pending, SessionFeed, deliver, recorded_state};
 use crate::hub::Hub;
-use crate::hub::tests::{subscriber, workspace_id};
+use crate::hub::tests::{subscriber, updates, workspace_id};
 use crate::state::lock;
 
 fn session() -> SessionId {
@@ -43,18 +42,6 @@ fn text(seq: u64, text: &str) -> TimelineEntry {
             incomplete: false,
         },
     }
-}
-
-/// Drains `received` into updates, panicking if the feed yields a response or terminal frame.
-fn updates(received: &mut mpsc::Receiver<ServerFrame>) -> Vec<Update> {
-    std::iter::from_fn(|| received.try_recv().ok())
-        .map(|frame| match frame {
-            ServerFrame::Update { update, .. } => update,
-            ServerFrame::SubscriptionEnded { .. } | ServerFrame::Response { .. } => {
-                panic!("a response from a feed")
-            }
-        })
-        .collect()
 }
 
 fn changes(update: Update) -> Vec<SessionChange> {

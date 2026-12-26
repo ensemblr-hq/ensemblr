@@ -7,9 +7,9 @@
 //!
 //! - [`Cli`] finds the user's `claude` the way their login shell would,
 //!   reads its version and whether they're logged in ([`AuthStatus`]), and
-//!   starts `claude auth login` for them ([`SignIn`], or [`Cli::sign_in_run`]
-//!   for the [`ChildRun`](ensemblr_harness::ChildRun) an [`install`] returns
-//!   too).
+//!   starts `claude auth login` for them ([`SignIn`], or
+//!   [`Cli::sign_in_run_for`] for the
+//!   [`ChildRun`](ensemblr_harness::ChildRun) an [`install`] returns too).
 //! - [`CliBackend`] is the [`Backend`](ensemblr_harness::Backend) over the
 //!   CLI, and [`CliSession`] its [`Session`](ensemblr_harness::Session).
 //!   A session writes the control protocol's requests, reads `claude`'s
@@ -47,7 +47,7 @@ mod version;
 
 pub use auth::{Account, AuthMethod, AuthStatus};
 pub use cli::{Build, Cli};
-pub use discovery::{Transcript, transcripts_by_cwd, transcripts_for_cwd};
+pub use discovery::{Transcript, transcripts_by_cwd};
 pub use install::{INSTALL_PLAN, install};
 pub use session::{CliBackend, CliSession, session_not_found};
 pub use sign_in::{SignIn, SignInEnd, SignInMethod, sign_in_end};

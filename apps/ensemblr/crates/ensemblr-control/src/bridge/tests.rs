@@ -71,7 +71,6 @@ async fn polled_once(mailbox: &Arc<Mailbox>) {
 #[tokio::test(start_paused = true)]
 async fn not_connected_is_not_found_and_free() {
     let mailbox = Mailbox::default();
-    assert!(!mailbox.listening());
     let refused = mailbox
         .deliver(None, "done".to_owned(), "x".to_owned(), sender())
         .await;
@@ -83,13 +82,11 @@ async fn not_connected_is_not_found_and_free() {
 async fn a_concierge_listens_for_the_grace_after_a_poll_ends() {
     let mailbox = Arc::new(Mailbox::default());
     polled_once(&mailbox).await;
-    assert!(mailbox.listening());
     tokio::time::advance(Duration::from_millis(GRACE_MS - 1)).await;
     let kept = sending(&mailbox, "still heard");
     settle().await;
     assert_eq!(mailbox.pending(), 1);
     tokio::time::advance(Duration::from_millis(2)).await;
-    assert!(!mailbox.listening());
     let refused = mailbox
         .deliver(None, "done".to_owned(), "too late".to_owned(), sender())
         .await;

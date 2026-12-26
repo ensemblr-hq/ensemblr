@@ -50,6 +50,46 @@ impl ServerWire for Wire {
         ServerFrame::SubscriptionEnded { subscription: id }
     }
 }
+/// A subscription that hears snapshots, and whether it still has the latest
+/// one to hear.
+#[derive(Debug)]
+pub(crate) struct Follower {
+    pub(crate) subscriber: Subscriber,
+    pub(crate) dirty: bool,
+}
+
+impl Follower {
+    /// Sends the update `snapshot` makes, if this follower has one to hear;
+    /// `snapshot` isn't called otherwise. A full queue keeps the mark, so a
+    /// later call tries again. Returns whether to keep the follower: `false`
+    /// once its client is gone.
+    pub(crate) fn retell(&mut self, snapshot: impl FnOnce() -> Update) -> bool {
+        if !self.dirty {
+            return true;
+        }
+        match self.subscriber.send(snapshot()) {
+            Delivery::Sent => {
+                self.dirty = false;
+                true
+            }
+            Delivery::Full => true,
+            Delivery::Closed => false,
+        }
+    }
+}
+
+/// Ends the subscription `subscription` on `connection` among `followers`.
+/// Returns whether there was one.
+pub(crate) fn unfollow(
+    followers: &mut Vec<Follower>,
+    connection: ConnectionId,
+    subscription: RequestId,
+) -> bool {
+    let followed = followers.len();
+    followers.retain(|follower| !follower.subscriber.is(connection, subscription));
+    followers.len() != followed
+}
+
 /// Plans one `run` `delay` from now, unless one is planned already (`planned`)
 /// or no follower waits for one (`waiting`). Needs a tokio runtime; without
 /// one it plans nothing.

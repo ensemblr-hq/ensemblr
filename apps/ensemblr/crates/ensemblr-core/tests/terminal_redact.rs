@@ -34,6 +34,20 @@ fn a_value_split_across_three_chunks_is_replaced_by_its_name() {
 }
 
 #[test]
+fn a_multi_line_value_is_replaced_as_a_terminal_writes_it() {
+    let mut redactor = redactor(&[("KEY", "-----BEGIN-----\nabc123\n-----END-----")]);
+
+    let out = through(
+        &mut redactor,
+        &["-----BEGIN-----\r\nabc1", "23\r\n-----END-----\r\n"],
+    );
+    let plain = through(&mut redactor, &["-----BEGIN-----\nabc123\n-----END-----\n"]);
+
+    assert_eq!(out, "[redacted:KEY]\r\n");
+    assert_eq!(plain, "[redacted:KEY]\n");
+}
+
+#[test]
 fn two_values_are_each_replaced_wherever_they_occur() {
     let mut redactor = redactor(&[("A", "alpha-secret"), ("B", "beta-secret")]);
 

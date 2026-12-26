@@ -6,11 +6,10 @@
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::{HarnessId, ThinkingLevel};
 use ensemblr_ui::model_picker::{ModelPicker, Tab};
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Context, Entity, Window};
 
-use super::super::{Chromes, Scene, fixtures};
+use super::super::{Scene, fixtures, scene};
 use super::composer::{app_with, catalogue, chat_window, open_session, three_tabs};
 use crate::model::chat::TabKey;
 use crate::model::chat::draft::Draft;
@@ -22,12 +21,6 @@ const DRAFT: u32 = 9_101;
 
 /// This file's scenes.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("picker-harness", harness),
         scene("picker-favorites-empty", favorites_empty),

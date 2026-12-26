@@ -36,6 +36,7 @@ struct Shown {
     at: i64,
     body: String,
     replies: Vec<(String, i64, String)>,
+    /// What the collapsed card's pill says, once resolved.
     resolved: Option<String>,
     thread: ThreadRef,
     own: bool,
@@ -72,7 +73,7 @@ pub(super) fn thread(
     };
     let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
     let card = match &shown.resolved {
-        Some(by) => collapsed(&shown, by, review, cx),
+        Some(label) => collapsed(&shown, label, review, cx),
         None => open(&shown, now, review, cx),
     };
     let (menu, thread) = (surface.clone(), shown.thread.clone());
@@ -90,20 +91,7 @@ pub(super) fn thread(
 
 /// One of Ensemblr's comments.
 fn local(comment: &Comment, review: &Entity<ReviewState>, cx: &App) -> Shown {
-    let name = |author: &CommentAuthor| {
-        let session = match author {
-            CommentAuthor::Agent { session } => review
-                .read(cx)
-                .app()
-                .read(cx)
-                .store()
-                .sessions
-                .get(session)
-                .and_then(|summary| summary.name.clone()),
-            _ => None,
-        };
-        checks_words::author(author, session.as_deref())
-    };
+    let name = |author: &CommentAuthor| parts::author_name(review.read(cx), author, cx);
     Shown {
         id: comment.id.to_string(),
         author: name(&comment.author),
@@ -117,14 +105,15 @@ fn local(comment: &Comment, review: &Entity<ReviewState>, cx: &App) -> Shown {
         resolved: comment
             .resolved
             .as_ref()
-            .map(|resolution| name(&resolution.by)),
+            .map(|resolution| words::resolved(&name(&resolution.by))),
         thread: ThreadRef::Local(comment.id),
         own: comment.author == CommentAuthor::User,
         side: comment.anchor.side,
     }
 }
 
-/// One of GitHub's threads, read-only.
+/// One of the forge's threads, read-only; `None` for one with no comment.
+/// The forge doesn't say who resolved one, so its pill names nobody.
 fn github(thread: &ForgeThread) -> Option<Shown> {
     let (first, rest) = thread.comments.split_first()?;
     Some(Shown {
@@ -136,7 +125,9 @@ fn github(thread: &ForgeThread) -> Option<Shown> {
             .iter()
             .map(|reply| (format!("@{}", reply.login), reply.at, reply.body.clone()))
             .collect(),
-        resolved: thread.resolved.then(|| format!("@{}", first.login)),
+        resolved: thread
+            .resolved
+            .then(|| checks_words::RESOLVED.get().to_owned()),
         thread: ThreadRef::Github(first.url.clone()),
         own: false,
         side: thread.side,
@@ -174,7 +165,8 @@ fn action(
         .on_click(move |_, window, cx| on_thread(command, &review, &thread, window, cx))
 }
 
-/// An unresolved thread: header, body, replies, actions.
+/// An unresolved thread as of `now`: header, body, replies, and the actions
+/// on it in `review`.
 fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let head = |author: &str, at: i64| {
@@ -195,61 +187,40 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
                 .on_link_click(ensemblr_ui::markdown::open_address),
         )
     };
+    let button =
+        |label: SharedString, command| action(&shown.id, label, command, &shown.thread, review);
     let github = matches!(shown.thread, ThreadRef::Github(_));
     let actions = if github {
+        let forge =
+            crate::model::review::checks::forge_of(review.read(cx).shown().checks.as_deref());
         h_flex()
             .gap_1()
-            .child(action(
-                &shown.id,
-                words::on_forge(crate::model::review::checks::forge_of(
-                    review.read(cx).shown().checks.as_deref(),
-                )),
+            .child(button(
+                words::on_forge(forge).into(),
                 ReviewCommand::OpenOnGithub,
-                &shown.thread,
-                review,
             ))
-            .child(action(
-                &shown.id,
-                words::TO_CHAT.get(),
+            .child(button(
+                words::TO_CHAT.get().into(),
                 ReviewCommand::AddCommentToChat,
-                &shown.thread,
-                review,
             ))
     } else {
         h_flex()
             .gap_1()
-            .child(action(
-                &shown.id,
-                words::REPLY.get(),
+            .child(button(
+                words::REPLY.get().into(),
                 ReviewCommand::ReplyToComment,
-                &shown.thread,
-                review,
             ))
-            .child(action(
-                &shown.id,
-                words::RESOLVE.get(),
+            .child(button(
+                words::RESOLVE.get().into(),
                 ReviewCommand::ResolveComment,
-                &shown.thread,
-                review,
             ))
-            .child(action(
-                &shown.id,
-                words::TO_CHAT.get(),
+            .child(button(
+                words::TO_CHAT.get().into(),
                 ReviewCommand::AddCommentToChat,
-                &shown.thread,
-                review,
             ))
             .when(shown.own, |row| {
-                row.child(crate::ui::destructive::ghost(
-                    action(
-                        &shown.id,
-                        words::DELETE.get(),
-                        ReviewCommand::DeleteComment,
-                        &shown.thread,
-                        review,
-                    ),
-                    cx,
-                ))
+                let delete = button(words::DELETE.get().into(), ReviewCommand::DeleteComment);
+                row.child(crate::ui::destructive::ghost(delete, cx))
             })
     };
     card(cx)
@@ -272,8 +243,9 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
         .into_any_element()
 }
 
-/// A resolved thread: one muted line under its Resolved pill, and Reopen.
-fn collapsed(shown: &Shown, by: &str, review: &Entity<ReviewState>, cx: &App) -> AnyElement {
+/// A resolved thread: one muted line under its pill saying `label`, and
+/// Reopen for Ensemblr's own.
+fn collapsed(shown: &Shown, label: &str, review: &Entity<ReviewState>, cx: &App) -> AnyElement {
     let first = shown.body.lines().next().unwrap_or_default().to_owned();
     let local = matches!(shown.thread, ThreadRef::Local(_));
     card(cx)
@@ -283,7 +255,7 @@ fn collapsed(shown: &Shown, by: &str, review: &Entity<ReviewState>, cx: &App) ->
                 .gap_2()
                 .text_small()
                 .text_color(cx.theme().muted_foreground)
-                .child(parts::pill(parts::Tone::Finished, words::resolved(by), cx))
+                .child(parts::pill(parts::Tone::Finished, label.to_owned(), cx))
                 .child(div().flex_1().min_w_0().truncate().child(first))
                 .when(local, |row| {
                     row.child(action(
@@ -372,4 +344,34 @@ pub(super) fn composer(
                 ),
         );
     under.frame(composer.side, card, cx).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::review::anchor::Side;
+    use ensemblr_core::review::pr::{ForgeComment, ForgeThread};
+
+    use super::github;
+
+    #[test]
+    fn a_resolved_forge_thread_names_no_resolver() {
+        let thread = ForgeThread {
+            path: None,
+            line: None,
+            original_line: None,
+            side: Side::New,
+            resolved: true,
+            outdated: false,
+            comments: vec![ForgeComment {
+                login: "alice".to_owned(),
+                body: "Off by one?".to_owned(),
+                url: "https://github.com/o/r/pull/1#discussion_r1".to_owned(),
+                at: 0,
+            }],
+        };
+
+        let shown = github(&thread).expect("it has a comment");
+
+        assert_eq!(shown.resolved.as_deref(), Some("Resolved"));
+    }
 }

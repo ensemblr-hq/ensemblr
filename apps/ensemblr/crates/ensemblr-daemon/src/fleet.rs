@@ -31,7 +31,7 @@ mod store;
 mod tunnel;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -42,7 +42,6 @@ use ensemblr_core::fleet::{FleetList, ListenSetting, MachineKey};
 use ensemblr_fleet::MachineSecret;
 #[cfg(test)]
 use ensemblr_protocol::FleetItem;
-use ensemblr_protocol::{Failure, FleetRequest, Response};
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -52,9 +51,10 @@ use crate::shared::Shared;
 use crate::state::{State, lock};
 use crate::store::StoreError;
 
-pub(crate) use gossip::Heard;
+pub(crate) use gossip::{Heard, ask_members};
 #[cfg(test)]
 pub(crate) use key::{held as held_key, restore as restore_key};
+pub(crate) use requests::handle;
 pub(crate) use store::MIGRATION;
 
 /// How many connections may be in their handshake at once; a caller past it
@@ -106,6 +106,9 @@ pub(crate) struct Fleet {
     /// How many values this daemon has sent in exchanges.
     #[cfg(test)]
     values_sent: AtomicU64,
+    /// The next `Give` is taken in and its sender never hears so.
+    #[cfg(test)]
+    lose_given: std::sync::atomic::AtomicBool,
     /// Stop and shutdown signals for new Fleet connections. The connections
     /// take their own store reference so the Fleet cannot keep its store alive.
     server_signals: OnceLock<(Arc<watch::Sender<bool>>, watch::Receiver<bool>)>,
@@ -136,6 +139,8 @@ impl Fleet {
             synced: std::sync::atomic::AtomicBool::default(),
             #[cfg(test)]
             values_sent: AtomicU64::new(0),
+            #[cfg(test)]
+            lose_given: std::sync::atomic::AtomicBool::default(),
             server_signals: OnceLock::new(),
             tasks: Mutex::default(),
             next: AtomicU64::new(FIRST_CONNECTION),
@@ -179,12 +184,6 @@ impl Fleet {
     pub(crate) fn values_sent(&self) -> u64 {
         self.values_sent.load(Ordering::Relaxed)
     }
-
-    /// How many Merges this daemon has passed on, for the tests.
-    #[cfg(test)]
-    pub(crate) fn passed_on(&self) -> u64 {
-        self.gossip.sent()
-    }
 }
 
 /// Passes on that a shared item changed here: the apps are told, and, for a
@@ -199,14 +198,6 @@ pub(crate) fn share_soon(shared: &Arc<Shared>) {
         .fleet
         .gossip
         .changed(members.filter(|member| member.key != me));
-}
-
-/// The answer to a request about the Fleet.
-pub(crate) async fn handle(
-    shared: &Arc<Shared>,
-    request: FleetRequest,
-) -> Result<Response, Failure> {
-    requests::handle(shared, request).await
 }
 
 /// Starts what the Fleet runs beside the requests: the tunnel socket, the
@@ -266,9 +257,4 @@ pub(crate) async fn stop(shared: &Shared, grace: Duration) {
         tracing::warn!("Fleet work did not finish within its shutdown grace");
     }
     accept::kick_all(fleet);
-}
-
-/// Asks every member of `shared` for newer items → what was heard of them.
-pub(crate) async fn ask_members(shared: &Arc<Shared>) -> Heard {
-    gossip::ask_members(shared).await
 }

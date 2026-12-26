@@ -21,18 +21,19 @@
     reason = "the helpers outside the #[test] functions fail the test when pi misbehaves"
 )]
 
+use crate::support::{live_sandbox as sandbox, normalized_replies as replies};
 use std::env;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use concierge_client::{
-    Author, Client, EntryKind, PermissionAnswer, QuestionAnswer, QuestionReply, TaskEvent,
-    TaskStatus, TurnOutcome, Update,
+    Client, PermissionAnswer, QuestionAnswer, QuestionReply, TaskEvent, TaskStatus, TurnOutcome,
+    Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, Harness, TaskId};
 use concierge_daemon::{Config, Daemon};
 use ensemblr_pi::Pi;
-use ensemblr_sandbox::{Sandbox, candidates};
+use ensemblr_sandbox::Sandbox;
 use tempfile::TempDir;
 use tokio::time::timeout;
 
@@ -54,29 +55,6 @@ async fn pi() -> Option<Pi> {
         Ok(pi) => Some(pi),
         Err(error) => {
             eprintln!("skipping: no pi: {error}");
-            None
-        }
-    }
-}
-
-/// The sandbox this machine runs Tasks below Full access in, or `None`,
-/// with the reason printed, when it has none.
-async fn sandbox() -> Option<Sandbox> {
-    let init = env::current_exe()
-        .unwrap()
-        .parent()
-        .and_then(Path::parent)
-        .map(|target| target.join("concierge-sandbox-init"))
-        .filter(|init| init.is_file());
-    let Some(init) = init else {
-        eprintln!("skipping: build concierge-sandbox-init first");
-        return None;
-    };
-    let path = env::var_os("PATH").unwrap_or_default();
-    match Sandbox::probe(candidates(&[path.as_os_str()]), init).await {
-        Ok(sandbox) => Some(sandbox),
-        Err(unavailable) => {
-            eprintln!("skipping: {unavailable}");
             None
         }
     }
@@ -194,25 +172,6 @@ async fn turn(client: &Client, task: TaskId, text: &str, pick: &str) -> Seen {
         }
     }
     seen
-}
-
-/// What Pi said in `task`, newest first, trimmed and in lower case.
-async fn replies(client: &Client, task: TaskId) -> Vec<String> {
-    client
-        .history(task, None, 100)
-        .await
-        .unwrap()
-        .entries
-        .into_iter()
-        .filter_map(|entry| match entry.kind {
-            EntryKind::Message {
-                author: Author::Claude,
-                text,
-                ..
-            } => Some(text.trim().to_lowercase()),
-            _ => None,
-        })
-        .collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]

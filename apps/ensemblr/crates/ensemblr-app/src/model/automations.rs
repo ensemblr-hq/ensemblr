@@ -35,7 +35,7 @@ impl RunNow {
 pub(crate) fn run_now(list: &AutomationList, automation: &AutomationView) -> RunNow {
     match automation.state {
         AutomationState::Off => RunNow::Off,
-        AutomationState::Changed => RunNow::Changed,
+        AutomationState::Changed | AutomationState::LinksChanged => RunNow::Changed,
         AutomationState::On | AutomationState::Failing if list.busy => RunNow::Busy,
         AutomationState::On | AutomationState::Failing => RunNow::Ready,
     }
@@ -147,6 +147,8 @@ pub(crate) mod testing {
             busy,
             fetch_error: None,
             active_pickups: 0,
+            links: Vec::new(),
+            links_shown: [0; 32],
         }
     }
 }

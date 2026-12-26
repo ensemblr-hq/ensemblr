@@ -13,8 +13,8 @@ use ensemblr_claude::{Cli, CliBackend};
 use ensemblr_codex::CodexBackend;
 use ensemblr_pi::PiBackend;
 use tokio::sync::watch;
-use tokio::task::{JoinHandle, JoinSet};
-use tokio::time::{sleep, timeout};
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
 
 use crate::automation::{self, WebhookListener};
 use crate::computer_use::{self, Broker};
@@ -72,7 +72,6 @@ pub enum StartError {
 /// Tasks.
 #[derive(Debug)]
 pub struct Daemon {
-    socket: PathBuf,
     /// Serves the Computer use socket.
     computer_use: JoinHandle<()>,
     registry: Arc<Registry>,
@@ -208,7 +207,6 @@ impl Daemon {
         let acceptor = tokio::spawn(accept(listener, Arc::clone(&registry), stopping));
         tracing::info!(socket = %config.socket.display(), "listening");
         Ok(Self {
-            socket: config.socket,
             computer_use,
             registry,
             shutdown,
@@ -221,12 +219,6 @@ impl Daemon {
             store: store_thread,
             locks: [socket_lock, computer_use_lock],
         })
-    }
-
-    /// The socket clients connect to.
-    #[must_use]
-    pub fn socket(&self) -> &Path {
-        &self.socket
     }
 
     /// Where the webhook server listens, or `None` when it doesn't.
@@ -356,39 +348,23 @@ fn sweep_sandbox_sessions(socket_directory: &Path) {
     }
 }
 
-/// Accepts clients until shutdown, then waits for their connections to
-/// close.
-async fn accept(
-    listening: Listening,
-    registry: Arc<Registry>,
-    mut stopping: watch::Receiver<bool>,
-) {
-    let mut connections = JoinSet::new();
+/// Accepts clients on `listening` and serves them from `registry` until
+/// `stopping` says shutdown, then waits for their connections to close.
+async fn accept(listening: Listening, registry: Arc<Registry>, stopping: watch::Receiver<bool>) {
+    let serving = stopping.clone();
     let mut next = 0;
-    loop {
-        tokio::select! {
-            accepted = listening.accept() => match accepted {
-                Ok((stream, pid)) => {
-                    next += 1;
-                    connections.spawn(connection::serve(
-                        stream,
-                        Arc::clone(&registry),
-                        ConnectionId(next),
-                        stopping.clone(),
-                        pid,
-                    ));
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "couldn't accept a connection");
-                    sleep(Duration::from_millis(100)).await;
-                }
-            },
-            Some(_) = connections.join_next(), if !connections.is_empty() => {}
-            _ = stopping.changed() => break,
-        }
-    }
-    drop(listening);
-    while connections.join_next().await.is_some() {}
+    listening
+        .accept_until(stopping, "connection", move |stream, pid| {
+            next += 1;
+            connection::serve(
+                stream,
+                Arc::clone(&registry),
+                ConnectionId(next),
+                serving.clone(),
+                pid,
+            )
+        })
+        .await;
 }
 
 /// Reaps leftover processes under `directory` and returns the new process ledger.

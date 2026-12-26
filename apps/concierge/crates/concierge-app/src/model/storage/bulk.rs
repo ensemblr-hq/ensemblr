@@ -12,8 +12,8 @@ use ensemblr_lang::Msg;
 
 use super::deletion::Deletion;
 use super::title;
-use crate::model::previews::size;
 use crate::words::{msg, tr, tr_with};
+use concierge_client::readable_size as size;
 
 /// Why a deleted Task can't be picked.
 pub(crate) const NOTHING_TO_CLEAN: Msg = msg("settings-m-storage-nothing-to-clean");

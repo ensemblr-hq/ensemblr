@@ -60,22 +60,28 @@ impl TabsModel {
         cx.new(|cx| ComposerState::new(app, workspace, key, timeline, cx))
     }
 
-    /// Hands the open tab's composer a message refused while another
-    /// composer held it.
+    /// Hands the open tab's composer a message refused, or an attachment that
+    /// failed to store, while another composer held it. A sub-agent's tab
+    /// keeps them until it has a composer.
     pub(super) fn take_back(&self, cx: &mut Context<'_, Self>) {
         let Some(open) = self.open.as_ref().filter(|_| !self.suspended) else {
             return;
         };
-        // A sub-agent's tab keeps it until it has a composer.
         let Some(composer) = open.composer.clone() else {
             return;
         };
         let key = open.key;
-        let given = self
-            .app
-            .update(cx, |app, _| app.chat_mut().given_back.remove(&key));
+        let (given, unstored) = self.app.update(cx, |app, _| {
+            let chat = app.chat_mut();
+            (chat.given_back.remove(&key), chat.unstored.remove(&key))
+        });
         if let Some((message, why)) = given {
             composer.update(cx, |composer, cx| composer.take_back(message, why, cx));
+        }
+        if let Some((message, why)) = unstored {
+            composer.update(cx, |composer, cx| {
+                composer.restore_unstored(message, why, cx);
+            });
         }
     }
 

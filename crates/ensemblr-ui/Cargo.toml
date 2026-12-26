@@ -79,6 +79,8 @@ gpui-component.workspace = true
 image.workspace = true
 # Opens a picture file without blocking (`bounded_image::read_file`).
 libc.workspace = true
+# Where a reply's formatting marks are, for Copy as plain text.
+markdown.workspace = true
 # A link's file address, percent-decoded (`markdown::link_target`).
 percent-encoding.workspace = true
 raw-window-handle.workspace = true

@@ -50,7 +50,6 @@ pub(in crate::review) use fetch::{failure as gh_failure, pr_merge};
 pub(crate) use refresh::current;
 pub(in crate::review) use refresh::{forget_repo, refresh, refresh_in, repo};
 
-use crate::config::Config;
 use crate::git::RequestCommits;
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::review::feeds::Topic;
@@ -76,7 +75,7 @@ pub(crate) struct Monitor {
 
 impl Monitor {
     /// Nothing scheduled.
-    pub(crate) fn new(_config: &Config) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             inner: Arc::new(monitor::Inner::new()),
         }
@@ -109,9 +108,15 @@ fn ask_again(shared: &Shared, request: &ReviewRequest) {
     }
 }
 
-/// Answers `RefreshPullRequest`, `AppFocused`, `Push`, `SendAction`,
-/// `CompareUrl`, `MarkReady`, `PreviewMerge` and `MergePullRequest` (the
-/// last two through `merge`); anything else is `Unsupported`.
+/// Answers `request` from the daemon's state in `shared` when it is
+/// `RefreshPullRequest`, `Push`, `SendAction`, `CompareUrl`, `MarkReady`,
+/// `PreviewMerge` or `MergePullRequest` (the last two through `merge`),
+/// and returns the answer.
+///
+/// # Errors
+///
+/// [`Failure::Unsupported`] for any other request, else what the request's
+/// own work fails with.
 pub(crate) async fn handle(
     shared: &Arc<Shared>,
     request: ReviewRequest,
@@ -120,12 +125,6 @@ pub(crate) async fn handle(
     let answer = match request {
         ReviewRequest::RefreshPullRequest { workspace } => {
             refresh(shared, workspace, false).await?;
-            return Ok(Response::Done);
-        }
-        ReviewRequest::AppFocused { workspace } => {
-            if let Some(workspace) = workspace {
-                poke(shared, workspace);
-            }
             return Ok(Response::Done);
         }
         ReviewRequest::Push { workspace } => push::push(shared, workspace).await?,
@@ -163,9 +162,9 @@ pub(crate) async fn handle(
     Ok(Response::Review(answer))
 }
 
-/// Answers what only one connection's window can say: `SetChecksWant`,
-/// `AppVisibility` and `AppFocused`, which is `AppVisibility` with the window
-/// active. The daemon forgets all of it when `connection` ends.
+/// Answers what only one connection's window can say, `request` being its
+/// `SetChecksWant` or `AppVisibility`: the daemon in `shared` keeps it for
+/// `connection`, forgets it when that ends, and returns `done`.
 ///
 /// # Errors
 ///
@@ -181,12 +180,6 @@ pub(crate) fn connection_request(
             let before = inner.set_want(connection, workspace, want);
             let before = before.unwrap_or_default();
             if (want.threads && !before.threads) || (want.deployment && !before.deployment) {
-                poke(shared, workspace);
-            }
-        }
-        ReviewRequest::AppFocused { workspace } => {
-            inner.set_shown(connection, workspace, true);
-            if let Some(workspace) = workspace {
                 poke(shared, workspace);
             }
         }
@@ -494,7 +487,7 @@ pub(crate) fn tool_call_seen(shared: &Arc<Shared>, workspace: WorkspaceId, entry
             inner.expect_result(workspace, call);
         }
         EntryKind::ToolResult { call, .. } if inner.take_result(workspace, call) => {
-            command(shared, workspace);
+            actions::expect_command(shared, workspace);
         }
         _ => {}
     }
@@ -506,13 +499,8 @@ pub(crate) fn tool_call_seen(shared: &Arc<Shared>, workspace: WorkspaceId, entry
 /// does.
 pub(crate) fn command_seen(shared: &Arc<Shared>, workspace: WorkspaceId, line: &str) {
     if signals::changes_pull_request(line) {
-        command(shared, workspace);
+        actions::expect_command(shared, workspace);
     }
-}
-
-/// A pull request command ran: ask again soon after.
-fn command(shared: &Arc<Shared>, workspace: WorkspaceId) {
-    actions::expect_command(shared, workspace);
 }
 
 /// The commits of `workspace`'s pull request for its change stats, as of the

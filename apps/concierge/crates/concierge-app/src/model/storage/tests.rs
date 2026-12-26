@@ -4,10 +4,11 @@ use concierge_client::{
     StorageItem, StorageItemKind, StorageReport, StorageTotals, TaskStorage, TrashOutcome,
 };
 use concierge_core::{OutputChange, ProjectId, TaskId};
+use ensemblr_lang::Language;
 
 use super::{
     Batch, IN_USE, Listing, OUTSIDE, ProjectFilter, Shown, Sort, TrashButton, fraction,
-    hidden_line, item_facts, kind_label, listed, offers_removal, project_choices, project_label,
+    hidden_line, item_facts, kind_label, listed, project_choices, project_label,
     remove_from_server_question, shares, task_facts, title, trash_button, trashed_message,
 };
 
@@ -321,6 +322,7 @@ fn a_kept_item_says_why_it_stays_and_a_missing_one_has_no_button() {
 
 #[test]
 fn the_hidden_line_shows_only_where_the_list_would_show_those_deleted_tasks() {
+    let _serial = ensemblr_lang::serial();
     let every = Listing::default();
     let deleted = Listing {
         shown: Shown::Deleted,
@@ -346,6 +348,22 @@ fn the_hidden_line_shows_only_where_the_list_would_show_those_deleted_tasks() {
 }
 
 #[test]
+fn the_hidden_line_is_worded_in_the_language_on_screen() {
+    let _serial = ensemblr_lang::serial();
+    ensemblr_lang::set(Language::German);
+    let every = Listing::default();
+
+    assert_eq!(
+        hidden_line(&report(1), &every).as_deref(),
+        Some("1 gelöschte Aufgabe ohne Dateien auf der Festplatte ist ausgeblendet.")
+    );
+    assert_eq!(
+        hidden_line(&report(41), &every).as_deref(),
+        Some("41 gelöschte Aufgaben ohne Dateien auf der Festplatte sind ausgeblendet.")
+    );
+}
+
+#[test]
 fn removing_from_the_server_asks_with_the_title_and_the_server() {
     let (title, text) =
         remove_from_server_question(&task(2, 0, 2, Some(30), None), "https://s.example");
@@ -364,12 +382,4 @@ fn removing_from_the_server_asks_with_the_title_and_the_server() {
         remove_from_server_question(&untitled, "x").0,
         "Remove \"Untitled Task\" from the server?"
     );
-}
-
-#[test]
-fn only_a_task_the_daemon_marks_offers_removal() {
-    let mut deleted = task(2, 0, 2, Some(30), None);
-    assert!(!offers_removal(&deleted));
-    deleted.removable_from_server = true;
-    assert!(offers_removal(&deleted));
 }

@@ -28,6 +28,22 @@ fn set(value: &str) -> IntegrationsRequest {
     }
 }
 
+/// Asserts that `shared` lists exactly one of the app's Secret rows.
+async fn assert_one_app_row(shared: &Arc<Shared>) {
+    let listed = handle(
+        shared,
+        IntegrationsRequest::ListSecretRows {
+            scope: SecretScope::App,
+        },
+    )
+    .await
+    .unwrap();
+    let Response::Integrations(IntegrationsResponse::SecretRows { rows }) = listed else {
+        panic!("ListSecretRows answered {listed:?}");
+    };
+    assert_eq!(rows.len(), 1);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[cfg(target_os = "linux")]
 async fn a_secret_row_waits_for_a_store_and_the_weaker_one_is_kept() {
@@ -228,18 +244,7 @@ async fn a_failed_row_delete_restores_the_keyring_value() {
         .unwrap()
         .unwrap();
     assert_eq!(kept.as_str(), Some("kept-secret"));
-    let listed = handle(
-        &shared,
-        IntegrationsRequest::ListSecretRows {
-            scope: SecretScope::App,
-        },
-    )
-    .await
-    .unwrap();
-    let Response::Integrations(IntegrationsResponse::SecretRows { rows }) = listed else {
-        panic!("ListSecretRows answered {listed:?}");
-    };
-    assert_eq!(rows.len(), 1);
+    assert_one_app_row(&shared).await;
     shared.close();
 }
 
@@ -268,17 +273,6 @@ async fn a_keyring_delete_failure_keeps_the_row_for_retry() {
             IntegrationsFailure::KeyringUnavailable { .. }
         ))
     ));
-    let listed = handle(
-        &shared,
-        IntegrationsRequest::ListSecretRows {
-            scope: SecretScope::App,
-        },
-    )
-    .await
-    .unwrap();
-    let Response::Integrations(IntegrationsResponse::SecretRows { rows }) = listed else {
-        panic!("ListSecretRows answered {listed:?}");
-    };
-    assert_eq!(rows.len(), 1);
+    assert_one_app_row(&shared).await;
     shared.close();
 }

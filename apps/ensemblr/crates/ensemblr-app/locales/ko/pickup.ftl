@@ -25,6 +25,7 @@ pickup-file-unwritable = 아무것도 저장하지 않았어요. 이대로 쓰�
 pickup-scope-title = 이슈 출처
 pickup-scope-linear-teams = Linear 팀
 pickup-scope-linear-teams-hint = 여기서 백로그에 표시할 Linear 이슈도 결정합니다.
+pickup-scope-linear-teams-all = 이 프로젝트들의 모든 팀
 pickup-scope-linear-projects = Linear 프로젝트
 pickup-scope-linear-projects-all = 이 팀들의 모든 프로젝트
 pickup-scope-kaneo-projects = Kaneo 프로젝트
@@ -38,6 +39,9 @@ pickup-scope-remove-tip = { $name } 제거
 # Under a list that the Workspace changes. $entries is the list on the base branch.
 pickup-scope-merged = 기준 브랜치: { $entries }
 pickup-scope-merged-none = 기준 브랜치: 없음
+# Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
+pickup-scope-picked = 사용하지 않습니다. 대신 { settings-pane-issues }에서 { $tracker }용으로 고른 내용을 사용합니다.
+pickup-scope-from-app = { settings-pane-issues }에서 골랐습니다.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = 연결된 계정 중 이 항목을 가진 계정이 없습니다.
 
@@ -52,6 +56,8 @@ pickup-row-latest = { $ago } 전 마지막 실행: { $started }개 시작, { $le
 # $ago is a span such as 4m.
 pickup-row-latest-none = { $ago } 전 마지막 실행: 준비된 이슈 없음
 pickup-row-changed = 켠 뒤 상태나 프롬프트가 바뀌었습니다. 확인하고 다시 켜세요.
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = 켠 뒤 { settings-pane-issues }에서 고른 내용이 바뀌었습니다. 확인하고 다시 켜세요.
 pickup-row-not-merged = 병합되지 않음
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = { $branch } 병합 후:
@@ -60,8 +66,10 @@ pickup-row-removed = { $branch }에서 제거합니다. 병합할 때까지 실�
 # Tooltip of the switch of a pickup that isn't merged.
 pickup-row-switch-not-merged = 먼저 병합하세요. 기준 브랜치에 있는 설정만 실행됩니다.
 
-pickup-skip-linear = Linear 이슈에 자동 착수하지 않습니다. 팀을 하나 이상 지정하세요.
+pickup-skip-linear = Linear 이슈에 자동 착수하지 않습니다. 팀이나 프로젝트를 하나 이상 지정하세요.
 pickup-skip-kaneo = Kaneo 이슈에 자동 착수하지 않습니다. 프로젝트를 하나 이상 지정하세요.
+# $tracker is Linear or Kaneo. The pick made in Repository → Issues is damaged on that Machine.
+pickup-skip-links-unreadable = { $tracker } 이슈에 자동 착수하지 않습니다. { settings-pane-issues }에서 고른 내용을 읽을 수 없습니다.
 # $key is a Linear team's key.
 pickup-skip-team-ambiguous = { $key }는 여러 Linear 조직의 팀을 가리키므로 건너뜁니다. 목록에서 올바른 팀을 선택하세요.
 # $key is a Kaneo project's key.
@@ -108,6 +116,8 @@ pickup-choices-reading-labels = 레이블을 읽고 있어요…
 pickup-choices-failed = 지금은 { $tracker }을(를) 읽을 수 없습니다. 이름을 직접 입력할 수 있습니다.
 pickup-choices-no-team = 먼저 팀을 지정하세요.
 pickup-choices-no-project = 먼저 프로젝트를 지정하세요.
+# $tracker is Linear or Kaneo. Every link was removed under Repository → Issues, which counts instead of the file.
+pickup-choices-none-picked = { $tracker } 이슈에 자동 착수하지 않습니다. { settings-pane-issues }에서 고른 항목이 없습니다.
 pickup-choices-no-status = { $tracker }에 이 이름의 상태가 없습니다.
 pickup-choices-no-label = { $tracker }에 이 이름의 레이블이 없습니다.
 # $teams is a list of team or project keys.

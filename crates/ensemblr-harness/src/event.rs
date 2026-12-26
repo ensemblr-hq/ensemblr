@@ -15,12 +15,10 @@
 
 mod background;
 mod content;
-mod goal;
 mod partial;
 
 use std::time::Duration;
 
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
@@ -29,10 +27,11 @@ use crate::question::QuestionRequest;
 
 pub use background::{
     Background, BackgroundEnded, BackgroundKind, BackgroundOutcome, BackgroundOutput,
-    BackgroundStarted, BackgroundStatus, BackgroundTask, TaskUsage, starts_subagent,
+    BackgroundStarted, BackgroundStatus, BackgroundTask, TaskUsage, background_kind,
+    starts_subagent,
 };
 pub use content::{ContentBlock, IMAGE_NOTE, Message, UserContent, image_note, result_image};
-pub use goal::{Goal, GoalChange, GoalStatus};
+pub use ensemblr_base::harness_activity::{Goal, GoalChange, GoalStatus};
 pub use partial::{Delta, MessageDelta, StreamEvent};
 
 /// How long a Harness waits for the answer to an [`Event::ToolGate`]
@@ -220,21 +219,6 @@ pub enum HarnessWarningSource {
     Config,
     /// The Harness itself.
     Harness,
-}
-
-impl Event {
-    /// Whether this event says the user isn't logged in to Claude Code. The
-    /// UIs turn it into "run `claude /login`".
-    #[must_use]
-    pub fn is_not_logged_in(&self) -> bool {
-        matches!(
-            self,
-            Self::Assistant(AssistantMessage {
-                error: Some(AssistantError::AuthenticationFailed),
-                ..
-            })
-        )
-    }
 }
 
 /// The `system` message with subtype `init`.
@@ -567,19 +551,6 @@ impl From<String> for ResultSubtype {
             "error_max_budget_usd" => Self::ErrorMaxBudgetUsd,
             _ => Self::Other(name),
         }
-    }
-}
-
-/// Reads `value` as the known shape `K`, or hands it to `raw` unchanged.
-/// The building block for enums that keep unknown variants as JSON.
-pub(crate) fn known_or_raw<K: DeserializeOwned, T>(
-    value: Value,
-    known: impl FnOnce(K) -> T,
-    raw: impl FnOnce(Value) -> T,
-) -> T {
-    match K::deserialize(&value) {
-        Ok(typed) => known(typed),
-        Err(_) => raw(value),
     }
 }
 

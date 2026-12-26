@@ -2,6 +2,7 @@
 //! hotkey, and the notices that tell the user what to do about it.
 
 use concierge_client::{ClaudeCheck, ClaudeStatus, ClientError, HarnessCheck, HarnessStatus};
+use concierge_core::capitalised;
 
 use super::service::{ServiceStart, start_notice};
 use super::setup::setup;
@@ -430,13 +431,5 @@ pub(crate) fn claude_failure_notice(message: &str) -> Notice {
     )
 }
 
-/// `text` with its first letter in upper case, for an error message that
-/// starts a sentence.
-pub(super) fn capitalised(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
-}
 #[cfg(test)]
 mod tests;

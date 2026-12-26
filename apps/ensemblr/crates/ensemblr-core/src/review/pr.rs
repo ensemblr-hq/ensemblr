@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::CommitId;
 use super::anchor::Side;
 use super::comment::Document;
-use crate::forge::{self, ForgeRepo};
+use crate::forge::{self, Forge, ForgeRepo, parse_change_url};
 use crate::{BranchName, RepoPath};
 
 /// How long an empty check list still counts as checking after checks were
@@ -474,20 +474,36 @@ pub fn tier(facts: &TierFacts) -> Option<Duration> {
 
 /// `thread` as a document for a chat, as
 /// [`super::comment::thread_document`] writes Ensemblr's own.
+///
+/// The forge is read off the first comment's page, so a merge request's
+/// discussion is named for GitLab; a thread with no comment reads as
+/// GitHub's.
+///
+/// Returns the document: its place, status, link and every comment.
 #[must_use]
 pub fn github_thread_document(thread: &ForgeThread) -> Document {
+    let forge = thread
+        .comments
+        .first()
+        .and_then(|first| parse_change_url(&first.url))
+        .map_or(Forge::Github, |page| page.forge);
+    let (slug, change) = match forge {
+        Forge::Github => ("github", "pull request"),
+        Forge::Gitlab => ("gitlab", "merge request"),
+    };
+    let host = forge.name();
     let line = thread.line.or(thread.original_line).map(|line| line + 1);
     let place = match (&thread.path, line) {
         (Some(path), Some(line)) => format!("`{path}:{line}`"),
         (Some(path), None) => format!("`{path}`"),
-        (None, _) => "the pull request".to_owned(),
+        (None, _) => format!("the {change}"),
     };
     let status = match (thread.resolved, thread.outdated) {
-        (true, _) => "resolved on GitHub",
-        (false, true) => "unresolved, outdated on GitHub",
-        (false, false) => "unresolved",
+        (true, _) => format!("resolved on {host}"),
+        (false, true) => format!("unresolved, outdated on {host}"),
+        (false, false) => "unresolved".to_owned(),
     };
-    let mut markdown = format!("# GitHub review thread on {place}\n\n- Status: {status}\n");
+    let mut markdown = format!("# {host} review thread on {place}\n\n- Status: {status}\n");
     if let Some(first) = thread.comments.first() {
         let _infallible = writeln!(markdown, "- Link: {}", first.url);
     }
@@ -496,10 +512,10 @@ pub fn github_thread_document(thread: &ForgeThread) -> Document {
         markdown.push_str(comment.body.trim_end());
         markdown.push('\n');
     }
-    let name = thread
-        .path
-        .as_ref()
-        .map_or("pull-request", RepoPath::file_name);
+    let name = thread.path.as_ref().map_or_else(
+        || change.replace(' ', "-"),
+        |path| path.file_name().to_owned(),
+    );
     let number = thread
         .comments
         .first()
@@ -507,8 +523,8 @@ pub fn github_thread_document(thread: &ForgeThread) -> Document {
         .filter(|digits| !digits.is_empty())
         .unwrap_or("thread");
     let file_name = match line {
-        Some(line) => format!("github-{name}-L{line}-{number}.md"),
-        None => format!("github-{name}-{number}.md"),
+        Some(line) => format!("{slug}-{name}-L{line}-{number}.md"),
+        None => format!("{slug}-{name}-{number}.md"),
     };
     Document {
         file_name,

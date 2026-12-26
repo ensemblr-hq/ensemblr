@@ -3,6 +3,7 @@
 //! renamed in, dragging one to order them, and the button that starts a
 //! new one.
 
+use ensemblr_ui::nav_row::hover_bg;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use std::rc::Rc;
@@ -11,23 +12,23 @@ use concierge_client::{AccountThing, AutomationInfo};
 use concierge_core::{AccountChoice, AutomationId, ProjectId};
 use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::parts::{Dense as _, drag_chip};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, ElementId, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, WeakEntity, Window, div,
+    Styled as _, WeakEntity, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Escape, Input, InputEvent, InputState};
+use gpui_component::input::{Escape, Input};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete;
-use super::sidebar_row::{SidebarRow, hover_fill, rename_box};
-use super::task_rows::{MenuProjects, drag_preview};
+use super::sidebar_row::{SidebarRow, rename_box};
+use super::task_rows::MenuProjects;
 use super::{MainWindow, callout, placeholder, section};
 use crate::model::automations::{DELETION_NOTE, TriggerKind, deletion_question, summary};
 use crate::model::grants::HELD_BACK;
@@ -55,18 +56,10 @@ pub(super) struct DraggedAutomation {
 }
 
 impl Render for DraggedAutomation {
+    /// Draws the chip that follows the pointer, in `cx`'s theme. Returns it.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        drag_preview(self.name.clone(), cx)
+        drag_chip(self.name.clone(), cx)
     }
-}
-
-/// The box an Automation is being renamed in, in place of its row.
-pub(super) struct AutomationRenaming {
-    automation: AutomationId,
-    /// The name the row showed, so an unchanged one sends nothing.
-    was: String,
-    input: Entity<InputState>,
-    _events: Subscription,
 }
 
 /// What an Automation's right-click menu needs, taken when its row is
@@ -156,45 +149,22 @@ impl MainWindow {
 
     /// Shows the box to rename `automation` in place of its row, with its
     /// name selected.
+    ///
+    /// `window` and `cx` make the rename field and focus it.
     pub(crate) fn start_renaming_automation(
         &mut self,
         automation: AutomationId,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(was) = self
-            .app
-            .read(cx)
-            .automations()
-            .get(automation)
-            .map(|info| info.spec.name.clone())
-        else {
-            return;
-        };
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(was.clone()));
-        let events =
-            cx.subscribe_in(
-                &input,
-                window,
-                |this, _, event: &InputEvent, _, cx| match event {
-                    // Clicking away keeps the name, as Enter does.
-                    InputEvent::PressEnter { .. } | InputEvent::Blur => {
-                        this.finish_renaming_automation(cx);
-                    }
-                    InputEvent::Change | InputEvent::Focus => {}
-                },
-            );
-        input.update(cx, |input, cx| {
-            input.focus(window, cx);
-            input.select_all(window, cx);
-        });
-        self.renaming_automation = Some(AutomationRenaming {
+        self.open_rename(
             automation,
-            was,
-            input,
-            _events: events,
-        });
-        cx.notify();
+            |app, id| app.automations().get(id).map(|info| info.spec.name.clone()),
+            |main| &mut main.renaming_automation,
+            Self::finish_renaming_automation,
+            window,
+            cx,
+        );
     }
 
     /// Sends the name the box holds. A blank or unchanged one sends
@@ -207,7 +177,7 @@ impl MainWindow {
         let name = renaming.input.read(cx).value().trim().to_owned();
         if !name.is_empty() && name != renaming.was {
             self.app.update(cx, |app, cx| {
-                app.rename_automation(renaming.automation, name, cx);
+                app.rename_automation(renaming.id, name, cx);
             });
         }
         cx.notify();
@@ -304,6 +274,13 @@ impl MainWindow {
     ///
     /// The row is identified by the Automation, not its place in the list,
     /// so hover and menu state stay with it when the list changes.
+    ///
+    /// A problem takes one short line with its sign, the whole of it in the
+    /// tooltip; the Automation's screen says what to do about it.
+    ///
+    /// `info` is the Automation, `open` marks it as the one on screen, `now` dates
+    /// how it stands, `projects` names its Project and fills its menu, and `cx`
+    /// supplies the models and theme.
     fn automation_row(
         &self,
         info: &AutomationInfo,
@@ -316,7 +293,7 @@ impl MainWindow {
         if let Some(renaming) = self
             .renaming_automation
             .as_ref()
-            .filter(|renaming| renaming.automation == id)
+            .filter(|renaming| renaming.id == id)
         {
             return rename_box(Input::new(&renaming.input), None)
                 .on_action(
@@ -341,8 +318,6 @@ impl MainWindow {
             } else {
                 cx.theme().muted_foreground
             });
-        // A problem takes one short line with its sign, the whole of it in
-        // the tooltip; the Automation's screen says what to do about it.
         let said = line.problem.clone().map(SharedString::from);
         let row = SidebarRow::new(name)
             .icon(glyph)
@@ -359,7 +334,7 @@ impl MainWindow {
                 this.app.update(cx, |app, cx| app.select_automation(id, cx));
             }))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .drag_over::<DraggedAutomation>(|style, _, _, cx| style.bg(hover_fill(cx)))
+            .drag_over::<DraggedAutomation>(|style, _, _, cx| style.bg(hover_bg(cx)))
             .on_drop(move |dragged: &DraggedAutomation, _, cx| {
                 app.update(cx, |app, cx| app.drop_automation(dragged.id, id, cx));
             })
@@ -524,10 +499,9 @@ fn new_row(cx: &Context<'_, MainWindow>) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{
-        AutomationInfo, AutomationSpec, TaskInfo, TaskListEvent, TaskStatus, TriggerSpec,
-    };
-    use concierge_core::{AccessLevel, ApprovalMode, AutomationId, TaskId};
+    use crate::state::automation::tests::receipts as automation;
+    use concierge_client::{TaskInfo, TaskListEvent};
+    use concierge_core::{ApprovalMode, AutomationId, TaskId};
     use gpui::{AppContext as _, Entity, TestAppContext};
 
     use crate::runtime::{self, Io};
@@ -542,59 +516,11 @@ mod tests {
         "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
     }
 
-    fn automation() -> AutomationInfo {
-        AutomationInfo {
-            id: automation_id(),
-            slug: "receipts".to_owned(),
-            spec: AutomationSpec {
-                name: "Receipts".to_owned(),
-                prompt: "Sort the new receipts".to_owned(),
-                project: None,
-                folders: Vec::new(),
-                read_only: Vec::new(),
-                access: AccessLevel::FolderAccess,
-                grants: Vec::new(),
-                approval_mode: ApprovalMode::Ask,
-                trigger: TriggerSpec::TerminalCommand,
-                machines: None,
-            },
-            machine_names: Vec::new(),
-            runs_here: true,
-            enabled: true,
-            armed: true,
-            problem: None,
-            next_run: None,
-            last_run: None,
-            webhook: None,
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-        }
-    }
-
+    /// The Task of a Run, asking before it acts.
     fn run_task() -> TaskInfo {
         TaskInfo {
-            id: task_id(),
-            title: Some("Sort the new receipts".to_owned()),
-            archived: false,
-            pinned: None,
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FolderAccess,
-            grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,
-            model: None,
-            thinking_level: None,
-            harness: concierge_core::Harness::ClaudeCode,
-            harness_missing: false,
-            can_change_harness: false,
-            status: TaskStatus::Idle,
-            created: 0,
-            last_activity: 0,
-            place: 0,
-            places: Vec::new(),
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-            can_change_account: false,
-            ensemblr_projects: Vec::new(),
+            ..crate::state::automation::tests::run_task()
         }
     }
 

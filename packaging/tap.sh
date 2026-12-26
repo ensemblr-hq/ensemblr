@@ -9,10 +9,6 @@
 # request, waits for its checks and squash-merges it. It runs with the user's
 # `gh`, so no token goes into CI.
 #
-# When the tap has an open pull request from the branch `rust-<version>` (the
-# one that introduces the Rust casks), the bump lands on that branch, the draft
-# is marked ready and that pull request is the one that merges.
-#
 # Safe to run twice: a tap that already holds the release's values exits 0, and
 # an open bump pull request is reused.
 #
@@ -100,6 +96,8 @@ version_of() {
     sed -nE 's/^  version "([^"]+)".*/\1/p' "$1" | head -n 1
 }
 
+# Bumps the casks to the release $1. Exits 0 done or nothing to do, 1 refused
+# or failed, 2 bad usage.
 main() {
     [ "$#" -eq 1 ] || { echo "usage: $0 <version>" >&2; exit 2; }
     local version=$1
@@ -140,20 +138,13 @@ main() {
         fail "the tap is at $current, which is newer than $version"
     fi
 
-    local rust_branch=rust-$version bump_branch=bump-$version
-    local branch=$bump_branch pr
-    pr=$(gh pr list --repo "$tap_repo" --state open --base "$base" --head "$rust_branch" --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
-    if [ -n "$pr" ]; then
-        branch=$rust_branch
-        git checkout --quiet "$rust_branch"
+    local branch=bump-$version pr
+    pr=$(gh pr list --repo "$tap_repo" --state open --base "$base" --head "$branch" --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
+    if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+        git fetch --quiet origin "$branch"
+        git checkout --quiet -B "$branch" "origin/$branch"
     else
-        pr=$(gh pr list --repo "$tap_repo" --state open --base "$base" --head "$bump_branch" --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
-        if git ls-remote --exit-code --heads origin "$bump_branch" >/dev/null 2>&1; then
-            git fetch --quiet origin "$bump_branch"
-            git checkout --quiet -B "$bump_branch" "origin/$bump_branch"
-        else
-            git checkout --quiet -b "$bump_branch"
-        fi
+        git checkout --quiet -b "$branch"
     fi
 
     for app in Ensemblr EnsemblrConcierge; do

@@ -19,20 +19,26 @@ mod fixes;
 mod gh_archive;
 pub(crate) mod git_identity;
 
+pub(crate) use fix_runs::{start as start_fix, stop as stop_fix};
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::forge::Forge;
-use ensemblr_core::setup::{self as rules, Check, CheckId, CheckState, Program, Role, SetupReport};
+use ensemblr_core::integrations::IssueLink;
+use ensemblr_core::setup::{
+    self as rules, Check, CheckId, CheckProblem, CheckState, Program, Role, SetupReport,
+};
 use ensemblr_protocol::settings::{SettingsResponse, SettingsUpdate};
 use ensemblr_protocol::{Failure, RequestId, Response, Update};
 use tokio::runtime::Handle;
 
 use crate::config::Config;
-use crate::outbox::{ConnectionId, Delivery, Subscriber};
+use crate::outbox::{ConnectionId, Follower, Subscriber};
 use crate::shared::Shared;
+use crate::user_config::now_ms;
 
 pub(crate) use checks::Outcome;
 
@@ -68,12 +74,6 @@ struct Inner {
     token: u64,
     /// GitLab hosts covered by the latest scheduled check.
     gitlab_hosts: Vec<String>,
-}
-
-#[derive(Debug)]
-struct Follower {
-    subscriber: Subscriber,
-    dirty: bool,
 }
 
 impl Service {
@@ -253,7 +253,7 @@ pub(crate) fn recheck(
 }
 
 /// Publishes relevance for `shared`'s current Projects immediately and schedules
-/// GitLab checks only when their required hosts changed; returns nothing.
+/// GitLab checks only when their required hosts changed.
 pub(crate) fn projects_changed(shared: &Arc<Shared>) {
     let hosts = required_gitlab_hosts(shared);
     let recheck = {
@@ -264,6 +264,29 @@ pub(crate) fn projects_changed(shared: &Arc<Shared>) {
     };
     if recheck {
         run(shared, Some(&[CheckId::GlabSignedIn]), false);
+    }
+}
+
+/// Works the Kaneo check of `shared` out again for `claims`, the Kaneo projects
+/// its Projects' Issue links name, and tells the subscribers when it comes out
+/// differently.
+///
+/// # Remarks
+///
+/// Each recomputed Backlog ends here: what the check looks for, the Projects'
+/// Issue links, and what reaches it, the accounts and their caches, are what
+/// the Backlog's Kaneo issues come from too (ADR 0278). It reads caches only,
+/// so the check never shows as running for it.
+pub(crate) fn follow_kaneo(shared: &Arc<Shared>, claims: Vec<IssueLink>) {
+    let run = next_run(&mut shared.settings.setup.lock(), CheckId::Kaneo);
+    let outcome = checks::kaneo(shared, claims);
+    let stands = {
+        let inner = shared.settings.setup.lock();
+        let mut checks = inner.checks.iter();
+        checks.any(|check| check.id == CheckId::Kaneo && check.state == outcome.state)
+    };
+    if !stands {
+        finish(shared, CheckId::Kaneo, Some(run), outcome);
     }
 }
 
@@ -304,30 +327,6 @@ fn report_of(inner: &Inner, forges: &[Forge]) -> SetupReport {
     }
 }
 
-/// Starts an Install or a Sign-in → `Done`, then its run in the report.
-///
-/// # Errors
-///
-/// `invalid_request` for one the daemon doesn't run or a second for a
-/// program.
-pub(crate) fn start_fix(
-    shared: &Arc<Shared>,
-    program: Program,
-    kind: rules::FixKind,
-    way: rules::Way,
-) -> Result<Response, Failure> {
-    fix_runs::start(shared, program, kind, way)
-}
-
-/// Stops a program's run, or clears its failure → `Done`.
-///
-/// # Errors
-///
-/// None.
-pub(crate) fn stop_fix(shared: &Arc<Shared>, program: Program) -> Result<Response, Failure> {
-    fix_runs::stop(shared, program)
-}
-
 /// Every check as it is now, with the roles, and what each one's command
 /// printed: the diagnostics bundle's.
 pub(crate) fn snapshot(shared: &Shared) -> (SetupReport, BTreeMap<CheckId, String>) {
@@ -345,6 +344,9 @@ fn run(shared: &Arc<Shared>, only: Option<&[CheckId]>, probe: bool) {
         return;
     };
     let wanted = |id: &CheckId| only.is_none_or(|only| only.contains(id));
+    if wanted(&CheckId::Shell) {
+        check_shell(shared, &runtime);
+    }
     let refreshed = Arc::new(tokio::sync::OnceCell::new());
     for group in checks::Group::ALL {
         let ids: Vec<CheckId> = shared
@@ -379,6 +381,31 @@ fn run(shared: &Arc<Shared>, only: Option<&[CheckId]>, probe: bool) {
     }
 }
 
+/// Checks on `runtime` whether the login shell's `PATH` reaches what
+/// `shared` starts: a warning when the shell wouldn't say, as agents then get
+/// the daemon's.
+fn check_shell(shared: &Arc<Shared>, runtime: &Handle) {
+    let run = begin(shared, &[CheckId::Shell])
+        .get(&CheckId::Shell)
+        .copied();
+    let weak = Arc::downgrade(shared);
+    let task = runtime.spawn(async move {
+        let Some(shared) = weak.upgrade() else {
+            return;
+        };
+        let outcome = if crate::terminals::login_shell_readable(&shared).await {
+            Outcome::passed(Vec::new())
+        } else {
+            Outcome {
+                state: CheckState::Warning(CheckProblem::ShellFallback),
+                ..Outcome::pending()
+            }
+        };
+        finish(&shared, CheckId::Shell, run, outcome);
+    });
+    shared.state.keep_task(task.abort_handle());
+}
+
 /// Starts new runs of `ids` for `shared`, returning their run numbers.
 /// Successful evidence for both forges stays visible until its replacement arrives,
 /// preserving forge readiness and account discovery during a recheck.
@@ -392,9 +419,7 @@ fn begin(shared: &Arc<Shared>, ids: &[CheckId]) -> BTreeMap<CheckId, u64> {
     }
     let mut runs = BTreeMap::new();
     for id in ids {
-        let run = inner.runs.get(id).map_or(1, |run| run + 1);
-        inner.runs.insert(*id, run);
-        runs.insert(*id, run);
+        runs.insert(*id, next_run(&mut inner, *id));
         if let Some(check) = inner.checks.iter_mut().find(|check| check.id == *id)
             && (id.forge().is_none() || !check.state.passes())
         {
@@ -403,6 +428,14 @@ fn begin(shared: &Arc<Shared>, ids: &[CheckId]) -> BTreeMap<CheckId, u64> {
     }
     changed(shared, &mut inner);
     runs
+}
+
+/// Counts one more run of check `id` in `inner`. Returns its number, which makes
+/// every older run's answer out of date.
+fn next_run(inner: &mut Inner, id: CheckId) -> u64 {
+    let run = inner.runs.entry(id).or_default();
+    *run += 1;
+    *run
 }
 
 /// What run `run` of check `id` found, unless a newer run started since.
@@ -451,39 +484,21 @@ fn plan(shared: Weak<Shared>, inner: &mut Inner) {
     crate::outbox::plan_once(shared, COALESCE, (&mut inner.planned, waiting), flush);
 }
 
-/// Sends every subscriber that hasn't heard it the report as it is now; a
-/// full queue tries again at the next flush, and a gone one is forgotten.
+/// Sends every subscriber of `shared`'s setup that hasn't heard it the report
+/// as it is now; a full queue tries again at the next flush, and a gone one is forgotten.
 fn flush(shared: &Arc<Shared>) {
     let forges = project_forges(shared);
     let mut inner = shared.settings.setup.lock();
     inner.planned = false;
     let report = report_of(&inner, &forges);
     inner.followers.retain_mut(|follower| {
-        if !follower.dirty {
-            return true;
-        }
-        let update = Update::Settings(SettingsUpdate::SetupChanged {
-            report: report.clone(),
-        });
-        match follower.subscriber.send(update) {
-            Delivery::Sent => {
-                follower.dirty = false;
-                true
-            }
-            Delivery::Full => true,
-            Delivery::Closed => false,
-        }
+        follower.retell(|| {
+            Update::Settings(SettingsUpdate::SetupChanged {
+                report: report.clone(),
+            })
+        })
     });
     plan(Arc::downgrade(shared), &mut inner);
-}
-
-/// Now, in ms since the epoch.
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| {
-            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-        })
 }
 
 #[cfg(test)]
@@ -518,11 +533,11 @@ esac
         path
     }
 
-    /// Waits until `shared`'s GitHub sign-in check is in `state`.
-    async fn gh_sign_in_reads(shared: &Arc<Shared>, state: CheckState) {
+    /// Waits until `shared`'s check `id` is in `state`.
+    async fn check_reads(shared: &Arc<Shared>, id: CheckId, state: CheckState) {
         let reads = || {
             let (report, _) = snapshot(shared);
-            let check = report.checks.iter().find(|c| c.id == CheckId::GhSignedIn);
+            let check = report.checks.iter().find(|c| c.id == id);
             check.is_some_and(|check| check.state == state)
         };
         tokio::time::timeout(Duration::from_secs(20), async {
@@ -531,7 +546,20 @@ esac
             }
         })
         .await
-        .unwrap_or_else(|_| panic!("GitHub sign-in never read {state:?}"));
+        .unwrap_or_else(|_| panic!("{id:?} never read {state:?}"));
+    }
+
+    /// The login shell's row is checked like the others.
+    #[tokio::test]
+    async fn the_login_shell_check_does_not_stay_pending() {
+        let top = tempfile::tempdir().unwrap();
+        let shared = Shared::open(Config {
+            harnesses: false,
+            ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
+        })
+        .unwrap();
+        check_reads(&shared, CheckId::Shell, CheckState::Passed).await;
+        shared.close();
     }
 
     /// Checks both forge pairs retain passing evidence when their next runs begin.
@@ -545,7 +573,12 @@ esac
             ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
         })
         .unwrap();
-        gh_sign_in_reads(&shared, CheckState::Failed(CheckProblem::GhMissing)).await;
+        check_reads(
+            &shared,
+            CheckId::GhSignedIn,
+            CheckState::Failed(CheckProblem::GhMissing),
+        )
+        .await;
         let ids = [
             CheckId::GhInstalled,
             CheckId::GhSignedIn,
@@ -587,12 +620,12 @@ esac
         let keyring = &shared.integrations.keyring;
         keyring.fail_for_tests(StoreError::NoKeyring);
         let signed_out = CheckState::Failed(CheckProblem::GhSignedOut);
-        gh_sign_in_reads(&shared, signed_out).await;
+        check_reads(&shared, CheckId::GhSignedIn, signed_out).await;
 
         fs::write(top.path().join("keyring"), "").unwrap();
         keyring.replace_for_tests(Store::memory());
 
-        gh_sign_in_reads(&shared, CheckState::Passed).await;
+        check_reads(&shared, CheckId::GhSignedIn, CheckState::Passed).await;
         shared.close();
     }
 }

@@ -19,11 +19,10 @@ mod http;
 pub mod model;
 pub mod oauth;
 pub mod queries;
-mod token;
 
+pub use ensemblr_oauth::token::Token;
 pub use ensemblr_oauth::{callback, pkce};
 pub use error::LinearError;
-pub use token::Token;
 
 /// Where Linear answers, and how this build signs in to it.
 #[derive(Debug, Clone, PartialEq, Eq)]

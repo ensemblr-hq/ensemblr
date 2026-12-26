@@ -17,8 +17,9 @@ use std::sync::Arc;
 use ensemblr_core::automation::AutomationRef;
 use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::pickup::{PickupLimit, PickupScope};
+use ensemblr_core::automation::state::Fingerprint;
 use ensemblr_core::forge::Forge;
-use ensemblr_core::integrations::IssueSource;
+use ensemblr_core::integrations::{IssueSource, PickedLinks};
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::setup::{Check, CheckProblem, CheckState};
 use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
@@ -30,6 +31,7 @@ pub(crate) use hold::holds_an_issue;
 
 use super::limit;
 use crate::control::ops::conversation::turn_open;
+use crate::integrations::links::Links;
 use crate::integrations::trackers::ready;
 use crate::shared::Shared;
 use crate::store::StoreError;
@@ -42,8 +44,11 @@ pub(super) struct Declared {
     pub(super) prompt: String,
     /// The block's `max_active`.
     pub(super) max_active: PickupLimit,
-    /// The fingerprint the run began with.
-    pub(super) fingerprint: [u8; 32],
+    /// The fingerprint the run began with, its links' too.
+    pub(super) fingerprint: Fingerprint,
+    /// The Issue links in effect that fingerprint covers: the run's issues are
+    /// looked for by these and no others.
+    pub(super) links: Links,
     /// The whole settings file at the verified revision.
     pub(super) settings: Arc<RepoSettings>,
 }
@@ -111,7 +116,7 @@ fn picked_sessions(shared: &Shared) -> Vec<PickedSession> {
 fn at_work(shared: &Shared, session: SessionId) -> bool {
     shared.live.hub.session(session).is_some_and(|feed| {
         let summary = feed.summary();
-        crate::links::working(summary.state)
+        summary.state.in_turn()
             || summary.state == SessionState::AwaitingPlanReview
             || summary.continue_at.is_some()
             || turn_open(shared, session)
@@ -136,32 +141,33 @@ pub(crate) fn active(shared: &Shared, project: ProjectId) -> Vec<SessionId> {
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
 /// * `action` - what the automation does.
+/// * `picked` - the Issue links picked in the app.
 /// * `latest` - its latest run's report.
 pub(super) fn status(
     shared: &Shared,
     project: ProjectId,
     action: &Action,
+    picked: &[PickedLinks],
     latest: Option<&PickupReport>,
 ) -> Option<PickupStatus> {
     let Action::Pickup { max_active, .. } = action else {
         return None;
     };
-    let scope = shared
-        .automations
-        .cached(shared, project)
-        .settings
-        .map_or_else(PickupScope::default, |settings| PickupScope::of(&settings));
+    let cached = shared.automations.cached(shared, project);
+    let settings = cached.settings.unwrap_or_default();
     let limit = limit_in_force(shared, *max_active).unwrap_or_else(|error| {
         tracing::warn!(%error, "couldn't read this Environment's pickup limit");
         *max_active
     });
     let sign_in = sign_in_notice(shared, project);
-    let mut notices = ready::unasked(shared, &scope);
+    let mut notices = ready::unasked(shared, &Links::over(picked, &settings));
     let earlier = latest.into_iter().flat_map(|report| &report.notices);
     notices.extend(
         earlier
             .filter(|notice| match notice {
-                PickupNotice::NoScope { .. } | PickupNotice::NotConnected { .. } => false,
+                PickupNotice::NoScope { .. }
+                | PickupNotice::NotConnected { .. }
+                | PickupNotice::LinksUnreadable { .. } => false,
                 PickupNotice::Unread { tracker, .. } => !matches!(
                     &sign_in,
                     Some(PickupNotice::Unread { tracker: current, .. }) if current == tracker
@@ -174,7 +180,7 @@ pub(super) fn status(
     );
     notices.extend(sign_in);
     Some(PickupStatus {
-        scope,
+        scope: PickupScope::of(&settings),
         limit,
         notices,
     })

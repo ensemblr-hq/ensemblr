@@ -19,23 +19,16 @@ pub(crate) struct ContinueRow {
     pub(crate) at: Option<i64>,
 }
 
-/// The switch for the row of `failure`, `armed` the Session's armed
+/// What the switch of the row of `failure` shows, `armed` the Session's armed
 /// continue. Only a rate limit with a known reset has one.
 pub(crate) fn continue_row(failure: TurnFailure, armed: Option<ContinueAt>) -> ContinueRow {
     let shown = matches!(failure, TurnFailure::RateLimit { resets_at: Some(_) });
-    match (shown, armed) {
-        (true, Some(armed)) => ContinueRow {
-            shown,
-            on: true,
-            by: Some(armed.by),
-            at: Some(armed.at),
-        },
-        _ => ContinueRow {
-            shown,
-            on: false,
-            by: None,
-            at: None,
-        },
+    let armed = armed.filter(|_| shown);
+    ContinueRow {
+        shown,
+        on: armed.is_some(),
+        by: armed.map(|armed| armed.by),
+        at: armed.map(|armed| armed.at),
     }
 }
 

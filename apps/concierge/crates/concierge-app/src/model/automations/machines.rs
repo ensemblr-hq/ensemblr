@@ -2,10 +2,11 @@
 //! Account, or the ones picked (ADR 0092). Plain data; the Settings tab
 //! draws a switch for each row.
 
-use concierge_client::{AccountMachine, RunMachinesSpec, list_names};
+use concierge_client::{AccountMachine, AutomationInfo, RunMachinesSpec};
 use concierge_core::MachineId;
 
 use super::AutomationDraft;
+use super::words::joined;
 use crate::words::{tr, tr_with};
 
 /// How much of its id names a Machine that isn't signed in to the Account
@@ -79,8 +80,21 @@ pub(crate) fn every_note(every: bool, account: &[AccountMachine]) -> String {
     let names: Vec<String> = account.iter().map(|machine| machine.name.clone()).collect();
     tr_with(
         "automations-every-note-on",
-        &[("machines", list_names(&names).into())],
+        &[("machines", joined(&names).into())],
     )
+}
+
+/// Returns where `info`'s Runs happen, as a line saying so, or `None` when it
+/// runs on this Machine alone, as a new Automation does.
+pub(crate) fn run_machines_note(info: &AutomationInfo) -> Option<String> {
+    match &info.spec.machines {
+        Some(RunMachinesSpec::Every) => Some(tr("automations-header-runs-every").to_owned()),
+        _ if info.runs_here && info.machine_names.len() <= 1 => None,
+        _ => Some(tr_with(
+            "automations-header-runs-on",
+            &[("machines", joined(&info.machine_names).into())],
+        )),
+    }
 }
 
 /// The Machine the app runs on, among the Account's.
@@ -224,5 +238,15 @@ mod tests {
         draft.set_machine(id(1), false, this_machine(&account()));
 
         assert!(draft.problems().contains(&DraftError::NoMachines));
+    }
+
+    #[test]
+    fn the_machine_lines_are_said_in_the_apps_language() {
+        let _serial = ensemblr_lang::serial();
+        ensemblr_lang::set(ensemblr_lang::Language::German);
+
+        let note = every_note(true, &account());
+
+        assert!(note.contains("desktop und laptop"), "{note}");
     }
 }

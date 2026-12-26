@@ -39,6 +39,9 @@ settings-rows-pane-repo-environment = 이 프로젝트의 공유 변수와 개�
 # What a Project's Secrets pane is for, under its title.
 settings-rows-pane-repo-secrets = 이 프로젝트의 에이전트에 전달할 시크릿이에요.
 
+# What the Repository pane Issues is for, under its title. New Workspace is the command's name.
+settings-rows-pane-repo-issues = 이 저장소에 속하는 Linear와 Kaneo 이슈를 고르세요. 보드의 백로그와 ‘새 워크스페이스’에는 그 이슈만 표시돼요.
+
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = 이 프로젝트의 워크스페이스에서 브랜치를 만들고 푸시하고 병합하는 방식을 설정해요.
 
@@ -184,9 +187,6 @@ settings-rows-off-disconnected = Ensemblr가 데몬에 연결되어 있지 않�
 settings-rows-off-locked = 조직에서 관리하는 설정이에요.
 
 # Why a row's control is off, in its tooltip.
-settings-rows-off-inert = Ensemblr는 아직 이 설정을 사용하지 않아요. config.json에 있는 값은 그대로 유지돼요.
-
-# Why a row's control is off, in its tooltip.
 settings-rows-off-needs-another = 먼저 위의 설정을 켜세요.
 
 # Why a row's control is off, in its tooltip.
@@ -194,9 +194,6 @@ settings-rows-off-app-only = 해당 기기의 Ensemblr에서만 읽으므로 이
 
 # The tooltip of the mark after a label whose value config.json sets.
 settings-rows-set-in-config = config.json에서 설정됨
-
-# What an inert setting shows in place of its control.
-settings-rows-inert = 아직 사용할 수 없음
 
 # The tooltip on a number's − button.
 settings-rows-less = 줄이기
@@ -508,21 +505,6 @@ settings-rows-models-no-models = 아직 모델을 제공하는 하네스가 없�
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = '{ $filter }'에 일치하는 모델이 없어요.
 
-# A thinking level's name.
-settings-rows-models-level-low = 낮음
-
-# A thinking level's name.
-settings-rows-models-level-medium = 보통
-
-# A thinking level's name.
-settings-rows-models-level-high = 높음
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = 매우 높음
-
-# A thinking level's name.
-settings-rows-models-level-max = 최대
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = 알 수 없음
 
@@ -630,3 +612,11 @@ settings-rows-forges-account = 계정
 
 # Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
 settings-rows-forges-optional = 선택 사항이에요. { $forge } 프로젝트를 쓰려면 설정하세요.
+
+# Under a script's password field: the answer never reached Ensemblr's daemon.
+settings-rows-prompt-unsent = Ensemblr에서 비밀번호를 보내지 못했어요.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } 및 { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

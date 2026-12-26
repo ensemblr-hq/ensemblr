@@ -50,8 +50,8 @@ pub(crate) struct ApprovalCard {
     /// The request an answer is on its way for: the card answers one at a
     /// time, and moves on once the daemon says it no longer waits.
     answering: Option<String>,
-    /// The last answer didn't reach the daemon.
-    failed: bool,
+    /// The request whose last answer didn't reach the daemon.
+    failed: Option<String>,
     /// The answer on its way.
     sending: Option<Task<()>>,
     /// Every answer given, for the tests.
@@ -62,6 +62,7 @@ pub(crate) struct ApprovalCard {
 
 impl ApprovalCard {
     /// The card of `timeline`'s Session, answering through `app`'s client.
+    /// `cx` makes it.
     pub(crate) fn new(
         app: Entity<AppState>,
         timeline: Entity<SessionTimeline>,
@@ -75,7 +76,7 @@ impl ApprovalCard {
             focus: cx.focus_handle(),
             waiting: Vec::new(),
             answering: None,
-            failed: false,
+            failed: None,
             sending: None,
             #[cfg(test)]
             sent: Vec::new(),
@@ -87,6 +88,7 @@ impl ApprovalCard {
 
     /// Keeps up with what waits: draws again only when that changed, so a
     /// streamed delta, which notifies the timeline, costs the card nothing.
+    /// `cx` reads the timeline.
     fn follow(&mut self, cx: &mut Context<'_, Self>) {
         let approvals = self
             .timeline
@@ -110,7 +112,7 @@ impl ApprovalCard {
             .is_some_and(|request| !self.waiting.contains(request))
         {
             self.answering = None;
-            self.failed = false;
+            self.failed = None;
         }
         cx.notify();
     }
@@ -121,18 +123,21 @@ impl ApprovalCard {
     }
 
     /// Answers `request` with `answer`, unless an answer is already on its
-    /// way: one at a time.
+    /// way: one at a time. When it doesn't arrive, or nothing can carry it, the
+    /// request still waits and the card says it wasn't sent, offering it again
+    /// instead of spinning for ever. `cx` sends it.
     fn answer(&mut self, request: String, answer: ApprovalAnswer, cx: &mut Context<'_, Self>) {
         if self.answering.is_some() {
             return;
         }
         self.answering = Some(request.clone());
-        self.failed = false;
+        self.failed = None;
         #[cfg(test)]
         self.sent.push((request.clone(), answer));
         let session = self.timeline.read(cx).session();
         let app = self.app.read(cx);
         if let (Some(client), Some(io)) = (app.client_of_session(session).cloned(), app.io()) {
+            let unsent = request.clone();
             let running =
                 io.run(async move { client.answer_approval(session, request, answer).await });
             self.sending = Some(cx.spawn(async move |card, cx| {
@@ -142,33 +147,24 @@ impl ApprovalCard {
                         if let Some(Err(error)) = &outcome {
                             tracing::warn!(%error, "the daemon refused the answer");
                         }
-                        // The request still waits: the card offers it again.
                         card.answering = None;
-                        card.failed = true;
+                        card.failed = Some(unsent);
                     }
                     card.sending = None;
                     cx.notify();
                 });
             }));
         } else {
-            // Nothing can carry it: the request still waits, and the card
-            // says it wasn't sent instead of spinning for ever.
             self.answering = None;
-            self.failed = true;
+            self.failed = Some(request);
         }
         cx.notify();
     }
 
-    /// The request an answer is on its way for, for the tests.
-    #[cfg(test)]
-    fn answering(&self) -> Option<&str> {
-        self.answering.as_deref()
-    }
-
-    /// Every answer given, for the tests.
-    #[cfg(test)]
-    fn sent(&self) -> &[(String, ApprovalAnswer)] {
-        &self.sent
+    /// Whether the last answer to `request` didn't reach the daemon, so its
+    /// card says so.
+    fn unsent(&self, request: &str) -> bool {
+        self.failed.as_deref() == Some(request)
     }
 
     /// Draws `request`, `index` of `of` waiting, using `cx`. The card holds focus
@@ -194,32 +190,7 @@ impl ApprovalCard {
             .role(gpui::Role::Dialog)
             .aria_label(SharedString::from(title.clone()))
             .w_full()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(status_mark(
-                        ensemblr_core::activity::Mark::NeedsYou {
-                            why: NeedsYou::Approval,
-                        },
-                        cx,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_body()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .child(
-                        row::tabular(div())
-                            .flex_none()
-                            .text_small()
-                            .text_color(theme.muted_foreground)
-                            .child(words::position(index, of)),
-                    ),
-            )
+            .child(header(title, Some(words::position(index, of)), cx))
             .child(
                 div()
                     .text_body()
@@ -239,7 +210,7 @@ impl ApprovalCard {
                         .child(row::input_text(&request.tool, &request.input)),
                 ),
             )
-            .children(self.failed.then(|| {
+            .children(self.unsent(&request.request).then(|| {
                 ensemblr_ui::settings_parts::alert(
                     gpui_component::IconName::CircleX,
                     ensemblr_ui::theme::hues(cx).failed,
@@ -295,6 +266,36 @@ impl ApprovalCard {
             },
         ))
     }
+}
+
+/// An attention card's first line: the Needs you diamond, `title` cut to the
+/// room, and `position` of those waiting when there is one to say; `cx` is the
+/// theme.
+pub(crate) fn header(title: String, position: Option<String>, cx: &App) -> gpui::Div {
+    h_flex()
+        .gap_2()
+        .child(status_mark(
+            ensemblr_core::activity::Mark::NeedsYou {
+                why: NeedsYou::Approval,
+            },
+            cx,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_body()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .children(position.map(|position| {
+            row::tabular(div())
+                .flex_none()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(position)
+        }))
 }
 
 impl Focusable for ApprovalCard {

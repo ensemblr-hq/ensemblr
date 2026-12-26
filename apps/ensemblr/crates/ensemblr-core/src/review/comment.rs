@@ -151,17 +151,13 @@ pub(crate) fn author(author: &CommentAuthor) -> String {
     }
 }
 
-/// `text` as a fenced block, its fence longer than any run of backticks in
-/// it, ending in a newline.
+/// Returns `text` as a fenced block, its fence longer than any run of
+/// backticks in it, ending in a newline.
 pub(crate) fn fenced(text: &str) -> String {
-    let mut longest = 0;
-    let mut run = 0;
-    for character in text.chars() {
-        run = if character == '`' { run + 1 } else { 0 };
-        longest = longest.max(run);
-    }
-    let fence = "`".repeat(longest.max(2) + 1);
-    format!("{fence}\n{}\n{fence}\n", text.trim_end_matches('\n'))
+    format!(
+        "{}\n",
+        ensemblr_base::fenced(text.trim_end_matches('\n'), "")
+    )
 }
 
 #[cfg(test)]

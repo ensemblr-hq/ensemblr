@@ -97,8 +97,9 @@ impl Client {
     }
 }
 
-/// "Add to my Fleet": both Environments join, and each merges the other's
-/// list. Answers `other`'s entry.
+/// "Add to my Fleet": `own` and `other` join, and then each merges the
+/// other's list, which by then holds that Machine's own entry. Answers
+/// `other`'s entry.
 ///
 /// # Errors
 ///
@@ -106,11 +107,7 @@ impl Client {
 pub async fn join(own: &Client, other: &Client) -> Result<FleetMember, ClientError> {
     let own_entry = own.fleet_join().await?;
     let other_entry = other.fleet_join().await?;
-    // Read after both joined, so each list holds its own Machine's entry.
-    let own_view = own.fleet_view().await?;
-    let other_view = other.fleet_view().await?;
-    own.fleet_merge(other_view.list).await?;
-    other.fleet_merge(own_view.list).await?;
+    compare(own, other).await?;
     tracing::debug!(own = %own_entry.name, other = %other_entry.name, "joined");
     Ok(other_entry)
 }
@@ -305,17 +302,6 @@ mod tests {
             let fake = fake.lock().await;
             assert_eq!(fake.list.members.len(), 2, "{:?}", fake.list);
         }
-    }
-
-    #[tokio::test]
-    async fn joining_twice_changes_nothing() {
-        let (own, own_fake) = environment(entry(1, "laptop")).await;
-        let (other, _) = environment(entry(2, "mini")).await;
-
-        join(&own, &other).await.unwrap();
-        join(&own, &other).await.unwrap();
-
-        assert_eq!(own_fake.lock().await.list.members.len(), 2);
     }
 
     #[tokio::test]

@@ -4,26 +4,24 @@
     reason = "the helpers outside #[test] functions fail the test on a broken sample"
 )]
 
-use ensemblr_core::integrations::{LinearAccountId, LinearIssueId, SecretScope, TrackerKey};
+use ensemblr_core::integrations::{
+    IssueContainer, IssueLink, KaneoOrganizationId, LinearAccountId, LinearIssueId, LinkChange,
+    LinkKind, LinkTracker, SecretScope, TrackerKey,
+};
 use ensemblr_protocol::{
     Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse, IntegrationsUpdate,
-    KeyringProblem, KeyringState, Request, Response, SecretValue, SourceRequest, Update,
+    IssueLinksInfo, KeyringProblem, KeyringState, LinkAccount, LinkChoice, LinkReach, LinkRow,
+    LinkSource, LinkState, Listed, Request, Response, SecretValue, SourceRequest, TrackerLinksInfo,
+    Update,
 };
 use serde_json::{Value, json};
+
+use super::agent::round_trip;
 
 const ACCOUNT: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
 
 fn account() -> LinearAccountId {
     ACCOUNT.parse().unwrap()
-}
-
-fn round_trip<T>(value: &T) -> Value
-where
-    T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
-{
-    let json = serde_json::to_value(value).unwrap();
-    assert_eq!(&serde_json::from_value::<T>(json.clone()).unwrap(), value);
-    json
 }
 
 #[test]
@@ -41,6 +39,112 @@ fn a_request_is_tagged_integrations_then_its_name() {
         },
     ));
     assert_eq!(json["scope"], json!({"scope": "app"}));
+}
+
+/// Returns the link to the Linear project `Desktop`.
+fn desktop() -> IssueLink {
+    IssueLink {
+        kind: LinkKind::Project,
+        id: "p1".to_owned(),
+        name: "Desktop".to_owned(),
+        teams: Vec::new(),
+    }
+}
+
+#[test]
+fn a_change_of_the_issue_links_says_what_the_user_did() {
+    let project = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f";
+    let sent = |change| {
+        let request = IntegrationsRequest::ChangeIssueLinks {
+            project: project.parse().unwrap(),
+            tracker: LinkTracker::Linear,
+            change,
+        };
+        round_trip(&request)["change"].clone()
+    };
+    assert_eq!(
+        sent(LinkChange::Add { link: desktop() }),
+        json!({"change": "add", "link": {"kind": "project", "id": "p1", "name": "Desktop"}})
+    );
+    assert_eq!(
+        sent(LinkChange::Remove {
+            kind: LinkKind::Container,
+            id: "ENG".to_owned()
+        }),
+        json!({"change": "remove", "kind": "container", "id": "ENG"})
+    );
+    assert_eq!(
+        sent(LinkChange::FollowFile),
+        json!({"change": "follow_file"})
+    );
+    assert_eq!(sent(LinkChange::Share), json!({"change": "share"}));
+}
+
+#[test]
+fn the_issue_links_come_back_whole() {
+    let nothing = TrackerLinksInfo {
+        source: LinkSource::Unreadable,
+        this_clone: false,
+        rows: Vec::new(),
+        choices: Vec::new(),
+        accounts: vec![LinkAccount {
+            name: "Acme".to_owned(),
+            listed: Listed::Failed {
+                failure: Failure::Internal,
+            },
+        }],
+        more_projects: false,
+    };
+    let info = IssueLinksInfo {
+        file: ensemblr_protocol::settings::RepoFile::Unparseable { line: 3, column: 7 },
+        reach: LinkReach::ThisClone,
+        linear: TrackerLinksInfo {
+            source: LinkSource::Picked,
+            this_clone: true,
+            rows: vec![LinkRow {
+                kind: LinkKind::Project,
+                id: "p1".to_owned(),
+                name: Some("Desktop".to_owned()),
+                key: String::new(),
+                teams: vec!["ENG".to_owned()],
+                organizations: vec!["Acme".to_owned()],
+                state: LinkState::Found,
+            }],
+            choices: vec![LinkChoice {
+                link: desktop(),
+                key: String::new(),
+                organization: "Acme".to_owned(),
+                linked: true,
+            }],
+            ..nothing.clone()
+        },
+        kaneo: nothing,
+    };
+    let json = round_trip(&IntegrationsResponse::IssueLinks {
+        info: Box::new(info),
+    });
+    assert_eq!(json["integrations"], "issue_links");
+    assert_eq!(json["info"]["reach"], "this_clone");
+    assert_eq!(json["info"]["file"]["state"], "unparseable");
+}
+
+#[test]
+fn an_issues_takers_come_back_whole() {
+    let json = round_trip(&IntegrationsRequest::IssueTakers {
+        issue: TrackerKey::Kaneo {
+            organization: KaneoOrganizationId::new("org"),
+            key: "WEB-1".to_owned(),
+        },
+        container: IssueContainer {
+            id: "web".to_owned(),
+            key: "WEB".to_owned(),
+            name: "Website".to_owned(),
+        },
+    });
+    assert_eq!(json["container"]["id"], "web");
+    round_trip(&IntegrationsResponse::IssueTakers {
+        projects: vec!["0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f".parse().unwrap()],
+    });
 }
 
 #[test]
@@ -133,15 +237,6 @@ fn work_on_issue_requests_and_answers_round_trip() {
         wire_round_trip::<Request>(&wire);
     }
 
-    let legacy: Request = serde_json::from_value(
-        json!({"type": "integrations", "integrations": "set_up_linear_script"}),
-    )
-    .unwrap();
-    assert_eq!(
-        serde_json::to_value(legacy).unwrap(),
-        json!({"type": "integrations", "integrations": "set_up_linear_script", "replace": false}),
-    );
-
     wire_round_trip::<Response>(&json!({
         "type": "integrations", "integrations": "linear_issue_opened", "workspace": ACCOUNT,
         "created": true, "shown": false
@@ -182,8 +277,6 @@ fn work_on_issue_failures_round_trip() {
 /// Checks the live and held Linear updates, including a subscription without a held update.
 #[test]
 fn work_on_issue_control_events_round_trip() {
-    use ensemblr_protocol::ControlResponse;
-
     for update in [
         json!({"kind": "opened", "workspace": ACCOUNT, "seed": true}),
         json!({
@@ -198,19 +291,6 @@ fn work_on_issue_control_events_round_trip() {
             "type": "control", "control": "subscribed", "pending": [], "notifications": [], "work_on_issue": update
         }));
     }
-
-    let response: Response = serde_json::from_value(json!({
-        "type": "control", "control": "subscribed", "pending": []
-    }))
-    .unwrap();
-    assert_eq!(
-        response,
-        Response::Control(ControlResponse::Subscribed {
-            pending: Vec::new(),
-            notifications: Vec::new(),
-            work_on_issue: None,
-        })
-    );
 }
 
 /// Pins the bytes of one account's editor tables. The Rust names are

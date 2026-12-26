@@ -347,16 +347,12 @@ impl Store {
     }
 
     /// Whether a Machine still holds `token_hash`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the database can't be read.
     pub(crate) fn token_is_signed_in(&self, token_hash: &Hash) -> Result<bool, StoreError> {
-        Ok(self
-            .lock()
-            .query_row(
-                "SELECT 1 FROM machines WHERE token_hash = ?1",
-                [token_hash.as_slice()],
-                |_| Ok(()),
-            )
-            .optional()?
-            .is_some())
+        Ok(events::token_held(&self.lock(), token_hash)?)
     }
 
     /// The Machines signed in to `account`, the earliest signed in first.

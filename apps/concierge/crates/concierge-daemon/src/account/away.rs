@@ -62,12 +62,7 @@ impl Inner {
     pub(super) async fn park(&self, account: &Arc<Account>) -> bool {
         let held = {
             let mut sign_in = self.sign_in.lock().await;
-            let held = {
-                let mut list = lock(&self.list);
-                let before = list.len();
-                list.retain(|known| !Arc::ptr_eq(known, account));
-                list.len() != before
-            };
+            let held = self.unlist(account);
             if held {
                 lock(&self.away).push(account.saved_now().parked());
                 sign_in.notice = Some(SIGNED_OUT_ELSEWHERE.to_owned());

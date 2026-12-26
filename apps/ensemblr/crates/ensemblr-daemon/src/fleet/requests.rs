@@ -10,7 +10,6 @@
 use std::sync::Arc;
 
 use ensemblr_core::fleet::automations;
-use ensemblr_core::fleet::sync::ItemKey;
 use ensemblr_core::fleet::{FleetList, FleetMember, ListenSetting, MachineKey, check_hostname};
 use ensemblr_protocol::{
     Failure, FleetFailure, FleetItem, FleetRequest, FleetResponse, FleetView, Response,
@@ -30,8 +29,13 @@ fn store_failed(error: &impl std::fmt::Display) -> Failure {
     Failure::Internal
 }
 
-/// The answer to one request.
-pub(super) async fn handle(
+/// The answer to one `request` about the Fleet, made on a task of `shared`'s
+/// so that shutdown ends it.
+///
+/// # Errors
+///
+/// The request's refusal, or `internal` when its task stopped.
+pub(crate) async fn handle(
     shared: &Arc<Shared>,
     request: FleetRequest,
 ) -> Result<Response, Failure> {
@@ -86,8 +90,7 @@ async fn exchanging(shared: &Shared) -> Result<MachineKey, Failure> {
     Ok(me)
 }
 
-/// Takes `sender`'s `items` into `shared` and ends the exchange by raising what
-/// was left unshared, but for what `sender` or this Machine left out.
+/// Takes `sender`'s `items` into `shared`, which ends the exchange.
 ///
 /// # Errors
 ///
@@ -96,14 +99,12 @@ async fn give(
     shared: &Arc<Shared>,
     sender: MachineKey,
     items: Vec<FleetItem>,
-    left_out: Vec<ItemKey>,
 ) -> Result<(), Failure> {
     let me = exchanging(shared).await?;
-    let taken = items::take_in(shared, me, Some(sender), items)
+    items::take_in(shared, me, Some(sender), items)
         .await
         .map_err(|_| not_joined())?;
-    let left_out = left_out.into_iter().chain(taken.left_out).collect();
-    items::raise(shared, me, &left_out).await;
+    items::completed(shared);
     Ok(())
 }
 
@@ -481,13 +482,21 @@ pub(crate) async fn from_member(
     request: FleetRequest,
 ) -> Result<Response, Failure> {
     let response = match request {
-        FleetRequest::Give { items, left_out } => {
-            give(shared, sender, items, left_out).await?;
+        FleetRequest::Give { items } => {
+            give(shared, sender, items).await?;
+            #[cfg(test)]
+            if shared
+                .fleet
+                .lose_given
+                .swap(false, std::sync::atomic::Ordering::Relaxed)
+            {
+                return Err(Failure::Internal);
+            }
             FleetResponse::Given
         }
-        FleetRequest::Exchange { stamps } => {
+        FleetRequest::Exchange { stamps, left_out } => {
             let me = exchanging(shared).await?;
-            let answer = items::answer(shared, me, Some(sender), stamps)
+            let answer = items::answer(shared, me, Some(sender), items::Offer { stamps, left_out })
                 .await
                 .map_err(|reason| {
                     tracing::warn!(%reason, "couldn't answer a member's exchange");

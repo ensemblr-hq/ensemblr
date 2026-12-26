@@ -23,8 +23,6 @@ pub struct Preset {
     pub changes: ChangesShown,
     /// When a call's duration shows.
     pub durations: Durations,
-    /// How a sub-agent's card starts.
-    pub sub_agents: SubAgents,
     /// Where a prompt on its way says so.
     pub sending: Sending,
     /// Whether an answer's pictures show inline (ADR 0132).
@@ -51,7 +49,6 @@ impl Preset {
             rich_results: RichResults::None,
             changes: ChangesShown::Files,
             durations: Durations::Hover,
-            sub_agents: SubAgents::Folded,
             sending: Sending::WorkingRow,
             images: true,
             video: true,
@@ -73,7 +70,6 @@ impl Preset {
             rich_results: RichResults::DiffsAndTests,
             changes: ChangesShown::Diff,
             durations: Durations::Always,
-            sub_agents: SubAgents::OpenWhileRunning,
             sending: Sending::Under,
             images: true,
             video: true,
@@ -147,15 +143,6 @@ pub enum Durations {
     Hover,
     /// On every line: the ledger's right edge.
     Always,
-}
-
-/// How a sub-agent's card starts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SubAgents {
-    /// Its steps folded until opened.
-    Folded,
-    /// Its steps open while it runs.
-    OpenWhileRunning,
 }
 
 /// Where a prompt on its way says so.

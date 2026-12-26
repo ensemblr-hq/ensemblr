@@ -14,7 +14,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, App, Context, Div, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Styled as _, Window, div, px,
+    ParentElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
@@ -30,11 +30,11 @@ use crate::strings::chat::composer as words;
 const GAUGE_WIDTH: f32 = 260.;
 
 impl ComposerView {
-    /// The row of buttons, Concierge's sizes and spacing: attach, how it
-    /// runs (Plan and AFK, then the model), and, at the right, the gauge,
-    /// the microphone and Send or Stop.
-    pub(super) fn toolbar(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
-        let _ = window;
+    /// Returns the row of buttons as `cx` draws it now, Concierge's sizes and
+    /// spacing: attach, how it runs after a hairline from what goes in (Plan
+    /// and AFK, then the model), and, at the right, the gauge, the microphone
+    /// and Send or Stop.
+    pub(super) fn toolbar(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         h_flex()
             .w_full()
             .flex_wrap()
@@ -55,16 +55,13 @@ impl ComposerView {
                                 window.dispatch_action(Box::new(AttachFile), cx);
                             }),
                     )
-                    // How it runs, after a hairline from what goes in.
-                    .children(crate::ui::agent::modes::toggles(&self.state, cx).map(
-                        |toggles| {
-                            h_flex()
-                                .flex_none()
-                                .gap(px(GROUP_GAP))
-                                .child(ensemblr_ui::composer_frame::group_rule(cx))
-                                .child(toggles)
-                        },
-                    ))
+                    .child(
+                        h_flex()
+                            .flex_none()
+                            .gap(px(GROUP_GAP))
+                            .child(ensemblr_ui::composer_frame::group_rule(cx))
+                            .child(crate::ui::agent::modes::toggles(&self.state, cx)),
+                    )
                     .child(
                         h_flex()
                             .flex_none()
@@ -152,8 +149,11 @@ impl ComposerView {
             )
     }
 
-    /// Send: what a plain click does now in its tooltip; held while the
-    /// field is empty, a send is on its way or a plan waits.
+    /// Returns Send, drawn through `cx`: what a plain click does now in its
+    /// tooltip, which holds the keys instead of the toolbar's own line and, on a
+    /// `!` draft, says it starts a terminal first. Shift-click is Send now (the
+    /// plan's §1.5). Held while the field is empty, a send is on its way or a
+    /// plan waits.
     fn send_button(&self, cx: &Context<'_, Self>) -> Button {
         let state = self.state.read(cx);
         let empty = self.input.read(cx).value().trim().is_empty() && state.tray().is_empty();
@@ -169,30 +169,25 @@ impl ComposerView {
             .primary_action(can_send, cx)
             .icon(IconName::ArrowUp)
             .accessibility_label(words::SEND)
-            // The keys live here and not in the toolbar's own line.
-            .tip(
-                Tip::new(if restart_pending {
-                    ensemblr_ui::updates::send_paused_label().to_owned()
-                } else if locked {
-                    crate::strings::agent::modes::LOCKED.to_string()
-                } else if storing {
-                    words::STILL_STORING.to_string()
+            .tip(Tip::new(if restart_pending {
+                ensemblr_ui::updates::send_paused_label().to_owned()
+            } else if locked {
+                crate::strings::agent::modes::LOCKED.to_string()
+            } else if storing {
+                words::STILL_STORING.to_string()
+            } else {
+                let does = if self.shell_mode(cx) {
+                    words::RUN_IN_DOCK.get()
                 } else {
-                    // A `!` draft starts a terminal before anything is sent.
-                    let does = if self.shell_mode(cx) {
-                        words::RUN_IN_DOCK.get()
-                    } else {
-                        words::send_does(disposition)
-                    };
-                    words::send_tip(
-                        does,
-                        &words::send_hint(self.facts.send_with, crate::ui::shortcuts::mac(cx)),
-                    )
-                }),
-            )
+                    words::send_does(disposition)
+                };
+                words::send_tip(
+                    does,
+                    &words::send_hint(self.facts.send_with, ensemblr_ui::keys::mac(cx)),
+                )
+            }))
             .loading(state.is_sending())
             .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
-                // Shift-click is Send now (the plan's §1.5).
                 let how = if event.modifiers().shift {
                     SendHow::Steer
                 } else {

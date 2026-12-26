@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
-use std::io::{self, Read as _};
+use std::io;
 use std::os::unix::fs::{FileExt as _, MetadataExt as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -114,6 +114,12 @@ impl Manifest {
     }
 }
 
+/// Records `path`, and everything under it, into `entries` by its path under
+/// `root`, reading a file through its handle in `open_files` when it has one.
+///
+/// # Errors
+///
+/// Any filesystem read that fails.
 fn walk(
     root: &Path,
     path: &Path,
@@ -133,7 +139,11 @@ fn walk(
     };
     let content = match kind {
         EntryKind::File => open_files.get(path).map_or_else(
-            || digest_path(path).map(Content::Digest),
+            || {
+                File::open(path)
+                    .and_then(|file| digest_open(&file, u64::MAX))
+                    .map(Content::Digest)
+            },
             |file| digest_open(file, metadata.len()).map(Content::Digest),
         )?,
         EntryKind::Symlink => Content::Link(fs::read_link(path)?),
@@ -163,20 +173,12 @@ fn walk(
     Ok(())
 }
 
-fn digest_path(path: &Path) -> io::Result<[u8; 32]> {
-    let mut file = File::open(path)?;
-    let mut digest = Sha256::new();
-    let mut buffer = [0_u8; 8192];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        digest.update(&buffer[..read]);
-    }
-    Ok(digest.finalize().into())
-}
-
+/// The SHA-256 of `file`'s first `size` bytes, or of all of it when it is
+/// shorter, read at offsets so the handle's position stays where it is.
+///
+/// # Errors
+///
+/// The read that failed.
 fn digest_open(file: &File, size: u64) -> io::Result<[u8; 32]> {
     let mut digest = Sha256::new();
     let mut offset = 0_u64;

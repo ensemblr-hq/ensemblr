@@ -76,15 +76,11 @@ impl NetworkPane {
         }
     }
 
-    /// Puts each draft into its field where the two differ.
+    /// Puts each draft into its field, in `window`, where the two differ.
+    /// `cx` reads the drafts and redraws the fields.
     fn show_drafts(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let fields: Vec<(HostList, Entity<InputState>)> = self
-            .fields
-            .iter()
-            .map(|(list, field)| (list.clone(), field.clone()))
-            .collect();
-        for (list, field) in fields {
-            let draft = self.model.read(cx).draft(&list).to_owned();
+        for (list, field) in &self.fields {
+            let draft = self.model.read(cx).draft(list).to_owned();
             if field.read(cx).value() != draft.as_str() {
                 field.update(cx, |field, cx| field.set_value(draft, window, cx));
             }

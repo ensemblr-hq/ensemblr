@@ -4,6 +4,7 @@
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use ensemblr_core::integrations::IssueSource;
 use ensemblr_core::setup::TokenSource;
@@ -12,9 +13,10 @@ use ensemblr_protocol::{AutomationResponse, PickupNotice, Response, RunOutcome, 
 
 use super::fixture::{Fixture, git};
 use super::pickup::{
-    NO_GITHUB_HOST, PICKUP, ended, gh_answers, origin_at, picking, picking_with, playing, ready,
+    NO_GITHUB_HOST, PICKUP, ended, gh_answers, labelled, origin_at, picking, picking_with, ready,
     run,
 };
+use crate::PATIENCE;
 use crate::automation::pickup::{active, holds_an_issue};
 use crate::config::Config;
 use crate::glab::GlabHost;
@@ -25,17 +27,17 @@ use crate::workspaces;
 const FAKE_GLAB: &str = include_str!("../../../tests/it/support/fake-glab");
 
 /// A script whose Session stays at work for as long as any test runs.
-const BUSY: &str = r#"{"step":"pause","ms":600000000}"#;
+pub(super) const BUSY: &str = r#"{"step":"pause","ms":600000000}"#;
 
 /// Writes `body` as the shell script at `path`.
-fn script(path: &Path, body: &str) {
+pub(super) fn script(path: &Path, body: &str) {
     std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 /// Points the Project's `origin` at `git@work:o/r.git`, an SSH alias git
 /// reaches the fake remote through.
-fn on_an_alias(fixture: &Fixture) {
+pub(super) fn on_an_alias(fixture: &Fixture) {
     let ssh = fixture.temp.path().join("reach.sh");
     let remote = fixture.remote();
     script(
@@ -171,10 +173,9 @@ fn signed_in(fixture: &Fixture, hosts: &[&str]) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_gitlab_host_glab_no_longer_names_keeps_the_hold() {
+async fn a_gitlab_issue_is_held_until_its_own_project_says_it_moved_on() {
     let fixture = picking_with(PICKUP, |config| Config {
         glab: config.gh.with_file_name("glab"),
-        fake: Some(playing(BUSY)),
         ..config
     })
     .await;
@@ -189,21 +190,47 @@ async fn a_gitlab_host_glab_no_longer_names_keeps_the_hold() {
     let (run, report) = run(&fixture).await;
     assert_eq!(run.outcome, RunOutcome::Succeeded, "{:?}", run.reason);
     assert_eq!(report.started.len(), 1, "{report:?}");
-    assert_eq!(active(&fixture.shared, fixture.project).len(), 1);
+    until_idle(&fixture).await;
+    let issue = fixture
+        .temp
+        .path()
+        .join("glab/api/GET/projects_o%2Fr_issues_1.json");
+    let says = |state: &str, label: &str| {
+        let answer = serde_json::json!({"state": state, "labels": [label]});
+        std::fs::write(&issue, answer.to_string()).unwrap();
+    };
 
-    signed_in(&fixture, &[]);
-    gh_answers(&fixture, NO_GITHUB_HOST);
-
+    assert!(
+        holds_an_issue(&fixture.shared).await,
+        "GitLab can't tell of it"
+    );
+    says("opened", "ready");
     assert!(holds_an_issue(&fixture.shared).await);
-
-    signed_in(&fixture, &["git.example.com"]);
+    origin_at(&fixture, "", "https://git.example.com/o/other.git");
     on_gitlab(&fixture, &[]);
+    assert!(
+        holds_an_issue(&fixture.shared).await,
+        "another repository's list says nothing of it"
+    );
+
+    says("opened", "building");
     assert!(!holds_an_issue(&fixture.shared).await);
+    says("closed", "ready");
+    assert!(!holds_an_issue(&fixture.shared).await);
+}
+
+/// Waits until no pickup Session of the fixture's Project is at work.
+pub(super) async fn until_idle(fixture: &Fixture) {
+    let deadline = Instant::now() + PATIENCE;
+    while !active(&fixture.shared, fixture.project).is_empty() {
+        assert!(Instant::now() < deadline, "its Session never went idle");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 /// The fake Linear's one organization, whose team `ENG` has `issues` issues in
 /// the `Ready` status.
-fn linear_with(issues: u32) -> Organization {
+pub(super) fn linear_with(issues: u32) -> Organization {
     let issue = |number| Issue {
         id: format!("issue-{number}"),
         identifier: format!("ENG-{number}"),
@@ -309,24 +336,31 @@ async fn a_full_list_is_cut_though_a_row_of_it_is_left_out() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_remote_that_cannot_be_read_keeps_the_hold() {
-    let fixture = picking_with(PICKUP, |config| Config {
-        fake: Some(playing(BUSY)),
-        ..config
-    })
-    .await;
+async fn an_idle_sessions_issue_is_held_by_its_own_repository_and_its_own_blocks_marker() {
+    let triage = PICKUP.replace("build", "triage").replace("Ready", "New");
+    let fixture = picking(&format!("{PICKUP}{triage}")).await;
     ready(&fixture, &[(1, "One")]);
     run(&fixture).await;
-    assert_eq!(active(&fixture.shared, fixture.project).len(), 1);
+    until_idle(&fixture).await;
     ready(&fixture, &[]);
-    let config = fixture.users_checkout().join(".git/config");
-    let kept = std::fs::read(&config).unwrap();
-    std::fs::write(&config, "[remote \"origin\n").unwrap();
 
     assert!(holds_an_issue(&fixture.shared).await);
+    origin_at(&fixture, "", "https://github.com/o/other.git");
+    assert!(holds_an_issue(&fixture.shared).await, "another remote");
+    let config = fixture.users_checkout().join(".git/config");
+    std::fs::write(&config, "[remote \"origin\n").unwrap();
+    assert!(holds_an_issue(&fixture.shared).await, "an unreadable one");
+    let refused = fixture.temp.path().join("gh/issue-o-r-1.fail");
+    labelled(&fixture, 1, &[]);
+    std::fs::write(&refused, "HTTP 502").unwrap();
+    assert!(holds_an_issue(&fixture.shared).await, "GitHub can't tell");
+    std::fs::remove_file(&refused).unwrap();
 
-    std::fs::write(&config, kept).unwrap();
-    assert!(!holds_an_issue(&fixture.shared).await);
+    labelled(&fixture, 1, &["new"]);
+    assert!(
+        !holds_an_issue(&fixture.shared).await,
+        "it was handed to the other block"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

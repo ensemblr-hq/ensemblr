@@ -33,12 +33,6 @@ use crate::engine::level::Meter;
 /// source to link to never starts, which is how a missing microphone shows.
 const START: Duration = Duration::from_secs(3);
 
-/// What the capture thread is asked.
-enum Command {
-    /// Stop the loop and disconnect.
-    Stop,
-}
-
 /// What the recording holds so far, shared between the capture thread and
 /// the [`Capture`] the UI holds.
 #[derive(Debug)]
@@ -162,7 +156,8 @@ impl Shared {
 /// A recording from the default microphone. Dropping it stops the capture
 /// thread without waiting for it.
 pub(crate) struct Capture {
-    commands: pw::channel::Sender<Command>,
+    /// Tells the capture thread to stop its loop and disconnect.
+    stop: pw::channel::Sender<()>,
     thread: Option<JoinHandle<()>>,
     shared: Arc<Shared>,
 }
@@ -177,28 +172,30 @@ impl fmt::Debug for Capture {
 
 impl Capture {
     /// Starts recording, keeping at most `limit` of audio, and returns once
-    /// audio flows.
+    /// audio flows. `app` names the stream to `PipeWire`.
+    ///
+    /// Once the thread runs, dropping the capture stops it, so every early
+    /// return does.
     ///
     /// # Errors
     ///
-    /// [`DictationError::AudioServer`] when `PipeWire` can't be reached or
-    /// the thread can't start, [`DictationError::NoMicrophone`] when the
-    /// stream doesn't start within [`START`].
-    pub(crate) fn start(limit: Duration) -> Result<Self, DictationError> {
+    /// [`DictationError::AudioServer`] when `PipeWire` can't be reached or the
+    /// thread can't start, [`DictationError::NoMicrophone`] when the stream
+    /// doesn't start within [`START`].
+    pub(crate) fn start(app: &'static str, limit: Duration) -> Result<Self, DictationError> {
         let shared = Arc::new(Shared {
             recorded: Mutex::new(Recorded::new(limit)),
             level: AtomicU32::new(0),
         });
-        let (commands, receiver) = pw::channel::channel();
+        let (stop, receiver) = pw::channel::channel();
         let (ready, started) = mpsc::sync_channel(1);
         let for_thread = Arc::clone(&shared);
         let thread = thread::Builder::new()
             .name("dictation-capture".to_owned())
-            .spawn(move || run(&for_thread, receiver, &ready))
+            .spawn(move || run(&for_thread, app, receiver, &ready))
             .map_err(|error| DictationError::AudioServer(error.to_string()))?;
-        // From here on dropping it stops the thread.
         let capture = Self {
-            commands,
+            stop,
             thread: Some(thread),
             shared,
         };
@@ -226,14 +223,15 @@ impl Capture {
 
     /// Stops recording and returns what it heard, mono at 16 kHz.
     ///
+    /// It waits for the capture thread, whose loop quits within one
+    /// iteration, so every buffer the thread took in is in the result.
+    ///
     /// # Errors
     ///
     /// [`DictationError::Capture`] when capture stopped on its own.
     pub(crate) fn finish(mut self) -> Result<Vec<f32>, DictationError> {
-        let _gone = self.commands.send(Command::Stop);
+        let _gone = self.stop.send(());
         if let Some(thread) = self.thread.take() {
-            // The loop quits within one iteration; every buffer it took in
-            // is in `recorded` once it has.
             let _ = thread.join();
         }
         let mut recorded = self.shared.recorded();
@@ -246,8 +244,9 @@ impl Capture {
 }
 
 impl Drop for Capture {
+    /// Stops the capture without waiting for its thread.
     fn drop(&mut self) {
-        let _gone = self.commands.send(Command::Stop);
+        let _gone = self.stop.send(());
         drop(self.thread.take());
     }
 }
@@ -256,8 +255,13 @@ impl Drop for Capture {
 /// it won't.
 type Ready = SyncSender<Result<(), DictationError>>;
 
-/// The thread's body: connects, then runs the loop until [`Command::Stop`].
-fn run(shared: &Arc<Shared>, receiver: pw::channel::Receiver<Command>, ready: &Ready) {
+/// The thread's body: connects a stream named for `app` that records into
+/// `shared`, tells `ready` how that went, then runs the loop until `receiver`
+/// hears a stop.
+///
+/// The stop is recorded before the stream disconnects, whose state change it
+/// expects.
+fn run(shared: &Arc<Shared>, app: &str, receiver: pw::channel::Receiver<()>, ready: &Ready) {
     pw::init();
     let connected = pw::main_loop::MainLoopRc::new(None).and_then(|main_loop| {
         let context = pw::context::ContextRc::new(&main_loop, None)?;
@@ -271,7 +275,7 @@ fn run(shared: &Arc<Shared>, receiver: pw::channel::Receiver<Command>, ready: &R
             return;
         }
     };
-    let stream = match connect(&core, shared, ready.clone()) {
+    let stream = match connect(&core, app, shared, ready.clone()) {
         Ok(stream) => stream,
         Err(error) => {
             let _ = ready.try_send(Err(DictationError::AudioServer(error)));
@@ -280,13 +284,10 @@ fn run(shared: &Arc<Shared>, receiver: pw::channel::Receiver<Command>, ready: &R
     };
     let quit = main_loop.downgrade();
     let on_stop = Arc::clone(shared);
-    let _commands = receiver.attach(main_loop.loop_(), move |command| match command {
-        Command::Stop => {
-            // Before the disconnect below, whose state change is expected.
-            on_stop.recorded().stop();
-            if let Some(main_loop) = quit.upgrade() {
-                main_loop.quit();
-            }
+    let _stopper = receiver.attach(main_loop.loop_(), move |()| {
+        on_stop.recorded().stop();
+        if let Some(main_loop) = quit.upgrade() {
+            main_loop.quit();
         }
     });
     main_loop.run();
@@ -299,25 +300,36 @@ struct Connected {
     _listener: pw::stream::StreamListener<()>,
 }
 
-/// Connects a capture stream to the default source that keeps what it
-/// hears in `shared`, and tells `ready` once it streams.
+/// What the desktop's mixer and microphone indicator call a recording for
+/// `app`: the app's name, and a node name of its own.
+fn stream_properties(app: &str) -> pw::properties::PropertiesBox {
+    pw::properties::properties! {
+        *pw::keys::MEDIA_TYPE => "Audio",
+        *pw::keys::MEDIA_CATEGORY => "Capture",
+        *pw::keys::MEDIA_ROLE => "Communication",
+        *pw::keys::APP_NAME => app,
+        *pw::keys::NODE_NAME => format!("{}-dictation", app.to_ascii_lowercase()),
+    }
+}
+
+/// Connects a capture stream on `core`, named for `app`, to the default
+/// source. It keeps what it hears in `shared` and tells `ready` once it
+/// streams.
+///
+/// Winding the stream down on a stop reports `Unconnected` (and may report an
+/// error) from inside `disconnect`, so state changes after a stop are ignored.
+///
+/// # Errors
+///
+/// The reason `PipeWire` gave when the stream can't be made or connected.
 fn connect(
     core: &pw::core::CoreRc,
+    app: &str,
     shared: &Arc<Shared>,
     ready: Ready,
 ) -> Result<Connected, String> {
-    let stream = StreamRc::new(
-        core.clone(),
-        "Dictation",
-        pw::properties::properties! {
-            *pw::keys::MEDIA_TYPE => "Audio",
-            *pw::keys::MEDIA_CATEGORY => "Capture",
-            *pw::keys::MEDIA_ROLE => "Communication",
-            *pw::keys::APP_NAME => "Concierge",
-            *pw::keys::NODE_NAME => "concierge-dictation",
-        },
-    )
-    .map_err(|error| error.to_string())?;
+    let stream = StreamRc::new(core.clone(), "Dictation", stream_properties(app))
+        .map_err(|error| error.to_string())?;
     let on_state = Arc::clone(shared);
     let on_format = Arc::clone(shared);
     let on_audio = Arc::clone(shared);
@@ -325,8 +337,6 @@ fn connect(
     let listener = stream
         .add_local_listener_with_user_data(())
         .state_changed(move |_, (), _, new| match new {
-            // Winding the stream down on a stop reports `Unconnected` (and
-            // may report an error) from inside `disconnect`.
             _ if on_state.recorded().stopping => {}
             StreamState::Streaming => {
                 if let Some(ready) = ready.take() {
@@ -444,7 +454,7 @@ mod tests {
 
     use pipewire::spa::pod::Pod;
 
-    use super::{Recorded, format_pod, negotiated};
+    use super::{Recorded, format_pod, negotiated, pw, stream_properties};
 
     fn bytes(samples: &[f32]) -> Vec<u8> {
         samples
@@ -527,5 +537,15 @@ mod tests {
         let pod = Pod::from_bytes(&bytes).unwrap();
         // The offer parses as a format: the same shape the server answers.
         assert_eq!(negotiated(pod), Ok((16_000, 1)));
+    }
+
+    #[test]
+    fn the_stream_is_named_after_the_app_that_records() {
+        let properties = stream_properties("Ensemblr");
+        assert_eq!(properties.get(*pw::keys::APP_NAME), Some("Ensemblr"));
+        assert_eq!(
+            properties.get(*pw::keys::NODE_NAME),
+            Some("ensemblr-dictation")
+        );
     }
 }

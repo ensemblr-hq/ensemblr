@@ -44,7 +44,7 @@ fn batch(node: &Node, sql: &str) {
 }
 
 /// Makes every write to `table` of `node`'s store fail until `allow`.
-fn refuse(node: &Node, write: &str, table: &str) {
+pub(super) fn refuse(node: &Node, write: &str, table: &str) {
     let trigger = format!(
         "CREATE TEMP TRIGGER refused BEFORE {write} ON {table} \
          BEGIN SELECT RAISE(FAIL, 'injected'); END"
@@ -92,7 +92,7 @@ async fn broken(linear: &FakeLinear, infisical: &FakeInfisical) -> Node {
     a.set(SecretScope::App, "LOST", "lost").await;
     a.set(SecretScope::App, "FROM_A", "a").await;
     a.client.fleet_join().await.unwrap();
-    raise(a.shared(), a.key()).await;
+    share_all(a.shared(), a.key()).await;
     accounts::require_reconnect(a.shared(), id);
     lose_row(&a, "LOST").await;
     let identity = a.client.infisical_accounts().await.unwrap()[0].id;
@@ -255,7 +255,7 @@ async fn editing_an_offered_row_reaches_a_member_that_already_has_the_old_value(
         .await
         .unwrap();
     apply(b.shared(), b.key(), everything(&a).await).await;
-    raise(b.shared(), b.key()).await;
+    share_all(b.shared(), b.key()).await;
     assert_eq!(stamp(&b, &app_row("EDITED")).unwrap().revision, 1);
     assert_eq!(
         a.rows(SecretScope::App).await["EDITED"].reach,
@@ -281,7 +281,7 @@ async fn a_joining_machines_working_account_repairs_the_fleets() {
         let (a, c) = (node(&linear, false).await, node(&linear, false).await);
         let a_id = connect(&a, &linear).await;
         a.client.fleet_join().await.unwrap();
-        raise(a.shared(), a.key()).await;
+        share_all(a.shared(), a.key()).await;
         accounts::require_reconnect(a.shared(), a_id);
         let c_id = connect(&c, &linear).await;
 
@@ -303,7 +303,7 @@ async fn connecting_on_a_machine_that_never_got_a_refused_account_repairs_the_fl
         let (a, c) = (node(&linear, false).await, node(&linear, false).await);
         let a_id = connect(&a, &linear).await;
         a.client.fleet_join().await.unwrap();
-        raise(a.shared(), a.key()).await;
+        share_all(a.shared(), a.key()).await;
         expire(&a, a_id);
         tokens::access(a.shared(), a_id).await.unwrap();
         accounts::require_reconnect(a.shared(), a_id);
@@ -355,7 +355,7 @@ async fn a_repair_never_undoes_a_disconnect_it_has_not_heard() {
         unreachable!("three nodes were started")
     };
     let a_id = connect(a, &linear).await;
-    raise(a.shared(), a.key()).await;
+    share_all(a.shared(), a.key()).await;
     let first = stamp(a, &organization()).unwrap();
     restamp(
         a,
@@ -366,7 +366,7 @@ async fn a_repair_never_undoes_a_disconnect_it_has_not_heard() {
         },
     );
     connect(b, &linear).await;
-    raise(b.shared(), b.key()).await;
+    share_all(b.shared(), b.key()).await;
     apply(c.shared(), c.key(), everything(a).await).await;
     let c_id = accounts::all(c.shared())[0].id;
     c.client.linear_sign_out(c_id).await.unwrap();
@@ -411,7 +411,7 @@ async fn meeting_a_received_account_in_every_state() {
     let a = node(&linear, false).await;
     let id = connect(&a, &linear).await;
     a.client.fleet_join().await.unwrap();
-    raise(a.shared(), a.key()).await;
+    share_all(a.shared(), a.key()).await;
     stop(&a);
     let item = everything(&a).await.remove(0);
     let at = |revision, deleted| Stamp {
@@ -554,7 +554,7 @@ async fn a_joining_machines_row_isnt_shared_over_one_whose_value_is_missing() {
         let (a, c) = (Node::start().await, Node::start().await);
         a.set(SecretScope::App, "LOST", "the Fleet's").await;
         a.client.fleet_join().await.unwrap();
-        raise(a.shared(), a.key()).await;
+        share_all(a.shared(), a.key()).await;
         lose_row(&a, "LOST").await;
         c.set(SecretScope::App, "LOST", "typed here").await;
         join(&a, &c, calls).await;
@@ -618,8 +618,14 @@ async fn an_item_left_out_stays_unshared_until_it_was_heard() {
     stop(&a);
     stop(&b);
     pair(&a, &b).await;
-    let left_out = BTreeSet::from([app_row("HELD")]);
-    super::super::raise(a.shared(), a.key(), &left_out).await;
+    let theirs = Offer {
+        left_out: vec![app_row("HELD")],
+        ..Offer::default()
+    };
+    let answer = super::super::answer(a.shared(), a.key(), Some(b.key()), theirs)
+        .await
+        .unwrap();
+    assert_eq!(answer.items.len(), 1);
     assert_eq!(stamp(&a, &app_row("HELD")), None);
     assert_eq!(stamp(&a, &app_row("FREE")).unwrap().revision, 1);
 
@@ -654,9 +660,9 @@ async fn a_member_removed_during_an_exchange_gets_no_value() {
     a.set(SecretScope::App, "SECRET", ROW_VALUE).await;
     lock(&a.shared().fleet.list).members.remove(&b.key());
     let wanted = [app_row("SECRET")];
-    let given = super::super::give(a.shared(), a.key(), Some(b.key()), &wanted, vec![]).await;
+    let given = super::super::give(a.shared(), a.key(), Some(b.key()), &wanted).await;
     assert!(given.is_err());
-    let answered = super::super::answer(a.shared(), a.key(), Some(b.key()), vec![]).await;
+    let answered = super::super::answer(a.shared(), a.key(), Some(b.key()), Offer::default()).await;
     assert!(answered.is_err());
 }
 

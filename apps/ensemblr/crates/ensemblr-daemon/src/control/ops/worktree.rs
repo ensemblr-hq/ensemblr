@@ -249,8 +249,22 @@ fn envelope(origin: &Origin, failure: &Failure) -> Envelope {
     })
 }
 
-/// A merge's refusal, worded as the next step.
+/// A merge's `refusal`, worded for `origin` as the next step, with the refusal
+/// itself for the app's card. Returns the envelope.
 fn refused(origin: &Origin, refusal: &MergeRefusal) -> Envelope {
+    let worded = refusal_words(origin, refusal);
+    match serde_json::to_value(refusal) {
+        Ok(data) => worded.with_refusal(data),
+        Err(error) => {
+            tracing::warn!(%error, "couldn't encode a merge refusal");
+            worded
+        }
+    }
+}
+
+/// What `refusal` tells the agent of `origin` to do next. Returns the envelope
+/// without the refusal's data.
+fn refusal_words(origin: &Origin, refusal: &MergeRefusal) -> Envelope {
     let files = |files: &[String]| files.join(", ");
     let conflict = |message: String| Envelope::new(Code::Conflict, message);
     match refusal {

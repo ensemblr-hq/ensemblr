@@ -98,6 +98,10 @@ pub struct HostsEdit {
 /// it, and a link stays a link: the file it leads to is replaced. Returns
 /// the settings as they now are.
 ///
+/// A file that isn't a JSON object is refused: [`Config::parse`] reads a
+/// positional array too, and written back as an object it would lose what it
+/// held.
+///
 /// # Errors
 ///
 /// An [`EditError`] when the file is read-only, can't be read or isn't
@@ -127,8 +131,6 @@ pub async fn replace_hosts(
     let mut root = match &text {
         Some(text) => {
             Config::parse(text, path, home).map_err(|source| EditError::Unreadable { source })?;
-            // `Config::parse` reads a positional array too; written back as
-            // an object, it would lose what it held.
             match serde_json::from_str::<Value>(text) {
                 Ok(Value::Object(root)) => root,
                 _ => return Err(not_an_object(path, "the settings aren't a JSON object")),
@@ -155,18 +157,10 @@ pub async fn replace_hosts(
         return Err(not_an_object(path, "`network` isn't a JSON object"));
     };
     set_hosts(network, "allow", &edit.allow);
-    if root
-        .get("network")
-        .and_then(Value::as_object)
-        .is_some_and(Map::is_empty)
-    {
+    if network.is_empty() {
         root.shift_remove("network");
     }
-    let mut contents =
-        serde_json::to_string_pretty(&Value::Object(root)).map_err(|error| EditError::Write {
-            path: path.to_owned(),
-            source: io::Error::other(error),
-        })?;
+    let mut contents = format!("{:#}", Value::Object(root));
     contents.push('\n');
     let config =
         Config::parse(&contents, path, home).map_err(|source| EditError::Unreadable { source })?;

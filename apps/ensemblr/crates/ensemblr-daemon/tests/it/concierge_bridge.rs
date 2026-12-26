@@ -15,12 +15,10 @@ mod review_and_updates;
 use crate::support;
 use crate::support::PATIENCE;
 use crate::support::control;
-use std::io;
 use std::os::unix::fs::PermissionsExt;
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
 
-use crate::support::control::{Answer, control_fake, endpoint, http};
+use crate::support::control::{Answer, control_fake, endpoint, first_result, http};
+use crate::support::integrations::capture;
 use crate::support::sessions::World;
 use ensemblr_bridge::ControlFile;
 use ensemblr_bridge::ops::{
@@ -30,42 +28,9 @@ use ensemblr_bridge::ops::{
 };
 use ensemblr_client::ControlEvent;
 use ensemblr_core::SessionId;
-use ensemblr_core::timeline::EntryKind;
 use ensemblr_protocol::{FocusTarget, SourceRequest};
 use serde_json::{Value, json};
 use tokio::time::timeout;
-
-/// Everything every daemon in this binary logs, at every level.
-fn log() -> Arc<Mutex<Vec<u8>>> {
-    static LOG: OnceLock<Arc<Mutex<Vec<u8>>>> = OnceLock::new();
-    Arc::clone(LOG.get_or_init(|| {
-        let log = Arc::new(Mutex::new(Vec::new()));
-        let writer = Arc::clone(&log);
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::TRACE)
-            .with_writer(move || Capture(Arc::clone(&writer)))
-            .finish();
-        tracing::subscriber::set_global_default(subscriber).unwrap();
-        log
-    }))
-}
-
-struct Capture(Arc<Mutex<Vec<u8>>>);
-
-impl io::Write for Capture {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-fn logged() -> String {
-    String::from_utf8_lossy(&log().lock().unwrap()).into_owned()
-}
 
 /// The control file `world`'s daemon wrote.
 fn control_file(world: &World) -> ControlFile {
@@ -151,7 +116,7 @@ async fn tool(file: &ControlFile, token: &str, name: &str, arguments: &Value) ->
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_control_file_is_private_rotates_at_each_start_and_goes_at_a_clean_stop() {
-    log();
+    let logs = capture();
     let mut world = World::new(control_fake(), None).await;
     let path = world.fixture.places.control_file();
     assert!(path.starts_with(world.fixture.temp.path()));
@@ -181,7 +146,7 @@ async fn the_control_file_is_private_rotates_at_each_start_and_goes_at_a_clean_s
 
     world.daemon.take().unwrap().shutdown().await;
     assert!(!path.exists(), "a clean stop removes the file");
-    let text = logged();
+    let text = logs.text();
     assert!(text.contains("control file"), "the log was captured");
     for token in [&first.token, &second.token] {
         assert!(
@@ -193,7 +158,7 @@ async fn the_control_file_is_private_rotates_at_each_start_and_goes_at_a_clean_s
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_bridge_mints_and_releases_concierge_task_tokens() {
-    log();
+    let logs = capture();
     let world = World::new(control_fake(), None).await;
     let file = control_file(&world);
 
@@ -251,7 +216,7 @@ async fn the_bridge_mints_and_releases_concierge_task_tokens() {
         matches!(&full, Err(ops::AnswerError::Refused { code, .. }) if code == "denied-quota"),
         "{full:?}"
     );
-    let text = logged();
+    let text = logs.text();
     assert!(!text.contains(token.as_str()), "a Task token is in the log");
     world.shutdown().await;
 }
@@ -482,19 +447,8 @@ async fn message_concierge_is_a_notification_with_nobody_polling_and_delivered_t
         .await
         .unwrap();
 
-    let poll = |acks: Vec<Ack>| {
-        let file = file.clone();
-        async move {
-            let args = json!(TakeConciergeMessages {
-                wait_ms: Some(10_000),
-                acks
-            });
-            let answer = invoke(&file, &file.token, ops::TAKE, &args).await;
-            ops::answer::<Taken>(&answer.body).unwrap()
-        }
-    };
-    let open = tokio::spawn(poll(Vec::new()));
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    listening(&file).await;
+    let open = tokio::spawn(poll(file.clone(), 10_000, Vec::new()));
     let sending = {
         let agent = agent.clone();
         let message = message.clone();
@@ -518,7 +472,7 @@ async fn message_concierge_is_a_notification_with_nobody_polling_and_delivered_t
         delivered: true,
         reason: None,
     };
-    let next = tokio::spawn(poll(vec![ack]));
+    let next = tokio::spawn(poll(file.clone(), 10_000, vec![ack]));
     let answered = timeout(PATIENCE, sending).await.unwrap().unwrap();
     assert_eq!(answered["ok"], true, "{answered}");
     assert_eq!(
@@ -559,29 +513,7 @@ async fn endpoint_of(world: &World, session: SessionId) -> (control::Endpoint, S
     let prompt = support::sessions::prompts(&follow.view.entries)[0]
         .0
         .to_owned();
-    let dump = follow
-        .view
-        .entries
-        .iter()
-        .find_map(|entry| match &entry.kind {
-            EntryKind::ToolResult { output, .. } => Some(output.clone()),
-            _ => None,
-        })
-        .unwrap();
-    let variables: std::collections::BTreeMap<String, String> = dump
-        .lines()
-        .filter_map(|line| line.split_once('='))
-        .map(|(name, value)| (name.to_owned(), value.to_owned()))
-        .collect();
-    let endpoint = control::Endpoint {
-        session,
-        address: variables["ENSEMBLR_CONTROL_URL"]
-            .strip_prefix("http://")
-            .unwrap()
-            .to_owned(),
-        token: variables["ENSEMBLR_CONTROL_TOKEN"].clone(),
-        variables,
-    };
+    let endpoint = control::Endpoint::from_dump(session, &first_result(&follow));
     (endpoint, prompt)
 }
 
@@ -672,21 +604,30 @@ async fn assert_scripts_only(file: &ControlFile, token: &str, workspace: &Value)
     assert!(error && refused["code"] == "denied-permission", "{refused}");
 }
 
+/// Polls the daemon reached by `file` for Concierge's messages, waiting up to
+/// `wait_ms` and acknowledging `acks`, and returns what it hands over.
+async fn poll(file: ControlFile, wait_ms: u32, acks: Vec<Ack>) -> Taken {
+    let args = json!(TakeConciergeMessages {
+        wait_ms: Some(wait_ms),
+        acks
+    });
+    let answer = invoke(&file, &file.token, ops::TAKE, &args).await;
+    ops::answer::<Taken>(&answer.body).unwrap()
+}
+
+/// Has the daemon reached by `file` treat Concierge as listening, by one
+/// short empty poll: a message sent within the grace that follows is kept for
+/// the next poll, however late that one arrives.
+async fn listening(file: &ControlFile) {
+    let taken = poll(file.clone(), 1_000, Vec::new()).await;
+    assert!(taken.messages.is_empty(), "{taken:?}");
+}
+
 /// The one message `sender` writes with `message_concierge` while the
 /// test polls.
 async fn written_by(file: &ControlFile, sender: control::Endpoint) -> ops::ConciergeMessage {
-    let open = {
-        let file = file.clone();
-        tokio::spawn(async move {
-            let args = json!(TakeConciergeMessages {
-                wait_ms: Some(10_000),
-                acks: Vec::new()
-            });
-            let answer = invoke(&file, &file.token, ops::TAKE, &args).await;
-            ops::answer::<Taken>(&answer.body).unwrap()
-        })
-    };
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    listening(file).await;
+    let open = tokio::spawn(poll(file.clone(), 10_000, Vec::new()));
     let message = json!({"reason": "done", "message": "Linked work is done."});
     let sending =
         tokio::spawn(async move { control::invoke(&sender, "messageConcierge", &message).await });

@@ -8,13 +8,13 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_lang::Msg;
 
+use crate::strings::control_calls::SETTINGS_GROUPS;
 use crate::strings::sidebar::harness;
 use crate::strings::{msg, tr, tr_with};
 
 /// What `failure` says.
 pub(crate) fn failure(failure: &ControlFailure) -> String {
     match failure {
-        ControlFailure::Unavailable => tr("control-failure-unavailable").to_owned(),
         ControlFailure::UnknownConfirmation { .. } => {
             tr("control-failure-unknown-confirmation").to_owned()
         }
@@ -246,18 +246,12 @@ fn known(op: &str) -> bool {
     ACTIONS.iter().any(|(name, _)| *name == op)
 }
 
-/// A settings section, as Settings names it.
+/// A settings section, as Settings names it; an unknown one by its key.
 fn section_name(section: &str) -> &str {
-    match section {
-        "general" => tr("control-section-general"),
-        "models" => tr("control-section-models"),
-        "providers" => tr("control-section-providers"),
-        "git" => tr("control-section-git"),
-        "appearance" => tr("control-section-appearance"),
-        "concierge" => tr("control-section-concierge"),
-        "experimental" => tr("control-section-experimental"),
-        other => other,
-    }
+    SETTINGS_GROUPS
+        .iter()
+        .find(|(name, _)| *name == section)
+        .map_or(section, |(_, label)| label.get())
 }
 
 #[cfg(test)]

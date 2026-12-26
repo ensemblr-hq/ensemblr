@@ -2,7 +2,7 @@
 //! file, and a legend with each kind's size.
 
 use concierge_client::StorageTotals;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Font, FontWeight, Hsla, IntoElement, ParentElement as _, Pixels, Styled as _,
     div, font, hsla, px, relative,
@@ -10,9 +10,9 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::super::parts::{group, section};
-use crate::model::previews::size;
 use crate::model::storage::{Share, fraction, shares};
 use crate::words::msg;
+use concierge_client::readable_size as size;
 use ensemblr_ui::type_ramp::{SMALL, Step, TITLE};
 
 use crate::ui::parts::brand;

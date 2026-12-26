@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use ensemblr_ui::test_support::draw;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use tokio::runtime::Runtime;
 
@@ -36,14 +37,6 @@ fn pane(
     });
     let (pane, cx) = cx.add_window_view(|window, cx| HotkeysPane::new(app, window, cx));
     (pane, model, quits, cx, runtime)
-}
-
-/// Lays the window out again, as a frame would.
-fn draw(cx: &mut VisualTestContext) {
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
 }
 
 fn keys_of(model: &Entity<ShortcutsModel>, command: Command, cx: &mut VisualTestContext) -> Keys {

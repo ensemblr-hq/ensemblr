@@ -22,6 +22,8 @@ pub enum Failure {
     Unauthorized,
     Unreachable,
     RateLimited,
+    /// As `RateLimited`, asking for a wait of this many seconds.
+    RateLimitedFor(u64),
     /// A single short backoff, then normal replies.
     RateLimitedOnce,
 }
@@ -221,13 +223,6 @@ impl FakeKaneo {
             .and_then(|v| v["status"].as_str())
             .map(str::to_owned)
     }
-    /// Moves a seeded task into the archived bucket.
-    pub fn archive(&self, id: &str) {
-        let mut d = self.data.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(task) = d.resources.get_mut(&format!("/task/{id}")) {
-            task["status"] = json!("archived");
-        }
-    }
     /// Simulates browser navigation to the authorization endpoint.
     /// # Errors
     /// Returns transport or malformed URL errors.
@@ -248,9 +243,8 @@ async fn serve(State(data): State<Arc<Mutex<Data>>>, request: Request) -> Respon
         .trim_start_matches("/api")
         .to_owned();
     let authorization = request.headers().get("authorization").cloned();
-    let bearer = request
-        .headers()
-        .get("authorization")
+    let bearer = authorization
+        .as_ref()
         .is_some_and(|v| v.as_bytes().starts_with(b"Bearer "));
     let form = request
         .headers()
@@ -344,10 +338,12 @@ fn rate_headers(d: &Data, headers: &mut axum::http::HeaderMap) {
         }
     }
 }
-/// Returns the `Retry-After` seconds of a refusal: what is left of `d`'s
-/// spent window, else a whole window.
+/// Returns the `Retry-After` seconds of a refusal: what its injected failure
+/// names, what is left of `d`'s spent window, else a whole window.
 fn backoff(d: &Data) -> u64 {
-    if d.count >= d.limit.unwrap_or(LIMIT) {
+    if let Some(Failure::RateLimitedFor(seconds)) = d.failure {
+        seconds
+    } else if d.count >= d.limit.unwrap_or(LIMIT) {
         (d.window + WINDOW).saturating_sub(d.now).max(1)
     } else {
         WINDOW
@@ -437,7 +433,12 @@ fn refusal(d: &mut Data, session: bool) -> Option<(StatusCode, Value)> {
         return Some(response);
     }
     let spent = !session && d.count >= d.limit.unwrap_or(LIMIT);
-    if spent || matches!(d.failure, Some(Failure::RateLimited)) {
+    if spent
+        || matches!(
+            d.failure,
+            Some(Failure::RateLimited | Failure::RateLimitedFor(_))
+        )
+    {
         return Some((
             StatusCode::TOO_MANY_REQUESTS,
             json!({"message":"slow down","code":"RATE_LIMITED"}),
@@ -523,12 +524,10 @@ fn oauth_route(d: &mut Data, path: &str, body: Option<Value>) -> (StatusCode, Va
 fn authorize(d: &mut Data, authorize_url: &str) -> Result<String, crate::KaneoError> {
     let url = url::Url::parse(authorize_url).map_err(|_| crate::KaneoError::Address)?;
     let pairs: HashMap<_, _> = url.query_pairs().into_owned().collect();
-    let mut redirect = url::Url::parse(
-        pairs
-            .get("redirect_uri")
-            .ok_or(crate::KaneoError::Malformed)?,
-    )
-    .map_err(|_| crate::KaneoError::Address)?;
+    let redirect_uri = pairs
+        .get("redirect_uri")
+        .ok_or(crate::KaneoError::Malformed)?;
+    let mut redirect = url::Url::parse(redirect_uri).map_err(|_| crate::KaneoError::Address)?;
     redirect
         .query_pairs_mut()
         .append_pair(
@@ -537,9 +536,6 @@ fn authorize(d: &mut Data, authorize_url: &str) -> Result<String, crate::KaneoEr
         )
         .append_pair("code", "fake-code");
     let client = pairs.get("client_id").ok_or(crate::KaneoError::Malformed)?;
-    let redirect_uri = pairs
-        .get("redirect_uri")
-        .ok_or(crate::KaneoError::Malformed)?;
     let challenge = pairs
         .get("code_challenge")
         .ok_or(crate::KaneoError::Malformed)?;

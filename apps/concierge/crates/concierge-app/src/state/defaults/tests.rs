@@ -1,3 +1,4 @@
+use crate::state::app::tests::connected;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
@@ -10,8 +11,7 @@ use tokio::runtime::Runtime;
 
 use super::DefaultsModel;
 use crate::model::defaults::DefaultsChange;
-use crate::runtime::{self, Io};
-use crate::state::app::{AppState, ListFeed};
+use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 use crate::state::value::Setting as _;
 
@@ -25,11 +25,13 @@ fn stored() -> Value {
     })
 }
 
+/// The daemon's answer to a defaults request: `defaults`, two models, and no
+/// installed Harness or star.
 fn answer(defaults: &Value) -> Value {
     json!({"ok": {"type": "new_task_defaults", "defaults": defaults, "models": [
         {"value": "default", "display_name": "Default (recommended)"},
         {"value": "opus", "display_name": "Opus 5.5", "thinking_levels": ["low", "max"]},
-    ]}})
+    ], "installed_harnesses": [], "starred_models": [], "harness_models": []}})
 }
 
 /// A daemon that stores what it is sent, unless `refusal` says otherwise.
@@ -49,18 +51,7 @@ fn loaded(
     fake: &FakeDaemon,
     cx: &mut TestAppContext,
 ) -> (Entity<AppState>, Entity<DefaultsModel>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, runtime) = connected(fake, cx);
     let model = cx.new(|cx| DefaultsModel::new(app.clone(), cx));
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.shown().is_some())
@@ -410,12 +401,16 @@ fn a_saved_default_harness_reaches_the_new_task_picker(cx: &mut TestAppContext) 
             "defaults": stored(),
             "models": [],
             "installed_harnesses": ["claude-code", "codex"],
+            "starred_models": [],
+            "harness_models": [],
         }}),
         Some("set_new_task_defaults") => json!({"ok": {
             "type": "new_task_defaults",
             "defaults": request["defaults"],
             "models": [],
             "installed_harnesses": ["claude-code", "codex", "pi"],
+            "starred_models": [],
+            "harness_models": [],
         }}),
         _ => refused("unsupported", "not in this test"),
     });

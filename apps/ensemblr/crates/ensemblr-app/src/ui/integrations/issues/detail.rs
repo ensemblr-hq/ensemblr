@@ -282,17 +282,14 @@ impl IssuesView {
             .into_any_element()
     }
 
-    /// The row under the title while editing: State, Assignee and
+    /// The row under the title while editing `detail`: State, Assignee and
     /// Priority, each a picker that writes on choosing. It wraps in a
-    /// narrow pane.
+    /// narrow pane. `cx` reads the app. Returns the row, empty when the
+    /// account can change none of them.
     fn properties(&self, detail: &IssueDetail, cx: &mut Context<'_, Self>) -> AnyElement {
-        let metadata = detail
-            .issue
-            .account
-            .and_then(|account| self.app.read(cx).issues().metadata.get(&account).cloned());
-        let metadata = metadata.as_ref();
         let account = detail.issue.account;
         let model = self.app.read(cx).issues();
+        let metadata = account.and_then(|account| model.metadata.get(&account));
         let state = model.offers(account, |capabilities| capabilities.update_state);
         let assignee = model.offers(account, |capabilities| capabilities.update_assignee);
         let priority = model.offers(account, |capabilities| capabilities.update_priority);
@@ -414,18 +411,19 @@ impl IssuesView {
             .into_any_element()
     }
 
-    /// The fields of the issue being edited, made once per issue.
+    /// The fields of `detail`, the issue being edited, made once per issue in
+    /// `window` with `cx`. Returns them.
     fn editor_fields(
         &mut self,
         detail: &IssueDetail,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> &EditorFields {
-        let current = self
+        if self
             .fields
             .as_ref()
-            .is_some_and(|fields| fields.key == detail.issue.key);
-        if !current {
+            .is_some_and(|fields| fields.key != detail.issue.key)
+        {
             self.fields = None;
         }
         let app = self.app.clone();
@@ -467,29 +465,17 @@ impl IssuesView {
     }
 }
 
-/// The title and the description as the issue held them when editing
-/// began: what Save compares the fields with.
-#[derive(Clone, Debug)]
-struct Original {
+/// What to write for `title` and `description` against `was_title` and
+/// `was_description`, as the issue held them when editing began: only the
+/// fields that changed, and `None` when neither did.
+fn edits(
+    was_title: &str,
+    was_description: &str,
     title: String,
     description: String,
-}
-
-impl Original {
-    /// Copies the original title and description from `detail` for edit comparison.
-    fn of(detail: &IssueDetail) -> Self {
-        Self {
-            title: detail.issue.title.clone(),
-            description: detail.description.clone().unwrap_or_default(),
-        }
-    }
-}
-
-/// What to write for `title` and `description` against `was`: only the
-/// fields that changed, and nothing when neither did.
-fn edits(was: &Original, title: String, description: String) -> Option<IssuePatch> {
-    let title = (title.trim() != was.title.trim()).then_some(title);
-    let description = (description != was.description).then_some(description);
+) -> Option<IssuePatch> {
+    let title = (title.trim() != was_title.trim()).then_some(title);
+    let description = (description != was_description).then_some(description);
     (title.is_some() || description.is_some()).then(|| IssuePatch {
         title,
         description,
@@ -497,20 +483,26 @@ fn edits(was: &Original, title: String, description: String) -> Option<IssuePatc
     })
 }
 
-/// Save: writes what changed in the fields against the issue as it
-/// stands, which an earlier Save may have moved on, then leaves editing.
+/// Save: writes what changed in the `title` and `description` fields against
+/// the issue of `app` as it stands, which an earlier Save may have moved on,
+/// then leaves editing. `cx` reads the fields and the app.
 fn save_edits(
     app: &Entity<crate::state::app::AppState>,
     title: &Entity<InputState>,
     description: &Entity<TextareaState>,
     cx: &mut App,
 ) {
-    let Some(was) = app.read(cx).issues().detail.as_ref().map(Original::of) else {
+    let Some(detail) = app.read(cx).issues().detail.as_ref() else {
         return;
     };
     let title = title.read(cx).value().to_string();
     let description = description.read(cx).value().to_string();
-    let patch = edits(&was, title, description);
+    let patch = edits(
+        &detail.issue.title,
+        detail.description.as_deref().unwrap_or_default(),
+        title,
+        description,
+    );
     app.update(cx, |app, cx| match patch {
         Some(patch) => app.save_linear_issue(patch, cx),
         None => app.edit_linear(false, cx),
@@ -643,23 +635,26 @@ mod tests {
         assert_eq!(super::kaneo_fields(&detail, false).len(), 5);
     }
 
-    use super::{Original, edits};
-
-    fn was() -> Original {
-        Original {
-            title: "Install Ensemblr".to_owned(),
-            description: "## Goal".to_owned(),
-        }
-    }
+    use super::edits;
 
     #[test]
     fn save_writes_only_the_fields_that_changed() {
-        let patch = edits(&was(), "Install it".to_owned(), "## Goal".to_owned());
+        let patch = edits(
+            "Install Ensemblr",
+            "## Goal",
+            "Install it".to_owned(),
+            "## Goal".to_owned(),
+        );
         let patch = patch.expect("the title changed");
         assert_eq!(patch.title.as_deref(), Some("Install it"));
         assert_eq!(patch.description, None);
 
-        let patch = edits(&was(), "Install Ensemblr".to_owned(), "## Aim".to_owned());
+        let patch = edits(
+            "Install Ensemblr",
+            "## Goal",
+            "Install Ensemblr".to_owned(),
+            "## Aim".to_owned(),
+        );
         let patch = patch.expect("the description changed");
         assert_eq!(patch.title, None);
         assert_eq!(patch.description.as_deref(), Some("## Aim"));
@@ -667,6 +662,14 @@ mod tests {
 
     #[test]
     fn save_with_nothing_changed_writes_nothing() {
-        assert!(edits(&was(), "Install Ensemblr ".to_owned(), "## Goal".to_owned()).is_none());
+        assert!(
+            edits(
+                "Install Ensemblr",
+                "## Goal",
+                "Install Ensemblr ".to_owned(),
+                "## Goal".to_owned()
+            )
+            .is_none()
+        );
     }
 }

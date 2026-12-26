@@ -16,14 +16,14 @@ use crate::git::{cli, read};
 use crate::shared::Shared;
 use crate::{sessions, workspaces};
 
-/// Closes, stopping its Harness first, every open Session whose worktree is
-/// `worktree`.
-pub(super) async fn close_sessions(
-    shared: &Arc<Shared>,
+/// The ids of the open Sessions of `workspace`, as `shared` records them, whose
+/// worktree is `worktree`.
+pub(super) fn open_sessions(
+    shared: &Shared,
     workspace: WorkspaceId,
     worktree: WorktreeId,
-) {
-    let open: Vec<SessionId> = shared
+) -> Vec<SessionId> {
+    shared
         .state
         .records()
         .workspaces
@@ -37,21 +37,21 @@ pub(super) async fn close_sessions(
                 .map(|(id, _)| *id)
                 .collect()
         })
-        .unwrap_or_default();
-    for session in open {
-        if let Err(failure) = sessions::handle(shared, Request::CloseSession { session }).await {
-            tracing::warn!(%failure, %session, "couldn't close a Session of an ended Child worktree");
-        }
-    }
+        .unwrap_or_default()
 }
 
-/// Stops the terminals started in `worktree`, and closes their tabs.
-pub(super) async fn stop_terminals(
+/// Closes, stopping its Harness first, every open Session of `workspace` whose
+/// worktree is `worktree`. `shared` is the daemon's state.
+pub(super) async fn close_sessions(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     worktree: WorktreeId,
 ) {
-    crate::terminals::stop_in_worktree(shared, workspace, worktree).await;
+    for session in open_sessions(shared, workspace, worktree) {
+        if let Err(failure) = sessions::handle(shared, Request::CloseSession { session }).await {
+            tracing::warn!(%failure, %session, "couldn't close a Session of an ended Child worktree");
+        }
+    }
 }
 
 /// Keeps what a child that ends may hold, before its folder goes: a
@@ -221,9 +221,11 @@ pub(super) struct Gone<'a> {
     pub(super) branch: &'a BranchName,
 }
 
-/// Removes the child's folder and, if `delete_branch`, its branch. Holds
-/// the Project's git lock while git writes.
-pub(super) async fn remove(shared: &Shared, gone: Gone<'_>, delete_branch: bool) {
+/// Removes the child's folder and, with `proven`, its branch, as long as the
+/// branch's tip is still `proven`, the one the caller showed is held
+/// elsewhere. Holds the Project's git lock while git writes. `shared` is the
+/// daemon's state and `gone` what goes.
+pub(super) async fn remove(shared: &Shared, gone: Gone<'_>, proven: Option<&str>) {
     let config = &shared.config;
     let git_lock = shared.state.project_lock(gone.project);
     let _held = git_lock.lock().await;
@@ -238,9 +240,9 @@ pub(super) async fn remove(shared: &Shared, gone: Gone<'_>, delete_branch: bool)
         tracing::warn!(%failure, "couldn't prune worktrees");
     }
     let branch = gone.branch;
-    if delete_branch
+    if let Some(tip) = proven
         && workspaces::base::exists(gone.root, &format!("refs/heads/{branch}")).unwrap_or(false)
-        && let Err(failure) = cli::branch_delete(config, gone.root, branch).await
+        && let Err(failure) = cli::branch_delete_at(config, gone.root, branch, tip).await
     {
         tracing::warn!(%failure, %branch, "couldn't delete a Child worktree's branch");
     }

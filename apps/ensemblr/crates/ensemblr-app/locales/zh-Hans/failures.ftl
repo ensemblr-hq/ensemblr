@@ -41,7 +41,6 @@ failures-folder-denied = Ensemblr 无法读取此文件夹。
 
 # Why the one-time move from Ensemblr 0.2 was refused.
 failures-cutover-wrong-channel = 只有已安装的 Ensemblr 才能执行此操作。
-failures-cutover-unsupported-platform = 此操作系统无法添加 Ensemblr 0.2 中的内容。
 failures-cutover-legacy-running = 请退出 Ensemblr 0.2，然后重新检查。
 failures-cutover-stale-plan = 核对后，Ensemblr 0.2 的文件已发生变化。请在应用前重新检查。
 failures-cutover-unsafe-source = Ensemblr 0.2 的文件夹路径不安全。请选择其他文件夹。
@@ -131,12 +130,16 @@ failures-invalid-reply = 这些答案与问题不匹配。
 # The composer's strip when a Harness refused a change to a Session setting, with the value asked for.
 failures-change-refused-value = { $harness } 未接受新的{ $setting ->
     [model] 模型
-    [thinking] 思考级别
-    *[permission] 权限模式
+   *[thinking] 思考级别
     }：{ $value }。
 # The same, when the value isn't known.
 failures-change-refused = { $harness } 未接受对{ $setting ->
     [model] 模型
-    [thinking] 思考级别
-    *[permission] 权限模式
+   *[thinking] 思考级别
     }的更改。
+
+failures-move-moving = 此 Workspace 正在移动中。
+failures-move-refused = 无法移动该 Workspace。
+failures-fleet-not-joined = 这台电脑不在任何 Fleet 中。
+failures-fleet-keyring = 这台电脑的钥匙串无法保存其 Fleet 密钥。
+failures-fleet-unknown-member = Fleet 中没有这样的成员。

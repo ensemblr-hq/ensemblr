@@ -14,13 +14,6 @@
 #[must_use]
 pub fn normalize(origin: &str) -> Option<String> {
     let (host, path) = split(origin.trim())?;
-    let path = path
-        .trim_matches('/')
-        .trim_end_matches(".git")
-        .trim_end_matches('/');
-    if path.is_empty() || path.chars().any(char::is_whitespace) {
-        return None;
-    }
     Some(format!("{host}/{path}").to_lowercase())
 }
 
@@ -35,13 +28,6 @@ pub fn host_and_path(origin: &str) -> Option<(String, String)> {
         return None;
     }
     let (host, path) = split(origin)?;
-    let path = path
-        .trim_matches('/')
-        .trim_end_matches(".git")
-        .trim_end_matches('/');
-    if path.is_empty() || path.chars().any(char::is_whitespace) {
-        return None;
-    }
     Some((host.to_lowercase(), path.to_owned()))
 }
 
@@ -75,22 +61,63 @@ pub fn authority_and_path(origin: &str) -> Option<(String, String)> {
     }))
 }
 
-/// The host and the path of a URL or an scp-like address.
+/// Whether the user `address` names for SSH, in an `ssh://` URL or an scp-like
+/// `user@host:path`, is one a clone takes: ASCII letters, digits, `.`, `_` and
+/// `-`, not led by a `-`. True for an address that names none, and for any
+/// other URL.
+#[must_use]
+pub fn takes_ssh_user(address: &str) -> bool {
+    let address = address.trim();
+    let (scheme, rest) = address.split_once("://").unwrap_or(("ssh", address));
+    let authority = rest
+        .split_once('/')
+        .map_or(rest, |(authority, _)| authority);
+    !scheme.eq_ignore_ascii_case("ssh")
+        || authority
+            .rsplit_once('@')
+            .is_none_or(|(user, _)| is_plain_user(user))
+}
+
+/// Whether `user` is made of ASCII letters, digits, `.`, `_` and `-`, isn't
+/// empty and isn't led by a `-`.
+fn is_plain_user(user: &str) -> bool {
+    !user.is_empty()
+        && !user.starts_with('-')
+        && user
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// The host and the path of `origin`, a URL or an scp-like address, the path
+/// without outer slashes or a trailing `.git`. `None` for a local path, a
+/// `file://` URL, and anything with no host or no path, or whitespace in it.
+///
+/// An scp-like address is `[user@]host:path`. Anything starting with `/` or `~`
+/// is a local path, and so is a `/` before the first `:`. So is anything
+/// starting with `.`, unless that leads a plain user, as in `.bot@host:path`.
 fn split(origin: &str) -> Option<(String, &str)> {
-    if let Some((scheme, rest)) = origin.split_once("://") {
+    let (authority, path) = if let Some((scheme, rest)) = origin.split_once("://") {
         if scheme.eq_ignore_ascii_case("file") {
             return None;
         }
-        let (authority, path) = rest.split_once('/')?;
-        return Some((host_of(authority)?, path));
-    }
-    // scp-like: `[user@]host:path`. Anything starting with `.`, `/` or `~`
-    // is a local path, and so is a `/` before the first `:`.
-    if origin.starts_with(['/', '.', '~']) {
-        return None;
-    }
-    let (authority, path) = origin.split_once(':')?;
-    if authority.contains('/') {
+        rest.split_once('/')?
+    } else {
+        if origin.starts_with(['/', '~']) {
+            return None;
+        }
+        origin.split_once(':').filter(|(authority, _)| {
+            !authority.contains('/')
+                && (!authority.starts_with('.')
+                    || authority
+                        .rsplit_once('@')
+                        .is_some_and(|(user, _)| is_plain_user(user)))
+        })?
+    };
+    let path = path
+        .trim_matches('/')
+        .trim_end_matches(".git")
+        .trim_end_matches('/');
+    if path.is_empty() || path.chars().any(char::is_whitespace) {
         return None;
     }
     Some((host_of(authority)?, path))
@@ -115,7 +142,37 @@ fn host_of(authority: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::normalize;
+    use super::{normalize, takes_ssh_user};
+
+    #[test]
+    fn an_ssh_user_is_plain_and_never_led_by_a_dash() {
+        for fine in [
+            "org-123@github.com:org/repo.git",
+            "git@github.com:org/repo.git",
+            "ssh://a.b_c-9@git.example.test:2222/team/app",
+            ".bot@github.com:org/repo.git",
+            "ssh://.bot@github.com/org/repo",
+            "ssh://git.example.test/team/app",
+            "github.com:org/repo.git",
+            "https://user:token@github.com/org/repo",
+        ] {
+            assert!(takes_ssh_user(fine), "{fine}");
+        }
+        for refused in [
+            "-oProxyCommand=x@github.com:org/repo.git",
+            "-l@github.com:org/repo.git",
+            "ssh://-oProxyCommand=x@github.com/org/repo",
+            "ssh://-l@github.com/org/repo",
+            "SSH://-l@github.com/org/repo",
+            "ssh://user:password@github.com/org/repo",
+            "a b@github.com:org/repo.git",
+            "a$b@github.com:org/repo.git",
+            "a@b@github.com:org/repo.git",
+            "@github.com:org/repo.git",
+        ] {
+            assert!(!takes_ssh_user(refused), "{refused}");
+        }
+    }
 
     #[test]
     fn the_host_and_path_keep_the_paths_case_and_refuse_a_query() {
@@ -130,6 +187,10 @@ mod tests {
         assert_eq!(
             super::host_and_path("https://github.com/o/r.git?token=x"),
             None
+        );
+        assert_eq!(
+            super::host_and_path(".bot@github.com:Org/Repo.git"),
+            Some(("github.com".to_owned(), "Org/Repo".to_owned()))
         );
         assert_eq!(super::host_and_path("/srv/git/hello.git"), None);
     }
@@ -192,6 +253,12 @@ mod tests {
             "/srv/git/repo.git",
             "./repo",
             "../repo",
+            "./repo:x",
+            "./bot@github.com:org/repo.git",
+            "../bot@github.com:org/repo.git",
+            ".repo:x",
+            ".@:org/repo.git",
+            ".a$b@github.com:org/repo.git",
             "~/repo",
             "repo",
             "file:///srv/git/repo.git",

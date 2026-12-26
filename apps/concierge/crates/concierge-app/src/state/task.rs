@@ -17,15 +17,14 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::latency;
 use crate::model::grants::HELD_BACK;
 use crate::model::sharing::TypingThrottle;
-use crate::model::timeline::{Timeline, is_on_a_turn};
+use crate::model::timeline::Timeline;
 use crate::state::app::{AppState, NOT_CONNECTED, failed};
 use refresh::{ProjectPlaces, Refresh};
 pub(crate) use sharing::Invited;
 
 /// The first pause before asking the daemon again after a transient
-/// failure. It doubles up to [`RETRY_MAX`].
+/// failure.
 const RETRY_START: Duration = Duration::from_millis(200);
-const RETRY_MAX: Duration = Duration::from_secs(2);
 
 /// What following a Task reports.
 #[derive(Debug)]
@@ -228,9 +227,11 @@ impl TaskModel {
         }
     }
 
-    /// Reads the Task's history and follows everything after it.
+    /// Reads the Task's history and follows everything after it. Before the
+    /// daemon answers there is nothing to read: following starts when it does.
     pub(crate) fn follow(&mut self, cx: &mut Context<'_, Self>) {
         let Some(client) = self.app.read(cx).client().cloned() else {
+            self.stopped = true;
             return;
         };
         self.generation = self.app.read(cx).generation();
@@ -578,9 +579,7 @@ impl TaskModel {
     /// Whether Claude is on a turn: working on it, or waiting for the user
     /// to answer a permission request or Questions in it.
     pub(crate) fn is_on_a_turn(&self) -> bool {
-        self.info
-            .as_ref()
-            .is_some_and(|info| is_on_a_turn(&info.status))
+        self.info.as_ref().is_some_and(|info| info.status.is_busy())
     }
 
     /// Whether the history ends with the row that says Claude is at work:
@@ -686,22 +685,20 @@ fn failed_feed(error: &ClientError) -> TaskFeed {
 }
 
 /// Runs `call` until it succeeds or fails in a way waiting won't fix,
-/// pausing longer each time, as the client's own subscriptions do.
-pub(crate) async fn retrying<T, F>(mut call: impl FnMut() -> F) -> Result<T, ClientError>
+/// pausing longer each time, as the client's own subscriptions do, and
+/// returns what it answered.
+///
+/// # Errors
+///
+/// The first failure that isn't transient.
+pub(crate) async fn retrying<T, F>(call: impl FnMut() -> F) -> Result<T, ClientError>
 where
     F: Future<Output = Result<T, ClientError>>,
 {
-    let mut pause = RETRY_START;
-    loop {
-        match call().await {
-            Err(error) if error.is_transient() => {
-                tracing::debug!(%error, "the daemon didn't answer; trying again");
-                tokio::time::sleep(pause).await;
-                pause = (pause * 2).min(RETRY_MAX);
-            }
-            result => return result,
-        }
-    }
+    concierge_client::retry_from(RETRY_START, call, ClientError::is_transient, |error| {
+        tracing::debug!(%error, "the daemon didn't answer; trying again");
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -716,4 +713,4 @@ mod sharing;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -11,7 +11,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
-use crate::support::sessions::{Follow, World, ended, eventually, fake};
+use crate::support::sessions::{Follow, World, ended, eventually, fake, worktree};
 use crate::support::{Fixture, git, git_ok, git_out, new_workspace};
 use ensemblr_client::{
     AgentFailure, Client, ClientError, Failure, FileStatus, NewSession, SessionView, SourceRequest,
@@ -23,18 +23,6 @@ use ensemblr_core::message::Message;
 use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_daemon::Daemon;
 use ensemblr_fake_harness::FakeConfig;
-
-/// The world's Workspace's worktree.
-async fn worktree(world: &World) -> PathBuf {
-    let summaries = world.client.subscribe_workspaces().await.unwrap();
-    let summary = summaries
-        .workspaces()
-        .iter()
-        .find(|summary| summary.id == world.workspace)
-        .unwrap()
-        .clone();
-    world.fixture.worktree(&summary)
-}
 
 /// How many answers the fake has given.
 fn answers(view: &SessionView) -> usize {
@@ -164,6 +152,77 @@ async fn a_restore_puts_the_files_back_unstaged_after_a_backup() {
         })
         .await;
     world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_backs_up_a_file_ignored_since_the_checkpoint() {
+    let world = World::new(fake(50.0), None).await;
+    let worktree = worktree(&world).await;
+    let (session, mut follow) = first_turn(&world, "turn one").await;
+    fs::write(worktree.join("notes.txt"), "checkpointed\n").unwrap();
+    turn(&world, &mut follow, session, "turn two", 2).await;
+    let checkpoint = taken(&follow.view)[1].unwrap();
+    fs::write(worktree.join(".gitignore"), "notes.txt\n").unwrap();
+    fs::write(worktree.join("notes.txt"), "edited since\n").unwrap();
+
+    let restored = world
+        .client
+        .restore_checkpoint(world.workspace, checkpoint, false)
+        .await
+        .unwrap();
+
+    let notes = fs::read_to_string(worktree.join("notes.txt")).unwrap();
+    assert_eq!(notes, "checkpointed\n");
+    let backup = ref_name(world.workspace, restored.backup);
+    let kept = git_out(&worktree, &["show", &format!("{backup}:notes.txt")]);
+    assert_eq!(kept, "edited since");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_leaves_a_repository_made_since_the_checkpoint() {
+    let world = World::new(fake(50.0), None).await;
+    let worktree = worktree(&world).await;
+    let (session, mut follow) = first_turn(&world, "turn one").await;
+    fs::write(worktree.join("tool"), "a file at the checkpoint\n").unwrap();
+    let readme = fs::read_to_string(worktree.join("README.md")).unwrap();
+    turn(&world, &mut follow, session, "turn two", 2).await;
+    let checkpoint = taken(&follow.view)[1].unwrap();
+    fs::write(worktree.join("README.md"), "turn two\n").unwrap();
+    fs::remove_file(worktree.join("tool")).unwrap();
+    for name in ["vendored", "tool"] {
+        git(&worktree, &["init", "--quiet", name]);
+        let nested = worktree.join(name);
+        fs::write(nested.join("own.txt"), "own\n").unwrap();
+        git(&nested, &["add", "."]);
+        git(&nested, &["commit", "--quiet", "-m", "nested"]);
+    }
+    let staged = worktree.join("staged");
+    fs::create_dir(&staged).unwrap();
+    fs::write(staged.join("own.txt"), "own\n").unwrap();
+    git(&worktree, &["add", "staged/own.txt"]);
+    git(&worktree, &["init", "--quiet", "staged"]);
+    git(&staged, &["add", "."]);
+    git(&staged, &["commit", "--quiet", "-m", "nested"]);
+
+    let restored = world
+        .client
+        .restore_checkpoint(world.workspace, checkpoint, false)
+        .await;
+
+    restored.unwrap();
+    assert!(staged.join("own.txt").is_file());
+    assert_eq!(
+        fs::read_to_string(worktree.join("README.md")).unwrap(),
+        readme
+    );
+    for name in ["vendored", "tool"] {
+        assert!(git_ok(
+            &worktree.join(name),
+            &["rev-parse", "--verify", "HEAD"]
+        ));
+        assert!(worktree.join(name).join(".git").is_dir());
+        assert!(worktree.join(name).join("own.txt").is_file());
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

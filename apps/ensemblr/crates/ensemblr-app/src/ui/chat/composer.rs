@@ -20,6 +20,7 @@ mod keys;
 mod parts;
 mod picker;
 mod queue;
+mod room;
 mod suggestions;
 mod toolbar;
 mod voice;
@@ -35,6 +36,7 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::followup::{Disposition, SendHow, on_message};
 use ensemblr_ui::grow::GrowCap;
 use ensemblr_ui::language::FollowsLanguage as _;
+use ensemblr_ui::parts::position_of;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, EventEmitter, ExternalPaths, FocusHandle,
@@ -174,7 +176,9 @@ pub(crate) struct ComposerView {
 impl EventEmitter<ComposerHeight> for ComposerView {}
 
 impl ComposerView {
-    /// The composer of `state`'s tab, its field holding the tab's draft.
+    /// The composer of `state`'s tab, built in `window` through `cx`, its field
+    /// holding the tab's draft. It follows the field's caret for the popup and,
+    /// for a draft tab's model button, config.json's defaults.
     pub(crate) fn new(
         state: Entity<ComposerState>,
         window: &mut Window,
@@ -196,10 +200,12 @@ impl ComposerView {
                     this.sync(true, cx);
                 }
             }),
-            // The caret's moves, for the popup.
             cx.observe(&input, |this, _, cx| this.sync(false, cx)),
             cx.subscribe_in(&state, window, Self::apply),
-            cx.observe(&state, |_, _, cx| cx.notify()),
+            cx.observe(&state, |this, _, cx| {
+                this.refresh(cx);
+                cx.notify();
+            }),
             cx.observe(&app, |this, _, cx| this.refresh(cx)),
             cx.subscribe(&app, |this, _, ask: &crate::state::app::Ask, cx| {
                 if matches!(ask, crate::state::app::Ask::OpenEnvironmentPicker) {
@@ -210,7 +216,6 @@ impl ComposerView {
         if let Some(timeline) = state.read(cx).timeline().cloned() {
             subscriptions.push(cx.observe(&timeline, |this, _, cx| this.refresh(cx)));
         }
-        // A draft tab's model button shows config.json's defaults.
         if let Some(config) = crate::state::prefs::Prefs::get(cx).map(|prefs| prefs.config.clone())
         {
             subscriptions.push(cx.observe(&config, |_, _, cx| cx.notify()));
@@ -295,7 +300,8 @@ impl ComposerView {
     }
 
     /// Tells the state what the field holds, when it changed or the caret
-    /// moved.
+    /// moved, through `cx`. A draft tab's file token holds the Environment
+    /// picker, so a draft's facts are read again with each change.
     fn sync(&mut self, changed: bool, cx: &mut Context<'_, Self>) {
         let input = self.input.read(cx);
         let cursor = input.cursor();
@@ -306,6 +312,9 @@ impl ComposerView {
         let content = input.content();
         self.state
             .update(cx, |state, cx| state.edited(&content, cursor, cx));
+        if changed && matches!(self.tab, TabKey::Draft(_)) {
+            self.refresh(cx);
+        }
     }
 
     /// Puts the tab's draft in the field, with its caret.
@@ -326,7 +335,8 @@ impl ComposerView {
         self.caret = cursor;
     }
 
-    /// Does what the state asks of the field.
+    /// Does what the state asks of the field: `event`, applied to the field
+    /// in `window`. `cx` is the view's.
     fn apply(
         &mut self,
         _: &Entity<ComposerState>,
@@ -358,10 +368,11 @@ impl ComposerView {
             }
             ComposerEvent::Untoken(id) => self.remove_token(id, window, cx),
             ComposerEvent::GiveBack(message) => {
-                let current = self.state.read(cx).message(&self.input.read(cx).content());
-                let joined = crate::model::chat::composer::appended(current, message.clone());
-                let content = self.state.update(cx, |state, _| state.content_of(&joined));
-                let (line, character) = position_of(&joined.text, joined.text.len());
+                let held = self.input.read(cx).content();
+                let content = self
+                    .state
+                    .update(cx, |state, _| state.content_after(&held, message));
+                let (line, character) = position_of(content.text(), content.text().len());
                 self.input.update(cx, |input, cx| {
                     input.set_value(content, window, cx);
                     input.set_cursor_position(Position::new(line, character), window, cx);
@@ -406,6 +417,8 @@ impl ComposerView {
         }
     }
 
+    /// What the composer reads from its state and the app, through `cx`, to draw.
+    /// Returns those facts.
     fn facts(&self, cx: &App) -> Facts {
         let state = self.state.read(cx);
         let app = state.app().read(cx);
@@ -414,8 +427,7 @@ impl ComposerView {
             TabKey::Session(session) => app.store().sessions.get(&session),
             TabKey::Draft(_) => None,
         };
-        let running =
-            summary.is_some_and(|summary| crate::model::workspaces::in_turn(&summary.state));
+        let running = summary.is_some_and(|summary| summary.state.in_turn());
         let detail = state
             .timeline()
             .and_then(|timeline| timeline.read(cx).detail());
@@ -451,83 +463,10 @@ impl ComposerView {
             connectors: crate::state::agent::connectors::facts(&self.state, cx),
             secrets: app.secrets_notice(state.workspace()).map(str::to_owned),
             environment: match state.tab() {
-                TabKey::Draft(_) => {
-                    app.environment_picker(state.workspace(), !state.tray().is_empty())
-                }
+                TabKey::Draft(_) => app.environment_picker(state.workspace()),
                 TabKey::Session(_) => None,
             },
         }
-    }
-
-    /// Says how tall it drew, when that changed.
-    fn measured(&mut self, height: f32, width: f32, cx: &mut Context<'_, Self>) {
-        if (self.width - width).abs() > 0.5 {
-            self.width = width;
-            cx.notify();
-        }
-        self.height = height;
-        self.report(cx);
-    }
-
-    /// Tells the Main window the room to keep, when that changed: the
-    /// composer's own. Its popups float over the timeline.
-    fn report(&mut self, cx: &mut Context<'_, Self>) {
-        let now = ComposerHeight {
-            height: self.height,
-        };
-        let same = self
-            .reported
-            .is_some_and(|was| (was.height - now.height).abs() <= 0.5);
-        if !same {
-            self.reported = Some(now);
-            cx.emit(now);
-        }
-    }
-
-    /// The room the tray has now.
-    const fn tray_room(&self) -> parts::TrayRoom {
-        parts::TrayRoom {
-            width: self.width,
-            open: self.tray_open,
-        }
-    }
-
-    /// Shows every tray card, or the first two rows again.
-    pub(super) fn toggle_tray(&mut self, cx: &mut Context<'_, Self>) {
-        self.tray_open = !self.tray_open;
-        cx.notify();
-    }
-
-    /// Keeps the column's height, for the popup, when that changed.
-    fn column_measured(&mut self, height: f32, cx: &mut Context<'_, Self>) {
-        if (self.column - height).abs() > 0.5 {
-            self.column = height;
-            cx.notify();
-        }
-    }
-
-    /// The room between the top of the chat's column and the composer: 0
-    /// until both were measured. Over a draft's centred heading, the
-    /// popup may cover the heading.
-    pub(super) fn room_above(&self) -> f32 {
-        if self.column <= 0. || self.height <= 0. {
-            return 0.;
-        }
-        let below = self.column - (self.height - ABOVE);
-        match self.heading_room() {
-            Some(heading) => centred_room(below, heading),
-            None => below,
-        }
-    }
-
-    /// The heading's room, when the composer centres a draft tab's heading
-    /// over itself: a draft tab, and room for the pair. Measured first.
-    fn heading_room(&self) -> Option<f32> {
-        let draft = matches!(self.tab, TabKey::Draft(_));
-        let fits = self.column > 0.
-            && self.height > 0.
-            && self.height - ABOVE + empty::HEADING_ROOM <= self.column;
-        (draft && fits).then_some(empty::HEADING_ROOM)
     }
 
     /// A draft tab's heading, centred over the composer while it fits.
@@ -551,11 +490,16 @@ impl ComposerView {
         })
     }
 
-    /// The column it draws, top down: the plan bar, the notices, the
-    /// queue, the tray, the offer and an empty chat's suggestions, then
-    /// the frame with the quiet line under it, measured as it paints. The
-    /// popup rises from the frame's top, over what stands above it.
-    fn stack(&self, window: &Window, cx: &Context<'_, Self>) -> gpui::Div {
+    /// Returns the column it draws as `cx` shows it now, top down: the plan
+    /// bar, the notices, the queue, the tray, the offer and an empty chat's
+    /// suggestions, then the frame with the quiet line under it, measured as
+    /// it paints. The popup rises from the frame's top, over what stands above
+    /// it.
+    ///
+    /// The measure reads before it writes: gpui-fast draws every view that
+    /// read the composer again after it is updated, changed or not, and the
+    /// measure runs on every frame.
+    fn stack(&self, cx: &Context<'_, Self>) -> gpui::Div {
         let measured = cx.entity().downgrade();
         v_flex()
             .relative()
@@ -589,7 +533,7 @@ impl ComposerView {
                     .gap_1()
                     .child(match self.cloning(cx) {
                         Some(cloning) => cloning,
-                        None => self.field_box(window, cx).into_any_element(),
+                        None => self.field_box(cx).into_any_element(),
                     })
                     .child(self.footer(cx))
                     .children(self.popup(cx)),
@@ -599,9 +543,6 @@ impl ComposerView {
                     move |bounds: Bounds<Pixels>, _, cx| {
                         let height = f32::from(bounds.size.height) + BOTTOM + ABOVE;
                         let width = f32::from(bounds.size.width);
-                        // Read before writing: gpui-fast draws every view
-                        // that read the composer again after it is updated,
-                        // changed or not, and this runs on every frame.
                         if let Some(composer) = measured.upgrade() {
                             let held = composer.read(cx);
                             if (held.width - width).abs() > 0.5
@@ -620,12 +561,13 @@ impl ComposerView {
             )
     }
 
-    /// The box: the field, the shell command's cue, the problem, and the
-    /// toolbar.
-    fn field_box(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
+    /// Returns the box as `cx` shows it now: the field, the shell command's
+    /// cue, the problem, and the toolbar. The frame is Concierge's; AFK's
+    /// edge (grey and dashed, the plan's Q20) and a drop's light are
+    /// Ensemblr's.
+    fn field_box(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let problem = state.problem().cloned();
-        // AFK's border: grey and dashed (the plan's Q20).
         let afk = crate::ui::agent::modes::border(&self.state, cx);
         let tokens = parts::token_renderer(&self.state, &self.input);
         let field = Textarea::new(&self.input)
@@ -633,17 +575,10 @@ impl ComposerView {
             .aria_label(words::FIELD)
             .token(tokens)
             .on_token_click(parts::token_click(&self.state));
-        let lit = {
-            #[cfg(any(test, feature = "ui-snapshots"))]
-            {
-                self.dropping
-            }
-            #[cfg(not(any(test, feature = "ui-snapshots")))]
-            {
-                false
-            }
-        };
-        // Concierge's frame; AFK's edge and a drop's light are Ensemblr's.
+        #[cfg(any(test, feature = "ui-snapshots"))]
+        let lit = self.dropping;
+        #[cfg(not(any(test, feature = "ui-snapshots")))]
+        let lit = false;
         ensemblr_ui::composer_frame::frame(cx)
             .id("composer")
             .debug_selector(|| "chat-composer".to_owned())
@@ -665,7 +600,7 @@ impl ComposerView {
             })
             .children(self.dictation_status(cx))
             .children(self.switch_error(cx))
-            .child(self.toolbar(window, cx))
+            .child(self.toolbar(cx))
             .child(ensemblr_ui::composer_frame::drop_cue::<ExternalPaths>(
                 lit, cx,
             ))
@@ -679,23 +614,24 @@ impl Focusable for ComposerView {
 }
 
 impl Render for ComposerView {
+    /// Returns the composer as it is drawn in `window`, sized from it and
+    /// `cx`. The root takes no pointer events, so the timeline under its empty
+    /// top scrolls and clicks as if nothing were there. The column is read
+    /// before it is written, as [`ComposerView::stack`]'s measure does.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         #[cfg(test)]
         self.renders.set(self.renders.get() + 1);
         self.grow.fit(&self.input, LINE, window, cx);
-        let stack = self.stack(window, cx);
+        let stack = self.stack(cx);
         let column = cx.entity().downgrade();
         let heading = self.heading(cx);
         let centred = heading.is_some();
-        // The root takes no pointer events, so the timeline under its
-        // empty top scrolls and clicks as if nothing were there.
         div()
             .size_full()
             .child(
                 canvas(
                     move |bounds: Bounds<Pixels>, _, cx| {
                         let height = f32::from(bounds.size.height);
-                        // Read before writing, as `measured` does.
                         if let Some(column) = column.upgrade()
                             && (column.read(cx).column - height).abs() > 0.5
                         {
@@ -786,36 +722,6 @@ impl ComposerView {
         self.gauge_open = true;
         cx.notify();
     }
-
-    /// Opens the Connectors panel, for the snapshots.
-    pub(crate) fn show_connectors(&mut self, cx: &mut Context<'_, Self>) {
-        self.connectors_open = true;
-        cx.notify();
-    }
-}
-
-/// The room above a composer centred with a heading of `heading` px over
-/// it, where `free` px of the column are left once the composer drew: half
-/// the free room around the pair, and the heading's.
-fn centred_room(free: f32, heading: f32) -> f32 {
-    (free - heading) / 2. + heading
-}
-
-/// The line and character of byte `at` of `text`, as a field's caret
-/// counts them.
-fn position_of(text: &str, at: usize) -> (u32, u32) {
-    let before = text.get(..at).unwrap_or(text);
-    let line = before.matches('\n').count();
-    let column = before
-        .rsplit('\n')
-        .next()
-        .unwrap_or_default()
-        .chars()
-        .count();
-    (
-        u32::try_from(line).unwrap_or(u32::MAX),
-        u32::try_from(column).unwrap_or(u32::MAX),
-    )
 }
 
 #[cfg(test)]

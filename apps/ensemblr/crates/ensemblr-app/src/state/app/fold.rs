@@ -139,12 +139,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         let env = self.key(summary.workspace).env;
-        let slot = if env == self.environments.own_key() {
-            Some(Slot::Own)
-        } else {
-            self.environments.slot_of(env)
-        };
-        if let Some(slot) = slot {
+        if let Some(slot) = self.environments.slot_of(env) {
             let feed = Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary]));
             self.receive_from(slot, feed, cx);
         }

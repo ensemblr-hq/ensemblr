@@ -16,6 +16,7 @@ serde.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+ensemblr-socket = { workspace = true, features = ["test-support"] }
 serde_json.workspace = true
 
 [lints]

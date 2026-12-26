@@ -1,6 +1,9 @@
 use concierge_client::{RunInfo, RunOutcome, TaskInfo, TaskStatus, WebhookInfo};
 
 use super::*;
+use crate::model::automations::machines::run_machines_note;
+use crate::model::timeline::tests::state;
+use crate::words::tr;
 
 fn automation_id(n: u8) -> AutomationId {
     format!("0190f0e2-6c1e-7b1a-9f00-0000000002{n:02}")
@@ -588,30 +591,58 @@ fn a_webhook_secret_stays_out_of_the_debug_form_of_a_listed_automation() {
     assert!(!format!("{list:?}").contains("very-secret-value"));
 }
 
+/// Returns an idle Task with id [`task_id`] of `n`.
 fn task_info(n: u8) -> TaskInfo {
     TaskInfo {
         id: task_id(n),
-        title: None,
-        archived: false,
-        pinned: None,
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FullAccess,
-        grants: Vec::new(),
-        approval_mode: ApprovalMode::Ask,
-        model: None,
-        thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
-        harness_missing: false,
-        can_change_harness: false,
-        status: TaskStatus::Idle,
-        created: 0,
-        last_activity: 0,
-        place: 0,
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        can_change_account: false,
-        ensemblr_projects: Vec::new(),
+        ..state(None, Vec::new()).task
     }
+}
+
+#[test]
+fn a_schedule_with_too_few_parts_says_why_in_the_apps_language() {
+    let _serial = ensemblr_lang::serial();
+    ensemblr_lang::set(ensemblr_lang::Language::German);
+
+    let said = DraftError::BadSchedule(InvalidSchedule::FieldCount(4)).to_string();
+
+    assert!(said.contains("Teile"), "{said}");
+    assert!(!said.contains("parts"), "{said}");
+}
+
+#[test]
+fn a_refused_expression_is_said_in_the_apps_language() {
+    let _serial = ensemblr_lang::serial();
+    ensemblr_lang::set(ensemblr_lang::Language::German);
+    let draft = AutomationDraft {
+        trigger: TriggerKind::Schedule,
+        schedule: "99 9 * * *".to_owned(),
+        ..filled()
+    };
+
+    let said: Vec<String> = draft.problems().iter().map(ToString::to_string).collect();
+
+    assert_eq!(said, [tr("automations-header-bad-schedule")]);
+}
+
+#[test]
+fn the_run_machines_line_is_said_in_the_apps_language() {
+    let _serial = ensemblr_lang::serial();
+    ensemblr_lang::set(ensemblr_lang::Language::German);
+    let mut automation = info(1, "Receipts", schedule("0 9 * * *"));
+    automation.spec.machines = Some(RunMachinesSpec::Every);
+
+    assert_eq!(
+        run_machines_note(&automation).as_deref(),
+        Some("Läuft auf jedem Rechner")
+    );
+
+    automation.spec.machines = None;
+    automation.runs_here = false;
+    automation.machine_names = vec!["desktop".to_owned(), "laptop".to_owned()];
+
+    assert_eq!(
+        run_machines_note(&automation).as_deref(),
+        Some("Läuft auf desktop und laptop")
+    );
 }

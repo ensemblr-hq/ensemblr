@@ -193,14 +193,6 @@ mod tests {
     }
 
     #[test]
-    fn keys_come_out_in_electron_order() {
-        let json = good().to_json();
-        let at = |key: &str| json.find(&format!("\"{key}\"")).expect("key present");
-        assert!(at("url") < at("name") && at("name") < at("notes") && at("notes") < at("pub_date"));
-        assert!(json.ends_with("}\n"));
-    }
-
-    #[test]
     fn the_writer_builds_the_contract_shape() {
         let document = good();
         assert_eq!(

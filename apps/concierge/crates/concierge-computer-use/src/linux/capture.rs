@@ -18,7 +18,7 @@ use std::fmt;
 use std::io::Cursor;
 use std::os::fd::OwnedFd;
 use std::rc::Rc;
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::Duration;
 
 use pipewire as pw;
@@ -66,7 +66,6 @@ enum Command {
 /// The capture thread, which stops when this is dropped.
 pub(crate) struct Capture {
     commands: pw::channel::Sender<Command>,
-    thread: Option<JoinHandle<()>>,
 }
 
 impl fmt::Debug for Capture {
@@ -77,7 +76,8 @@ impl fmt::Debug for Capture {
 
 impl Capture {
     /// Starts capturing `PipeWire` node `node` over `fd`, the remote the
-    /// portal opened.
+    /// portal opened. Once the thread is up, dropping the result stops it,
+    /// whether this returns an error or is dropped while it waits.
     ///
     /// # Errors
     ///
@@ -85,18 +85,13 @@ impl Capture {
     pub(crate) async fn start(fd: OwnedFd, node: u32) -> Result<Self, BackendError> {
         let (commands, receiver) = pw::channel::channel();
         let (ready, started) = oneshot::channel();
-        let thread = thread::Builder::new()
+        thread::Builder::new()
             .name("computer-use-capture".to_owned())
             .spawn(move || run(fd, node, receiver, ready))
             .map_err(|error| {
                 BackendError::Failed(format!("Couldn't start the screen capture: {error}"))
             })?;
-        // From here on dropping it stops the thread, whether this returns an
-        // error or is dropped while it waits.
-        let capture = Self {
-            commands,
-            thread: Some(thread),
-        };
+        let capture = Self { commands };
         match started.await {
             Ok(Ok(())) => Ok(capture),
             Ok(Err(reason)) => Err(BackendError::Failed(format!(
@@ -106,7 +101,10 @@ impl Capture {
         }
     }
 
-    /// The latest frame.
+    /// The latest frame. When the thread didn't copy a frame that came since
+    /// the last copy and no new one follows the nudge, the screen settled
+    /// after a change the copy may not show; the copy is still the best
+    /// there is.
     ///
     /// # Errors
     ///
@@ -117,9 +115,6 @@ impl Capture {
         if self.commands.send(Command::Take(reply)).is_err() {
             return Err(BackendError::Failed(STOPPED.to_owned()));
         }
-        // A frame the thread didn't copy came since the last copy. If no
-        // new one follows the nudge, the screen settled after a change the
-        // copy may not show; the copy is still the best there is.
         if let Ok(answered) = timeout(FRESH_FRAME, &mut frame).await {
             return answer(answered);
         }
@@ -136,23 +131,25 @@ impl Capture {
     }
 }
 
-/// What the thread's answer to a request comes to.
+/// What the thread's answer to a request, `answered`, comes to. A thread
+/// that is gone answers that the capture stopped.
+///
+/// # Errors
+///
+/// [`BackendError::Failed`] with the thread's reason.
 fn answer(
     answered: Result<Result<RawFrame, String>, oneshot::error::RecvError>,
 ) -> Result<RawFrame, BackendError> {
-    match answered {
-        Ok(Ok(frame)) => Ok(frame),
-        Ok(Err(reason)) => Err(BackendError::Failed(reason)),
-        Err(_) => Err(BackendError::Failed(STOPPED.to_owned())),
-    }
+    answered
+        .unwrap_or_else(|_| Err(STOPPED.to_owned()))
+        .map_err(BackendError::Failed)
 }
 
 impl Drop for Capture {
+    /// Tells the thread to stop. It quits within one loop iteration and isn't
+    /// joined, so dropping never blocks the runtime.
     fn drop(&mut self) {
-        // The thread quits within one loop iteration; it isn't joined, so
-        // dropping never blocks the runtime.
         let _gone = self.commands.send(Command::Stop);
-        drop(self.thread.take());
     }
 }
 
@@ -219,24 +216,27 @@ impl State {
 
     /// Keeps a copy of a frame of the negotiated format, reusing the last
     /// one's allocation, and answers every waiting request with it.
+    ///
+    /// `stride` is the length of a row of `bytes`, the frame's pixels.
     fn store(&mut self, stride: usize, bytes: &[u8]) {
         let Some((format, width, height)) = self.format else {
             return;
         };
         self.dirty = false;
-        let mut frame = self.latest.take().unwrap_or_else(|| RawFrame {
+        let mut copy = self
+            .latest
+            .take()
+            .map(|last| last.bytes)
+            .unwrap_or_default();
+        copy.clear();
+        copy.extend_from_slice(bytes);
+        let frame = RawFrame {
             format,
             width,
             height,
             stride,
-            bytes: Vec::new(),
-        });
-        frame.format = format;
-        frame.width = width;
-        frame.height = height;
-        frame.stride = stride;
-        frame.bytes.clear();
-        frame.bytes.extend_from_slice(bytes);
+            bytes: copy,
+        };
         for reply in self.waiting.drain(..) {
             let _gone = reply.send(Ok(frame.clone()));
         }

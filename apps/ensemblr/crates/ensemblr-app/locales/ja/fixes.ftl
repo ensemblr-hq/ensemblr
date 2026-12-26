@@ -75,4 +75,4 @@ fixes-sign-in-host = { $host } にサインイン
 fixes-says-sign-in-terminal = glab のサインインコマンドを入力した状態でターミナルを開きます。ブラウザ、コード、トークンのどれを使うかはそこで選びます。
 
 # Under a GitLab sign-in command while no Workspace is open to run it in.
-fixes-terminal-needs-workspace = コマンドをコピーして自分のターミナルで実行するか、ワークスペースを開いてここで実行してください。
+fixes-terminal-needs-workspace = コマンドをコピーして自分のターミナルで実行するか、このコンピュータのワークスペースを開いてここで実行してください。

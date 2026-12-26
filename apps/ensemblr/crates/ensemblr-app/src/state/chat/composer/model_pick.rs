@@ -94,21 +94,14 @@ impl ComposerState {
         }
     }
 
-    /// ⌥T: the next thinking level of the tab's model.
+    /// ⌥T: picks the next thinking level of the tab's model, telling `cx`.
     pub(crate) fn cycle_thinking(&mut self, cx: &mut Context<'_, Self>) {
         let (model, level) = self.model(cx);
-        let entry = self.catalogue.as_ref().and_then(|catalogue| {
-            catalogue
-                .groups
-                .iter()
-                .flat_map(|group| &group.models)
-                .find(|entry| {
-                    model
-                        .as_ref()
-                        .map_or(entry.is_default, |model| entry.id == *model)
-                })
-                .cloned()
-        });
+        let entry = self
+            .catalogue
+            .as_ref()
+            .and_then(|catalogue| find_model(catalogue, model.as_deref()))
+            .cloned();
         let Some(entry) = entry else {
             return;
         };
@@ -118,18 +111,15 @@ impl ComposerState {
         }
     }
 
-    /// Asks for the models the picker offers.
+    /// Asks for the models the picker offers, keeping the answer and
+    /// redrawing through `cx` when it comes.
     pub(super) fn load_catalogue(&self, cx: &mut Context<'_, Self>) {
-        let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (
-            app.client_of_workspace(self.workspace).cloned(),
-            app.io().cloned(),
-        ) else {
+        let Some(listing) = self.client_run(cx, |client| async move { client.list_models().await })
+        else {
             return;
         };
-        let listing = io.run(async move { client.list_models().await });
         cx.spawn(async move |this, cx| {
-            if let Some(Ok(catalogue)) = listing.await {
+            if let Ok(catalogue) = listing.await {
                 let _closed = this.update(cx, |this, cx| {
                     this.catalogue = Some(catalogue);
                     cx.notify();

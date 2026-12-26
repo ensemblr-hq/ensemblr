@@ -190,13 +190,6 @@ pub(crate) struct WorkSummary {
     pub(crate) failure: Option<String>,
 }
 
-impl WorkSummary {
-    /// Why the turn failed, when a failure mattered.
-    pub(crate) fn failure(&self) -> Option<&str> {
-        self.failure.as_deref()
-    }
-}
-
 /// The longest reason a work row gives for a failure, in characters.
 const REASON_LENGTH: usize = 120;
 
@@ -372,7 +365,8 @@ fn turn_starts(items: &[Item]) -> Vec<usize> {
         .collect()
 }
 
-fn is_users(item: &Item) -> bool {
+/// Whether `item` is a message from the user.
+pub(crate) fn is_users(item: &Item) -> bool {
     matches!(
         item,
         Item::Message {
@@ -423,20 +417,8 @@ fn turn_rows(
         .answer
         .and_then(|at| visible.get(at).copied())
         .filter(|_| finished);
-    let row = |index: usize, step: bool| match items.get(index) {
-        Some(Item::Tool(tool)) => Row::Tool {
-            item: index,
-            done: tool.result.is_some(),
-            open: open.contains(&Fold::Call(tool.call.as_str().into())),
-            step,
-            cut_off: step && tool.result.is_none(),
-        },
-        _ => Row::Item {
-            item: index,
-            step,
-            answer: answer == Some(index),
-        },
-    };
+    let row =
+        |index: usize, step: bool| item_row(items, index, open, step, answer == Some(index), step);
     let head = opener.then_some(Row::Item {
         item: turn.start,
         step: false,
@@ -519,6 +501,34 @@ fn slot_rows(
         .collect()
 }
 
+/// The row of the item at `index` of `items`: a tool call's, open when
+/// `open` holds its fold, or any other item's. `step` says it is a step of
+/// folded work, `answer` that it is the turn's answer, and `interrupted`
+/// that a call with no result yet will never get one.
+fn item_row(
+    items: &[Item],
+    index: usize,
+    open: &HashSet<Fold<'static>>,
+    step: bool,
+    answer: bool,
+    interrupted: bool,
+) -> Row {
+    match items.get(index) {
+        Some(Item::Tool(tool)) => Row::Tool {
+            item: index,
+            done: tool.result.is_some(),
+            open: open.contains(&Fold::Call(tool.call.as_str().into())),
+            step,
+            cut_off: interrupted && tool.result.is_none(),
+        },
+        _ => Row::Item {
+            item: index,
+            step,
+            answer,
+        },
+    }
+}
+
 /// The Subagent card at `card`, and once the user opened it, its steps and
 /// its end; `followed` when another card comes right after it.
 /// Reads the timeline from `now` and expanded calls from `open`.
@@ -546,20 +556,10 @@ fn card_rows(
         return vec![head];
     }
     let steps = subagents::shown_steps(timeline, card);
-    let step_rows = steps.iter().map(|&index| match items.get(index) {
-        Some(Item::Tool(tool)) => Row::Tool {
-            item: index,
-            done: tool.result.is_some(),
-            open: open.contains(&Fold::Call(tool.call.as_str().into())),
-            step: true,
-            cut_off: tool.result.is_none() && state != SubagentState::Running,
-        },
-        _ => Row::Item {
-            item: index,
-            step: true,
-            answer: false,
-        },
-    });
+    let interrupted = state != SubagentState::Running;
+    let step_rows = steps
+        .iter()
+        .map(|&index| item_row(items, index, open, true, false, interrupted));
     let end = (call.result.is_some() || steps.is_empty())
         .then_some(Row::SubagentEnd { item: card, state });
     std::iter::once(head).chain(step_rows).chain(end).collect()

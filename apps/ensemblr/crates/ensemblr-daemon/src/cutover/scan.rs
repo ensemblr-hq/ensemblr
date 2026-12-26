@@ -528,41 +528,25 @@ fn sessions(
         )
     }) {
         let cwd = Path::new(workspace.source.as_str());
-        add_sessions(
-            &mut sessions,
-            &mut claimed,
-            workspace,
-            cwd,
-            HarnessId::ClaudeCode,
-            claude
-                .get(cwd)
-                .into_iter()
-                .flatten()
-                .map(|session| session.id.to_string()),
-        );
-        add_sessions(
-            &mut sessions,
-            &mut claimed,
-            workspace,
-            cwd,
-            HarnessId::Codex,
-            codex
-                .get(cwd)
-                .into_iter()
-                .flatten()
-                .map(|session| session.id.to_string()),
-        );
-        add_sessions(
-            &mut sessions,
-            &mut claimed,
-            workspace,
-            cwd,
-            HarnessId::Pi,
-            pi.get(cwd)
-                .into_iter()
-                .flatten()
-                .map(|session| session.id.to_string()),
-        );
+        let found = claude
+            .get(cwd)
+            .into_iter()
+            .flatten()
+            .map(|session| (HarnessId::ClaudeCode, session.id.to_string()))
+            .chain(
+                codex
+                    .get(cwd)
+                    .into_iter()
+                    .flatten()
+                    .map(|session| (HarnessId::Codex, session.id.to_string())),
+            )
+            .chain(
+                pi.get(cwd)
+                    .into_iter()
+                    .flatten()
+                    .map(|session| (HarnessId::Pi, session.id.to_string())),
+            );
+        add_sessions(&mut sessions, &mut claimed, workspace, cwd, found);
     }
     Ok(sessions)
 }
@@ -573,15 +557,17 @@ fn index_count<T>(index: &BTreeMap<PathBuf, Vec<T>>) -> Option<u64> {
     })
 }
 
+/// Judges each Harness Session `found` in `cwd` against what is already
+/// claimed, appending it to `sessions` for `workspace` and claiming the new
+/// ones in `claimed`.
 fn add_sessions(
     sessions: &mut Vec<CutoverSession>,
     claimed: &mut BTreeMap<(HarnessId, String), SessionClaim>,
     workspace: &CutoverWorkspace,
     cwd: &Path,
-    harness: HarnessId,
-    ids: impl Iterator<Item = String>,
+    found: impl Iterator<Item = (HarnessId, String)>,
 ) {
-    for id in ids {
+    for (harness, id) in found {
         let key = (harness, id.clone());
         let verdict = match claimed.get(&key) {
             Some(SessionClaim::Existing(path)) if same_file(path, cwd) => {
@@ -829,6 +815,12 @@ fn wait_for_git(
     }
 }
 
+/// Drains `pipe`, keeping at most [`GIT_OUTPUT_BYTES_MAX`] bytes, and tells
+/// `signals` when it overflows, fails or ends.
+///
+/// # Errors
+///
+/// The pipe's read error.
 fn read_capped(mut pipe: impl io::Read, signals: &mpsc::Sender<PipeSignal>) -> io::Result<Vec<u8>> {
     let mut output = Vec::new();
     let mut buffer = [0_u8; 8192];
@@ -846,14 +838,7 @@ fn read_capped(mut pipe: impl io::Read, signals: &mpsc::Sender<PipeSignal>) -> i
             return Ok(output);
         }
         let available = GIT_OUTPUT_BYTES_MAX.saturating_sub(output.len());
-        let Some(chunk) = buffer.get(..read.min(available)) else {
-            let _sent = signals.send(PipeSignal::ReadError);
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "a Git command returned an invalid pipe read length",
-            ));
-        };
-        output.extend_from_slice(chunk);
+        output.extend(buffer.iter().take(read.min(available)));
         if read > available && !overflowed {
             overflowed = true;
             let _sent = signals.send(PipeSignal::OutputOverflow);
@@ -893,7 +878,8 @@ fn trim_line(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
-fn canonical(path: &Path) -> PathBuf {
+/// The physical path of `path`, or `path` itself when it can't be resolved.
+pub(super) fn canonical(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
 }
 

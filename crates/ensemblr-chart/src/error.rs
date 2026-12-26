@@ -76,7 +76,6 @@ pub enum ChartError {
         "the {channel} encoding's type {found:?} isn't nominal, ordinal, quantitative or temporal"
     )]
     UnknownType {
-        /// The encoding.
         channel: Channel,
         /// The type it names.
         found: String,
@@ -89,7 +88,6 @@ pub enum ChartError {
     MissingValue {
         /// The row, from 0.
         row: usize,
-        /// The field.
         field: String,
     },
     /// A quantitative field holds something other than a number.
@@ -97,7 +95,6 @@ pub enum ChartError {
     NotANumber {
         /// The row, from 0.
         row: usize,
-        /// The field.
         field: String,
     },
     /// A temporal field holds something other than a date.
@@ -105,7 +102,6 @@ pub enum ChartError {
     NotADate {
         /// The row, from 0.
         row: usize,
-        /// The field.
         field: String,
     },
 }

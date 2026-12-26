@@ -11,6 +11,7 @@ use crate::model::draft::DraftFor;
 use crate::model::grants::HELD_BACK;
 use crate::model::quick::Phase;
 use crate::runtime::{self, Io};
+use crate::state::app::tests::connected;
 use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 
@@ -432,22 +433,10 @@ fn a_question_takes_its_attachments_and_they_clear_once_it_is_in_the_chat(cx: &m
         Some("send_message") => done(),
         _ => refused("unsupported", "not in this test"),
     });
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, _runtime) = connected(&fake, cx);
     let panel = cx.new(|_| QuickPanelState::new(app.clone()));
     let (_directory, report) = a_file("report.pdf");
     panel.update(cx, |panel, cx| {
-        // The Chat a first question made, nothing asked in it yet.
         panel.created(Ok(chat_id()), cx);
         panel.add_attachments(vec![report.clone()], cx);
     });

@@ -46,7 +46,9 @@ pub(crate) async fn host(
             env: program.env.clone(),
         })
         .collect();
-    let environment = login_path(shared)
+    let environment = shared
+        .login_path()
+        .cloned()
         .map(|path| vec![(OsString::from("PATH"), path)])
         .unwrap_or_default();
     let ledger = Ledger::new(&shared.sandboxing.socket_directory);
@@ -65,10 +67,4 @@ pub(crate) async fn host(
             None
         }
     }
-}
-
-/// The `PATH` the user's login shell gave the Harness the daemon found,
-/// when it knows it.
-fn login_path(shared: &Shared) -> Option<OsString> {
-    shared.login_path().cloned()
 }

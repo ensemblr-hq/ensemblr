@@ -160,14 +160,10 @@ impl HostPattern {
         }
     }
 
-    /// Whether it is a `*.` wildcard.
-    #[must_use]
-    pub const fn is_wildcard(&self) -> bool {
-        matches!(self.kind, Kind::Subdomain(_))
-    }
-
     /// What is worth knowing about it before saving it, most important
-    /// first. Empty for a host name or an address.
+    /// first. Empty for a host name or an address. A wildcard warns about a
+    /// shared service it names or reaches from above, such as
+    /// `*.core.windows.net` for `blob.core.windows.net`.
     #[must_use]
     pub fn advice(&self) -> Vec<HostAdvice> {
         let Kind::Subdomain(base) = &self.kind else {
@@ -179,9 +175,12 @@ impl HostPattern {
             }];
         }
         let mut advice = Vec::new();
-        if SHARED_SERVICES.contains(&base.as_str()) {
+        if let Some(service) = SHARED_SERVICES
+            .into_iter()
+            .find(|service| *service == base || is_below(service, base))
+        {
             advice.push(HostAdvice::SharedService {
-                service: base.clone(),
+                service: service.to_owned(),
             });
         }
         advice.push(HostAdvice::ApexNotCovered { apex: base.clone() });
@@ -206,14 +205,6 @@ impl FromStr for HostPattern {
             _ => return Err(invalid()),
         };
         Ok(Self { kind })
-    }
-}
-
-impl TryFrom<String> for HostPattern {
-    type Error = InvalidHostPattern;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        text.parse()
     }
 }
 
@@ -390,14 +381,12 @@ mod tests {
         assert_eq!(pattern("mcp.linear.app").advice(), Vec::<HostAdvice>::new());
         assert_eq!(pattern("cloudfront.net").advice(), Vec::<HostAdvice>::new());
         assert_eq!(pattern("127.0.0.1").advice(), Vec::<HostAdvice>::new());
-        assert!(!pattern("mcp.linear.app").is_wildcard());
     }
 
     #[test]
     fn a_wildcard_says_its_apex_needs_its_own_entry() {
         let pattern = pattern("*.example.com");
 
-        assert!(pattern.is_wildcard());
         assert_eq!(
             pattern.advice(),
             [HostAdvice::ApexNotCovered {
@@ -424,6 +413,16 @@ mod tests {
         assert!(matches!(advice[1], HostAdvice::ApexNotCovered { .. }));
         assert!(advice[0].to_string().contains("*.cloudfront.net"));
         assert_eq!(pattern("*.d111111abcdef8.cloudfront.net").advice().len(), 1);
+    }
+
+    #[test]
+    fn a_wildcard_above_a_shared_service_warns_about_the_service() {
+        assert_eq!(
+            pattern("*.core.windows.net").advice()[0],
+            HostAdvice::SharedService {
+                service: "blob.core.windows.net".to_owned()
+            }
+        );
     }
 
     #[test]

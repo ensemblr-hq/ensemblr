@@ -5,7 +5,6 @@
 use std::time::Duration;
 
 use ensemblr_core::HarnessId;
-use ensemblr_core::paths::Places;
 use ensemblr_core::setup::{
     CheckId, CheckProblem, CheckState, FixKind, FixRun, Program, RunState, SetupReport, Way,
 };
@@ -15,22 +14,13 @@ use serde_json::json;
 use crate::model::onboarding::testing::none_ready;
 use crate::model::settings::{Pane, Route};
 use crate::model::setup::{GIT_POLL, RECHECK_LIMIT};
+use crate::model::workspaces::testing::workspace_id;
 use crate::model::{Connection, View};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
 use crate::state::prefs::Prefs;
 use crate::state::setup::Setup;
-
-fn places(socket: &std::path::Path) -> Places {
-    let dir = std::env::temp_dir().join("ensemblr-app-test-setup-runs");
-    Places {
-        root: dir.join("root"),
-        config_dir: dir.join("config"),
-        data_dir: dir.join("data"),
-        socket: socket.to_path_buf(),
-    }
-}
 
 /// The app and its checks, connected to a fake daemon that answers every
 /// request but the subscriptions with "done".
@@ -46,7 +36,9 @@ fn connected(
 }
 
 /// [`connected`] with `respond` answering every request but the
-/// subscriptions, so a test can withhold or shape an answer.
+/// subscriptions, so a test can withhold or shape an answer, in `cx`. Returns
+/// once the connection is up, since a request sent before that is lost, with
+/// the client's runtime, the daemon, the app and its checks.
 fn connected_with(
     cx: &mut TestAppContext,
     respond: impl Fn(&serde_json::Value) -> serde_json::Value + Send + Sync + 'static,
@@ -63,10 +55,15 @@ fn connected_with(
     });
     let runtime = runtime::start().expect("the runtime starts");
     let io = Io::new(runtime.handle().clone());
-    let app = cx.new(|cx| AppState::connect(&io, places(fake.socket()), cx));
+    let app = cx.new(|cx| {
+        AppState::connect(
+            &io,
+            crate::state::app::tests::places_in("ensemblr-app-test-setup-runs", fake.socket()),
+            cx,
+        )
+    });
     cx.update(|cx| Prefs::start(&app, &io, cx));
     let setup = cx.read(|cx| Prefs::get(cx).expect("the start made it").setup.clone());
-    // A request sent before the connection is up is lost.
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.connection() == Connection::Ready)
     });
@@ -124,6 +121,7 @@ fn stop_runs_ends_only_the_runs_that_go_on(cx: &mut TestAppContext) {
             Program::Harness(HarnessId::Codex),
             RunState::Failed {
                 message: "Sign-in didn't finish.".to_owned(),
+                why: None,
                 lines: Vec::new(),
             },
         ),
@@ -286,4 +284,16 @@ fn a_repeat_poll_of_a_tracked_check_tracks_nothing_new(cx: &mut TestAppContext) 
         assert_eq!(setup.rechecks.len(), 1);
         assert_eq!(setup.rechecks[&CheckId::Git].token, first);
     });
+}
+
+#[gpui::test]
+fn a_sign_in_is_not_run_in_another_environments_workspace(cx: &mut TestAppContext) {
+    let remote = crate::state::app::tests::remote(cx);
+    let setup = cx.new(|cx| Setup::new(remote.app.clone(), None, cx));
+    let target = |cx: &mut TestAppContext, workspace| {
+        remote.app.update(cx, |app, cx| app.select(workspace, cx));
+        setup.read_with(cx, Setup::terminal_workspace)
+    };
+    assert_eq!(target(cx, workspace_id(2)), None);
+    assert_eq!(target(cx, workspace_id(1)), Some(workspace_id(1)));
 }

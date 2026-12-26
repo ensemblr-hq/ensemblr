@@ -15,6 +15,7 @@
 //! Machine's lease on the turn (ADR 0077).
 
 mod account;
+mod answers;
 mod approving;
 mod begin;
 mod bridge;
@@ -56,29 +57,30 @@ use concierge_protocol::{
 use concierge_store::TaskSharing;
 use ensemblr_claude::CliSession;
 use ensemblr_harness::{
-    Event as ClaudeEvent, PermissionRequestId, QuestionRequest, Session, StopHold,
+    Event as ClaudeEvent, PermissionRequestId, QuestionRequest, Session, StopHold, wait_until,
 };
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
-use tokio::time::{Instant, sleep_until};
+use tokio::time::Instant;
 
 use super::outputs::Outputs;
 use super::{Command, Gone, TaskHandle, stopped};
 use crate::computer_use::launch::Registration;
 use crate::connection::Subscriber;
 use crate::connectors::Launched;
-use crate::describe::describe;
 use crate::ensemblr::{Attached, Link};
 use crate::options;
 use crate::registry::{Shared, unknown_task};
 use crate::sync::turns::Lease;
 use crate::task::Sandboxed;
 use crate::task::record::Senders;
+use answers::Answers;
 use begin::{Preparing, next_prepared};
 use connectors::{McpStatus, next_mcp_status};
 use context_window::ContextWindowMeter;
 use cut_off::OpenCall;
+use ensemblr_base::describe;
 use filing::{Titling, next_title};
 use held::Held;
 use lease::{Parking, Uploads};
@@ -256,7 +258,7 @@ fn prepare_actor(
         stop_hold: StopHold::default(),
         turn: Turn::default(),
         subagents: Subagents::default(),
-        partial: String::new(),
+        answers: Answers::default(),
         prompts: Vec::new(),
         allowed_for_task: initial.allowed_for_task,
         company: Company::new(initial.sharing, initial.senders),
@@ -600,8 +602,8 @@ struct Actor {
     turn: Turn,
     /// The Subagents running in the Task's `claude`.
     subagents: Subagents,
-    /// The text of the answer being streamed.
-    partial: String,
+    /// The answer being streamed, and those before it.
+    answers: Answers,
     prompts: Vec<Waiting>,
     /// What the user allowed to delete for the rest of the Task: deleting
     /// programs and MCP tools, by the names approval gives them.
@@ -644,16 +646,16 @@ impl Actor {
                     }
                     None => break,
                 },
-                () = alarm(self.held_retry) => self.retry_held().await,
+                () = wait_until(self.held_retry) => self.retry_held().await,
                 Ok(()) = updates.changed(), if self.held_delivery == HeldDelivery::WaitingForUpdate => {
                     self.retry_after_update().await;
                 }
-                () = alarm(self.company.typing_expires()) => self.typing_expired(),
+                () = wait_until(self.company.typing_expires()) => self.typing_expired(),
                 prepared = next_prepared(&mut self.preparing) => self.prepared(prepared).await,
-                () = alarm(self.unused_until) => self.release_unused().await,
-                () = alarm(self.turn.stop_by) => self.stop_overdue().await,
-                () = alarm(self.subagents.stop_by) => self.subagents_overdue().await,
-                () = alarm(self.subagents.reports_by) => self.reports_overdue().await,
+                () = wait_until(self.unused_until) => self.release_unused().await,
+                () = wait_until(self.turn.stop_by) => self.stop_overdue().await,
+                () = wait_until(self.subagents.stop_by) => self.subagents_overdue().await,
+                () = wait_until(self.subagents.reports_by) => self.reports_overdue().await,
                 title = next_title(&mut self.titling) => self.titled(title).await,
                 status = next_mcp_status(&mut self.mcp_status) => {
                     self.mcp_status_answered(status).await;
@@ -801,11 +803,16 @@ impl Actor {
         }
     }
 
+    /// Carries out `command`, which adds or removes a subscriber.
     fn handle_subscription(&mut self, command: Command) {
         match command {
-            Command::Subscribe { subscriber, reply } => {
+            Command::Subscribe {
+                subscriber,
+                showing,
+                reply,
+            } => {
                 self.subscribers.push(subscriber);
-                let _gone = reply.send(Ok(self.state()));
+                let _gone = reply.send(Ok(self.state(showing)));
             }
             Command::Unsubscribe {
                 connection,
@@ -879,7 +886,14 @@ impl Actor {
     }
 
     /// Ends the actor on `command`: a Stop stops its `claude`, a Delete
-    /// deletes the Task. A Delete that fails leaves the actor running.
+    /// deletes the Task. Answers whether the actor's loop breaks: a Delete
+    /// that fails leaves it running, and `handle` sends no other command
+    /// here.
+    ///
+    /// A Stop marks the work before it answers, since the daemon may stop the
+    /// store next, and a caller that gave up waiting is no error. A deleted
+    /// Task is gone: what it would upload has nowhere to go, and its
+    /// messages nobody to read of them.
     async fn end(&mut self, command: Command) -> ControlFlow<()> {
         match command {
             Command::Stop { reply } => {
@@ -887,24 +901,18 @@ impl Actor {
                 self.stop_session().await;
                 self.drop_held().await;
                 self.finish_turn_work().await;
-                // Before the answer: the daemon may stop the store next.
                 self.mark_work().await;
-                // The caller may have given up waiting.
                 let _gone = reply.send(());
                 ControlFlow::Break(())
             }
             Command::Delete { reply } => {
                 let deleted = self.delete().await;
-                if deleted.is_ok() {
-                    // The Task is gone: what it would upload has nowhere to
-                    // go, and its messages nobody to read of them.
+                let flow = if deleted.is_ok() {
                     let task = self.task.id();
                     self.cancel_preparing(unknown_task(task)).await;
                     self.discard_held().await;
                     self.abort_finishing();
                     self.release_lease().await;
-                }
-                let flow = if deleted.is_ok() {
                     ControlFlow::Break(())
                 } else {
                     ControlFlow::Continue(())
@@ -912,17 +920,8 @@ impl Actor {
                 let _gone = reply.send(deleted);
                 flow
             }
-            // `handle` sends nothing else here.
             _ => ControlFlow::Continue(()),
         }
-    }
-}
-
-/// Resolves at `deadline`, never without one. Cancel safe.
-async fn alarm(deadline: Option<Instant>) {
-    match deadline {
-        Some(deadline) => sleep_until(deadline).await,
-        None => pending().await,
     }
 }
 

@@ -13,10 +13,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use ensemblr_client::Client;
+use ensemblr_client::integrations::TrackerAccountState;
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::integrations::InfisicalAccountId;
+use ensemblr_core::integrations::{InfisicalAccountId, LinearAccountId};
 use ensemblr_daemon::testing::InProcess;
+use ensemblr_daemon::{Config, Daemon, IntegrationsConfig, StoreChoice};
 use ensemblr_infisical::fake::{FakeInfisical, Project};
+use ensemblr_linear::fake::FakeLinear;
 use ensemblr_protocol::{
     Failure, IntegrationsInfo, IntegrationsRequest, IntegrationsResponse, Request, Response,
     SecretValue, StartTerminal,
@@ -77,11 +81,49 @@ pub(crate) fn capture() -> Logs {
             .with_ansi(false)
             .with_writer(move || writer.clone())
             .finish();
-        // Another test of this process may have set one first.
-        let _set = tracing::subscriber::set_global_default(subscriber);
+        tracing::subscriber::set_global_default(subscriber).unwrap();
         logs
     })
     .clone()
+}
+
+/// Starts a daemon on `fixture` with `linear` as its Linear, cloud Kaneo and
+/// secrets kept in memory, and connects a client that calls itself `name`.
+pub(crate) async fn linear_daemon(
+    fixture: &Fixture,
+    linear: &FakeLinear,
+    name: &str,
+) -> (Daemon, Client) {
+    let config = Config {
+        integrations: IntegrationsConfig {
+            kaneo: ensemblr_kaneo::Endpoints::cloud(),
+            linear: Some(linear.endpoints()),
+            secret_store: StoreChoice::Memory,
+        },
+        ..fixture.config()
+    };
+    let daemon = Daemon::start(config).await.unwrap();
+    let client = Client::connect(daemon.socket(), name).await.unwrap();
+    (daemon, client)
+}
+
+/// Signs `client` in to `organization` of the fake `linear`, playing the
+/// browser, and returns the connected account.
+pub(crate) async fn sign_in_linear(
+    client: &Client,
+    linear: &FakeLinear,
+    organization: &str,
+) -> LinearAccountId {
+    linear.sign_in_to(organization);
+    let started = client.linear_sign_in().await.unwrap();
+    let (signed, browsed) = tokio::join!(
+        client.await_linear_sign_in(started.attempt),
+        linear.browse(&started.url)
+    );
+    assert_eq!(browsed, Ok(200));
+    let account = signed.unwrap();
+    assert_eq!(account.state, TrackerAccountState::Connected);
+    account.id
 }
 
 /// A fake Infisical that knows [`CLIENT_ID`] and holds [`API_KEY`] in

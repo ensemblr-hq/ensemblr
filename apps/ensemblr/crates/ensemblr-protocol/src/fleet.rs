@@ -17,6 +17,7 @@ use std::net::SocketAddr;
 
 use ensemblr_core::fleet::sync::{ItemKey, Stamp};
 use ensemblr_core::fleet::{FleetList, FleetMember, HostnameProblem, ListenSetting, MachineKey};
+use ensemblr_core::integrations::IssueLink;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -63,21 +64,20 @@ pub enum FleetRequest {
         /// The hostnames, replacing the old ones.
         hostnames: Vec<String>,
     },
-    /// What the caller holds of the shared accounts and rows, with no values
-    /// (ADR 0259) → `Exchanged`. Refused on the daemon's own socket, and by a
+    /// What the caller holds of the shared accounts, rows and Issue links, with
+    /// no values (ADR 0259) → `Exchanged`. Refused on the daemon's own socket, and by a
     /// Machine whose keyring doesn't answer.
     Exchange {
         /// The name and stamp of every item it can send.
         stamps: Vec<(ItemKey, Stamp)>,
+        /// Rows it has and can't send: their value is gone.
+        left_out: Vec<ItemKey>,
     },
     /// What `Exchanged` asked for, which ends the exchange; the list may be
     /// empty → `Given`. Refused as `Exchange` is.
     Give {
         /// The items.
         items: Vec<FleetItem>,
-        /// Items the caller has, or was asked for, whose value it couldn't
-        /// read.
-        left_out: Vec<ItemKey>,
     },
 }
 
@@ -103,12 +103,12 @@ pub enum FleetResponse {
     Given,
 }
 
-/// One shared account or row as it crosses between two members.
+/// One shared account, row or list of Issue links as it crosses between two members.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FleetItem {
     /// What it is.
     pub key: ItemKey,
-    /// Which version of it.
+    /// Which version of it, at `revision` 1 or higher.
     pub stamp: Stamp,
     /// What it holds; `None` for a tombstone.
     pub value: Option<ItemValue>,
@@ -173,6 +173,13 @@ pub enum ItemValue {
         access_token: SecretValue,
         /// The refresh token.
         refresh_token: SecretValue,
+    },
+    /// The Issue links picked for a repository, which are no secret
+    /// (ADR 0278).
+    IssueLinks {
+        /// The whole list, an empty one taking every issue; `None` follows each
+        /// checkout's settings file.
+        links: Option<Vec<IssueLink>>,
     },
 }
 

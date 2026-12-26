@@ -304,6 +304,9 @@ impl<'a> Lexer<'a> {
         }));
     }
 
+    /// Reads the word that starts here, or the redirection a number right
+    /// before `<` or `>` is the file descriptor of, as in `2>/dev/null`, and
+    /// pushes what it reads. Called on a character that doesn't end a word.
     fn word(&mut self) {
         let start = self.pos;
         let mut word = Word::default();
@@ -311,8 +314,6 @@ impl<'a> Lexer<'a> {
             match character {
                 ' ' | '\t' | '\r' | '\n' | ';' | '&' | '|' | '(' | ')' => break,
                 '<' | '>' => {
-                    // A number right before a redirection is the file
-                    // descriptor it redirects, as in `2>/dev/null`.
                     let raw = self.slice(start..self.pos);
                     if !raw.is_empty() && raw.bytes().all(|byte| byte.is_ascii_digit()) {
                         self.redirect();
@@ -355,11 +356,6 @@ impl<'a> Lexer<'a> {
                     self.pos += character.len_utf8();
                 }
             }
-        }
-        if self.pos == start {
-            // Nothing this lexer reads as a word: skip the character.
-            self.bump();
-            return;
         }
         word.span = start..self.pos;
         word.raw.push_str(self.slice(start..self.pos));

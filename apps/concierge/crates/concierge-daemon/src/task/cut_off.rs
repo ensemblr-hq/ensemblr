@@ -46,6 +46,12 @@ pub(crate) fn mark_key(task: TaskId) -> String {
 /// in the same transaction, so this happens once. The Task itself reads
 /// idle: nothing runs in it, and its next message resumes the session. A
 /// mark whose Task is gone, or that names none, just goes.
+///
+/// `store` is the daemon's, just opened.
+///
+/// # Errors
+///
+/// Returns what reading the marks and Tasks, or appending, fails with.
 pub(crate) fn recover_turns(store: &mut Store) -> Result<(), StoreError> {
     let marks = store.meta_with_prefix(MARK_PREFIX)?;
     if marks.is_empty() {
@@ -57,16 +63,14 @@ pub(crate) fn recover_turns(store: &mut Store) -> Result<(), StoreError> {
         let task = key
             .strip_prefix(MARK_PREFIX)
             .and_then(|task| task.parse::<TaskId>().ok());
-        let events = match task {
-            Some(task) => match reader.task(task)? {
-                Some(summary) => {
-                    count += 1;
-                    let agent = summary.task.harness().agent();
-                    cut_off(&reader, task, began(&mark), agent)?
-                }
-                None => Vec::new(),
-            },
-            _ => Vec::new(),
+        let events = if let Some(task) = task
+            && let Some(summary) = reader.task(task)?
+        {
+            count += 1;
+            let agent = summary.task.harness().agent();
+            cut_off(&reader, task, began(&mark), agent)?
+        } else {
+            Vec::new()
         };
         store.append_with_meta(events, &[(key.as_str(), "")])?;
     }
@@ -267,12 +271,12 @@ mod tests {
         }
     }
 
+    /// A call an earlier turn left open, as a stopped Subagent's is, is that
+    /// turn's and stays as it is.
     #[test]
     fn a_turn_left_at_work_gets_its_open_calls_failed_and_a_notice() {
         let (_directory, mut store) = store();
         let task = create(&mut store, 1);
-        // A call an earlier turn left open, as a stopped Subagent's is, is
-        // that turn's and stays as it is.
         store.append(called(task, "earlier", None)).unwrap();
         mark(&mut store, task);
         store
@@ -295,11 +299,7 @@ mod tests {
                 notice(task),
             ]
         );
-        assert!(
-            !recorded
-                .iter()
-                .any(|activity| *activity == cut_off_result(task, "earlier", None))
-        );
+        assert!(!recorded.contains(&cut_off_result(task, "earlier", None)));
         assert_eq!(store.meta(&mark_key(task)).unwrap(), None);
     }
 

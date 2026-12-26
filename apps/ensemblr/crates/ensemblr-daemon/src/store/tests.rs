@@ -1,5 +1,6 @@
 use ensemblr_core::SessionId;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
+use serde_json::json;
 
 use super::{
     LOCAL_V10, LOCAL_V15, MIGRATIONS, Store, TimelineRow, drop_workspace, local_setting,
@@ -19,7 +20,7 @@ fn self_check_reports_the_fresh_store_schema_and_event_format() {
     let report: serde_json::Value = serde_json::from_slice(&report).unwrap();
     assert_eq!(
         report["store_formats"],
-        serde_json::json!({ "history_schema": schema, "events": crate::EVENT_FORMAT }),
+        json!({ "history_schema": schema, "events": crate::EVENT_FORMAT }),
     );
 }
 
@@ -254,10 +255,10 @@ fn the_forge_migration_carries_a_github_repository_and_its_issues_over() {
     assert_eq!(old, 0);
 }
 
-/// Opens the schema of the release before, whose issue cache has no `forge_id`,
-/// and checks the column arrives without a version that release would refuse.
+/// Opens the schema of an earlier release, whose issue cache has no `forge_id`,
+/// and checks the column arrives once, beside what the migrations add.
 #[test]
-fn the_issue_cache_gains_the_forge_id_without_raising_the_schema_version() {
+fn the_issue_cache_of_an_earlier_release_gains_the_forge_id() {
     const RELEASED_SCHEMA: u32 = 26;
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("store.sqlite");
@@ -289,7 +290,7 @@ fn the_issue_cache_gains_the_forge_id_without_raising_the_schema_version() {
     let version: u32 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, RELEASED_SCHEMA);
+    assert_eq!(version, super::SCHEMA_VERSION);
     let added: u32 = connection
         .query_row(
             "SELECT count(*) FROM sqlite_schema
@@ -314,6 +315,88 @@ fn the_issue_cache_gains_the_forge_id_without_raising_the_schema_version() {
     let connection = rusqlite::Connection::open(&path).unwrap();
     assert_eq!(id(&connection, 1).as_deref(), Some("I_1"));
     assert_eq!(id(&connection, 2), None);
+}
+
+/// A Fleet stamp at `revision`, as the store keeps one.
+fn fleet_stamp(revision: u64) -> serde_json::Value {
+    json!({"revision": revision, "deleted": false, "renewal": 3, "fresh": i64::MAX, "by": "k"})
+}
+
+/// Makes a store at `path` as it was before Issue links, with one Linear issue
+/// and the items `0` and `4`, each stamped at that revision.
+fn store_from_before_issue_links(path: &std::path::Path) {
+    let connection = rusqlite::Connection::open(path).unwrap();
+    let before = MIGRATIONS
+        .iter()
+        .position(|migration| *migration == crate::integrations::local::LOCAL_ISSUE_LINKS)
+        .unwrap();
+    assert_eq!(before, 26);
+    for migration in &MIGRATIONS[..before] {
+        connection.execute_batch(migration).unwrap();
+    }
+    connection
+        .execute(
+            "INSERT INTO linear_issues (account, id, identifier, team_id, team_key, title, \
+             state_id, state_type, priority, url, updated_at, scopes) \
+             VALUES ('a', 'i', 'ENG-1', 't', 'ENG', 'T', 's', 'unstarted', 0, 'u', 'x', 1)",
+            [],
+        )
+        .unwrap();
+    for revision in [0, 4] {
+        connection
+            .execute(
+                "INSERT INTO fleet_items (item, stamp, account) VALUES (?1, ?2, 'a')",
+                [revision.to_string(), fleet_stamp(revision).to_string()],
+            )
+            .unwrap();
+    }
+    connection
+        .pragma_update(None, "user_version", u32::try_from(before).unwrap())
+        .unwrap();
+}
+
+/// Opens the schema before Issue links were kept, and checks the table and the
+/// issue cache's project column arrive with the cached issues still there, and
+/// that a stamp left at revision 0 becomes 1 and changes in nothing else. A build
+/// between two releases left the same schema version with the tables of issue
+/// pickup beside it, which stay as they are.
+#[test]
+fn a_store_from_before_issue_links_gains_them_and_loses_its_stamps_at_zero() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("store.sqlite");
+    store_from_before_issue_links(&path);
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    super::tables::add(&connection).unwrap();
+    let selected = "INSERT INTO fleet_automations (key, duty) VALUES ('k', '{}')";
+    connection.execute(selected, []).unwrap();
+    drop(connection);
+
+    let store = Store::open(&path).unwrap();
+
+    store
+        .read(|db| {
+            for (item, revision) in [("0", 1), ("4", 4)] {
+                let read: String = db.query_row(
+                    "SELECT stamp FROM fleet_items WHERE item = ?1 AND account = 'a'",
+                    [item],
+                    |row| row.get(0),
+                )?;
+                let read: serde_json::Value = serde_json::from_str(&read).unwrap();
+                assert_eq!(read, fleet_stamp(revision), "none is stored at 0 any more");
+            }
+            let project: Option<String> =
+                db.query_row("SELECT project_id FROM linear_issues", [], |row| row.get(0))?;
+            assert_eq!(project, None);
+            let picks: i64 =
+                db.query_row("SELECT count(*) FROM issue_links", [], |row| row.get(0))?;
+            assert_eq!(picks, 0);
+            let kept: i64 = db.query_row("SELECT count(*) FROM fleet_automations", [], |row| {
+                row.get(0)
+            })?;
+            assert_eq!(kept, 1);
+            Ok(())
+        })
+        .unwrap();
 }
 
 /// Opens the schema before Kaneo's migration through the normal store migration, preserving existing identities.

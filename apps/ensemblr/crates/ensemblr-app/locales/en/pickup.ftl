@@ -25,6 +25,7 @@ pickup-file-unwritable = Nothing was saved. Writing this would lose something in
 pickup-scope-title = Issues from
 pickup-scope-linear-teams = Linear teams
 pickup-scope-linear-teams-hint = Also decides which Linear issues the Backlog shows here.
+pickup-scope-linear-teams-all = Every team of these Linear projects
 pickup-scope-linear-projects = Linear projects
 pickup-scope-linear-projects-all = Every Linear project of these teams
 pickup-scope-kaneo-projects = Kaneo projects
@@ -38,6 +39,10 @@ pickup-scope-remove-tip = Remove { $name }
 # Under a list that the Workspace changes. $entries is the list on the base branch.
 pickup-scope-merged = On the base branch: { $entries }
 pickup-scope-merged-none = On the base branch: none
+# Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
+pickup-scope-picked = Not used: the { $tracker } links picked under { settings-pane-issues } count instead.
+# Under the name of a tracker, Linear or Kaneo, over the teams and projects picked for it.
+pickup-scope-from-app = Picked under { settings-pane-issues }.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = No connected account has this.
 
@@ -52,6 +57,8 @@ pickup-row-latest = Latest { $ago } ago: started { $started }, left out { $left 
 # $ago is a span such as 4m.
 pickup-row-latest-none = Latest { $ago } ago: no issue was ready
 pickup-row-changed = Its status or prompt changed since you turned it on. Check it and turn it on again.
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = Its Issue links changed since you turned it on. Check them under { settings-pane-issues } and turn it on again.
 pickup-row-not-merged = Not merged
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = After { $branch } merges:
@@ -60,8 +67,10 @@ pickup-row-removed = { $branch } removes it. It runs until that is merged.
 # Tooltip of the switch of a pickup that isn't merged.
 pickup-row-switch-not-merged = Merge it first: only what is on the base branch runs.
 
-pickup-skip-linear = Linear issues aren't picked up: name at least one team.
+pickup-skip-linear = Linear issues aren't picked up: name at least one team or Linear project.
 pickup-skip-kaneo = Kaneo issues aren't picked up: name at least one Kaneo project.
+# $tracker is Linear or Kaneo. The pick made in Repository → Issues is damaged on that Machine.
+pickup-skip-links-unreadable = { $tracker } issues aren't picked up: what was picked under { settings-pane-issues } can't be read.
 # $key is a Linear team's key.
 pickup-skip-team-ambiguous = { $key } is a team in more than one Linear organization, so it is skipped. Pick the team from the list to name the right one.
 # $key is a Kaneo project's key.
@@ -108,6 +117,8 @@ pickup-choices-reading-labels = Reading the labels…
 pickup-choices-failed = { $tracker } can't be read now. You can still type the name.
 pickup-choices-no-team = Name a team first.
 pickup-choices-no-project = Name a Kaneo project first.
+# $tracker is Linear or Kaneo. Every link was removed under Repository → Issues, which counts instead of the file.
+pickup-choices-none-picked = No { $tracker } issues are picked up: nothing is picked under { settings-pane-issues }.
 pickup-choices-no-status = { $tracker } has no status with this name.
 pickup-choices-no-label = { $tracker } has no label with this name.
 # $teams is a list of Linear team keys.

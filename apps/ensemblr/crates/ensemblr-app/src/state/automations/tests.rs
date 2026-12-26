@@ -5,6 +5,7 @@
 use ensemblr_client::{AutomationList, AutomationView, WorkspacesEvent};
 use ensemblr_core::AutomationName;
 use ensemblr_core::automation::declaration::Shown;
+use ensemblr_core::automation::pickup::PickupScope;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::paths::Places;
 use gpui::{AppContext as _, Entity, TestAppContext};
@@ -231,7 +232,8 @@ fn a_changed_command_refresh_shows_the_new_command(cx: &mut TestAppContext) {
         assert_eq!(this.changed().collect::<Vec<_>>(), [name("nightly")]);
         assert_eq!(this.failure(), None, "a notice, not a refusal");
         assert_eq!(
-            this.list().map(|list| list.automations[0].action.shown()),
+            this.list()
+                .map(|list| list.automations[0].action.shown(list.links_shown)),
             Some(command("just nightly --fast"))
         );
     });
@@ -307,13 +309,8 @@ fn the_latest_runs_log_is_read_and_its_truncation_kept(cx: &mut TestAppContext) 
         false,
     );
     let listing = listed(&shown);
-    let run = json!({
-        "id": to_json(ensemblr_core::AutomationRunId::from_uuid(uuid::Uuid::from_u128(1))),
-        "automation": "nightly", "cause": "interval", "outcome": "succeeded",
-        "queued_at": 1, "started_at": 2, "ended_at": 3, "exit_code": 0, "reason": null,
-    });
     let log = json!({"ok": {
-        "type": "automation", "answer": "log", "run": run, "text": "done\n", "truncated": true,
+        "type": "automation", "answer": "log", "run": run_json(1), "text": "done\n", "truncated": true,
     }});
     let (_runtime, _fake, _app, automations) = connected(
         move |request| match request["op"].as_str() {
@@ -453,20 +450,7 @@ fn a_resubscription_reads_the_open_projects_automations_again(cx: &mut TestAppCo
 #[gpui::test]
 fn an_open_log_reloads_when_the_latest_run_changes(cx: &mut TestAppContext) {
     let first = list(vec![with_latest(1)], false);
-    let listing = listed(&first);
-    let ask = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1));
-    let asking = ask.clone();
-    let (_runtime, fake, app, automations) = connected(
-        move |request| match request["op"].as_str() {
-            Some("logs") => json!({"ok": {
-                "type": "automation", "answer": "log",
-                "run": run_json(u128::from(asking.load(std::sync::atomic::Ordering::SeqCst))),
-                "text": "output\n", "truncated": false,
-            }}),
-            _ => listing.clone(),
-        },
-        cx,
-    );
+    let (_runtime, fake, app, automations) = connected(serving(&first), cx);
     wait_until(cx, |cx| {
         automations.read_with(cx, |this, _| this.list().is_some())
     });
@@ -480,7 +464,6 @@ fn an_open_log_reloads_when_the_latest_run_changes(cx: &mut TestAppContext) {
         })
     });
 
-    ask.store(2, std::sync::atomic::Ordering::SeqCst);
     let next = list(vec![with_latest(2)], false);
     app.update(cx, |app, cx| {
         app.receive(Feed::Event(WorkspacesEvent::AutomationsChanged(next)), cx);
@@ -765,6 +748,33 @@ fn a_text_that_changes_as_it_is_turned_on_is_still_said(cx: &mut TestAppContext)
         "1h",
         cx
     ));
+}
+
+#[gpui::test]
+fn issue_links_that_change_under_a_pickup_that_is_off_are_said(cx: &mut TestAppContext) {
+    use crate::model::pickup::testing::{pickup, view as pickup_view};
+    let block = pickup("Ready", "/go", "15m");
+    let with = |state, links: u8| AutomationList {
+        links_shown: [links; 32],
+        ..list(
+            vec![pickup_view("build", &block, state, PickupScope::default())],
+            false,
+        )
+    };
+    let answer = listed(&with(AutomationState::Off, 1));
+    let (_runtime, _fake, app, automations) = connected(move |_| answer.clone(), cx);
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+    let said = |links, state, cx: &mut TestAppContext| {
+        push(&app, with(state, links), cx);
+        automations.read_with(cx, |this, _| this.changed().next().is_some())
+    };
+
+    assert!(!said(1, AutomationState::Off, cx));
+    assert!(said(2, AutomationState::Off, cx), "other links");
+    assert!(!said(2, AutomationState::On, cx), "turned on");
+    assert!(!said(3, AutomationState::On, cx), "the file's, merged");
 }
 
 mod overtaken;

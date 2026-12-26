@@ -1,37 +1,17 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
-use concierge_core::AccountId;
+use crate::state::app::tests::connected;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
 use crate::model::account::Action;
-use crate::runtime::{self, Io};
 use crate::state::account::AccountModel;
-use crate::state::app::{AppState, ListFeed};
+use crate::state::account::tests::{ACCOUNT, SERVER, account, code_sent};
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 
-const SERVER: &str = "https://sync.example.com";
-const ACCOUNT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
 const KEY: &str = "ABCD-EFGH-JKMN-PQRS-TVWX-YZ23-4567-89AB";
 const FINGERPRINT: &str = "3f9a 1c07 b2e4 88d1 0a5e 77c2 e910 4b6d";
-
-fn account() -> AccountId {
-    ACCOUNT.parse().unwrap()
-}
-
-fn code_sent(new_account: bool) -> Value {
-    json!({
-        "accounts": [],
-        "signing_in": {
-            "server": SERVER,
-            "email": "ada@example.com",
-            "new_account": new_account,
-            "expires_at": 9_999_999,
-        },
-        "notice": null,
-    })
-}
 
 fn signed_in() -> Value {
     json!({
@@ -115,18 +95,7 @@ fn daemon(status: Value, start_keys: Value) -> FakeDaemon {
 
 /// The model reading from `fake`, with the app connected to it.
 fn loaded(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<AccountModel>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, runtime) = connected(fake, cx);
     let model = cx.new(|cx| AccountModel::new(app, cx));
     settled(&model, cx);
     (model, runtime)
@@ -300,11 +269,11 @@ fn a_new_recovery_key_shows_as_replacing_the_old_one(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_daemon_without_keys_still_shows_the_accounts(cx: &mut TestAppContext) {
+fn the_accounts_still_show_when_reading_their_keys_fails(cx: &mut TestAppContext) {
     let status = Arc::new(signed_in());
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("accounts") => json!({"ok": {"type": "accounts", "status": *status}}),
-        _ => refused("unsupported", "this daemon doesn't know the request"),
+        _ => refused("internal", "the keyring didn't answer"),
     });
     let (model, _runtime) = loaded(&fake, cx);
 

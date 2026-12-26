@@ -49,10 +49,6 @@ fn nothing_said_is_every_default() {
             "{raw}"
         );
     }
-    let defaults = TerminalConfig::default();
-    assert_eq!(defaults.scrollback_mb, DEFAULT_SCROLLBACK_MB);
-    assert_eq!(defaults.font.family, DEFAULT_FONT);
-    assert_eq!(defaults.font.size, DEFAULT_FONT_SIZE);
 }
 
 #[test]

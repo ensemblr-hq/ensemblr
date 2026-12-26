@@ -12,6 +12,8 @@
 mod close;
 mod closed;
 mod drag;
+#[cfg(test)]
+pub(crate) use close::ask_to_close;
 pub(crate) use close::close_front;
 #[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use close::question as close_question;
@@ -22,6 +24,7 @@ use ensemblr_core::SessionId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_ui::language::FollowsLanguage as _;
+use ensemblr_ui::measure::advance_width;
 use ensemblr_ui::nested::Inner;
 use ensemblr_ui::tab_strip;
 use gpui::prelude::FluentBuilder as _;
@@ -338,10 +341,8 @@ impl TabStrip {
                 facts.slot_width(labelled)
             })
             .collect();
-        // shortcut: preview tabs always show and never go in "N more"; give
-        // them an overflow of their own if people keep many open.
+        // shortcut: preview tabs never go in "N more"; give them their own overflow if people keep many open.
         let previews: f32 = self.previews.iter().map(|facts| facts.width).sum();
-        // The new tab button's room, and the strip's padding.
         let closed = if self.closed.is_empty() {
             0.
         } else {
@@ -357,7 +358,11 @@ impl TabStrip {
         )
     }
 
-    /// Edits `session`'s name in place.
+    /// Edits `session`'s name in place, in `window` of `cx`: the field holds
+    /// the name it has, empty for a Session never named, so its stand-in label
+    /// is never saved as its name. The old name is selected, so typing replaces
+    /// it; Enter and clicking away both keep the name typed, and Esc alone
+    /// (`tab::rename_field`) keeps the old one.
     pub(crate) fn start_rename(
         &mut self,
         session: SessionId,
@@ -365,10 +370,12 @@ impl TabStrip {
         cx: &mut Context<'_, Self>,
     ) {
         let name = self
-            .facts
-            .iter()
-            .find(|facts| facts.key == TabKey::Session(session))
-            .map(|facts| facts.label.clone())
+            .app
+            .read(cx)
+            .store()
+            .sessions
+            .get(&session)
+            .and_then(|summary| summary.name.clone())
             .unwrap_or_default();
         let input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -380,8 +387,6 @@ impl TabStrip {
                 &input,
                 window,
                 |this, input, event: &InputEvent, _, cx| match event {
-                    // Enter and clicking away both keep the name typed;
-                    // Esc alone (`tab::rename_field`) keeps the old one.
                     InputEvent::PressEnter { .. } | InputEvent::Blur => {
                         let name = input.read(cx).value().to_string();
                         this.finish_rename(Some(name), cx);
@@ -389,7 +394,6 @@ impl TabStrip {
                     InputEvent::Change | InputEvent::Focus => {}
                 },
             );
-        // The old name selected, so typing replaces it.
         input.update(cx, |input, cx| {
             input.focus(window, cx);
             input.select_all(window, cx);
@@ -789,27 +793,17 @@ fn worktree_line(
     ))
 }
 
-/// How wide a tab labelled `label` is, its label measured in the tab's
-/// own type: body size at the medium weight, with an `unread` dot's room
-/// after it. The estimate stands in only where the font can't be found.
+/// How wide a tab labelled `label` is, its label measured in the tab's own
+/// type, as `cx`'s theme gives it: body size at the medium weight, with an
+/// `unread` dot's room after it. The estimate stands in only where the font
+/// can't be found.
 fn measured_width(label: &str, unread: bool, cx: &gpui::App) -> f32 {
     let font = gpui::Font {
         weight: gpui::FontWeight::MEDIUM,
         ..gpui::font(cx.theme().font_family.clone())
     };
-    let text = cx.text_system();
-    let id = text.resolve_font(&font);
     let size = gpui::px(ensemblr_ui::type_ramp::BODY.size);
-    let advances: Option<f32> = label
-        .chars()
-        .map(|ch| {
-            text.advance(id, size, ch)
-                .ok()
-                .map(|advance| f32::from(advance.width))
-        })
-        .sum();
-    // Shaping kerns and rounds past the sum of advances: a word's room, so
-    // the title never ends in an ellipsis it doesn't need.
+    let advances = advance_width(label, &font, size, cx);
     let dot = if unread {
         tab_strip::UNREAD_DOT + ensemblr_ui::space::TIGHT
     } else {

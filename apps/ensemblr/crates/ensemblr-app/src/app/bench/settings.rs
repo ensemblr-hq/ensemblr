@@ -13,7 +13,7 @@ use gpui::{App, AppContext as _, AsyncApp, Entity, Keystroke, WindowHandle};
 use gpui_component::WindowExt as _;
 
 use super::report::{Phase, Stats, Step};
-use super::{Frames, count, monotonic_ns, ms_of, ns_ms, until};
+use super::{Frames, count, in_window, input_latency, input_since, monotonic_ns, ms_of, until};
 use crate::command::Dismiss;
 use crate::command::settings::{OpenSettingsPane, ShowPalette};
 use crate::state::app::AppState;
@@ -99,7 +99,12 @@ async fn open(
     })
 }
 
-/// `keys` keys into the palette, `keys_per_s` a second, on `workspace`.
+/// `keys` keys into `main`'s palette, `keys_per_s` a second, on `workspace`
+/// of `app`, through `cx`.
+///
+/// The step before blurred the window, which takes the keyboard back as it
+/// next draws; until then a window action reaches no handler, so this waits
+/// for the palette's command to come live.
 async fn palette(
     keys: u32,
     keys_per_s: u32,
@@ -112,22 +117,16 @@ async fn palette(
         .iter()
         .map(|key| Keystroke::parse(key).map_err(|error| error.to_string()))
         .collect::<Result<Vec<_>, _>>()?;
-    let in_window = |cx: &mut AsyncApp, act: &dyn Fn(&mut gpui::Window, &mut App)| {
-        cx.update_window(main.into(), |_, window, cx| act(window, cx))
-            .map_err(|error| error.to_string())
-    };
     if let Some(workspace) = workspace {
         cx.update(|cx| app.update(cx, |app, cx| app.select(workspace, cx)));
     }
-    // The step before blurred the window, which takes the keyboard back as
-    // it next draws; until then a window action reaches no handler.
     let live = |window: &mut gpui::Window, cx: &mut App| {
         window.is_action_available(&ShowPalette, cx).then_some(())
     };
     until(main, PATIENCE, cx, live)
         .await?
         .ok_or("the palette's command never came live in the Main window")?;
-    in_window(cx, &|window, cx| {
+    in_window(main, cx, &|window, cx| {
         window.dispatch_action(Box::new(ShowPalette), cx);
     })?;
     until(main, PATIENCE, cx, |window, cx| {
@@ -138,41 +137,31 @@ async fn palette(
     cx.background_executor()
         .timer(Duration::from_millis(200))
         .await;
-    let before = cx
-        .update(|cx| main.update(cx, |_, window, _| window.input_latency_snapshot()))
-        .map_err(|error| error.to_string())?;
+    let before = input_latency(main, cx)?;
     let every = Duration::from_secs_f64(1.0 / f64::from(keys_per_s.max(1)));
     let from = Instant::now();
     let total = usize::try_from(keys).unwrap_or(usize::MAX);
     for sent in 0..total {
         let key = query[sent % query.len()].clone();
-        in_window(cx, &move |window, cx| {
+        in_window(main, cx, &move |window, cx| {
             let _handled = window.dispatch_keystroke(key.clone(), cx);
         })?;
         cx.background_executor().timer(every).await;
     }
     let to = Instant::now();
-    in_window(cx, &|window, cx| {
+    in_window(main, cx, &|window, cx| {
         window.dispatch_action(Box::new(Dismiss), cx);
     })?;
-    let mut latency = cx
-        .update(|cx| main.update(cx, |_, window, _| window.input_latency_snapshot()))
-        .map_err(|error| error.to_string())?
-        .latency_histogram;
-    latency
-        .subtract(&before.latency_histogram)
-        .map_err(|error| error.to_string())?;
-    if latency.is_empty() {
-        return Err("no key reached a frame: is the palette there?".to_owned());
-    }
+    let input_ms = input_since(
+        main,
+        &before,
+        "no key reached a frame: is the palette there?",
+        cx,
+    )?;
     Ok(Phase::PaletteTyping {
         from_ns: monotonic_ns(from),
         to_ns: monotonic_ns(to),
         keys: count(total),
-        input_ms: Stats {
-            p50: ns_ms(latency.value_at_quantile(0.5)),
-            p99: ns_ms(latency.value_at_quantile(0.99)),
-            max: ns_ms(latency.max()),
-        },
+        input_ms,
     })
 }

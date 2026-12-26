@@ -8,22 +8,19 @@
 //! alone. Each app names its temporary files with a prefix of its own
 //! (`.concierge-sync.`, `.ensemblr-sync.`), so neither sweeps the other's.
 
-use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
+use std::fs::{self, DirBuilder, File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use ensemblr_event::{BlobHash, BlobHasher};
+pub use ensemblr_host::files::{create_private, private_directory, sweep};
 use rustix::fs::{Mode, OFlags};
 
 /// How many bytes one read takes.
 pub const CHUNK: usize = 64 * 1024;
-
-/// How old a leftover temporary file is before a sweep removes it: long
-/// enough that no download of this daemon is still writing it.
-const STALE: Duration = Duration::from_hours(1);
 
 /// What the store's hash cache compares to tell a file it read before from
 /// one that changed: its length and modification time.
@@ -217,32 +214,6 @@ pub fn refuse_link(path: &Path) -> io::Result<()> {
     }
 }
 
-/// A new file at `path` only the user may read. It must not exist, and
-/// `O_EXCL` fails on a link there whatever it points at.
-///
-/// # Errors
-///
-/// What making it failed with.
-pub fn create_private(path: &Path) -> io::Result<File> {
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-}
-
-/// Makes `directory` and any parent it lacks, readable by the user alone.
-///
-/// # Errors
-///
-/// What making them failed with.
-pub fn private_directory(directory: &Path) -> io::Result<()> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(directory)
-}
-
 /// A name in `directory` for a file that is written whole and then renamed
 /// into place, starting with the app's `prefix`. Its digits are random, so
 /// nothing can be planted at it ahead of time, and [`create_private`]
@@ -286,25 +257,6 @@ fn is_partial_download(name: &str) -> bool {
                     .extension()
                     .is_some_and(|extension| extension == "part")
         })
-}
-
-/// Removes the leftovers among `paths` that are old enough that nothing is
-/// still writing them. One that can't be removed stays for the next sweep.
-pub fn sweep(paths: &[PathBuf]) {
-    for path in paths {
-        let stale = fs::symlink_metadata(path).is_ok_and(|metadata| {
-            metadata.is_file()
-                && metadata
-                    .modified()
-                    .ok()
-                    .and_then(|modified| modified.elapsed().ok())
-                    .is_some_and(|age| age > STALE)
-        });
-        if stale {
-            // Gone already, or tried again by the next sweep.
-            let _ = fs::remove_file(path);
-        }
-    }
 }
 
 /// Writes `bytes` to `path` through a temporary file beside it, named with

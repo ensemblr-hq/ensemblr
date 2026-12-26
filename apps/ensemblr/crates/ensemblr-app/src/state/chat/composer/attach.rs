@@ -17,14 +17,16 @@ use ensemblr_client::{
 };
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::attachment::{self, Attachment, AttachmentKind};
-use ensemblr_ui::parts::{extension, file_name};
+use ensemblr_core::message::Message;
+use ensemblr_host::files::create_private;
+use ensemblr_ui::parts::file_name;
 use gpui::{App, Context, Entity, Image, SharedString};
 use gpui_component::input::InlineToken;
 
 use super::{ComposerEvent, ComposerState, TrayItem};
 use crate::model::agent::files::outside_folder;
-use crate::model::chat::TabKey;
 use crate::model::chat::composer::token_text;
+use crate::model::chat::{Storing, TabKey};
 use crate::state::agent::files::offer_link;
 use crate::state::agent::modes::composer_of;
 use crate::state::app::AppState;
@@ -129,13 +131,15 @@ impl ComposerState {
         self.store(id, Goes::Tray, source, cx);
     }
 
-    /// Attaches a pasted picture: written to a temporary file off the UI
-    /// thread, which the daemon stores and removes. Its chip shows the
-    /// file's name, the one the store keeps and its preview tab shows.
+    /// Attaches the pasted picture `image`: written to a temporary file off
+    /// the UI thread, in the store's own task, which outlives this composer,
+    /// and the daemon stores and removes it. For a Workspace on another
+    /// computer there is no temporary file: the bytes go straight there. Its
+    /// chip shows the file's name, the one the store keeps and its preview
+    /// tab shows.
     pub(crate) fn attach_picture(&mut self, image: Image, cx: &mut Context<'_, Self>) {
         if self.is_remote(cx) {
-            // No temporary file: the bytes go straight to the other computer.
-            let name = format!("pasted.{}", extension(image.format));
+            let name = format!("pasted.{}", image.format.extension());
             let id = self.token(None, &name, cx);
             let source = Sourced::Bytes {
                 name,
@@ -148,10 +152,9 @@ impl ComposerState {
             "ensemblr-paste-{}-{}.{}",
             std::process::id(),
             PASTED.fetch_add(1, Ordering::Relaxed),
-            extension(image.format)
+            image.format.extension()
         ));
         let id = self.token(None, &file_name(&file), cx);
-        // Written in the store's own task, which outlives this composer.
         let source = Sourced::Picture {
             path: file,
             bytes: image.bytes,
@@ -159,8 +162,8 @@ impl ComposerState {
         self.store_sourced(id, Goes::Field, source, cx);
     }
 
-    /// Takes what review's Add to chat sends (`ToChat`): documents into
-    /// the tray, paths as tokens.
+    /// Takes `sent`, what review's Add to chat sends (`ToChat`): documents into
+    /// the tray, paths as tokens. `cx` stores them.
     pub(crate) fn attach_review(&mut self, sent: ToChat, cx: &mut Context<'_, Self>) {
         match sent {
             ToChat::Documents {
@@ -168,9 +171,8 @@ impl ComposerState {
                 documents,
             } if workspace == self.workspace => {
                 for document in documents {
-                    // shortcut: tells a diff from threads by its file name;
-                    // let `ToChat` say which once phase 10 settles it.
-                    let kind = if document.file_name.contains("diff") {
+                    // shortcut: tells a diff from threads by the daemon's `diff-` file name; let `ToChat` say which.
+                    let kind = if document.file_name.starts_with("diff-") {
                         AttachmentKind::Diff
                     } else {
                         AttachmentKind::ReviewThreads
@@ -223,6 +225,13 @@ impl ComposerState {
             .is_some_and(|client| client.socket().is_none())
     }
 
+    /// Asks the daemon to store `source` for the token or tray item `id`, where
+    /// `into` says it goes; refused while the Workspace moves to another
+    /// Environment. When this composer is gone by then, what was stored,
+    /// or why nothing was and the text pasted, goes on to the tab: the task is
+    /// detached, as an attachment on its way outlives its composer (a tab switch
+    /// builds a new one). Until the answer the tab counts it as unsent. `cx`
+    /// runs it.
     fn store_sourced(
         &mut self,
         id: SharedString,
@@ -230,42 +239,80 @@ impl ComposerState {
         source: Sourced,
         cx: &mut Context<'_, Self>,
     ) {
+        let pasted = source.pasted();
         let app = self.app.read(cx);
         let client = app.client_of(app.key(self.workspace)).cloned();
         let (Some(client), Some(io)) = (client, app.io().cloned()) else {
-            self.failed(&id, into, words::NOT_CONNECTED.into(), cx);
+            self.failed(&id, into, pasted, words::NOT_CONNECTED.into(), cx);
             return;
         };
         let workspace = self.workspace;
         let state = self.app.clone();
+        if !state.update(cx, |app, cx| app.admit_store(workspace, cx)) {
+            self.failed(&id, into, pasted, words::SWITCHING.into(), cx);
+            return;
+        }
         let (tab, unwanted) = (self.tab, Rc::clone(&self.unwanted));
+        let asked = state.read(cx).chat().discards(tab);
+        let storing = Storing {
+            tab,
+            asked,
+            id: id.clone(),
+            unwanted: Rc::clone(&unwanted),
+        };
+        state.update(cx, |app, _| app.chat_mut().storing.push(storing));
         let stored = io.run(async move { send(&client, workspace, source).await });
-        // Detached: an attachment on its way outlives its composer (a tab
-        // switch builds a new one) and is handed on when the composer is gone.
         cx.spawn(async move |this, cx| {
             let stored = stored.await;
-            let rescue = match &stored {
-                Some(Ok(attachment)) => Some((id.clone(), attachment.clone())),
-                _ => None,
+            let kept = match &stored {
+                Some(Ok(attachment)) => Ok(attachment.clone()),
+                Some(Err(error)) => Err(why_unsent(error)),
+                None => Err(words::NOT_CONNECTED.into()),
             };
-            let gone = this.update(cx, |this, cx| this.settle(id, into, stored, cx));
-            if gone.is_err()
-                && let Some((id, attachment)) = rescue
-                && !unwanted.borrow().contains(&id)
-            {
-                cx.update(|cx| hand_over(&state, tab, attachment, cx));
+            let settled = this.update(cx, |this, cx| {
+                this.settle(id.clone(), into, stored, pasted.clone(), cx);
+            });
+            if settled.is_err() && !unwanted.borrow().contains(&id) {
+                cx.update(|cx| deliver(&state, (tab, asked), kept, pasted, cx));
             }
+            cx.update(|cx| {
+                state.update(cx, |app, cx| {
+                    app.chat_mut().store_answered(&id, &unwanted);
+                    app.store_ended(workspace, cx);
+                });
+            });
         })
         .detach();
     }
 
-    /// Takes the daemon's answer for the token or tray item `id`: the
-    /// stored attachment, or why there is none.
+    /// Takes back `message`, which a composer since gone couldn't store for
+    /// `why`: into the field, unless nothing was pasted, and the strip says
+    /// why. A send of this composer's own stays on its way. `cx` is the
+    /// composer's.
+    pub(crate) fn restore_unstored(
+        &mut self,
+        message: Message,
+        why: String,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !message.is_blank() {
+            cx.emit(ComposerEvent::GiveBack(message));
+        }
+        self.say(why, cx);
+    }
+
+    /// Takes the daemon's answer `stored` for the token or tray item `id`,
+    /// which went `into` its place: the stored attachment, or why there is none
+    /// and `pasted`, the text it was to store.
+    /// The offer to link an outside folder is deferred past this update, which
+    /// it re-enters.
+    /// `cx` is the composer's.
     fn settle(
         &mut self,
         id: SharedString,
         into: Goes,
         stored: Option<Result<Attachment, Unsent>>,
+        pasted: Option<String>,
         cx: &mut Context<'_, Self>,
     ) {
         match stored {
@@ -287,35 +334,28 @@ impl ComposerState {
                 cx.emit(ComposerEvent::Stored);
                 cx.notify();
             }
-            Some(Err(Unsent::Unkept)) => {
-                self.failed(&id, into, words::PICTURE_UNKEPT.into(), cx);
-            }
-            Some(Err(Unsent::Unreadable(folder))) => {
-                let why = if folder {
-                    words::FOLDER_REMOTE
-                } else {
-                    words::UNREADABLE
-                };
-                self.failed(&id, into, why.into(), cx);
-            }
-            Some(Err(Unsent::Client(error))) => {
-                if let Some(folder) = outside_folder(&error).map(Path::to_path_buf) {
-                    // Deferred: offering re-enters this composer's update.
+            Some(Err(error)) => {
+                if let Unsent::Client(client) = &error
+                    && let Some(folder) = outside_folder(client).map(Path::to_path_buf)
+                {
                     let composer = cx.entity();
                     cx.defer(move |cx| offer_link(&composer, folder, cx));
                 }
-                self.failed(&id, into, failures::of(&error).into(), cx);
+                self.failed(&id, into, pasted, why_unsent(&error), cx);
             }
-            None => self.failed(&id, into, words::NOT_CONNECTED.into(), cx),
+            None => self.failed(&id, into, pasted, words::NOT_CONNECTED.into(), cx),
         }
     }
 
-    /// The token or tray item `id` couldn't be stored: it goes, and the
-    /// strip says `why`.
+    /// The token or tray item `id`, which went `into` its place, couldn't be
+    /// stored: it goes, and the strip says `why`. `pasted`, the text it was to
+    /// store, goes into the field instead, unless the user took the item out.
+    /// `cx` is the composer's.
     fn failed(
         &mut self,
         id: &SharedString,
         into: Goes,
+        pasted: Option<String>,
         why: SharedString,
         cx: &mut Context<'_, Self>,
     ) {
@@ -325,24 +365,68 @@ impl ComposerState {
                 self.summaries_storing.remove(id);
                 cx.emit(ComposerEvent::Untoken(id.clone()));
             }
-            Goes::Tray => self.tray.retain(|item| item.id != *id),
+            Goes::Tray => {
+                let shown = self.tray.len();
+                self.tray.retain(|item| item.id != *id);
+                if let Some(text) = pasted.filter(|_| self.tray.len() < shown) {
+                    cx.emit(ComposerEvent::GiveBack(Message::text(text)));
+                }
+            }
         }
         self.say(why, cx);
     }
 }
 
-/// Gives the stored `attachment` of a composer that is gone to `tab`'s
-/// current composer, or to its draft's tray while the draft exists.
+/// Takes a store's answer, `kept`, to `tab` once the composer that asked is
+/// gone: the stored attachment, or why there is none, which keeps `pasted`,
+/// the text it was to store, for the tab's next composer. Nothing when the tab
+/// was discarded since `asked`, its count at the time. `cx` updates `app`.
+fn deliver(
+    app: &Entity<AppState>,
+    (tab, asked): (TabKey, u32),
+    kept: Result<Attachment, SharedString>,
+    pasted: Option<String>,
+    cx: &mut App,
+) {
+    if app.read(cx).chat().discards(tab) != asked {
+        return;
+    }
+    match kept {
+        Ok(attachment) => hand_over(app, tab, attachment, cx),
+        Err(why) => {
+            let typed = Message::text(pasted.unwrap_or_default());
+            app.update(cx, |app, cx| {
+                app.chat_mut().keep_unstored(tab, typed, why.into());
+                cx.notify();
+            });
+        }
+    }
+}
+
+/// Gives the stored `attachment` of a composer that is gone to the current
+/// composer of `tab`'s holder, or to its draft's tray, made when the tab has
+/// none yet. Nothing when the tab itself is gone. `cx` updates `app`.
 fn hand_over(app: &Entity<AppState>, tab: TabKey, attachment: Attachment, cx: &mut App) {
-    if let Some(composer) = composer_of(tab, cx) {
+    let holder = app.read(cx).chat().holder(tab);
+    if let Some(composer) = composer_of(holder, cx) {
         composer.update(cx, |composer, cx| composer.adopt_stored(attachment, cx));
         return;
     }
     app.update(cx, |app, _| {
-        if let Some(draft) = app.chat_mut().drafts.get_mut(&tab)
-            && !draft.message.tray.contains(&attachment)
-        {
-            draft.message.tray.push(attachment);
+        let open = match holder {
+            TabKey::Draft(number) => app
+                .chat()
+                .workspaces
+                .values()
+                .any(|tabs| tabs.drafts.contains(&number)),
+            TabKey::Session(session) => app.store().sessions.contains_key(&session),
+        };
+        let drafts = &mut app.chat_mut().drafts;
+        if open || holder != tab || drafts.contains_key(&holder) {
+            let tray = &mut drafts.entry(holder).or_default().message.tray;
+            if !tray.contains(&attachment) {
+                tray.push(attachment);
+            }
         }
     });
 }
@@ -363,6 +447,22 @@ enum Sourced {
     },
 }
 
+impl Sourced {
+    /// The text the user pasted or took from a terminal, when that is what is
+    /// stored: what the field gets back when it can't be. Review's documents
+    /// stay in review.
+    fn pasted(&self) -> Option<String> {
+        match self {
+            Self::Source(AttachmentSource::Text {
+                text,
+                kind: AttachmentKind::Text | AttachmentKind::TerminalSelection,
+                ..
+            }) => Some(text.clone()),
+            _ => None,
+        }
+    }
+}
+
 /// Why nothing was stored.
 #[derive(Debug)]
 enum Unsent {
@@ -377,6 +477,16 @@ enum Unsent {
 impl From<ClientError> for Unsent {
     fn from(error: ClientError) -> Self {
         Self::Client(error)
+    }
+}
+
+/// What the strip says of `error`, why nothing was stored.
+fn why_unsent(error: &Unsent) -> SharedString {
+    match error {
+        Unsent::Unkept => words::PICTURE_UNKEPT.into(),
+        Unsent::Unreadable(true) => words::FOLDER_REMOTE.into(),
+        Unsent::Unreadable(false) => words::UNREADABLE.into(),
+        Unsent::Client(error) => failures::of(error).into(),
     }
 }
 
@@ -474,11 +584,7 @@ fn read_within(path: &Path, max: u64) -> Result<Vec<u8>, Unsent> {
 /// can read. The temporary directory may be shared with other users, so a
 /// file or a link already at `path` is refused rather than followed.
 fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)?;
+    let mut file = create_private(path)?;
     file.write_all(bytes).inspect_err(|_| {
         let _gone = fs::remove_file(path);
     })
@@ -666,3 +772,6 @@ mod tests {
         assert_eq!(fake.requests("chat_tab")[0]["source"]["from"], "uploaded");
     }
 }
+
+#[cfg(test)]
+mod recovery_tests;

@@ -33,13 +33,11 @@ pub struct TaskInfo {
     /// Where it sits among the pinned Tasks, the lowest first, or `None`
     /// when it isn't pinned. Only the order means anything: a client sorts
     /// pinned Tasks by it and shows them above the rest.
-    #[serde(default)]
     pub pinned: Option<i64>,
     /// Where it sits among the unpinned Tasks of its list, the highest
     /// first: when it started or when the user last wrote in it, or where
     /// the user dragged it since, whichever came last. Only the order
     /// means anything.
-    #[serde(default)]
     pub place: i64,
     /// The Project it belongs to, if any.
     #[serde(with = "wire::optional_id")]
@@ -49,56 +47,45 @@ pub struct TaskInfo {
     /// The Folders the Task made read only for itself, its own and its
     /// Project's (ADR 0093). A Folder is read only for the Task when it is
     /// here or its Project's `read_only` names it: the stricter wins.
-    #[serde(default)]
     pub read_only: Vec<PathBuf>,
     /// Where each of those Folders is on this Machine (ADR 0065), in the
     /// same order.
-    #[serde(default)]
     pub places: Vec<FolderPlace>,
     /// Its Access level.
     #[serde(with = "wire::access_level")]
     pub access: AccessLevel,
     /// The Grants switched on for it. Every one is permitted by its Access
     /// level.
-    #[serde(default, with = "wire::grants")]
+    #[serde(with = "wire::grants")]
     pub grants: Vec<Grant>,
     /// Its Approval mode.
     #[serde(with = "wire::approval_mode")]
     pub approval_mode: ApprovalMode,
     /// The model picked for it, or `None` for Claude Code's default.
-    #[serde(default)]
     pub model: Option<String>,
     /// How long Claude thinks in it, or `None` for Claude Code's default.
-    #[serde(default, with = "wire::optional_thinking_level")]
+    #[serde(with = "wire::optional_thinking_level")]
     pub thinking_level: Option<ThinkingLevel>,
-    /// The Harness it runs on (ADR 0087). Claude Code when absent, as in a
-    /// Task listed by a daemon from before Harnesses.
-    #[serde(default, with = "wire::harness")]
+    /// The Harness it runs on (ADR 0087).
+    #[serde(with = "wire::harness")]
     pub harness: Harness,
     /// Whether this Machine has no install of the Task's Harness. The Task
     /// is read-only here until it is installed: a message to it is refused.
     /// Never set for Claude Code, whose absence has its own setup flow
     /// (ADR 0050).
-    #[serde(default)]
     pub harness_missing: bool,
     /// Whether [`Request::SetHarness`](crate::Request::SetHarness) can
     /// still move it to another Harness: its conversation hasn't started,
-    /// and this Account started it (ADR 0088). `false` when absent, as from
-    /// a daemon from before the Harness could change.
-    #[serde(default)]
+    /// and this Account started it (ADR 0088).
     pub can_change_harness: bool,
     /// Where it lives (ADR 0097): its Account, or This Machine only. For
     /// a Task with no message yet, the Account its first message takes it
     /// to.
-    #[serde(
-        default = "wire::account_choice::this_machine_only",
-        with = "wire::account_choice"
-    )]
+    #[serde(with = "wire::account_choice")]
     pub account: AccountChoice,
     /// Whether [`Request::SetAccount`](crate::Request::SetAccount) would
     /// pick another Account for it: before its first message, outside a
     /// Project, in a Task this Machine's Account started.
-    #[serde(default)]
     pub can_change_account: bool,
     /// What it's doing now.
     pub status: TaskStatus,
@@ -110,7 +97,6 @@ pub struct TaskInfo {
     /// The Ensemblr Projects it linked itself, without its Project's,
     /// which its Project's [`ProjectInfo`](crate::ProjectInfo) lists: it
     /// reaches both, each id once.
-    #[serde(default)]
     pub ensemblr_projects: Vec<EnsemblrProjectInfo>,
 }
 
@@ -184,15 +170,18 @@ pub struct TaskState {
     /// The text of the answer Claude is writing, as far as it got. Later
     /// [`Update::Text`](crate::Update::Text) deltas continue it.
     pub partial: Option<String>,
+    /// The answer the request says the client was showing, unless the daemon
+    /// started again since, then the one `partial` belongs to, while there is
+    /// one. When both are the same it is here once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answers: Vec<Answer>,
     /// The permission requests waiting for an answer, oldest first.
     pub prompts: Vec<PermissionPrompt>,
     /// The Questions waiting for an answer, oldest first.
-    #[serde(default)]
     pub questions: Vec<QuestionPrompt>,
     /// The models and slash commands the Task's `claude` offers. Later
     /// [`Update::OptionsChanged`](crate::Update::OptionsChanged) updates
     /// replace it.
-    #[serde(default)]
     pub options: ClaudeOptions,
     /// How full the Task's context window is, or `None` until its `claude`
     /// has said, which it does with every answer. Later
@@ -210,7 +199,6 @@ pub struct TaskState {
     /// the Task to end, oldest first. Later
     /// [`Update::HeldChanged`](crate::Update::HeldChanged) updates replace
     /// it.
-    #[serde(default)]
     pub held: Vec<HeldMessage>,
     /// The changes that widen what the Task can do and wait for the turn
     /// at work to end, oldest first: they are recorded, and its `claude`
@@ -222,7 +210,6 @@ pub struct TaskState {
     /// Who shares the Task. Later
     /// [`Update::SharingChanged`](crate::Update::SharingChanged) updates
     /// replace it.
-    #[serde(default)]
     pub sharing: Sharing,
     /// The email addresses of the people in other Accounts typing in the
     /// Task at that moment. Later
@@ -330,6 +317,23 @@ pub struct ContextWindowUsage {
     pub window: u64,
 }
 
+ensemblr_base::id! {
+    /// Identifies an answer of Claude's that streams. It is never stored.
+    AnswerId
+}
+
+/// An answer of Claude's that streamed, and what became of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Answer {
+    /// Which answer it is.
+    #[serde(with = "wire::id")]
+    pub id: AnswerId,
+    /// The entries it became, in order. Empty while it is being written, and
+    /// for one cut off before it was complete, which gets none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<EntryId>,
+}
+
 /// Identifies an entry in a Task's history: the Machine that wrote it and
 /// its number among that Machine's entries (ADR 0011).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -418,7 +422,6 @@ pub enum EntryKind {
         /// Whether it is a Work file, in a hidden folder or one a package
         /// manager fills, rather than an Output the user is shown. Judged
         /// from where the file is as the daemon sends the entry.
-        #[serde(default)]
         work_file: bool,
     },
     /// The Task started.
@@ -443,7 +446,7 @@ pub enum EntryKind {
     ThinkingLevelChanged {
         /// Its thinking level from now on, or `None` for Claude Code's
         /// default.
-        #[serde(default, with = "wire::optional_thinking_level")]
+        #[serde(with = "wire::optional_thinking_level")]
         level: Option<ThinkingLevel>,
     },
     /// The Task's Access level changed. Also what the daemon says when it
@@ -454,7 +457,7 @@ pub enum EntryKind {
         #[serde(with = "wire::access_level")]
         access: AccessLevel,
         /// The Grants it holds from now on.
-        #[serde(default, with = "wire::grants")]
+        #[serde(with = "wire::grants")]
         grants: Vec<Grant>,
     },
     /// The user switched Grants on or off for the Task, its Access level
@@ -462,10 +465,10 @@ pub enum EntryKind {
     /// changed the Task at once.
     GrantsChanged {
         /// The Grants switched on.
-        #[serde(default, with = "wire::grants")]
+        #[serde(with = "wire::grants")]
         switched_on: Vec<Grant>,
         /// The Grants switched off.
-        #[serde(default, with = "wire::grants")]
+        #[serde(with = "wire::grants")]
         switched_off: Vec<Grant>,
     },
     /// A Folder was attached to the Task.
@@ -473,7 +476,6 @@ pub enum EntryKind {
         /// The Folder.
         path: PathBuf,
         /// Whether Claude only reads it (ADR 0093).
-        #[serde(default)]
         read_only: bool,
     },
     /// The Task made a Folder read only for itself, or read and write

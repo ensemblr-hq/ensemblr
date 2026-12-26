@@ -1,6 +1,7 @@
 //! The activity strip above the composer (phase 22): the goal, the
 //! background work and the two popovers they open.
 
+use ensemblr_base::capitalised;
 use ensemblr_client::{BackgroundKind, BackgroundStatus, Failure, GoalStatus};
 use ensemblr_lang::Msg;
 
@@ -165,14 +166,6 @@ pub(crate) fn goal_status(status: &GoalStatus) -> String {
         GoalStatus::Complete => tr("chat-activity-goal-complete").to_owned(),
         GoalStatus::Other(word) => capitalised(word),
     }
-}
-
-/// `word` with its first letter in capitals.
-fn capitalised(word: &str) -> String {
-    let mut letters = word.chars();
-    letters.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(letters).collect()
-    })
 }
 
 /// What a goal status means, for its tooltip.
@@ -415,11 +408,17 @@ pub(crate) const COPY_TIP: Msg = msg("chat-activity-copy-tip");
 /// retained tail only.
 pub(crate) const COPY_TAIL: Msg = msg("chat-activity-copy-tail");
 /// [`COPY_TAIL`]'s tooltip: `kept` is the note on the cut ("Showing the
-/// last 8 KB of 3 MB").
+/// last 8 KB of 3 MB"). Its full stop is dropped, since the tooltip goes on
+/// with a comma. A Chinese note ends in `。`; a Japanese one keeps it.
 pub(crate) fn copy_tail_tip(kept: &str) -> String {
+    let stop = match ensemblr_lang::current() {
+        ensemblr_lang::Language::ChineseSimplified
+        | ensemblr_lang::Language::ChineseTraditional => '。',
+        _ => '.',
+    };
     tr_with(
         "chat-activity-copy-tail-tip",
-        &[("kept", kept.trim_end_matches('.').into())],
+        &[("kept", kept.trim_end_matches(stop).into())],
     )
 }
 /// Why Copy is off.
@@ -519,5 +518,18 @@ mod label_tests {
         assert_eq!(background_label(0, 0, 0), "None running");
         assert_eq!(tasks_label(1), "1 task");
         assert_eq!(tasks_label(3), "3 tasks");
+    }
+
+    #[test]
+    fn a_chinese_cut_note_is_not_followed_by_a_comma() {
+        let _language = ensemblr_lang::serial();
+        for language in [
+            ensemblr_lang::Language::ChineseSimplified,
+            ensemblr_lang::Language::ChineseTraditional,
+        ] {
+            ensemblr_lang::set(language);
+            let tip = super::copy_tail_tip(&super::cut(8_192, 3_000_000));
+            assert!(!tip.contains("。，"), "{tip}");
+        }
     }
 }

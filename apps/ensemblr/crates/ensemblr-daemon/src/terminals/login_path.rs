@@ -84,6 +84,30 @@ impl LoginPaths {
     }
 }
 
+/// Whether the user's login shell says its `PATH` now, asked in their home
+/// folder and never remembered, so a check asks again.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+///
+/// # Returns
+///
+/// `false` when the shell wouldn't say; `true` also when the daemon runs
+/// none of the user's startup files.
+pub(crate) async fn readable(shared: &Shared) -> bool {
+    let terminals = &shared.terminals;
+    !terminals.capture
+        || ensemblr_harness::login_path_with(
+            &terminals.login_shell,
+            &shared.config.harness_homes.home,
+            LIMIT,
+            &[],
+        )
+        .await
+        .is_some()
+}
+
 /// `worktree`'s login-shell `PATH`, unless this daemon runs none of the
 /// user's own startup files.
 pub(super) async fn get(shared: &Shared, worktree: &Path) -> Option<OsString> {

@@ -1,6 +1,6 @@
 //! The fake Harness's switches (phase 5): the daemon offers it only when
 //! `ENSEMBLR_FAKE_HARNESS=1`, so a release build's default config
-//! never does. The variables are `ensemblr_core::env::FAKE_*`.
+//! never does. The variables are the product's `fake_*` environment names.
 
 use std::ffi::{OsStr, OsString};
 use std::num::NonZeroU32;
@@ -43,20 +43,9 @@ pub enum FakeEnvError {
     },
 }
 
-/// The fake's config from the variables `var` reads, or `None` unless
-/// `ENSEMBLR_FAKE_HARNESS` is `1`. `main.rs` passes
-/// `std::env::var_os`; tests pass their own.
-///
-/// # Errors
-///
-/// A [`FakeEnvError`] when the switch is on and the rest doesn't read.
-pub fn fake_from_env(
-    var: impl Fn(&str) -> Option<OsString>,
-) -> Result<Option<FakeConfig>, FakeEnvError> {
-    fake_from_env_for(Channel::Release, var)
-}
-
-/// The fake's config using only `channel`'s exact variables.
+/// The fake's config from the variables `var` reads, using only `channel`'s
+/// exact ones, or `None` unless its `fake_harness` switch is `1`. `main.rs`
+/// passes `std::env::var_os`; tests pass their own.
 ///
 /// # Errors
 ///
@@ -117,20 +106,24 @@ mod tests {
     use std::ffi::OsString;
     use std::path::Path;
 
-    use ensemblr_core::env::{FAKE_HARNESS, FAKE_SCRIPTS};
+    use ensemblr_core::product::Channel;
 
-    use super::{FAKE_CONTROL, fake_from_env};
+    use super::{FAKE_CONTROL, fake_from_env_for};
 
-    /// The fake's config with `control` as its control switch.
+    /// Returns whether the fake makes its control calls when `control` is
+    /// the value of its control switch.
     fn control_calls(control: Option<&str>) -> bool {
         let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/scripts");
         let var = |name: &str| match name {
-            FAKE_HARNESS => Some(OsString::from("1")),
-            FAKE_SCRIPTS => Some(scripts.clone().into_os_string()),
+            "ENSEMBLR_FAKE_HARNESS" => Some(OsString::from("1")),
+            "ENSEMBLR_FAKE_SCRIPTS" => Some(scripts.clone().into_os_string()),
             FAKE_CONTROL => control.map(OsString::from),
             _ => None,
         };
-        fake_from_env(var).unwrap().unwrap().control_calls
+        fake_from_env_for(Channel::Release, var)
+            .unwrap()
+            .unwrap()
+            .control_calls
     }
 
     #[test]

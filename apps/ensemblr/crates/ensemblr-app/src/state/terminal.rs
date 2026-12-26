@@ -24,7 +24,6 @@ use crate::strings::failures;
 /// What the terminal is shown at: its grid, a cell, the colours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Fit {
-    /// The grid.
     pub(crate) size: GridSize,
     /// One cell, in whole pixels.
     pub(crate) cell: CellPx,
@@ -88,7 +87,6 @@ struct Link {
     fit: Option<watch::Sender<Fit>>,
     /// The frames' pump, while subscribed.
     pump: Option<Pump>,
-    /// The lane.
     _lane: Pump,
     /// Applies what the tasks send.
     _receive: Task<()>,
@@ -277,10 +275,7 @@ impl TerminalModel {
     /// Stops following: the subscription ends at the daemon and the screen
     /// goes, as a hidden terminal holds no rendered rows.
     pub(crate) fn stop(&mut self) {
-        if let Some(link) = &mut self.link {
-            link.pump = None;
-            link.fit = None;
-        }
+        self.ended_following();
         self.screen = None;
         self.fit = None;
     }
@@ -567,12 +562,11 @@ fn coalesce(op: Op, ops: &mut mpsc::UnboundedReceiver<Op>) -> (Op, Option<Op>) {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{self, Read as _, Write as _};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::sync::mpsc as std_mpsc;
     use std::time::Duration;
 
-    use ensemblr_client::{Client, PROTOCOL_VERSION};
+    use ensemblr_client::Client;
     use ensemblr_core::terminal::{
         CellPx, Frame, GridSize, Modes, Palette, ScrollView, TerminalId,
     };
@@ -580,6 +574,7 @@ mod tests {
     use tokio::sync::{mpsc, watch};
 
     use super::{Fit, follow_frames};
+    use crate::state::fake_daemon;
 
     fn fit(cols: u16) -> Fit {
         Fit {
@@ -598,30 +593,9 @@ mod tests {
         }
     }
 
-    /// One frame: a 4-byte big-endian length, then that much JSON.
-    fn read_frame(stream: &mut UnixStream) -> Option<Value> {
-        let mut length = [0; 4];
-        stream.read_exact(&mut length).ok()?;
-        let mut body = vec![0; usize::try_from(u32::from_be_bytes(length)).ok()?];
-        stream.read_exact(&mut body).ok()?;
-        serde_json::from_slice(&body).ok()
-    }
-
-    fn write_frame(stream: &mut UnixStream, frame: &Value) -> io::Result<()> {
-        let body = serde_json::to_vec(frame).map_err(io::Error::other)?;
-        let length = u32::try_from(body.len()).map_err(io::Error::other)?;
-        stream.write_all(&length.to_be_bytes())?;
-        stream.write_all(&body)
-    }
-
-    /// Accepts a client, welcomes it, and answers its Subscribe with a blank
+    /// Accepts a client on `listener` and answers its Subscribe with a blank
     /// screen; returns the connection and the size the client asked for.
     fn serve_subscribe(listener: &UnixListener) -> Option<(UnixStream, Value)> {
-        let (mut stream, _addr) = listener.accept().ok()?;
-        read_frame(&mut stream)?;
-        let welcome = json!({"outcome": "welcome", "protocol": PROTOCOL_VERSION, "daemon": "fake"});
-        write_frame(&mut stream, &welcome).ok()?;
-        let request = read_frame(&mut stream)?;
         let frame = Frame {
             size: GridSize { cols: 1, rows: 1 },
             full: true,
@@ -636,8 +610,7 @@ mod tests {
             "answer": "subscribed",
             "frame": serde_json::to_value(frame).ok()?,
         }});
-        let response = json!({"frame": "response", "id": request["id"], "outcome": outcome});
-        write_frame(&mut stream, &response).ok()?;
+        let (stream, request) = fake_daemon::serve_subscribe(listener, &outcome)?;
         Some((stream, request["request"]["size"].clone()))
     }
 

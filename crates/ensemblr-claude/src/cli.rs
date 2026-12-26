@@ -5,18 +5,19 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Output;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::SystemTime;
 
+use ensemblr_base::ClaudeSignInFailure;
 use ensemblr_harness::{
     ChildRun, CliError, CliVersion, LineSink, LocateError, Located, LoginStatus, Wrapper,
-    apply_environment, find_quickly, locate_program, probe,
+    apply_environment, find_quickly, locate_program, probe, wrapped_command,
 };
 use tokio::process::Command;
 use tokio::sync::OnceCell;
 
 use crate::auth::{AuthStatus, parse_auth_status};
-use crate::sign_in::{SignIn, SignInMethod};
+use crate::sign_in::{SIGN_IN_TIMEOUT, SignIn, SignInMethod};
 use crate::version::TESTED_VERSIONS;
 
 /// The binary's name.
@@ -127,10 +128,7 @@ impl Cli {
     /// A command that runs the binary with the right environment, without
     /// the AppImage runtime's variables.
     pub(crate) fn command(&self) -> Command {
-        let mut command = Command::new(&self.program);
-        command.envs(self.environment.iter().map(|(name, value)| (name, value)));
-        ensemblr_base::appimage::scrub(command.as_std_mut());
-        command
+        self.command_through(None)
     }
 
     /// A command that runs the binary through `wrapper`, when there is one,
@@ -138,22 +136,7 @@ impl Cli {
     /// variables, and the wrapper's variables on top. Arguments added to it
     /// go to `claude`.
     pub(crate) fn command_through(&self, wrapper: Option<&Wrapper>) -> Command {
-        let Some(wrapper) = wrapper else {
-            return self.command();
-        };
-        let mut command = Command::new(&wrapper.program);
-        command
-            .args(&wrapper.arguments)
-            .arg(&self.program)
-            .envs(self.environment.iter().map(|(name, value)| (name, value)));
-        ensemblr_base::appimage::scrub(command.as_std_mut());
-        command.envs(
-            wrapper
-                .environment
-                .iter()
-                .map(|(name, value)| (name, value)),
-        );
-        command
+        wrapped_command(&self.program, &self.environment, wrapper, &[])
     }
 
     /// The version `claude --version` reports, cached for the current binary.
@@ -254,44 +237,33 @@ impl Cli {
     ///
     /// # Errors
     ///
-    /// [`CliError::Run`] when the binary can't be started.
-    pub fn sign_in(&self, method: SignInMethod) -> Result<SignIn, CliError> {
-        self.sign_in_run(method, None).map(SignIn::new)
+    /// [`ClaudeSignInFailure::NotLaunched`] when the binary can't be started.
+    pub fn sign_in(&self, method: SignInMethod) -> Result<SignIn, ClaudeSignInFailure> {
+        self.sign_in_run_for(method, SIGN_IN_TIMEOUT, None)
+            .map(SignIn::new)
     }
 
-    /// As [`Cli::sign_in`], as the [`ChildRun`] an Install returns too, with
-    /// `on_line` hearing each line it prints. [`sign_in_end`] says in words
-    /// how it ended.
+    /// As [`Cli::sign_in`], as the [`ChildRun`] an Install returns too,
+    /// waiting `limit` for the user and with `on_line` hearing each line it
+    /// prints. [`sign_in_end`] says how it ended.
     ///
     /// [`sign_in_end`]: crate::sign_in_end
     ///
     /// # Errors
     ///
-    /// [`CliError::Run`] when the binary can't be started.
-    pub fn sign_in_run(
-        &self,
-        method: SignInMethod,
-        on_line: Option<LineSink>,
-    ) -> Result<ChildRun, CliError> {
-        self.sign_in_run_for(method, SignIn::timeout(), on_line)
-    }
-
-    /// [`Cli::sign_in_run`] waiting `limit` for the user instead of the
-    /// usual 15 minutes, for a caller that sets its own.
-    ///
-    /// # Errors
-    ///
-    /// [`CliError::Run`] when the binary can't be started.
+    /// [`ClaudeSignInFailure::NotLaunched`] when the binary can't be started.
     pub fn sign_in_run_for(
         &self,
         method: SignInMethod,
         limit: std::time::Duration,
         on_line: Option<LineSink>,
-    ) -> Result<ChildRun, CliError> {
+    ) -> Result<ChildRun, ClaudeSignInFailure> {
         let mut command = self.sign_in_command(method);
-        SignIn::start(&mut command, limit, on_line).map_err(|source| CliError::Run {
-            program: self.program.clone(),
-            source,
+        SignIn::start(&mut command, limit, on_line).map_err(|error| {
+            ClaudeSignInFailure::NotLaunched {
+                program: self.program.display().to_string(),
+                detail: error.to_string(),
+            }
         })
     }
 
@@ -367,11 +339,12 @@ struct BinaryIdentity {
 }
 
 /// What `--help` said of each binary, by [`BinaryIdentity`].
-static HELP_FLAGS: OnceLock<Mutex<HashMap<BinaryIdentity, OptionalFlags>>> = OnceLock::new();
+static HELP_FLAGS: LazyLock<Mutex<HashMap<BinaryIdentity, OptionalFlags>>> =
+    LazyLock::new(Mutex::default);
 
 /// Version probes shared by concurrent opens of the same binary.
-static VERSIONS: OnceLock<Mutex<HashMap<BinaryIdentity, Arc<OnceCell<CliVersion>>>>> =
-    OnceLock::new();
+static VERSIONS: LazyLock<Mutex<HashMap<BinaryIdentity, Arc<OnceCell<CliVersion>>>>> =
+    LazyLock::new(Mutex::default);
 
 /// The flags a session starts with only when its `claude` has them, as its
 /// `--help` lists them. A `claude` refuses to start with a flag it doesn't
@@ -410,10 +383,7 @@ impl BinaryIdentity {
 
     /// Returns this binary's shared version probe, evicting earlier builds of its path.
     fn version_cell(self) -> Arc<OnceCell<CliVersion>> {
-        let mut versions = VERSIONS
-            .get_or_init(Mutex::default)
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut versions = VERSIONS.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(version) = versions.get(&self) {
             return Arc::clone(version);
         }
@@ -423,25 +393,22 @@ impl BinaryIdentity {
         version
     }
 
+    /// The flags kept for this binary, or `None` when none are.
     fn known_flags(&self) -> Option<OptionalFlags> {
-        help_flags()
+        HELP_FLAGS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(self)
             .copied()
     }
 
+    /// Keeps `flags` for this binary, in place of an entry an earlier build
+    /// at its path left behind: one per path is enough.
     fn remember_flags(self, flags: OptionalFlags) {
-        let mut known = help_flags().lock().unwrap_or_else(PoisonError::into_inner);
-        // An update leaves the old build's entry behind; one per path is
-        // enough.
+        let mut known = HELP_FLAGS.lock().unwrap_or_else(PoisonError::into_inner);
         known.retain(|identity, _| identity.path != self.path);
         known.insert(self, flags);
     }
-}
-
-fn help_flags() -> &'static Mutex<HashMap<BinaryIdentity, OptionalFlags>> {
-    HELP_FLAGS.get_or_init(Mutex::default)
 }
 
 /// Whether `claude --help` lists `flag`, and not just a longer flag that

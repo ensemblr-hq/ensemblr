@@ -3,9 +3,9 @@
 //! file manager, the box a Task is renamed in, and dragging a Task to pin
 //! it, order a list or move it into a Project.
 
+use ensemblr_ui::parts::drag_chip;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
 use concierge_client::{AccountThing, TaskInfo};
@@ -16,9 +16,9 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, Subscription, WeakEntity, Window, div, px,
+    StyleRefinement, Styled, WeakEntity, Window, div,
 };
-use gpui_component::input::{Escape, Input, InputEvent, InputState};
+use gpui_component::input::{Escape, Input};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _};
 
@@ -58,26 +58,10 @@ impl DraggedTask {
 }
 
 impl Render for DraggedTask {
+    /// Draws the chip that follows the pointer, in `cx`'s theme. Returns it.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        drag_preview(self.title.clone(), cx)
+        drag_chip(self.title.clone(), cx)
     }
-}
-
-/// What follows the pointer while a sidebar row is dragged: its title.
-pub(super) fn drag_preview(title: SharedString, cx: &App) -> impl IntoElement {
-    div()
-        .max_w(px(220.))
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .truncate()
-        .text_body()
-        .bg(cx.theme().popover)
-        .text_color(cx.theme().popover_foreground)
-        .border_1()
-        .border_color(cx.theme().border)
-        .shadow_md()
-        .child(title)
 }
 
 /// Where a Task row sits, which says what a Task dropped on it does.
@@ -91,15 +75,6 @@ pub(super) enum RowPlace {
     /// Among the Tasks that stand alone: a Task dropped on it leaves its
     /// Project, in its place.
     Standalone,
-}
-
-/// The box a Task is being renamed in, in place of its row.
-pub(super) struct Renaming {
-    task: TaskId,
-    /// The title the row showed, so an unchanged one sends nothing.
-    was: String,
-    input: Entity<InputState>,
-    _events: Subscription,
 }
 
 /// The Projects a Task can move into, by name, as its menu lists them.
@@ -122,43 +97,26 @@ struct MenuTarget {
 impl MainWindow {
     /// Shows the box to rename `task` in place of its row, with its title
     /// selected.
+    ///
+    /// `window` and `cx` make the rename field, focus it and subscribe to it.
     pub(crate) fn start_renaming(
         &mut self,
         task: TaskId,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(was) = self
-            .app
-            .read(cx)
-            .tasks()
-            .get(task)
-            .map(|info| tasks::title(info).to_owned())
-        else {
-            return;
-        };
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(was.clone()));
-        let events =
-            cx.subscribe_in(
-                &input,
-                window,
-                |this, _, event: &InputEvent, _, cx| match event {
-                    // Clicking away keeps the title, as Enter does.
-                    InputEvent::PressEnter { .. } | InputEvent::Blur => this.finish_renaming(cx),
-                    InputEvent::Change | InputEvent::Focus => {}
-                },
-            );
-        input.update(cx, |input, cx| {
-            input.focus(window, cx);
-            input.select_all(window, cx);
-        });
-        self.renaming = Some(Renaming {
+        self.open_rename(
             task,
-            was,
-            input,
-            _events: events,
-        });
-        cx.notify();
+            |app, id| {
+                app.tasks()
+                    .get(id)
+                    .map(|info| tasks::title(info).to_owned())
+            },
+            |main| &mut main.renaming,
+            Self::finish_renaming,
+            window,
+            cx,
+        );
     }
 
     /// Sends the title the box holds. A blank or unchanged one sends
@@ -169,10 +127,10 @@ impl MainWindow {
             return;
         };
         let title = renaming.input.read(cx).value().trim().to_owned();
-        let known = self.app.read(cx).tasks().get(renaming.task).is_some();
+        let known = self.app.read(cx).tasks().get(renaming.id).is_some();
         if known && !title.is_empty() && title != renaming.was {
             self.app
-                .update(cx, |app, cx| app.rename_task(renaming.task, title, cx));
+                .update(cx, |app, cx| app.rename_task(renaming.id, title, cx));
         }
         cx.notify();
     }
@@ -285,7 +243,7 @@ impl MainWindow {
         if let Some(renaming) = self
             .renaming
             .as_ref()
-            .filter(|renaming| renaming.task == task.id)
+            .filter(|renaming| renaming.id == task.id)
         {
             return rename_box(Input::new(&renaming.input), None)
                 .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming(cx)))
@@ -571,41 +529,24 @@ fn ask_to_delete(
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
-    use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+    use concierge_client::{TaskInfo, TaskListEvent};
+    use concierge_core::{AccessLevel, TaskId};
     use gpui::{AppContext as _, Entity, TestAppContext};
 
     use super::MainWindow;
     use crate::runtime::{self, Io};
+    use crate::state::app::tests::untitled_task;
     use crate::state::app::{AppState, ListFeed};
 
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 
+    /// The Task `TASK`, titled "Receipts", with Full access.
     fn task() -> TaskInfo {
         TaskInfo {
             id: TASK.parse().unwrap(),
             title: Some("Receipts".to_owned()),
-            archived: false,
-            pinned: None,
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
             access: AccessLevel::FullAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Ask,
-            model: None,
-            thinking_level: None,
-            harness: concierge_core::Harness::ClaudeCode,
-            harness_missing: false,
-            can_change_harness: false,
-            status: TaskStatus::Idle,
-            created: 0,
-            last_activity: 0,
-            place: 0,
-            places: Vec::new(),
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-            can_change_account: false,
-            ensemblr_projects: Vec::new(),
+            ..untitled_task()
         }
     }
 

@@ -4,11 +4,12 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ensemblr_client::AutomationView;
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
+use ensemblr_client::{AutomationList, AutomationView};
 use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::pickup::{PickupLimit, PickupScope, PickupSettings};
 use ensemblr_core::automation::state::AutomationState;
+use ensemblr_core::integrations::{LinkKind, LinkTracker};
 use ensemblr_core::paths::Places;
 use ensemblr_ui::dialog;
 use gpui::{AppContext as _, Bounds, Entity, Pixels, TestAppContext, VisualTestContext};
@@ -18,8 +19,8 @@ use super::PickupSection;
 use super::form::{self, PickupForm};
 use crate::model::automations::testing::{list, view as command_view};
 use crate::model::pickup::Field;
-use crate::model::pickup::testing::{name, pickup, view};
-use crate::model::pickup_choices::{List, Sources};
+use crate::model::pickup::testing::{link, name, picked, pickup, view};
+use crate::model::pickup_choices::{Links, List, Sources};
 use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
@@ -472,8 +473,13 @@ fn enabling_a_merged_pickup_the_workspace_list_lacks_sends_what_the_row_shows(
 ) {
     let block = held().pickups[&name("build")].clone();
     let merged = view("audit", &block, AutomationState::Off, held().scope);
+    let ops = link(LinkKind::Container, "Operations", &[]);
+    let links_shown = [7; 32];
+    let mut answer = answer_listing(merged);
+    answer["ok"]["links"] = to_json([picked(LinkTracker::Linear, vec![ops])]);
+    answer["ok"]["links_shown"] = to_json(links_shown);
     let done = json!({"ok": {"type": "done"}});
-    let mut rig = Rig::serving(done, answer_listing(merged), cx);
+    let mut rig = Rig::serving(done, answer, cx);
 
     rig.click("pickup-switch-0");
 
@@ -485,7 +491,7 @@ fn enabling_a_merged_pickup_the_workspace_list_lacks_sends_what_the_row_shows(
     });
     let asked = &rig.asked("enable")[0];
     assert_eq!(asked["automation"], to_json(name("audit")));
-    assert_eq!(asked["shown"], to_json(block.action.shown()));
+    assert_eq!(asked["shown"], to_json(block.action.shown(links_shown)));
 }
 
 #[gpui::test]
@@ -597,4 +603,44 @@ fn an_edit_made_under_the_dialog_is_never_written_over(cx: &mut TestAppContext) 
         next.pickups.get(&name("build")),
         Some(&pickup("Ready for agent", "/theirs", "1h"))
     );
+}
+
+#[gpui::test]
+fn the_first_pickup_goes_by_the_links_picked_in_the_app(cx: &mut TestAppContext) {
+    let ops = link(LinkKind::Container, "OPS", &[]);
+    let picked = vec![picked(LinkTracker::Linear, vec![ops])];
+    let mut answer = to_json(AutomationList {
+        links: picked.clone(),
+        ..list(Vec::new(), false)
+    });
+    answer["type"] = json!("automation");
+    answer["answer"] = json!("listed");
+    let mut rig = Rig::serving(json!({}), json!({"ok": answer}), cx);
+
+    let form = rig.open(None);
+
+    let links = rig.window.update(|_, cx| form.read(cx).links(cx));
+    assert_eq!(links, Links::of(&held().scope, &picked));
+    assert_ne!(links, Links::of(&held().scope, &[]));
+}
+
+#[gpui::test]
+fn a_long_list_of_picked_links_opens_from_its_count(cx: &mut TestAppContext) {
+    let teams = (1..=9).map(|n| link(LinkKind::Container, &format!("Team {n}"), &[]));
+    let links = vec![picked(LinkTracker::Linear, teams.collect())];
+    let block = held().pickups[&name("build")].clone();
+    let merged = view("build", &block, AutomationState::Off, held().scope);
+    let mut answer = answer_listing(merged);
+    answer["ok"]["links"] = to_json(&links);
+    let mut rig = Rig::serving(json!({}), answer, cx);
+    let height = || {
+        let card = ensemblr_ui::probe::bounds("pickup-section").expect("the section draws");
+        card.size.height
+    };
+    let folded = height();
+
+    rig.click("pickup-links-linear");
+    assert!(height() > folded + gpui::px(9. * 14.));
+    rig.click("pickup-links-linear");
+    assert_eq!(height(), folded);
 }

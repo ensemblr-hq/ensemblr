@@ -16,7 +16,7 @@
 //! started too.
 
 use std::ffi::OsString;
-use std::fmt::{self, Write as _};
+use std::fmt;
 use std::io;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
@@ -24,7 +24,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use ensemblr_base::AccessLevel;
+use ensemblr_base::{AccessLevel, hex};
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde_json::{Map, Value, json};
 use subtle::ConstantTimeEq as _;
@@ -167,6 +167,14 @@ impl HostedPrograms {
         Self::start_with(programs, environment, working_directory, Some(on_started)).await
     }
 
+    /// What [`Self::start`] and [`Self::start_recorded`] share: listens for
+    /// `programs`, giving each a token, to run each with `environment` in
+    /// `working_directory` when its pipe connects. `on_started`, when set,
+    /// hears the process group of each one started.
+    ///
+    /// # Errors
+    ///
+    /// As [`HostedPrograms::start`].
     async fn start_with(
         programs: Vec<HostedProgram>,
         environment: Vec<(OsString, OsString)>,
@@ -180,7 +188,9 @@ impl HostedPrograms {
             .map(|program| {
                 Ok(Hosted {
                     program,
-                    token: token()?,
+                    token: random_token().map_err(|error| {
+                        io::Error::other(format!("couldn't get random bytes for a token: {error}"))
+                    })?,
                 })
             })
             .collect::<io::Result<Vec<Hosted>>>()?;
@@ -252,19 +262,15 @@ async fn listen() -> io::Result<TcpListener> {
     TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await
 }
 
-/// [`TOKEN_BYTES`] random bytes, in hex.
-fn token() -> io::Result<String> {
+/// A per-launch credential: [`TOKEN_BYTES`] random bytes, in hex.
+///
+/// # Errors
+///
+/// When the system gives no random bytes.
+pub fn random_token() -> Result<String, getrandom::Error> {
     let mut bytes = [0_u8; TOKEN_BYTES];
-    getrandom::fill(&mut bytes).map_err(|error| {
-        io::Error::other(format!("couldn't get random bytes for a token: {error}"))
-    })?;
-    Ok(bytes
-        .iter()
-        .fold(String::with_capacity(TOKEN_BYTES * 2), |mut hex, byte| {
-            // Writing to a String can't fail.
-            let _infallible = write!(hex, "{byte:02x}");
-            hex
-        }))
+    getrandom::fill(&mut bytes)?;
+    Ok(hex::encode(&bytes))
 }
 
 /// Accepts connections until aborted. The `JoinSet` owns every connection,
@@ -292,7 +298,22 @@ async fn accept_loop(listener: TcpListener, shared: Arc<Shared>) {
 }
 
 /// Serves one connection, holding its `permit` until it ends: starts the
-/// program whose token it sends and splices the two together.
+/// program whose token it sends and splices the two together. The record
+/// [`register`] makes is held until the program is reaped.
+///
+/// The program's group is recorded before the first await after the spawn:
+/// an abort there drops the instance, which kills the whole group, where
+/// dropping the child would kill only its leader. A group the closed
+/// programs refuse is killed at once, and dropping the instance kills the
+/// group while its leader is unreaped, if the program didn't exit by itself.
+/// Shutting the connection down fails when the other side is gone already,
+/// which is fine.
+///
+/// # Arguments
+///
+/// * `stream` - the connection.
+/// * `shared` - the programs and what they start with.
+/// * `permit` - its place among the connections.
 async fn serve(stream: TcpStream, shared: Arc<Shared>, permit: OwnedSemaphorePermit) {
     let (read, mut writer) = stream.into_split();
     let mut reader = BufReader::new(read);
@@ -320,17 +341,14 @@ async fn serve(stream: TcpStream, shared: Arc<Shared>, permit: OwnedSemaphorePer
         tokio::spawn(log_stderr(name.clone(), stderr));
     }
     let group = group_of(&child);
-    // Held until the program is reaped, below.
-    let _registration = register(shared.on_started.clone(), child.id()).await;
     let instance = group.and_then(|group| shared.running.register(index, group));
-    if instance.is_some() {
-        splice(&mut reader, &mut writer, &mut child).await;
-    } else if let Some(group) = group {
-        // The programs were dropped while this one started.
+    if let (None, Some(group)) = (&instance, group) {
         kill(group);
     }
-    // Kills the group while its leader is still unreaped, if the program
-    // didn't exit by itself.
+    let _registration = register(shared.on_started.clone(), child.id()).await;
+    if instance.is_some() {
+        splice(&mut reader, &mut writer, &mut child).await;
+    }
     drop(instance);
     if let Err(error) = child.start_kill()
         && error.kind() != io::ErrorKind::InvalidInput
@@ -340,7 +358,6 @@ async fn serve(stream: TcpStream, shared: Arc<Shared>, permit: OwnedSemaphorePer
     if let Err(error) = child.wait().await {
         tracing::debug!(connector = %name, %error, "couldn't reap a Connector's program");
     }
-    // The other side may be gone already.
     let _ = writer.shutdown().await;
     drop(permit);
 }
@@ -585,7 +602,7 @@ fn kill(group: Pid) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Hosted, HostedProgram, matching, token};
+    use super::{Hosted, HostedProgram, matching, random_token};
 
     fn hosted(name: &str, token: &str) -> Hosted {
         Hosted {
@@ -612,7 +629,7 @@ mod tests {
 
     #[test]
     fn tokens_are_64_hex_digits_and_differ() {
-        let (first, second) = (token().unwrap(), token().unwrap());
+        let (first, second) = (random_token().unwrap(), random_token().unwrap());
 
         assert_eq!(first.len(), 64);
         assert!(first.chars().all(|digit| digit.is_ascii_hexdigit()));

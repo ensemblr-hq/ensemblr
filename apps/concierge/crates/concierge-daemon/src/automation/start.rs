@@ -258,9 +258,14 @@ impl Registry {
         }
     }
 
-    /// The terminal command, `concierge run`: starts a Run of an Automation
-    /// whose Trigger is the terminal command, and refuses any other.
-    pub(super) async fn run_from_terminal(
+    /// The terminal command, `concierge run`: starts a Run of `automation`,
+    /// whose Trigger is the terminal command. Returns the Run.
+    ///
+    /// # Errors
+    ///
+    /// A [`Failure`] for an Automation with another Trigger, or one the Run
+    /// can't start for.
+    pub(crate) async fn trigger_automation(
         &self,
         automation: AutomationId,
     ) -> Result<RunInfo, Failure> {
@@ -409,8 +414,6 @@ const fn trigger_words(kind: TriggerKind) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use concierge_core::{AccessLevel, ApprovalMode, TriggerKind};
     use concierge_protocol::{AutomationSpec, TaskInfo, TaskStatus, TriggerSpec};
     use tempfile::TempDir;
@@ -418,10 +421,8 @@ mod tests {
     use super::*;
     use crate::automation::RunNow;
     use crate::layout::Layout;
-    use crate::notify::SilentNotifier;
     use crate::registry::Shared;
     use crate::store::StoreHandle;
-    use crate::task::Sandboxing;
 
     /// A registry with no `claude`: every Run's Task fails to start, so
     /// the tests say what its status is.
@@ -431,25 +432,16 @@ mod tests {
         _store: std::thread::JoinHandle<()>,
     }
 
+    /// Returns it.
     fn fixture() -> Fixture {
         let directory = tempfile::tempdir().unwrap();
         let (store, thread) = StoreHandle::open(&directory.path().join("concierge.db")).unwrap();
-        let sandboxing = Sandboxing {
-            sandbox: Err(ensemblr_sandbox::Unavailable {
-                reason: "none in this test".to_owned(),
-                fix: String::new(),
-            }),
-            settings: None,
-            socket_directory: directory.path().to_owned(),
-        };
-        let shared = Shared::new(
+        let shared = Shared::for_tests(
             store,
-            None,
             Layout::new(directory.path().to_owned(), directory.path().to_owned()),
-            Arc::new(SilentNotifier),
-            sandboxing,
+            directory.path().to_owned(),
+            "none in this test",
             47831,
-            Arc::new(crate::automation::SystemClock),
         );
         Fixture {
             _directory: directory,

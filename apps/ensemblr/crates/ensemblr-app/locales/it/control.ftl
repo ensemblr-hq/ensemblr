@@ -1,7 +1,5 @@
 ## Agent control: failure notices and the confirmation card an agent's request opens.
 
-# What the daemon says when agents can't reach Ensemblr's control layer.
-control-failure-unavailable = Gli agenti al momento non possono raggiungere Ensemblr.
 # A confirmation answered or withdrawn before the user's answer arrived.
 control-failure-unknown-confirmation = La richiesta ha già ricevuto una risposta o è stata ritirata.
 
@@ -90,14 +88,3 @@ control-action-start-review = avviare una revisione
 control-action-linear-create-comment = commentare un’issue Linear
 control-action-linear-create-issue = creare un’issue Linear
 control-action-linear-update-issue = aggiornare un’issue Linear
-
-# A settings section's name, as Settings names it.
-control-section-general = Generali
-control-section-models = Modelli
-control-section-providers = Provider
-# Same as English.
-control-section-git = Git
-control-section-appearance = Aspetto
-# Same as English.
-control-section-concierge = Concierge
-control-section-experimental = Sperimentali

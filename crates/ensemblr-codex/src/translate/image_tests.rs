@@ -5,10 +5,9 @@
 use ensemblr_harness::{ContentBlock, Event, IMAGE_NOTE, Turns as _};
 use serde_json::{Value, json};
 
+use super::steering_tests::{THREAD, translator};
 use super::{Output, Translator};
 use crate::wire;
-
-const THREAD: &str = "01a15d9d-9385-7c73-9d4b-e17628db38e0";
 
 fn notify(translator: &mut Translator, method: &str, item: &Value) -> Vec<Event> {
     let line = json!({"method": method, "params": {
@@ -37,8 +36,7 @@ fn blocks(events: &[Event]) -> Vec<ContentBlock> {
 
 #[test]
 fn a_viewed_picture_is_a_read_of_its_path_that_returned_an_image() {
-    let mut translator = Translator::new(None, json!({"type": "dangerFullAccess"}));
-    translator.attach(THREAD.to_owned(), "gpt-sol".to_owned());
+    let mut translator = translator();
     translator.user_message("what's in the photo?");
     let item = json!({"type": "imageView", "id": "v1", "path": "/work/shots/rewind.JPG"});
 
@@ -66,8 +64,7 @@ fn a_viewed_picture_is_a_read_of_its_path_that_returned_an_image() {
 
 #[test]
 fn a_viewed_picture_codex_never_started_still_reads_and_returns() {
-    let mut translator = Translator::new(None, json!({"type": "dangerFullAccess"}));
-    translator.attach(THREAD.to_owned(), "gpt-sol".to_owned());
+    let mut translator = translator();
     translator.user_message("what's in the photo?");
     let item = json!({"type": "imageView", "id": "v2", "path": "/work/a.png"});
 

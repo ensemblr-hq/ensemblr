@@ -7,6 +7,7 @@ use crate::automation::{RunCause, RunInfo, RunState};
 use crate::claude::SignInMethod;
 use crate::request::Request;
 use crate::response::Response;
+use crate::skill::SkillRequest;
 use crate::task::{PermissionAnswer, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode};
 use serde_json::json;
@@ -111,22 +112,22 @@ fn every_request_survives_the_wire() {
             project: project(),
             name: "tone.md".to_owned(),
         },
-        Request::ListSkills,
-        Request::ReadSkill {
+        Request::Skill(SkillRequest::List),
+        Request::Skill(SkillRequest::Read {
             name: "weekly-report".to_owned(),
-        },
-        Request::SaveSkill {
+        }),
+        Request::Skill(SkillRequest::Save {
             previous: Some("old-report".to_owned()),
             text: "---\nname: weekly-report\ndescription: d\n---\n".to_owned(),
             account: None,
-        },
-        Request::SetSkillEnabled {
+        }),
+        Request::Skill(SkillRequest::SetEnabled {
             name: "weekly-report".to_owned(),
             enabled: false,
-        },
-        Request::DeleteSkill {
+        }),
+        Request::Skill(SkillRequest::Delete {
             name: "weekly-report".to_owned(),
-        },
+        }),
         Request::ProjectOutputs { project: project() },
         Request::SendMessage {
             task: task(),
@@ -178,7 +179,14 @@ fn every_request_survives_the_wire() {
             before: None,
             limit: 50,
         },
-        Request::SubscribeTask { task: task() },
+        Request::SubscribeTask {
+            task: task(),
+            showing: None,
+        },
+        Request::SubscribeTask {
+            task: task(),
+            showing: Some(TASK.parse().unwrap()),
+        },
         Request::SubscribeTaskList,
         Request::Search {
             query: "invoice".to_owned(),
@@ -329,13 +337,6 @@ fn the_run_of_a_task_is_asked_for_by_task_and_answered_with_a_run_or_none() {
 }
 
 #[test]
-fn listing_tasks_leaves_the_archive_out_unless_asked() {
-    let request: Request = serde_json::from_value(json!({"type": "list_tasks"})).unwrap();
-
-    assert_eq!(request, Request::ListTasks { archived: false });
-}
-
-#[test]
 fn a_response_carries_its_request_id_and_an_ok_or_an_err() {
     let ok = ServerFrame::Response {
         id: RequestId(4),
@@ -447,22 +448,6 @@ fn the_accounts_survive_the_wire() {
 }
 
 #[test]
-fn accounts_from_an_older_daemon_read_without_their_optional_parts() {
-    let status: AccountsStatus = serde_json::from_value(json!({
-        "accounts": [{
-            "account": ACCOUNT,
-            "server": "https://sync.example.com",
-            "email": "ada@example.com",
-        }],
-    }))
-    .unwrap();
-    assert_eq!(status.signing_in, None);
-    assert_eq!(status.notice, None);
-    assert_eq!(status.accounts[0].machines, []);
-    assert_eq!(status.accounts[0].problem, None);
-}
-
-#[test]
 fn signing_in_names_what_to_sign_in_to() {
     let frame = ClientFrame {
         id: RequestId(3),
@@ -490,4 +475,20 @@ fn a_task_id_that_isnt_a_uuid_is_refused() {
         serde_json::from_value(json!({"type": "interrupt", "task": "not-a-uuid"}));
 
     assert!(result.is_err());
+}
+
+#[test]
+fn a_skill_request_is_written_beside_the_other_requests() {
+    let request = Request::Skill(SkillRequest::SetEnabled {
+        name: "weekly-report".to_owned(),
+        enabled: true,
+    });
+    let written = json!({"type": "set_skill_enabled", "name": "weekly-report", "enabled": true});
+
+    assert_eq!(serde_json::to_value(&request).unwrap(), written);
+    assert_eq!(serde_json::from_value::<Request>(written).unwrap(), request);
+    assert_eq!(
+        serde_json::to_value(Request::Skill(SkillRequest::List)).unwrap(),
+        json!({"type": "list_skills"})
+    );
 }

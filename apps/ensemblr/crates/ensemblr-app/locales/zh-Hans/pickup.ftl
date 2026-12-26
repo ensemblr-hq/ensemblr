@@ -25,6 +25,7 @@ pickup-file-unwritable = 未保存任何内容。写入会丢失 settings.toml �
 pickup-scope-title = 事项来源
 pickup-scope-linear-teams = Linear 团队
 pickup-scope-linear-teams-hint = 也决定此处待办列表显示哪些 Linear 事项。
+pickup-scope-linear-teams-all = 这些项目的所有团队
 pickup-scope-linear-projects = Linear 项目
 pickup-scope-linear-projects-all = 这些团队的所有项目
 pickup-scope-kaneo-projects = Kaneo 项目
@@ -38,6 +39,9 @@ pickup-scope-remove-tip = 移除 { $name }
 # Under a list that the Workspace changes. $entries is the list on the base branch.
 pickup-scope-merged = 基准分支上：{ $entries }
 pickup-scope-merged-none = 基准分支上：无
+# Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
+pickup-scope-picked = 未使用：改用在“{ settings-pane-issues }”中为 { $tracker } 所做的选择。
+pickup-scope-from-app = 在“{ settings-pane-issues }”中选择。
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = 没有已连接的账号包含此项。
 
@@ -52,6 +56,8 @@ pickup-row-latest = 最近一次在 { $ago } 前：启动 { $started } 个，跳
 # $ago is a span such as 4m.
 pickup-row-latest-none = 最近一次在 { $ago } 前：没有已就绪的事项
 pickup-row-changed = 状态或提示词在开启后发生了变化。请检查并重新开启。
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = 在“{ settings-pane-issues }”中所做的选择在开启后发生了变化。请检查并重新开启。
 pickup-row-not-merged = 尚未合并
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = { $branch } 合并后：
@@ -60,8 +66,10 @@ pickup-row-removed = { $branch } 会移除此项。合并前仍会运行。
 # Tooltip of the switch of a pickup that isn't merged.
 pickup-row-switch-not-merged = 请先合并：仅运行基准分支上的配置。
 
-pickup-skip-linear = 不自动接手 Linear 事项：请至少指定一个团队。
+pickup-skip-linear = 不自动接手 Linear 事项：请至少指定一个团队或项目。
 pickup-skip-kaneo = 不自动接手 Kaneo 事项：请至少指定一个项目。
+# $tracker is Linear or Kaneo. The pick made in Repository → Issues is damaged on that Machine.
+pickup-skip-links-unreadable = 不自动接手 { $tracker } 事项：无法读取在“{ settings-pane-issues }”中所做的选择。
 # $key is a Linear team's key.
 pickup-skip-team-ambiguous = { $key } 在多个 Linear 组织中代表团队，因此已跳过。请从列表中选择正确的团队。
 # $key is a Kaneo project's key.
@@ -108,6 +116,8 @@ pickup-choices-reading-labels = 正在读取标签…
 pickup-choices-failed = 现在无法读取 { $tracker }。仍可手动输入名称。
 pickup-choices-no-team = 请先指定团队。
 pickup-choices-no-project = 请先指定项目。
+# $tracker is Linear or Kaneo. Every link was removed under Repository → Issues, which counts instead of the file.
+pickup-choices-none-picked = 不自动接手 { $tracker } 事项：在“{ settings-pane-issues }”中未选择任何内容。
 pickup-choices-no-status = { $tracker } 中没有此名称的状态。
 pickup-choices-no-label = { $tracker } 中没有此名称的标签。
 # $teams is a list of team or project keys.

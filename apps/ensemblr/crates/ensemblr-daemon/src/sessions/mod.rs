@@ -86,7 +86,8 @@ pub(crate) use self::feeds::{
 pub(crate) use self::harnesses::{Choice, Unpicked};
 pub(crate) use self::notes::{flush_timeline, note, stop};
 use self::open::send;
-pub(crate) use self::open::{Opened, check_agent_message, open, open_holding, send_agent};
+pub(crate) use self::open::{Opened, check_agent_message, open, open_if, send_agent};
+pub(crate) use self::timeline::unused;
 
 pub(crate) use self::actor::{
     Command,
@@ -95,6 +96,8 @@ pub(crate) use self::actor::{
 };
 use self::harnesses::Harnesses;
 use self::writer::EntryWriter;
+#[cfg(test)]
+pub(crate) use self::writer::tests::{row as timeline_row, session as timeline_session};
 use crate::config::Config;
 use crate::hub::sessions::SessionFeed;
 use crate::shared::Shared;
@@ -336,7 +339,12 @@ fn set_permission_mode(
     workspaces::answer(shared, workspace, Vec::new())
 }
 
-/// The requests about one Session.
+/// Dispatches `request`, one about a single Session, to its handler with the
+/// daemon's `shared` state. Returns the handler's response.
+///
+/// # Errors
+///
+/// The handler's [`Failure`].
 async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
         Request::StartSession(new) => open::start(shared, new).await,
@@ -392,7 +400,7 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
             shared,
             session,
             (queue.as_slice(), prompt_ids.as_slice()),
-            base.as_deref(),
+            &base,
         ),
         Request::ResumeQueue { session } => followup::resume(shared, session).await,
         Request::SendQueued { session, prompt_id } => {
@@ -657,9 +665,12 @@ pub(crate) fn timeline_waiting(shared: &Shared) -> usize {
     shared.sessions.writer.waiting()
 }
 
-/// Runs as the daemon stops: ends every Session's actor, then writes the
-/// entries still waiting.
+/// Runs as the daemon stops: ends every Session's actor. The entries still
+/// waiting are written by [`flush_timeline`], which the daemon's shutdown
+/// runs next: writing them here would hold the close behind a locked store,
+/// outside the flush's grace.
 pub(crate) fn stopping(shared: &Shared) {
+    shared.sessions.writer.stop();
     lock(&shared.sessions.resets).clear();
     let running = std::mem::take(&mut *lock(&shared.sessions.running));
     let count = running.len() as u64;
@@ -670,7 +681,6 @@ pub(crate) fn stopping(shared: &Shared) {
         .metrics
         .sessions
         .fetch_sub(count, std::sync::atomic::Ordering::Relaxed);
-    shared.sessions.writer.flush(shared);
 }
 
 #[cfg(test)]

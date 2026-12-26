@@ -182,11 +182,14 @@ fn forget(sql: &rusqlite::Transaction<'_>, record: &Record) -> Result<(), StoreE
 /// that outlived its `SIGKILL`. Groups get `SIGTERM`, a
 /// few seconds, then `SIGKILL`; the wait is shared, however many there are.
 ///
+/// The rows go only after the processes do, so a daemon that dies in the
+/// middle of a sweep leaves them for the next one. `shared` holds the list.
+///
 /// Call it once the daemon holds the socket and before anything starts a
 /// group: until then another daemon's groups may be on the list, and after
 /// it this one's are.
 pub(crate) fn sweep(shared: &Shared) {
-    sweep_with(shared, Graces::SWEEP, &Probe::SYSTEM);
+    settle(shared, EVERY_ROW, Graces::SWEEP, &Probe::SYSTEM);
 }
 
 /// Tries again what the sweep at start couldn't settle of the automations'
@@ -234,11 +237,6 @@ pub(crate) fn unknown_left(shared: &Shared) -> bool {
         tracing::warn!(%error, "couldn't tell whether processes of an earlier daemon are left");
         true
     })
-}
-
-/// [`sweep`] with `graces` and `probe` spelled out.
-fn sweep_with(shared: &Shared, graces: Graces, probe: &Probe) {
-    settle(shared, EVERY_ROW, graces, probe);
 }
 
 /// Every group on the list.

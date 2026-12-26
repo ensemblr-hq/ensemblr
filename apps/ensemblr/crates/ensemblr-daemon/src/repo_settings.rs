@@ -16,18 +16,15 @@ use std::sync::Arc;
 
 use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::settings::{self, Parsed};
-use ensemblr_core::{DiagnosticCode, Lifecycle, ProjectId, WorkspaceId};
+use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
 use ensemblr_protocol::settings::{
     MergePreview, MergeToken, RepoFile, RepoSettingsView, SettingsFailure, SettingsResponse,
 };
 use ensemblr_protocol::{Failure, Response, WorkState};
 
 use crate::shared::Shared;
-use crate::{files, settings as layer, user_config, workspaces};
+use crate::{settings as layer, user_config, workspaces};
 use merge::{Inputs, Merged};
-
-/// The file a Workspace's `.worktreeinclude` is, beside its settings.
-const WORKTREE_INCLUDE: &str = ".worktreeinclude";
 
 /// `project`'s settings in every layer → `RepoSettings`.
 ///
@@ -46,8 +43,8 @@ pub(crate) async fn read(
     };
     let path = dir.join(settings::FILE);
     let (parsed, file, include) = {
-        let dir = dir.clone();
-        tokio::task::spawn_blocking(move || read_file(&dir))
+        let (dir, root) = (dir.clone(), root.clone());
+        tokio::task::spawn_blocking(move || read_file(&dir, &root))
             .await
             .map_err(|_| Failure::Internal)?
     };
@@ -77,24 +74,12 @@ pub(crate) async fn read(
     }))
 }
 
-/// The settings file in `dir`, where it stands, and its `.worktreeinclude`.
-fn read_file(dir: &Path) -> (Parsed, RepoFile, Option<String>) {
-    let include = files::read_small_text(&dir.join(WORKTREE_INCLUDE), files::SMALL_FILE_MAX);
-    let Some(text) = files::read_small_text(&dir.join(settings::FILE), files::SMALL_FILE_MAX)
-    else {
-        return (Parsed::default(), RepoFile::Missing, include);
-    };
-    let parsed = settings::parse(&text);
-    let file = parsed
-        .diagnostics
-        .iter()
-        .find_map(|diagnostic| match diagnostic.code {
-            DiagnosticCode::Unparseable { line, column } => {
-                Some(RepoFile::Unparseable { line, column })
-            }
-            _ => None,
-        })
-        .unwrap_or(RepoFile::Parsed);
+/// The settings file in `dir`, where it stands, and the `.worktreeinclude`
+/// file copying would use for it: that of `dir`, else that of the checkout at
+/// `root`.
+fn read_file(dir: &Path, root: &Path) -> (Parsed, RepoFile, Option<String>) {
+    let include = workspaces::worktree_include(dir, root);
+    let (parsed, file) = layer::read_with_state(dir);
     (parsed, file, include)
 }
 

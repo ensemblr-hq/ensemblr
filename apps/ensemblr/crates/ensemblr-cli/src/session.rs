@@ -174,7 +174,7 @@ pub(crate) async fn session(client: &Client, command: SessionCommand) -> Result<
                 model,
                 thinking,
                 prompt: message.map(Message::text),
-                modes: opening_modes(afk, plan),
+                modes: (afk || plan).then_some(SessionModes { plan, afk }),
                 linked: Vec::new(),
                 worktree: None,
             };
@@ -237,15 +237,6 @@ async fn log(
         out(&json::pretty(&page)?)
     } else {
         out(&page.entries.iter().map(entry_line).collect::<String>())
-    }
-}
-
-/// The modes a Session opens in: none unless `--afk` or `--plan` asked for one.
-const fn opening_modes(afk: bool, plan: bool) -> Option<SessionModes> {
-    if afk || plan {
-        Some(SessionModes { plan, afk })
-    } else {
-        None
     }
 }
 
@@ -557,14 +548,14 @@ fn disposition_text(disposition: Disposition) -> &'static str {
     }
 }
 
-/// One Session's line: id, Harness, model, state, name.
+/// Returns the line of `session`: id, Harness, model, state, name.
 fn session_line(session: &SessionSummary) -> String {
     format!(
         "{}  {}  {}  {}  {}\n",
         session.id,
         session.harness.word(),
         visible(session.model.as_deref().unwrap_or("default")),
-        state_word(session.state),
+        session.state.word(),
         visible(session.name.as_deref().unwrap_or_default()),
     )
 }
@@ -574,19 +565,6 @@ fn session_table(sessions: &[SessionSummary]) -> String {
         return "No Sessions yet. Open one with `ensemblr session open <WORKSPACE>`.\n".to_owned();
     }
     sessions.iter().map(session_line).collect()
-}
-
-const fn state_word(state: SessionState) -> &'static str {
-    match state {
-        SessionState::Starting => "starting",
-        SessionState::Running => "running",
-        SessionState::AwaitingApproval => "awaiting-approval",
-        SessionState::AwaitingAnswer => "awaiting-answer",
-        SessionState::AwaitingPlanReview => "awaiting-plan-review",
-        SessionState::Idle => "idle",
-        SessionState::Failed { .. } => "failed",
-        SessionState::Closed => "closed",
-    }
 }
 
 /// One entry's line: its place, its turn, and what it says, cut short.
@@ -792,20 +770,10 @@ mod tests {
             printed: Some(TimelineSeq(7)),
             ..Turn::default()
         };
-        let entry = |seq| TimelineEntry {
-            seq: TimelineSeq(seq),
-            turn: 2,
-            at: 0,
-            parent_call: None,
-            kind: EntryKind::Text {
-                text: "Done.".to_owned(),
-                incomplete: false,
-            },
-        };
 
-        turn.entry(&entry(7)).unwrap();
+        turn.entry(&text(7)).unwrap();
         assert!(!turn.started);
-        turn.entry(&entry(8)).unwrap();
+        turn.entry(&text(8)).unwrap();
         assert!(turn.started);
         assert_eq!(turn.printed, Some(TimelineSeq(8)));
     }

@@ -21,7 +21,7 @@ async fn shell(found: &Endpoint) -> String {
 }
 
 /// Waits until the terminal's output holds `text`: the whole output.
-async fn shows(found: &Endpoint, terminal: &str, text: &str) -> String {
+pub(crate) async fn shows(found: &Endpoint, terminal: &str, text: &str) -> String {
     eventually(async || {
         let read = ok(
             found,

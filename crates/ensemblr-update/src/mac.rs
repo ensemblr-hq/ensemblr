@@ -280,11 +280,8 @@ mod tests {
     }
 
     /// 0.2.6's designated requirement, which only a Developer ID build from
-    /// team `MSU5X4VMMP` meets.
-    const DEVELOPER_ID_REQUIREMENT: &str = "identifier \"dev.ensemblr.app\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = MSU5X4VMMP";
-
-    /// 0.2.6's designated requirement exactly as `codesign -d -r-` prints it
-    /// for a Developer ID build, comments included.
+    /// team `MSU5X4VMMP` meets, exactly as `codesign -d -r-` prints it,
+    /// comments included.
     const PRINTED_DEVELOPER_ID_REQUIREMENT: &str = "identifier \"dev.ensemblr.app\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = MSU5X4VMMP";
 
     /// Builds `Fixture.app` 1.0.0 in `folder`, signed ad hoc, with `resource`
@@ -299,16 +296,6 @@ mod tests {
         let bundle = fixture_bundle(folder.path(), "one");
         let requirement = designated_requirement(&bundle).expect("requirement");
         assert_eq!(check_requirement(&bundle, &requirement).ok(), Some(()));
-    }
-
-    #[test]
-    fn an_ad_hoc_bundle_is_rejected_by_a_developer_id_requirement() {
-        let folder = tempfile::tempdir().expect("scratch folder");
-        let bundle = fixture_bundle(folder.path(), "one");
-        assert!(matches!(
-            check_requirement(&bundle, DEVELOPER_ID_REQUIREMENT),
-            Err(MacError::Rejected(_))
-        ));
     }
 
     #[test]

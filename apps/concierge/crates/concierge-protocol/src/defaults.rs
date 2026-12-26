@@ -31,7 +31,6 @@ pub struct NewTaskDefaults {
     /// or `None` for Claude Code's default. A model the latest `claude`
     /// no longer offers is kept, and new Tasks start on Claude Code's
     /// default until it is offered again.
-    #[serde(default)]
     pub model: Option<String>,
     /// The thinking level, or `None` for Claude Code's default. A Task on
     /// a model that doesn't offer it starts at the closest level the model
@@ -118,18 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn defaults_from_before_models_and_levels_read_as_claude_codes_default() {
-        let read: NewTaskDefaults = serde_json::from_value(json!({
-            "access": "full_access",
-            "approval_mode": "ask",
-            "follow_last_choice": true,
-        }))
-        .unwrap();
-
-        assert_eq!(
-            (read.model, read.thinking_level, read.harness),
-            (None, None, None)
-        );
+    fn an_unknown_thinking_level_is_refused() {
         let unknown = serde_json::from_value::<NewTaskDefaults>(json!({
             "access": "full_access",
             "approval_mode": "ask",
@@ -239,42 +227,26 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_from_before_harnesses_lists_none_installed() {
+    fn a_harness_this_build_does_not_know_is_left_out_of_the_installed_list() {
         let answer: Response = serde_json::from_value(json!({
             "type": "new_task_defaults",
-            "defaults": {"access": "full_access", "approval_mode": "ask", "follow_last_choice": true},
-        }))
-        .unwrap();
-        let newer: Response = serde_json::from_value(json!({
-            "type": "new_task_defaults",
-            "defaults": {"access": "full_access", "approval_mode": "ask", "follow_last_choice": true},
+            "defaults": {"access": "full_access", "approval_mode": "ask", "grants": [], "follow_last_choice": true},
+            "models": [],
             "installed_harnesses": ["codex", "vibe", "pi"],
+            "starred_models": [],
+            "harness_models": [],
         }))
         .unwrap();
 
         assert!(matches!(
             answer,
-            Response::NewTaskDefaults { ref installed_harnesses, .. } if installed_harnesses.is_empty()
-        ));
-        assert!(matches!(
-            newer,
             Response::NewTaskDefaults { ref installed_harnesses, .. }
                 if installed_harnesses == &[Harness::Codex, Harness::Pi]
         ));
     }
 
     #[test]
-    fn an_answer_from_before_stars_has_none_and_a_star_round_trips() {
-        let answer: Response = serde_json::from_value(json!({
-            "type": "new_task_defaults",
-            "defaults": {"access": "full_access", "approval_mode": "ask", "follow_last_choice": true},
-        }))
-        .unwrap();
-        assert!(matches!(
-            answer,
-            Response::NewTaskDefaults { ref starred_models, ref harness_models, .. }
-                if starred_models.is_empty() && harness_models.is_empty()
-        ));
+    fn a_star_request_round_trips() {
         let frame = ClientFrame {
             id: RequestId(4),
             request: Request::StarModel(crate::StarModel {
@@ -282,8 +254,10 @@ mod tests {
                 starred: true,
             }),
         };
+
         let back: ClientFrame =
             serde_json::from_value(serde_json::to_value(&frame).unwrap()).unwrap();
+
         assert_eq!(back, frame);
     }
 

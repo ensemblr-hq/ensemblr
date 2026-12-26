@@ -4,28 +4,19 @@
 
 use std::sync::Arc;
 
-use ensemblr_control::{Code, Op, OpArgs, Origin, OriginKind, Reply};
-use ensemblr_core::control::Lineage;
-use ensemblr_core::{AutomationName, AutomationRef, AutomationRunId, ProjectId};
-use ensemblr_policy::Spelling;
+use ensemblr_control::{Code, Op, Origin, Reply};
+use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use serde_json::{Value, json};
 
 use super::dispatch;
+use super::tests::{code, concierge_for, parsed};
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::shared::Shared;
 
-/// Parses `arguments` for `op` as the server does.
-fn parsed(op: Op, arguments: Value) -> OpArgs {
-    ensemblr_control::args::parse(op, arguments).unwrap()
-}
-
-/// The code `reply` was refused with, if it was.
-fn code(reply: &Reply) -> Option<Code> {
-    reply.as_ref().err().map(|envelope| envelope.code)
-}
-
 /// The Fixture's one Project.
-fn project(fixture: &Fixture) -> ProjectId {
+///
+/// It is read from `fixture`'s records.
+pub(super) fn project(fixture: &Fixture) -> ProjectId {
     *fixture
         .shared
         .state
@@ -42,44 +33,28 @@ fn stranger() -> ProjectId {
 }
 
 /// The origin of a run of `project`'s automation.
-pub(super) fn run_of(project: ProjectId) -> Origin {
+pub(crate) fn run_of(project: ProjectId) -> Origin {
     let automation = AutomationName::new("factory-dispatch").unwrap();
     let run = AutomationRunId::from_uuid(uuid::Uuid::from_u128(1));
-    Origin {
-        kind: OriginKind::Automation {
-            project,
-            automation,
-            run,
-        },
-        workspace: None,
-        lineage: Lineage {
-            automation: Some(AutomationRef {
-                project,
-                automation,
-                run,
-                pickup: false,
-            }),
-            ..Lineage::ROOT
-        },
-        has_chat_tab: false,
-        spelling: Spelling::Bare,
-    }
+    Origin::for_automation(project, automation, run)
 }
 
-/// A Concierge Task's origin linking the Fixture's Project.
-fn concierge_of(fixture: &Fixture) -> Origin {
-    Origin {
-        kind: OriginKind::Concierge {
-            task: "task-1".to_owned(),
-            title: "Plan".to_owned(),
-            lease: ensemblr_control::LeaseId::from_bytes([1; 16]),
-            projects: vec![project(fixture)],
-        },
-        workspace: None,
-        lineage: Lineage::ROOT,
-        has_chat_tab: false,
-        spelling: Spelling::Mcp,
-    }
+/// Runs `script` in the folder of `fixture`'s Project, which must succeed.
+async fn in_repo(fixture: &Fixture, script: &str) {
+    let status = crate::spawn::script(&fixture.shared.config, script)
+        .current_dir(fixture.temp.path().join("repo"))
+        .envs(
+            fixture
+                .shared
+                .config
+                .git_env
+                .iter()
+                .map(|(name, value)| (name, value)),
+        )
+        .status()
+        .await
+        .unwrap();
+    assert!(status.success(), "{script} failed");
 }
 
 /// Dispatches `op` with `arguments` for `origin`.
@@ -152,20 +127,7 @@ async fn create_workspace_without_a_project_is_the_runs_own_and_every_base_sourc
 #[tokio::test]
 async fn create_workspace_adopts_a_branch_and_refuses_one_that_is_not_there() {
     let fixture = Fixture::new().await;
-    let status = crate::spawn::script(&fixture.shared.config, "git branch feature")
-        .current_dir(fixture.temp.path().join("repo"))
-        .envs(
-            fixture
-                .shared
-                .config
-                .git_env
-                .iter()
-                .map(|(name, value)| (name, value)),
-        )
-        .status()
-        .await
-        .unwrap();
-    assert!(status.success());
+    in_repo(&fixture, "git branch feature").await;
     let origin = run_of(project(&fixture));
 
     let adopted = ask(
@@ -190,23 +152,7 @@ async fn create_workspace_adopts_a_branch_and_refuses_one_that_is_not_there() {
 #[tokio::test]
 async fn create_workspace_on_a_branch_that_is_checked_out_is_a_conflict_naming_who_holds_it() {
     let fixture = Fixture::new().await;
-    let status = crate::spawn::script(
-        &fixture.shared.config,
-        "git branch feature && git switch -c held",
-    )
-    .current_dir(fixture.temp.path().join("repo"))
-    .envs(
-        fixture
-            .shared
-            .config
-            .git_env
-            .iter()
-            .map(|(name, value)| (name, value)),
-    )
-    .status()
-    .await
-    .unwrap();
-    assert!(status.success());
+    in_repo(&fixture, "git branch feature && git switch -c held").await;
     let origin = run_of(project(&fixture));
     let adopt = |name: &str, branch: &str| {
         ask(
@@ -237,7 +183,7 @@ async fn create_workspace_source_is_invalid_args_for_a_concierge() {
     let fixture = Fixture::new().await;
     let reply = ask(
         &fixture.shared,
-        &concierge_of(&fixture),
+        &concierge_for(&fixture, "task-1"),
         Op::CreateWorkspace,
         json!({
             "projectId": project(&fixture).to_string(),
@@ -252,7 +198,7 @@ async fn create_workspace_source_is_invalid_args_for_a_concierge() {
 #[tokio::test]
 async fn a_concierge_still_names_its_project() {
     let fixture = Fixture::new().await;
-    let origin = concierge_of(&fixture);
+    let origin = concierge_for(&fixture, "task-1");
     let reply = ask(
         &fixture.shared,
         &origin,
@@ -261,19 +207,4 @@ async fn a_concierge_still_names_its_project() {
     )
     .await;
     assert_eq!(code(&reply), Some(Code::InvalidArgs), "{reply:?}");
-}
-
-#[tokio::test]
-async fn an_automation_runs_token_is_refused_after_its_run_ends() {
-    let fixture = Fixture::new().await;
-    let registry = crate::control::server::registry(&fixture.shared);
-    let run = AutomationRunId::from_uuid(uuid::Uuid::from_u128(9));
-    let name = AutomationName::new("factory-dispatch").unwrap();
-    let token = registry
-        .mint_automation(project(&fixture), name, run)
-        .unwrap();
-    assert!(registry.resolve(&token.hex()).is_some());
-
-    assert!(registry.release_automation(run));
-    assert!(registry.resolve(&token.hex()).is_none());
 }

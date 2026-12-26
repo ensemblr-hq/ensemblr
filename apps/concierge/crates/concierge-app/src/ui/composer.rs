@@ -15,8 +15,9 @@
 use concierge_client::TaskStatus;
 use concierge_core::Harness;
 use ensemblr_ui::parts::PrimaryAction as _;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::parts::position_of;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
@@ -32,7 +33,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 use ensemblr_ui::composer_frame::shows_stop;
 use ensemblr_ui::grow::GrowCap;
 
-use crate::model::composer::{Edit, placeholder, position_of};
+use crate::model::composer::{Edit, placeholder};
 use crate::model::draft::appended;
 use crate::model::grants::HELD_BACK;
 use crate::state::app::{DraftReturned, DraftWaiting};
@@ -494,7 +495,7 @@ impl Composer {
         let voice = self
             .dictation
             .as_ref()
-            .and_then(|dictation| voice::status(dictation, owner, cx));
+            .and_then(|dictation| ensemblr_ui::dictation::status_of(dictation, owner, cx));
         ensemblr_ui::composer_frame::frame(cx)
             .id("composer")
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
@@ -529,6 +530,12 @@ impl Composer {
     /// Claude uses the computer, the context window meter, the microphone,
     /// and Send, which turns into Stop while the Task works with nothing to
     /// send.
+    ///
+    /// Returns the row, built from `cx`. A message on its way keeps Send and
+    /// its spinner up. The model picker changes the Harness too, so it has no
+    /// button of its own (ADR 0179). The row wraps: in a narrow composer the
+    /// right-hand group, and the Account chip that joins it before the first
+    /// message, drop under rather than run past the edge.
     fn buttons(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let task = self.task.read(cx);
         let working = task
@@ -539,7 +546,6 @@ impl Composer {
         let composer = self.state.read(cx);
         let can_send = composer.can_send(cx);
         let restart_pending = composer.update_restart_pending(cx);
-        // A message on its way keeps Send and its spinner up.
         let draft =
             sending || !composer.text().trim().is_empty() || !composer.attachments().is_empty();
         let state = self.state.clone();
@@ -547,17 +553,11 @@ impl Composer {
         let view = cx.entity().downgrade();
         let key = send_key(cx);
         let account_picker = account_menu::account_picker(&self.task, &self.state, cx);
-        // The model picker changes the Harness too, so it has no button of
-        // its own (ADR 0179).
         let model_picker = self.model_control(cx);
-        // Wraps: in a narrow composer the right-hand group drops under the
-        // left one rather than run past the edge.
         h_flex()
             .flex_wrap()
             .gap_x_1()
             .gap_y_1()
-            // Before the first message the Account chip joins the row; in a
-            // narrow composer it wraps rather than run past the edge.
             .child(
                 h_flex()
                     .min_w_0()
@@ -573,7 +573,6 @@ impl Composer {
                                 state.update(cx, ComposerState::choose_attachments);
                             }),
                     )
-                    // Beside Attach: both say what the Task works with.
                     .when(self.bridge.read(cx).is_shown(cx), |row| {
                         row.child(self.bridge.clone())
                     })
@@ -598,12 +597,13 @@ impl Composer {
                     .flex_none()
                     .ml_auto()
                     .gap_1()
-                    .children(task.context_window().map(|usage| self.meter(usage, task.harness(), cx)))
                     .children(
-                        self.dictation
-                            .as_ref()
-                            .and_then(|dictation| voice::microphone(dictation, cx.entity_id(), cx)),
+                        task.context_window()
+                            .map(|usage| self.meter(usage, task.harness(), cx)),
                     )
+                    .children(self.dictation.as_ref().and_then(|dictation| {
+                        ensemblr_ui::dictation::microphone_of(dictation, cx.entity_id(), cx)
+                    }))
                     .child(if shows_stop(working, draft) {
                         Button::new("send")
                             .primary()
@@ -629,7 +629,6 @@ impl Composer {
                             })
                             .loading(sending)
                             .on_click(move |_, _, cx| {
-                                // The view is gone only when its window closed.
                                 let _gone = view.update(cx, |this, cx| this.send(cx));
                             })
                     }),

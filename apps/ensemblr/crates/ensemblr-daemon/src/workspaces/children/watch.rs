@@ -38,7 +38,8 @@ pub(super) fn stats_of(child: WorktreeId) -> Option<Stats> {
     lock(&KNOWN).get(&child).copied()
 }
 
-/// How many of `child`'s Sessions run a turn now.
+/// Counts the open Sessions of `workspace` assigned to `child` whose live feeds
+/// in `shared` report a turn under way. Returns the count.
 pub(super) fn working(shared: &Shared, workspace: &Workspace, child: WorktreeId) -> u32 {
     let count = workspace
         .sessions
@@ -49,7 +50,7 @@ pub(super) fn working(shared: &Shared, workspace: &Workspace, child: WorktreeId)
                 .live
                 .hub
                 .session(**id)
-                .is_some_and(|feed| crate::moves::turn_runs(&feed.summary().state))
+                .is_some_and(|feed| feed.summary().state.in_turn())
         })
         .count();
     u32::try_from(count).unwrap_or(u32::MAX)

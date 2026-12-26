@@ -399,6 +399,7 @@ chat-timeline-task-tip = Attività { $id }
 chat-timeline-worktree-why-conflicts = è in conflitto con il worktree principale
 chat-timeline-worktree-why-child-dirty = contiene modifiche senza commit
 chat-timeline-worktree-why-root-dirty = il worktree principale contiene modifiche senza commit
+chat-timeline-worktree-why-root-detached = il worktree principale non è su un branch
 chat-timeline-worktree-why-child-busy = una sessione è ancora al lavoro
 chat-timeline-worktree-why-nothing-to-merge = non c’è nulla da unire
 chat-timeline-worktree-why-git-too-old = la versione di Git è troppo vecchia

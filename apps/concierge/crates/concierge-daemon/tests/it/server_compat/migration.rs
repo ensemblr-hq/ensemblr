@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use super::main_client::{answered_as_main_was, exchange_on, fixtures, read};
-use super::support::TestServer;
+use ensemblr_server::testing::TestServer;
 
 /// A new Account on the migrated database, so its answers are a new
 /// Account's, as `master`'s were.

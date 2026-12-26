@@ -28,8 +28,6 @@ pub(crate) struct Onboarding {
     looked: bool,
     /// The connection and review generation for the latest Settings request.
     refresh_attempt: Option<(u64, u64)>,
-    /// The start Ready performed, if it did one.
-    performed: Option<Start>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -66,7 +64,6 @@ impl Onboarding {
             report: SetupReport::default(),
             looked: false,
             refresh_attempt: None,
-            performed: None,
             _subscriptions: subscriptions,
         }
     }
@@ -79,12 +76,6 @@ impl Onboarding {
     /// The setup checks the steps' gates read.
     pub(crate) const fn report(&self) -> &SetupReport {
         &self.report
-    }
-
-    /// What Ready performed, for the tests.
-    #[cfg(test)]
-    pub(crate) const fn performed(&self) -> Option<Start> {
-        self.performed
     }
 
     /// Takes `report` as the setup checks now: B's `Setup` feeds it, and
@@ -163,7 +154,6 @@ impl Onboarding {
     /// Shows the wizard from its first step, with the checks run again.
     fn show(&mut self, rerun: bool, cx: &mut Context<'_, Self>) {
         self.wizard = Wizard::new(rerun);
-        self.performed = None;
         self.setup.update(cx, |setup, cx| setup.recheck(None, cx));
         self.app
             .update(cx, |app, cx| app.show(View::Onboarding, cx));
@@ -201,9 +191,9 @@ impl Onboarding {
         cx.notify();
     }
 
-    /// Picks how to start, on Welcome; `None` decides later.
+    /// Picks how to start, on Welcome; `None` decides later. Tells `cx`.
     pub(crate) fn pick(&mut self, start: Option<Start>, cx: &mut Context<'_, Self>) {
-        self.wizard.pick(start);
+        self.wizard.start = start;
         cx.notify();
     }
 
@@ -239,7 +229,6 @@ impl Onboarding {
             self.config.update(cx, ConfigModel::finish_onboarding);
         }
         let start = self.wizard.start.filter(|_| perform);
-        self.performed = start;
         if self.app.read(cx).view() == View::Onboarding {
             self.app.update(cx, AppState::back);
         }

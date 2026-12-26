@@ -60,22 +60,18 @@ pub struct SessionSummary {
     pub context: Option<ContextUsage>,
     /// Its chat tab's place among its Workspace's: tabs sort by `(rank,
     /// id)` (phase 8, `ensemblr_core::SessionRecord::rank`).
-    #[serde(default)]
     pub rank: String,
     /// Plan Mode and AFK (phase 11): the tab's tint and the composer's
     /// toggles.
-    #[serde(default)]
     pub modes: SessionModes,
     /// When it was closed, in milliseconds since the Unix epoch, for the
     /// Closed tabs list; `None` while open, or closed before the daemon
     /// recorded the time.
-    #[serde(default)]
     pub closed_at: Option<i64>,
     /// Where it sits in its delegation tree: 0 for an Orchestrator or a
     /// chat the user opened, 1 for a Manager, 2 for a Leaf. A sub-agent's
     /// tab has no composer until the user promotes it
     /// (`Request::PromoteSession`).
-    #[serde(default)]
     pub depth: u8,
     /// The Session that started it, for a sub-agent (depth 1 or 2); `None`
     /// for a root, a promoted sub-agent included. Its chat tab sits in its
@@ -83,10 +79,8 @@ pub struct SessionSummary {
     #[serde(default)]
     pub parent: Option<SessionId>,
     /// The Child worktree it runs in; `None` is the root worktree.
-    #[serde(default)]
     pub worktree: Option<WorktreeId>,
     /// Marks for the Session's goal and background work.
-    #[serde(default)]
     pub activity: ActivityBrief,
     /// Why its Harness did not start or resume. Live state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -228,6 +222,35 @@ pub enum SessionState {
     Closed,
 }
 
+impl SessionState {
+    /// Whether a turn is under way: the Harness is starting, a turn runs, or
+    /// one waits for the user to answer. A plan under review is not one.
+    /// Returns the answer for this state.
+    #[must_use]
+    pub const fn in_turn(&self) -> bool {
+        matches!(
+            self,
+            Self::Starting | Self::Running | Self::AwaitingApproval | Self::AwaitingAnswer
+        )
+    }
+
+    /// Returns the word for this state that the CLI prints and a control
+    /// tool's wait or status answers with.
+    #[must_use]
+    pub const fn word(&self) -> &'static str {
+        match self {
+            Self::Starting => "starting",
+            Self::Running => "running",
+            Self::AwaitingApproval => "awaiting-approval",
+            Self::AwaitingAnswer => "awaiting-answer",
+            Self::AwaitingPlanReview => "awaiting-plan-review",
+            Self::Idle => "idle",
+            Self::Failed { .. } => "failed",
+            Self::Closed => "closed",
+        }
+    }
+}
+
 /// One change to a Session, for its subscribers. A frame carries a list
 /// of them, in order; consecutive appends to one block arrive merged.
 #[expect(
@@ -342,16 +365,12 @@ pub struct SessionDetail {
     pub can_branch: bool,
     /// Its plan, once it submitted one (phase 11): the review bar shows it
     /// while it is pending; `ReadPlan` has the Markdown.
-    #[serde(default)]
     pub plan: Option<PlanRecord>,
     /// Its linked directories, in order (phase 11).
-    #[serde(default)]
     pub linked: Vec<PathBuf>,
     /// They changed while a turn ran: they apply on the next send.
-    #[serde(default)]
     pub links_pending: bool,
     /// The Session's live background work, goal and capabilities.
-    #[serde(default)]
     pub activity: SessionActivity,
 }
 
@@ -416,25 +435,19 @@ pub struct McpServerInfo {
     /// `needs-auth`, `pending`; `unknown` before the Session started.
     pub status: String,
     /// That state, as Ensemblr reads it.
-    #[serde(default)]
     pub state: ConnectorStatus,
     /// Why it didn't connect, in its Harness's words.
-    #[serde(default)]
     pub error: Option<String>,
     /// How many tools it offered, where its Harness says.
-    #[serde(default)]
     pub tools: Option<u32>,
     /// Where its definition comes from.
-    #[serde(default)]
     pub source: ConnectorSource,
     /// What reaches it.
-    #[serde(default)]
     pub kind: ConnectorKind,
     /// Its setting for this Session.
-    #[serde(default = "allowed", with = "ensemblr_core::connector::setting_word")]
+    #[serde(with = "ensemblr_core::connector::setting_word")]
     pub setting: ConnectorSetting,
     /// Why the setting can't change, when it can't.
-    #[serde(default)]
     pub lock: Option<ConnectorLock>,
 }
 
@@ -457,10 +470,6 @@ impl McpServerInfo {
     }
 }
 
-const fn allowed() -> ConnectorSetting {
-    ConnectorSetting::Allowed
-}
-
 /// What a Session is opened with (`Request::StartSession`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewSession {
@@ -469,19 +478,15 @@ pub struct NewSession {
     /// The id it takes, which no Session has; `None` lets the daemon pick.
     /// The app names it, so its draft tab knows the Session's summary when
     /// it lands before the answer.
-    #[serde(default)]
     pub id: Option<SessionId>,
     /// The model id; its Harness follows from it (ADR 0110). `None` takes
     /// config.json's `app.models.defaultModel`, else the first Ready
     /// Harness's default.
-    #[serde(default)]
     pub model: Option<String>,
     /// The thinking level; `None` takes config.json's, else the model's.
-    #[serde(default)]
     pub thinking: Option<ThinkingLevel>,
     /// The first message, sent once it is open, with its attachments
     /// (phase 8).
-    #[serde(default)]
     pub prompt: Option<Message>,
     /// The id the client picked for `prompt`, which its recorded
     /// `UserPrompt` carries back (r12).
@@ -489,14 +494,11 @@ pub struct NewSession {
     pub prompt_id: Option<PromptId>,
     /// Its modes from the start, as the draft tab set them (phase 11):
     /// both on is Plan Mode.
-    #[serde(default)]
     pub modes: Option<SessionModes>,
     /// Its linked directories from the start (phase 11).
-    #[serde(default)]
     pub linked: Vec<PathBuf>,
     /// The Child worktree it runs in for its whole life; `None` is the
     /// root worktree. It must be live and the Workspace's own (ADR 0205).
-    #[serde(default)]
     pub worktree: Option<WorktreeId>,
 }
 
@@ -510,7 +512,6 @@ pub struct TimelinePage {
     pub more: bool,
     /// Newer entries exist than the page holds (phase 8): never for the
     /// latest page.
-    #[serde(default)]
     pub more_after: bool,
 }
 

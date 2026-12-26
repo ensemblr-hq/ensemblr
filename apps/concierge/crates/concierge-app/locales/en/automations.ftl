@@ -30,6 +30,13 @@ automations-header-unsaved = Unsaved changes
 automations-header-last-run = Last Run { $when }
 # A part of the header's line that follows the Trigger, set off by a dot. $text is the part, such as the last Run or where Runs happen.
 automations-header-dotted = · { $text }
+
+# Part of the header line when every Machine runs the Automation.
+automations-header-runs-every = Runs on every Machine
+# Part of the header line naming the Machines that run it. $machines is such as "desktop and laptop".
+automations-header-runs-on = Runs on { $machines }
+# Shown by the form after Run now asked other Machines. $machines is such as "desktop and laptop".
+automations-run-now-asked = Asked { $machines } to run it.
 # A tab's name. Keep it short.
 automations-tab-prompt = Prompt
 # A tab's name. Keep it short.
@@ -125,6 +132,14 @@ automations-error-blank-prompt = Write what the agent should do on each Run.
 automations-error-blank-schedule = Enter a schedule, such as 0 9 * * MON for Mondays at { $time }.
 # The error under a schedule the app can't read. $why says what is wrong.
 automations-error-bad-schedule = Concierge can't read this schedule: { $why }.
+
+# Why a schedule with no text can't be read, as $why of the error above.
+automations-schedule-fault-blank = it is blank
+# Why a schedule with the wrong number of parts can't be read. $count is how many it has.
+automations-schedule-fault-fields = it has { $count ->
+        [one] one part
+       *[other] { $count } parts
+    }, not the five of minute, hour, day of the month, month and weekday
 # The error under a Watched Folder Trigger with no Folder.
 automations-error-no-watched-folder = Choose the Folder to watch.
 # The error under a watched Folder that isn't a full path.

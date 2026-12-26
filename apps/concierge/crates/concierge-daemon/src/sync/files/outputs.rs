@@ -15,16 +15,16 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use concierge_core::{MachineId, OutputChange, TaskId};
+use concierge_core::{Instructions, MachineId, OutputChange, TaskId};
 use concierge_event::FileContent;
 use concierge_protocol::OutputInfo;
 use concierge_store::{Reader, RecordedOutput, ScratchEntry, StoreError};
 
-use super::case::Placed;
 use super::locate::Located;
 use super::places::FolderMap;
 use crate::layout::Layout;
 use crate::task::outputs::Roots;
+use ensemblr_sync::files::case::Placed;
 
 /// Where an Output's file is, as far as this Machine can tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,9 +86,11 @@ impl Listing {
             this,
             roots: Roots::mapped(layout, &summary.task, project.as_ref(), &folders),
             scratch,
-            instructions: project
-                .as_ref()
-                .map(|project| layout.project_directory(project).join(INSTRUCTIONS)),
+            instructions: project.as_ref().map(|project| {
+                layout
+                    .project_directory(project)
+                    .join(Instructions::FILE_NAME)
+            }),
             outputs: reader.outputs_with_machines(task)?,
             manifest: entries
                 .into_iter()
@@ -224,9 +226,6 @@ impl Listing {
             .collect()
     }
 }
-
-/// The name of a Project's Instructions.
-const INSTRUCTIONS: &str = "CLAUDE.md";
 
 /// The files of the Scratch at `scratch` that the log names and the file
 /// system holds under another name already, in the order of the log, which

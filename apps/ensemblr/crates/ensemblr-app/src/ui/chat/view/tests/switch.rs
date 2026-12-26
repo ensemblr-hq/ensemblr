@@ -26,7 +26,6 @@ fn a_draft_stays_put_when_its_workspace_is_made_again_on_another_environment(
             workspace_id(1),
             UNKNOWN,
             Ok(Some(workspace(3, 1, "One"))),
-            None,
             cx,
         );
     });

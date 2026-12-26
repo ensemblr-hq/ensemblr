@@ -2,14 +2,13 @@
 
 use ensemblr_core::config::resolve::Source;
 use ensemblr_core::config::spec::SettingId;
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 use serde_json::json;
 
 use super::fixtures::crowded;
 use super::settings::{snapshot, usual};
-use super::{Chromes, Scene};
+use super::{Scene, scene};
 use crate::model::View;
 use crate::model::settings::{Pane, Route};
 use crate::state::layout::Layout;
@@ -18,12 +17,6 @@ use crate::ui::main_window::MainWindow;
 
 /// Every appearance scene.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("settings-appearance-increased-contrast", increased_contrast),
         scene("landing-protan-deutan", protan_deutan),

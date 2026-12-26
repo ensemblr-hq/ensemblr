@@ -10,10 +10,10 @@ use concierge_core::ProjectId;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
 
-use super::{Kept, attach, draw, history, info, shown, task_view};
+use super::sending::connect;
+use super::{attach, draw, history, info, shown, task_view};
 use crate::desktop::Action;
 use crate::model::rows::Row;
-use crate::state::app::ListFeed;
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::outputs::file_location;
@@ -28,8 +28,9 @@ fn place(folder: &str, here: Option<&str>) -> FolderPlace {
     }
 }
 
-/// Attaches an empty history to `task`, with `held` waiting.
-fn attach_task(
+/// Attaches an empty history to `task`, shown by `model`, with `held`
+/// waiting.
+pub(super) fn attach_task(
     model: &Entity<TaskModel>,
     task: TaskInfo,
     held: &[HeldMessage],
@@ -42,6 +43,7 @@ fn attach_task(
                 state: Box::new(TaskState {
                     task,
                     last_entry: None,
+                    answers: Vec::new(),
                     partial: None,
                     prompts: Vec::new(),
                     questions: Vec::new(),
@@ -72,10 +74,7 @@ fn a_task_at_work_on_another_machine_says_so_under_the_history(cx: &mut TestAppC
     attach(&model, history(kept.files.path()), elsewhere(), cx);
     draw(cx);
 
-    // The title bar's mark beside the name is tested with the marks.
     assert!(cx.debug_bounds("elsewhere-row").is_some());
-    // It isn't at work here.
-    assert!(cx.debug_bounds("working-spinner").is_none());
     assert!(
         shown(&view, cx)
             .iter()
@@ -91,7 +90,6 @@ fn a_task_at_work_on_another_machine_says_so_under_the_history(cx: &mut TestAppC
         );
     });
     draw(cx);
-    assert!(cx.debug_bounds("elsewhere-mark").is_none());
     assert!(cx.debug_bounds("elsewhere-row").is_none());
 }
 
@@ -181,21 +179,6 @@ fn the_composer_warns_about_a_folder_with_no_path_here_before_anything_is_sent(
     assert!(cx.debug_bounds("unmapped-folders").is_none());
 }
 
-/// Connects the app `model` belongs to to `fake`.
-fn connect(model: &Entity<TaskModel>, fake: &FakeDaemon, kept: &Kept, cx: &mut VisualTestContext) {
-    let client = fake.client(&kept.runtime, cx);
-    let app = model.read_with(cx, |model, _| model.app().clone());
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
-}
-
 #[gpui::test]
 fn an_output_only_another_machine_has_shows_where_it_is_and_opens_nothing(cx: &mut TestAppContext) {
     let (_view, model, cx, kept) = task_view(cx);
@@ -204,7 +187,7 @@ fn an_output_only_another_machine_has_shows_where_it_is_and_opens_nothing(cx: &m
     let listed = chart.clone();
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("outputs") => json!({"ok": {"type": "outputs", "outputs": [
-            {"path": listed, "change": "created", "elsewhere": "desktop"},
+            {"path": listed, "change": "created", "work_file": false, "elsewhere": "desktop"},
         ]}}),
         _ => refused("unsupported", "not in this test"),
     });
@@ -215,13 +198,11 @@ fn an_output_only_another_machine_has_shows_where_it_is_and_opens_nothing(cx: &m
     });
     draw(cx);
 
-    // The picture's tile and the panel's row, which both open nothing.
     let tile = cx.debug_bounds("elsewhere-output").unwrap();
     cx.simulate_click(tile.center(), Modifiers::none());
     cx.run_until_parked();
     let app = model.read_with(cx, |model, _| model.app().clone());
     assert_eq!(app.read_with(cx, |app, _| app.desktop_asked().to_vec()), []);
-    // What they say is where the file is: the Machine, not a folder.
     let (tooltip, line) = file_location(&chart, Some("desktop"));
     assert_eq!(tooltip, format!("On desktop: {}", chart.display()));
     assert_eq!(line, "On desktop");

@@ -435,3 +435,27 @@ ui-trade-mark-label = Marca
 
 # The row's value. $number is the mark's number in the EU register, $owner its owner's name. Name the EU, and never use the ® symbol.
 ui-trade-mark-notice = Ensemblr es una marca de la Unión Europea (n.º { $number }) registrada a nombre de { $owner }.
+
+# Why signing in to Claude Code failed. `claude auth login` is a command: keep it as it is.
+# Its program, $program, is in none of the $directories directories searched.
+ui-claude-sign-in-not-found = { $directories ->
+    [one] No se encontró { $program } en { $directories } directorio.
+   *[other] No se encontró { $program } en { $directories } directorios.
+}
+# Its program, the file $program, couldn't be started. $detail is the system's own message.
+ui-claude-sign-in-not-launched = No se pudo ejecutar { $program }: { $detail }
+# It ended with an exit code, having printed $said last.
+ui-claude-sign-in-exited-saying = El inicio de sesión no se completó. Inténtalo de nuevo. (claude auth login, código de salida { $code }: { $said })
+# It ended with an exit code and printed nothing.
+ui-claude-sign-in-exited = El inicio de sesión no se completó. Inténtalo de nuevo. (claude auth login, código de salida { $code })
+# It was stopped, having printed $said last.
+ui-claude-sign-in-stopped-saying = El inicio de sesión no se completó. Inténtalo de nuevo. (claude auth login se detuvo: { $said })
+# It was stopped and had printed nothing.
+ui-claude-sign-in-stopped = El inicio de sesión no se completó. Inténtalo de nuevo. (claude auth login se detuvo)
+# Nobody finished in the browser in time.
+ui-claude-sign-in-timed-out = { $minutes ->
+    [one] Nadie completó el inicio de sesión en { $minutes } minuto, así que se dejó de esperar.
+   *[other] Nadie completó el inicio de sesión en { $minutes } minutos, así que se dejó de esperar.
+}
+# Ensemblr can't tell how it ended. $detail is the system's own message.
+ui-claude-sign-in-lost-track = Se perdió el seguimiento del inicio de sesión: { $detail }

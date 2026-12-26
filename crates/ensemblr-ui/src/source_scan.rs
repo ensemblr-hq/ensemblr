@@ -10,10 +10,12 @@
 //! swaps its icon for a spinner, where [`crate::refresh`] turns the icon.
 //! [`hand_rolled_commands`] finds a command drawn outside [`crate::commands`].
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 mod commands;
+mod literals;
 pub use commands::{hand_rolled_commands, hand_rolled_commands_under};
+pub use literals::string_literals;
 
 /// The calls that make an element gpui-component's scroller.
 const SCROLLERS: [&str; 3] = [
@@ -42,7 +44,8 @@ pub fn chain(code: &str, at: usize) -> Vec<&str> {
     chain_to(code, at).0
 }
 
-/// [`chain`], and where the chain ends in `code`.
+/// [`chain`] of the chain that starts at byte `at` of `code`: its methods,
+/// and the offset where it ends.
 fn chain_to(code: &str, at: usize) -> (Vec<&str>, usize) {
     let bytes = code.as_bytes();
     let mut depth = 0usize;
@@ -54,14 +57,7 @@ fn chain_to(code: &str, at: usize) -> (Vec<&str>, usize) {
             b')' => {
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
-                    let mut rest = code[i + 1..].trim_start();
-                    // A comment between two links doesn't end the chain.
-                    while let Some(comment) = rest.strip_prefix("//") {
-                        rest = comment
-                            .split_once('\n')
-                            .map_or("", |(_, after)| after)
-                            .trim_start();
-                    }
+                    let rest = next_link(&code[i + 1..]);
                     let Some(next) = rest.strip_prefix('.') else {
                         break;
                     };
@@ -78,6 +74,19 @@ fn chain_to(code: &str, at: usize) -> (Vec<&str>, usize) {
         i += 1;
     }
     (methods, i.min(code.len()))
+}
+
+/// `code` from the next thing that isn't blank or a line comment, which
+/// doesn't end a chain between two of its links.
+fn next_link(code: &str) -> &str {
+    let mut rest = code.trim_start();
+    while let Some(comment) = rest.strip_prefix("//") {
+        rest = comment
+            .split_once('\n')
+            .map_or("", |(_, after)| after)
+            .trim_start();
+    }
+    rest
 }
 
 /// Where in `source` (the file `name`) an element both scrolls through
@@ -157,7 +166,8 @@ fn line_of(code: &str, at: usize) -> usize {
 
 /// Where in `source` (the file `name`) one of `calls` is made:
 /// `name:line: call`. Only the code before the file's own tests counts.
-fn calls_in(name: &str, source: &str, calls: &[&str]) -> Vec<String> {
+#[must_use]
+pub fn calls_in(name: &str, source: &str, calls: &[&str]) -> Vec<String> {
     let code = code_of(source);
     calls
         .iter()
@@ -168,9 +178,41 @@ fn calls_in(name: &str, source: &str, calls: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// `scan` on every `.rs` file under `dir`, named by its path, but in the
-/// folders ending in one of `skip_dirs` and the files ending in one of
-/// `skip_files`.
+/// Every `.rs` file under `dir`, but in the folders ending in one of
+/// `skip_dirs` and the files ending in one of `skip_files`.
+///
+/// # Errors
+///
+/// When `dir` or a folder in it can't be read, a missing one included, so a
+/// scan can't pass by reading nothing.
+pub fn rust_files(
+    dir: &Path,
+    skip_dirs: &[&str],
+    skip_files: &[&str],
+) -> std::io::Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            if !skip_dirs.iter().any(|end| path.ends_with(end)) {
+                found.extend(rust_files(&path, skip_dirs, skip_files)?);
+            }
+        } else if path.extension().is_some_and(|ext| ext == "rs")
+            && !skip_files.iter().any(|end| path.ends_with(end))
+        {
+            found.push(path);
+        }
+    }
+    Ok(found)
+}
+
+/// `scan` on every [`rust_files`] file under `dir`, named by its path, leaving
+/// out the folders in `skip_dirs` and the files in `skip_files`. Returns
+/// everything the scans found.
+///
+/// # Errors
+///
+/// When `dir` or a file in it can't be read.
 fn scan_under(
     dir: &Path,
     skip_dirs: &[&str],
@@ -178,20 +220,135 @@ fn scan_under(
     scan: &dyn Fn(&str, &str) -> Vec<String>,
 ) -> std::io::Result<Vec<String>> {
     let mut found = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            if !skip_dirs.iter().any(|end| path.ends_with(end)) {
-                found.extend(scan_under(&path, skip_dirs, skip_files, scan)?);
-            }
-        } else if path.extension().is_some_and(|ext| ext == "rs")
-            && !skip_files.iter().any(|end| path.ends_with(end))
-        {
-            let source = std::fs::read_to_string(&path)?;
-            found.extend(scan(&path.display().to_string(), &source));
-        }
+    for path in rust_files(dir, skip_dirs, skip_files)? {
+        let source = std::fs::read_to_string(&path)?;
+        found.extend(scan(&path.display().to_string(), &source));
     }
     Ok(found)
+}
+
+/// Text sizes, line heights and weights off the type ramp, which no view of
+/// either app sets. `window.line_height()` reads one, so only setting it
+/// counts.
+pub const OFF_THE_RAMP: [&str; 17] = [
+    ".text_xs()",
+    ".text_sm()",
+    ".text_base()",
+    ".text_lg()",
+    ".text_xl()",
+    ".text_2xl()",
+    ".text_3xl()",
+    ".text_size(",
+    ".line_height(px",
+    ".line_height(rems",
+    ".line_height(relative",
+    ".line_height(gpui",
+    "FontWeight::THIN",
+    "FontWeight::LIGHT",
+    "FontWeight::BOLD",
+    "FontWeight::EXTRA_BOLD",
+    "FontWeight::BLACK",
+];
+
+/// The icons only a state mark draws (ADR 0138): a view that wants one
+/// takes [`crate::status_mark`], so no view draws a mark of its own.
+pub const STATE_GLYPHS: [&str; 9] = [
+    "IconName::LoaderCircle",
+    "IconName::Bell",
+    "icons/git-pull-request-draft",
+    "icons/git-pull-request-closed",
+    "icons/git-pull-request-ready",
+    "icons/git-merge",
+    "icons/circle-dashed",
+    "icons/circle-stop",
+    "icons/cloud-off",
+];
+
+/// The call of every padding, margin and gap helper off the 4/8 scale
+/// (`_0p5` is 2 px, `_1p5` 6, `_2p5` 10, `_3p5` 14, `_5` 20), but `nudges`,
+/// the small shifts an app allows to line an icon up with text.
+#[must_use]
+pub fn off_scale_helpers(nudges: &[&str]) -> Vec<String> {
+    const PROPS: [&str; 17] = [
+        "p", "px", "py", "pt", "pb", "pl", "pr", "m", "mx", "my", "mt", "mb", "ml", "mr", "gap",
+        "gap_x", "gap_y",
+    ];
+    const STEPS: [&str; 5] = ["0p5", "1p5", "2p5", "3p5", "5"];
+    PROPS
+        .iter()
+        .flat_map(|prop| STEPS.iter().map(move |step| format!(".{prop}_{step}()")))
+        .filter(|call| !nudges.contains(&call.as_str()))
+        .collect()
+}
+
+/// The words one line of a Fluent catalogue carries: a message's value, or a
+/// line of a multi-line value or of a plural's variant. `None` for a comment,
+/// a blank line, a selector or a closing brace.
+#[must_use]
+pub fn catalogue_value(line: &str) -> Option<&str> {
+    if line.starts_with('#') || line.trim().is_empty() {
+        return None;
+    }
+    let value = if line.starts_with(' ') {
+        line.trim()
+    } else {
+        line.split_once(" =")?.1.trim()
+    };
+    let value = match value.strip_prefix("*[").or_else(|| value.strip_prefix('[')) {
+        Some(variant) => variant.split_once(']')?.1.trim(),
+        None => value,
+    };
+    let value = value
+        .strip_suffix("->")
+        .and_then(|head| head.rsplit_once('{'))
+        .map_or(value, |(head, _)| head.trim());
+    (!value.is_empty() && value != "}").then_some(value)
+}
+
+/// The sizes under the 28 px hit target floor. Listed before
+/// `SIZED_CONTROLS`: the apps' floor scans read this file too, and a size
+/// here must not follow a control's name.
+const UNDER_THE_FLOOR: [&str; 4] = [".xsmall()", ".small()", "Size::XSmall", "Size::Small"];
+
+/// The controls that take a size.
+const SIZED_CONTROLS: [&str; 9] = [
+    "Button::new",
+    "Input::new",
+    "Switch::new",
+    "Checkbox::new",
+    "Select::new",
+    "ButtonGroup",
+    "Clipboard",
+    "DropdownButton",
+    "Toggle",
+];
+
+/// Each line in `source` where a control is set under the 28 px floor.
+/// `not_controls` names what else takes those sizes: the nearest of these or
+/// of a control before a size says whose size it is. A line that holds
+/// `on_purpose`, when given, is left out.
+#[must_use]
+pub fn small_controls(source: &str, not_controls: &[&str], on_purpose: Option<&str>) -> Vec<usize> {
+    let mut found = Vec::new();
+    for size in UNDER_THE_FLOOR {
+        for (at, _) in source.match_indices(size) {
+            let before = &source[at.saturating_sub(600)..at];
+            let nearest = |names: &[&str]| names.iter().filter_map(|name| before.rfind(name)).max();
+            let control = nearest(&SIZED_CONTROLS);
+            let other = nearest(not_controls);
+            let line = source[..at].matches('\n').count() + 1;
+            let said = on_purpose.is_some_and(|reason| {
+                source
+                    .lines()
+                    .nth(line - 1)
+                    .is_some_and(|text| text.contains(reason))
+            });
+            if control.is_some() && control > other && !said {
+                found.push(line);
+            }
+        }
+    }
+    found
 }
 
 /// The calls that build a tooltip other than [`crate::tooltip`]'s.
@@ -361,7 +518,8 @@ pub fn glossary_words(glossary: &Path) -> std::io::Result<Vec<String>> {
         .collect())
 }
 
-/// The arguments of every `.label(..)` in the chain that starts at `at`.
+/// The arguments of every `.label(..)` in the chain of `code` that starts at
+/// `at`.
 fn labels(code: &str, at: usize) -> Vec<&str> {
     let bytes = code.as_bytes();
     let mut depth = 0usize;
@@ -373,7 +531,7 @@ fn labels(code: &str, at: usize) -> Vec<&str> {
             b')' => {
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
-                    let rest = code[i + 1..].trim_start();
+                    let rest = next_link(&code[i + 1..]);
                     let Some(next) = rest.strip_prefix('.') else {
                         break;
                     };
@@ -398,22 +556,11 @@ fn labels(code: &str, at: usize) -> Vec<&str> {
     found
 }
 
-/// The argument of the call whose `(` is at `open`.
+/// The argument of the call in `code` whose `(` is at `open`, or `None` when
+/// nothing closes it.
 fn argument(code: &str, open: usize) -> Option<&str> {
-    let mut depth = 0usize;
-    for (offset, byte) in code.as_bytes()[open..].iter().enumerate() {
-        match byte {
-            b'(' => depth += 1,
-            b')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(code[open + 1..open + offset].trim());
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+    let close = close_of(code, open);
+    (close < code.len()).then(|| code[open + 1..close].trim())
 }
 
 /// What each `crate::strings` module a file names is called in it: the
@@ -591,10 +738,9 @@ const STATE_WORDS: [&str; 6] = ["selected", "active", "picked", "chosen", "curre
 
 /// What a fill from [`crate::state`] is written as, with the theme's two
 /// names for its hover and selected fills.
-const TOKENS: [&str; 5] = [
+const TOKENS: [&str; 4] = [
     "Fill::",
     "state::",
-    "RowFill::",
     "theme::selected_fill(",
     "theme::hover_fill(",
 ];
@@ -604,7 +750,8 @@ const COLOURS: [&str; 8] = [
     "theme", "tokens", "opacity(", "blend(", "hsla(", "Hsla {", "rgb(", "rgba(",
 ];
 
-/// The end of the call whose `(` is at `open`: the index of its `)`.
+/// The end of the call in `code` whose `(` is at `open`: the index of its
+/// `)`, or the length of `code` when nothing closes it.
 fn close_of(code: &str, open: usize) -> usize {
     let mut depth = 0usize;
     for (at, byte) in code.bytes().enumerate().skip(open) {
@@ -723,10 +870,9 @@ pub fn ad_hoc_state_fills(name: &str, source: &str) -> Vec<String> {
 ///
 /// When `dir` or a file in it can't be read.
 pub fn ad_hoc_state_fills_under(dir: &Path) -> std::io::Result<Vec<String>> {
-    const EXEMPT: [&str; 7] = [
+    const EXEMPT: [&str; 6] = [
         "ensemblr-ui/src/state.rs",
         "ensemblr-ui/src/theme.rs",
-        "ensemblr-ui/src/row_fill.rs",
         "ensemblr-ui/src/chrome.rs",
         "ensemblr-app/src/ui/main_window/panels.rs",
         "source_scan.rs",
@@ -738,142 +884,6 @@ pub fn ad_hoc_state_fills_under(dir: &Path) -> std::io::Result<Vec<String>> {
         &EXEMPT,
         &ad_hoc_state_fills,
     )
-}
-
-/// Every string literal in `code`, with the line it starts on: plain and
-/// raw strings, past comments, char literals and lifetimes. A `\n` escape
-/// reads as a line break and a `\` at a line's end joins the next line, as
-/// the compiler reads them; other escapes keep their character.
-#[must_use]
-pub fn string_literals(code: &str) -> Vec<(usize, String)> {
-    let mut scan = Literals {
-        chars: code.chars().collect(),
-        i: 0,
-        line: 1,
-        found: Vec::new(),
-    };
-    while scan.i < scan.chars.len() {
-        scan.step();
-    }
-    scan.found
-}
-
-/// [`string_literals`]' place in the code it reads.
-struct Literals {
-    chars: Vec<char>,
-    i: usize,
-    line: usize,
-    found: Vec<(usize, String)>,
-}
-
-impl Literals {
-    /// The character at `k`, `\0` past the end.
-    fn at(&self, k: usize) -> char {
-        self.chars.get(k).copied().unwrap_or('\0')
-    }
-
-    /// Reads past one character, comment or literal.
-    fn step(&mut self) {
-        let (c, next) = (self.at(self.i), self.at(self.i + 1));
-        let after_ident = self
-            .i
-            .checked_sub(1)
-            .is_some_and(|before| matches!(self.at(before), c if c.is_alphanumeric() || c == '_'));
-        match c {
-            '\n' => {
-                self.line += 1;
-                self.i += 1;
-            }
-            '/' if next == '/' => self.line_comment(),
-            '/' if next == '*' => self.block_comment(),
-            '\'' => self.char_or_lifetime(),
-            'r' if matches!(next, '"' | '#') && !after_ident => self.raw_string(),
-            '"' => self.plain_string(),
-            _ => self.i += 1,
-        }
-    }
-
-    fn line_comment(&mut self) {
-        while self.i < self.chars.len() && self.at(self.i) != '\n' {
-            self.i += 1;
-        }
-    }
-
-    fn block_comment(&mut self) {
-        self.i += 2;
-        while self.i < self.chars.len() && !(self.at(self.i) == '*' && self.at(self.i + 1) == '/') {
-            self.line += usize::from(self.at(self.i) == '\n');
-            self.i += 1;
-        }
-        self.i += 2;
-    }
-
-    /// A char literal is two or three wide unescaped; a lifetime isn't closed.
-    fn char_or_lifetime(&mut self) {
-        let i = self.i;
-        self.i += match (self.at(i + 1), self.at(i + 2)) {
-            ('\\', _) => (i + 2..self.chars.len())
-                .find(|&end| self.at(end) == '\'')
-                .map_or(1, |end| end - i + 1),
-            (_, '\'') => 3,
-            _ => 1,
-        };
-    }
-
-    fn raw_string(&mut self) {
-        let i = self.i;
-        let hashes = (i + 1..self.chars.len())
-            .take_while(|&k| self.at(k) == '#')
-            .count();
-        let open = i + 1 + hashes;
-        if self.at(open) != '"' {
-            self.i += 1;
-            return;
-        }
-        let close = (open + 1..self.chars.len())
-            .find(|&k| self.at(k) == '"' && (1..=hashes).all(|h| self.at(k + h) == '#'))
-            .unwrap_or(self.chars.len());
-        let text: String = self
-            .chars
-            .get(open + 1..close)
-            .unwrap_or_default()
-            .iter()
-            .collect();
-        self.found.push((self.line, text.clone()));
-        self.line += text.matches('\n').count();
-        self.i = close + 1 + hashes;
-    }
-
-    fn plain_string(&mut self) {
-        let start = self.line;
-        let mut text = String::new();
-        self.i += 1;
-        while self.i < self.chars.len() && self.at(self.i) != '"' {
-            let c = self.at(self.i);
-            if c != '\\' {
-                self.line += usize::from(c == '\n');
-                text.push(c);
-                self.i += 1;
-                continue;
-            }
-            match self.at(self.i + 1) {
-                '\n' => {
-                    self.line += 1;
-                    self.i += 2;
-                    while self.at(self.i).is_whitespace() {
-                        self.line += usize::from(self.at(self.i) == '\n');
-                        self.i += 1;
-                    }
-                    continue;
-                }
-                'n' => text.push('\n'),
-                other => text.push(other),
-            }
-            self.i += 2;
-        }
-        self.found.push((start, text));
-        self.i += 1;
-    }
 }
 
 /// The `terms` (a glossary's, as it capitalises them) that `text` writes in

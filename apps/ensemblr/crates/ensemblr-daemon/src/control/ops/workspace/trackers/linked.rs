@@ -7,7 +7,7 @@ mod tests;
 use ensemblr_core::workspace::{Source, Tracker};
 use serde_json::{Value, json};
 
-use super::{Arc, DESCRIPTION_MAX, Origin, Shared, clamp, kaneo, port};
+use super::{Arc, DESCRIPTION_MAX, Origin, ReadDepth, Shared, clamp, kaneo, port};
 
 /// What `origin`'s Workspace came from, as `{issue}`: its tracker, identifier,
 /// URL and title, and the account and organization to pass to that tracker's
@@ -42,7 +42,7 @@ pub(super) async fn linked_issue(shared: &Arc<Shared>, origin: &Origin) -> Value
     };
     let issue = match tracker {
         Tracker::Linear(reference) => {
-            let backend = port(shared).backend();
+            let backend = port(shared).backend_for(None);
             let organization = reference.organization.as_str();
             let known = backend.account_for(shared, organization);
             let mut found = named(
@@ -53,10 +53,13 @@ pub(super) async fn linked_issue(shared: &Arc<Shared>, origin: &Origin) -> Value
             );
             let accounts = known.map_or_else(|| backend.accounts(shared), |account| vec![account]);
             for account in accounts {
-                if let Ok(Some(issue)) = backend
-                    .issue(shared, &account, reference.issue.as_str())
-                    .await
-                {
+                let read = backend.read(
+                    shared,
+                    &account,
+                    reference.issue.as_str(),
+                    ReadDepth::Detail,
+                );
+                if let Ok(Some(issue)) = read.await {
                     found = json!({
                         "tracker": "linear",
                         "identifier": issue.identifier,

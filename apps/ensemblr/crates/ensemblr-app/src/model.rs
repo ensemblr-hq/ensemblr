@@ -64,7 +64,7 @@ pub(crate) mod worktree_marks;
 
 /// The item one place from `from` in `order`, forward or back, wrapping
 /// round the ends; the first (or last, going back) when `from` isn't in it:
-/// the sidebar's Workspaces and the chat tabs.
+/// the sidebar's Workspaces, the chat tabs and the dock's tabs.
 pub(crate) fn step<T: Copy + PartialEq>(order: &[T], from: Option<T>, forward: bool) -> Option<T> {
     let count = order.len();
     if count == 0 {

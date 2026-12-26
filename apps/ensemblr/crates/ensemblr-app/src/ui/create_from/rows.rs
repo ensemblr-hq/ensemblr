@@ -108,7 +108,7 @@ impl CreateFrom {
             return empty_view(note, ROW * 2., &self.app, Some(self.project), cx);
         }
         let height = ensemblr_ui::result_list::list_height(count, ROW, VISIBLE);
-        let selected = self.selected_key().cloned();
+        let selected = self.selected.clone();
         let this = cx.entity().downgrade();
         let widest = (self.tab == Tab::Issues)
             .then(|| widest(rows.iter().filter_map(|line| line.lead.as_ref())))
@@ -157,7 +157,7 @@ impl CreateFrom {
         let (_, why) = self
             .failed
             .as_ref()
-            .filter(|(key, _)| self.cut && Some(key) == self.selected_key())?;
+            .filter(|(key, _)| self.cut && Some(key) == self.selected.as_ref())?;
         Some(
             div()
                 .debug_selector(|| "create-from-failed-below".to_owned())
@@ -343,7 +343,7 @@ fn row(
     .debug_selector(move || format!("create-from-row-{at}"))
     .on_click(move |event, window, cx| {
         let _gone = pick.update(cx, |this, cx| {
-            if event.click_count() >= 2 && this.selected_key() == Some(&key) {
+            if event.click_count() >= 2 && this.selected.as_ref() == Some(&key) {
                 dialog::submit(window, cx);
             } else if this.creating.is_none() && this.rows.iter().any(|row| row.key == key) {
                 this.selected = Some(key.clone());

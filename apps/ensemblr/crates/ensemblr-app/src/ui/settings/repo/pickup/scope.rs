@@ -1,8 +1,10 @@
 //! "Issues from": the teams and projects every pickup of the repository
-//! reads, each list's chips and Add menu, and the forge repository.
+//! reads, those picked in the app by name, each list of the file with its chips
+//! and Add menu, and the forge repository.
 
+use ensemblr_client::PickupLinks;
 use ensemblr_core::automation::pickup::PickupScope;
-use ensemblr_core::integrations::IssueSource;
+use ensemblr_core::integrations::LinkTracker;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
@@ -20,6 +22,7 @@ use super::{Page, PickupSection};
 use crate::model::pickup;
 use crate::model::pickup_choices::{Candidate, List, Sources, addable, chips};
 use crate::strings::pickup as words;
+use crate::ui::issue_links;
 use crate::ui::settings::removable_chips::removable_chip;
 
 /// The scope the card shows: the picked file's where it can be changed, else
@@ -33,9 +36,10 @@ fn shown(page: &Page<'_>) -> PickupScope {
         .unwrap_or_default()
 }
 
-/// Whether `list` has a row: its tracker has an account or it names something.
-fn listed(list: List, sources: &Sources, scope: &PickupScope) -> bool {
-    list.tracker(sources).accounts > 0 || !list.of(scope).is_empty()
+/// Whether `list` has a row: it names something or, while its tracker's links
+/// aren't `picked` in the app, that has an account.
+fn listed(list: List, picked: bool, sources: &Sources, scope: &PickupScope) -> bool {
+    !list.of(scope).is_empty() || (!picked && list.tracker(sources).accounts > 0)
 }
 
 impl PickupSection {
@@ -43,12 +47,19 @@ impl PickupSection {
     pub(super) fn scope(&self, page: &Page<'_>, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let sources = self.choices.read(cx).sources();
         let scope = shown(page);
-        let mut rows: Vec<AnyElement> =
-            [List::LinearTeams, List::LinearProjects, List::KaneoProjects]
-                .into_iter()
-                .filter(|list| listed(*list, sources, &scope))
-                .map(|list| Self::list_row(list, sources, &scope, page, cx))
-                .collect();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for tracker in LinkTracker::ALL {
+            let mut picks = page.list.links.iter().filter(|links| links.picked);
+            let picked = picks.find(|links| links.tracker == tracker);
+            rows.extend(picked.map(|links| self.picked_row(links, cx)));
+            rows.extend(
+                [List::LinearTeams, List::LinearProjects, List::KaneoProjects]
+                    .into_iter()
+                    .filter(|list| list.links() == tracker)
+                    .filter(|list| listed(*list, picked.is_some(), sources, &scope))
+                    .map(|list| Self::list_row(list, sources, &scope, page, cx)),
+            );
+        }
         rows.extend(self.forge_row(cx));
         (!rows.is_empty()).then(|| {
             v_flex()
@@ -65,6 +76,31 @@ impl PickupSection {
         })
     }
 
+    /// The links of one tracker that the user picked in the app, which turning a
+    /// pickup on approves.
+    fn picked_row(&self, links: &PickupLinks, cx: &Context<'_, Self>) -> AnyElement {
+        let tracker = links.tracker;
+        let toggle = cx.listener(move |this, _, _, cx| {
+            if !this.open_links.remove(&tracker) {
+                this.open_links.insert(tracker);
+            }
+            cx.notify();
+        });
+        row(
+            issue_links::source(tracker).name(),
+            Some(words::FROM_APP.get().into()),
+            div().into_any_element(),
+            Some(issue_links::list(
+                format!("pickup-links-{}", tracker.as_str()),
+                std::slice::from_ref(links),
+                self.open_links.contains(&tracker),
+                toggle,
+                cx,
+            )),
+            cx,
+        )
+    }
+
     /// One list: its name, the Add menu and its entries.
     fn list_row(
         list: List,
@@ -73,11 +109,13 @@ impl PickupSection {
         page: &Page<'_>,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
+        let replaced = pickup::is_picked(page.list, list.links());
         let (label, hint) = match list {
             List::LinearTeams => (words::LINEAR_TEAMS, Some(words::LINEAR_TEAMS_HINT)),
-            List::LinearProjects => (words::LINEAR_PROJECTS, None),
+            List::LinearProjects => (words::LINEAR_PROJECTS, Some(words::LINEAR_TEAMS_HINT)),
             List::KaneoProjects => (words::KANEO_PROJECTS, None),
         };
+        let hint = hint.filter(|_| !replaced);
         let control = if page.writes.is_some() {
             Self::add_menu(list, sources, scope, page.pending, cx)
         } else {
@@ -86,6 +124,12 @@ impl PickupSection {
         let mut below = v_flex()
             .gap_1()
             .child(Self::entries(list, sources, scope, page, cx));
+        if replaced {
+            below = below.child(note(
+                words::scope_picked(issue_links::source(list.links())),
+                cx,
+            ));
+        }
         let merged = pickup::merged_scope(page.list);
         if let Some(merged) = merged.filter(|merged| list.of(merged) != list.of(scope)) {
             below = below.child(note(merged_line(list, sources, merged), cx));
@@ -144,9 +188,13 @@ impl PickupSection {
         let chips = chips(list, sources, scope);
         if chips.is_empty() {
             let text: SharedString = match list {
-                List::LinearTeams => words::scope_none(IssueSource::Linear).into(),
+                List::LinearTeams if !scope.linear_projects.is_empty() => {
+                    words::LINEAR_TEAMS_ALL.get().into()
+                }
                 List::LinearProjects => words::LINEAR_PROJECTS_ALL.get().into(),
-                List::KaneoProjects => words::scope_none(IssueSource::Kaneo).into(),
+                List::LinearTeams | List::KaneoProjects => {
+                    words::scope_none(issue_links::source(list.links())).into()
+                }
             };
             return note(text, cx).into_any_element();
         }

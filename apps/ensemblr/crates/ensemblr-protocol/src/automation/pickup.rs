@@ -127,6 +127,11 @@ pub enum PickupNotice {
         /// The tracker.
         tracker: IssueSource,
     },
+    /// It is connected, and the user's pick of its Issue links can't be read.
+    LinksUnreadable {
+        /// The tracker.
+        tracker: IssueSource,
+    },
     /// The repository scopes it, and no account is connected.
     NotConnected {
         /// The tracker.

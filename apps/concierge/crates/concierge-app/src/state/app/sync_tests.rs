@@ -5,12 +5,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use concierge_client::TaskListEvent;
-use gpui::{AppContext as _, Entity, TestAppContext};
+use gpui::{Entity, TestAppContext};
 use serde_json::json;
 use tokio::runtime::Runtime;
 
 use super::{AppState, ListFeed};
-use crate::runtime::{self, Io};
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 
 const PROJECT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000bb";
@@ -25,7 +24,8 @@ fn connected(
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("list_projects") => {
             let projects = if flag.load(Ordering::SeqCst) {
-                json!([{"id": PROJECT, "name": "Taxes", "folders": [], "places": [], "conflicts": []}])
+                json!([{"id": PROJECT, "name": "Taxes", "folders": [], "read_only": [], "places": [],
+                    "conflicts": [], "account": "this-machine", "ensemblr_projects": []}])
             } else {
                 json!([])
             };
@@ -34,18 +34,7 @@ fn connected(
         Some("list_automations") => json!({"ok": {"type": "automations", "automations": []}}),
         _ => refused("unsupported", "not in this test"),
     });
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, runtime) = crate::state::app::tests::connected(&fake, cx);
     wait_until(cx, |_| {
         fake.requests("list_projects").len() == 1 && fake.requests("list_automations").len() == 1
     });
@@ -69,7 +58,6 @@ fn projects_another_machine_changed_are_read_again(cx: &mut TestAppContext) {
         app.read_with(cx, |app, _| app.projects().iter().count() == 1)
     });
     assert_eq!(fake.requests("list_projects").len(), 2);
-    // Nothing asked for the Automations again.
     assert_eq!(fake.requests("list_automations").len(), 1);
 }
 
