@@ -7,9 +7,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use concierge_core::Project;
 use concierge_event::{Event, FileContent, ProjectEvent};
+use concierge_protocol::RequestId;
 use concierge_store::Reader;
+use ensemblr_socket::server::{ConnectionId, Outbox};
 
 use super::support::{Machine, Server, project, write};
+use crate::connection::Subscriber;
 use crate::sync::files::project::{Memo, pass_remembering};
 use crate::sync::files::{conflicts, project as pass_module};
 use crate::sync::machine_name;
@@ -418,6 +421,39 @@ async fn a_removal_sent_late_doesnt_take_a_change_the_other_machine_made_before_
 
     assert_eq!(text(&file(&studio)).as_deref(), Some("a, changed\n"));
     assert_eq!(text(&file(&laptop)).as_deref(), Some("a, changed\n"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conflict_copy_made_before_the_upload_failed_still_shows() {
+    let (server, laptop, studio, project) = two_machines(30).await;
+    let file = |machine: &Machine| directory(machine, &project).join("CLAUDE.md");
+    agreed(&laptop, &studio, &project, "1\n2\n3\n").await;
+    write(&file(&laptop), "1\nlaptop\n3\n");
+    pass(&laptop, &project).await;
+    write(&file(&studio), "1\nstudio\n3\n");
+    // Newer than the log's, so this Machine's version wins.
+    set_modified(&file(&studio), SystemTime::now() + Duration::from_secs(60));
+    studio.take_from(&laptop).await;
+    let failing = server
+        .through_fault(&studio.server, |line| line.starts_with("PUT "))
+        .await;
+    let (frames, mut heard) = tokio::sync::mpsc::channel(64);
+    studio.registry.subscribe_list(Subscriber::new(
+        RequestId(1),
+        Outbox::new(ConnectionId(1), frames),
+    ));
+
+    let outcome = pass_module::pass(&studio.shared, &failing, &project).await;
+
+    assert!(outcome.is_err(), "{outcome:?}");
+    assert_eq!(conflicts(&studio.shared, &project).await.len(), 1);
+    let told: Vec<String> = std::iter::from_fn(|| heard.try_recv().ok())
+        .map(|frame| format!("{frame:?}"))
+        .collect();
+    assert!(
+        told.iter().any(|frame| frame.contains("ProjectsChanged")),
+        "{told:?}"
+    );
 }
 
 async fn sequence(machine: &Machine) -> u64 {

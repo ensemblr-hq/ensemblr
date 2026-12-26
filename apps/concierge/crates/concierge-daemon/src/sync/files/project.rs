@@ -196,7 +196,14 @@ pub(super) async fn pass_remembering(
     Ok(looked)
 }
 
-/// One pass.
+/// One pass over `project`'s files, with `memo` of the last quiet one and
+/// `dirty` as [`pass_remembering`] has them, on `shared` and `server`.
+/// Returns what it came to. A Conflict copy made is shown at once, whether or
+/// not the pass goes on to fail.
+///
+/// # Errors
+///
+/// As [`pass`].
 async fn pass_once(
     shared: &Arc<Shared>,
     server: &ServerSession,
@@ -225,11 +232,11 @@ async fn pass_once(
     let copies = pass.copies_changed();
     let again = pass.made_new_files();
     let unsent = pass.left_unsent();
-    let changed = pass.finish(state.bases).await?;
-    let left = outcome?;
     if copies {
         shared.publish_projects();
     }
+    let changed = pass.finish(state.bases).await?;
+    let left = outcome?;
     if changed {
         Ok(Outcome::Made { again })
     } else {
