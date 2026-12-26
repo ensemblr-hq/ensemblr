@@ -1,3 +1,5 @@
+mod golden;
+
 use super::super::{EditRefused, edit_pickup, parse};
 use crate::automation::AutomationName;
 use crate::automation::declaration::{Action, Automation};

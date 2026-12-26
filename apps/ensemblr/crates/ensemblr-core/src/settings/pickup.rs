@@ -4,38 +4,215 @@
 
 use std::collections::BTreeMap;
 
-use toml_edit::{Array, Item, Table, TableLike, Value};
+use toml_edit::{Array, DocumentMut, Item, Table, TableLike, Value};
 
 use super::EditRefused;
 use super::edit::{block, open, put, render};
 use super::parse::parse;
+use super::splice;
 use crate::automation::AutomationName;
 use crate::automation::declaration::{Action, Automation};
 use crate::automation::pickup::{PickupLimit, PickupScope, PickupSettings};
 
+mod list;
+
+/// A scope list of the file: its table, its key, what was read and what to
+/// write.
+type ScopeList<'a> = (&'static str, &'static str, &'a [String], &'a [String]);
+
 /// [`super::edit_pickup`].
 pub(super) fn write(original: Option<&str>, next: &PickupSettings) -> Result<String, EditRefused> {
-    let mut document = open(original)?;
+    let source = original.unwrap_or_default();
+    let found = open(original)?;
     let read = original
         .map(|text| parse(text).settings)
         .unwrap_or_default();
     let before = PickupSettings::of(&read);
+    check(found.as_table(), &before, next)?;
+    let crlf = ends_lines_with_crlf(source);
+    let text = splice::cut(source, &dropped(source, &before, next));
+    let text = append_new(&text, &before, next, crlf)?;
+    let mut document = open(Some(&text))?;
     let root = document.as_table_mut();
-    write_blocks(root, &before.pickups, &next.pickups)?;
-    write_scope(root, &before.scope, &next.scope);
-    Ok(keep_schema(original, render(original, &document)))
+    write_blocks(root, &before.pickups, &next.pickups, crlf)?;
+    write_scope(root, &before.scope, &next.scope)?;
+    let written = render(original, &document);
+    Ok(if crlf {
+        written.replace("\r\n", "\n").replace('\n', "\r\n")
+    } else {
+        written
+    })
 }
 
-/// Makes the `[automations.<name>]` tables of `root` that were pickups
-/// (`before`) say `next`, and adds the new ones after the last.
+/// Whether every line of `text` ends in CRLF.
+fn ends_lines_with_crlf(text: &str) -> bool {
+    let lines = text.matches('\n').count();
+    lines > 0 && text.matches("\r\n").count() == lines
+}
+
+/// The three scope lists of `before` and `next`.
+fn lists<'a>(before: &'a PickupScope, next: &'a PickupScope) -> [ScopeList<'a>; 3] {
+    [
+        ("linear", "teams", &before.linear_teams, &next.linear_teams),
+        (
+            "linear",
+            "projects",
+            &before.linear_projects,
+            &next.linear_projects,
+        ),
+        (
+            "kaneo",
+            "projects",
+            &before.kaneo_projects,
+            &next.kaneo_projects,
+        ),
+    ]
+}
+
+/// Refuses a change that would replace something in the file that the parser
+/// didn't read, or take a name another block holds.
 ///
 /// # Errors
 ///
-/// [`EditRefused::NameTaken`] when a new pickup's name is already a block.
+/// [`EditRefused::Unwritable`] or [`EditRefused::NameTaken`].
+fn check(root: &Table, before: &PickupSettings, next: &PickupSettings) -> Result<(), EditRefused> {
+    let unwritable = |key: &str| EditRefused::Unwritable {
+        key: key.to_owned(),
+    };
+    if before.pickups != next.pickups
+        && let Some(item) = root.get("automations")
+    {
+        let blocks = item
+            .as_table_like()
+            .ok_or_else(|| unwritable("automations"))?;
+        let taken = next
+            .pickups
+            .keys()
+            .filter(|name| !before.pickups.contains_key(name))
+            .map(ToString::to_string)
+            .find(|name| blocks.contains_key(name));
+        if let Some(name) = taken {
+            return Err(EditRefused::NameTaken { name });
+        }
+    }
+    for (section, key, before, next) in lists(&before.scope, &next.scope) {
+        if before == next {
+            continue;
+        }
+        let Some(item) = root.get(section) else {
+            continue;
+        };
+        let table = item.as_table_like().ok_or_else(|| unwritable(section))?;
+        let unread = before.is_empty()
+            && table
+                .get(key)
+                .is_some_and(|item| !item.as_array().is_some_and(Array::is_empty));
+        if unread {
+            return Err(unwritable(&format!("{section}.{key}")));
+        }
+    }
+    Ok(())
+}
+
+/// The paths of what `next` takes out of the file `source`: the pickup blocks
+/// it lacks, the scope lists it empties and each limit put back to the
+/// default that no comment is about.
+fn dropped(source: &str, before: &PickupSettings, next: &PickupSettings) -> Vec<Vec<String>> {
+    let path = |keys: &[&str]| keys.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>();
+    let mut paths = Vec::new();
+    for (block, old) in &before.pickups {
+        let name = block.to_string();
+        let Some(new) = next.pickups.get(block) else {
+            paths.push(path(&["automations", &name]));
+            continue;
+        };
+        let limit = path(&["automations", &name, "max_active"]);
+        if max_active(old) != Some(PickupLimit::DEFAULT)
+            && max_active(new) == Some(PickupLimit::DEFAULT)
+            && !splice::annotated(source, &limit)
+        {
+            paths.push(limit);
+        }
+    }
+    let Ok(document) = source.parse::<DocumentMut>() else {
+        return paths;
+    };
+    for (section, key, before, next) in lists(&before.scope, &next.scope) {
+        let array = document
+            .get(section)
+            .and_then(|table| table.get(key))
+            .and_then(Item::as_array);
+        if before != next && next.is_empty() && !list::holds_notes(array) {
+            paths.push(path(&[section, key]));
+        }
+    }
+    paths
+}
+
+/// The limit of a pickup.
+fn max_active(automation: &Automation) -> Option<PickupLimit> {
+    match automation.action {
+        Action::Pickup { max_active, .. } => Some(max_active),
+        Action::Command { .. } => None,
+    }
+}
+
+/// `text` with the tables it lacks for `next` written into it: each new
+/// pickup after the last automation, and `[linear]` or `[kaneo]` at the end.
+///
+/// # Errors
+///
+/// [`EditRefused::Unparseable`] when `text` doesn't parse.
+fn append_new(
+    text: &str,
+    before: &PickupSettings,
+    next: &PickupSettings,
+    crlf: bool,
+) -> Result<String, EditRefused> {
+    let document = open(Some(text))?;
+    let mut text = text.to_owned();
+    let inline = document.get("automations").is_some_and(Item::is_value);
+    for (name, automation) in &next.pickups {
+        if inline || before.pickups.contains_key(name) {
+            continue;
+        }
+        let mut table = Table::new();
+        write_block(&mut table, None, automation, crlf);
+        let mut blocks = Table::new();
+        blocks.set_implicit(true);
+        blocks.insert(&name.to_string(), Item::Table(table));
+        let mut added = DocumentMut::new();
+        added.insert("automations", Item::Table(blocks));
+        text = splice::insert(&text, &added.to_string(), Some("automations"));
+    }
+    for section in ["linear", "kaneo"] {
+        let mut table = Table::new();
+        for (_, key, _, next) in lists(&before.scope, &next.scope)
+            .into_iter()
+            .filter(|list| list.0 == section && !list.3.is_empty())
+        {
+            table.insert(key, Item::Value(next.iter().map(String::as_str).collect()));
+        }
+        if !document.contains_key(section) && !table.is_empty() {
+            let mut added = DocumentMut::new();
+            added.insert(section, Item::Table(table));
+            text = splice::insert(&text, &added.to_string(), None);
+        }
+    }
+    Ok(text)
+}
+
+/// Makes the `[automations.<name>]` tables of `root` that were pickups
+/// (`before`) say `next`, and adds any the text couldn't take.
+///
+/// # Errors
+///
+/// [`EditRefused::Unwritable`] when `automations` can't hold a block.
 fn write_blocks(
     root: &mut Table,
     before: &BTreeMap<AutomationName, Automation>,
     next: &BTreeMap<AutomationName, Automation>,
+    crlf: bool,
 ) -> Result<(), EditRefused> {
     if before == next {
         return Ok(());
@@ -53,14 +230,10 @@ fn write_blocks(
     }
     for (name, automation) in next {
         let old = before.get(name);
-        let name = name.to_string();
-        if old.is_none() && blocks.contains_key(&name) {
-            return Err(EditRefused::NameTaken { name });
-        }
         if old != Some(automation)
-            && let Some(table) = block(blocks, &name)
+            && let Some(table) = block(blocks, &name.to_string())
         {
-            write_block(table, old, automation);
+            write_block(table, old, automation, crlf);
         }
     }
     Ok(())
@@ -68,7 +241,7 @@ fn write_blocks(
 
 /// Writes the keys of the pickup `next` whose values differ from `old`, the
 /// block as it was read, or all of them into a new block.
-fn write_block(table: &mut dyn TableLike, old: Option<&Automation>, next: &Automation) {
+fn write_block(table: &mut dyn TableLike, old: Option<&Automation>, next: &Automation, crlf: bool) {
     let Action::Pickup {
         issues,
         prompt,
@@ -86,10 +259,10 @@ fn write_block(table: &mut dyn TableLike, old: Option<&Automation>, next: &Autom
         Action::Command { .. } => None,
     });
     if was.map(|was| was.0) != Some(issues) {
-        put(table, "issues", Some(Value::from(issues.as_str())), false);
+        put(table, "issues", Some(string(issues, crlf)), false);
     }
     if was.map(|was| was.1) != Some(prompt) {
-        put(table, "prompt", Some(Value::from(prompt.as_str())), false);
+        put(table, "prompt", Some(string(prompt, crlf)), false);
     }
     if old.map(|old| old.every) != Some(next.every) {
         put(
@@ -101,82 +274,54 @@ fn write_block(table: &mut dyn TableLike, old: Option<&Automation>, next: &Autom
     }
     if was.map(|was| was.2) != Some(max_active) {
         let value = Value::from(i64::from(max_active.get()));
-        put(
-            table,
-            "max_active",
-            Some(value),
-            *max_active == PickupLimit::DEFAULT,
-        );
+        let default = *max_active == PickupLimit::DEFAULT && !table.contains_key("max_active");
+        put(table, "max_active", Some(value), default);
     }
+}
+
+/// `text` as a string value. In a CRLF file its line breaks are escaped, so
+/// that ending the file's lines in CRLF doesn't change them.
+fn string(text: &str, crlf: bool) -> Value {
+    let escaped = (crlf && text.contains('\n'))
+        .then(|| serde_json::to_string(text).ok()?.parse::<Value>().ok())
+        .flatten();
+    escaped.unwrap_or_else(|| Value::from(text))
 }
 
 /// Writes each scope list that differs from `before`: an empty one loses its
-/// key, and a table is made only for a list with something in it.
-fn write_scope(root: &mut Table, before: &PickupScope, next: &PickupScope) {
-    let lists = [
-        ("linear", "teams", &before.linear_teams, &next.linear_teams),
-        (
-            "linear",
-            "projects",
-            &before.linear_projects,
-            &next.linear_projects,
-        ),
-        (
-            "kaneo",
-            "projects",
-            &before.kaneo_projects,
-            &next.kaneo_projects,
-        ),
-    ];
-    for (name, key, before, next) in lists {
+/// key, unless a note of no entry is in it.
+///
+/// # Errors
+///
+/// [`EditRefused::Unwritable`] when an entry that goes has a note set apart
+/// from it.
+fn write_scope(
+    root: &mut Table,
+    before: &PickupScope,
+    next: &PickupScope,
+) -> Result<(), EditRefused> {
+    for (name, key, before, next) in lists(before, next) {
         if before == next {
             continue;
         }
-        if next.is_empty() {
+        let array = root
+            .get(name)
+            .and_then(|table| table.get(key))
+            .and_then(Item::as_array);
+        if next.is_empty() && !list::holds_notes(array) {
             if let Some(table) = root.get_mut(name).and_then(Item::as_table_like_mut) {
                 table.remove(key);
             }
-        } else if let Some(table) = block(root, name) {
-            let value = list(table.get(key).and_then(Item::as_array), next);
+            continue;
+        }
+        let value = list::rebuilt(array, next).ok_or_else(|| EditRefused::Unwritable {
+            key: format!("{name}.{key}"),
+        })?;
+        if let Some(table) = block(root, name) {
             put(table, key, Some(value), false);
         }
     }
-}
-
-/// `names` as an array laid out like `old`: an entry it already had keeps its
-/// spelling and its comments.
-fn list(old: Option<&Array>, names: &[String]) -> Value {
-    let mut array = old.cloned().unwrap_or_default();
-    array.clear();
-    for name in names {
-        let kept = old.and_then(|old| old.iter().find(|value| value.as_str() == Some(name)));
-        let Some(mut value) = kept.cloned() else {
-            array.push(name.as_str());
-            continue;
-        };
-        let spaced = value
-            .decor()
-            .prefix()
-            .and_then(|prefix| prefix.as_str())
-            .is_some_and(|prefix| prefix == " ");
-        if array.is_empty() && spaced {
-            value.decor_mut().set_prefix("");
-        }
-        array.push_formatted(value);
-    }
-    Value::Array(array)
-}
-
-/// `text` with the `#:schema` line of `original` still first: it belongs to
-/// the first table, so removing that table would take it along.
-fn keep_schema(original: Option<&str>, text: String) -> String {
-    match original
-        .and_then(|original| original.lines().next())
-        .filter(|line| line.starts_with("#:schema"))
-    {
-        Some(line) if !text.starts_with(line) => format!("{line}\n{text}"),
-        _ => text,
-    }
+    Ok(())
 }
 
 #[cfg(test)]

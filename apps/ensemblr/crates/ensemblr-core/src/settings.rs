@@ -22,6 +22,7 @@ use crate::forge::ForgeSetting;
 mod edit;
 mod parse;
 mod pickup;
+mod splice;
 
 pub use parse::EXECUTABLE_PATHS;
 
@@ -396,6 +397,13 @@ pub enum EditRefused {
         /// The name.
         name: String,
     },
+    /// The change would lose something written under `key`: a value the
+    /// parser didn't read, or a note set apart from the entry that goes.
+    #[error("`{key}` can't be changed without losing what is written there")]
+    Unwritable {
+        /// The table or key, as the file names it.
+        key: String,
+    },
 }
 
 /// `original` with `[scripts]` replaced by `scripts`, every other byte
@@ -428,16 +436,21 @@ pub fn edit_infisical(
 }
 
 /// `original` with its issue pickup blocks and its three scope lists made to
-/// say `next`, every other byte kept. A key whose value doesn't change keeps
-/// its bytes, one that does keeps its comments. A block the parser read as a
-/// pickup and `next` leaves out is removed with its comments; a command and a
-/// block with a problem are never touched. An empty list removes its key.
-/// `None` starts a new file with [`SCHEMA_LINE`].
+/// say `next`, every other byte kept, CRLF line endings included. A key whose
+/// value doesn't change keeps its bytes, one that does keeps its comments. A
+/// block the parser read as a pickup and `next` leaves out is removed with
+/// its comments, those with no blank line between them and its header or
+/// keys; a command and a block with a problem are never touched. An empty
+/// list removes its key, and a limit set back to the default keeps its key
+/// when a comment is about it. `None` starts a new file with
+/// [`SCHEMA_LINE`].
 ///
 /// # Errors
 ///
-/// [`EditRefused::Unparseable`] when `original` doesn't parse, and
-/// [`EditRefused::NameTaken`] when a new pickup's name is already a block.
+/// [`EditRefused::Unparseable`] when `original` doesn't parse,
+/// [`EditRefused::NameTaken`] when a new pickup's name is already a block,
+/// and [`EditRefused::Unwritable`] when the change would lose something the
+/// parser didn't read or a note that no entry takes with it.
 pub fn edit_pickup(original: Option<&str>, next: &PickupSettings) -> Result<String, EditRefused> {
     pickup::write(original, next)
 }

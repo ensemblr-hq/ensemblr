@@ -178,7 +178,9 @@ impl From<EditRefused> for Turned {
     fn from(refused: EditRefused) -> Self {
         match refused {
             EditRefused::Unparseable { .. } => Self::Unreadable,
-            EditRefused::NameTaken { .. } => Self::Refused(invalid_next()),
+            EditRefused::NameTaken { .. } | EditRefused::Unwritable { .. } => {
+                Self::Refused(invalid_next())
+            }
         }
     }
 }
