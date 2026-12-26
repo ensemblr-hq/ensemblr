@@ -13,6 +13,8 @@ pub(crate) mod avatar;
 pub(crate) mod base_picker;
 pub(crate) mod board;
 pub(crate) mod chat;
+#[cfg(test)]
+mod contrast;
 pub(crate) mod control;
 pub(crate) mod create_from;
 pub(crate) mod cutover;
