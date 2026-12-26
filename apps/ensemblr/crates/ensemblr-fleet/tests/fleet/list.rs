@@ -2,20 +2,11 @@
 
 use std::net::IpAddr;
 
+use ensemblr_core::fleet::automations::{Duties, Duty, Pick};
 use ensemblr_core::fleet::{FleetList, FleetMember, MachineKey, Removal};
 use ensemblr_fleet::{admits, merge, remove};
 
-/// A xorshift, so the generated lists are the same on every run.
-struct Rng(u64);
-
-impl Rng {
-    fn below(&mut self, n: u64) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0 % n
-    }
-}
+use crate::common::Rng;
 
 fn key(n: u8) -> MachineKey {
     MachineKey([n; 32])
@@ -64,7 +55,26 @@ fn list(rng: &mut Rng) -> FleetList {
             _ => {}
         }
     }
+    list.automations = duties(rng);
     list
+}
+
+/// Duties for some of the four Machines, their picks drawn close together so
+/// that equal ones are common.
+fn duties(rng: &mut Rng) -> Duties {
+    let pick = |rng: &mut Rng| Pick {
+        revision: rng.below(3),
+        by: key(u8::try_from(rng.below(4)).unwrap_or(0)),
+    };
+    let mut entries = Vec::new();
+    for of in 0..4 {
+        if rng.below(2) == 0 {
+            let picked = pick(rng);
+            let stopped = (rng.below(2) == 0).then(|| pick(rng));
+            entries.push((key(of), Duty { picked, stopped }));
+        }
+    }
+    entries.into_iter().collect()
 }
 
 #[test]
