@@ -100,7 +100,13 @@ Which link a Workspace uses, and who sets it:
 
 ## Automations
 
-A table `[automations.<name>]` declares a command the daemon runs on an interval, with no app open. The name is 1 to 64 ASCII letters, digits and hyphens.
+A table `[automations.<name>]` declares what the daemon does on an interval, with no app open. The name is 1 to 64 ASCII letters, digits and hyphens. A block either runs a command or picks up issues. One that mixes the two, or has neither, is reported and skipped.
+
+A declared automation does nothing until the user enables it for the Project on that Environment, in Settings or with `ensemblr automation enable`. An agent can't enable one. Changing `command`, `issues` or `prompt` turns it off until the user enables it again; changing any other key leaves it on.
+
+Only merged settings run. The daemon reads the file from its own checkout of the Base branch at its remote tip, so an edit on a Workspace's branch, to a block or to a scope, changes nothing until it is merged. One automation of a Project runs at a time.
+
+### Run a command
 
 | Key | What it does |
 | --- | --- |
@@ -115,15 +121,57 @@ command = "node .ensemblr-factory/engine/cli.mjs dispatch --json"
 timeout = "10m"
 ```
 
-A declared automation does nothing until the user enables it for the Project on that Environment, in Settings or with `ensemblr automation enable`. An agent can't enable one. Changing `command` turns the automation off until the user enables it again; changing `every` or `timeout` leaves it on.
+A run's working directory is the daemon's checkout. It gets `ENSEMBLR_CONTROL_URL`, `ENSEMBLR_CONTROL_TOKEN`, `ENSEMBLR_PROJECT_ID` and `ENSEMBLR_AUTOMATION`, plus the Project's secrets.
 
-Only merged settings run. The daemon reads the file from its own checkout of the Base branch at its remote tip, so an edit on a Workspace's branch changes nothing until it is merged. A run's working directory is that checkout. It gets `ENSEMBLR_CONTROL_URL`, `ENSEMBLR_CONTROL_TOKEN`, `ENSEMBLR_PROJECT_ID` and `ENSEMBLR_AUTOMATION`, plus the Project's secrets.
+### Pick up issues
 
-## Linear
+Each ready issue gets a Workspace made from it and a root Orchestrator with AFK on. Its first message is the prompt, a space and the issue's link, with the issue attached.
 
 | Key | What it does |
 | --- | --- |
-| `linear.teams` | The Linear teams this repository's work belongs to, each by its key (such as `ENG`) or its id. Without it every team's issues show. |
+| `automations.<name>.every` | How often it looks for ready issues. Same grammar as above. Required. |
+| `automations.<name>.issues` | The ready marker: the name of a workflow status on Linear and Kaneo, or of a label on GitHub and GitLab. Case doesn't matter. Required. |
+| `automations.<name>.prompt` | What the Session is told. Required. |
+| `automations.<name>.max_active` | How many Sessions started by the Project's pickups may be at work at once, 1 to 10. The default is 2. Another value drops the block. |
+
+```toml
+[automations.implement]
+every = "15m"
+issues = "Ready for agent"
+prompt = "/ensemblr-factory:maintain implement"
+max_active = 2
+
+[linear]
+teams = ["WEB"]
+projects = ["Website"]
+```
+
+- **Scope.** GitHub and GitLab issues come from the Project's own repository, and from its upstream with `git.show_upstream_issues`. Linear issues need `linear.teams`, and Kaneo issues need `kaneo.projects`. A connected tracker without its scope is skipped, and the run says so. A key that two organizations use is skipped too: name the team or project by its id.
+- **Order.** Highest priority first, then the oldest update. Kaneo reports no update time, so its issues go by creation time.
+- **What it leaves out.** An issue that a live Workspace on this Environment came from, whoever made that Workspace. A Workspace that another pickup of the same Project made stops counting once its Session is idle, so one block can hand an issue on to the next by moving it to that block's marker. An assignee or a Backlog dismissal doesn't matter.
+- **No retry.** A failed Session frees its place, and its Workspace still blocks the issue. The user retries by archiving that Workspace while the issue is ready.
+- **The tracker.** Pickup changes no issue. The prompt has to tell the Session to move the issue off the ready marker; `ensemblr_get_linked_issue` names the issue and the account to use.
+- **The limit.** The user can set one limit for an Environment, 1 to 10, in Settings or with `ensemblr automation limit`. It replaces `max_active` there, for each Project by itself, and is never written to this file.
+- **A slash command.** A prompt that starts with `/` runs as a command, ahead of `prompts.general`, the attachment and Ensemblr's own context, which follow as its arguments. In Pi, a prompt template passes on only the arguments it names, and an extension command passes on nothing.
+
+### Which Machine runs them
+
+In a Fleet, automations of both kinds run only on the one Machine the user selected, for every repository. The user selects it in Settings, Environments, or with `ensemblr automation machine set`; an agent can't. With none selected, or while that Machine is off, nothing runs. After a change, the new Machine waits until the old one's work has ended. A Machine outside a Fleet, or reached only over SSH, runs what is turned on there.
+
+The limits of that rule:
+
+- A Machine you removed or gave up on runs until it hears of it.
+- Machines that haven't met run by themselves, and finish what was running when they meet. Two choices made on Machines that can't reach each other can both run until they meet.
+- After a move, an issue that is ready again, or a Session you resume on the old Machine, can lead to a second start.
+- A Machine restored from an old backup can believe it is still chosen until it reaches the Fleet.
+
+## Linear and Kaneo
+
+| Key | What it does |
+| --- | --- |
+| `linear.teams` | The Linear teams this repository's work belongs to, each by its key (such as `ENG`) or its id. Without it every team's issues show, and no Linear issue is picked up. |
+| `linear.projects` | Linear projects, each by its name or its id. It narrows `linear.teams` for picking up issues, and nothing else. |
+| `kaneo.projects` | The Kaneo projects this repository's work belongs to, each by its key or its id. Without it every reachable project's issues show, and no Kaneo issue is picked up. |
 
 ## Prompts
 

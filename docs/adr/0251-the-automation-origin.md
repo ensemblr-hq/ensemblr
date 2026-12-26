@@ -1,6 +1,6 @@
 # The `automation` Origin
 
-Applies to Ensemblr. Amends ADR 0111's list of Origins and ADR 0112's list of ops only the Concierge may call. Extends ADR 0121, 0122, 0124, 0180, 0229 and 0237. ADR 0250 covers the automations that carry this Origin. ADR 0252 is separate: it changes `messageConcierge` for the senders allowed today, and this Origin gets no access to that op.
+Applies to Ensemblr. Amends ADR 0111's list of Origins and ADR 0112's list of ops only the Concierge may call. Extends ADR 0121, 0122, 0124, 0180, 0229 and 0237. ADR 0250 covers the automations that carry this Origin. ADR 0252 is separate: it changes `messageConcierge` for the senders allowed today, and this Origin gets no access to that op. Extended by ADR 0275: the lineage's `AutomationRef` says whether an issue pickup started the Session.
 
 Each run of a Project automation calls the Control layer with an identity of its own. It can create a Workspace and start an AFK root Orchestrator, which only the Concierge could do, and it can do nothing else.
 
