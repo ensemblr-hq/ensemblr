@@ -393,29 +393,36 @@ async fn a_card_whose_thumbnail_another_request_is_fetching_is_pending_and_not_k
 }
 
 #[tokio::test]
-async fn a_card_whose_thumbnail_couldnt_be_reached_is_fetched_again() {
+async fn a_card_whose_thumbnail_fetch_failed_is_fetched_again() {
     let page =
-        br#"<meta property="og:title" content="T"><meta property="og:image" content="/gone.png">"#;
-    let server = Server::start(vec![route("/page", "text/html", page)]);
-    let cache = tempfile::tempdir().unwrap();
-    let fetches = Fetches::default();
-    let hosts = vec![KnownHost {
-        domain: "127.0.0.1".to_owned(),
-        oembed: None,
-    }];
-    let web = web(cache.path(), &fetches, hosts);
-    let url = server.url("/page");
+        br#"<meta property="og:title" content="T"><meta property="og:image" content="/thumb.png">"#;
+    let unreachable = vec![route("/page", "text/html", page)];
+    let not_an_image = vec![
+        route("/page", "text/html", page),
+        route("/thumb.png", "text/html", b"<p>busy</p>"),
+    ];
+    for routes in [unreachable, not_an_image] {
+        let server = Server::start(routes);
+        let cache = tempfile::tempdir().unwrap();
+        let fetches = Fetches::default();
+        let hosts = vec![KnownHost {
+            domain: "127.0.0.1".to_owned(),
+            oembed: None,
+        }];
+        let web = web(cache.path(), &fetches, hosts);
+        let url = server.url("/page");
 
-    assert!(matches!(
-        remote::resolve(&web, &url, true, Asked::Once).await,
-        Media::LinkCard {
-            thumbnail: None,
-            ..
-        }
-    ));
-    let hits = server.hits();
-    remote::resolve(&web, &url, true, Asked::Once).await;
-    assert_ne!(server.hits(), hits);
+        assert!(matches!(
+            remote::resolve(&web, &url, true, Asked::Once).await,
+            Media::LinkCard {
+                thumbnail: None,
+                ..
+            }
+        ));
+        let hits = server.hits();
+        remote::resolve(&web, &url, true, Asked::Once).await;
+        assert_ne!(server.hits(), hits);
+    }
 }
 
 #[tokio::test]
