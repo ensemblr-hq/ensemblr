@@ -267,4 +267,4 @@ const fn waiting_mark(mark: Mark, fix: Option<&Fix>) -> Mark {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

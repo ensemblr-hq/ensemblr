@@ -8,6 +8,7 @@ use super::{
     notices,
 };
 use crate::model::service::ServiceStart;
+use crate::model::setup::tests::check;
 
 fn bound() -> Hotkey {
     Hotkey::Bound {
@@ -87,20 +88,6 @@ fn a_version_mismatch_isnt_retried_and_says_which_side_is_older() {
         shown[0].title,
         "Quit and reopen the app to use the new version."
     );
-}
-
-fn check(status: ClaudeStatus) -> ClaudeCheck {
-    ClaudeCheck {
-        status,
-        program: Some(PathBuf::from("/home/ada/.local/bin/claude")),
-        version: Some("2.1.296".to_owned()),
-        oldest_supported: "2.1.290".to_owned(),
-        outdated: false,
-        account: None,
-        sign_in: None,
-        fixes: concierge_client::Fixes::default(),
-        restarting: false,
-    }
 }
 
 #[test]

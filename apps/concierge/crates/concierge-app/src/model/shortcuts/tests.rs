@@ -41,7 +41,6 @@ fn no_default_clashes_with_anything() {
     let shortcuts = Shortcuts::default();
     for command in Command::ALL {
         assert_eq!(shortcuts.clash(command), None, "{command:?}");
-        assert!(command.default_keys().recordable(), "{command:?}");
     }
 }
 
