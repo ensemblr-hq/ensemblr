@@ -29,14 +29,46 @@ use crate::ui::setup::{PillTone, pill as status_pill};
 /// How many lines a prompt's field shows at least, and grows to.
 const ROWS: (usize, usize) = (3, 10);
 
+/// The saved text a pane last put in each of its fields. A write the daemon
+/// refused leaves the saved text as it was, so it mustn't replace what was
+/// typed: only a saved text that changed does.
+#[derive(Debug)]
+pub(super) struct Given<K>(BTreeMap<K, String>);
+
+impl<K> Default for Given<K> {
+    /// Nothing given yet.
+    fn default() -> Self {
+        Self(BTreeMap::new())
+    }
+}
+
+impl<K: Ord> Given<K> {
+    /// Whether the saved text `saved` differs from what the field at `key`
+    /// was last given, recording it as given.
+    pub(super) fn changed(&mut self, key: K, saved: &str) -> bool {
+        if self.0.get(&key).is_some_and(|given| given == saved) {
+            return false;
+        }
+        self.0.insert(key, saved.to_owned());
+        true
+    }
+
+    /// Forgets what was given, for fields that now show another file.
+    pub(super) fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
 /// The pane.
 pub(in super::super) struct ActionsPane {
     state: Entity<RepoSettings>,
     fields: BTreeMap<PromptKey, Entity<TextareaState>>,
+    given: Given<PromptKey>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl ActionsPane {
+    /// The pane over `state`, a field per prompt in `window`.
     pub(in super::super) fn new(
         state: Entity<RepoSettings>,
         window: &mut Window,
@@ -64,24 +96,29 @@ impl ActionsPane {
             ));
             fields.insert(key, field);
         }
-        let pane = Self {
+        let mut pane = Self {
             state,
             fields,
+            given: Given::default(),
             _subscriptions: subscriptions,
         };
         pane.sync(window, cx);
         pane
     }
 
-    /// Puts the user's own texts in the fields the user isn't typing in.
-    fn sync(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// Puts the user's own texts in the fields the user isn't typing in,
+    /// those saved since the last time.
+    fn sync(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(view) = self.state.read(cx).view().cloned() else {
             return;
         };
         for (key, field) in &self.fields {
             let yours = row(&view, RepoKey::Prompt(*key)).personal_text();
             let typing = field.read(cx).focus_handle(cx).is_focused(window);
-            if !typing && field.read(cx).value() != yours.as_str() {
+            if !typing
+                && self.given.changed(*key, &yours)
+                && field.read(cx).value() != yours.as_str()
+            {
                 field.update(cx, |field, cx| field.set_value(yours, window, cx));
             }
         }
@@ -214,5 +251,51 @@ impl Render for ActionsPane {
             .into_any_element(),
         );
         column(sections)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::layers::prompts::PromptKey;
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::super::scripts::tests::{focus, on_settings, refusing_writes};
+    use super::ActionsPane;
+    use crate::model::settings::Pane;
+    use crate::model::workspaces::testing::project_id;
+    use crate::state::fake_daemon::wait_until;
+    use crate::state::repo_settings::RepoSettings;
+
+    #[gpui::test]
+    fn a_refused_write_keeps_what_was_typed(cx: &mut TestAppContext) {
+        let fake = refusing_writes();
+        let (app, _runtime) = on_settings(&fake, 1, Pane::RepoActions, cx);
+        let state = cx.new(|cx| RepoSettings::new(app, Some(project_id(1)), cx));
+        let (pane, cx) = cx.add_window_view(|window, cx| ActionsPane::new(state, window, cx));
+        wait_until(cx, |cx| {
+            pane.read_with(cx, |pane, cx| {
+                let state = pane.state.read(cx);
+                state.view().is_some() && !state.pending()
+            })
+        });
+        let (prompt, other) = pane.read_with(cx, |pane, _| {
+            (
+                pane.fields[&PromptKey::CodeReview].clone(),
+                pane.fields[&PromptKey::CreatePr].clone(),
+            )
+        });
+
+        focus(&prompt, cx);
+        cx.simulate_input("be strict");
+        focus(&other, cx);
+        wait_until(cx, |cx| {
+            pane.read_with(cx, |pane, cx| {
+                let state = pane.state.read(cx);
+                !state.pending() && state.failure().is_some()
+            })
+        });
+        cx.run_until_parked();
+
+        prompt.read_with(cx, |prompt, _| assert_eq!(prompt.value(), "be strict"));
     }
 }

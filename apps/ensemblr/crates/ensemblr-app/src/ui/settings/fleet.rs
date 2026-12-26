@@ -55,6 +55,9 @@ pub(super) struct FleetSection {
     port: Entity<InputState>,
     /// The port the field was last filled with.
     port_shown: Option<u16>,
+    /// The hostname Add sent, which stays in its field until the Fleet view
+    /// lists it.
+    adding: Option<String>,
     /// What is wrong with the text in the hostname or port field.
     problem: Option<String>,
     /// The listening choices' one Tab stop.
@@ -77,6 +80,8 @@ fn hostname_problem(problem: HostnameProblem) -> &'static str {
 }
 
 impl FleetSection {
+    /// The section over `app`, scrolled to through `scroll`, its fields in
+    /// `window`.
     pub(super) fn new(
         app: Entity<AppState>,
         scroll: ScrollHandle,
@@ -102,6 +107,7 @@ impl FleetSection {
         let subscriptions = vec![
             cx.observe_in(&app, window, |this, _, window, cx| {
                 this.sync_port(window, cx);
+                this.clear_added(window, cx);
                 cx.notify();
             }),
             cx.subscribe_in(
@@ -125,6 +131,7 @@ impl FleetSection {
             hostname,
             port,
             port_shown,
+            adding: None,
             problem: None,
             listen_focus: RadioFocus::new(cx),
             reach_open: false,
@@ -246,6 +253,8 @@ impl FleetSection {
         self.app.read(cx).fleet().busy.is_some()
     }
 
+    /// Adds the typed hostname, or says why it can't be one. It stays in the
+    /// field until the Fleet view lists it, so a refused save loses nothing.
     fn add_hostname(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.changing(cx) {
             return;
@@ -259,13 +268,26 @@ impl FleetSection {
         self.problem = None;
         let mut all = self.hostnames(cx);
         if !all.contains(&text) {
-            all.push(text);
+            all.push(text.clone());
         }
-        self.hostname
-            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.adding = Some(text);
+        self.clear_added(window, cx);
         self.app
             .update(cx, |app, cx| app.set_fleet_hostnames(all, cx));
         cx.notify();
+    }
+
+    /// Empties the hostname field once the Fleet view lists what Add sent,
+    /// unless the field holds something else by then.
+    fn clear_added(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let listed = self.hostnames(cx);
+        let Some(added) = self.adding.take_if(|added| listed.contains(added)) else {
+            return;
+        };
+        if self.hostname.read(cx).value().trim() == added {
+            self.hostname
+                .update(cx, |input, cx| input.set_value("", window, cx));
+        }
     }
 
     fn remove_hostname(&mut self, at: usize, cx: &mut Context<'_, Self>) {
@@ -590,5 +612,58 @@ impl Render for FleetSection {
                 body,
                 cx,
             ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::paths::Places;
+    use gpui::{AppContext as _, ScrollHandle, TestAppContext};
+    use serde_json::json;
+
+    use super::FleetSection;
+    use crate::runtime::{self, Io};
+    use crate::state::app::AppState;
+    use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+
+    #[gpui::test]
+    fn a_refused_add_keeps_the_typed_hostname(cx: &mut TestAppContext) {
+        FakeDaemon::allow(cx);
+        let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+            Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
+            Some("fleet_set_hostnames") => json!({"err": {"code": "unsupported"}}),
+            _ => done(),
+        });
+        let dir = std::env::temp_dir().join("ensemblr-app-test-fleet-hostname");
+        let places = Places {
+            root: dir.join("root"),
+            config_dir: dir.join("config"),
+            data_dir: dir.join("data"),
+            socket: fake.socket().to_path_buf(),
+        };
+        let runtime = runtime::start().expect("the runtime starts");
+        let io = Io::new(runtime.handle().clone());
+        let app = cx.new(|cx| AppState::connect(&io, places, cx));
+        wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
+        cx.update(ensemblr_ui::theme::init);
+        let shown = app.clone();
+        let (section, cx) = cx.add_window_view(|window, cx| {
+            FleetSection::new(shown, ScrollHandle::new(), window, cx)
+        });
+
+        section.update_in(cx, |section, window, cx| {
+            section.hostname.update(cx, |input, cx| {
+                input.set_value("box.example.com", window, cx);
+            });
+            section.add_hostname(window, cx);
+        });
+        wait_until(cx, |cx| {
+            app.read_with(cx, |app, _| app.fleet().notice.is_some())
+        });
+        cx.run_until_parked();
+
+        section.read_with(cx, |section, cx| {
+            assert_eq!(section.hostname.read(cx).value(), "box.example.com");
+        });
     }
 }

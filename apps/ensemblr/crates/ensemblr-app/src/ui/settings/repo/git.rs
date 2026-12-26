@@ -20,6 +20,7 @@ use gpui::{
 use gpui::{ParentElement as _, Styled as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 
+use super::actions::Given;
 use super::{
     below, column, follow, key_row, last_failure, layered_control, layers_button, loaded, source,
     summarised_state, switch_picker, workspace_branch,
@@ -66,12 +67,14 @@ const SECTIONS: [(Msg, &[RepoKey]); 4] = [
 pub(in super::super) struct GitPane {
     state: Entity<RepoSettings>,
     fields: BTreeMap<RepoKey, Entity<InputState>>,
+    given: Given<RepoKey>,
     /// The rows whose layers are open.
     open: BTreeSet<RepoKey>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl GitPane {
+    /// The pane over `state`, a text field per text key in `window`.
     pub(in super::super) fn new(
         state: Entity<RepoSettings>,
         window: &mut Window,
@@ -100,9 +103,10 @@ impl GitPane {
             ));
             fields.insert(key, field);
         }
-        let pane = Self {
+        let mut pane = Self {
             state,
             fields,
+            given: Given::default(),
             open: BTreeSet::new(),
             _subscriptions: subscriptions,
         };
@@ -110,9 +114,10 @@ impl GitPane {
         pane
     }
 
-    /// Puts the user's own values in the fields the user isn't typing in,
-    /// and what each falls back to as its empty text.
-    fn sync(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// Puts the user's own values saved since the last time in the fields
+    /// the user isn't typing in, and what each falls back to as its empty
+    /// text.
+    fn sync(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(view) = self.state.read(cx).view().cloned() else {
             return;
         };
@@ -123,10 +128,12 @@ impl GitPane {
                 .as_ref()
                 .map(|layer| words::value(*key, &layer.value));
             let typing = field.read(cx).focus_handle(cx).is_focused(window);
+            let saved = shown.personal_text();
+            let news = !typing && self.given.changed(*key, &saved);
             field.update(cx, |field, cx| {
                 field.set_placeholder(words::falls_back_to(fallback.as_deref()), window, cx);
-                if !typing && field.value() != shown.personal_text().as_str() {
-                    field.set_value(shown.personal_text(), window, cx);
+                if news && field.value() != saved.as_str() {
+                    field.set_value(saved, window, cx);
                 }
             });
         }
@@ -351,5 +358,51 @@ impl Render for GitPane {
         let rows = vec![self.forge_row(ForgeRow::of_view(&view), cx)];
         sections.push(section(words::FORGE.get(), None, group(rows, cx), cx).into_any_element());
         column(sections)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::settings::RepoKey;
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::super::scripts::tests::{focus, on_settings, refusing_writes};
+    use super::GitPane;
+    use crate::model::settings::Pane;
+    use crate::model::workspaces::testing::project_id;
+    use crate::state::fake_daemon::wait_until;
+    use crate::state::repo_settings::RepoSettings;
+
+    #[gpui::test]
+    fn a_refused_write_keeps_what_was_typed(cx: &mut TestAppContext) {
+        let fake = refusing_writes();
+        let (app, _runtime) = on_settings(&fake, 1, Pane::RepoGit, cx);
+        let state = cx.new(|cx| RepoSettings::new(app, Some(project_id(1)), cx));
+        let (pane, cx) = cx.add_window_view(|window, cx| GitPane::new(state, window, cx));
+        wait_until(cx, |cx| {
+            pane.read_with(cx, |pane, cx| {
+                let state = pane.state.read(cx);
+                state.view().is_some() && !state.pending()
+            })
+        });
+        let (prefix, other) = pane.read_with(cx, |pane, _| {
+            (
+                pane.fields[&RepoKey::BranchPrefix].clone(),
+                pane.fields[&RepoKey::RemoteOrigin].clone(),
+            )
+        });
+
+        focus(&prefix, cx);
+        cx.simulate_input("ada/");
+        focus(&other, cx);
+        wait_until(cx, |cx| {
+            pane.read_with(cx, |pane, cx| {
+                let state = pane.state.read(cx);
+                !state.pending() && state.failure().is_some()
+            })
+        });
+        cx.run_until_parked();
+
+        prefix.read_with(cx, |prefix, _| assert_eq!(prefix.value(), "ada/"));
     }
 }

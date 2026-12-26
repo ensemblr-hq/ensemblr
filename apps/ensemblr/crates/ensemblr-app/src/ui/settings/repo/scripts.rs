@@ -8,7 +8,8 @@
 use std::collections::BTreeSet;
 
 use ensemblr_client::settings::{RepoFile, RepoKey, RepoSettingsView};
-use ensemblr_core::settings::Scripts;
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::settings::{RunScript, Scripts};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, note, section};
@@ -20,6 +21,7 @@ use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
+use super::actions::Given;
 use super::{
     below, column, empty_with_action, field, follow, key_row, last_failure, layered_control,
     layers_button, live_targets, loaded, on_left, refused, source, summarised_state, target_picker,
@@ -34,7 +36,7 @@ use crate::ui::settings::row::{RowState, setting_row};
 
 mod rows;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// How wide a command field is.
 const COMMAND_WIDTH: f32 = 260.;
@@ -43,6 +45,14 @@ const LIFECYCLE_WIDTH: f32 = ensemblr_ui::settings_parts::CONTROL_WIDTH;
 
 /// How wide the new script's name field is.
 const NAME_WIDTH: f32 = 120.;
+
+/// A command field: a lifecycle script's, or a run script's by its name.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum CommandField {
+    Setup,
+    Archive,
+    Run(String),
+}
 
 /// The pane.
 pub(in super::super) struct ScriptsPane {
@@ -53,6 +63,13 @@ pub(in super::super) struct ScriptsPane {
     commands: Vec<(String, Entity<TextareaState>)>,
     new_name: Entity<InputState>,
     new_command: Entity<TextareaState>,
+    /// What each command field was last given from the file.
+    given: Given<CommandField>,
+    /// The Workspace whose file the command fields were filled from.
+    from: Option<WorkspaceId>,
+    /// The script Add sent, whose text stays in the new script's fields
+    /// until the file read holds it.
+    adding: Option<RunScript>,
     /// Why the last Add was refused, under its row.
     refused: Option<&'static str>,
     /// The rows whose layers are open.
@@ -79,15 +96,18 @@ fn add_on_enter<T>(
     pane: &mut ScriptsPane,
     _: &Entity<T>,
     event: &InputEvent,
-    window: &mut Window,
+    _: &mut Window,
     cx: &mut Context<'_, ScriptsPane>,
 ) {
     if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
-        pane.add(window, cx);
+        pane.add(cx);
     }
 }
 
 impl ScriptsPane {
+    /// The pane over `state`, its fields in `window`. It redraws with the
+    /// app, which holds the live Workspaces and the empty state's Creating…,
+    /// and Enter in either new-script field adds it, as Add does.
     pub(in super::super) fn new(
         state: Entity<RepoSettings>,
         window: &mut Window,
@@ -102,7 +122,6 @@ impl ScriptsPane {
         let app = state.read(cx).app().clone();
         let subscriptions = vec![
             follow(&state, cx),
-            // The live Workspaces and the empty state's Creating… are the app's.
             cx.observe(&app, |_, _, cx| cx.notify()),
             cx.observe_in(&state, window, |this, _, window, cx| this.sync(window, cx)),
             commit_on_leave(&setup, window, cx, |this, cx| {
@@ -111,7 +130,6 @@ impl ScriptsPane {
             commit_on_leave(&archive, window, cx, |this, cx| {
                 this.commit_lifecycle(false, cx);
             }),
-            // Enter in either new-script field adds it, as Add does.
             cx.subscribe_in(&new_name, window, add_on_enter),
             cx.subscribe_in(&new_command, window, add_on_enter),
         ];
@@ -122,6 +140,9 @@ impl ScriptsPane {
             commands: Vec::new(),
             new_name,
             new_command,
+            given: Given::default(),
+            from: None,
+            adding: None,
             refused: None,
             open: BTreeSet::new(),
             create_failed: None,
@@ -156,14 +177,27 @@ impl ScriptsPane {
             .map(|view| view.scripts.clone())
     }
 
-    /// Puts the file's commands in the fields the user isn't typing in, and
-    /// gives each run script a field.
+    /// Puts the commands saved since the last time in the fields the user
+    /// isn't typing in, gives each run script a field, which it keeps while
+    /// it is in the file, and empties the new script's once it is there.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(scripts) = self.scripts(cx) else {
             return;
         };
-        set_unless_typing(&self.setup, scripts.setup.as_deref(), window, cx);
-        set_unless_typing(&self.archive, scripts.archive.as_deref(), window, cx);
+        let workspace = self.state.read(cx).workspace();
+        if self.from != workspace {
+            self.from = workspace;
+            self.given.clear();
+            self.commands.clear();
+            self.adding = None;
+        }
+        self.clear_added(&scripts, window, cx);
+        for (field, key, value) in [
+            (&self.setup, CommandField::Setup, &scripts.setup),
+            (&self.archive, CommandField::Archive, &scripts.archive),
+        ] {
+            set_unless_typing(field, &mut self.given, key, value.as_deref(), window, cx);
+        }
         let names: Vec<&str> = scripts
             .run
             .iter()
@@ -178,25 +212,55 @@ impl ScriptsPane {
             self.commands = scripts
                 .run
                 .iter()
-                .enumerate()
-                .map(|(index, script)| {
-                    let field = cx.new(|cx| {
-                        script_state(window, cx, || words::NO_COMMAND)
-                            .default_value(script.command.clone())
+                .map(|script| {
+                    let kept = self.commands.iter().find(|(name, _)| *name == script.name);
+                    let field = kept.map(|(_, field)| field.clone()).unwrap_or_else(|| {
+                        let field = cx.new(|cx| {
+                            script_state(window, cx, || words::NO_COMMAND)
+                                .default_value(script.command.clone())
+                        });
+                        let name = script.name.clone();
+                        self.subscriptions.push(commit_on_leave(
+                            &field,
+                            window,
+                            cx,
+                            move |this, cx| this.commit_command(&name, cx),
+                        ));
+                        field
                     });
-                    self.subscriptions.push(commit_on_leave(
-                        &field,
-                        window,
-                        cx,
-                        move |this, cx| this.commit_command(index, cx),
-                    ));
                     (script.name.clone(), field)
                 })
                 .collect();
         }
-        for ((_, field), script) in self.commands.iter().zip(&scripts.run) {
-            set_unless_typing(field, Some(&script.command), window, cx);
+        for ((name, field), script) in self.commands.iter().zip(&scripts.run) {
+            let key = CommandField::Run(name.clone());
+            let value = Some(script.command.as_str());
+            set_unless_typing(field, &mut self.given, key, value, window, cx);
         }
+    }
+
+    /// Empties the new script's fields once `scripts`, the file read, holds
+    /// what Add sent, unless they hold something else by then. A write that
+    /// failed leaves them as typed.
+    fn clear_added(&mut self, scripts: &Scripts, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let landed = |added: &mut RunScript| {
+            scripts
+                .run
+                .iter()
+                .any(|script| script.name == added.name && script.command == added.command)
+        };
+        let Some(added) = self.adding.take_if(landed) else {
+            return;
+        };
+        if text_value(&self.new_name.read(cx).value()) != Some(added.name)
+            || text_value(&self.new_command.read(cx).value()) != Some(added.command)
+        {
+            return;
+        }
+        self.new_name
+            .update(cx, |field, cx| field.set_value("", window, cx));
+        self.new_command
+            .update(cx, |field, cx| field.set_value("", window, cx));
     }
 
     /// Writes `next`, made from the read shown, onto the Workspace read,
@@ -213,6 +277,8 @@ impl ScriptsPane {
             .update(cx, |state, cx| state.write_scripts(base, next, cx));
     }
 
+    /// Writes what the setup field holds, or the archive's when `setup` is
+    /// false, when it differs from the file.
     fn commit_lifecycle(&mut self, setup: bool, cx: &mut Context<'_, Self>) {
         let Some(scripts) = self.scripts(cx) else {
             return;
@@ -238,15 +304,25 @@ impl ScriptsPane {
         self.write((next != scripts).then_some(next), cx);
     }
 
-    fn commit_command(&mut self, index: usize, cx: &mut Context<'_, Self>) {
-        let (Some(scripts), Some((_, field))) = (self.scripts(cx), self.commands.get(index)) else {
+    /// Writes what the field of the run script `name` holds, when it differs
+    /// from the file.
+    fn commit_command(&mut self, name: &str, cx: &mut Context<'_, Self>) {
+        let (Some(scripts), Some((_, field))) = (
+            self.scripts(cx),
+            self.commands.iter().find(|(kept, _)| kept == name),
+        ) else {
+            return;
+        };
+        let Some(index) = scripts.run.iter().position(|script| script.name == name) else {
             return;
         };
         let typed = field.read(cx).value().to_string();
         self.write(with_command(&scripts, index, &typed), cx);
     }
 
-    fn add(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// Adds the new script, keeping its text in the fields until the file
+    /// read holds it, or says under the row why it can't.
+    fn add(&mut self, cx: &mut Context<'_, Self>) {
         let Some(scripts) = self.scripts(cx) else {
             return;
         };
@@ -255,11 +331,8 @@ impl ScriptsPane {
         self.refused = crate::model::settings::repo::add_refusal(&scripts, &name, &command);
         cx.notify();
         let next = with_new(&scripts, &name, &command);
-        if next.is_some() {
-            self.new_name
-                .update(cx, |field, cx| field.set_value("", window, cx));
-            self.new_command
-                .update(cx, |field, cx| field.set_value("", window, cx));
+        if let Some(next) = &next {
+            self.adding = next.run.last().cloned();
         }
         self.write(next, cx);
     }
@@ -394,6 +467,7 @@ impl ScriptsPane {
         .into_any_element()
     }
 
+    /// The row that adds a run script, disabled when `off`.
     fn new_script(&self, off: bool, cx: &Context<'_, Self>) -> AnyElement {
         let control = h_flex()
             .gap_2()
@@ -412,7 +486,7 @@ impl ScriptsPane {
                     .outline()
                     .label(words::ADD)
                     .disabled(off)
-                    .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.add(cx))),
             )
             .into_any_element();
         let state = RowState {
@@ -461,16 +535,19 @@ fn problem(view: &RepoSettingsView, path: &str) -> Option<SharedString> {
     (!parts.is_empty()).then(|| ensemblr_lang::join_sentences(&parts).into())
 }
 
-/// Sets `field` to `value` unless the user is typing in it.
+/// Sets `field` to `value`, the file's, when it changed since `given` last
+/// had it under `key`, unless the user is typing in the field.
 fn set_unless_typing(
     field: &Entity<TextareaState>,
+    given: &mut Given<CommandField>,
+    key: CommandField,
     value: Option<&str>,
     window: &mut Window,
     cx: &mut Context<'_, ScriptsPane>,
 ) {
     let value = value.unwrap_or_default();
     let typing = field.read(cx).focus_handle(cx).is_focused(window);
-    if !typing && field.read(cx).value() != value {
+    if !typing && given.changed(key, value) && field.read(cx).value() != value {
         field.update(cx, |field, cx| {
             field.set_value(value.to_owned(), window, cx);
         });
