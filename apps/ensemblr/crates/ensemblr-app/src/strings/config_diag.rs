@@ -4,15 +4,12 @@
 //! all, since that file is where they get fixed. A `config.json` row's
 //! sentence is `strings::settings_rows::diagnostic`'s.
 
-use ensemblr_core::{DiagnosticCode, Format, ValueKind};
 use crate::strings::{tr, tr_with};
+use ensemblr_core::{DiagnosticCode, Format, ValueKind};
 
 /// What a `settings.toml` diagnostic `code` says under a Repository pane's row.
 pub(crate) fn toml_text(code: &DiagnosticCode) -> String {
-    tr_with(
-        "config-diag-ignored",
-        &[("problem", problem(code).into())],
-    )
+    tr_with("config-diag-ignored", &[("problem", problem(code).into())])
 }
 
 /// What is wrong by `code`, as the end of a sentence.

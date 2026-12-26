@@ -151,11 +151,10 @@ mod tests {
     fn a_window_holding_the_newest_entry_lets_its_failure_claim_the_switch(
         cx: &mut TestAppContext,
     ) {
-        let timeline =
-            cx.new(|_| {
-                let rows = failure_rows(TurnFailure::Other);
-                SessionTimeline::with_rows(session(), rows, Vec::new(), None)
-            });
+        let timeline = cx.new(|_| {
+            let rows = failure_rows(TurnFailure::Other);
+            SessionTimeline::with_rows(session(), rows, Vec::new(), None)
+        });
         timeline.read_with(cx, |timeline, _| {
             assert!(timeline.holds_newest());
             assert_eq!(latest_failure(timeline), Some(TimelineSeq(7)));

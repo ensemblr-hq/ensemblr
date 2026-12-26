@@ -95,8 +95,7 @@ fn open_connectors(view: &WeakEntity<TimelineView>) -> OnLine {
 
 /// The chat tabs showing `view`, while both are there.
 fn chat_of(view: &WeakEntity<TimelineView>, cx: &App) -> Option<WeakEntity<ChatTabsView>> {
-    view.upgrade()
-        .and_then(|view| view.read(cx).chat.clone())
+    view.upgrade().and_then(|view| view.read(cx).chat.clone())
 }
 
 /// Opens or folds an opened image read's raw Details, in `view`.
