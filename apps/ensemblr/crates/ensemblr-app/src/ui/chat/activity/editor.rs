@@ -19,7 +19,7 @@ use super::GOAL_WIDTH;
 use crate::state::chat::activity::ActivityPopover;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::activity as words;
-use crate::strings::chat::composer::thousands;
+use crate::strings::chat::composer::{thousands, ungrouped};
 use crate::ui::review::parts::neutral_primary;
 
 /// The objective field's rows: it starts at the first and grows to the
@@ -46,7 +46,7 @@ fn change_of(objective: &str, budget: Option<&str>) -> Result<GoalChange, Invali
     if objective.is_empty() {
         return Err(Invalid::Objective);
     }
-    let token_budget = match budget.map(|text| text.replace([',', ' '], "")) {
+    let token_budget = match budget.map(ungrouped) {
         Some(text) if !text.is_empty() => Some(text.parse::<u64>().map_err(|_| Invalid::Budget)?),
         _ => None,
     };
@@ -169,7 +169,7 @@ impl GoalEditor {
             InputEvent::PressEnter { .. } => self.save(cx),
             InputEvent::Blur => {
                 cx.notify();
-                let text = field.read(cx).value().replace([',', ' '], "");
+                let text = ungrouped(&field.read(cx).value());
                 if let Ok(tokens) = text.parse::<u64>() {
                     let regrouped = thousands(tokens);
                     if regrouped != field.read(cx).value().as_ref() {
