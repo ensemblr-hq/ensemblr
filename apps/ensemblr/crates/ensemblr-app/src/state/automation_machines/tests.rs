@@ -310,6 +310,25 @@ fn a_pushed_selection_moves_the_rows_to_the_new_runner(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn a_member_goes_by_its_fleet_name_and_this_computer_is_told_apart(cx: &mut TestAppContext) {
+    let two = two(cx);
+
+    let names = |app: &AppState| -> Vec<(String, bool)> {
+        app.automation_machines(None)
+            .into_iter()
+            .map(|machine| (machine.name.clone(), machine.is_this_member()))
+            .collect()
+    };
+
+    two.app.read_with(cx, |app, _| {
+        assert_eq!(
+            names(app),
+            [("Laptop".to_owned(), true), ("Studio".to_owned(), false)]
+        );
+    });
+}
+
+#[gpui::test]
 fn clones_are_matched_by_origin(cx: &mut TestAppContext) {
     let two = two(cx);
 

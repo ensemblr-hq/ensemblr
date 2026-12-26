@@ -32,6 +32,7 @@ use crate::model::fleet::Busy;
 use crate::state::app::AppState;
 use crate::state::automations::Automations;
 use crate::strings::automation_machines as words;
+use crate::strings::fleet::MEMBER_YOU;
 
 /// The section.
 pub(in super::super) struct MachinesSection {
@@ -296,6 +297,7 @@ impl MachinesSection {
                             .truncate()
                             .child(row.name.clone()),
                     )
+                    .children(row.this.then(|| note(MEMBER_YOU.get(), cx).flex_none()))
                     .children(
                         row.state
                             .map(|state| pill(tone(state), words::state(state), cx)),

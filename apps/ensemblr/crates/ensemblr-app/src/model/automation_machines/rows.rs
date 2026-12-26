@@ -97,6 +97,8 @@ pub(crate) struct Row {
     pub(crate) env: EnvironmentId,
     /// Its name.
     pub(crate) name: String,
+    /// It is this computer, under its Fleet name.
+    pub(crate) this: bool,
     /// Its pill.
     pub(crate) state: Option<State>,
     /// The sentence under its name.
@@ -149,6 +151,7 @@ fn row(env: EnvironmentId, role: Role, pane: EnvironmentId, machines: &[Machine]
     };
     Row {
         env,
+        this: machine.is_this_member(),
         state,
         line,
         lacks,

@@ -23,6 +23,7 @@ use crate::model::Connection;
 use crate::model::automation_machines::card::{Card, Member, Waited, card as card_of};
 use crate::model::automation_machines::rows::State;
 use crate::strings::automation_machines as words;
+use crate::strings::fleet::MEMBER_YOU;
 use crate::ui::fleet::choose_machine;
 
 /// Why "It won't come back" was refused, and for which wait.
@@ -166,11 +167,12 @@ impl FleetSection {
                     Connection::Unreachable => Some(State::Unreachable { stops: false }),
                     Connection::Incompatible => Some(State::NeedsUpdate),
                 };
+                let you = member.this.then(|| MEMBER_YOU.get());
                 PickRow {
                     disabled: why.is_some(),
                     ..PickRow::new(
                         member.name.clone(),
-                        why.map(words::state).unwrap_or_default(),
+                        why.map(words::state).or(you).unwrap_or_default(),
                         chosen == Some(member.env),
                     )
                 }
