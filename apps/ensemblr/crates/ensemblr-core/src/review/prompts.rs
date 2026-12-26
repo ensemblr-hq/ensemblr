@@ -103,15 +103,9 @@ pub struct BriefContext<'a> {
     pub carried: Option<&'a Carried>,
 }
 
-/// The prompt for `action`: what to do, then what the repository's
-/// `[prompts]` asks for it, then the co-author trailer for an action that
-/// commits.
-#[must_use]
-pub fn compose(action: &PromptAction, context: &BriefContext<'_>) -> String {
-    compose_for_forge(action, context, Forge::Github)
-}
-
-/// Composes `action` for `context` on `forge`, retaining repository steering and attribution.
+/// The prompt for `action` in `context` on `forge`: what to do, then what
+/// the repository's `[prompts]` asks for it, then the co-author trailer for
+/// an action that commits.
 #[must_use]
 pub fn compose_for_forge(
     action: &PromptAction,
@@ -264,16 +258,7 @@ fn create_pr(context: &BriefContext<'_>, draft: bool, title: &str, body: &str) -
          history does, and push `{branch}` to `{remote}`, setting its upstream if it has \
          none. Then open {kind} onto {onto} with `gh pr create{flags}{repository}`."
     );
-    prompt.push_str(&authoritative(
-        "title",
-        title,
-        "Write a title that says what the change does.",
-    ));
-    prompt.push_str(&authoritative(
-        "description",
-        body,
-        "Write a description: what changed, why, and how you checked it.",
-    ));
+    push_title_and_body(&mut prompt, title, body);
     prompt
 }
 
@@ -287,6 +272,51 @@ fn authoritative(field: &str, text: &str, otherwise: &str) -> String {
             "\n\nUse this {field}, exactly as written:\n\n{}",
             fenced(text)
         )
+    }
+}
+
+/// Adds to `prompt`, which opens a request, the user's `title` and `body` to
+/// use exactly, or asks for whichever they left blank.
+fn push_title_and_body(prompt: &mut String, title: &str, body: &str) {
+    prompt.push_str(&authoritative(
+        "title",
+        title,
+        "Write a title that says what the change does.",
+    ));
+    prompt.push_str(&authoritative(
+        "description",
+        body,
+        "Write a description: what changed, why, and how you checked it.",
+    ));
+}
+
+/// Adds to `prompt`, which updates a request, what to do with its `title` and
+/// `body`, each a text and whether the user edited it. An edited or blank
+/// one is used exactly or written; another may be kept or rewritten, `fit`
+/// ending that sentence.
+fn push_edits(prompt: &mut String, title: (&str, bool), body: (&str, bool), fit: &str) {
+    for (field, (text, touched)) in [("title", title), ("description", body)] {
+        if touched || text.trim().is_empty() {
+            let write = format!("Write a {field} that fits the change.");
+            prompt.push_str(&authoritative(field, text, &write));
+        } else {
+            let _infallible = write!(
+                prompt,
+                "\n\nThe {field} is this now. Keep it, or rewrite it to fit the change{fit}:\n\n{}",
+                fenced(text)
+            );
+        }
+    }
+}
+
+/// Adds to `prompt` a `- name: link` line for each of `failing`, without the
+/// link where a check has none.
+fn push_checks(prompt: &mut String, failing: &[Check]) {
+    for check in failing {
+        let _infallible = match &check.link {
+            Some(link) => write!(prompt, "\n- {}: {link}", check.name),
+            None => write!(prompt, "\n- {}", check.name),
+        };
     }
 }
 
@@ -309,22 +339,12 @@ fn update_pr(
          history does, and push `{branch}` to `{remote}`. Then update the title and description of {which} with \
          `gh pr edit{selector}{repository}`.{lookup}"
     );
-    for (field, text, touched) in [
-        ("title", title, title_touched),
-        ("description", body, body_touched),
-    ] {
-        let fits = format!("Write a {field} that fits the change.");
-        let part = if touched || text.trim().is_empty() {
-            authoritative(field, text, &fits)
-        } else {
-            format!(
-                "\n\nThe {field} is this now. Keep it, or rewrite it to fit the change as it \
-                 stands:\n\n{}",
-                fenced(text)
-            )
-        };
-        prompt.push_str(&part);
-    }
+    push_edits(
+        &mut prompt,
+        (title, title_touched),
+        (body, body_touched),
+        " as it stands",
+    );
     prompt
 }
 
@@ -379,12 +399,7 @@ fn fix_errors(context: &BriefContext<'_>, failing: &[Check]) -> String {
     );
     if !failing.is_empty() {
         prompt.push('\n');
-        for check in failing {
-            let _infallible = match &check.link {
-                Some(link) => write!(prompt, "\n- {}: {link}", check.name),
-                None => write!(prompt, "\n- {}", check.name),
-            };
-        }
+        push_checks(&mut prompt, failing);
     }
     prompt
 }
@@ -432,16 +447,7 @@ fn gitlab_create(context: &BriefContext<'_>, draft: bool, title: &str, body: &st
         shell_argument(context.branch.as_str()),
         repository_flag(context, "-R")
     );
-    prompt.push_str(&authoritative(
-        "title",
-        title,
-        "Write a title that says what the change does.",
-    ));
-    prompt.push_str(&authoritative(
-        "description",
-        body,
-        "Write a description: what changed, why, and how you checked it.",
-    ));
+    push_title_and_body(&mut prompt, title, body);
     prompt
 }
 
@@ -453,21 +459,7 @@ fn gitlab_update(context: &BriefContext<'_>, title: (&str, bool), body: (&str, b
         "{push}{lookup} Update the merge request with `glab mr update {selector}{} --title TITLE --description DESCRIPTION --yes`. Supply shell-quoted title and description arguments.",
         repository_flag(context, "-R")
     );
-    for (field, (text, touched)) in [("title", title), ("description", body)] {
-        if touched || text.trim().is_empty() {
-            prompt.push_str(&authoritative(
-                field,
-                text,
-                &format!("Write a {field} that fits the change."),
-            ));
-        } else {
-            let _infallible = write!(
-                prompt,
-                "\n\nThe {field} is this now. Keep it, or rewrite it to fit the change:\n\n{}",
-                fenced(text)
-            );
-        }
-    }
+    push_edits(&mut prompt, title, body, "");
     prompt
 }
 
@@ -478,17 +470,7 @@ fn gitlab_errors(context: &BriefContext<'_>, failing: &[Check]) -> String {
         "These checks failed on this branch's merge request.{lookup} Read `glab ci get --merge-request {selector}{} --with-job-details --output json`, then `glab ci trace JOB_ID` in the pipeline's project. Fix each cause, then commit and push.",
         repository_flag(context, "-R")
     );
-    for check in failing {
-        let _infallible = write!(
-            prompt,
-            "\n- {}{}",
-            check.name,
-            check
-                .link
-                .as_ref()
-                .map_or_else(String::new, |link| format!(": {link}"))
-        );
-    }
+    push_checks(&mut prompt, failing);
     prompt
 }
 
