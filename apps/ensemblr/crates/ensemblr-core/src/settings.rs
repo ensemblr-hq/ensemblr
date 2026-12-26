@@ -48,13 +48,17 @@ pub struct RepoSettings {
     pub infisical: Option<Infisical>,
     /// `[linear] teams` (phase 14).
     pub linear_teams: Option<Vec<String>>,
+    /// `[linear] projects`: the project names or ids that narrow
+    /// `linear.teams` for issue pickup (ADR 0275).
+    #[serde(default)]
+    pub linear_projects: Option<Vec<String>>,
     /// `[kaneo] projects`, empty meaning every reachable project.
     #[serde(default)]
     pub kaneo_projects: Vec<crate::integrations::KaneoProjectClaim>,
     /// `[prompts]`.
     pub prompts: Prompts,
-    /// `[automations.<name>]`: commands the daemon runs on an interval once
-    /// the user turns them on (ADR 0250).
+    /// `[automations.<name>]`: what the daemon does on an interval once the
+    /// user turns it on (ADR 0250, 0275).
     pub automations: BTreeMap<AutomationName, Automation>,
 }
 

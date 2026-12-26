@@ -8,7 +8,7 @@ use ensemblr_protocol::{
     RunOutcome, Update,
 };
 
-use super::fixture::{Fixture, MINUTE, T0, git, name, settings};
+use super::fixture::{Fixture, MINUTE, T0, command_of, git, name, settings};
 use crate::automation::places;
 use crate::hub::tests::{subscriber, updates};
 
@@ -382,7 +382,7 @@ async fn turning_a_failing_automation_off_and_on_still_shows_failing_until_a_run
     let off = fixture.view("job").await;
     assert_eq!(off.state, AutomationState::Off);
     assert_eq!(off.last_fired_at, None, "an old firing is shown while off");
-    fixture.enable("job", &off.command).await.unwrap();
+    fixture.enable("job", command_of(&off)).await.unwrap();
     assert_eq!(
         fixture.view("job").await.state,
         AutomationState::Failing,
@@ -477,7 +477,7 @@ async fn a_run_now_that_fetches_a_changed_command_tells_the_subscribers() {
         .next_back()
         .expect("the changed command was never pushed");
     assert_eq!(last.automations[0].state, AutomationState::Changed);
-    assert_eq!(last.automations[0].command, "echo two");
+    assert_eq!(command_of(&last.automations[0]), "echo two");
 }
 
 #[tokio::test]
@@ -498,7 +498,7 @@ async fn a_fetch_whose_settings_cannot_be_kept_fails_and_changes_nothing() {
     let list = fixture.refresh().await;
 
     assert!(list.fetch_error.is_some(), "{list:?}");
-    assert_eq!(list.automations[0].command, "echo one");
+    assert_eq!(command_of(&list.automations[0]), "echo one");
     let approved =
         crate::automation::store::enabled(&fixture.shared.state.store(), fixture.project).unwrap();
     assert!(!approved[&name("job")].invalidated);

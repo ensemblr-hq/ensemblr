@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 
+use ensemblr_core::automation::declaration::{Action, Shown};
 use ensemblr_core::paths::Places;
 use ensemblr_core::{AutomationName, ProjectId};
 use ensemblr_protocol::{
@@ -303,7 +304,9 @@ impl Fixture {
         self.request(AutomationRequest::Enable {
             project: self.project,
             automation: name(automation),
-            command: command.to_owned(),
+            shown: Shown::Command {
+                command: command.to_owned(),
+            },
         })
         .await
     }
@@ -311,8 +314,8 @@ impl Fixture {
     /// Turns `automation` on with the command the checkout declares.
     pub(super) async fn enable_declared(&self, automation: &str) {
         self.refresh().await;
-        let command = self.view(automation).await.command;
-        self.enable(automation, &command).await.unwrap();
+        let view = self.view(automation).await;
+        self.enable(automation, command_of(&view)).await.unwrap();
     }
 
     /// Asks for a run of `automation` now.
@@ -451,4 +454,12 @@ fn write_settings(dir: &Path, settings: &str) {
     let folder = dir.join(".ensemblr");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("settings.toml"), settings).unwrap();
+}
+
+/// The command `view` declares; panics on a pickup.
+pub(super) fn command_of(view: &AutomationView) -> &str {
+    match &view.action {
+        Action::Command { command, .. } => command,
+        Action::Pickup { .. } => panic!("{} is a pickup", view.name),
+    }
 }

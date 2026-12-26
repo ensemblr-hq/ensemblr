@@ -115,6 +115,7 @@ pub(crate) mod testing {
 
     use ensemblr_client::{AutomationList, AutomationView};
     use ensemblr_core::AutomationName;
+    use ensemblr_core::automation::declaration::Action;
     use ensemblr_core::automation::interval::Span;
     use ensemblr_core::automation::state::AutomationState;
 
@@ -124,9 +125,11 @@ pub(crate) mod testing {
     pub(crate) fn view(name: &str, command: &str, state: AutomationState) -> AutomationView {
         AutomationView {
             name: AutomationName::new(name).expect("a valid name"),
-            command: command.to_owned(),
+            action: Action::Command {
+                command: command.to_owned(),
+                timeout: Span::parse("1h").expect("a valid span"),
+            },
             every: Span::parse_every("15m").expect("a valid span"),
-            timeout: Span::parse("1h").expect("a valid span"),
             state,
             enabled_at: None,
             last_fired_at: None,

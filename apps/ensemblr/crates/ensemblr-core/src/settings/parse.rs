@@ -10,13 +10,12 @@ use toml_edit::{DocumentMut, Item, Table};
 use super::{
     GitSettings, Infisical, Parsed, Prompts, RepoSettings, RunIcon, RunMode, RunScript, Scripts,
 };
-use crate::automation::AutomationName;
-use crate::automation::declaration::Automation;
-use crate::automation::interval::Span;
 use crate::diagnostics::{
     self, Diagnostic, DiagnosticCode, Node, Notes, ValueKind, child, is_uri, is_variable_name,
 };
 use crate::forge::ForgeSetting;
+
+mod automations;
 
 /// Top-level keys that must be strings and that nothing reads.
 pub const EXECUTABLE_PATHS: [&str; 8] = [
@@ -120,7 +119,10 @@ impl Reader {
                 "git" => settings.git = self.git(&path, item),
                 "infisical" => settings.infisical = self.infisical(&path, item),
                 "kaneo" => settings.kaneo_projects = self.kaneo(&path, item).unwrap_or_default(),
-                "linear" => settings.linear_teams = self.linear(&path, item),
+                "linear" => {
+                    [settings.linear_teams, settings.linear_projects] =
+                        self.string_lists(&path, item, ["teams", "projects"]);
+                }
                 "prompts" => settings.prompts = self.prompts(&path, item),
                 "scripts" => settings.scripts = self.scripts(&path, item),
                 _ => self.notes.unknown(&path),
@@ -216,123 +218,42 @@ impl Reader {
         })
     }
 
-    /// `[automations]`: a table of `[automations.<name>]` blocks; a block
-    /// with a bad name or a problem it can't recover from is dropped.
-    fn automations(&mut self, path: &str, item: &Item) -> BTreeMap<AutomationName, Automation> {
-        let mut automations = BTreeMap::new();
-        for (key, item) in self.table(path, item).into_iter().flatten() {
-            let block_path = child(path, key);
-            let Ok(name) = AutomationName::new(key) else {
-                self.notes.warn(&block_path, DiagnosticCode::InvalidValue);
-                continue;
-            };
-            if let Some(automation) = self.automation(&block_path, item) {
-                automations.insert(name, automation);
-            }
-        }
-        automations
-    }
-
-    /// One `[automations.<name>]`: dropped without a valid `command` and
-    /// `every`; a bad `timeout` falls back on its default.
-    fn automation(&mut self, path: &str, item: &Item) -> Option<Automation> {
-        let entries = self.table(path, item)?;
-        let has = |key: &str| entries.iter().any(|(name, _)| *name == key);
-        let (has_command, has_every) = (has("command"), has("every"));
-        let (mut command, mut every) = (None, None);
-        let mut timeout = Span::DEFAULT_TIMEOUT;
-        for (key, item) in entries {
-            let key_path = child(path, key);
-            match key {
-                "command" => command = self.command(&key_path, item),
-                "every" => every = self.every(&key_path, item),
-                "timeout" => timeout = self.timeout(&key_path, item),
-                _ => self.notes.unknown(&key_path),
-            }
-        }
-        let command = self.present(path, "command", has_command, command);
-        let every = self.every_present(path, has_every, every);
-        Some(Automation {
-            every: every?,
-            command: command?,
-            timeout,
-        })
-    }
-
-    /// An automation's `command`: a string with something in it.
-    fn command(&mut self, path: &str, item: &Item) -> Option<String> {
-        let command = self.required(path, item)?;
-        if command.trim().is_empty() {
-            self.notes.error(path, DiagnosticCode::EmptyValue);
-            return None;
-        }
-        Some(command)
-    }
-
-    /// An automation's `every`: a string in the span grammar, at least 1m.
-    fn every(&mut self, path: &str, item: &Item) -> Option<Span> {
-        let text = self.notes.string(path, item)?;
-        let span = Span::parse_every(&text).ok();
-        if span.is_none() {
-            self.notes.error(path, DiagnosticCode::InvalidValue);
-        }
-        span
-    }
-
-    /// An automation's `timeout`; the default when it isn't a span.
-    fn timeout(&mut self, path: &str, item: &Item) -> Span {
-        let Some(text) = self.notes.string(path, item) else {
-            return Span::DEFAULT_TIMEOUT;
-        };
-        Span::parse(&text).unwrap_or_else(|_| {
-            self.notes.warn(path, DiagnosticCode::InvalidValue);
-            Span::DEFAULT_TIMEOUT
-        })
-    }
-
-    /// `every`, with an error when the block lacks it.
-    fn every_present(&mut self, path: &str, has: bool, every: Option<Span>) -> Option<Span> {
-        if !has {
-            self.notes.error(
-                path,
-                DiagnosticCode::MissingRequired {
-                    key: "every".to_owned(),
-                },
-            );
-        }
-        every
-    }
-
-    /// `[linear]`.
-    fn linear(&mut self, path: &str, item: &Item) -> Option<Vec<String>> {
-        self.string_list(path, item, "teams")
-    }
-
     /// Reads `[kaneo]` at `path` from `item`, returning valid project claims or none.
     fn kaneo(&mut self, path: &str, item: &Item) -> Option<Vec<String>> {
-        self.string_list(path, item, "projects")
+        let [projects] = self.string_lists(path, item, ["projects"]);
+        projects
     }
 
-    /// Reads the one list `name` of the table `item` at `path`, returning it
-    /// unless an entry is empty; every other key is unknown.
-    fn string_list(&mut self, path: &str, item: &Item, name: &str) -> Option<Vec<String>> {
-        let mut list = None;
+    /// Reads the lists `names` of the table `item` at `path`, each returned
+    /// in its name's place unless an entry is empty; every other key is
+    /// unknown.
+    fn string_lists<const N: usize>(
+        &mut self,
+        path: &str,
+        item: &Item,
+        names: [&str; N],
+    ) -> [Option<Vec<String>>; N] {
+        let mut lists = [const { None }; N];
         for (key, item) in self.table(path, item).into_iter().flatten() {
             let path = child(path, key);
-            if key == name {
-                list = self.notes.strings(&path, item).filter(|list| {
-                    let empty = list.iter().position(String::is_empty);
-                    if let Some(index) = empty {
-                        self.notes
-                            .warn(&diagnostics::item(&path, index), DiagnosticCode::EmptyValue);
-                    }
-                    empty.is_none()
-                });
-            } else {
+            let slot = names
+                .iter()
+                .position(|name| *name == key)
+                .and_then(|at| lists.get_mut(at));
+            let Some(slot) = slot else {
                 self.notes.unknown(&path);
-            }
+                continue;
+            };
+            *slot = self.notes.strings(&path, item).filter(|list| {
+                let empty = list.iter().position(String::is_empty);
+                if let Some(index) = empty {
+                    self.notes
+                        .warn(&diagnostics::item(&path, index), DiagnosticCode::EmptyValue);
+                }
+                empty.is_none()
+            });
         }
-        list
+        lists
     }
 
     /// `[prompts]`, each alias read into its canonical key; the first one

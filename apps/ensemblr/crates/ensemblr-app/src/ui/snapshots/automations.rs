@@ -9,6 +9,7 @@
 use ensemblr_client::{
     AutomationList, AutomationRunView, AutomationView, RunOutcome, WorkspacesEvent,
 };
+use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::interval::{Cause, Span};
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::{AutomationName, AutomationRunId};
@@ -101,9 +102,11 @@ fn run(
 fn automation(name: &str, command: &str, every: &str, state: AutomationState) -> AutomationView {
     AutomationView {
         name: named(name),
-        command: command.to_owned(),
+        action: Action::Command {
+            command: command.to_owned(),
+            timeout: Span::parse("1h").expect("a valid timeout"),
+        },
         every: Span::parse_every(every).expect("a valid interval"),
-        timeout: Span::parse("1h").expect("a valid timeout"),
         state,
         enabled_at: None,
         last_fired_at: None,

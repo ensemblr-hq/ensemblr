@@ -76,6 +76,16 @@ impl Lineage {
         automation: None,
     };
 
+    /// The lineage of a root Session that a run of `automation` starts.
+    #[must_use]
+    pub const fn started_by(automation: AutomationRef) -> Self {
+        Self {
+            spawn: Some(SpawnKind::Peer),
+            automation: Some(automation),
+            ..Self::ROOT
+        }
+    }
+
     /// The lineage of what `caller` spawns as `spawn`, given the caller's
     /// own lineage when it is known and whether it sits in the Workspace
     /// the spawn opens in. A peer or a review is a root of its own. A child

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ensemblr_core::ProjectId;
+use ensemblr_core::automation::declaration::Shown;
 use ensemblr_protocol::{
     AutomationRequest, AutomationResponse, AutomationUpdate, Request, Response, RunOutcome, Update,
 };
@@ -28,12 +29,12 @@ async fn enable_in(fixture: &Fixture, project: ProjectId) {
     else {
         panic!("no list");
     };
-    let command = list.automations[0].command.clone();
+    let shown = list.automations[0].action.shown();
     fixture
         .request(AutomationRequest::Enable {
             project,
             automation: name("job"),
-            command,
+            shown,
         })
         .await
         .unwrap();
@@ -590,7 +591,9 @@ async fn a_refresh_or_enable_that_waited_behind_a_removal_finds_the_project_gone
         AutomationRequest::Enable {
             project,
             automation: name("job"),
-            command: "echo hello".to_owned(),
+            shown: Shown::Command {
+                command: "echo hello".to_owned(),
+            },
         },
     ]
     .into_iter()

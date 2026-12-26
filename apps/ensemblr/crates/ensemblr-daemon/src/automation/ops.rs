@@ -9,7 +9,7 @@ use std::io::{Read as _, Seek as _, SeekFrom};
 use std::pin::Pin;
 use std::sync::Arc;
 
-use ensemblr_core::automation::declaration::{Automation, command_fingerprint};
+use ensemblr_core::automation::declaration::{Automation, Shown};
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{
     AutomationFailure, AutomationRequest, AutomationResponse, AutomationRunView, AutomationView,
@@ -66,8 +66,8 @@ async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
         AutomationRequest::Enable {
             project,
             automation,
-            command,
-        } => enable(shared, project, automation, &command).await,
+            shown,
+        } => enable(shared, project, automation, &shown).await,
         AutomationRequest::Disable {
             project,
             automation,
@@ -224,9 +224,9 @@ fn declared_of(
         .and_then(|declared| declared.get(&automation).cloned())
 }
 
-/// `Enable`: turns `automation` on, recording the fingerprint of the command
-/// the user was shown. The checkout is fetched first when the Project is idle,
-/// so a command changed since the user saw it is refused rather than approved
+/// `Enable`: turns `automation` on, recording the fingerprint of what the user
+/// was shown. The checkout is fetched first when the Project is idle, so a
+/// declaration changed since the user saw it is refused rather than approved
 /// unseen.
 ///
 /// # Arguments
@@ -234,7 +234,7 @@ fn declared_of(
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
 /// * `automation` - the automation to turn on.
-/// * `command` - the command the user was shown.
+/// * `shown` - what the user was shown.
 ///
 /// # Errors
 ///
@@ -244,7 +244,7 @@ async fn enable(
     shared: &Arc<Shared>,
     project: ProjectId,
     automation: AutomationName,
-    command: &str,
+    shown: &Shown,
 ) -> Result<AutomationResponse, Denied> {
     {
         let gate = shared.automations.gate(project);
@@ -268,7 +268,7 @@ async fn enable(
         }
         let declared = declared_of(shared, project, automation)
             .ok_or(AutomationFailure::Unknown { automation })?;
-        if declared.command != command {
+        if declared.action.shown() != *shown {
             return Err(AutomationFailure::CommandChanged { automation }.into());
         }
         let now = shared.automations.now();
@@ -276,7 +276,7 @@ async fn enable(
             &mut shared.state.store(),
             project,
             automation,
-            command_fingerprint(command),
+            shown.fingerprint(),
             now,
         )
         .map_err(store_failed)?;
@@ -417,6 +417,9 @@ fn refusal(automation: AutomationName, refused: Refused) -> AutomationFailure {
         Refused::Changed | Refused::NotDue => AutomationFailure::Changed { automation },
         Refused::Fetch(reason) | Refused::Queue(reason) => AutomationFailure::NoCheckout { reason },
         Refused::Store => AutomationFailure::StoreFailed,
+        Refused::PickupNotBuilt => AutomationFailure::NoCheckout {
+            reason: "issue pickup can't run yet".to_owned(),
+        },
     }
 }
 

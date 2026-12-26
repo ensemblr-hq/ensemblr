@@ -43,9 +43,8 @@ pub(crate) fn automation_view(
     let state = state_of(declared.fingerprint(), enabled, failing);
     AutomationView {
         name,
-        command: declared.command.clone(),
+        action: declared.action.clone(),
         every: declared.every,
-        timeout: declared.timeout,
         state,
         enabled_at: enabled.map(|approved| approved.enabled_at),
         last_fired_at,

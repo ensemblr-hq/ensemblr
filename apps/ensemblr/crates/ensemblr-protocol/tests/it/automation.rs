@@ -6,6 +6,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken sample"
 )]
 
+use ensemblr_core::automation::declaration::{Action, Shown};
 use ensemblr_core::automation::interval::{Cause, Span};
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
@@ -100,9 +101,11 @@ fn list() -> AutomationList {
         project: project(),
         automations: vec![AutomationView {
             name: name(),
-            command: "node cli.mjs dispatch --json".to_owned(),
+            action: Action::Command {
+                command: "node cli.mjs dispatch --json".to_owned(),
+                timeout: Span::parse("10m").unwrap(),
+            },
             every: Span::parse_every("15m").unwrap(),
-            timeout: Span::parse("10m").unwrap(),
             state: AutomationState::Failing,
             enabled_at: Some(1),
             last_fired_at: Some(2),
@@ -123,7 +126,9 @@ fn every_automation_request_reads_back_under_its_op() {
             AutomationRequest::Enable {
                 project: project(),
                 automation: name(),
-                command: "echo hi".to_owned(),
+                shown: Shown::Command {
+                    command: "echo hi".to_owned(),
+                },
             },
             "enable",
         ),

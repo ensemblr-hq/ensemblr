@@ -10,6 +10,7 @@
 //! enables, disables or runs an automation (ADR 0250's security rule 1).
 
 use ensemblr_core::ProjectId;
+use ensemblr_core::automation::declaration::{Action, Shown};
 use ensemblr_core::automation::interval::{Cause, Span};
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::{AutomationName, AutomationRunId};
@@ -35,17 +36,18 @@ pub enum AutomationRequest {
         /// The Project.
         project: ProjectId,
     },
-    /// Turns an automation on and records the fingerprint of `command`
-    /// → `Enabled`. `command` is the command the user was shown; the daemon
-    /// refuses with `CommandChanged` when the checkout declares another
-    /// now, so the user never enables a command they didn't see.
+    /// Turns an automation on and records the fingerprint of `shown`
+    /// → `Enabled`. `shown` is what the user was shown; the daemon refuses
+    /// with `CommandChanged` when the checkout declares something else now,
+    /// so the user never enables what they didn't see.
     Enable {
         /// The Project.
         project: ProjectId,
         /// The automation.
         automation: AutomationName,
-        /// The command shown beside the switch or by the CLI.
-        command: String,
+        /// The command, or the marker and prompt, shown beside the switch or
+        /// by the CLI.
+        shown: Shown,
     },
     /// Turns an automation off → `Disabled`. A run going finishes.
     Disable {
@@ -139,12 +141,10 @@ pub struct AutomationRunView {
 pub struct AutomationView {
     /// Its name.
     pub name: AutomationName,
-    /// The command, in full.
-    pub command: String,
+    /// What it does, as the checkout declares it, in full.
+    pub action: Action,
     /// How often it runs.
     pub every: Span,
-    /// How long a run may last.
-    pub timeout: Span,
     /// Off, on, changed or failing.
     pub state: AutomationState,
     /// When the user enabled it, in milliseconds since the Unix epoch.

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::Duration;
 
+use ensemblr_core::automation::declaration::{Action, Shown};
 use ensemblr_core::automation::interval::{Cause, Span};
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::integrations::LinearIssueId;
@@ -155,9 +156,11 @@ fn run(outcome: RunOutcome, exit_code: Option<i32>) -> AutomationRunView {
 fn view(state: AutomationState, latest: Option<AutomationRunView>) -> AutomationView {
     AutomationView {
         name: "nightly".parse::<AutomationName>().unwrap(),
-        command: "cargo xtask nightly --all".to_owned(),
+        action: Action::Command {
+            command: "cargo xtask nightly --all".to_owned(),
+            timeout: Span::parse("20m").unwrap(),
+        },
         every: Span::parse("6h").unwrap(),
-        timeout: Span::parse("20m").unwrap(),
         state,
         enabled_at: None,
         last_fired_at: None,
@@ -272,7 +275,7 @@ async fn automation_enable_shows_the_command_and_enables() {
     assert!(
         seen.iter().any(|request| matches!(
             request,
-            Request::Automation(AutomationRequest::Enable { command, .. })
+            Request::Automation(AutomationRequest::Enable { shown: Shown::Command { command }, .. })
                 if command == "cargo xtask nightly --all"
         )),
         "{seen:?}"

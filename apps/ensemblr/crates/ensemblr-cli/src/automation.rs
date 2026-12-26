@@ -11,6 +11,7 @@ use ensemblr_client::{
     AutomationFailure, AutomationList, AutomationRunView, AutomationView, Client, ClientError,
     Failure, RunOutcome,
 };
+use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 
@@ -252,18 +253,34 @@ async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Re
             project,
         )));
     };
-    out(&format!(
-        "Enabling {}\n  command  {}\n  every    {}\n  timeout  {}\n",
-        declared.name,
-        visible(&declared.command),
-        declared.every,
-        declared.timeout
-    ))?;
+    out(&enabling(declared))?;
     let view = client
-        .enable_automation(project, name, declared.command.clone())
+        .enable_automation(project, name, declared.action.shown())
         .await
         .map_err(refused(project))?;
     out(&format!("{} is on.\n", view.name))
+}
+
+/// What `enable` prints before it turns `declared` on: everything the user
+/// approves, then how often it fires and what else bounds it.
+fn enabling(declared: &AutomationView) -> String {
+    let (name, every) = (declared.name, declared.every);
+    match &declared.action {
+        Action::Command { command, timeout } => format!(
+            "Enabling {name}\n  command  {}\n  every    {every}\n  timeout  {timeout}\n",
+            visible(command)
+        ),
+        Action::Pickup {
+            issues,
+            prompt,
+            max_active,
+        } => format!(
+            "Enabling {name}\n  issues   {}\n  prompt   {}\n  every    {every}\n  at once  {}\n",
+            visible(issues),
+            visible(prompt),
+            max_active.get()
+        ),
+    }
 }
 
 /// The failure for a refresh whose fetch failed, whatever the list still

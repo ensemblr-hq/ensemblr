@@ -4,6 +4,7 @@
 
 use ensemblr_client::{AutomationList, AutomationView, WorkspacesEvent};
 use ensemblr_core::AutomationName;
+use ensemblr_core::automation::declaration::Shown;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::paths::Places;
 use gpui::{AppContext as _, Entity, TestAppContext};
@@ -150,6 +151,13 @@ fn opening_refreshes_the_automation_checkout_and_shows_its_list(cx: &mut TestApp
     automations.read_with(cx, |this, _| assert_eq!(this.list(), Some(&shown)));
 }
 
+/// What the row of a command automation running `command` shows.
+fn command(command: &str) -> Shown {
+    Shown::Command {
+        command: command.to_owned(),
+    }
+}
+
 #[gpui::test]
 fn enabling_sends_the_command_as_shown(cx: &mut TestAppContext) {
     let off = view("nightly", "just nightly", AutomationState::Off);
@@ -168,14 +176,17 @@ fn enabling_sends_the_command_as_shown(cx: &mut TestAppContext) {
     });
 
     automations.update(cx, |this, cx| {
-        this.enable(name("nightly"), "just nightly".to_owned(), cx);
+        this.enable(name("nightly"), command("just nightly"), cx);
     });
     wait_until(cx, |_| !asked(&fake, "enable").is_empty());
 
     let request = &asked(&fake, "enable")[0];
     assert_eq!(request["project"], to_json(project_id(1)));
     assert_eq!(request["automation"], json!("nightly"));
-    assert_eq!(request["command"], json!("just nightly"));
+    assert_eq!(
+        request["shown"],
+        json!({"kind": "command", "command": "just nightly"})
+    );
     wait_until(cx, |cx| {
         automations.read_with(cx, |this, _| {
             this.list()
@@ -209,7 +220,7 @@ fn a_changed_command_refresh_shows_the_new_command(cx: &mut TestAppContext) {
     });
 
     automations.update(cx, |this, cx| {
-        this.enable(name("nightly"), "just nightly".to_owned(), cx);
+        this.enable(name("nightly"), command("just nightly"), cx);
     });
     wait_until(cx, |cx| {
         automations.read_with(cx, |this, _| this.changed().is_some())
@@ -220,8 +231,8 @@ fn a_changed_command_refresh_shows_the_new_command(cx: &mut TestAppContext) {
         assert_eq!(this.changed(), Some(name("nightly")));
         assert_eq!(this.failure(), None, "a notice, not a refusal");
         assert_eq!(
-            this.list().map(|list| list.automations[0].command.as_str()),
-            Some("just nightly --fast")
+            this.list().map(|list| list.automations[0].action.shown()),
+            Some(command("just nightly --fast"))
         );
     });
 }
@@ -634,7 +645,7 @@ fn a_failed_read_after_a_changed_command_is_shown_and_not_read_again(cx: &mut Te
         automations.read_with(cx, |this, _| this.list().is_some())
     });
     automations.update(cx, |this, cx| {
-        this.enable(name("nightly"), "just nightly".to_owned(), cx);
+        this.enable(name("nightly"), command("just nightly"), cx);
     });
     wait_until(cx, |_| !asked(&fake, "list").is_empty());
     std::thread::sleep(std::time::Duration::from_millis(300));
