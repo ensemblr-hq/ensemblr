@@ -15,12 +15,14 @@ pub struct InvalidHash;
 macro_rules! hex_text {
     ($name:ident, $error:ident) => {
         impl std::fmt::Display for $name {
+            /// Writes the hex digits to `f`.
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
             }
         }
 
         impl std::fmt::Debug for $name {
+            /// Writes the type's name around the hex digits to `f`.
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 write!(f, "{}({self})", stringify!($name))
             }
@@ -29,6 +31,7 @@ macro_rules! hex_text {
         impl std::str::FromStr for $name {
             type Err = $error;
 
+            /// Returns the value `text` writes, or the type's error.
             fn from_str(text: &str) -> Result<Self, Self::Err> {
                 $crate::review::hash::parse_hex(text)
                     .map(Self)
@@ -37,12 +40,14 @@ macro_rules! hex_text {
         }
 
         impl serde::Serialize for $name {
+            /// Writes the hex digits through `serializer`.
             fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
                 serializer.collect_str(self)
             }
         }
 
         impl<'de> serde::Deserialize<'de> for $name {
+            /// Reads the hex digits from `deserializer`; fails on any other text.
             fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
                 <String as serde::Deserialize>::deserialize(deserializer)?
                     .parse()

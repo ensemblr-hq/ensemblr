@@ -341,7 +341,6 @@ fn a_patch_of_many_files_asks_about_each_and_one_no_declines_it() {
         .collect();
     assert_eq!(ids.len(), 2);
 
-    // The write is fine; the delete isn't, which declines the whole patch.
     assert_eq!(
         translator
             .answer(&ids[0], &PermissionDecision::allow())
@@ -514,7 +513,6 @@ fn a_subagent_is_an_agent_call_its_thread_answers_under() {
         "end failed=false".to_owned(),
     ];
     assert_in_order(&shape, &expected);
-    // The Subagent's own turn is no turn of the thread's.
     assert_eq!(shape.iter().filter(|line| *line == "init").count(), 1);
     let result = run.events.iter().find_map(|event| match event {
         Event::User(message) => message

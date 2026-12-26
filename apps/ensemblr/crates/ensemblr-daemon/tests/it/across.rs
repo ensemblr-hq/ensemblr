@@ -505,6 +505,8 @@ struct LostReply {
 }
 
 impl Dial for LostReply {
+    /// Returns the two ends of a forwarded connection that ends where the
+    /// delete's answer would arrive.
     fn dial(&self) -> Dialing<'_> {
         Box::pin(async move {
             use ensemblr_protocol::frame::{read_message, write_message};
@@ -559,6 +561,7 @@ impl Dial for LostReply {
             ))
         })
     }
+    /// Names the route in errors.
     fn describe(&self) -> String {
         "lost picker reply".to_owned()
     }

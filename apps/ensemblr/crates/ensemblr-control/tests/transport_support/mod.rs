@@ -84,6 +84,9 @@ impl Dispatch for Shared {
         }
     }
 
+    /// Records that `args`' op started and returns a future behaving as
+    /// [`Stub`] says. The future owns the whole [`Watch`], so dropping it marks
+    /// the call dropped.
     fn call(&self, _origin: Arc<Origin>, args: OpArgs) -> Pending {
         let op = args.op();
         let stub = Arc::clone(&self.0);
@@ -94,7 +97,6 @@ impl Dispatch for Shared {
             done: false,
         };
         Box::pin(async move {
-            // The whole guard, not just its flag, lives in the call.
             let mut watch = watch;
             let reply = match op {
                 Op::GetWorkspaceStatus => Ok(json!({"workspaceId": "w", "status": "in-progress"})),

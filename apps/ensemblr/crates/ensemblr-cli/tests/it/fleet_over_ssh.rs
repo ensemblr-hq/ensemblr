@@ -68,7 +68,6 @@ async fn two_machines_join_through_ssh_and_the_app_reaches_both_over_the_fleet()
     listen_on_loopback(&app).await;
     listen_on_loopback(&over_ssh).await;
 
-    // "Add to my Fleet": both join, each merges the other's list.
     let b_entry = fleet::join(&app, &over_ssh).await.unwrap();
 
     let a_entry = app.fleet_view().await.unwrap().me.unwrap();
@@ -83,12 +82,9 @@ async fn two_machines_join_through_ssh_and_the_app_reaches_both_over_the_fleet()
         assert!(view.list.members.contains_key(&b_entry.key));
         assert_eq!(view.listening.len(), 1);
     }
-    // B's daemon, reached only over SSH, learned A's entry from the merge.
     let b_view = over_ssh.fleet_view().await.unwrap();
     assert_eq!(b_view.list.members[&a_entry.key].name, a_entry.name);
 
-    // The app now reaches B by the Fleet's connection, not by SSH: through
-    // its own daemon's tunnel socket.
     let by_fleet = FleetDial {
         tunnel: near_places(&world).fleet_tunnel_socket(),
         member: b_entry.clone(),
@@ -103,7 +99,6 @@ async fn two_machines_join_through_ssh_and_the_app_reaches_both_over_the_fleet()
         b_entry.environment
     );
 
-    // An app on B's Machine reaches A the same way.
     let to_a = Client::dial(
         Arc::new(FleetDial {
             tunnel: world.far().fleet_tunnel_socket(),

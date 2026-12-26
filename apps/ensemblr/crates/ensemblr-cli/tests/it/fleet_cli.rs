@@ -65,7 +65,6 @@ async fn a_machine_outside_a_fleet_says_so_and_one_inside_lists_itself() {
         stdout(&before)
     );
 
-    // Joining is an app's step; the test takes it through the client.
     let (_client, me) = join(&socket).await;
 
     let after = ensemblr(&socket, &["fleet", "list"]).await;

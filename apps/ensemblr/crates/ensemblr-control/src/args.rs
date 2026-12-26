@@ -121,6 +121,7 @@ fn schema_of<T: JsonSchema>() -> Value {
 /// and [`OpArgs::op`].
 macro_rules! ops {
     ($($op:ident: $module:ident => $group:ident),* $(,)?) => {
+        /// Returns `value` read as `op`'s arguments, or why it doesn't fit.
         fn typed(op: Op, value: Value) -> Result<OpArgs, serde_json::Error> {
             Ok(match op {
                 $(Op::$op => OpArgs::$group($module::Args::$op(serde_json::from_value(value)?)),)*

@@ -252,7 +252,6 @@ async fn a_terminal_subscription_comes_back_with_a_full_frame_at_the_size_last_s
             },
         )
         .await;
-        // Hanging up; the client subscribes again on a new connection.
         drop(peer);
         let mut peer = daemon.accept().await;
         let again = peer.request().await;
