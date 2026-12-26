@@ -477,6 +477,7 @@ fn split_value(words: &[Word], at: usize, with_value: &[&str]) -> Option<(Word, 
 /// piece that still holds an expansion of a dynamic value is dynamic. A value
 /// that can't be read gives none: `env` refuses an unfinished quote.
 fn split_words(value: &Word) -> Vec<Word> {
+    // shortcut: env escapes such as \_ are read as the shell reads them; split as env does if agents write them.
     lex::lex(&value.text)
         .unwrap_or_default()
         .into_iter()
