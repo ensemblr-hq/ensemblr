@@ -30,6 +30,7 @@
 
 mod env;
 mod login_path;
+pub(crate) use login_path::readable as login_shell_readable;
 mod ops;
 mod persist;
 mod registry;

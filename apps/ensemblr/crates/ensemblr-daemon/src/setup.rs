@@ -503,11 +503,11 @@ esac
         path
     }
 
-    /// Waits until `shared`'s GitHub sign-in check is in `state`.
-    async fn gh_sign_in_reads(shared: &Arc<Shared>, state: CheckState) {
+    /// Waits until `shared`'s check `id` is in `state`.
+    async fn check_reads(shared: &Arc<Shared>, id: CheckId, state: CheckState) {
         let reads = || {
             let (report, _) = snapshot(shared);
-            let check = report.checks.iter().find(|c| c.id == CheckId::GhSignedIn);
+            let check = report.checks.iter().find(|c| c.id == id);
             check.is_some_and(|check| check.state == state)
         };
         tokio::time::timeout(Duration::from_secs(20), async {
@@ -516,7 +516,20 @@ esac
             }
         })
         .await
-        .unwrap_or_else(|_| panic!("GitHub sign-in never read {state:?}"));
+        .unwrap_or_else(|_| panic!("{id:?} never read {state:?}"));
+    }
+
+    /// The login shell's row is checked like the others.
+    #[tokio::test]
+    async fn the_login_shell_check_does_not_stay_pending() {
+        let top = tempfile::tempdir().unwrap();
+        let shared = Shared::open(Config {
+            harnesses: false,
+            ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
+        })
+        .unwrap();
+        check_reads(&shared, CheckId::Shell, CheckState::Passed).await;
+        shared.close();
     }
 
     /// Checks both forge pairs retain passing evidence when their next runs begin.
@@ -530,7 +543,7 @@ esac
             ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
         })
         .unwrap();
-        gh_sign_in_reads(&shared, CheckState::Failed(CheckProblem::GhMissing)).await;
+        check_reads(&shared, CheckId::GhSignedIn, CheckState::Failed(CheckProblem::GhMissing)).await;
         let ids = [
             CheckId::GhInstalled,
             CheckId::GhSignedIn,
@@ -572,12 +585,12 @@ esac
         let keyring = &shared.integrations.keyring;
         keyring.fail_for_tests(StoreError::NoKeyring);
         let signed_out = CheckState::Failed(CheckProblem::GhSignedOut);
-        gh_sign_in_reads(&shared, signed_out).await;
+        check_reads(&shared, CheckId::GhSignedIn, signed_out).await;
 
         fs::write(top.path().join("keyring"), "").unwrap();
         keyring.replace_for_tests(Store::memory());
 
-        gh_sign_in_reads(&shared, CheckState::Passed).await;
+        check_reads(&shared, CheckId::GhSignedIn, CheckState::Passed).await;
         shared.close();
     }
 }
