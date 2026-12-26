@@ -1,5 +1,5 @@
-//! What the compute queue holds (phase 12's §4): a tolerant lex; what the
-//! wrappers `env`, `time`, `nice`, `sudo`, `timeout` may run; the runners
+//! What the compute queue holds (phase 12's §4): a tolerant lex; the
+//! wrappers `env`, `time`, `nice`, `sudo`, `timeout` stripped; the runners
 //! `bunx`, `npx`, `pnpm dlx`, `python -m` unwrapped; package-manager
 //! scripts normalised to `run <script>`; `bash -c`, `sh -c` and `nix
 //! develop -c` recursed into; then `exemptPatterns`, which win, the
@@ -11,7 +11,7 @@
 use ensemblr_core::queue::QueueSettings;
 
 use super::lex::{LexMode, lex};
-use super::words::{basename, dispatch, options, words};
+use super::words::{Inner, MAX_DEPTH, basename, inner, options, unwrap, words};
 
 /// A command the queue holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,39 +151,48 @@ pub fn heavy(command: &str, settings: &QueueSettings) -> Option<HeavyMatch> {
     within(command, settings, 0)
 }
 
-/// What `command`, whose shell nesting is `depth` deep, matches under
-/// `settings`. One nested too deep to read isn't held: the queue routes
-/// load, it guards nothing, so it may miss what `env -S` splits too.
 fn within(command: &str, settings: &QueueSettings, depth: u8) -> Option<HeavyMatch> {
+    // Nesting too deep to read isn't held for the queue: the queue routes
+    // load, it guards nothing.
     let segments = lex(command, LexMode::Tolerant).unwrap_or_default();
-    segments.iter().find_map(|segment| {
-        dispatch(
-            &words(segment),
-            depth,
-            |script, depth| within(script, settings, depth),
-            |name, args| program(name, args, settings),
-            |_| None,
-        )
-    })
+    segments
+        .iter()
+        .find_map(|segment| run(&words(segment), settings, depth))
 }
 
-/// What the program `name` run with `args` matches under `settings`.
+/// What the command `words` start matches under `settings`, past its
+/// wrappers, and inside the shell it opens unless `depth` is at the limit.
 ///
 /// An npm, pnpm or Yarn command is matched as typed too, but for its
 /// directory, so a user's pattern such as `pnpm dev` or
 /// `npm --prefix web run dev` still holds or frees it.
-fn program(name: &str, args: &[&str], settings: &QueueSettings) -> Option<HeavyMatch> {
-    let typed: Vec<&str> = std::iter::once(name).chain(args.iter().copied()).collect();
-    let normalised = normalise(&typed);
-    let as_typed = matches!(name, "npm" | "pnpm" | "yarn");
+fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch> {
+    let words = unwrap(words);
+    if depth < MAX_DEPTH {
+        match inner(words) {
+            Some(Inner::Script(script)) => return within(script, settings, depth + 1),
+            Some(Inner::Words(words)) => return run(words, settings, depth + 1),
+            None => {}
+        }
+    }
+    let normalised = normalise(words);
+    let typed = words.split_first().and_then(|(&head, rest)| {
+        let head = basename(head);
+        matches!(head, "npm" | "pnpm" | "yarn").then(|| {
+            std::iter::once(head)
+                .chain(rest.iter().copied())
+                .collect::<Vec<_>>()
+        })
+    });
     let found = |pattern: &str| {
         matches(pattern, &normalised)
-            .or_else(|| as_typed.then(|| matches(pattern, &typed)).flatten())
+            .or_else(|| typed.as_deref().and_then(|words| matches(pattern, words)))
     };
-    if settings
-        .exempt_patterns
-        .iter()
-        .any(|pattern| found(pattern).is_some())
+    if normalised.is_empty()
+        || settings
+            .exempt_patterns
+            .iter()
+            .any(|pattern| found(pattern).is_some())
     {
         return None;
     }

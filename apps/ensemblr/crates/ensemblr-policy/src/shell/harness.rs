@@ -72,19 +72,7 @@ fn within(command: &str, depth: u8) -> Option<&'static str> {
     segments
         .iter()
         .filter(|segment| !is_data(segment))
-        .find_map(|segment| dispatch(&words(segment), depth, within, program, named))
-}
-
-/// The label of the launch `text` may make, a string `env -S` splits by rules
-/// of its own: it names a Harness CLI, and how it runs it can't be read.
-fn named(text: &str) -> Option<&'static str> {
-    text.split(|character: char| !character.is_ascii_alphanumeric())
-        .find_map(|name| match name {
-            "codex" => Some("codex exec"),
-            "claude" => Some("claude -p"),
-            "pi" => Some("pi -p"),
-            _ => None,
-        })
+        .find_map(|segment| dispatch(&words(segment), depth, within, program))
 }
 
 /// The label of the launch the program `name` makes with `args`.
