@@ -18,7 +18,7 @@ use crate::support::live_forge::{assert_fast_forwarded, command_with, delete_rem
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::review::CommitId;
 use ensemblr_core::review::merge::{LocalBaseSync, MergeMethod, MergeOutcome};
-use ensemblr_core::review::pr::CheckState;
+use ensemblr_core::review::pr::{Check, CheckState};
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::{Request, Response, ReviewRequest, ReviewResponse};
 use serde_json::Value;
@@ -84,11 +84,68 @@ const STATUS_LAG: Duration = Duration::from_secs(15);
 /// The longest a pipeline, and then the merge request, may take to be ready.
 const READY_DEADLINE: Duration = Duration::from_mins(10);
 
+/// Every item of the list `api` answers at `path`, read page by page until one
+/// comes back short. Panics on an answer that is no list.
+fn every_page(api: impl Fn(String) -> Value, path: &str) -> Vec<Value> {
+    let mut items = Vec::new();
+    for page in 1.. {
+        let batch = api(format!("{path}?per_page=100&page={page}"));
+        let batch = batch.as_array().unwrap();
+        items.extend_from_slice(batch);
+        if batch.len() < 100 {
+            break;
+        }
+    }
+    items
+}
+
+/// Whether `checks` shows each of GitLab's `jobs`, found by its link, in the
+/// state its status and `allow_failure` call for. Panics on a job without a
+/// link.
+fn shows(checks: &[Check], jobs: &[Value]) -> bool {
+    jobs.iter().all(|job| {
+        let state = match job["status"].as_str() {
+            Some("success") => CheckState::Pass,
+            Some("failed") if job["allow_failure"] == true => CheckState::Warning,
+            Some("failed") => CheckState::Fail,
+            Some("manual") => CheckState::Manual,
+            Some("canceled" | "canceling") => CheckState::Cancelled,
+            Some("skipped") => CheckState::Skipped,
+            _ => CheckState::Pending,
+        };
+        let link = job["web_url"].as_str().unwrap();
+        checks
+            .iter()
+            .any(|check| check.state == state && check.link.as_deref() == Some(link))
+    })
+}
+
+#[test]
+fn an_allowed_failure_is_shown_only_as_a_warning() {
+    let jobs = [serde_json::json!({
+        "status": "failed",
+        "allow_failure": true,
+        "web_url": "https://gitlab.example/job/1",
+    })];
+    let check = |state| Check {
+        name: "lint".to_owned(),
+        state,
+        required: None,
+        link: Some("https://gitlab.example/job/1".to_owned()),
+        workflow: None,
+    };
+
+    assert!(shows(&[check(CheckState::Warning)], &jobs));
+    assert!(!shows(&[check(CheckState::Pending)], &jobs));
+    assert!(!shows(&[], &jobs));
+}
+
 /// Waits for GitLab to pass the pipeline of `workspace`'s merge request on
 /// `repository`, read from `worktree`, and for `daemon`'s checks to show every
-/// job it passed. A project without a `.gitlab-ci.yml` or a pipeline has
-/// nothing to show. Panics after [`READY_DEADLINE`], or when the checks trail
-/// the pass by [`STATUS_LAG`].
+/// job and bridge of it in the state GitLab gives it. A project without a
+/// `.gitlab-ci.yml` or a pipeline has nothing to show. Panics after
+/// [`READY_DEADLINE`], when the checks trail the pass by [`STATUS_LAG`], or
+/// when a passed pipeline lists no job.
 async fn pipeline_shown(
     daemon: &InProcess,
     workspace: WorkspaceId,
@@ -104,7 +161,7 @@ async fn pipeline_shown(
     let deadline = Instant::now() + READY_DEADLINE;
     let expects_ci = worktree.join(".gitlab-ci.yml").exists();
     let number = daemon.pull_request(workspace).await.unwrap().pr.number;
-    let mut passed: Option<(Vec<String>, Instant)> = None;
+    let mut passed: Option<(Vec<Value>, Instant)> = None;
     loop {
         if passed.is_none() {
             let mr = api(format!("projects/{encoded}/merge_requests/{number}"));
@@ -114,18 +171,18 @@ async fn pipeline_shown(
             }
             if pipeline["status"] == "success" {
                 let seen = Instant::now();
-                let jobs = ["jobs", "bridges"].iter().flat_map(|kind| {
-                    let path = format!(
-                        "projects/{}/pipelines/{}/{kind}?per_page=100",
-                        pipeline["project_id"], pipeline["id"]
-                    );
-                    api(path).as_array().unwrap().clone()
-                });
-                let links = jobs
-                    .filter(|job| job["status"] == "success")
-                    .map(|job| job["web_url"].as_str().unwrap().to_owned())
+                let jobs: Vec<Value> = ["jobs", "bridges"]
+                    .iter()
+                    .flat_map(|kind| {
+                        let path = format!(
+                            "projects/{}/pipelines/{}/{kind}",
+                            pipeline["project_id"], pipeline["id"]
+                        );
+                        every_page(api, &path)
+                    })
                     .collect();
-                passed = Some((links, seen));
+                assert!(!jobs.is_empty(), "a passed pipeline lists no job");
+                passed = Some((jobs, seen));
             }
         }
         assert_eq!(
@@ -136,13 +193,9 @@ async fn pipeline_shown(
                 .await,
             Ok(Response::Done)
         );
-        if let Some((links, seen)) = &passed {
+        if let Some((jobs, seen)) = &passed {
             let checks = daemon.pull_request(workspace).await.unwrap().checks;
-            let shown = links.iter().all(|link| {
-                checks.iter().any(|check| {
-                    check.state == CheckState::Pass && check.link.as_ref() == Some(link)
-                })
-            });
+            let shown = shows(&checks, jobs);
             assert!(
                 seen.elapsed() <= STATUS_LAG,
                 "the daemon trails GitLab's passed pipeline: {checks:?}"
