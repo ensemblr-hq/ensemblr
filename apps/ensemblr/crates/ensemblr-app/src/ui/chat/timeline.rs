@@ -32,7 +32,6 @@ mod resets;
 pub(crate) mod row;
 mod text;
 
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -254,18 +253,16 @@ impl TimelineView {
         if self.ignored.seen == Some(revision) {
             return;
         }
-        let root = row::root(timeline, cx);
+        let (root, child) = (row::root(timeline, cx), row::child_root(timeline, cx));
         let whole = root.is_some();
-        let roots: Vec<PathBuf> = row::child_root(timeline, cx)
-            .into_iter()
-            .chain(root)
-            .collect();
-        let Some(workspace) = row::workspace(timeline, cx).filter(|_| !roots.is_empty()) else {
+        let Some(workspace) = row::workspace(timeline, cx).filter(|_| whole || child.is_some())
+        else {
             return;
         };
         let edited = lines::edited(timeline.rows());
         self.ignored.seen = whole.then_some(revision);
-        self.ignored.ask(edited, (workspace, &roots), cx);
+        self.ignored
+            .ask(edited, (workspace, root.as_deref(), child.as_deref()), cx);
     }
 
     /// Opens or folds the raw Details of the image read on line `id`.

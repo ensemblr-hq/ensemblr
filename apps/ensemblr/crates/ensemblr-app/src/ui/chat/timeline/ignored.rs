@@ -33,22 +33,23 @@ impl Ignored {
         &self.files
     }
 
-    /// Asks the daemon about the files of `edited` not asked about yet,
-    /// `workspace`'s worktrees at `roots`, the Session's Child one first; a
-    /// file outside them all is left to be asked about later. A Child worktree's
-    /// path is asked about as the same path of the Workspace's, whose ignore
-    /// rules they share.
+    /// Asks the daemon about the files of `edited` not asked about yet:
+    /// those of `workspace`'s worktree at `root`, and those under `.context/`
+    /// in the Session's Child worktree at `child`, a link to the Workspace's.
+    /// The daemon answers from the Workspace's index and ignore rules, which a
+    /// Child worktree's may differ from, so its other files are not asked
+    /// about and show. A file outside both is left to be asked about later.
     /// `cx` runs the question.
     pub(super) fn ask(
         &mut self,
         edited: Vec<PathBuf>,
-        (workspace, roots): (WorkspaceId, &[PathBuf]),
+        (workspace, root, child): (WorkspaceId, Option<&Path>, Option<&Path>),
         cx: &mut Context<'_, TimelineView>,
     ) {
         let fresh: Vec<(PathBuf, RepoPath)> = edited
             .into_iter()
             .filter_map(|file| {
-                let path = roots.iter().find_map(|root| repo_path(&file, root))?;
+                let path = asked_as(&file, root, child)?;
                 Some((file, path))
             })
             .filter(|(file, _)| self.asked.insert(file.clone()))
@@ -92,6 +93,16 @@ impl Ignored {
     }
 }
 
+/// The path of the Workspace's worktree the daemon is asked about for `file`,
+/// given that worktree's `root` and the Session's `child` worktree; `None` for
+/// a file it can't answer for.
+fn asked_as(file: &Path, root: Option<&Path>, child: Option<&Path>) -> Option<RepoPath> {
+    match child.and_then(|child| repo_path(file, child)) {
+        Some(path) => path.as_str().starts_with(".context/").then_some(path),
+        None => repo_path(file, root?),
+    }
+}
+
 /// `file`, as a call names it, as a path of the worktree at `root`; `None`
 /// for one outside it.
 pub(super) fn repo_path(file: &Path, root: &Path) -> Option<RepoPath> {
@@ -107,7 +118,22 @@ pub(super) fn repo_path(file: &Path, root: &Path) -> Option<RepoPath> {
 mod tests {
     use std::path::Path;
 
-    use super::repo_path;
+    use super::{asked_as, repo_path};
+
+    #[test]
+    fn a_child_worktrees_file_is_asked_about_only_under_context() {
+        let (root, child) = (Path::new("/w/lully"), Path::new("/w/parser"));
+        let asked = |file: &str| {
+            asked_as(Path::new(file), Some(root), Some(child)).map(|path| path.as_str().to_owned())
+        };
+        assert_eq!(
+            asked("/w/parser/.context/plan.md").as_deref(),
+            Some(".context/plan.md")
+        );
+        assert_eq!(asked("/w/parser/generated/a.rs"), None);
+        assert_eq!(asked("generated/a.rs"), None, "relative to the Child");
+        assert_eq!(asked("/w/lully/src/a.rs").as_deref(), Some("src/a.rs"));
+    }
 
     #[test]
     fn a_file_is_asked_about_as_a_path_of_the_worktree() {
