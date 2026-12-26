@@ -142,14 +142,10 @@ fn text(raw: Option<&toml_edit::RawString>) -> String {
 /// `decor` at its first line break: what is on the line, and the rest. With
 /// no break it is all the rest.
 fn split(decor: &str) -> (String, String) {
-    let at = decor.find('\n').map(|newline| {
-        if decor[..newline].ends_with('\r') {
-            newline - 1
-        } else {
-            newline
-        }
-    });
-    let (line, rest) = decor.split_at(at.unwrap_or(0));
+    let at = decor
+        .split_once('\n')
+        .map_or(0, |(line, _)| line.strip_suffix('\r').unwrap_or(line).len());
+    let (line, rest) = decor.split_at(at);
     (line.to_owned(), rest.to_owned())
 }
 
