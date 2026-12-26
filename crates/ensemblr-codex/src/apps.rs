@@ -61,7 +61,6 @@ pub(crate) fn split(server: &Value, status: McpServerStatus) -> Vec<McpServerSta
         push_new(&mut app.ids, id);
         // shortcut: a tool without `<app>.` matches by its whole call name, which a longer one could start with; fine while every app Codex 0.163 lists names its tools `<app>.<tool>`.
         let prefix = match tool.name.find('.') {
-            // `github.` leaves the tool's name and ends the prefix.
             Some(dot) => {
                 let namespace: String = tool.name.drain(..=dot).collect();
                 format!("{}{namespace}", mcp_tool_prefix(SERVER))
