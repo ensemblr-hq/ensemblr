@@ -489,8 +489,9 @@ async fn a_run_started_by_hand_owns_the_changes_in_its_watched_folder() {
     assert_eq!(found[0].id, by_hand.id);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_call_past_the_connection_cap_is_refused_at_once() {
+/// A daemon whose `claude` replies at once and which serves webhooks, a
+/// client of it and an Automation a webhook call starts.
+async fn hooked() -> (Harness, Client, AutomationInfo) {
     let harness = Harness::with(&Fake {
         scenario: &format!("{HANDSHAKE}{REPLY}"),
         webhook: true,
@@ -501,8 +502,14 @@ async fn a_call_past_the_connection_cap_is_refused_at_once() {
         .create_automation(spec("Hook", TriggerSpec::LocalWebhook))
         .await
         .unwrap();
+    (harness, client, info)
+}
+
+/// As many calls as are served at once, none finishing its request.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_past_the_connection_cap_is_refused_at_once() {
+    let (harness, _client, info) = hooked().await;
     let address = harness.webhook_address();
-    // As many calls as are served at once, none finishing its request.
     let mut idle = Vec::new();
     for _ in 0..32 {
         idle.push(TcpStream::connect(address).await.unwrap());
@@ -548,16 +555,7 @@ async fn a_webhook_call_with_the_secret_starts_a_run_and_one_while_it_works_is_r
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_webhook_call_without_the_secret_or_from_a_browser_is_refused() {
-    let harness = Harness::with(&Fake {
-        scenario: &format!("{HANDSHAKE}{REPLY}"),
-        webhook: true,
-        ..Fake::default()
-    });
-    let client = harness.client().await;
-    let info = client
-        .create_automation(spec("Hook", TriggerSpec::LocalWebhook))
-        .await
-        .unwrap();
+    let (harness, client, info) = hooked().await;
     let other = client
         .create_automation(spec("Typed", TriggerSpec::TerminalCommand))
         .await
@@ -602,16 +600,7 @@ async fn a_webhook_call_without_the_secret_or_from_a_browser_is_refused() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_webhook_call_to_an_automation_turned_off_is_refused_like_a_wrong_secret() {
-    let harness = Harness::with(&Fake {
-        scenario: &format!("{HANDSHAKE}{REPLY}"),
-        webhook: true,
-        ..Fake::default()
-    });
-    let client = harness.client().await;
-    let info = client
-        .create_automation(spec("Hook", TriggerSpec::LocalWebhook))
-        .await
-        .unwrap();
+    let (harness, client, info) = hooked().await;
     let address = harness.webhook_address();
     let secret = bearer(&info);
     client.set_automation_enabled(info.id, false).await.unwrap();

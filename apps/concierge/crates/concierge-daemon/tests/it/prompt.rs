@@ -95,12 +95,7 @@ async fn renaming_a_project_starts_its_tasks_claude_again_with_the_new_name() {
     let client = harness.client().await;
     let project = client.create_project("Taxes", Vec::new()).await.unwrap();
     let task = client
-        .create_task_at(
-            AccessLevel::FullAccess,
-            ApprovalMode::Auto,
-            Some(project.id),
-            Vec::new(),
-        )
+        .create_task_with(ApprovalMode::Auto, Some(project.id), Vec::new())
         .await
         .unwrap();
     say(&client, task.id, "first").await;

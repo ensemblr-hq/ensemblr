@@ -175,21 +175,13 @@ async fn body_of(url: &str) -> String {
 }
 
 /// File `number` of the copy at `url`, fetched and decrypted.
-async fn file_of(url: &str, number: u64) -> (u16, Vec<u8>) {
+async fn file_of(url: &str, number: u32) -> (u16, Vec<u8>) {
     let (page, key) = split_address(url);
     let (status, sealed) = get(&format!("{page}/files/{number}")).await;
     if status != 200 {
         return (status, sealed);
     }
-    (
-        status,
-        key.open_file(id_of(page), number_u32(number), &sealed)
-            .unwrap(),
-    )
-}
-
-fn number_u32(number: u64) -> u32 {
-    u32::try_from(number).unwrap()
+    (status, key.open_file(id_of(page), number, &sealed).unwrap())
 }
 
 fn holds(bytes: &[u8], text: &str) -> bool {
