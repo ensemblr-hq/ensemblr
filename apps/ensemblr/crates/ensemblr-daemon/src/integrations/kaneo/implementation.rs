@@ -388,45 +388,7 @@ impl TrackerAccounts for Implementation {
     }
     /// Returns advisory Setup problems from `shared`.
     fn check(&self, shared: &Shared) -> Vec<CheckProblem> {
-        let claims = repository_claims(shared);
-        let accounts = accounts::all(shared);
-        if accounts.is_empty() {
-            return vec![CheckProblem::KaneoNotConnected];
-        }
-        let known = projects(shared, |_| true);
-        let reached = projects(shared, |account| usable(&account.state));
-        let missing: Vec<_> = claims
-            .into_iter()
-            .filter_map(|claim| match claim.kaneo_project(ids_and_keys(&known)) {
-                KaneoNamed::One(id) if reached.iter().any(|project| project.id == id) => None,
-                KaneoNamed::Several => Some(CheckProblem::KaneoKeyAmbiguous { key: claim.id }),
-                KaneoNamed::One(_) | KaneoNamed::Nothing => Some(CheckProblem::KaneoUnreachable {
-                    project: if claim.name.is_empty() {
-                        claim.id
-                    } else {
-                        claim.name
-                    },
-                }),
-            })
-            .collect();
-        if missing.is_empty() {
-            return missing;
-        }
-        {
-            if accounts
-                .iter()
-                .any(|a| matches!(a.state, KaneoAccountState::SpecRefused { .. }))
-            {
-                return vec![CheckProblem::KaneoSpecRefused];
-            }
-            if accounts
-                .iter()
-                .any(|a| a.state == KaneoAccountState::ReconnectRequired)
-            {
-                return vec![CheckProblem::KaneoReconnect];
-            }
-        }
-        missing
+        claim_problems(shared, repository_claims(shared))
     }
     /// Returns Kaneo's supported controls.
     fn capabilities(&self) -> IssueCapabilities {
@@ -475,8 +437,49 @@ fn narrowed(shared: &Shared, filter: &IssueFilter, failures: &[AccountFailure], 
     }
 }
 
+/// Returns the advisory Setup problems of `shared`, whose Issue links name the
+/// Kaneo projects `claims`: what to repair first, else each claim nothing reaches.
+pub(crate) fn claim_problems(shared: &Shared, claims: Vec<IssueLink>) -> Vec<CheckProblem> {
+    let accounts = accounts::all(shared);
+    if accounts.is_empty() {
+        return vec![CheckProblem::KaneoNotConnected];
+    }
+    let known = projects(shared, |_| true);
+    let reached = projects(shared, |account| usable(&account.state));
+    let missing: Vec<_> = claims
+        .into_iter()
+        .filter_map(|claim| match claim.kaneo_project(ids_and_keys(&known)) {
+            KaneoNamed::One(id) if reached.iter().any(|project| project.id == id) => None,
+            KaneoNamed::Several => Some(CheckProblem::KaneoKeyAmbiguous { key: claim.id }),
+            KaneoNamed::One(_) | KaneoNamed::Nothing => Some(CheckProblem::KaneoUnreachable {
+                project: if claim.name.is_empty() {
+                    claim.id
+                } else {
+                    claim.name
+                },
+            }),
+        })
+        .collect();
+    if missing.is_empty() {
+        return missing;
+    }
+    if accounts
+        .iter()
+        .any(|a| matches!(a.state, KaneoAccountState::SpecRefused { .. }))
+    {
+        return vec![CheckProblem::KaneoSpecRefused];
+    }
+    if accounts
+        .iter()
+        .any(|a| a.state == KaneoAccountState::ReconnectRequired)
+    {
+        return vec![CheckProblem::KaneoReconnect];
+    }
+    missing
+}
+
 /// Returns the Kaneo projects the Issue links in effect for `shared`'s Projects name.
-fn repository_claims(shared: &Shared) -> Vec<IssueLink> {
+pub(crate) fn repository_claims(shared: &Shared) -> Vec<IssueLink> {
     crate::integrations::links::all(shared)
         .into_iter()
         .filter_map(|(_, links)| links.kaneo)

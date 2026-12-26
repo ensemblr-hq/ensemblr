@@ -327,20 +327,36 @@ fn the_broken_file_banner_is_the_shown_environments(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("settings-unparseable").is_none());
 }
 
+/// A daemon whose every repository takes issues from the Linear project `linked`
+/// names at the time, alone, or from none.
+fn linking(linked: &Arc<Mutex<Option<&'static str>>>) -> FakeDaemon {
+    let linked = Arc::clone(linked);
+    FakeDaemon::start(move |request| match request["integrations"].as_str() {
+        Some("issue_links") => {
+            let name = *linked.lock().expect("no test thread panicked holding it");
+            json!({"ok": {"type": "integrations", "integrations": "issue_links",
+                "info": links_to(name)}})
+        }
+        _ => overview(&[], &[]),
+    })
+}
+
+/// How many times `fake` was asked for the links of the Project numbered
+/// `project`.
+fn links_asked(fake: &FakeDaemon, project: u128) -> usize {
+    let id = json!(project_id(project));
+    fake.requests("integrations")
+        .iter()
+        .filter(|request| request["integrations"] == "issue_links" && request["project"] == id)
+        .count()
+}
+
 /// The two repositories of Studio, whose links are what `linked` names for
 /// both, asked for by the Issues pane as Settings moves between them.
 #[gpui::test]
 fn the_issues_pane_asks_only_while_it_shows_and_afresh_each_time(cx: &mut TestAppContext) {
     let linked = Arc::new(Mutex::new(None));
-    let answered = Arc::clone(&linked);
-    let fake = FakeDaemon::start(move |request| match request["integrations"].as_str() {
-        Some("issue_links") => {
-            let name = *answered.lock().expect("no test thread panicked holding it");
-            json!({"ok": {"type": "integrations", "integrations": "issue_links",
-                "info": links_to(name)}})
-        }
-        _ => overview(&[], &[]),
-    });
+    let fake = linking(&linked);
     let runtime = crate::runtime::start().expect("the runtime starts");
     let client = runtime
         .block_on(Client::connect(fake.socket(), "settings tests"))
@@ -357,14 +373,7 @@ fn the_issues_pane_asks_only_while_it_shows_and_afresh_each_time(cx: &mut TestAp
         };
         app.update(cx, |app, cx| app.show(View::Settings(route), cx));
     };
-    let asked = |project: u128| {
-        let id = json!(project_id(project));
-        let requests = fake.requests("integrations");
-        let asked = requests
-            .iter()
-            .filter(|request| request["integrations"] == "issue_links" && request["project"] == id);
-        asked.count()
-    };
+    let asked = |project| links_asked(&fake, project);
     show(101, cx);
     wait_until_window(cx, |_| asked(101) == 1);
     show(102, cx);

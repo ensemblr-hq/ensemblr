@@ -119,7 +119,7 @@ pub(super) async fn handle(
 /// Opens a subscription for `subscriber`: every Tracker issue now, then
 /// deltas; the stale sources refresh meanwhile.
 pub(super) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Response {
-    let (issues, freshness) = swap(shared, Some(subscriber));
+    let (issues, freshness, _) = swap(shared, Some(subscriber));
     let now = now_ms();
     let linear_stale = freshness.iter().any(|source| {
         matches!(
@@ -193,40 +193,45 @@ pub(crate) fn started(shared: &Arc<Shared>) {
 /// Recomputes the Backlog of `shared`, tells every subscriber what changed,
 /// within a frame, and says which team keys became ambiguous. Setup's Kaneo
 /// check follows, and a repository found with another `origin` has Settings
-/// hear of its links too.
+/// hear of its links too. The links are read once, for all of it: a read opens
+/// every repository.
 fn recompute(shared: &Arc<Shared>) {
-    swap(shared, None);
-    backlog::say_ambiguous(shared);
+    let (_, _, projects) = swap(shared, None);
+    backlog::say_ambiguous(shared, &projects);
     super::links::tell_moved(shared);
-    crate::setup::follow_kaneo(shared);
+    let claims = projects.into_iter().filter_map(|taker| taker.links.kaneo);
+    crate::setup::follow_kaneo(shared, claims.flatten().collect());
 }
 
 /// Recomputes the Backlog, hands the followers its delta, then follows
 /// `joining`, which gets the Backlog as it is now from its answer: under
-/// one lock, so no change falls between the two.
+/// one lock, so no change falls between the two. Returns its issues and
+/// sources, and the Projects with the links it was worked out from.
 fn swap(
     shared: &Arc<Shared>,
     joining: Option<Subscriber>,
 ) -> (
     Vec<ensemblr_core::integrations::TrackerIssue>,
     Vec<SourceFreshness>,
+    Vec<backlog::Taker>,
 ) {
     let trackers = &shared.integrations.trackers;
-    let (now, plan) = {
+    let (issues, freshness, projects, plan) = {
         let mut current = lock(&trackers.current);
-        let next = backlog::compute(shared);
+        let projects = backlog::projects(shared);
+        let next = backlog::compute(shared, &projects);
         let delta = backlog::diff(&current, &next);
         *current = next;
         let plan = !delta.is_empty() && trackers.feed.put(&delta);
         if let Some(joining) = joining {
             trackers.feed.follow(joining);
         }
-        ((current.issues(), current.freshness.clone()), plan)
+        (current.issues(), current.freshness.clone(), projects, plan)
     };
     if plan {
         plan_flush(shared);
     }
-    now
+    (issues, freshness, projects)
 }
 
 /// Flushes the feed a frame from now.

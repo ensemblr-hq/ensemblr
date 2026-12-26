@@ -108,13 +108,12 @@ pub(crate) struct Taker {
     pub(crate) links: Links,
 }
 
-/// Returns the Backlog from `shared`'s cached issues and the Projects' Issue
-/// links.
+/// Returns the Backlog from `shared`'s cached issues and `scopes`, every
+/// Project with its Issue links ([`projects`]).
 ///
 /// A removed Project keeps its cached GitHub rows, so only those of Projects
 /// still in the records are read.
-pub(crate) fn compute(shared: &Shared) -> Snapshot {
-    let scopes = projects(shared);
+pub(crate) fn compute(shared: &Shared, scopes: &[Taker]) -> Snapshot {
     let (rows, mut sources, dismissed) = shared
         .state
         .store()
@@ -143,7 +142,7 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
             .filter_map(|(mut issue, project)| {
                 let container = issue.container.as_ref()?;
                 issue.takers =
-                    takers_among(shared, &scopes, &issue.key, container, project.as_deref());
+                    takers_among(shared, scopes, &issue.key, container, project.as_deref());
                 (!issue.takers.is_empty()).then_some(issue)
             });
     for issue in github.chain(accounts) {
@@ -387,8 +386,9 @@ fn teams_named(links: &[IssueLink]) -> impl Iterator<Item = &str> {
         .map(|link| link.id.as_str())
 }
 
-/// Says `linear_team_key_ambiguous` once per Project and key this run.
-pub(crate) fn say_ambiguous(shared: &Shared) {
+/// Says `linear_team_key_ambiguous` to the clients of `shared`, once per Project
+/// among `projects` and key this run.
+pub(crate) fn say_ambiguous(shared: &Shared, projects: &[Taker]) {
     let issues = TrackerRegistry::backlog(shared)
         .into_iter()
         .map(|(issue, _)| issue)
@@ -397,7 +397,7 @@ pub(crate) fn say_ambiguous(shared: &Shared) {
     if issues.is_empty() {
         return;
     }
-    for (project, key, organizations) in ambiguous(&projects(shared), &issues) {
+    for (project, key, organizations) in ambiguous(projects, &issues) {
         let first = lock(&shared.integrations.trackers.said).insert((project, key.clone()));
         if first {
             feed::notice(

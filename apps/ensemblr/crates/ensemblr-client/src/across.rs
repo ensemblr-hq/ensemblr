@@ -190,8 +190,14 @@ fn linear_account(
         .map(|account| account.id)
 }
 
-/// Returns the account of `info` that reads `organization`'s Kaneo issues and
-/// hasn't been refused: the one signed in as `viewer` when there is one.
+/// Returns the account of `info` that reads `organization`'s Kaneo issues: the
+/// one signed in as `viewer` when there is one.
+///
+/// # Remarks
+///
+/// Usable means what it means to the daemon: one that must be connected again,
+/// or whose instance lacks what Ensemblr needs, has every read refused. One
+/// whose instance can't be reached may answer by the time it is asked.
 fn kaneo_account(
     info: &IntegrationsInfo,
     organization: &KaneoOrganizationId,
@@ -199,11 +205,13 @@ fn kaneo_account(
 ) -> Option<KaneoAccountId> {
     let usable = || {
         info.kaneo.iter().filter(|account| {
-            account.state != KaneoAccountState::ReconnectRequired
-                && account
-                    .organizations
-                    .iter()
-                    .any(|held| held.id == organization.as_str())
+            matches!(
+                account.state,
+                KaneoAccountState::Connected | KaneoAccountState::Unreachable
+            ) && account
+                .organizations
+                .iter()
+                .any(|held| held.id == organization.as_str())
         })
     };
     usable()
@@ -428,6 +436,19 @@ mod tests {
             kaneo_account(&held, &KaneoOrganizationId::new("other"), Some("u-2")),
             None
         );
+    }
+
+    #[test]
+    fn a_kaneo_account_whose_instance_is_refused_gives_way_to_a_usable_one() {
+        let org = KaneoOrganizationId::new("org");
+        let refused = kaneo(1, "u-1", "spec_refused");
+        let alone = info(&json!([]), &json!([refused]));
+        assert_eq!(kaneo_account(&alone, &org, Some("u-1")), None);
+        let beside = info(
+            &json!([]),
+            &json!([refused, kaneo(2, "u-2", "unreachable")]),
+        );
+        assert_eq!(kaneo_account(&beside, &org, Some("u-1")), Some(id(2)));
     }
 
     #[test]

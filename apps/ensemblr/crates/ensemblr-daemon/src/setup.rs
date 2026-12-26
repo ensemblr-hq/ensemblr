@@ -27,6 +27,7 @@ use std::time::Duration;
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::forge::Forge;
+use ensemblr_core::integrations::IssueLink;
 use ensemblr_core::setup::{
     self as rules, Check, CheckId, CheckProblem, CheckState, Program, Role, SetupReport,
 };
@@ -266,8 +267,9 @@ pub(crate) fn projects_changed(shared: &Arc<Shared>) {
     }
 }
 
-/// Works the Kaneo check of `shared` out again and tells the subscribers when it
-/// comes out differently.
+/// Works the Kaneo check of `shared` out again for `claims`, the Kaneo projects
+/// its Projects' Issue links name, and tells the subscribers when it comes out
+/// differently.
 ///
 /// # Remarks
 ///
@@ -275,9 +277,9 @@ pub(crate) fn projects_changed(shared: &Arc<Shared>) {
 /// Issue links, and what reaches it, the accounts and their caches, are what
 /// the Backlog's Kaneo issues come from too (ADR 0276). It reads caches only,
 /// so the check never shows as running for it.
-pub(crate) fn follow_kaneo(shared: &Arc<Shared>) {
+pub(crate) fn follow_kaneo(shared: &Arc<Shared>, claims: Vec<IssueLink>) {
     let run = next_run(&mut shared.settings.setup.lock(), CheckId::Kaneo);
-    let outcome = checks::kaneo(shared);
+    let outcome = checks::kaneo(shared, claims);
     let stands = {
         let inner = shared.settings.setup.lock();
         let mut checks = inner.checks.iter();

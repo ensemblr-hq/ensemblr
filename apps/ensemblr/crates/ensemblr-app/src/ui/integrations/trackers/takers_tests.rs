@@ -9,12 +9,17 @@ use ensemblr_core::{EnvironmentId, ProjectId};
 use gpui::{AppContext as _, TestAppContext, VisualTestContext};
 use gpui_component::WindowExt as _;
 use serde_json::{Value, json};
+use tokio::runtime::{Handle, Runtime};
+use tokio::time::Instant;
 
 use super::choose_issue;
 use crate::model::workspaces::testing::project_id;
 use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, PATIENCE, done, gate, overview, wait_until_window};
 use crate::ui::create_from::testing::long_backlog;
+
+/// The limit the paused clock runs to: past any the app ships with.
+const LONG_LIMIT: Duration = Duration::from_hours(1);
 
 /// The answer that `projects` take the issue.
 fn taken_by(projects: &[ProjectId]) -> Value {
@@ -47,39 +52,55 @@ fn ask<'a>(
     here: &FakeDaemon,
     there: &FakeDaemon,
     cx: &'a mut TestAppContext,
-) -> (&'a mut VisualTestContext, tokio::runtime::Runtime) {
-    ask_for(&long_backlog()[0], PATIENCE, here, there, cx)
+) -> (&'a mut VisualTestContext, Runtime) {
+    ask_for(&long_backlog()[0], here, there, cx)
 }
 
-/// Asks for a Workspace of `issue` in a window of `cx`, with this Machine
-/// reached through `here` and Studio through `there`, each within `limit`, and
-/// waits for the chooser or the word that replaces it. Returns the window,
-/// drawn, and the runtime the clients need.
+/// [`ask_through`] clients of `here` and `there` for `issue`, at the tests'
+/// patience. Returns the window and the runtime the clients need.
 fn ask_for<'a>(
     issue: &TrackerIssue,
-    limit: Duration,
     here: &FakeDaemon,
     there: &FakeDaemon,
     cx: &'a mut TestAppContext,
-) -> (&'a mut VisualTestContext, tokio::runtime::Runtime) {
+) -> (&'a mut VisualTestContext, Runtime) {
+    let runtime = crate::runtime::start().expect("the runtime starts");
+    let clients = [here, there].map(|fake| client(runtime.handle(), fake));
+    let window = ask_through(runtime.handle(), clients, issue, PATIENCE, cx);
+    (window, runtime)
+}
+
+/// A client of `fake` on the runtime of `handle`.
+fn client(handle: &Handle, fake: &FakeDaemon) -> Client {
+    handle
+        .block_on(Client::connect(fake.socket(), "takers tests"))
+        .expect("the fake answers")
+}
+
+/// Asks for a Workspace of `issue` in a window of `cx`, with this Machine
+/// reached through the first of `clients` and Studio through the second, on the
+/// runtime of `handle` and each within `limit`, and waits for the chooser or the
+/// word that replaces it. Returns the window, drawn.
+fn ask_through<'a>(
+    handle: &Handle,
+    clients: [Client; 2],
+    issue: &TrackerIssue,
+    limit: Duration,
+    cx: &'a mut TestAppContext,
+) -> &'a mut VisualTestContext {
     FakeDaemon::allow(cx);
     cx.update(|cx| {
         gpui_component::init(cx);
         ensemblr_ui::theme::init(cx);
         cx.set_reduce_motion(true);
     });
-    let runtime = crate::runtime::start().expect("the runtime starts");
-    let io = crate::runtime::Io::new(runtime.handle().clone());
-    let client = |fake: &FakeDaemon| {
-        runtime
-            .block_on(Client::connect(fake.socket(), "takers tests"))
-            .expect("the fake answers")
-    };
+    let io = crate::runtime::Io::new(handle.clone());
+    let [here, there] = clients;
     let env = |n| EnvironmentId::from_uuid(uuid::Uuid::from_u128(n));
     let mut state = AppState::two_environments()
         .with_io(&io)
-        .with_environment_client(env(1), client(here))
-        .with_environment_client(env(2), client(there));
+        .with_environment_client(env(1), here)
+        .with_environment_client(env(2), there);
     state.limits.issue_takers = limit;
     let app = cx.new(|_| state);
     let (_, window) = cx.add_window_view(|window, cx| {
@@ -95,7 +116,20 @@ fn ask_for<'a>(
     for _ in 0..2 {
         window.update(|window, cx| window.draw(cx).clear(cx));
     }
-    (window, runtime)
+    window
+}
+
+/// Runs a runtime of one thread, the only kind whose clock can be paused, until
+/// the sender this returns with its handle is dropped.
+fn pausable() -> (tokio::sync::oneshot::Sender<()>, Handle) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("the runtime starts");
+    let handle = runtime.handle().clone();
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || runtime.block_on(stopped));
+    (stop, handle)
 }
 
 /// The Projects among the two Environments' whose rows `window` shows.
@@ -153,7 +187,8 @@ fn a_machine_that_cannot_say_leaves_the_others_answer(cx: &mut TestAppContext) {
 
 /// One that takes too long counts as one that can't say, which
 /// [`a_machine_that_cannot_say_leaves_the_others_answer`] covers; here neither
-/// ever answers, so nothing but the limit ends the wait.
+/// ever answers, so nothing but the limit ends the wait. A paused clock jumps to
+/// the next deadline, so where it stands afterwards is the limit that was kept.
 #[gpui::test]
 fn machines_that_never_answer_are_given_up_on(cx: &mut TestAppContext) {
     let (releases, daemons): (Vec<_>, Vec<_>) = [(), ()]
@@ -167,9 +202,16 @@ fn machines_that_never_answer_are_given_up_on(cx: &mut TestAppContext) {
         })
         .into_iter()
         .unzip();
-    let issue = &long_backlog()[0];
-    let (window, _runtime) = ask_for(issue, Duration::ZERO, &daemons[0], &daemons[1], cx);
+    let (_stop, handle) = pausable();
+    let clients = [&daemons[0], &daemons[1]].map(|fake| client(&handle, fake));
+    let asked = handle.block_on(async {
+        tokio::time::pause();
+        Instant::now()
+    });
+    let window = ask_through(&handle, clients, &long_backlog()[0], LONG_LIMIT, cx);
     assert!(!has_dialog(window));
+    let waited = handle.block_on(async move { asked.elapsed() });
+    assert_eq!(waited.as_secs(), LONG_LIMIT.as_secs());
     drop(releases);
 }
 
@@ -186,7 +228,23 @@ fn a_clone_whose_machine_is_signed_out_of_the_issues_account_is_not_offered(
         overview(&[], &[(3, "org-acme")]),
         taken_by(&[project_id(101)]),
     );
-    let (window, _runtime) = ask_for(issue, PATIENCE, &here, &there, cx);
+    let (window, _runtime) = ask_for(issue, &here, &there, cx);
+    assert_eq!(offered(window), [project_id(101)]);
+}
+
+/// Both Machines hold an account of the issue's organization, but the instance
+/// this one's is on refuses every read, so its clone gives way to Studio's.
+#[gpui::test]
+fn a_clone_whose_account_is_refused_gives_way_to_the_other_machines(cx: &mut TestAppContext) {
+    let issue = &crate::ui::snapshots::issues_view::kaneo_fixture(false).issues[0];
+    let mut refused = overview(&[], &[(2, "org-acme")]);
+    refused["ok"]["info"]["kaneo"][0]["state"] = json!({"state": "spec_refused"});
+    let here = signed_in(refused, taken_by(&[project_id(1)]));
+    let there = signed_in(
+        overview(&[], &[(3, "org-acme")]),
+        taken_by(&[project_id(101)]),
+    );
+    let (window, _runtime) = ask_for(issue, &here, &there, cx);
     assert_eq!(offered(window), [project_id(101)]);
 }
 

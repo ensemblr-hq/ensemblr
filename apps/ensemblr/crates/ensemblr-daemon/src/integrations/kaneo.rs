@@ -19,7 +19,7 @@ pub(super) mod tokens;
 use crate::shared::Shared;
 use ensemblr_core::integrations::{KaneoAccountId, KaneoNamed};
 use ensemblr_protocol::{Failure, IntegrationsRequest, Response};
-pub(crate) use implementation::Implementation;
+pub(crate) use implementation::{Implementation, claim_problems, repository_claims};
 use std::{collections::HashMap, sync::Arc};
 
 /// Local-only identities, metadata and issue cache; appended after schema 24.
