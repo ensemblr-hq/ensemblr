@@ -223,13 +223,18 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
+    use ensemblr_client::{FileRef, TextAnswer};
+    use ensemblr_core::RepoPath;
+    use ensemblr_core::review::ContentHash;
     use ensemblr_ui::bounded_image::Bounded;
     use gpui::{AppContext as _, TestAppContext};
 
     use super::{CodeSurface, Xy, natural_size};
+    use crate::model::workspaces::testing::workspace_id;
     use crate::state::fake_daemon::wait_until;
-    use crate::state::review::code_doc::CodeDoc;
-    use crate::ui::review::tests::{file_content, file_preview, offline};
+    use crate::state::review::Preview;
+    use crate::state::review::code_doc::{CodeDoc, Content};
+    use crate::ui::review::tests::offline;
 
     #[gpui::test]
     fn a_picture_drawn_again_at_another_size_keeps_its_shape_while_zoomed(cx: &mut TestAppContext) {
@@ -243,8 +248,27 @@ mod tests {
         };
         draw(40);
         let doc = cx.new(|cx| {
-            let preview = file_preview("shot.png");
-            let mut doc = CodeDoc::offline(review.clone(), preview, file_content(None), cx);
+            let preview = Preview::File {
+                worktree: None,
+                workspace: workspace_id(1),
+                file: FileRef::Workspace {
+                    path: RepoPath::parse("shot.png").expect("a path"),
+                },
+            };
+            let content = Content::File {
+                answer: Box::new(TextAnswer {
+                    hash: ContentHash::from_bytes([0x42; 20]),
+                    text: None,
+                    bytes: 2048,
+                    lines: 1,
+                    truncated: false,
+                    outside: false,
+                    resolved: None,
+                }),
+                lines: None,
+                root: None,
+            };
+            let mut doc = CodeDoc::offline(review.clone(), preview, content, cx);
             doc.set_picture(path.clone());
             doc
         });

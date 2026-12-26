@@ -36,7 +36,7 @@ use crate::ui::settings::row::{RowState, setting_row};
 
 mod rows;
 #[cfg(test)]
-pub(super) mod tests;
+mod tests;
 
 /// How wide a command field is.
 const COMMAND_WIDTH: f32 = 260.;
@@ -214,20 +214,23 @@ impl ScriptsPane {
                 .iter()
                 .map(|script| {
                     let kept = self.commands.iter().find(|(name, _)| *name == script.name);
-                    let field = kept.map(|(_, field)| field.clone()).unwrap_or_else(|| {
-                        let field = cx.new(|cx| {
-                            script_state(window, cx, || words::NO_COMMAND)
-                                .default_value(script.command.clone())
-                        });
-                        let name = script.name.clone();
-                        self.subscriptions.push(commit_on_leave(
-                            &field,
-                            window,
-                            cx,
-                            move |this, cx| this.commit_command(&name, cx),
-                        ));
-                        field
-                    });
+                    let field = kept.map_or_else(
+                        || {
+                            let field = cx.new(|cx| {
+                                script_state(window, cx, || words::NO_COMMAND)
+                                    .default_value(script.command.clone())
+                            });
+                            let name = script.name.clone();
+                            self.subscriptions.push(commit_on_leave(
+                                &field,
+                                window,
+                                cx,
+                                move |this, cx| this.commit_command(&name, cx),
+                            ));
+                            field
+                        },
+                        |(_, field)| field.clone(),
+                    );
                     (script.name.clone(), field)
                 })
                 .collect();
@@ -381,8 +384,9 @@ impl ScriptsPane {
         section(words::LIFECYCLE.get(), None, group(rows, cx), cx).into_any_element()
     }
 
-    /// The setup or archive script's row, with where its command comes
-    /// from under it.
+    /// The row of `key`, the setup or archive script, in `view`, with where
+    /// its command comes from under it; its field is off when `off`. The
+    /// field is as wide as the selects under it, so the column has one edge.
     fn command_row(
         &self,
         view: &RepoSettingsView,
@@ -390,14 +394,15 @@ impl ScriptsPane {
         off: bool,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
-        let setup = key == RepoKey::SetupScript;
+        let (id, path, (label, description), input) = if key == RepoKey::SetupScript {
+            let id = "scripts-setup-layers";
+            (id, "$.scripts.setup", words::SETUP, &self.setup)
+        } else {
+            let id = "scripts-archive-layers";
+            (id, "$.scripts.archive", words::ARCHIVE, &self.archive)
+        };
         let shown = row(view, key);
         let open = self.open.contains(&key);
-        let id = if setup {
-            "scripts-setup-layers"
-        } else {
-            "scripts-archive-layers"
-        };
         let toggle = layers_button(id, &shown, open)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !this.open.remove(&key) {
@@ -407,16 +412,10 @@ impl ScriptsPane {
             }))
             .into_any_element();
         let mut state = summarised_state(self.state.read(cx).pending());
-        let (path, (label, description), input) = if setup {
-            ("$.scripts.setup", words::SETUP, &self.setup)
-        } else {
-            ("$.scripts.archive", words::ARCHIVE, &self.archive)
-        };
         state.problem = problem(view, path);
         key_row(
             label.get(),
             description.get(),
-            // The selects' width, so the column has one left edge.
             layered_control(
                 &shown,
                 field(command_input(input, off, cx), LIFECYCLE_WIDTH),
@@ -657,5 +656,112 @@ impl ScriptsPane {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod write_tests {
+    use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+    use gpui_component::input::Enter;
+
+    use super::super::actions::harness::{focus, on_settings, settings_daemon};
+    use super::ScriptsPane;
+    use crate::model::settings::Pane;
+    use crate::model::workspaces::testing::project_id;
+    use crate::state::fake_daemon::{FakeDaemon, wait_until};
+    use crate::state::repo_settings::RepoSettings;
+
+    /// The pane on `fake` in a window of `cx`, once it has read the file, and
+    /// the runtime its client runs on.
+    fn pane<'a>(
+        fake: &FakeDaemon,
+        cx: &'a mut TestAppContext,
+    ) -> (
+        Entity<ScriptsPane>,
+        &'a mut VisualTestContext,
+        tokio::runtime::Runtime,
+    ) {
+        let (app, runtime) = on_settings(fake, Pane::RepoScripts, cx);
+        let state = cx.new(|cx| RepoSettings::new(app, Some(project_id(1)), cx));
+        let (pane, cx) = cx.add_window_view(|window, cx| ScriptsPane::new(state, window, cx));
+        wait_until(cx, |cx| {
+            pane.read_with(cx, |pane, cx| {
+                pane.scripts(cx).is_some() && !pane.state.read(cx).pending()
+            })
+        });
+        (pane, cx, runtime)
+    }
+
+    /// Waits in `cx` for `fake`'s `count`th write to be answered and read
+    /// back into `pane`.
+    fn answered(
+        fake: &FakeDaemon,
+        pane: &Entity<ScriptsPane>,
+        count: usize,
+        cx: &mut VisualTestContext,
+    ) {
+        wait_until(cx, |cx| {
+            fake.requests("write_scripts").len() == count
+                && !pane.read_with(cx, |pane, cx| pane.state.read(cx).pending())
+        });
+        cx.run_until_parked();
+    }
+
+    /// Types `web` and `npm start` into the new script's fields and adds it.
+    fn add_web(pane: &Entity<ScriptsPane>, cx: &mut VisualTestContext) {
+        let (name, command) = pane.read_with(cx, |pane, _| {
+            (pane.new_name.clone(), pane.new_command.clone())
+        });
+        focus(&name, cx);
+        cx.simulate_input("web");
+        focus(&command, cx);
+        cx.simulate_input("npm start");
+        cx.dispatch_action(Enter {
+            secondary: false,
+            shift: false,
+        });
+        cx.run_until_parked();
+    }
+
+    /// What the new script's name and command fields hold.
+    fn new_script(pane: &Entity<ScriptsPane>, cx: &mut VisualTestContext) -> (String, String) {
+        pane.read_with(cx, |pane, cx| {
+            (
+                pane.new_name.read(cx).value().to_string(),
+                pane.new_command.read(cx).value().to_string(),
+            )
+        })
+    }
+
+    #[gpui::test]
+    fn an_add_empties_its_fields_once_the_file_holds_it(cx: &mut TestAppContext) {
+        let fake = settings_daemon(true);
+        let (pane, cx, _runtime) = pane(&fake, cx);
+
+        add_web(&pane, cx);
+        answered(&fake, &pane, 1, cx);
+
+        assert_eq!(new_script(&pane, cx), (String::new(), String::new()));
+    }
+
+    #[gpui::test]
+    fn a_refused_write_keeps_what_was_typed(cx: &mut TestAppContext) {
+        let fake = settings_daemon(false);
+        let (pane, cx, _runtime) = pane(&fake, cx);
+
+        add_web(&pane, cx);
+        answered(&fake, &pane, 1, cx);
+        assert_eq!(
+            new_script(&pane, cx),
+            ("web".to_owned(), "npm start".to_owned())
+        );
+
+        let (setup, name) =
+            pane.read_with(cx, |pane, _| (pane.setup.clone(), pane.new_name.clone()));
+        focus(&setup, cx);
+        cx.simulate_input("just setup");
+        focus(&name, cx);
+        answered(&fake, &pane, 2, cx);
+        setup.read_with(cx, |setup, _| assert_eq!(setup.value(), "just setup"));
     }
 }

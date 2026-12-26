@@ -84,11 +84,7 @@ impl GitPane {
         subscriptions.push(cx.observe_in(&state, window, |this, _, window, cx| {
             this.sync(window, cx);
         }));
-        subscriptions.push(ensemblr_ui::language::observe_in(
-            window,
-            cx,
-            |this, window, cx| this.sync(window, cx),
-        ));
+        subscriptions.push(ensemblr_ui::language::observe_in(window, cx, Self::sync));
         let mut fields = BTreeMap::new();
         for key in TEXT_KEYS {
             let field = cx.new(|cx| InputState::new(window, cx));
@@ -176,10 +172,7 @@ impl GitPane {
                 Pick {
                     label: label.into(),
                     detail: line.into(),
-                    checked: row
-                        .personal
-                        .unwrap_or(ensemblr_core::forge::ForgeSetting::Auto)
-                        == *choice,
+                    checked: row.personal.unwrap_or_default() == *choice,
                 }
             })
             .collect();
@@ -366,7 +359,7 @@ mod tests {
     use ensemblr_client::settings::RepoKey;
     use gpui::{AppContext as _, TestAppContext};
 
-    use super::super::scripts::tests::{focus, on_settings, refusing_writes};
+    use super::super::actions::harness::{focus, on_settings, settings_daemon};
     use super::GitPane;
     use crate::model::settings::Pane;
     use crate::model::workspaces::testing::project_id;
@@ -375,8 +368,8 @@ mod tests {
 
     #[gpui::test]
     fn a_refused_write_keeps_what_was_typed(cx: &mut TestAppContext) {
-        let fake = refusing_writes();
-        let (app, _runtime) = on_settings(&fake, 1, Pane::RepoGit, cx);
+        let fake = settings_daemon(false);
+        let (app, _runtime) = on_settings(&fake, Pane::RepoGit, cx);
         let state = cx.new(|cx| RepoSettings::new(app, Some(project_id(1)), cx));
         let (pane, cx) = cx.add_window_view(|window, cx| GitPane::new(state, window, cx));
         wait_until(cx, |cx| {

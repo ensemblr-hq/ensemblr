@@ -254,13 +254,123 @@ impl Render for ActionsPane {
     }
 }
 
+/// The app and daemon the Repository panes' write tests run on.
+#[cfg(test)]
+pub(super) mod harness {
+    use std::sync::Mutex;
+
+    use ensemblr_client::settings::{RepoFile, RepoSettingsView};
+    use ensemblr_core::paths::Places;
+    use ensemblr_core::settings::Scripts;
+    use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+    use serde_json::{Value, json};
+
+    use crate::model::View;
+    use crate::model::settings::{Pane, Route};
+    use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
+    use crate::runtime::{self, Io};
+    use crate::state::app::AppState;
+    use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+
+    /// `value` as it goes on the wire.
+    fn to_json<T: serde::Serialize>(value: T) -> Value {
+        serde_json::to_value(value).expect("it serialises")
+    }
+
+    /// A daemon with Workspace 1 of Project 1, whose settings file starts
+    /// empty. Unless `writable`, it refuses every write of that file or of
+    /// the user's own settings.
+    pub(in super::super) fn settings_daemon(writable: bool) -> FakeDaemon {
+        let file = Mutex::new(Scripts::default());
+        FakeDaemon::start(move |request| {
+            let mut file = file.lock().expect("no test thread panicked holding it");
+            match request["type"].as_str() {
+                Some("subscribe_workspaces") => subscribed(
+                    &json!([to_json(project(1, "concierge"))]),
+                    &json!([to_json(workspace(1, 1, "scripts"))]),
+                ),
+                Some("read_repo_settings") => json!({"ok": {
+                    "type": "repo_settings",
+                    "view": to_json(RepoSettingsView {
+                        project: project_id(1),
+                        workspace: Some(workspace_id(1)),
+                        path: "/code/api/.ensemblr/settings.toml".into(),
+                        file: RepoFile::Parsed,
+                        keys: Vec::new(),
+                        scripts: file.clone(),
+                        infisical: None,
+                        diagnostics: Vec::new(),
+                        stranded: false,
+                    }),
+                }}),
+                Some("write_scripts") if writable => {
+                    *file = serde_json::from_value(request["scripts"].clone()).expect("scripts");
+                    json!({"ok": {
+                        "type": "workspace",
+                        "summary": to_json(workspace(1, 1, "scripts")),
+                        "notices": [],
+                    }})
+                }
+                Some("write_scripts" | "set_personal_setting") => {
+                    json!({"err": {"code": "unsupported"}})
+                }
+                _ => done(),
+            }
+        })
+    }
+
+    /// An app on `fake`, on Settings' `pane` for Project 1, once the Project
+    /// is known, with the runtime its client runs on.
+    pub(in super::super) fn on_settings(
+        fake: &FakeDaemon,
+        pane: Pane,
+        cx: &mut TestAppContext,
+    ) -> (Entity<AppState>, tokio::runtime::Runtime) {
+        FakeDaemon::allow(cx);
+        let dir = std::env::temp_dir().join("ensemblr-app-test-repo-writes");
+        let places = Places {
+            root: dir.join("root"),
+            config_dir: dir.join("config"),
+            data_dir: dir.join("data"),
+            socket: fake.socket().to_path_buf(),
+        };
+        let runtime = runtime::start().expect("the runtime starts");
+        let io = Io::new(runtime.handle().clone());
+        let app = cx.new(|cx| AppState::connect(&io, places, cx));
+        wait_until(cx, |cx| {
+            app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())
+        });
+        cx.update(ensemblr_ui::theme::init);
+        let route = Route {
+            pane,
+            project: Some(project_id(1)),
+        };
+        app.update(cx, |app, cx| app.show(View::Settings(route), cx));
+        (app, runtime)
+    }
+
+    /// Focuses `field`, which leaves whichever had the focus: an active
+    /// window tells the fields as it draws.
+    pub(in super::super) fn focus<T: gpui::Focusable>(
+        field: &Entity<T>,
+        cx: &mut VisualTestContext,
+    ) {
+        cx.update(|window, cx| {
+            window.activate_window();
+            field.read(cx).focus_handle(cx).focus(window, cx);
+            window.draw(cx).clear(cx);
+        });
+        cx.run_until_parked();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use ensemblr_core::layers::prompts::PromptKey;
     use gpui::{AppContext as _, TestAppContext};
 
-    use super::super::scripts::tests::{focus, on_settings, refusing_writes};
     use super::ActionsPane;
+    use super::harness::{focus, on_settings, settings_daemon};
     use crate::model::settings::Pane;
     use crate::model::workspaces::testing::project_id;
     use crate::state::fake_daemon::wait_until;
@@ -268,8 +378,8 @@ mod tests {
 
     #[gpui::test]
     fn a_refused_write_keeps_what_was_typed(cx: &mut TestAppContext) {
-        let fake = refusing_writes();
-        let (app, _runtime) = on_settings(&fake, 1, Pane::RepoActions, cx);
+        let fake = settings_daemon(false);
+        let (app, _runtime) = on_settings(&fake, Pane::RepoActions, cx);
         let state = cx.new(|cx| RepoSettings::new(app, Some(project_id(1)), cx));
         let (pane, cx) = cx.add_window_view(|window, cx| ActionsPane::new(state, window, cx));
         wait_until(cx, |cx| {
