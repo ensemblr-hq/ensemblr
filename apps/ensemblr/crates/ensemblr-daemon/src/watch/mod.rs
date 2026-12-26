@@ -33,7 +33,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TrySendError};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -45,6 +45,7 @@ use tokio::sync::watch;
 
 use crate::git::WorkspaceGit;
 use crate::git::read::{self, Ignores};
+use crate::state::lock;
 
 /// How long a Workspace has to be quiet before its batch goes.
 const QUIET: Duration = Duration::from_millis(100);
@@ -252,10 +253,6 @@ impl Watch {
         registry.watches.held.clear();
         registry.watches.watcher = None;
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Everything watched, shared by the watcher's thread and the Workspaces'
