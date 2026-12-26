@@ -80,7 +80,11 @@ impl ChatTabsView {
         };
         let pick = (summary.model.clone(), summary.thinking);
         self.app.update(cx, |app, cx| {
-            app.open_new_session_draft(summary.workspace, prompt.unwrap_or_default(), pick);
+            app.chat_mut().open_new_session_draft(
+                summary.workspace,
+                prompt.unwrap_or_default(),
+                pick,
+            );
             cx.notify();
         });
     }

@@ -396,7 +396,8 @@ fn new_session(summary: &SessionSummary, prompt: Option<&(u64, Message)>, cx: &m
         .unwrap_or_default();
     let (workspace, pick) = (summary.workspace, (summary.model.clone(), summary.thinking));
     app.update(cx, |app, cx| {
-        app.open_new_session_draft(workspace, message, pick);
+        app.chat_mut()
+            .open_new_session_draft(workspace, message, pick);
         cx.notify();
     });
 }

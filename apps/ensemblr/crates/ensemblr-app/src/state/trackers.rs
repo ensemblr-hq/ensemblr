@@ -710,7 +710,7 @@ pub(crate) fn seed_draft(app: &mut AppState, workspace: WorkspaceId, seed: &Issu
         chat.drafts.remove(&TabKey::Draft(number));
         chat.echoes.remove(&TabKey::Draft(number));
     }
-    app.open_new_session_draft(
+    chat.open_new_session_draft(
         workspace,
         seed_message(&seed.prompt, &seed.attachments),
         (None, None),
