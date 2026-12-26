@@ -21,7 +21,7 @@ use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
-use super::actions::Given;
+use super::actions::Drafts;
 use super::{
     below, column, empty_with_action, field, follow, key_row, last_failure, layered_control,
     layers_button, live_targets, loaded, on_left, refused, source, summarised_state, target_picker,
@@ -47,7 +47,7 @@ const LIFECYCLE_WIDTH: f32 = ensemblr_ui::settings_parts::CONTROL_WIDTH;
 const NAME_WIDTH: f32 = 120.;
 
 /// A command field: a lifecycle script's, or a run script's by its name.
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum CommandField {
     Setup,
     Archive,
@@ -63,8 +63,8 @@ pub(in super::super) struct ScriptsPane {
     commands: Vec<(String, Entity<TextareaState>)>,
     new_name: Entity<InputState>,
     new_command: Entity<TextareaState>,
-    /// What each command field was last given from the file.
-    given: Given<CommandField>,
+    /// The command fields holding an edit the file doesn't have yet.
+    drafts: Drafts<CommandField>,
     /// The Workspace whose file the command fields were filled from.
     from: Option<WorkspaceId>,
     /// The script Add sent, whose text stays in the new script's fields
@@ -124,10 +124,10 @@ impl ScriptsPane {
             follow(&state, cx),
             cx.observe(&app, |_, _, cx| cx.notify()),
             cx.observe_in(&state, window, |this, _, window, cx| this.sync(window, cx)),
-            commit_on_leave(&setup, window, cx, |this, cx| {
+            commit_on_leave(&setup, CommandField::Setup, window, cx, |this, cx| {
                 this.commit_lifecycle(true, cx);
             }),
-            commit_on_leave(&archive, window, cx, |this, cx| {
+            commit_on_leave(&archive, CommandField::Archive, window, cx, |this, cx| {
                 this.commit_lifecycle(false, cx);
             }),
             cx.subscribe_in(&new_name, window, add_on_enter),
@@ -140,7 +140,7 @@ impl ScriptsPane {
             commands: Vec::new(),
             new_name,
             new_command,
-            given: Given::default(),
+            drafts: Drafts::default(),
             from: None,
             adding: None,
             refused: None,
@@ -177,9 +177,10 @@ impl ScriptsPane {
             .map(|view| view.scripts.clone())
     }
 
-    /// Puts the commands saved since the last time in the fields the user
-    /// isn't typing in, gives each run script a field, which it keeps while
-    /// it is in the file, and empties the new script's once it is there.
+    /// Puts the file's commands in the fields of `window` that hold no
+    /// unsaved edit and that the user isn't typing in, gives each run script
+    /// a field, which it keeps while it is in the file, and empties the new
+    /// script's once it is there.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(scripts) = self.scripts(cx) else {
             return;
@@ -187,16 +188,24 @@ impl ScriptsPane {
         let workspace = self.state.read(cx).workspace();
         if self.from != workspace {
             self.from = workspace;
-            self.given.clear();
+            self.drafts.clear();
             self.commands.clear();
             self.adding = None;
         }
         self.clear_added(&scripts, window, cx);
+        let pending = self.state.read(cx).pending();
         for (field, key, value) in [
             (&self.setup, CommandField::Setup, &scripts.setup),
             (&self.archive, CommandField::Archive, &scripts.archive),
         ] {
-            set_unless_typing(field, &mut self.given, key, value.as_deref(), window, cx);
+            set_unless_typing(
+                field,
+                &mut self.drafts,
+                (&key, pending),
+                value.as_deref(),
+                window,
+                cx,
+            );
         }
         let names: Vec<&str> = scripts
             .run
@@ -223,6 +232,7 @@ impl ScriptsPane {
                             let name = script.name.clone();
                             self.subscriptions.push(commit_on_leave(
                                 &field,
+                                CommandField::Run(script.name.clone()),
                                 window,
                                 cx,
                                 move |this, cx| this.commit_command(&name, cx),
@@ -238,7 +248,7 @@ impl ScriptsPane {
         for ((name, field), script) in self.commands.iter().zip(&scripts.run) {
             let key = CommandField::Run(name.clone());
             let value = Some(script.command.as_str());
-            set_unless_typing(field, &mut self.given, key, value, window, cx);
+            set_unless_typing(field, &mut self.drafts, (&key, pending), value, window, cx);
         }
     }
 
@@ -280,8 +290,10 @@ impl ScriptsPane {
             .update(cx, |state, cx| state.write_scripts(base, next, cx));
     }
 
-    /// Writes what the setup field holds, or the archive's when `setup` is
-    /// false, when it differs from the file.
+    /// Writes what was typed in the setup field, or the archive's when
+    /// `setup` is false, when it differs from the file. A field left
+    /// untouched writes nothing: an explicit blank shows as empty too, and
+    /// writing `None` would remove it.
     fn commit_lifecycle(&mut self, setup: bool, cx: &mut Context<'_, Self>) {
         let Some(scripts) = self.scripts(cx) else {
             return;
@@ -292,9 +304,14 @@ impl ScriptsPane {
             (&self.archive, &scripts.archive)
         };
         let text = field.read(cx).value().to_string();
-        // Leaving a field untouched writes nothing: an explicit blank shows
-        // as empty too, and `None` would remove it.
-        if text.trim() == current.as_deref().unwrap_or_default().trim() {
+        let same = text.trim() == current.as_deref().unwrap_or_default().trim();
+        let key = if setup {
+            CommandField::Setup
+        } else {
+            CommandField::Archive
+        };
+        let landed = same && !self.state.read(cx).pending();
+        if !self.drafts.unsaved(&key, landed) {
             return;
         }
         let typed = text_value(&text);
@@ -307,8 +324,8 @@ impl ScriptsPane {
         self.write((next != scripts).then_some(next), cx);
     }
 
-    /// Writes what the field of the run script `name` holds, when it differs
-    /// from the file.
+    /// Writes what was typed in the field of the run script `name`, when it
+    /// differs from the file.
     fn commit_command(&mut self, name: &str, cx: &mut Context<'_, Self>) {
         let (Some(scripts), Some((_, field))) = (
             self.scripts(cx),
@@ -320,6 +337,14 @@ impl ScriptsPane {
             return;
         };
         let typed = field.read(cx).value().to_string();
+        let same = typed.trim() == scripts.run[index].command.trim();
+        let landed = same && !self.state.read(cx).pending();
+        if !self
+            .drafts
+            .unsaved(&CommandField::Run(name.to_owned()), landed)
+        {
+            return;
+        }
         self.write(with_command(&scripts, index, &typed), cx);
     }
 
@@ -534,40 +559,49 @@ fn problem(view: &RepoSettingsView, path: &str) -> Option<SharedString> {
     (!parts.is_empty()).then(|| ensemblr_lang::join_sentences(&parts).into())
 }
 
-/// Sets `field` to `value`, the file's, when it changed since `given` last
-/// had it under `key`, unless the user is typing in the field.
+/// Sets `field` to `value`, the file's, unless it holds an edit of `drafts`
+/// under the key of `at`, whose flag says a request is on its way, or the
+/// user is typing in it.
 fn set_unless_typing(
     field: &Entity<TextareaState>,
-    given: &mut Given<CommandField>,
-    key: CommandField,
+    drafts: &mut Drafts<CommandField>,
+    at: (&CommandField, bool),
     value: Option<&str>,
     window: &mut Window,
     cx: &mut Context<'_, ScriptsPane>,
 ) {
+    let (key, pending) = at;
     let value = value.unwrap_or_default();
+    let text = field.read(cx).value();
+    let landed = !pending && text.trim() == value.trim();
+    let draft = drafts.unsaved(key, landed);
     let typing = field.read(cx).focus_handle(cx).is_focused(window);
-    if !typing && given.changed(key, value) && field.read(cx).value() != value {
+    if !draft && !typing && text != value {
         field.update(cx, |field, cx| {
             field.set_value(value.to_owned(), window, cx);
         });
     }
 }
 
-/// Runs `commit` when the user presses Enter in `field` or leaves it.
+/// Runs `commit` when the user presses Enter in `field` or leaves it, and
+/// marks the draft at `key` as they type in it, in `window` through `cx`.
+/// Returns the subscription that does both.
 fn commit_on_leave(
     field: &Entity<TextareaState>,
+    key: CommandField,
     window: &mut Window,
     cx: &mut Context<'_, ScriptsPane>,
     commit: impl Fn(&mut ScriptsPane, &mut Context<'_, ScriptsPane>) + 'static,
 ) -> Subscription {
-    cx.subscribe_in(field, window, move |this, _, event: &InputEvent, _, cx| {
-        if matches!(
-            event,
-            InputEvent::PressEnter { shift: false, .. } | InputEvent::Blur
-        ) {
-            commit(this, cx);
-        }
-    })
+    cx.subscribe_in(
+        field,
+        window,
+        move |this, _, event: &InputEvent, _, cx| match event {
+            InputEvent::Change => this.drafts.typed(key.clone()),
+            InputEvent::PressEnter { shift: false, .. } | InputEvent::Blur => commit(this, cx),
+            _ => {}
+        },
+    )
 }
 
 impl Render for ScriptsPane {

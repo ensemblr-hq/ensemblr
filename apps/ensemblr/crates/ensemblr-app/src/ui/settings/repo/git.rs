@@ -20,7 +20,7 @@ use gpui::{
 use gpui::{ParentElement as _, Styled as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 
-use super::actions::Given;
+use super::actions::Drafts;
 use super::{
     below, column, follow, key_row, last_failure, layered_control, layers_button, loaded, source,
     summarised_state, switch_picker, workspace_branch,
@@ -63,11 +63,21 @@ const SECTIONS: [(Msg, &[RepoKey]); 4] = [
     (words::NEW_WORKSPACES, &[RepoKey::FilesToCopy]),
 ];
 
+/// Whether `typed`, in `key`'s field, says what `saved` does: the same
+/// patterns for the files to copy, the same text trimmed otherwise.
+fn says(key: RepoKey, typed: &str, saved: &str) -> bool {
+    if key == RepoKey::FilesToCopy {
+        patterns(typed) == patterns(saved)
+    } else {
+        text_value(typed) == text_value(saved)
+    }
+}
+
 /// The pane.
 pub(in super::super) struct GitPane {
     state: Entity<RepoSettings>,
     fields: BTreeMap<RepoKey, Entity<InputState>>,
-    given: Given<RepoKey>,
+    drafts: Drafts<RepoKey>,
     /// The rows whose layers are open.
     open: BTreeSet<RepoKey>,
     _subscriptions: Vec<Subscription>,
@@ -91,10 +101,10 @@ impl GitPane {
             subscriptions.push(cx.subscribe_in(
                 &field,
                 window,
-                move |this, _, event: &InputEvent, _, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                        this.commit(key, cx);
-                    }
+                move |this, _, event: &InputEvent, _, cx| match event {
+                    InputEvent::Change => this.drafts.typed(key),
+                    InputEvent::PressEnter { .. } | InputEvent::Blur => this.commit(key, cx),
+                    InputEvent::Focus => {}
                 },
             ));
             fields.insert(key, field);
@@ -102,7 +112,7 @@ impl GitPane {
         let mut pane = Self {
             state,
             fields,
-            given: Given::default(),
+            drafts: Drafts::default(),
             open: BTreeSet::new(),
             _subscriptions: subscriptions,
         };
@@ -110,13 +120,14 @@ impl GitPane {
         pane
     }
 
-    /// Puts the user's own values saved since the last time in the fields
-    /// the user isn't typing in, and what each falls back to as its empty
-    /// text.
+    /// Puts the user's own saved values in the fields of `window` that hold
+    /// no unsaved edit and that the user isn't typing in, and what each falls
+    /// back to as its empty text.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(view) = self.state.read(cx).view().cloned() else {
             return;
         };
+        let pending = self.state.read(cx).pending();
         for (key, field) in &self.fields {
             let shown = row(&view, *key);
             let fallback = shown
@@ -125,29 +136,28 @@ impl GitPane {
                 .map(|layer| words::value(*key, &layer.value));
             let typing = field.read(cx).focus_handle(cx).is_focused(window);
             let saved = shown.personal_text();
-            let news = !typing && self.given.changed(*key, &saved);
+            let landed = !pending && says(*key, &field.read(cx).value(), &saved);
+            let fill = !self.drafts.unsaved(key, landed) && !typing;
             field.update(cx, |field, cx| {
                 field.set_placeholder(words::falls_back_to(fallback.as_deref()), window, cx);
-                if news && field.value() != saved.as_str() {
+                if fill && field.value() != saved.as_str() {
                     field.set_value(saved, window, cx);
                 }
             });
         }
     }
 
-    /// Keeps what `key`'s field holds as the user's own value, unless it
-    /// is what's kept already.
-    fn commit(&self, key: RepoKey, cx: &mut Context<'_, Self>) {
+    /// Keeps what was typed in `key`'s field as the user's own value, unless
+    /// it is what's kept already.
+    fn commit(&mut self, key: RepoKey, cx: &mut Context<'_, Self>) {
         let Some(field) = self.fields.get(&key) else {
             return;
         };
         let text = field.read(cx).value().to_string();
-        let kept = self
-            .state
-            .read(cx)
-            .view()
-            .map(|view| row(view, key).personal_text());
-        if kept.as_deref() == Some(text.trim()) {
+        let state = self.state.read(cx);
+        let kept = state.view().map(|view| row(view, key).personal_text());
+        let landed = !state.pending() && kept.is_some_and(|kept| says(key, &text, &kept));
+        if !self.drafts.unsaved(&key, landed) {
             return;
         }
         let setting = match key {

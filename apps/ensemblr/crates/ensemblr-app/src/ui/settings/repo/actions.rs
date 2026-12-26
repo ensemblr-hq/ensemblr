@@ -5,7 +5,7 @@
 //! line.
 
 use ensemblr_ui::type_ramp::TypeRamp as _;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::layers::prompts::PromptKey;
@@ -29,31 +29,36 @@ use crate::ui::setup::{PillTone, pill as status_pill};
 /// How many lines a prompt's field shows at least, and grows to.
 const ROWS: (usize, usize) = (3, 10);
 
-/// The saved text a pane last put in each of its fields. A write the daemon
-/// refused leaves the saved text as it was, so it mustn't replace what was
-/// typed: only a saved text that changed does.
+/// The fields of a pane that hold text the user typed and the saved value
+/// doesn't hold yet. Such a field is never refilled: its write may still be
+/// refused, and an earlier write's read may arrive after the newer typing.
 #[derive(Debug)]
-pub(super) struct Given<K>(BTreeMap<K, String>);
+pub(super) struct Drafts<K>(BTreeSet<K>);
 
-impl<K> Default for Given<K> {
-    /// Nothing given yet.
+impl<K> Default for Drafts<K> {
+    /// No drafts.
     fn default() -> Self {
-        Self(BTreeMap::new())
+        Self(BTreeSet::new())
     }
 }
 
-impl<K: Ord> Given<K> {
-    /// Whether the saved text `saved` differs from what the field at `key`
-    /// was last given, recording it as given.
-    pub(super) fn changed(&mut self, key: K, saved: &str) -> bool {
-        if self.0.get(&key).is_some_and(|given| given == saved) {
-            return false;
-        }
-        self.0.insert(key, saved.to_owned());
-        true
+impl<K: Ord> Drafts<K> {
+    /// Marks the field at `key` as typed in.
+    pub(super) fn typed(&mut self, key: K) {
+        self.0.insert(key);
     }
 
-    /// Forgets what was given, for fields that now show another file.
+    /// Whether the field at `key` still holds unsaved text. `landed`, that no
+    /// request is on its way and the saved value says what the field does,
+    /// ends the draft: its write is confirmed, or the user took the edit back.
+    pub(super) fn unsaved(&mut self, key: &K, landed: bool) -> bool {
+        if landed {
+            self.0.remove(key);
+        }
+        self.0.contains(key)
+    }
+
+    /// Drops every draft, for fields that now show another file.
     pub(super) fn clear(&mut self) {
         self.0.clear();
     }
@@ -63,7 +68,7 @@ impl<K: Ord> Given<K> {
 pub(in super::super) struct ActionsPane {
     state: Entity<RepoSettings>,
     fields: BTreeMap<PromptKey, Entity<TextareaState>>,
-    given: Given<PromptKey>,
+    drafts: Drafts<PromptKey>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -88,10 +93,10 @@ impl ActionsPane {
             subscriptions.push(cx.subscribe_in(
                 &field,
                 window,
-                move |this, _, event: &InputEvent, _, cx| {
-                    if matches!(event, InputEvent::Blur) {
-                        this.commit(key, cx);
-                    }
+                move |this, _, event: &InputEvent, _, cx| match event {
+                    InputEvent::Change => this.drafts.typed(key),
+                    InputEvent::Blur => this.commit(key, cx),
+                    _ => {}
                 },
             ));
             fields.insert(key, field);
@@ -99,44 +104,45 @@ impl ActionsPane {
         let mut pane = Self {
             state,
             fields,
-            given: Given::default(),
+            drafts: Drafts::default(),
             _subscriptions: subscriptions,
         };
         pane.sync(window, cx);
         pane
     }
 
-    /// Puts the user's own texts in the fields the user isn't typing in,
-    /// those saved since the last time.
+    /// Puts the user's own saved texts in the fields of `window` that hold
+    /// no unsaved edit and that the user isn't typing in.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(view) = self.state.read(cx).view().cloned() else {
             return;
         };
+        let pending = self.state.read(cx).pending();
         for (key, field) in &self.fields {
             let yours = row(&view, RepoKey::Prompt(*key)).personal_text();
+            let text = field.read(cx).value();
+            let landed = !pending && text_value(&text) == text_value(&yours);
+            let draft = self.drafts.unsaved(key, landed);
             let typing = field.read(cx).focus_handle(cx).is_focused(window);
-            if !typing
-                && self.given.changed(*key, &yours)
-                && field.read(cx).value() != yours.as_str()
-            {
+            if !draft && !typing && text != yours.as_str() {
                 field.update(cx, |field, cx| field.set_value(yours, window, cx));
             }
         }
     }
 
-    /// Keeps `key`'s field as the user's own text, unless it is kept
-    /// already; a blank one clears it.
-    fn commit(&self, key: PromptKey, cx: &mut Context<'_, Self>) {
+    /// Keeps what was typed in `key`'s field as the user's own text, unless
+    /// it is kept already; a blank one clears it.
+    fn commit(&mut self, key: PromptKey, cx: &mut Context<'_, Self>) {
         let Some(field) = self.fields.get(&key) else {
             return;
         };
         let text = text_value(&field.read(cx).value());
-        let kept = self
-            .state
-            .read(cx)
+        let state = self.state.read(cx);
+        let kept = state
             .view()
             .map(|view| text_value(&row(view, RepoKey::Prompt(key)).personal_text()));
-        if kept.as_ref() == Some(&text) {
+        let landed = !state.pending() && kept.as_ref() == Some(&text);
+        if !self.drafts.unsaved(&key, landed) {
             return;
         }
         let setting = match key {
@@ -259,7 +265,7 @@ impl Render for ActionsPane {
 pub(super) mod harness {
     use std::sync::Mutex;
 
-    use ensemblr_client::settings::{RepoFile, RepoSettingsView};
+    use ensemblr_client::settings::{RepoFile, RepoKeyView, RepoSettingsView};
     use ensemblr_core::paths::Places;
     use ensemblr_core::settings::Scripts;
     use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
@@ -277,6 +283,36 @@ pub(super) mod harness {
         serde_json::to_value(value).expect("it serialises")
     }
 
+    /// The answer to a `request` that reads: the Workspaces, or the settings
+    /// holding `keys` and `scripts`. `None` for any other request.
+    pub(super) fn read_answer(
+        request: &Value,
+        keys: Vec<RepoKeyView>,
+        scripts: &Scripts,
+    ) -> Option<Value> {
+        match request["type"].as_str() {
+            Some("subscribe_workspaces") => Some(subscribed(
+                &json!([to_json(project(1, "concierge"))]),
+                &json!([to_json(workspace(1, 1, "scripts"))]),
+            )),
+            Some("read_repo_settings") => Some(json!({"ok": {
+                "type": "repo_settings",
+                "view": to_json(RepoSettingsView {
+                    project: project_id(1),
+                    workspace: Some(workspace_id(1)),
+                    path: "/code/api/.ensemblr/settings.toml".into(),
+                    file: RepoFile::Parsed,
+                    keys,
+                    scripts: scripts.clone(),
+                    infisical: None,
+                    diagnostics: Vec::new(),
+                    stranded: false,
+                }),
+            }})),
+            _ => None,
+        }
+    }
+
     /// A daemon with Workspace 1 of Project 1, whose settings file starts
     /// empty. Unless `writable`, it refuses every write of that file or of
     /// the user's own settings.
@@ -284,25 +320,10 @@ pub(super) mod harness {
         let file = Mutex::new(Scripts::default());
         FakeDaemon::start(move |request| {
             let mut file = file.lock().expect("no test thread panicked holding it");
+            if let Some(answer) = read_answer(request, Vec::new(), &file) {
+                return answer;
+            }
             match request["type"].as_str() {
-                Some("subscribe_workspaces") => subscribed(
-                    &json!([to_json(project(1, "concierge"))]),
-                    &json!([to_json(workspace(1, 1, "scripts"))]),
-                ),
-                Some("read_repo_settings") => json!({"ok": {
-                    "type": "repo_settings",
-                    "view": to_json(RepoSettingsView {
-                        project: project_id(1),
-                        workspace: Some(workspace_id(1)),
-                        path: "/code/api/.ensemblr/settings.toml".into(),
-                        file: RepoFile::Parsed,
-                        keys: Vec::new(),
-                        scripts: file.clone(),
-                        infisical: None,
-                        diagnostics: Vec::new(),
-                        stranded: false,
-                    }),
-                }}),
                 Some("write_scripts") if writable => {
                     *file = serde_json::from_value(request["scripts"].clone()).expect("scripts");
                     json!({"ok": {
@@ -366,15 +387,116 @@ pub(super) mod harness {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use ensemblr_client::settings::{LayerValue, RepoKey, RepoKeyView};
+    use ensemblr_core::layers::Provenance;
     use ensemblr_core::layers::prompts::PromptKey;
+    use ensemblr_core::settings::Scripts;
     use gpui::{AppContext as _, TestAppContext};
+    use serde_json::json;
 
     use super::ActionsPane;
-    use super::harness::{focus, on_settings, settings_daemon};
+    use super::harness::{focus, on_settings, read_answer, settings_daemon};
     use crate::model::settings::Pane;
     use crate::model::workspaces::testing::project_id;
-    use crate::state::fake_daemon::wait_until;
+    use crate::state::fake_daemon::{FakeDaemon, done, gate, wait_until};
     use crate::state::repo_settings::RepoSettings;
+
+    /// A daemon that takes one write of the user's settings, after which the
+    /// code review prompt reads `be strict`, and refuses the next. It calls
+    /// `hold` before it answers the read that follows the first write.
+    fn one_write_daemon(hold: impl Fn() + Send + Sync + 'static) -> FakeDaemon {
+        let writes = AtomicU32::new(0);
+        let reads = AtomicU32::new(0);
+        FakeDaemon::start(move |request| {
+            let saved = (writes.load(Ordering::SeqCst) > 0).then(|| {
+                let layer = LayerValue {
+                    provenance: Provenance::Personal,
+                    value: json!("be strict"),
+                };
+                RepoKeyView {
+                    key: RepoKey::Prompt(PromptKey::CodeReview),
+                    effective: Some(layer.clone()),
+                    layers: vec![layer],
+                }
+            });
+            if request["type"] == "read_repo_settings" && reads.fetch_add(1, Ordering::SeqCst) == 1
+            {
+                hold();
+            }
+            if let Some(answer) =
+                read_answer(request, saved.into_iter().collect(), &Scripts::default())
+            {
+                return answer;
+            }
+            if request["type"] != "set_personal_setting" {
+                return done();
+            }
+            if writes.fetch_add(1, Ordering::SeqCst) == 0 {
+                done()
+            } else {
+                json!({"err": {"code": "unsupported"}})
+            }
+        })
+    }
+
+    /// Saves a prompt, types more while the read after that save is held, and
+    /// has the second save refused: the newer text stays. With `left_first`
+    /// the field is left before the held read answers, else after.
+    fn types_over_a_held_read(left_first: bool, cx: &mut TestAppContext) {
+        let (release, hold) = gate();
+        let fake = one_write_daemon(hold);
+        let (app, _runtime) = on_settings(&fake, Pane::RepoActions, cx);
+        let state = cx.new(|cx| RepoSettings::new(app, Some(project_id(1)), cx));
+        let (pane, cx) = cx.add_window_view(|window, cx| ActionsPane::new(state, window, cx));
+        let idle = |cx: &mut TestAppContext| {
+            pane.read_with(cx, |pane, cx| {
+                let state = pane.state.read(cx);
+                state.view().is_some() && !state.pending()
+            })
+        };
+        wait_until(cx, idle);
+        let (prompt, other) = pane.read_with(cx, |pane, _| {
+            (
+                pane.fields[&PromptKey::CodeReview].clone(),
+                pane.fields[&PromptKey::CreatePr].clone(),
+            )
+        });
+
+        focus(&prompt, cx);
+        cx.simulate_input("be strict");
+        focus(&other, cx);
+        wait_until(cx, |_| fake.requests("read_repo_settings").len() == 2);
+        focus(&prompt, cx);
+        cx.simulate_input(" and kind");
+        if left_first {
+            focus(&other, cx);
+        }
+        release.send(()).expect("the daemon holds the read");
+        if !left_first {
+            wait_until(cx, idle);
+            focus(&other, cx);
+        }
+        wait_until(cx, |cx| {
+            fake.requests("set_personal_setting").len() == 2 && idle(cx)
+        });
+        cx.run_until_parked();
+
+        prompt.read_with(cx, |prompt, _| {
+            assert_eq!(prompt.value(), "be strict and kind");
+        });
+    }
+
+    #[gpui::test]
+    fn a_read_that_arrives_while_typing_keeps_a_refused_edit(cx: &mut TestAppContext) {
+        types_over_a_held_read(false, cx);
+    }
+
+    #[gpui::test]
+    fn a_read_that_arrives_after_leaving_keeps_a_refused_edit(cx: &mut TestAppContext) {
+        types_over_a_held_read(true, cx);
+    }
 
     #[gpui::test]
     fn a_refused_write_keeps_what_was_typed(cx: &mut TestAppContext) {
