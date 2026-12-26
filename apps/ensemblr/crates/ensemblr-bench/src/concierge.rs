@@ -59,8 +59,8 @@ const TIMELINE_PAGE: u32 = 500;
 ///
 /// # Errors
 ///
-/// No control file, a mint or an agent that doesn't start, a timeline the
-/// daemon doesn't give.
+/// No control file, a mint or an agent that doesn't start, a poll that
+/// fails, a timeline the daemon doesn't give.
 pub(crate) async fn alongside(
     client: &Client,
     workspaces: &[WorkspaceId],
@@ -79,6 +79,12 @@ pub(crate) async fn alongside(
     for agent in &agents {
         // The window is over; an agent that already stopped is fine.
         let _stopped = client.interrupt_session(*agent).await;
+    }
+    if poller.is_finished() {
+        return Err(match poller.await {
+            Ok(error) => error,
+            Err(error) => BenchError::Run(format!("the Concierge poller: {error}")),
+        });
     }
     poller.abort();
     let mut deliveries = Vec::new();
@@ -104,9 +110,10 @@ fn control_file(root: &Path) -> Result<ControlFile, BenchError> {
         .map_err(|error| BenchError::Setup(format!("the control file: {error}")))
 }
 
-/// Polls until aborted, acknowledging each message with the next poll,
-/// and counts the empty answers that came early.
-async fn poll(file: ControlFile, early: Arc<AtomicU64>) {
+/// Polls `file`'s server until aborted, acknowledging each message with the
+/// next poll, and counts in `early` the empty answers that came early. It
+/// returns only when a poll fails, with why.
+async fn poll(file: ControlFile, early: Arc<AtomicU64>) -> BenchError {
     let mut acks = Vec::new();
     loop {
         let args = TakeConciergeMessages {
@@ -115,11 +122,15 @@ async fn poll(file: ControlFile, early: Arc<AtomicU64>) {
         };
         let asked = Instant::now();
         let body = ops::invoke_body(ops::TAKE, &args).to_string();
-        let Ok(answer) = post(&file, &file.token, "/invoke", &body).await else {
-            return;
+        let answer = match post(&file, &file.token, "/invoke", &body).await {
+            Ok(answer) => answer,
+            Err(error) => return error,
         };
-        let Ok(taken) = ops::answer::<Taken>(&answer) else {
-            return;
+        let taken = match ops::answer::<Taken>(&answer) {
+            Ok(taken) => taken,
+            Err(error) => {
+                return BenchError::Run(format!("taking Concierge's messages: {error}"));
+            }
         };
         if taken.messages.is_empty()
             && asked.elapsed() + EARLY < Duration::from_millis(u64::from(WAIT_MS))
@@ -242,4 +253,22 @@ async fn post(
         .position(|window| window == b"\r\n\r\n")
         .ok_or_else(|| BenchError::Run("an answer with no body".to_owned()))?;
     Ok(read.split_off(split + 4))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_poll_the_server_never_answers_says_why() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let mut file = ControlFile::new(0, "t", "0", "/");
+        file.url = url;
+
+        let error = poll(file, Arc::new(AtomicU64::new(0))).await;
+
+        assert!(error.to_string().contains("control server"), "{error}");
+    }
 }
