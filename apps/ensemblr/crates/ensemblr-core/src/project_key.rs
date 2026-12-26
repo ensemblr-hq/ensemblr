@@ -61,6 +61,27 @@ pub fn authority_and_path(origin: &str) -> Option<(String, String)> {
     }))
 }
 
+/// Whether the user `address` names for SSH, in an `ssh://` URL or an scp-like
+/// `user@host:path`, is one a clone takes: ASCII letters, digits, `.`, `_` and
+/// `-`, not led by a `-`. True for an address that names none, and for any
+/// other URL.
+#[must_use]
+pub fn takes_ssh_user(address: &str) -> bool {
+    let address = address.trim();
+    let (scheme, rest) = address.split_once("://").unwrap_or(("ssh", address));
+    let authority = rest
+        .split_once('/')
+        .map_or(rest, |(authority, _)| authority);
+    !scheme.eq_ignore_ascii_case("ssh")
+        || authority.rsplit_once('@').is_none_or(|(user, _)| {
+            !user.is_empty()
+                && !user.starts_with('-')
+                && user
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        })
+}
+
 /// The host and the path of `origin`, a URL or an scp-like address, the path
 /// without outer slashes or a trailing `.git`. `None` for a local path, a
 /// `file://` URL, and anything with no host or no path, or whitespace in it.
@@ -110,7 +131,35 @@ fn host_of(authority: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::normalize;
+    use super::{normalize, takes_ssh_user};
+
+    #[test]
+    fn an_ssh_user_is_plain_and_never_led_by_a_dash() {
+        for fine in [
+            "org-123@github.com:org/repo.git",
+            "git@github.com:org/repo.git",
+            "ssh://a.b_c-9@git.example.test:2222/team/app",
+            "ssh://git.example.test/team/app",
+            "github.com:org/repo.git",
+            "https://user:token@github.com/org/repo",
+        ] {
+            assert!(takes_ssh_user(fine), "{fine}");
+        }
+        for refused in [
+            "-oProxyCommand=x@github.com:org/repo.git",
+            "-l@github.com:org/repo.git",
+            "ssh://-oProxyCommand=x@github.com/org/repo",
+            "ssh://-l@github.com/org/repo",
+            "SSH://-l@github.com/org/repo",
+            "ssh://user:password@github.com/org/repo",
+            "a b@github.com:org/repo.git",
+            "a$b@github.com:org/repo.git",
+            "a@b@github.com:org/repo.git",
+            "@github.com:org/repo.git",
+        ] {
+            assert!(!takes_ssh_user(refused), "{refused}");
+        }
+    }
 
     #[test]
     fn the_host_and_path_keep_the_paths_case_and_refuse_a_query() {

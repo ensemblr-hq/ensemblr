@@ -431,7 +431,7 @@ struct CloneSource {
     /// The forge repository the address names, when its host has a forge.
     target: Option<ensemblr_core::forge::ForgeRepo>,
     /// Whether the user wrote a whole address (`https://…`, `ssh://…`,
-    /// `git@host:…`), which is preserved for plain-git fallback.
+    /// `user@host:…`), which is preserved for plain-git fallback.
     explicit: bool,
 }
 
@@ -537,15 +537,21 @@ fn clone_remote(target: &ensemblr_core::forge::ForgeRepo, repository: &str) -> O
 
 /// Works out how to clone `input`, a whole address or a forge shorthand, using
 /// `shared`'s known hosts. Refuses an option-like value, credentials, a query
-/// or fragment, a scheme other than `https` and `ssh`, an SSH user other than
-/// `git`, an empty or dash-led host and a path with an unsafe segment. A host
+/// or fragment, a scheme other than `https` and `ssh`, an SSH user that isn't
+/// plain, an empty or dash-led host and a path with an unsafe segment. A host
 /// no forge owns is allowed.
 fn clone_source(shared: &Shared, input: &str) -> Option<CloneSource> {
     use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting};
     if input.starts_with('-') || input.contains(['?', '#', '%', '\\']) {
         return None;
     }
-    if input.contains("://") || input.starts_with("git@") {
+    let names_user = |input: &str| {
+        input
+            .split('/')
+            .next()
+            .is_some_and(|first| first.contains('@'))
+    };
+    if input.contains("://") || names_user(input) {
         return explicit_source(shared, input);
     }
     let parts: Vec<_> = input.trim_end_matches('/').split('/').collect();
@@ -590,15 +596,19 @@ fn explicit_source(shared: &Shared, input: &str) -> Option<CloneSource> {
         let parsed = url::Url::parse(input).ok()?;
         if !matches!(parsed.scheme(), "https" | "ssh")
             || parsed.password().is_some()
-            || parsed.host_str().is_none_or(|host| host.starts_with('-'))
+            || parsed.host_str().is_none()
             || (parsed.scheme() == "https" && !parsed.username().is_empty())
-            || (parsed.scheme() == "ssh" && !matches!(parsed.username(), "" | "git"))
         {
             return None;
         }
     }
-    let (_, path) = ensemblr_core::project_key::host_and_path(input)?;
-    path.split('/').all(is_safe_segment).then_some(())?;
+    let (host, path) = ensemblr_core::project_key::host_and_path(input)?;
+    if host.starts_with('-')
+        || !ensemblr_core::project_key::takes_ssh_user(input)
+        || !path.split('/').all(is_safe_segment)
+    {
+        return None;
+    }
     Some(CloneSource {
         address: input.to_owned(),
         target: crate::forge::classify_url(shared, input, ForgeSetting::Auto),
@@ -653,11 +663,12 @@ pub(crate) async fn remote_github_repository(
         .find_map(|url| github_repository(url))
 }
 
-/// `owner/repo` from a GitHub URL, either form.
+/// `owner/repo` from `remote`, a GitHub URL or an scp-like address, whatever
+/// its SSH user; `None` for any other.
 pub(crate) fn github_repository(remote: &str) -> Option<String> {
-    const SCP_PREFIX: &str = "git@github.com:";
-    if let Some(path) = remote.strip_prefix(SCP_PREFIX) {
-        return github_repository_path(path);
+    if !remote.contains("://") {
+        let (host, path) = ensemblr_core::project_key::host_and_path(remote)?;
+        return github_repository_path(&path).filter(|_| host == "github.com");
     }
     let remote = url::Url::parse(remote).ok()?;
     if !matches!(remote.scheme(), "git" | "http" | "https" | "ssh")
@@ -912,12 +923,45 @@ pub(crate) fn set_personal(
 
 #[cfg(test)]
 mod tests {
-    use super::github_repository;
+    use super::{clone_source, github_repository};
+    use crate::control::ops::workspace::tests::fixture::Fixture;
+
+    #[tokio::test]
+    async fn an_explicit_ssh_address_keeps_a_plain_user_and_refuses_any_other() {
+        let fixture = Fixture::with_config(|_| {}).await;
+        for address in [
+            "org-123@github.com:org/repo.git",
+            "a.b_c@git.example.test:team/sub/app.git",
+            "ssh://org-123@github.com/org/repo.git",
+            "git@github.com:org/repo.git",
+        ] {
+            let source = clone_source(&fixture.shared, address).expect(address);
+            assert!(source.explicit, "{address}");
+            assert_eq!(source.address, address);
+        }
+        for refused in [
+            "-oProxyCommand=x@github.com:org/repo.git",
+            "ssh://-oProxyCommand=x@github.com/org/repo.git",
+            "ssh://-l@github.com/org/repo.git",
+            "ssh://user:password@github.com/org/repo.git",
+            "a$b@github.com:org/repo.git",
+            "a$b@github.com:org/sub/repo.git",
+            "a@b@github.com:org/repo.git",
+            "git@-oProxyCommand:org/repo.git",
+            "org-123@github.com/org/repo",
+        ] {
+            assert!(
+                clone_source(&fixture.shared, refused).is_none(),
+                "{refused}"
+            );
+        }
+    }
 
     #[test]
     fn a_github_url_names_its_repository() {
         for url in [
             "git@github.com:octocat/hello.git",
+            "org-123@github.com:octocat/hello.git",
             "https://github.com/octocat/hello",
             "https://github.com/octocat/hello.git/",
             "ssh://git@github.com/octocat/hello.git",
