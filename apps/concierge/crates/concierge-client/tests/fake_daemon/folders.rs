@@ -11,16 +11,7 @@ use concierge_protocol::{Failure, Request, Response};
 #[tokio::test]
 async fn a_message_goes_without_unmapped_folders_only_when_asked_to() {
     let daemon = FakeDaemon::bind();
-    let server = async {
-        let mut peer = daemon.accept().await;
-        let mut requests = Vec::new();
-        for _ in 0..2 {
-            let frame = peer.request().await;
-            requests.push(frame.request);
-            peer.respond(frame.id, Response::Done).await;
-        }
-        (peer, requests)
-    };
+    let server = daemon.answer_done(2);
     let client = async {
         let client = Client::connect(&daemon.socket, "test").await.unwrap();
         client
@@ -86,16 +77,7 @@ async fn a_message_to_a_task_with_unmapped_folders_is_refused_with_its_kind() {
 async fn mapping_and_forgetting_a_folder_send_the_target_the_folder_and_the_path() {
     let project: ProjectId = "0190f0e2-6c1e-7b1a-9f00-0000000000bb".parse().unwrap();
     let daemon = FakeDaemon::bind();
-    let server = async {
-        let mut peer = daemon.accept().await;
-        let mut requests = Vec::new();
-        for _ in 0..2 {
-            let frame = peer.request().await;
-            requests.push(frame.request);
-            peer.respond(frame.id, Response::Done).await;
-        }
-        (peer, requests)
-    };
+    let server = daemon.answer_done(2);
     let client = async {
         let client = Client::connect(&daemon.socket, "test").await.unwrap();
         client

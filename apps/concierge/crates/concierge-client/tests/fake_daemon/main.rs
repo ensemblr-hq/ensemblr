@@ -22,7 +22,7 @@ use concierge_client::{
 use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
 use concierge_protocol::frame::{read_message, write_message};
 use concierge_protocol::handshake::{Hello, HelloReply};
-use concierge_protocol::{ClientFrame, Failure, Outcome, RequestId, Response, ServerFrame};
+use concierge_protocol::{ClientFrame, Failure, Outcome, Request, RequestId, Response, ServerFrame};
 use tempfile::TempDir;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::time::timeout;
@@ -61,6 +61,19 @@ impl FakeDaemon {
         let (mut stream, _) = self.listener.accept().await.unwrap();
         welcome(&mut stream).await;
         Peer { stream }
+    }
+
+    /// Accepts a client and answers `count` of its requests with `Done`.
+    /// Returns the connection, still open, and the requests in order.
+    async fn answer_done(&self, count: usize) -> (Peer, Vec<Request>) {
+        let mut peer = self.accept().await;
+        let mut requests = Vec::new();
+        for _ in 0..count {
+            let frame = peer.request().await;
+            requests.push(frame.request);
+            peer.respond(frame.id, Response::Done).await;
+        }
+        (peer, requests)
     }
 }
 
