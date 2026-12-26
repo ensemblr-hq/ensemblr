@@ -132,10 +132,21 @@ pub(crate) async fn show_new(
 
 /// Writes the key text to stdout; a failed write is an error, so the key
 /// stays waiting instead of being marked seen.
+///
+/// `text` is what to write.
+///
+/// # Errors
+///
+/// stdout can't be written.
 fn show_key(text: &str) -> Result<(), CliError> {
     write_key(&mut std::io::stdout().lock(), text)
 }
 
+/// Writes `text` to `writer` and flushes it.
+///
+/// # Errors
+///
+/// The write or the flush fails.
 fn write_key(writer: &mut impl std::io::Write, text: &str) -> Result<(), CliError> {
     writer
         .write_all(text.as_bytes())
@@ -144,6 +155,9 @@ fn write_key(writer: &mut impl std::io::Write, text: &str) -> Result<(), CliErro
 }
 
 /// What a new Recovery key says, once.
+///
+/// `email` names the Account, `recovery_key` is its new key. Returns the
+/// text, ending with a line break.
 fn recovery_key_text(email: &str, recovery_key: &str) -> String {
     format!(
         "Recovery key for {email}:\n\n    {recovery_key}\n\nWrite it down and keep it somewhere \
@@ -155,6 +169,12 @@ fn recovery_key_text(email: &str, recovery_key: &str) -> String {
 
 /// Unlocks `account` with `given`, or with the key the user types or
 /// pipes in.
+///
+/// `client` asks the daemon.
+///
+/// # Errors
+///
+/// No key is given, or the daemon refuses it.
 pub(crate) async fn unlock(
     client: &Client,
     account: &AccountEntry,
@@ -162,7 +182,7 @@ pub(crate) async fn unlock(
 ) -> Result<(), CliError> {
     let all = client.account_keys().await?;
     if status_of(&all, account.account).is_some_and(|keys| !keys.locked) {
-        out(&format!("{} isn't locked on this Machine.", account.email));
+        out(&format!("{} isn't locked on this Machine.\n", account.email));
         return Ok(());
     }
     let recovery_key = match given {
@@ -173,13 +193,20 @@ pub(crate) async fn unlock(
     };
     client.unlock_account(account.account, recovery_key).await?;
     out(&format!(
-        "Unlocked {}. This Machine starts syncing it now.",
+        "Unlocked {}. This Machine starts syncing it now.\n",
         account.email
     ));
     Ok(())
 }
 
 /// Makes a new Recovery key for `account` and shows it once.
+///
+/// `client` asks the daemon. `print_key` allows writing the key when stdout
+/// isn't a terminal.
+///
+/// # Errors
+///
+/// The daemon refuses, or the key can't be shown.
 pub(crate) async fn new_recovery_key(
     client: &Client,
     account: &AccountEntry,
@@ -194,7 +221,7 @@ pub(crate) async fn new_recovery_key(
             return Ok(());
         }
         show_key(&format!(
-            "{}The old Recovery key no longer works on a new Machine.",
+            "{}The old Recovery key no longer works on a new Machine.\n",
             recovery_key_text(&account.email, recovery_key)
         ))?;
         client.recovery_key_seen(account.account).await?;
