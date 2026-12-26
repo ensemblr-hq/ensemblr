@@ -73,7 +73,7 @@ pub use discovery::{
     bounded_directories, directory_entries,
     index_directory, discover_for_cwd, first_json_record, sort_newest_first,
 };
-pub use error::{CliError, LocateError, SessionError, StartError};
+pub use error::{CliError, LocateError, SessionError, StartError, exit_summary};
 pub use event::{
     AssistantError, AssistantMessage, BRANCH_POINT, Background, BackgroundEnded, BackgroundKind,
     BackgroundOutcome, BackgroundOutput, BackgroundStarted, BackgroundStatus, BackgroundTask,

@@ -7,7 +7,7 @@ use std::time::Duration;
 use concierge_core::{Harness, Model, SessionId};
 use concierge_event::TaskEvent;
 use concierge_protocol::{TaskStatus, TurnOutcome};
-use ensemblr_harness::{Event as ClaudeEvent, Exit, SessionStart};
+use ensemblr_harness::{Event as ClaudeEvent, Exit, SessionStart, exit_summary};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
 
@@ -517,13 +517,6 @@ impl Actor {
 
 /// What a Task says when `agent`'s process ended by itself.
 fn describe_exit(exit: &Exit, agent: &str) -> String {
-    let how = exit.code.map_or_else(
-        || "stopped by a signal".to_owned(),
-        |code| format!("exit code {code}"),
-    );
-    let detail = match exit.stderr.trim().lines().last() {
-        Some(line) => format!("{how}: {}", record::sanitize(line)),
-        None => how,
-    };
+    let detail = record::sanitize(&exit_summary(exit.code, &exit.stderr));
     format!("{agent} stopped. Send a message to start it again. ({detail})")
 }
