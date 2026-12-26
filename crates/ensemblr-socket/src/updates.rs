@@ -5,15 +5,13 @@
 /// types re-exported, the `UpdateFeed` and the methods of the crate's
 /// `Client`.
 ///
-/// `$protocol` is the app's protocol crate. The calling crate has a `Client`
-/// and a `ClientError` at its root, and the client's connection sends a
+/// `$protocol` is the app's protocol crate. The calling module has the app's
+/// `Client` and `ClientError` in scope, and the client's connection sends a
 /// restart through `request_restart`.
 #[macro_export]
 macro_rules! update_operations {
     ($protocol:ident) => {
         use $protocol::{Request, Response, UpdateRequest};
-
-        use crate::{Client, ClientError};
 
         pub use $protocol::{
             PackageManager, UpdateBlocked, UpdatePolicy, UpdateProgress, UpdateRestart,

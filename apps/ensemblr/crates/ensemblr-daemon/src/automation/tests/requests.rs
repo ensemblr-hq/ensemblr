@@ -219,7 +219,7 @@ async fn disable_waits_for_the_projects_gate_so_it_cannot_land_inside_an_admissi
         let shared = std::sync::Arc::clone(&fixture.shared);
         let project = fixture.project;
         async move {
-            crate::automation::handle(
+            handle(
                 &shared,
                 AutomationRequest::Disable {
                     project,
@@ -250,7 +250,7 @@ async fn a_run_now_queued_behind_a_disable_is_refused_and_records_nothing() {
     let disabling = tokio::spawn({
         let shared = std::sync::Arc::clone(&shared);
         async move {
-            crate::automation::handle(
+            handle(
                 &shared,
                 AutomationRequest::Disable {
                     project,
@@ -262,7 +262,7 @@ async fn a_run_now_queued_behind_a_disable_is_refused_and_records_nothing() {
     });
     settle().await;
     let running = tokio::spawn(async move {
-        crate::automation::handle(
+        handle(
             &shared,
             AutomationRequest::RunNow {
                 project,

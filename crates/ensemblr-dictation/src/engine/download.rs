@@ -238,6 +238,8 @@ mod tests {
 
     use sha2::{Digest, Sha256};
 
+    use ensemblr_base::hex;
+
     use super::{Body, Expected, Source, download};
     use crate::DictationError;
     use crate::model::partial_path;

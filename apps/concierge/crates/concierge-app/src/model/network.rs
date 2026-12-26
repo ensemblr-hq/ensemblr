@@ -3,8 +3,6 @@
 //! as it is typed, the hosts a Task's proxy refused that nothing reaches
 //! yet, and the lines the pane says.
 
-use std::path::Path;
-
 use concierge_client::{NetworkSettings, ServerException, ServerHosts};
 use concierge_core::{HostAdvice, HostPattern};
 use ensemblr_lang::Msg;
