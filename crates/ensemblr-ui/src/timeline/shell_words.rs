@@ -158,6 +158,10 @@ pub fn mask(command: &str) -> String {
             continue;
         }
         let word = piece.trim_end();
+        if word.is_empty() {
+            masked.push_str(piece);
+            continue;
+        }
         let space = piece.strip_prefix(word).unwrap_or_default();
         let after_lead = word.trim_start_matches(QUOTES);
         let lead = word.strip_suffix(after_lead).unwrap_or_default();
@@ -194,9 +198,7 @@ pub fn mask(command: &str) -> String {
         if in_secret.is_none() {
             masked.push_str(space);
         }
-        if !word.is_empty() {
-            (earlier, before) = (before, word);
-        }
+        (earlier, before) = (before, word);
     }
     masked
 }

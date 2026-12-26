@@ -234,3 +234,8 @@ fn a_description_not_led_by_a_verb_stays_as_it_is() {
     assert_eq!(said("Copies the file"), "Copied the file");
     assert_eq!(line("make", Some("Skip a test"), true).0, "Skipping a test");
 }
+
+#[test]
+fn a_second_blank_after_a_secret_flag_is_not_masked() {
+    assert_eq!(mask("tool --password  abc"), "tool --password  •••");
+}
