@@ -620,8 +620,15 @@ impl KaneoAccountInfo {
     pub fn label(&self) -> &str {
         match self.instance_name.as_deref().map(str::trim) {
             Some(name) if is_name(name) => name,
-            _ => authority(&self.address),
+            _ => self.authority(),
         }
+    }
+
+    /// Returns the host of the account's web address, with its port if it has
+    /// one, without the scheme and the path.
+    #[must_use]
+    pub fn authority(&self) -> &str {
+        authority(&self.address)
     }
 }
 

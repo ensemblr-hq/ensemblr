@@ -63,7 +63,7 @@ pub(crate) fn account_name(account: &KaneoAccountInfo, all: &[KaneoAccountInfo])
         .then(|| account.user.name.clone());
     let host = others()
         .any(|other| other.address != account.address && other.label() == account.label())
-        .then(|| authority(&account.address));
+        .then(|| account.authority().to_owned());
     let name = ("name", account.label().into());
     match (host, person) {
         (Some(host), Some(person)) => tr_with(
@@ -75,18 +75,6 @@ pub(crate) fn account_name(account: &KaneoAccountInfo, all: &[KaneoAccountInfo])
             &[name, ("detail", detail.into())],
         ),
         (None, None) => account.label().to_owned(),
-    }
-}
-
-/// The host and, when it isn't the scheme's own, the port of `address`; the
-/// whole address when it has no host.
-fn authority(address: &str) -> String {
-    let parsed = url::Url::parse(address).ok();
-    let host = parsed.as_ref().and_then(url::Url::host_str);
-    match (host, parsed.as_ref().and_then(url::Url::port)) {
-        (Some(host), Some(port)) => format!("{host}:{port}"),
-        (Some(host), None) => host.to_owned(),
-        _ => address.to_owned(),
     }
 }
 
