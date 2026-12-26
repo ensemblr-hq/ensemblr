@@ -114,7 +114,7 @@ fn omitted_kaneo_fields_default_to_an_unreachable_account() {
 #[test]
 fn kaneo_due_date_is_additive_to_legacy_details() {
     let legacy =
-        include_str!("../../../ensemblr-daemon/tests/fixtures/kaneo-wire/legacy-responses.jsonl")
+        include_str!("../../../ensemblr-daemon/tests/fixtures/tracker-wire/responses.jsonl")
             .lines()
             .find(|line| line.contains("\"integrations\":\"linear_issue\""))
             .expect("the frozen detail exists");
