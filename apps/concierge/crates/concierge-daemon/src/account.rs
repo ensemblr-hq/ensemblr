@@ -36,6 +36,7 @@ use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId, TaskId};
 use concierge_protocol::{
     AccountAlias, AccountKeyRequest, AccountsStatus, Failure, FailureKind, Request, Response,
 };
+use ensemblr_socket::tasks::Tasks;
 use ensemblr_sync::client::{ServerAddress, SyncClient};
 use ensemblr_sync::wire::{ErrorKind, Push};
 use tokio::sync::mpsc;
@@ -127,6 +128,8 @@ pub(crate) struct Accounts {
 struct Inner {
     /// `accounts.json`.
     file: PathBuf,
+    /// The daemon's detached tasks, which a sign-out runs as.
+    tasks: Tasks,
     /// The store, which makes each Account's stream.
     store: StoreHandle,
     /// The signed-in Accounts, the earliest signed in first.
@@ -204,8 +207,8 @@ impl fmt::Debug for Accounts {
 impl Accounts {
     /// The Accounts `file` holds. A file that can't be read is logged and
     /// counts as none. Each one's push socket opens with
-    /// [`Accounts::resume`].
-    pub(crate) fn load(file: PathBuf, store: StoreHandle) -> Self {
+    /// [`Accounts::resume`]. A sign-out runs as one of `tasks`.
+    pub(crate) fn load(file: PathBuf, store: StoreHandle, tasks: Tasks) -> Self {
         let (saved, broken, mut problem, frozen) = match saved::read_all(&file) {
             Ok((valid, broken)) => {
                 let problem = (!broken.is_empty()).then(|| LEFT_OUT.to_owned());
@@ -229,6 +232,7 @@ impl Accounts {
         let (added, added_rx) = mpsc::unbounded_channel();
         let inner = Arc::new(Inner {
             file,
+            tasks,
             store,
             list: Mutex::default(),
             sign_in: tokio::sync::Mutex::default(),
@@ -490,12 +494,19 @@ impl Accounts {
             return Err(Failure::new(FailureKind::InvalidRequest, NOW_LAST));
         }
         let inner = Arc::clone(&self.inner);
-        tokio::spawn(async move { inner.leave(&account, force).await })
+        match self
+            .inner
+            .tasks
+            .spawn(async move { inner.leave(&account, force).await })
             .await
-            .map_err(|error| {
-                tracing::error!(%error, "the sign-out stopped");
-                Failure::new(FailureKind::Internal, "The sign-out stopped.")
-            })??;
+        {
+            Ok(Some(left)) => left?,
+            ended => {
+                let error = ended.err();
+                tracing::error!(?error, "the sign-out stopped");
+                return Err(Failure::new(FailureKind::Internal, "The sign-out stopped."));
+            }
+        }
         Ok(self.view().await)
     }
 

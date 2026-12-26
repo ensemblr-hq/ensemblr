@@ -23,7 +23,8 @@ impl Shared {
         let offered = Offered::cached(store.clone(), options::CACHE_KEY);
         let codex_offered = Offered::cached(store.clone(), options::CODEX_CACHE_KEY);
         let pi_offered = Offered::cached(store.clone(), options::PI_CACHE_KEY);
-        let accounts = Accounts::load(layout.accounts(), store.clone());
+        let tasks = Tasks::default();
+        let accounts = Accounts::load(layout.accounts(), store.clone(), tasks.clone());
         Self {
             updates: crate::updates::LocalUpdates::load(layout.data()),
             store,
@@ -60,7 +61,7 @@ impl Shared {
             files: FileSync::default(),
             skills: crate::skills::Written::default(),
             moves: crate::sync::Moves::default(),
-            tasks: Tasks::default(),
+            tasks,
             ensemblr: crate::ensemblr::Bridge::default(),
             media: crate::media::Fetches::default(),
             chat_idle: crate::config::CHAT_IDLE,

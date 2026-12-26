@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId};
 use concierge_protocol::{AccountsStatus, FailureKind, SyncStatus};
+use ensemblr_socket::tasks::Tasks;
 use ensemblr_sync::client::{ServerAddress, SyncClient, SyncError};
 use ensemblr_sync::wire::{ErrorBody, ErrorKind, MachineToken};
 use tokio::time::{sleep, timeout};
@@ -71,7 +72,7 @@ impl Rig {
             saved::write(&file, &[saved]).unwrap();
         }
         Self {
-            accounts: Accounts::load(file, store),
+            accounts: Accounts::load(file, store, Tasks::default()),
             directory,
             _store: thread,
         }
@@ -520,6 +521,32 @@ async fn a_sign_out_whose_client_goes_away_is_still_forgotten() {
 }
 
 #[tokio::test]
+async fn a_stopping_daemon_drops_a_sign_out_the_server_has_not_answered() {
+    let mut stand_in = StandIn::start(|line| {
+        if line.starts_with("DELETE ") {
+            Answer::held("200 OK", r#"{"account_deleted":false}"#)
+        } else {
+            Answer::now("200 OK", ACCOUNT_STATE)
+        }
+    })
+    .await;
+    let rig = Arc::new(Rig::new(Some(&stand_in.address)).await);
+    let leaving = tokio::spawn({
+        let rig = Arc::clone(&rig);
+        async move { rig.accounts.sign_out(account(), false).await }
+    });
+    stand_in.arrives("DELETE ").await;
+
+    rig.accounts.inner.tasks.end();
+
+    let ended = timeout(crate::PATIENCE, leaving)
+        .await
+        .expect("the sign-out outlived the daemon's tasks");
+    assert!(ended.unwrap().is_err());
+    assert_eq!(rig.saved(), 1);
+}
+
+#[tokio::test]
 async fn a_sign_out_during_a_slow_status_read_goes_through_and_wins() {
     let mut stand_in = StandIn::start(|line| {
         if line.starts_with("GET /v1/account") {
@@ -674,7 +701,8 @@ async fn signing_in_again_retires_a_stream_left_from_a_list_that_couldnt_be_read
         .with(move |store| store.add_stream_as(left, id))
         .await
         .unwrap();
-    let accounts = Accounts::load(directory.path().join("accounts.json"), store.clone());
+    let file = directory.path().join("accounts.json");
+    let accounts = Accounts::load(file, store.clone(), Tasks::default());
     accounts.inner.sign_in.lock().await.pending = Some(Pending {
         id: 0,
         client: SyncClient::new(ServerAddress::parse(&stand_in.address).unwrap()),
