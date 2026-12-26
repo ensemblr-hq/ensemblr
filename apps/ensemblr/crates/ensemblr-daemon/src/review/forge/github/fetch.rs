@@ -218,16 +218,13 @@ pub(in crate::review) async fn pr_checks(
         args.push("--required");
     }
     let ran = run::gh(config, Some(dir), args, ReviewGh::PrChecks).await?;
-    if ran.status == Some(CHECKS_PENDING) {
-        return read(
-            parse::checks(&ran.stdout, required.then_some(true)),
-            ReviewGh::PrChecks,
-        );
-    }
-    if !ran.succeeded() && NO_CHECKS.iter().any(|said| ran.stderr.contains(said)) {
+    let json = if ran.status == Some(CHECKS_PENDING) {
+        ran.stdout
+    } else if !ran.succeeded() && NO_CHECKS.iter().any(|said| ran.stderr.contains(said)) {
         return Ok(Vec::new());
-    }
-    let json = output(ran, ReviewGh::PrChecks)?;
+    } else {
+        output(ran, ReviewGh::PrChecks)?
+    };
     read(
         parse::checks(&json, required.then_some(true)),
         ReviewGh::PrChecks,
