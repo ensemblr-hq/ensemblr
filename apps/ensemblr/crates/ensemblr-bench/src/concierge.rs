@@ -30,6 +30,7 @@ use ensemblr_core::{SessionId, WorkspaceId};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::task::JoinHandle;
 
 use crate::control;
 use crate::stats::{float, percentile};
@@ -56,9 +57,11 @@ const LISTS: usize = 200;
 const TIMELINE_PAGE: u32 = 500;
 
 /// Runs the Concierge load beside the load window of `scenario`, with an
-/// agent for each of its Sessions, round-robin over `workspaces`. Once the
-/// window is over the agents are interrupted, and one that already stopped
-/// is fine.
+/// agent for each of its Sessions, round-robin over `workspaces`, opened and
+/// read through `client`. The bench plays Concierge's daemon with the control
+/// file under `root`. Once the window is over the agents are interrupted, and
+/// one that already stopped is fine. Returns what it measured: the delivery
+/// times, the `tools/list` time and the early polls.
 ///
 /// # Errors
 ///
@@ -80,13 +83,7 @@ pub(crate) async fn alongside(
     for agent in &agents {
         let _stopped = client.interrupt_session(*agent).await;
     }
-    if poller.is_finished() {
-        return Err(match poller.await {
-            Ok(error) => error,
-            Err(error) => BenchError::Run(format!("the Concierge poller: {error}")),
-        });
-    }
-    poller.abort();
+    stop(poller).await?;
     let mut deliveries = Vec::new();
     for agent in &agents {
         deliveries.extend(delivered(client, *agent).await?);
@@ -99,6 +96,21 @@ pub(crate) async fn alongside(
         tools_list_p99_ms,
         idle_poll_wakeups: early.load(Ordering::Relaxed),
     })
+}
+
+/// Aborts `poller` and waits for it to be gone.
+///
+/// # Errors
+///
+/// The error its failed poll returned, even one that came as it was being
+/// aborted, or that it panicked.
+async fn stop(poller: JoinHandle<BenchError>) -> Result<(), BenchError> {
+    poller.abort();
+    match poller.await {
+        Ok(error) => Err(error),
+        Err(error) if error.is_cancelled() => Ok(()),
+        Err(error) => Err(BenchError::Run(format!("the Concierge poller: {error}"))),
+    }
 }
 
 /// The root's control file, as Concierge would read it.
@@ -253,5 +265,17 @@ mod tests {
         let error = poll(file, Arc::new(AtomicU64::new(0))).await;
 
         assert!(error.to_string().contains("control server"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn stopping_a_poller_keeps_the_failure_of_a_finished_one() {
+        let finished = tokio::spawn(async { BenchError::Run("a poll failed".to_owned()) });
+        while !finished.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        let failed = stop(finished).await.unwrap_err();
+        assert!(failed.to_string().contains("a poll failed"), "{failed}");
+
+        stop(tokio::spawn(std::future::pending())).await.unwrap();
     }
 }
