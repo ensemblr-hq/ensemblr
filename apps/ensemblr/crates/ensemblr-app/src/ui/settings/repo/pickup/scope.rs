@@ -44,7 +44,7 @@ impl PickupSection {
             [List::LinearTeams, List::LinearProjects, List::KaneoProjects]
                 .into_iter()
                 .filter(|list| listed(*list, sources, &scope))
-                .map(|list| self.list_row(list, sources, &scope, page, cx))
+                .map(|list| Self::list_row(list, sources, &scope, page, cx))
                 .collect();
         rows.extend(self.forge_row(cx));
         (!rows.is_empty()).then(|| {
@@ -64,7 +64,6 @@ impl PickupSection {
 
     /// One list: its name, the Add menu and its entries.
     fn list_row(
-        &self,
         list: List,
         sources: &Sources,
         scope: &PickupScope,
@@ -77,13 +76,13 @@ impl PickupSection {
             List::KaneoProjects => (words::KANEO_PROJECTS, None),
         };
         let control = if page.writes.is_some() {
-            self.add_menu(list, sources, scope, page.pending, cx)
+            Self::add_menu(list, sources, scope, page.pending, cx)
         } else {
             div().into_any_element()
         };
         let mut below = v_flex()
             .gap_1()
-            .child(self.entries(list, sources, scope, page, cx));
+            .child(Self::entries(list, sources, scope, page, cx));
         let merged = pickup::merged_scope(page.list);
         if let Some(merged) = merged.filter(|merged| list.of(merged) != list.of(scope)) {
             below = below.child(note(merged_line(list, sources, merged), cx));
@@ -99,7 +98,6 @@ impl PickupSection {
 
     /// Add team or Add project: what the list doesn't name yet.
     fn add_menu(
-        &self,
         list: List,
         sources: &Sources,
         scope: &PickupScope,
@@ -139,7 +137,6 @@ impl PickupSection {
 
     /// The entries as chips, or what an empty list means.
     fn entries(
-        &self,
         list: List,
         sources: &Sources,
         scope: &PickupScope,

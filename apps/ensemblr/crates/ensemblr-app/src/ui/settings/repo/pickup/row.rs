@@ -47,7 +47,7 @@ impl PickupSection {
         }
         extra = extra
             .children(runs(row, cx))
-            .child(self.buttons(index, row, page, cx));
+            .child(Self::buttons(index, row, page, cx));
         setting_row_over(
             row.name.to_string(),
             None,
@@ -96,13 +96,7 @@ impl PickupSection {
     }
 
     /// Show run and Run now, then Edit and the ⋯ menu.
-    fn buttons(
-        &self,
-        index: usize,
-        row: &Row<'_>,
-        page: &Page<'_>,
-        cx: &Context<'_, Self>,
-    ) -> AnyElement {
+    fn buttons(index: usize, row: &Row<'_>, page: &Page<'_>, cx: &Context<'_, Self>) -> AnyElement {
         let name = row.name;
         let runs = row.view.map(|view| {
             let availability = run_now(page.list, view);
@@ -151,7 +145,7 @@ impl PickupSection {
             h_flex()
                 .gap_2()
                 .children(edit)
-                .child(self.more(index, row, page, cx))
+                .child(Self::more(index, row, page, cx))
         });
         h_flex()
             .flex_wrap()
@@ -163,13 +157,7 @@ impl PickupSection {
     }
 
     /// The ⋯ menu: Remove, or Keep it for a block the file already removed.
-    fn more(
-        &self,
-        index: usize,
-        row: &Row<'_>,
-        page: &Page<'_>,
-        cx: &Context<'_, Self>,
-    ) -> AnyElement {
+    fn more(index: usize, row: &Row<'_>, page: &Page<'_>, cx: &Context<'_, Self>) -> AnyElement {
         let (name, removed) = (row.name, row.edit == Edit::Removed);
         let merged = row.view.is_some();
         let workspace = page
@@ -195,7 +183,7 @@ impl PickupSection {
                                 if removed {
                                     this.keep(name, cx);
                                 } else {
-                                    this.ask_remove(name, &workspace, merged, window, cx);
+                                    PickupSection::ask_remove(name, &workspace, merged, window, cx);
                                 }
                             });
                         });
@@ -292,12 +280,7 @@ fn facts(row: &Row<'_>, page: &Page<'_>, cx: &App) -> AnyElement {
         .view
         .filter(|view| matches!(view.state, AutomationState::On | AutomationState::Failing))
         .and_then(|view| view.pickup.as_ref())
-        .map(|status| {
-            note(
-                words::at_work(page.list.active_pickups, status.limit.get()),
-                cx,
-            )
-        });
+        .map(|status| note(words::at_work(page.at_work, status.limit.get()), cx));
     h_flex()
         .flex_wrap()
         .items_center()

@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use ensemblr_client::settings::RepoSettingsView;
 use ensemblr_client::{
     AutomationList, AutomationRunView, AutomationView, Failure, LeftOut, LeftOutReason, PickedUp,
-    PickedUpState, PickupIssue, PickupNotice, PickupReport, RunOutcome, StartProblem,
-    WorkspacesEvent,
+    PickedUpState, PickupIssue, PickupNotice, PickupReport, RunOutcome, SessionState,
+    SessionSummary, StartProblem, WorkspacesEvent,
 };
 use ensemblr_core::automation::declaration::{Action, Automation};
 use ensemblr_core::automation::interval::Cause;
@@ -16,7 +16,8 @@ use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::forge::{Forge, ForgeCapabilities};
 use ensemblr_core::integrations::IssueSource;
 use ensemblr_core::{
-    AutomationRunId, Diagnostic, DiagnosticCode, HarnessId, SessionId, Severity, WorkspaceId,
+    AutomationRef, AutomationRunId, Diagnostic, DiagnosticCode, HarnessId, SessionId, Severity,
+    WorkspaceId,
 };
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
@@ -58,7 +59,7 @@ pub(super) fn surfaces() -> Vec<Surface> {
         act,
     };
     let scrolled: Option<Act> = Some(|d| d.scroll_to_top(SECTION, PANE));
-    vec![
+    let mut surfaces = vec![
         scene("pickup-empty", empty, scrolled),
         scene("pickup-loading", loading, scrolled),
         scene("pickup-list", list, scrolled),
@@ -78,73 +79,6 @@ pub(super) fn surfaces() -> Vec<Surface> {
             run_tracker_failed,
             Some(open_run),
         ),
-        scene(
-            "pickup-add",
-            list,
-            Some(|d| {
-                d.scroll_to_top(SECTION, PANE);
-                d.click("pickup-add");
-                d.expect_dialog();
-            }),
-        ),
-        scene(
-            "pickup-add-problems",
-            list,
-            Some(|d| {
-                d.scroll_to_top(SECTION, PANE);
-                d.click("pickup-add");
-                d.expect_dialog();
-                d.click("pickup-field-Marker");
-                d.click("pickup-field-Prompt");
-                d.click("pickup-input-Every");
-                d.keys("cmd-a 1 0 s");
-                d.click("pickup-input-AtMost");
-                d.keys("1 1");
-                d.click("pickup-field-Name");
-            }),
-        ),
-        scene(
-            "pickup-edit",
-            list,
-            Some(|d| {
-                d.scroll_to_top(SECTION, PANE);
-                d.click("pickup-edit-0");
-                d.expect_dialog();
-            }),
-        ),
-        scene(
-            "pickup-marker-menu",
-            list,
-            Some(|d| {
-                d.scroll_to_top(SECTION, PANE);
-                d.click("pickup-edit-0");
-                d.expect_dialog();
-                d.click("pickup-marker-choose");
-            }),
-        ),
-        scene(
-            "pickup-marker-missing",
-            list,
-            Some(|d| {
-                d.scroll_to_top(SECTION, PANE);
-                d.click("pickup-edit-0");
-                d.expect_dialog();
-                d.focus_by_click("pickup-field-Marker");
-                d.keys("cmd-a S h i p");
-                d.click("pickup-input-Every");
-            }),
-        ),
-        scene(
-            "pickup-remove",
-            list,
-            Some(|d| {
-                d.scroll_to_top(SECTION, PANE);
-                d.scroll_to_top("pickup-more-0", PANE);
-                d.click("pickup-more-0");
-                d.click_below("pickup-more-0", 20.);
-                d.expect_dialog();
-            }),
-        ),
         scene("pickup-long", long, scrolled),
         scene(
             "pickup-add-long",
@@ -157,6 +91,66 @@ pub(super) fn surfaces() -> Vec<Surface> {
             }),
         ),
         scene("pickup-run-long", run_long, Some(open_run)),
+    ];
+    surfaces.extend(dialogs());
+    surfaces
+}
+
+/// The scenes of the Add, Edit and Remove dialogs.
+fn dialogs() -> Vec<Surface> {
+    let scene = |name, act: Act| Surface {
+        name,
+        sizes: &SIZES,
+        chromes: Chromes::Both,
+        build: list,
+        act: Some(act),
+    };
+    vec![
+        scene("pickup-add", |d| {
+            d.scroll_to_top(SECTION, PANE);
+            d.click("pickup-add");
+            d.expect_dialog();
+        }),
+        scene("pickup-add-problems", |d| {
+            d.scroll_to_top(SECTION, PANE);
+            d.click("pickup-add");
+            d.expect_dialog();
+            d.in_window("the window becoming active", |window, _| {
+                window.activate_window();
+            });
+            d.click("pickup-field-Marker");
+            d.click("pickup-field-Prompt");
+            d.click("pickup-input-Every");
+            d.keys("cmd-a 1 0 s");
+            d.keys("tab 1 1");
+            d.click("pickup-field-Name");
+        }),
+        scene("pickup-edit", |d| {
+            d.scroll_to_top(SECTION, PANE);
+            d.click("pickup-edit-0");
+            d.expect_dialog();
+        }),
+        scene("pickup-marker-menu", |d| {
+            d.scroll_to_top(SECTION, PANE);
+            d.click("pickup-edit-0");
+            d.expect_dialog();
+            d.click("pickup-marker-choose");
+        }),
+        scene("pickup-marker-missing", |d| {
+            d.scroll_to_top(SECTION, PANE);
+            d.click("pickup-edit-0");
+            d.expect_dialog();
+            d.focus_by_click("pickup-field-Marker");
+            d.keys("cmd-a S h i p");
+            d.click("pickup-input-Every");
+        }),
+        scene("pickup-remove", |d| {
+            d.scroll_to_top(SECTION, PANE);
+            d.scroll_to_top("pickup-more-0", PANE);
+            d.click("pickup-more-0");
+            d.click_below("pickup-more-0", 20.);
+            d.expect_dialog();
+        }),
     ]
 }
 
@@ -194,11 +188,12 @@ fn scene(shown: Shown, chrome: Chrome, window: &mut Window, cx: &mut App) -> Any
     } else {
         Vec::new()
     };
+    let sessions = workspaces.iter().take(1).map(|_| at_work()).collect();
     let mut app = AppState::offline();
     app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
         projects: vec![info],
         workspaces,
-        sessions: Vec::new(),
+        sessions,
         harnesses: Vec::new(),
     }));
     if let Some(list) = shown.list {
@@ -214,6 +209,24 @@ fn scene(shown: Shown, chrome: Chrome, window: &mut Window, cx: &mut App) -> Any
         window,
         cx,
     )
+}
+
+/// The one pickup at work: a Session in warm-otter whose turn runs.
+fn at_work() -> SessionSummary {
+    let mut summary = SessionSummary::new(
+        SessionId::from_uuid(uuid::Uuid::from_u128(1)),
+        workspace_id(WRITES),
+        HarnessId::ClaudeCode,
+        None,
+        SessionState::Running,
+    );
+    summary.started_by_automation = Some(AutomationRef {
+        project: project_id(PROJECT),
+        automation: name("implement"),
+        run: AutomationRunId::from_uuid(uuid::Uuid::from_u128(1)),
+        pickup: true,
+    });
+    summary
 }
 
 /// The Linear teams, a Kaneo tracker nobody named and GitHub's labels.

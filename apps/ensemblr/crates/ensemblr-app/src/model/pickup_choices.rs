@@ -526,7 +526,7 @@ pub(crate) mod testing {
     use ensemblr_client::integrations::{NamedChoice, StateChoice};
     use ensemblr_core::integrations::Person;
 
-    use super::*;
+    use super::{ContainerChoice, IssueMetadata, Table, Tracker};
 
     /// A team or Kaneo project `key` called `name`, with `states`.
     pub(crate) fn container(id: &str, key: &str, name: &str, states: &[&str]) -> ContainerChoice {

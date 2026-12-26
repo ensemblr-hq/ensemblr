@@ -63,7 +63,7 @@ pub(super) struct PickupForm {
     pub(super) every: Entity<InputState>,
     pub(super) at_most: Entity<InputState>,
     /// The fields the user has left, whose problems show.
-    left: BTreeSet<Field>,
+    pub(super) left: BTreeSet<Field>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -120,7 +120,7 @@ impl PickupForm {
         .collect();
         subscriptions.push(
             cx.subscribe_in(&prompt, window, |this: &mut Self, _, event, _, cx| {
-                this.typed(Field::Prompt, event, cx)
+                this.typed(Field::Prompt, event, cx);
             }),
         );
         subscriptions.push(cx.observe(&target.choices, |_, _, cx| cx.notify()));

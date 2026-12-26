@@ -51,6 +51,8 @@ struct Page<'a> {
     writes: Option<Writes>,
     /// A write or a switch is on its way.
     pending: bool,
+    /// The Project's pickups at work now.
+    at_work: u32,
 }
 
 impl Page<'_> {
@@ -152,7 +154,6 @@ impl PickupSection {
     /// Asks before the block `name` is taken out of `workspace`'s file;
     /// `merged` says it runs until that branch is merged.
     fn ask_remove(
-        &mut self,
         name: AutomationName,
         workspace: &str,
         merged: bool,
@@ -359,6 +360,9 @@ impl Render for PickupSection {
         let pending = settings.pending() || automations.pending();
         let writes = Self::writes(settings, cx);
         let list = automations.list().cloned();
+        let at_work = list.as_ref().map_or(0, |list| {
+            pickup::at_work(settings.app().read(cx).store(), list.project)
+        });
         let Some(list) = list else {
             let body = quiet_card(words::LOADING.get(), cx);
             return div()
@@ -370,6 +374,7 @@ impl Render for PickupSection {
             view: view.as_ref(),
             writes,
             pending,
+            at_work,
         };
         let body = self.body(&page, cx);
         let section = if page.writes.is_some() {

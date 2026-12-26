@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use super::PickupSection;
 use super::form::{self, PickupForm};
 use crate::model::automations::testing::list;
+use crate::model::pickup::Field;
 use crate::model::pickup::testing::{name, pickup, view};
 use crate::model::pickup_choices::{List, Sources};
 use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
@@ -258,7 +259,28 @@ fn a_field_with_a_problem_sends_nothing(cx: &mut TestAppContext) {
     rig.window.run_until_parked();
 
     assert!(!form.read_with(rig.window, |form, cx| form.next(cx).is_some()));
-    assert!(rig.fake.requests("write_pickup").is_empty());
+    assert_eq!(rig.fake.requests("write_pickup"), Vec::<Value>::new());
+}
+
+#[gpui::test]
+fn a_fields_problem_shows_once_the_field_was_left(cx: &mut TestAppContext) {
+    let mut rig = Rig::new(cx);
+    let form = rig.open(None);
+    rig.window.update(|window, _| window.activate_window());
+    rig.window.run_until_parked();
+    assert!(
+        form.read_with(rig.window, |form, _| form.left.is_empty()),
+        "an untouched form complains of nothing"
+    );
+
+    let marker = form.read_with(rig.window, |form, _| form.marker.clone());
+    rig.window.update(|window, cx| {
+        marker.update(cx, |input, cx| input.focus(window, cx));
+    });
+    rig.window.run_until_parked();
+
+    assert!(form.read_with(rig.window, |form, _| form.left.contains(&Field::Name)));
+    assert!(form.read_with(rig.window, |form, _| !form.left.contains(&Field::Marker)));
 }
 
 #[gpui::test]
@@ -282,8 +304,8 @@ fn removing_a_pickup_asks_first_then_drops_its_block(cx: &mut TestAppContext) {
     let mut rig = Rig::new(cx);
     let section = rig.section.clone();
     rig.window.update(|window, cx| {
-        section.update(cx, |section, cx| {
-            section.ask_remove(name("build"), "warm-otter", true, window, cx);
+        section.update(cx, |_, cx| {
+            PickupSection::ask_remove(name("build"), "warm-otter", true, window, cx);
         });
     });
     rig.window.run_until_parked();

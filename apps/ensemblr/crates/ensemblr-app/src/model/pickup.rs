@@ -6,11 +6,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ensemblr_client::{AutomationList, AutomationView, Failure, LeftOutReason, PickupIssue};
-use ensemblr_core::AutomationName;
+use ensemblr_client::{
+    AutomationList, AutomationView, Failure, LeftOutReason, PickupIssue, SessionState,
+    SessionSummary,
+};
 use ensemblr_core::automation::declaration::{self, Action, Automation};
 use ensemblr_core::automation::interval::{Span, SpanProblem};
 use ensemblr_core::automation::pickup::{PickupLimit, PickupScope, PickupSettings};
+use ensemblr_core::{AutomationName, Lifecycle, ProjectId};
+
+use crate::model::workspaces::Store;
 
 /// The most issues one reason of a run's record names.
 pub(crate) const SHOWN_PER_REASON: usize = 20;
@@ -163,6 +168,36 @@ impl<'a> Pickup<'a> {
     }
 }
 
+/// Whether `summary` is an active pickup of `project`: a root Session a
+/// pickup of it started that runs, or waits on the user.
+fn picking(summary: &SessionSummary, project: ProjectId) -> bool {
+    summary.parent.is_none()
+        && summary
+            .started_by_automation
+            .is_some_and(|started| started.pickup && started.project == project)
+        && matches!(
+            summary.state,
+            SessionState::Starting
+                | SessionState::Running
+                | SessionState::AwaitingApproval
+                | SessionState::AwaitingAnswer
+                | SessionState::AwaitingPlanReview
+        )
+}
+
+/// How many pickups of `project` are at work in `store`'s live Workspaces.
+/// The Sessions say it, not [`AutomationList::active_pickups`], which is
+/// right when a list is built but isn't pushed when a Session goes idle.
+pub(crate) fn at_work(store: &Store, project: ProjectId) -> u32 {
+    let count = store
+        .workspaces()
+        .filter(|workspace| workspace.lifecycle == Lifecycle::Live)
+        .flat_map(|workspace| store.sessions_of(workspace.id))
+        .filter(|summary| picking(summary, project))
+        .count();
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
 /// The scope the Base branch declares, when a merged pickup reports it.
 pub(crate) fn merged_scope(list: &AutomationList) -> Option<&PickupScope> {
     list.automations
@@ -249,9 +284,11 @@ impl Draft {
             marker: pickup.issues.to_owned(),
             prompt: pickup.prompt.to_owned(),
             every: automation.every.to_string(),
-            at_most: (pickup.max_active != PickupLimit::DEFAULT)
-                .then(|| pickup.max_active.get().to_string())
-                .unwrap_or_default(),
+            at_most: if pickup.max_active == PickupLimit::DEFAULT {
+                String::new()
+            } else {
+                pickup.max_active.get().to_string()
+            },
         }
     }
 
@@ -413,7 +450,7 @@ pub(crate) mod testing {
     use ensemblr_client::{AutomationView, PickupStatus};
     use ensemblr_core::automation::state::AutomationState;
 
-    use super::*;
+    use super::{Action, Automation, AutomationName, PickupLimit, PickupScope, Span};
 
     /// The name `text`; panics when it isn't one.
     pub(crate) fn name(text: &str) -> AutomationName {
@@ -660,6 +697,41 @@ mod tests {
 
         assert_eq!(draft.at_most, "", "the default is an empty field");
         assert_eq!(draft.built(&BTreeSet::new()), Some((name("build"), block)));
+    }
+
+    #[test]
+    fn only_working_root_pickup_sessions_count() {
+        use ensemblr_core::{AutomationRef, AutomationRunId, HarnessId, SessionId, WorkspaceId};
+
+        let mine = crate::model::workspaces::testing::project_id(1);
+        let session = |state, pickup: bool, project| {
+            let mut summary = SessionSummary::new(
+                SessionId::from_uuid(uuid::Uuid::from_u128(1)),
+                WorkspaceId::from_uuid(uuid::Uuid::from_u128(2)),
+                HarnessId::Fake,
+                None,
+                state,
+            );
+            summary.started_by_automation = Some(AutomationRef {
+                project,
+                automation: name("build"),
+                run: AutomationRunId::from_uuid(uuid::Uuid::from_u128(1)),
+                pickup,
+            });
+            summary
+        };
+        let running = session(SessionState::Running, true, mine);
+        let waiting = session(SessionState::AwaitingPlanReview, true, mine);
+        let mut sub_agent = running.clone();
+        sub_agent.parent = Some(SessionId::from_uuid(uuid::Uuid::from_u128(9)));
+        let other = crate::model::workspaces::testing::project_id(2);
+
+        assert!(picking(&running, mine));
+        assert!(picking(&waiting, mine));
+        assert!(!picking(&sub_agent, mine));
+        assert!(!picking(&session(SessionState::Idle, true, mine), mine));
+        assert!(!picking(&session(SessionState::Running, false, mine), mine));
+        assert!(!picking(&session(SessionState::Running, true, other), mine));
     }
 
     #[test]
