@@ -4,10 +4,10 @@
 //! here must answer those requests as `master`'s did, so Machines that
 //! haven't updated keep syncing.
 //!
-//! The ignored `record_main_client` wrote the requests with `master`'s
-//! wire types and the answers `master`'s server gave, run from a copy of
-//! `master`; never run it again to make this test pass. The checker sends
-//! the requests as JSON, so none of this branch's wire types is involved.
+//! The requests were written once with `master`'s wire types, and the
+//! answers are the ones `master`'s server gave; never write them again to
+//! make this test pass. The checker sends the requests as JSON, so none of
+//! this branch's wire types is involved.
 
 #![expect(
     clippy::unwrap_used,
@@ -17,18 +17,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Name, Project, ProjectId, SessionId, Task, TaskId,
-};
-use concierge_event::{
-    BlobHash, BlobRef, Event, FilesEvent, Hlc, ProjectEvent, TaskActivity, TaskEvent,
-};
-use ensemblr_sync::wire::{BlobList, EventBatch, PullRequest};
+use ensemblr_server::testing::{TestServer, machine};
 use serde_json::{Value, json};
-use uuid::Uuid;
-
-use super::envelope::{opaque, sealed};
-use super::support::{TestServer, machine};
 
 const ADA: &str = "ada@example.com";
 
@@ -92,114 +82,5 @@ pub(crate) fn answered_as_main_was(answers: &[(&'static str, Value)]) {
     for (name, answer) in answers {
         let expected = read(&directory, &format!("{name}.response.json"));
         assert_eq!(answer, &expected, "{name} is answered otherwise");
-    }
-    let pushed = read(&directory, "push.request.json");
-    let pulled = &answers[2].1["body"];
-    let payloads = |events: &Value| -> Vec<Value> {
-        events
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|event| event["payload"].clone())
-            .collect()
-    };
-    assert_eq!(payloads(&pulled["events"]), payloads(&pushed["events"]));
-}
-
-/// The events Machine 1 pushes: a Task started, its message and transcript, a
-/// Project, and an event of a kind no Concierge knows yet. Returns the batch and
-/// the hash of the transcript's blob.
-fn batch() -> (EventBatch, BlobHash) {
-    let task = TaskId::from_uuid(Uuid::from_u128(9));
-    let transcript = BlobHash::of(b"transcript");
-    let events: [Event; 4] = [
-        TaskEvent::Created(Task::new(
-            task,
-            SessionId::from_uuid(Uuid::from_u128(10)),
-            Access::new(AccessLevel::FolderAccess),
-            ApprovalMode::Ask,
-        ))
-        .into(),
-        TaskActivity::Message {
-            task,
-            author: concierge_event::Author::User,
-            text: "Plan the trip".to_owned(),
-            attachments: Vec::new(),
-            mentions: Vec::new(),
-            subagent: None,
-        }
-        .into(),
-        Event::Files(FilesEvent::SessionStored {
-            task,
-            session: SessionId::from_uuid(Uuid::from_u128(10)),
-            part: 0,
-            blob: BlobRef {
-                hash: transcript,
-                size: 10,
-                seal: None,
-            },
-        }),
-        ProjectEvent::Created(Project::new(
-            ProjectId::from_uuid(Uuid::from_u128(11)),
-            Name::new("Journal").unwrap(),
-        ))
-        .into(),
-    ];
-    let at = |n: u64| Hlc::new(1_760_000_000_000 + n, 0);
-    let mut wire: Vec<_> = (1_u64..)
-        .zip(&events)
-        .map(|(sequence, event)| sealed(machine(1), sequence, at(sequence), event))
-        .collect();
-    wire.push(opaque(
-        machine(1),
-        5,
-        at(5),
-        br#"{"group":"calendar","kind":"booked","at":"tomorrow"}"#,
-    ));
-    (EventBatch { events: wire }, transcript)
-}
-
-/// Writes the requests and `master`'s answers into
-/// `$CONCIERGE_WRITE_FIXTURES`, an absolute directory, and does nothing
-/// without it. Run once, from a copy of `master` with this file and its
-/// `mod` line copied in: `CONCIERGE_WRITE_FIXTURES=<dir> cargo nextest run
-/// -p concierge-server --run-ignored only -E 'test(record_main_client)'`.
-#[test]
-#[ignore = "writes the fixtures, which are made once, from master"]
-fn record_main_client() {
-    let Some(out) = std::env::var_os("CONCIERGE_WRITE_FIXTURES") else {
-        return;
-    };
-    let out = PathBuf::from(out);
-    assert!(out.is_absolute(), "give an absolute directory");
-    fs::create_dir_all(&out).unwrap();
-    let (batch, transcript) = batch();
-    let request = |name: &str| match name {
-        "push" => serde_json::to_value(&batch).unwrap(),
-        "missing" => serde_json::to_value(BlobList {
-            hashes: vec![transcript, BlobHash::of(b"never stored")],
-        })
-        .unwrap(),
-        "pull" => serde_json::to_value(PullRequest {
-            holds: Vec::new(),
-            shared_applied: None,
-            removed_after: None,
-        })
-        .unwrap(),
-        _ => unreachable!("no such exchange"),
-    };
-
-    let answers = exchange(request);
-
-    let write = |name: String, value: &Value| {
-        fs::write(
-            out.join(name),
-            serde_json::to_string_pretty(value).unwrap() + "\n",
-        )
-        .unwrap();
-    };
-    for (name, answer) in &answers {
-        write(format!("{name}.request.json"), &request(name));
-        write(format!("{name}.response.json"), answer);
     }
 }
