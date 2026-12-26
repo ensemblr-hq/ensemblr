@@ -9,6 +9,8 @@ use concierge_client::{NetworkSettings, ServerException, ServerHosts};
 use concierge_core::{HostAdvice, HostPattern};
 use ensemblr_lang::Msg;
 
+pub(crate) use ensemblr_ui::paths::shown_path;
+
 use crate::words::{msg, tr_with};
 
 /// The line at the top of the pane: what the list is for and when a change
@@ -315,15 +317,6 @@ pub(crate) fn request(
 /// Whether the daemon can change the file `settings` came from.
 pub(crate) const fn editable(settings: &NetworkSettings) -> bool {
     settings.file.is_some() && settings.read_only.is_none() && settings.problem.is_none()
-}
-
-/// `path` with `home` at its start shown as `~`.
-pub(crate) fn shown_path(path: &Path, home: Option<&Path>) -> String {
-    match home.and_then(|home| path.strip_prefix(home).ok()) {
-        Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
-    }
 }
 
 #[cfg(test)]

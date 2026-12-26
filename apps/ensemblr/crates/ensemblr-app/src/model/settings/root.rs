@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use ensemblr_core::root::{ManagedDir, RootInfo, RootProblem, RootSource, RootVerdict};
+use ensemblr_ui::paths::shown_path;
 
 use super::rows::{Badge, Off};
 
@@ -18,20 +19,11 @@ pub(crate) struct RootRow {
     pub(crate) off: Option<Off>,
 }
 
-/// `path` with `home` written `~`.
-pub(crate) fn tilde(path: &Path, home: Option<&Path>) -> String {
-    match home.and_then(|home| path.strip_prefix(home).ok()) {
-        Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
-    }
-}
-
 /// The root's row: an environment variable locks it.
 pub(crate) fn row(root: &RootInfo, home: Option<&Path>, connected: bool) -> RootRow {
     let environment = root.source == RootSource::Environment;
     RootRow {
-        shown: tilde(&root.path, home),
+        shown: shown_path(&root.path, home),
         badge: environment.then_some(Badge::Environment),
         off: if environment {
             Some(Off::Locked)
@@ -59,7 +51,7 @@ impl Confirm {
     /// `path`, as `verdict` judges it.
     pub(crate) fn of(path: PathBuf, verdict: RootVerdict, home: Option<&Path>) -> Self {
         Self {
-            shown: tilde(&path, home),
+            shown: shown_path(&path, home),
             path,
             verdict,
         }
@@ -93,18 +85,18 @@ mod tests {
 
     use ensemblr_core::root::{ManagedDir, RootInfo, RootProblem, RootSource, RootVerdict};
 
-    use super::{Confirm, row, tilde};
+    use super::{Confirm, row, shown_path};
     use crate::model::settings::rows::{Badge, Off};
 
     #[test]
     fn home_is_written_as_a_tilde() {
         let home = Path::new("/home/me");
         assert_eq!(
-            tilde(Path::new("/home/me/Ensemblr"), Some(home)),
+            shown_path(Path::new("/home/me/Ensemblr"), Some(home)),
             "~/Ensemblr"
         );
-        assert_eq!(tilde(Path::new("/home/me"), Some(home)), "~");
-        assert_eq!(tilde(Path::new("/srv/work"), Some(home)), "/srv/work");
+        assert_eq!(shown_path(Path::new("/home/me"), Some(home)), "~");
+        assert_eq!(shown_path(Path::new("/srv/work"), Some(home)), "/srv/work");
     }
 
     #[test]

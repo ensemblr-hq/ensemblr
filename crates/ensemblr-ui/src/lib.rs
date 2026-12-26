@@ -54,6 +54,7 @@ pub mod nav_row;
 pub mod nested;
 pub mod nested_scroll;
 pub mod parts;
+pub mod paths;
 pub mod pill;
 pub mod probe;
 pub mod question;
