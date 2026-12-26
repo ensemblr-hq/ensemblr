@@ -852,7 +852,7 @@ pub(super) fn snapshot_app() -> HeadlessAppContext {
     cx.update(|cx| {
         ensemblr_ui::clock::freeze(ensemblr_ui::snapshots::FROZEN_AT, cx);
         cx.set_reduce_motion(true);
-        crate::state::motion::set_for_test(true, cx);
+        cx.set_reduce_motion(true);
     });
     cx
 }

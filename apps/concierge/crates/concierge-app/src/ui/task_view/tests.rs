@@ -23,7 +23,7 @@ use crate::model::selection::{Selection, SettingsSection};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::task::{TaskFeed, TaskModel};
-use crate::state::{dictation, motion};
+use crate::state::dictation;
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
@@ -404,7 +404,7 @@ impl gpui::Render for Mark {
 /// whether another Machine's mark shows.
 fn marks(status: TaskStatus, reduced: bool, cx: &mut TestAppContext) -> (bool, bool, bool) {
     cx.update(gpui_component::init);
-    cx.update(|cx| motion::set_for_test(reduced, cx));
+    cx.update(|cx| cx.set_reduce_motion(reduced));
     let (_, cx) = cx.add_window_view(|window, cx| {
         let mark = cx.new(|_| Mark(status));
         gpui::base::Root::new(mark, window, cx)

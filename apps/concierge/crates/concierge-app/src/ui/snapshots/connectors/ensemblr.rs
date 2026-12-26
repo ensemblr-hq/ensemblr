@@ -37,7 +37,6 @@ use crate::model::selection::SettingsSection;
 use crate::model::status::Tray;
 use crate::runtime::Io;
 use crate::state::app::{AppState, ListFeed};
-use crate::state::motion;
 use crate::state::shortcuts;
 use crate::state::task::TaskFeed;
 use crate::ui::main_window::{MainWindow, key_binding};
@@ -360,7 +359,7 @@ fn main_window(
     cx: &mut App,
 ) -> (Entity<MainWindow>, Entity<AppState>) {
     shortcuts::start(None, key_binding, cx);
-    motion::set_for_test(true, cx);
+    cx.set_reduce_motion(true);
     let now = ensemblr_ui::clock::now_ms(cx);
     let app = cx.new(|_| AppState::new(Io::new(runtime.clone())));
     app.update(cx, |app, cx| {
