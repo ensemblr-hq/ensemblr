@@ -23,7 +23,10 @@ pub(super) async fn checkpoint(
             if json {
                 out(&json::pretty(&checkpoints)?)
             } else {
-                out(&checkpoint_table(&checkpoints, Utc::now().timestamp_millis().max(0)))
+                out(&checkpoint_table(
+                    &checkpoints,
+                    Utc::now().timestamp_millis().max(0),
+                ))
             }
         }
         CheckpointCommand::Restore {
