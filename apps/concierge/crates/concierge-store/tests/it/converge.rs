@@ -18,6 +18,7 @@ use crate::common::own_after;
 use crate::common::{
     Rng, TestClock, deliver, folder, folder_mode, name, project_id, store, store_at, task_id,
 };
+use crate::common::{automation_id, history};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, MachineId, Output, OutputChange,
     Project, ProjectId, Run, RunCause, RunId, RunMachines, RunOutcome, SessionId, Task,
@@ -50,10 +51,6 @@ const BASE: u64 = 1_700_000_000_000;
 
 fn id(rng: &mut Rng) -> u128 {
     u128::try_from(rng.below(IDS)).unwrap()
-}
-
-fn automation_id(n: u128) -> AutomationId {
-    AutomationId::from_uuid(Uuid::from_u128(0x300 + n))
 }
 
 fn run_id(n: u128) -> RunId {
@@ -486,19 +483,6 @@ fn assert_same(context: &str, left: &Snapshot, right: &Snapshot) {
         "{context}:\n{}",
         differences.join("\n")
     );
-}
-
-fn history(reader: &Reader, n: u128) -> Vec<Recorded> {
-    let mut all = Vec::new();
-    let mut before = None;
-    loop {
-        let page = reader.history(task_id(n), before, 7).unwrap();
-        all.extend(page.entries);
-        before = page.older;
-        if before.is_none() {
-            break all;
-        }
-    }
 }
 
 /// What `reader` shows, with the Folders placed as each of `machines` has

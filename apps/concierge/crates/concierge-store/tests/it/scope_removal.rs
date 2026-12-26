@@ -7,48 +7,20 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
+use crate::common;
+use crate::common::accounts::{account, in_account};
+use crate::common::run;
 use crate::common::stream_after;
-use crate::common::{name, project, project_id, store, task_id};
-use concierge_core::{
-    Access, AccessLevel, AccountChoice, AccountId, ApprovalMode, Automation, AutomationId,
-    MachineId, Run, RunCause, RunId, RunMachines, RunOutcome, TaskDefinition, Trigger, TriggerKind,
-};
+use crate::common::{project, project_id, store};
+use concierge_core::{Automation, MachineId, RunOutcome};
 use concierge_core::{Skill, SkillName};
 use concierge_event::{AutomationEvent, Event, ProjectEvent, SkillEvent, is_tombstone};
 use concierge_store::{Store, Thing};
 use uuid::Uuid;
 
-fn account(n: u128) -> AccountId {
-    AccountId::from_uuid(Uuid::from_u128(0xa00 + n))
-}
-
-fn in_account(n: u128) -> AccountChoice {
-    AccountChoice::Account(account(n))
-}
-
+/// The shared [`common::automation`], at home on one fixed Machine.
 fn automation() -> Automation {
-    let definition = TaskDefinition::new(
-        "Summarise my inbox",
-        Access::new(AccessLevel::Sandboxed),
-        ApprovalMode::Auto,
-    )
-    .unwrap();
-    Automation::new(
-        AutomationId::from_uuid(Uuid::from_u128(0x300)),
-        name("Inbox digest"),
-        definition,
-        Trigger::LoginOrWake,
-        RunMachines::one(MachineId::from_uuid(Uuid::from_u128(0x500))),
-    )
-}
-
-fn run() -> Run {
-    Run::new(
-        RunId::from_uuid(Uuid::from_u128(0x400)),
-        automation().id(),
-        task_id(1),
-        RunCause::Trigger(TriggerKind::LoginOrWake),
-    )
+    common::automation(MachineId::from_uuid(Uuid::from_u128(0x500)))
 }
 
 /// The scope of a Skill, as an Account's key would make it: here, one that
@@ -207,7 +179,7 @@ fn an_automation_the_server_removed_takes_its_runs_with_it() {
 
     let reader = store.reader().unwrap();
     assert!(reader.automation(automation.id()).unwrap().is_none());
-    assert_eq!(reader.runs(automation.id()).unwrap(), []);
+    assert_eq!(reader.run_history(automation.id(), 500).unwrap(), []);
     assert_eq!(live(&store, 1), 0);
 }
 

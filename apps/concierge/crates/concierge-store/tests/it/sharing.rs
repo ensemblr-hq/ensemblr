@@ -6,11 +6,11 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-use crate::common::own_after;
+use crate::common::sharing::{ADA, BO, account, email, shared_from};
 use crate::common::{folder, name, project, project_id, store_at, task, task_id};
 use concierge_core::{
-    Access, AccessLevel, AccountId, ApprovalMode, AskReason, EmailAddress, FolderMode, Grant,
-    Harness, SessionId, Task, TaskId,
+    Access, AccessLevel, ApprovalMode, AskReason, FolderMode, Grant, Harness, SessionId, Task,
+    TaskId,
 };
 use concierge_event::{
     Author, Event, EventId, Hlc, PermissionOutcome, ProjectEvent, Replicated, TaskActivity,
@@ -18,33 +18,6 @@ use concierge_event::{
 };
 use concierge_store::{SharedEvent, Store};
 use uuid::Uuid;
-
-const ADA: u128 = 0xa1;
-const BO: u128 = 0xb0;
-
-fn account(n: u128) -> AccountId {
-    AccountId::from_uuid(Uuid::from_u128(n))
-}
-
-fn email(n: u128) -> EmailAddress {
-    EmailAddress::parse(if n == ADA {
-        "ada@example.com"
-    } else {
-        "bo@example.com"
-    })
-    .unwrap()
-}
-
-/// What one Machine wrote, as another Account's Machine receives it: the events
-/// `from` recorded after the sequence number `after`, passed on as the Account
-/// `owner`'s. Returns them.
-fn shared_from(from: &Store, owner: u128, after: u64) -> Vec<SharedEvent> {
-    own_after(from, after, usize::MAX, usize::MAX)
-        .unwrap()
-        .into_iter()
-        .map(|event| SharedEvent::new(event, account(owner), email(owner)))
-        .collect()
-}
 
 fn invited(task: TaskId, who: u128) -> Event {
     Event::Task(TaskEvent::CollaboratorInvited {

@@ -5,6 +5,7 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
+use crate::common::message;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
@@ -20,33 +21,6 @@ use concierge_event::{
 };
 use concierge_store::{Cursor, SnippetPart, Store, StoreError};
 use uuid::Uuid;
-
-fn message(n: u128, text: &str) -> Event {
-    Event::Activity(TaskActivity::Message {
-        task: task_id(n),
-        author: Author::User,
-        text: text.to_owned(),
-        attachments: Vec::new(),
-        mentions: Vec::new(),
-        subagent: None,
-    })
-}
-
-fn automation(n: u128, home: MachineId) -> Automation {
-    let definition = TaskDefinition::new(
-        "Summarise my inbox",
-        Access::new(AccessLevel::Sandboxed),
-        ApprovalMode::Auto,
-    )
-    .unwrap();
-    Automation::new(
-        AutomationId::from_uuid(Uuid::from_u128(0x300 + n)),
-        name("Inbox digest"),
-        definition,
-        Trigger::LoginOrWake,
-        RunMachines::one(home),
-    )
-}
 
 #[test]
 fn a_database_keeps_its_machine_id_across_reopening() {
@@ -411,7 +385,7 @@ fn a_file_the_task_created_stays_created_after_it_changes() {
 #[test]
 fn a_deleted_automation_goes_but_its_runs_stay() {
     let (_directory, mut store, _) = store();
-    let automation = automation(1, store.machine());
+    let automation = named_automation(1, "Inbox digest", store.machine());
     let run = Run::new(
         RunId::from_uuid(Uuid::from_u128(0x400)),
         automation.id(),
@@ -438,8 +412,16 @@ fn a_deleted_automation_goes_but_its_runs_stay() {
         .unwrap();
 
     assert_eq!(store.reader().unwrap().automations().unwrap(), Vec::new());
+    let history = store
+        .reader()
+        .unwrap()
+        .run_history(automation.id(), 500)
+        .unwrap();
     assert_eq!(
-        store.reader().unwrap().runs(automation.id()).unwrap(),
+        history
+            .into_iter()
+            .map(|summary| summary.run)
+            .collect::<Vec<_>>(),
         [run]
     );
 }
@@ -764,8 +746,10 @@ fn the_log_refuses_changes_to_written_events() {
     assert!(delete.is_err());
 }
 
-#[test]
-fn an_event_of_a_kind_from_a_newer_version_is_kept_but_skipped() {
+/// A store whose log holds, after the first Task's creation, one more event
+/// of it whose payload is `payload`, as a newer version may have written it:
+/// reopened and rebuilt. The directory holds its database.
+fn reopened_with(payload: &str) -> (tempfile::TempDir, Store) {
     let (directory, mut store, clock) = store();
     store
         .append(Event::Task(TaskEvent::Created(task(1))))
@@ -780,7 +764,7 @@ fn an_event_of_a_kind_from_a_newer_version_is_kept_but_skipped() {
                 machine.uuid().into_bytes(),
                 i64::MAX >> 1,
                 task_id(1).uuid().into_bytes(),
-                r#"{"group":"task","kind":"tagged","task":"00000000-0000-0000-0000-000000000001"}"#,
+                payload,
             ],
         )
         .unwrap();
@@ -789,6 +773,15 @@ fn an_event_of_a_kind_from_a_newer_version_is_kept_but_skipped() {
     let mut reopened =
         Store::open_with_clock(directory.path().join("concierge.db"), clock).unwrap();
     reopened.rebuild_projections().unwrap();
+    (directory, reopened)
+}
+
+#[test]
+fn an_event_of_a_kind_from_a_newer_version_is_kept_but_skipped() {
+    let (_directory, mut reopened) = reopened_with(
+        r#"{"group":"task","kind":"tagged","task":"00000000-0000-0000-0000-000000000001"}"#,
+    );
+
     let page = reopened
         .reader()
         .unwrap()
@@ -806,29 +799,9 @@ fn an_event_of_a_kind_from_a_newer_version_is_kept_but_skipped() {
 
 #[test]
 fn an_event_with_a_value_from_a_newer_version_is_kept_but_skipped() {
-    let (directory, mut store, clock) = store();
-    store
-        .append(Event::Task(TaskEvent::Created(task(1))))
-        .unwrap();
-    let machine = store.machine();
-    drop(store);
-    let connection = rusqlite::Connection::open(directory.path().join("concierge.db")).unwrap();
-    connection
-        .execute(
-            "INSERT INTO events (machine, sequence, hlc, task, payload) VALUES (?1, 2, ?2, ?3, ?4)",
-            rusqlite::params![
-                machine.uuid().into_bytes(),
-                i64::MAX >> 1,
-                task_id(1).uuid().into_bytes(),
-                r#"{"group":"activity","kind":"message","task":"00000000-0000-0000-0000-000000000001","author":"system","text":"hello"}"#,
-            ],
-        )
-        .unwrap();
-    drop(connection);
-
-    let mut reopened =
-        Store::open_with_clock(directory.path().join("concierge.db"), clock).unwrap();
-    reopened.rebuild_projections().unwrap();
+    let (_directory, reopened) = reopened_with(
+        r#"{"group":"activity","kind":"message","task":"00000000-0000-0000-0000-000000000001","author":"system","text":"hello"}"#,
+    );
     let reader = reopened.reader().unwrap();
 
     assert_eq!(

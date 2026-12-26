@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use concierge_core::{AccountChoice, AccountId, MachineId, TaskId};
-use rusqlite::{Transaction, params};
+use rusqlite::{Connection, Transaction, params};
 use uuid::Uuid;
 
 use super::Store;
@@ -71,35 +71,6 @@ impl Store {
         let transaction = self.connection.transaction()?;
         streams::insert(&transaction, machine, Some(account))?;
         transaction.commit()?;
-        self.streams = streams::load(&self.connection)?;
-        Ok(())
-    }
-
-    /// Retires `machine`, a live stream of an Account this Machine no longer
-    /// lists as signed in, such as one left over from a list of Accounts
-    /// that couldn't be read, so a new sign-in to the Account gets a stream
-    /// of its own (ADR 0097). Nothing of it is deleted: what it wrote still
-    /// lives in its Account, and its events come back from the server like
-    /// any other Machine's.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Unwritable`] when `machine` isn't a live stream of an
-    /// Account, and [`StoreError::Database`] when SQLite fails.
-    pub fn retire_stream(&mut self, machine: MachineId) -> Result<(), StoreError> {
-        let of_account =
-            self.streams.live.iter().any(|(live, choice)| {
-                *live == machine && *choice != AccountChoice::ThisMachineOnly
-            });
-        if !of_account {
-            return Err(StoreError::Unwritable {
-                reason: format!("{machine} isn't the live stream of an Account"),
-            });
-        }
-        self.connection.execute(
-            "UPDATE streams SET retired = 1 WHERE machine = ?1",
-            params![key(machine.uuid())],
-        )?;
         self.streams = streams::load(&self.connection)?;
         Ok(())
     }
@@ -314,14 +285,19 @@ pub(super) fn record_removals(
     Ok(())
 }
 
-/// Whether `scope` was removed from `account` for good.
-pub(super) fn was_removed(
-    transaction: &Transaction<'_>,
+/// Whether `scope` was removed from `account` for good, as `connection`
+/// reads the log.
+///
+/// # Errors
+///
+/// [`StoreError::Database`] when SQLite fails.
+pub(crate) fn was_removed(
+    connection: &Connection,
     account: AccountId,
     scope: Scope,
 ) -> Result<bool, StoreError> {
     let (kind, id) = scope.indexed();
-    Ok(transaction
+    Ok(connection
         .prepare_cached(
             "SELECT EXISTS (SELECT 1 FROM removals WHERE account = ?1 AND kind = ?2 AND id = ?3)",
         )?

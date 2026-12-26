@@ -1,33 +1,13 @@
 //! Machines replicate the log: what a store holds of each Machine, its own
 //! events going out, and other Machines' events coming in (ADR 0011, 0073).
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "helpers outside #[test] functions fail the test by panicking"
-)]
-
 use crate::common::own_after;
+use crate::common::{automation, message, run};
 use crate::common::{deliver, name, project, project_id, store_at, task, task_id};
-use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Automation, AutomationId, MachineId, Run, RunCause, RunId,
-    RunMachines, RunOutcome, TaskDefinition, Trigger, TriggerKind,
-};
-use concierge_event::{
-    Author, AutomationEvent, Event, EventId, Hlc, ProjectEvent, Replicated, TaskActivity, TaskEvent,
-};
+use concierge_core::{MachineId, RunOutcome};
+use concierge_event::{AutomationEvent, Event, EventId, Hlc, ProjectEvent, Replicated, TaskEvent};
 use concierge_store::StoreError;
 use uuid::Uuid;
-
-fn message(n: u128, text: &str) -> Event {
-    Event::Activity(TaskActivity::Message {
-        task: task_id(n),
-        author: Author::User,
-        text: text.to_owned(),
-        attachments: Vec::new(),
-        mentions: Vec::new(),
-        subagent: None,
-    })
-}
 
 fn renamed(n: u128, title: &str) -> Event {
     Event::Task(TaskEvent::Renamed {
@@ -38,31 +18,6 @@ fn renamed(n: u128, title: &str) -> Event {
 
 fn created(n: u128) -> Event {
     Event::Task(TaskEvent::Created(task(n)))
-}
-
-fn automation(home: MachineId) -> Automation {
-    let definition = TaskDefinition::new(
-        "Summarise my inbox",
-        Access::new(AccessLevel::Sandboxed),
-        ApprovalMode::Auto,
-    )
-    .unwrap();
-    Automation::new(
-        AutomationId::from_uuid(Uuid::from_u128(0x300)),
-        name("Inbox digest"),
-        definition,
-        Trigger::LoginOrWake,
-        RunMachines::one(home),
-    )
-}
-
-fn run() -> Run {
-    Run::new(
-        RunId::from_uuid(Uuid::from_u128(0x400)),
-        AutomationId::from_uuid(Uuid::from_u128(0x300)),
-        task_id(1),
-        RunCause::Trigger(TriggerKind::LoginOrWake),
-    )
 }
 
 /// An event of a Machine this one never heard of, as another version of
@@ -100,7 +55,7 @@ fn a_store_that_holds_nothing_holds_no_machines() {
     let (_a, a, _) = store_at(1_000);
 
     assert_eq!(a.holds().unwrap(), []);
-    assert_eq!(a.last_own_sequence(), 0);
+    assert_eq!(a.last_sequence(a.machine()), 0);
     assert_eq!(a.reader().unwrap().last_own_sequence().unwrap(), 0);
 }
 
@@ -112,8 +67,8 @@ fn the_last_own_sequence_counts_what_this_machine_wrote_and_not_what_it_took_in(
     b.append(created(2)).unwrap();
     deliver(&a, &mut b);
 
-    assert_eq!(a.last_own_sequence(), 2);
-    assert_eq!(b.last_own_sequence(), 1);
+    assert_eq!(a.last_sequence(a.machine()), 2);
+    assert_eq!(b.last_sequence(b.machine()), 1);
     assert_eq!(b.reader().unwrap().last_own_sequence().unwrap(), 1);
 }
 
