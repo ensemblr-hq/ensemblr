@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use ensemblr_ui::dictation::{self as voice, Actions, Voice};
-use gpui::{AnyElement, App, Entity, EntityId};
+use gpui::{Entity, EntityId};
 
 use crate::model::dictation::Recovery;
 use crate::state::dictation::{DictationModel, Phase};
@@ -35,25 +35,6 @@ impl voice::Source for DictationModel {
     fn actions(model: &Entity<Self>, owner: EntityId) -> Actions {
         actions(model, owner)
     }
-}
-
-/// The microphone button; `None` where dictation can't run.
-pub(super) fn microphone(
-    dictation: &Entity<DictationModel>,
-    owner: EntityId,
-    cx: &App,
-) -> Option<AnyElement> {
-    voice::microphone_of(dictation, owner, cx)
-}
-
-/// The status line for the dictation `owner` started; `None` when there is
-/// nothing to say.
-pub(super) fn status(
-    dictation: &Entity<DictationModel>,
-    owner: EntityId,
-    cx: &App,
-) -> Option<AnyElement> {
-    voice::status_of(dictation, owner, cx)
 }
 
 /// `phase` as the shared part draws it.

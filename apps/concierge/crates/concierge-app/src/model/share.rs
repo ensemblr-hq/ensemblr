@@ -175,9 +175,9 @@ pub(crate) fn excerpt(text: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use concierge_client::{ProjectInfo, TaskInfo, TaskStatus};
-    use concierge_core::{AccessLevel, ApprovalMode, ProjectId, Share, TaskId};
+pub(crate) mod tests {
+    use concierge_client::{ProjectInfo, TaskInfo};
+    use concierge_core::{ProjectId, Share, TaskId};
 
     use super::{PickerRow, excerpt, headline, left_out_note, project_after, rows};
     use crate::model::projects::ProjectList;
@@ -195,31 +195,14 @@ mod tests {
             .unwrap()
     }
 
-    fn task(n: u8, title: &str, project: Option<u8>, last_activity: u64) -> TaskInfo {
+    /// A Task numbered `n` titled `title`, in the Project numbered `project`
+    /// if any, last active at `last_activity`.
+    pub(crate) fn task(n: u8, title: &str, project: Option<u8>, last_activity: u64) -> TaskInfo {
         TaskInfo {
-            id: id(n),
             title: Some(title.to_owned()),
-            archived: false,
-            pinned: None,
             project: project.map(project_id),
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FullAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Ask,
-            model: None,
-            thinking_level: None,
-            harness: concierge_core::Harness::ClaudeCode,
-            harness_missing: false,
-            can_change_harness: false,
-            status: TaskStatus::Idle,
-            created: 0,
-            last_activity,
             place: 0,
-            places: Vec::new(),
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-            can_change_account: false,
-            ensemblr_projects: Vec::new(),
+            ..crate::model::projects::tests::task(n, None, last_activity)
         }
     }
 

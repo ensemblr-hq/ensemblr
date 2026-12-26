@@ -340,6 +340,11 @@ settings-m-network-already-in-list = 清單中已有 `{ $host }`。
 # Refusal under the host field when a listed pattern covers the typed host.
 settings-m-network-list-covers = 清單中的 `{ $listed }` 已涵蓋 `{ $host }`。
 
+settings-m-network-invalid = `{ $host }` 不是主機名稱、`*.` 萬用字元或 IP 位址。
+settings-m-network-apex = 這涵蓋 { $apex } 的子網域，但不包括 { $apex } 本身。如果也需要，請另外加入 { $apex }。
+settings-m-network-shared-service = { $service } 為任何人代管網站，因此 *.{ $service } 會讓 Task 連到其中所有網站，包括陌生人的。請改填確切的主機。
+settings-m-network-top-level = *.{ $domain } 涵蓋 .{ $domain } 底下的所有網站。請改填你需要的主機。
+
 # Refusal under the host field when a built-in host is reached at every access level.
 settings-m-network-reached-every-level = 所有層級都已可連線至 `{ $host }`。
 
@@ -811,9 +816,6 @@ settings-hotkeys-turned-off = 已由 { $switch } 關閉。
 
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = 請在桌面環境的設定中，為下列指令設定快速鍵：
-
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = 複製指令
 
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = 新增

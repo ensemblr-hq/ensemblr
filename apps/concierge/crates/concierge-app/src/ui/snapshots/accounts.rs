@@ -6,17 +6,17 @@
 //! the box a new Project is named in, with the Account it goes in under it;
 //! and the dialog that moves a Task, showing the daemon's refusal.
 
+use super::open_main_window;
 use std::path::Path;
 
 use concierge_client::{AccountEntry, AccountThing, TaskInfo, TaskListEvent};
 use concierge_core::{AccountChoice, AccountId};
-use gpui::{AppContext as _, Entity, px, size};
-use gpui_component::{Theme, ThemeMode};
+use gpui::{px, size};
+use gpui_component::ThemeMode;
 
 use super::{HEIGHT, automations, headless_app, project_id, projects, task_id, tasks};
 use crate::model::placement::MovedKind;
 use crate::state::app::{AppState, ListFeed};
-use crate::ui::main_window::MainWindow;
 use crate::ui::placement::open_move;
 
 /// The Main window's least width, as `app.rs` opens it.
@@ -139,30 +139,18 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             (1280., HEIGHT)
         }
     };
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(width), px(height)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main: Entity<MainWindow> = main.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
+    let (main, window) = open_main_window(&mut cx, &app, size(px(width), px(height)), mode);
     match scene {
         Scene::Naming => {
-            cx.update_window(window.into(), |_, window, cx| {
-                main.update(cx, |main, cx| main.start_naming_project(window, cx));
+            cx.update_window(window, |_, window, cx| {
+                main.update(cx, |main, cx| main.start_naming(window, cx));
             })
             .unwrap();
         }
         Scene::MoveRefused => {
             let opened = app.clone();
             let model = cx
-                .update_window(window.into(), |_, window, cx| {
+                .update_window(window, |_, window, cx| {
                     open_move(
                         opened,
                         AccountThing::Task { id: task_id(2) },
@@ -182,7 +170,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                     );
                 });
             });
-            cx.update_window(window.into(), |_, window, cx| {
+            cx.update_window(window, |_, window, cx| {
                 ensemblr_ui::dialog::submit(window, cx);
             })
             .unwrap();
@@ -199,7 +187,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             cx.update(crate::ui::keyboard::bind_keys);
             cx.run_until_parked();
             for _ in 0..presses {
-                cx.update_window(window.into(), |_, window, cx| {
+                cx.update_window(window, |_, window, cx| {
                     if window.focused(cx).is_none() {
                         window.focus_next(cx);
                     }
@@ -213,7 +201,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     }
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let image = cx.capture_screenshot(window).unwrap();
     super::save(&image, path);
 }
 

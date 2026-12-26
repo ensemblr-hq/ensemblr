@@ -23,9 +23,9 @@ use crate::model::placement::{
 use crate::state::account::AccountModel;
 use crate::state::app::AppState;
 use crate::state::placement::{MoveModel, SignOutModel};
-use crate::ui::settings::choices::{Pick, picker};
 use crate::ui::settings::parts::alert;
 use crate::words::{tr, tr_with};
+use ensemblr_ui::settings_parts::choices::{Pick, picker};
 
 /// Asks before signing this Machine out of `entry`'s Account.
 pub(crate) fn open_sign_out(
@@ -72,8 +72,12 @@ pub(crate) fn open_move(
     model
 }
 
-/// `targets` as a picker's items, `current` checked.
-fn picks(accounts: &Accounts, targets: &[AccountChoice], current: AccountChoice) -> Vec<Pick> {
+/// `targets` as a picker's items, named by `accounts`, `current` checked.
+pub(crate) fn picks(
+    accounts: &Accounts,
+    targets: &[AccountChoice],
+    current: AccountChoice,
+) -> Vec<Pick> {
     targets
         .iter()
         .map(|&choice| Pick {
@@ -96,13 +100,15 @@ struct SignOutDialog {
 impl SignOutDialog {
     /// "Move them first to [place]", when there is something to move and
     /// somewhere to move it.
+    ///
+    /// `cx` supplies the model and the Accounts to move to.
     fn move_choice(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let model = self.model.read(cx);
         if model.leaving().is_none_or(|leaving| leaving.is_empty()) {
             return None;
         }
         let targets = model.targets(cx);
-        let accounts = model_accounts(&self.model, cx);
+        let accounts = model.app_accounts(cx);
         let (target, busy) = (model.target(), model.is_running());
         let toggle = self.model.clone();
         let choose = self.model.clone();
@@ -177,11 +183,6 @@ impl Dialog for SignOutDialog {
     ) -> Task<Result<bool, SharedString>> {
         self.model.update(cx, SignOutModel::confirm)
     }
-}
-
-/// The Machine's Accounts, from the app `model` belongs to.
-fn model_accounts(model: &Entity<SignOutModel>, cx: &App) -> Accounts {
-    model.read(cx).app_accounts(cx)
 }
 
 impl Render for SignOutDialog {

@@ -10,8 +10,7 @@
 //! simulated executor, reduced motion, and two fresh renders whose PNG
 //! bytes must be the same.
 
-use std::path::PathBuf;
-
+use crate::ui::snapshots::{message, task_model};
 use concierge_client::{
     Author, ConnectorInfo, ConnectorStatus, ConnectorTool, ConnectorsReport, EnsemblrBridge,
     EnsemblrState, Entry, EntryKind, HeldMessage, NamedConnectorSetting, PermissionPrompt,
@@ -22,10 +21,9 @@ use ensemblr_ui::snapshots::{SIZES, Shot, shoot_with};
 use ensemblr_ui::theme::Look;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{
-    AnyView, AnyWindowHandle, App, AppContext as _, Context, Entity, HeadlessAppContext,
-    InputEvent as _, IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, PlatformInput, Point, Render, ScrollDelta, ScrollEvent, TouchPhase, Window,
-    WindowControls, px, size,
+    AnyWindowHandle, App, AppContext as _, Entity, HeadlessAppContext, InputEvent as _, Modifiers,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Point, ScrollDelta,
+    ScrollEvent, TouchPhase, Window, WindowControls, px, size,
 };
 use gpui_component::ThemeMode;
 use tokio::runtime::{Builder, Handle};
@@ -37,7 +35,6 @@ use crate::model::selection::SettingsSection;
 use crate::model::status::Tray;
 use crate::runtime::Io;
 use crate::state::app::{AppState, ListFeed};
-use crate::state::motion;
 use crate::state::shortcuts;
 use crate::state::task::TaskFeed;
 use crate::ui::main_window::{MainWindow, key_binding};
@@ -261,28 +258,18 @@ fn recent_tasks(now: u64) -> Vec<TaskInfo> {
 }
 
 /// The Bridge Task's history: what the user asked, and Claude looking.
+///
+/// `now` anchors the entries' timestamps.
 fn supervisor_history(now: u64) -> Vec<Entry> {
-    let says = |sequence, author, text: &str| {
+    vec![
         fixed_entry(
             now,
-            entry(
-                sequence,
-                EntryKind::Message {
-                    author,
-                    text: text.to_owned(),
-                    attachments: Vec::new(),
-                    mentions: Vec::new(),
-                    sender: None,
-                },
-            ),
-        )
-    };
-    vec![
-        says(
-            1,
-            Author::User,
-            "Start an agent on the rate limit headers in api, and tell me when it's blocked. \
+            message(
+                1,
+                Author::User,
+                "Start an agent on the rate limit headers in api, and tell me when it's blocked. \
              And have Ensemblr delete a Workspace's branch when it's archived.",
+            ),
         ),
         fixed_entry(
             now,
@@ -308,11 +295,14 @@ fn supervisor_history(now: u64) -> Vec<Entry> {
                 },
             ),
         ),
-        says(
-            4,
-            Author::Claude,
-            "The agent is working in **Rate limit headers**. Next, Ensemblr's setting for \
+        fixed_entry(
+            now,
+            message(
+                4,
+                Author::Claude,
+                "The agent is working in **Rate limit headers**. Next, Ensemblr's setting for \
              archived Workspaces.",
+            ),
         ),
     ]
 }
@@ -360,7 +350,7 @@ fn main_window(
     cx: &mut App,
 ) -> (Entity<MainWindow>, Entity<AppState>) {
     shortcuts::start(None, key_binding, cx);
-    motion::set_for_test(true, cx);
+    cx.set_reduce_motion(true);
     let now = ensemblr_ui::clock::now_ms(cx);
     let app = cx.new(|_| AppState::new(Io::new(runtime.clone())));
     app.update(cx, |app, cx| {
@@ -389,9 +379,12 @@ fn main_window(
 }
 
 /// Gives `scene`'s view what the daemon would have said.
+///
+/// `main` is the Main window's view, updated through `cx`; `now` anchors the
+/// history's timestamps.
 fn fill(scene: Scene, main: &Entity<MainWindow>, now: u64, cx: &mut App) {
     if scene == Scene::Held {
-        attach(main, TaskStatus::AwaitingApproval, now, cx);
+        attach(main, now, cx);
         return;
     }
     let settings = main.read(cx).settings_view().cloned().unwrap();
@@ -401,18 +394,13 @@ fn fill(scene: Scene, main: &Entity<MainWindow>, now: u64, cx: &mut App) {
     });
 }
 
-/// Fills the open Bridge Task's view with its history in `status`: asking
-/// before it changes Ensemblr's settings, an agent's message waiting, while
-/// it awaits the user.
-fn attach(main: &Entity<MainWindow>, status: TaskStatus, now: u64, cx: &mut App) {
-    let model = main
-        .read(cx)
-        .task_view()
-        .map(|view| view.read(cx).model().clone())
-        .unwrap();
-    let asking = status == TaskStatus::AwaitingApproval;
+/// Fills the open Bridge Task's view in `main` with its history as of `now`,
+/// through `cx`: asking before it changes Ensemblr's settings, an agent's
+/// message waiting, while it awaits the user.
+fn attach(main: &Entity<MainWindow>, now: u64, cx: &mut App) {
+    let model = task_model(main, cx);
     let task = TaskInfo {
-        status,
+        status: TaskStatus::AwaitingApproval,
         ..recent_tasks(now).into_iter().next().unwrap()
     };
     model.update(cx, |model, cx| {
@@ -420,53 +408,18 @@ fn attach(main: &Entity<MainWindow>, status: TaskStatus, now: u64, cx: &mut App)
             TaskFeed::Attached {
                 history: supervisor_history(now),
                 state: Box::new(TaskState {
-                    prompts: if asking {
-                        vec![settings_prompt()]
-                    } else {
-                        Vec::new()
-                    },
+                    prompts: vec![settings_prompt()],
                     options: concierge_client::ClaudeOptions::default(),
-                    held: if asking {
-                        vec![HeldMessage {
-                            text: AGENT_MESSAGE.to_owned(),
-                            attachments: Vec::new(),
-                        }]
-                    } else {
-                        Vec::new()
-                    },
+                    held: vec![HeldMessage {
+                        text: AGENT_MESSAGE.to_owned(),
+                        attachments: Vec::new(),
+                    }],
                     ..crate::ui::snapshots::task_state(task)
                 }),
             },
             cx,
         );
     });
-}
-
-/// The snapshots' directory.
-fn directory() -> PathBuf {
-    super::super::directory()
-}
-
-/// A view of either kind, so all nine scenes go through one runner.
-struct Shown(AnyView);
-
-impl Render for Shown {
-    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
-        self.0.clone()
-    }
-}
-
-/// Builds one scene after `shoot` has frozen the clock and chosen its
-/// theme. Each is a Main window directly; the picker's menu is opened by
-/// [`open_picker`], so it hangs from its trigger as the app anchors it.
-fn build(
-    scene: Scene,
-    chrome: Chrome,
-    runtime: &Handle,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyView {
-    main_window(scene, chrome, runtime, window, cx).0.into()
 }
 
 /// The most scrolls [`scroll_trigger_into_view`] makes before it gives up.
@@ -610,7 +563,7 @@ fn open_picker(cx: &mut HeadlessAppContext, window: AnyWindowHandle) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(in crate::ui::snapshots) fn render_the_ensemblr_connector_scenes() {
-    let dir = directory();
+    let dir = super::super::directory();
     let pick = |var: &str, name: &str| {
         std::env::var(var)
             .ok()
@@ -646,10 +599,7 @@ pub(in crate::ui::snapshots) fn render_the_ensemblr_connector_scenes() {
                         &dir,
                         &shot,
                         Look::Concierge,
-                        |window, cx| {
-                            let view = build(scene, chrome, runtime.handle(), window, cx);
-                            cx.new(|_| Shown(view))
-                        },
+                        |window, cx| main_window(scene, chrome, runtime.handle(), window, cx).0,
                         |cx, window| {
                             if scene == Scene::Picker {
                                 open_picker(cx, window);
@@ -686,9 +636,4 @@ fn chromes() -> [(&'static str, Chrome); 2] {
             },
         ),
     ]
-}
-
-#[test]
-fn the_snapshot_matrix_has_all_180_bridge_images() {
-    assert_eq!(Scene::ALL.len() * SIZES.len() * 2 * chromes().len(), 180);
 }

@@ -7,7 +7,7 @@
 use crate::model::rows::Fold;
 use std::time::Duration;
 
-use concierge_client::{Author, Entry, EntryKind, TaskStatus};
+use concierge_client::{Author, Entry, TaskStatus};
 use ensemblr_ui::copied::COPIED_FOR;
 use gpui::base::TextSelection;
 use gpui::{
@@ -15,7 +15,7 @@ use gpui::{
 };
 use gpui_component::menu::PopupMenuItem;
 
-use super::{attach, draw, entry, history, task_view};
+use super::{attach, draw, history, said, task_view};
 use crate::ui::task_view::menu::copy_item;
 
 /// What the user typed: Markdown would make a heading and emphasis of it.
@@ -27,26 +27,8 @@ const ANSWERED: &str = "Sorted them **by date**.";
 /// A finished turn: the user's message at item 0, Claude's answer at 1.
 fn conversation() -> Vec<Entry> {
     vec![
-        entry(
-            1,
-            EntryKind::Message {
-                author: Author::User,
-                text: ASKED.to_owned(),
-                attachments: Vec::new(),
-                mentions: Vec::new(),
-                sender: None,
-            },
-        ),
-        entry(
-            2,
-            EntryKind::Message {
-                author: Author::Claude,
-                text: ANSWERED.to_owned(),
-                attachments: Vec::new(),
-                mentions: Vec::new(),
-                sender: None,
-            },
-        ),
+        said(1, Author::User, ASKED, None),
+        said(2, Author::Claude, ANSWERED, None),
     ]
 }
 
@@ -95,15 +77,7 @@ fn dragging_over_a_users_message_selects_part_of_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_short_message_keeps_a_small_bubble(cx: &mut TestAppContext) {
     let (_view, model, cx, _kept) = task_view(cx);
-    let mut history = conversation();
-    history.truncate(1);
-    history[0].kind = EntryKind::Message {
-        author: Author::User,
-        text: "Hi".to_owned(),
-        attachments: Vec::new(),
-        mentions: Vec::new(),
-        sender: None,
-    };
+    let history = vec![said(1, Author::User, "Hi", None)];
     attach(&model, history, TaskStatus::Idle, cx);
     draw(cx);
 

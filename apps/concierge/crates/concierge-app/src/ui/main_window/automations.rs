@@ -3,6 +3,7 @@
 //! renamed in, dragging one to order them, and the button that starts a
 //! new one.
 
+use ensemblr_ui::nav_row::hover_bg;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use std::rc::Rc;
@@ -21,12 +22,12 @@ use gpui::{
     Styled as _, Subscription, WeakEntity, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Escape, Input, InputEvent, InputState};
+use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete;
-use super::sidebar_row::{SidebarRow, hover_fill, rename_box};
+use super::sidebar_row::{SidebarRow, rename_box};
 use super::task_rows::MenuProjects;
 use super::{MainWindow, callout, placeholder, section};
 use crate::model::automations::{DELETION_NOTE, TriggerKind, deletion_question, summary};
@@ -157,6 +158,8 @@ impl MainWindow {
 
     /// Shows the box to rename `automation` in place of its row, with its
     /// name selected.
+    ///
+    /// `window` and `cx` make the rename field and focus it.
     pub(crate) fn start_renaming_automation(
         &mut self,
         automation: AutomationId,
@@ -172,23 +175,8 @@ impl MainWindow {
         else {
             return;
         };
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(was.clone()));
-        let events =
-            cx.subscribe_in(
-                &input,
-                window,
-                |this, _, event: &InputEvent, _, cx| match event {
-                    // Clicking away keeps the name, as Enter does.
-                    InputEvent::PressEnter { .. } | InputEvent::Blur => {
-                        this.finish_renaming_automation(cx);
-                    }
-                    InputEvent::Change | InputEvent::Focus => {}
-                },
-            );
-        input.update(cx, |input, cx| {
-            input.focus(window, cx);
-            input.select_all(window, cx);
-        });
+        let (input, events) =
+            Self::rename_input(&was, Self::finish_renaming_automation, window, cx);
         self.renaming_automation = Some(AutomationRenaming {
             automation,
             was,
@@ -305,6 +293,13 @@ impl MainWindow {
     ///
     /// The row is identified by the Automation, not its place in the list,
     /// so hover and menu state stay with it when the list changes.
+    ///
+    /// A problem takes one short line with its sign, the whole of it in the
+    /// tooltip; the Automation's screen says what to do about it.
+    ///
+    /// `info` is the Automation, `open` marks it as the one on screen, `now` dates
+    /// how it stands, `projects` names its Project and fills its menu, and `cx`
+    /// supplies the models and theme.
     fn automation_row(
         &self,
         info: &AutomationInfo,
@@ -342,8 +337,6 @@ impl MainWindow {
             } else {
                 cx.theme().muted_foreground
             });
-        // A problem takes one short line with its sign, the whole of it in
-        // the tooltip; the Automation's screen says what to do about it.
         let said = line.problem.clone().map(SharedString::from);
         let row = SidebarRow::new(name)
             .icon(glyph)
@@ -360,7 +353,7 @@ impl MainWindow {
                 this.app.update(cx, |app, cx| app.select_automation(id, cx));
             }))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .drag_over::<DraggedAutomation>(|style, _, _, cx| style.bg(hover_fill(cx)))
+            .drag_over::<DraggedAutomation>(|style, _, _, cx| style.bg(hover_bg(cx)))
             .on_drop(move |dragged: &DraggedAutomation, _, cx| {
                 app.update(cx, |app, cx| app.drop_automation(dragged.id, id, cx));
             })
@@ -525,10 +518,9 @@ fn new_row(cx: &Context<'_, MainWindow>) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{
-        AutomationInfo, AutomationSpec, TaskInfo, TaskListEvent, TaskStatus, TriggerSpec,
-    };
-    use concierge_core::{AccessLevel, ApprovalMode, AutomationId, TaskId};
+    use crate::state::automation::tests::receipts as automation;
+    use concierge_client::{TaskInfo, TaskListEvent};
+    use concierge_core::{ApprovalMode, AutomationId, TaskId};
     use gpui::{AppContext as _, Entity, TestAppContext};
 
     use crate::runtime::{self, Io};
@@ -543,59 +535,11 @@ mod tests {
         "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
     }
 
-    fn automation() -> AutomationInfo {
-        AutomationInfo {
-            id: automation_id(),
-            slug: "receipts".to_owned(),
-            spec: AutomationSpec {
-                name: "Receipts".to_owned(),
-                prompt: "Sort the new receipts".to_owned(),
-                project: None,
-                folders: Vec::new(),
-                read_only: Vec::new(),
-                access: AccessLevel::FolderAccess,
-                grants: Vec::new(),
-                approval_mode: ApprovalMode::Ask,
-                trigger: TriggerSpec::TerminalCommand,
-                machines: None,
-            },
-            machine_names: Vec::new(),
-            runs_here: true,
-            enabled: true,
-            armed: true,
-            problem: None,
-            next_run: None,
-            last_run: None,
-            webhook: None,
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-        }
-    }
-
+    /// The Task of a Run, asking before it acts.
     fn run_task() -> TaskInfo {
         TaskInfo {
-            id: task_id(),
-            title: Some("Sort the new receipts".to_owned()),
-            archived: false,
-            pinned: None,
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FolderAccess,
-            grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,
-            model: None,
-            thinking_level: None,
-            harness: concierge_core::Harness::ClaudeCode,
-            harness_missing: false,
-            can_change_harness: false,
-            status: TaskStatus::Idle,
-            created: 0,
-            last_activity: 0,
-            place: 0,
-            places: Vec::new(),
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-            can_change_account: false,
-            ensemblr_projects: Vec::new(),
+            ..crate::state::automation::tests::run_task()
         }
     }
 

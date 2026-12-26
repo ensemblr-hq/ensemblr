@@ -16,8 +16,8 @@ use concierge_core::{OutputChange, ProjectId};
 use ensemblr_lang::Msg;
 
 use crate::model::automations::relative;
-use crate::model::previews::size;
 use crate::words::{msg, tr, tr_with};
+use concierge_client::readable_size as size;
 
 /// The line at the top of the pane.
 pub(crate) const INTRO: Msg = msg("settings-m-storage-intro");
@@ -230,12 +230,6 @@ pub(crate) fn remove_from_server_question(task: &TaskStorage, server: &str) -> (
             &[("server", server.into())],
         ),
     )
-}
-
-/// Whether `task`'s row offers "Remove from the server": the daemon says
-/// so only for a deleted Task this Account started, while signed in.
-pub(crate) const fn offers_removal(task: &TaskStorage) -> bool {
-    task.removable_from_server
 }
 
 /// A Task's title, or "Untitled Task" where it has none, for a question.

@@ -5,10 +5,8 @@ use ensemblr_ui::test_support::draw;
 use std::path::PathBuf;
 
 use concierge_client::{
-    ClaudeCheck, ClaudeStatus, Diagnostics, Fixes, LogSink, Support, TaskInfo, TaskListEvent,
-    TaskStatus,
+    ClaudeCheck, ClaudeStatus, Diagnostics, Fixes, LogSink, Support, TaskListEvent,
 };
-use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use tokio::runtime::Runtime;
 
@@ -16,40 +14,49 @@ use super::SettingsView;
 use crate::model::selection::SettingsSection;
 use crate::model::shortcuts::Command;
 use crate::runtime::{self, Io};
+use crate::state::app::tests::{untitled_task as task, untitled_task_id as task_id};
 use crate::state::app::{AppState, ListFeed};
+use crate::state::fake_daemon::FakeDaemon;
 use crate::state::shortcuts;
 use crate::ui::main_window::key_binding;
 
-fn task_id() -> TaskId {
-    "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
-}
-
-fn task() -> TaskInfo {
-    TaskInfo {
-        id: task_id(),
-        title: None,
-        archived: false,
-        pinned: None,
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FolderAccess,
-        grants: Vec::new(),
-        approval_mode: ApprovalMode::Ask,
-        model: None,
-        thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
-        harness_missing: false,
-        can_change_harness: false,
-        status: TaskStatus::Idle,
-        created: 0,
-        last_activity: 0,
-        place: 0,
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        can_change_account: false,
-        ensemblr_projects: Vec::new(),
-    }
+/// Settings open on `section` in a window of its own, connected to `fake`
+/// through `cx`: its app, its view, the window and the runtime. The caller
+/// waits for what its section reads.
+pub(crate) fn open_connected<'a>(
+    fake: &FakeDaemon,
+    section: SettingsSection,
+    cx: &'a mut TestAppContext,
+) -> (
+    Entity<AppState>,
+    Entity<SettingsView>,
+    &'a mut VisualTestContext,
+    Runtime,
+) {
+    cx.update(gpui_component::init);
+    let runtime = runtime::start().unwrap();
+    let client = fake.client(&runtime, cx);
+    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: Vec::new(),
+            },
+            cx,
+        );
+        app.receive(ListFeed::Event(TaskListEvent::Resubscribed(Vec::new())), cx);
+        app.open_settings(cx);
+        app.show_settings_section(section, cx);
+    });
+    let mut view = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let settings = cx.new(|cx| SettingsView::new(app.clone(), cx));
+        view = Some(settings.clone());
+        gpui::base::Root::new(settings, window, cx)
+    });
+    draw(cx);
+    (app, view.unwrap(), cx, runtime)
 }
 
 /// Settings open over the Task, in a window of its own, with the keyboard.

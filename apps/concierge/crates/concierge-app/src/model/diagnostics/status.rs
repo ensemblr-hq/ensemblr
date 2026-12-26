@@ -55,15 +55,11 @@ impl Status {
         }
     }
 
-    /// `self` with `command` for the user to run, after `reason`.
-    fn with_command(mut self, command: &str) -> Self {
-        self.command = Some(command.to_owned());
+    /// Returns `self` with `command`, if there is one, for the user to run
+    /// after `reason`.
+    fn with_command(mut self, command: Option<&str>) -> Self {
+        self.command = command.map(str::to_owned);
         self
-    }
-
-    /// [`Self::with_command`], when there is one.
-    fn with_command_of(self, command: Option<&str>) -> Self {
-        command.map_or(self.clone(), |command| self.with_command(command))
     }
 }
 
@@ -164,7 +160,7 @@ pub(crate) fn harness_signed_in(check: &HarnessCheck) -> Status {
                 None => harness::sign_in_step(check.harness).to_owned(),
             }),
         )
-        .with_command_of(harness::sign_in_terminal(check.harness)),
+        .with_command(harness::sign_in_terminal(check.harness)),
         HarnessStatus::Missing => Status::new(
             Tone::Warning,
             tr("diagnostics-word-unknown"),
@@ -205,7 +201,7 @@ pub(crate) fn signed_in(check: &ClaudeCheck) -> Status {
             tr("diagnostics-word-no"),
             Some(SIGN_IN_OR_RUN.get().to_owned()),
         )
-        .with_command("claude auth login"),
+        .with_command(Some("claude auth login")),
         ClaudeStatus::Missing => Status::new(
             Tone::Warning,
             tr("diagnostics-word-unknown"),
@@ -342,20 +338,13 @@ pub(crate) fn sentence(text: &str) -> String {
     }
 }
 
-/// `text` with a capital first letter. A name a command goes by, such as
-/// `claude`, stays as it is.
+/// Returns `text` with a capital first letter. A name a command goes by, such
+/// as `claude`, stays as it is.
 fn capitalised(text: &str) -> String {
     if text.starts_with("claude ") {
         return text.to_owned();
     }
-    let mut chars = text.chars();
-    chars
-        .next()
-        .map(char::to_uppercase)
-        .into_iter()
-        .flatten()
-        .chain(chars)
-        .collect()
+    concierge_core::capitalised(text)
 }
 
 #[cfg(test)]
@@ -487,7 +476,7 @@ mod tests {
                 "No",
                 Some("Sign in below, or run this in a terminal:")
             )
-            .with_command("codex login")
+            .with_command(Some("codex login"))
         );
         assert_eq!(
             harness_signed_in(&other(Harness::Pi, HarnessStatus::Ready)),

@@ -16,7 +16,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBackgroundAppearance,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, WindowBackgroundAppearance,
     canvas, div, px, size,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -26,13 +26,13 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 use ensemblr_ui::grow::{GrowCap, grow_rows};
 
 use crate::model::harness::{ask_anything, next_harness};
+use crate::model::picker::mark;
 use crate::model::placement::next_account;
 use crate::state::app::AppState;
 use crate::state::quick::{Asked, QuickPanelState};
 use crate::state::shortcuts::{self, send_key};
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::composer::account_menu::{CHIP_MAX_WIDTH, account_icon};
-use crate::ui::harness_mark::harness_mark;
 use crate::ui::keyboard::TabStops as _;
 use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
 use crate::ui::parts::{brand, brand_mark};
@@ -106,6 +106,25 @@ const TOP_FALLBACK: f32 = 160.;
 /// How opaque its background is. `KWin` blurs what is behind it; elsewhere
 /// it is nearly solid, so text stays readable over any window.
 const BACKGROUND_OPACITY: f32 = 0.88;
+
+/// `frame` filling its window as a floating panel: rounded, bordered and see
+/// through, as the Quick panel and the share picker (ADR 0039) look.
+///
+/// `cx` supplies the theme and the window's background.
+pub(crate) fn floating_frame<E: Styled>(frame: E, cx: &App) -> E {
+    frame
+        .size_full()
+        .p_3()
+        .gap_2()
+        .rounded(window_frame::RADIUS)
+        .border_1()
+        .border_color(cx.theme().window_border)
+        .bg(window_frame::see_through(
+            cx.theme().background.opacity(BACKGROUND_OPACITY),
+            cx,
+        ))
+        .text_color(cx.theme().foreground)
+}
 
 /// The layer-shell namespace, for compositor rules such as Hyprland's
 /// `layerrule = blur, concierge-quick-panel`.
@@ -282,6 +301,10 @@ impl QuickPanel {
 
     /// The Harness picker, until the first question makes the Chat: none
     /// unless more than one is installed.
+    ///
+    /// Returns it from `cx`. A click moves to the next Harness rather than
+    /// opening a menu: the panel's window is too short for one, and GPUI clips
+    /// a menu to its window.
     fn harness_picker(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
         let state = self.state.read(cx);
         let offered = state.offered_harnesses(cx);
@@ -289,9 +312,6 @@ impl QuickPanel {
         if offered.is_empty() {
             return None;
         }
-        // A click moves to the next Harness rather than opening a menu: the
-        // panel's window is too short for one, and GPUI clips a menu to its
-        // window.
         let next = next_harness(current, &offered);
         let panel = self.state.clone();
         Some(
@@ -299,7 +319,7 @@ impl QuickPanel {
                 Button::new("quick-harness")
                     .dense()
                     .ghost()
-                    .icon(harness_mark(current))
+                    .icon(mark(current).icon())
                     .label(current.to_string())
                     .on_click(move |_, _, cx| {
                         panel.update(cx, |state, cx| state.pick_harness(next, cx));
@@ -549,13 +569,22 @@ fn setup_line(cx: &Context<'_, QuickPanel>) -> impl IntoElement {
 }
 
 impl Render for QuickPanel {
+    /// Draws the panel in `window` through `cx`.
+    ///
+    /// Before anything is asked, a failure shows under the box. The mark lines
+    /// up with the text's first line, not with the middle of the taller field.
+    /// Only the box's Enter sends, and only its paste attaches: one in a field
+    /// of Claude's Questions is the card's. Esc closes the panel even over
+    /// those Questions, which keep waiting, as the tray says. The answer keeps
+    /// its own height, never squeezed to the window's, because the panel
+    /// measures it to know how tall to grow, and what stands on its edge sits
+    /// in by the room the scrollbar takes.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.fit_rows(window, cx);
         self.resize(window, cx);
         let state = self.state.read(cx);
         let has_chat = state.chat_id(cx).is_some();
         let expanded = state.phase().is_expanded();
-        // Before anything is asked, a failure shows under the box.
         let idle_error = (!expanded)
             .then(|| state.error(cx).map(str::to_owned))
             .flatten();
@@ -566,15 +595,11 @@ impl Render for QuickPanel {
         let paste = self.paste.clone();
         let harness_picker = self.harness_picker(cx);
         let account_picker = self.account_picker(cx);
-        // The mark lines up with the text's first line, not with the middle
-        // of the taller field, and sits close to the text.
         let above = h_flex()
             .gap(px(MARK_GAP))
             .items_start()
             .child(div().pt(px(MARK_TOP)).child(brand_mark(px(MARK_SIZE))))
             .child(
-                // Only the box's Enter sends, and only its paste attaches:
-                // one in a field of Claude's Questions is the card's.
                 div()
                     .flex_1()
                     .min_w_0()
@@ -591,19 +616,7 @@ impl Render for QuickPanel {
             })
             .children(harness_picker)
             .children(account_picker);
-        v_flex()
-            .id("quick-panel")
-            .size_full()
-            .p_3()
-            .gap_2()
-            .rounded(window_frame::RADIUS)
-            .border_1()
-            .border_color(cx.theme().window_border)
-            .bg(window_frame::see_through(
-                cx.theme().background.opacity(BACKGROUND_OPACITY),
-                cx,
-            ))
-            .text_color(cx.theme().foreground)
+        floating_frame(v_flex().id("quick-panel"), cx)
             .tab_stops()
             .drag_over::<ExternalPaths>({
                 let accent = brand(cx);
@@ -614,8 +627,6 @@ impl Render for QuickPanel {
                 this.state
                     .update(cx, |state, cx| state.add_attachments(paths, cx));
             }))
-            // Esc closes the panel even over Claude's Questions: they keep
-            // waiting, and the tray says so.
             .capture_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
                     cx.stop_propagation();
@@ -625,8 +636,6 @@ impl Render for QuickPanel {
             .child(
                 v_flex()
                     .relative()
-                    // Its own height, never squeezed to the window's: the
-                    // panel measures it to know how tall to grow.
                     .flex_none()
                     .gap_2()
                     .child(Self::measure(Part::Above, cx))
@@ -635,8 +644,12 @@ impl Render for QuickPanel {
                     .children(turned_away.map(|problem| problem_line(problem, cx)))
                     .children(idle_error.map(|error| problem_line(error, cx)))
                     .when(self.state.read(cx).update_restart_pending(cx), |above| {
-                        above.child(div().text_small().text_color(cx.theme().muted_foreground)
-                            .child(ensemblr_ui::updates::send_paused_label()))
+                        above.child(
+                            div()
+                                .text_small()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(ensemblr_ui::updates::send_paused_label()),
+                        )
                     })
                     .when(needs_setup, |above| above.child(setup_line(cx))),
             )
@@ -650,14 +663,10 @@ impl Render for QuickPanel {
                                 .relative()
                                 .flex_none()
                                 .child(Self::measure(Part::Hint, cx))
-                                // On the answer's edge, which sits in by
-                                // the room its scrollbar takes.
                                 .px_1()
                                 .text_small()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(send_key(cx).quick_panel_hint_in(
-                                    shortcuts::key_style(cx),
-                                )),
+                                .child(send_key(cx).quick_panel_hint_in(shortcuts::key_style(cx))),
                         )
                     })
             })

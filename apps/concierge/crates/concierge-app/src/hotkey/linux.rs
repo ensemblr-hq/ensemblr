@@ -155,15 +155,16 @@ async fn portal_took_over(owners: &mut NameOwnerChangedStream) {
     std::future::pending::<()>().await;
 }
 
+/// Binds the shortcuts on `connection` and listens until that ends: sends what
+/// happens to `events`, acts on `requests`, and returns why it ended.
 async fn bind_and_listen(
     connection: &zbus::Connection,
     events: &UnboundedSender<HotkeyEvent>,
     requests: &mut UnboundedReceiver<HotkeyRequest>,
 ) -> Ended {
-    match bind(connection, events, requests).await {
-        Ok(ended) => ended,
-        Err(reason) => Ended::Failed(reason),
-    }
+    bind(connection, events, requests)
+        .await
+        .unwrap_or_else(Ended::Failed)
 }
 
 async fn bind(

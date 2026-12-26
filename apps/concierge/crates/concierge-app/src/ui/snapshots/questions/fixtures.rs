@@ -1,6 +1,7 @@
 //! What the Questions scenes show: the Questions Claude asks and the Task's
 //! history around them.
 
+use crate::ui::snapshots::message;
 use concierge_client::{
     AnsweredQuestion, Author, Entry, EntryKind, Question, QuestionOption, QuestionPrompt,
 };
@@ -182,19 +183,6 @@ pub(super) fn quick_prompt() -> QuestionPrompt {
             ],
         }],
     }
-}
-
-fn message(sequence: u64, author: Author, text: &str) -> Entry {
-    entry(
-        sequence,
-        EntryKind::Message {
-            author,
-            text: text.to_owned(),
-            attachments: Vec::new(),
-            mentions: Vec::new(),
-            sender: None,
-        },
-    )
 }
 
 fn answered(

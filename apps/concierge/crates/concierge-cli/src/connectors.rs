@@ -86,31 +86,39 @@ pub(crate) struct ScopeArgs {
 }
 
 impl ScopeArgs {
-    /// These flags, or `other`'s where these name nothing, so
+    /// The one scope flag given before or after the subcommand, so
     /// `connectors --task T set …` and `connectors set … --task T` agree.
-    fn or(self, other: Self) -> Self {
-        Self {
-            project: self.project.or(other.project),
-            automation: self.automation.or(other.automation),
-            task: self.task.or(other.task),
+    ///
+    /// `other` holds the flags at the other place. Returns whichever of the
+    /// two names a scope, or neither.
+    ///
+    /// # Errors
+    ///
+    /// Both name one, which would drop the second.
+    fn merge(self, other: Self) -> Result<Self, CliError> {
+        match (self.is_named(), other.is_named()) {
+            (true, true) => Err(CliError::Usage(
+                "name only one of --project, --automation and --task".to_owned(),
+            )),
+            (false, _) => Ok(other),
+            (true, false) => Ok(self),
         }
     }
 
+    /// Whether a scope flag was given.
+    fn is_named(&self) -> bool {
+        self.project.is_some() || self.automation.is_some() || self.task.is_some()
+    }
+
     /// The scope these name, looking each one up.
+    ///
+    /// `client` asks the daemon. Returns the scope, the defaults when no
+    /// flag names one.
+    ///
+    /// # Errors
+    ///
+    /// Nothing matches what was typed, or the daemon refuses.
     async fn resolve(&self, client: &Client) -> Result<ConnectorScope, CliError> {
-        let named = [
-            self.project.is_some(),
-            self.automation.is_some(),
-            self.task.is_some(),
-        ]
-        .into_iter()
-        .filter(|named| *named)
-        .count();
-        if named > 1 {
-            return Err(CliError::Usage(
-                "name only one of --project, --automation and --task".to_owned(),
-            ));
-        }
         if let Some(project) = &self.project {
             Ok(ConnectorScope::Project {
                 project: project.resolve(client).await?,
@@ -146,7 +154,13 @@ struct Picked {
     known: bool,
 }
 
-/// Lists the Connectors, or changes one and shows what it now is.
+/// Lists the Connectors, or changes one and shows what it now is. `args` picks
+/// the scope and the operation, which `client` asks the daemon to carry out.
+///
+/// # Errors
+///
+/// The scope or a name can't be resolved, a setting isn't one, or the daemon
+/// can't be asked or refuses.
 pub(crate) async fn connectors(client: &Client, args: ConnectorsArgs) -> Result<(), CliError> {
     match args.command {
         None => {
@@ -156,7 +170,7 @@ pub(crate) async fn connectors(client: &Client, args: ConnectorsArgs) -> Result<
             Ok(())
         }
         Some(ConnectorsCommand::Set(set)) => {
-            let scope = args.scope.or(set.scope).resolve(client).await?;
+            let scope = args.scope.merge(set.scope)?.resolve(client).await?;
             let (target, setting) = parse_words(&set.words, set.others)?;
             set_one(client, scope, target, setting, set.unseen).await
         }
@@ -268,6 +282,12 @@ const SUGGESTIONS: usize = 3;
 /// whole name in any case, then its title in any case. A name nothing
 /// matches is refused as a typo, with the closest titles, unless `unseen`
 /// takes it for a Connector of another Machine that could have it.
+///
+/// Returns the name and whether this computer has seen it.
+///
+/// # Errors
+///
+/// Nothing matches and `unseen` doesn't take it, or several match.
 fn pick_name(catalog: &ConnectorsReport, typed: &str, unseen: bool) -> Result<Picked, CliError> {
     let typed = typed.trim();
     let tests: [&dyn Fn(&str) -> bool; 3] = [

@@ -76,22 +76,17 @@ pub(crate) fn restarts_through() -> &'static str {
     }
 }
 
-/// Where the daemon's log is, for a daemon that doesn't stay up.
+/// Returns where the daemon's log is, for a daemon that doesn't stay up.
 fn stops_notice_detail() -> String {
-    if cfg!(target_os = "macos") {
-        tr_with(
-            "composer-parts-service-stopping-detail",
-            &[("log", "~/Library/Logs/Concierge/daemon.log".into())],
-        )
+    let log = if cfg!(target_os = "macos") {
+        "~/Library/Logs/Concierge/daemon.log"
     } else {
-        tr_with(
-            "composer-parts-service-stopping-detail",
-            &[(
-                "log",
-                "run \"journalctl --user -u concierge-daemon\"".into(),
-            )],
-        )
-    }
+        "run \"journalctl --user -u concierge-daemon\""
+    };
+    tr_with(
+        "composer-parts-service-stopping-detail",
+        &[("log", log.into())],
+    )
 }
 
 /// The notice while the app starts a daemon that doesn't answer, or

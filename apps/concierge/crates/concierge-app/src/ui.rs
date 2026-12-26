@@ -13,7 +13,6 @@ mod file_menu;
 pub(crate) mod fix;
 mod folder_mode;
 mod folders;
-mod harness_mark;
 pub(crate) mod keyboard;
 pub(crate) mod main_window;
 mod never_ask;

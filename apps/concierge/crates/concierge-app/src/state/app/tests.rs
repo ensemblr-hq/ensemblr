@@ -3,8 +3,8 @@ use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use concierge_client::{ClientError, ProjectInfo, TaskInfo, TaskListEvent, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode, FolderMode, Name, ProjectId, TaskId};
+use concierge_client::{ClientError, TaskInfo, TaskListEvent};
+use concierge_core::{FolderMode, Name, TaskId};
 use gpui::{AppContext as _, Entity, Task, TestAppContext};
 use serde_json::json;
 use tokio::runtime::Runtime;
@@ -13,59 +13,36 @@ use super::{AppState, ListFeed, NOT_CONNECTED};
 use crate::layout::{Layout, LayoutFile};
 use crate::model::draft::DraftFor;
 use crate::model::grants::HELD_BACK;
+use crate::model::projects::tests::project;
 use crate::model::status::{Connection, Hotkey, Remedy};
 use crate::runtime::{self, Io};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 
-fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
+/// An app with no daemon behind it, and the runtime its requests go to.
+pub(crate) fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
     (cx.new(|_| AppState::new(io)), runtime)
 }
 
-fn task(n: u8, last_activity: u64) -> TaskInfo {
+/// An untitled Task with Folder access, as the window and Settings tests open
+/// it.
+pub(crate) fn untitled_task() -> TaskInfo {
     TaskInfo {
-        id: format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
-            .parse::<TaskId>()
-            .unwrap(),
-        title: Some(format!("Task {n}")),
-        archived: false,
-        pinned: None,
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FullAccess,
-        grants: Vec::new(),
-        approval_mode: ApprovalMode::Ask,
-        model: None,
-        thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
-        harness_missing: false,
-        can_change_harness: false,
-        status: TaskStatus::Idle,
-        created: 0,
-        last_activity,
-        place: i64::try_from(last_activity).unwrap_or(i64::MAX),
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        can_change_account: false,
-        ensemblr_projects: Vec::new(),
+        title: None,
+        access: concierge_core::AccessLevel::FolderAccess,
+        ..crate::model::projects::tests::task(7, None, 0)
     }
 }
 
-fn project(n: u8, name: &str) -> ProjectInfo {
-    ProjectInfo {
-        id: format!("0190f0e2-6c1e-7b1a-9f00-0000000001{n:02}")
-            .parse::<ProjectId>()
-            .unwrap(),
-        name: name.to_owned(),
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        conflicts: Vec::new(),
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        ensemblr_projects: Vec::new(),
-    }
+/// The id of [`untitled_task`].
+pub(crate) fn untitled_task_id() -> TaskId {
+    untitled_task().id
+}
+
+/// An idle Task numbered `n` in no Project, last active at `last_activity`.
+fn task(n: u8, last_activity: u64) -> TaskInfo {
+    crate::model::projects::tests::task(n, None, last_activity)
 }
 
 fn sidebar(app: &Entity<AppState>, cx: &TestAppContext) -> Vec<Option<String>> {
@@ -129,6 +106,28 @@ fn a_dropped_connection_reconnects_and_keeps_the_open_task(cx: &mut TestAppConte
         sidebar(&app, cx),
         [Some("Task 2".to_owned()), Some("Task 1".to_owned())]
     );
+}
+
+#[gpui::test]
+fn an_open_task_deleted_while_the_daemon_was_away_gives_way_to_the_welcome(
+    cx: &mut TestAppContext,
+) {
+    let (app, _runtime) = app(cx);
+    let open = task(1, 10).id;
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Event(TaskListEvent::Resubscribed(vec![task(1, 10), task(2, 20)])),
+            cx,
+        );
+        app.select(Some(open), cx);
+        app.receive(ListFeed::Event(TaskListEvent::Disconnected), cx);
+        app.receive(
+            ListFeed::Event(TaskListEvent::Resubscribed(vec![task(2, 20)])),
+            cx,
+        );
+    });
+
+    app.read_with(cx, |app, _| assert_eq!(app.selection(), None));
 }
 
 #[gpui::test]
@@ -204,7 +203,7 @@ fn a_detached_chat_needs_the_daemon_and_leaves_the_main_window_alone(cx: &mut Te
         Some(Err(NOT_CONNECTED.to_string()))
     );
     app.read_with(cx, |app, _| {
-        assert!(!app.is_creating_detached());
+        assert!(!app.creating_detached);
         assert_eq!(app.selected(), None);
         assert_eq!(app.error(), None);
     });
@@ -224,7 +223,7 @@ fn a_chat_made_after_the_panel_closed_still_clears_the_flag_and_lists_the_chat(
     cx.run_until_parked();
 
     app.read_with(cx, |app, _| {
-        assert!(!app.is_creating_detached(), "the flag stayed set");
+        assert!(!app.creating_detached, "the flag stayed set");
         assert_eq!(app.selected(), None);
     });
     assert_eq!(sidebar(&app, cx), [Some("Task 1".to_owned())]);
@@ -248,7 +247,7 @@ fn a_chat_that_failed_clears_the_flag_and_tells_whoever_is_listening(cx: &mut Te
     });
     cx.run_until_parked();
 
-    app.read_with(cx, |app, _| assert!(!app.is_creating_detached()));
+    app.read_with(cx, |app, _| assert!(!app.creating_detached));
     let told = delivered.borrow().clone().unwrap().unwrap_err();
     assert!(told.starts_with("Couldn't start a Chat"), "{told}");
 }
@@ -303,6 +302,7 @@ fn a_question_the_new_chat_cant_send_after_the_panel_closed_waits_in_its_draft(
     });
 }
 
+/// The first Chat is still being made; its own finish clears the flag.
 #[gpui::test]
 fn a_second_chat_asked_while_one_is_being_made_is_refused_without_clearing_the_flag(
     cx: &mut TestAppContext,
@@ -317,8 +317,7 @@ fn a_second_chat_asked_while_one_is_being_made_is_refused_without_clearing_the_f
     });
     cx.run_until_parked();
 
-    // The first Chat is still being made; its own finish clears the flag.
-    app.read_with(cx, |app, _| assert!(app.is_creating_detached()));
+    app.read_with(cx, |app, _| assert!(app.creating_detached));
 }
 
 #[gpui::test]
@@ -446,7 +445,7 @@ fn a_task_started_while_another_is_being_created_says_so(cx: &mut TestAppContext
 
 /// An app connected to `fake`, which refuses everything: what a request
 /// that shouldn't go out would be answered with.
-pub(super) fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
+pub(crate) fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
     let runtime = runtime::start().unwrap();
     let client = fake.client(&runtime, cx);
     let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
@@ -512,7 +511,7 @@ fn while_a_session_runs_the_quick_panel_gets_no_new_chat_and_the_notice_stays_cl
 
     assert_eq!(delivered.borrow().clone(), Some(Err(HELD_BACK.to_string())));
     app.read_with(cx, |app, _| {
-        assert!(!app.is_creating_detached());
+        assert!(!app.creating_detached);
         assert_eq!(app.error(), None);
     });
     assert_eq!(fake.requests("create_task").len(), 0);
@@ -682,9 +681,7 @@ fn a_detached_chat_starts_on_the_harness_it_is_asked_for_else_the_default(cx: &m
         app.update(cx, |app, cx| {
             app.create_chat_detached(harness, None, "Hi".to_owned(), Vec::new(), |_, _| true, cx);
         });
-        wait_until(cx, |cx| {
-            app.read_with(cx, |app, _| !app.is_creating_detached())
-        });
+        wait_until(cx, |cx| app.read_with(cx, |app, _| !app.creating_detached));
     }
 
     let started = fake.requests("create_task");

@@ -192,6 +192,8 @@ app-couldnt-open-the-prompt-in-your-editor = プロンプトをエディタで�
 # What the Automation editor says once it took in a save from the user's editor.
 app-took-in-the-prompt-you-saved-in = エディタで保存したプロンプトを取り込みました。「保存」で確定します。
 
+app-couldnt-read-the-prompt-you-saved = エディタで保存したプロンプトを読み込めませんでした
+
 # The notice when the composer's @ file search failed. `error` says why.
 app-couldnt-look-for-files = ファイルを検索できませんでした。（{ $error }）
 

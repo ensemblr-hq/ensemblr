@@ -3,12 +3,11 @@
 //! ring, and no control is smaller than the 28 px floor.
 
 use ensemblr_ui::test_support::{draw, walks_both_ways};
-use std::path::Path;
 
-use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+use concierge_client::{TaskInfo, TaskListEvent};
+use concierge_core::{ApprovalMode, TaskId};
 use ensemblr_ui::parts::DENSE_CONTROL;
-use ensemblr_ui::source_scan::{rust_files, small_controls};
+use ensemblr_ui::source_scan::small_controls;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use tokio::runtime::Runtime;
 
@@ -20,6 +19,7 @@ use crate::ui::main_window::MainWindow;
 use crate::ui::main_window::key_binding;
 use crate::ui::quick_panel::QuickPanel;
 use crate::ui::quick_panel::tests::chat;
+use crate::ui::source_scan::views;
 
 /// More presses than any window here has stops: enough to come round again.
 const PRESSES: usize = 120;
@@ -28,31 +28,12 @@ fn task_id() -> TaskId {
     "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
 }
 
+/// The open Task the keyboard tests reach.
 fn task() -> TaskInfo {
     TaskInfo {
-        id: task_id(),
         title: Some("Plan the offsite".to_owned()),
-        archived: false,
-        pinned: None,
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FolderAccess,
-        grants: Vec::new(),
         approval_mode: ApprovalMode::Ask,
-        model: None,
-        thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
-        harness_missing: false,
-        can_change_harness: false,
-        status: TaskStatus::Idle,
-        created: 0,
-        last_activity: 0,
-        place: 0,
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        can_change_account: false,
-        ensemblr_projects: Vec::new(),
+        ..crate::state::automation::tests::run_task()
     }
 }
 
@@ -161,28 +142,12 @@ const _: () = assert!(DENSE_CONTROL >= 28.);
 
 /// What else takes a control's sizes: the nearest of these before a size
 /// means the size is the icon's, the tag's or the spinner's, not a control's.
-const NOT_CONTROLS: [&str; 6] = [
-    "Icon::new",
-    "Tag::",
-    "Spinner",
-    "harness_mark",
-    ".icon(",
-    "Kbd",
-];
+const NOT_CONTROLS: [&str; 5] = ["Icon::new", "Tag::", "Spinner", ".icon(", "Kbd"];
 
 #[test]
 fn no_control_is_set_under_the_28_px_floor() {
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let files = [
-        manifest.join("src/ui"),
-        manifest.join("../../../../crates/ensemblr-ui/src"),
-    ]
-    .iter()
-    .flat_map(|dir| rust_files(dir, &["snapshots", "tests"], &["tests.rs"]).unwrap())
-    .collect::<Vec<_>>();
     let mut misses = Vec::new();
-    for file in files {
-        let source = std::fs::read_to_string(&file).unwrap();
+    for (file, source) in views() {
         for line in small_controls(&source, &NOT_CONTROLS, None) {
             misses.push(format!("{}:{line}", file.display()));
         }

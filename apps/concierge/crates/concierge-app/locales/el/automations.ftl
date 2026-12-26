@@ -30,6 +30,10 @@ automations-header-unsaved = Μη αποθηκευμένες αλλαγές
 automations-header-last-run = Τελευταία εκτέλεση { $when }
 # A part of the header's line that follows the Trigger, set off by a dot. $text is the part, such as the last Run or where Runs happen.
 automations-header-dotted = · { $text }
+
+automations-header-runs-every = Εκτελείται σε κάθε Machine
+automations-header-runs-on = Εκτελείται σε { $machines }
+automations-run-now-asked = Ζητήθηκε η εκτέλεση από: { $machines }.
 # A tab's name. Keep it short.
 # Same as English.
 automations-tab-prompt = Prompt
@@ -127,6 +131,12 @@ automations-error-blank-prompt = Γράψτε τι πρέπει να κάνει 
 automations-error-blank-schedule = Εισαγάγετε ένα πρόγραμμα, όπως 0 9 * * MON για Δευτέρες στις { $time }.
 # The error under a schedule the app can't read. $why says what is wrong.
 automations-error-bad-schedule = Το Concierge δεν μπορεί να διαβάσει αυτό το πρόγραμμα: { $why }.
+
+automations-schedule-fault-blank = είναι κενό
+automations-schedule-fault-fields = έχει { $count ->
+        [one] ένα μέρος
+       *[other] { $count } μέρη
+    } αντί για τα πέντε: λεπτό, ώρα, ημέρα του μήνα, μήνας και ημέρα της εβδομάδας
 # The error under a Watched Folder Trigger with no Folder.
 automations-error-no-watched-folder = Επιλέξτε τον φάκελο προς παρακολούθηση.
 # The error under a watched Folder that isn't a full path.

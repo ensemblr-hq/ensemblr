@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use crate::state::app::tests::connected;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -7,8 +8,7 @@ use tokio::runtime::Runtime;
 use super::StorageModel;
 use crate::model::storage::bulk::BulkDeletion;
 use crate::model::storage::{ProjectFilter, Shown};
-use crate::runtime::{self, Io};
-use crate::state::app::{AppState, ListFeed};
+use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, refused, storage, storage_item, trashed, wait_until};
 
 const LIVE: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
@@ -87,18 +87,7 @@ fn loaded(
     fake: &FakeDaemon,
     cx: &mut TestAppContext,
 ) -> (Entity<AppState>, Entity<StorageModel>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, runtime) = connected(fake, cx);
     let model = cx.new(|cx| StorageModel::new(app.clone(), cx));
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.report().is_some())

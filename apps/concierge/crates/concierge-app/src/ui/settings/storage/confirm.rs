@@ -19,11 +19,12 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::super::parts::code;
 use crate::model::network::shown_path;
-use crate::model::previews::size;
 use crate::model::storage::bulk::BulkDeletion;
 use crate::model::storage::{Batch, kind_label};
 use crate::state::storage::StorageModel;
 use crate::words::{msg, tr_with};
+use concierge_client::readable_size as size;
+use ensemblr_ui::parts::file_name;
 
 /// How tall the list of paths gets before it scrolls.
 const LIST_HEIGHT: f32 = 240.;
@@ -94,6 +95,12 @@ impl Dialog for TrashDialog {
 }
 
 /// The detail, the paths with their sizes, and the total.
+///
+/// Each item leads with what it is, in words, and its size; where it is follows
+/// on one quiet line, cut short, for whoever wants to check. Drawn through
+/// `cx`.
+///
+/// `question` supplies the items, `batch` the total, and `home` shortens paths.
 fn body(
     question: &TrashQuestion,
     batch: &Batch,
@@ -101,13 +108,8 @@ fn body(
     cx: &App,
 ) -> impl IntoElement {
     let theme = cx.theme();
-    // What each item is leads, in words, with its size; where it is
-    // follows on one quiet line, cut short, for whoever wants to check.
     let rows = question.items.iter().map(|item| {
-        let name = item.path.file_name().map_or_else(
-            || item.path.display().to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        );
+        let name = file_name(&item.path);
         v_flex()
             .gap_1()
             .px_3()

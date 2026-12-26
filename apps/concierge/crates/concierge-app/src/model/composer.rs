@@ -192,33 +192,23 @@ pub(crate) fn is_current_model(model: &ModelOption, current: Option<&str>) -> bo
 /// default level that is the level the Harness runs the model at, or
 /// "Default" when it didn't say (ADR 0094). A model without levels, or one
 /// the picker can't name, shows alone.
+///
+/// Takes the `models` the Harness offers, the `current` one's id and the
+/// Task's `level`.
 pub(crate) fn picker_label(
     models: &[ModelOption],
     current: Option<&str>,
     level: Option<ThinkingLevel>,
 ) -> String {
-    let (model, level) = picker_parts(models, current, level);
-    ensemblr_ui::model_trigger::trigger_label(&model, level.as_deref())
-}
-
-/// [`picker_label`]'s two parts for the model `current` among `models` at
-/// `level`: the model's name, and the level when it shows.
-fn picker_parts(
-    models: &[ModelOption],
-    current: Option<&str>,
-    level: Option<ThinkingLevel>,
-) -> (String, Option<String>) {
     let model = model_label(models, current);
-    if let Some(level) = ModelOption::fit_level(models, current, level) {
-        return (
-            model,
-            Some(ensemblr_ui::labels::thinking_level(level).to_owned()),
-        );
-    }
-    let running = running_model(models, current)
-        .filter(|running| level.is_none() && !offered_levels(running).is_empty());
-    let level = running.map(default_level_label);
-    (model, level)
+    let shown = ModelOption::fit_level(models, current, level)
+        .map(|level| ensemblr_ui::labels::thinking_level(level).to_owned())
+        .or_else(|| {
+            running_model(models, current)
+                .filter(|running| level.is_none() && !offered_levels(running).is_empty())
+                .map(default_level_label)
+        });
+    ensemblr_ui::model_trigger::trigger_label(&model, shown.as_deref())
 }
 
 /// What the picker calls the level the Harness runs `model` at when the

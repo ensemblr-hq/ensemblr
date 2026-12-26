@@ -5,10 +5,10 @@
 use concierge_core::AccountId;
 use gpui::{AnyElement, AppContext as _, Context, Window};
 use gpui_component::input::{InputEvent, InputState};
-use gpui_component::{ActiveTheme as _, IconName};
 
-use super::super::parts::{alert, row};
+use super::super::parts::row;
 use super::AccountPane;
+use super::failure_alert;
 use crate::model::account::ALIAS_ROW_LINE;
 use crate::words::tr;
 
@@ -59,6 +59,8 @@ impl AccountPane {
 
     /// The row that names `account` on this Machine, with why the last
     /// change to it failed under it.
+    ///
+    /// `cx` supplies the Alias state and its refusal.
     pub(super) fn alias_row(
         &self,
         account: AccountId,
@@ -66,14 +68,9 @@ impl AccountPane {
     ) -> Option<AnyElement> {
         let (field, _) = self.aliases.get(&account)?;
         let model = self.model.read(cx);
-        let failure = model.alias_failure(account).map(|failed| {
-            alert(
-                IconName::CircleAlert,
-                cx.theme().danger,
-                failed.message.clone(),
-                cx,
-            )
-        });
+        let failure = model
+            .alias_failure(account)
+            .map(|failed| failure_alert(failed, cx));
         Some(row(
             tr("account-alias"),
             Some(ALIAS_ROW_LINE.into()),

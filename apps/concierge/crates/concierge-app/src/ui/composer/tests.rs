@@ -17,7 +17,7 @@ use super::Composer;
 use super::bridge::BridgeButton;
 use crate::model::shortcuts::SendKey;
 use crate::runtime::{self, Io};
-use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
+use crate::state::app::{AppState, NOT_CONNECTED};
 use crate::state::composer::SEARCH_DELAY;
 use crate::state::dictation::{self, Dictated, DictationModel, Phase};
 use crate::state::ensemblr_links::Listing;
@@ -316,16 +316,7 @@ fn opening_the_bridge_menu_reads_ensemblrs_projects_again(cx: &mut TestAppContex
         }
         _ => refused("unsupported", "not in this test"),
     });
-    let client = fake.client(&runtime, cx);
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    fake.connect(&app, &runtime, cx);
     let mut app_cx = cx.clone();
     let cx = cx.add_empty_window();
     let composer = composer(&app, cx);

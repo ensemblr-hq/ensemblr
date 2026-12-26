@@ -31,6 +31,10 @@ automations-header-last-run = Ultima esecuzione { $when }
 # A part of the header's line that follows the Trigger, set off by a dot. $text is the part, such as the last Run or where Runs happen.
 # Same as English.
 automations-header-dotted = · { $text }
+
+automations-header-runs-every = Viene eseguita su tutte le Machine
+automations-header-runs-on = Viene eseguita su { $machines }
+automations-run-now-asked = Richiesta di esecuzione inviata a { $machines }.
 # A tab's name. Keep it short.
 # Same as English.
 automations-tab-prompt = Prompt
@@ -129,6 +133,12 @@ automations-error-blank-prompt = Scrivi cosa deve fare l’agente a ogni esecuzi
 automations-error-blank-schedule = Inserisci una pianificazione. Ad esempio 0 9 * * MON per il lunedì alle { $time }.
 # The error under a schedule the app can't read. $why says what is wrong.
 automations-error-bad-schedule = Concierge non riesce a leggere la pianificazione: { $why }.
+
+automations-schedule-fault-blank = è vuota
+automations-schedule-fault-fields = ha { $count ->
+        [one] una parte
+       *[other] { $count } parti
+    }, non le cinque di minuto, ora, giorno del mese, mese e giorno della settimana
 # The error under a Watched Folder Trigger with no Folder.
 automations-error-no-watched-folder = Scegli la cartella da monitorare.
 # The error under a watched Folder that isn't a full path.

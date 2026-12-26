@@ -73,6 +73,8 @@ pub(crate) struct Follow<'a> {
 }
 
 impl<'a> Follow<'a> {
+    /// Follows the Task of `subscription`, asking `client` for history, with
+    /// nothing printed yet. Returns the follower.
     pub(crate) fn new(client: &'a Client, subscription: TaskSubscription) -> Self {
         let terminal = io::stdin().is_terminal().then(read_terminal);
         Self {
@@ -101,6 +103,8 @@ impl<'a> Follow<'a> {
     }
 
     /// Prints entries from the Task's history.
+    ///
+    /// `history` holds them oldest first; those already printed are skipped.
     pub(crate) fn show_history(&mut self, history: &[Entry]) {
         for entry in history {
             self.show_entry(entry);
@@ -152,7 +156,12 @@ impl<'a> Follow<'a> {
         }
     }
 
-    /// Handles one event, and says how to exit if following is over.
+    /// Handles `event`. Returns how to exit if following is over under
+    /// `until`.
+    ///
+    /// # Errors
+    ///
+    /// The history can't be read after a resubscription.
     async fn on_event(
         &mut self,
         event: TaskEvent,
@@ -268,6 +277,9 @@ impl<'a> Follow<'a> {
     /// A completed one ends following once the Task is idle: Subagents go
     /// on after Claude's turn, and Claude Code starts more turns to hand
     /// Claude their answers.
+    ///
+    /// The daemon records why in a notice just before; one that didn't is said
+    /// here.
     fn turn_finished(&mut self, outcome: TurnOutcome, until: Until) -> Option<ExitCode> {
         self.end_line();
         let code = match outcome {
@@ -282,8 +294,6 @@ impl<'a> Follow<'a> {
                 eprintln!("Interrupted.");
                 ExitCode::FAILURE
             }
-            // The daemon records why in a notice just before; one that
-            // didn't is said here.
             TurnOutcome::Failed { message } => {
                 if self.last_notice.as_deref() != Some(turn_failed_notice(&message).as_str()) {
                     eprintln!(
@@ -361,6 +371,8 @@ impl<'a> Follow<'a> {
         }
     }
 
+    /// Prints `text`, a finished message of Claude's, unless its deltas
+    /// already did.
     fn show_claude_message(&mut self, text: &str) {
         if self.streamed {
             self.streamed = false;
@@ -436,6 +448,7 @@ impl<'a> Follow<'a> {
         }
     }
 
+    /// Prints `text`, a delta of the message being written.
     fn text(&mut self, text: &str) {
         out(&render::visible(text));
         self.streamed = true;
@@ -646,7 +659,8 @@ fn files_note(count: usize) -> String {
 
 /// What a change to one of the Task's settings says, or `None` for an
 /// entry that isn't one. A Grant switched on or off says so, not that the
-/// Access level changed (ADR 0082).
+/// Access level changed (ADR 0082). `harness` names whose default the model
+/// or thinking level is when the change in `kind` cleared it.
 fn setting_line(kind: &EntryKind, harness: Harness) -> Option<String> {
     Some(match kind {
         EntryKind::ApprovalModeChanged { approval_mode } => {
@@ -663,7 +677,7 @@ fn setting_line(kind: &EntryKind, harness: Harness) -> Option<String> {
         },
         EntryKind::AccessChanged { access, grants } => format!(
             "Access level is now {}{}",
-            render::access_level(*access),
+            access,
             render::grants_held(grants)
         ),
         EntryKind::GrantsChanged {

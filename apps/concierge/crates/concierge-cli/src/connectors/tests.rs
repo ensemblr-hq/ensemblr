@@ -84,6 +84,16 @@ fn a_scope_flag_before_or_after_set_names_the_same_scope() {
 }
 
 #[test]
+fn a_scope_given_twice_around_set_is_refused() {
+    let parsed = parse(&["--task", "ab12", "set", "x", "off", "--task", "cd34"]).unwrap();
+    let Some(ConnectorsCommand::Set(set)) = parsed.connectors.command else {
+        panic!("not a set");
+    };
+
+    assert!(parsed.connectors.scope.merge(set.scope).is_err());
+}
+
+#[test]
 fn two_scopes_conflict() {
     assert!(parse(&["--task", "ab12", "--project", "Home"]).is_err());
     assert!(

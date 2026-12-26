@@ -3,19 +3,19 @@
 //! the history lines of prompts that ended, a Task header in Never ask, and
 //! the question before Never ask starts (ADR 0084).
 
+use super::open_main_window;
 use std::path::Path;
 
 use concierge_client::{
     ClaudeOptions, Entry, EntryKind, PermissionPrompt, Resolution, TaskInfo, TaskState, TaskStatus,
 };
 use concierge_core::{ApprovalMode, AskReason};
-use gpui::{AppContext as _, Entity, px, size};
-use gpui_component::{Theme, ThemeMode};
+use gpui::{px, size};
+use gpui_component::ThemeMode;
 
 use super::{entry, headless_app, history, projects, task_id, tasks};
 use crate::model::approval::ask_before;
 use crate::state::task::TaskFeed;
-use crate::ui::main_window::MainWindow;
 use crate::ui::never_ask::confirm_never_ask;
 
 /// What the window shows.
@@ -124,6 +124,7 @@ fn info(scene: Scene) -> TaskInfo {
     }
 }
 
+/// Writes `scene`'s window in `mode`'s theme to `path`.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| {
@@ -132,19 +133,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             app.select(Some(task_id(1)), cx);
         });
     });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(1280.), px(820.)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main: Entity<MainWindow> = main.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
+    let (main, window) = open_main_window(&mut cx, &app, size(px(1280.), px(820.)), mode);
     cx.update(|cx| {
         let model = main
             .read(cx)
@@ -171,7 +160,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         });
     });
     if matches!(scene, Scene::NeverAskQuestion) {
-        cx.update_window(window.into(), |_, window, cx| {
+        cx.update_window(window, |_, window, cx| {
             let question = ask_before(ApprovalMode::Auto, ApprovalMode::NeverAsk).unwrap();
             confirm_never_ask(question, window, cx, |_| {});
         })
@@ -181,7 +170,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
         cx.run_until_parked();
     }
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let image = cx.capture_screenshot(window).unwrap();
     super::save(&image, path);
 }
 

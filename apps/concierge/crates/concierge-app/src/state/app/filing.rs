@@ -248,8 +248,8 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{TaskInfo, TaskStatus};
-    use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
+    use concierge_client::TaskInfo;
+    use concierge_core::{ProjectId, TaskId};
     use gpui::{AppContext as _, TestAppContext};
     use serde_json::json;
 
@@ -267,31 +267,12 @@ mod tests {
     const OTHER: &str = "0190f0e2-6c1e-7b1a-9f00-000000000003";
     const PROJECT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000bb";
 
+    /// The Task `id`, titled "Receipts".
     fn task(id: &str) -> TaskInfo {
         TaskInfo {
             id: id.parse().unwrap(),
             title: Some("Receipts".to_owned()),
-            archived: false,
-            pinned: None,
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FullAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Ask,
-            model: None,
-            thinking_level: None,
-            harness: concierge_core::Harness::ClaudeCode,
-            harness_missing: false,
-            can_change_harness: false,
-            status: TaskStatus::Idle,
-            created: 0,
-            last_activity: 0,
-            place: 0,
-            places: Vec::new(),
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-            can_change_account: false,
-            ensemblr_projects: Vec::new(),
+            ..crate::model::projects::tests::task(0, None, 0)
         }
     }
 

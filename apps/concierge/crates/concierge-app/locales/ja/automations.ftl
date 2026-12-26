@@ -30,6 +30,10 @@ automations-header-unsaved = 未保存の変更があります
 automations-header-last-run = 最終実行：{ $when }
 # A part of the header's line that follows the Trigger, set off by a dot. $text is the part, such as the last Run or where Runs happen.
 automations-header-dotted = · { $text }
+
+automations-header-runs-every = すべてのMachineで実行
+automations-header-runs-on = { $machines }で実行
+automations-run-now-asked = { $machines }に実行を依頼しました。
 # A tab's name. Keep it short.
 automations-tab-prompt = プロンプト
 # A tab's name. Keep it short.
@@ -125,6 +129,9 @@ automations-error-blank-prompt = 実行のたびにエージェントに何を�
 automations-error-blank-schedule = スケジュールを入力してください。例：毎週月曜 { $time } は 0 9 * * MON です。
 # The error under a schedule the app can't read. $why says what is wrong.
 automations-error-bad-schedule = Concierge はこのスケジュールを解釈できません：{ $why }。
+
+automations-schedule-fault-blank = 空欄です
+automations-schedule-fault-fields = 項目が{ $count }個あり、分・時・日・月・曜日の5個になっていません
 # The error under a Watched Folder Trigger with no Folder.
 automations-error-no-watched-folder = 監視するフォルダを選択してください。
 # The error under a watched Folder that isn't a full path.

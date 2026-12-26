@@ -24,6 +24,7 @@
 
 mod account;
 
+use super::open_main_window;
 use std::path::{Path, PathBuf};
 
 use concierge_client::{
@@ -33,8 +34,8 @@ use concierge_client::{
     SignInMethod, SignInProgress, StorageKind, StorageUsage, Support,
 };
 use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
-use gpui::{AppContext as _, Entity, px, size};
-use gpui_component::{Theme, ThemeMode};
+use gpui::{Entity, px, size};
+use gpui_component::ThemeMode;
 
 use super::{connectors, headless_app, storage, task_id};
 use crate::model::defaults::{DefaultsChange, confirmation};
@@ -46,7 +47,7 @@ use crate::state::connectors::ConnectorsModel;
 use crate::state::now_ms;
 use crate::state::shortcuts;
 use crate::state::storage::StorageModel;
-use crate::ui::main_window::{MainWindow, key_binding};
+use crate::ui::main_window::key_binding;
 use crate::ui::settings::{SettingsView, ask_cleanup, ask_delete_selected, confirm_change};
 use account::{open_signing_out, show_account};
 
@@ -602,14 +603,20 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
 
 /// Opens Settings on `scene`, with what the daemon would have said and the
 /// dialog the scene asks in, if any.
+///
+/// Returns the window. Without a tray icon, Quit shows at the foot of About.
+/// The first frame builds the pane, which then gets what the daemon would have
+/// said.
+///
+/// `mode` sets the Settings theme.
 pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
-    use crate::model::open_at_login::{DecidedBy, OpenAtLogin};
+    use crate::model::open_at_login::{DecidedBy, OFF, OpenAtLogin};
     let login = match scene {
         Scene::GeneralNix => OpenAtLogin {
             on: true,
             decided_by: DecidedBy::Nix,
         },
-        _ => OpenAtLogin::OFF,
+        _ => OFF,
     };
     crate::open_at_login::scene::SHOWN.set(Some(login));
     let (mut cx, app, runtime) = headless_app();
@@ -627,7 +634,6 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
                 },
                 cx,
             );
-            // Without a tray icon, Quit shows at the foot of About.
             if !matches!(scene, Scene::About) {
                 app.set_tray(Tray::Shown, cx);
             }
@@ -638,24 +644,15 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
             open_section(scene, app, cx);
         });
     });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(scene.width()), px(scene.height())), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main: Entity<MainWindow> = main.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
-    // The first frame builds the pane; then it gets what the daemon would
-    // have said.
+    let (main, window) = open_main_window(
+        &mut cx,
+        &app,
+        size(px(scene.width()), px(scene.height())),
+        mode,
+    );
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
-    let _first = cx.capture_screenshot(window.into()).unwrap();
+    let _first = cx.capture_screenshot(window).unwrap();
     let settings: Entity<SettingsView> =
         cx.update(|cx| main.read(cx).settings_view().cloned().unwrap());
     cx.update(|cx| {
@@ -697,8 +694,8 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
             model.update(cx, |model, cx| model.loaded(diagnostics_for(scene), cx));
         }
     });
-    open_dialogs(scene, &mut cx, &app, &settings, window.into());
-    super::surfaces::Opened::new(cx, app, main, window.into(), runtime)
+    open_dialogs(scene, &mut cx, &app, &settings, window);
+    super::surfaces::Opened::new(cx, app, main, window, runtime)
 }
 
 #[cfg_attr(test, test)]

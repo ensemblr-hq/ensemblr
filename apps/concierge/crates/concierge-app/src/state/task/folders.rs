@@ -8,8 +8,7 @@ use gpui::{App, Context};
 
 use super::TaskModel;
 use crate::model::folders::{Unmapped, unmapped};
-use crate::state::app::{AppState, NOT_CONNECTED};
-use crate::state::folder_chooser::choose_folder;
+use crate::state::app::AppState;
 use crate::words::tr;
 
 impl TaskModel {
@@ -48,30 +47,12 @@ impl TaskModel {
         folder: PathBuf,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.refuse_held_back(self.held_back(cx), cx) {
+        if self.refuse_choosing(cx) {
             return;
         }
-        if self.app.read(cx).client().is_none() {
-            self.error = Some(NOT_CONNECTED.to_string());
-            cx.notify();
-            return;
-        }
-        self.error = None;
-        let chosen = choose_folder(cx);
-        cx.spawn(async move |this, cx| {
-            let chosen = chosen.await;
-            let _gone = this.update(cx, |this, cx| match chosen {
-                // A session may have started while the chooser was open.
-                Ok(Some(_)) if this.refuse_held_back(this.held_back(cx), cx) => {}
-                Ok(Some(path)) => this.send_mapping(target, folder, Some(path), cx),
-                Ok(None) => {}
-                Err(error) => {
-                    this.error = Some(error);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        self.choose_then(cx, move |this, path, cx| {
+            this.send_mapping(target, folder, Some(path), cx);
+        });
     }
 
     /// Forgets where `folder` of `target` is on this Machine.

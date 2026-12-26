@@ -19,7 +19,7 @@
 //! The rules build on Linux too, for their tests.
 
 use crate::app_service::{Registration, Status, agent_refusal};
-use crate::model::open_at_login::{DecidedBy, OpenAtLogin};
+use crate::model::open_at_login::{DecidedBy, OFF, ON, OpenAtLogin};
 use crate::saved_file::SavedFile;
 
 /// The file that says the app registered itself as a login item once,
@@ -135,8 +135,8 @@ fn remember(registered: &SavedFile) {
 /// login item, `app`.
 pub(crate) fn open_at_login(app: &dyn Registration) -> OpenAtLogin {
     match app.status() {
-        Status::Enabled => OpenAtLogin::ON,
-        Status::NotRegistered => OpenAtLogin::OFF,
+        Status::Enabled => ON,
+        Status::NotRegistered => OFF,
         Status::RequiresApproval => OpenAtLogin {
             on: false,
             decided_by: DecidedBy::SystemSettings,
@@ -175,31 +175,6 @@ pub(crate) fn set_open_at_login(
     Ok(now)
 }
 
-/// Whether macOS started the app as a login item. Only true while the app
-/// handles the launch's Apple event, so call it before the run loop moves
-/// on: in GPUI's finish-launching callback.
-#[cfg(target_os = "macos")]
-pub(crate) fn launched_at_login() -> bool {
-    use objc2_foundation::NSAppleEventManager;
-
-    /// The Apple event that opens an app, `kAEOpenApplication`.
-    const OPEN_APPLICATION: u32 = u32::from_be_bytes(*b"oapp");
-    /// Its property data, `keyAEPropData`.
-    const PROPERTY_DATA: u32 = u32::from_be_bytes(*b"prdt");
-    /// The value that says a login item started it,
-    /// `keyAELaunchedAsLogInItem`.
-    const LAUNCHED_AS_LOGIN_ITEM: u32 = u32::from_be_bytes(*b"lgit");
-
-    NSAppleEventManager::sharedAppleEventManager()
-        .currentAppleEvent()
-        .is_some_and(|event| {
-            event.eventID() == OPEN_APPLICATION
-                && event
-                    .paramDescriptorForKeyword(PROPERTY_DATA)
-                    .is_some_and(|data| data.enumCodeValue() == LAUNCHED_AS_LOGIN_ITEM)
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
@@ -208,7 +183,7 @@ mod tests {
     use ensemblr_desktop::launchd::Refusal;
 
     use crate::app_service::{Registration, Status};
-    use crate::model::open_at_login::{DecidedBy, OpenAtLogin};
+    use crate::model::open_at_login::{DecidedBy, OFF, ON};
     use crate::saved_file::SavedFile;
 
     /// No calls at all.
@@ -372,7 +347,7 @@ mod tests {
 
         let off = set_open_at_login(&app, Some(&registered), false).unwrap();
 
-        assert_eq!(off, OpenAtLogin::OFF);
+        assert_eq!(off, OFF);
         assert_eq!(app.calls(), ["unregister"]);
         register(&Fake::new(Status::Enabled), &app, &registered);
         assert_eq!(app.calls(), ["unregister"]);
@@ -385,7 +360,7 @@ mod tests {
 
         let on = set_open_at_login(&app, Some(&registered), true).unwrap();
 
-        assert_eq!(on, OpenAtLogin::ON);
+        assert_eq!(on, ON);
         assert_eq!(app.calls(), ["register"]);
         assert!(registered.read().unwrap().is_some());
     }

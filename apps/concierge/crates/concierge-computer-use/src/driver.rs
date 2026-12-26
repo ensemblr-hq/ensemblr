@@ -53,12 +53,6 @@ impl Driver {
         }
     }
 
-    /// Whether the session has stopped.
-    #[must_use]
-    pub const fn is_stopped(&self) -> bool {
-        self.stopped.is_some()
-    }
-
     /// Releases every key and button still held, then closes the session.
     /// Every call from now on fails with `reason`.
     pub async fn stop(&mut self, reason: impl Into<String>) {
@@ -376,7 +370,6 @@ mod tests {
 
         assert_eq!(failure.message, "Stopped by the kill switch.");
         assert_eq!(backend.calls(), [FakeCall::StartSession, FakeCall::Close]);
-        assert!(driver.is_stopped());
     }
 
     #[tokio::test]

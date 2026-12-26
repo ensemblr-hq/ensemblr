@@ -3,32 +3,19 @@
 //! Collaborators panel.
 
 use concierge_client::{
-    Author, ClaudeOptions, Collaborator, CollaboratorKey, Entry, EntryKind, ProjectInfo, Sharing,
-    TaskInfo, TaskState, TaskStatus, Update,
+    Author, ClaudeOptions, Collaborator, CollaboratorKey, Entry, ProjectInfo, Sharing, TaskInfo,
+    TaskState, TaskStatus, Update,
 };
 use concierge_core::{AccountId, ProjectId};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use gpui_component::WindowExt;
 
-use super::{attach, draw, entry, info, task_view};
+use super::{attach, draw, info, said, task_view};
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::task_view::{TaskView, elsewhere_label};
 
 const OWNER: &str = "ana@example.com";
 const BO: &str = "bo@example.com";
-
-fn said(sequence: u64, author: Author, text: &str, sender: Option<&str>) -> Entry {
-    entry(
-        sequence,
-        EntryKind::Message {
-            author,
-            text: text.to_owned(),
-            attachments: Vec::new(),
-            mentions: Vec::new(),
-            sender: sender.map(str::to_owned),
-        },
-    )
-}
 
 /// Ana's Task, shared with Bo: Ana wrote first, Bo answered, Claude replied.
 fn conversation() -> Vec<Entry> {

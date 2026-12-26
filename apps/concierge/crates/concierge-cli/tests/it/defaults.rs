@@ -2,9 +2,7 @@
 //! in-process daemon running the fake `claude` from phase 2.
 //! Its stdin is never a terminal here, so it never asks anything.
 
-use std::process::Output;
-
-use crate::support::{HANDSHAKE, Harness, REPLY, text};
+use crate::support::{HANDSHAKE, Harness, REPLY, new_task, text};
 use concierge_client::NewTaskDefaults;
 use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId, ThinkingLevel};
 
@@ -266,14 +264,6 @@ async fn chat_starts_with_the_default_grants_unless_told_otherwise() {
         .concierge(&["chat", "--no-grants", "--grant", "computer-use", "hello"])
         .await;
 
-    let new_task = |output: &Output| -> TaskId {
-        text(&output.stderr)
-            .lines()
-            .find_map(|line| line.strip_prefix("Task "))
-            .unwrap()
-            .parse()
-            .unwrap()
-    };
     let tasks = client.list_tasks(true).await.unwrap();
     let grants_of = |task: TaskId| {
         tasks

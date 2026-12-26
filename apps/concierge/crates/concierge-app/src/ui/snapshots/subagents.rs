@@ -3,6 +3,7 @@
 //! one failed; and a finished turn whose work folded above a card that
 //! finished, opened to its result, and one that was stopped.
 
+use super::{calls, open_main_window, returns, says};
 use crate::model::rows::Fold;
 use std::path::Path;
 use std::time::Duration;
@@ -11,14 +12,14 @@ use concierge_client::{
     Author, ClaudeOptions, Entry, EntryId, EntryKind, TaskState, TaskStatus, Update,
 };
 use concierge_core::MachineId;
-use gpui::{AppContext as _, size};
-use gpui::{Entity, HeadlessAppContext, px};
-use gpui_component::{Theme, ThemeMode};
+use gpui::px;
+use gpui::size;
+use gpui_component::ThemeMode;
 
+use super::timeline::task;
 use super::{MACHINE, headless_app, projects, task_id, tasks};
 use crate::state::now_ms;
-use crate::state::task::{TaskFeed, TaskModel};
-use crate::ui::main_window::MainWindow;
+use crate::state::task::TaskFeed;
 
 /// What the history shows.
 #[derive(Clone, Copy)]
@@ -65,24 +66,6 @@ impl Sample {
     }
 }
 
-fn says(author: Author, text: &str) -> EntryKind {
-    EntryKind::Message {
-        author,
-        text: text.to_owned(),
-        attachments: Vec::new(),
-        mentions: Vec::new(),
-        sender: None,
-    }
-}
-
-fn calls(call: &str, tool: &str, input: &str) -> EntryKind {
-    EntryKind::ToolCall {
-        call: call.to_owned(),
-        tool: tool.to_owned(),
-        input: input.to_owned(),
-    }
-}
-
 fn starts(call: &str, description: &str, kind: &str) -> EntryKind {
     EntryKind::ToolCall {
         call: call.to_owned(),
@@ -93,15 +76,6 @@ fn starts(call: &str, description: &str, kind: &str) -> EntryKind {
             "prompt": "Find the renewal date and notice period.",
         })
         .to_string(),
-    }
-}
-
-fn returns(call: &str, output: &str, failed: bool) -> EntryKind {
-    EntryKind::ToolResult {
-        call: call.to_owned(),
-        output: output.to_owned(),
-        failed,
-        refused: false,
     }
 }
 
@@ -288,16 +262,7 @@ fn done(sample: &mut Sample) -> Vec<Entry> {
     ]
 }
 
-/// The open Task's model.
-fn task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) -> Entity<TaskModel> {
-    cx.update(|cx| {
-        main.read(cx)
-            .task_view()
-            .map(|view| view.read(cx).model().clone())
-            .unwrap()
-    })
-}
-
+/// Writes `scene`'s window in `mode`'s theme to `path`.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     let models = tempfile::tempdir().unwrap();
@@ -308,19 +273,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             app.select(Some(task_id(1)), cx);
         });
     });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(1280.), px(1000.)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main = main.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
+    let (main, window) = open_main_window(&mut cx, &app, size(px(1280.), px(1000.)), mode);
     let (status, running, opened): (_, &[&str], &[&str]) = match scene {
         Scene::Working => (TaskStatus::Working, &["a2"], &["a2"]),
         Scene::Done => (TaskStatus::Idle, &[], &["a1"]),
@@ -352,14 +305,14 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         });
     });
     cx.run_until_parked();
-    let _first = cx.capture_screenshot(window.into()).unwrap();
+    let _first = cx.capture_screenshot(window).unwrap();
     for _ in 0..10 {
         std::thread::sleep(Duration::from_millis(50));
         cx.run_until_parked();
     }
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let image = cx.capture_screenshot(window).unwrap();
     super::save(&image, path);
 }
 

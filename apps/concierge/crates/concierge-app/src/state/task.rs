@@ -17,7 +17,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::latency;
 use crate::model::grants::HELD_BACK;
 use crate::model::sharing::TypingThrottle;
-use crate::model::timeline::{Timeline, is_on_a_turn};
+use crate::model::timeline::Timeline;
 use crate::state::app::{AppState, NOT_CONNECTED, failed};
 use refresh::{ProjectPlaces, Refresh};
 pub(crate) use sharing::Invited;
@@ -227,9 +227,11 @@ impl TaskModel {
         }
     }
 
-    /// Reads the Task's history and follows everything after it.
+    /// Reads the Task's history and follows everything after it. Before the
+    /// daemon answers there is nothing to read: following starts when it does.
     pub(crate) fn follow(&mut self, cx: &mut Context<'_, Self>) {
         let Some(client) = self.app.read(cx).client().cloned() else {
+            self.stopped = true;
             return;
         };
         self.generation = self.app.read(cx).generation();
@@ -577,9 +579,7 @@ impl TaskModel {
     /// Whether Claude is on a turn: working on it, or waiting for the user
     /// to answer a permission request or Questions in it.
     pub(crate) fn is_on_a_turn(&self) -> bool {
-        self.info
-            .as_ref()
-            .is_some_and(|info| is_on_a_turn(&info.status))
+        self.info.as_ref().is_some_and(|info| info.status.is_busy())
     }
 
     /// Whether the history ends with the row that says Claude is at work:
@@ -713,4 +713,4 @@ mod sharing;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

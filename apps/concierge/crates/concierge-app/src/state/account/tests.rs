@@ -1,3 +1,4 @@
+use crate::state::app::tests::connected;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 
@@ -9,14 +10,14 @@ use tokio::runtime::Runtime;
 
 use super::AccountModel;
 use crate::model::account::Action;
-use crate::runtime::{self, Io};
-use crate::state::app::{AppState, ListFeed};
+use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 
-const SERVER: &str = "https://sync.example.com";
-const ACCOUNT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
+pub(super) const SERVER: &str = "https://sync.example.com";
+pub(super) const ACCOUNT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
 
-fn account() -> AccountId {
+/// The fixture Account's id.
+pub(super) fn account() -> AccountId {
     ACCOUNT.parse().unwrap()
 }
 
@@ -52,7 +53,9 @@ fn signed_in(machines: &[Value], problem: Option<&str>) -> Value {
     })
 }
 
-fn code_sent(new_account: bool) -> Value {
+/// The daemon's status after it mailed a code, for a new Account when
+/// `new_account`.
+pub(super) fn code_sent(new_account: bool) -> Value {
     json!({
         "accounts": [],
         "signing_in": {
@@ -154,24 +157,13 @@ fn starred(app: &Entity<AppState>, cx: &TestAppContext) -> Vec<String> {
 }
 
 /// The status read from `fake`, with the app connected to it.
+/// The app reads the Accounts itself as it connects, for the rest of the
+/// app; the pane's reads come after it.
 fn loaded(
     fake: &FakeDaemon,
     cx: &mut TestAppContext,
 ) -> (Entity<AppState>, Entity<AccountModel>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
-    // The app reads the Accounts itself as it connects, for the rest of the
-    // app; the pane's reads come after it.
+    let (app, runtime) = connected(fake, cx);
     wait_until(cx, |_| fake.requests("accounts").len() == 1);
     let model = cx.new(|cx| AccountModel::new(app.clone(), cx));
     wait_until(cx, |cx| {

@@ -16,6 +16,9 @@ impl Client {
     /// its Recovery key. A key that doesn't open the Account key still
     /// signs the Machine in, locked: [`Client::account_keys`] says so.
     ///
+    /// `code` is the six digits the server mailed. Returns the Accounts as
+    /// they then stand.
+    ///
     /// # Errors
     ///
     /// As [`Client::sign_in_account`].
@@ -24,15 +27,10 @@ impl Client {
         code: String,
         recovery_key: String,
     ) -> Result<AccountsStatus, ClientError> {
-        match self
-            .request(Request::AccountKey(
-                AccountKeyRequest::SignInAccountWithKey { code, recovery_key },
-            ))
-            .await?
-        {
-            Response::Accounts { status } => Ok(*status),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.account_request(Request::AccountKey(
+            AccountKeyRequest::SignInAccountWithKey { code, recovery_key },
+        ))
+        .await
     }
 
     /// Unlocks `account` with its Recovery key, and it starts syncing.

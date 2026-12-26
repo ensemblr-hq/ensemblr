@@ -10,6 +10,7 @@ use super::{
     FolderCommand, ProjectCommand, ProjectRef, check_among, output_list, pick_target, project_table,
 };
 use crate::CliError;
+use crate::task_ref::tests::task;
 
 fn project(id: &str, name: &str) -> ProjectInfo {
     ProjectInfo {
@@ -70,34 +71,6 @@ fn two_projects_with_one_name_need_the_id() {
             .pick(&projects)
             .is_err()
     );
-}
-
-fn task(id: &str) -> concierge_client::TaskInfo {
-    concierge_client::TaskInfo {
-        id: id.parse().unwrap(),
-        title: None,
-        archived: false,
-        pinned: None,
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        places: Vec::new(),
-        access: concierge_core::AccessLevel::FullAccess,
-        grants: Vec::new(),
-        approval_mode: concierge_core::ApprovalMode::Ask,
-        model: None,
-        thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
-        harness_missing: false,
-        can_change_harness: false,
-        status: concierge_client::TaskStatus::Idle,
-        created: 0,
-        last_activity: 0,
-        place: 0,
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        can_change_account: false,
-        ensemblr_projects: Vec::new(),
-    }
 }
 
 #[test]

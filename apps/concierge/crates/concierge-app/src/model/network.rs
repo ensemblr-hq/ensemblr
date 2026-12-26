@@ -98,6 +98,23 @@ pub(crate) struct Hint {
     pub(crate) warning: bool,
 }
 
+/// Returns `advice` as the app's language words it.
+fn advice_text(advice: &HostAdvice) -> String {
+    match advice {
+        HostAdvice::ApexNotCovered { apex } => {
+            tr_with("settings-m-network-apex", &[("apex", apex.as_str().into())])
+        }
+        HostAdvice::SharedService { service } => tr_with(
+            "settings-m-network-shared-service",
+            &[("service", service.as_str().into())],
+        ),
+        HostAdvice::TopLevelDomain { domain } => tr_with(
+            "settings-m-network-top-level",
+            &[("domain", domain.as_str().into())],
+        ),
+    }
+}
+
 /// What adding `text` to `list` would do.
 pub(crate) fn check(settings: &NetworkSettings, list: &HostList, text: &str) -> Entry {
     if text.trim().is_empty() {
@@ -105,7 +122,12 @@ pub(crate) fn check(settings: &NetworkSettings, list: &HostList, text: &str) -> 
     }
     let pattern = match text.parse::<HostPattern>() {
         Ok(pattern) => pattern,
-        Err(error) => return Entry::Refused(format!("{error}.")),
+        Err(error) => {
+            return Entry::Refused(tr_with(
+                "settings-m-network-invalid",
+                &[("host", error.text.as_str().into())],
+            ));
+        }
     };
     if let Some(why) = already_reached(settings, list, &pattern) {
         return Entry::Refused(why);
@@ -119,7 +141,7 @@ pub(crate) fn check(settings: &NetworkSettings, list: &HostList, text: &str) -> 
         })
         .map(|advice| Hint {
             warning: !matches!(advice, HostAdvice::ApexNotCovered { .. }),
-            text: advice.to_string(),
+            text: advice_text(&advice),
         })
         .collect();
     Entry::Ready {

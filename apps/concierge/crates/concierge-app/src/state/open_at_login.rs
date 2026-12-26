@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext as _, Context};
 
-use crate::model::open_at_login::OpenAtLogin;
+use crate::model::open_at_login::{OpenAtLogin, switched};
 use crate::open_at_login::LoginItems;
 use crate::words::tr_with;
 
@@ -52,10 +52,14 @@ impl OpenAtLoginModel {
         self.problem.as_deref()
     }
 
-    /// Reads the system's list again, forgetting what failed before.
+    /// Reads the system's list again, forgetting what failed before. A change
+    /// on its way answers with the list itself, so it isn't read past it: a
+    /// read would overtake the change and drop its refusal.
     pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
         self.problem = None;
-        self.read(cx);
+        if !self.changing {
+            self.read(cx);
+        }
     }
 
     fn read(&mut self, cx: &mut Context<'_, Self>) {
@@ -69,7 +73,7 @@ impl OpenAtLoginModel {
         let Some(shown) = self.shown.filter(|shown| shown.switchable()) else {
             return;
         };
-        self.shown = Some(shown.switched(on));
+        self.shown = Some(switched(shown, on));
         self.changing = true;
         self.problem = None;
         let items = Arc::clone(&self.items);
@@ -138,7 +142,7 @@ mod tests {
     use gpui::{AppContext as _, TestAppContext};
 
     use super::OpenAtLoginModel;
-    use crate::model::open_at_login::{DecidedBy, OpenAtLogin};
+    use crate::model::open_at_login::{DecidedBy, OFF, ON, OpenAtLogin};
     use crate::open_at_login::LoginItems;
 
     /// A list that holds one switch, and refuses changes when told to.
@@ -150,10 +154,11 @@ mod tests {
     }
 
     impl Fake {
+        /// Returns the state the fake's fields describe.
         fn state(&self) -> OpenAtLogin {
             OpenAtLogin {
                 on: *self.on.lock().unwrap_or_else(PoisonError::into_inner),
-                decided_by: self.decided_by.unwrap_or(DecidedBy::Concierge),
+                decided_by: self.decided_by.unwrap_or(DecidedBy::App),
             }
         }
     }
@@ -178,18 +183,18 @@ mod tests {
         let model = cx.new(|cx| OpenAtLoginModel::new(items.clone(), cx));
         cx.run_until_parked();
         model.read_with(cx, |model, _| {
-            assert_eq!(model.shown(), Some(OpenAtLogin::OFF));
+            assert_eq!(model.shown(), Some(OFF));
         });
 
         model.update(cx, |model, cx| model.set(true, cx));
         model.read_with(cx, |model, _| {
-            assert_eq!(model.shown(), Some(OpenAtLogin::ON));
+            assert_eq!(model.shown(), Some(ON));
             assert!(model.changing());
         });
         cx.run_until_parked();
 
         model.read_with(cx, |model, _| {
-            assert_eq!(model.shown(), Some(OpenAtLogin::ON));
+            assert_eq!(model.shown(), Some(ON));
             assert!(!model.changing());
             assert_eq!(model.problem(), None);
         });
@@ -209,7 +214,7 @@ mod tests {
         cx.run_until_parked();
 
         model.read_with(cx, |model, _| {
-            assert_eq!(model.shown(), Some(OpenAtLogin::OFF));
+            assert_eq!(model.shown(), Some(OFF));
             assert_eq!(
                 model.problem(),
                 Some(
@@ -218,6 +223,27 @@ mod tests {
                 )
             );
             assert!(!model.changing());
+        });
+    }
+
+    #[gpui::test]
+    fn showing_the_pane_again_while_a_change_runs_keeps_its_refusal(cx: &mut TestAppContext) {
+        let items = Arc::new(Fake {
+            refuse: true,
+            ..Fake::default()
+        });
+        let model = cx.new(|cx| OpenAtLoginModel::new(items, cx));
+        cx.run_until_parked();
+
+        model.update(cx, |model, cx| {
+            model.set(true, cx);
+            model.load(cx);
+        });
+        cx.run_until_parked();
+
+        model.read_with(cx, |model, _| {
+            assert_eq!(model.shown(), Some(OFF));
+            assert!(model.problem().is_some());
         });
     }
 

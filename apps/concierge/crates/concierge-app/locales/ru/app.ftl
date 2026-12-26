@@ -195,6 +195,8 @@ app-couldnt-open-the-prompt-in-your-editor = Не удалось открыть 
 # What the Automation editor says once it took in a save from the user's editor.
 app-took-in-the-prompt-you-saved-in = Взят промпт, сохранённый в редакторе. Чтобы оставить его, нажмите «Сохранить».
 
+app-couldnt-read-the-prompt-you-saved = Не удалось прочитать промпт, сохранённый в редакторе
+
 # The notice when the composer's @ file search failed. `error` says why.
 app-couldnt-look-for-files = Не удалось найти файлы. ({ $error })
 

@@ -362,6 +362,11 @@ settings-m-network-already-in-list = `{ $host }` è già in elenco.
 # Refusal under the host field when a listed pattern covers the typed host.
 settings-m-network-list-covers = La voce `{ $listed }` in elenco include già `{ $host }`.
 
+settings-m-network-invalid = `{ $host }` non è un nome host, un carattere jolly `*.` o un indirizzo IP.
+settings-m-network-apex = Copre i sottodomini di { $apex }, non { $apex } stesso. Aggiungi { $apex } a parte se ti serve anche quello.
+settings-m-network-shared-service = { $service } ospita siti di chiunque, quindi *.{ $service } consente alle Task di raggiungerli tutti, compresi quelli di sconosciuti. Indica invece l’host esatto.
+settings-m-network-top-level = *.{ $domain } copre tutti i siti sotto .{ $domain }. Indica invece gli host che ti servono.
+
 # Refusal under the host field when a built-in host is reached at every access level.
 settings-m-network-reached-every-level = `{ $host }` è già raggiungibile a ogni livello.
 
@@ -839,9 +844,6 @@ settings-hotkeys-turned-off = Disattivato da { $switch }.
 
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = Associa questo comando a un tasto nelle impostazioni del desktop:
-
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = Copia comando
 
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = Aggiungi

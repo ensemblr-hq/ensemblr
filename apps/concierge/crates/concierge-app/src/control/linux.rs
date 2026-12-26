@@ -323,6 +323,7 @@ mod tests {
     use std::collections::HashMap;
     use std::time::Duration;
 
+    use tokio::sync::mpsc;
     use tokio::time::timeout;
     use zbus::zvariant::{OwnedValue, Value};
 
@@ -332,8 +333,20 @@ mod tests {
         Action, BUS_NAME, Claim, Forward, INTERFACE, OBJECT_PATH, PlatformData, claim_on,
         share_from_wire, share_to_wire,
     };
-    use crate::command::{ShareRequest, ShareTarget, Source, UiCommand};
+    use crate::command::{Received, ShareRequest, ShareTarget, Source, UiCommand};
     use ensemblr_host::test_bus::PrivateBus;
+
+    /// Claims the name on `bus`, or fails the test. Returns the connection
+    /// that holds it and the commands that reach it.
+    async fn own(bus: &PrivateBus) -> (zbus::Connection, mpsc::UnboundedReceiver<Received>) {
+        match claim_on(bus.connect().await, None, &PlatformData::default()).await {
+            Claim::Owner {
+                connection,
+                commands,
+            } => (connection, commands),
+            _ => panic!("expected to own the name"),
+        }
+    }
 
     /// `wire` as the owner receives it.
     fn received(wire: HashMap<&str, Value<'_>>) -> HashMap<String, OwnedValue> {
@@ -463,13 +476,7 @@ mod tests {
         let Some(bus) = PrivateBus::start() else {
             return;
         };
-        let Claim::Owner {
-            connection,
-            mut commands,
-        } = claim_on(bus.connect().await, None, &PlatformData::default()).await
-        else {
-            panic!("expected to own the name");
-        };
+        let (connection, mut commands) = own(&bus).await;
         let sent = request(ShareTarget::Picker);
 
         let second = claim_on(
@@ -493,13 +500,7 @@ mod tests {
         let Some(bus) = PrivateBus::start() else {
             return;
         };
-        let Claim::Owner {
-            connection,
-            mut commands,
-        } = claim_on(bus.connect().await, None, &PlatformData::default()).await
-        else {
-            panic!("expected to own the name");
-        };
+        let (connection, mut commands) = own(&bus).await;
 
         let again = claim_on(bus.connect().await, None, &PlatformData::default()).await;
 
@@ -560,13 +561,7 @@ mod tests {
         let Some(bus) = PrivateBus::start() else {
             return;
         };
-        let Claim::Owner {
-            connection,
-            mut commands,
-        } = claim_on(bus.connect().await, None, &PlatformData::default()).await
-        else {
-            panic!("expected to own the name");
-        };
+        let (connection, mut commands) = own(&bus).await;
         let daemon = bus.connect().await;
         let task = "0190f0e2-6c1e-7b1a-9f00-000000000001";
         let token = HashMap::from([("activation-token", Value::from("token-1"))]);

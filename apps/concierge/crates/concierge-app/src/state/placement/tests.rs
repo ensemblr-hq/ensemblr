@@ -9,9 +9,8 @@ use tokio::runtime::Runtime;
 
 use super::{MoveModel, SignOutModel};
 use crate::model::placement::MovedKind;
-use crate::runtime::{self, Io};
 use crate::state::account::AccountModel;
-use crate::state::app::{AppState, ListFeed};
+use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 
 pub(crate) const HOME: &str = "0190f0e2-6c1e-7b1a-9f00-0000000007a1";
@@ -84,17 +83,8 @@ pub(crate) fn connected(
     fake: &FakeDaemon,
     cx: &mut TestAppContext,
 ) -> (Entity<AppState>, Entity<AccountModel>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    let (app, runtime) = crate::state::app::tests::connected(fake, cx);
     app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
         app.take_in_accounts(
             &[
                 entry(HOME, "ada@home.example", Vec::new()),
@@ -187,6 +177,46 @@ fn a_refused_move_stops_there_and_signs_nothing_out(cx: &mut TestAppContext) {
         assert!(!model.is_running());
     });
     assert_eq!(fake.requests("sign_out_account").len(), 0);
+}
+
+#[gpui::test]
+fn a_retry_after_a_refused_move_passes_over_what_already_moved(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request: &Value| match request["type"].as_str() {
+        Some("list_skills") => json!({"ok": {"type": "skills", "skills": {
+            "concierge": [
+                {"name": "taxes", "description": "Taxes", "enabled": true, "account": HOME},
+                {"name": "zines", "description": "Zines", "enabled": true, "account": HOME},
+            ],
+            "directory": "/data/skills",
+            "harnesses": [],
+        }}}),
+        Some("move_to_account") if request["thing"]["id"] == "zines" => {
+            refused("invalid_request", "Computer use is running in this Task.")
+        }
+        Some("move_to_account") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (app, accounts, _runtime) = connected(&fake, cx);
+    let last = entry(HOME, "ada@home.example", vec![this_machine()]);
+    let model = cx.new(|cx| SignOutModel::new(app, accounts, &last, cx));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.leaving().is_some())
+    });
+
+    for tries in [2, 3] {
+        model.update(cx, SignOutModel::confirm).detach();
+        wait_until(cx, |cx| {
+            fake.requests("move_to_account").len() == tries
+                && model.read_with(cx, |model, _| !model.is_running())
+        });
+    }
+
+    let moved: Vec<Value> = fake
+        .requests("move_to_account")
+        .iter()
+        .map(|request| request["thing"]["id"].clone())
+        .collect();
+    assert_eq!(moved, [json!("taxes"), json!("zines"), json!("zines")]);
 }
 
 #[gpui::test]
@@ -345,6 +375,35 @@ fn the_dialog_stays_open_and_shows_the_daemons_refusal_of_the_sign_out(cx: &mut 
         assert!(!model.is_running(), "it can be asked again");
     });
     assert!(!done.get(), "a refused sign-out doesn't close the dialog");
+}
+
+#[gpui::test]
+fn a_refused_sign_out_after_the_moves_leaves_nothing_to_move(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request: &Value| match request["type"].as_str() {
+        Some("list_skills") => json!({"ok": {"type": "skills", "skills": {
+            "concierge": [
+                {"name": "taxes", "description": "Taxes", "enabled": true, "account": HOME},
+            ],
+            "directory": "/data/skills",
+            "harnesses": [],
+        }}}),
+        Some("move_to_account") => done(),
+        Some("sign_out_account") => refused("invalid_request", "3 changes aren't sent yet."),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (app, accounts, _runtime) = connected(&fake, cx);
+    let last = entry(HOME, "ada@home.example", vec![this_machine()]);
+    let model = cx.new(|cx| SignOutModel::new(app, accounts, &last, cx));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.leaving().is_some())
+    });
+    let confirmed = model.update(cx, SignOutModel::confirm);
+    let _done = finished(confirmed, cx);
+    wait_until(cx, |cx| model.read_with(cx, |model, _| model.was_refused()));
+    assert_eq!(fake.requests("move_to_account").len(), 1);
+    model.read_with(cx, |model, _| {
+        assert!(model.leaving().unwrap().is_empty());
+    });
 }
 
 #[gpui::test]

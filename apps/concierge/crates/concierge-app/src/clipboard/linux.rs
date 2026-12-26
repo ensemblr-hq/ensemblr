@@ -133,17 +133,37 @@ fn file_path(uri: &[u8]) -> Option<PathBuf> {
 }
 
 /// Waits until `fd` has something to read, or `deadline` passes.
+///
+/// # Errors
+///
+/// [`ReadError::TimedOut`] when `deadline` passed first, or why it couldn't
+/// be polled.
 fn wait_readable(fd: impl AsFd, deadline: Instant) -> Result<(), ReadError> {
+    if wait_for(fd, PollFlags::IN, deadline)? {
+        Ok(())
+    } else {
+        Err(ReadError::TimedOut)
+    }
+}
+
+/// Waits until `fd` is ready for `flags`, or `deadline` passes: `false` when
+/// it passed first.
+///
+/// # Errors
+///
+/// Why `fd` couldn't be polled.
+fn wait_for(fd: impl AsFd, flags: PollFlags, deadline: Instant) -> io::Result<bool> {
     let left = deadline.saturating_duration_since(Instant::now());
     if left.is_zero() {
-        return Err(ReadError::TimedOut);
+        return Ok(false);
     }
-    let timeout = Timespec::try_from(left).map_err(|_| ReadError::TimedOut)?;
-    let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+    let timeout =
+        Timespec::try_from(left).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let mut fds = [PollFd::new(&fd, flags)];
     match rustix::event::poll(&mut fds, Some(&timeout)) {
-        Ok(0) => Err(ReadError::TimedOut),
-        Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
-        Err(error) => Err(io::Error::from(error).into()),
+        Ok(0) => Ok(false),
+        Ok(_) | Err(rustix::io::Errno::INTR) => Ok(true),
+        Err(error) => Err(error.into()),
     }
 }
 

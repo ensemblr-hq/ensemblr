@@ -6,7 +6,7 @@ use tokio::runtime::Runtime;
 use super::AccountPane;
 use crate::model::account::Action;
 use crate::runtime::{self, Io};
-use crate::state::account::AccountModel;
+use crate::state::account::{AccountModel, Answer};
 use crate::state::app::AppState;
 
 /// The pane in a window of its own, over a model that has `status`.
@@ -293,14 +293,9 @@ fn an_account_signed_out_elsewhere_draws_its_card_and_signing_in_again_asks_for_
     cx: &mut TestAppContext,
 ) {
     let entry = AccountEntry {
-        account: "0190f0e2-6c1e-7b1a-9f00-0000000000a1".parse().unwrap(),
-        server: "https://sync.example.com".to_owned(),
-        email: "ada@example.com".to_owned(),
-        alias: None,
         machines: Vec::new(),
-        problem: None,
-        sync: None,
         signed_out_elsewhere: true,
+        ..signed_in_entry()
     };
     let (model, pane, window, _runtime) = pane(
         AccountsStatus {
@@ -315,8 +310,6 @@ fn an_account_signed_out_elsewhere_draws_its_card_and_signing_in_again_asks_for_
     });
     draw(window);
 
-    // The code is asked for at the Account's own server and address; with
-    // no daemon to ask, the pane says so beside them.
     pane.read_with(window, |pane, cx| {
         assert_eq!(pane.server.read(cx).value(), "https://sync.example.com");
         assert_eq!(pane.email.read(cx).value(), "ada@example.com");
@@ -324,4 +317,24 @@ fn an_account_signed_out_elsewhere_draws_its_card_and_signing_in_again_asks_for_
     model.read_with(window, |model, _| {
         assert_eq!(model.failure().unwrap().action, Action::SendCode);
     });
+}
+
+#[gpui::test]
+fn the_add_account_form_closes_once_the_account_is_signed_in(cx: &mut TestAppContext) {
+    let status = AccountsStatus {
+        accounts: vec![signed_in_entry()],
+        ..AccountsStatus::default()
+    };
+    let (model, pane, cx, _runtime) = pane(status.clone(), cx);
+    pane.update(cx, |pane, _| pane.adding = true);
+    model.update(cx, |model, cx| {
+        model.finished(
+            Action::SignIn,
+            Ok(Answer::Accounts { status, keys: None }),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    pane.read_with(cx, |pane, _| assert!(!pane.adding));
 }

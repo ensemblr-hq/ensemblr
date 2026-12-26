@@ -195,7 +195,7 @@ pub(super) fn work(index: usize, turn: usize, summary: &WorkSummary, open: bool)
             worked: summary.took.map(Duration::from_millis),
             calls: summary.tools,
             failed_calls: 0,
-            failure: summary.failure().map(|failure| failure.to_owned().into()),
+            failure: summary.failure.clone().map(Into::into),
             open,
         }),
     )
@@ -216,12 +216,15 @@ pub(super) fn elsewhere(index: usize, machine: &str, by: Option<&str>) -> Line {
 
 /// The row under everything while Claude is at work: what it is doing and
 /// for how long the turn has run, so a quiet minute reads as work going on.
+///
+/// `view` supplies the timeline, `index` identifies the line and `cx` supplies
+/// the clock.
 pub(super) fn working(view: &Entity<TaskView>, index: usize, cx: &App) -> Line {
     let model = view.read(cx).model.read(cx);
     let live = model.is_on_a_turn();
     let activity = activity(model.timeline(), live);
     let began = turn_began(model.timeline()).filter(|_| live);
-    let now = ensemblr_ui::clock::now_ms(cx);
+    let now = now_ms(cx);
     Line::new(
         Id::new("working", index),
         Entry::Working(Working {

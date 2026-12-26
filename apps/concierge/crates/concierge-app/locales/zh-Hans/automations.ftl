@@ -31,6 +31,10 @@ automations-header-last-run = 上次运行：{ $when }
 # A part of the header's line that follows the Trigger, set off by a dot. $text is the part, such as the last Run or where Runs happen.
 # Same as English.
 automations-header-dotted = · { $text }
+
+automations-header-runs-every = 在每台 Machine 上运行
+automations-header-runs-on = 在 { $machines } 上运行
+automations-run-now-asked = 已请求 { $machines } 运行。
 # A tab's name. Keep it short.
 automations-tab-prompt = 提示词
 # A tab's name. Keep it short.
@@ -126,6 +130,9 @@ automations-error-blank-prompt = 请填写每次运行时智能体要做的事�
 automations-error-blank-schedule = 请输入时间计划，例如 0 9 * * MON 表示每周一 { $time }。
 # The error under a schedule the app can't read. $why says what is wrong.
 automations-error-bad-schedule = Concierge 无法读取此时间计划：{ $why }。
+
+automations-schedule-fault-blank = 内容为空
+automations-schedule-fault-fields = 它有 { $count } 个部分，而不是分、时、日、月、星期这五个
 # The error under a Watched Folder Trigger with no Folder.
 automations-error-no-watched-folder = 请选择要监视的文件夹。
 # The error under a watched Folder that isn't a full path.

@@ -9,8 +9,8 @@ use crate::words::{msg, tr_with};
 use concierge_client::{ConnectorInfo, ConnectorTool};
 use ensemblr_lang::Msg;
 use ensemblr_ui::connectors::title_line;
-use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::settings_parts::disclosure;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
@@ -18,7 +18,6 @@ use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::super::parts::{code, note, note_with_code};
@@ -199,6 +198,13 @@ fn default_switch(info: &ConnectorInfo, state: &RowState<'_>, cx: &App) -> AnyEl
 
 /// What shows under the row's title: why it didn't start, the warning,
 /// and, while expanded, where it is and its tools.
+///
+/// What it answered when it didn't start shows raw, for whoever needs the
+/// detail. Expanded, what it does comes first, then what it can reach, set
+/// apart, then its tools.
+///
+/// `row` says where it is and `info` gives the raw error and tools. `expanded`
+/// shows the rest, `state` controls the disclosures and `cx` supplies the theme.
 fn details(
     row: &ConnectorRow,
     info: &ConnectorInfo,
@@ -212,7 +218,6 @@ fn details(
             Tone::Danger => cx.theme().danger,
             Tone::Good | Tone::Muted => cx.theme().muted_foreground,
         };
-        // What it answered, raw, for whoever needs the detail.
         let raw = info
             .error
             .as_deref()
@@ -228,7 +233,7 @@ fn details(
             .when_some(raw, |line, raw| line.tip(raw.clone()))
     });
     let warning = warning(info, info.default).map(|text| warning_line(text, cx));
-    let toggle = expanded.then(|| tools_toggle(info, expanded, state));
+    let toggle = expanded.then(|| tools_toggle(info, state, cx));
     let tools = expanded.then(|| tools(row, info, state, cx));
     if reason.is_none() && warning.is_none() && toggle.is_none() {
         return None;
@@ -239,8 +244,6 @@ fn details(
             .pl(px(INDENT))
             .pr_3()
             .pb_3()
-            // What it does, then what it can reach, set apart, then its
-            // tools.
             .children(reason)
             .children(warning)
             .children(toggle)
@@ -251,7 +254,12 @@ fn details(
 
 /// Each tool it offered, by what it does and what it may change, then
 /// "Technical details": how the Connector starts and each tool's own name,
-/// which only someone setting it up needs.
+/// which only someone setting it up needs. The tool list is reference, so it
+/// is set in from the row's settings.
+///
+/// `row` supplies where the Connector starts and `info` lists its tools.
+/// `state` and `cx` determine whether the technical details show. Returns the
+/// block drawn under the opened row.
 fn tools(row: &ConnectorRow, info: &ConnectorInfo, state: &RowState<'_>, cx: &App) -> AnyElement {
     let technical = state.model.read(cx).shows_technical(&info.name);
     let listed = if info.tools.is_empty() {
@@ -266,7 +274,6 @@ fn tools(row: &ConnectorRow, info: &ConnectorInfo, state: &RowState<'_>, cx: &Ap
     v_flex()
         .gap_2()
         .pt_1()
-        // The catalogue is reference, set in from the row's settings.
         .child(
             v_flex()
                 .gap_2()
@@ -276,7 +283,7 @@ fn tools(row: &ConnectorRow, info: &ConnectorInfo, state: &RowState<'_>, cx: &Ap
                 .children(listed),
         )
         .when(has_details, |tools| {
-            tools.child(technical_toggle(info, technical, state))
+            tools.child(technical_toggle(info, technical, state, cx))
         })
         .children(
             row.location
@@ -287,25 +294,25 @@ fn tools(row: &ConnectorRow, info: &ConnectorInfo, state: &RowState<'_>, cx: &Ap
         .into_any_element()
 }
 
-/// "Technical details", which shows how the Connector starts and its
-/// tools' own names, or hides them.
-fn technical_toggle(info: &ConnectorInfo, open: bool, state: &RowState<'_>) -> AnyElement {
+/// "Technical details", which shows how the Connector `info` starts and its
+/// tools' own names, or hides them, `open` saying which. A click reaches
+/// `state`'s model. Drawn through `cx`.
+fn technical_toggle(
+    info: &ConnectorInfo,
+    open: bool,
+    state: &RowState<'_>,
+    cx: &App,
+) -> AnyElement {
     let model = state.model.downgrade();
     let name = info.name.clone();
     h_flex()
         .child(
-            Button::new(SharedString::from(format!(
-                "connector-technical-{}",
-                info.name
-            )))
-            .dense()
-            .ghost()
-            .icon(if open {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            })
-            .label(TECHNICAL)
+            disclosure(
+                SharedString::from(format!("connector-technical-{}", info.name)),
+                open,
+                TECHNICAL,
+                cx,
+            )
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
                 let _gone = model.update(cx, |model, cx| model.toggle_technical(&name, cx));
@@ -314,29 +321,27 @@ fn technical_toggle(info: &ConnectorInfo, open: bool, state: &RowState<'_>) -> A
         .into_any_element()
 }
 
-/// "Tools · N", which shows where the Connector is and the tools it offers
-/// under it, or hides them: the row's settings stay in view either way.
-fn tools_toggle(info: &ConnectorInfo, expanded: bool, state: &RowState<'_>) -> AnyElement {
+/// "Tools · N" for the Connector `info`, which the row shows while it is
+/// expanded: a click hides the tools again through `state`'s model, and the
+/// row's settings stay in view either way. Drawn through `cx`.
+fn tools_toggle(info: &ConnectorInfo, state: &RowState<'_>, cx: &App) -> AnyElement {
     let model = state.model.downgrade();
     let name = info.name.clone();
     h_flex()
         .child(
-            Button::new(SharedString::from(format!("connector-tools-{}", info.name)))
-                .dense()
-                .ghost()
-                .icon(if expanded {
-                    IconName::ChevronDown
-                } else {
-                    IconName::ChevronRight
-                })
-                .label(tr_with(
+            disclosure(
+                SharedString::from(format!("connector-tools-{}", info.name)),
+                true,
+                tr_with(
                     "settings-connectors-tools-count",
                     &[("count", info.tools.len().into())],
-                ))
-                .on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    let _gone = model.update(cx, |model, cx| model.toggle(&name, cx));
-                }),
+                ),
+                cx,
+            )
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                let _gone = model.update(cx, |model, cx| model.toggle(&name, cx));
+            }),
         )
         .into_any_element()
 }

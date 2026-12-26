@@ -8,6 +8,7 @@ use concierge_core::{AccountId, EmailAddress, MachineId, SignInCode};
 use ensemblr_lang::Msg;
 
 use crate::model::automations::relative;
+use crate::model::diagnostics::status::sentence;
 use crate::words::{msg, tr, tr_with};
 
 /// What the pane says while this Machine isn't signed in.
@@ -124,20 +125,6 @@ pub(crate) fn check_email(text: &str) -> Result<EmailAddress, String> {
 /// The code as typed, or why it isn't one.
 pub(crate) fn check_code(text: &str) -> Result<SignInCode, String> {
     SignInCode::parse(text).map_err(|_| tr("account-code-invalid").to_owned())
-}
-
-/// `text` as a sentence: its first letter capital and a full stop at the
-/// end.
-fn sentence(text: &str) -> String {
-    let mut chars = text.chars();
-    let Some(first) = chars.next() else {
-        return String::new();
-    };
-    let mut sentence: String = first.to_uppercase().chain(chars).collect();
-    if !sentence.ends_with('.') {
-        sentence.push('.');
-    }
-    sentence
 }
 
 /// What a failed request says: the daemon's own words, written for people,

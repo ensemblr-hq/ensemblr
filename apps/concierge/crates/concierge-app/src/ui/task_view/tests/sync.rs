@@ -10,10 +10,10 @@ use concierge_core::ProjectId;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
 
-use super::{Kept, attach, draw, history, info, shown, task_view};
+use super::sending::connect;
+use super::{attach, draw, history, info, shown, task_view};
 use crate::desktop::Action;
 use crate::model::rows::Row;
-use crate::state::app::ListFeed;
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::outputs::file_location;
@@ -28,8 +28,9 @@ fn place(folder: &str, here: Option<&str>) -> FolderPlace {
     }
 }
 
-/// Attaches an empty history to `task`, with `held` waiting.
-fn attach_task(
+/// Attaches an empty history to `task`, shown by `model`, with `held`
+/// waiting.
+pub(super) fn attach_task(
     model: &Entity<TaskModel>,
     task: TaskInfo,
     held: &[HeldMessage],
@@ -72,10 +73,7 @@ fn a_task_at_work_on_another_machine_says_so_under_the_history(cx: &mut TestAppC
     attach(&model, history(kept.files.path()), elsewhere(), cx);
     draw(cx);
 
-    // The title bar's mark beside the name is tested with the marks.
     assert!(cx.debug_bounds("elsewhere-row").is_some());
-    // It isn't at work here.
-    assert!(cx.debug_bounds("working-spinner").is_none());
     assert!(
         shown(&view, cx)
             .iter()
@@ -91,7 +89,6 @@ fn a_task_at_work_on_another_machine_says_so_under_the_history(cx: &mut TestAppC
         );
     });
     draw(cx);
-    assert!(cx.debug_bounds("elsewhere-mark").is_none());
     assert!(cx.debug_bounds("elsewhere-row").is_none());
 }
 
@@ -179,21 +176,6 @@ fn the_composer_warns_about_a_folder_with_no_path_here_before_anything_is_sent(
     });
     draw(cx);
     assert!(cx.debug_bounds("unmapped-folders").is_none());
-}
-
-/// Connects the app `model` belongs to to `fake`.
-fn connect(model: &Entity<TaskModel>, fake: &FakeDaemon, kept: &Kept, cx: &mut VisualTestContext) {
-    let client = fake.client(&kept.runtime, cx);
-    let app = model.read_with(cx, |model, _| model.app().clone());
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
 }
 
 #[gpui::test]

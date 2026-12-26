@@ -337,13 +337,11 @@ impl Dialog {
         )
     }
 
+    /// What to type for the current Question, as a line under it.
     fn hint(&self) -> String {
-        let last = self
-            .question()
-            .map_or(1, |question| question.options.len() + 1);
-        let multi_select = self
-            .question()
-            .is_some_and(|question| question.multi_select);
+        let (last, multi_select) = self.question().map_or((1, false), |question| {
+            (question.options.len() + 1, question.multi_select)
+        });
         let how = if multi_select {
             format!("Pick any of 1-{last}, comma separated")
         } else {

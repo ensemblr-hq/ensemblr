@@ -10,9 +10,11 @@ use std::sync::mpsc::Sender;
 use concierge_client::{Client, PROTOCOL_VERSION};
 use ensemblr_ui::fake_daemon::{Answering, FakeServer};
 pub(crate) use ensemblr_ui::fake_daemon::{PATIENCE, done, gate, wait_until};
-use gpui::TestAppContext;
+use gpui::{Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
+
+use crate::state::app::{AppState, ListFeed};
 
 /// A daemon that answers on its socket until dropped.
 pub(crate) struct FakeDaemon(FakeServer);
@@ -66,6 +68,26 @@ impl FakeDaemon {
             .block_on(Client::connect(self.socket(), "concierge-app tests"))
             .expect("the fake daemon welcomes the client")
     }
+
+    /// Connects `app` to this fake, as the daemon answering with no Tasks
+    /// does, with `runtime` running its I/O.
+    pub(crate) fn connect(
+        &self,
+        app: &Entity<AppState>,
+        runtime: &Runtime,
+        cx: &mut TestAppContext,
+    ) {
+        let client = self.client(runtime, cx);
+        app.update(cx, |app, cx| {
+            app.receive(
+                ListFeed::Connected {
+                    client,
+                    tasks: Vec::new(),
+                },
+                cx,
+            );
+        });
+    }
 }
 
 /// The outcome of a request the daemon refused.
@@ -77,6 +99,18 @@ pub(crate) fn refused(kind: &str, message: &str) -> Value {
 /// returned channel, then refuses it saying "the Task is busy"; and whether
 /// the message has arrived.
 pub(crate) fn refusing_when_released() -> (FakeDaemon, Sender<()>, Arc<AtomicBool>) {
+    answering_when_released(refused("invalid_request", "the Task is busy"))
+}
+
+/// A daemon that holds its answer to a message until the test sends on the
+/// returned channel, then takes it; and whether the message has arrived.
+pub(crate) fn accepting_when_released() -> (FakeDaemon, Sender<()>, Arc<AtomicBool>) {
+    answering_when_released(done())
+}
+
+/// A daemon that answers a message with `outcome` once the test sends on the
+/// returned channel; and whether the message has arrived.
+fn answering_when_released(outcome: Value) -> (FakeDaemon, Sender<()>, Arc<AtomicBool>) {
     let (release, hold) = gate();
     let arrived = Arc::new(AtomicBool::new(false));
     let arrival = Arc::clone(&arrived);
@@ -84,7 +118,7 @@ pub(crate) fn refusing_when_released() -> (FakeDaemon, Sender<()>, Arc<AtomicBoo
         Some("send_message") => {
             arrival.store(true, Ordering::SeqCst);
             hold();
-            refused("invalid_request", "the Task is busy")
+            outcome.clone()
         }
         _ => refused("unsupported", "not in this test"),
     });

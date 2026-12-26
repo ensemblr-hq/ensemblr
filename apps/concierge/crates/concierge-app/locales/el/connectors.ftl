@@ -208,6 +208,8 @@ connectors-bridge-tip-no-links = Ensemblr Bridge. { $no_links }
 # Tooltip while the Bridge is Off. $names lists Projects.
 connectors-bridge-tip-off = Το Ensemblr Bridge είναι ανενεργό για αυτήν την εργασία. Ενεργοποιήστε το για να φτάσετε σε: { $names }.
 
+connectors-bridge-tip-pending = Συνδεδεμένη με { $names }.
+
 # Tooltip while Ensemblr isn't running. $word says how Ensemblr is; $names lists Projects.
 connectors-bridge-tip-not-running = { $word }. Αυτή η εργασία φτάνει σε { $names } μόλις εκτελεστεί.
 

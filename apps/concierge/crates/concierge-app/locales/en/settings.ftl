@@ -361,6 +361,15 @@ settings-m-network-already-in-list = `{ $host }` is already in this list.
 # Refusal under the host field when a listed pattern covers the typed host.
 settings-m-network-list-covers = `{ $listed }` in this list already covers `{ $host }`.
 
+# Why text can't be added to a network allowlist. $host is what was typed.
+settings-m-network-invalid = `{ $host }` isn't a host name, a `*.` wildcard or an IP address.
+# A hint about a `*.` wildcard. $apex is the name after `*.`.
+settings-m-network-apex = This covers the subdomains of { $apex }, not { $apex } itself. Add { $apex } on its own if you need it too.
+# A warning about a wildcard over a service that hosts anyone's sites. $service is its domain.
+settings-m-network-shared-service = { $service } hosts sites for anyone, so *.{ $service } lets Tasks reach every one of them, a stranger's included. List the exact host instead.
+# A warning about a wildcard over a top-level domain. $domain is it, without a dot.
+settings-m-network-top-level = *.{ $domain } covers every site under .{ $domain }. List the hosts you need instead.
+
 # Refusal under the host field when a built-in host is reached at every access level.
 settings-m-network-reached-every-level = Every level reaches `{ $host }` already.
 
@@ -832,9 +841,6 @@ settings-hotkeys-turned-off = Turned off by { $switch }.
 
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = Bind this command to a key in your desktop's settings:
-
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = Copy the command
 
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = Add

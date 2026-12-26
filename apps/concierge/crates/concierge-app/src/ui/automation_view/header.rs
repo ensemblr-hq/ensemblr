@@ -4,7 +4,6 @@
 //! and Delete.
 
 use chrono::Local;
-use concierge_client::{list_names, run_machines_note};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -23,12 +22,15 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
-use super::standing::Standing;
-use super::{AutomationView, FIELD_INSET, FORM_WIDTH, INSET, field_error, save_keys};
+use super::standing::standing_tag;
+use super::{AutomationView, FIELD_INSET, FORM_WIDTH, INSET, field_error};
 use crate::model::automations::form::Field;
 use crate::model::automations::header::{run_now_tooltip, trigger_line};
+use crate::model::automations::machines::run_machines_note;
+use crate::model::automations::words::joined;
 use crate::model::automations::{DELETION_NOTE, deletion_question, relative, terminal_command};
 use crate::model::grants::HELD_BACK;
+use crate::model::shortcuts::Keys;
 use crate::state::automation::{AutomationModel, Pending};
 use crate::ui::main_window::confirm::confirm_delete;
 use crate::ui::parts::{muted, now_ms, trigger_icon, utc_now};
@@ -99,6 +101,10 @@ impl AutomationView {
     /// starts a Run and when the next one is, and the last Run, after what
     /// is wrong with the name; under Save, whether there is anything to
     /// save.
+    ///
+    /// Read through `cx`. Where its Runs happen shows too, unless on this
+    /// Machine alone (ADR 0092). What follows the line drops under it rather
+    /// than cut it short; alone on its line, it is cut short.
     fn trigger_row(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
         let draft = model.draft();
@@ -116,8 +122,7 @@ impl AutomationView {
         let name_error = model
             .field_error(Field::Name)
             .map(|error| error.to_string());
-        let standing = info.map(|info| Standing::of(info.enabled, info.armed).tag());
-        // Where its Runs happen, unless on this Machine alone (ADR 0092).
+        let standing = info.map(|info| standing_tag(info.enabled, info.armed));
         let machines = info.and_then(run_machines_note);
         let unsaved = model.id().is_some() && model.is_dirty();
         let theme = cx.theme();
@@ -136,11 +141,7 @@ impl AutomationView {
             )
             .children(standing.map(|tag| div().flex_none().mr_1().child(tag)))
             .child(Icon::new(trigger_icon(draft.trigger)).small())
-            .child(
-                // What follows the line drops under it rather than cut it
-                // short; alone on its line, it is cut short.
-                div().min_w_0().truncate().child(line),
-            )
+            .child(div().min_w_0().truncate().child(line))
             .children(last.map(|last| {
                 div().flex_none().child(tr_with(
                     "automations-header-dotted",
@@ -201,7 +202,7 @@ impl AutomationView {
             .id()
             .and_then(|id| self.app.read(cx).automations().get(id))
             .filter(|info| !info.runs_here)
-            .map(|info| list_names(&info.machine_names));
+            .map(|info| joined(&info.machine_names));
         Button::new("run-now")
             .dense()
             .outline()
@@ -224,6 +225,8 @@ impl AutomationView {
     }
 
     /// Shows Save with the draft's current eligibility and shortcut.
+    ///
+    /// `cx` supplies the draft and whether a save is pending.
     fn save_button(&self, cx: &Context<'_, Self>) -> Button {
         let model = self.model.read(cx);
         let held_back = model.held_back(cx);
@@ -236,7 +239,7 @@ impl AutomationView {
             .tip(if held_back {
                 HELD_BACK.to_string()
             } else {
-                save_keys()
+                Keys::secondary("s").to_string()
             })
             .loading(model.pending() == Some(Pending::Saving))
             .on_click(move |_, _, cx| save.update(cx, AutomationModel::save))

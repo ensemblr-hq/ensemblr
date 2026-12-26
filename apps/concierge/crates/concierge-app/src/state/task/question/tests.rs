@@ -4,7 +4,7 @@
 use concierge_client::{
     Question, QuestionAnswer, QuestionOption, QuestionPrompt, TaskInfo, TaskState, TaskStatus,
 };
-use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+use concierge_core::{ApprovalMode, TaskId};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
 use tokio::runtime::Runtime;
@@ -12,9 +12,8 @@ use tokio::runtime::Runtime;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
+use crate::state::task::tests::{TASK, info, state};
 use crate::state::task::{TaskFeed, TaskModel};
-
-const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 
 fn option(label: &str) -> QuestionOption {
     QuestionOption {
@@ -74,42 +73,12 @@ fn waiting(
             TaskFeed::Attached {
                 history: Vec::new(),
                 state: Box::new(TaskState {
-                    task: TaskInfo {
-                        id,
-                        title: None,
-                        archived: false,
-                        pinned: None,
-                        project: None,
-                        folders: Vec::new(),
-                        read_only: Vec::new(),
-                        access: AccessLevel::FullAccess,
-                        grants: Vec::new(),
-                        approval_mode: ApprovalMode::Auto,
-                        model: None,
-                        thinking_level: None,
-                        harness: concierge_core::Harness::ClaudeCode,
-                        harness_missing: false,
-                        can_change_harness: false,
-                        status: TaskStatus::AwaitingAnswer,
-                        created: 0,
-                        last_activity: 0,
-                        place: 0,
-                        places: Vec::new(),
-                        account: concierge_core::AccountChoice::ThisMachineOnly,
-                        can_change_account: false,
-                        ensemblr_projects: Vec::new(),
-                    },
-                    last_entry: None,
-                    partial: None,
-                    prompts: Vec::new(),
                     questions,
-                    options: concierge_client::ClaudeOptions::default(),
-                    context_window: None,
-                    subagents: Vec::new(),
-                    held: Vec::new(),
-                    waiting: Vec::new(),
-                    sharing: concierge_client::Sharing::default(),
-                    typing: Vec::new(),
+                    ..state(TaskInfo {
+                        title: None,
+                        approval_mode: ApprovalMode::Auto,
+                        ..info(TaskStatus::AwaitingAnswer)
+                    })
                 }),
             },
             cx,
