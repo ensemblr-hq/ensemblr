@@ -289,7 +289,7 @@ impl TimelineView {
         let now = clock::now_ms(cx);
         let timeline = self.timeline.read(cx);
         let working =
-            row::state(timeline, cx).is_some_and(|state| crate::model::workspaces::in_turn(&state));
+            row::state(timeline, cx).is_some_and(|state| state.in_turn());
         let counting = self.built.lines.iter().any(|line| {
             matches!(&line.entry, Entry::Failure(failure) if failure.resets_at.is_some_and(|at| at > now))
         });

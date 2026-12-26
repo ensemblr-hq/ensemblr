@@ -137,7 +137,7 @@ pub(super) fn live(built: &Built, timeline: &Entity<SessionTimeline>, cx: &App) 
         .collect();
     let state = state(read, cx);
     let under_way = state
-        .filter(crate::model::workspaces::in_turn)
+        .filter(SessionState::in_turn)
         .map(|state| UnderWay {
             state,
             call: running_call(built),
@@ -240,7 +240,7 @@ pub(super) fn summary_of<T>(
 pub(super) fn running_turn(timeline: &SessionTimeline, state: Option<SessionState>) -> Option<u32> {
     let running = state.map_or_else(
         || !timeline.live().is_empty(),
-        |state| crate::model::workspaces::in_turn(&state),
+        |state| state.in_turn(),
     );
     running
         .then(|| {

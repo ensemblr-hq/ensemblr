@@ -49,7 +49,7 @@ pub(super) fn working(shared: &Shared, workspace: &Workspace, child: WorktreeId)
                 .live
                 .hub
                 .session(**id)
-                .is_some_and(|feed| crate::moves::turn_runs(&feed.summary().state))
+                .is_some_and(|feed| feed.summary().state.in_turn())
         })
         .count();
     u32::try_from(count).unwrap_or(u32::MAX)

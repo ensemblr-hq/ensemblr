@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use ensemblr_client::{
-    AutomationList, HarnessInfo, ProjectInfo, SessionState, SessionSummary, WorkspaceSummary,
+    AutomationList, HarnessInfo, ProjectInfo, SessionSummary, WorkspaceSummary,
     WorkspacesEvent,
 };
 use ensemblr_core::activity::Mark;
@@ -88,7 +88,7 @@ impl Store {
         let running = self
             .sessions
             .values()
-            .filter(|session| in_turn(&session.state));
+            .filter(|session| session.state.in_turn());
         u32::try_from(running.count()).unwrap_or(u32::MAX)
     }
 
@@ -96,21 +96,8 @@ impl Store {
     /// user inside one: nothing merges under it.
     pub(crate) fn turns_running(&self, workspace: WorkspaceId) -> bool {
         self.sessions_of(workspace)
-            .any(|session| in_turn(&session.state))
+            .any(|session| session.state.in_turn())
     }
-}
-
-/// Whether a Session in `state` is inside a turn: starting, running, or
-/// waiting for the user to answer. The one rule the chat's Stop, its
-/// follow-up disposition and its under-way line read.
-pub(crate) const fn in_turn(state: &SessionState) -> bool {
-    matches!(
-        state,
-        SessionState::Starting
-            | SessionState::Running
-            | SessionState::AwaitingApproval
-            | SessionState::AwaitingAnswer
-    )
 }
 
 /// Which of `stores` the merged Store shows `workspace` and its Sessions

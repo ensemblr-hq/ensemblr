@@ -84,13 +84,7 @@ impl Silent {
 
 /// What going from `was` to `now`'s state says.
 fn what_happened(was: SessionState, now: &SessionSummary) -> Option<Happened> {
-    let ran = matches!(
-        was,
-        SessionState::Starting
-            | SessionState::Running
-            | SessionState::AwaitingApproval
-            | SessionState::AwaitingAnswer
-    );
+    let ran = was.in_turn();
     match now.state {
         _ if now.state == was => None,
         SessionState::AwaitingApproval => Some(Happened::NeedsYou { question: false }),

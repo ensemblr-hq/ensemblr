@@ -228,6 +228,19 @@ pub enum SessionState {
     Closed,
 }
 
+impl SessionState {
+    /// Whether a turn is under way: the Harness is starting, a turn runs, or
+    /// one waits for the user to answer. A plan under review is not one.
+    /// Returns the answer for this state.
+    #[must_use]
+    pub const fn in_turn(&self) -> bool {
+        matches!(
+            self,
+            Self::Starting | Self::Running | Self::AwaitingApproval | Self::AwaitingAnswer
+        )
+    }
+}
+
 /// One change to a Session, for its subscribers. A frame carries a list
 /// of them, in order; consecutive appends to one block arrive merged.
 #[expect(

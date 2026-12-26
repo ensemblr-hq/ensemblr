@@ -174,7 +174,7 @@ fn busy_sessions(shared: &Shared, workspace: WorkspaceId, worktree: WorktreeId) 
                 .live
                 .hub
                 .session(*session)
-                .is_some_and(|feed| crate::moves::turn_runs(&feed.summary().state))
+                .is_some_and(|feed| feed.summary().state.in_turn())
         })
         .collect()
 }

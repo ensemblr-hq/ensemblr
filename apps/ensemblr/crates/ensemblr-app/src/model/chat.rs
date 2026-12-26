@@ -203,7 +203,7 @@ impl ChatCtx {
             Some(TabKey::Session(session)) => store
                 .sessions
                 .get(&session)
-                .is_some_and(|session| crate::model::workspaces::in_turn(&session.state)),
+                .is_some_and(|session| session.state.in_turn()),
             _ => false,
         };
         let closed =

@@ -416,7 +416,7 @@ impl ComposerView {
             TabKey::Draft(_) => None,
         };
         let running =
-            summary.is_some_and(|summary| crate::model::workspaces::in_turn(&summary.state));
+            summary.is_some_and(|summary| summary.state.in_turn());
         let detail = state
             .timeline()
             .and_then(|timeline| timeline.read(cx).detail());
