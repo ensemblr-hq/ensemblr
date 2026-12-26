@@ -1,3 +1,4 @@
+use crate::state::app::tests::connected;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -11,7 +12,6 @@ use tokio::runtime::Runtime;
 
 use super::{ConnectorsModel, Target};
 use crate::model::grants::HELD_BACK;
-use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 use crate::state::loading::Loading as _;
@@ -117,23 +117,6 @@ fn loaded(
         model.read_with(cx, |model, _| model.shown().is_some())
     });
     (app, model, runtime)
-}
-
-/// The app connected to `fake`, before a particular model reads it.
-fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
-    (app, runtime)
 }
 
 fn effective(model: &Entity<ConnectorsModel>, name: &str, cx: &TestAppContext) -> ConnectorSetting {

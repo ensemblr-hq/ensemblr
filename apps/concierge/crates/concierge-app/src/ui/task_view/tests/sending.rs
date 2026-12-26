@@ -11,7 +11,7 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 
 use super::{Kept, attach, draw, entry, history, shown, task_view};
 use crate::model::rows::{Activity, Row, activity};
-use crate::state::app::{ListFeed, NOT_CONNECTED};
+use crate::state::app::NOT_CONNECTED;
 use crate::state::fake_daemon::{FakeDaemon, done, refused};
 use crate::state::task::{Refused, TaskFeed, TaskModel};
 
@@ -20,17 +20,8 @@ const WINDOW_HEIGHT: f32 = 400.;
 
 /// Connects the app `model` belongs to to `fake`.
 fn connect(model: &Entity<TaskModel>, fake: &FakeDaemon, kept: &Kept, cx: &mut VisualTestContext) {
-    let client = fake.client(&kept.runtime, cx);
     let app = model.read_with(cx, |model, _| model.app().clone());
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    fake.connect(&app, &kept.runtime, cx);
 }
 
 /// The daemon's copy of the user's message `text`, written now.

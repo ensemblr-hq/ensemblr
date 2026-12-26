@@ -9,9 +9,8 @@ use tokio::runtime::Runtime;
 
 use super::{MoveModel, SignOutModel};
 use crate::model::placement::MovedKind;
-use crate::runtime::{self, Io};
 use crate::state::account::AccountModel;
-use crate::state::app::{AppState, ListFeed};
+use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 
 pub(crate) const HOME: &str = "0190f0e2-6c1e-7b1a-9f00-0000000007a1";
@@ -84,17 +83,8 @@ pub(crate) fn connected(
     fake: &FakeDaemon,
     cx: &mut TestAppContext,
 ) -> (Entity<AppState>, Entity<AccountModel>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    let (app, runtime) = crate::state::app::tests::connected(fake, cx);
     app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
         app.take_in_accounts(
             &[
                 entry(HOME, "ada@home.example", Vec::new()),

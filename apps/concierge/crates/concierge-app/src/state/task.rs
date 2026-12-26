@@ -579,9 +579,7 @@ impl TaskModel {
     /// Whether Claude is on a turn: working on it, or waiting for the user
     /// to answer a permission request or Questions in it.
     pub(crate) fn is_on_a_turn(&self) -> bool {
-        self.info
-            .as_ref()
-            .is_some_and(|info| info.status.is_busy())
+        self.info.as_ref().is_some_and(|info| info.status.is_busy())
     }
 
     /// Whether the history ends with the row that says Claude is at work:
@@ -715,4 +713,4 @@ mod sharing;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

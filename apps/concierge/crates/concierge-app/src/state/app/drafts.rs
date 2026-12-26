@@ -187,51 +187,22 @@ fn no_such_task(task: TaskId) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::state::app::tests::app;
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
-    use concierge_core::{AccessLevel, ApprovalMode, Share, TaskId};
-    use gpui::{AppContext as _, Entity, TestAppContext};
-    use tokio::runtime::Runtime;
+    use concierge_client::{TaskInfo, TaskListEvent};
+    use concierge_core::Share;
+    use gpui::{Entity, TestAppContext};
 
     use crate::model::draft::{Draft, DraftFor};
-    use crate::runtime::{self, Io};
-    use crate::state::app::{AppState, DraftWaiting, ListFeed, ShareReturned};
 
-    fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
-        let runtime = runtime::start().unwrap();
-        let io = Io::new(runtime.handle().clone());
-        (cx.new(|_| AppState::new(io)), runtime)
-    }
+    use crate::state::app::{AppState, DraftWaiting, ListFeed, ShareReturned};
 
     fn task(n: u8) -> TaskInfo {
         TaskInfo {
-            id: format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
-                .parse::<TaskId>()
-                .unwrap(),
             title: None,
-            archived: false,
-            pinned: None,
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FullAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Ask,
-            model: None,
-            thinking_level: None,
-            harness: concierge_core::Harness::ClaudeCode,
-            harness_missing: false,
-            can_change_harness: false,
-            status: TaskStatus::Idle,
-            created: 0,
-            last_activity: 0,
-            place: 0,
-            places: Vec::new(),
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-            can_change_account: false,
-            ensemblr_projects: Vec::new(),
+            ..crate::model::projects::tests::task(n, None, 0)
         }
     }
 

@@ -22,8 +22,8 @@ use crate::model::rows::{Fold, Row};
 use crate::model::selection::{Selection, SettingsSection};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
-use crate::state::task::{TaskFeed, TaskModel};
 use crate::state::dictation;
+use crate::state::task::{TaskFeed, TaskModel};
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";

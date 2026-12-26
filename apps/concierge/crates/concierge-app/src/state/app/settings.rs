@@ -95,20 +95,15 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
-    use concierge_core::{AccessLevel, ApprovalMode, TaskId};
-    use gpui::{AppContext as _, Entity, TestAppContext};
+    use crate::state::app::tests::app;
+    use concierge_client::{TaskInfo, TaskListEvent};
+    use concierge_core::{AccessLevel, TaskId};
+    use gpui::{Entity, TestAppContext};
     use tokio::runtime::Runtime;
 
     use crate::model::selection::{Selection, SettingsSection};
-    use crate::runtime::{self, Io};
-    use crate::state::app::{AppState, ListFeed};
 
-    fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
-        let runtime = runtime::start().unwrap();
-        let io = Io::new(runtime.handle().clone());
-        (cx.new(|_| AppState::new(io)), runtime)
-    }
+    use crate::state::app::{AppState, ListFeed};
 
     fn task_id() -> TaskId {
         "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
@@ -116,29 +111,9 @@ mod tests {
 
     fn task() -> TaskInfo {
         TaskInfo {
-            id: task_id(),
             title: None,
-            archived: false,
-            pinned: None,
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
             access: AccessLevel::FolderAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Ask,
-            model: None,
-            thinking_level: None,
-            harness: concierge_core::Harness::ClaudeCode,
-            harness_missing: false,
-            can_change_harness: false,
-            status: TaskStatus::Idle,
-            created: 0,
-            last_activity: 0,
-            place: 0,
-            places: Vec::new(),
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-            can_change_account: false,
-            ensemblr_projects: Vec::new(),
+            ..crate::model::projects::tests::task(7, None, 0)
         }
     }
 

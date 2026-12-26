@@ -215,10 +215,10 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
+    use crate::state::app::tests::app;
     use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
-    use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+
     use gpui::{AppContext as _, Entity, TestAppContext};
-    use tokio::runtime::Runtime;
 
     use serde_json::json;
 
@@ -228,39 +228,10 @@ mod tests {
     use crate::state::app::{AppState, ListFeed};
     use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 
-    fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
-        let runtime = runtime::start().unwrap();
-        let io = Io::new(runtime.handle().clone());
-        (cx.new(|_| AppState::new(io)), runtime)
-    }
-
     fn task(n: u8, status: TaskStatus) -> TaskInfo {
         TaskInfo {
-            id: format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
-                .parse::<TaskId>()
-                .unwrap(),
-            title: Some(format!("Task {n}")),
-            archived: false,
-            pinned: None,
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FullAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Ask,
-            model: None,
-            thinking_level: None,
-            harness: concierge_core::Harness::ClaudeCode,
-            harness_missing: false,
-            can_change_harness: false,
             status,
-            created: 0,
-            last_activity: u64::from(n),
-            place: i64::from(n),
-            places: Vec::new(),
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-            can_change_account: false,
-            ensemblr_projects: Vec::new(),
+            ..crate::model::projects::tests::task(n, None, u64::from(n))
         }
     }
 

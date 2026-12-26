@@ -20,7 +20,8 @@ use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 pub(super) const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 
-pub(super) fn info(status: TaskStatus) -> TaskInfo {
+/// The Task `TASK`, titled "Notes", in `status`.
+pub(crate) fn info(status: TaskStatus) -> TaskInfo {
     TaskInfo {
         id: TASK.parse::<TaskId>().unwrap(),
         title: Some("Notes".to_owned()),
@@ -66,6 +67,14 @@ pub(super) fn message(sequence: u64, author: Author, text: &str) -> Entry {
     }
 }
 
+/// The state of `task` before anything happened in it.
+pub(super) fn state(task: TaskInfo) -> TaskState {
+    TaskState {
+        task,
+        ..crate::model::timeline::tests::state(None, Vec::new())
+    }
+}
+
 fn prompt(request: &str) -> PermissionPrompt {
     PermissionPrompt {
         request: request.to_owned(),
@@ -93,20 +102,7 @@ pub(super) fn attached(cx: &mut TestAppContext) -> (Entity<TaskModel>, Runtime) 
         model.receive(
             TaskFeed::Attached {
                 history: vec![message(1, Author::User, "Draft my notes")],
-                state: Box::new(TaskState {
-                    task: info(TaskStatus::Working),
-                    last_entry: None,
-                    partial: None,
-                    prompts: Vec::new(),
-                    questions: Vec::new(),
-                    options: concierge_client::ClaudeOptions::default(),
-                    context_window: None,
-                    subagents: Vec::new(),
-                    held: Vec::new(),
-                    waiting: Vec::new(),
-                    sharing: concierge_client::Sharing::default(),
-                    typing: Vec::new(),
-                }),
+                state: Box::new(state(info(TaskStatus::Working))),
             },
             cx,
         );
@@ -212,26 +208,27 @@ fn a_task_that_cant_be_followed_keeps_its_history_and_says_why(cx: &mut TestAppC
     });
 }
 
-#[gpui::test]
-fn a_task_the_daemon_has_no_record_of_is_deleted_and_not_an_error(cx: &mut TestAppContext) {
-    let fake = FakeDaemon::start(|_| refused("unknown_task", "There's no Task."));
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+/// Follows the Task `TASK` against a daemon that refuses everything as
+/// `kind`, saying `why`. Returns the fake, which has to outlive the rest, the
+/// model and the runtime.
+fn followed_against(
+    kind: &'static str,
+    why: &'static str,
+    cx: &mut TestAppContext,
+) -> (FakeDaemon, Entity<TaskModel>, Runtime) {
+    let fake = FakeDaemon::start(move |_| refused(kind, why));
+    let (app, runtime) = crate::state::app::tests::connected(&fake, cx);
     let model = cx.new(|cx| {
         let mut model = TaskModel::new(TASK.parse::<TaskId>().unwrap(), app, cx);
         model.follow(cx);
         model
     });
+    (fake, model, runtime)
+}
+
+#[gpui::test]
+fn a_task_the_daemon_has_no_record_of_is_deleted_and_not_an_error(cx: &mut TestAppContext) {
+    let (_fake, model, _runtime) = followed_against("unknown_task", "There's no Task.", cx);
 
     wait_until(cx, |cx| model.read_with(cx, |model, _| model.is_deleted()));
 
@@ -243,24 +240,7 @@ fn a_task_the_daemon_has_no_record_of_is_deleted_and_not_an_error(cx: &mut TestA
 
 #[gpui::test]
 fn another_refusal_of_a_task_is_an_error_and_not_a_deletion(cx: &mut TestAppContext) {
-    let fake = FakeDaemon::start(|_| refused("internal", "Something broke."));
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
-    let model = cx.new(|cx| {
-        let mut model = TaskModel::new(TASK.parse::<TaskId>().unwrap(), app, cx);
-        model.follow(cx);
-        model
-    });
+    let (_fake, model, _runtime) = followed_against("internal", "Something broke.", cx);
 
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.error().is_some())
@@ -395,42 +375,17 @@ pub(super) fn connected(
     fake: &FakeDaemon,
     cx: &mut TestAppContext,
 ) -> (Entity<TaskModel>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let io = Io::new(runtime.handle().clone());
-    let app = cx.new(|_| AppState::new(io));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, runtime) = crate::state::app::tests::connected(fake, cx);
     let id = TASK.parse::<TaskId>().unwrap();
     let model = cx.new(|cx| TaskModel::new(id, app, cx));
     model.update(cx, |model, cx| {
         model.receive(
             TaskFeed::Attached {
                 history: Vec::new(),
-                state: Box::new(TaskState {
-                    task: TaskInfo {
-                        access: AccessLevel::HomeAccess,
-                        ..info(TaskStatus::Idle)
-                    },
-                    last_entry: None,
-                    partial: None,
-                    prompts: Vec::new(),
-                    questions: Vec::new(),
-                    options: concierge_client::ClaudeOptions::default(),
-                    context_window: None,
-                    subagents: Vec::new(),
-                    held: Vec::new(),
-                    waiting: Vec::new(),
-                    sharing: concierge_client::Sharing::default(),
-                    typing: Vec::new(),
-                }),
+                state: Box::new(state(TaskInfo {
+                    access: AccessLevel::HomeAccess,
+                    ..info(TaskStatus::Idle)
+                })),
             },
             cx,
         );

@@ -92,13 +92,14 @@ impl Setting for MediaSettingsModel {
 
 #[cfg(test)]
 mod tests {
+    use crate::state::app::tests::connected;
     use concierge_client::TaskListEvent;
     use gpui::{AppContext as _, TestAppContext};
     use serde_json::json;
 
     use super::MediaSettingsModel;
-    use crate::runtime::{self, Io};
-    use crate::state::app::{AppState, ListFeed};
+
+    use crate::state::app::ListFeed;
     use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 
     #[gpui::test]
@@ -119,18 +120,7 @@ mod tests {
             };
             json!({"ok": {"type": "media_settings", "settings": {"load_from_web": load_from_web}}})
         });
-        let runtime = runtime::start().unwrap();
-        let client = fake.client(&runtime, cx);
-        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-        app.update(cx, |app, cx| {
-            app.receive(
-                ListFeed::Connected {
-                    client,
-                    tasks: Vec::new(),
-                },
-                cx,
-            );
-        });
+        let (app, _runtime) = connected(&fake, cx);
         let model = cx.new(|cx| MediaSettingsModel::new(app.clone(), cx));
         wait_until(cx, |cx| {
             model.read_with(cx, |model, _| model.shown().is_some())

@@ -1,6 +1,7 @@
 //! The header's one menu for what the Task can reach: each row opens its
 //! choices, and the choice picked there is the one asked for.
 
+use crate::state::app::tests::connected;
 use concierge_client::{ClaudeOptions, TaskInfo, TaskState, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
 use gpui::{
@@ -13,8 +14,6 @@ use gpui_component::menu::PopupMenu;
 use serde_json::{Value, json};
 
 use super::{ROWS_WIDTH, reach_menu};
-use crate::runtime::{self, Io};
-use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::access::SUBMENU_WIDTH;
@@ -98,18 +97,7 @@ fn attached_task(
         Some(kind) if CHANGES.contains(&kind) => done(),
         _ => refused("unsupported", "not in this test"),
     });
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, runtime) = connected(&fake, cx);
     let task = cx.new(|cx| TaskModel::new(TASK.parse().unwrap(), app, cx));
     task.update(cx, |task, cx| {
         task.receive(

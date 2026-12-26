@@ -5,8 +5,8 @@
 use ensemblr_ui::test_support::{draw, walks_both_ways};
 use std::path::Path;
 
-use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+use concierge_client::{TaskInfo, TaskListEvent};
+use concierge_core::{ApprovalMode, TaskId};
 use ensemblr_ui::parts::DENSE_CONTROL;
 use ensemblr_ui::source_scan::{rust_files, small_controls};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
@@ -30,29 +30,9 @@ fn task_id() -> TaskId {
 
 fn task() -> TaskInfo {
     TaskInfo {
-        id: task_id(),
         title: Some("Plan the offsite".to_owned()),
-        archived: false,
-        pinned: None,
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FolderAccess,
-        grants: Vec::new(),
         approval_mode: ApprovalMode::Ask,
-        model: None,
-        thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
-        harness_missing: false,
-        can_change_harness: false,
-        status: TaskStatus::Idle,
-        created: 0,
-        last_activity: 0,
-        place: 0,
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        can_change_account: false,
-        ensemblr_projects: Vec::new(),
+        ..crate::state::automation::tests::run_task()
     }
 }
 

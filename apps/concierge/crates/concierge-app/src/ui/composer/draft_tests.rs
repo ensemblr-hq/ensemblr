@@ -14,7 +14,7 @@ use super::Composer;
 use crate::model::composer::Edit;
 use crate::model::draft::DraftFor;
 use crate::runtime::{self, Io};
-use crate::state::app::{AppState, ListFeed};
+use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, done, refused, refusing_when_released, wait_until};
 use crate::state::task::TaskModel;
 
@@ -128,16 +128,7 @@ fn a_message_the_daemon_took_leaves_its_tasks_draft(cx: &mut TestAppContext) {
         _ => refused("unsupported", "not in this test"),
     });
     let (app, runtime) = app(cx);
-    let client = fake.client(&runtime, cx);
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    fake.connect(&app, &runtime, cx);
     let cx = cx.add_empty_window();
     let composer = open(&app, TASK, cx);
     write(&composer, "Book the train", 14, cx);
@@ -186,16 +177,7 @@ fn a_message_refused_after_its_task_was_opened_again_lands_in_the_open_composer(
 ) {
     let (fake, release, arrived) = refusing_when_released();
     let (app, runtime) = app(cx);
-    let client = fake.client(&runtime, cx);
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    fake.connect(&app, &runtime, cx);
     let cx = cx.add_empty_window();
     let composer = open(&app, TASK, cx);
     write(&composer, "Book the train", 14, cx);

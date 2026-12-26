@@ -3,8 +3,8 @@ use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use concierge_client::{ClientError, ProjectInfo, TaskInfo, TaskListEvent, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode, FolderMode, Name, ProjectId, TaskId};
+use concierge_client::{ClientError, TaskInfo, TaskListEvent};
+use concierge_core::{FolderMode, Name, TaskId};
 use gpui::{AppContext as _, Entity, Task, TestAppContext};
 use serde_json::json;
 use tokio::runtime::Runtime;
@@ -13,59 +13,21 @@ use super::{AppState, ListFeed, NOT_CONNECTED};
 use crate::layout::{Layout, LayoutFile};
 use crate::model::draft::DraftFor;
 use crate::model::grants::HELD_BACK;
+use crate::model::projects::tests::project;
 use crate::model::status::{Connection, Hotkey, Remedy};
 use crate::runtime::{self, Io};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 
-fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
+/// An app with no daemon behind it, and the runtime its requests go to.
+pub(crate) fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
     (cx.new(|_| AppState::new(io)), runtime)
 }
 
+/// An idle Task numbered `n` in no Project, last active at `last_activity`.
 fn task(n: u8, last_activity: u64) -> TaskInfo {
-    TaskInfo {
-        id: format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
-            .parse::<TaskId>()
-            .unwrap(),
-        title: Some(format!("Task {n}")),
-        archived: false,
-        pinned: None,
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FullAccess,
-        grants: Vec::new(),
-        approval_mode: ApprovalMode::Ask,
-        model: None,
-        thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
-        harness_missing: false,
-        can_change_harness: false,
-        status: TaskStatus::Idle,
-        created: 0,
-        last_activity,
-        place: i64::try_from(last_activity).unwrap_or(i64::MAX),
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        can_change_account: false,
-        ensemblr_projects: Vec::new(),
-    }
-}
-
-fn project(n: u8, name: &str) -> ProjectInfo {
-    ProjectInfo {
-        id: format!("0190f0e2-6c1e-7b1a-9f00-0000000001{n:02}")
-            .parse::<ProjectId>()
-            .unwrap(),
-        name: name.to_owned(),
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        conflicts: Vec::new(),
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        ensemblr_projects: Vec::new(),
-    }
+    crate::model::projects::tests::task(n, None, last_activity)
 }
 
 fn sidebar(app: &Entity<AppState>, cx: &TestAppContext) -> Vec<Option<String>> {
@@ -704,9 +666,7 @@ fn a_detached_chat_starts_on_the_harness_it_is_asked_for_else_the_default(cx: &m
         app.update(cx, |app, cx| {
             app.create_chat_detached(harness, None, "Hi".to_owned(), Vec::new(), |_, _| true, cx);
         });
-        wait_until(cx, |cx| {
-            app.read_with(cx, |app, _| !app.creating_detached)
-        });
+        wait_until(cx, |cx| app.read_with(cx, |app, _| !app.creating_detached));
     }
 
     let started = fake.requests("create_task");

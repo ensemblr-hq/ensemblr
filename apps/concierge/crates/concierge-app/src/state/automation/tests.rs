@@ -1,5 +1,7 @@
+use crate::state::app::tests::app;
 use std::sync::{Arc, Mutex};
 
+use crate::state::app::tests::connected;
 use concierge_client::{
     AutomationInfo, AutomationSpec, ConnectorScope, RunMachinesSpec, RunNow, TaskInfo,
     TaskListEvent, TaskStatus, TriggerSpec,
@@ -8,7 +10,7 @@ use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, ConnectorSetting, ProjectId, TaskId,
 };
 use gpui::{AppContext as _, Entity, TestAppContext};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
 use super::{AutomationModel, Pending, prompt_file, run_now_note};
@@ -17,18 +19,12 @@ use crate::model::automations::tabs::{AutomationTab, Mark};
 use crate::model::automations::{AutomationDraft, DraftError};
 use crate::model::grants::HELD_BACK;
 use crate::model::selection::Selection;
-use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
 use crate::state::connectors::Target;
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 
-fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let io = Io::new(runtime.handle().clone());
-    (cx.new(|_| AppState::new(io)), runtime)
-}
-
-pub(super) fn automation_id() -> AutomationId {
+/// The id of the fixture Automation.
+pub(crate) fn automation_id() -> AutomationId {
     "0190f0e2-6c1e-7b1a-9f00-000000000201".parse().unwrap()
 }
 
@@ -36,7 +32,8 @@ fn task_id() -> TaskId {
     "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
 }
 
-pub(super) fn receipts() -> AutomationInfo {
+/// The Automation "Receipts", scheduled on Mondays, that the tests edit.
+pub(crate) fn receipts() -> AutomationInfo {
     AutomationInfo {
         id: automation_id(),
         slug: "receipts".to_owned(),
@@ -66,7 +63,7 @@ pub(super) fn receipts() -> AutomationInfo {
     }
 }
 
-fn run_task() -> TaskInfo {
+pub(crate) fn run_task() -> TaskInfo {
     TaskInfo {
         id: task_id(),
         title: Some("Sort the new receipts".to_owned()),
@@ -92,6 +89,41 @@ fn run_task() -> TaskInfo {
         can_change_account: false,
         ensemblr_projects: Vec::new(),
     }
+}
+
+/// The Connectors report of a Machine with claude.ai's Slack, allowed.
+fn slack_report() -> Value {
+    json!({
+        "connectors": [{
+            "name": "claude.ai Slack",
+            "kind": "online_service",
+            "status": "connected",
+            "tools": [],
+            "default": "allowed",
+            "inherited": "allowed",
+            "effective": "allowed",
+            "seen": 1,
+        }],
+        "named": [],
+    })
+}
+
+/// The app connected to `fake`, listing `run_task`, with a blank Automation
+/// open.
+fn starting_new(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
+    let (app, runtime) = app(cx);
+    let client = fake.client(&runtime, cx);
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: vec![run_task()],
+            },
+            cx,
+        );
+        app.start_new_automation(cx);
+    });
+    (app, runtime)
 }
 
 #[gpui::test]
@@ -408,18 +440,7 @@ fn switching_the_automation_off_goes_out_at_once_and_spares_a_dirty_draft(cx: &m
             _ => refused("unsupported", "not in this test"),
         }
     });
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, _runtime) = connected(&fake, cx);
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| {
             app.automations().get(automation_id()).is_some()
@@ -447,10 +468,7 @@ fn switching_the_automation_off_goes_out_at_once_and_spares_a_dirty_draft(cx: &m
             "enabled": false,
         })]
     );
-    assert_eq!(
-        fake.requests("update_automation"),
-        Vec::<serde_json::Value>::new()
-    );
+    assert_eq!(fake.requests("update_automation"), Vec::<Value>::new());
     app.read_with(cx, |app, _| {
         assert!(!app.automations().get(automation_id()).unwrap().enabled);
     });
@@ -497,19 +515,7 @@ fn a_run_whose_task_was_deleted_opens_nothing(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_new_automation_is_created_with_its_connectors_in_one_request(cx: &mut TestAppContext) {
-    let connectors = json!({
-        "connectors": [{
-            "name": "claude.ai Slack",
-            "kind": "online_service",
-            "status": "connected",
-            "tools": [],
-            "default": "allowed",
-            "inherited": "allowed",
-            "effective": "allowed",
-            "seen": 1,
-        }],
-        "named": [],
-    });
+    let connectors = slack_report();
     let saved = serde_json::to_value(receipts()).unwrap();
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("connectors") => json!({"ok": {"type": "connectors", "report": connectors}}),
@@ -517,17 +523,7 @@ fn a_new_automation_is_created_with_its_connectors_in_one_request(cx: &mut TestA
         Some("automation_runs") => json!({"ok": {"type": "runs", "runs": []}}),
         _ => refused("unsupported", "not in this test"),
     });
-    let (app, runtime) = app(cx);
-    let client = fake.client(&runtime, cx);
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, _runtime) = connected(&fake, cx);
     let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
     let list = editor.read_with(cx, |editor, _| editor.connectors().clone());
     wait_until(cx, |cx| {
@@ -578,18 +574,7 @@ fn saving_a_new_automation_to_leave_it_opens_what_the_user_asked_for(cx: &mut Te
         Some("create_automation") => json!({"ok": {"type": "automation", "automation": saved}}),
         _ => refused("unsupported", "not in this test"),
     });
-    let (app, runtime) = app(cx);
-    let client = fake.client(&runtime, cx);
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: vec![run_task()],
-            },
-            cx,
-        );
-        app.start_new_automation(cx);
-    });
+    let (app, _runtime) = starting_new(&fake, cx);
     let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
     editor.update(cx, |editor, cx| {
         editor.edit(|draft| *draft = AutomationDraft::from_info(&receipts()), cx);
@@ -612,18 +597,7 @@ fn saving_a_new_automation_to_leave_it_opens_what_the_user_asked_for(cx: &mut Te
 #[gpui::test]
 fn a_save_the_daemon_refuses_keeps_the_user_who_chose_it_to_leave(cx: &mut TestAppContext) {
     let fake = FakeDaemon::start(|_| refused("invalid_request", "No such Project."));
-    let (app, runtime) = app(cx);
-    let client = fake.client(&runtime, cx);
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: vec![run_task()],
-            },
-            cx,
-        );
-        app.start_new_automation(cx);
-    });
+    let (app, _runtime) = starting_new(&fake, cx);
     let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
     editor.update(cx, |editor, cx| {
         editor.edit(|draft| *draft = AutomationDraft::from_info(&receipts()), cx);
@@ -649,35 +623,12 @@ fn a_save_the_daemon_refuses_keeps_the_user_who_chose_it_to_leave(cx: &mut TestA
 
 #[gpui::test]
 fn connectors_chosen_for_a_new_automation_are_unsaved_edits(cx: &mut TestAppContext) {
-    let connectors = json!({
-        "connectors": [{
-            "name": "claude.ai Slack",
-            "kind": "online_service",
-            "status": "connected",
-            "tools": [],
-            "default": "allowed",
-            "inherited": "allowed",
-            "effective": "allowed",
-            "seen": 1,
-        }],
-        "named": [],
-    });
+    let connectors = slack_report();
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("connectors") => json!({"ok": {"type": "connectors", "report": connectors}}),
         _ => refused("unsupported", "not in this test"),
     });
-    let (app, runtime) = app(cx);
-    let client = fake.client(&runtime, cx);
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: vec![run_task()],
-            },
-            cx,
-        );
-        app.start_new_automation(cx);
-    });
+    let (app, _runtime) = starting_new(&fake, cx);
     let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
     let list = editor.read_with(cx, |editor, _| editor.connectors().clone());
     wait_until(cx, |cx| {
@@ -984,17 +935,7 @@ fn the_editor_offers_the_accounts_machines_and_a_switch_picks_one(cx: &mut TestA
         }}}),
         _ => refused("unsupported", "not in this test"),
     });
-    let (app, runtime) = app(cx);
-    let client = fake.client(&runtime, cx);
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, _runtime) = connected(&fake, cx);
 
     let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
     wait_until(cx, |cx| {

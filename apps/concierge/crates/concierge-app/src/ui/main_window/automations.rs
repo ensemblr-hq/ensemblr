@@ -525,10 +525,9 @@ fn new_row(cx: &Context<'_, MainWindow>) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{
-        AutomationInfo, AutomationSpec, TaskInfo, TaskListEvent, TaskStatus, TriggerSpec,
-    };
-    use concierge_core::{AccessLevel, ApprovalMode, AutomationId, TaskId};
+    use crate::state::automation::tests::receipts as automation;
+    use concierge_client::{TaskInfo, TaskListEvent};
+    use concierge_core::{ApprovalMode, AutomationId, TaskId};
     use gpui::{AppContext as _, Entity, TestAppContext};
 
     use crate::runtime::{self, Io};
@@ -543,59 +542,10 @@ mod tests {
         "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
     }
 
-    fn automation() -> AutomationInfo {
-        AutomationInfo {
-            id: automation_id(),
-            slug: "receipts".to_owned(),
-            spec: AutomationSpec {
-                name: "Receipts".to_owned(),
-                prompt: "Sort the new receipts".to_owned(),
-                project: None,
-                folders: Vec::new(),
-                read_only: Vec::new(),
-                access: AccessLevel::FolderAccess,
-                grants: Vec::new(),
-                approval_mode: ApprovalMode::Ask,
-                trigger: TriggerSpec::TerminalCommand,
-                machines: None,
-            },
-            machine_names: Vec::new(),
-            runs_here: true,
-            enabled: true,
-            armed: true,
-            problem: None,
-            next_run: None,
-            last_run: None,
-            webhook: None,
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-        }
-    }
-
     fn run_task() -> TaskInfo {
         TaskInfo {
-            id: task_id(),
-            title: Some("Sort the new receipts".to_owned()),
-            archived: false,
-            pinned: None,
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FolderAccess,
-            grants: Vec::new(),
             approval_mode: ApprovalMode::Ask,
-            model: None,
-            thinking_level: None,
-            harness: concierge_core::Harness::ClaudeCode,
-            harness_missing: false,
-            can_change_harness: false,
-            status: TaskStatus::Idle,
-            created: 0,
-            last_activity: 0,
-            place: 0,
-            places: Vec::new(),
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-            can_change_account: false,
-            ensemblr_projects: Vec::new(),
+            ..crate::state::automation::tests::run_task()
         }
     }
 
