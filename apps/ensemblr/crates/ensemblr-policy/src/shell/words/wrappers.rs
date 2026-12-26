@@ -22,7 +22,7 @@ pub(super) fn is_wrapper(name: &str) -> bool {
 
 /// The options of a wrapper whose meaning is certain: with a value or without
 /// one, in every version of it. An option left out is read both ways, so a gap
-/// here costs a needless match, never a missed one (ADR 0275).
+/// here costs a needless match, never a missed one (ADR 0277).
 #[derive(Debug, Default)]
 pub(super) struct Options {
     /// The short ones without a value, as letters.

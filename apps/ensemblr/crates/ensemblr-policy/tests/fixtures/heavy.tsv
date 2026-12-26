@@ -113,7 +113,7 @@ cargo test	flock l -c 'cd x && cargo test'	flock's script
 cargo test	env -S '-u X cargo test'	env's own options lead the string
 cargo test	env -S '"cargo"' test	a quoted program in the string
 cargo test	fish -c 'cargo test'	inside fish -c
--	env -S 'cargo\_test'	a miss on purpose: the queue guards nothing (ADR 0275)
+-	env -S 'cargo\_test'	a miss on purpose: the queue guards nothing (ADR 0277)
 -	time rg 'cargo test' docs	a word past the program isn't read
 cargo test	env '/opt/My Tools/cargo' test	a program's path with a blank
 cargo test	timeout -k 5 60 cargo test	behind timeout's option, its value and the duration

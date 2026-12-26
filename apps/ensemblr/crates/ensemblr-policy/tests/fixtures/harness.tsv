@@ -90,7 +90,7 @@ codex exec	env -S '-u X bash' <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a 
 codex exec	env -S 'env -S bash' <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell inside two split strings
 codex exec	env -S'bash -s' <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell in an attached string
 codex exec	env -S 'A=1\_bash' <<'EOF'{NL}codex exec x{NL}EOF	a heredoc behind a string that names a shell
-codex exec	env -S 'sh -c cat' <<'EOF'{NL}codex exec x{NL}EOF	a false refusal on purpose: any shell named behind env -S counts (ADR 0275)
+codex exec	env -S 'sh -c cat' <<'EOF'{NL}codex exec x{NL}EOF	a false refusal on purpose: any shell named behind env -S counts (ADR 0277)
 -	env -S 'cat -n' <<'EOF'{NL}codex exec x{NL}EOF	a split string that names no shell
 -	timeout 5 bash -c cat <<'EOF'{NL}codex exec x{NL}EOF	a -c script behind a wrapper reads no heredoc as commands
 codex exec	env '/opt/My Tools/bin/codex' exec x	a program's path with a blank

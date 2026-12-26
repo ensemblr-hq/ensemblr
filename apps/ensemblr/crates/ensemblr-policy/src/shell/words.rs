@@ -60,7 +60,7 @@ struct Start<'a> {
 /// The first word after an option that isn't certain ([`Options`]) is read
 /// both as that option's value and as the program, so an unknown option can
 /// add a reading but never hide one. Such a word with a blank is read both as a
-/// script and as a program's path (ADR 0275).
+/// script and as a program's path (ADR 0277).
 #[derive(Debug, Default)]
 struct Walk<'a> {
     /// Where a program may start, each place once, in reading order.
@@ -336,7 +336,7 @@ pub(super) fn dispatch<T>(
 /// shell with no `-c` script, directly or behind a wrapper or dev shell.
 ///
 /// Behind a script or a string that can't be read, any piece that names a
-/// shell counts, so `env -S 'sh -c cat'` does too, needlessly (ADR 0275).
+/// shell counts, so `env -S 'sh -c cat'` does too, needlessly (ADR 0277).
 fn feeds_shell(words: &[&str]) -> bool {
     let walk = Walk::of(words);
     let started = walk.starts.iter().any(|start| {
