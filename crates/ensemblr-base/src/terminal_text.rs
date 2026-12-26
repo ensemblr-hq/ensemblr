@@ -95,6 +95,12 @@ mod tests {
 
         assert_eq!(for_stdout(patch, true), "+evil\\u{1b}[2J\\u{d}\n");
         assert_eq!(for_stdout(patch, false), patch);
+
+        let notes = "# Notes\n\t\u{1b}[2J\u{7}done\n";
+
+        assert!(!for_stdout(notes, true).contains('\u{1b}'));
+        assert!(for_stdout(notes, true).starts_with("# Notes\n\t"));
+        assert_eq!(for_stdout(notes, false), notes);
     }
 
     #[test]
