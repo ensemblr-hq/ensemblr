@@ -53,12 +53,6 @@ impl Node {
         node_with(|_| {}).await
     }
 
-    /// [`node_with`] under the name `linear::node` calls, its daemon's
-    /// configuration as `tweak` leaves it.
-    async fn configured(tweak: impl FnOnce(&mut crate::config::Config)) -> Self {
-        node_with(tweak).await
-    }
-
     /// Sets where it listens.
     async fn listen(&self, mode: Listen) {
         let port = (mode != Listen::Off).then_some(0);
