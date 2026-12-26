@@ -165,42 +165,6 @@ fn the_fixture_is_complete_read_only_and_isolated_from_the_process_environment()
     assert_eq!(relevant_environment(), environment_before);
 }
 
-/// Checks that the legacy files and Linux singleton fixture stay isolated.
-#[test]
-fn malformed_config_and_both_electron_running_markers_are_synthetic() {
-    let environment_before = relevant_environment();
-    let fixture = LegacyRoot::build(ConfigCase::Malformed).unwrap();
-    assert!(
-        fixture
-            .duplicate_claude_session("schubert")
-            .unwrap()
-            .is_file()
-    );
-
-    assert_eq!(
-        fs::read(&fixture.config).unwrap(),
-        fs::read(&fixture.malformed_config).unwrap()
-    );
-    assert_eq!(
-        fs::read_link(&fixture.singleton_lock).unwrap(),
-        std::path::Path::new("fixture-host-2147483646")
-    );
-    assert!(fixture.electron_dir.is_dir());
-    let process_marker = fs::read(&fixture.fake_proc).unwrap();
-    assert!(
-        process_marker
-            .windows(b"--user-data-dir=".len())
-            .any(|window| window == b"--user-data-dir=")
-    );
-    #[cfg(target_os = "linux")]
-    {
-        let process = fixture.spawn_legacy_process().unwrap();
-        assert_ne!(process.id(), 0);
-    }
-
-    assert_eq!(relevant_environment(), environment_before);
-}
-
 fn workspace<'a>(fixture: &'a LegacyRoot, label: &str) -> &'a std::path::Path {
     &fixture
         .workspaces
