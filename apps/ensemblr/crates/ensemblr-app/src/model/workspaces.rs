@@ -373,10 +373,7 @@ fn same_place(one: &WorkspaceSummary, two: &WorkspaceSummary) -> bool {
 /// Summaries with fixed ids and literal paths, for the model's tests and
 /// the snapshots' fixtures (phase 7 §4.2 rule 4).
 #[cfg(any(test, feature = "ui-snapshots"))]
-#[cfg_attr(
-    any(test, feature = "ui-snapshots"),
-    expect(clippy::unwrap_used, reason = "literal snapshot fixtures are valid")
-)]
+#[expect(clippy::unwrap_used, reason = "literal snapshot fixtures are valid")]
 pub(crate) mod testing {
     use std::path::PathBuf;
 
@@ -522,15 +519,9 @@ mod tests {
     #[test]
     fn a_resubscription_is_counted_even_when_nothing_else_changed() {
         let mut store = store();
-        let again = Everything {
+        let result = store.apply(WorkspacesEvent::Resubscribed {
             projects: store.projects.values().cloned().collect(),
             workspaces: store.workspaces.values().cloned().collect(),
-            ..Everything::default()
-        };
-
-        let result = store.apply(WorkspacesEvent::Resubscribed {
-            projects: again.projects,
-            workspaces: again.workspaces,
             sessions: Vec::new(),
             harnesses: Vec::new(),
         });

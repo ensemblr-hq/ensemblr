@@ -3,9 +3,9 @@
 //!
 //! The model outlives its subscription: switching away drops the
 //! subscription (the client then sends `Unsubscribe`) and keeps the last
-//! detail, which shows at once, marked stale, when the user comes back,
-//! until the fresh one arrives. Phase 8 hangs the timeline's list state
-//! here, which is what a switch must not rebuild.
+//! detail, which shows at once when the user comes back, until the fresh
+//! one arrives. Phase 8 hangs the timeline's list state here, which is what
+//! a switch must not rebuild.
 
 use ensemblr_client::{Client, ClientError, WorkspaceDetail, WorkspaceEvent};
 use ensemblr_core::WorkspaceId;
@@ -29,16 +29,15 @@ enum DetailFeed {
 pub(crate) struct WorkspaceModel {
     workspace: WorkspaceId,
     detail: Option<Box<WorkspaceDetail>>,
-    /// The detail came from the subscription now running.
-    fresh: bool,
     follow: Option<Task<()>>,
 }
 
 impl std::fmt::Debug for WorkspaceModel {
+    /// Writes the Workspace and whether it is followed to `f`, the detail
+    /// left out.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WorkspaceModel")
             .field("workspace", &self.workspace)
-            .field("fresh", &self.fresh)
             .field("following", &self.follow.is_some())
             .finish_non_exhaustive()
     }
@@ -50,24 +49,14 @@ impl WorkspaceModel {
         Self {
             workspace,
             detail: None,
-            fresh: false,
             follow: None,
         }
     }
 
-    /// The last detail, fresh or not: the dock folds it (phase 9).
+    /// The last detail, from this subscription or an earlier one: the dock
+    /// folds it (phase 9).
     pub(crate) fn detail(&self) -> Option<&WorkspaceDetail> {
         self.detail.as_deref()
-    }
-
-    /// The detail shown is the one before the switch: the fresh one is on
-    /// its way.
-    #[expect(
-        dead_code,
-        reason = "phase 8's timeline marks a stale detail; phase 7 shows none"
-    )]
-    pub(crate) const fn is_stale(&self) -> bool {
-        self.detail.is_some() && !self.fresh
     }
 
     /// It follows its Workspace's detail now.
@@ -80,7 +69,6 @@ impl WorkspaceModel {
         if self.follow.is_some() {
             return;
         }
-        self.fresh = false;
         let workspace = self.workspace;
         let mut feed = io.forward(move |sender| follow_detail(client, workspace, sender));
         self.follow = Some(cx.spawn(async move |this, cx| {
@@ -99,17 +87,14 @@ impl WorkspaceModel {
     /// Stops following: the subscription ends, the last detail stays.
     pub(crate) fn close(&mut self, cx: &mut Context<'_, Self>) {
         if self.follow.take().is_some() {
-            self.fresh = false;
             cx.notify();
         }
     }
 
+    /// Takes in `feed`, what the subscription handed over, and notifies `cx`.
     fn receive(&mut self, feed: DetailFeed, cx: &mut Context<'_, Self>) {
         match feed {
-            DetailFeed::Detail(detail) => {
-                self.detail = Some(detail);
-                self.fresh = true;
-            }
+            DetailFeed::Detail(detail) => self.detail = Some(detail),
             DetailFeed::Removed => {
                 self.detail = None;
                 self.follow = None;
@@ -117,7 +102,6 @@ impl WorkspaceModel {
             DetailFeed::Failed(error) => {
                 tracing::warn!(%error, workspace = %self.workspace, "the detail stopped");
                 self.follow = None;
-                self.fresh = false;
             }
         }
         cx.notify();

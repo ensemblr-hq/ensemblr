@@ -166,7 +166,7 @@ pub(super) fn refresh(cx: &mut App) {
 /// every side: the drawing whose side is nearest the room inside the
 /// margin, among those that fit, centred and never scaled, so its pixels
 /// stay whole. The macOS menu bar gets the two-line 32, a 16 px panel the
-/// solid e. Below 16 the 16 is sampled down.
+/// solid e. Blank for a square no drawing fits, which no platform asks for.
 fn glyph(size: u32, margin: f64) -> Vec<u8> {
     let inner = f64::from(size) * (1. - 2. * margin);
     let nearest = TIERS
@@ -179,7 +179,7 @@ fn glyph(size: u32, margin: f64) -> Vec<u8> {
                 .then(b.cmp(a))
         });
     let Some(&(width, alpha)) = nearest else {
-        return sampled(size);
+        return vec![0; (size * size) as usize];
     };
     let offset = (size - width) / 2;
     let at = |x: u32, y: u32| -> u8 {
@@ -192,17 +192,6 @@ fn glyph(size: u32, margin: f64) -> Vec<u8> {
     };
     (0..size * size)
         .map(|pixel| at(pixel % size, pixel / size))
-        .collect()
-}
-
-/// The smallest drawing sampled down to `size`, nearest pixel.
-fn sampled(size: u32) -> Vec<u8> {
-    let (width, alpha) = TIERS[0];
-    (0..size * size)
-        .map(|pixel| {
-            let (x, y) = (pixel % size * width / size, pixel / size * width / size);
-            alpha.get((y * width + x) as usize).copied().unwrap_or(0)
-        })
         .collect()
 }
 
@@ -261,6 +250,7 @@ mod tests {
         }
     }
 
+    /// The sizes the guide draws are used as drawn, too.
     #[test]
     fn every_panel_size_draws_a_hand_drawn_glyph_whole_and_inside_its_margin() {
         for size in [16_u32, 22, 24, 32, 48, 64] {
@@ -276,15 +266,7 @@ mod tests {
             );
             assert!(alpha.contains(&u8::MAX), "{size} px draws the e");
         }
-        // The sizes the guide draws are used as drawn.
         assert_eq!(glyph(16, 1. / 16.), TIERS[0].1);
         assert_eq!(glyph(48, 1. / 16.), TIERS[3].1);
-    }
-
-    #[test]
-    fn below_the_smallest_drawing_the_glyph_is_sampled_down() {
-        let alpha = glyph(8, 0.);
-        assert_eq!(alpha.len(), 64);
-        assert!(alpha.contains(&u8::MAX));
     }
 }
