@@ -38,7 +38,6 @@ use crate::workspaces::children;
 #[derive(Debug, Clone)]
 pub(crate) struct Child {
     workspace: WorkspaceId,
-    worktree: WorktreeId,
     git: WorkspaceGit,
 }
 
@@ -56,7 +55,6 @@ impl Child {
     ) -> Result<Self, Failure> {
         Ok(Self {
             workspace,
-            worktree,
             git: children::git(shared, workspace, worktree)?,
         })
     }

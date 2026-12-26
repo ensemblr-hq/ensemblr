@@ -12,10 +12,6 @@
 //! per Workspace and four across the daemon. Each job opens its
 //! repository on its own thread: gix's `ThreadSafeRepository` is `Send`
 //! only with its `parallel` feature, which the workspace leaves off.
-#![expect(
-    dead_code,
-    reason = "`Child.worktree` in changes/child.rs is never read; delete this with that field"
-)]
 
 mod blobs;
 pub(crate) mod child;
