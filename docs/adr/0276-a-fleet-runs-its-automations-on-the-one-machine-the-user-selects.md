@@ -55,7 +55,7 @@ A daemon in a Fleet starts a run only when all of these hold:
 - none of its runs is queued or running, and no process of an earlier daemon is left that it couldn't account for;
 - none of its pickups still has its Session at work on an issue that carries the ready marker.
 
-A running command ends by itself, and so does a pickup's Session. A pickup run under way creates no further Workspace.
+A running command ends by itself, and so does a pickup's Session. A pickup run under way creates no further Workspace. A Session waiting for a usage limit to reset with Continue at reset armed is still at work.
 
 **A confirmation is bound to the exact selection it stops for.** The Machine writes that selection's number as its `stopped`. If it is selected again meanwhile, the new number is higher and the old confirmation doesn't cover it.
 
@@ -65,13 +65,13 @@ A running command ends by itself, and so does a pickup's Session. A pickup run u
 
 ### From the last check to the process
 
-**The queue gets both guards.** ADR 0268 has an automation hand its Project's gate to the Compute queue, which keeps it until the process has its watcher. The Fleet's lock now goes with it. A move or a leave lands before the last check, and nothing starts, or after the process is watched. A pickup asks again under the lock right before the Workspace is recorded and right before the Session is opened.
+**The queue gets both guards.** ADR 0268 has an automation hand its Project's gate to the Compute queue, which keeps it until the process has its watcher. The Fleet's lock now goes with it. A move or a leave lands before the last check, and nothing starts, or after the process is watched. A pickup asks again under the lock right before the Workspace is recorded and right before the Session is opened. It lets the lock go once the Session is recorded, so a slow start holds back neither a move nor another Project. Its run stays open until the Session has its first message, so the Machine confirms no stop before then.
 
 **An automation's process waits on a pipe before it runs its command.** A daemon could be killed after it started a process and before it wrote down the process group. The next daemon would find no trace of the command and confirm a stop while it still ran. The process therefore waits until its group is recorded for that run. If the pipe closes first, the process ends. If the group can't be recorded, nothing runs. A recorded group that the sweep at start can't settle counts as an open run, for starting and for confirming, until a later sweep settles it.
 
 ### Start and wake
 
-**A selected Machine asks the Fleet once before it fires, after each start and each wake.** It dials every member at once and gives them five seconds in total. A selection it missed is installed before the attempt counts as over. When nobody answers, the attempt still counts and the Machine fires, because a Fleet whose other Machines are asleep has to work. A Machine whose Fleet key can't be read hasn't asked, and waits.
+**A selected Machine asks the Fleet once before it fires, after each start and each wake.** It dials every member at once and gives them five seconds in total. A selection it missed is installed before the attempt counts as over. One member's answer ends the asking, and a member that refuses the connection has answered, with nothing. While no member can be dialled, as on a laptop whose network isn't up yet, the Machine asks again until 30 seconds have passed since the start or the wake. The attempt then counts and the Machine fires, because a Fleet whose other Machines are asleep has to work. A Machine whose Fleet key can't be read hasn't asked, and waits.
 
 **The daemon notices a wake from two clocks,** one that counts sleep and one that doesn't. They are compared at the last check too, so a Machine that slept between the question and the start asks again. A sleep under five seconds is ignored. No clock can be read in the same instant a process starts, so a Machine that falls asleep between the two starts that run when it wakes.
 
@@ -83,7 +83,7 @@ A running command ends by itself, and so does a pickup's Session. A pickup run u
 
 **A Machine that joins owes a stop for what it ran by itself.** It gets a number below every selection, so it selects nobody. The selected Machine starts nothing new until the joiner's work has ended.
 
-**A Machine that leaves, or learns that it was removed, turns its automations off.** The approvals go in the first transaction of ADR 0259's leave, with a mark that it is leaving. A daemon that is killed in between finishes from that mark. An `enable` that was waiting for a fetch checks before it writes that the Machine is in the same Fleet as when the user asked. The user turns automations on again there.
+**A Machine that leaves, or learns that it was removed, turns its automations off.** The approvals go in the first transaction of ADR 0259's leave, with a mark that it is leaving. A daemon that is killed in between finishes from that mark. An `enable` that was waiting for a fetch checks before it writes that the Machine is in the same Fleet as when the user asked. The user turns automations on again there. From that point it starts nothing, but a command already running and a pickup's Session at work run on to their end.
 
 **After the upgrade nobody is selected.** A Fleet's automations stop, with their approvals kept, until the user selects a Machine. Every member shows a notice. Outside a Fleet nothing changes. A member on an older Ensemblr refuses the connection, never hears of the selection and still runs what is on there. Settings names it, and the guarantee starts once it is updated.
 
@@ -121,7 +121,7 @@ A separate model of the rule agrees. It tried every order of steps up to a depth
 
 Settings and the `ensemblr` skill's reference state these:
 
-- **A Machine that was removed or given up on runs until it hears of it.**
+- **A Machine that was removed or given up on runs until it hears of it.** Hearing of it stops new starts. What is running by then finishes.
 - **Machines that haven't met run by themselves, and finish what was running when they meet.** This covers a Machine that joins with work under way, and two Fleets that merge. Nothing new starts anywhere until that work has ended. In the same way, two selections made on Machines that can't reach each other can both run until they meet. This takes two first selections, or a Machine that was given up on or removed: no running Machine is then left to hold the second selection back. Both dialogs name the members that can't be reached.
 - **After a move an issue can be started a second time.** The new Machine doesn't know the old one's Workspaces. An issue that is ready again, or a Session the user resumes on the old Machine while its issue is still ready, can lead to it.
 - **A Machine restored from an old backup can believe that it is still selected** until it reaches the Fleet. A power cut that loses the last write does the same.
