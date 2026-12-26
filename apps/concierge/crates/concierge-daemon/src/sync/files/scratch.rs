@@ -82,14 +82,6 @@ struct Scan {
     unread: Vec<PathBuf>,
 }
 
-impl Scan {
-    /// Whether something is at `path` that the scan couldn't read, so what
-    /// is there can't be told from the log's version.
-    fn hides(&self, path: &Path) -> bool {
-        self.unread.iter().any(|closed| path.starts_with(closed)) && !gone(path)
-    }
-}
-
 /// Whether nothing is at `path` any more. A file that can't be looked for,
 /// because a directory on the way is closed, isn't gone; and on a file
 /// system that ignores case, a file the scan listed under another spelling
@@ -260,8 +252,8 @@ pub(super) async fn sync(
 /// `apply_log`, the log's files that didn't come down for a failure of this
 /// computer ([`FilesError::is_local`]): a move that removes the server's copy
 /// next waits for them. Without, this Machine's files the server didn't take
-/// for now, the Account being full or locked: a move from This Machine only
-/// waits for them. A file the log names by a blob in `stale` goes again: a
+/// for now ([`Sealed::Left`]), the Account being full or locked: a move from
+/// This Machine only waits for them. A file the log names by a blob in `stale` goes again: a
 /// move's, which the Account it came back to never held.
 pub(super) async fn sync_counting(
     shared: &Shared,
@@ -291,7 +283,6 @@ pub(super) async fn sync_counting(
     if apply_log {
         return bring_down(shared, server, task, &scratch, &found, &sent).await;
     }
-    // The files the server didn't take for now (`Sealed::Left`).
     Ok(plan.send.len().saturating_sub(sent.len()))
 }
 
@@ -397,8 +388,10 @@ async fn remember(
 /// file changed here that isn't in the log yet stays as it is. A file that
 /// can't be put here, such as one whose path climbs out of the Scratch or
 /// lands on a link, is left out and the rest come down; only a server or
-/// store that fails stops the pass. Answers how many were left out for a
-/// failure of this computer.
+/// store that fails stops the pass. A file the scan didn't list is never
+/// written over: the scan may have had no way to read it, or stopped at its
+/// caps. Answers how many were left out for a failure of this computer, those
+/// unlisted files among them unless they hold the log's bytes already.
 ///
 /// The names on this computer are kept, to tell a file the file system would
 /// take for another of a different case (ADR 0074). `found` is the scan and
@@ -458,9 +451,12 @@ async fn bring_down(
                     tracing::info!(path = %entry.path.display(), "left a Scratch file out: another file here has the same name in other letters");
                     continue;
                 }
-                if here.is_none() && found.hides(&scratch.join(&entry.path)) {
-                    tracing::warn!(path = %entry.path.display(), "kept a Scratch file that couldn't be read");
-                    left += 1;
+                let destination = scratch.join(&entry.path);
+                if here.is_none() && !gone(&destination) {
+                    if !holds(destination, blob.hash).await? {
+                        tracing::warn!(path = %entry.path.display(), "kept a Scratch file the scan didn't read");
+                        left += 1;
+                    }
                     continue;
                 }
                 match fetch_file(server, task, scratch, &entry.path, &blob).await {
@@ -488,6 +484,20 @@ async fn bring_down(
     }
     shared.store.remember_hashes(fetched).await?;
     outcome.map(|()| left)
+}
+
+/// Whether the regular file at `path` holds the bytes `hash` names. A link,
+/// which isn't followed, a directory and a file that can't be read don't.
+///
+/// # Errors
+///
+/// A [`FilesError`] when the daemon is stopping.
+async fn holds(path: PathBuf, hash: BlobHash) -> Result<bool, FilesError> {
+    disk::blocking(move || {
+        fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file())
+            && disk::hash_file(&path).is_ok_and(|held| held == hash)
+    })
+    .await
 }
 
 /// Fetches `blob` into the Scratch at `relative`, and reads what it made.

@@ -315,6 +315,43 @@ async fn a_removal_the_store_didnt_take_stops_the_pass_and_the_file_stays_gone()
     assert!(!gone.exists(), "the deleted file wasn't fetched back");
 }
 
+/// The scan leaves `.claude` out, so both files are here without being listed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_the_scan_didnt_list_is_never_overwritten_by_the_logs_version() {
+    let server = Server::start().await;
+    let studio = Machine::start(&server, "Studio").await;
+    let task = chat(18);
+    studio.make(&task, None).await;
+    studio.write(task.id(), ".claude/edited.md", "edited here");
+    studio.write(task.id(), ".claude/same.md", "same");
+    let (logged, same) = (studio.blob("logged").await, studio.blob("same").await);
+    studio
+        .append(vec![stored(
+            task.id(),
+            vec![
+                (".claude/edited.md", FileContent::Stored(logged)),
+                (".claude/same.md", FileContent::Stored(same)),
+            ],
+        )])
+        .await;
+
+    let left = scratch::sync_counting(
+        &studio.shared,
+        &studio.server,
+        task.id(),
+        true,
+        &HashSet::new(),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        studio.read(task.id(), ".claude/edited.md").as_deref(),
+        Some("edited here")
+    );
+    assert_eq!(left, 1, "only the version that isn't here is still to come");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_another_machine_deleted_loses_its_picture_cache_here() {
     let server = Server::start().await;
