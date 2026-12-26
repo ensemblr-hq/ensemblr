@@ -282,6 +282,19 @@ fn a_prefixs_options_do_not_hide_what_it_runs() {
 }
 
 #[test]
+fn an_env_split_string_is_read_with_envs_escapes() {
+    let task = Task::new();
+    for command in [
+        r"env -S 'rm\cignored' /folder/x",
+        r#"env -S 'sh -c "rm\t/folder/x"'"#,
+        r#"env -S 'sh -c "true\n rm /folder/x"'"#,
+        r"env -S 'echo \q'",
+    ] {
+        assert_eq!(task.sort(command), ActionKind::PermanentDelete, "{command}");
+    }
+}
+
+#[test]
 fn a_prefix_that_changes_directory_makes_a_relative_delete_ask() {
     let task = Task::new();
     for command in [

@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
-use super::super::lex::{self, Token, Word};
-use super::{is_assignment, program};
+use super::super::lex::Word;
+use super::{env_line, is_assignment, program};
 
 /// Programs known not to run their arguments: printers, searchers, and
 /// programs whose arguments run elsewhere. A deleting word among their
@@ -321,6 +321,21 @@ pub(super) struct Prefixed {
     pub(super) at: usize,
     /// Whether it takes more arguments from its input, as after `xargs`.
     pub(super) from_input: bool,
+    /// Whether an `env -S` line among them can't be read, so what runs isn't
+    /// known.
+    pub(super) unread: bool,
+}
+
+impl Prefixed {
+    /// A command read up to its program at `at`, which takes more arguments
+    /// from its input when `from_input`.
+    fn new(at: usize, from_input: bool) -> Self {
+        Self {
+            at,
+            from_input,
+            unread: false,
+        }
+    }
 }
 
 /// Skips the prefixes `words` start with, expanding a brace list where a
@@ -329,7 +344,8 @@ pub(super) struct Prefixed {
 /// `words` are the command's words; both rewrites happen in them. `here` is
 /// where the command runs, made unknown by a prefix that changes directory.
 /// Returns where the program starts, or `None` when no command runs, as with
-/// `command -v`.
+/// `command -v`. An `env -S` line that can't be read is marked there as
+/// unread.
 ///
 /// A runner's script option, such as `flock -c`, counts only among the
 /// runner's own options and in the place of the command: further on it is
@@ -351,7 +367,7 @@ pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<
             if package {
                 drop_version(words, at);
             }
-            return Some(Prefixed { at, from_input });
+            return Some(Prefixed::new(at, from_input));
         };
         let after = after_name(words, at, prefix);
         if let After::Options(end) | After::Program(end) = after
@@ -368,10 +384,21 @@ pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<
                 at = program;
                 continue;
             }
-            After::Nothing => return Some(Prefixed { at, from_input }),
+            After::Nothing => {
+                return Some(Prefixed::new(at, from_input));
+            }
         };
-        if env && split_string(words, first, prefix.with_value) {
-            continue;
+        if env {
+            match split_string(words, first, prefix.with_value) {
+                Some(true) => continue,
+                Some(false) => {}
+                None => {
+                    return Some(Prefixed {
+                        unread: true,
+                        ..Prefixed::new(at, from_input)
+                    });
+                }
+            }
         }
         package |= prefix.packages;
         let next = skip_options(words, first, prefix.with_value, prefix.dash);
@@ -391,7 +418,7 @@ pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<
             .chain(words.get(command))
             .any(|word| names_script(word, prefix.scripts))
         {
-            return Some(Prefixed { at, from_input });
+            return Some(Prefixed::new(at, from_input));
         }
         from_input |= xargs;
         at = command;
@@ -427,22 +454,21 @@ fn names_script(word: &Word, scripts: &[&str]) -> bool {
 ///
 /// `words` are the command's words, `from` is where `env`'s options start and
 /// `with_value` are those that take the next word. Returns whether there was
-/// such an option.
-fn split_string(words: &mut Vec<Word>, from: usize, with_value: &[&str]) -> bool {
+/// such an option, or `None` when its value can't be read.
+fn split_string(words: &mut Vec<Word>, from: usize, with_value: &[&str]) -> Option<bool> {
     let mut at = from;
     while let Some(word) = words.get(at) {
         let text = word.text.as_str();
         if text == "--" || !(text.starts_with('-') || is_assignment(text)) {
-            return false;
+            return Some(false);
         }
         if let Some((value, taken)) = split_value(words, at, with_value) {
-            let pieces = split_words(&value);
-            words.splice(at..at + taken, pieces);
-            return true;
+            words.splice(at..at + taken, env_line::split(&value)?);
+            return Some(true);
         }
         at += if takes_next(text, with_value) { 2 } else { 1 };
     }
-    false
+    Some(false)
 }
 
 /// The value of the split-string option at `at` among `env`'s, whose options
@@ -471,52 +497,6 @@ fn split_value(words: &[Word], at: usize, with_value: &[&str]) -> Option<(Word, 
         "" => next(),
         value => attached(value),
     }
-}
-
-/// The words `env` splits `value` into, read as the shell reads words. A
-/// piece that still holds an expansion of a dynamic value is dynamic. A value
-/// that can't be read gives none: `env` refuses an unfinished quote.
-fn split_words(value: &Word) -> Vec<Word> {
-    // shortcut: env escapes other than \_, such as \c and \t, are read as the shell reads them; split as env does if agents write them.
-    lex::lex(&env_spaces(&value.text))
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|token| match token {
-            Token::Word(piece) => Some(Word {
-                dynamic: piece.dynamic || (value.dynamic && piece.text.contains(['$', '`'])),
-                ..piece
-            }),
-            _ => None,
-        })
-        .collect()
-}
-
-/// `value`, an `env -S` line, with each `\_` that `env` reads as a space
-/// written as one: outside quotes it then separates arguments, and inside
-/// double quotes it stays in one. Single quotes keep it as written.
-fn env_spaces(value: &str) -> String {
-    let mut spaced = String::with_capacity(value.len());
-    let mut quote = None;
-    let mut characters = value.chars();
-    while let Some(character) = characters.next() {
-        if character == '\\' {
-            match characters.next() {
-                Some('_') if quote != Some('\'') => spaced.push(' '),
-                next => {
-                    spaced.push(character);
-                    spaced.extend(next);
-                }
-            }
-            continue;
-        }
-        if quote == Some(character) {
-            quote = None;
-        } else if quote.is_none() && matches!(character, '\'' | '"') {
-            quote = Some(character);
-        }
-        spaced.push(character);
-    }
-    spaced
 }
 
 /// Whether `letter` is a short option among `with_value`.

@@ -13,6 +13,7 @@
 //! Whenever the reader can't tell, a delete counts and its paths are
 //! unknown, so the Task asks.
 
+mod env_line;
 mod find;
 mod flow;
 mod prefixes;
@@ -296,6 +297,10 @@ impl Reader {
         let Some(prefixed) = prefixes::skip(&mut words, &mut here) else {
             return;
         };
+        if prefixed.unread {
+            self.unreadable(&template.trigger);
+            return;
+        }
         let prefix = words.get(..prefixed.at).unwrap_or_default();
         let call = Call {
             src: template.src,
@@ -488,13 +493,16 @@ fn joined(words: &[Word], part: impl Fn(&Word) -> &str) -> String {
 
 /// Whether a word, as written, is a `NAME=value` assignment.
 fn is_assignment(raw: &str) -> bool {
-    raw.split_once('=').is_some_and(|(name, _)| {
-        let name = name.strip_suffix('+').unwrap_or(name);
-        name.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_')
-            && name
-                .chars()
-                .all(|character| character.is_ascii_alphanumeric() || character == '_')
-    })
+    raw.split_once('=')
+        .is_some_and(|(name, _)| is_name(name.strip_suffix('+').unwrap_or(name)))
+}
+
+/// Whether `name` can name a variable.
+fn is_name(name: &str) -> bool {
+    name.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_')
+        && name
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_')
 }
 
 /// The program a word names, without its directory.
