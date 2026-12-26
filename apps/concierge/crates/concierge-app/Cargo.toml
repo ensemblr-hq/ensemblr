@@ -89,13 +89,11 @@ objc2-app-kit = { workspace = true, features = [
   "block2",
 ] }
 # `NSAppleEvent*` and `objc2-core-services`: the launch's Apple event says
-# whether the app started as a login item. `NSBundle`: whether it runs from
-# its bundle.
+# whether the app started as a login item.
 objc2-foundation = { workspace = true, features = [
   "NSAppleEventDescriptor",
   "NSAppleEventManager",
   "NSArray",
-  "NSBundle",
   "NSData",
   "NSDictionary",
   "NSError",
@@ -107,7 +105,6 @@ objc2-foundation = { workspace = true, features = [
   "block2",
   "objc2-core-services",
 ] }
-objc2-service-management.workspace = true
 
 [dev-dependencies]
 # `snapshots`, the headless app the UI snapshots render in.

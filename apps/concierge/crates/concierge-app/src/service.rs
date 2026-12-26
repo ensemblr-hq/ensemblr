@@ -28,8 +28,12 @@ impl Supervisor {
     pub(crate) fn system() -> Self {
         #[cfg(target_os = "linux")]
         let (start, restart): (Request, Request) = (
-            Arc::new(|| linux::start(&mut |arguments| service_command("systemctl", arguments))),
-            Arc::new(|| linux::restart(&mut |arguments| service_command("systemctl", arguments))),
+            Arc::new(|| {
+                linux::start(&mut |arguments| service_command("systemctl", arguments).map(drop))
+            }),
+            Arc::new(|| {
+                linux::restart(&mut |arguments| service_command("systemctl", arguments).map(drop))
+            }),
         );
         #[cfg(target_os = "macos")]
         let (start, restart): (Request, Request) = (
@@ -76,10 +80,11 @@ impl fmt::Debug for Supervisor {
     }
 }
 
-/// Runs `program` with `arguments`: `Err` with what it printed on stderr
-/// when it fails, or its exit status when it printed nothing.
-fn service_command(program: &str, arguments: &[&str]) -> Result<(), String> {
-    ensemblr_desktop::service::run(program, arguments).map_err(|error| error.to_string())
+/// Runs `program` with `arguments` and answers what it printed: `Err` with
+/// what it printed on stderr when it fails, or its exit status when it
+/// printed nothing.
+fn service_command(program: &str, arguments: &[&str]) -> Result<String, String> {
+    ensemblr_desktop::service::output(program, arguments).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
