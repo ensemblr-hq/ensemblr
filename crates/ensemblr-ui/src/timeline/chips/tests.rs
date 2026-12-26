@@ -70,3 +70,13 @@ fn a_mark_typed_with_a_tokens_number_stays_beside_its_chip() {
     );
     assert_eq!(marked.inline, [0]);
 }
+
+#[test]
+fn words_holding_every_private_use_character_still_mark_their_chips() {
+    let words = format!("{} \u{E000}0\u{E000} @x", PRIVATE_USE.collect::<String>());
+    let start = words.find("@x").unwrap_or_default();
+    let marked = markdown(&words, &words, &one(start..words.len()));
+    assert_eq!(marked.inline, [0]);
+    assert_eq!(marked.markdown.matches(SCHEME).count(), 1);
+    assert!(marked.markdown.contains(" \u{E000}0\u{E000} ["));
+}

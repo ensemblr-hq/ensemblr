@@ -43,6 +43,11 @@ const NAME: &str = "prompt-chip";
 /// words don't hold stands around a token's index while they go through it.
 const PRIVATE_USE: std::ops::RangeInclusive<char> = '\u{E000}'..='\u{F8FF}';
 
+/// The private use planes, searched when the words hold all of
+/// [`PRIVATE_USE`].
+const SPARE_PRIVATE_USE: [std::ops::RangeInclusive<char>; 2] =
+    ['\u{F0000}'..='\u{FFFFD}', '\u{100000}'..='\u{10FFFD}'];
+
 /// The widest a chip's name gets before it is cut.
 const NAME_WIDTH: f32 = 220.;
 
@@ -66,13 +71,20 @@ pub struct Marked {
 
 /// `shown`, a prompt's words `full` or the cut of them, as Markdown that
 /// reads as typed, each of `tokens` (bytes of `full`) that shows the same
-/// in `shown`, outside a pasted block, a chip.
+/// in `shown`, outside a pasted block, a chip. Words that hold every private
+/// use character get no chips.
 #[must_use]
 pub fn markdown(full: &str, shown: &str, tokens: &[Range<usize>]) -> Marked {
-    let mark = PRIVATE_USE
-        .clone()
+    let Some(mark) = std::iter::once(PRIVATE_USE)
+        .chain(SPARE_PRIVATE_USE)
+        .flatten()
         .find(|&c| !shown.contains(c))
-        .unwrap_or(*PRIVATE_USE.start());
+    else {
+        return Marked {
+            markdown: verbatim(shown),
+            inline: Vec::new(),
+        };
+    };
     let mut marked = String::with_capacity(shown.len());
     let mut at = 0;
     for (n, range) in tokens.iter().enumerate() {
