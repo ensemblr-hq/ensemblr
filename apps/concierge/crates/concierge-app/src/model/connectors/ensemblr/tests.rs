@@ -13,6 +13,7 @@ use super::{
 };
 use crate::model::diagnostics::status::Tone;
 use crate::model::projects::ProjectList;
+use crate::model::projects::tests::task as shared_task;
 use crate::model::tasks::TaskList;
 
 const HOUR: u64 = 60 * 60 * 1000;
@@ -28,31 +29,14 @@ fn project_id() -> ProjectId {
     "0190f0e2-6c1e-7b1a-9f00-100000000001".parse().unwrap()
 }
 
+/// Returns the idle Task numbered `n` called `title`, in the fixture Project
+/// when `project`, last active `hours_ago`.
 fn task(n: u8, title: &str, project: bool, hours_ago: u64) -> TaskInfo {
     TaskInfo {
-        id: id(n),
         title: Some(title.to_owned()),
-        archived: false,
-        pinned: None,
         project: project.then(project_id),
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FullAccess,
-        grants: Vec::new(),
-        approval_mode: ApprovalMode::Ask,
-        model: None,
-        thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
-        harness_missing: false,
-        can_change_harness: false,
-        status: TaskStatus::Idle,
-        created: 0,
-        last_activity: NOW - hours_ago * HOUR,
         place: 0,
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        can_change_account: false,
-        ensemblr_projects: Vec::new(),
+        ..shared_task(n, None, NOW - hours_ago * HOUR)
     }
 }
 

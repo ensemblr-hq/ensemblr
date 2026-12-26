@@ -247,7 +247,7 @@ pub(crate) fn drop_place<Id: Copy + PartialEq>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use concierge_client::{ProjectInfo, TaskInfo, TaskStatus};
     use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
 
@@ -285,7 +285,9 @@ mod tests {
         assert_eq!(names, ["Taxes 2026", "Travel"]);
     }
 
-    fn task(n: u8, project: Option<u8>, last_activity: u64) -> TaskInfo {
+    /// Returns an idle Task numbered `n`, in the Project numbered `project` if
+    /// any, last active and placed at `last_activity`.
+    pub(crate) fn task(n: u8, project: Option<u8>, last_activity: u64) -> TaskInfo {
         TaskInfo {
             id: format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
                 .parse::<TaskId>()

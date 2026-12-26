@@ -1,6 +1,7 @@
 use concierge_client::{RunInfo, RunOutcome, TaskInfo, TaskStatus, WebhookInfo};
 
 use super::*;
+use crate::model::timeline::tests::state;
 
 fn automation_id(n: u8) -> AutomationId {
     format!("0190f0e2-6c1e-7b1a-9f00-0000000002{n:02}")
@@ -588,31 +589,11 @@ fn a_webhook_secret_stays_out_of_the_debug_form_of_a_listed_automation() {
     assert!(!format!("{list:?}").contains("very-secret-value"));
 }
 
+/// Returns an idle Task with id [`task_id`] of `n`.
 fn task_info(n: u8) -> TaskInfo {
     TaskInfo {
         id: task_id(n),
-        title: None,
-        archived: false,
-        pinned: None,
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FullAccess,
-        grants: Vec::new(),
-        approval_mode: ApprovalMode::Ask,
-        model: None,
-        thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
-        harness_missing: false,
-        can_change_harness: false,
-        status: TaskStatus::Idle,
-        created: 0,
-        last_activity: 0,
-        place: 0,
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        can_change_account: false,
-        ensemblr_projects: Vec::new(),
+        ..state(None, Vec::new()).task
     }
 }
 
