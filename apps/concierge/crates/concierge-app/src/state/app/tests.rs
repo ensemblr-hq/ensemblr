@@ -132,6 +132,28 @@ fn a_dropped_connection_reconnects_and_keeps_the_open_task(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn an_open_task_deleted_while_the_daemon_was_away_gives_way_to_the_welcome(
+    cx: &mut TestAppContext,
+) {
+    let (app, _runtime) = app(cx);
+    let open = task(1, 10).id;
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Event(TaskListEvent::Resubscribed(vec![task(1, 10), task(2, 20)])),
+            cx,
+        );
+        app.select(Some(open), cx);
+        app.receive(ListFeed::Event(TaskListEvent::Disconnected), cx);
+        app.receive(
+            ListFeed::Event(TaskListEvent::Resubscribed(vec![task(2, 20)])),
+            cx,
+        );
+    });
+
+    app.read_with(cx, |app, _| assert_eq!(app.selection(), None));
+}
+
+#[gpui::test]
 fn a_task_that_changes_moves_up_the_sidebar_and_redraws_it(cx: &mut TestAppContext) {
     let (app, _runtime) = app(cx);
     app.update(cx, |app, cx| {

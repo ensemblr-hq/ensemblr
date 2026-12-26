@@ -373,6 +373,17 @@ impl AppState {
         cx.notify();
     }
 
+    /// Replaces the Task list with `tasks`, the daemon's whole list after
+    /// connecting. An open Task that was listed and no longer is was deleted
+    /// while the daemon was away, so the window shows the welcome.
+    fn take_list(&mut self, tasks: Vec<TaskInfo>, cx: &mut Context<'_, Self>) {
+        let open = self.selected().filter(|&id| self.tasks.get(id).is_some());
+        self.tasks.reset(tasks);
+        if open.is_some_and(|id| self.tasks.get(id).is_none()) {
+            self.open(None, cx);
+        }
+    }
+
     /// Takes in what following the Task list reported.
     pub(crate) fn receive(&mut self, feed: ListFeed, cx: &mut Context<'_, Self>) {
         match feed {
@@ -381,7 +392,7 @@ impl AppState {
                 self.client = Some(client);
                 self.connection = Connection::Ready;
                 self.generation += 1;
-                self.tasks.reset(tasks);
+                self.take_list(tasks, cx);
                 self.daemon_changed(cx);
                 self.follow_updates(cx);
                 self.recheck_setup(cx);
@@ -435,7 +446,7 @@ impl AppState {
             ListFeed::Event(TaskListEvent::Resubscribed(tasks)) => {
                 self.connection = Connection::Ready;
                 self.generation += 1;
-                self.tasks.reset(tasks);
+                self.take_list(tasks, cx);
                 // Tasks deleted while it was away take their drafts along.
                 let tasks = &self.tasks;
                 self.composer_drafts
