@@ -18,8 +18,7 @@ use super::POPUP_MAX;
 use super::matching::Query;
 
 /// Where a pull request stands, as its row's mark shows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PullState {
     /// Open.
     Open,
@@ -48,8 +47,7 @@ impl PullState {
 }
 
 /// What a `#` row names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ReferenceKind {
     /// A Linear issue.
     LinearIssue,

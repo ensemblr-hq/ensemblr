@@ -31,6 +31,7 @@ use serde_json::{Value, json};
 
 use super::super::row::{setting_row, setting_row_over};
 use super::ModelsPane;
+use crate::model::chat::composer::find_model;
 use crate::model::settings::panes::GroupId;
 use crate::state::config::ConfigModel;
 use crate::strings::chat::composer::level as level_word;
@@ -133,15 +134,6 @@ fn chosen(pane: &ModelsPane, cx: &App) -> (Option<String>, Option<ThinkingLevel>
     (text(SettingId::TextGenerationModel), level)
 }
 
-/// The catalogue's entry for `id`.
-fn entry<'a>(catalogue: &'a Catalogue, id: &str) -> Option<&'a ModelEntry> {
-    catalogue
-        .groups
-        .iter()
-        .flat_map(|group| &group.models)
-        .find(|entry| entry.id == id)
-}
-
 /// The level `entry` runs at: `level` where it offers it, else its
 /// quickest, as the daemon asks; none for a model without levels.
 fn running(entry: &ModelEntry, level: Option<ThinkingLevel>) -> Option<ThinkingLevel> {
@@ -178,7 +170,7 @@ impl ModelsPane {
         let default = default_model(&catalogue);
         let shown = model
             .as_deref()
-            .and_then(|id| entry(&catalogue, id))
+            .and_then(|id| find_model(&catalogue, Some(id)))
             .or(default);
         let label = match (shown, &model) {
             (Some(entry), _) => {
