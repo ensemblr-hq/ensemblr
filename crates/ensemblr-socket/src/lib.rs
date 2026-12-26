@@ -26,5 +26,5 @@ mod watch;
 #[cfg(test)]
 pub(crate) const PATIENCE: std::time::Duration = std::time::Duration::from_secs(60);
 
-pub use live::{Live, Step};
+pub use live::{Live, Step, retry_from};
 pub use watch::{Watch, WatchFeed};

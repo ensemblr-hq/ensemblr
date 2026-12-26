@@ -32,6 +32,7 @@ pub mod commands;
 pub mod composer_frame;
 pub mod connectors;
 pub mod context_ring;
+pub mod copied;
 pub mod dialog;
 pub mod dictation;
 pub mod file_icon;

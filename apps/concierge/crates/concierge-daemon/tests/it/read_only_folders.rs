@@ -13,8 +13,8 @@ use std::path::PathBuf;
 
 use crate::support::{Fake, Gate, HANDSHAKE, Harness, REPLY, turn_finished, updates_until};
 use concierge_client::{
-    AutomationSpec, Client, ClientError, EntryKind, FailureKind, FolderTarget, NoticeRemedy,
-    TaskInfo, TaskSubscription, TriggerSpec, TurnOutcome, Update, WaitingChange,
+    AutomationSpec, Client, ClientError, EntryKind, FailureKind, FolderTarget, NewTask,
+    NoticeRemedy, TaskInfo, TaskSubscription, TriggerSpec, TurnOutcome, Update, WaitingChange,
 };
 use concierge_core::{AccessLevel, ApprovalMode, FolderMode, TaskId};
 
@@ -239,27 +239,23 @@ async fn a_new_task_or_project_can_only_make_its_own_folders_read_only() {
         .unwrap();
 
     let reading = client
-        .create_task_reading(
-            None,
-            Some(AccessLevel::FullAccess),
-            Some(ApprovalMode::Auto),
-            Some(project.id),
-            Vec::new(),
-            vec![photos.clone()],
-            None,
-        )
+        .create_task_from(NewTask {
+            access: Some(AccessLevel::FullAccess),
+            approval_mode: Some(ApprovalMode::Auto),
+            project: Some(project.id),
+            read_only: vec![photos.clone()],
+            ..NewTask::default()
+        })
         .await
         .unwrap();
     let task = client
-        .create_task_reading(
-            None,
-            Some(AccessLevel::FullAccess),
-            Some(ApprovalMode::Auto),
-            Some(project.id),
-            Vec::new(),
-            vec![elsewhere.clone()],
-            None,
-        )
+        .create_task_from(NewTask {
+            access: Some(AccessLevel::FullAccess),
+            approval_mode: Some(ApprovalMode::Auto),
+            project: Some(project.id),
+            read_only: vec![elsewhere.clone()],
+            ..NewTask::default()
+        })
         .await
         .unwrap_err();
     let other_project = client
@@ -572,15 +568,13 @@ async fn attaching_a_project_folder_the_task_keeps_read_only_as_writable_waits_f
         .await
         .unwrap();
     let task = client
-        .create_task_reading(
-            None,
-            Some(AccessLevel::FullAccess),
-            Some(ApprovalMode::Auto),
-            Some(project.id),
-            Vec::new(),
-            vec![photos.clone()],
-            None,
-        )
+        .create_task_from(NewTask {
+            access: Some(AccessLevel::FullAccess),
+            approval_mode: Some(ApprovalMode::Auto),
+            project: Some(project.id),
+            read_only: vec![photos.clone()],
+            ..NewTask::default()
+        })
         .await
         .unwrap();
     let mut subscription = start_turn(&client, task.id, "start").await;

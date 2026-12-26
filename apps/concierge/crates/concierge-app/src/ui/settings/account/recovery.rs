@@ -6,12 +6,13 @@
 
 use concierge_client::AccountsStatus;
 use concierge_client::server_host;
+use ensemblr_ui::copied;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, div, px,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Styled as _, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::checkbox::Checkbox;
@@ -25,7 +26,6 @@ use crate::model::keys::{
     key_groups,
 };
 use crate::state::account::AccountModel;
-use crate::state::diagnostics::COPIED_FOR;
 use crate::words::tr;
 
 /// How wide the screen's words run at most, so its lines stay readable in
@@ -174,15 +174,6 @@ impl AccountPane {
 
     /// Puts the Recovery key on the clipboard and says so for a moment.
     fn copy_key(&mut self, key: String, cx: &mut Context<'_, Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(key));
-        self.copied = true;
-        self.clearing = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(COPIED_FOR).await;
-            let _gone = this.update(cx, |this, cx| {
-                this.copied = false;
-                cx.notify();
-            });
-        }));
-        cx.notify();
+        self.clearing = Some(copied::copy(self, key, |this| &mut this.copied, cx));
     }
 }

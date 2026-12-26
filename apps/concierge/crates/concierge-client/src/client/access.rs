@@ -126,39 +126,6 @@ impl Client {
         .await
     }
 
-    /// Makes a Task like [`Client::create_task_on`], with `read_only` naming
-    /// the Folders it only reads: its own, or its Project's (ADR 0093).
-    ///
-    /// # Errors
-    ///
-    /// The same as [`Client::create_task_holding`].
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the same arguments as `create_task_on`, plus the read-only Folders"
-    )]
-    pub async fn create_task_reading(
-        &self,
-        harness: Option<Harness>,
-        access: Option<AccessLevel>,
-        approval_mode: Option<ApprovalMode>,
-        project: Option<ProjectId>,
-        folders: Vec<PathBuf>,
-        read_only: Vec<PathBuf>,
-        grants: Option<Vec<Grant>>,
-    ) -> Result<TaskInfo, ClientError> {
-        self.create_task_from(NewTask {
-            access,
-            approval_mode,
-            project,
-            folders,
-            read_only,
-            grants,
-            harness,
-            account: None,
-        })
-        .await
-    }
-
     /// Switches `grant` on or off for `task`. Its `claude` stops, and the
     /// next message starts it again with the new Grants, resuming the same
     /// Claude Code session.

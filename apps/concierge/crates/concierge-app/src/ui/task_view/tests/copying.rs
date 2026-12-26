@@ -8,6 +8,7 @@ use crate::model::rows::Fold;
 use std::time::Duration;
 
 use concierge_client::{Author, Entry, EntryKind, TaskStatus};
+use ensemblr_ui::copied::COPIED_FOR;
 use gpui::base::TextSelection;
 use gpui::{
     ClickEvent, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px,
@@ -15,7 +16,6 @@ use gpui::{
 use gpui_component::menu::PopupMenuItem;
 
 use super::{attach, draw, entry, history, task_view};
-use crate::state::diagnostics::COPIED_FOR;
 use crate::ui::task_view::menu::copy_item;
 
 /// What the user typed: Markdown would make a heading and emphasis of it.

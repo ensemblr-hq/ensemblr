@@ -1,6 +1,7 @@
 //! About uses Concierge's Settings layout with Ensemblr's identity and facts.
 
 use ensemblr_base::Install;
+use ensemblr_ui::copied;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{
     code, fact, fact_in, fact_label_width, group, note, section, sections,
@@ -9,14 +10,13 @@ use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::trade_mark;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, AnyView, App, AppContext as _, ClipboardItem, Context, Image, ImageFormat,
+    AnyElement, AnyView, App, AppContext as _, Context, Image, ImageFormat,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
     Task, Window, div, img, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 use std::sync::{Arc, LazyLock};
-use std::time::Duration;
 
 use super::pane::PaneContext;
 use super::row::form::config_of;
@@ -36,7 +36,6 @@ static ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
     ))
 });
 
-const COPIED_FOR: Duration = Duration::from_secs(2);
 const CREATOR: &str = "Philipp Soldunov";
 /// The creator's profile and the source, as (shown, link). Ensemblr's source
 /// lives in the Concierge repository (ADR 0102).
@@ -135,17 +134,14 @@ impl AboutPane {
         version_report(self.daemon.as_deref())
     }
 
+    /// Puts the version report on the clipboard and says so for a moment.
     fn copy_version(&mut self, cx: &mut Context<'_, Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(self.version_info()));
-        self.copied = true;
-        self.clearing = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(COPIED_FOR).await;
-            let _gone = this.update(cx, |this, cx| {
-                this.copied = false;
-                cx.notify();
-            });
-        }));
-        cx.notify();
+        self.clearing = Some(copied::copy(
+            self,
+            self.version_info(),
+            |this| &mut this.copied,
+            cx,
+        ));
     }
 
     /// The details table: every label in one column as wide as the widest label
