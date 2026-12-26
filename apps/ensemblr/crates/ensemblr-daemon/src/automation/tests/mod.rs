@@ -4,6 +4,7 @@
 mod engine;
 mod fixture;
 mod lifecycle;
+mod machine;
 mod pickup;
 mod requests;
 mod security;

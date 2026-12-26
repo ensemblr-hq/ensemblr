@@ -1,10 +1,6 @@
 //! Whether a pickup of this Environment still holds a ready issue: what a
 //! move of the automations Machine waits for before another Environment may
 //! start one (ADR 0276).
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the automations Machine's handover asks it")
-)]
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;

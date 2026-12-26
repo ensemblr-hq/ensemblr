@@ -409,6 +409,26 @@ pub(crate) async fn pr_list(
     Ok(listed.into_iter().map(PullRequestInfo::from).collect())
 }
 
+/// The names of up to `limit` labels of `repository`, asked from `dir`.
+pub(crate) async fn label_list(
+    config: &Config,
+    dir: &Path,
+    repository: &str,
+    limit: usize,
+) -> Result<Vec<String>, Failure> {
+    #[derive(Deserialize)]
+    struct Label {
+        name: String,
+    }
+    let limit = limit.to_string();
+    let args = [
+        "label", "list", "--limit", &limit, "--json", "name", "--repo", repository,
+    ];
+    let ran = run(config, Some(dir), args).await?;
+    let listed: Vec<Label> = parse(&succeeded(ran, GhCommand::IssueList)?, GhCommand::IssueList)?;
+    Ok(listed.into_iter().map(|label| label.name).collect())
+}
+
 /// The open issues of `repository`, asked from `dir`, assigned or not, the most
 /// recently updated first; `every_state` adds the closed ones. A blank `search`
 /// lists them all, any other only what GitHub's search finds for it.

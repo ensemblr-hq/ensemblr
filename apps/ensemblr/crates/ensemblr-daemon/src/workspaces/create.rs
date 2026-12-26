@@ -231,9 +231,16 @@ pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Re
     };
     #[cfg(test)]
     super::pause::pause_for_test(shared, super::pause::PauseAt::AfterMake).await;
-    finish(shared, (id, project), &root, plan, made, &|_| None)
-        .await
-        .map_err(Unmade::failure)
+    finish(
+        shared,
+        (id, project),
+        &root,
+        plan,
+        made,
+        (&|_| None, async { Ok(()) }),
+    )
+    .await
+    .map_err(Unmade::failure)
 }
 
 /// The new Workspace's id: the one the client picked, unless a Workspace
@@ -403,18 +410,20 @@ async fn make(
 /// * `plan` - what the creation resolved.
 /// * `made` - the worktree git made.
 /// * `holder` - the Workspace that holds the source already, if one does.
+/// * `admit` - awaited before the record, under no lock; what it answers is
+///   held while the Workspace is recorded.
 ///
 /// # Errors
 ///
 /// [`Unmade`] when the Workspace can't be named or recorded, its Project is
 /// gone or `holder` names another; the worktree is rolled back then.
-async fn finish(
+async fn finish<G>(
     shared: &Arc<Shared>,
     (id, project): (WorkspaceId, ProjectId),
     root: &Path,
     plan: Creation,
     made: Made,
-    holder: Holder<'_>,
+    (holder, admit): (Holder<'_>, impl Future<Output = Result<G, Unmade>>),
 ) -> Result<Response, Unmade> {
     let Creation {
         explicit,
@@ -449,10 +458,13 @@ async fn finish(
         source: resolved.source,
         column: BoardColumn::default(),
     };
-    let recorded = {
-        let git_lock = shared.state.project_lock(project);
-        let _held = git_lock.lock().await;
-        insert(shared, id, &event, &made, worktree_settings, holder)
+    let recorded = match admit.await {
+        Ok(_admitted) => {
+            let git_lock = shared.state.project_lock(project);
+            let _held = git_lock.lock().await;
+            insert(shared, id, &event, &made, worktree_settings, holder)
+        }
+        Err(refused) => Err(refused),
     };
     if let Err(failure) = recorded {
         roll_back(shared, root, &made.path, made.cut.then_some(&made.branch)).await;

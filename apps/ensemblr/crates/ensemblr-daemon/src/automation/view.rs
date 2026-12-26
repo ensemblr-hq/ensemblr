@@ -127,6 +127,22 @@ pub(crate) fn push(shared: &Shared, project: ProjectId) {
     }
 }
 
+/// [`push`] for every Project whose checkout declares something, after a
+/// change that touched them all.
+pub(crate) fn push_all(shared: &Shared) {
+    let projects: Vec<ProjectId> = shared.state.records().projects.keys().copied().collect();
+    projects
+        .into_iter()
+        .filter(|project| {
+            shared
+                .automations
+                .cached(shared, *project)
+                .declared
+                .is_some()
+        })
+        .for_each(|project| push(shared, project));
+}
+
 /// The views of `declared`, in name order.
 ///
 /// # Arguments

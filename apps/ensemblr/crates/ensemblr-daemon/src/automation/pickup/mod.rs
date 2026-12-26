@@ -26,10 +26,6 @@ use ensemblr_protocol::{
     AutomationRunView, PickupNotice, PickupReport, PickupStatus, SessionState, SourceProblem,
 };
 
-#[cfg_attr(
-    not(test),
-    expect(unused_imports, reason = "the automations Machine's handover asks it")
-)]
 pub(crate) use hold::holds_an_issue;
 
 use super::limit;

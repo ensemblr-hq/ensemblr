@@ -27,6 +27,7 @@ use super::{Declared, active, limit_in_force, report, taken};
 use crate::control::ops::conversation::{
     Picked, UnattendedRoot, start_unattended, unattended_model,
 };
+use crate::fleet::runner;
 use crate::integrations::trackers::ready::{self, ReadyIssue};
 use crate::shared::Shared;
 use crate::workspaces::create::{IssueWorkspace, Unmade, create_for_issue};
@@ -95,6 +96,7 @@ pub(super) async fn run(shared: &Arc<Shared>, pass: Pass) {
             tracing::warn!(project = %pass.project, %error, "couldn't record how a pickup run ended");
         }
     }
+    runner::ended(shared);
     view::push(shared, pass.project);
 }
 
@@ -253,24 +255,25 @@ async fn start_one(
     });
     save(shared, pass, done)?;
     let message = first_message(&pass.declared.prompt, tracker, url);
-    let creation = create_for_issue(
-        shared,
-        IssueWorkspace {
-            id: workspace,
-            project: pass.project,
-            source: source.clone(),
-            name_from: name_from(tracker, &identifier, title),
-            holder: &holder,
-        },
-    );
-    let made = permitted(shared, pass, Box::pin(creation)).await;
-    let made = match made {
-        Ok(made) => made,
-        Err(stop) => {
-            done.report.started.pop();
-            return Err(stop);
-        }
+    let new = IssueWorkspace {
+        id: workspace,
+        project: pass.project,
+        source: source.clone(),
+        name_from: name_from(tracker, &identifier, title),
+        holder: &holder,
     };
+    let mut refused = None;
+    let admit = async {
+        may_go_on(shared, pass).await.map_err(|stop| {
+            refused = Some(stop);
+            Unmade::Refused
+        })
+    };
+    let made = Box::pin(create_for_issue(shared, new, admit)).await;
+    if let Some(stop) = refused {
+        done.report.started.pop();
+        return Err(stop);
+    }
     if let Err(unmade) = made {
         return Ok(not_made(shared, pass, done, named, workspace, unmade));
     }
@@ -287,7 +290,10 @@ async fn start_one(
         title: identifier,
         message,
     };
-    let started = permitted(shared, pass, Box::pin(start_unattended(shared, root))).await;
+    let started = match may_go_on(shared, pass).await {
+        Ok(_turn) => Ok(Box::pin(start_unattended(shared, root)).await),
+        Err(stop) => Err(stop),
+    };
     let (state, stopped) = match started {
         Ok(Ok(())) => (PickedUpState::Started, Ok(true)),
         Ok(Err(failure)) => {
@@ -340,6 +346,7 @@ fn not_made(
             report::leave_out(&mut done.report, issue, reason);
             false
         }
+        Unmade::Refused => false,
         Unmade::Failed(failure) => {
             tracing::warn!(
                 project = %pass.project,
@@ -357,19 +364,22 @@ fn not_made(
     }
 }
 
-/// Runs `step`, one that can't be undone, only if the automation may still
-/// start: [`permit`] is asked right before it.
+/// The Fleet's change lock, once [`permit`] allows the start under it: asked
+/// right before a step that can't be undone and held over that step, so no
+/// move of the automations Machine lands in between (ADR 0276).
 ///
 /// # Errors
 ///
-/// [`Stop`] without running `step` when it may not.
-async fn permitted<T>(
-    shared: &Shared,
-    pass: &Pass,
-    step: impl Future<Output = T>,
-) -> Result<T, Stop> {
+/// [`Stop`] when the start may not go on.
+async fn may_go_on(shared: &Shared, pass: &Pass) -> Result<runner::Turn, Stop> {
+    let turn = runner::turn(shared).await.map_err(|_| held())?;
     allowed(shared, pass)?;
-    Ok(step.await)
+    Ok(turn)
+}
+
+/// How a pass stops on a Machine that starts no automation now.
+fn held() -> Stop {
+    Stop::Cancelled(Some("this Machine starts no automation now".to_owned()))
 }
 
 /// Asks [`permit`] for the block this pass began with.
@@ -389,9 +399,7 @@ fn allowed(shared: &Shared, pass: &Pass) -> Result<(), Stop> {
         Err(Refused::Store) => Err(Stop::Failed(
             "the automation's store couldn't be read".to_owned(),
         )),
-        Err(Refused::Held(_)) => Err(Stop::Cancelled(Some(
-            "this Machine starts no automation now".to_owned(),
-        ))),
+        Err(Refused::Held(_)) => Err(held()),
         Err(_) => Err(Stop::Cancelled(None)),
     }
 }

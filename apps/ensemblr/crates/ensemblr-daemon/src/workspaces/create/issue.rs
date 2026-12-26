@@ -33,6 +33,8 @@ pub(crate) enum Unmade {
     Taken(WorkspaceId),
     /// Making it failed.
     Failed(Failure),
+    /// The caller's admission turned it away as it was to be recorded.
+    Refused,
 }
 
 impl Unmade {
@@ -40,7 +42,7 @@ impl Unmade {
     pub(super) fn failure(self) -> Failure {
         match self {
             Self::Failed(failure) => failure,
-            Self::Taken(_) => Failure::Internal,
+            Self::Taken(_) | Self::Refused => Failure::Internal,
         }
     }
 }
@@ -59,14 +61,17 @@ impl From<Failure> for Unmade {
 ///
 /// * `shared` - the daemon's state.
 /// * `new` - the Workspace to make.
+/// * `admit` - awaited once git is done and before the Workspace is recorded;
+///   what it answers is held until the record is written.
 ///
 /// # Errors
 ///
 /// [`Unmade::Taken`] when a Workspace holds the issue, [`Unmade::Failed`] when
-/// the creation fails; nothing is left of it then.
-pub(crate) async fn create_for_issue(
+/// the creation fails, else `admit`'s; nothing is left of it then.
+pub(crate) async fn create_for_issue<G>(
     shared: &Arc<Shared>,
     new: IssueWorkspace<'_>,
+    admit: impl Future<Output = Result<G, Unmade>>,
 ) -> Result<(), Unmade> {
     let IssueWorkspace {
         id,
@@ -93,6 +98,6 @@ pub(crate) async fn create_for_issue(
     #[cfg(test)]
     crate::workspaces::pause::pause_for_test(shared, crate::workspaces::pause::PauseAt::AfterMake)
         .await;
-    finish(shared, (id, project), &root, plan, made, holder).await?;
+    finish(shared, (id, project), &root, plan, made, (holder, admit)).await?;
     Ok(())
 }

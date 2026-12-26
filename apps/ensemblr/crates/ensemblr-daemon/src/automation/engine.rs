@@ -29,6 +29,7 @@ use tokio::time::MissedTickBehavior;
 use super::run::{self, Mode, Refused};
 use super::store;
 use super::{fetch, pickup, view};
+use crate::fleet::runner;
 use crate::shared::Shared;
 
 /// How often the engine looks at the Projects with an automation turned on.
@@ -260,7 +261,9 @@ fn facts(shared: &Shared, project: ProjectId) -> Option<Facts> {
 /// One Project's tick: decides each turned-on automation in name order. A
 /// run holds the whole Project, so the ones decided after a firing one are
 /// skipped. Each is decided from the store and the declarations as they are
-/// when its turn comes, since the one before may have fetched or fired.
+/// when its turn comes, since the one before may have fetched or fired. On a
+/// Machine that may start nothing now it fetches, fires and consumes nothing,
+/// so what is overdue fires once when it may (ADR 0276).
 ///
 /// # Arguments
 ///
@@ -268,6 +271,11 @@ fn facts(shared: &Shared, project: ProjectId) -> Option<Facts> {
 /// * `project` - the Project.
 /// * `now` - the time, in milliseconds since the Unix epoch.
 async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
+    runner::ask(shared).await;
+    if let Err(held) = runner::allowed(shared) {
+        tracing::debug!(%project, ?held, "this Machine starts no automation now");
+        return;
+    }
     let Some(first) = facts(shared, project) else {
         return;
     };
