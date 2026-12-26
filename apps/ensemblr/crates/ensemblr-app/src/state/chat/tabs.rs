@@ -131,6 +131,8 @@ impl TabsModel {
     /// switch): the same tabs, strip and composer go on there, rather than
     /// new ones being built for the new id, and the command facts are read
     /// from them under it.
+    ///
+    /// Updates the composer and the app through `cx`.
     pub(crate) fn rekey(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
         self.workspace = workspace;
         let tabs = cx.weak_entity();

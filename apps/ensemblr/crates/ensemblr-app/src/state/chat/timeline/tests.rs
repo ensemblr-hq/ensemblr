@@ -7,8 +7,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ensemblr_client::{
-    LiveBlock, LiveKind, QueuedMessage, SessionChange, SessionDetail, SessionState, SessionSummary,
-    SessionView, TimelinePage,
+    Client, LiveBlock, LiveKind, QueuedMessage, SessionChange, SessionDetail, SessionState,
+    SessionSummary, SessionView, TimelinePage,
 };
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
@@ -19,6 +19,8 @@ use super::{Asked, Recorded, SessionTimeline, TimelineFeed};
 use crate::model::chat::echo::{Echo, EchoState};
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::window::CAP;
+use crate::runtime::Io;
+use crate::state::fake_daemon::FakeDaemon;
 
 pub(crate) fn session() -> SessionId {
     SessionId::from_uuid(uuid::Uuid::from_u128(0x8a))
@@ -119,18 +121,37 @@ fn a_running_session_shows_its_working_row_before_the_feed_opens(cx: &mut TestAp
     assert_eq!(rows(&running, cx), Vec::<String>::new());
 }
 
+/// Feeds `timeline` through `cx` the tail of a longer Session: entries 90 to
+/// 99, with older ones above.
+fn feed_tail(timeline: &Entity<SessionTimeline>, cx: &mut TestAppContext) {
+    let entries = (90..=99).map(|seq| text(seq, "a")).collect();
+    feed(timeline, view(entries, Vec::new(), true), cx);
+}
+
+/// A timeline fed by hand whose requests go to `fake` on `runtime`, its
+/// client named `label`, made in `cx`.
+pub(crate) fn connected(
+    fake: &FakeDaemon,
+    runtime: &tokio::runtime::Runtime,
+    label: &str,
+    cx: &mut TestAppContext,
+) -> Entity<SessionTimeline> {
+    FakeDaemon::allow(cx);
+    let client = runtime
+        .block_on(Client::connect(fake.socket(), label))
+        .unwrap();
+    let timeline = timeline(cx);
+    timeline.update(cx, |timeline, _| {
+        timeline.client = Some(client);
+        timeline.io = Some(Io::new(runtime.handle().clone()));
+    });
+    timeline
+}
+
 #[gpui::test]
 fn opening_on_the_tail_asks_for_the_page_above_and_takes_it(cx: &mut TestAppContext) {
     let timeline = timeline(cx);
-    feed(
-        &timeline,
-        view(
-            (90..=99).map(|seq| text(seq, "a")).collect(),
-            Vec::new(),
-            true,
-        ),
-        cx,
-    );
+    feed_tail(&timeline, cx);
     assert_eq!(rows(&timeline, cx)[..2], ["older", "90"]);
     let asked = timeline.read_with(cx, |timeline, _| timeline.asked);
     assert_eq!(asked, Some(Asked::Older), "a short window fills itself");
@@ -156,15 +177,7 @@ fn opening_on_the_tail_asks_for_the_page_above_and_takes_it(cx: &mut TestAppCont
 #[gpui::test]
 fn a_page_that_couldnt_be_read_isnt_asked_for_again_at_once(cx: &mut TestAppContext) {
     let timeline = timeline(cx);
-    feed(
-        &timeline,
-        view(
-            (90..=99).map(|seq| text(seq, "a")).collect(),
-            Vec::new(),
-            true,
-        ),
-        cx,
-    );
+    feed_tail(&timeline, cx);
     assert_eq!(
         timeline.read_with(cx, |timeline, _| timeline.asked),
         Some(Asked::Older)
@@ -183,15 +196,7 @@ fn a_page_that_couldnt_be_read_isnt_asked_for_again_at_once(cx: &mut TestAppCont
 #[gpui::test]
 fn a_subscription_that_dies_leaves_the_page_asked_for(cx: &mut TestAppContext) {
     let timeline = timeline(cx);
-    feed(
-        &timeline,
-        view(
-            (90..=99).map(|seq| text(seq, "a")).collect(),
-            Vec::new(),
-            true,
-        ),
-        cx,
-    );
+    feed_tail(&timeline, cx);
     feed(
         &timeline,
         TimelineFeed::Failed(ensemblr_client::ClientError::Unexpected),

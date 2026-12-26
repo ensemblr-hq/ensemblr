@@ -1,17 +1,17 @@
 use std::time::Duration;
 
 use ensemblr_client::{
-    ActivityBrief, Client, Failure, GoalCapability, GoalStatus, SessionActivity, SessionChange,
+    ActivityBrief, Failure, GoalCapability, GoalStatus, SessionActivity, SessionChange,
 };
 use gpui::{Entity, TestAppContext};
 use serde_json::json;
 
 use super::super::timeline::{
     SessionTimeline, TimelineFeed,
-    tests::{feed, timeline, view},
+    tests::{connected, feed, timeline, view},
 };
 use super::{ActivityPopover, OUTPUT_INTERVAL, StopRequest};
-use crate::runtime::{self, Io};
+use crate::runtime;
 use crate::state::fake_daemon::activity::{output_reply, short_output, stale, tasks};
 use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
 
@@ -46,21 +46,14 @@ fn folds_view_marks_and_stale_activity(cx: &mut TestAppContext) {
     });
 }
 
-/// Attaches the fake daemon's client to a timeline driven by hand.
+/// A timeline driven by hand in `cx` with `fake`'s client on `runtime`, one
+/// background task running.
 fn connected_timeline(
     fake: &FakeDaemon,
     runtime: &tokio::runtime::Runtime,
     cx: &mut TestAppContext,
 ) -> Entity<SessionTimeline> {
-    FakeDaemon::allow(cx);
-    let client = runtime
-        .block_on(Client::connect(fake.socket(), "activity tests"))
-        .unwrap();
-    let timeline = timeline(cx);
-    timeline.update(cx, |timeline, _| {
-        timeline.client = Some(client);
-        timeline.io = Some(Io::new(runtime.handle().clone()));
-    });
+    let timeline = connected(fake, runtime, "activity tests", cx);
     activity(&timeline, tasks(1), cx);
     timeline
 }
