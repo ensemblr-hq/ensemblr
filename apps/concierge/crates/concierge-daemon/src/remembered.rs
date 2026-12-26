@@ -445,13 +445,14 @@ fn parse_grants(words: &str) -> Option<Vec<Grant>> {
     Some(in_order(&grants))
 }
 
-/// A stored Harness that is readable: `None` inside for Claude Code, which
-/// an empty value stores.
+/// A stored choice that is readable: `None` inside for the one an empty
+/// value stores.
 #[derive(Debug, PartialEq, Eq)]
-struct Chosen(Option<Harness>);
+struct Chosen<T>(Option<T>);
 
-/// A stored Harness, or `None` for a word this version doesn't know.
-fn parse_harness(word: &str) -> Option<Chosen> {
+/// The Harness `word` stores, an empty one Claude Code, or `None` for a
+/// word this version doesn't know.
+fn parse_harness(word: &str) -> Option<Chosen<Harness>> {
     if word.is_empty() {
         return Some(Chosen(None));
     }
