@@ -15,19 +15,6 @@ use ensemblr_socket::fingerprint::fingerprint;
 use super::PROTOCOL_VERSION;
 
 /// The version, and the fingerprint of the code it was recorded with.
-///
-/// Phase 30 adds Kaneo messages, neutral account selectors, account- and
-/// organization-scoped link resolution and the tracker problem cases at
-/// version 79; legacy Linear messages retain their serialized fields and tags.
-/// Version 80 adds a Kaneo account's instance name.
-/// Version 82 adds the user a Tracker issue's account is signed in as.
-/// Version 83 adds the refusal of an issue that is no longer open.
-/// Version 86 adds the forge's own id to a Workspace's GitHub or GitLab issue.
-/// Version 87 adds the Child worktree to a Workspace file's blob place.
-/// Version 88 adds the question before someone else's pull request is run.
-/// Version 89 adds carried-history protection to `MergePreview`, a core type.
-/// Version 90 drops the rebased flag of the Update pull request action, a core
-/// type.
 const RECORDED: (u32, u64) = (91, 0xe112_1be0_66f7_3dd7);
 
 /// This file, which the fingerprint leaves out.
