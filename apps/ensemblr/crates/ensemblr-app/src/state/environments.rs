@@ -142,12 +142,6 @@ impl Environments {
         )
     }
 
-    /// The own Environment's id, once its daemon has said it.
-    #[cfg(test)]
-    pub(crate) const fn own_id(&self) -> Option<EnvironmentId> {
-        self.own.id
-    }
-
     /// The own Environment's id for keying: [`UNKNOWN`] before it is.
     pub(crate) fn own_key(&self) -> EnvironmentId {
         self.own.id.unwrap_or(UNKNOWN)
@@ -155,9 +149,7 @@ impl Environments {
 
     /// The connection of `env`.
     pub(crate) fn get(&self, env: EnvironmentId) -> Option<&EnvironmentConn> {
-        self.all()
-            .map(|(_, conn)| conn)
-            .find(|conn| conn.id.unwrap_or(UNKNOWN) == env && conn.duplicate_of.is_none())
+        self.slot_of(env).and_then(|slot| self.slot(slot))
     }
 
     /// `env`'s client, while it is connected.
@@ -190,7 +182,10 @@ impl Environments {
     /// wins a clash of ids, and among saved ones the earlier does: the
     /// other entry is the same Environment seen twice (two routes to one
     /// Machine), and folds nothing. A saved entry whose daemon answers
-    /// another id otherwise adopts it: the Machine was reinstalled.
+    /// another id otherwise adopts it: the Machine was reinstalled. A slot
+    /// that keeps the id marks every later saved entry holding it as the same
+    /// Environment seen twice, whatever order the answers came in. `slot` is
+    /// the connection that answered with `status`.
     pub(crate) fn identify(&mut self, slot: Slot, status: DaemonStatus) {
         let id = status.environment;
         let seen_before = self.all().find_map(|(other, conn)| {
@@ -206,14 +201,10 @@ impl Environments {
         conn.id = Some(id);
         conn.status = Some(status);
         if seen_before.is_some() {
-            if let Some(conn) = self.slot_mut(slot) {
-                conn.client = None;
-                conn.store = Store::default();
-            }
+            conn.client = None;
+            conn.store = Store::default();
             return;
         }
-        // This slot keeps `id`: every later saved entry holding it is the same
-        // Environment seen twice, whatever order the answers came in.
         for (at, conn) in self.others.iter_mut().enumerate() {
             if Slot::Other(at) > slot && conn.id == Some(id) && conn.duplicate_of.is_none() {
                 conn.duplicate_of = Some(id);
@@ -285,10 +276,10 @@ mod tests {
     #[test]
     fn the_own_environment_is_keyed_by_a_placeholder_until_it_answers() {
         let mut all = two();
-        assert_eq!(all.own_id(), None);
+        assert_eq!(all.own.id, None);
         assert_eq!(all.own_key(), UNKNOWN);
         all.identify(Slot::Own, status(env(1), "this mac"));
-        assert_eq!(all.own_id(), Some(env(1)));
+        assert_eq!(all.own.id, Some(env(1)));
         assert_eq!(all.own_key(), env(1));
         assert_eq!(all.own.name.as_deref(), Some("this mac"));
     }
