@@ -240,7 +240,8 @@ pub(super) fn put_failure(shared: &Shared, project: ProjectId, problem: &SourceP
     }
 }
 
-/// `project` has no GitHub repository: its rows and its source go.
+/// `project` has no GitHub or GitLab repository: its rows and its source go,
+/// under either forge's key, since a restart forgets which one it had.
 pub(super) fn forget(shared: &Shared, project: ProjectId) {
     let written = shared.state.store().local(|sql| {
         sql.execute(
@@ -248,8 +249,8 @@ pub(super) fn forget(shared: &Shared, project: ProjectId) {
             params![project.to_string()],
         )?;
         sql.execute(
-            "DELETE FROM tracker_sources WHERE source = ?1",
-            params![source_key(shared, project)],
+            "DELETE FROM tracker_sources WHERE source IN (?1, ?2)",
+            params![format!("github:{project}"), format!("gitlab:{project}")],
         )?;
         Ok(())
     });
