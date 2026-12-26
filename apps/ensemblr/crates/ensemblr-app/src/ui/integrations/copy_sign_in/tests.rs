@@ -180,6 +180,7 @@ fn a_fleet_member_isnt_offered_linear_kaneo_or_infisical_and_an_ssh_target_is() 
                 .map(|member| (member.key, member))
                 .collect(),
             removed: std::collections::BTreeMap::new(),
+            ..FleetList::default()
         },
         listening: Vec::new(),
         setting: ListenSetting::default(),

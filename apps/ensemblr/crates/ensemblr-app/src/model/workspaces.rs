@@ -303,7 +303,9 @@ impl Store {
                 }
             }
             WorkspacesEvent::AutomationsChanged(list) => self.automations_changed(list),
-            WorkspacesEvent::FleetChanged | WorkspacesEvent::Disconnected => Changed::Nothing,
+            WorkspacesEvent::FleetChanged
+            | WorkspacesEvent::AutomationHostChanged(_)
+            | WorkspacesEvent::Disconnected => Changed::Nothing,
             WorkspacesEvent::Resubscribed {
                 projects,
                 workspaces,
@@ -503,6 +505,7 @@ mod tests {
             automations: Vec::new(),
             busy: true,
             fetch_error: None,
+            active_pickups: 0,
         };
 
         let first = store.apply(WorkspacesEvent::AutomationsChanged(list.clone()));
@@ -522,6 +525,7 @@ mod tests {
             automations: Vec::new(),
             busy: false,
             fetch_error: None,
+            active_pickups: 0,
         }));
         store.apply(WorkspacesEvent::Resubscribed {
             projects: store.projects.values().cloned().collect(),

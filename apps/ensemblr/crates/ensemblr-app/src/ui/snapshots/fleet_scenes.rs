@@ -176,6 +176,7 @@ fn view(joined: bool, setting: ListenSetting, problem: Option<&str>) -> FleetVie
                 BTreeMap::new()
             },
             removed: BTreeMap::new(),
+            ..FleetList::default()
         },
         listening,
         setting,

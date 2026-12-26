@@ -16,6 +16,7 @@ use ensemblr_protocol::{
     Failure, LOG_MAX, Response,
 };
 
+use super::permit::permit;
 use super::run::{self, Mode, Refused};
 use super::{checkout, fetch, places, store, view};
 use crate::shared::Shared;
@@ -58,8 +59,9 @@ pub(crate) fn handle(
 /// A [`Failure`]: an unknown Project, or an [`AutomationFailure`] saying why
 /// the request was refused.
 async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
-    let project = project_of(&request);
-    ensure_project(shared, project)?;
+    if let Some(project) = project_of(&request) {
+        ensure_project(shared, project)?;
+    }
     let answer = match request {
         AutomationRequest::List { project } => list(shared, project).map_err(Denied::Refused),
         AutomationRequest::Refresh { project } => refresh(shared, project).await,
@@ -85,6 +87,12 @@ async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
             automation,
             run,
         } => logs(shared, project, automation, run).map_err(Denied::Refused),
+        AutomationRequest::Overview
+        | AutomationRequest::Host
+        | AutomationRequest::SetLimit { .. }
+        | AutomationRequest::SelectMachine { .. }
+        | AutomationRequest::GiveUpMachine { .. }
+        | AutomationRequest::ForgeLabels { .. } => return Err(Failure::Unsupported),
     };
     answer
         .map(Response::Automation)
@@ -109,15 +117,21 @@ impl From<AutomationFailure> for Denied {
     }
 }
 
-/// The Project `request` is about.
-const fn project_of(request: &AutomationRequest) -> ProjectId {
+/// The Project `request` is about, when it names one.
+const fn project_of(request: &AutomationRequest) -> Option<ProjectId> {
     match request {
         AutomationRequest::List { project }
         | AutomationRequest::Refresh { project }
         | AutomationRequest::Enable { project, .. }
         | AutomationRequest::Disable { project, .. }
         | AutomationRequest::RunNow { project, .. }
-        | AutomationRequest::Logs { project, .. } => *project,
+        | AutomationRequest::Logs { project, .. }
+        | AutomationRequest::ForgeLabels { project } => Some(*project),
+        AutomationRequest::Overview
+        | AutomationRequest::Host
+        | AutomationRequest::SetLimit { .. }
+        | AutomationRequest::SelectMachine { .. }
+        | AutomationRequest::GiveUpMachine { .. } => None,
     }
 }
 
@@ -387,22 +401,11 @@ fn check_runnable(
     project: ProjectId,
     automation: AutomationName,
 ) -> Result<(), AutomationFailure> {
-    let (approved, active) = {
-        let store = shared.state.store();
-        (
-            store::enabled(&store, project).map_err(store_failed)?,
-            store::active(&store, project).map_err(store_failed)?,
-        )
-    };
     let declared = declared_of(shared, project, automation)
         .ok_or(AutomationFailure::Unknown { automation })?;
-    let approved = approved
-        .get(&automation)
-        .ok_or(AutomationFailure::Off { automation })?;
-    if !approved.approves(declared.fingerprint()) {
-        return Err(AutomationFailure::Changed { automation });
-    }
-    match active {
+    permit(shared, project, automation, Some(declared.fingerprint()))
+        .map_err(|refused| refusal(automation, refused))?;
+    match store::active(&shared.state.store(), project).map_err(store_failed)? {
         Some((running, _)) => Err(AutomationFailure::Busy { running }),
         None => Ok(()),
     }
@@ -419,6 +422,11 @@ fn refusal(automation: AutomationName, refused: Refused) -> AutomationFailure {
         Refused::Store => AutomationFailure::StoreFailed,
         Refused::PickupNotBuilt => AutomationFailure::NoCheckout {
             reason: "issue pickup can't run yet".to_owned(),
+        },
+        Refused::Held(held) => AutomationFailure::Held {
+            held,
+            selected: None,
+            stopping: Vec::new(),
         },
     }
 }

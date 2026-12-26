@@ -4,6 +4,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::settings::{Infisical, Scripts};
 use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
@@ -545,6 +546,27 @@ impl Client {
         let request = Request::WriteInfisical {
             workspace,
             infisical,
+        };
+        self.changed(request).await
+    }
+
+    /// Writes the pickup blocks and scope lists `next` into the live
+    /// Workspace's `.ensemblr/settings.toml`, keeping every other byte. `was`
+    /// is what the file held when the user started.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn write_pickup(
+        &self,
+        workspace: WorkspaceId,
+        was: PickupSettings,
+        next: PickupSettings,
+    ) -> Result<Changed, ClientError> {
+        let request = Request::WritePickup {
+            workspace,
+            was,
+            next,
         };
         self.changed(request).await
     }

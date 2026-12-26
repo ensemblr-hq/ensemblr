@@ -234,6 +234,7 @@ async fn a_tick_that_waited_for_the_gate_does_not_repeat_a_run_recorded_meanwhil
         ended_at: Some(T0 + 2 * MINUTE),
         exit_code: Some(0),
         reason: None,
+        pickup: None,
     };
     crate::automation::run::record(&fixture.shared, fixture.project, &recorded, T0 + 2 * MINUTE)
         .unwrap_or_else(|_| panic!("record"));

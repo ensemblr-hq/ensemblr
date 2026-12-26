@@ -383,6 +383,7 @@ mod tests {
     use std::path::PathBuf;
 
     use ensemblr_client::settings::{LayerValue, RepoFile, RepoKey, RepoKeyView, RepoSettingsView};
+    use ensemblr_core::automation::pickup::PickupSettings;
     use ensemblr_core::layers::Provenance;
     use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
     use serde_json::{Value, json};
@@ -408,6 +409,7 @@ mod tests {
             infisical: None,
             diagnostics: Vec::new(),
             stranded: false,
+            pickup: PickupSettings::default(),
         }
     }
 

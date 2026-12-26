@@ -188,6 +188,7 @@ async fn a_subscriber_that_is_behind_hears_only_the_newest_list_of_a_project() {
         automations: Vec::new(),
         busy,
         fetch_error: None,
+        active_pickups: 0,
     };
 
     hub.automations_changed(&list(false));
@@ -354,6 +355,7 @@ async fn a_failing_automation_stays_failing_while_a_retry_waits_or_is_cancelled(
         ended_at: None,
         exit_code: None,
         reason: None,
+        pickup: None,
     };
     crate::automation::run::record(&fixture.shared, fixture.project, &retry, T0 + 2 * MINUTE)
         .unwrap_or_else(|_| panic!("record"));

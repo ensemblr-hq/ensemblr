@@ -4,7 +4,8 @@
 //! the answers are [`crate::Response::Automation`], a refusal is
 //! [`crate::Failure::Automation`] and the daemon pushes
 //! [`AutomationUpdate::Changed`] inside [`crate::Update::Automation`] to
-//! summaries subscriptions whenever a Project's automations change.
+//! summaries subscriptions whenever a Project's automations change, and
+//! [`AutomationUpdate::Host`] whenever who runs them does (ADR 0276).
 //!
 //! Only the socket carries these. The Control layer has no op that
 //! enables, disables or runs an automation (ADR 0250's security rule 1).
@@ -12,9 +13,21 @@
 use ensemblr_core::ProjectId;
 use ensemblr_core::automation::declaration::{Action, Shown};
 use ensemblr_core::automation::interval::{Cause, Span};
+use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::automation::state::AutomationState;
+use ensemblr_core::fleet::MachineKey;
+use ensemblr_core::fleet::automations::{Held, Pick};
 use ensemblr_core::{AutomationName, AutomationRunId};
 use serde::{Deserialize, Serialize};
+
+mod host;
+mod pickup;
+
+pub use host::{AutomationHost, MachineRef, Stopping};
+pub use pickup::{
+    LeftOut, LeftOutReason, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport,
+    PickupStatus, StartProblem,
+};
 
 /// The most bytes of a run's log one `Log` answer carries; a longer log is
 /// cut to its last bytes and says so.
@@ -75,6 +88,37 @@ pub enum AutomationRequest {
         /// The run; `None` for the latest.
         run: Option<AutomationRunId>,
     },
+    /// The automations of every Project of this Environment that declares
+    /// one, as of each last fetch → `Overview`. It fetches nothing.
+    Overview,
+    /// Who runs automations, as this Environment knows → `Host`.
+    Host,
+    /// Sets or clears this Environment's limit on pickups → `Host`.
+    SetLimit {
+        /// The limit; `None` leaves each block's `max_active`.
+        limit: Option<PickupLimit>,
+    },
+    /// Selects the Machine that runs automations → `Host`. Refused outside a
+    /// Fleet (`fleet.not_joined`) and with `NotAMember`.
+    SelectMachine {
+        /// The member.
+        key: MachineKey,
+    },
+    /// Takes one Machine off the stopping list on the user's word that it
+    /// won't come back → `Host`. Refused with `SelectionChanged` when it no
+    /// longer owes `pick`.
+    GiveUpMachine {
+        /// The member.
+        key: MachineKey,
+        /// The pick the user saw it owe.
+        pick: Pick,
+    },
+    /// The labels of the Project's forge repository, for the ready marker's
+    /// picker → `Labels`.
+    ForgeLabels {
+        /// The Project.
+        project: ProjectId,
+    },
 }
 
 /// How a run stands or ended.
@@ -134,6 +178,8 @@ pub struct AutomationRunView {
     pub exit_code: Option<i32>,
     /// Why it didn't run or didn't finish: the fetch error, or `timeout`.
     pub reason: Option<String>,
+    /// What a pickup run started and left out; `None` for a command.
+    pub pickup: Option<PickupReport>,
 }
 
 /// One automation the Project's checkout declares.
@@ -155,6 +201,8 @@ pub struct AutomationView {
     pub next_due_at: Option<i64>,
     /// Its latest run.
     pub latest: Option<AutomationRunView>,
+    /// How a pickup stands; `None` for a command.
+    pub pickup: Option<PickupStatus>,
 }
 
 /// What a Project's automations are.
@@ -170,6 +218,8 @@ pub struct AutomationList {
     /// The Project's automation checkout hasn't been fetched yet, or the
     /// last fetch failed: `automations` is what the last good fetch held.
     pub fetch_error: Option<String>,
+    /// How many of the Project's picked-up Sessions are at work here.
+    pub active_pickups: u32,
 }
 
 /// An answer about a Project's automations.
@@ -202,14 +252,30 @@ pub enum AutomationResponse {
         /// `text` is the end of a longer log.
         truncated: bool,
     },
+    /// Every Project that declares an automation.
+    Overview {
+        /// Their lists.
+        projects: Vec<AutomationList>,
+    },
+    /// Who runs automations.
+    Host(AutomationHost),
+    /// The forge repository's labels.
+    Labels {
+        /// Their names.
+        names: Vec<String>,
+        /// The repository has more than these.
+        truncated: bool,
+    },
 }
 
-/// A Project's automations changed: pushed to summaries subscriptions.
+/// What changed about automations: pushed to summaries subscriptions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "automation", rename_all = "snake_case")]
 pub enum AutomationUpdate {
     /// The Project's automations, as they are now.
     Changed(AutomationList),
+    /// Who runs automations, as it is now.
+    Host(AutomationHost),
 }
 
 /// Why an automation request was refused: a code (ADR 0115).
@@ -229,9 +295,9 @@ pub enum AutomationFailure {
         /// Why, as the fetch said.
         reason: String,
     },
-    /// The command the user saw is not the one the checkout declares now.
-    /// Enabling again shows the new one.
-    #[error("{automation}'s command changed since it was shown")]
+    /// What the user saw is not what the checkout declares now. Enabling again
+    /// shows the new one.
+    #[error("what {automation} does changed since it was shown")]
     CommandChanged {
         /// The automation.
         automation: AutomationName,
@@ -242,9 +308,9 @@ pub enum AutomationFailure {
         /// The automation.
         automation: AutomationName,
     },
-    /// Run now needs an unchanged command: it was changed since it was
-    /// enabled and stays off until enabled again.
-    #[error("{automation}'s command changed since it was enabled: enable it again")]
+    /// Run now needs an unchanged declaration: what it does was changed since
+    /// it was enabled, and it stays off until enabled again.
+    #[error("what {automation} does changed since it was enabled: enable it again")]
     Changed {
         /// The automation.
         automation: AutomationName,
@@ -262,4 +328,23 @@ pub enum AutomationFailure {
     /// log says why.
     #[error("the automation's store couldn't be read or written")]
     StoreFailed,
+    /// An update is installing, so nothing new starts.
+    #[error("an update is installing")]
+    Updating,
+    /// This Environment starts no automation now.
+    #[error("this Machine starts no automation now")]
+    Held {
+        /// Why.
+        held: Held,
+        /// The selected Machine.
+        selected: Option<Box<MachineRef>>,
+        /// The members that haven't stopped.
+        stopping: Vec<MachineRef>,
+    },
+    /// The Machine given up on no longer owes the pick the user saw.
+    #[error("the selection changed meanwhile")]
+    SelectionChanged,
+    /// No member of the Fleet has the key.
+    #[error("no such member of the Fleet")]
+    NotAMember,
 }

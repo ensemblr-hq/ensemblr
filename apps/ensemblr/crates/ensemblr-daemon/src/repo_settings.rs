@@ -14,6 +14,7 @@ mod read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::settings::{self, Parsed};
 use ensemblr_core::{DiagnosticCode, Lifecycle, ProjectId, WorkspaceId};
 use ensemblr_protocol::settings::{
@@ -67,6 +68,7 @@ pub(crate) async fn read(
             path,
             file,
             keys,
+            pickup: PickupSettings::of(&parsed.settings),
             scripts: parsed.settings.scripts,
             infisical: parsed.settings.infisical,
             diagnostics: parsed.diagnostics,
