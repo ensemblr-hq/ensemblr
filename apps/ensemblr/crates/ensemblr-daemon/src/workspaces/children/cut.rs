@@ -102,7 +102,6 @@ pub(super) async fn cut(
     let summary = summary_of(shared, workspace, worktree)?;
     Ok(Cut {
         summary,
-        path: folder,
         root_uncommitted,
     })
 }

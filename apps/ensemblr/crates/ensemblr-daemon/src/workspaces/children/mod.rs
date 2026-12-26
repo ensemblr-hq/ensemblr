@@ -41,8 +41,6 @@ pub(crate) use watch::{refresh, refresh_soon};
 pub(crate) struct Cut {
     /// The new child, as the lists show it.
     pub(crate) summary: WorktreeSummary,
-    /// Its folder.
-    pub(crate) path: PathBuf,
     /// How many uncommitted paths the root worktree holds, which the child
     /// was cut without.
     pub(crate) root_uncommitted: u32,

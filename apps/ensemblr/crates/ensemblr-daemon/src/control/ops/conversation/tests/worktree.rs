@@ -305,8 +305,13 @@ async fn a_childs_setup_carries_the_mark_of_the_session_that_cut_it() {
         )
     };
 
-    let by_session = cut("parser", Some(session)).await.unwrap().path;
-    let by_user = cut("lexer", None).await.unwrap().path;
+    let by_session = cut("parser", Some(session))
+        .await
+        .unwrap()
+        .summary
+        .path
+        .unwrap();
+    let by_user = cut("lexer", None).await.unwrap().summary.path.unwrap();
 
     let marked = recorded_mark(&by_session).await;
     assert!(
