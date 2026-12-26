@@ -11,7 +11,7 @@ use concierge_core::{ConnectorName, ConnectorOrigin, ConnectorSetting, Harness};
 
 use crate::automation::AutomationRef;
 use crate::project::ProjectRef;
-use crate::task_ref::{TaskRef, same_name};
+use crate::task_ref::TaskRef;
 use crate::{CliError, out, render};
 
 /// What a Connector that runs on this computer can do, said wherever one
@@ -292,8 +292,8 @@ fn pick_name(catalog: &ConnectorsReport, typed: &str, unseen: bool) -> Result<Pi
     let typed = typed.trim();
     let tests: [&dyn Fn(&str) -> bool; 3] = [
         &|name| name == typed,
-        &|name| same_name(name, typed),
-        &|name| same_name(ConnectorName::title_of(name), typed),
+        &|name| name.eq_ignore_ascii_case(typed),
+        &|name| ConnectorName::title_of(name).eq_ignore_ascii_case(typed),
     ];
     for test in tests {
         let matching: Vec<&str> = catalog

@@ -8,14 +8,6 @@ use concierge_core::TaskId;
 
 use crate::CliError;
 
-/// Whether two names are the same in any case, letters outside ASCII
-/// included (`Ärger` and `ärger`).
-///
-/// `left` and `right` are the names to compare. Returns whether they match.
-pub(crate) fn same_name(left: &str, right: &str) -> bool {
-    left.to_uppercase() == right.to_uppercase()
-}
-
 /// A Task as the user typed it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TaskRef(String);

@@ -17,7 +17,6 @@ use concierge_core::{
 
 use crate::connectors::{limit_to, resolve_names};
 use crate::project::{ProjectRef, absolute};
-use crate::task_ref::same_name;
 use crate::{CliError, Level, attach_task, never_ask, out, render};
 use edit::edited_spec;
 
@@ -296,7 +295,7 @@ impl AutomationRef {
         let prefix = self.0.to_ascii_lowercase();
         let tests: [&dyn Fn(&AutomationInfo) -> bool; 3] = [
             &|automation| automation.slug == self.0,
-            &|automation| same_name(&automation.spec.name, &self.0),
+            &|automation| automation.spec.name.eq_ignore_ascii_case(&self.0),
             &|automation| automation.id.to_string().starts_with(&prefix),
         ];
         let matching = tests
