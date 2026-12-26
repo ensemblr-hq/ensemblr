@@ -3,12 +3,11 @@
 //! ring, and no control is smaller than the 28 px floor.
 
 use ensemblr_ui::test_support::{draw, walks_both_ways};
-use std::path::Path;
 
 use concierge_client::{TaskInfo, TaskListEvent};
 use concierge_core::{ApprovalMode, TaskId};
 use ensemblr_ui::parts::DENSE_CONTROL;
-use ensemblr_ui::source_scan::{rust_files, small_controls};
+use ensemblr_ui::source_scan::small_controls;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use tokio::runtime::Runtime;
 
@@ -20,6 +19,7 @@ use crate::ui::main_window::MainWindow;
 use crate::ui::main_window::key_binding;
 use crate::ui::quick_panel::QuickPanel;
 use crate::ui::quick_panel::tests::chat;
+use crate::ui::source_scan::views;
 
 /// More presses than any window here has stops: enough to come round again.
 const PRESSES: usize = 120;
@@ -146,17 +146,8 @@ const NOT_CONTROLS: [&str; 5] = ["Icon::new", "Tag::", "Spinner", ".icon(", "Kbd
 
 #[test]
 fn no_control_is_set_under_the_28_px_floor() {
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let files = [
-        manifest.join("src/ui"),
-        manifest.join("../../../../crates/ensemblr-ui/src"),
-    ]
-    .iter()
-    .flat_map(|dir| rust_files(dir, &["snapshots", "tests"], &["tests.rs"]).unwrap())
-    .collect::<Vec<_>>();
     let mut misses = Vec::new();
-    for file in files {
-        let source = std::fs::read_to_string(&file).unwrap();
+    for (file, source) in views() {
         for line in small_controls(&source, &NOT_CONTROLS, None) {
             misses.push(format!("{}:{line}", file.display()));
         }
