@@ -43,6 +43,8 @@ struct DraggedQueued {
 }
 
 impl Render for DraggedQueued {
+    /// The chip that follows the pointer: the message's text on one line.
+    /// Takes the window, unused, and the view's context; returns the chip.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         drag_chip(self.text.clone(), cx)
     }

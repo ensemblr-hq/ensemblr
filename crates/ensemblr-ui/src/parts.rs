@@ -117,6 +117,10 @@ pub fn sunken(cx: &App) -> gpui::Hsla {
     }
 }
 
+/// The card that asks for the user: a bordered column on the raised surface,
+/// read from the theme in `cx`. Returns it empty for the caller to fill.
+///
+/// The fill is a step above the page in dark, where the shadow doesn't show.
 pub fn attention_card(cx: &App) -> Div {
     gpui_component::v_flex()
         .gap_3()
@@ -124,8 +128,6 @@ pub fn attention_card(cx: &App) -> Div {
         .rounded_xl()
         .border_1()
         .border_color(cx.theme().border)
-        // The raised surface: a step above the page in dark, where the
-        // shadow doesn't show.
         .bg(cx.theme().popover)
         .shadow_sm()
 }
