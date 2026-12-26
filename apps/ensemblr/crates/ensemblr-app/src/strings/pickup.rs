@@ -72,19 +72,9 @@ pub(crate) fn intro_writes(workspace: &str) -> String {
     tr_with("pickup-intro-writes", &[("workspace", workspace.into())])
 }
 
-/// The tracker's name, which no language translates.
-pub(crate) const fn tracker(source: IssueSource) -> &'static str {
-    match source {
-        IssueSource::Linear => "Linear",
-        IssueSource::Kaneo => "Kaneo",
-        IssueSource::Github => "GitHub",
-        IssueSource::Gitlab => "GitLab",
-    }
-}
-
 /// A list with nothing in it, naming the tracker that picks up nothing.
 pub(crate) fn scope_none(source: IssueSource) -> String {
-    tr_with("pickup-scope-none", &[("tracker", tracker(source).into())])
+    tr_with("pickup-scope-none", &[("tracker", source.name().into())])
 }
 
 /// The × button of the chip `name`.
@@ -171,12 +161,11 @@ pub(crate) fn run_notice(notice: &PickupNotice) -> String {
         }
         PickupNotice::NotConnected { tracker: source } => tr_with(
             "pickup-run-not-connected",
-            &[("tracker", tracker(*source).into())],
+            &[("tracker", source.name().into())],
         ),
-        PickupNotice::Truncated { tracker: source } => tr_with(
-            "pickup-run-truncated",
-            &[("tracker", tracker(*source).into())],
-        ),
+        PickupNotice::Truncated { tracker: source } => {
+            tr_with("pickup-run-truncated", &[("tracker", source.name().into())])
+        }
         PickupNotice::Unread {
             tracker: source,
             problem,
@@ -186,7 +175,7 @@ pub(crate) fn run_notice(notice: &PickupNotice) -> String {
 
 /// Why `source` couldn't be read.
 fn unread(source: IssueSource, problem: &SourceProblem) -> String {
-    let tracker = tracker(source);
+    let tracker = source.name();
     let tool = match source {
         IssueSource::Gitlab => "glab",
         _ => "gh",
@@ -255,7 +244,7 @@ pub(crate) fn held(held: Held, source: IssueSource) -> String {
         },
         Held::Unreadable => tr_with(
             "pickup-choices-failed",
-            &[("tracker", tracker(source).into())],
+            &[("tracker", source.name().into())],
         ),
         Held::NoTeam => NO_TEAM.get().to_owned(),
         Held::NoProject => NO_PROJECT.get().to_owned(),
@@ -267,11 +256,11 @@ pub(crate) fn missing(missing: &Missing) -> String {
     match missing {
         Missing::Status(source) => tr_with(
             "pickup-choices-no-status",
-            &[("tracker", tracker(*source).into())],
+            &[("tracker", source.name().into())],
         ),
         Missing::Label(source) => tr_with(
             "pickup-choices-no-label",
-            &[("tracker", tracker(*source).into())],
+            &[("tracker", source.name().into())],
         ),
         Missing::Partly { source, keys } => {
             let keys = keys.join(", ");

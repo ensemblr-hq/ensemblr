@@ -8,7 +8,6 @@ use ensemblr_lang::Msg;
 use crate::model::Connection;
 use crate::model::automation_machines::Off;
 use crate::model::automation_machines::rows::{Line, State};
-use crate::strings::pickup::tracker as tracker_name;
 use crate::strings::{msg, tr, tr_with};
 
 pub(crate) const TITLE: Msg = msg("automation-machines-title");
@@ -152,7 +151,7 @@ pub(crate) fn outside_alert(machine: &str, selected: Option<&str>) -> String {
 pub(crate) fn lacks_tracker(tracker: IssueSource) -> String {
     tr_with(
         "automation-machines-lacks-tracker",
-        &[("tracker", tracker_name(tracker).into())],
+        &[("tracker", tracker.name().into())],
     )
 }
 
@@ -160,7 +159,7 @@ pub(crate) fn lacks_tracker(tracker: IssueSource) -> String {
 pub(crate) fn lacks_forge(forge: IssueSource) -> String {
     tr_with(
         "automation-machines-lacks-forge",
-        &[("forge", tracker_name(forge).into())],
+        &[("forge", forge.name().into())],
     )
 }
 

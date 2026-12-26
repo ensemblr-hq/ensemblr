@@ -48,7 +48,7 @@ A Project may declare several pickup blocks, usually one for each status.
 
 ### The scope is required for Linear and Kaneo
 
-GitHub and GitLab issues belong to the Project whose repository holds them. That is the repository of the remote the Project uses. With `git.show_upstream_issues` it is that repository's upstream instead, or the repository itself when it has none, and Settings lists the same repository's labels. A Linear or Kaneo issue names no repository, and the Backlog shows one to every Project that names no team. That suits a list a person reads. Pickup would start an agent in each of those repositories on the same issue.
+GitHub and GitLab issues belong to the Project whose repository holds them. That is the repository of the remote the Project uses. With `git.show_upstream_issues` it is that repository's upstream instead, or the repository itself when it has none, and Settings lists the same repository's labels. When the repository can't be named, the run fails and says so. `git.forge = "none"` stops the asking. A Linear or Kaneo issue names no repository, and the Backlog shows one to every Project that names no team. That suits a list a person reads. Pickup would start an agent in each of those repositories on the same issue.
 
 - A Linear issue is picked up only when `linear.teams` names its team and `linear.projects`, when set, names its project.
 - A Kaneo issue is picked up only when `kaneo.projects` names its project.
@@ -69,6 +69,7 @@ The scope comes from the same verified settings as the declaration (ADR 0250, ru
 **A failed run isn't tried again.** Its Workspace stays on the Board and blocks the issue. The user retries by archiving that Workspace while the issue is still ready. A retry by itself would spend tokens on the same failure at every interval.
 
 - A tracker that can't be read fails the run. The other trackers' issues start first.
+- A run also fails when it leaves a Workspace without its Session, or can't read the store or the limit.
 - Before anything is created, the run looks for a model to start. It fails there when the daemon already knows that the Harness is missing or signed out.
 - Each attempt uses up a place in its run, a failed one too, so a full disk doesn't work through the whole list.
 
@@ -96,7 +97,7 @@ A run's outcome keeps to the words the store already has, since the previous rel
 
 ### The first message
 
-**The first message is `prompt`, a space and the issue's link.** The title is cut from a Linear link. The issue is also attached, as for any Workspace made from an issue. The Session runs in the app's default Permission mode with the default model. A default of the frontier tier isn't used: the Session starts the standard model of the same Harness, and no frontier model is picked in its place.
+**The first message is `prompt`, a space and the issue's link.** The title is cut from a Linear link. The issue is also attached, as for any Workspace made from an issue. The Workspace and its branch are first named after the issue's identifier alone (`ENG-1`, or `42` for a forge issue). The Session runs in the app's default Permission mode with the default model. A default of the frontier tier isn't used: the Session starts the standard model of the same Harness, and no frontier model is picked in its place. When that Harness offers only frontier models, the run fails and says so.
 
 **A first message that starts with `/` goes to the Harness ahead of everything Ensemblr adds.** Ensemblr puts its context block, `prompts.general` and the attachments before a message, and a Harness finds a command only at the start of its text. For such a message they follow the command. This holds for the first message of every Session, also one the user typed. What becomes of the part that follows depends on the Harness:
 
@@ -127,7 +128,7 @@ The run chooses the ids of the Workspace and the Session and stores both before 
 | a Workspace and no Session, or a Session that was sent nothing | not started, interrupted | stays blocked by the Workspace |
 | a Session with its first message | started | stays blocked by the Workspace |
 
-The Project's gate is held from the last check until the Session has its first message, so whoever takes the gate knows that no start is half done. Each creation also holds an update's admission (ADR 0269). Two Projects with one scope, or a user who creates a Workspace by hand at that moment, meet at the point where a Workspace is recorded. Only pickup gives way there: a pickup that finds the issue recorded reports it as taken. A Workspace the user creates after a pickup's is allowed, and no second automated Session starts.
+The Project's gate is held from the last check until the Session has its first message, so whoever takes the gate knows that no start is half done. The Fleet's lock is let go earlier, once the Session is recorded (ADR 0276). Each creation also holds an update's admission (ADR 0269). Two Projects with one scope, or a user who creates a Workspace by hand at that moment, meet at the point where a Workspace is recorded. Only pickup gives way there: a pickup that finds the issue recorded reports it as taken. A Workspace the user creates after a pickup's is allowed, and no second automated Session starts.
 
 ### Kaneo's order
 
@@ -146,7 +147,7 @@ Kaneo's API gives no update time for the tasks of a board. Its issues are ordere
 ## Consequences
 
 - `Automation` now means both actions, and every place that showed a command shows an action.
-- A repository on GitHub that picks up Linear issues only still asks GitHub. On a headless Machine without a `gh` sign-in, its runs are recorded as failed until the user signs in. The notice names the sign-in.
+- A repository on GitHub that picks up Linear issues only still asks GitHub. On a headless Machine without a `gh` sign-in, its runs are recorded as failed until the user signs in. The notice names the sign-in. So are the runs for a repository on a host that no forge is known for, since only `gh` can tell whether it is GitHub.
 - An empty run is recorded as well, so at `15m` the 50 kept runs cover half a day.
 - A slash command typed as the first message now runs in Plan Mode, with AFK on and in a Workspace made from an issue. The added context used to hide it.
 - Concierge needs no counterpart. Its Automations run prompts already, and it has no repositories to pick issues for.
