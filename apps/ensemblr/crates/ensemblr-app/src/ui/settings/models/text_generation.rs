@@ -149,12 +149,14 @@ fn chosen(pane: &ModelsPane, cx: &App) -> (Option<String>, Option<ThinkingLevel>
     (text(SettingId::TextGenerationModel), level)
 }
 
-/// The level `entry` runs at: `level` where it offers it, else its
-/// quickest, as the daemon asks; none for a model without levels.
+/// The level `entry` runs at, as the daemon picks it: the offered one
+/// closest to `level`, or its quickest while none is set; none for a model
+/// without levels.
 fn running(entry: &ModelEntry, level: Option<ThinkingLevel>) -> Option<ThinkingLevel> {
-    level
-        .filter(|level| entry.levels.contains(level))
-        .or_else(|| entry.levels.first().copied())
+    match level {
+        Some(level) => level.closest_supported(&entry.levels),
+        None => entry.levels.first().copied(),
+    }
 }
 
 impl ModelsPane {
@@ -543,7 +545,7 @@ mod tests {
     }
 
     #[test]
-    fn a_model_runs_at_the_level_set_else_its_quickest() {
+    fn a_model_runs_at_the_closest_level_offered_else_its_quickest() {
         let luna = ModelEntry {
             id: "gpt-6-luna".to_owned(),
             harness: HarnessId::Codex,
@@ -562,7 +564,7 @@ mod tests {
         );
         assert_eq!(
             running(&luna, Some(ThinkingLevel::Max)),
-            Some(ThinkingLevel::Low)
+            Some(ThinkingLevel::High)
         );
     }
 }
