@@ -401,7 +401,7 @@ fn cut(text: &str) -> String {
 
 /// `description` in the call's tense: "Check the tree" reads "Checking the
 /// tree" while it is `running` and "Checked the tree" once done. One already in
-/// a tense, or not led by a verb, stays as it is.
+/// a tense, or not led by a verb of [`VERBS`], stays as it is. Returns it.
 fn tensed(description: &str, running: bool) -> String {
     let (first, rest) = description
         .split_once(' ')
@@ -414,6 +414,9 @@ fn tensed(description: &str, running: bool) -> String {
         return description.to_owned();
     }
     let base = base_form(&lower);
+    if !VERBS.split_whitespace().any(|verb| verb == base) {
+        return description.to_owned();
+    }
     let verb = if running { present(&base) } else { past(&base) };
     let capital = first.chars().next().is_some_and(char::is_uppercase);
     let verb = if capital { capitalised(&verb) } else { verb };
@@ -427,8 +430,11 @@ fn tensed(description: &str, running: bool) -> String {
 /// A verb's base from its third person: "Lists" is "list", "Fetches"
 /// "fetch".
 fn base_form(verb: &str) -> String {
-    if verb == "does" {
-        return "do".to_owned();
+    if verb == "does" || verb == "goes" {
+        return verb.trim_end_matches("es").to_owned();
+    }
+    if let Some(stem) = verb.strip_suffix("ies").filter(|stem| stem.len() > 1) {
+        return format!("{stem}y");
     }
     let third = ["ches", "shes", "sses", "xes"]
         .iter()
@@ -442,13 +448,33 @@ fn base_form(verb: &str) -> String {
     stem.unwrap_or(verb).to_owned()
 }
 
+/// The verbs a description is re-tensed for, in their base form. Any other
+/// first word may not be a verb ("Full test run"), so it is left alone.
+const VERBS: &str = "add analyze append apply archive ask assert begin bisect build bump cat \
+    change check chop clean clear clone close collect commit compare compile compress compute \
+    configure confirm connect convert copy count create cut debug decode define delete deploy \
+    describe detect diff dig disable display do download drop dump echo edit enable encode ensure \
+    enumerate evaluate examine execute expand export extract fetch filter find finish fix flush \
+    format gather generate get give go grab grep group identify ignore import initialize inspect \
+    install investigate invoke join keep kill launch let link list load locate lock log look make \
+    map mark measure merge migrate modify monitor mount move open output package parse patch pause \
+    perform pin ping plan poll prepare preview print probe process produce profile prune publish \
+    pull push put query read rebase rebuild reload remove rename render repeat replace report \
+    reproduce request rerun reset resolve restart restore retrieve retry return reverse revert \
+    review rewrite run save scaffold scan search see select send serve set ship show shut sign \
+    simulate skip sleep sort split spot stage start stash stop store strip study summarize swap \
+    switch sync tag tail take test touch trace track trigger trim try tune type uninstall unlock \
+    unpack unzip update upgrade upload use validate verify view wait walk watch wipe wrap write zip";
+
 /// Verbs whose last letter doubles before -ing and -ed.
-const DOUBLED: [&str; 9] = [
-    "run", "get", "set", "put", "stop", "drop", "commit", "plan", "ship",
+const DOUBLED: [&str; 29] = [
+    "run", "get", "set", "put", "stop", "drop", "commit", "plan", "ship", "scan", "log", "skip",
+    "grep", "tag", "trim", "zip", "unzip", "pin", "map", "strip", "wrap", "rerun", "reset", "cut",
+    "let", "swap", "chop", "dig", "spot",
 ];
 
 /// Verbs whose past isn't -ed.
-const IRREGULAR: [(&str, &str); 20] = [
+const IRREGULAR: [(&str, &str); 25] = [
     ("run", "ran"),
     ("get", "got"),
     ("set", "set"),
@@ -469,8 +495,14 @@ const IRREGULAR: [(&str, &str); 20] = [
     ("keep", "kept"),
     ("begin", "began"),
     ("split", "split"),
+    ("rebuild", "rebuilt"),
+    ("rerun", "reran"),
+    ("reset", "reset"),
+    ("rewrite", "rewrote"),
+    ("shut", "shut"),
 ];
 
+/// `verb`, in its base form, in the past: "run" is "ran". Returns it.
 fn past(verb: &str) -> String {
     if let Some((_, past)) = IRREGULAR.iter().find(|(base, _)| *base == verb) {
         return (*past).to_owned();
@@ -489,6 +521,7 @@ fn past(verb: &str) -> String {
     format!("{verb}ed")
 }
 
+/// `verb`, in its base form, with -ing: "run" is "running". Returns it.
 fn present(verb: &str) -> String {
     if DOUBLED.contains(&verb) {
         return format!("{verb}{}ing", last(verb));

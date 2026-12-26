@@ -225,3 +225,12 @@ fn basic_and_bearer_as_plain_words_mask_nothing() {
     );
     assert_eq!(mask("auth Bearer eyJhbGciOi"), "auth Bearer •••");
 }
+
+#[test]
+fn a_description_not_led_by_a_verb_stays_as_it_is() {
+    let said = |description: &str| line("make", Some(description), false).0;
+    assert_eq!(said("Full test run"), "Full test run");
+    assert_eq!(said("Scan the repo"), "Scanned the repo");
+    assert_eq!(said("Copies the file"), "Copied the file");
+    assert_eq!(line("make", Some("Skip a test"), true).0, "Skipping a test");
+}
