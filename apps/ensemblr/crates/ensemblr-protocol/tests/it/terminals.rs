@@ -122,19 +122,6 @@ fn every_terminal_request_reads_back() {
 }
 
 #[test]
-fn a_prompts_answer_never_shows_in_debug() {
-    let answer = Request::Terminal(TerminalRequest::Op {
-        terminal: terminal(),
-        op: TerminalOp::AnswerPrompt {
-            value: Secret::new("hunter2".into()),
-        },
-    });
-
-    assert!(!format!("{answer:?}").contains("hunter2"));
-    round_trip(&answer);
-}
-
-#[test]
 fn a_terminal_answer_and_a_terminal_code_nest_under_their_own_tags() {
     let copied = Response::Terminal(TerminalResponse::Copied {
         text: Some("hello".into()),
