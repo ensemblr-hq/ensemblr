@@ -210,13 +210,23 @@ pub fn issue_url(repo: &ForgeRepo, number: u64) -> String {
 /// The page that starts a new pull request or merge request from `head`,
 /// into `base` when given: GitHub's compare page with `expand=1`, GitLab's
 /// new merge request page with both branches filled in.
+///
+/// - `repo`: the repository the page belongs to.
+/// - `base`: the branch to merge into; the repository's default without one.
+/// - `head`: the branch to merge.
+///
+/// Returns the URL, the branch names percent-encoded: `#` and `%` are legal
+/// in a branch name and would otherwise read as a fragment or an escape.
 #[must_use]
 pub fn new_change_url(repo: &ForgeRepo, base: Option<&str>, head: &str) -> String {
     match repo.forge {
-        Forge::Github => match base {
-            Some(base) => format!("{}/compare/{base}...{head}?expand=1", repo.web_url),
-            None => format!("{}/compare/{head}?expand=1", repo.web_url),
-        },
+        Forge::Github => {
+            let head = encode(head);
+            match base.map(encode) {
+                Some(base) => format!("{}/compare/{base}...{head}?expand=1", repo.web_url),
+                None => format!("{}/compare/{head}?expand=1", repo.web_url),
+            }
+        }
         Forge::Gitlab => {
             let mut url = format!(
                 "{}/-/merge_requests/new?merge_request[source_branch]={}",
@@ -232,8 +242,8 @@ pub fn new_change_url(repo: &ForgeRepo, base: Option<&str>, head: &str) -> Strin
     }
 }
 
-/// `value` percent-encoded for a query string: everything but unreserved
-/// characters and `/`, which branch names keep.
+/// `value` percent-encoded for a URL's path or query: everything but
+/// unreserved characters and `/`, which branch names keep.
 fn encode(value: &str) -> String {
     use std::fmt::Write as _;
 

@@ -128,6 +128,10 @@ fn a_new_change_page_names_both_branches() {
         "https://github.com/octocat/hello/compare/feat/x?expand=1"
     );
     assert_eq!(
+        new_change_url(&github(), Some("release#2"), "feat/#12-a%41"),
+        "https://github.com/octocat/hello/compare/release%232...feat/%2312-a%2541?expand=1"
+    );
+    assert_eq!(
         new_change_url(&gitlab(), Some("main"), "feat/x y"),
         "https://git.example.test/a/b/c/-/merge_requests/new?merge_request[source_branch]=feat/x%20y&merge_request[target_branch]=main"
     );
