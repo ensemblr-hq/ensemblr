@@ -24,9 +24,6 @@ const SUBCOMMANDS: usize = 2;
 /// The longest a word can be and still read as a subcommand.
 const WORD: usize = 24;
 
-/// The length from which a word after "Bearer" or "Basic" reads as a token.
-const PLAIN_WORD: usize = 16;
-
 /// The shortest run of key-like characters taken for a secret.
 const SECRET: usize = 32;
 
@@ -129,18 +126,14 @@ pub fn summary(command: &str) -> Option<String> {
 
 /// `command` with every secret in it masked: a token-like value of a flag
 /// or a setting, what follows Bearer, and long runs of hex or base64. A
-/// flag's or setting's value is hidden to the end of its shell argument,
-/// which quotes or a backslash may run past one word. Returns the result.
+/// value that opens with a quote is hidden to the end of its shell argument,
+/// which may run past one word. Returns the result.
 #[must_use]
 pub fn mask(command: &str) -> String {
     let mut masked = String::with_capacity(command.len());
     let mut before = "";
-    let mut earlier = "";
     let mut in_secret: Option<Quoting> = None;
-    let mut read = 0;
     for piece in command.split_inclusive(char::is_whitespace) {
-        let start = read;
-        read += piece.len();
         if let Some(mut quoting) = in_secret {
             if let Some(at) = quoting.end(piece) {
                 let (last, after) = piece.split_at(at);
@@ -166,7 +159,7 @@ pub fn mask(command: &str) -> String {
         let lead = word.strip_suffix(after_lead).unwrap_or_default();
         let core = after_lead.trim_end_matches(QUOTES);
         let trail = after_lead.strip_prefix(core).unwrap_or_default();
-        let (hidden, value_at) = if follows_secret_flag(earlier, before, core) {
+        let (hidden, value_at) = if follows_secret_flag(before) {
             (MASKED.to_owned(), Some(0))
         } else if let Some((name, _)) = core
             .split_once('=')
@@ -184,53 +177,19 @@ pub fn mask(command: &str) -> String {
         masked.push_str(lead);
         masked.push_str(&hidden);
         masked.push_str(trail);
-        in_secret = value_at.and_then(|at| open_value(command.get(..start)?, piece, at));
+        in_secret = value_at
+            .and_then(|at| piece.get(at..))
+            .filter(|value| value.starts_with(QUOTES))
+            .and_then(|value| {
+                let mut quoting = Quoting::default();
+                quoting.end(value).is_none().then_some(quoting)
+            });
         if in_secret.is_none() {
             masked.push_str(space);
         }
-        (earlier, before) = (before, word);
+        before = word;
     }
     masked
-}
-
-/// How the secret value at byte `at` of `piece` stands when it runs past the
-/// piece; `head` is the command before the piece. A quote the piece opens
-/// before the value holds the value too. Where an earlier word opened one, a
-/// plain value there ends with its word. Returns that quoting, or `None` when
-/// the value ends in the piece.
-fn open_value(head: &str, piece: &str, at: usize) -> Option<Quoting> {
-    let value = piece.get(at..)?;
-    let mut quoting = Quoting::default();
-    if !inside_quotes(head) {
-        quoting.end(piece.get(..at)?);
-    } else if !value.starts_with(QUOTES) && !escapes_its_blank(value) {
-        return None;
-    }
-    quoting.end(value).is_none().then_some(quoting)
-}
-
-/// Whether `text`, a command from its start, ends inside a quote. Returns it.
-fn inside_quotes(text: &str) -> bool {
-    let mut quoting = Quoting::default();
-    let mut rest = text;
-    while let Some(at) = quoting.end(rest) {
-        rest = rest
-            .get(at..)
-            .map(|blank| {
-                let mut chars = blank.chars();
-                chars.next();
-                chars.as_str()
-            })
-            .unwrap_or_default();
-    }
-    quoting.quote.is_some()
-}
-
-/// Whether an unquoted `value` ends in a backslash that escapes the blank
-/// after it, so its argument runs on, inside an outer quote too. Returns it.
-fn escapes_its_blank(value: &str) -> bool {
-    let word = value.trim_end();
-    word.len() < value.len() && (word.len() - word.trim_end_matches('\\').len()) % 2 == 1
 }
 
 /// A shell argument's quoting as it is read: the quote it is inside, and
@@ -387,32 +346,14 @@ pub(crate) fn is_path(token: &str) -> bool {
     token.contains('/') || extension
 }
 
-/// Whether `before`, the word before `value`, says `value` is a secret: a
-/// secret's flag, or an authorization scheme. "Bearer" and "Basic" are also
-/// plain words, so they count only where `earlier`, the word before them, is
-/// a header field (it ends in a colon) or speaks of auth, where a quoted
-/// argument begins with them, or before a `value` that isn't a plain word.
-/// Returns it.
-fn follows_secret_flag(earlier: &str, before: &str, value: &str) -> bool {
-    let opens_argument = before.starts_with(QUOTES) && !before.ends_with(QUOTES);
-    let before = before.trim_matches(QUOTES).to_ascii_lowercase();
+/// Whether `before`, the word before, says the next one is a secret: a
+/// secret's flag, or an authorization scheme. Returns it.
+fn follows_secret_flag(before: &str) -> bool {
+    let before = before.trim_matches(['\'', '"']).to_ascii_lowercase();
     if before == "bearer" || before == "basic" {
-        let earlier = earlier.trim_matches(QUOTES).to_ascii_lowercase();
-        return opens_argument
-            || earlier.ends_with(':')
-            || earlier.contains("auth")
-            || !is_plain_word(value);
+        return true;
     }
     before.starts_with('-') && SECRET_FLAGS.contains(&before.trim_start_matches('-'))
-}
-
-/// Whether `value` reads as an ordinary word, such as "App" or
-/// "error-handling": short, only letters and hyphens, and no capital after
-/// its first. Returns it.
-fn is_plain_word(value: &str) -> bool {
-    value.len() < PLAIN_WORD
-        && value.chars().all(|c| c.is_alphabetic() || c == '-')
-        && !value.chars().skip(1).any(char::is_uppercase)
 }
 
 /// Whether a setting or flag called `name` holds a secret.

@@ -213,20 +213,6 @@ fn nothing_usable_reads_as_a_command() {
 }
 
 #[test]
-fn basic_and_bearer_as_plain_words_mask_nothing() {
-    assert_eq!(
-        line("make", Some("Add basic error handling"), false).0,
-        "Added basic error handling"
-    );
-    assert_eq!(mask("ng new basic app"), "ng new basic app");
-    assert_eq!(
-        mask("curl -H 'authorization: basic abc' x"),
-        "curl -H 'authorization: basic •••' x"
-    );
-    assert_eq!(mask("auth Bearer eyJhbGciOi"), "auth Bearer •••");
-}
-
-#[test]
 fn a_description_not_led_by_a_verb_stays_as_it_is() {
     let said = |description: &str| line("make", Some(description), false).0;
     assert_eq!(said("Full test run"), "Full test run");
@@ -238,42 +224,6 @@ fn a_description_not_led_by_a_verb_stays_as_it_is() {
 #[test]
 fn a_second_blank_after_a_secret_flag_is_not_masked() {
     assert_eq!(mask("tool --password  abc"), "tool --password  •••");
-}
-
-#[test]
-fn an_escaped_blank_keeps_the_rest_of_a_secret_hidden() {
-    assert_eq!(
-        mask(r"tool --password alpha\ bravo x"),
-        "tool --password ••• x"
-    );
-    assert_eq!(mask(r"API_KEY=alpha\ bravo run"), "API_KEY=••• run");
-}
-
-#[test]
-fn a_scheme_after_a_header_field_or_an_auth_word_hides_any_token() {
-    assert_eq!(
-        mask("curl -H 'X-Auth: Bearer abc' x"),
-        "curl -H 'X-Auth: Bearer •••' x"
-    );
-    assert_eq!(
-        mask("curl -H \"X-Key: Basic abc\" x"),
-        "curl -H \"X-Key: Basic •••\" x"
-    );
-    assert_eq!(mask("tool --auth bearer abc"), "tool --auth bearer •••");
-    assert_eq!(mask("Add basic error-handling"), "Add basic error-handling");
-}
-
-#[test]
-fn a_secret_that_opens_a_quote_midway_is_masked_to_its_end() {
-    assert_eq!(
-        mask("tool --password alpha' bravo' x"),
-        "tool --password •••'' x"
-    );
-    assert_eq!(
-        mask("tool --password=alpha\" bravo\" x"),
-        "tool --password=•••\"\" x"
-    );
-    assert_eq!(mask("tool -H 'X: token=abc' x"), "tool -H 'X: token=•••' x");
 }
 
 #[test]
@@ -295,29 +245,4 @@ fn every_accepted_verb_is_spelt_right_in_both_tenses() {
         assert_eq!(tensed(true), format!("{running} it"));
         assert_eq!(tensed(false), format!("{done} it"));
     }
-}
-
-#[test]
-fn a_quote_opened_before_the_equals_sign_holds_the_whole_value() {
-    assert_eq!(
-        mask("tool '--password=alpha bravo' x"),
-        "tool '--password=•••' x"
-    );
-    assert_eq!(
-        mask("env 'API_KEY=alpha bravo' run"),
-        "env 'API_KEY=•••' run"
-    );
-    assert_eq!(
-        mask("curl -H 'Authorization: Bearer abc' https://x.dev"),
-        "curl -H 'Authorization: Bearer •••' https://x.dev"
-    );
-}
-
-#[test]
-fn a_quoted_argument_that_begins_with_a_scheme_hides_its_token() {
-    assert_eq!(
-        mask("printf 'Authorization: %s\\n' 'Bearer abc' | curl -H @- x"),
-        "printf 'Authorization: %s\\n' 'Bearer •••' | curl -H @- x"
-    );
-    assert_eq!(mask("echo 'the bearer' app"), "echo 'the bearer' app");
 }

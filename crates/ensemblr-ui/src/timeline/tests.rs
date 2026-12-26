@@ -126,21 +126,6 @@ fn a_preview_line_drops_markdowns_marks() {
 }
 
 #[test]
-fn plain_text_keeps_the_marks_that_mark_nothing() {
-    for (markdown, plain) in [
-        ("run `rm *.log`", "run rm *.log"),
-        ("rm *.log and *.tmp", "rm *.log and *.tmp"),
-        ("arr[0] is *first*", "arr[0] is first"),
-        ("2 * 3 ** 4", "2 * 3 ** 4"),
-        ("a lone ` tick", "a lone ` tick"),
-        ("**run `x`** ![shot](a.png)", "run x shot"),
-        ("**bold *inner***", "bold inner"),
-    ] {
-        assert_eq!(words::plain_text(markdown), plain);
-    }
-}
-
-#[test]
 fn snake_case_words_keep_their_underscores() {
     assert_eq!(words::plain_text("Run my_script now"), "Run my_script now");
 }
@@ -514,10 +499,4 @@ fn a_concierge_approval_replacement_does_not_take_the_second_click(cx: &mut gpui
     assert_eq!(*sent.borrow(), [Id::new("1", 0)]);
     approval_click(window, "allow-2", 1);
     assert_eq!(*sent.borrow(), [Id::new("1", 0), Id::new("2", 0)]);
-}
-
-#[test]
-fn a_bracket_in_code_neither_ends_nor_starts_a_link() {
-    assert_eq!(words::plain_text("[use `]`](url) now"), "use ] now");
-    assert_eq!(words::plain_text("a [ before `x](y)`"), "a [ before x](y)");
 }
