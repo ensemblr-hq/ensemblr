@@ -561,3 +561,119 @@ fn a_setup_feed_failing_before_any_group_is_said_in_quick_start(cx: &mut TestApp
 
     assert!(dialog.read_with(cx, |dialog, _| dialog.failure().is_some()));
 }
+
+/// Quick start on an app with no daemon, where only what a test injects
+/// arrives. Returns the dialog, its Environment and the window.
+fn offline_quick_start(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<QuickStartDialog>,
+    ensemblr_core::EnvironmentId,
+    &mut VisualTestContext,
+) {
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    let app = cx.update(|_, cx| cx.new(|_| AppState::offline()));
+    let dialog = cx.update(|window, cx| show_quick_start(&app, window, cx));
+    let env = cx.update(|_, cx| crate::state::folders::own(&app, cx));
+    (dialog, env, cx)
+}
+
+/// A settled report signed in to GitHub and to `glab` on each of `hosts`.
+fn signed_in_report(hosts: &[&str]) -> ensemblr_core::setup::SetupReport {
+    let mut report = super::signed_in::glab_report(hosts);
+    for check in &mut report.checks {
+        check.state = ensemblr_core::setup::CheckState::Passed;
+    }
+    report
+}
+
+/// The owner and host `dialog` would publish under, read through `cx`.
+fn published(
+    dialog: &Entity<QuickStartDialog>,
+    cx: &mut VisualTestContext,
+) -> Option<(String, String)> {
+    dialog.read_with(cx, |dialog, _| {
+        dialog
+            .publish_to()
+            .map(|(owner, target)| (owner, target.host))
+    })
+}
+
+#[gpui::test]
+fn an_owner_picked_before_the_first_report_is_kept_while_its_host_takes_it(
+    cx: &mut TestAppContext,
+) {
+    let (dialog, env, cx) = offline_quick_start(cx);
+    let github = Source::github();
+    let owners = || super::owners::testing::owners(None);
+    let picked = Some(("ensemblr-hq".to_owned(), "github.com".to_owned()));
+    dialog.update(cx, |dialog, cx| {
+        dialog.receive(&owners(), cx);
+        dialog.pick(github.clone(), "ensemblr-hq".to_owned(), cx);
+        dialog.discovered(env, Ok(super::signed_in::pending_glab_report(&[])), cx);
+        dialog.discovered(env, Ok(signed_in_report(&["git.corp.example"])), cx);
+        let now = dialog.generation();
+        let gitlab = Source::gitlab("git.corp.example");
+        dialog.answered(
+            env,
+            now,
+            &gitlab,
+            Ok(super::testing_self_managed_owners()),
+            cx,
+        );
+        dialog.answered(env, now, &github, Ok(owners()), cx);
+    });
+    assert_eq!(
+        published(&dialog, cx),
+        picked,
+        "the pick outlives the reports"
+    );
+
+    let mut blocked = owners();
+    for owner in &mut blocked.owners {
+        if owner.path == "ensemblr-hq" {
+            owner.blocked = Some(ensemblr_client::settings::OwnerBlock::OwnersOnly);
+        }
+    }
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(env, Ok(signed_in_report(&[])), cx);
+        let now = dialog.generation();
+        dialog.answered(env, now, &github, Ok(blocked), cx);
+    });
+    assert_eq!(
+        published(&dialog, cx),
+        Some(("sam".to_owned(), "github.com".to_owned())),
+        "an owner that can take no repository is not restored"
+    );
+}
+
+#[gpui::test]
+fn a_failed_setup_feed_leaves_no_owner_to_publish_under(cx: &mut TestAppContext) {
+    let (dialog, env, cx) = offline_quick_start(cx);
+    let github = Source::github();
+    let asked = dialog.update(cx, |dialog, cx| {
+        dialog.receive(&super::testing_owners(), cx);
+        dialog.pick(github.clone(), "sam".to_owned(), cx);
+        dialog.generation()
+    });
+    assert!(published(&dialog, cx).is_some());
+
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(env, Err(ensemblr_client::ClientError::Disconnected), cx);
+    });
+    assert_eq!(
+        published(&dialog, cx),
+        None,
+        "the dialog says it stays local"
+    );
+
+    dialog.update(cx, |dialog, cx| {
+        dialog.answered(env, asked, &github, Ok(super::testing_owners()), cx);
+    });
+    assert_eq!(published(&dialog, cx), None, "a late answer is dropped");
+}

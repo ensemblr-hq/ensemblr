@@ -47,6 +47,14 @@ pub(crate) fn entries<'a>(groups: impl IntoIterator<Item = Option<&'a ForgeOwner
         .collect()
 }
 
+/// Whether the owner at `path` is one of `owners` and can take a repository.
+pub(crate) fn takes(owners: &ForgeOwners, path: &str) -> bool {
+    owners
+        .owners
+        .iter()
+        .any(|owner| owner.path == path && owner.blocked.is_none())
+}
+
 /// The owner a group is published under unless the user picks another: the
 /// one used last when it can take a project, else the user.
 pub(crate) fn default_pick(owners: &ForgeOwners) -> Option<String> {
@@ -58,12 +66,7 @@ pub(crate) fn default_pick(owners: &ForgeOwners) -> Option<String> {
     owners
         .last
         .clone()
-        .filter(|last| {
-            owners
-                .owners
-                .iter()
-                .any(|owner| owner.path == *last && owner.blocked.is_none())
-        })
+        .filter(|last| takes(owners, last))
         .or(user)
 }
 

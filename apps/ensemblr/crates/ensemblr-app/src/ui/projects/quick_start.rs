@@ -36,7 +36,7 @@ mod parts;
 
 use self::parts::{owner_mark, owners_loading, select_frame, this_computer_only};
 use super::open_input::{Source, sources};
-use super::owners::{Entry, OwnerChoice, default_pick, entries};
+use super::owners::{Entry, OwnerChoice, default_pick, entries, takes};
 use super::signed_in::{follow_into, settled};
 use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
@@ -66,8 +66,6 @@ struct OwnerLine {
 
 /// One row of the owner menu.
 struct OwnerRow {
-    /// The forge host's group it belongs to.
-    group: usize,
     line: OwnerLine,
     /// It is the owner chosen.
     checked: bool,
@@ -127,8 +125,10 @@ pub(crate) struct QuickStartDialog {
     groups: Vec<Group>,
     /// The owner chosen: an index into `groups` and the owner's path.
     chosen: Option<(usize, String)>,
-    /// The user picked the owner: a later answer doesn't change it.
-    manual: bool,
+    /// The owner the user picked, by forge host and path: kept through the
+    /// sign-in reports, and chosen again when its host lists it as one that
+    /// can take a repository.
+    picked: Option<(Source, String)>,
     menu: Option<(Entity<PopupMenu>, Subscription)>,
     /// The owner select's, so Tab reaches it and Space opens it.
     owner_focus: FocusHandle,
@@ -182,7 +182,7 @@ impl QuickStartDialog {
                 })
                 .collect(),
             chosen: None,
-            manual: false,
+            picked: None,
             menu: None,
             owner_focus: cx.focus_handle(),
             scene_online: false,
@@ -258,21 +258,62 @@ impl QuickStartDialog {
         }
     }
 
-    /// Keeps the owners of the group at `index` and, unless the user has
-    /// picked, chooses its default owner when no earlier group has one.
+    /// Keeps the `owners` of the group at `index` and chooses the user's
+    /// pick when it is one of them that can take a repository. Failing that,
+    /// chooses the group's default owner, unless an earlier group's owner or
+    /// the pick is chosen already. `cx` redraws.
     fn take(&mut self, index: usize, owners: ForgeOwners, cx: &mut Context<'_, Self>) {
-        let pick = default_pick(&owners);
-        if let Some(group) = self.groups.get_mut(index) {
-            group.owners = Loaded::Ready(owners);
-        }
-        let earlier = self.chosen.as_ref().is_some_and(|(at, _)| *at < index);
-        if let Some(path) = pick
-            && !self.manual
-            && !earlier
-        {
+        let Some(group) = self.groups.get_mut(index) else {
+            return;
+        };
+        let restored = self
+            .picked
+            .as_ref()
+            .filter(|(target, path)| *target == group.target && takes(&owners, path))
+            .map(|(_, path)| path.clone());
+        let default = default_pick(&owners);
+        group.owners = Loaded::Ready(owners);
+        let held = self.chosen.as_ref().is_some_and(|(at, path)| {
+            *at < index
+                || self.picked.as_ref().is_some_and(|(target, picked)| {
+                    picked == path
+                        && self
+                            .groups
+                            .get(*at)
+                            .is_some_and(|group| group.target == *target)
+                })
+        });
+        if let Some(path) = restored.or_else(|| default.filter(|_| !held)) {
             self.chosen = Some((index, path));
         }
         cx.notify();
+    }
+
+    /// Takes the user's pick of the owner at `path` on `target` and closes
+    /// the menu; a host no group is for any more is ignored. `cx` redraws.
+    pub(super) fn pick(&mut self, target: Source, path: String, cx: &mut Context<'_, Self>) {
+        if let Some(index) = self.groups.iter().position(|group| group.target == target) {
+            self.chosen = Some((index, path.clone()));
+            self.picked = Some((target, path));
+        }
+        self.menu = None;
+        cx.notify();
+    }
+
+    /// Replaces the groups with a loading one for each host of `targets`.
+    /// What was read from the old ones goes with them: the chosen owner, the
+    /// open menu and, by the generation, the answers still on their way.
+    fn regroup(&mut self, targets: Vec<Source>) {
+        self.generation += 1;
+        self.groups = targets
+            .into_iter()
+            .map(|target| Group {
+                target,
+                owners: Loaded::Loading,
+            })
+            .collect();
+        self.chosen = None;
+        self.menu = None;
     }
 
     /// For a scene: signed in to GitHub with `github`'s owners, when it has
@@ -305,7 +346,7 @@ impl QuickStartDialog {
             })
             .collect();
         self.chosen = None;
-        self.manual = false;
+        self.picked = None;
         for (index, (_, _, owners)) in hosts.into_iter().enumerate() {
             self.take(index, owners, cx);
         }
@@ -356,7 +397,7 @@ impl QuickStartDialog {
 
     /// The owner and the forge host the Project is published to; `None`
     /// when it stays on this computer.
-    fn publish_to(&self) -> Option<(String, Source)> {
+    pub(super) fn publish_to(&self) -> Option<(String, Source)> {
         let (index, path) = self.chosen.as_ref()?;
         let group = self.groups.get(*index)?;
         Some((path.clone(), group.target.clone()))
@@ -395,7 +436,6 @@ impl QuickStartDialog {
                     .map(move |entry| {
                         let owner = &entry.owner;
                         OwnerRow {
-                            group: index,
                             checked: chosen
                                 .is_some_and(|(at, path)| *at == index && *path == owner.path),
                             blocked: owner.blocked.is_some(),
@@ -426,17 +466,18 @@ impl QuickStartDialog {
             let mut rows = Menu::new();
             for owner in owners {
                 let this = this.clone();
-                let (group, login) = (owner.group, owner.line.login.clone());
+                let target = Source {
+                    forge: owner.line.forge,
+                    host: owner.line.host.clone(),
+                };
+                let login = owner.line.login.clone();
                 rows = rows.item_with_icon(
                     owner_item(owner.line)
                         .checked(owner.checked)
                         .disabled(owner.blocked)
                         .on_click(move |_, _, cx| {
                             let _gone = this.update(cx, |this, cx| {
-                                this.chosen = Some((group, login.clone()));
-                                this.manual = true;
-                                this.menu = None;
-                                cx.notify();
+                                this.pick(target.clone(), login.clone(), cx);
                             });
                         }),
                 );
@@ -631,7 +672,7 @@ impl QuickStartDialog {
         }
         self.parent = None;
         self.chosen = None;
-        self.manual = false;
+        self.picked = None;
         self.failed = None;
         for group in &mut self.groups {
             group.owners = Loaded::Loading;
@@ -655,7 +696,9 @@ impl QuickStartDialog {
     }
 
     /// Takes the sign-ins `env` reported and asks each host for its owners;
-    /// an answer for an Environment no longer picked is dropped.
+    /// an answer for an Environment no longer picked is dropped. A feed that
+    /// failed leaves no owner and no pick, so the Project stays on this
+    /// computer, and keeps the words of `answer`'s error. `cx` redraws.
     pub(super) fn discovered(
         &mut self,
         env: EnvironmentId,
@@ -668,33 +711,19 @@ impl QuickStartDialog {
         match answer {
             Ok(report) if !settled(&report) => {
                 self.discovering = true;
-                self.generation += 1;
-                self.groups.clear();
-                self.chosen = None;
-                self.manual = false;
+                self.regroup(Vec::new());
             }
             Ok(report) => {
                 self.discovering = false;
                 self.failed = None;
-                self.generation += 1;
-                self.groups = sources(Some(&report), true)
-                    .into_iter()
-                    .map(|target| Group {
-                        target,
-                        owners: Loaded::Loading,
-                    })
-                    .collect();
-                self.chosen = None;
-                self.manual = false;
+                self.regroup(sources(Some(&report), true));
                 self.load(cx);
             }
             Err(error) => {
                 self.discovering = false;
-                let why = failures::of(&error);
-                for group in &mut self.groups {
-                    group.owners = Loaded::Failed(why.clone());
-                }
-                self.failed = Some(why);
+                self.regroup(Vec::new());
+                self.picked = None;
+                self.failed = Some(failures::of(&error));
             }
         }
         cx.notify();
