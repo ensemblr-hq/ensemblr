@@ -4,6 +4,7 @@
 //! Task's history, status and Stop have to follow them.
 
 use crate::support;
+use crate::support::server::{Network, Server, open};
 use crate::support::{HANDSHAKE, Harness, answering, sent, updates_until, wait_for_file};
 use concierge_client::{Entry, EntryKind, PermissionAnswer, TaskStatus, TurnOutcome, Update};
 use concierge_core::ApprovalMode;
@@ -357,6 +358,43 @@ async fn stop_stops_a_subagent_that_runs_after_the_turn_and_the_run_for_its_repo
     assert!(
         !format!("{entries:?}").contains("It was stopped"),
         "{entries:#?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_while_a_turn_is_prepared_stops_the_subagent_that_runs_on() {
+    let server = Server::start(open()).await;
+    let network = Network::to(&server).await;
+    let harness = Harness::start(&one_left_running(""));
+    let client = harness.client().await;
+    server
+        .sign_in_at(&client, network.address(), "ada@example.com")
+        .await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "Take your time", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, nth_turn_finished(1)).await;
+    // The server hangs: the next message's turn is prepared and never starts.
+    network.stall();
+
+    let (sent, stopped) = tokio::join!(
+        client.send_message(task.id, "written while the server hangs", Vec::new()),
+        client.interrupt(task.id),
+    );
+
+    stopped.unwrap();
+    let refused = sent.unwrap_err();
+    assert!(
+        refused.to_string().contains("before it started"),
+        "{refused}"
+    );
+    until_stop_requests(&harness, 1).await;
+    assert_eq!(
+        stop_requests(&harness.stdin()),
+        [serde_json::json!({"subtype": "stop_task", "task_id": "a1"})]
     );
 }
 

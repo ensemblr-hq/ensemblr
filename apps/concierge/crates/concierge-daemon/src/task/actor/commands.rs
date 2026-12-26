@@ -78,7 +78,8 @@ impl Actor {
     }
 
     /// Stops what the Task is doing, and keeps the Stop in force until the
-    /// next message (ADR 0247). Answers `Ok` when there is nothing to stop.
+    /// next message (ADR 0247). Answers `Ok`, also when there is nothing to
+    /// stop.
     ///
     /// A Stop doesn't start the next turn with a message from Ensemblr
     /// (ADR 0124). A turn still being prepared never starts, and its
@@ -87,9 +88,9 @@ impl Actor {
     /// a Computer use session ends now, not when Claude's turn finally does.
     /// What the turn waits on the user for is refused once Claude takes the
     /// interrupt. Subagents go on after Claude's turn ends, so they are
-    /// stopped one by one, whether a turn runs or not, and only after the
-    /// turn's own interrupt, which a slow answer about one of them mustn't
-    /// delay.
+    /// stopped one by one, whether a turn runs or not, is being prepared or
+    /// waits for another Machine's, and only after the turn's own interrupt,
+    /// which a slow answer about one of them mustn't delay.
     ///
     /// A `claude` that takes the interrupt and doesn't end its turn by the
     /// deadline is stopped: Claude Code takes an interrupt even when it runs
@@ -105,11 +106,9 @@ impl Actor {
                 "The message wasn't sent: the turn was stopped before it started.",
             ))
             .await;
-            return Ok(());
         }
         if !self.has_turn() && !self.held_remote.is_empty() {
             self.drop_held().await;
-            return Ok(());
         }
         if !self.is_working() {
             return Ok(());
