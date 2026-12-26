@@ -193,6 +193,16 @@ pub(crate) async fn task_with_attachments(
     }
 }
 
+/// The Task a command that made one named on stderr, in `output`.
+pub(crate) fn new_task(output: &Output) -> TaskId {
+    text(&output.stderr)
+        .lines()
+        .find_map(|line| line.strip_prefix("Task "))
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
 pub(crate) fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
