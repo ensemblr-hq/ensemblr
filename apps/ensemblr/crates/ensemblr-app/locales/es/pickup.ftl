@@ -23,6 +23,7 @@ pickup-choose = Elegir
 pickup-more = Más
 # A refused write: somebody else changed settings.toml meanwhile.
 pickup-file-changed = El archivo cambió desde que se leyó, así que no se guardó nada. Repite el cambio.
+pickup-file-unwritable = No se ha guardado nada. Al escribirlo se perdería algo de settings.toml, así que haz el cambio en el archivo.
 
 # The card of teams and projects whose issues are picked up.
 pickup-scope-title = Incidencias de

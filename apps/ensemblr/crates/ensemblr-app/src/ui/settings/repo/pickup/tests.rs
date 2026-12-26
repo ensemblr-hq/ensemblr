@@ -406,6 +406,29 @@ fn a_refused_write_is_said_over_the_rows_only(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_write_that_would_lose_text_says_to_change_the_file(cx: &mut TestAppContext) {
+    let refused = json!({"err": {"code": "invalid_request", "field": "next"}});
+    let rig = Rig::answering(refused, cx);
+    let section = rig.section.clone();
+
+    section.update(rig.window, |section, cx| {
+        section.change_scope(List::LinearTeams, cx, |entries| {
+            entries.push("API".to_owned());
+        });
+    });
+    wait_until(rig.window, |cx| {
+        section.read_with(cx, |section, _| section.refused.is_some())
+    });
+
+    section.read_with(rig.window, |section, cx| {
+        assert_eq!(
+            section.refused(cx).map(AsRef::<str>::as_ref),
+            Some(crate::strings::pickup::FILE_UNWRITABLE.get())
+        );
+    });
+}
+
+#[gpui::test]
 fn removing_a_pickup_asks_first_then_drops_its_block(cx: &mut TestAppContext) {
     let mut rig = Rig::new(cx);
     let section = rig.section.clone();

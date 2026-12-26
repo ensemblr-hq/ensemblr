@@ -274,8 +274,8 @@ impl Draft {
             Field::Prompt => declaration::prompt(&self.prompt)
                 .err()
                 .map(|refused| match refused {
-                    DiagnosticCode::EmptyValue => Problem::Prompt,
-                    _ => Problem::Goal,
+                    DiagnosticCode::InvalidValue => Problem::Goal,
+                    _ => Problem::Prompt,
                 }),
             Field::Every => match Span::parse_every(self.every.trim()) {
                 Ok(_) => None,
@@ -576,6 +576,21 @@ mod tests {
 
         assert_eq!(rows[0].edit, Edit::New);
         assert!(rows[0].view.is_none(), "there is nothing to enable");
+    }
+
+    #[test]
+    fn a_goal_command_is_a_problem_of_its_own() {
+        let problem = |prompt: &str| {
+            let draft = Draft {
+                prompt: prompt.to_owned(),
+                ..Draft::new()
+            };
+            draft.problem(Field::Prompt, &BTreeSet::new())
+        };
+
+        assert_eq!(problem("/goal ship it"), Some(Problem::Goal));
+        assert_eq!(problem("  "), Some(Problem::Prompt));
+        assert_eq!(problem("/goals"), None);
     }
 
     #[test]

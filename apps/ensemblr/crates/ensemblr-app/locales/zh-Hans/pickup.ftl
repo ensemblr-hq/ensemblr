@@ -23,6 +23,7 @@ pickup-choose = 选择
 pickup-more = 更多
 # A refused write: somebody else changed settings.toml meanwhile.
 pickup-file-changed = 文件在读取后发生了变化，未保存任何内容。请重新修改。
+pickup-file-unwritable = 未保存任何内容。写入会丢失 settings.toml 中的部分内容，请直接在文件中修改。
 
 # The card of teams and projects whose issues are picked up.
 pickup-scope-title = 事项来源

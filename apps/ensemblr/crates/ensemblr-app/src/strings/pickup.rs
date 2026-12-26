@@ -24,6 +24,7 @@ pub(crate) const KEEP: Msg = msg("pickup-keep");
 pub(crate) const CHOOSE: Msg = msg("pickup-choose");
 pub(crate) const MORE: Msg = msg("pickup-more");
 pub(crate) const FILE_CHANGED: Msg = msg("pickup-file-changed");
+pub(crate) const FILE_UNWRITABLE: Msg = msg("pickup-file-unwritable");
 pub(crate) const SCOPE_TITLE: Msg = msg("pickup-scope-title");
 pub(crate) const LINEAR_TEAMS: Msg = msg("pickup-scope-linear-teams");
 pub(crate) const LINEAR_TEAMS_HINT: Msg = msg("pickup-scope-linear-teams-hint");

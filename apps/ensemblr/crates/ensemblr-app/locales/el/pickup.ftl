@@ -23,6 +23,7 @@ pickup-choose = Επιλογή
 pickup-more = Περισσότερα
 # A refused write: somebody else changed settings.toml meanwhile.
 pickup-file-changed = Το αρχείο άλλαξε μετά την ανάγνωση, οπότε δεν αποθηκεύτηκε τίποτα. Κάντε ξανά την αλλαγή.
+pickup-file-unwritable = Δεν αποθηκεύτηκε τίποτα. Η εγγραφή θα έχανε κάτι από το settings.toml, οπότε κάντε την αλλαγή στο αρχείο.
 
 # The card of teams and projects whose issues are picked up.
 pickup-scope-title = Ζητήματα από

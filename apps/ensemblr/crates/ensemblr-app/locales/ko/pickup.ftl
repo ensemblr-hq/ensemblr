@@ -23,6 +23,7 @@ pickup-choose = 선택
 pickup-more = 더 보기
 # A refused write: somebody else changed settings.toml meanwhile.
 pickup-file-changed = 읽은 뒤 파일이 바뀌어 아무것도 저장하지 않았습니다. 다시 변경하세요.
+pickup-file-unwritable = 아무것도 저장하지 않았어요. 이대로 쓰면 settings.toml의 일부가 사라지므로 파일에서 직접 바꿔 주세요.
 
 # The card of teams and projects whose issues are picked up.
 pickup-scope-title = 이슈 출처
