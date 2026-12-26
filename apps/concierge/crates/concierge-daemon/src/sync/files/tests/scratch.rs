@@ -292,6 +292,30 @@ async fn a_removal_is_recorded_though_another_files_upload_fails() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_removal_the_store_didnt_take_stops_the_pass_and_the_file_stays_gone() {
+    let server = Server::start().await;
+    let laptop = Machine::start(&server, "Laptop").await;
+    let task = chat(17);
+    laptop.make(&task, None).await;
+    let gone = laptop.write(task.id(), "gone.md", "bye");
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+    fs::remove_file(&gone).unwrap();
+    rusqlite::Connection::open(laptop.shared.layout.data().join("concierge.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER no_events BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'no'); END",
+        )
+        .unwrap();
+
+    let synced = scratch::sync(&laptop.shared, &laptop.server, task.id(), true).await;
+
+    assert!(synced.is_err(), "{synced:?}");
+    assert!(!gone.exists(), "the deleted file wasn't fetched back");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_task_another_machine_deleted_loses_its_picture_cache_here() {
     let server = Server::start().await;
     let (laptop, studio) = (

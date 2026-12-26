@@ -242,8 +242,9 @@ async fn read_state(
 /// # Errors
 ///
 /// A [`FilesError`]. When `apply_log` is off, only what couldn't be sent;
-/// when it is on, only what couldn't be fetched, since what couldn't be
-/// sent is left where it is.
+/// when it is on, only what couldn't be fetched and a store that fails, since
+/// what couldn't be sent is left where it is. A removal the store didn't take
+/// stops the pass, or the file would be fetched back.
 pub(super) async fn sync(
     shared: &Shared,
     server: &ServerSession,
@@ -280,7 +281,7 @@ pub(super) async fn sync_counting(
     let plan = plan(&found, &manifest, stale);
     let sent = match send_changes(shared, server, task, &found, &plan).await {
         Ok(sent) => sent,
-        Err(error) if apply_log => {
+        Err(error) if apply_log && !matches!(error, FilesError::Store(_)) => {
             tracing::warn!(%task, %error, "couldn't send a Scratch's changes before taking the others'");
             HashSet::new()
         }
