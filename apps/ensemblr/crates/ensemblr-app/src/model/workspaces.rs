@@ -72,7 +72,8 @@ impl Store {
 
     /// `project`'s active pickups on this Environment, counted as its daemon
     /// does: the Sessions a pickup of it started, in a live Workspace, that
-    /// are starting, running or waiting for the user. The number in an
+    /// are starting, running or waiting for the user or for a Continue at
+    /// reset. The number in an
     /// [`AutomationList`] is right only as of when the list was built, so a
     /// row counts from here.
     pub(crate) fn active_pickups(&self, project: ProjectId) -> usize {
@@ -84,10 +85,11 @@ impl Store {
                     .is_some_and(|by| by.pickup && by.project == project)
             })
             .filter(|session| {
-                !matches!(
-                    session.state,
-                    SessionState::Idle | SessionState::Failed { .. } | SessionState::Closed
-                )
+                session.continue_at.is_some()
+                    || !matches!(
+                        session.state,
+                        SessionState::Idle | SessionState::Failed { .. } | SessionState::Closed
+                    )
             })
             .filter(|session| {
                 self.workspace(session.workspace)
@@ -596,6 +598,14 @@ mod tests {
             });
             summary
         };
+        let armed = |n: u128, state: SessionState| {
+            let mut summary = session(n, state, true);
+            summary.continue_at = Some(ensemblr_client::ContinueAt {
+                at: 1,
+                by: ensemblr_core::ContinueBy::Afk,
+            });
+            summary
+        };
         store.apply(WorkspacesEvent::SessionsChanged(vec![
             session(1, SessionState::Running, true),
             session(2, SessionState::AwaitingPlanReview, true),
@@ -605,6 +615,30 @@ mod tests {
 
         assert_eq!(store.active_pickups(project_id(1)), 2);
         assert_eq!(store.active_pickups(project_id(2)), 0);
+
+        store.apply(WorkspacesEvent::SessionsChanged(vec![armed(
+            5,
+            SessionState::Idle,
+        )]));
+        assert_eq!(
+            store.active_pickups(project_id(1)),
+            3,
+            "an armed one holds its place"
+        );
+
+        store.apply(WorkspacesEvent::SessionsChanged(vec![session(
+            5,
+            SessionState::Idle,
+            true,
+        )]));
+        assert_eq!(store.active_pickups(project_id(1)), 2, "disarmed");
+
+        store.apply(WorkspacesEvent::SessionsChanged(vec![session(
+            5,
+            SessionState::Running,
+            true,
+        )]));
+        assert_eq!(store.active_pickups(project_id(1)), 3, "resumed");
     }
 
     #[test]
