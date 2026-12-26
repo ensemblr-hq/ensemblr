@@ -519,7 +519,7 @@ fn score(query: &[char], shown: &str) -> Option<Score> {
 
 /// The text the UI inserts after "@" for `path`: relative to the working
 /// directory when inside it, absolute otherwise, in double quotes when it
-/// has whitespace.
+/// has whitespace, with a `"` inside those quotes written `\"`.
 pub(crate) fn mention(path: &Path, working_directory: &Path) -> String {
     let text = path
         .strip_prefix(working_directory)
@@ -529,7 +529,7 @@ pub(crate) fn mention(path: &Path, working_directory: &Path) -> String {
         .to_string_lossy()
         .into_owned();
     if text.chars().any(char::is_whitespace) {
-        format!("\"{text}\"")
+        format!("\"{}\"", text.replace('"', "\\\""))
     } else {
         text
     }
