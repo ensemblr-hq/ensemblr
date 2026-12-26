@@ -95,6 +95,8 @@ chat-composer-folder-remote = Un dossier de cet ordinateur ne peut pas être env
 
 # A pasted picture that couldn't be kept.
 chat-composer-picture-unkept = Impossible de conserver l'image collée.
+# An attachment refused while its Workspace moves to another Environment.
+chat-composer-switching = Impossible de joindre quoi que ce soit pendant que l'espace de travail change d'environnement. Réessayez une fois le changement terminé.
 
 # A message refused because the Workspace blocks follow-ups.
 chat-composer-blocked = Un tour est en cours et les messages de suivi attendent sa fin. Renvoyez-le ensuite, ou utilisez Envoyer maintenant.

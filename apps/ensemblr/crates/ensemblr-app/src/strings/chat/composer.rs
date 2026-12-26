@@ -160,6 +160,8 @@ pub(crate) const UNREADABLE: Msg = msg("chat-composer-unreadable");
 pub(crate) const FOLDER_REMOTE: Msg = msg("chat-composer-folder-remote");
 /// A pasted picture that couldn't be kept.
 pub(crate) const PICTURE_UNKEPT: Msg = msg("chat-composer-picture-unkept");
+/// An attachment refused while its Workspace moves to another Environment.
+pub(crate) const SWITCHING: Msg = msg("chat-composer-switching");
 /// A message refused because the Workspace blocks follow-ups.
 pub(crate) const BLOCKED: Msg = msg("chat-composer-blocked");
 /// Retry or Edit prompt on a turn whose prompt the window no longer holds.

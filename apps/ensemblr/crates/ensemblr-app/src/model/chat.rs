@@ -172,6 +172,16 @@ pub(crate) struct ChatTabs {
     /// Messages refused after their tab changed hands, with why, for that
     /// tab's composer to take back once it is open.
     pub(crate) given_back: HashMap<TabKey, (Message, String)>,
+    /// What composers since gone couldn't store, with why, for the tab's
+    /// composer to take back. Apart from `given_back`, whose taking back also
+    /// ends the composer's send.
+    pub(crate) unstored: HashMap<TabKey, (Message, String)>,
+    /// Each draft tab that became its Session's, so what was on its way for
+    /// it follows.
+    pub(crate) became: HashMap<TabKey, TabKey>,
+    /// How often what each tab held unsent was discarded, so a store asked
+    /// before then leaves nothing behind.
+    pub(crate) discards: HashMap<TabKey, u32>,
     /// Each tab's prompts sent and not yet recorded ([`echo`]).
     pub(crate) echoes: HashMap<TabKey, Vec<echo::Echo>>,
     /// The last echo's id.

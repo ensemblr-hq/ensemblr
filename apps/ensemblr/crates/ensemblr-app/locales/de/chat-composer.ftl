@@ -64,6 +64,8 @@ chat-composer-unreadable = Die Datei konnte zum Senden nicht gelesen werden.
 chat-composer-folder-remote = An einen Workspace auf einem anderen Computer können Sie nur Ordner von dort anhängen. Einzelne Dateien können Sie auch von hier anhängen.
 # A pasted picture that couldn't be kept.
 chat-composer-picture-unkept = Das eingefügte Bild konnte nicht gespeichert werden.
+# An attachment refused while its Workspace moves to another Environment.
+chat-composer-switching = Während der Workspace die Umgebung wechselt, lässt sich nichts anhängen. Versuchen Sie es danach erneut.
 # A message refused because the Workspace blocks follow-ups.
 chat-composer-blocked = Ein Turn läuft und Folgenachrichten warten auf sein Ende. Senden Sie dann erneut oder nutzen Sie „Jetzt senden“.
 # Retry or Edit prompt on a turn whose prompt the window no longer holds.

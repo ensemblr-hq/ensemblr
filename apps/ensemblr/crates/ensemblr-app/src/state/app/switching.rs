@@ -14,12 +14,14 @@ use ensemblr_client::{
     ClientError, NewWorkspace, SourceRequest, WorkspaceSummary, WorkspacesEvent,
 };
 use ensemblr_core::integrations::TrackerIssue;
+use ensemblr_core::message::Message;
 use ensemblr_core::queue::JobOwner;
 use ensemblr_core::{EnvironmentId, Ownership, ProjectId, WorkspaceId};
 use gpui::Context;
 
 use super::place::{Place, why};
 use super::{AppState, Ask, Feed};
+use crate::model::chat::TabKey;
 use crate::model::environment::At;
 use crate::model::environment_picker::{self, PickerFacts, Switching, environment_name, untouched};
 use crate::model::project;
@@ -121,15 +123,66 @@ impl AppState {
         })
     }
 
+    /// Takes in an attachment about to be stored in `workspace`'s worktree
+    /// and tells `cx`. Returns whether it may be: not from a switch's start
+    /// until its work ended, cancelled or not, as that work removes the
+    /// worktree. One let in is counted until [`Self::store_ended`].
+    pub(crate) fn admit_store(
+        &mut self,
+        workspace: WorkspaceId,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        if self.switch_tasks.contains_key(&workspace) {
+            return false;
+        }
+        *self.storing.entry(workspace).or_default() += 1;
+        cx.notify();
+        true
+    }
+
+    /// Ends what [`Self::admit_store`] let into `workspace`, stored or not,
+    /// once the draft it was for holds it, and tells `cx`.
+    pub(crate) fn store_ended(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
+        if let Some(count) = self.storing.get_mut(&workspace) {
+            *count -= 1;
+            if *count == 0 {
+                self.storing.remove(&workspace);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Whether a file is in `workspace`'s worktree for one of its draft tabs,
+    /// which would lose it when they move, or on its way there. Links,
+    /// Sessions and terminals are no file.
+    fn drafts_hold_files(&self, workspace: WorkspaceId) -> bool {
+        let holds_file = |message: &Message| {
+            !message.tray.is_empty()
+                || message
+                    .tokens
+                    .iter()
+                    .any(|token| !token.attachment.kind.is_reference())
+        };
+        self.storing.contains_key(&workspace)
+            || self
+                .chat
+                .workspaces
+                .get(&workspace)
+                .into_iter()
+                .flat_map(|tabs| &tabs.drafts)
+                .map(|draft| TabKey::Draft(*draft))
+                .any(|tab| {
+                    let draft = self.chat.drafts.get(&tab).map(|draft| &draft.message);
+                    let refused = self.chat.given_back.get(&tab).map(|(message, _)| message);
+                    draft.into_iter().chain(refused).any(holds_file)
+                })
+    }
+
     /// What the composer's Environment button shows for `workspace`: `None`
     /// unless the app has several Environments and the Workspace is
-    /// untouched. `held`: the draft holds attachments, which stay in the
-    /// first Workspace's store.
-    pub(crate) fn environment_picker(
-        &self,
-        workspace: WorkspaceId,
-        held: bool,
-    ) -> Option<PickerFacts> {
+    /// untouched. It is held while any draft tab holds a file or has one on
+    /// its way into the first Workspace.
+    pub(crate) fn environment_picker(&self, workspace: WorkspaceId) -> Option<PickerFacts> {
         let summary = self.store().workspace(workspace)?;
         if !self.is_untouched(workspace) {
             return None;
@@ -149,7 +202,7 @@ impl AppState {
             project,
             current,
             origin,
-            held,
+            self.drafts_hold_files(workspace),
             self.switching.get(&workspace),
         )
     }
@@ -158,7 +211,8 @@ impl AppState {
     /// from the same request, the Project cloned first when it isn't there,
     /// and the empty one removed. The draft stays with the new Workspace.
     /// A failure leaves the first as it was and says why in the composer, as
-    /// does asking again while a cancelled switch's work still holds it.
+    /// does asking again while a cancelled switch's work still holds it. A
+    /// Workspace whose drafts hold a file, or have one on its way, stays too.
     pub(crate) fn switch_environment(
         &mut self,
         workspace: WorkspaceId,
@@ -182,7 +236,7 @@ impl AppState {
         let Some(summary) = self.store().workspace(workspace).cloned() else {
             return;
         };
-        if !self.is_untouched(workspace) {
+        if !self.is_untouched(workspace) || self.drafts_hold_files(workspace) {
             return;
         }
         let machine = environment_name(&self.environments, to);

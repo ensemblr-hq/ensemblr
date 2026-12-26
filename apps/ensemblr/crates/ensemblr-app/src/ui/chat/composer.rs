@@ -201,7 +201,10 @@ impl ComposerView {
             }),
             cx.observe(&input, |this, _, cx| this.sync(false, cx)),
             cx.subscribe_in(&state, window, Self::apply),
-            cx.observe(&state, |_, _, cx| cx.notify()),
+            cx.observe(&state, |this, _, cx| {
+                this.refresh(cx);
+                cx.notify();
+            }),
             cx.observe(&app, |this, _, cx| this.refresh(cx)),
             cx.subscribe(&app, |this, _, ask: &crate::state::app::Ask, cx| {
                 if matches!(ask, crate::state::app::Ask::OpenEnvironmentPicker) {
@@ -296,7 +299,8 @@ impl ComposerView {
     }
 
     /// Tells the state what the field holds, when it changed or the caret
-    /// moved.
+    /// moved, through `cx`. A draft tab's file token holds the Environment
+    /// picker, so a draft's facts are read again with each change.
     fn sync(&mut self, changed: bool, cx: &mut Context<'_, Self>) {
         let input = self.input.read(cx);
         let cursor = input.cursor();
@@ -307,6 +311,9 @@ impl ComposerView {
         let content = input.content();
         self.state
             .update(cx, |state, cx| state.edited(&content, cursor, cx));
+        if changed && matches!(self.tab, TabKey::Draft(_)) {
+            self.refresh(cx);
+        }
     }
 
     /// Puts the tab's draft in the field, with its caret.
@@ -327,7 +334,8 @@ impl ComposerView {
         self.caret = cursor;
     }
 
-    /// Does what the state asks of the field.
+    /// Does what the state asks of the field: `event`, applied to the field
+    /// in `window`. `cx` is the view's.
     fn apply(
         &mut self,
         _: &Entity<ComposerState>,
@@ -359,10 +367,11 @@ impl ComposerView {
             }
             ComposerEvent::Untoken(id) => self.remove_token(id, window, cx),
             ComposerEvent::GiveBack(message) => {
-                let current = self.state.read(cx).message(&self.input.read(cx).content());
-                let joined = crate::model::chat::composer::appended(current, message.clone());
-                let content = self.state.update(cx, |state, _| state.content_of(&joined));
-                let (line, character) = position_of(&joined.text, joined.text.len());
+                let held = self.input.read(cx).content();
+                let content = self
+                    .state
+                    .update(cx, |state, _| state.content_after(&held, message));
+                let (line, character) = position_of(content.text(), content.text().len());
                 self.input.update(cx, |input, cx| {
                     input.set_value(content, window, cx);
                     input.set_cursor_position(Position::new(line, character), window, cx);
@@ -453,9 +462,7 @@ impl ComposerView {
             connectors: crate::state::agent::connectors::facts(&self.state, cx),
             secrets: app.secrets_notice(state.workspace()).map(str::to_owned),
             environment: match state.tab() {
-                TabKey::Draft(_) => {
-                    app.environment_picker(state.workspace(), !state.tray().is_empty())
-                }
+                TabKey::Draft(_) => app.environment_picker(state.workspace()),
                 TabKey::Session(_) => None,
             },
         }

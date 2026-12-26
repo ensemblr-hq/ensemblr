@@ -188,13 +188,17 @@ impl ComposerState {
         let (given, problem) = app.update(cx, |app, _| {
             let chat = app.chat_mut();
             let given = chat.given_back.remove(&tab);
+            let unstored = chat.unstored.remove(&tab);
             let mut draft = chat.drafts.get(&tab).cloned().unwrap_or_default();
-            let problem = given.map(|(message, why)| {
-                let held = std::mem::take(&mut draft.message);
-                draft.message = crate::model::chat::composer::appended(held, message);
-                draft.cursor = draft.message.text.len();
-                SharedString::from(why)
-            });
+            let mut problem = None;
+            for (message, why) in given.into_iter().chain(unstored) {
+                if !message.is_blank() {
+                    let held = std::mem::take(&mut draft.message);
+                    draft.message = crate::model::chat::composer::appended(held, message);
+                    draft.cursor = draft.message.text.len();
+                }
+                problem = Some(SharedString::from(why));
+            }
             if problem.is_some() {
                 chat.drafts.insert(tab, draft.clone());
             }
@@ -428,6 +432,35 @@ impl ComposerState {
                 .with_label(token.attachment.name.clone());
             if let Ok(with) = content.clone().with_token(range, inline) {
                 self.attached.insert(id, Some(token.attachment.clone()));
+                content = with;
+            }
+        }
+        content
+    }
+
+    /// The field's content once `back` is given back to it: after what it
+    /// holds, `live`, a blank line between. `live`'s tokens keep their ids,
+    /// so one still being stored stays in the field. Returns that content.
+    pub(crate) fn content_after(&mut self, live: &InputContent, back: &Message) -> InputContent {
+        let back = self.content_of(back);
+        if live.text().trim().is_empty() && live.tokens().is_empty() {
+            return back;
+        }
+        let held = Message::text(live.text().to_string());
+        let added = Message::text(back.text().to_string());
+        let joined = crate::model::chat::composer::appended(held, added).text;
+        let shift = joined.len() - back.text().len();
+        let spans = live
+            .tokens()
+            .iter()
+            .map(|span| (span.range(), span.token()))
+            .chain(back.tokens().iter().map(|span| {
+                let range = span.range();
+                (range.start + shift..range.end + shift, span.token())
+            }));
+        let mut content = InputContent::new(joined);
+        for (range, token) in spans {
+            if let Ok(with) = content.clone().with_token(range, token.clone()) {
                 content = with;
             }
         }

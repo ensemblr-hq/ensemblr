@@ -94,6 +94,8 @@ chat-composer-folder-remote = Ένας φάκελος αυτού του υπολ
 
 # A pasted picture that couldn't be kept.
 chat-composer-picture-unkept = Δεν ήταν δυνατή η διατήρηση της εικόνας που επικολλήσατε.
+# An attachment refused while its Workspace moves to another Environment.
+chat-composer-switching = Δεν μπορείτε να επισυνάψετε κάτι όσο ο χώρος εργασίας αλλάζει περιβάλλον. Δοκιμάστε ξανά όταν τελειώσει.
 
 # A message refused because the Workspace blocks follow-ups.
 chat-composer-blocked = Εκτελείται ένας γύρος και τα συμπληρώματα περιμένουν να τελειώσει. Στείλτε ξανά τότε ή χρησιμοποιήστε την Άμεση αποστολή.
