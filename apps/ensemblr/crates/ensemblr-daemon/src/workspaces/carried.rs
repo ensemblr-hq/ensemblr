@@ -264,22 +264,11 @@ mod tests {
         let ensemblr_control::OriginKind::Session { session, .. } = origin.kind else {
             panic!("session");
         };
-        let mut command = crate::spawn::script(
-            &fixture.shared.config,
-            "git -c user.name=Test -c user.email=test@example.com commit --quiet --allow-empty -m carried",
+        git(
+            &fixture.worktree,
+            &["commit", "--quiet", "--allow-empty", "-m", "carried"],
         );
-        assert!(
-            command
-                .current_dir(&fixture.worktree)
-                .status()
-                .await
-                .unwrap()
-                .success()
-        );
-        let repo = crate::git::read::open(&fixture.worktree).unwrap();
-        let commit = crate::git::read::resolve(&repo, "HEAD")
-            .unwrap()
-            .to_string()
+        let commit = git(&fixture.worktree, &["rev-parse", "HEAD"])
             .parse()
             .unwrap();
         fixture
