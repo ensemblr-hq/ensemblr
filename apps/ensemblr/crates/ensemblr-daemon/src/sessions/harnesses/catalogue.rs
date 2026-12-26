@@ -105,7 +105,9 @@ pub(super) fn fake_entries(config: &FakeConfig) -> Vec<ModelEntry> {
 
 /// `fresh` in place of `earlier`, keeping what `earlier` said of the
 /// defaults when `fresh` says nothing of them (Concierge ADR 0094): a live
-/// session's report doesn't always name the default model or its level.
+/// session's report doesn't always name the default model or its level. An
+/// earlier level counts only while the model still offers it, or lists no
+/// levels at all.
 pub(super) fn keeping_defaults(earlier: &[ModelEntry], fresh: Vec<ModelEntry>) -> Vec<ModelEntry> {
     let names_a_default = fresh.iter().any(|entry| entry.is_default);
     fresh
@@ -113,7 +115,11 @@ pub(super) fn keeping_defaults(earlier: &[ModelEntry], fresh: Vec<ModelEntry>) -
         .map(|mut entry| {
             if let Some(before) = earlier.iter().find(|before| before.id == entry.id) {
                 entry.is_default |= !names_a_default && before.is_default;
-                entry.default_level = entry.default_level.or(before.default_level);
+                entry.default_level = entry.default_level.or_else(|| {
+                    before
+                        .default_level
+                        .filter(|level| entry.levels.is_empty() || entry.levels.contains(level))
+                });
             }
             entry
         })
@@ -317,5 +323,31 @@ mod tests {
         assert!(kept[0].is_default);
         assert_eq!(kept[0].default_level, Some(ThinkingLevel::High));
         assert!(!kept[1].is_default);
+    }
+
+    #[test]
+    fn a_default_level_the_model_no_longer_offers_is_dropped() {
+        let options = |extra: &Value| SessionOptions {
+            models: vec![option("opus", extra)],
+            commands: Vec::new(),
+        };
+        let earlier = entries(
+            HarnessId::ClaudeCode,
+            &options(&json!({
+                "supportedEffortLevels": ["low", "high"],
+                "defaultReasoningEffort": "high",
+            })),
+        );
+        assert_eq!(earlier[0].default_level, Some(ThinkingLevel::High));
+
+        let kept = keeping_defaults(
+            &earlier,
+            entries(
+                HarnessId::ClaudeCode,
+                &options(&json!({"supportedEffortLevels": ["low"]})),
+            ),
+        );
+
+        assert_eq!(kept[0].default_level, None);
     }
 }
