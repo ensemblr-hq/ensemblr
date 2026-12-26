@@ -1,4 +1,5 @@
-//! What the members of a Fleet share, and which version of it wins (ADR 0259).
+//! What the members of a Fleet share, and which version of it wins (ADR 0259,
+//! 0276).
 //!
 //! Pure: no I/O, no secret and no clock. Values never enter this module: a
 //! caller that has both says whether they are equal.
@@ -9,9 +10,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::MachineKey;
+use crate::integrations::LinkTracker;
 
-/// One shared account or one shared Secret row, named by what the service or
-/// the user calls it, never by a local id.
+/// One shared account, one shared Secret row or one repository's Issue links
+/// for one tracker, named by what the service or the user calls it, never by a
+/// local id.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ItemKey {
@@ -46,6 +49,13 @@ pub enum ItemKey {
         /// The variable's name.
         name: String,
     },
+    /// The Issue links picked for a repository, the whole list as one item.
+    IssueLinks {
+        /// The repository's normalised `origin`.
+        origin: String,
+        /// The tracker they are for.
+        tracker: LinkTracker,
+    },
 }
 
 impl ItemKey {
@@ -62,7 +72,8 @@ impl ItemKey {
         serde_json::from_str(text).ok()
     }
 
-    /// Whether this names a Secret row rather than an account.
+    /// Whether this names a Secret row rather than an account or a
+    /// repository's Issue links.
     #[must_use]
     pub const fn is_row(&self) -> bool {
         matches!(self, Self::AppRow { .. } | Self::ProjectRow { .. })
@@ -76,6 +87,7 @@ impl ItemKey {
             Self::Kaneo { .. } => "Kaneo account",
             Self::Infisical { .. } => "Infisical account",
             Self::AppRow { .. } | Self::ProjectRow { .. } => "Secret row",
+            Self::IssueLinks { .. } => "issue links",
         }
     }
 }
@@ -83,7 +95,8 @@ impl ItemKey {
 /// Which version of an item this is. The higher stamp wins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stamp {
-    /// Raised when the user connects, disconnects, sets or deletes the item.
+    /// Raised when the user connects, disconnects, sets, picks or deletes the
+    /// item.
     /// 0 for what a Machine had before it shared anything.
     pub revision: u64,
     /// The item was disconnected or deleted: the stamp is a tombstone.
@@ -92,7 +105,8 @@ pub struct Stamp {
     /// member stores a received version in place of an account that no longer
     /// works or has lost its secret.
     pub renewal: u64,
-    /// A time that stands for the credential's age; 0 for a row.
+    /// A time that stands for the credential's age, or when a repository's
+    /// Issue links were picked; 0 for a row.
     pub fresh: i64,
     /// The Machine that wrote the version.
     pub by: MachineKey,
@@ -174,8 +188,8 @@ pub enum Meet {
     MarkAndTake,
 }
 
-/// What to do with `theirs`, a received version of an account held here at
-/// `ours`, or not at all.
+/// What to do with `theirs`, a received version of an account or of a
+/// repository's Issue links held here at `ours`, or not at all.
 #[must_use]
 pub fn meet_account(ours: Option<&Stamp>, theirs: &Stamp) -> Meet {
     let Some(ours) = ours else {

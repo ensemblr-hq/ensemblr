@@ -10,8 +10,12 @@ use serde::{Deserialize, Serialize};
 
 mod account;
 pub mod kaneo;
+mod links;
 mod wire;
 pub use kaneo::{KaneoColumn, KaneoProjectClaim, KaneoStates};
+pub use links::{
+    IssueLink, LinkKind, LinkTracker, MAX_ISSUE_LINKS, file_links, links_name, links_take, takers,
+};
 
 use crate::{ProjectId, WorkspaceId};
 
@@ -398,33 +402,6 @@ impl TrackerIssue {
                 .is_some_and(|held| held.id == *viewer)
         })
     }
-}
-
-/// Whether `teams`, a repository's `[linear] teams`, claims `team`: a key
-/// matches case-insensitively, an id exactly.
-#[must_use]
-pub fn team_claims(teams: &[String], team: &TeamRef) -> bool {
-    teams
-        .iter()
-        .any(|named| *named == team.id.as_str() || named.eq_ignore_ascii_case(&team.key))
-}
-
-/// The Projects that take an issue of `team`, from each Project's
-/// `[linear] teams`: one that names none (or isn't set) takes every
-/// issue. An issue no Project takes stays off the Backlog.
-#[must_use]
-pub fn takers<'a>(
-    repos: impl IntoIterator<Item = (ProjectId, Option<&'a [String]>)>,
-    team: &TeamRef,
-) -> Vec<ProjectId> {
-    repos
-        .into_iter()
-        .filter(|(_, teams)| match teams {
-            Some(teams) if !teams.is_empty() => team_claims(teams, team),
-            _ => true,
-        })
-        .map(|(project, _)| project)
-        .collect()
 }
 
 /// A Linear workflow state.

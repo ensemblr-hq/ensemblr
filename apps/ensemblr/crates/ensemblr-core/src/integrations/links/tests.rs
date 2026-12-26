@@ -1,0 +1,91 @@
+use super::*;
+use crate::integrations::LinearTeamId;
+
+/// Returns the Project numbered `n`.
+fn project(n: u8) -> ProjectId {
+    format!("0192f2a0-7c1e-7d3a-9b4e-0000000000{n:02}")
+        .parse()
+        .unwrap()
+}
+
+/// Returns the team `ENG`.
+fn eng() -> TeamRef {
+    TeamRef {
+        id: LinearTeamId::new("team-uuid"),
+        key: "ENG".to_owned(),
+    }
+}
+
+/// Returns a link of `kind` to `id`.
+fn link(kind: LinkKind, id: &str) -> IssueLink {
+    IssueLink {
+        kind,
+        id: id.to_owned(),
+        name: String::new(),
+    }
+}
+
+#[test]
+fn a_team_is_named_by_its_key_in_any_case_or_its_exact_id() {
+    let names = |id: &str| links_name(&[link(LinkKind::Container, id)], &eng(), None);
+    assert!(names("eng"));
+    assert!(names("team-uuid"));
+    assert!(!names("TEAM-UUID"));
+    assert!(!names("OPS"));
+}
+
+#[test]
+fn a_linear_project_is_named_by_its_exact_id_alone() {
+    let next = [link(LinkKind::Project, "project-uuid")];
+    assert!(links_take(&next, &eng(), Some("project-uuid")));
+    assert!(!links_take(&next, &eng(), Some("other")));
+    assert!(!links_take(&next, &eng(), None));
+    assert!(!links_take(
+        &[link(LinkKind::Project, "team-uuid")],
+        &eng(),
+        None
+    ));
+}
+
+#[test]
+fn either_a_team_or_a_project_is_enough() {
+    let both = [
+        link(LinkKind::Container, "ops-uuid"),
+        link(LinkKind::Project, "project-uuid"),
+    ];
+    let ops = TeamRef {
+        id: LinearTeamId::new("ops-uuid"),
+        key: "OPS".to_owned(),
+    };
+    assert!(links_take(&both, &eng(), Some("project-uuid")));
+    assert!(links_take(&both, &ops, None));
+    assert!(!links_take(&both, &eng(), None));
+}
+
+#[test]
+fn a_repository_with_no_link_takes_every_issue() {
+    let ops = file_links(&["OPS".to_owned()]);
+    let eng_too = file_links(&["ENG".to_owned()]);
+    let repos = [
+        (project(1), &ops[..]),
+        (project(2), &[][..]),
+        (project(3), &eng_too[..]),
+    ];
+    assert_eq!(takers(repos, &eng(), None), [project(2), project(3)]);
+    assert_eq!(
+        takers([(project(1), &ops[..])], &eng(), None),
+        Vec::<ProjectId>::new()
+    );
+}
+
+#[test]
+fn a_list_with_an_empty_id_a_kaneo_team_or_too_many_links_is_refused() {
+    let named = link(LinkKind::Container, "a");
+    assert!(LinkTracker::Linear.accepts(&[]));
+    assert!(LinkTracker::Kaneo.accepts(std::slice::from_ref(&named)));
+    assert!(LinkTracker::Linear.accepts(&[link(LinkKind::Project, "a")]));
+    assert!(!LinkTracker::Kaneo.accepts(&[link(LinkKind::Project, "a")]));
+    assert!(!LinkTracker::Linear.accepts(&[link(LinkKind::Container, " ")]));
+    assert!(LinkTracker::Linear.accepts(&vec![named.clone(); MAX_ISSUE_LINKS]));
+    assert!(!LinkTracker::Linear.accepts(&vec![named; MAX_ISSUE_LINKS + 1]));
+}
