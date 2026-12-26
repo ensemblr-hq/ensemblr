@@ -225,10 +225,10 @@ impl StartProblem {
                 let lines: Vec<String> = detail.text.lines().map(str::to_owned).collect();
                 text.child(
                     h_flex().child(
-                        ensemblr_ui::parts::disclosure(
+                        ensemblr_ui::settings_parts::disclosure(
                             "start-problem-details",
-                            words::DETAILS,
                             open,
+                            words::DETAILS,
                             cx,
                         )
                         .on_click(move |_, _, cx| this.update(cx, Self::toggle_details)),

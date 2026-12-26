@@ -134,22 +134,6 @@ pub fn attention_card(cx: &App) -> Div {
 
 pub use crate::commands::{code_chip, command_chip, output_box};
 
-/// The one "Details" disclosure of rows, notices, the sign-in run, the
-/// start block and the popovers: Settings' disclosure, a chevron and
-/// secondary text with no underline and no accent.
-///
-/// It keeps its padding on both sides, so its quiet hover fill doesn't end
-/// flush on the label, and is pulled out by it, so at rest its chevron sits
-/// where it would without it. The caller adds `on_click`.
-pub fn disclosure(
-    id: impl Into<gpui::ElementId>,
-    label: impl Into<SharedString>,
-    open: bool,
-    cx: &App,
-) -> gpui_component::button::Button {
-    crate::settings_parts::disclosure(id, open, label, cx)
-}
-
 /// Retry, the one way every row, notice and popover draws it: a text
 /// button with no refresh icon, `busy` as its label and disabled
 /// while the retry runs, `primary` when it is the main recovery. The caller
