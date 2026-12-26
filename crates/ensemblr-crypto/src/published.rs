@@ -2,11 +2,10 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use zeroize::Zeroize as _;
 
 use crate::CryptoError;
-use crate::aead::{NONCE_LEN, gcm_open, gcm_seal, split_nonce};
-use crate::secret::{random, secret_key};
+use crate::aead::{NONCE_LEN, Gcm, open, seal, split_nonce};
+use crate::secret::{decode_key, random, secret_key};
 
 secret_key! {
     /// The key a Published copy is sealed under, derived by
@@ -83,13 +82,19 @@ impl PublishedKey {
         self.seal_with_nonce(random()?, &part.aad(copy_id), plaintext)
     }
 
+    /// Seals `plaintext` under `nonce`, bound to `aad`. Returns the nonce
+    /// followed by the ciphertext.
+    ///
+    /// # Errors
+    ///
+    /// [`CryptoError::Malformed`] when `plaintext` is too long to seal.
     fn seal_with_nonce(
         &self,
         nonce: [u8; NONCE_LEN],
         aad: &[u8],
         plaintext: &[u8],
     ) -> Result<Vec<u8>, CryptoError> {
-        let sealed = gcm_seal(self.as_bytes(), nonce, aad, plaintext)?;
+        let sealed = seal::<Gcm>(self.as_bytes(), nonce, aad, plaintext)?;
         Ok([nonce.as_slice(), &sealed].concat())
     }
 
@@ -121,9 +126,14 @@ impl PublishedKey {
         self.open_part(Part::File(number), copy_id, sealed)
     }
 
+    /// Opens `sealed`, which holds `part` of the copy `copy_id`.
+    ///
+    /// # Errors
+    ///
+    /// As [`open_document`](Self::open_document).
     fn open_part(&self, part: Part, copy_id: &str, sealed: &[u8]) -> Result<Vec<u8>, CryptoError> {
         let (nonce, ciphertext) = split_nonce(sealed, "Published copy")?;
-        gcm_open(self.as_bytes(), nonce, &part.aad(copy_id), ciphertext)
+        open::<Gcm>(self.as_bytes(), nonce, &part.aad(copy_id), ciphertext)
     }
 
     /// The key for a link's fragment: URL-safe base64 with no padding, 43
@@ -139,19 +149,7 @@ impl PublishedKey {
     ///
     /// [`CryptoError::Malformed`] when `text` isn't URL-safe base64 of 32 bytes.
     pub fn from_base64url(text: &str) -> Result<Self, CryptoError> {
-        let mut decoded =
-            URL_SAFE_NO_PAD
-                .decode(text.trim())
-                .map_err(|_| CryptoError::Malformed {
-                    what: "PublishedKey",
-                })?;
-        let key = <[u8; 32]>::try_from(decoded.as_slice())
-            .map(Self::from_bytes)
-            .map_err(|_| CryptoError::Malformed {
-                what: "PublishedKey",
-            });
-        decoded.zeroize();
-        key
+        decode_key(&URL_SAFE_NO_PAD, text, "PublishedKey").map(Self::from_bytes)
     }
 }
 

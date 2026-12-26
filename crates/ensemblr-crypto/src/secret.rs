@@ -1,5 +1,8 @@
 //! The 32-byte secret key types, and the randomness they come from.
 
+use base64::Engine;
+use zeroize::Zeroize as _;
+
 use crate::CryptoError;
 
 /// Fills an array from the operating system's randomness.
@@ -42,16 +45,12 @@ macro_rules! secret_key {
             /// [`CryptoError::Malformed`] when `text` isn't base64 of
             /// exactly 32 bytes.
             pub fn from_base64(text: &str) -> Result<Self, CryptoError> {
-                use base64::Engine as _;
-                use zeroize::Zeroize as _;
-                let mut decoded = base64::engine::general_purpose::STANDARD
-                    .decode(text.trim())
-                    .map_err(|_| CryptoError::Malformed { what: stringify!($name) })?;
-                let key = <[u8; 32]>::try_from(decoded.as_slice())
-                    .map(Self)
-                    .map_err(|_| CryptoError::Malformed { what: stringify!($name) });
-                decoded.zeroize();
-                key
+                $crate::secret::decode_key(
+                    &base64::engine::general_purpose::STANDARD,
+                    text,
+                    stringify!($name),
+                )
+                .map(Self)
             }
         }
 
@@ -78,6 +77,26 @@ macro_rules! secret_key {
 }
 
 pub(crate) use secret_key;
+
+/// Decodes a key of 32 bytes from `text`, its outer whitespace dropped, in
+/// `engine`'s alphabet. The decoded buffer is wiped, also when its length
+/// is wrong.
+///
+/// # Errors
+///
+/// [`CryptoError::Malformed`], naming `what`, when `text` isn't base64 of
+/// exactly 32 bytes.
+pub(crate) fn decode_key(
+    engine: &impl Engine,
+    text: &str,
+    what: &'static str,
+) -> Result<[u8; 32], CryptoError> {
+    let malformed = || CryptoError::Malformed { what };
+    let mut decoded = engine.decode(text.trim()).map_err(|_| malformed())?;
+    let key = <[u8; 32]>::try_from(decoded.as_slice()).map_err(|_| malformed());
+    decoded.zeroize();
+    key
+}
 
 secret_key! {
     /// The root secret of an Account: every other key is derived from it.
