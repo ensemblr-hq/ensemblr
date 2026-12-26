@@ -155,6 +155,66 @@ async fn a_restore_puts_the_files_back_unstaged_after_a_backup() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_restore_backs_up_a_file_ignored_since_the_checkpoint() {
+    let world = World::new(fake(50.0), None).await;
+    let worktree = worktree(&world).await;
+    let (session, mut follow) = first_turn(&world, "turn one").await;
+    fs::write(worktree.join("notes.txt"), "checkpointed\n").unwrap();
+    turn(&world, &mut follow, session, "turn two", 2).await;
+    let checkpoint = taken(&follow.view)[1].unwrap();
+    fs::write(worktree.join(".gitignore"), "notes.txt\n").unwrap();
+    fs::write(worktree.join("notes.txt"), "edited since\n").unwrap();
+
+    let restored = world
+        .client
+        .restore_checkpoint(world.workspace, checkpoint, false)
+        .await
+        .unwrap();
+
+    let notes = fs::read_to_string(worktree.join("notes.txt")).unwrap();
+    assert_eq!(notes, "checkpointed\n");
+    let backup = ref_name(world.workspace, restored.backup);
+    let kept = git_out(&worktree, &["show", &format!("{backup}:notes.txt")]);
+    assert_eq!(kept, "edited since");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_leaves_a_repository_made_since_the_checkpoint() {
+    let world = World::new(fake(50.0), None).await;
+    let worktree = worktree(&world).await;
+    let (session, mut follow) = first_turn(&world, "turn one").await;
+    fs::write(worktree.join("tool"), "a file at the checkpoint\n").unwrap();
+    let readme = fs::read_to_string(worktree.join("README.md")).unwrap();
+    turn(&world, &mut follow, session, "turn two", 2).await;
+    let checkpoint = taken(&follow.view)[1].unwrap();
+    fs::write(worktree.join("README.md"), "turn two\n").unwrap();
+    fs::remove_file(worktree.join("tool")).unwrap();
+    for name in ["vendored", "tool"] {
+        git(&worktree, &["init", "--quiet", name]);
+        let nested = worktree.join(name);
+        fs::write(nested.join("own.txt"), "own\n").unwrap();
+        git(&nested, &["add", "."]);
+        git(&nested, &["commit", "--quiet", "-m", "nested"]);
+    }
+
+    let restored = world
+        .client
+        .restore_checkpoint(world.workspace, checkpoint, false)
+        .await;
+
+    restored.unwrap();
+    assert_eq!(
+        fs::read_to_string(worktree.join("README.md")).unwrap(),
+        readme
+    );
+    for name in ["vendored", "tool"] {
+        assert!(git_ok(&worktree.join(name), &["rev-parse", "--verify", "HEAD"]));
+        assert!(worktree.join(name).join(".git").is_dir());
+        assert!(worktree.join(name).join("own.txt").is_file());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn restoring_a_checkpoint_with_branch_opens_a_session_last_after_a_move() {
     let world = World::new(
         FakeConfig {
