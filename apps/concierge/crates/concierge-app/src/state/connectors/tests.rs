@@ -399,6 +399,19 @@ fn a_new_automation_is_saved_with_its_choices_and_sends_only_later_ones(cx: &mut
 }
 
 #[gpui::test]
+fn a_saved_choice_shows_until_the_automations_report_arrives(cx: &mut TestAppContext) {
+    let fake = daemon(None);
+    let (_app, model, _runtime) = loaded(&fake, Target::Unsaved { project: None }, cx);
+    let automation: AutomationId = "0190f0e2-6c1e-7b1a-9f00-000000000201".parse().unwrap();
+    set(&model, None, ConnectorSetting::Off, cx);
+    let (_, through) = model.read_with(cx, |model, _| model.choices().unwrap());
+
+    model.update(cx, |model, cx| model.saved(automation, through, cx));
+
+    assert_eq!(effective(&model, SLACK, cx), ConnectorSetting::Off);
+}
+
+#[gpui::test]
 fn a_new_automation_in_a_project_starts_from_the_projects_connectors(cx: &mut TestAppContext) {
     let fake = daemon(None);
     let (_app, model, _runtime) = loaded(&fake, Target::Unsaved { project: None }, cx);

@@ -373,7 +373,9 @@ impl ConnectorsModel {
     }
 
     /// Follows the new Automation now that it is saved as `automation` with
-    /// the changes up to `through`. The ones made since go out to it.
+    /// the changes up to `through`. The ones made since go out to it, and
+    /// those saved keep showing until a report read from here takes them in.
+    /// `cx` sends and redraws.
     pub(crate) fn saved(
         &mut self,
         automation: AutomationId,
@@ -386,7 +388,6 @@ impl ConnectorsModel {
         self.target = Target::Scope(ConnectorScope::Automation { automation });
         self.answered = through;
         self.sent = through;
-        self.asked.retain(|(number, _)| *number > through);
         self.load(cx);
         self.send_next(cx);
         cx.notify();
