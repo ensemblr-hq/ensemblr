@@ -38,7 +38,7 @@ A Project may declare several pickup blocks, usually one for each status.
 2. Keep the issues in the Project's scope.
 3. Drop each issue a live Workspace of this Environment came from, whoever created that Workspace.
 4. Sort by priority, 1 to 4 and then 0, and then by the oldest update.
-5. While the Project has a free place, create a Workspace from the issue and start a root Orchestrator in it with AFK on. The approval, the free place and step 3 are checked again right before each creation. The approval, the limit and the Issue links (ADR 0278) are checked once more right before the Workspace is recorded and right before its Session is opened, so a limit lowered while git was at work counts.
+5. While the Project has a free place, create a Workspace from the issue and start a root Orchestrator in it with AFK on. The approval, the free place and step 3 are checked again right before each creation. The approval and the limit are checked once more right before the Workspace is recorded and right before its Session is opened, so a limit lowered or an approval lost while git was at work counts. The picks are compared a last time in the store transaction that records the Session, so no pick can change in between.
 
 **Step 3 counts live Workspaces of this Environment only.** Moving a Workspace to another Machine archives the copy here, so while its issue is still ready a later run can pick it up again.
 
@@ -57,13 +57,17 @@ GitHub and GitLab issues belong to the Project whose repository holds them. That
 - A key or a name that matches a team or a project of two organizations is skipped with a notice. An id names the right one. While one account of a tracker can't be read, none is known to be unambiguous, so none of that tracker's issues start.
 - A `linear.teams` or `linear.projects` that can't be read doesn't count as unset. No Linear issue is picked up, and the automation and its run say so.
 
-The file's scope comes from the same verified settings as the declaration (ADR 0250, rule 3), so an unmerged edit to it changes nothing. A pick counts at once: only the user makes one, in the app, and the approval below never covered the scope. From the verified settings also come the remote and the base branch of a picked-up Workspace, with the user's own settings over them as for any Workspace.
+The file's scope comes from the same verified settings as the declaration (ADR 0250, rule 3), so an unmerged edit to it changes nothing. A pick isn't reviewed by a merge, so the approval below covers it. From the verified settings also come the remote and the base branch of a picked-up Workspace, with the user's own settings over them as for any Workspace.
 
 ### What the user approves
 
-**The approval covers `issues` and `prompt`.** A change to either turns the automation off until the user enables it again. A change to `every`, `max_active`, the scope or a Machine's limit leaves it on. `enable` carries the marker and the prompt the user was shown, and is refused when the declaration says something else by then.
+**The approval covers `issues`, `prompt` and the Issue links the user picked for the repository** (ADR 0278), or the fact that there are none. A change to the marker or the prompt turns the automation off until the user enables it again. For the picks the rule is a comparison and nothing else: a pickup runs while the pick in effect is the approved one. Another pick stops it, nothing is stored about that, and it runs again once the approved pick is back, since the user approved exactly those links. The order of the links and the names they were last seen under don't count. A change to `every`, `max_active`, the file's scope or a Machine's limit leaves it on: the merge reviewed the file.
 
-**Every approval given before this stays valid.** A command's fingerprint is still the SHA-256 of its text. A pickup's is the SHA-256 over three hashes: a fixed word, the marker and the prompt. No command text has a pickup's fingerprint, and text can't move from the marker to the prompt unnoticed. A block that changes its action therefore loses its approval.
+**The user sees what they approve.** The pickup's part of Settings, the dialog that chooses the automations Machine and `ensemblr automation enable` list every Issue link in effect there by name, a Linear project with the teams that narrow it, and say when a tracker takes no issue. More than six fold to their count, which opens. `enable` carries the marker, the prompt and the fingerprint of the links that were listed, the file's included. It is refused when any of them is something else by then, and the new ones are shown.
+
+The approval and the picks it is compared with are those of the automations Machine. A pick changed on another Machine stops the pickup when it arrives there, and until then the approved links still count.
+
+**Every approval given before this stays valid.** A command's fingerprint is still the SHA-256 of its text. A pickup's is the SHA-256 over three hashes: a fixed word, the marker and the prompt. No command text has a pickup's fingerprint, and text can't move from the marker to the prompt unnoticed. A block that changes its action therefore loses its approval. The picks have a fingerprint of their own in a table beside the approvals, so Settings can say which of the two changed.
 
 ### No retry
 
@@ -92,7 +96,7 @@ An editor doesn't take that lock. The daemon therefore compares the file again r
 
 ### No migration
 
-The run records, the limit and ADR 0276's selection go into tables and values that are made when the store opens, unless they are there. `user_version` and `EVENT_FORMAT` stay as they are. A new `user_version` would stop the previous release from opening the store and would cost this release its rollback (ADR 0271). After a rollback the previous release drops a pickup block, because it has no `command`, and starts nothing from it.
+The run records, the limit, the approved picks and ADR 0276's selection go into tables and values that are made when the store opens, unless they are there. `user_version` and `EVENT_FORMAT` stay as they are. A new `user_version` would stop the previous release from opening the store and would cost this release its rollback (ADR 0271). After a rollback the previous release drops a pickup block, because it has no `command`, and starts nothing from it.
 
 A run's outcome keeps to the words the store already has, since the previous release can't read a list with an unknown one. What a pickup did stands in a report beside the run: the issues it started, the ones it left out and why, and a notice for each tracker that was skipped or couldn't be read. The report names an issue by its identifier and link. Titles and bodies are in neither the report nor a log.
 
@@ -129,7 +133,7 @@ The run chooses the ids of the Workspace and the Session and stores both before 
 | a Workspace and no Session, or a Session that was sent nothing | not started, interrupted | stays blocked by the Workspace |
 | a Session with its first message | started | stays blocked by the Workspace |
 
-The Project's gate is held from the last check until the Session has its first message, so whoever takes the gate knows that no start is half done. The Fleet's lock is let go earlier, once the Session is recorded (ADR 0276). Each creation also holds an update's admission (ADR 0269). Two Projects with one scope, or a user who creates a Workspace by hand at that moment, meet at the point where a Workspace is recorded. Only pickup gives way there: a pickup that finds the issue recorded reports it as taken. A Workspace the user creates after a pickup's is allowed, and no second automated Session starts.
+The Project's gate is held from the last check until the Session has its first message, so whoever takes the gate knows that no start is half done. The Fleet's lock isn't held (ADR 0276). Each creation also holds an update's admission (ADR 0269). Two Projects with one scope, or a user who creates a Workspace by hand at that moment, meet at the point where a Workspace is recorded. Only pickup gives way there: a pickup that finds the issue recorded reports it as taken. A Workspace the user creates after a pickup's is allowed, and no second automated Session starts.
 
 ### Kaneo's order
 

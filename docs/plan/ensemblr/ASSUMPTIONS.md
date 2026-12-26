@@ -23,13 +23,13 @@ Newest first.
 
 - **Phase:** 33, PS-430.
 - **Decision:** chosen without the user, when the two features were merged:
-  - A pickup takes its Linear and Kaneo issues from the Issue links in effect, so a pick in Settings counts in place of the file there too, at once and with the approval kept.
+  - A pickup takes its Linear and Kaneo issues from the Issue links in effect, so a pick in Settings counts in place of the file there too. Turning the pickup on approves the pick, and it runs only while that pick is in effect.
   - An empty pick, or one that can't be read, starts nothing.
   - `[linear] projects` narrows `teams` for the Backlog and New Workspace too, and alone it takes those projects' issues from any team.
-- **Why:** a pick wins over the file everywhere else, and two rules for the same question would show one set of issues and start agents on another. The approval never covered the scope.
+- **Why:** a pick wins over the file everywhere else, and two rules for the same question would show one set of issues and start agents on another. A merge reviews the file, but nothing reviews a pick, so the approval does.
 - **Known limit:** a pick starts from the file in the clone, and pickup without a pick reads the file on the Base branch. When the clone is behind, the first pick starts from the older list, which the pane shows.
 - **How to undo:** `find` in `src/integrations/trackers/ready.rs` of `apps/ensemblr/crates/ensemblr-daemon/` would read the verified settings alone again; an hour, plus the wording in the pane and the guide.
-- **Decided after the review of the merge:** a run whose Issue links change ends instead of searching again, and the next interval uses the new ones. A pickup waits for the picks of every Machine that answers after a start, a wake or a selection; commands don't. A file list with a mistake in it can't be the start of a pick, for Kaneo as for Linear. An issue that no connected account can tell of keeps its hold.
+- **Decided after the review of the merge:** the approval holds the picks, so nothing waits for the Fleet's picks and no run compares links. A pick that is changed back leaves the pickup off. A file list with a mistake in it can't be the start of a pick, for Kaneo as for Linear. An idle Session holds a move of the automations Machine while its issue still carries its own block's marker, and so does an issue that no connected account can tell of. Pickups that a development build turned on before this have to be turned on again.
 - **ADR:** 0275, 0278.
 
 ### 2026-12-26 · Issue pickup: small choices in finding and starting

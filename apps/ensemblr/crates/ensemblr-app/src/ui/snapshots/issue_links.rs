@@ -134,7 +134,7 @@ fn from_file(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         file: RepoFile::Parsed,
         reach: LinkReach::OutsideFleet,
         linear: over_linear(LinkSource::File, vec![found(&WALRUS, 2), found(&ANVIL, 3)]),
-        kaneo: over_kaneo(LinkSource::PickedOverFile, vec![found(&KANEO, 0)]),
+        kaneo: over_kaneo(LinkSource::Picked, vec![found(&KANEO, 0)]),
     };
     pane(Some(info), chrome, window, cx)
 }
@@ -169,10 +169,7 @@ fn this_clone(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         file: RepoFile::Parsed,
         reach: LinkReach::ThisClone,
         linear: only_here(over_linear(LinkSource::Picked, vec![found(&ANVIL, 0)])),
-        kaneo: only_here(over_kaneo(
-            LinkSource::PickedOverFile,
-            vec![found(&KANEO, 0)],
-        )),
+        kaneo: only_here(over_kaneo(LinkSource::Picked, vec![found(&KANEO, 0)])),
     };
     pane(Some(info), chrome, window, cx)
 }
@@ -211,7 +208,7 @@ fn long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         reach: LinkReach::Shared,
         linear: TrackerLinksInfo {
             more_projects: true,
-            ..tracker(LinkSource::PickedOverFile, rows, choices, accounts)
+            ..tracker(LinkSource::Picked, rows, choices, accounts)
         },
         kaneo: tracker(
             LinkSource::Picked,

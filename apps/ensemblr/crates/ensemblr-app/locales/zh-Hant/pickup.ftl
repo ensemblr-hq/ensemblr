@@ -41,6 +41,7 @@ pickup-scope-merged = 基底分支上：{ $entries }
 pickup-scope-merged-none = 基底分支上：無
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
 pickup-scope-picked = 未使用：改用在「{ settings-pane-issues }」中為 { $tracker } 所做的選擇。
+pickup-scope-from-app = 在「{ settings-pane-issues }」中選擇。
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = 沒有已連線的帳號包含此項目。
 
@@ -55,6 +56,8 @@ pickup-row-latest = 最近一次在 { $ago } 前：啟動 { $started } 個，略
 # $ago is a span such as 4m.
 pickup-row-latest-none = 最近一次在 { $ago } 前：沒有已就緒的議題
 pickup-row-changed = 狀態或提示詞在開啟後已變更。請檢查並重新開啟。
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = 在「{ settings-pane-issues }」中所做的選擇在開啟後已變更。請檢查並重新開啟。
 pickup-row-not-merged = 尚未合併
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = { $branch } 合併後：

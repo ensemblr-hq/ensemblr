@@ -816,45 +816,48 @@ async fn kaneo_due_date_and_deferred_description() {
 }
 
 #[tokio::test]
-async fn a_kaneo_issue_is_held_by_its_id_in_whatever_project_it_is() {
+async fn a_kaneo_issue_is_ready_by_its_own_status_in_whatever_project_it_is() {
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
     let fake = fake().await;
     connect(shared, &fake).await;
-    let task = |project: &str| {
+    let task = |project: &str, status: &str| {
         json!({"id":"issue","projectId":project,"number":1,"title":"Fix the bug",
-            "status":"ready","priority":"high","description":"","createdAt":"2026-01-01",
-            "recurrence":null,"subtaskCounts":null,"labels":[],"externalLinks":[]})
+            "status":status,"priority":"high","createdAt":"2026-01-01"})
     };
-    let board = |project: &str, tasks: serde_json::Value| {
-        let path = format!("/task/tasks/{project}?page=1&limit=100&relatedPage=1");
-        let answer = json!({
-            "data": {"id":project,"name":"Project","slug":"KAN","workspaceId":"org",
-                "columns":[{"id":"ready","slug":"ready","name":"Ready","isFinal":false,
-                    "tasks":tasks}],
-                "archivedTasks":[],"plannedTasks":[]},
-            "pagination": {"total":1,"page":1,"pageSize":100,"totalPages":1,
-                "relatedPage":1,"relatedPageSize":100,"relatedTotalPages":1},
-        });
-        fake.set(&path, answer);
+    let column = |slug: &str, is_final: bool| {
+        json!({"id":format!("{slug}-id"),"projectId":"moved","name":format!("Now {slug}"),
+            "slug":slug,"position":0,"isFinal":is_final,"createdAt":"x","updatedAt":"x"})
     };
-    let held = |organization: &str| {
-        [Tracker::Kaneo(Box::new(KaneoIssueRef {
+    fake.set(
+        "/column/moved",
+        json!([column("ready", false), column("done", true)]),
+    );
+    let ready = async |organization: &str, marker: &str| {
+        let issue = KaneoIssueRef {
             organization: KaneoOrganizationId::new(organization),
             issue: KaneoIssueId::new("issue"),
             key: "KAN-1".to_owned(),
             project: KaneoProjectId::new("project"),
-        }))]
+        };
+        carries_marker(shared, &issue, |name| name == marker).await
     };
 
-    fake.set("/task/issue", task("moved"));
-    board("moved", json!([task("moved")]));
-    assert!(ready::still_ready(shared, &held("org"), "ready").await);
-    assert!(
-        ready::still_ready(shared, &held("elsewhere"), "ready").await,
-        "no account can tell"
-    );
+    fake.set("/task/issue", task("moved", "ready"));
+    let before = fake.requests().len();
+    assert_eq!(ready("org", "ready").await, Some(true));
+    let asked = fake.requests()[before..].to_vec();
+    assert_eq!(asked, ["GET /task/issue", "GET /column/moved"]);
+    assert_eq!(ready("org", "Now ready").await, Some(true));
+    assert_eq!(ready("org", "done").await, Some(false));
+    assert_eq!(ready("elsewhere", "ready").await, None);
 
-    board("moved", json!([]));
-    assert!(!ready::still_ready(shared, &held("org"), "ready").await);
+    fake.set("/task/issue", task("moved", "done"));
+    assert_eq!(ready("org", "done").await, Some(false), "it is over");
+    fake.set("/task/issue", task("moved", "planned"));
+    assert_eq!(ready("org", "planned").await, Some(true));
+    fake.set("/task/issue", task("moved", "archived"));
+    assert_eq!(ready("org", "archived").await, Some(false));
+    fake.set("/task/issue", task("unread", "ready"));
+    assert_eq!(ready("org", "ready").await, None);
 }

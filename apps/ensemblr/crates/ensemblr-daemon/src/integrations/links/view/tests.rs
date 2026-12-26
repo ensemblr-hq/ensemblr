@@ -9,8 +9,8 @@ use crate::PATIENCE;
 use crate::fleet::tests::{Node, node_with};
 use crate::integrations::linear::accounts;
 use crate::integrations::linear::tests::{follow, sign_in};
-use crate::integrations::links::over;
 use crate::integrations::links::tests::{container, damage, pick};
+use crate::integrations::links::{Links, picked};
 use crate::integrations::trackers::ready;
 
 /// The thing `id` of `organization`, a Linear project for an empty `key`.
@@ -53,7 +53,6 @@ fn judged(
         pick: None,
         this_clone: false,
     };
-    let found = (found, !file.is_empty());
     tracker_info(tracker, found, file_links(&file), accounts, offered)
 }
 
@@ -261,7 +260,7 @@ async fn a_pick_that_cannot_be_read_stops_pickup_though_the_file_names_a_team() 
     let settings = "[linear]\nteams = [\"eng\"]\n";
     let (project, root) = project_with(&node, Some(ORIGIN), settings).await;
     let committed = settings::read(&root).settings;
-    let notices = || ready::unasked(shared, &over(shared, project, &root, &committed));
+    let notices = || ready::unasked(shared, &Links::over(&picked(shared, project), &committed));
     assert_eq!(notices(), []);
 
     let tracker = LinkTracker::Linear;
@@ -274,7 +273,7 @@ async fn a_pick_that_cannot_be_read_stops_pickup_though_the_file_names_a_team() 
         tracker: IssueSource::Linear,
     }];
     assert_eq!(notices(), unreadable);
-    let links = over(shared, project, &root, &committed);
+    let links = Links::over(&picked(shared, project), &committed);
     let found = ready::find(shared, project, &root, &committed, &links, "Todo").await;
     assert_eq!(found.issues.len(), 0);
     assert!(found.notices.contains(&unreadable[0]));

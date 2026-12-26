@@ -6,6 +6,8 @@
 
 mod work;
 
+use std::collections::HashSet;
+
 use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::{AutomationName, EnvironmentId, ProjectId};
 use ensemblr_ui::commands::command_chip;
@@ -44,6 +46,8 @@ pub(crate) struct ChooseMachine {
     /// The Machine being chosen.
     env: EnvironmentId,
     loaded: Loaded,
+    /// The Projects whose long list of Issue links is open.
+    open_links: HashSet<ProjectId>,
     /// The automation of a Project that changed between showing it and
     /// turning it on.
     changed: Option<(ProjectId, AutomationName)>,
@@ -73,6 +77,7 @@ impl ChooseMachine {
             app,
             env,
             loaded: Loaded::Reading,
+            open_links: HashSet::new(),
             changed: None,
             #[cfg(test)]
             answered: 0,
@@ -150,8 +155,33 @@ impl ChooseMachine {
             .into_any_element()
     }
 
-    /// One repository's automations.
-    fn offer(index: usize, offer: &Offer, cx: &Context<'_, Self>) -> AnyElement {
+    /// What the pickups of `offer` take issues from at the Machine, when any
+    /// tracker is linked there.
+    fn links(&self, offer: &Offer, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let project = offer.project;
+        let toggle = cx.listener(move |this, _, _, cx| {
+            if !this.open_links.remove(&project) {
+                this.open_links.insert(project);
+            }
+            cx.notify();
+        });
+        (!offer.links.is_empty()).then(|| {
+            v_flex()
+                .gap_1()
+                .child(note(crate::strings::pickup::SCOPE_TITLE.get(), cx))
+                .child(crate::ui::issue_links::list(
+                    format!("choose-machine-links-{project}"),
+                    &offer.links,
+                    self.open_links.contains(&project),
+                    toggle,
+                    cx,
+                ))
+                .into_any_element()
+        })
+    }
+
+    /// One repository's Issue links and automations.
+    fn offer(&self, index: usize, offer: &Offer, cx: &Context<'_, Self>) -> AnyElement {
         v_flex()
             .gap_2()
             .child(
@@ -160,6 +190,7 @@ impl ChooseMachine {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(offer.label.clone()),
             )
+            .children(self.links(offer, cx))
             .children(
                 offer
                     .automations
@@ -172,12 +203,12 @@ impl ChooseMachine {
 
     /// The read plan: each repository's automations, then what the Machine
     /// doesn't have.
-    fn plan(plan: &Plan, name: &str, cx: &Context<'_, Self>) -> AnyElement {
+    fn plan(&self, plan: &Plan, name: &str, cx: &Context<'_, Self>) -> AnyElement {
         let offers: Vec<AnyElement> = plan
             .offers
             .iter()
             .enumerate()
-            .map(|(index, offer)| Self::offer(index, offer, cx))
+            .map(|(index, offer)| self.offer(index, offer, cx))
             .collect();
         v_flex()
             .gap(px(ensemblr_ui::space::CARD))
@@ -215,7 +246,7 @@ impl Render for ChooseMachine {
                 words::read_failed(&name),
                 cx,
             ),
-            Loaded::Read(plan) => Self::plan(plan, &name, cx),
+            Loaded::Read(plan) => self.plan(plan, &name, cx),
         };
         let unread = matches!(&self.loaded, Loaded::Read(plan) if plan.unread);
         let unread = selected

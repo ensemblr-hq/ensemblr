@@ -41,6 +41,7 @@ pickup-scope-merged = ベースブランチ上：{ $entries }
 pickup-scope-merged-none = ベースブランチ上：なし
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
 pickup-scope-picked = 使われません。代わりに「{ settings-pane-issues }」で { $tracker } 用に選んだ内容が使われます。
+pickup-scope-from-app = 「{ settings-pane-issues }」で選んだものです。
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = 接続済みのどのアカウントにもこの項目はありません。
 
@@ -55,6 +56,8 @@ pickup-row-latest = 最終実行は { $ago } 前：開始 { $started } 件、対
 # $ago is a span such as 4m.
 pickup-row-latest-none = 最終実行は { $ago } 前：準備ができた課題はありませんでした
 pickup-row-changed = オンにしたあとでステータスまたはプロンプトが変更されました。確認して、もう一度オンにしてください。
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = オンにしたあとで「{ settings-pane-issues }」で選んだ内容が変更されました。確認して、もう一度オンにしてください。
 pickup-row-not-merged = 未マージ
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = { $branch } のマージ後：

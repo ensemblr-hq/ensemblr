@@ -5,6 +5,7 @@
 use ensemblr_client::{AutomationList, AutomationView, WorkspacesEvent};
 use ensemblr_core::AutomationName;
 use ensemblr_core::automation::declaration::Shown;
+use ensemblr_core::automation::pickup::PickupScope;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::paths::Places;
 use gpui::{AppContext as _, Entity, TestAppContext};
@@ -231,7 +232,8 @@ fn a_changed_command_refresh_shows_the_new_command(cx: &mut TestAppContext) {
         assert_eq!(this.changed().collect::<Vec<_>>(), [name("nightly")]);
         assert_eq!(this.failure(), None, "a notice, not a refusal");
         assert_eq!(
-            this.list().map(|list| list.automations[0].action.shown()),
+            this.list()
+                .map(|list| list.automations[0].action.shown(list.links_shown)),
             Some(command("just nightly --fast"))
         );
     });
@@ -746,6 +748,33 @@ fn a_text_that_changes_as_it_is_turned_on_is_still_said(cx: &mut TestAppContext)
         "1h",
         cx
     ));
+}
+
+#[gpui::test]
+fn issue_links_that_change_under_a_pickup_that_is_off_are_said(cx: &mut TestAppContext) {
+    use crate::model::pickup::testing::{pickup, view as pickup_view};
+    let block = pickup("Ready", "/go", "15m");
+    let with = |state, links: u8| AutomationList {
+        links_shown: [links; 32],
+        ..list(
+            vec![pickup_view("build", &block, state, PickupScope::default())],
+            false,
+        )
+    };
+    let answer = listed(&with(AutomationState::Off, 1));
+    let (_runtime, _fake, app, automations) = connected(move |_| answer.clone(), cx);
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+    let said = |links, state, cx: &mut TestAppContext| {
+        push(&app, with(state, links), cx);
+        automations.read_with(cx, |this, _| this.changed().next().is_some())
+    };
+
+    assert!(!said(1, AutomationState::Off, cx));
+    assert!(said(2, AutomationState::Off, cx), "other links");
+    assert!(!said(2, AutomationState::On, cx), "turned on");
+    assert!(!said(3, AutomationState::On, cx), "the file's, merged");
 }
 
 mod overtaken;

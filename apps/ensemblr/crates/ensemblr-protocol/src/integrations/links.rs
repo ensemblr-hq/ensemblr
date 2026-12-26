@@ -77,11 +77,8 @@ pub enum LinkSource {
     Nowhere,
     /// The repository's settings file.
     File,
-    /// The user's pick, with nothing named in any settings file.
+    /// The user's pick, which counts instead of the file.
     Picked,
-    /// The user's pick, instead of what a settings file names: the checkout's,
-    /// another clone's, or the one on the Base branch that issue pickup reads.
-    PickedOverFile,
     /// The user's pick, which can't be read: no issue is taken.
     Unreadable,
 }

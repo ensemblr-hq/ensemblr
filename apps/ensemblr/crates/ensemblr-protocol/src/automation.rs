@@ -17,16 +17,19 @@ use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::fleet::automations::{Held, Pick};
+use ensemblr_core::integrations::LinkTracker;
 use ensemblr_core::{AutomationName, AutomationRunId};
 use serde::{Deserialize, Serialize};
+
+use crate::integrations::LinkRow;
 
 mod host;
 mod pickup;
 
 pub use host::{AutomationHost, MachineRef, Stopping};
 pub use pickup::{
-    LeftOut, LeftOutReason, PickedLinks, PickedUp, PickedUpState, PickupIssue, PickupNotice,
-    PickupReport, PickupStatus, StartProblem,
+    LeftOut, LeftOutReason, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport,
+    PickupStatus, StartProblem,
 };
 
 /// The most bytes of a run's log one `Log` answer carries; a longer log is
@@ -51,8 +54,9 @@ pub enum AutomationRequest {
     },
     /// Turns an automation on and records the fingerprint of `shown`
     /// → `Enabled`. `shown` is what the user was shown; the daemon refuses
-    /// with `CommandChanged` when the checkout declares something else now,
-    /// so the user never enables what they didn't see.
+    /// with `CommandChanged` when the checkout declares something else now, or
+    /// other Issue links are in effect, so the user never enables what they
+    /// didn't see.
     Enable {
         /// The Project.
         project: ProjectId,
@@ -214,9 +218,24 @@ pub struct AutomationList {
     pub fetch_error: Option<String>,
     /// How many of the Project's picked-up Sessions are at work here.
     pub active_pickups: u32,
-    /// The trackers whose Issue links the user picked in the app, whether the
-    /// Project has a pickup yet or not.
-    pub picked: Vec<PickedLinks>,
+    /// The Issue links in effect of each tracker the user picked them for in the
+    /// app or the checkout's settings file names some of, whether the Project has
+    /// a pickup yet or not.
+    pub links: Vec<PickupLinks>,
+    /// The fingerprint of `links`, which turning a pickup on sends back.
+    pub links_shown: [u8; 32],
+}
+
+/// What a Project's pickups take the issues of one tracker from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PickupLinks {
+    /// The tracker.
+    pub tracker: LinkTracker,
+    /// The user picked them in the app; else the settings file names them.
+    pub picked: bool,
+    /// Each, named by what this Environment's accounts have cached. With none,
+    /// and with `None` for a pick that can't be read, no issue is taken.
+    pub rows: Option<Vec<LinkRow>>,
 }
 
 /// An answer about a Project's automations.
@@ -292,8 +311,8 @@ pub enum AutomationFailure {
         /// Why, as the fetch said.
         reason: String,
     },
-    /// What the user saw is not what the checkout declares now. Enabling again
-    /// shows the new one.
+    /// What the user saw is not what the checkout declares, or what Issue links
+    /// are picked, now. Enabling again shows the new one.
     #[error("what {automation} does changed since it was shown")]
     CommandChanged {
         /// The automation.
@@ -305,8 +324,10 @@ pub enum AutomationFailure {
         /// The automation.
         automation: AutomationName,
     },
-    /// Run now needs an unchanged declaration: what it does was changed since
-    /// it was enabled, and it stays off until enabled again.
+    /// Run now needs an unchanged declaration, and for a pickup the Issue links
+    /// picked when it was enabled: what it does was changed since
+    /// it was enabled, and it starts nothing until enabled again or, for the
+    /// links, until the approved ones are picked.
     #[error("what {automation} does changed since it was enabled: enable it again")]
     Changed {
         /// The automation.

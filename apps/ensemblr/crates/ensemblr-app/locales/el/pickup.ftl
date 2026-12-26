@@ -41,6 +41,7 @@ pickup-scope-merged = Στον βασικό κλάδο: { $entries }
 pickup-scope-merged-none = Στον βασικό κλάδο: κανένα
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
 pickup-scope-picked = Δεν χρησιμοποιείται: ισχύει η επιλογή για το { $tracker } στα { settings-pane-issues }.
+pickup-scope-from-app = Επιλέχθηκαν στα { settings-pane-issues }.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = Κανένας συνδεδεμένος λογαριασμός δεν γνωρίζει αυτό το στοιχείο.
 
@@ -55,6 +56,8 @@ pickup-row-latest = Τελευταία εκτέλεση πριν από { $ago }
 # $ago is a span such as 4m.
 pickup-row-latest-none = Τελευταία εκτέλεση πριν από { $ago }: κανένα ζήτημα δεν ήταν έτοιμο
 pickup-row-changed = Η κατάσταση ή το prompt άλλαξε από την ενεργοποίηση. Ελέγξτε τα και ενεργοποιήστε ξανά την ανάληψη.
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = Η επιλογή στα { settings-pane-issues } άλλαξε από την ενεργοποίηση. Ελέγξτε την και ενεργοποιήστε ξανά την ανάληψη.
 pickup-row-not-merged = Δεν έχει γίνει merge
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = Μετά το merge του { $branch }:

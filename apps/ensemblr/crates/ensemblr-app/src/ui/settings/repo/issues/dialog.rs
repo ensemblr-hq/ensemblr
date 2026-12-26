@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use ensemblr_client::integrations::{LinkChoice, TrackerLinksInfo};
-use ensemblr_core::integrations::{LinkChange, LinkKind, LinkTracker};
+use ensemblr_core::integrations::{LinkChange, LinkTracker};
 use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::settings_parts::note;
@@ -29,6 +29,7 @@ use crate::model::settings::issue_links::search;
 use crate::state::issue_links::IssueLinks;
 use crate::strings::issue_links as words;
 use crate::ui::create_from::step_through;
+use crate::ui::issue_links::mark;
 
 /// A row's height: one line.
 const ROW: f32 = space::rows::ROW;
@@ -312,16 +313,6 @@ fn status(text: SharedString, cx: &App) -> AnyElement {
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
-}
-
-/// The mark of a thing of `kind` of `tracker`: a team's people, a Linear
-/// project's box or a Kaneo project's board.
-const fn mark(kind: LinkKind, tracker: LinkTracker) -> &'static str {
-    match (tracker, kind) {
-        (LinkTracker::Linear, LinkKind::Project) => "icons/box.svg",
-        (LinkTracker::Linear, LinkKind::Container) => "icons/users.svg",
-        (LinkTracker::Kaneo, _) => "icons/square-kanban.svg",
-    }
 }
 
 /// How a row looks among the others.

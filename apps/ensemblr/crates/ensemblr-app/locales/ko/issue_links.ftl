@@ -29,8 +29,8 @@ issue-links-unconnected-kaneo = 연결된 Kaneo 계정이 없어요.
 # Under the links when the repository's settings file names them. The part in backticks is a file name.
 issue-links-from-file = 이 저장소의 `settings.toml`에서 가져왔어요.
 
-# Under the links when the user picked them and the repository's settings file has a list of its own. The part in backticks is a file name.
-issue-links-over-file = 직접 고른 목록이에요. 이 저장소의 `settings.toml`에 있는 목록 대신 사용해요.
+# Under the links the user picked, which count instead of what the repository's settings file names, if anything. The part in backticks is a file name.
+issue-links-over-file = 직접 고른 목록이에요. 이 저장소의 `settings.toml` 대신 사용해요.
 
 # Button beside the line above: drops the user's own choice, so the file's list counts again. A file name, so no backticks.
 issue-links-use-file = settings.toml 사용
@@ -58,6 +58,8 @@ issue-links-team = 팀
 
 # Under a Linear project that the settings file narrows to some teams. $about is its kind and its organization, such as Project · Acme. $teams is a list of team keys.
 issue-links-in-teams = { $about } · { $teams }만
+
+issue-links-count = 연결 { $count }개
 
 # Under a linked Kaneo project's name: the prefix of its issue keys, and its organization.
 issue-links-kaneo-project-of = { $key } · { $organization }

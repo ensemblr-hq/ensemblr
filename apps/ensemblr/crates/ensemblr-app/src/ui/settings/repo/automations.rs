@@ -9,7 +9,7 @@
 //! the reason in its tooltip, only so the user sees the refusal coming.
 
 use ensemblr_client::{AutomationRunView, AutomationView};
-use ensemblr_core::automation::declaration::Action;
+use ensemblr_core::automation::declaration::{Action, Shown};
 use ensemblr_core::automation::interval::Span;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_ui::commands::{command_chip, output_box_tracking};
@@ -197,7 +197,7 @@ impl AutomationsSection {
         let name = automation.name;
         let state = self.state.read(cx);
         let known = state.of_runner(cx);
-        let switch = self.switch(index, automation, known, cx);
+        let switch = self.switch(index, command, known, cx);
         let mut extra = v_flex()
             .gap_2()
             .child(command_chip(
@@ -230,11 +230,15 @@ impl AutomationsSection {
     fn switch(
         &self,
         index: usize,
-        automation: &AutomationView,
+        command: &CommandRow<'_>,
         known: bool,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
-        let (name, shown) = (automation.name, automation.action.shown());
+        let automation = command.view;
+        let name = automation.name;
+        let shown = Shown::Command {
+            command: command.command.to_owned(),
+        };
         let on = known
             && matches!(
                 automation.state,
@@ -406,7 +410,7 @@ pub(super) fn next_run(automation: &AutomationView, now: i64) -> Option<String> 
 pub(super) fn state_chip(state: AutomationState, cx: &App) -> Option<AnyElement> {
     let tone = match state {
         AutomationState::Off | AutomationState::On => return None,
-        AutomationState::Changed => Tone::Needs,
+        AutomationState::Changed | AutomationState::LinksChanged => Tone::Needs,
         AutomationState::Failing => Tone::Failed,
     };
     Some(pill(tone, words::state(state), cx).into_any_element())

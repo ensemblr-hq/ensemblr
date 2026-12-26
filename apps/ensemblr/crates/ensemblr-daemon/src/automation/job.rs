@@ -16,6 +16,7 @@ use std::time::Duration;
 use ensemblr_core::automation::AutomationName;
 use ensemblr_core::automation::declaration::command_fingerprint;
 use ensemblr_core::automation::interval::Span;
+use ensemblr_core::automation::state::Fingerprint;
 use ensemblr_core::queue::JobOwner;
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::terminal::Redactor;
@@ -67,7 +68,7 @@ struct Pending {
     automation: AutomationName,
     run: AutomationRunId,
     /// The fingerprint of the command the job was queued with.
-    command: [u8; 32],
+    command: Fingerprint,
     checkout: PathBuf,
     settings: Arc<RepoSettings>,
 }

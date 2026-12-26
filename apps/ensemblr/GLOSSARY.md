@@ -206,7 +206,7 @@ One run of an Automation, owned by its Project. A command's is a Compute queue j
 _Avoid_: Run, Job, Execution
 
 **Issue pickup**:
-An Automation that creates a Workspace from each ready Tracker issue and starts an AFK root Orchestrator in it (ADR 0275). Its Linear and Kaneo issues are those the repository's Issue links take, and a repository with none gets none.
+An Automation that creates a Workspace from each ready Tracker issue and starts an AFK root Orchestrator in it (ADR 0275). Its Linear and Kaneo issues are those the repository's Issue links take, and a repository with none gets none. Turning it on approves its Ready marker, its prompt and the picked Issue links. A change to the first two turns it off, and it runs only while the approved links are the ones picked.
 _Avoid_: Dispatcher, Claim, Issue queue, Auto-assign
 
 **Ready marker**:

@@ -234,7 +234,7 @@ fn one_row_may_be_at_fault(error: &StoreError) -> bool {
     match error {
         StoreError::Sql(sql) => sql.sqlite_error_code() == Some(ErrorCode::ConstraintViolation),
         StoreError::Encode(_) => true,
-        StoreError::Log(_) => false,
+        StoreError::Log(_) | StoreError::Refused(_) => false,
     }
 }
 

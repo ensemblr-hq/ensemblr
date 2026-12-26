@@ -85,6 +85,7 @@ use ensemblr_protocol::{
 use tokio::sync::{Mutex as AsyncMutex, RwLock, Semaphore, watch};
 
 pub(crate) use self::directive::directive;
+pub(super) use self::ready::carries_marker;
 use super::tracker::TrackerAccounts as _;
 use super::trackers::{self, now_ms};
 use crate::shared::Shared;

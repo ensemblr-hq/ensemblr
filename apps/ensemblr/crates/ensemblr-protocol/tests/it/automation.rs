@@ -206,10 +206,12 @@ fn list() -> AutomationList {
         busy: true,
         fetch_error: None,
         active_pickups: 1,
-        picked: vec![ensemblr_protocol::PickedLinks {
+        links: vec![ensemblr_protocol::PickupLinks {
             tracker: ensemblr_core::integrations::LinkTracker::Linear,
-            links: None,
+            picked: true,
+            rows: None,
         }],
+        links_shown: [7; 32],
     }
 }
 

@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
+use ensemblr_core::automation::pickup::marks;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueLink, IssueSource, TrackerAccountRef};
 use ensemblr_core::settings::RepoSettings;
@@ -18,6 +19,7 @@ use super::gitlab;
 use super::source::source;
 use crate::integrations::links::Links;
 use crate::integrations::tracker::{TrackerAccounts as _, TrackerRegistry};
+use crate::integrations::{kaneo, linear};
 use crate::shared::Shared;
 
 /// The most issues one tracker is read for, over all its accounts, projects
@@ -116,8 +118,7 @@ pub(crate) fn unasked(shared: &Shared, links: &Links) -> Vec<PickupNotice> {
 /// * `root` - its checkout.
 /// * `committed` - the verified settings: the forge, the remote and whether
 ///   upstream issues count are read from these, never from the checkout.
-/// * `links` - the Issue links in effect. The caller keeps them, and starts
-///   nothing by the answer once others are (ADR 0278).
+/// * `links` - the Issue links the user approved.
 /// * `marker` - the ready marker.
 pub(crate) async fn find(
     shared: &Arc<Shared>,
@@ -128,9 +129,7 @@ pub(crate) async fn find(
     marker: &str,
 ) -> Ready {
     let ask = Ask { marker, links };
-    let mut found = on_forge(shared, project, root, committed, marker)
-        .await
-        .unwrap_or_default();
+    let mut found = forge(shared, project, root, committed, marker).await;
     found.merge(TrackerRegistry.ready(shared, &ask).await);
     let mut pages = HashSet::new();
     found.issues.retain(|issue| match &issue.source {
@@ -140,21 +139,43 @@ pub(crate) async fn find(
     found
 }
 
-/// The forge's part of [`find`]: `None` for a Project whose forge is off or
+/// Whether the issue of `tracker` at `url` is still open and carries one of
+/// `markers`, or anything a marker can name while they are `None`, unknown. It is asked for alone, by the id its tracker gave it and, for a
+/// forge, the repository its page is in. A tracker that can't tell of it counts
+/// as yes; an issue that Linear or Kaneo no longer has counts as no.
+pub(crate) async fn still_ready(
+    shared: &Arc<Shared>,
+    tracker: &Tracker,
+    url: &str,
+    markers: Option<&[String]>,
+) -> bool {
+    let carries =
+        |name: &str| markers.is_none_or(|markers| markers.iter().any(|marker| marks(marker, name)));
+    let answered = match tracker {
+        Tracker::Linear(issue) => linear::carries_marker(shared, issue, carries).await,
+        Tracker::Kaneo(issue) => kaneo::carries_marker(shared, issue, carries).await,
+        Tracker::Github { .. } => github::carries_marker(shared, url, carries).await,
+        Tracker::Gitlab { .. } => gitlab::carries_marker(shared, url, carries).await,
+        Tracker::Other => None,
+    };
+    answered.unwrap_or(true)
+}
+
+/// The forge's part of [`find`]: nothing for a Project whose forge is off or
 /// that is on none, and a notice when that can't be told.
-pub(crate) async fn on_forge(
+async fn forge(
     shared: &Shared,
     project: ProjectId,
     root: &Path,
     committed: &RepoSettings,
     marker: &str,
-) -> Option<Ready> {
+) -> Ready {
     let asked = match source(shared, project, root, committed).await {
         Ok(Some(asked)) => asked,
-        Ok(None) => return None,
-        Err(unnamed) => return Some(Ready::unasked(Some(unnamed.notice()))),
+        Ok(None) => return Ready::default(),
+        Err(unnamed) => return Ready::unasked(Some(unnamed.notice())),
     };
-    Some(match asked.repo.forge {
+    match asked.repo.forge {
         Forge::Gitlab => answered(
             IssueSource::Gitlab,
             gitlab::ready(shared, &asked.repo, asked.upstream, marker).await,
@@ -163,7 +184,7 @@ pub(crate) async fn on_forge(
             IssueSource::Github,
             github::ready(shared, root, asked.repo.prompt_argument(), marker).await,
         ),
-    })
+    }
 }
 
 /// What a forge's list of `tracker` answered, as ready issues: its rows and

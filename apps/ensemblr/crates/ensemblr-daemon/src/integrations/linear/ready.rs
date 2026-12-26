@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::problem::Problem;
-use super::{accounts, call};
+use super::{accounts, call, reads};
 use crate::integrations::trackers::ready::{Ask, MOST, Ready, ReadyIssue, notice};
 use crate::shared::Shared;
 
@@ -91,44 +91,23 @@ pub(super) async fn ready(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
         .unwrap_or_else(unread)
 }
 
-/// Whether one of the Linear issues `held` is still open in the status
-/// `marker`. It asks for them by Linear's own ids, in whatever team or project
-/// they are by now. An issue of an organization with no account here counts as
-/// yes, and so does every one when Linear can't be read.
-pub(super) async fn still_ready(shared: &Arc<Shared>, held: &[Tracker], marker: &str) -> bool {
-    let mut issues: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for tracker in held {
-        if let Tracker::Linear(issue) = tracker {
-            let of_organization = issues.entry(issue.organization.as_str()).or_default();
-            of_organization.push(issue.issue.as_str());
+/// Whether `issue` is open in a status whose name `carries` accepts, in whatever
+/// team or project it is by now; `None` when no account here can tell.
+pub(in crate::integrations) async fn carries_marker(
+    shared: &Arc<Shared>,
+    issue: &LinearIssueRef,
+    carries: impl Fn(&str) -> bool,
+) -> Option<bool> {
+    let account = accounts::by_organization(shared, &issue.organization)?.id;
+    match reads::lookup(shared, account, issue.issue.as_str()).await {
+        Ok(found) => {
+            let gone = found.archived_at.is_some() || found.trashed == Some(true);
+            let done = matches!(found.state.kind.as_str(), "completed" | "canceled");
+            Some(!gone && !done && carries(&found.state.name))
         }
+        Err(Problem::NotFound) => Some(false),
+        Err(_) => None,
     }
-    if issues.is_empty() {
-        return false;
-    }
-    let Ok(rows) = accounts::try_all(shared).inspect_err(
-        |error| tracing::warn!(%error, "couldn't read the Linear accounts to ask about an issue"),
-    ) else {
-        return true;
-    };
-    for (organization, ids) in issues {
-        let filter = filter(marker, &[json!({"id": {"in": ids}})]);
-        let accounts: Vec<LinearAccountId> = rows
-            .iter()
-            .filter(|row| row.organization.as_str() == organization)
-            .map(|row| row.id)
-            .collect();
-        if accounts.is_empty() {
-            return true;
-        }
-        for account in accounts {
-            let found = self::issues(shared, account, &filter, MOST).await;
-            if !found.is_ok_and(|(found, _)| found.is_empty()) {
-                return true;
-            }
-        }
-    }
-    false
 }
 
 /// The answer of a Linear that couldn't be read.

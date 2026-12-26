@@ -41,6 +41,7 @@ pickup-scope-merged = На базовой ветке: { $entries }
 pickup-scope-merged-none = На базовой ветке: нет
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
 pickup-scope-picked = Не используется: вместо этого действует выбор для { $tracker } в разделе «{ settings-pane-issues }».
+pickup-scope-from-app = Выбрано в разделе «{ settings-pane-issues }».
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = Ни одному подключённому аккаунту этот элемент не известен.
 
@@ -55,6 +56,8 @@ pickup-row-latest = Последний запуск { $ago } назад: нач�
 # $ago is a span such as 4m.
 pickup-row-latest-none = Последний запуск { $ago } назад: готовых задач не было
 pickup-row-changed = Статус или промпт изменился после включения. Проверьте и включите снова.
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = Выбор в разделе «{ settings-pane-issues }» изменился после включения. Проверьте его и включите снова.
 pickup-row-not-merged = Merge не выполнен
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = После merge ветки { $branch }:

@@ -29,8 +29,8 @@ issue-links-unconnected-kaneo = Aucun compte Kaneo n'est connecté.
 # Under the links when the repository's settings file names them. The part in backticks is a file name.
 issue-links-from-file = Depuis le `settings.toml` de ce dépôt.
 
-# Under the links when the user picked them and the repository's settings file has a list of its own. The part in backticks is a file name.
-issue-links-over-file = Votre propre choix, à la place de la liste du `settings.toml` de ce dépôt.
+# Under the links the user picked, which count instead of what the repository's settings file names, if anything. The part in backticks is a file name.
+issue-links-over-file = Votre propre choix, à la place du `settings.toml` de ce dépôt.
 
 # Button beside the line above: drops the user's own choice, so the file's list counts again. A file name, so no backticks.
 issue-links-use-file = Utiliser settings.toml
@@ -58,6 +58,12 @@ issue-links-team = Équipe
 
 # Under a Linear project that the settings file narrows to some teams. $about is its kind and its organization, such as Project · Acme. $teams is a list of team keys.
 issue-links-in-teams = { $about } · { $teams } uniquement
+
+issue-links-count = { $count ->
+        [one] { $count } lien
+        [many] { $count } liens
+       *[other] { $count } liens
+    }
 
 # Under a linked Kaneo project's name: the prefix of its issue keys, and its organization.
 issue-links-kaneo-project-of = { $key } · { $organization }

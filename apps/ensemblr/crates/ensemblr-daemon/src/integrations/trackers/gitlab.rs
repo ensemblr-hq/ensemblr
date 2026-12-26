@@ -6,7 +6,7 @@ use super::ready::MOST;
 use crate::forge::api::ApiAnswer;
 use crate::shared::Shared;
 use ensemblr_core::automation::pickup::marks;
-use ensemblr_core::forge::ForgeRepo;
+use ensemblr_core::forge::{ForgeRepo, parse_issue_url};
 use ensemblr_protocol::SourceProblem;
 use serde::Deserialize;
 
@@ -40,6 +40,13 @@ struct Issue {
     web_url: String,
     updated_at: String,
     #[serde(default)]
+    labels: Vec<String>,
+}
+
+/// One issue as it is asked for by its number.
+#[derive(Deserialize)]
+struct Asked {
+    state: String,
     labels: Vec<String>,
 }
 
@@ -183,6 +190,19 @@ pub(super) async fn ready(
         }
     }
     Ok((found, false))
+}
+
+/// Whether the issue whose page is `url` is open with a label `carries` accepts,
+/// in the project of that page; `None` when GitLab can't tell.
+pub(super) async fn carries_marker(
+    shared: &Shared,
+    url: &str,
+    carries: impl Fn(&str) -> bool,
+) -> Option<bool> {
+    let page = parse_issue_url(url)?;
+    let path = format!("projects/{}/issues/{}", query(&page.path), page.number);
+    let issue: Asked = get(shared, &page.host, &path).await.ok()?;
+    Some(issue.state == "opened" && issue.labels.iter().any(|label| carries(label)))
 }
 
 /// The names of the labels of the project `id` on `host` that `marker` names.

@@ -15,6 +15,8 @@ pub(crate) enum PauseAt {
     AfterMake,
     /// After an issue pickup's Workspace is recorded.
     AfterRecord,
+    /// Before a Session is recorded, once its Workspace's tab order is held.
+    BeforeSession,
     /// After a Session is recorded, before its Harness starts.
     BeforeHarness,
     /// After git renamed a Workspace's branch, before the record says so.

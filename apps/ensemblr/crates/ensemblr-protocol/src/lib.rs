@@ -78,7 +78,7 @@ pub use agent::{
 pub use automation::{
     AutomationFailure, AutomationHost, AutomationList, AutomationRequest, AutomationResponse,
     AutomationRunView, AutomationUpdate, AutomationView, LOG_MAX, LeftOut, LeftOutReason,
-    MachineRef, PickedLinks, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport,
+    MachineRef, PickedUp, PickedUpState, PickupIssue, PickupLinks, PickupNotice, PickupReport,
     PickupStatus, RunOutcome, StartProblem, Stopping,
 };
 pub use blob::{

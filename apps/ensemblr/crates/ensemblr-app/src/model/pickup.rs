@@ -172,7 +172,9 @@ pub(crate) fn merged_scope(list: &AutomationList) -> Option<&PickupScope> {
 /// Whether the issues of `tracker` come from the links the user picked in the
 /// app and not from the file's scope, which holds before any pickup is merged.
 pub(crate) fn is_picked(list: &AutomationList, tracker: LinkTracker) -> bool {
-    list.picked.iter().any(|picked| picked.tracker == tracker)
+    list.links
+        .iter()
+        .any(|links| links.picked && links.tracker == tracker)
 }
 
 /// `was` with the block `name` added or replaced.
@@ -344,7 +346,13 @@ pub(crate) fn turns_off(draft: &Draft, view: Option<&AutomationView>) -> bool {
     ) else {
         return false;
     };
-    view.action.shown() != Shown::Pickup { issues, prompt }
+    let links = [0; 32];
+    view.action.shown(links)
+        != Shown::Pickup {
+            issues,
+            prompt,
+            links,
+        }
 }
 
 /// The names a new block can't take: every automation the Base branch or the
@@ -441,14 +449,58 @@ const fn rank(why: &Why<'_>) -> u8 {
 pub(crate) mod testing {
     //! Fixtures the pickup tests and scenes share.
 
-    use ensemblr_client::{AutomationView, PickupStatus};
+    use ensemblr_client::integrations::{LinkRow, LinkState};
+    use ensemblr_client::{AutomationView, PickupLinks, PickupStatus};
     use ensemblr_core::automation::state::AutomationState;
+    use ensemblr_core::integrations::{LinkKind, LinkTracker};
 
     use super::{Action, Automation, AutomationName, PickupLimit, PickupScope, Span};
 
     /// The name `text`; panics when it isn't one.
     pub(crate) fn name(text: &str) -> AutomationName {
         AutomationName::new(text).expect("a valid automation name")
+    }
+
+    /// The links `rows` of `tracker`, picked in the app.
+    pub(crate) fn picked(tracker: LinkTracker, rows: Vec<LinkRow>) -> PickupLinks {
+        PickupLinks {
+            tracker,
+            picked: true,
+            rows: Some(rows),
+        }
+    }
+
+    /// The link to the `kind` that `name` is the id and name of, in Acme and
+    /// narrowed to `teams`.
+    pub(crate) fn link(kind: LinkKind, name: &str, teams: &[&str]) -> LinkRow {
+        LinkRow {
+            kind,
+            id: name.to_owned(),
+            name: Some(name.to_owned()),
+            key: String::new(),
+            teams: teams.iter().map(|team| (*team).to_owned()).collect(),
+            organizations: vec!["Acme".to_owned()],
+            state: LinkState::Found,
+        }
+    }
+
+    /// Eleven links with long names, a project narrowed to many teams among them.
+    pub(crate) fn long_links() -> Vec<LinkRow> {
+        let teams = [
+            "ENG", "WEB", "API", "OPS", "DATA", "DOCS", "MOBILE", "DESIGN",
+        ];
+        let narrowed = link(
+            LinkKind::Project,
+            "Everything the website needs before the relaunch in the second quarter",
+            &teams,
+        );
+        let team = |n| {
+            let name = format!("Platform and developer experience working group {n}");
+            link(LinkKind::Container, &name, &[])
+        };
+        std::iter::once(narrowed)
+            .chain((1..=10).map(team))
+            .collect()
     }
 
     /// A pickup block that runs every `every`, marked `issues`.

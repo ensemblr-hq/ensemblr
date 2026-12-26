@@ -35,7 +35,7 @@ use tokio::net::UnixStream;
 use super::{Offer, forget, held, leftovers, me};
 use crate::PATIENCE;
 use crate::daemon::Daemon;
-use crate::fleet::tests::{Node, node_with, pair, quiet as fleet_quiet, stop_gossip, until};
+use crate::fleet::tests::{Node, node_with, pair, quiet as fleet_quiet, until};
 use crate::fleet::{gossip, requests, share_soon};
 use crate::git::read::tests::git;
 use crate::integrations::local::keys;
@@ -175,20 +175,21 @@ async fn apply(
 /// Makes the Fleet's everything `shared` holds as `me`, as an exchange does
 /// whose answer reaches nobody.
 async fn share_all(shared: &Arc<Shared>, me: MachineKey) {
-    super::answer(shared, me, None, Offer::default(), false)
+    super::answer(shared, me, None, Offer::default())
         .await
         .unwrap();
 }
 
 /// Everything `node` answers a member that holds nothing.
 async fn everything(node: &Node) -> Vec<FleetItem> {
-    let answer = super::answer(node.shared(), node.key(), None, Offer::default(), false).await;
+    let answer = super::answer(node.shared(), node.key(), None, Offer::default()).await;
     answer.unwrap().items
 }
 
-/// [`stop_gossip`] on `node`.
+/// Stops a node's periodic gossip, leaving explicit exchanges available.
 fn stop(node: &Node) {
-    stop_gossip(node.shared());
+    lock(&node.shared().fleet.tasks)[0].abort();
+    node.shared().fleet.gossip.clear();
 }
 
 /// [`fleet_quiet`] for the daemons of `nodes`.
@@ -414,18 +415,18 @@ async fn concurrent_first_sync_shares_one_of_two_differing_rows_and_marks_the_ot
     a.set(SecretScope::App, "RACE", "a").await;
     b.set(SecretScope::App, "RACE", "b").await;
     pair(&a, &b).await;
-    let of_a = super::offer(a.shared(), a.key(), false).await.unwrap();
-    let of_b = super::offer(b.shared(), b.key(), false).await.unwrap();
-    let from_b = super::answer(b.shared(), b.key(), None, of_a, false)
+    let of_a = super::offer(a.shared(), a.key()).await.unwrap();
+    let of_b = super::offer(b.shared(), b.key()).await.unwrap();
+    let from_b = super::answer(b.shared(), b.key(), None, of_a)
         .await
         .unwrap();
-    let from_a = super::answer(a.shared(), a.key(), None, of_b, false)
+    let from_a = super::answer(a.shared(), a.key(), None, of_b)
         .await
         .unwrap();
-    let give_a = super::give(a.shared(), a.key(), None, &from_b.want, false)
+    let give_a = super::give(a.shared(), a.key(), None, &from_b.want)
         .await
         .unwrap();
-    let give_b = super::give(b.shared(), b.key(), None, &from_a.want, false)
+    let give_b = super::give(b.shared(), b.key(), None, &from_a.want)
         .await
         .unwrap();
     apply(b.shared(), b.key(), give_a).await;
@@ -810,14 +811,10 @@ async fn the_local_socket_is_refused_an_exchange() {
 
     let requests = [
         FleetRequest::Exchange {
-            links_only: false,
             stamps: Vec::new(),
             left_out: Vec::new(),
         },
-        FleetRequest::Give {
-            links_only: false,
-            items: Vec::new(),
-        },
+        FleetRequest::Give { items: Vec::new() },
     ];
     for (id, request) in (1..).zip(requests) {
         let frame = ClientFrame {
@@ -914,7 +911,6 @@ async fn no_secret_is_in_the_store_the_log_or_debug_output() {
         item,
         item.value,
         FleetRequest::Give {
-            links_only: false,
             items: vec![item.clone()]
         }
     );
@@ -1232,10 +1228,7 @@ async fn a_give_waiting_on_items_cannot_apply_after_its_sender_is_removed() {
     let give = requests::from_member(
         a.shared(),
         b.key(),
-        FleetRequest::Give {
-            links_only: false,
-            items: vec![item],
-        },
+        FleetRequest::Give { items: vec![item] },
     );
     tokio::pin!(give);
     std::future::poll_fn(|cx| {
@@ -1264,10 +1257,7 @@ async fn changing_or_disconnecting_an_unraised_account_takes_revision_two() {
         } else {
             a.add_infisical(&fake).await;
         }
-        let stamps = super::offer(a.shared(), a.key(), false)
-            .await
-            .unwrap()
-            .stamps;
+        let stamps = super::offer(a.shared(), a.key()).await.unwrap().stamps;
         assert_eq!(stamps.len(), 1);
         assert_eq!(stamps[0].1.revision, 2);
         assert_eq!(stamps[0].1.deleted, deleted);

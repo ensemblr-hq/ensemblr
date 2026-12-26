@@ -261,8 +261,8 @@ impl PickupForm {
         let settings = self.target.settings.read(cx);
         let scope = settings.view().map(|view| view.pickup.scope.clone());
         let list = self.target.automations.read(cx).list();
-        let picked = list.map_or(&[][..], |list| &list.picked);
-        Links::of(&scope.unwrap_or_default(), picked)
+        let links = list.map_or(&[][..], |list| &list.links);
+        Links::of(&scope.unwrap_or_default(), links)
     }
 
     /// The marker's Choose menu, a group per tracker.

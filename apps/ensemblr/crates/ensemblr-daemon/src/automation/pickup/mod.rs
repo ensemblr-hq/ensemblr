@@ -17,8 +17,9 @@ use std::sync::Arc;
 use ensemblr_core::automation::AutomationRef;
 use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::pickup::{PickupLimit, PickupScope};
+use ensemblr_core::automation::state::Fingerprint;
 use ensemblr_core::forge::Forge;
-use ensemblr_core::integrations::IssueSource;
+use ensemblr_core::integrations::{IssueSource, PickedLinks};
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::setup::{Check, CheckProblem, CheckState};
 use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
@@ -30,7 +31,7 @@ pub(crate) use hold::holds_an_issue;
 
 use super::limit;
 use crate::control::ops::conversation::turn_open;
-use crate::integrations::links::{self, Links};
+use crate::integrations::links::Links;
 use crate::integrations::trackers::ready;
 use crate::shared::Shared;
 use crate::store::StoreError;
@@ -43,8 +44,11 @@ pub(super) struct Declared {
     pub(super) prompt: String,
     /// The block's `max_active`.
     pub(super) max_active: PickupLimit,
-    /// The fingerprint the run began with.
-    pub(super) fingerprint: [u8; 32],
+    /// The fingerprint the run began with, its links' too.
+    pub(super) fingerprint: Fingerprint,
+    /// The Issue links in effect that fingerprint covers: the run's issues are
+    /// looked for by these and no others.
+    pub(super) links: Links,
     /// The whole settings file at the verified revision.
     pub(super) settings: Arc<RepoSettings>,
 }
@@ -137,11 +141,13 @@ pub(crate) fn active(shared: &Shared, project: ProjectId) -> Vec<SessionId> {
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
 /// * `action` - what the automation does.
+/// * `picked` - the Issue links picked in the app.
 /// * `latest` - its latest run's report.
 pub(super) fn status(
     shared: &Shared,
     project: ProjectId,
     action: &Action,
+    picked: &[PickedLinks],
     latest: Option<&PickupReport>,
 ) -> Option<PickupStatus> {
     let Action::Pickup { max_active, .. } = action else {
@@ -149,16 +155,12 @@ pub(super) fn status(
     };
     let cached = shared.automations.cached(shared, project);
     let settings = cached.settings.unwrap_or_default();
-    let links = links::root_of(shared, project).map_or_else(
-        |_| Links::default(),
-        |root| links::over(shared, project, &root, &settings),
-    );
     let limit = limit_in_force(shared, *max_active).unwrap_or_else(|error| {
         tracing::warn!(%error, "couldn't read this Environment's pickup limit");
         *max_active
     });
     let sign_in = sign_in_notice(shared, project);
-    let mut notices = ready::unasked(shared, &links);
+    let mut notices = ready::unasked(shared, &Links::over(picked, &settings));
     let earlier = latest.into_iter().flat_map(|report| &report.notices);
     notices.extend(
         earlier

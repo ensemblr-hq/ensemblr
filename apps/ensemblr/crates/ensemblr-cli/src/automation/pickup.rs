@@ -4,48 +4,58 @@
 use std::fmt::Write as _;
 
 use ensemblr_client::{
-    ForgeInfo, LeftOutReason, PickedLinks, PickedUp, PickedUpState, PickupNotice, PickupReport,
-    PickupStatus, StartProblem, WorkspaceSummary,
+    ForgeInfo, LeftOutReason, PickedUp, PickedUpState, PickupLinks, PickupNotice, PickupReport,
+    StartProblem, WorkspaceSummary,
 };
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::integrations::LinkTracker;
+use ensemblr_core::integrations::{LinkKind, LinkTracker};
 
 use crate::render::visible;
 
-/// The containers `status` takes issues from and the repository `forge` is, on
-/// one line; `None` when there is neither. For a tracker the user `picked` links
-/// for in the app, that they count stands in place of the file's names.
-pub(super) fn scope_line(
-    status: &PickupStatus,
-    picked: &[PickedLinks],
-    forge: Option<&ForgeInfo>,
-) -> Option<String> {
-    let scope = &status.scope;
-    let lists = [
-        (LinkTracker::Linear, "Linear teams", &scope.linear_teams),
-        (
-            LinkTracker::Linear,
-            "Linear projects",
-            &scope.linear_projects,
-        ),
-        (LinkTracker::Kaneo, "Kaneo projects", &scope.kaneo_projects),
-    ];
-    let counts = |tracker| picked.iter().any(|picked| picked.tracker == tracker);
-    let links = picked.iter().map(|picked| {
-        let name = match picked.tracker {
-            LinkTracker::Linear => "Linear",
-            LinkTracker::Kaneo => "Kaneo",
-        };
-        format!("the {name} links picked in the app")
-    });
-    let parts: Vec<String> = lists
-        .into_iter()
-        .filter(|(tracker, _, names)| !names.is_empty() && !counts(*tracker))
-        .map(|(_, label, names)| format!("{label} {}", visible(&names.join(", "))))
-        .chain(links)
+/// What a pickup takes issues from, a line each: every one of the Issue `links` in
+/// effect with the teams that narrow it, and the repository `forge` is. A tracker
+/// linked to nothing says so.
+pub(super) fn scope_lines(links: &[PickupLinks], forge: Option<&ForgeInfo>) -> Vec<String> {
+    links
+        .iter()
+        .flat_map(tracker_lines)
         .chain(forge.map(|forge| visible(&format!("{}/{}", forge.host, forge.path))))
-        .collect();
-    (!parts.is_empty()).then(|| parts.join("; "))
+        .collect()
+}
+
+/// The lines of one tracker's `links`.
+fn tracker_lines(links: &PickupLinks) -> Vec<String> {
+    let tracker = match links.tracker {
+        LinkTracker::Linear => "Linear",
+        LinkTracker::Kaneo => "Kaneo",
+    };
+    let picked = if links.picked {
+        ", picked in the app"
+    } else {
+        ""
+    };
+    match links.rows.as_deref() {
+        None => vec![format!(
+            "{tracker}: no issues, the links picked in the app can't be read"
+        )],
+        Some([]) => vec![format!("{tracker}: no issues{picked}")],
+        Some(rows) => rows
+            .iter()
+            .map(|row| {
+                let kind = match (links.tracker, row.kind) {
+                    (LinkTracker::Linear, LinkKind::Container) => "team",
+                    (LinkTracker::Linear, LinkKind::Project) | (LinkTracker::Kaneo, _) => "project",
+                };
+                let name = visible(row.name.as_deref().unwrap_or(&row.id));
+                let only = if row.teams.is_empty() {
+                    String::new()
+                } else {
+                    format!(", only {}", visible(&row.teams.join(", ")))
+                };
+                format!("{tracker} {kind} {name}{only}{picked}")
+            })
+            .collect(),
+    }
 }
 
 /// A run's record: a line per issue started or left out, and per tracker that
@@ -134,33 +144,47 @@ fn skipped(notice: &PickupNotice) -> String {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_client::PickupStatus;
-    use ensemblr_core::automation::pickup::{PickupLimit, PickupScope};
+    use ensemblr_client::integrations::{LinkRow, LinkState};
 
     use super::*;
 
     #[test]
-    fn picked_links_stand_in_place_of_what_the_file_names_for_their_tracker() {
-        let status = PickupStatus {
-            scope: PickupScope {
-                linear_teams: vec!["WEB".to_owned()],
-                linear_projects: vec!["Website".to_owned()],
-                kaneo_projects: vec!["OPS".to_owned()],
-            },
-            limit: PickupLimit::DEFAULT,
-            notices: Vec::new(),
+    fn each_link_is_named_with_the_teams_that_narrow_it() {
+        let row = |kind, name: Option<&str>, teams: &[&str]| LinkRow {
+            kind,
+            id: "id-1".to_owned(),
+            name: name.map(str::to_owned),
+            key: String::new(),
+            teams: teams.iter().map(|team| (*team).to_owned()).collect(),
+            organizations: Vec::new(),
+            state: LinkState::Found,
         };
+        let links = |tracker, picked, rows| PickupLinks {
+            tracker,
+            picked,
+            rows,
+        };
+        let linear = vec![
+            row(LinkKind::Container, Some("Platform"), &[]),
+            row(LinkKind::Project, Some("Website"), &["ENG", "OPS"]),
+            row(LinkKind::Project, None, &[]),
+        ];
+        let listed = [
+            links(LinkTracker::Linear, false, Some(linear)),
+            links(LinkTracker::Kaneo, true, Some(Vec::new())),
+        ];
         assert_eq!(
-            scope_line(&status, &[], None).as_deref(),
-            Some("Linear teams WEB; Linear projects Website; Kaneo projects OPS")
+            scope_lines(&listed, None),
+            [
+                "Linear team Platform",
+                "Linear project Website, only ENG, OPS",
+                "Linear project id-1",
+                "Kaneo: no issues, picked in the app",
+            ]
         );
-        let linear = PickedLinks {
-            tracker: LinkTracker::Linear,
-            links: Some(Vec::new()),
-        };
         assert_eq!(
-            scope_line(&status, &[linear], None).as_deref(),
-            Some("Kaneo projects OPS; the Linear links picked in the app")
+            scope_lines(&[links(LinkTracker::Kaneo, true, None)], None),
+            ["Kaneo: no issues, the links picked in the app can't be read"]
         );
     }
 }

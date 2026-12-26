@@ -41,6 +41,7 @@ pickup-scope-merged = 기준 브랜치: { $entries }
 pickup-scope-merged-none = 기준 브랜치: 없음
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
 pickup-scope-picked = 사용하지 않습니다. 대신 { settings-pane-issues }에서 { $tracker }용으로 고른 내용을 사용합니다.
+pickup-scope-from-app = { settings-pane-issues }에서 골랐습니다.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = 연결된 계정 중 이 항목을 가진 계정이 없습니다.
 
@@ -55,6 +56,8 @@ pickup-row-latest = { $ago } 전 마지막 실행: { $started }개 시작, { $le
 # $ago is a span such as 4m.
 pickup-row-latest-none = { $ago } 전 마지막 실행: 준비된 이슈 없음
 pickup-row-changed = 켠 뒤 상태나 프롬프트가 바뀌었습니다. 확인하고 다시 켜세요.
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = 켠 뒤 { settings-pane-issues }에서 고른 내용이 바뀌었습니다. 확인하고 다시 켜세요.
 pickup-row-not-merged = 병합되지 않음
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = { $branch } 병합 후:

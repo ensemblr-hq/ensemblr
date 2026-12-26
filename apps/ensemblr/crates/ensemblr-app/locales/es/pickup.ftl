@@ -41,6 +41,7 @@ pickup-scope-merged = En la rama base: { $entries }
 pickup-scope-merged-none = En la rama base: ninguno
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
 pickup-scope-picked = No se usa: en su lugar cuenta lo elegido para { $tracker } en { settings-pane-issues }.
+pickup-scope-from-app = Elegido en { settings-pane-issues }.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = Ninguna cuenta conectada tiene este elemento.
 
@@ -55,6 +56,8 @@ pickup-row-latest = Última vez hace { $ago }: { $started } iniciadas, { $left }
 # $ago is a span such as 4m.
 pickup-row-latest-none = Última vez hace { $ago }: ninguna incidencia estaba lista
 pickup-row-changed = Su estado o prompt cambió desde que la activaste. Revísala y actívala de nuevo.
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = Lo elegido en { settings-pane-issues } cambió desde que la activaste. Revísalo y actívala de nuevo.
 pickup-row-not-merged = Sin fusionar
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = Tras fusionar { $branch }:

@@ -11,10 +11,12 @@ use ensemblr_core::modes::SessionModes;
 use ensemblr_core::session::resolve;
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_protocol::{Failure, HarnessInfo, Readiness};
+use rusqlite::Transaction;
 
 use super::Picked;
 use crate::sessions::{self, Opened, Unpicked};
 use crate::shared::Shared;
+use crate::store::StoreError;
 
 /// The root Session to start.
 pub(crate) struct UnattendedRoot {
@@ -91,18 +93,17 @@ fn unstartable(infos: &[HarnessInfo], wanted: Option<HarnessId>) -> String {
 ///
 /// * `shared` - the daemon's state.
 /// * `root` - the Session to start.
-/// * `held` - the locks the start was allowed under, let go of once the Session
-///   is recorded: from then on it counts as at work, and a slow Harness holds no
-///   move and no other Project up.
+/// * `may` - what the transaction that records it must agree to
+///   ([`sessions::open_if`]).
 ///
 /// # Errors
 ///
 /// A [`Failure`] when the message is one an agent may not send or the open
 /// fails.
-pub(crate) async fn start_unattended<Guard: Send>(
+pub(crate) async fn start_unattended(
     shared: &Arc<Shared>,
     root: UnattendedRoot,
-    held: Guard,
+    may: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError> + Send,
 ) -> Result<(), Failure> {
     sessions::check_agent_message(&root.message)?;
     let UnattendedRoot {
@@ -133,7 +134,7 @@ pub(crate) async fn start_unattended<Guard: Send>(
         started_by: None,
         brief: None,
     };
-    sessions::open_holding(shared, opened, held).await?;
+    sessions::open_if(shared, opened, may).await?;
     Ok(())
 }
 

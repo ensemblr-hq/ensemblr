@@ -207,6 +207,15 @@ pub(crate) struct Issue {
     pub(crate) state: Option<String>,
     /// Who it is assigned to; only whether anyone is matters.
     pub(crate) assignees: Option<Vec<serde_json::Value>>,
+    /// Its labels.
+    pub(crate) labels: Option<Vec<Label>>,
+}
+
+/// A label of an issue.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(crate) struct Label {
+    /// Its name.
+    pub(crate) name: String,
 }
 
 /// Runs `gh` with `args`, in `dir` when given, as `config` says, with a
@@ -310,7 +319,7 @@ const PR_VIEW: View = View {
 /// `gh issue view`.
 const ISSUE_VIEW: View = View {
     noun: "issue",
-    fields: "number,id,title,url,state,assignees",
+    fields: "number,id,title,url,state,assignees,labels",
     command: GhCommand::IssueView,
 };
 

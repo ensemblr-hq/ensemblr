@@ -5,8 +5,8 @@
 
 use std::collections::BTreeSet;
 
-use ensemblr_client::PickedLinks;
-use ensemblr_client::integrations::{ContainerChoice, IssueMetadata};
+use ensemblr_client::PickupLinks;
+use ensemblr_client::integrations::{ContainerChoice, IssueMetadata, LinkRow};
 use ensemblr_core::automation::pickup::{PickupScope, marks};
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{
@@ -109,14 +109,16 @@ pub(crate) struct Links {
 }
 
 impl Links {
-    /// The links the user `picked` in the app, else those the file's `scope`
-    /// makes, by the rule the daemon goes by.
-    pub(crate) fn of(scope: &PickupScope, picked: &[PickedLinks]) -> Self {
+    /// The links of the daemon's `listed` that the user picked in the app, else
+    /// those the file's `scope` makes, by the rule the daemon goes by.
+    pub(crate) fn of(scope: &PickupScope, listed: &[PickupLinks]) -> Self {
         let in_effect = |tracker, file| {
-            let pick = picked.iter().find(|picked| picked.tracker == tracker);
+            let mut picks = listed.iter().filter(|links| links.picked);
+            let pick = picks.find(|links| links.tracker == tracker);
+            let linked = |rows: &Vec<LinkRow>| rows.iter().map(as_link).collect();
             InEffect {
                 picked: pick.is_some(),
-                links: pick.map_or(Some(file), |pick| pick.links.clone()),
+                links: pick.map_or(Some(file), |pick| pick.rows.as_ref().map(linked)),
             }
         };
         let linear = linear_file_links(&scope.linear_teams, &scope.linear_projects);
@@ -124,6 +126,16 @@ impl Links {
             linear: in_effect(LinkTracker::Linear, linear),
             kaneo: in_effect(LinkTracker::Kaneo, file_links(&scope.kaneo_projects)),
         }
+    }
+}
+
+/// The link `row` shows.
+fn as_link(row: &LinkRow) -> IssueLink {
+    IssueLink {
+        kind: row.kind,
+        id: row.id.clone(),
+        name: row.name.clone().unwrap_or_default(),
+        teams: row.teams.clone(),
     }
 }
 
@@ -715,7 +727,17 @@ mod tests {
     /// a file that names the Linear team `API`; `None` for a pick that can't be
     /// read.
     fn picked(tracker: LinkTracker, links: Option<Vec<IssueLink>>) -> Links {
-        Links::of(&scope(&["API"]), &[PickedLinks { tracker, links }])
+        let row = |link: IssueLink| LinkRow {
+            teams: link.teams,
+            ..crate::model::pickup::testing::link(link.kind, &link.id, &[])
+        };
+        let rows = links.map(|links| links.into_iter().map(row).collect());
+        let picks = PickupLinks {
+            tracker,
+            picked: true,
+            rows,
+        };
+        Links::of(&scope(&["API"]), &[picks])
     }
 
     /// A scope naming the Linear teams `keys`.

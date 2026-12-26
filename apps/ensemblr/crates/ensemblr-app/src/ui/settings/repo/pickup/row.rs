@@ -42,10 +42,13 @@ impl PickupSection {
             .child(declared(index, row, cx))
             .child(note(facts(row, page, cx), cx));
         let view = row.view.filter(|_| page.known);
-        if view.is_some_and(|view| view.state == AutomationState::Changed) {
-            extra = extra.child(note(words::CHANGED.get(), cx));
-        }
+        let changed = view.and_then(|view| match view.state {
+            AutomationState::Changed => Some(words::CHANGED),
+            AutomationState::LinksChanged => Some(words::LINKS_CHANGED),
+            _ => None,
+        });
         extra = extra
+            .children(changed.map(|why| note(why.get(), cx)))
             .children(differs(index, row, page, cx))
             .child(self.buttons(index, row, page, cx));
         let chip = match row.view {
@@ -64,7 +67,8 @@ impl PickupSection {
     }
 
     /// The switch, on while the pickup runs. Turning it on approves what the
-    /// row shows of the merged block; one that isn't merged can't be turned on.
+    /// row shows of the merged block and the links the scope card names; one that
+    /// isn't merged can't be turned on.
     fn switch(&self, index: usize, row: &Row<'_>, page: &Page<'_>, cx: &App) -> AnyElement {
         let name = row.name;
         let on = page.known
@@ -80,7 +84,9 @@ impl PickupSection {
                 .and_then(held_off)
                 .map(SharedString::from)
         };
-        let shown = row.view.map(|view| view.action.shown());
+        let shown = row
+            .view
+            .map(|view| view.action.shown(page.list.links_shown));
         let automations = self.automations.clone();
         let tip = why
             .clone()

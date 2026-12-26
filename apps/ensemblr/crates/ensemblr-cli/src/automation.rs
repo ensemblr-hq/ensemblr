@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use clap::{Args, Subcommand};
 use ensemblr_client::{
     AutomationFailure, AutomationList, AutomationRunView, AutomationView, Client, ClientError,
-    Failure, RunOutcome,
+    Failure, ForgeInfo, RunOutcome,
 };
 use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::state::AutomationState;
@@ -253,8 +253,9 @@ async fn log(
     crate::out_document(&text)
 }
 
-/// Fetches the checkout, prints the command `name` declares, then enables exactly that command, so
-/// the daemon refuses when it changed in between.
+/// Fetches the checkout, prints what `name` declares and what it takes issues
+/// from, then enables exactly that, so the daemon refuses when it changed in
+/// between. What it is by then is printed too.
 ///
 /// # Arguments
 ///
@@ -266,7 +267,7 @@ async fn log(
 ///
 /// Returns the fetch's error when it failed and `name` isn't in the list,
 /// whatever else the list holds, a refusal when `name` isn't declared, and a
-/// refusal when the command changed.
+/// refusal when what it does changed.
 async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Result<(), CliError> {
     let list = client
         .refresh_automations(project)
@@ -281,30 +282,63 @@ async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Re
             project,
         )));
     };
-    let scope = match &declared.pickup {
-        Some(status) => {
-            let projects = client.list_projects().await?;
-            let forge = projects
-                .into_iter()
-                .find(|listed| listed.id == project)
-                .and_then(|listed| listed.forge);
-            pickup::scope_line(status, &list.picked, forge.as_ref())
-        }
+    let forge = match &declared.pickup {
+        Some(_) => forge_of(client, project).await?,
         None => None,
     };
-    out(&enabling(declared))?;
-    if let Some(scope) = scope {
-        out(&format!("  scope    {scope}\n"))?;
+    out(&shown(&list, declared, forge.as_ref()))?;
+    let enabled = client
+        .enable_automation(project, name, declared.action.shown(list.links_shown))
+        .await;
+    if matches!(
+        enabled,
+        Err(ClientError::Daemon(Failure::Automation(
+            AutomationFailure::CommandChanged { .. }
+        )))
+    ) {
+        let now = client
+            .list_automations(project)
+            .await
+            .map_err(refused(project))?;
+        if let Some(declared) = now.automations.iter().find(|view| view.name == name) {
+            out(&format!(
+                "\nNow:\n{}",
+                shown(&now, declared, forge.as_ref())
+            ))?;
+        }
     }
-    let view = client
-        .enable_automation(project, name, declared.action.shown())
-        .await
-        .map_err(refused(project))?;
+    let view = enabled.map_err(refused(project))?;
     out(&format!("{} is on.\n", view.name))?;
     match machine::held_now(client).await {
         Some(held) => out(&format!("It won't run here: {held}.\n")),
         None => Ok(()),
     }
+}
+
+/// The forge repository of `project`, when it has one.
+///
+/// # Errors
+///
+/// Returns the daemon's refusal.
+async fn forge_of(client: &Client, project: ProjectId) -> Result<Option<ForgeInfo>, CliError> {
+    let projects = client.list_projects().await?;
+    let found = projects.into_iter().find(|listed| listed.id == project);
+    Ok(found.and_then(|listed| listed.forge))
+}
+
+/// What the user approves by enabling `declared` of `list`: what it does and, for
+/// a pickup, every place it takes issues from, `forge` included.
+fn shown(list: &AutomationList, declared: &AutomationView, forge: Option<&ForgeInfo>) -> String {
+    let scope = match declared.pickup {
+        Some(_) => pickup::scope_lines(&list.links, forge),
+        None => Vec::new(),
+    };
+    let mut text = enabling(declared);
+    for (at, line) in scope.iter().enumerate() {
+        let label = if at == 0 { "scope" } else { "" };
+        let _infallible = writeln!(text, "  {label:<8} {line}");
+    }
+    text
 }
 
 /// What `enable` prints before it turns `declared` on: everything the user
@@ -507,7 +541,7 @@ const fn state_word(state: AutomationState) -> &'static str {
     match state {
         AutomationState::Off => "off",
         AutomationState::On => "on",
-        AutomationState::Changed => "changed",
+        AutomationState::Changed | AutomationState::LinksChanged => "changed",
         AutomationState::Failing => "failing",
     }
 }
@@ -625,7 +659,8 @@ mod tests {
             "busy": false,
             "fetch_error": "remote unreachable",
             "active_pickups": 0,
-            "picked": []
+            "links": [],
+            "links_shown": vec![0; 32]
         }))
         .unwrap();
         assert!(unfetched(&list, project).is_some());

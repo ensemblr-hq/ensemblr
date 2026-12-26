@@ -29,8 +29,8 @@ issue-links-unconnected-kaneo = 未连接 Kaneo 账户。
 # Under the links when the repository's settings file names them. The part in backticks is a file name.
 issue-links-from-file = 来自此仓库的 `settings.toml`。
 
-# Under the links when the user picked them and the repository's settings file has a list of its own. The part in backticks is a file name.
-issue-links-over-file = 这是你自己的选择，用来代替此仓库 `settings.toml` 中的列表。
+# Under the links the user picked, which count instead of what the repository's settings file names, if anything. The part in backticks is a file name.
+issue-links-over-file = 这是你自己的选择，用来代替此仓库的 `settings.toml`。
 
 # Button beside the line above: drops the user's own choice, so the file's list counts again. A file name, so no backticks.
 issue-links-use-file = 使用 settings.toml
@@ -58,6 +58,8 @@ issue-links-team = 团队
 
 # Under a Linear project that the settings file narrows to some teams. $about is its kind and its organization, such as Project · Acme. $teams is a list of team keys.
 issue-links-in-teams = { $about } · 仅 { $teams }
+
+issue-links-count = { $count } 个关联
 
 # Under a linked Kaneo project's name: the prefix of its issue keys, and its organization.
 issue-links-kaneo-project-of = { $key } · { $organization }

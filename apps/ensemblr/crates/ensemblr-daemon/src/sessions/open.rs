@@ -24,6 +24,7 @@ use ensemblr_harness::{Session, SessionStart, SpawnSettings, StartError};
 use ensemblr_protocol::{
     Failure, NewSession, ProblemKind, Response, ResumeProblem, SessionProblem, SessionState,
 };
+use rusqlite::Transaction;
 use tokio::sync::{OwnedMutexGuard, mpsc, oneshot};
 
 use super::actor::{self, Command, Spawn, continue_at::Armed};
@@ -34,6 +35,7 @@ use crate::control::bridge::{Claim, StartedBy};
 use crate::control::launch::Caller;
 use crate::hub::sessions::SessionFeed;
 use crate::shared::Shared;
+use crate::store::StoreError;
 use crate::workspaces;
 
 /// What a Session opens with: the user's `StartSession`, or a spawn of
@@ -161,19 +163,20 @@ pub(crate) async fn open(
     shared: &Arc<Shared>,
     opened: Opened,
 ) -> Result<Arc<SessionFeed>, Failure> {
-    open_holding(shared, opened, ()).await
+    open_if(shared, opened, |_| Ok(())).await
 }
 
-/// [`open`], letting go of `held` once the Session is recorded and before its
-/// Harness starts, which can take seconds.
+/// [`open`], unless `may` fails in the transaction that records the Session: then
+/// none is recorded and no Harness starts. `may` runs with the store locked, so
+/// it reads only what it is given.
 ///
 /// # Errors
 ///
-/// As [`open`].
-pub(crate) async fn open_holding<Guard: Send>(
+/// What [`open`] fails with, and `internal` when `may` does.
+pub(crate) async fn open_if(
     shared: &Arc<Shared>,
     opened: Opened,
-    held: Guard,
+    may: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError> + Send,
 ) -> Result<Arc<SessionFeed>, Failure> {
     if let Some(message) = &opened.prompt {
         checked(message)?;
@@ -223,9 +226,11 @@ pub(crate) async fn open_holding<Guard: Send>(
     };
     let feed = {
         let _order = shared.sessions.tab_order(opened.workspace).await;
-        record_opened(shared, &opened, id, choice, lineage, backend.picks_id())?
+        #[cfg(test)]
+        workspaces::pause::pause_for_test(shared, workspaces::pause::PauseAt::BeforeSession).await;
+        let picks = backend.picks_id();
+        record_opened(shared, &opened, id, choice, lineage, picks, may)?
     };
-    drop(held);
     #[cfg(test)]
     workspaces::pause::pause_for_test(shared, workspaces::pause::PauseAt::BeforeHarness).await;
     let Some(settings) = settings else {
@@ -285,8 +290,9 @@ pub(super) fn taken(shared: &Shared, id: SessionId) -> bool {
 /// one who finds its tab can steer it before its starter is known.
 ///
 /// `opened` is what was asked for and `id` the Session's; `choice` is the
-/// Harness and model it opens on, `lineage` its pinned lineage, and `picks`
-/// whether its Harness picks its own conversation id. Returns the feed.
+/// Harness and model it opens on, `lineage` its pinned lineage, `picks`
+/// whether its Harness picks its own conversation id, and `may` what its record
+/// commits with. Returns the feed.
 ///
 /// # Errors
 ///
@@ -298,6 +304,7 @@ fn record_opened(
     choice: super::harnesses::Choice,
     lineage: Lineage,
     picks: bool,
+    may: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
 ) -> Result<Arc<SessionFeed>, Failure> {
     let own = HarnessSessionId::from_uuid(id.uuid());
     let record = SessionRecord {
@@ -312,7 +319,7 @@ fn record_opened(
     if let Some(by) = &opened.started_by {
         shared.control.bridge.started.record(id, by.clone());
     }
-    super::tabs::record_opened(shared, opened.workspace, id, &record, |_| Ok(()))?;
+    super::tabs::record_opened(shared, opened.workspace, id, &record, may)?;
     if let Some(name) = &opened.name {
         crate::control::ops::conversation::rename_tab(shared, opened.workspace, id, name)?;
     }

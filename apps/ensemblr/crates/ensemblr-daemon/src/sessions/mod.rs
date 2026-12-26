@@ -86,7 +86,7 @@ pub(crate) use self::feeds::{
 pub(crate) use self::harnesses::{Choice, Unpicked};
 pub(crate) use self::notes::{flush_timeline, note, stop};
 use self::open::send;
-pub(crate) use self::open::{Opened, check_agent_message, open, open_holding, send_agent};
+pub(crate) use self::open::{Opened, check_agent_message, open, open_if, send_agent};
 pub(crate) use self::timeline::unused;
 
 pub(crate) use self::actor::{
