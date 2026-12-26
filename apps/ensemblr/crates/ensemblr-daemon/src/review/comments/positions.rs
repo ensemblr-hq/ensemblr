@@ -43,6 +43,10 @@ impl Position {
     }
 }
 
+/// The content of a position whose file is gone: git's null id, which no
+/// text has, so the file's return is placed afresh, the same bytes included.
+const NO_TEXT: ContentHash = ContentHash::from_bytes([0; 20]);
+
 /// Every Workspace's positions, once read.
 pub(super) type Positions = HashMap<WorkspaceId, HashMap<CommentId, Position>>;
 
@@ -240,11 +244,10 @@ async fn place(
             .and_then(|positions| positions.get(&comment.id))
             .copied();
         let Some(text) = text else {
-            let content = last.map_or(comment.anchor.content, |last| last.content);
             moved.push((
                 comment.id,
                 Position {
-                    content,
+                    content: NO_TEXT,
                     line: None,
                     placement: Placement::Outdated,
                 },

@@ -174,6 +174,33 @@ async fn a_comment_whose_line_was_edited_or_whose_file_went_is_outdated() {
 }
 
 #[tokio::test]
+async fn a_comment_comes_back_with_its_file_restored_byte_for_byte() {
+    let world = World::new().await;
+    let (shared, workspace) = (&world.shared, world.workspace);
+    let lib = world.worktree.join("lib.rs");
+    std::fs::write(&lib, LIB).unwrap();
+    let mut comment = new(Some(4), "here");
+    comment.path = RepoPath::parse("lib.rs").unwrap();
+    let id = add(shared, workspace, CommentAuthor::User, vec![comment])
+        .await
+        .unwrap()[0];
+    std::fs::remove_file(&lib).unwrap();
+    super::positions::relocate(shared, workspace, |_| true).await;
+    std::fs::write(&lib, LIB).unwrap();
+
+    super::positions::relocate(shared, workspace, |_| true).await;
+
+    let comment = shared
+        .review
+        .records
+        .read(workspace, |state| state.comments[&id].clone());
+    assert_eq!(
+        super::positions::placement(shared, workspace, &comment),
+        ensemblr_core::review::anchor::Placement::At { line: 4 }
+    );
+}
+
+#[tokio::test]
 async fn without_the_old_text_a_repeated_line_goes_where_its_context_matches() {
     let world = World::new().await;
     let (shared, workspace) = (&world.shared, world.workspace);
