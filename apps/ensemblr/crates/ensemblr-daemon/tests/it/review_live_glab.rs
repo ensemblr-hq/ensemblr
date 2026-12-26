@@ -11,14 +11,17 @@
 
 use std::path::{Path, PathBuf};
 use std::str::FromStr as _;
+use std::time::{Duration, Instant};
 
 use crate::review_live_gh::{open_workspace, review};
 use crate::support::live_forge::{assert_fast_forwarded, command_with, delete_remote_branch};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::review::CommitId;
 use ensemblr_core::review::merge::{LocalBaseSync, MergeMethod, MergeOutcome};
+use ensemblr_core::review::pr::CheckState;
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::{Request, Response, ReviewRequest, ReviewResponse};
+use serde_json::Value;
 
 /// Splits the configured `repository` into its authority and project path.
 /// Defaults a bare owner/path to gitlab.com and panics on malformed addresses.
@@ -76,54 +79,103 @@ fn clone(repository: &str, top: &Path) -> (PathBuf, String) {
 
 /// The longest the daemon may trail GitLab in showing that a pipeline passed
 /// (phase 28).
-const STATUS_LAG: std::time::Duration = std::time::Duration::from_secs(15);
+const STATUS_LAG: Duration = Duration::from_secs(15);
 
-/// Waits for `workspace` merge blockers through `daemon` while reading the
-/// merge request's pipeline on `repository` from `worktree`. Panics after ten minutes, or
-/// when a blocker outlives the pipeline's success by [`STATUS_LAG`].
-async fn pipeline_ready(
+/// The longest a pipeline, and then the merge request, may take to be ready.
+const READY_DEADLINE: Duration = Duration::from_mins(10);
+
+/// Waits for GitLab to pass the pipeline of `workspace`'s merge request on
+/// `repository`, read from `worktree`, and for `daemon`'s checks to show every
+/// job it passed. A project without a `.gitlab-ci.yml` or a pipeline has
+/// nothing to show. Panics after [`READY_DEADLINE`], or when the checks trail
+/// the pass by [`STATUS_LAG`].
+async fn pipeline_shown(
     daemon: &InProcess,
     workspace: WorkspaceId,
     repository: &str,
     worktree: &Path,
 ) {
-    use std::time::{Duration, Instant};
     let (host, project) = repository_parts(repository);
     let encoded: String = url::form_urlencoded::byte_serialize(project.as_bytes()).collect();
-    let deadline = Instant::now() + Duration::from_mins(10);
+    let api = |path: String| -> Value {
+        let args = ["api", "--hostname", &host, &path];
+        serde_json::from_str(&command("glab", worktree, &args)).unwrap()
+    };
+    let deadline = Instant::now() + READY_DEADLINE;
     let expects_ci = worktree.join(".gitlab-ci.yml").exists();
-    let mut passed = None;
+    let number = daemon.pull_request(workspace).await.unwrap().pr.number;
+    let mut passed: Option<(Vec<String>, Instant)> = None;
+    loop {
+        if passed.is_none() {
+            let mr = api(format!("projects/{encoded}/merge_requests/{number}"));
+            let pipeline = &mr["head_pipeline"];
+            if pipeline.is_null() && !expects_ci {
+                return;
+            }
+            if pipeline["status"] == "success" {
+                let seen = Instant::now();
+                let jobs = ["jobs", "bridges"].iter().flat_map(|kind| {
+                    let path = format!(
+                        "projects/{}/pipelines/{}/{kind}?per_page=100",
+                        pipeline["project_id"], pipeline["id"]
+                    );
+                    api(path).as_array().unwrap().clone()
+                });
+                let links = jobs
+                    .filter(|job| job["status"] == "success")
+                    .map(|job| job["web_url"].as_str().unwrap().to_owned())
+                    .collect();
+                passed = Some((links, seen));
+            }
+        }
+        assert_eq!(
+            daemon
+                .request(Request::Review(ReviewRequest::RefreshPullRequest {
+                    workspace
+                }))
+                .await,
+            Ok(Response::Done)
+        );
+        if let Some((links, seen)) = &passed {
+            let checks = daemon.pull_request(workspace).await.unwrap().checks;
+            let shown = links.iter().all(|link| {
+                checks.iter().any(|check| {
+                    check.state == CheckState::Pass && check.link.as_ref() == Some(link)
+                })
+            });
+            assert!(
+                seen.elapsed() <= STATUS_LAG,
+                "the daemon trails GitLab's passed pipeline: {checks:?}"
+            );
+            if shown {
+                return;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the pipeline did not pass within {READY_DEADLINE:?}"
+        );
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
+/// Waits until `daemon`'s merge preview of `workspace` has no blocker. Panics
+/// after [`READY_DEADLINE`].
+async fn merge_ready(daemon: &InProcess, workspace: WorkspaceId) {
+    let deadline = Instant::now() + READY_DEADLINE;
     loop {
         let ReviewResponse::MergePreview { preview } =
             review(daemon, ReviewRequest::PreviewMerge { workspace }).await
         else {
             panic!("no preview");
         };
-        let path = format!("projects/{encoded}/merge_requests/{}", preview.pr.number);
-        let mr: serde_json::Value = serde_json::from_str(&command(
-            "glab",
-            worktree,
-            &["api", "--hostname", &host, &path],
-        ))
-        .unwrap();
-        if let Some(pipeline) = mr.get("head_pipeline").filter(|p| p.is_object()) {
-            if pipeline["status"] == "success" {
-                passed.get_or_insert_with(Instant::now);
-            }
-            assert!(
-                passed.is_none_or(|at| at.elapsed() <= STATUS_LAG),
-                "the daemon trails GitLab's passed pipeline: {:?}",
-                preview.blockers
-            );
-            if preview.blockers.is_empty() {
-                return;
-            }
-        } else if !expects_ci && preview.blockers.is_empty() {
+        if preview.blockers.is_empty() {
             return;
         }
         assert!(
             Instant::now() < deadline,
-            "required checks did not pass within 600 seconds"
+            "the merge request stayed blocked: {:?}",
+            preview.blockers
         );
         tokio::time::sleep(Duration::from_secs(5)).await;
     }
@@ -169,7 +221,8 @@ async fn a_branch_is_pushed_opened_checked_merged_and_its_base_fast_forwarded() 
             .await,
         Ok(Response::Done)
     );
-    pipeline_ready(&daemon, workspace, &repository, &worktree).await;
+    pipeline_shown(&daemon, workspace, &repository, &worktree).await;
+    merge_ready(&daemon, workspace).await;
     let ReviewResponse::MergePreview { preview } =
         review(&daemon, ReviewRequest::PreviewMerge { workspace }).await
     else {
