@@ -563,10 +563,7 @@ async fn terminal_on_socket(
     ensemblr_core::terminal::TerminalId,
 ) {
     let (daemon, client, workspace) = socket_workspace(fixture).await;
-    let info = client
-        .start_terminal(workspace, start)
-        .await
-        .unwrap();
+    let info = client.start_terminal(workspace, start).await.unwrap();
     (daemon, client, info.id)
 }
 
@@ -655,14 +652,12 @@ command = 'i=0; while :; do i=$((i+1)); printf "\033[5;1Hn%s" "$i"; sleep 0.1; d
     daemon.shutdown().await;
 }
 
+/// A shell's tab closes with it, as a terminal app's does.
 #[tokio::test]
 async fn a_shell_that_exits_leaves_the_dock_its_workspaces_follower_sees() {
     let (fixture, _) = fixture("");
     let (daemon, client, workspace) = socket_workspace(&fixture).await;
-    let mut detail = client
-        .subscribe_workspace(workspace)
-        .await
-        .unwrap();
+    let mut detail = client.subscribe_workspace(workspace).await.unwrap();
     let shell = client
         .start_terminal(workspace, StartTerminal::Shell)
         .await
@@ -673,7 +668,6 @@ async fn a_shell_that_exits_leaves_the_dock_its_workspaces_follower_sees() {
     };
     client.terminal_op(shell.id, exit).await.unwrap();
 
-    // Its tab closes with it, as a terminal app's does.
     let gone =
         |dock: &ensemblr_protocol::Dock| dock.terminals.iter().all(|info| info.id != shell.id);
     let mut current = detail.detail().clone();
@@ -754,12 +748,12 @@ async fn a_command_whose_line_cannot_be_typed_leaves_no_shell_in_the_dock() {
     daemon.close();
 }
 
+/// One socket carries both lanes, so the order the daemon sent them in is the
+/// order read here.
 #[tokio::test]
 async fn a_command_starts_the_docks_new_tab_before_it_focuses_it() {
     let (fixture, _) = fixture("");
     let (daemon, client, workspace) = socket_workspace(&fixture).await;
-    // One socket carries both lanes, so the order the daemon sent them in
-    // is the order read here.
     let mut stream = support::hello(daemon.socket(), "terminal tests").await;
     send(
         &mut stream,

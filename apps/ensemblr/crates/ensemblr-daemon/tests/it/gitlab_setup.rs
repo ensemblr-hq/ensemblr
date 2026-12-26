@@ -329,7 +329,8 @@ async fn project_add_and_remove_refresh_relevance_and_required_gitlab_sign_in() 
     let fixture = Fixture::new();
     std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"git.example.test","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
     fixture.set_origin("https://gitlab.com/team/demo.git");
-    let (daemon, client, mut subscription) = signed_in(fixture.config(), "project setup relevance").await;
+    let (daemon, client, mut subscription) =
+        signed_in(fixture.config(), "project setup relevance").await;
     let project = client.add_project(&fixture.root).await.unwrap();
     report_matching(&mut subscription, |report| report.checks.iter().any(|check| check.id == CheckId::GlabSignedIn && check.relevant && matches!(&check.state, CheckState::Failed(CheckProblem::GlabSignedOut { hosts }) if hosts == &["gitlab.com"]))).await.unwrap();
     client.remove_project(project.id).await.unwrap();
@@ -408,7 +409,8 @@ async fn project_changes_without_new_gitlab_hosts_do_not_restart_checks() {
     let fixture = Fixture::new();
     std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"git.example.test","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
     fixture.set_origin("https://github.com/team/demo.git");
-    let (daemon, client, mut subscription) = signed_in(fixture.config(), "stable setup hosts").await;
+    let (daemon, client, mut subscription) =
+        signed_in(fixture.config(), "stable setup hosts").await;
     let before = std::fs::read_to_string(fixture.glab.join("log")).unwrap();
     let project = client.add_project(&fixture.root).await.unwrap();
     report_matching(&mut subscription, |report| {

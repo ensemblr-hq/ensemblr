@@ -127,7 +127,6 @@ async fn a_second_daemon_process_that_loses_the_socket_exits_0() {
     .unwrap();
 
     assert!(status.success(), "{status:?}");
-    // The first daemon still serves.
     hello(first.socket(), "server tests").await;
     first.shutdown().await;
 }

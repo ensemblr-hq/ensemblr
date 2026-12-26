@@ -208,7 +208,10 @@ async fn a_restore_leaves_a_repository_made_since_the_checkpoint() {
         readme
     );
     for name in ["vendored", "tool"] {
-        assert!(git_ok(&worktree.join(name), &["rev-parse", "--verify", "HEAD"]));
+        assert!(git_ok(
+            &worktree.join(name),
+            &["rev-parse", "--verify", "HEAD"]
+        ));
         assert!(worktree.join(name).join(".git").is_dir());
         assert!(worktree.join(name).join("own.txt").is_file());
     }

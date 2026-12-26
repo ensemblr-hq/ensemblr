@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use crate::review_changes::{path, world};
 use crate::support::git;
 use ensemblr_client::{ClientError, DirEntryKind, Failure, FileRef, ReviewFailure, TextRef};
-use ensemblr_core::review::{ChangeStatus, ContentHash, DiffSource, Lines};
 use ensemblr_core::RepoPath;
+use ensemblr_core::review::{ChangeStatus, ContentHash, DiffSource, Lines};
 
 fn refused(result: Result<impl std::fmt::Debug, ClientError>) -> ReviewFailure {
     match result {
@@ -319,6 +319,9 @@ async fn ignored_paths_names_only_what_git_leaves_out() {
     world.daemon.shutdown().await;
 }
 
+/// Creating the Workspace may copy the root's own packages in, so they go
+/// first. An ignored folder lists 200 entries and no more: the rest isn't a
+/// page a client could load, so no "N more" row is promised for it.
 #[tokio::test(flavor = "multi_thread")]
 async fn all_files_pages_a_directory_and_flags_ignored_and_large_ones() {
     let world = world(false).await;
@@ -370,11 +373,8 @@ async fn all_files_pages_a_directory_and_flags_ignored_and_large_ones() {
     let tail = list(Some("many"), 2000).await.unwrap();
     assert_eq!((tail.entries.len(), tail.more), (1, 0));
 
-    // Creating the Workspace may have copied the root's own packages in.
     let packages = fs::read_dir(tree.join("node_modules")).unwrap().count();
     let ignored = list(Some("node_modules"), 0).await.unwrap();
-    // An ignored folder lists 200 entries and no more: the rest isn't a
-    // page a client could load, so no "N more" row is promised for it.
     assert!(packages > 200, "the cap must be exercised");
     assert_eq!((ignored.entries.len(), ignored.more), (200, 0));
     assert!(ignored.entries.iter().all(|entry| entry.ignored));

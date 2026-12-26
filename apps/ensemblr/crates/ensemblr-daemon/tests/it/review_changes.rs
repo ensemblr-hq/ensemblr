@@ -558,11 +558,11 @@ async fn discard_all_keeps_a_file_only_the_discarded_ignore_rule_hid() {
     world.daemon.shutdown().await;
 }
 
+/// `RepoPath` refuses a leading dash, so the preview can't show such a file.
 #[tokio::test(flavor = "multi_thread")]
 async fn discard_all_cleans_only_the_untracked_files_it_previewed() {
     let world = world(true).await;
     let tree = &world.worktree;
-    // `RepoPath` refuses a leading dash, so the preview can't show it.
     fs::write(tree.join("-draft.md"), "hidden from the preview\n").unwrap();
     fs::write(tree.join("shown.txt"), "previewed\n").unwrap();
 

@@ -64,7 +64,10 @@ fn clone(repository: &str, top: &Path) -> (PathBuf, String) {
 
 /// A daemon in `top` with `root` as its Project and one Workspace, whose
 /// branch has a commit: the Workspace, its branch and its worktree.
-pub(super) async fn open_workspace(top: &Path, root: &Path) -> (InProcess, WorkspaceId, String, PathBuf) {
+pub(super) async fn open_workspace(
+    top: &Path,
+    root: &Path,
+) -> (InProcess, WorkspaceId, String, PathBuf) {
     let config = Config {
         git_env: vec![(OsString::from("GIT_CONFIG_NOSYSTEM"), OsString::from("1"))],
         harnesses: false,

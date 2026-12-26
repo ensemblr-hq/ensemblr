@@ -20,10 +20,10 @@ use ensemblr_client::{
     Client, LiveBlock, SessionChange, SessionEvent, SessionState, SessionSubscription, SessionView,
     WorkspacesEvent, WorkspacesSubscription,
 };
+use ensemblr_core::SessionId;
 use ensemblr_core::followup::Disposition;
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::timeline::{EntryKind, SubagentOutcome, TaskItem, TaskStatus, TimelineEntry};
-use ensemblr_core::SessionId;
 use ensemblr_daemon::{Config, Daemon};
 use ensemblr_fake_harness::FakeConfig;
 use serde_json::json;
@@ -63,6 +63,9 @@ async fn play(script: &str) -> Played {
 
 /// Plays `script` at `rate` in a new Workspace of Permission mode `mode`,
 /// until the Session's turn ends, and stops the daemon.
+///
+/// The answer may trail `SessionsChanged` on the wire, but the view is read
+/// after it.
 async fn play_in(script: &str, mode: Option<PermissionMode>, rate: f64) -> Played {
     let World {
         fixture,
@@ -83,7 +86,6 @@ async fn play_in(script: &str, mode: Option<PermissionMode>, rate: f64) -> Playe
 
     let states = summary_states(&mut summaries, started.id).await;
     let mut followed = Followed::from(subscription.view().clone());
-    // The answer may trail `SessionsChanged` on the wire, but the view was read after it.
     followed.states.insert(0, started.state);
     follow(&mut subscription, &mut followed, |followed| {
         ended(followed.view.summary.state)
@@ -226,7 +228,6 @@ async fn a_second_message_runs_the_next_turn_and_a_restarted_daemon_resumes_the_
         }) && ended(followed.view.summary.state)
     })
     .await;
-    // Nothing runs, so there is nothing to stop.
     client.interrupt_session(id).await.unwrap();
 
     let prompts: Vec<_> = followed

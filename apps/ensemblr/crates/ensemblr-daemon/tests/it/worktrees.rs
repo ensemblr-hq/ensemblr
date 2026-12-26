@@ -393,23 +393,23 @@ async fn a_workspace_with_a_live_child_cannot_move() {
     );
 }
 
+/// The merge happens and the record doesn't, as after a crash between them.
 #[tokio::test]
 async fn a_merge_done_before_a_crash_is_recorded_and_cleaned_at_start() {
     let world = world().await;
     let (summary, folder) = world.cut("feature").await;
     commit(&folder, "child.txt", "from the child\n");
-    // The merge happened, the record didn't.
     git(
         &world.root,
         &["merge", "--quiet", "--no-edit", summary.branch.as_str()],
     );
     let world = world.reopen();
 
-
     let deadline = Instant::now() + PATIENCE;
     loop {
         let state = world.state_of(summary.id).await;
-        let cleaned = !folder.exists() && !branch_exists(&world.fixture.root, summary.branch.as_str());
+        let cleaned =
+            !folder.exists() && !branch_exists(&world.fixture.root, summary.branch.as_str());
         if matches!(state, Some(WorktreeState::Merged { .. })) && cleaned {
             break;
         }
@@ -427,12 +427,11 @@ async fn a_new_child_is_not_taken_for_a_merged_one_at_start() {
     tokio::time::sleep(Duration::from_millis(500)).await;
 
     assert!(folder.exists());
-    assert_eq!(
-        world.state_of(summary.id).await,
-        Some(WorktreeState::Live)
-    );
+    assert_eq!(world.state_of(summary.id).await, Some(WorktreeState::Live));
 }
 
+/// The merge is asked again while the first message's naming holds the
+/// Workspace.
 #[tokio::test]
 async fn merging_back_closes_the_childs_sessions() {
     let fixture = Fixture::new();
@@ -469,7 +468,6 @@ async fn merging_back_closes_the_childs_sessions() {
     loop {
         match world.merge(summary.id).await {
             Ok(_) => break,
-            // The first message's naming holds the Workspace for a moment.
             Err(
                 Failure::MergeRefused {
                     refusal: MergeRefusal::ChildBusy { .. },
@@ -551,7 +549,6 @@ async fn a_dirty_child_recorded_merged_at_start_keeps_its_files_in_the_ref() {
     );
     fs::write(folder.join("late.txt"), "written after\n").unwrap();
     let world = world.reopen();
-
 
     world.until_recovered(&folder, summary.id).await;
     let files = snapshot_files(&world.fixture.root, &snapshot(summary.id));
@@ -640,19 +637,18 @@ async fn a_detached_root_refuses_the_merge_and_the_child_stays() {
     assert!(branch_exists(&world.root, summary.branch.as_str()));
 }
 
+/// The branch is brought back, as when a teardown stops after the folder.
 #[tokio::test]
 async fn a_merged_childs_branch_that_outlived_its_folder_is_deleted_at_start() {
     let world = world().await;
     let (summary, folder) = world.cut("feature").await;
     commit(&folder, "child.txt", "from the child\n");
     world.merge(summary.id).await.unwrap();
-    // The teardown stopped after the folder: bring the branch back.
     git(
         &world.root,
         &["branch", summary.branch.as_str(), &head(&world.root)],
     );
     let world = world.reopen();
-
 
     let deadline = Instant::now() + PATIENCE;
     while branch_exists(&world.fixture.root, summary.branch.as_str()) {
@@ -716,6 +712,8 @@ async fn a_linked_root_context_is_never_written_through() {
     assert!(!folder.exists());
 }
 
+/// The folder is brought back with the branch ahead, as when a teardown stops
+/// part way.
 #[tokio::test]
 async fn a_discarded_childs_branch_that_the_snapshot_lacks_survives_a_restart() {
     let world = world().await;
@@ -723,7 +721,6 @@ async fn a_discarded_childs_branch_that_the_snapshot_lacks_survives_a_restart() 
     commit(&folder, "child.txt", "committed\n");
     git(&folder, &["checkout", "--quiet", "--detach", "HEAD~1"]);
     world.discard(summary.id).await.unwrap();
-    // The teardown "stopped" with the folder back and the branch ahead.
     git(
         &world.root,
         &[
@@ -755,12 +752,14 @@ async fn commits_on_a_detached_head_are_pinned_when_the_child_is_recovered_as_me
     );
     let world = world.reopen();
 
-
     world.until_recovered(&folder, summary.id).await;
     let files = snapshot_files(&world.fixture.root, &snapshot(summary.id));
     assert!(files.lines().any(|file| file == "detached.txt"), "{files}");
 }
 
+/// The branch is brought back at its tip and the folder as a detached checkout
+/// at the fork, as when a teardown stops part way. The branch may go: the
+/// discard's own snapshot holds its tip.
 #[tokio::test]
 async fn a_discarded_childs_leftover_checkout_at_its_fork_keeps_the_branch_at_start() {
     let world = world().await;
@@ -770,8 +769,6 @@ async fn a_discarded_childs_leftover_checkout_at_its_fork_keeps_the_branch_at_st
     let tip = head(&folder);
     fs::write(folder.join("notes.txt"), "kept in the snapshot\n").unwrap();
     world.discard(summary.id).await.unwrap();
-    // The teardown "stopped": the branch is back at its tip, the folder is a
-    // detached checkout at the fork.
     git(&world.root, &["branch", summary.branch.as_str(), &tip]);
     git(
         &world.root,
@@ -788,7 +785,6 @@ async fn a_discarded_childs_leftover_checkout_at_its_fork_keeps_the_branch_at_st
 
     tokio::time::sleep(Duration::from_secs(2)).await;
 
-    // The branch may go: the discard's own snapshot holds its tip.
     assert!(support::git_ok(
         &world.fixture.root,
         &[

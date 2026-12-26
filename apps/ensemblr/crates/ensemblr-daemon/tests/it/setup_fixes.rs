@@ -91,6 +91,9 @@ impl World {
     }
 
     /// A daemon whose config.json names these Harness programs.
+    ///
+    /// A `sudo` first on `PATH` records any call (ADR 0199: no path calls it);
+    /// `no_sudo` asserts the record stays empty.
     async fn daemon(
         &self,
         programs: [&Path; 3],
@@ -106,8 +109,6 @@ impl World {
         };
         config.harness_homes.home = self.dir.path().join("home");
         tune(&mut config);
-        // A `sudo` first on `PATH` that records any call (ADR 0199: no path
-        // calls it); `no_sudo` asserts the record stays empty.
         let sudo_dir = self.dir.path().join("sudo-bin");
         program(
             &sudo_dir,
@@ -202,10 +203,7 @@ async fn gh_checked(world: &World, gh: &Path) -> (Daemon, Client, Reports) {
         })
         .await;
     let (client, mut reports) = follow(&daemon).await;
-    until(&mut reports, |report| {
-        settled(report, CheckId::GhSignedIn)
-    })
-    .await;
+    until(&mut reports, |report| settled(report, CheckId::GhSignedIn)).await;
     (daemon, client, reports)
 }
 

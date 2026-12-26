@@ -72,6 +72,8 @@ async fn connect(fixture: &Fixture) -> Client {
     }
 }
 
+/// Every request is answered before the store is held up, so none is in flight
+/// when the daemon is asked to stop.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_whose_store_is_held_up_exits_soon_after_it_is_asked_to_stop() {
     let fixture = Fixture::new();
@@ -94,8 +96,6 @@ async fn a_daemon_whose_store_is_held_up_exits_soon_after_it_is_asked_to_stop() 
             sessions.push(started.id);
         }
     }
-    // Every request is answered before the store is held up, so none is in
-    // flight when the daemon is asked to stop.
     for session in &sessions {
         for _ in 0..MORE_TURNS {
             client.send_message(*session, "continue").await.unwrap();
@@ -103,7 +103,6 @@ async fn a_daemon_whose_store_is_held_up_exits_soon_after_it_is_asked_to_stop() 
     }
     let store = rusqlite::Connection::open(fixture.places.database()).unwrap();
     store.execute_batch("BEGIN IMMEDIATE").unwrap();
-    // The Sessions' entries back up behind it.
     sleep(Duration::from_secs(1)).await;
 
     let asked = Instant::now();

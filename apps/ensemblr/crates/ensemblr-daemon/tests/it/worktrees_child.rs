@@ -15,8 +15,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::support::sessions::World as SessionWorld;
-use crate::worktrees::commit;
 use crate::support::{Fixture, git_out};
+use crate::worktrees::commit;
 use ensemblr_client::{
     BlobPlace, Client, ClientError, Failure, FeedEvent, FileRef, Media, NewWorkspace,
     SourceRequest, TextRef,

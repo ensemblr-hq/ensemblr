@@ -492,7 +492,6 @@ async fn a_snapshot_restore_couldnt_apply_survives_the_next_archive_until_delete
     archive(&daemon, summary.id).await.unwrap();
     let archived = format!("refs/ensemblr/archived/{}", summary.id);
     let first = git_out(&fixture.root, &["rev-parse", &archived]);
-    // The branch moves on while archived, from the root checkout.
     let branch = format!("refs/heads/{}", summary.branch);
     let tree = git_out(&fixture.root, &["rev-parse", &format!("{branch}^{{tree}}")]);
     let moved = git_out(

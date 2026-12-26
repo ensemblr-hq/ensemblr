@@ -357,6 +357,7 @@ async fn only_a_cut_branch_is_renamed() {
     daemon.close();
 }
 
+/// The user's own name renames the cut branch after it, as git has it.
 #[tokio::test]
 async fn the_first_prompt_names_a_cut_workspace_once() {
     let fixture = Fixture::new();
@@ -402,7 +403,6 @@ async fn the_first_prompt_names_a_cut_workspace_once() {
     };
     assert_eq!(notices, [Notice::NameKept]);
     assert_eq!(summary.name.as_str(), "Mine");
-    // The user's name renamed the cut branch after it, as git has it.
     assert_eq!(summary.branch.as_str(), "octocat/mine");
     assert!(git_ok(
         &fixture.root,
