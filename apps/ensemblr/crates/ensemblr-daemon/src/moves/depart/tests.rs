@@ -195,7 +195,10 @@ async fn a_prepared_package_reads_back_whole_with_its_hash_and_what_it_holds() {
     assert_eq!(manifest.branch.as_str(), "dune");
     assert_eq!(manifest.sessions, 1);
     assert_eq!(fixture.work(), WorkState::Moving);
-    assert_eq!(status(&fixture.shared, manifest.mv), Ok(MoveState::Prepared));
+    assert_eq!(
+        status(&fixture.shared, manifest.mv),
+        Ok(MoveState::Prepared)
+    );
     let mut reader = Reader::new(package.as_slice()).unwrap();
     let mut seen = Vec::new();
     while let Some(record) = reader.next_record().unwrap() {

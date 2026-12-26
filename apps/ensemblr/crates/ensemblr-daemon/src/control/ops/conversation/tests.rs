@@ -1204,10 +1204,7 @@ async fn a_peer_is_refused_the_callers_own_empty_tab() {
     let world = world().await;
     let root = world.root("fake/hello", None, None).await;
     let me = world.origin(root);
-    let tab = world
-        .call(&me, Op::SpawnChatTab, json!({}))
-        .await
-        .unwrap();
+    let tab = world.call(&me, Op::SpawnChatTab, json!({})).await.unwrap();
     let tab = id(&tab["chatTabId"]);
 
     let refused = world
@@ -1276,7 +1273,13 @@ async fn a_timeline_that_cannot_be_read_is_a_failure_not_an_empty_report() {
         .call(&me, Op::WaitForAgents, json!({"timeoutMs": 5000}))
         .await
         .unwrap();
-    assert!(waited["completed"][0]["reportError"].is_string(), "{waited}");
-    assert!(waited["completed"][0].get("lastMessage").is_none(), "{waited}");
+    assert!(
+        waited["completed"][0]["reportError"].is_string(),
+        "{waited}"
+    );
+    assert!(
+        waited["completed"][0].get("lastMessage").is_none(),
+        "{waited}"
+    );
     world.close();
 }
