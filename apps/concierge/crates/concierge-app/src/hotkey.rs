@@ -106,6 +106,10 @@ pub(crate) enum HotkeyEvent {
     /// The desktop's settings for the shortcuts couldn't be opened, as when
     /// its portal back end lacks `ConfigureShortcuts`; the reason is for
     /// Settings.
+    #[cfg_attr(
+        all(target_os = "macos", not(test)),
+        expect(dead_code, reason = "only the Linux portal is asked to change keys")
+    )]
     ConfigureFailed(String),
 }
 

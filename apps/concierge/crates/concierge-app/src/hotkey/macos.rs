@@ -22,9 +22,6 @@ use crate::command::{Received, Source};
 use crate::model::status::Trigger;
 use crate::runtime::Io;
 
-/// What Settings hears when asked to change the keys.
-const NOT_CONFIGURABLE: &str = "macOS has no settings for another app's hotkeys";
-
 /// The registered hotkeys, kept for as long as the app runs: dropping the
 /// manager stops the presses.
 struct Registered {
@@ -37,7 +34,7 @@ impl Global for Registered {}
 /// press. Call it on the main thread, once.
 pub(crate) fn start(
     _io: &Io,
-    mut requests: UnboundedReceiver<HotkeyRequest>,
+    _requests: UnboundedReceiver<HotkeyRequest>,
     cx: &mut App,
 ) -> UnboundedReceiver<HotkeyEvent> {
     let (events, receiver) = mpsc::unbounded_channel();
@@ -60,19 +57,6 @@ pub(crate) fn start(
             let _gone = events.send(HotkeyEvent::Unavailable(reason));
         }
     }
-    // Settings hides its Change button while the keys aren't configurable,
-    // so a request is unexpected; it is answered all the same.
-    cx.background_spawn(async move {
-        while let Some(HotkeyRequest::Configure) = requests.recv().await {
-            if events
-                .send(HotkeyEvent::ConfigureFailed(NOT_CONFIGURABLE.to_owned()))
-                .is_err()
-            {
-                return;
-            }
-        }
-    })
-    .detach();
     receiver
 }
 
