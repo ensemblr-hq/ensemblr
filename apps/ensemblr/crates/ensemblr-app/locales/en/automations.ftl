@@ -15,8 +15,8 @@ automations-loading = Reading the automations…
 # An automation that has no run to show yet.
 automations-never-ran = Hasn't run yet
 
-# An automation's command changed while the section was open. $name is the automation.
-automations-notice-changed = { $name }'s command changed while you were looking. The new command is shown; check it before you turn it on.
+# What an automation runs changed while the section was open. $name is the automation.
+automations-notice-changed = { $name } changed while you were looking. What it runs now is shown; check it before you turn it on.
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
 automations-fetch-error = The Project's automation checkout couldn't be updated: { $reason }
@@ -124,7 +124,7 @@ automations-failure-unknown = No automation { $name } is declared.
 automations-failure-no-checkout = The Project's automation checkout isn't ready: { $reason }
 
 # The daemon refused: the command changed since it was shown. $name.
-automations-failure-command-changed = { $name }'s command changed since it was shown.
+automations-failure-command-changed = What { $name } does changed since it was shown.
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } is off. Turn it on first.

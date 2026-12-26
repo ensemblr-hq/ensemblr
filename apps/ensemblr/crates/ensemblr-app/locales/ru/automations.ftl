@@ -16,7 +16,7 @@ automations-loading = Чтение автоматизаций…
 automations-never-ran = Ещё не запускалась
 
 # An automation's command changed while the section was open. $name is the automation.
-automations-notice-changed = Команда { $name } изменилась, пока страница была открыта. Показана новая команда; проверьте её, прежде чем включать.
+automations-notice-changed = { $name } изменилась, пока страница была открыта. Показано то, что она запускает сейчас; проверьте это перед включением.
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
 automations-fetch-error = Не удалось обновить копию автоматизаций проекта: { $reason }
@@ -124,7 +124,7 @@ automations-failure-unknown = Автоматизация { $name } не объя
 automations-failure-no-checkout = Копия автоматизаций проекта не готова: { $reason }
 
 # The daemon refused: the command changed since it was shown. $name.
-automations-failure-command-changed = Команда { $name } изменилась с тех пор, как её показали.
+automations-failure-command-changed = Действия { $name } изменились с момента отображения.
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } выключена. Сначала включите её.

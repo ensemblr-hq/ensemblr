@@ -42,6 +42,8 @@ pub(crate) mod onboarding;
 pub(crate) mod open_in;
 pub(crate) mod open_remote;
 pub(crate) mod palette;
+pub(crate) mod pickup;
+pub(crate) mod pickup_choices;
 pub(crate) mod project;
 pub(crate) mod review;
 pub(crate) mod secrets;

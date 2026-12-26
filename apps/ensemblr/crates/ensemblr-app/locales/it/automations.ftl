@@ -16,7 +16,7 @@ automations-loading = Lettura delle automazioni…
 automations-never-ran = Non ancora eseguita
 
 # An automation's command changed while the section was open. $name is the automation.
-automations-notice-changed = Il comando di { $name } è cambiato mentre guardavi. Viene mostrato il nuovo comando; controllalo prima di attivarla.
+automations-notice-changed = { $name } è cambiata mentre guardavi. Viene mostrato ciò che esegue ora; controllalo prima di attivarla.
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
 automations-fetch-error = Non è stato possibile aggiornare il checkout delle automazioni del progetto: { $reason }
@@ -124,7 +124,7 @@ automations-failure-unknown = Nessuna automazione { $name } è dichiarata.
 automations-failure-no-checkout = Il checkout delle automazioni del progetto non è pronto: { $reason }
 
 # The daemon refused: the command changed since it was shown. $name.
-automations-failure-command-changed = Il comando di { $name } è cambiato da quando è stato mostrato.
+automations-failure-command-changed = Ciò che fa { $name } è cambiato da quando è stato mostrato.
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } è disattivata. Attivala prima.

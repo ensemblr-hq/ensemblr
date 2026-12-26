@@ -16,7 +16,7 @@ automations-loading = 자동화를 읽는 중…
 automations-never-ran = 아직 실행되지 않았습니다
 
 # An automation's command changed while the section was open. $name is the automation.
-automations-notice-changed = 보는 동안 { $name }의 명령이 바뀌었습니다. 새 명령을 표시했습니다. 켜기 전에 확인하세요.
+automations-notice-changed = 보는 동안 { $name }이(가) 바뀌었습니다. 현재 실행 내용을 표시했습니다. 켜기 전에 확인하세요.
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
 automations-fetch-error = 프로젝트의 자동화 체크아웃을 업데이트하지 못했습니다: { $reason }
@@ -124,7 +124,7 @@ automations-failure-unknown = 선언된 자동화 { $name }이(가) 없습니다
 automations-failure-no-checkout = 프로젝트의 자동화 체크아웃이 준비되지 않았습니다: { $reason }
 
 # The daemon refused: the command changed since it was shown. $name.
-automations-failure-command-changed = { $name }의 명령이 표시된 뒤에 바뀌었습니다.
+automations-failure-command-changed = { $name }의 동작이 표시된 뒤에 바뀌었습니다.
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name }이(가) 꺼져 있습니다. 먼저 켜세요.

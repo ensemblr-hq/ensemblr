@@ -16,7 +16,7 @@ automations-loading = オートメーションを読み込み中…
 automations-never-ran = まだ実行されていません
 
 # An automation's command changed while the section was open. $name is the automation.
-automations-notice-changed = 表示中に { $name } のコマンドが変更されました。新しいコマンドを表示しています。オンにする前に確認してください。
+automations-notice-changed = 表示中に { $name } が変更されました。現在の実行内容を表示しています。オンにする前に確認してください。
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
 automations-fetch-error = プロジェクトのオートメーション用チェックアウトを更新できませんでした: { $reason }
@@ -124,7 +124,7 @@ automations-failure-unknown = オートメーション { $name } は宣言され
 automations-failure-no-checkout = プロジェクトのオートメーション用チェックアウトの準備ができていません: { $reason }
 
 # The daemon refused: the command changed since it was shown. $name.
-automations-failure-command-changed = { $name } のコマンドは、表示されたあとで変更されました。
+automations-failure-command-changed = { $name } の処理内容は、表示されたあとで変更されました。
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } はオフです。先にオンにしてください。

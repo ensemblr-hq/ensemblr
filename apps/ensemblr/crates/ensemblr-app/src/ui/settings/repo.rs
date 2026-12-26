@@ -10,6 +10,7 @@ mod actions;
 mod automations;
 mod environment;
 pub(crate) mod git;
+mod pickup;
 mod scripts;
 mod secrets;
 mod security;
@@ -34,6 +35,7 @@ use super::pane::PaneContext;
 use super::row::{Badge, RowState};
 use crate::model::settings::Pane;
 use crate::model::settings::repo::{KeyRow, Target, targets};
+use crate::state::automations::Automations;
 use crate::state::repo_settings::RepoSettings;
 use crate::strings::repo_settings as words;
 
@@ -77,10 +79,13 @@ fn scripts_page(state: Entity<RepoSettings>, window: &mut Window, cx: &mut App) 
         let settings = state.read(cx);
         (settings.app().clone(), settings.project())
     };
+    let pickup_runs = cx.new(|cx| Automations::new(app.clone(), project, cx));
+    let pickup = cx.new(|cx| pickup::PickupSection::new(state.clone(), pickup_runs, cx));
     let scripts = cx.new(|cx| scripts::ScriptsPane::new(state, window, cx));
     let automations = cx.new(|cx| automations::AutomationsSection::new(app, project, cx));
     cx.new(|_| ScriptsPage {
         scripts,
+        pickup,
         automations,
     })
     .into()
@@ -89,6 +94,7 @@ fn scripts_page(state: Entity<RepoSettings>, window: &mut Window, cx: &mut App) 
 /// The Scripts page's two parts, one over the other.
 struct ScriptsPage {
     scripts: Entity<scripts::ScriptsPane>,
+    pickup: Entity<pickup::PickupSection>,
     automations: Entity<automations::AutomationsSection>,
 }
 
@@ -97,6 +103,7 @@ impl gpui::Render for ScriptsPage {
     fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl gpui::IntoElement {
         column(vec![
             self.scripts.clone().into_any_element(),
+            self.pickup.clone().into_any_element(),
             self.automations.clone().into_any_element(),
         ])
     }

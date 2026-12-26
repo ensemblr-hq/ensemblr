@@ -35,6 +35,7 @@ pub(crate) mod moving;
 pub(crate) mod onboarding;
 pub(crate) mod open_in;
 pub(crate) mod palette;
+pub(crate) mod pickup_choices;
 pub(crate) mod prefs;
 pub(crate) mod refresh;
 pub(crate) mod repo_settings;

@@ -16,7 +16,7 @@ automations-loading = 正在读取自动化…
 automations-never-ran = 尚未运行
 
 # An automation's command changed while the section was open. $name is the automation.
-automations-notice-changed = 查看期间，{ $name } 的命令发生了变化。现显示新命令；开启前请先检查。
+automations-notice-changed = 查看期间，{ $name } 发生了变化。现显示当前执行内容；开启前请先检查。
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
 automations-fetch-error = 无法更新项目的自动化检出：{ $reason }
@@ -124,7 +124,7 @@ automations-failure-unknown = 未声明自动化 { $name }。
 automations-failure-no-checkout = 项目的自动化检出尚未就绪：{ $reason }
 
 # The daemon refused: the command changed since it was shown. $name.
-automations-failure-command-changed = { $name } 的命令在显示之后发生了变化。
+automations-failure-command-changed = { $name } 的执行内容在显示之后发生了变化。
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } 已关闭。请先开启。

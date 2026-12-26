@@ -1,0 +1,150 @@
+## Issue pickup in Repository → Scripts (ADR 0275): its rows, its Add and Edit dialog, the ready marker's menu and a run's record. Tracker names, branches, Workspace names, spans and file names stay as written.
+
+# The section's title.
+pickup-title = 課題の自動着手
+# What the section is for, when nothing can be changed or is being read.
+pickup-intro = 準備ができた課題ごとにエージェントを起動します。
+# Under the title when changes can be made. $workspace is the Workspace whose settings.toml gets them.
+pickup-intro-writes = 準備ができた課題ごとにエージェントを起動します。変更は { $workspace } に保存され、そのブランチがマージされると反映されます。
+# Under the title when no live Workspace exists to write to.
+pickup-intro-no-workspace = 準備ができた課題ごとにエージェントを起動します。設定を変更するには、上でワークスペースを作成してください。
+pickup-empty = このプロジェクトでは課題に自動着手しません。
+pickup-loading = 自動着手の設定を読み込み中…
+# Button that opens the dialog for a new pickup.
+pickup-add = 自動着手を追加…
+pickup-edit = 編集…
+# Menu item of a row.
+pickup-remove = 削除…
+# Menu item on a pickup the Workspace removes: puts the block back.
+pickup-keep = 残す
+# Button that opens the menu of statuses and labels.
+pickup-choose = 選択
+# Tooltip of a row's ⋯ button.
+pickup-more = その他
+# A refused write: somebody else changed settings.toml meanwhile.
+pickup-file-changed = 読み込み後にファイルが変更されたため、何も保存されませんでした。もう一度変更してください。
+
+# The card of teams and projects whose issues are picked up.
+pickup-scope-title = 課題の取得元
+pickup-scope-linear-teams = Linear のチーム
+pickup-scope-linear-teams-hint = ここでバックログに表示する Linear の課題も決まります。
+pickup-scope-linear-projects = Linear のプロジェクト
+pickup-scope-linear-projects-all = これらのチームのすべてのプロジェクト
+pickup-scope-kaneo-projects = Kaneo のプロジェクト
+# A list of teams or projects with nothing in it. $tracker is Linear or Kaneo.
+pickup-scope-none = なし：{ $tracker } の課題には自動着手しません
+pickup-scope-add-team = チームを追加
+pickup-scope-add-project = プロジェクトを追加
+# Tooltip of a chip's × button. $name is the team or project.
+pickup-scope-remove-tip = { $name } を削除
+# Under a list that the Workspace changes. $entries is the list on the base branch.
+pickup-scope-merged = ベースブランチ上：{ $entries }
+pickup-scope-merged-none = ベースブランチ上：なし
+# Tooltip of a chip no connected account knows.
+pickup-scope-unknown = 接続済みのどのアカウントにもこの項目はありません。
+
+# Before the ready status or label of a row, which follows it.
+pickup-row-marked = 次の印が付いた課題
+# $active is how many picked-up Sessions are at work, $limit how many are allowed.
+pickup-row-at-work = { $limit } 件中 { $active } 件が作業中
+# $limit is the most Sessions at once, 1 to 10.
+pickup-row-at-most = 同時に最大 { $limit } 件
+# $ago is a span such as 4m. $started and $left are counts of issues.
+pickup-row-latest = 最終実行は { $ago } 前：開始 { $started } 件、対象外 { $left } 件
+# $ago is a span such as 4m.
+pickup-row-latest-none = 最終実行は { $ago } 前：準備ができた課題はありませんでした
+pickup-row-changed = オンにしたあとでステータスまたはプロンプトが変更されました。確認して、もう一度オンにしてください。
+pickup-row-not-merged = 未マージ
+# Over the keys the Workspace changes. $branch is the Workspace's branch.
+pickup-row-after-merge = { $branch } のマージ後：
+# A pickup the Workspace removes. $branch is its branch.
+pickup-row-removed = { $branch } で削除されます。マージされるまでは実行されます。
+# Tooltip of the switch of a pickup that isn't merged.
+pickup-row-switch-not-merged = 先にマージしてください。ベースブランチ上の設定のみ実行されます。
+
+pickup-skip-linear = Linear の課題には自動着手しません。チームを1つ以上指定してください。
+pickup-skip-kaneo = Kaneo の課題には自動着手しません。プロジェクトを1つ以上指定してください。
+# $key is a Linear team's key.
+pickup-skip-team-ambiguous = { $key } は複数の Linear 組織でチームを指すため、スキップされます。一覧から正しいチームを選んでください。
+# $key is a Kaneo project's key.
+pickup-skip-project-ambiguous = { $key } は複数の Kaneo 組織でプロジェクトを指すため、スキップされます。一覧から正しいプロジェクトを選んでください。
+
+pickup-form-add-title = 課題の自動着手を追加
+# $name is the pickup.
+pickup-form-edit-title = { $name } を編集
+pickup-form-name = 名前
+pickup-form-status = 準備完了を示すステータス
+pickup-form-label = 準備完了を示すラベル
+pickup-form-status-or-label = 準備完了を示すステータスまたはラベル
+pickup-form-prompt = プロンプト
+pickup-form-prompt-hint = 課題のリンクはこのあとに追加されます。
+# Field label: how often it looks for issues.
+pickup-form-every = 実行間隔
+# Field label: the most Sessions at once.
+pickup-form-at-most = 上限
+# After the At most field.
+pickup-form-at-most-unit = 件を同時に処理
+# $workspace is the Workspace whose settings.toml is written.
+pickup-form-saved-in = { $workspace } に保存されます。そのブランチがマージされると反映されます。
+pickup-form-turns-off = マージ時にオフになり、再びオンにするまで実行されません。
+pickup-form-add = 追加
+pickup-form-save = 保存
+pickup-form-saving = 保存中…
+
+pickup-problem-name = 英字、数字、ハイフンを使い、64文字以内にしてください。
+pickup-problem-name-taken = 別のオートメーションがこの名前を使っています。
+pickup-problem-marker = ステータスまたはラベルを入力してください。
+pickup-problem-prompt = プロンプトを入力してください。
+pickup-problem-every = 整数に s、m、h のいずれかを付けてください。例：15m。
+pickup-problem-every-short = 最短の間隔は 1m です。
+pickup-problem-at-most = 1から10の数値を入力してください。
+
+# A group of the ready marker's menu. $forge is GitHub or GitLab.
+pickup-choices-labels = { $forge } のラベル
+pickup-choices-reading = ステータスを読み込み中…
+# $tracker is Linear, Kaneo, GitHub or GitLab.
+pickup-choices-failed = 今は { $tracker } を読み込めません。名前は直接入力できます。
+pickup-choices-no-team = 先にチームを指定してください。
+pickup-choices-no-project = 先にプロジェクトを指定してください。
+pickup-choices-no-status = { $tracker } にこの名前のステータスはありません。
+pickup-choices-no-label = { $tracker } にこの名前のラベルはありません。
+# $teams is a list of team or project keys.
+pickup-choices-partly = すべてのチームには存在しません。{ $teams } にはありません。
+
+pickup-remove-title = { $name } を削除しますか？
+# $workspace is the Workspace whose settings.toml is written.
+pickup-remove-body = { $workspace } の settings.toml から削除されます。そのブランチがマージされるまでは自動着手が実行されます。
+pickup-remove-body-unmerged = { $workspace } の settings.toml から削除されます。
+pickup-remove-ok = 削除
+
+pickup-run-show = 実行を表示
+# $name is the pickup.
+pickup-run-title = { $name } の最新の実行
+pickup-run-started = 開始
+pickup-run-left-out = 対象外
+# A reason issues were left out; their identifiers follow it.
+pickup-run-taken = すでにワークスペースがあります
+pickup-run-over-limit = 上限超過
+# $reason says why.
+pickup-run-not-created = ワークスペースが作成されませんでした：{ $reason }
+pickup-run-interrupted = 開始前に停止されました
+# After the first identifiers of a long list.
+pickup-run-more = ほか { $count } 件
+pickup-run-more-left-out = { $count ->
+       *[other] さらに { $count } 件の課題が対象外になりました。
+    }
+pickup-run-none-ready = 準備ができた課題はありませんでした。
+pickup-run-looking = 準備ができた課題を検索中…
+# After an issue whose agent never started. $reason says why.
+pickup-run-not-started = エージェントが起動しませんでした：{ $reason }
+pickup-run-starting = エージェントを起動中…
+# Where an issue's Workspace name would be once it is gone.
+pickup-run-gone = ワークスペースは削除されました
+pickup-run-not-connected = その場所で { $tracker } にサインインしていません。
+pickup-run-truncated = { $tracker } には1回の実行で読み込む数を超える課題があります。
+# $tracker is Linear, Kaneo, GitHub or GitLab.
+pickup-run-unread = { $tracker } を読み込めませんでした。
+# $tool is gh or glab.
+pickup-run-unread-missing = { $tracker } を読み込めませんでした：{ $tool } がインストールされていません。
+pickup-run-unread-signed-out = { $tracker } を読み込めませんでした：{ $tool } にサインインしていません。
+pickup-run-unread-limited = { $tracker } を読み込めませんでした：リクエストが制限されています。

@@ -16,7 +16,7 @@ automations-loading = Ανάγνωση των αυτοματισμών…
 automations-never-ran = Δεν έχει τρέξει ακόμη
 
 # An automation's command changed while the section was open. $name is the automation.
-automations-notice-changed = Η εντολή του { $name } άλλαξε ενώ κοιτούσατε. Εμφανίζεται η νέα εντολή· ελέγξτε την πριν την ενεργοποιήσετε.
+automations-notice-changed = Ο αυτοματισμός { $name } άλλαξε ενώ κοιτούσατε. Εμφανίζεται αυτό που εκτελεί τώρα· ελέγξτε το πριν τον ενεργοποιήσετε.
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
 automations-fetch-error = Δεν ήταν δυνατή η ενημέρωση του checkout αυτοματισμών του έργου: { $reason }
@@ -124,7 +124,7 @@ automations-failure-unknown = Δεν δηλώνεται αυτοματισμός
 automations-failure-no-checkout = Το checkout αυτοματισμών του έργου δεν είναι έτοιμο: { $reason }
 
 # The daemon refused: the command changed since it was shown. $name.
-automations-failure-command-changed = Η εντολή του { $name } άλλαξε από τότε που εμφανίστηκε.
+automations-failure-command-changed = Αυτό που κάνει ο αυτοματισμός { $name } άλλαξε από τότε που εμφανίστηκε.
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = Ο { $name } είναι ανενεργός. Ενεργοποιήστε τον πρώτα.

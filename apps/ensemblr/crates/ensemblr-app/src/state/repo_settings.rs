@@ -9,11 +9,12 @@ use std::future::Future;
 use std::path::PathBuf;
 
 use ensemblr_client::settings::{MergePreview, MergeToken, RepoSettingsView};
-use ensemblr_client::{BranchInfo, Client, ClientError};
+use ensemblr_client::{BranchInfo, Client, ClientError, Failure};
+use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::settings::Scripts;
 use ensemblr_core::{ProjectId, WorkspaceId};
-use gpui::{Context, Entity};
+use gpui::{Context, Entity, SharedString, Task};
 
 use crate::state::app::AppState;
 use crate::strings::failures;
@@ -270,6 +271,52 @@ impl RepoSettings {
             true,
             cx,
         );
+    }
+
+    /// Writes the pickup blocks and scope lists `next` onto the Workspace
+    /// read from, then reads again. The daemon refuses when the file no longer
+    /// holds `was`; the pane and the returned task say so, and the fresh read
+    /// lets the change be made again.
+    pub(crate) fn write_pickup(
+        &mut self,
+        was: PickupSettings,
+        next: PickupSettings,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<(), SharedString>> {
+        let Some(workspace) = self.workspace else {
+            return Task::ready(Ok(()));
+        };
+        let app = self.app.read(cx);
+        let (Some(client), Some(io)) = (self.client(app), app.io().cloned()) else {
+            let failure = crate::strings::repo_settings::NOT_CONNECTED.get();
+            self.failure = Some(failure.to_owned());
+            cx.notify();
+            return Task::ready(Err(failure.into()));
+        };
+        let running = io.run(async move { client.write_pickup(workspace, was, next).await });
+        self.pending += 1;
+        self.failure = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let outcome = running.await.unwrap_or(Err(ClientError::Disconnected));
+            let written = outcome.map(drop).map_err(|error| {
+                tracing::warn!(%error, "the daemon refused a pickup settings write");
+                match error {
+                    ClientError::Daemon(Failure::SettingsChanged) => {
+                        crate::strings::pickup::FILE_CHANGED.get().to_owned()
+                    }
+                    error => failures::of(&error),
+                }
+            });
+            let _gone = this.update(cx, |this, cx| {
+                this.pending = this.pending.saturating_sub(1);
+                // Read first: starting a read clears the failure.
+                this.load(cx);
+                this.failure = written.clone().err();
+                cx.notify();
+            });
+            written.map_err(SharedString::from)
+        })
     }
 
     /// Previews publishing the checkout's stranded edits onto `workspace`.
