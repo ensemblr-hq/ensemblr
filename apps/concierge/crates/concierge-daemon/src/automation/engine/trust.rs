@@ -53,6 +53,16 @@ impl Trust {
         }
     }
 
+    /// Takes in a reload of the Automations, with `seen` as the store now has
+    /// it. A save (`saved`) makes now the latest time seen (ADR 0021), so
+    /// trust starts over from it. Any other reload, such as for another
+    /// Machine's change, keeps the wait that has run.
+    pub(super) fn reloaded(&mut self, saved: bool, seen: Option<DateTime<Utc>>) {
+        if saved {
+            *self = Self::new(seen);
+        }
+    }
+
     /// Whether the clock was far below the latest time seen at the last look.
     pub(super) const fn is_unsynced(&self) -> bool {
         self.unsynced_since.is_some()
@@ -102,6 +112,19 @@ mod tests {
 
     fn at(text: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(text).unwrap().to_utc()
+    }
+
+    #[test]
+    fn a_reload_that_is_not_a_save_keeps_the_wait_for_the_clock() {
+        let start = Instant::now();
+        let seen = Some(at("2026-01-05T08:00:00Z"));
+        let behind = at("2026-01-01T08:00:00Z");
+        let mut trust = Trust::new(seen);
+        assert!(!trust.look(behind, start).trusted);
+
+        trust.reloaded(false, seen);
+
+        assert!(trust.look(behind, start + GIVE_WAY).trusted);
     }
 
     #[test]

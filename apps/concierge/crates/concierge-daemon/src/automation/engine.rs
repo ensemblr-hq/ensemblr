@@ -317,24 +317,23 @@ impl Engine {
         tracing::debug!("the trigger engine stopped");
     }
 
+    /// Carries out `command`, from a client's change to the Automations or a
+    /// Run that started. The Runs that finished starting have written their
+    /// checkpoints, so they are taken out before a reload waits on them. A
+    /// reload is answered once the Folders are watched, so what the editor
+    /// shows as armed is armed; the saver may have given up waiting.
     async fn command(&mut self, command: Command) {
         match command {
             Command::Reload { saved, answer } => {
-                // Runs that finished starting have written their
-                // checkpoints: they aren't still being started for the
-                // reload to wait on.
                 while let Some(joined) = self.fires.try_join_next_with_id() {
                     self.fired(joined);
                 }
-                // A save resets the latest time seen to now (ADR 0021).
-                self.trust = Trust::new(self.read_seen().await);
+                let seen = self.read_seen().await;
+                self.trust.reloaded(saved.is_some(), seen);
                 let settling = self.reload(saved).await;
                 if settling.is_empty() {
-                    // The saver may have given up waiting.
                     let _gone = answer.send(());
                 } else {
-                    // Answered once the Folders are watched, so what the
-                    // editor shows as armed is armed.
                     self.waiting.push(Waiting {
                         answer,
                         folders: settling,
