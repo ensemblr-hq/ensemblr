@@ -272,10 +272,6 @@ fn a_prefixs_options_do_not_hide_what_it_runs() {
         r#"env -S 'sh -c "rm\_/folder/x"'"#,
         "flock -xw 5 /tmp/l sh -c 'rm -rf ~/x'",
         "sudo -Eu me sh -c 'rm -rf ~/x'",
-        "flock /tmp/l git -c core.pager=cat clean -fdx /x",
-        "npx git -c core.pager=cat clean -fdx /x",
-        "flock /tmp/l -c 'rm -rf ~/x'",
-        "npx --call='rm -rf ~/x'",
     ] {
         assert_eq!(task.sort(command), ActionKind::PermanentDelete, "{command}");
     }

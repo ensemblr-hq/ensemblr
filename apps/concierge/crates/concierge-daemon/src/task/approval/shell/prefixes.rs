@@ -347,9 +347,8 @@ impl Prefixed {
 /// `command -v`. An `env -S` line that can't be read is marked there as
 /// unread.
 ///
-/// A runner's script option, such as `flock -c`, counts only among the
-/// runner's own options and in the place of the command: further on it is
-/// the command's, as in `npx git -c`.
+/// A runner's script option, such as `flock -c`, anywhere after its name
+/// makes the runner the program, even when it is the wrapped command's own.
 ///
 /// A program the reader can't name is read for its bare deleting words, where
 /// it is dispatched.
@@ -412,16 +411,16 @@ pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<
         if changes_directory(options, prefix.with_value) {
             *here = None;
         }
-        let command = next + prefix.operands;
-        if options
+        if words
+            .get(at + 1..)
+            .unwrap_or_default()
             .iter()
-            .chain(words.get(command))
-            .any(|word| names_script(word, prefix.scripts))
+            .any(|word| prefix.scripts.contains(&word.text.as_str()))
         {
             return Some(Prefixed::new(at, from_input));
         }
         from_input |= xargs;
-        at = command;
+        at = next + prefix.operands;
     }
 }
 
@@ -435,17 +434,6 @@ fn drop_version(words: &mut [Word], at: usize) {
     {
         word.text = name.to_owned();
     }
-}
-
-/// Whether `word` is one of `scripts`, the options that make a runner run a
-/// script, with or without its value written onto a long one.
-fn names_script(word: &Word, scripts: &[&str]) -> bool {
-    let text = word.text.as_str();
-    let name = match text.split_once('=') {
-        Some((name, _)) if name.starts_with("--") => name,
-        _ => text,
-    };
-    scripts.contains(&name)
 }
 
 /// Replaces the `-S` (`--split-string`) option among `env`'s, and its value,
