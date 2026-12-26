@@ -11,7 +11,7 @@ use ensemblr_core::worktree::{WorktreeEvent, WorktreeState};
 use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_protocol::{Capture, Failure};
 
-use super::{Located, locate, teardown};
+use super::{Located, holds_commit, locate, teardown};
 use crate::git::cli;
 use crate::shared::Shared;
 use crate::workspaces;
@@ -88,7 +88,7 @@ async fn discard_locked(
         return Err(Failure::WorktreeNotFound);
     }
     teardown::close_sessions(shared, workspace, worktree).await;
-    teardown::stop_terminals(shared, workspace, worktree).await;
+    crate::terminals::stop_in_worktree(shared, workspace, worktree).await;
     let name = keep(shared, &located).await?;
     if !teardown::move_context(shared, &located).await {
         return Err(Failure::CaptureFailed {
@@ -123,24 +123,10 @@ pub(super) async fn tip_in_snapshot(
     let tip = cli::rev_parse(config, &located.root, &branch)
         .await
         .ok()??;
-    let snapshot = cli::rev_parse(config, &located.root, name)
+    let snapshot = cli::rev_parse(config, &located.root, name).await.ok()??;
+    holds_commit(located.root.clone(), tip.clone(), snapshot)
         .await
-        .ok()??;
-    let (root, at) = (located.root.clone(), tip.clone());
-    tokio::task::spawn_blocking(move || {
-        let repo = crate::git::read::open(&root).ok()?;
-        let tip = crate::git::read::resolve(&repo, &at).ok()?;
-        let snapshot = crate::git::read::resolve(&repo, &snapshot).ok()?;
-        crate::git::read::merge_base(&repo, tip, snapshot)
-            .ok()
-            .flatten()
-            .map(|base| base == tip)
-    })
-    .await
-    .ok()
-    .flatten()
-    .unwrap_or(false)
-    .then_some(tip)
+        .then_some(tip)
 }
 
 /// Commits the child's work and pins it at its ref; the ref's name, empty

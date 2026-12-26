@@ -332,6 +332,25 @@ fn locate(
     })
 }
 
+/// Whether the commit `holder` names holds the commit `tip` names, in the
+/// repository at `root`: deleting a branch at `tip` then loses no commit.
+/// `false` when either can't be read.
+async fn holds_commit(root: PathBuf, tip: String, holder: String) -> bool {
+    tokio::task::spawn_blocking(move || {
+        let repo = crate::git::read::open(&root).ok()?;
+        let tip = crate::git::read::resolve(&repo, &tip).ok()?;
+        let holder = crate::git::read::resolve(&repo, &holder).ok()?;
+        crate::git::read::merge_base(&repo, tip, holder)
+            .ok()
+            .flatten()
+            .map(|base| base == tip)
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or(false)
+}
+
 /// `<root>/worktrees/<repo-slug>/<workspace-slug>/<child-slug>`.
 fn folder_of(
     shared: &Shared,

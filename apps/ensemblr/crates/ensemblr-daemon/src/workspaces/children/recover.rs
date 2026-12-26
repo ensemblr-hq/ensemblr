@@ -74,6 +74,9 @@ pub(crate) fn trust_links(shared: &Shared) {
     }
 }
 
+/// Settles each Child worktree of `workspace` that a stop left part way: a live
+/// one the root holds is recorded merged, and an ended one whose folder or
+/// branch is left has its teardown run again. `shared` is the daemon's state.
 async fn recover_workspace(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let Ok(_held) = shared.state.workspace_lock(workspace) else {
         tracing::warn!(%workspace, "a Workspace's Child worktrees weren't checked at start: it is busy");
@@ -100,7 +103,6 @@ async fn recover_workspace(shared: &Arc<Shared>, workspace: WorkspaceId) {
         if live {
             recover_live(shared, workspace, &located).await;
         } else if located.folder.exists() || branch_left(&located) {
-            // The teardown stopped part way: run it again.
             if matches!(located.child.state, WorktreeState::Merged { .. }) {
                 let proven = holds_tip(shared, &located).await.map(|(_, tip)| tip);
                 if located.folder.exists() || proven.is_some() {
@@ -120,7 +122,7 @@ async fn finish_discarded(shared: &Arc<Shared>, workspace: WorkspaceId, located:
     let present = located.folder.exists();
     if present {
         teardown::close_sessions(shared, workspace, located.child.id).await;
-        teardown::stop_terminals(shared, workspace, located.child.id).await;
+        crate::terminals::stop_in_worktree(shared, workspace, located.child.id).await;
         if !teardown::preserve(shared, located).await {
             return;
         }
@@ -169,7 +171,7 @@ async fn finish(
     proven: Option<&str>,
 ) {
     teardown::close_sessions(shared, workspace, located.child.id).await;
-    teardown::stop_terminals(shared, workspace, located.child.id).await;
+    crate::terminals::stop_in_worktree(shared, workspace, located.child.id).await;
     if !teardown::preserve(shared, located).await {
         return;
     }
@@ -184,7 +186,11 @@ async fn holds_tip(shared: &Shared, located: &Located) -> Option<(GitOid, String
     let tip = cli::rev_parse(&shared.config, &located.root, &branch)
         .await
         .ok()??;
-    let (root, fork, at) = (located.root.clone(), located.child.fork.clone(), tip.clone());
+    let (root, fork, at) = (
+        located.root.clone(),
+        located.child.fork.clone(),
+        tip.clone(),
+    );
     let head = tokio::task::spawn_blocking(move || {
         let repo = read::open(&root).ok()?;
         let tip = read::resolve(&repo, &at).ok()?;

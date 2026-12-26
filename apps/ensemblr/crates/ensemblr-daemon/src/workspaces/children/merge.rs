@@ -21,7 +21,7 @@ use ensemblr_core::worktree::{
 use ensemblr_core::{SessionId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::Failure;
 
-use super::{Located, MERGED_PATHS_KEPT, Merged, locate, teardown};
+use super::{Located, MERGED_PATHS_KEPT, Merged, holds_commit, locate, teardown};
 use crate::git::cli::{self, FastForward, Merging};
 use crate::git::read;
 use crate::shared::Shared;
@@ -154,22 +154,8 @@ fn ahead(repo: &gix::Repository, child: &GitOid, root: &GitOid) -> gix::Result<u
 /// The open Sessions of the child `worktree` in `workspace` whose live feeds in
 /// `shared` report a turn under way. Returns their ids.
 fn busy_sessions(shared: &Shared, workspace: WorkspaceId, worktree: WorktreeId) -> Vec<SessionId> {
-    let open: Vec<SessionId> = shared
-        .state
-        .records()
-        .workspaces
-        .get(&workspace)
-        .map(|entry| {
-            entry
-                .workspace
-                .sessions
-                .iter()
-                .filter(|(_, session)| !session.closed && session.worktree == Some(worktree))
-                .map(|(id, _)| *id)
-                .collect()
-        })
-        .unwrap_or_default();
-    open.into_iter()
+    teardown::open_sessions(shared, workspace, worktree)
+        .into_iter()
         .filter(|session| {
             shared
                 .live
@@ -225,7 +211,7 @@ async fn end_child(
     merged: &GitOid,
 ) {
     teardown::close_sessions(shared, workspace, located.child.id).await;
-    teardown::stop_terminals(shared, workspace, located.child.id).await;
+    crate::terminals::stop_in_worktree(shared, workspace, located.child.id).await;
     if !teardown::preserve(shared, located).await {
         super::refresh(shared, workspace).await;
         return;
@@ -247,20 +233,12 @@ async fn holds_tip(shared: &Shared, located: &Located, merged: &GitOid) -> Optio
             return None;
         }
     };
-    let (root, merged, at) = (located.root.clone(), merged.clone(), tip.clone());
-    tokio::task::spawn_blocking(move || {
-        let repo = read::open(&root).ok()?;
-        let tip = read::resolve(&repo, &at).ok()?;
-        let merged = read::resolve(&repo, merged.as_str()).ok()?;
-        read::merge_base(&repo, tip, merged)
-            .ok()
-            .flatten()
-            .map(|base| base == tip)
-    })
+    holds_commit(
+        located.root.clone(),
+        tip.clone(),
+        merged.as_str().to_owned(),
+    )
     .await
-    .ok()
-    .flatten()
-    .unwrap_or(false)
     .then_some(tip)
 }
 

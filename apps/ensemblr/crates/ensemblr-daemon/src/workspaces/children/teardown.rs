@@ -16,14 +16,14 @@ use crate::git::{cli, read};
 use crate::shared::Shared;
 use crate::{sessions, workspaces};
 
-/// Closes, stopping its Harness first, every open Session whose worktree is
-/// `worktree`.
-pub(super) async fn close_sessions(
-    shared: &Arc<Shared>,
+/// The ids of the open Sessions of `workspace`, as `shared` records them, whose
+/// worktree is `worktree`.
+pub(super) fn open_sessions(
+    shared: &Shared,
     workspace: WorkspaceId,
     worktree: WorktreeId,
-) {
-    let open: Vec<SessionId> = shared
+) -> Vec<SessionId> {
+    shared
         .state
         .records()
         .workspaces
@@ -37,21 +37,21 @@ pub(super) async fn close_sessions(
                 .map(|(id, _)| *id)
                 .collect()
         })
-        .unwrap_or_default();
-    for session in open {
-        if let Err(failure) = sessions::handle(shared, Request::CloseSession { session }).await {
-            tracing::warn!(%failure, %session, "couldn't close a Session of an ended Child worktree");
-        }
-    }
+        .unwrap_or_default()
 }
 
-/// Stops the terminals started in `worktree`, and closes their tabs.
-pub(super) async fn stop_terminals(
+/// Closes, stopping its Harness first, every open Session of `workspace` whose
+/// worktree is `worktree`. `shared` is the daemon's state.
+pub(super) async fn close_sessions(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     worktree: WorktreeId,
 ) {
-    crate::terminals::stop_in_worktree(shared, workspace, worktree).await;
+    for session in open_sessions(shared, workspace, worktree) {
+        if let Err(failure) = sessions::handle(shared, Request::CloseSession { session }).await {
+            tracing::warn!(%failure, %session, "couldn't close a Session of an ended Child worktree");
+        }
+    }
 }
 
 /// Keeps what a child that ends may hold, before its folder goes: a
