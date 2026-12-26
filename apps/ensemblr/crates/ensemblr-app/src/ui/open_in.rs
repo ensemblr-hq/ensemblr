@@ -8,7 +8,6 @@
 
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
-use std::path::Path;
 
 use ensemblr_client::settings::OpenTarget;
 use ensemblr_core::desktop_entry::TargetKind;
@@ -468,15 +467,13 @@ pub(crate) fn copy_path(
         .and_then(|model| model.read(cx).detail().map(|detail| detail.path.clone()));
     match path {
         Some(path) => {
-            cx.write_to_clipboard(ClipboardItem::new_string(display(&path)));
+            cx.write_to_clipboard(ClipboardItem::new_string(
+                path.to_string_lossy().into_owned(),
+            ));
             window.push_notification(Notification::info(words::COPIED), cx);
         }
         None => window.push_notification(Notification::info(words::OPEN_FIRST), cx),
     }
-}
-
-fn display(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
 }
 
 #[cfg(test)]

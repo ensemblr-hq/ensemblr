@@ -3,9 +3,6 @@
 
 use ensemblr_client::settings::OpenTarget;
 
-/// How many targets have a number key.
-pub(crate) const KEYED: usize = 9;
-
 /// One line of the menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Entry {
@@ -22,8 +19,9 @@ pub(crate) enum Entry {
     Separator,
 }
 
-/// The menu's targets: each kind together, a line between kinds, the
-/// first nine numbered.
+/// The menu's lines for `targets`: each kind together, a line between kinds,
+/// the first nine numbered and the one named `primary` marked. Returns the
+/// lines.
 pub(crate) fn entries(targets: &[OpenTarget], primary: Option<&str>) -> Vec<Entry> {
     let mut entries = Vec::new();
     let mut kind = None;
@@ -34,9 +32,7 @@ pub(crate) fn entries(targets: &[OpenTarget], primary: Option<&str>) -> Vec<Entr
         kind = Some(target.kind);
         entries.push(Entry::Target {
             index: u8::try_from(index).unwrap_or(u8::MAX),
-            key: (index < KEYED)
-                .then(|| char::from_digit(u32::try_from(index + 1).unwrap_or(0), 10))
-                .flatten(),
+            key: char::from_digit(u32::try_from(index + 1).unwrap_or(u32::MAX), 10),
             primary: primary == Some(target.id.as_str()),
         });
     }
