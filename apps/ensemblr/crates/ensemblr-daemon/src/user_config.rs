@@ -33,7 +33,7 @@ use ensemblr_protocol::{Failure, RequestId, Response, Update};
 use serde_json::Value;
 
 use crate::config::Config;
-use crate::outbox::{ConnectionId, Delivery, Subscriber};
+use crate::outbox::{ConnectionId, Follower, Subscriber};
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -69,13 +69,6 @@ struct Now {
     subscribers: Vec<Follower>,
     /// A retry flush is on its way.
     planned: bool,
-}
-
-/// A subscription and whether it still has the latest snapshot to hear.
-#[derive(Debug)]
-struct Follower {
-    subscriber: Subscriber,
-    dirty: bool,
 }
 
 /// The file's bytes, as far as noticing a change goes.
@@ -436,8 +429,8 @@ fn publish(shared: &Arc<Shared>, now: &mut Now) -> u64 {
     now.revision
 }
 
-/// Sends the snapshot as it is to every subscriber that hasn't heard it; a
-/// full queue stays dirty and a gone client is forgotten.
+/// Sends the snapshot of `path` as `now` holds it to every subscriber that
+/// hasn't heard it; a full queue stays dirty and a gone client is forgotten.
 fn send_dirty(path: &Path, now: &mut Now) {
     if !now.subscribers.iter().any(|follower| follower.dirty) {
         return;
@@ -445,19 +438,8 @@ fn send_dirty(path: &Path, now: &mut Now) {
     let update = Update::Settings(SettingsUpdate::ConfigChanged {
         snapshot: Box::new(snapshot(path, now)),
     });
-    now.subscribers.retain_mut(|follower| {
-        if !follower.dirty {
-            return true;
-        }
-        match follower.subscriber.send(update.clone()) {
-            Delivery::Sent => {
-                follower.dirty = false;
-                true
-            }
-            Delivery::Full => true,
-            Delivery::Closed => false,
-        }
-    });
+    now.subscribers
+        .retain_mut(|follower| follower.retell(|| update.clone()));
 }
 
 /// Plans one retry [`RETRY`] from now, unless one is planned or nobody

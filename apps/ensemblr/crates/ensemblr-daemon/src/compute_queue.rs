@@ -46,7 +46,7 @@ use self::launch::{Launch, Release, launch};
 use self::settlement::finish_running;
 use self::settlement::{ended, finish_unstarted};
 use self::slots::Slotted;
-use crate::outbox::{ConnectionId, Delivery, Subscriber};
+use crate::outbox::{ConnectionId, Follower, Subscriber};
 use crate::shared::Shared;
 use crate::state::lock;
 use crate::{terminals, workspaces};
@@ -237,12 +237,6 @@ impl Slotted for Job {
     fn state(&self) -> JobState {
         self.view.state
     }
-}
-
-#[derive(Debug)]
-struct Follower {
-    subscriber: Subscriber,
-    dirty: bool,
 }
 
 /// A heavy command to queue (phase 12's `run_queued`).
@@ -755,25 +749,14 @@ fn plan_flush(shared: &Arc<Shared>) {
     });
 }
 
-/// Sends every marked follower the jobs as they are now. A follower whose
-/// client is slow keeps its mark and is tried again the next frame, so it
+/// Sends every marked follower of `shared`'s queue the jobs as they are now.
+/// A follower whose client is slow keeps its mark and is tried again the next frame, so it
 /// hears the last change even if no other follows.
 fn flush(shared: &Arc<Shared>) {
     let mut inner = lock(&shared.agent.queue.inner);
     let jobs = views(&inner);
     inner.followers.retain_mut(|follower| {
-        if !follower.dirty {
-            return true;
-        }
-        let update = Update::Agent(AgentUpdate::QueueChanged { jobs: jobs.clone() });
-        match follower.subscriber.send(update) {
-            Delivery::Sent => {
-                follower.dirty = false;
-                true
-            }
-            Delivery::Full => true,
-            Delivery::Closed => false,
-        }
+        follower.retell(|| Update::Agent(AgentUpdate::QueueChanged { jobs: jobs.clone() }))
     });
     let behind = inner.followers.iter().any(|follower| follower.dirty);
     inner.planned = behind;

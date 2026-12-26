@@ -31,7 +31,7 @@ use ensemblr_protocol::{Failure, RequestId, Response, Update};
 use tokio::runtime::Handle;
 
 use crate::config::Config;
-use crate::outbox::{ConnectionId, Delivery, Subscriber};
+use crate::outbox::{ConnectionId, Follower, Subscriber};
 use crate::shared::Shared;
 
 pub(crate) use checks::Outcome;
@@ -68,12 +68,6 @@ struct Inner {
     token: u64,
     /// GitLab hosts covered by the latest scheduled check.
     gitlab_hosts: Vec<String>,
-}
-
-#[derive(Debug)]
-struct Follower {
-    subscriber: Subscriber,
-    dirty: bool,
 }
 
 impl Service {
@@ -451,28 +445,19 @@ fn plan(shared: Weak<Shared>, inner: &mut Inner) {
     crate::outbox::plan_once(shared, COALESCE, (&mut inner.planned, waiting), flush);
 }
 
-/// Sends every subscriber that hasn't heard it the report as it is now; a
-/// full queue tries again at the next flush, and a gone one is forgotten.
+/// Sends every subscriber of `shared`'s setup that hasn't heard it the report
+/// as it is now; a full queue tries again at the next flush, and a gone one is forgotten.
 fn flush(shared: &Arc<Shared>) {
     let forges = project_forges(shared);
     let mut inner = shared.settings.setup.lock();
     inner.planned = false;
     let report = report_of(&inner, &forges);
     inner.followers.retain_mut(|follower| {
-        if !follower.dirty {
-            return true;
-        }
-        let update = Update::Settings(SettingsUpdate::SetupChanged {
-            report: report.clone(),
-        });
-        match follower.subscriber.send(update) {
-            Delivery::Sent => {
-                follower.dirty = false;
-                true
-            }
-            Delivery::Full => true,
-            Delivery::Closed => false,
-        }
+        follower.retell(|| {
+            Update::Settings(SettingsUpdate::SetupChanged {
+                report: report.clone(),
+            })
+        })
     });
     plan(Arc::downgrade(shared), &mut inner);
 }
