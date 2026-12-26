@@ -42,8 +42,8 @@ use crate::shared::Shared;
 use crate::state::lock;
 
 /// What the conversation ops keep while the daemon runs: each Session's
-/// turns, the signals sub-agents raised, the user's steers, and the names
-/// and summaries agents set. Lineage itself is in the log.
+/// turns, the signals sub-agents raised, the user's steers, and the
+/// summaries agents set. Lineage itself is in the log.
 #[derive(Debug)]
 pub(crate) struct Conversations {
     inner: Mutex<Inner>,
@@ -72,9 +72,6 @@ struct Inner {
     /// it.
     signals: HashMap<SessionId, Signal>,
     steers: HashMap<SessionId, Steers>,
-    /// The name an agent or the first-message namer last gave each tab:
-    /// one that differs is the user's, which outranks `set_name`.
-    names: HashMap<SessionId, String>,
     /// What `set_summary` captured last, per Session.
     summaries: HashMap<SessionId, Summary>,
 }
@@ -287,11 +284,37 @@ pub(crate) fn delivered(shared: &Shared, session: SessionId) {
 }
 
 /// The daemon named `session`'s tab `name` (not the user): an agent's
-/// `set_name` may replace it.
+/// `set_name` may replace it. Kept in `shared`'s store, so a restart doesn't
+/// take the name for the user's; a failed write is logged.
 pub(crate) fn named(shared: &Shared, session: SessionId, name: &str) {
-    lock(&shared.control.conversations.inner)
-        .names
-        .insert(session, name.to_owned());
+    let key = given_name_key(session);
+    let kept = shared
+        .state
+        .store()
+        .local(|sql| crate::store::put_local_setting(sql, &key, Some(name)));
+    if let Err(error) = kept {
+        tracing::warn!(%session, %error, "couldn't keep a tab's given name");
+    }
+}
+
+/// The name `named` last kept for `session` in `shared`'s store: a tab called
+/// otherwise was named by the user, which outranks `set_name`. `None` for
+/// none, or when it can't be read, which is logged.
+fn given_name(shared: &Shared, session: SessionId) -> Option<String> {
+    let key = given_name_key(session);
+    shared
+        .state
+        .store()
+        .read(|sql| crate::store::local_setting(sql, &key))
+        .unwrap_or_else(|error| {
+            tracing::warn!(%session, %error, "couldn't read a tab's given name");
+            None
+        })
+}
+
+/// `session`'s key in `local_settings` for the name the daemon gave its tab.
+fn given_name_key(session: SessionId) -> String {
+    format!("tab_name/{session}")
 }
 
 /// Whether a turn of `session`'s runs now.

@@ -258,6 +258,18 @@ impl World {
     }
 }
 
+/// The same daemon state reopened, so every Session is stopped.
+fn restarted(world: World) -> World {
+    let workspace = world.workspace;
+    let temp = world.close();
+    let shared = Shared::open(config(temp.path())).unwrap();
+    World {
+        temp,
+        shared,
+        workspace,
+    }
+}
+
 /// Parses `args` for `op` as the server does, then runs the handler.
 async fn call(shared: Arc<Shared>, origin: Origin, op: Op, args: Value) -> Reply {
     let Ok(OpArgs::Conversation(args)) = ensemblr_control::args::parse(op, args) else {
@@ -1208,5 +1220,25 @@ async fn a_peer_is_refused_the_callers_own_empty_tab() {
 
     assert_eq!(code(&refused), Some(Code::InvalidArgs), "{refused:?}");
     assert_eq!(sessions::timeline_end(&world.shared, tab).seq, 0);
+    world.close();
+}
+
+#[tokio::test]
+async fn set_name_still_replaces_the_daemons_own_name_after_a_restart() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, Some("Fix the parser")).await;
+    world.settled(root).await;
+    let world = restarted(world);
+
+    let named = world
+        .call(
+            &world.origin(root),
+            Op::SetName,
+            json!({"title": "Parser fix"}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(named["applied"], true, "{named}");
     world.close();
 }

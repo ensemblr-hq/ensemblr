@@ -113,15 +113,14 @@ fn open_sub_agents(shared: &Shared, workspace: WorkspaceId, parent: SessionId) -
     found
 }
 
-/// `set_name`: the caller's tab's title, unless the user named it.
+/// `set_name`: titles the tab of `origin`'s Session with `args`' title, held
+/// in `shared`, unless the user named it. Answers whether it applied, and the
+/// title the tab has.
 pub(super) async fn set_name(shared: &Arc<Shared>, origin: &Origin, args: &SetName) -> Reply {
     let session = scope::own(origin)?;
     let (_, record) = scope::recorded(shared, origin, session)?;
     let title = fit::head(args.title.trim(), TAB_TITLE_MAX).text;
-    let given = lock(&shared.control.conversations.inner)
-        .names
-        .get(&session)
-        .cloned();
+    let given = super::given_name(shared, session);
     if let Some(current) = record
         .name
         .filter(|current| given.as_ref() != Some(current))
