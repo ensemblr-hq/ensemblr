@@ -71,13 +71,9 @@ pub(super) fn detail(
     } else {
         stop_control(view, capabilities, request, held.activity().stale)
     };
-    let cut_note = match &output {
-        OutputView::Text { note, .. } => note.clone(),
-        _ => None,
-    };
-    let copy = match &output {
-        OutputView::Text { text, .. } => Some(text.clone()),
-        _ => None,
+    let (cut_note, copy) = match &output {
+        OutputView::Text { text, note } => (note.clone(), Some(text.clone())),
+        _ => (None, None),
     };
     v_flex()
         .when(plan.tight, |column| column.gap_1().pt_1())
@@ -271,10 +267,7 @@ fn output_area(
             .into_any_element(),
         OutputView::Text { text, .. } => {
             let lines: Vec<&str> = text.lines().collect();
-            v_flex()
-                .gap_1()
-                .child(tail_box(handles, &lines, plan, cx))
-                .into_any_element()
+            tail_box(handles, &lines, plan, cx)
         }
     }
 }
@@ -391,7 +384,6 @@ fn footer(
     let id = view.task.id.clone();
     let run = view.run.clone();
     let timeline = handles.timeline.clone();
-    let cut = cut_note.is_some();
     let kept = cut_note.clone();
     let reason = visible_reason(stop).map(str::to_owned).or(cut_note);
     let (label, tip, off) = match stop {
@@ -420,7 +412,11 @@ fn footer(
                     .dense()
                     .outline()
                     .icon(IconName::Copy)
-                    .label(if cut { words::COPY_TAIL } else { words::COPY })
+                    .label(if kept.is_some() {
+                        words::COPY_TAIL
+                    } else {
+                        words::COPY
+                    })
                     .disabled(copy.is_none())
                     .tip(Tip::new(match (&copy, &kept) {
                         (None, _) => words::COPY_OFF.to_string(),
