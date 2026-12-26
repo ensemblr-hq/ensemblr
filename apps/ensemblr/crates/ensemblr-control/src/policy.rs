@@ -310,7 +310,7 @@ pub fn withheld(audience: &Audience, op: Op, spelling: Spelling) -> Result<(), E
     let refusal =
         if audience.kind == AudienceKind::Bridge && !op.def().withheld.has(Withheld::BRIDGE) {
             format!(
-                "{} isn't open to the Ensemblr Bridge's token, which takes only the Bridge's six \
+                "{} isn't open to the Ensemblr Bridge's token, which takes only the Bridge's own \
              ops. Mint a Concierge Task token and call it with that.",
                 named(op, spelling)
             )
