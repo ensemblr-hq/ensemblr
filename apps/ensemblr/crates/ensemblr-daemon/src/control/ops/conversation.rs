@@ -44,7 +44,7 @@ use crate::state::lock;
 /// What the conversation ops keep while the daemon runs: each Session's
 /// turns, the signals sub-agents raised, the user's steers, and the
 /// summaries agents set. Lineage itself is in the log.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct Conversations {
     inner: Mutex<Inner>,
     /// Bumped whenever a turn starts or ends, or a signal is raised: every
@@ -53,16 +53,6 @@ pub(crate) struct Conversations {
     /// Bumped on a steer while a blocking op waits; each Session's count
     /// is in [`Inner::steers`].
     steered: watch::Sender<u64>,
-}
-
-impl Default for Conversations {
-    fn default() -> Self {
-        Self {
-            inner: Mutex::default(),
-            changed: watch::Sender::new(0),
-            steered: watch::Sender::new(0),
-        }
-    }
 }
 
 #[derive(Debug, Default)]
@@ -166,6 +156,8 @@ async fn records(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
     }
 }
 
+/// Runs the conversation ops that ask the user or tell the daemon something:
+/// `args` for `origin`, answering the handler's reply.
 async fn asks(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
     match args {
         Args::SetSummary(args) => record::set_summary(shared, origin, args).await,
@@ -177,7 +169,7 @@ async fn asks(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
         Args::GetSessionBrief(_) => ask::session_brief(shared, origin).await,
         Args::ReportToolInventory(args) => ask::tool_inventory(shared, origin, args),
         // `run` and `records` took every other op.
-        args => super::unavailable(origin, ensemblr_control::OpArgs::Conversation(args).op()),
+        args => super::unavailable(ensemblr_control::OpArgs::Conversation(args).op()),
     }
 }
 
