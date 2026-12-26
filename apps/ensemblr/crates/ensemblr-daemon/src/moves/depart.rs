@@ -29,6 +29,7 @@ use ensemblr_protocol::{
 use tokio::time::Instant;
 
 use self::package::Parts;
+use super::arrive::{blocking, failed};
 use super::{HOLD_EXPIRES, MOVE_MOST, busy, hold, ledger, state};
 use crate::shared::Shared;
 use crate::state::Held;
@@ -126,41 +127,43 @@ fn origin_of(shared: &Shared, project: ProjectId) -> Option<(String, String)> {
     Some((info.origin?, info.origin_url.unwrap_or_default()))
 }
 
-/// `reason` as the failure a Move answers for what git or the disk did.
-fn failed(reason: impl Into<String>) -> MoveFailure {
-    MoveFailure::Failed {
-        reason: reason.into(),
-    }
-}
-
-/// Runs `work`, which reads files, off the async threads.
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, MoveFailure> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|_| failed("the daemon is stopping"))
-}
-
-/// A bundle's failure as the Move's.
+/// The bundle's failure `error` as the Move's.
 fn bundle_failure(error: BundleError) -> MoveFailure {
     match error {
         BundleError::BaseMissing(commit) => MoveFailure::BaseMissing { commit },
-        BundleError::TooLarge { size, limit } => MoveFailure::TooLarge {
-            size,
-            limit,
-            largest: vec![("bundle".to_owned(), size)],
-        },
-        error @ (BundleError::BranchCheckedOut(_) | BundleError::Failed(_)) => {
-            failed(error.to_string())
-        }
+        error @ BundleError::Failed(_) => failed(error.to_string()),
     }
 }
 
-/// A disk failure, logged, as the Move's.
+/// The disk failure `error`, logged, as the Move's.
 fn disk(error: &io::Error) -> MoveFailure {
     tracing::warn!(%error, "a Move couldn't read what it packs");
     failed("couldn't read the Workspace's files")
+}
+
+/// What a Move of `source` carries from the disk, as `shared`'s Harness homes
+/// say where to look: `.context/`'s files and the Sessions' transcripts.
+///
+/// # Errors
+///
+/// `Failed` when they can't be read, or the daemon is stopping.
+async fn carried(
+    shared: &Shared,
+    source: &Source,
+) -> Result<(workspace_bundle::Walked, Vec<workspace_bundle::Found>), MoveFailure> {
+    let (worktree, homes, conversations) = (
+        source.worktree.clone(),
+        shared.config.harness_homes.clone(),
+        source.conversations(),
+    );
+    blocking(move || -> io::Result<_> {
+        Ok((
+            workspace_bundle::walk(&worktree.join(".context"), "")?,
+            workspace_bundle::transcripts_of(&homes, &conversations, &worktree)?,
+        ))
+    })
+    .await?
+    .map_err(|error| disk(&error))
 }
 
 /// Whether `workspace` can move now, and what the dialog shows. Holds
@@ -175,18 +178,8 @@ pub(crate) async fn check(
 ) -> Result<MoveCheck, MoveFailure> {
     let source = source_of(shared, workspace)?;
     let busy = busy::of(shared, workspace).await;
-    let (worktree, homes, conversations) = (
-        source.worktree.clone(),
-        shared.config.harness_homes.clone(),
-        source.conversations(),
-    );
-    let files = blocking(move || -> io::Result<u64> {
-        let context = workspace_bundle::walk(&worktree.join(".context"), "")?;
-        let transcripts = workspace_bundle::transcripts_of(&homes, &conversations, &worktree)?;
-        Ok(package::sum(&context.files) + package::sum(&transcripts))
-    })
-    .await?
-    .map_err(|error| disk(&error))?;
+    let (context, transcripts) = carried(shared, &source).await?;
+    let files = package::sum(&context.files) + package::sum(&transcripts);
     Ok(MoveCheck {
         busy,
         harnesses: source.harnesses(),
@@ -287,19 +280,7 @@ async fn pack_up(
     let bundle = workspace_bundle::write_for_move(shared, workspace)
         .await
         .map_err(bundle_failure)?;
-    let (worktree, homes, conversations) = (
-        source.worktree.clone(),
-        shared.config.harness_homes.clone(),
-        source.conversations(),
-    );
-    let (context, transcripts) = blocking(move || -> io::Result<_> {
-        Ok((
-            workspace_bundle::walk(&worktree.join(".context"), "")?,
-            workspace_bundle::transcripts_of(&homes, &conversations, &worktree)?,
-        ))
-    })
-    .await?
-    .map_err(|error| disk(&error))?;
+    let (context, transcripts) = carried(shared, source).await?;
     let moved = state::MovedState {
         bundle: Some(bundle.record.clone()),
         ..state::export(shared, workspace)?
@@ -412,7 +393,9 @@ pub(crate) async fn read(
 }
 
 /// The commit point: archives the source's copy and writes `MovedAway`.
-/// Asked again for a finished Move, it answers `Ok`.
+/// Asked again for a finished Move, it answers `Ok`. Whatever slipped in
+/// between the look at Prepare and now would be lost, so what runs in the
+/// Workspace of `mv` is looked at again, through `shared`.
 ///
 /// # Errors
 ///
@@ -435,7 +418,6 @@ pub(crate) async fn finish(shared: &Arc<Shared>, mv: MoveId) -> Result<(), MoveF
         return Err(MoveFailure::Expired);
     }
     hold::touch(shared, mv);
-    // Whatever slipped in between the look at Prepare and now would be lost.
     let busy = busy::of(shared, workspace).await;
     if !busy.is_empty() {
         return Err(MoveFailure::Busy { busy });

@@ -48,17 +48,6 @@ pub(crate) enum BundleError {
     /// A commit the bundle needs is missing.
     #[error("commit {0} is missing")]
     BaseMissing(String),
-    /// The branch is checked out in another worktree.
-    #[error("the branch is checked out at {}", .0.display())]
-    BranchCheckedOut(PathBuf),
-    /// The bundle doesn't fit.
-    #[error("{size} bytes; at most {limit} move")]
-    TooLarge {
-        /// Its size.
-        size: u64,
-        /// The most.
-        limit: u64,
-    },
     /// git, or the disk, failed; the log says why.
     #[error("{0}")]
     Failed(String),

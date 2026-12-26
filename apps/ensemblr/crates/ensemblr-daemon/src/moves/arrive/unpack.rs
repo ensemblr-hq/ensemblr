@@ -15,6 +15,7 @@ use ensemblr_protocol::{BlobHash, MoveFailure};
 use sha2::{Digest as _, Sha256};
 
 use super::created::Placed;
+use super::failed;
 use super::place::{destination, place_at};
 use crate::config::Homes;
 use crate::moves::pack::{Kind, PackError, Reader};
@@ -33,17 +34,13 @@ pub(super) struct Opened {
     pub(super) state: MovedState,
 }
 
-fn failed(reason: impl Into<String>) -> MoveFailure {
-    MoveFailure::Failed {
-        reason: reason.into(),
-    }
-}
-
+/// A package that doesn't read, for `error`, as the Move's failure.
 fn unreadable(error: &PackError) -> MoveFailure {
     tracing::warn!(%error, "a Move package didn't read");
     failed(format!("the package doesn't read: {error}"))
 }
 
+/// The disk failure `error` on `what`, logged, as the Move's.
 fn disk(error: &io::Error, what: &Path) -> MoveFailure {
     tracing::warn!(%error, path = %what.display(), "a Move couldn't use a file");
     failed(format!("couldn't use {}", what.display()))
@@ -185,22 +182,15 @@ pub(super) fn second_pass(
                     Err(error) if error.kind() == io::ErrorKind::NotFound => None,
                     Err(error) => return Err(disk(&error, &dest)),
                 };
-                let had = existing.is_some();
-                before(&Placed {
+                let placed = Placed {
                     dest: dest.clone(),
-                    had,
-                    backup: backup.clone(),
-                })?;
+                    had: existing.is_some(),
+                    backup,
+                };
+                before(&placed)?;
                 if let Some(mut input) = existing {
-                    super::created::backup(
-                        &Placed {
-                            dest: dest.clone(),
-                            had,
-                            backup,
-                        },
-                        &mut input,
-                    )
-                    .map_err(|error| disk(&error, &dest))?;
+                    super::created::backup(&placed, &mut input)
+                        .map_err(|error| disk(&error, &dest))?;
                 }
                 place_at(&root, &dest, record.mode, |out| {
                     reader.copy_body(out).map(|_| ())

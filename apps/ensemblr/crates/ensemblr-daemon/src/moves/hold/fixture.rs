@@ -28,7 +28,6 @@ use crate::store::{ProjectPlace, WorkspacePlace};
 /// A state with a Project and a live Workspace.
 pub(in crate::moves) struct Fixture {
     pub(in crate::moves) shared: Arc<Shared>,
-    pub(in crate::moves) project: ProjectId,
     pub(in crate::moves) workspace: WorkspaceId,
     pub(in crate::moves) session: SessionId,
     /// The Project's checkout.
@@ -134,7 +133,6 @@ impl Fixture {
         drop(records);
         Self {
             shared,
-            project,
             workspace,
             session,
             root,
