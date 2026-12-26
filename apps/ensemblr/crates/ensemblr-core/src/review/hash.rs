@@ -81,10 +81,15 @@ object_id! {
     CommitId
 }
 
-/// 40 hex digits as 20 bytes.
+/// Returns the 20 bytes `text` writes as 40 hex digits.
+///
+/// # Errors
+///
+/// [`InvalidHash`] for any other length or character. Each character is
+/// checked first: `u8::from_str_radix` alone accepts a leading `+`.
 fn parse_hex(text: &str) -> Result<[u8; 20], InvalidHash> {
     let digits = text.as_bytes();
-    if digits.len() != 40 {
+    if digits.len() != 40 || !digits.iter().all(u8::is_ascii_hexdigit) {
         return Err(InvalidHash);
     }
     let mut bytes = [0; 20];
