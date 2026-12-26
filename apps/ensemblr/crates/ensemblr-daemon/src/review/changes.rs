@@ -12,11 +12,6 @@
 //! per Workspace and four across the daemon. Each job opens its
 //! repository on its own thread: gix's `ThreadSafeRepository` is `Send`
 //! only with its `parallel` feature, which the workspace leaves off.
-#![expect(
-    dead_code,
-    reason = "step 0: Builder B and phase 12 call these; the last to merge deletes this"
-)]
-
 mod blobs;
 pub(crate) mod child;
 mod conflicts;
@@ -644,11 +639,6 @@ fn held(caches: &Caches, side: &Side) -> Option<Text> {
         hash: side.hash,
         text: known.text.clone()?,
     })
-}
-
-/// The text with content `hash`, if the cache still holds it.
-pub(crate) fn cached_text(shared: &Shared, hash: ContentHash) -> Option<Arc<str>> {
-    shared.review.changes.caches.text(hash)?.text.clone()
 }
 
 /// The map from the text `old` to the text `new`, if both are known: what
