@@ -78,7 +78,10 @@ pub(crate) fn look(
             "connectors-bridge-tip-no-links",
             &[("no_links", NO_LINKS.get().into())],
         ),
-        (Some(names), None) => tr_with("connectors-bridge-tip-off", &[("names", names.into())]),
+        (Some(names), None) if off => {
+            tr_with("connectors-bridge-tip-off", &[("names", names.into())])
+        }
+        (Some(names), None) => tr_with("connectors-bridge-tip-pending", &[("names", names.into())]),
         (Some(names), Some(_)) if !running => {
             let word = state_status(state).word;
             tr_with(
