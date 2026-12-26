@@ -38,7 +38,7 @@ use ensemblr_core::review::DiffSource;
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::comment::Document;
 use ensemblr_core::worktree::MergeRefusal;
-use ensemblr_core::{Lifecycle, RepoPath, SessionId, WorkspaceId, WorktreeId};
+use ensemblr_core::{EnvironmentId, Lifecycle, RepoPath, SessionId, WorkspaceId, WorktreeId};
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 
 use crate::model::review::PanelTab;
@@ -318,9 +318,10 @@ pub(crate) struct ReviewState {
     views: HashMap<WorkspaceId, PanelView>,
     shown: Shown,
     follows: Follows,
-    /// The Workspace and window state the daemon knows of; a new
-    /// connection starts at none shown and the window inactive.
-    visibility_sent: Option<(Option<WorkspaceId>, bool)>,
+    /// The Workspace and window state a daemon knows of, and the Environment
+    /// it was told to; a new connection starts at none shown and the window
+    /// inactive.
+    visibility_sent: Option<(Option<WorkspaceId>, bool, EnvironmentId)>,
     prefs: Prefs,
     drafts: HashMap<WorkspaceId, PrDraft>,
     /// The document the code surface's commands act on: the last one
@@ -361,6 +362,7 @@ impl ReviewState {
                 this.update(cx, Self::reconcile);
             }
         })];
+        let own = app.read(cx).environments.own_key();
         let mut state = Self {
             app,
             layout: None,
@@ -372,7 +374,7 @@ impl ReviewState {
             views: HashMap::new(),
             shown: Shown::default(),
             follows: Follows::default(),
-            visibility_sent: Some((None, false)),
+            visibility_sent: Some((None, false, own)),
             prefs: Prefs::default(),
             drafts: HashMap::new(),
             active: None,
@@ -654,8 +656,9 @@ impl ReviewState {
     }
 
     /// Whether [`Self::reconcile`] has work, as the app's state in `cx`
-    /// stands: the shown Workspace changed, its draft was left on another
-    /// branch, or a feed it needs isn't followed.
+    /// stands: the shown Workspace changed or moved to another Environment,
+    /// its draft was left on another branch, or a feed it needs isn't
+    /// followed.
     fn wants_reconcile(&self, cx: &App) -> bool {
         let workspace = Self::shown_workspace(self.app.read(cx));
         if workspace != self.shown.workspace {
@@ -664,6 +667,12 @@ impl ReviewState {
         let Some(workspace) = workspace else {
             return false;
         };
+        let moved = self.visibility_sent.is_some_and(|(shown, _, env)| {
+            shown == Some(workspace) && env != self.app.read(cx).key(workspace).env
+        });
+        if moved {
+            return true;
+        }
         if self.draft_left_behind(workspace, cx) || self.picked_worktree_gone(workspace, cx) {
             return true;
         }
@@ -820,7 +829,8 @@ mod tests {
     use crate::model::View;
     use crate::model::workspaces::Store;
     use crate::model::workspaces::testing::{workspace, workspace_id};
-    use crate::state::fake_daemon::wait_until;
+    use crate::state::app::Feed;
+    use crate::state::fake_daemon::{FakeDaemon, wait_until};
 
     /// Checks that leaving a preview discards its reveal before a document can consume it.
     #[gpui::test]
@@ -897,6 +907,46 @@ mod tests {
             .app
             .update(cx, |app, cx| app.show(View::Workspace, cx));
         wait_until(cx, |_| told(false) == 2);
+    }
+
+    /// Checks that a shown Workspace whose live row reaches this Machine
+    /// before the source archives it is hidden there and shown here.
+    #[gpui::test]
+    fn a_workspace_moved_under_the_same_id_moves_the_visibility_hint(cx: &mut TestAppContext) {
+        let remote = crate::state::app::tests::remote(cx);
+        let _review = cx.new(|cx| ReviewState::new(remote.app.clone(), cx));
+        let shown = serde_json::json!(workspace_id(2)).to_string();
+        let told = |daemon: &FakeDaemon, what: &str| {
+            daemon
+                .requests("review")
+                .iter()
+                .map(ToString::to_string)
+                .filter(|request| request.contains("app_visibility"))
+                .filter(|request| request.contains(&format!("\"workspace\":{what}")))
+                .count()
+        };
+        wait_until(cx, |cx| {
+            remote.app.read_with(cx, |app, _| {
+                app.environments
+                    .own
+                    .store
+                    .workspace(workspace_id(1))
+                    .is_some()
+            })
+        });
+        remote
+            .app
+            .update(cx, |app, cx| app.select(workspace_id(2), cx));
+        wait_until(cx, |_| told(&remote.other, &shown) == 1);
+
+        remote.app.update(cx, |app, cx| {
+            let moved = workspace(2, 1, "moved");
+            app.fold(Feed::Event(WorkspacesEvent::WorkspaceChanged(moved)));
+            cx.notify();
+        });
+        wait_until(cx, |_| {
+            told(&remote.other, "null") == 1 && told(&remote.own, &shown) == 1
+        });
     }
 
     #[test]
