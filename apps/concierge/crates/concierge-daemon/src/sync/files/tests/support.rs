@@ -34,7 +34,7 @@ const EMAIL: &str = "ada@example.com";
 pub(super) struct Server {
     running: RunningServer,
     mailer: Arc<RecordingMailer>,
-    _directory: TempDir,
+    directory: TempDir,
 }
 
 impl Server {
@@ -61,7 +61,7 @@ impl Server {
         Self {
             running,
             mailer,
-            _directory: directory,
+            directory,
         }
     }
 
@@ -97,6 +97,14 @@ impl Server {
 }
 
 impl Server {
+    /// Removes the file of the blob called `name` in `session`'s Account, so
+    /// the server answers that it holds none.
+    pub(super) fn lose_blob(&self, session: &ServerSession, name: &str) {
+        let blobs = self.directory.path().join("blobs");
+        let shard = blobs.join(session.account.to_string()).join(&name[..2]);
+        fs::remove_file(shard.join(name)).unwrap();
+    }
+
     /// `session` as it is, but through a proxy on loopback that drops every
     /// request whose request line `refused` picks, as a network that fails
     /// does. Returns the session that goes through it.

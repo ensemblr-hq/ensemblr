@@ -369,15 +369,17 @@ impl Pass<'_> {
     /// way: merges the base, the file here and the log's version, line by
     /// line; when the same lines differ, the newer wins and the other is
     /// kept beside it. `state` is what the pass read. A base that can never
-    /// be read is treated as none; any other failure to fetch it leaves the
-    /// file for a later pass.
+    /// be read, or that the server doesn't hold, is treated as none; any other
+    /// failure to fetch it leaves the file for a later pass.
     ///
     /// # Errors
     ///
     /// A [`FilesError`] when a version can't be fetched or the files can't be
     /// read or written.
     ///
-    /// An unreadable base is one no key opens, now or later.
+    /// An unreadable base is one no key opens, now or later. A missing one may
+    /// never come: a Project's move to another Account copies the blobs the log
+    /// names now, not each older version this Machine last agreed on.
     async fn merge(
         &mut self,
         state: &State,
@@ -399,7 +401,11 @@ impl Pass<'_> {
         let base_file = match versions.base {
             Some(base) => match self.stage(&base).await {
                 Ok(path) => Some(path),
-                Err(FilesError::Unreadable(_)) => None,
+                Err(error)
+                    if matches!(error, FilesError::Unreadable(_)) || error.is_missing_blob() =>
+                {
+                    None
+                }
                 Err(error) => return Err(error),
             },
             None => None,
