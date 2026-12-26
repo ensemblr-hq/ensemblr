@@ -36,6 +36,19 @@ pub const DISPLAY_VARIABLES: [&str; 6] = [
     "DESKTOP_STARTUP_ID",
 ];
 
+/// Variables that would point git somewhere other than the directory it
+/// runs in, which a process may have inherited from a hook.
+pub const GIT_ELSEWHERE: [&str; 8] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_PREFIX",
+    "GIT_NAMESPACE",
+];
+
 /// Whether `name` is an `ENSEMBLR_*` variable, the overrides of
 /// [`crate::product::ProductEnvironment`] and `ENSEMBLR_CONTROL_*` included.
 /// The daemon removes every one of them from every process it starts, and

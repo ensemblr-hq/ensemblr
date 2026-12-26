@@ -55,9 +55,6 @@ use serde::Serialize;
 pub use app::{AppInfo, AppPhase, AppReport, AppStats, AppWindow};
 pub use printer::print_lines;
 pub use report::{ConciergeInfo, Info, Machine, ScenarioInfo, Screen};
-/// For the checkpoint binary, which drops the same variables.
-#[doc(hidden)]
-pub use setup::GIT_ELSEWHERE;
 
 /// What to run, and where.
 #[derive(Debug, Clone)]

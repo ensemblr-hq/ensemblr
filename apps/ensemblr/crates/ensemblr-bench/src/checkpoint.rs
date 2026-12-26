@@ -18,7 +18,8 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 use clap::Parser;
-use ensemblr_bench::{Budget, GIT_ELSEWHERE};
+use ensemblr_bench::Budget;
+use ensemblr_core::env::GIT_ELSEWHERE;
 
 /// Times a checkpoint of a dirty clone of a checkout.
 #[derive(Debug, Parser)]
@@ -170,7 +171,7 @@ fn capture(clone: &Path, git_dir: &Path, n: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// `git` in `dir`, with Ensemblr's identity and none of the inherited
+/// Returns `git` in `dir`, with Ensemblr's identity and none of the inherited
 /// `ENSEMBLR_*` variables.
 pub(crate) fn command(dir: &Path) -> Command {
     let mut command = Command::new("git");
