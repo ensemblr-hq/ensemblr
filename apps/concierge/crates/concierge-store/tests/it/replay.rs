@@ -330,6 +330,9 @@ struct Snapshot {
     searches: Vec<Vec<SearchHit>>,
 }
 
+/// The projections `reader` shows: every list, and per id the run history,
+/// outputs and history, and per word the search hits. The hits are sorted by
+/// event, since equal search scores may come back in any order.
 fn snapshot(reader: &Reader) -> Snapshot {
     let ids = 0..u128::try_from(IDS).unwrap();
     Snapshot {
@@ -353,7 +356,6 @@ fn snapshot(reader: &Reader) -> Snapshot {
             .iter()
             .map(|word| {
                 let mut hits = reader.search(word, 500).unwrap();
-                // Equal scores may come back in any order.
                 hits.sort_by_key(|hit| hit.event);
                 hits
             })

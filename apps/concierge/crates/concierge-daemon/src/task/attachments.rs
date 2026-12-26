@@ -95,7 +95,6 @@ async fn copy_into(
     let files = files.to_vec();
     let (sender, receiver) = oneshot::channel();
     tokio::task::spawn_blocking(move || {
-        // Nobody waits for the copies any more: the request was dropped.
         if let Err(Ok(copies)) = sender.send(copy_all(&scratch, &scratches, &kept, &files)) {
             remove_now(&copies);
         }
