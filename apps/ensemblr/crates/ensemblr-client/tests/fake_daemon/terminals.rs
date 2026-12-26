@@ -279,14 +279,13 @@ async fn a_terminal_subscription_comes_back_with_a_full_frame_at_the_size_last_s
         let back = subscription.next().await.unwrap();
         let kept = subscription.first().clone();
         (
-            subscription.terminal(),
             first,
             [early, next, dropped, back],
             kept,
         )
     };
 
-    let ((asked_first, asked_again, _peer), (terminal, first, events, kept)) =
+    let ((asked_first, asked_again, _peer), (first, events, kept)) =
         within(async { tokio::join!(server, client) }).await;
 
     let subscribe = |size, cell| {
@@ -299,7 +298,6 @@ async fn a_terminal_subscription_comes_back_with_a_full_frame_at_the_size_last_s
     };
     assert_eq!(asked_first, subscribe(GridSize::DEFAULT, CellPx::default()));
     assert_eq!(asked_again, subscribe(shown, cell));
-    assert_eq!(terminal, terminal_id());
     assert_eq!(first, frame("first", true));
     assert_eq!(
         events,

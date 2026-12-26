@@ -198,26 +198,16 @@ pub async fn recreate_on(
 ) -> Result<WorkspaceSummary, AcrossError> {
     require_untouched(from, workspace).await?;
     let made = to.create_workspace(new).await?.summary;
-    let swapped = async {
-        from.delete_untouched_workspace(workspace)
-            .await
-            .map_err(|error| match error {
-                ClientError::Daemon(ensemblr_protocol::Failure::WorkspaceTouched { .. }) => {
-                    AcrossError::Touched
-                }
-                other => AcrossError::Client(other),
-            })?;
-        Ok::<(), AcrossError>(())
-    }
-    .await;
-    if let Err(error) = swapped {
-        if matches!(
-            error,
-            AcrossError::Touched | AcrossError::Client(ClientError::Daemon(_))
-        ) {
+    if let Err(error) = from.delete_untouched_workspace(workspace).await {
+        if matches!(error, ClientError::Daemon(_)) {
             let _ = to.delete_untouched_workspace(made.id).await;
         }
-        return Err(error);
+        return Err(match error {
+            ClientError::Daemon(ensemblr_protocol::Failure::WorkspaceTouched { .. }) => {
+                AcrossError::Touched
+            }
+            other => AcrossError::Client(other),
+        });
     }
     Ok(made)
 }

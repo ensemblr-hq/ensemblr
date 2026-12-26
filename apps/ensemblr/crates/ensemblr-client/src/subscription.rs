@@ -234,12 +234,6 @@ impl WorkspaceSubscription {
         }
     }
 
-    /// The Workspace.
-    #[must_use]
-    pub const fn workspace(&self) -> WorkspaceId {
-        self.workspace
-    }
-
     /// The Workspace when the subscription last started.
     #[must_use]
     pub fn detail(&self) -> &WorkspaceDetail {
