@@ -25,9 +25,6 @@ use crate::shared::Shared;
 use crate::{files, settings as layer, user_config, workspaces};
 use merge::{Inputs, Merged};
 
-/// The file a Workspace's `.worktreeinclude` is, beside its settings.
-const WORKTREE_INCLUDE: &str = ".worktreeinclude";
-
 /// `project`'s settings in every layer → `RepoSettings`.
 ///
 /// # Errors
@@ -79,9 +76,7 @@ pub(crate) async fn read(
 /// file copying would use for it: that of `dir`, else that of the checkout at
 /// `root`.
 fn read_file(dir: &Path, root: &Path) -> (Parsed, RepoFile, Option<String>) {
-    let include = [dir, root]
-        .into_iter()
-        .find_map(|dir| files::read_small_text(&dir.join(WORKTREE_INCLUDE), files::SMALL_FILE_MAX));
+    let include = workspaces::worktree_include(dir, root);
     let Some(text) = files::read_small_text(&dir.join(settings::FILE), files::SMALL_FILE_MAX)
     else {
         return (Parsed::default(), RepoFile::Missing, include);
@@ -249,13 +244,13 @@ fn scratch(shared: &Shared) -> PathBuf {
 mod tests {
     use std::fs;
 
-    use super::{WORKTREE_INCLUDE, read_file};
+    use super::read_file;
 
     #[test]
     fn a_worktree_without_a_worktreeinclude_shows_the_checkouts() {
         let checkout = tempfile::tempdir().unwrap();
         let worktree = tempfile::tempdir().unwrap();
-        fs::write(checkout.path().join(WORKTREE_INCLUDE), "local.env\n").unwrap();
+        fs::write(checkout.path().join(".worktreeinclude"), "local.env\n").unwrap();
 
         let (_, _, include) = read_file(worktree.path(), checkout.path());
 
