@@ -69,6 +69,13 @@ codex exec	env -vS'codex exec x'	a string attached to a cluster
 codex exec	env -S 'env -S "codex exec x"'	one split string inside another
 codex exec	env -S 'codex\_exec' x	an escape of env's own, in a string that names codex
 codex exec	env -S'codex\_exec x'	the same, attached
+codex exec	env -S 'codex -C' '/tmp/my repo' exec x	a word after the string keeps its blank
+codex exec	env -S '-u X codex exec x'	env's own options lead the string
+codex exec	env --split-string='-u X codex exec x'	the same, attached
+codex exec	env -S '-u\_X\_codex\_exec' x	an escape in a string led by an option
+codex exec	flock /tmp/l -c 'true;codex exec x'	a list in flock's script
+codex exec	env -S '-u X bash' <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell behind env's own options
+-	env -S 'codex -C' '/tmp/my exec' login status	a value after the string isn't split
 -	env -S 'echo\_hi'	an escape in a string that names no Harness
 codex exec	env -S 'env -S bash' <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell inside two split strings
 codex exec	env -S'bash -s' <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell in an attached string

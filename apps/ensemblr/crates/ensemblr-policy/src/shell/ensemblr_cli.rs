@@ -69,6 +69,12 @@ mod tests {
             "timeout 5 ensemblr status",
             "timeout -s KILL 5 ensemblr status",
             "flock /tmp/l -c 'ensemblr status'",
+            "flock /tmp/l -c 'ensemblr;true'",
+            "flock /tmp/l -c'ensemblr;true'",
+            "flock /tmp/l --command='true;ensemblr'",
+            "flock /tmp/l --command 'ensemblr&'",
+            "flock /tmp/l -c ensemblr",
+            "env -S '-u X ensemblr status'",
             "env -S 'ensemblr status'",
             r"env -S 'ensemblr-cli\_status'",
             "bash -c 'ensemblr status'",
@@ -91,6 +97,7 @@ mod tests {
             "ensemblr-daemon --help",
             "git log --grep ensemblr",
             r"env -S 'echo\_hi'",
+            "flock /tmp/l -c 'true;echo'",
         ] {
             assert!(!runs_ensemblr(command), "{command}");
         }

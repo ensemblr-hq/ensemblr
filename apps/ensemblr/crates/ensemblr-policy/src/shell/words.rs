@@ -11,6 +11,11 @@ use super::lex::Segment;
 /// followed.
 const MAX_DEPTH: u8 = 4;
 
+/// How many scripts one segment's wrappers are followed into. Each is read
+/// with the words after it, which may hold the next, so the work grows by this
+/// factor at every level. Past it, the segment can't be read.
+const MAX_SCRIPTS: usize = 4;
+
 /// Words that come before a segment's command without being it.
 const KEYWORDS: &[&str] = &[
     "if", "then", "else", "elif", "do", "while", "until", "!", "{", "}",
@@ -79,11 +84,11 @@ struct Start<'a> {
 struct Walk<'a> {
     /// Where a program may start, each place once, in reading order.
     starts: Vec<Start<'a>>,
-    /// The scripts the wrappers are given: a word with a blank in it, with
-    /// the words after it.
+    /// The scripts the wrappers are given, each with the words after it: at
+    /// most [`MAX_SCRIPTS`].
     scripts: Vec<String>,
     /// What `env` is given with a backslash in it: it splits such a string by
-    /// rules of its own.
+    /// rules of its own. Every word, when there are too many scripts to read.
     unreadable: Vec<&'a str>,
 }
 
@@ -95,17 +100,20 @@ impl<'a> Walk<'a> {
         let mut seen = BTreeSet::new();
         let mut pending: VecDeque<Start<'a>> = start_at(words, 0).into_iter().collect();
         while let Some(start) = pending.pop_front() {
-            if !seen.insert(start) {
-                continue;
-            }
             let name = basename(start.head);
-            if is_wrapper(name) {
-                pending.extend(walk.behind(words, name, start.at + 1));
+            let next = if is_wrapper(name) {
+                walk.behind(words, name, start.at + 1)
             } else if let Some(command) = dev_shell_command(words, start) {
-                pending.extend(start_at(words, command));
+                start_at(words, command).into_iter().collect()
             } else {
                 walk.starts.push(start);
-            }
+                continue;
+            };
+            pending.extend(next.into_iter().filter(|start| seen.insert(*start)));
+        }
+        if walk.scripts.len() > MAX_SCRIPTS {
+            walk.scripts.truncate(MAX_SCRIPTS);
+            walk.unreadable.extend(words);
         }
         walk
     }
@@ -113,6 +121,9 @@ impl<'a> Walk<'a> {
     /// Reads the `words` from `first` on, which the wrapper `name` is given,
     /// up to the first that can only be the program. Keeps the scripts and
     /// unreadable words it meets, and returns where a program may start.
+    ///
+    /// Behind an option `env` splits a word that starts with a dash too, as in
+    /// `env -S '-u X git push'`, so that word is read whole as well.
     fn behind(&mut self, words: &[&'a str], name: &str, first: usize) -> Vec<Start<'a>> {
         let mut starts = Vec::new();
         let mut operands = usize::from(matches!(name, "timeout" | "flock"));
@@ -126,14 +137,20 @@ impl<'a> Walk<'a> {
             if !option && !after_option && is_assignment(word) {
                 continue;
             }
+            let rest = words.get(at + 1..).unwrap_or_default();
             let text = if option { attached(word) } else { word };
             if name == "env" && (option || after_option) && word.contains('\\') {
-                self.unreadable.push(text);
-            } else if text.contains(char::is_whitespace) {
-                let rest = words.get(at + 1..).unwrap_or_default();
-                self.scripts.push(format!("{text} {}", rest.join(" ")));
-            } else if !text.is_empty() {
-                starts.push(Start { at, head: text });
+                self.unreadable.extend([text, word]);
+            } else {
+                if is_script(name, text, option || after_option) {
+                    self.script(name, text, rest);
+                }
+                if name == "env" && option && after_option && has_blank(word) {
+                    self.script(name, word, rest);
+                }
+                if !text.is_empty() && !has_blank(text) {
+                    starts.push(Start { at, head: text });
+                }
             }
             if !option && !after_option {
                 if operands == 0 {
@@ -145,6 +162,38 @@ impl<'a> Walk<'a> {
         }
         starts
     }
+
+    /// Keeps the script `text` the wrapper `name` is given, with `rest`, the
+    /// words after it, each quoted so that it stays one word. What `env`
+    /// splits is read as more of its own arguments: options and assignments
+    /// may lead it. One script past [`MAX_SCRIPTS`] is kept, to show there
+    /// were more.
+    fn script(&mut self, name: &str, text: &str, rest: &[&str]) {
+        if self.scripts.len() > MAX_SCRIPTS {
+            return;
+        }
+        let lead = if name == "env" { "env " } else { "" };
+        let rest: String = rest.iter().map(|word| quoted(word)).collect();
+        self.scripts.push(format!("{lead}{text}{rest}"));
+    }
+}
+
+/// `word` in single quotes, with a blank before it.
+fn quoted(word: &str) -> String {
+    format!(" '{}'", word.replace('\'', r"'\''"))
+}
+
+/// Whether `text` holds a blank.
+fn has_blank(text: &str) -> bool {
+    text.contains(char::is_whitespace)
+}
+
+/// Whether `text`, a word the wrapper `name` is given, is read as a script: it
+/// holds a blank, or `flock` is given it as an option's value (`is_value`) and
+/// it holds more than a plain word does, as in `flock l -c 'true;git push'`.
+fn is_script(name: &str, text: &str, is_value: bool) -> bool {
+    let plain = |character: char| character.is_alphanumeric() || "-_./=:,+@%".contains(character);
+    has_blank(text) || (name == "flock" && is_value && !text.chars().all(plain))
 }
 
 /// The start of a program at the word `at` of `words`, if there is one.
@@ -251,7 +300,8 @@ fn shell_script<'a>(name: &str, args: &[&'a str]) -> Option<&'a str> {
 /// * `depth` - How deep the shell nesting already is.
 /// * `nested` - Reads a script one level deeper.
 /// * `program` - Reads a program's basename and its arguments.
-/// * `unreadable` - Reads a string `env -S` splits that holds a backslash.
+/// * `unreadable` - Reads a string `env -S` splits that holds a backslash, or
+///   any word of a segment with too many scripts.
 ///
 /// # Returns
 ///
@@ -331,7 +381,7 @@ pub(super) fn long_match<'f>(flags: &[&'f str], name: &str) -> Option<&'f str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Walk, basename, dispatch, long_match};
+    use super::{MAX_SCRIPTS, Walk, basename, dispatch, long_match};
 
     /// The programs that may start in `words`, in reading order.
     fn programs(words: &[&str]) -> Vec<String> {
@@ -373,6 +423,38 @@ mod tests {
 
         assert_eq!(programs(&words), Vec::<String>::new());
         assert_eq!(programs(&[words, vec!["git"]].concat()), ["git"]);
+    }
+
+    #[test]
+    fn a_script_keeps_the_words_after_it_whole() {
+        let cases: &[(&[&str], &[&str])] = &[
+            (
+                &["env", "-S", "git -C", "/tmp/my repo", "it's"],
+                &[
+                    r"env git -C '/tmp/my repo' 'it'\''s'",
+                    r"env /tmp/my repo 'it'\''s'",
+                ],
+            ),
+            (&["env", "-S", "-u X git"], &["env -u X git"]),
+            (&["env", "-vS-u X git"], &["env -u X git"]),
+            (&["env", "--split-string=-u X git"], &["env -u X git"]),
+            (&["flock", "l", "-c", "true;git"], &["true;git"]),
+            (&["flock", "l", "-c", "git"], &[]),
+        ];
+        for (words, expected) in cases {
+            assert_eq!(Walk::of(words).scripts, *expected, "{words:?}");
+        }
+    }
+
+    #[test]
+    fn past_the_most_scripts_no_word_can_be_read() {
+        let words = ["env"].into_iter().chain(["-S", "A=1 -u"].repeat(5000));
+        let words: Vec<&str> = words.collect();
+
+        let walk = Walk::of(&words);
+
+        assert_eq!(walk.scripts.len(), MAX_SCRIPTS);
+        assert_eq!(walk.unreadable, words);
     }
 
     #[test]

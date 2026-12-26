@@ -208,6 +208,18 @@ deny	env FOO='a b' git push -f	an assignment with a blank
 deny	sudo -p Password= git push -f	an option's value that looks like an assignment
 deny	sudo --prompt Password git push -f	an option no table lists
 deny	env -S 'sh -c' 'git push -f'	a script after the string
+deny	env -S 'git -C' '/tmp/my repo' push -f	a word after the string keeps its blank
+deny	env -S 'git -C' "/tmp/it's my repo" push -f	and its quote
+deny	env -S '-u X git push -f'	env's own options lead the string
+deny	env --split-string='-u X git push -f'	the same, attached to the long spelling
+deny	env -vS'-u X git push -f'	the same, attached to a cluster
+deny	env -S '-u X' git push -f	the string holds only env's options
+deny	env -S '-S "git push -f"'	a string that splits another
+deny	env -S '-u\_X\_git\_push' -f	an escape in a string led by an option
+deny	flock /tmp/l -c 'true;git push -f'	a list in flock's script
+allow	env -S 'git -C' '/tmp/my repo' push	a plain push behind a split string
+allow	env -S '-u X git push'	a plain push behind env's own options
+allow	env -S 'git commit -m' 'then git push -f'	a message after the string stays one word
 allow	env -uX grep 'a\|b' f	a backslash in the program's own argument
 allow	time rg 'git push -f' docs	a word past the program isn't read
 allow	sudo git commit -m "don't gh pr merge"	a message past the program isn't read
