@@ -277,7 +277,9 @@ fn abort(id: UploadId) {
 
 /// The file of the finished upload `id` for `workspace`, to be copied into
 /// the attachment store, and removed afterwards with [`discard`]. The upload
-/// is no longer known to the registry once this returns.
+/// is no longer known to the registry once this returns, so its folder's
+/// time is renewed first: chunks don't move it, and a sweep takes an old
+/// folder nothing owns.
 ///
 /// # Errors
 ///
@@ -286,11 +288,14 @@ fn abort(id: UploadId) {
 pub(crate) fn take(id: UploadId, workspace: WorkspaceId) -> Result<PathBuf, Failure> {
     let mut guard = registry();
     let uploads = guard.get_or_insert_with(HashMap::new);
-    let known = uploads
+    let folder = uploads
         .get(&id)
-        .is_some_and(|upload| upload.finished && upload.workspace == workspace);
-    if !known {
-        return Err(refuse(UploadFailure::Unknown));
+        .filter(|upload| upload.finished && upload.workspace == workspace)
+        .map(|upload| upload.folder.clone())
+        .ok_or_else(|| refuse(UploadFailure::Unknown))?;
+    let renewed = File::open(&folder).and_then(|folder| folder.set_modified(SystemTime::now()));
+    if let Err(error) = renewed {
+        tracing::warn!(%error, "couldn't renew a taken upload's folder");
     }
     uploads
         .remove(&id)
@@ -352,14 +357,15 @@ fn sweep(uploads: &Path, after: Duration) {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::fs::File;
+    use std::time::{Duration, SystemTime};
 
     use ensemblr_core::WorkspaceId;
     use ensemblr_protocol::{BlobChunk, BlobHash, Failure, Response, UploadFailure};
     use sha2::{Digest as _, Sha256};
     use uuid::Uuid;
 
-    use super::{chunk, clean, discard, finish, start, sweep, take};
+    use super::{SWEEP_AFTER, chunk, clean, discard, finish, start, sweep, take};
 
     fn workspace() -> WorkspaceId {
         WorkspaceId::from_uuid(Uuid::now_v7())
@@ -378,6 +384,26 @@ mod tests {
 
     fn hash(bytes: &[u8]) -> BlobHash {
         BlobHash(format!("{:x}", Sha256::digest(bytes)))
+    }
+
+    #[test]
+    fn a_taken_upload_in_an_old_folder_outlasts_a_sweep_until_it_is_discarded() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = workspace();
+        let id = started(dir.path(), ws, 3);
+        chunk(id, 0, base64(b"hey")).unwrap();
+        finish(id, &hash(b"hey")).unwrap();
+        let old = SystemTime::now() - SWEEP_AFTER * 2;
+        File::open(dir.path().join(id.to_string()))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        let file = take(id, ws).unwrap();
+
+        sweep(dir.path(), SWEEP_AFTER);
+
+        assert_eq!(std::fs::read(&file).unwrap(), b"hey");
+        discard(&file);
     }
 
     #[test]
