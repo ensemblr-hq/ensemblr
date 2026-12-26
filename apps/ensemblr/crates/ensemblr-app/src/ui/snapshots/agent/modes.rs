@@ -4,8 +4,6 @@
 //! the timeline; the card opened with the decision's line under it;
 //! refining; the compute queue's panel, queued and running.
 
-use std::sync::Arc;
-
 use ensemblr_client::{
     JobState, JobView, SessionDetail, SessionState, SessionSummary, WorkspacesEvent,
 };
@@ -22,7 +20,6 @@ use super::super::chat::{fixtures, timeline};
 use super::super::fixtures::SELECTED;
 use super::super::{Scene, scene};
 use crate::model::chat::timeline::Row;
-use crate::model::chat::timeline::rows::EntryRow;
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::agent::modes::Queue;
 use crate::state::app::{AppState, Feed};
@@ -87,13 +84,9 @@ fn record(state: PlanState) -> PlanRecord {
     }
 }
 
-/// `kind` as row `seq` of turn `turn`, standing on its own.
+/// Returns `kind` as row `seq` of turn `turn`, standing on its own.
 fn row(seq: u64, turn: u32, kind: EntryKind) -> Row {
-    Row::Entry(Arc::new(EntryRow {
-        entry: fixtures::entry(seq, turn, kind),
-        followers: Vec::new(),
-        steps: Vec::new(),
-    }))
+    fixtures::alone(fixtures::entry(seq, turn, kind))
 }
 
 /// A planning turn: the prompt, what the agent read, the plan's card.

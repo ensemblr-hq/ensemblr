@@ -2,8 +2,6 @@
 //! goal and a command's output leave in the timeline (`activity-timeline-*`),
 //! and the marks on the chat tabs and the Agents rows (`activity-marks-*`).
 
-use std::sync::Arc;
-
 use ensemblr_client::{ActivityBrief, GoalStatus, SessionDetail, SessionState, SessionSummary};
 use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
 use ensemblr_core::timeline::{BackgroundPhase, EntryKind, SessionNotice};
@@ -17,7 +15,6 @@ use super::fixtures::{self, prompt, text};
 use super::timeline::idle_with;
 use crate::model::chat::TabKey;
 use crate::model::chat::timeline::Row;
-use crate::model::chat::timeline::rows::EntryRow;
 
 /// This part's scenes.
 pub(super) fn scenes() -> Vec<Scene> {
@@ -31,13 +28,9 @@ pub(super) fn scenes() -> Vec<Scene> {
     scenes
 }
 
-/// One entry as a row of its own.
+/// Returns `kind` as entry `seq` of the first turn, a row of its own.
 fn row(seq: u64, kind: EntryKind) -> Row {
-    Row::Entry(Arc::new(EntryRow {
-        entry: fixtures::entry(seq, 1, kind),
-        followers: Vec::new(),
-        steps: Vec::new(),
-    }))
+    fixtures::alone(fixtures::entry(seq, 1, kind))
 }
 
 /// Returns the fixture description for the background task `id`.
@@ -172,18 +165,14 @@ fn command_output(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
         .collect::<Vec<_>>()
         .join("\n");
     let printed = |seq, turn, command: Option<&str>, markdown: String| {
-        Row::Entry(Arc::new(EntryRow {
-            entry: fixtures::entry(
-                seq,
-                turn,
-                EntryKind::CommandOutput {
-                    command: command.map(str::to_owned),
-                    markdown,
-                },
-            ),
-            followers: Vec::new(),
-            steps: Vec::new(),
-        }))
+        fixtures::alone(fixtures::entry(
+            seq,
+            turn,
+            EntryKind::CommandOutput {
+                command: command.map(str::to_owned),
+                markdown,
+            },
+        ))
     };
     let rows = vec![
         prompt(1, 1, "/usage"),
