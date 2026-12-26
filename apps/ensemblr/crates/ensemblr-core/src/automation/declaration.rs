@@ -55,23 +55,23 @@ pub enum Shown {
         /// The shell command.
         command: String,
     },
-    /// A pickup's ready marker and prompt, and the Issue links it goes by.
+    /// A pickup's ready marker and prompt, and the Issue links in effect.
     Pickup {
         /// The ready marker.
         issues: String,
         /// The prompt.
         prompt: String,
-        /// The links picked in the app, a tracker without a pick left out: the
-        /// settings file's, which a merge reviewed, count for that one.
-        picked: Vec<PickedLinks>,
+        /// The [`links_fingerprint`] of the links in effect, picked in the app
+        /// or the settings file's, as the daemon gave it beside them.
+        links: [u8; 32],
     },
 }
 
 impl Action {
-    /// What the user is shown of this action in a repository whose picked Issue
-    /// links are `picked`, which only a pickup goes by.
+    /// What the user is shown of this action beside the Issue links in effect
+    /// with the fingerprint `links`, which only a pickup goes by.
     #[must_use]
-    pub fn shown(&self, picked: &[PickedLinks]) -> Shown {
+    pub fn shown(&self, links: [u8; 32]) -> Shown {
         match self {
             Self::Command { command, .. } => Shown::Command {
                 command: command.clone(),
@@ -79,26 +79,21 @@ impl Action {
             Self::Pickup { issues, prompt, .. } => Shown::Pickup {
                 issues: issues.clone(),
                 prompt: prompt.clone(),
-                picked: picked.to_vec(),
+                links,
             },
         }
     }
-}
 
-impl Shown {
     /// The fingerprint an approval records: the plain SHA-256 of a command,
     /// as it always was, or a hash of a pickup's marker and prompt, each
-    /// hashed apart so text can't move between them unseen, beside one of its
-    /// picked links.
+    /// hashed apart so text can't move between them unseen, beside one of the
+    /// Issue links the user `picked` in the app. The settings file's links
+    /// aren't in it: a merge reviewed those.
     #[must_use]
-    pub fn fingerprint(&self) -> Fingerprint {
+    pub fn fingerprint(&self, picked: &[PickedLinks]) -> Fingerprint {
         match self {
-            Self::Command { command } => command_fingerprint(command),
-            Self::Pickup {
-                issues,
-                prompt,
-                picked,
-            } => Fingerprint {
+            Self::Command { command, .. } => command_fingerprint(command),
+            Self::Pickup { issues, prompt, .. } => Fingerprint {
                 action: Sha256::new()
                     .chain_update(Sha256::digest(PICKUP_DOMAIN))
                     .chain_update(Sha256::digest(issues.as_bytes()))
@@ -111,28 +106,39 @@ impl Shown {
     }
 }
 
-/// The SHA-256 of `picked`, field by field. Each text and each list has its
-/// length before it, so two picks that differ in anything never share one but
-/// by a hash collision.
+/// The SHA-256 of what `links` take issues from. Each text and each list has its
+/// length before it, so two that take from anything else never share one but by
+/// a hash collision. The order of the links and the names they were last seen
+/// under aren't in it: neither changes what is taken.
 #[must_use]
-pub fn links_fingerprint(picked: &[PickedLinks]) -> [u8; 32] {
+pub fn links_fingerprint(links: &[PickedLinks]) -> [u8; 32] {
     let count = |hash: &mut Sha256, count: usize| hash.update(count.to_be_bytes());
     let text = |hash: &mut Sha256, text: &str| {
         count(hash, text.len());
         hash.update(text);
     };
     let mut hash = Sha256::new();
-    for PickedLinks { tracker, links } in picked {
+    for PickedLinks { tracker, links } in links {
         text(&mut hash, tracker.as_str());
         hash.update([u8::from(links.is_some())]);
-        let links = links.as_deref().unwrap_or_default();
+        let mut links: Vec<_> = links
+            .iter()
+            .flatten()
+            .map(|link| {
+                let mut teams: Vec<&str> = link.teams.iter().map(String::as_str).collect();
+                teams.sort_unstable();
+                (link.kind == LinkKind::Project, link.id.as_str(), teams)
+            })
+            .collect();
+        links.sort_unstable();
         count(&mut hash, links.len());
-        for link in links {
-            hash.update([u8::from(link.kind == LinkKind::Project)]);
-            text(&mut hash, &link.id);
-            text(&mut hash, &link.name);
-            count(&mut hash, link.teams.len());
-            link.teams.iter().for_each(|team| text(&mut hash, team));
+        for (project, id, teams) in links {
+            hash.update([u8::from(project)]);
+            text(&mut hash, id);
+            count(&mut hash, teams.len());
+            for team in teams {
+                text(&mut hash, team);
+            }
         }
     }
     hash.finalize().into()
@@ -215,18 +221,20 @@ mod tests {
         }
     }
 
-    /// A pickup's [`Shown`] of `issues` and `prompt`, with no links picked.
-    fn pickup(issues: &str, prompt: &str) -> Shown {
-        Shown::Pickup {
+    /// The fingerprint of a pickup of `issues` with `prompt`, with no links
+    /// picked and at most `limit` at work.
+    fn pickup(issues: &str, prompt: &str, limit: u8) -> Fingerprint {
+        let action = Action::Pickup {
             issues: issues.to_owned(),
             prompt: prompt.to_owned(),
-            picked: Vec::new(),
-        }
+            max_active: PickupLimit::new(limit).unwrap(),
+        };
+        action.fingerprint(&[])
     }
 
-    /// The fingerprint of what `automation` shows, with no links picked.
+    /// The fingerprint of `automation`, with no links picked.
     fn print_of(automation: &Automation) -> Fingerprint {
-        automation.action.shown(&[]).fingerprint()
+        automation.action.fingerprint(&[])
     }
 
     #[test]
@@ -244,80 +252,69 @@ mod tests {
 
     #[test]
     fn a_pickups_fingerprint_follows_its_marker_and_prompt_only() {
-        let action = |issues: &str, prompt: &str, limit| Action::Pickup {
-            issues: issues.to_owned(),
-            prompt: prompt.to_owned(),
-            max_active: PickupLimit::new(limit).unwrap(),
-        };
-        let print = |action: Action| action.shown(&[]).fingerprint();
-
-        assert_eq!(
-            print(action("Ready", "go", 1)),
-            print(action("Ready", "go", 9))
-        );
-        assert_ne!(
-            print(action("Ready", "go", 1)),
-            print(action("Ready2", "go", 1))
-        );
-        assert_ne!(
-            print(action("Ready", "go", 1)),
-            print(action("Ready", "stop", 1))
-        );
+        assert_eq!(pickup("Ready", "go", 1), pickup("Ready", "go", 9));
+        assert_ne!(pickup("Ready", "go", 1), pickup("Ready2", "go", 1));
+        assert_ne!(pickup("Ready", "go", 1), pickup("Ready", "stop", 1));
     }
 
     #[test]
     fn text_cannot_move_between_the_marker_and_the_prompt() {
-        assert_ne!(
-            pickup("ab", "c").fingerprint(),
-            pickup("a", "bc").fingerprint()
-        );
-        assert_ne!(
-            pickup("a", "").fingerprint(),
-            Shown::Command {
-                command: "a".to_owned()
-            }
-            .fingerprint()
-        );
+        assert_ne!(pickup("ab", "c", 1), pickup("a", "bc", 1));
+        assert_ne!(pickup("a", "", 1), command_fingerprint("a"));
+    }
+
+    /// A link to the `kind` with `id`, narrowed to `teams`.
+    fn link(kind: LinkKind, id: &str, teams: &[&str]) -> IssueLink {
+        IssueLink {
+            kind,
+            id: id.to_owned(),
+            name: String::new(),
+            teams: teams.iter().map(|team| (*team).to_owned()).collect(),
+        }
     }
 
     #[test]
-    fn a_pick_that_differs_in_anything_has_a_links_fingerprint_of_its_own() {
-        let link = |kind, id: &str, name: &str, teams: &[&str]| IssueLink {
-            kind,
-            id: id.to_owned(),
-            name: name.to_owned(),
-            teams: teams.iter().map(|team| (*team).to_owned()).collect(),
-        };
-        let one = |link: IssueLink| Some(vec![link]);
+    fn links_that_take_from_anything_else_have_a_fingerprint_of_their_own() {
         let (team, project) = (LinkKind::Container, LinkKind::Project);
         let picks = [
             None,
             Some(Vec::new()),
-            one(link(team, "ab", "", &[])),
-            one(link(project, "ab", "", &[])),
-            one(link(team, "a", "b", &[])),
-            one(link(project, "ab", "", &["c", "d"])),
-            one(link(project, "ab", "", &["cd"])),
-            Some(vec![link(team, "a", "", &[]), link(team, "b", "", &[])]),
+            Some(vec![link(team, "ab", &[])]),
+            Some(vec![link(project, "ab", &[])]),
+            Some(vec![link(team, "a", &[])]),
+            Some(vec![link(project, "ab", &["c", "d"])]),
+            Some(vec![link(project, "ab", &["cd"])]),
+            Some(vec![link(team, "a", &[]), link(team, "b", &[])]),
         ];
-        let print = |picked: &[PickedLinks]| {
-            let action = Action::Pickup {
-                issues: "Ready".to_owned(),
-                prompt: "go".to_owned(),
-                max_active: PickupLimit::DEFAULT,
-            };
-            action.shown(picked).fingerprint()
-        };
-        let mut seen = vec![print(&[])];
+        let mut seen = vec![links_fingerprint(&[])];
         for tracker in LinkTracker::ALL {
             for links in &picks {
                 let links = links.clone();
-                let next = print(&[PickedLinks { tracker, links }]);
-                assert_eq!(next.action, seen[0].action);
+                let next = links_fingerprint(&[PickedLinks { tracker, links }]);
                 assert!(!seen.contains(&next));
                 seen.push(next);
             }
         }
+    }
+
+    #[test]
+    fn neither_the_order_of_links_nor_a_name_changes_their_fingerprint() {
+        let print = |links| {
+            links_fingerprint(&[PickedLinks {
+                tracker: LinkTracker::Linear,
+                links: Some(links),
+            }])
+        };
+        let team = link(LinkKind::Container, "a", &[]);
+        let renamed = IssueLink {
+            name: "Website".to_owned(),
+            ..team.clone()
+        };
+        let project = |teams| link(LinkKind::Project, "b", teams);
+        assert_eq!(
+            print(vec![team, project(&["c", "d"])]),
+            print(vec![project(&["d", "c"]), renamed])
+        );
     }
 
     #[test]

@@ -129,8 +129,8 @@ fn shows_differently(before: &Cached, after: &Cached) -> bool {
 /// The automations the user turned on whose declared command, or marker and
 /// prompt, in `cached` no longer matches the one they approved and whose approval
 /// a fetch has not invalidated yet: each stays off until they turn it on again,
-/// even when the declaration is reverted. The picked Issue links aren't declared
-/// ([`super::links_changed`]).
+/// even when the declaration is reverted. The picked Issue links aren't declared:
+/// each start compares those (`super::permit`).
 ///
 /// # Arguments
 ///
@@ -157,7 +157,7 @@ fn changed_approvals(
         .into_iter()
         .filter(|(name, approved)| {
             declared.get(name).is_some_and(|automation| {
-                let declared = automation.action.shown(&[]).fingerprint();
+                let declared = automation.action.fingerprint(&[]);
                 !approved.invalidated && approved.fingerprint.action != declared.action
             })
         })

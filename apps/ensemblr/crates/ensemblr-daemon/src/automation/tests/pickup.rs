@@ -18,8 +18,8 @@ use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{AutomationRunId, ProjectId, SessionId, Source, WorkspaceId};
 use ensemblr_fake_harness::{FakeConfig, Script};
 use ensemblr_protocol::{
-    AutomationRequest, AutomationRunView, LeftOutReason, PickedUp, PickedUpState, PickupIssue,
-    PickupReport, RunOutcome, StartProblem,
+    AutomationRequest, AutomationResponse, AutomationRunView, LeftOutReason, PickedUp,
+    PickedUpState, PickupIssue, PickupReport, RunOutcome, StartProblem,
 };
 
 use super::fixture::{Fixture, git, name};
@@ -495,11 +495,13 @@ async fn two_projects_that_claim_one_issue_at_once_make_one_workspace() {
 
 /// Turns `build` of `project` on with what its checkout declares.
 pub(super) async fn enable_in(fixture: &Fixture, project: ProjectId) {
-    fixture
-        .request(AutomationRequest::Refresh { project })
-        .await
-        .unwrap();
-    let shown = fixture.view("build").await.action.shown(&[]);
+    let refresh = AutomationRequest::Refresh { project };
+    let Ok(AutomationResponse::Listed(list)) = fixture.request(refresh).await else {
+        panic!("no list");
+    };
+    let mut declared = list.automations.iter();
+    let build = declared.find(|view| view.name == name("build")).unwrap();
+    let shown = build.action.shown(list.links_shown);
     let enable = AutomationRequest::Enable {
         project,
         automation: name("build"),

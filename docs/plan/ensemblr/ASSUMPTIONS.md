@@ -23,7 +23,7 @@ Newest first.
 
 - **Phase:** 33, PS-430.
 - **Decision:** chosen without the user, when the two features were merged:
-  - A pickup takes its Linear and Kaneo issues from the Issue links in effect, so a pick in Settings counts in place of the file there too. Turning the pickup on approves the pick, and any other pick turns it off.
+  - A pickup takes its Linear and Kaneo issues from the Issue links in effect, so a pick in Settings counts in place of the file there too. Turning the pickup on approves the pick, and it runs only while that pick is in effect.
   - An empty pick, or one that can't be read, starts nothing.
   - `[linear] projects` narrows `teams` for the Backlog and New Workspace too, and alone it takes those projects' issues from any team.
 - **Why:** a pick wins over the file everywhere else, and two rules for the same question would show one set of issues and start agents on another. A merge reviews the file, but nothing reviews a pick, so the approval does.

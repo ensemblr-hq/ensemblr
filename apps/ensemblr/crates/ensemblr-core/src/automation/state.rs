@@ -17,9 +17,9 @@ pub enum AutomationState {
     /// It is on and its latest run failed, fetch failures included; it stays
     /// so until a run succeeds.
     Failing,
-    /// It was on, but the Issue links picked in the app are no longer the ones
-    /// in effect when the user turned this pickup on: it is off until enabled
-    /// again, as `Changed` is (ADR 0278).
+    /// It is on, but the Issue links picked in the app aren't the ones the user
+    /// turned this pickup on with: it starts nothing until they are again, or
+    /// until it is enabled again (ADR 0278).
     LinksChanged,
 }
 
@@ -44,8 +44,7 @@ pub struct Fingerprint {
     /// Of its command, or of its ready marker and prompt.
     pub action: [u8; 32],
     /// Of the Issue links picked in the app, or of there being none; `None` for
-    /// a command, and for a pickup approved over other links than are in effect
-    /// since.
+    /// a command, and for a pickup approved before links were.
     pub links: Option<[u8; 32]>,
 }
 

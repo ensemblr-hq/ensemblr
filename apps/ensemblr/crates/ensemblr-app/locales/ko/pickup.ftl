@@ -41,6 +41,7 @@ pickup-scope-merged = 기준 브랜치: { $entries }
 pickup-scope-merged-none = 기준 브랜치: 없음
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
 pickup-scope-picked = 사용하지 않습니다. 대신 { settings-pane-issues }에서 { $tracker }용으로 고른 내용을 사용합니다.
+pickup-scope-from-app = { settings-pane-issues }에서 골랐습니다.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = 연결된 계정 중 이 항목을 가진 계정이 없습니다.
 

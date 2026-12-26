@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ensemblr_core::automation::declaration::{Automation, links_fingerprint};
+use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
@@ -34,7 +34,6 @@ use tokio::sync::oneshot;
 use tokio::sync::{Mutex as AsyncMutex, Notify, OwnedMutexGuard};
 use tokio::task::JoinHandle;
 
-use crate::integrations::links;
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -55,24 +54,6 @@ pub(crate) mod view;
 mod tests;
 
 pub(crate) use ops::handle;
-
-/// Has every pickup of `shared` stay off that the user turned on over other
-/// picked Issue links than are in effect now, and tells whoever follows the
-/// automations. The start of each compares them too ([`permit`]), so a store
-/// that fails here starts nothing.
-pub(crate) fn links_changed(shared: &Shared) {
-    let on = store::enabled_projects(&shared.state.store()).unwrap_or_else(|error| {
-        tracing::warn!(%error, "couldn't read which Projects have automations on");
-        Vec::new()
-    });
-    for project in on {
-        let now = links_fingerprint(&links::picked(shared, project));
-        if let Err(error) = store::drop_other_links(&mut shared.state.store(), project, now) {
-            tracing::warn!(%project, %error, "couldn't forget the approval of other Issue links");
-        }
-    }
-    view::push_all(shared);
-}
 
 /// What the engine's tick reads the time with: milliseconds since the Unix
 /// epoch.

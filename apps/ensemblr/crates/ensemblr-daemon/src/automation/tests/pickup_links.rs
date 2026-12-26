@@ -5,10 +5,11 @@ use std::time::Instant;
 
 use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::automation::state::AutomationState;
-use ensemblr_core::integrations::{IssueLink, LinkTracker, PickedLinks};
+use ensemblr_core::integrations::{IssueLink, LinkTracker};
 use ensemblr_linear::fake::FakeLinear;
 use ensemblr_protocol::{
-    AutomationFailure, AutomationRequest, LeftOutReason, PickedUpState, RunOutcome, StartProblem,
+    AutomationFailure, AutomationRequest, LeftOutReason, PickedUpState, PickupLinks, RunOutcome,
+    StartProblem,
 };
 
 use super::fixture::{Fixture, MINUTE, T0, git, name};
@@ -56,7 +57,7 @@ async fn state(fixture: &Fixture) -> AutomationState {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_pick_that_differs_from_the_approved_one_stops_the_pickup_until_it_is_turned_on_again() {
+async fn a_pickup_runs_only_while_the_pick_in_effect_is_the_approved_one() {
     let (_fake, fixture) = on_linear().await;
     let team = [container("team-a")];
     let both = [container("team-a"), container("team-b")];
@@ -77,13 +78,9 @@ async fn a_pick_that_differs_from_the_approved_one_stops_the_pickup_until_it_is_
         fixture.enable_declared("build").await;
         assert_eq!(state(&fixture).await, AutomationState::On);
         picks(&fixture, Some(&[container("elsewhere")])).await;
+        assert_eq!(state(&fixture).await, AutomationState::LinksChanged);
         picks(&fixture, links).await;
-        assert_eq!(
-            state(&fixture).await,
-            AutomationState::LinksChanged,
-            "a pick that goes back stays unapproved"
-        );
-        fixture.enable_declared("build").await;
+        assert_eq!(state(&fixture).await, AutomationState::On, "{links:?}");
     }
 
     fixture.tick(now + 10 * MINUTE).await;
@@ -104,7 +101,7 @@ async fn a_start_compares_the_pick_itself_and_an_app_that_shows_an_old_one_is_re
         .view("build")
         .await
         .action
-        .shown(&fixture.list().await.picked);
+        .shown(fixture.list().await.links_shown);
     let emptied = |sql: &rusqlite::Transaction<'_>| {
         sql.execute("UPDATE issue_links SET links = '[]'", [])?;
         Ok(())
@@ -185,23 +182,55 @@ async fn links_that_change_while_git_is_at_work_leave_no_workspace() {
     }
 }
 
+/// The second pause is past the last check outside the store, where the open has
+/// waited for the Workspace's tab order.
 #[tokio::test(flavor = "multi_thread")]
 async fn links_withdrawn_once_the_workspace_is_recorded_start_no_session() {
+    for at in [PauseAt::AfterRecord, PauseAt::BeforeSession] {
+        let (_fake, fixture) = on_linear().await;
+        let held = pause_at(&fixture, at);
+        fixture.run_now("build").await.unwrap();
+        held.reached.notified().await;
+
+        picks(&fixture, Some(&[])).await;
+        held.resume.notify_one();
+        let (run, report) = ended(&fixture).await;
+
+        assert_eq!(run.outcome, RunOutcome::Failed, "{at:?}");
+        let reason = "a Workspace was left without its Session";
+        assert_eq!(run.reason.as_deref(), Some(reason));
+        let why = StartProblem::Interrupted;
+        assert_eq!(report.started[0].state, PickedUpState::NotStarted { why });
+        let session = report.started[0].session;
+        assert!(fixture.shared.state.records().session(session).is_none());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn links_of_the_file_that_changed_since_they_were_shown_are_refused_and_never_stop_a_pickup()
+{
     let (_fake, fixture) = on_linear().await;
-    let held = pause_at(&fixture, PauseAt::AfterRecord);
-    fixture.run_now("build").await.unwrap();
-    held.reached.notified().await;
+    let shown = fixture.list().await.links_shown;
+    let shown = fixture.view("build").await.action.shown(shown);
+    let more = of_team().replace("\"ENG\"", "\"ENG\", \"OPS\"");
+    fixture.merge(&more);
+    let enable = || AutomationRequest::Enable {
+        project: fixture.project,
+        automation: name("build"),
+        shown: shown.clone(),
+    };
 
-    picks(&fixture, Some(&[])).await;
-    held.resume.notify_one();
-    let (run, report) = ended(&fixture).await;
+    let refused = fixture.request(enable()).await.unwrap_err();
 
-    assert_eq!(run.outcome, RunOutcome::Failed);
-    let reason = "a Workspace was left without its Session";
-    assert_eq!(run.reason.as_deref(), Some(reason));
-    let why = StartProblem::Interrupted;
-    assert_eq!(report.started[0].state, PickedUpState::NotStarted { why });
-    assert_eq!(active(&fixture.shared, fixture.project), []);
+    assert!(
+        matches!(refused, AutomationFailure::CommandChanged { .. }),
+        "{refused:?}"
+    );
+    let listed = fixture.list().await;
+    let rows = listed.links[0].rows.as_ref().unwrap();
+    let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!((listed.links[0].picked, ids), (false, vec!["ENG", "OPS"]));
+    assert_eq!(state(&fixture).await, AutomationState::On);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -242,27 +271,32 @@ async fn a_limit_lowered_during_a_start_counts_for_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_project_without_a_pickup_lists_the_links_picked_for_it() {
+async fn a_project_without_a_pickup_lists_the_links_in_effect() {
     let fixture = picking("").await;
     on_an_alias(&fixture);
     let (shared, tracker) = (&fixture.shared, LinkTracker::Linear);
-    assert_eq!(fixture.refresh().await.picked, []);
+    assert_eq!(fixture.refresh().await.links, []);
 
     let team = [container("team-a")];
     pick(shared, fixture.project, tracker, Some(&team), 1).await;
 
     let listed = fixture.list().await;
     assert_eq!(listed.automations, []);
-    let links = Some(team.to_vec());
-    assert_eq!(listed.picked, [PickedLinks { tracker, links }]);
+    let [links] = &listed.links[..] else {
+        panic!("{:?}", listed.links);
+    };
+    let rows = links.rows.as_ref().unwrap();
+    assert_eq!((links.tracker, links.picked), (tracker, true));
+    assert_eq!((rows.len(), rows[0].id.as_str()), (1, "team-a"));
 
     let origin = crate::projects::origin_key_of(&fixture.users_checkout()).unwrap();
     damage(shared, &origin, tracker);
-    let links = None;
-    assert_eq!(
-        fixture.list().await.picked,
-        [PickedLinks { tracker, links }]
-    );
+    let unreadable = PickupLinks {
+        tracker,
+        picked: true,
+        rows: None,
+    };
+    assert_eq!(fixture.list().await.links, [unreadable]);
     pick(shared, fixture.project, tracker, None, 2).await;
-    assert_eq!(fixture.list().await.picked, []);
+    assert_eq!(fixture.list().await.links, []);
 }

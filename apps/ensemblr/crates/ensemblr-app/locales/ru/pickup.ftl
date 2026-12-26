@@ -41,6 +41,7 @@ pickup-scope-merged = На базовой ветке: { $entries }
 pickup-scope-merged-none = На базовой ветке: нет
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
 pickup-scope-picked = Не используется: вместо этого действует выбор для { $tracker } в разделе «{ settings-pane-issues }».
+pickup-scope-from-app = Выбрано в разделе «{ settings-pane-issues }».
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = Ни одному подключённому аккаунту этот элемент не известен.
 

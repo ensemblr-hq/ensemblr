@@ -372,10 +372,11 @@ impl Fixture {
         .await
     }
 
-    /// Turns `automation` on with what the checkout declares and what is picked.
+    /// Turns `automation` on with what the checkout declares and the links in
+    /// effect.
     pub(super) async fn enable_declared(&self, automation: &str) {
-        let picked = self.refresh().await.picked;
-        let shown = self.view(automation).await.action.shown(&picked);
+        let links = self.refresh().await.links_shown;
+        let shown = self.view(automation).await.action.shown(links);
         self.request(AutomationRequest::Enable {
             project: self.project,
             automation: name(automation),

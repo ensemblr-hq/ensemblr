@@ -104,8 +104,8 @@ pub use ensemblr_protocol::{
 };
 pub use ensemblr_protocol::{
     AutomationFailure, AutomationHost, AutomationList, AutomationRunView, AutomationView, LeftOut,
-    LeftOutReason, MachineRef, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport,
-    PickupStatus, RunOutcome, StartProblem, Stopping,
+    LeftOutReason, MachineRef, PickedUp, PickedUpState, PickupIssue, PickupLinks, PickupNotice,
+    PickupReport, PickupStatus, RunOutcome, StartProblem, Stopping,
 };
 pub use ensemblr_protocol::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobStat, FolderEntry,

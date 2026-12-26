@@ -59,21 +59,30 @@ fn started(report: &PickupReport) -> Vec<&str> {
     started
 }
 
-/// The trackers the automation list of `rig` says the user picked links for,
-/// and the notices it shows.
-async fn shown(rig: &Rig) -> (Vec<LinkTracker>, Vec<PickupNotice>) {
+/// The links the automation list of `rig` shows, by name and the teams they are
+/// narrowed to, with whether the user picked them, and the notices it shows.
+async fn shown(rig: &Rig) -> (Vec<(String, bool)>, Vec<PickupNotice>) {
     let listed = rig.client.list_automations(rig.project).await;
     let mut listed = listed.unwrap_or_else(|error| panic!("no list: {error}"));
-    let picked = listed.picked.iter().map(|picked| picked.tracker).collect();
+    let links = listed.links.into_iter().flat_map(|links| {
+        let picked = links.picked;
+        let rows = links.rows.unwrap_or_default().into_iter();
+        rows.map(move |row| {
+            let name = row.name.unwrap_or_default();
+            (format!("{name} {}", row.teams.join(",")), picked)
+        })
+    });
+    let links = links.collect();
     let pickup = listed.automations.remove(0).pickup;
     let pickup = pickup.unwrap_or_else(|| panic!("no pickup is listed"));
-    (picked, pickup.notices)
+    (links, pickup.notices)
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_picked_project_is_picked_up_from_beside_what_the_file_named() {
     let rig = website_and_apps().await;
-    assert_eq!(shown(&rig).await, (vec![], vec![]));
+    let from_file = vec![("Website ENG".to_owned(), false)];
+    assert_eq!(shown(&rig).await, (from_file, vec![]));
     let link = IssueLink {
         kind: LinkKind::Project,
         id: APPS.to_owned(),
@@ -86,7 +95,8 @@ async fn a_picked_project_is_picked_up_from_beside_what_the_file_named() {
 
     assert_eq!(started(&report), ["ENG-1", "ENG-2"], "{report:#?}");
     assert_eq!(report.notices, []);
-    assert_eq!(shown(&rig).await, (vec![LinkTracker::Linear], vec![]));
+    let picked = vec![("Website ENG".to_owned(), true), ("Apps ".to_owned(), true)];
+    assert_eq!(shown(&rig).await, (picked, vec![]));
     rig.shutdown().await;
 }
 
@@ -106,10 +116,11 @@ async fn an_emptied_pick_starts_nothing_until_the_file_is_followed_again() {
 
     assert_eq!(started(&report), Vec::<&str>::new());
     assert_eq!(report.notices, no_scope);
-    assert_eq!(shown(&rig).await, (vec![LinkTracker::Linear], no_scope));
+    assert_eq!(shown(&rig).await, (vec![], no_scope));
 
     change(&rig, LinkChange::FollowFile).await;
-    assert_eq!(shown(&rig).await, (vec![], vec![]));
+    let from_file = vec![("Website ENG".to_owned(), false)];
+    assert_eq!(shown(&rig).await, (from_file, vec![]));
     let report = rig.pick("work").await;
     assert_eq!(started(&report), ["ENG-1"], "{report:#?}");
     rig.shutdown().await;

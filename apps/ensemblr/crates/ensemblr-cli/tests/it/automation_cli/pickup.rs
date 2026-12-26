@@ -4,11 +4,12 @@ use ensemblr_core::EnvironmentId;
 use ensemblr_core::automation::pickup::{PickupLimit, PickupScope};
 use ensemblr_core::fleet::automations::{Held, Pick};
 use ensemblr_core::fleet::{FleetList, FleetMember, MachineKey};
-use ensemblr_core::integrations::IssueSource;
+use ensemblr_core::integrations::{IssueSource, LinkKind, LinkTracker};
 use ensemblr_protocol::{
     AutomationHost, FleetRequest, FleetResponse, FleetView, LeftOut, LeftOutReason, ListenSetting,
-    MachineRef, PickupIssue, PickupNotice, PickupReport, PickupStatus, Stopping,
+    MachineRef, PickupIssue, PickupLinks, PickupNotice, PickupReport, PickupStatus, Stopping,
 };
+use ensemblr_protocol::{LinkRow, LinkState};
 
 use super::*;
 
@@ -72,6 +73,28 @@ fn implement(latest: Option<AutomationRunView>) -> AutomationView {
     }
 }
 
+/// A list of [`implement`] that takes the issues of the Linear project `name` in
+/// one team, picked in the app.
+fn taking(name: &str) -> AutomationList {
+    AutomationList {
+        links: vec![PickupLinks {
+            tracker: LinkTracker::Linear,
+            picked: true,
+            rows: Some(vec![LinkRow {
+                kind: LinkKind::Project,
+                id: "project-1".to_owned(),
+                name: Some(name.to_owned()),
+                key: String::new(),
+                teams: vec!["WEB".to_owned()],
+                organizations: vec!["Acme".to_owned()],
+                state: LinkState::Found,
+            }]),
+        }],
+        links_shown: [7; 32],
+        ..list(implement(None))
+    }
+}
+
 /// An issue of Linear's.
 fn issue(identifier: &str) -> PickupIssue {
     PickupIssue {
@@ -117,7 +140,7 @@ async fn list_names_each_kind_and_says_where_automations_run() {
 async fn enable_of_a_pickup_prints_its_marker_prompt_and_scope() {
     let (_directory, socket, daemon) = serve(answer_with(|request| match request {
         Request::Automation(AutomationRequest::Refresh { .. }) => {
-            ok(AutomationResponse::Listed(list(implement(None))))
+            ok(AutomationResponse::Listed(taking("Website")))
         }
         Request::Automation(AutomationRequest::Host) => ok(AutomationResponse::Host(host(None))),
         _ => ok(AutomationResponse::Enabled {
@@ -137,7 +160,7 @@ async fn enable_of_a_pickup_prints_its_marker_prompt_and_scope() {
         "issues   Ready for agent",
         "prompt   /go",
         "at once  6",
-        "scope    Linear teams WEB",
+        "scope    Linear project Website, only WEB, picked in the app",
         "It won't run here: automations run on studio",
     ] {
         assert!(text.contains(expected), "{expected} missing from {text}");
@@ -145,10 +168,37 @@ async fn enable_of_a_pickup_prints_its_marker_prompt_and_scope() {
     assert!(daemon.await.unwrap().iter().any(|request| matches!(
         request,
         Request::Automation(AutomationRequest::Enable {
-            shown: Shown::Pickup { .. },
+            shown: Shown::Pickup { links: [7, ..], .. },
             ..
         })
     )));
+}
+
+#[tokio::test]
+async fn enable_of_a_pickup_whose_links_changed_meanwhile_prints_the_ones_in_effect() {
+    let (_directory, socket, _daemon) = serve(answer_with(|request| match request {
+        Request::Automation(AutomationRequest::Refresh { .. }) => {
+            ok(AutomationResponse::Listed(taking("Website")))
+        }
+        Request::Automation(AutomationRequest::List { .. }) => {
+            ok(AutomationResponse::Listed(taking("Billing")))
+        }
+        _ => refused(AutomationFailure::CommandChanged {
+            automation: "implement".parse().unwrap(),
+        }),
+    }));
+
+    let output = ensemblr(
+        &socket,
+        &["automation", "enable", "implement", "--project", "demo"],
+    )
+    .await;
+
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let text = stdout(&output);
+    let now = text.split_once("Now:").expect("the fresh list").1;
+    assert!(now.contains("Linear project Billing, only WEB"), "{text}");
+    assert!(stderr(&output).contains("nothing was enabled"));
 }
 
 #[tokio::test]

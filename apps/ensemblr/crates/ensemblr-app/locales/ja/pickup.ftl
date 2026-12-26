@@ -41,6 +41,7 @@ pickup-scope-merged = ベースブランチ上：{ $entries }
 pickup-scope-merged-none = ベースブランチ上：なし
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
 pickup-scope-picked = 使われません。代わりに「{ settings-pane-issues }」で { $tracker } 用に選んだ内容が使われます。
+pickup-scope-from-app = 「{ settings-pane-issues }」で選んだものです。
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = 接続済みのどのアカウントにもこの項目はありません。
 

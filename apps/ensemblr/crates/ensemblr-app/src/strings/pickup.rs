@@ -34,6 +34,7 @@ pub(crate) const KANEO_PROJECTS: Msg = msg("pickup-scope-kaneo-projects");
 pub(crate) const ADD_TEAM: Msg = msg("pickup-scope-add-team");
 pub(crate) const ADD_LINEAR_PROJECT: Msg = msg("pickup-scope-add-linear-project");
 pub(crate) const ADD_KANEO_PROJECT: Msg = msg("pickup-scope-add-kaneo-project");
+pub(crate) const FROM_APP: Msg = msg("pickup-scope-from-app");
 pub(crate) const MERGED_NONE: Msg = msg("pickup-scope-merged-none");
 pub(crate) const UNKNOWN: Msg = msg("pickup-scope-unknown");
 pub(crate) const MARKED: Msg = msg("pickup-row-marked");

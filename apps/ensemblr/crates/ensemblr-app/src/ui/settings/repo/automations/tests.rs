@@ -161,6 +161,6 @@ fn a_commands_switch_sends_the_command_its_row_shows(cx: &mut TestAppContext) {
     wait_until(cx, |_| enable().is_some());
     assert_eq!(
         enable().expect("sent")["shown"],
-        to_json(shown.automations[0].action.shown(&[]))
+        to_json(shown.automations[0].action.shown(shown.links_shown))
     );
 }

@@ -158,6 +158,11 @@ pub(crate) fn unread(account: &str, reason: Option<&str>) -> String {
     )
 }
 
+/// How many links a folded list holds.
+pub(crate) fn count(count: usize) -> String {
+    tr_with("issue-links-count", &[("count", count.into())])
+}
+
 /// The name of a row's link of `tracker`; one that nothing names says what it
 /// was.
 pub(crate) fn name(row: &LinkRow, tracker: LinkTracker) -> String {

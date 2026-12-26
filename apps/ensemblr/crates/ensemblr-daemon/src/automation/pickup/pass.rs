@@ -5,9 +5,11 @@
 //! either is made, so whatever stops the daemon in between, the next one can
 //! tell what exists ([`super::report::recover`]).
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::automation::AutomationRef;
+use ensemblr_core::automation::declaration::links_fingerprint;
 use ensemblr_core::automation::pickup::{order, page};
 use ensemblr_core::integrations::IssueSource;
 use ensemblr_core::message::Message;
@@ -18,6 +20,7 @@ use ensemblr_protocol::{
     Failure, LeftOutReason, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport,
     RunOutcome, StartProblem,
 };
+use rusqlite::Transaction;
 
 use super::super::permit::permit;
 use super::super::run::Refused;
@@ -28,8 +31,10 @@ use crate::control::ops::conversation::{
     Picked, UnattendedRoot, start_unattended, unattended_model,
 };
 use crate::fleet::runner;
+use crate::integrations::links;
 use crate::integrations::trackers::ready::{self, ReadyIssue};
 use crate::shared::Shared;
+use crate::store::StoreError;
 use crate::workspaces::create::{IssueWorkspace, Unmade, create_for_issue};
 
 /// Why a pass whose store failed it stops.
@@ -138,13 +143,7 @@ async fn work(shared: &Arc<Shared>, pass: &Pass, done: &mut Done) -> Result<(), 
     crate::sessions::check_agent_message(&Message::text(pass.declared.prompt.as_str())).map_err(
         |_| Stop::Failed("the prompt is a goal command, which only you may send".to_owned()),
     )?;
-    let root = shared
-        .state
-        .records()
-        .projects
-        .get(&pass.project)
-        .map(|entry| entry.place.path.clone())
-        .ok_or(Stop::Cancelled(None))?;
+    let root = root_of(shared, pass)?;
     let found = ready::find(
         shared,
         pass.project,
@@ -241,7 +240,9 @@ async fn start(
 /// Makes the Workspace of `issue` and starts its Session, under the gate and
 /// an update's admission the caller holds, with `used` places taken before it.
 /// Each of the two steps asks [`allowed`] right before it, so a change made while
-/// git or the trackers were at work counts. No lock of the Fleet's is held: a
+/// git or the trackers were at work counts, and the Session is recorded only in a
+/// transaction that finds the approved picks still in effect ([`still_picked`]).
+/// No lock of the Fleet's is held: a
 /// Machine confirms no stop while one of its runs is open, and this one is until
 /// the Session has its first message (ADR 0276).
 ///
@@ -332,10 +333,7 @@ async fn start_one(
         title: identifier,
         message,
     };
-    let started = match allowed(shared, pass, used) {
-        Ok(()) => Ok(Box::pin(start_unattended(shared, root)).await),
-        Err(barred) => Err(barred),
-    };
+    let started = open_session(shared, pass, root, used).await;
     let (state, stopped) = match started {
         Ok(Ok(())) => (PickedUpState::Started, Ok(true)),
         Ok(Err(failure)) => {
@@ -358,6 +356,29 @@ async fn start_one(
     save(shared, pass, done)?;
     view::push(shared, pass.project);
     stopped
+}
+
+/// Starts `root`, the Session of `pass` in the Workspace just made, with `used`
+/// places taken before it. The answer inside is how that start went.
+///
+/// # Errors
+///
+/// [`Barred`] when it may not start, or the picks changed before it was recorded.
+async fn open_session(
+    shared: &Arc<Shared>,
+    pass: &Pass,
+    root: UnattendedRoot,
+    used: usize,
+) -> Result<Result<(), Failure>, Barred> {
+    allowed(shared, pass, used)?;
+    let checkout = root_of(shared, pass)?;
+    let mut others = false;
+    let may = |sql: &Transaction<'_>| still_picked(sql, pass, &checkout, &mut others);
+    let started = Box::pin(start_unattended(shared, root, may)).await;
+    if others {
+        return Err(Barred::Stop(Stop::Cancelled(None)));
+    }
+    Ok(started)
 }
 
 /// Reports why the Workspace of `issue` wasn't made. One that was recorded
@@ -442,6 +463,36 @@ fn allowed(shared: &Shared, pass: &Pass, used: usize) -> Result<(), Barred> {
     Ok(())
 }
 
+/// Where the checkout of `pass`'s Project is.
+///
+/// # Errors
+///
+/// [`Stop::Cancelled`] when the Project went.
+fn root_of(shared: &Shared, pass: &Pass) -> Result<PathBuf, Stop> {
+    links::root_of(shared, pass.project).map_err(|_| Stop::Cancelled(None))
+}
+
+/// Lets the transaction `sql` record a Session of `pass`, whose Project's checkout
+/// is at `root`, only while the Issue links picked in it are the ones its approval
+/// covers, and sets `others` when they aren't.
+///
+/// # Errors
+///
+/// A [`StoreError`] when they are others, or can't be read.
+fn still_picked(
+    sql: &Transaction<'_>,
+    pass: &Pass,
+    root: &Path,
+    others: &mut bool,
+) -> Result<(), StoreError> {
+    let now = links_fingerprint(&links::picked_in(sql, pass.project, root)?);
+    *others = pass.declared.fingerprint.links != Some(now);
+    if *others {
+        return Err(StoreError::Refused("other Issue links are picked by now"));
+    }
+    Ok(())
+}
+
 /// How a pass stops for `reason`, which is no failure.
 fn cancelled(reason: &str) -> Stop {
     Stop::Cancelled(Some(reason.to_owned()))
@@ -463,7 +514,7 @@ fn save(shared: &Shared, pass: &Pass, done: &Done) -> Result<(), Stop> {
     clippy::needless_pass_by_value,
     reason = "a map_err adapter receives the error by value"
 )]
-fn store_failed(error: crate::store::StoreError) -> Stop {
+fn store_failed(error: StoreError) -> Stop {
     tracing::warn!(%error, "the automation store failed");
     Stop::Failed(STORE_FAILED.to_owned())
 }

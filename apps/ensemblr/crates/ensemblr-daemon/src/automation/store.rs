@@ -273,27 +273,6 @@ pub(crate) fn disable(
     })
 }
 
-/// Forgets every approval of `project` over other picked Issue links than those
-/// with the fingerprint `now`, so that its pickup stays off until the user turns
-/// it on again, even when the pick goes back to what it was.
-///
-/// # Errors
-///
-/// A [`StoreError`] when the write fails.
-pub(crate) fn drop_other_links(
-    store: &mut Store,
-    project: ProjectId,
-    now: [u8; 32],
-) -> Result<(), StoreError> {
-    store.local(|sql| {
-        sql.execute(
-            "DELETE FROM automation_approved_links WHERE project = ?1 AND fingerprint != ?2",
-            params![project.to_string(), &now[..]],
-        )?;
-        Ok(())
-    })
-}
-
 /// The automations of `project` the user turned on.
 ///
 /// # Errors

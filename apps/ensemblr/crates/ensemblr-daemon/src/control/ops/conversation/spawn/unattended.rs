@@ -11,10 +11,12 @@ use ensemblr_core::modes::SessionModes;
 use ensemblr_core::session::resolve;
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_protocol::{Failure, HarnessInfo, Readiness};
+use rusqlite::Transaction;
 
 use super::Picked;
 use crate::sessions::{self, Opened, Unpicked};
 use crate::shared::Shared;
+use crate::store::StoreError;
 
 /// The root Session to start.
 pub(crate) struct UnattendedRoot {
@@ -91,6 +93,8 @@ fn unstartable(infos: &[HarnessInfo], wanted: Option<HarnessId>) -> String {
 ///
 /// * `shared` - the daemon's state.
 /// * `root` - the Session to start.
+/// * `may` - what the transaction that records it must agree to
+///   ([`sessions::open_if`]).
 ///
 /// # Errors
 ///
@@ -99,6 +103,7 @@ fn unstartable(infos: &[HarnessInfo], wanted: Option<HarnessId>) -> String {
 pub(crate) async fn start_unattended(
     shared: &Arc<Shared>,
     root: UnattendedRoot,
+    may: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError> + Send,
 ) -> Result<(), Failure> {
     sessions::check_agent_message(&root.message)?;
     let UnattendedRoot {
@@ -129,7 +134,7 @@ pub(crate) async fn start_unattended(
         started_by: None,
         brief: None,
     };
-    sessions::open(shared, opened).await?;
+    sessions::open_if(shared, opened, may).await?;
     Ok(())
 }
 

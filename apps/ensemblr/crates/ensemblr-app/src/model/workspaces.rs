@@ -528,7 +528,8 @@ mod tests {
             busy: true,
             fetch_error: None,
             active_pickups: 0,
-            picked: Vec::new(),
+            links: Vec::new(),
+            links_shown: [0; 32],
         };
 
         let first = store.apply(WorkspacesEvent::AutomationsChanged(list.clone()));
@@ -549,7 +550,8 @@ mod tests {
             busy: false,
             fetch_error: None,
             active_pickups: 0,
-            picked: Vec::new(),
+            links: Vec::new(),
+            links_shown: [0; 32],
         }));
         store.apply(WorkspacesEvent::Resubscribed {
             projects: store.projects.values().cloned().collect(),

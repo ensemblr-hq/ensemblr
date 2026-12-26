@@ -41,6 +41,7 @@ pickup-scope-merged = Στον βασικό κλάδο: { $entries }
 pickup-scope-merged-none = Στον βασικό κλάδο: κανένα
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
 pickup-scope-picked = Δεν χρησιμοποιείται: ισχύει η επιλογή για το { $tracker } στα { settings-pane-issues }.
+pickup-scope-from-app = Επιλέχθηκαν στα { settings-pane-issues }.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = Κανένας συνδεδεμένος λογαριασμός δεν γνωρίζει αυτό το στοιχείο.
 

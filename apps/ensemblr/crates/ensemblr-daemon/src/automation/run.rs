@@ -238,7 +238,7 @@ fn verified(
     let picked = links::picked(shared, project);
     let fingerprint = declared
         .as_ref()
-        .map(|declared| declared.action.shown(&picked).fingerprint());
+        .map(|declared| declared.action.fingerprint(&picked));
     permit(shared, project, automation, fingerprint)?;
     let declared = declared.ok_or(Refused::Unknown)?;
     let cause = match mode {

@@ -67,7 +67,7 @@ impl PickupSection {
     }
 
     /// The switch, on while the pickup runs. Turning it on approves what the
-    /// row shows of the merged block and the links picked in the app; one that
+    /// row shows of the merged block and the links the scope card names; one that
     /// isn't merged can't be turned on.
     fn switch(&self, index: usize, row: &Row<'_>, page: &Page<'_>, cx: &App) -> AnyElement {
         let name = row.name;
@@ -84,7 +84,9 @@ impl PickupSection {
                 .and_then(held_off)
                 .map(SharedString::from)
         };
-        let shown = row.view.map(|view| view.action.shown(&page.list.picked));
+        let shown = row
+            .view
+            .map(|view| view.action.shown(page.list.links_shown));
         let automations = self.automations.clone();
         let tip = why
             .clone()

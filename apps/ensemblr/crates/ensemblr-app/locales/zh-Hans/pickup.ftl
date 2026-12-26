@@ -41,6 +41,7 @@ pickup-scope-merged = 基准分支上：{ $entries }
 pickup-scope-merged-none = 基准分支上：无
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
 pickup-scope-picked = 未使用：改用在“{ settings-pane-issues }”中为 { $tracker } 所做的选择。
+pickup-scope-from-app = 在“{ settings-pane-issues }”中选择。
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = 没有已连接的账号包含此项。
 

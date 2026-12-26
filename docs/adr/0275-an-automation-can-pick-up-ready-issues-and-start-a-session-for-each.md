@@ -38,7 +38,7 @@ A Project may declare several pickup blocks, usually one for each status.
 2. Keep the issues in the Project's scope.
 3. Drop each issue a live Workspace of this Environment came from, whoever created that Workspace.
 4. Sort by priority, 1 to 4 and then 0, and then by the oldest update.
-5. While the Project has a free place, create a Workspace from the issue and start a root Orchestrator in it with AFK on. The approval, the free place and step 3 are checked again right before each creation. The approval and the limit are checked once more right before the Workspace is recorded and right before its Session is opened, so a limit lowered or an approval lost while git was at work counts.
+5. While the Project has a free place, create a Workspace from the issue and start a root Orchestrator in it with AFK on. The approval, the free place and step 3 are checked again right before each creation. The approval and the limit are checked once more right before the Workspace is recorded and right before its Session is opened, so a limit lowered or an approval lost while git was at work counts. The picks are compared a last time in the store transaction that records the Session, so no pick can change in between.
 
 **Step 3 counts live Workspaces of this Environment only.** Moving a Workspace to another Machine archives the copy here, so while its issue is still ready a later run can pick it up again.
 
@@ -61,7 +61,9 @@ The file's scope comes from the same verified settings as the declaration (ADR 0
 
 ### What the user approves
 
-**The approval covers `issues`, `prompt` and the Issue links the user picked for the repository** (ADR 0278), or the fact that there are none. A change to any of them turns the automation off until the user enables it again. A pick that is changed back stays off too. A change to `every`, `max_active`, the file's scope or a Machine's limit leaves it on: the merge reviewed the file. `enable` carries the marker, the prompt and the picks the user was shown, and is refused when one of them is something else by then.
+**The approval covers `issues`, `prompt` and the Issue links the user picked for the repository** (ADR 0278), or the fact that there are none. A change to the marker or the prompt turns the automation off until the user enables it again. For the picks the rule is a comparison and nothing else: a pickup runs while the pick in effect is the approved one. Another pick stops it, nothing is stored about that, and it runs again once the approved pick is back, since the user approved exactly those links. The order of the links and the names they were last seen under don't count. A change to `every`, `max_active`, the file's scope or a Machine's limit leaves it on: the merge reviewed the file.
+
+**The user sees what they approve.** The pickup's part of Settings, the dialog that chooses the automations Machine and `ensemblr automation enable` list every Issue link in effect there by name, a Linear project with the teams that narrow it, and say when a tracker takes no issue. More than six fold to their count, which opens. `enable` carries the marker, the prompt and the fingerprint of the links that were listed, the file's included. It is refused when any of them is something else by then, and the new ones are shown.
 
 The approval and the picks it is compared with are those of the automations Machine. A pick changed on another Machine stops the pickup when it arrives there, and until then the approved links still count.
 

@@ -129,22 +129,26 @@ impl Found {
 struct Picks(Option<HashMap<(Place, LinkTracker), Pick>>);
 
 impl Picks {
-    /// Reads the picks of `shared`. A row that can't be read is logged and hides
-    /// no other.
+    /// Reads the picks of `shared`; a table that can't be read is logged.
     fn read(shared: &Shared) -> Self {
-        let read = shared.state.store().read(|sql| {
-            let mut statement =
-                sql.prepare("SELECT scope, scope_id, tracker, links FROM issue_links")?;
-            let rows = statement.query_map([], |row| Ok((filed(row), Pick::of(row, 3))))?;
-            Ok(rows.collect::<Result<Vec<_>, _>>()?)
-        });
-        let rows = match read {
-            Ok(rows) => rows,
-            Err(error) => {
-                tracing::warn!(%error, "the picked Issue links couldn't be read");
-                return Self(None);
-            }
-        };
+        let read = shared.state.store().read(Self::read_in);
+        read.unwrap_or_else(|error| {
+            tracing::warn!(%error, "the picked Issue links couldn't be read");
+            Self(None)
+        })
+    }
+
+    /// Reads every pick in `sql`. A row that can't be read is logged and hides no
+    /// other.
+    ///
+    /// # Errors
+    ///
+    /// When the table can't be read.
+    fn read_in(sql: &Connection) -> Result<Self, StoreError> {
+        let mut statement =
+            sql.prepare("SELECT scope, scope_id, tracker, links FROM issue_links")?;
+        let rows = statement.query_map([], |row| Ok((filed(row), Pick::of(row, 3))))?;
+        let rows = rows.collect::<Result<Vec<_>, _>>()?;
         let mut picks = HashMap::new();
         for (filed, pick) in rows {
             let Some(filed) = filed else {
@@ -156,7 +160,24 @@ impl Picks {
             }
             picks.insert(filed, pick);
         }
-        Self(Some(picks))
+        Ok(Self(Some(picks)))
+    }
+
+    /// The user's picks for `project`, whose repository's `origin` is `origin`,
+    /// readable or not: of each tracker whose links in effect aren't the settings
+    /// file's.
+    fn picked(&self, project: ProjectId, origin: Option<&str>) -> Vec<PickedLinks> {
+        LinkTracker::ALL
+            .into_iter()
+            .filter_map(|tracker| {
+                let links = match self.find(project, origin, tracker).pick? {
+                    Pick::FollowFile => return None,
+                    Pick::Links(links) => Some(links),
+                    Pick::Unreadable => None,
+                };
+                Some(PickedLinks { tracker, links })
+            })
+            .collect()
     }
 
     /// The pick in effect for `tracker` of `project`, whose repository's `origin`
@@ -263,9 +284,15 @@ pub(crate) fn tell_moved(shared: &Shared) {
         .moved
         .swap(false, Ordering::AcqRel)
     {
-        feed::changed(shared);
-        crate::automation::view::push_all(shared);
+        tell(shared);
     }
+}
+
+/// Tells Settings and the automations' subscribers of `shared`, who are shown the
+/// links in effect.
+fn tell(shared: &Shared) {
+    feed::changed(shared);
+    crate::automation::view::push_all(shared);
 }
 
 /// One repository's links in effect; `None` for a tracker whose pick can't be
@@ -294,6 +321,17 @@ impl Links {
             linear: links(LinkTracker::Linear),
             kaneo: links(LinkTracker::Kaneo),
         }
+    }
+
+    /// These, one entry a tracker.
+    pub(crate) fn by_tracker(self) -> Vec<PickedLinks> {
+        [
+            (LinkTracker::Linear, self.linear),
+            (LinkTracker::Kaneo, self.kaneo),
+        ]
+        .into_iter()
+        .map(|(tracker, links)| PickedLinks { tracker, links })
+        .collect()
     }
 }
 
@@ -359,18 +397,22 @@ pub(crate) fn picked(shared: &Shared, project: ProjectId) -> Vec<PickedLinks> {
         return Vec::new();
     };
     let origin = origin(shared, project, &root);
-    let picks = Picks::read(shared);
-    LinkTracker::ALL
-        .into_iter()
-        .filter_map(|tracker| {
-            let links = match picks.find(project, origin.as_deref(), tracker).pick? {
-                Pick::FollowFile => return None,
-                Pick::Links(links) => Some(links),
-                Pick::Unreadable => None,
-            };
-            Some(PickedLinks { tracker, links })
-        })
-        .collect()
+    Picks::read(shared).picked(project, origin.as_deref())
+}
+
+/// [`picked`] as `sql` has it for `project`, whose checkout is at `root`, so that
+/// a write can go by the pick in effect as it commits. It takes no lock.
+///
+/// # Errors
+///
+/// When the table can't be read.
+pub(crate) fn picked_in(
+    sql: &Connection,
+    project: ProjectId,
+    root: &Path,
+) -> Result<Vec<PickedLinks>, StoreError> {
+    let origin = crate::projects::origin_key_of(root);
+    Ok(Picks::read_in(sql)?.picked(project, origin.as_deref()))
 }
 
 /// Files `links`, or with `None` that the settings file is followed, picked at
@@ -523,12 +565,11 @@ pub(crate) fn shareable(shared: &Shared) -> Result<Vec<(ItemKey, i64)>, StoreErr
 }
 
 /// Tells Settings of `shared` that the links in effect may have changed, the
-/// Backlog, which Setup's Kaneo check follows, and the automations, whose issue
-/// pickup stops when they are no longer the ones the user approved.
+/// Backlog, which Setup's Kaneo check follows, and whoever is shown the
+/// automations.
 pub(crate) fn changed(shared: &Shared) {
     trackers::changed(shared);
-    feed::changed(shared);
-    crate::automation::links_changed(shared);
+    tell(shared);
 }
 
 /// Where the checkout of `project` in `shared` is.

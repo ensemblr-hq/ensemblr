@@ -30,6 +30,7 @@ pub(crate) mod folder_browser;
 pub(crate) mod forge_mark;
 pub(crate) mod history;
 pub(crate) mod integrations;
+pub(crate) mod issue_links;
 mod keyboard;
 pub(crate) mod lockup;
 pub(crate) mod main_window;

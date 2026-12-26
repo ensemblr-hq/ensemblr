@@ -263,11 +263,13 @@ fn declared_of(
 }
 
 /// `Enable`: turns `automation` on, recording the fingerprint of what the user
-/// was shown. The checkout is fetched first when the Project is idle, so a
-/// declaration or a pick of Issue links changed since the user saw it is refused
-/// rather than approved unseen. So is one that this Machine joined or left a Fleet during:
-/// leaving turned everything off, and this mustn't turn it on again. It works
-/// on a Machine that isn't the one that runs automations (ADR 0276).
+/// was shown. The checkout is fetched first when the Project is idle, and what is
+/// declared and the Issue links in effect are compared after the last wait, so
+/// one changed since the user saw it is refused rather than approved unseen, and
+/// the apps are told how it stands now. So is one that this Machine joined or
+/// left a Fleet during: leaving turned everything off, and this mustn't turn it
+/// on again. It works on a Machine that isn't the one that runs automations (ADR
+/// 0276).
 ///
 /// # Arguments
 ///
@@ -307,21 +309,22 @@ async fn enable(
         {
             return Err(AutomationFailure::NoCheckout { reason }.into());
         }
-        let declared = declared_of(shared, project, automation)
-            .ok_or(AutomationFailure::Unknown { automation })?;
-        let picked = links::picked(shared, project);
-        if declared.action.shown(&picked) != *shown {
-            return Err(AutomationFailure::CommandChanged { automation }.into());
-        }
-        let now = shared.automations.now();
         let _turn = runner::still(shared, membership)
             .await
             .ok_or_else(|| runner::moved_on(shared))?;
+        let declared = declared_of(shared, project, automation)
+            .ok_or(AutomationFailure::Unknown { automation })?;
+        let links = view::ProjectLinks::of(shared, project);
+        if declared.action.shown(links.shown()) != *shown {
+            view::push(shared, project);
+            return Err(AutomationFailure::CommandChanged { automation }.into());
+        }
+        let now = shared.automations.now();
         store::enable(
             &mut shared.state.store(),
             project,
             automation,
-            shown.fingerprint(),
+            declared.action.fingerprint(&links.picked),
             now,
         )
         .map_err(store_failed)?;
@@ -442,8 +445,8 @@ fn check_runnable(
 ) -> Result<(), Denied> {
     let declared = declared_of(shared, project, automation)
         .ok_or(AutomationFailure::Unknown { automation })?;
-    let shown = declared.action.shown(&links::picked(shared, project));
-    permit(shared, project, automation, Some(shown.fingerprint()))
+    let fingerprint = declared.action.fingerprint(&links::picked(shared, project));
+    permit(shared, project, automation, Some(fingerprint))
         .map_err(|refused| refusal(shared, automation, refused))?;
     match store::active(&shared.state.store(), project).map_err(store_failed)? {
         Some((running, _)) => Err(AutomationFailure::Busy { running }.into()),

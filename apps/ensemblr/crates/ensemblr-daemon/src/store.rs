@@ -463,6 +463,9 @@ pub(crate) enum StoreError {
     /// Something couldn't be written as JSON, or a path as text.
     #[error("couldn't encode {0}")]
     Encode(String),
+    /// What a write commits with no longer lets it.
+    #[error("nothing was written: {0}")]
+    Refused(&'static str),
 }
 
 /// How many prepared statements the store's connection keeps: room for

@@ -1,7 +1,7 @@
 //! What the dialog that chooses a Machine offers to turn on there: every
 //! automation the Machine can run, each ticked or not (ADR 0276).
 
-use ensemblr_client::{AutomationList, AutomationView};
+use ensemblr_client::{AutomationList, AutomationView, PickupLinks};
 use ensemblr_core::automation::declaration::Shown;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::{AutomationName, EnvironmentId, ProjectId};
@@ -34,8 +34,8 @@ pub(crate) struct Survey {
 pub(crate) struct Offered {
     /// It, as the target declares it.
     pub(crate) view: AutomationView,
-    /// What turning it on approves: its text, and the Issue links picked at the
-    /// target.
+    /// What turning it on approves: its text, and the Issue links in effect at
+    /// the target.
     pub(crate) shown: Shown,
     /// It runs at the target now.
     pub(crate) on: bool,
@@ -50,6 +50,9 @@ pub(crate) struct Offer {
     pub(crate) project: ProjectId,
     /// The repository.
     pub(crate) label: String,
+    /// The Issue links in effect at the target, which its pickups go by; none
+    /// without a pickup.
+    pub(crate) links: Vec<PickupLinks>,
     /// Its automations.
     pub(crate) automations: Vec<Offered>,
 }
@@ -85,7 +88,7 @@ fn runs_the_same(survey: &Survey, key: &str, name: AutomationName, shown: &Shown
             list.automations.iter().any(|other| {
                 other.name == name
                     && runs(other.state)
-                    && other.action.shown(&list.picked) == *shown
+                    && other.action.shown(list.links_shown) == *shown
             })
         })
 }
@@ -124,7 +127,7 @@ pub(crate) fn plan(target: &Survey, others: &[Survey], selected: Option<Environm
                 .iter()
                 .map(|view| {
                     let on = runs(view.state);
-                    let shown = view.action.shown(&list.picked);
+                    let shown = view.action.shown(list.links_shown);
                     let elsewhere = reference
                         .iter()
                         .any(|survey| runs_the_same(survey, &repo.key, view.name, &shown));
@@ -136,7 +139,10 @@ pub(crate) fn plan(target: &Survey, others: &[Survey], selected: Option<Environm
                     }
                 })
                 .collect();
+            let picks_up = list.automations.iter().any(|view| view.pickup.is_some());
+            let links = list.links.iter().filter(|_| picks_up);
             Some(Offer {
+                links: links.cloned().collect(),
                 project: list.project,
                 label: repo.label.clone(),
                 automations,

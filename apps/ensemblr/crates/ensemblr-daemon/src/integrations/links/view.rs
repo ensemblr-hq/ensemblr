@@ -239,6 +239,26 @@ fn tracker_info(
     }
 }
 
+/// `links` of `tracker` as rows, named by what the accounts of `shared` have
+/// cached and without asking any, so none is said to be missing.
+pub(crate) fn rows(shared: &Shared, tracker: LinkTracker, links: &[IssueLink]) -> Vec<LinkRow> {
+    if links.is_empty() {
+        return Vec::new();
+    }
+    let offered = match tracker {
+        LinkTracker::Linear => linear::offered(shared),
+        LinkTracker::Kaneo => kaneo::offered(shared),
+    };
+    let choices = once(offered.choices);
+    links
+        .iter()
+        .map(|link| {
+            let judged = named(tracker, link, &choices);
+            row(link, &judged.names, state(&judged, false), &choices)
+        })
+        .collect()
+}
+
 /// How a link stands that was `judged` over the choices, which are the `whole`
 /// list of its kind or not.
 const fn state(judged: &Named<'_>, whole: bool) -> LinkState {

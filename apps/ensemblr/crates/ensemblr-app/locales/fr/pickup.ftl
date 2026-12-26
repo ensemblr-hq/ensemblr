@@ -41,6 +41,7 @@ pickup-scope-merged = Sur la branche de base : { $entries }
 pickup-scope-merged-none = Sur la branche de base : aucun
 # Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
 pickup-scope-picked = Non utilisé : le choix fait pour { $tracker } dans { settings-pane-issues } compte à la place.
+pickup-scope-from-app = Choisi dans { settings-pane-issues }.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = Aucun compte connecté ne connaît cet élément.
 

@@ -40,8 +40,9 @@ pub struct IssueLink {
     pub teams: Vec<String>,
 }
 
-/// The Issue links the user picked in the app for one tracker of a repository,
-/// which every pickup of it goes by in place of the settings file's.
+/// The Issue links of one tracker of a repository: those the user picked in the
+/// app, which every pickup of it goes by in place of the settings file's, or
+/// those in effect.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PickedLinks {
     /// The tracker.

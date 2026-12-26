@@ -300,21 +300,25 @@ impl Automations {
     }
 
     /// Shows `list`, a newer word on the same Project, notes each automation
-    /// whose shown text it changes and drops the note of one it turns on.
+    /// whose shown text it changes, or whose Issue links while it is off, and drops
+    /// the note of one it turns on.
     ///
     /// # Arguments
     ///
     /// * `list` - The Project's automations as last heard.
     fn adopt(&mut self, list: AutomationList) {
         for view in &list.automations {
-            let Some(before) = self.list.as_ref().and_then(|was| {
-                was.automations
-                    .iter()
-                    .find(|before| before.name == view.name)
+            let Some((before, links)) = self.list.as_ref().and_then(|was| {
+                let mut views = was.automations.iter();
+                let before = views.find(|before| before.name == view.name)?;
+                Some((before, was.links_shown))
             }) else {
                 continue;
             };
-            if before.action.shown(&[]) != view.action.shown(&[]) {
+            let shown = view.action.shown(list.links_shown);
+            let other_text = before.action.shown(list.links_shown) != shown;
+            let other_links = before.action.shown(links) != shown;
+            if other_text || (other_links && !view.state.runs()) {
                 self.changed.insert(view.name);
             } else if !before.state.runs() && view.state.runs() {
                 self.changed.remove(&view.name);
