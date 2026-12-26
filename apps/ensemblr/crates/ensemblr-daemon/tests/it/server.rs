@@ -5,7 +5,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use crate::support::PATIENCE;
+use crate::support::{PATIENCE, hello};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -37,17 +37,6 @@ async fn daemon() -> (TempDir, Daemon) {
         .await
         .unwrap();
     (directory, daemon)
-}
-
-/// A connection that has said hello and been welcomed.
-async fn connect(socket: &Path) -> UnixStream {
-    let mut stream = UnixStream::connect(socket).await.unwrap();
-    write_message(&mut stream, &Hello::new("server tests"))
-        .await
-        .unwrap();
-    let reply: HelloReply = read_message(&mut stream).await.unwrap().unwrap();
-    assert!(matches!(reply, HelloReply::Welcome { protocol, .. } if protocol == PROTOCOL_VERSION));
-    stream
 }
 
 /// Sends `request` as `id` and reads the frame that answers it.
@@ -116,7 +105,7 @@ async fn a_second_daemon_with_the_same_data_is_refused() {
     let second = Daemon::start(config(places.clone())).await;
     assert!(matches!(second, Err(StartError::DataInUse { path }) if path == places.data_dir));
     assert!(!socket.exists());
-    connect(first.socket()).await;
+    hello(first.socket(), "server tests").await;
     first.shutdown().await;
 
     Daemon::start(config(places))
@@ -139,7 +128,7 @@ async fn a_second_daemon_process_that_loses_the_socket_exits_0() {
 
     assert!(status.success(), "{status:?}");
     // The first daemon still serves.
-    connect(first.socket()).await;
+    hello(first.socket(), "server tests").await;
     first.shutdown().await;
 }
 
@@ -264,7 +253,7 @@ async fn status_says_which_daemon_this_is_and_where_it_keeps_things() {
     })
     .await
     .unwrap();
-    let mut stream = connect(daemon.socket()).await;
+    let mut stream = hello(daemon.socket(), "server tests").await;
 
     let outcome = ask(&mut stream, 1, Request::Status).await;
 
@@ -281,7 +270,7 @@ async fn status_says_which_daemon_this_is_and_where_it_keeps_things() {
 #[tokio::test]
 async fn ending_a_subscription_that_was_never_opened_is_refused() {
     let (_directory, daemon) = daemon().await;
-    let mut stream = connect(daemon.socket()).await;
+    let mut stream = hello(daemon.socket(), "server tests").await;
 
     let outcome = ask(
         &mut stream,
@@ -300,7 +289,7 @@ async fn ending_a_subscription_that_was_never_opened_is_refused() {
 async fn stop_is_answered_then_the_daemon_stops_and_its_socket_goes() {
     let (_directory, daemon) = daemon().await;
     let socket = daemon.socket().to_owned();
-    let mut stream = connect(&socket).await;
+    let mut stream = hello(&socket, "server tests").await;
 
     let outcome = ask(&mut stream, 7, Request::Stop).await;
     assert_eq!(outcome, Outcome::Ok(Response::Done));

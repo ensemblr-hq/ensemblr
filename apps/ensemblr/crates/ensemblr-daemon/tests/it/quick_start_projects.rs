@@ -14,6 +14,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::support::settings;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::paths::Places;
 use ensemblr_daemon::Config;
@@ -22,7 +23,7 @@ use ensemblr_protocol::settings::{
     ForgeOwner, ForgeOwnerKind, ForgeVisibility, OwnerBlock, PublishProblem, SettingsNotice,
     SettingsRequest, SettingsResponse,
 };
-use ensemblr_protocol::{Failure, Notice, Request, Response};
+use ensemblr_protocol::{Failure, Notice};
 
 /// A `gh` that answers the owners' and repositories' calls from fixtures,
 /// logs every call to `log`, and fails `repo create` when `refuse` is
@@ -87,16 +88,6 @@ fn daemon(directory: &Path) -> (InProcess, PathBuf) {
     })
     .unwrap();
     (daemon, bin)
-}
-
-async fn settings(
-    daemon: &InProcess,
-    request: SettingsRequest,
-) -> Result<SettingsResponse, Failure> {
-    match daemon.request(Request::Settings(request)).await? {
-        Response::Settings(response) => Ok(response),
-        other => panic!("{other:?}"),
-    }
 }
 
 /// The request for GitHub's owners.

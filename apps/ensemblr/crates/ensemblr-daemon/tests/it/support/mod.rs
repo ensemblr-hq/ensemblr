@@ -21,13 +21,16 @@ use ensemblr_core::paths::Places;
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_daemon::Config;
 use ensemblr_daemon::testing::InProcess;
-use ensemblr_protocol::settings::AppFacts;
+use ensemblr_protocol::frame::{read_message, write_message};
+use ensemblr_protocol::handshake::{Hello, HelloReply, PROTOCOL_VERSION};
+use ensemblr_protocol::settings::{AppFacts, SettingsRequest, SettingsResponse};
 use ensemblr_protocol::{
     Failure, NewWorkspace, Notice, ProjectInfo, Request, Response, SetupState, SourceRequest,
     WorkspaceSummary,
 };
 use rustix::process::{Pid, Signal, kill_process};
 use tempfile::TempDir;
+use tokio::net::UnixStream;
 use tokio::time::timeout;
 
 // Phase 6: each part's own helpers, so their patches don't touch the same
@@ -42,11 +45,35 @@ pub(crate) mod integrations;
 pub(crate) mod link;
 pub(crate) mod live;
 pub(crate) mod live_control;
+pub(crate) mod live_forge;
 pub(crate) mod modes;
 pub(crate) mod review;
 pub(crate) mod sessions;
 pub(crate) mod terminals;
 pub(crate) mod timeline;
+
+/// A connection to the daemon at `socket` that has said hello as `client` and
+/// been welcomed on this protocol version.
+pub(crate) async fn hello(socket: &Path, client: &str) -> UnixStream {
+    let mut stream = UnixStream::connect(socket).await.unwrap();
+    write_message(&mut stream, &Hello::new(client))
+        .await
+        .unwrap();
+    let reply: HelloReply = read_message(&mut stream).await.unwrap().unwrap();
+    assert!(matches!(reply, HelloReply::Welcome { protocol, .. } if protocol == PROTOCOL_VERSION));
+    stream
+}
+
+/// Sends `daemon` the settings `request`: its answer, or why it refused.
+pub(crate) async fn settings(
+    daemon: &InProcess,
+    request: SettingsRequest,
+) -> Result<SettingsResponse, Failure> {
+    match daemon.request(Request::Settings(request)).await? {
+        Response::Settings(response) => Ok(response),
+        other => panic!("not a settings answer: {other:?}"),
+    }
+}
 
 /// Waits until `following` says the watcher watches its Workspace; panics
 /// when it never does.

@@ -12,9 +12,9 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::str::FromStr as _;
 
+use crate::support::live_forge::{assert_fast_forwarded, command, delete_remote_branch};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::paths::Places;
 use ensemblr_core::review::CommitId;
@@ -25,31 +25,15 @@ use ensemblr_protocol::{
     NewWorkspace, Request, Response, ReviewRequest, ReviewResponse, SourceRequest,
 };
 
-/// A command without the `ENSEMBLR_*` this process inherited.
-fn command(program: &str, dir: &Path, args: &[&str]) -> String {
-    let mut command = Command::new(program);
-    for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
-            command.env_remove(name);
-        }
-    }
-    let output = command.current_dir(dir).args(args).output().unwrap();
-    assert!(
-        output.status.success(),
-        "{program} {args:?} failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
-async fn review(daemon: &InProcess, request: ReviewRequest) -> ReviewResponse {
+/// Sends `request` to `daemon` and returns its review response.
+pub(super) async fn review(daemon: &InProcess, request: ReviewRequest) -> ReviewResponse {
     match daemon.request(Request::Review(request)).await {
         Ok(Response::Review(answer)) => answer,
         other => panic!("a review request answered {other:?}"),
     }
 }
 
-/// The scratch repository cloned into `top`, on a branch of the test's
+/// The scratch `repository` cloned into `top`, on a branch of the test's
 /// own, and its default branch.
 fn clone(repository: &str, top: &Path) -> (PathBuf, String) {
     let root = top.join("scratch");
@@ -80,20 +64,21 @@ fn clone(repository: &str, top: &Path) -> (PathBuf, String) {
 
 /// A daemon in `top` with `root` as its Project and one Workspace, whose
 /// branch has a commit: the Workspace, its branch and its worktree.
-async fn open_workspace(top: &Path, root: &Path) -> (InProcess, WorkspaceId, String, PathBuf) {
+pub(super) async fn open_workspace(top: &Path, root: &Path) -> (InProcess, WorkspaceId, String, PathBuf) {
     let config = Config {
         git_env: vec![(OsString::from("GIT_CONFIG_NOSYSTEM"), OsString::from("1"))],
         harnesses: false,
         ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
     };
     let daemon = InProcess::open(config).unwrap();
-    let Ok(Response::Project { project }) = daemon
+    let project = match daemon
         .request(Request::AddProject {
             path: root.to_owned(),
         })
         .await
-    else {
-        panic!("no Project");
+    {
+        Ok(Response::Project { project }) => project,
+        other => panic!("adding the live Project answered {other:?}"),
     };
     let new = NewWorkspace {
         id: None,
@@ -186,17 +171,7 @@ async fn a_branch_is_pushed_opened_checked_merged_and_its_base_fast_forwarded() 
     )
     .await;
 
-    // The remote branch goes whatever the merge did; gh may have taken it.
-    let mut delete = Command::new("git");
-    for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
-            delete.env_remove(name);
-        }
-    }
-    let _deleted = delete
-        .current_dir(&root)
-        .args(["push", "--quiet", "origin", "--delete", &branch])
-        .status();
+    delete_remote_branch(&root, &branch);
     let ReviewResponse::Merged {
         outcome: MergeOutcome::Merged { base, .. },
     } = merged
@@ -204,17 +179,6 @@ async fn a_branch_is_pushed_opened_checked_merged_and_its_base_fast_forwarded() 
         panic!("the merge answered {merged:?}");
     };
     assert_eq!(base, LocalBaseSync::FastForwarded);
-    assert_eq!(
-        command(
-            "git",
-            &root,
-            &["rev-parse", &format!("refs/heads/{default}")]
-        ),
-        command(
-            "git",
-            &root,
-            &["rev-parse", &format!("refs/remotes/origin/{default}")]
-        )
-    );
+    assert_fast_forwarded(&root, &default);
     daemon.close();
 }
