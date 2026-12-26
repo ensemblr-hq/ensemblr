@@ -152,8 +152,13 @@ async fn open_workspace(top: &Path, root: &Path) -> (InProcess, WorkspaceId, Str
     (daemon, summary.id, branch, worktree)
 }
 
+/// The longest the daemon may trail GitLab in showing that a pipeline passed
+/// (phase 28).
+const STATUS_LAG: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// Waits for `workspace` merge blockers through `daemon` while reading current
-/// pipeline jobs on `repository` from `worktree`. Panics after ten minutes.
+/// pipeline jobs on `repository` from `worktree`. Panics after ten minutes, or
+/// when a blocker outlives the pipeline's success by [`STATUS_LAG`].
 async fn pipeline_ready(
     daemon: &InProcess,
     workspace: WorkspaceId,
@@ -165,6 +170,7 @@ async fn pipeline_ready(
     let encoded: String = url::form_urlencoded::byte_serialize(project.as_bytes()).collect();
     let deadline = Instant::now() + Duration::from_mins(10);
     let expects_ci = worktree.join(".gitlab-ci.yml").exists();
+    let mut passed = None;
     loop {
         let ReviewResponse::MergePreview { preview } =
             review(daemon, ReviewRequest::PreviewMerge { workspace }).await
@@ -199,6 +205,14 @@ async fn pipeline_ready(
                 id,
                 jobs.len(),
                 pipeline["status"]
+            );
+            if pipeline["status"] == "success" {
+                passed.get_or_insert_with(Instant::now);
+            }
+            assert!(
+                passed.is_none_or(|at| at.elapsed() <= STATUS_LAG),
+                "the daemon trails GitLab's passed pipeline: {:?}",
+                preview.blockers
             );
             if preview.blockers.is_empty() {
                 return;
