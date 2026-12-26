@@ -128,7 +128,9 @@ pub fn summary(command: &str) -> Option<String> {
 }
 
 /// `command` with every secret in it masked: a token-like value of a flag
-/// or a setting, what follows Bearer, and long runs of hex or base64.
+/// or a setting, what follows Bearer, and long runs of hex or base64. A
+/// flag's or setting's value is hidden to the end of its shell argument,
+/// which quotes or a backslash may run past one word. Returns the result.
 #[must_use]
 pub fn mask(command: &str) -> String {
     let mut masked = String::with_capacity(command.len());
@@ -186,11 +188,8 @@ pub fn mask(command: &str) -> String {
         masked.push_str(lead);
         masked.push_str(&hidden);
         masked.push_str(trail);
-        // A value that opens with a quote is hidden to the end of its shell
-        // argument, which may run past this word.
         in_secret = value_at
             .and_then(|at| piece.get(at..))
-            .filter(|value| value.starts_with(QUOTES))
             .and_then(|value| {
                 let mut quoting = Quoting::default();
                 quoting.end(value).is_none().then_some(quoting)

@@ -239,3 +239,9 @@ fn a_description_not_led_by_a_verb_stays_as_it_is() {
 fn a_second_blank_after_a_secret_flag_is_not_masked() {
     assert_eq!(mask("tool --password  abc"), "tool --password  •••");
 }
+
+#[test]
+fn an_escaped_blank_keeps_the_rest_of_a_secret_hidden() {
+    assert_eq!(mask(r"tool --password alpha\ bravo x"), "tool --password ••• x");
+    assert_eq!(mask(r"API_KEY=alpha\ bravo run"), "API_KEY=••• run");
+}
