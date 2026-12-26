@@ -274,7 +274,8 @@ fn agent_summary(completed: &[Value], pending: &[Value]) -> Value {
 /// `report` is the budget of a settled one's last message, which a pending
 /// one doesn't have yet. A pending one carries its live line instead,
 /// redacted: it may hold a secret the agent printed, as a read's text may, so
-/// every Workspace's secrets are taken out, as `read` does.
+/// every Workspace's secrets are taken out, as `read` does. A settled one
+/// whose message can't be read says so in `reportError` instead.
 async fn entry(shared: &Arc<Shared>, target: SessionId, report: Option<usize>) -> Value {
     let summary = shared.live.hub.session(target).map(|feed| feed.summary());
     let state = summary
@@ -289,11 +290,15 @@ async fn entry(shared: &Arc<Shared>, target: SessionId, report: Option<usize>) -
         "contextUsage": summary.as_ref().and_then(|summary| summary.context).map(usage),
     });
     if let Some(budget) = report {
-        let message = read::last_turn(shared, target).await;
-        let fitted = fit::head(&message, budget);
-        scope::put(&mut entry, "lastMessage", json!(fitted.text));
-        if fitted.omitted > 0 {
-            scope::put(&mut entry, "reportTruncated", json!(true));
+        match read::last_turn(shared, target).await {
+            Ok(message) => {
+                let fitted = fit::head(&message, budget);
+                scope::put(&mut entry, "lastMessage", json!(fitted.text));
+                if fitted.omitted > 0 {
+                    scope::put(&mut entry, "reportTruncated", json!(true));
+                }
+            }
+            Err(unread) => scope::put(&mut entry, "reportError", json!(unread.error)),
         }
     } else {
         let line = summary.map(|summary| summary.last_line).unwrap_or_default();
@@ -402,7 +407,8 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
 }
 
 /// Waits for `target`'s turn `turn` to end, as a `wait: true` spawn or
-/// follow-up does: `result` and the `report`.
+/// follow-up of `origin`'s does in `shared`: `result` and the `report`, or
+/// `reportError` when the report can't be read.
 pub(super) async fn turn_report(
     shared: &Arc<Shared>,
     origin: &Origin,
@@ -425,11 +431,17 @@ pub(super) async fn turn_report(
     };
     answer.insert("result".to_owned(), json!(result));
     if outcome == Outcome::Settled {
-        let message = read::last_turn(shared, target).await;
-        let fitted = fit::head(&message, MAX_AGENT_PAYLOAD_CHARS);
-        answer.insert("report".to_owned(), json!(fitted.text));
-        if fitted.omitted > 0 {
-            answer.insert("reportTruncated".to_owned(), json!(true));
+        match read::last_turn(shared, target).await {
+            Ok(message) => {
+                let fitted = fit::head(&message, MAX_AGENT_PAYLOAD_CHARS);
+                answer.insert("report".to_owned(), json!(fitted.text));
+                if fitted.omitted > 0 {
+                    answer.insert("reportTruncated".to_owned(), json!(true));
+                }
+            }
+            Err(unread) => {
+                answer.insert("reportError".to_owned(), json!(unread.error));
+            }
         }
         if let Some(signal) = take_signal(shared, target) {
             answer.insert(

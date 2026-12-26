@@ -1242,3 +1242,41 @@ async fn set_name_still_replaces_the_daemons_own_name_after_a_restart() {
     assert_eq!(named["applied"], true, "{named}");
     world.close();
 }
+
+#[tokio::test]
+async fn a_timeline_that_cannot_be_read_is_a_failure_not_an_empty_report() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let child = world.child(root, "fake/hello").await;
+    world.settled(child).await;
+    let me = world.origin(root);
+    world
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute("DROP TABLE timeline", [])?;
+            Ok(())
+        })
+        .unwrap();
+    let target = child.to_string();
+
+    for (op, args) in [
+        (Op::GetLastMessage, json!({"agentSessionId": target})),
+        (
+            Op::ReadConversation,
+            json!({"agentSessionId": target, "ordinal": 1}),
+        ),
+        (Op::ReadConversation, json!({"agentSessionId": target})),
+    ] {
+        let refused = world.call(&me, op, args).await;
+        assert_eq!(code(&refused), Some(Code::Internal), "{refused:?}");
+    }
+    let waited = world
+        .call(&me, Op::WaitForAgents, json!({"timeoutMs": 5000}))
+        .await
+        .unwrap();
+    assert!(waited["completed"][0]["reportError"].is_string(), "{waited}");
+    assert!(waited["completed"][0].get("lastMessage").is_none(), "{waited}");
+    world.close();
+}
