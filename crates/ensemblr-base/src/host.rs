@@ -167,7 +167,9 @@ impl HostPattern {
     }
 
     /// What is worth knowing about it before saving it, most important
-    /// first. Empty for a host name or an address.
+    /// first. Empty for a host name or an address. A wildcard warns about a
+    /// shared service it names or reaches from above, such as
+    /// `*.core.windows.net` for `blob.core.windows.net`.
     #[must_use]
     pub fn advice(&self) -> Vec<HostAdvice> {
         let Kind::Subdomain(base) = &self.kind else {
@@ -179,9 +181,12 @@ impl HostPattern {
             }];
         }
         let mut advice = Vec::new();
-        if SHARED_SERVICES.contains(&base.as_str()) {
+        if let Some(service) = SHARED_SERVICES
+            .into_iter()
+            .find(|service| *service == base || is_below(service, base))
+        {
             advice.push(HostAdvice::SharedService {
-                service: base.clone(),
+                service: service.to_owned(),
             });
         }
         advice.push(HostAdvice::ApexNotCovered { apex: base.clone() });
@@ -424,6 +429,16 @@ mod tests {
         assert!(matches!(advice[1], HostAdvice::ApexNotCovered { .. }));
         assert!(advice[0].to_string().contains("*.cloudfront.net"));
         assert_eq!(pattern("*.d111111abcdef8.cloudfront.net").advice().len(), 1);
+    }
+
+    #[test]
+    fn a_wildcard_above_a_shared_service_warns_about_the_service() {
+        assert_eq!(
+            pattern("*.core.windows.net").advice()[0],
+            HostAdvice::SharedService {
+                service: "blob.core.windows.net".to_owned()
+            }
+        );
     }
 
     #[test]
