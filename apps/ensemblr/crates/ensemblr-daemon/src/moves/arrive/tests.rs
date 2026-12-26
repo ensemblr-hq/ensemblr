@@ -614,6 +614,7 @@ async fn a_package_whose_bundle_record_names_another_branch_is_refused() {
         wip: head,
         prerequisites: Vec::new(),
         refs: Vec::new(),
+        chunks: [],
         size: 0,
     });
     world.package = package_of(
@@ -666,6 +667,7 @@ async fn a_package_whose_record_names_a_ref_outside_its_workspace_never_deletes_
             name: "refs/heads/main".to_owned(),
             tip: head,
         }],
+        chunks: [],
         size: 0,
     });
     world.package = package_of(

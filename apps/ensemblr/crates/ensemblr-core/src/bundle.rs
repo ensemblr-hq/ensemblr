@@ -116,6 +116,11 @@ pub struct BundleRecord {
     pub prerequisites: Vec<GitOid>,
     /// The checkpoint and archive refs, as bundled.
     pub refs: Vec<BundledRef>,
+    /// Always written as `[]` and never read. A daemon from before this field
+    /// emptied requires the key in a Move's `state.json`, so that a rollback
+    /// before Commit still reads the file.
+    #[serde(skip_deserializing)]
+    pub chunks: [(); 0],
     /// The bundle's length in bytes.
     pub size: u64,
 }

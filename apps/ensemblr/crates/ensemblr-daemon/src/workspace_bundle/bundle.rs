@@ -221,9 +221,16 @@ async fn origin(
     (base, upstream)
 }
 
-/// Writes the next part of `workspace` as `now` holds it, after `chain`,
-/// the parts since the last part 0: part 0 when there is none, when there
-/// are [`REWRITE_AFTER`], or when this clone lacks what the last brought.
+/// Writes the next part of `workspace` as `now` holds it, after `chain`, the
+/// parts since the last part 0: part 0 when there is none, when there are
+/// [`REWRITE_AFTER`], or when this clone lacks what the last brought. `git` runs
+/// in the clone, and `place` and `branch`, the Owned branch, say which refs go in
+/// and what origin already has. The files are made in `staging` and noted in
+/// `staged` for their removal. Returns the bundle's file and its record.
+///
+/// # Errors
+///
+/// [`BundleError`] when git or the disk fails, or the daemon is stopping.
 pub(super) async fn write(
     git: Git<'_>,
     (place, workspace, branch): (&WorkspaceGit, WorkspaceId, &BranchName),
@@ -256,6 +263,7 @@ pub(super) async fn write(
             wip: now.wip.clone(),
             prerequisites: made.prerequisites,
             refs: now.refs.clone(),
+            chunks: [],
             size: made.size,
         },
         file: made.file,
