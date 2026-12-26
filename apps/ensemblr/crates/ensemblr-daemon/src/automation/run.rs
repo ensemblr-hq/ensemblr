@@ -228,9 +228,8 @@ fn verified(
     since: i64,
     now: i64,
 ) -> Result<(Verified, Cause), Refused> {
-    let declared = shared
-        .automations
-        .cached(shared, project)
+    let cached = shared.automations.cached(shared, project);
+    let declared = cached
         .declared
         .and_then(|declared| declared.get(&automation).cloned());
     let fingerprint = declared.as_ref().map(Automation::fingerprint);
@@ -251,11 +250,7 @@ fn verified(
             prompt,
             max_active,
             fingerprint: fingerprint.ok_or(Refused::Unknown)?,
-            settings: shared
-                .automations
-                .cached(shared, project)
-                .settings
-                .ok_or(Refused::Unknown)?,
+            settings: cached.settings.ok_or(Refused::Unknown)?,
         }),
     };
     Ok((verified, cause))

@@ -10,7 +10,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use ensemblr_core::automation::declaration::{Automation, Shown};
-use ensemblr_core::fleet::automations::Held;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{
     AutomationFailure, AutomationRequest, AutomationResponse, AutomationRunView, AutomationView,
@@ -265,7 +264,7 @@ fn declared_of(
 /// `Enable`: turns `automation` on, recording the fingerprint of what the user
 /// was shown. The checkout is fetched first when the Project is idle, so a
 /// declaration changed since the user saw it is refused rather than approved
-/// unseen. So is one whose fetch outlasted this Machine's time in its Fleet:
+/// unseen. So is one that this Machine joined or left a Fleet during:
 /// leaving turned everything off, and this mustn't turn it on again. It works
 /// on a Machine that isn't the one that runs automations (ADR 0276).
 ///
@@ -315,7 +314,7 @@ async fn enable(
         let now = shared.automations.now();
         let _turn = runner::still(shared, membership)
             .await
-            .ok_or_else(|| runner::refusal(shared, Held::Leaving))?;
+            .ok_or_else(|| runner::moved_on(shared))?;
         store::enable(
             &mut shared.state.store(),
             project,

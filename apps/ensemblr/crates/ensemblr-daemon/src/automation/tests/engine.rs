@@ -390,7 +390,7 @@ async fn a_tick_that_waited_for_the_gate_does_not_move_a_newer_firing_backwards(
 ///
 /// When the database delete fails, such as a missing table, or git can't
 /// repoint the remote.
-fn without_verified_settings(fixture: &Fixture) {
+pub(super) fn without_verified_settings(fixture: &Fixture) {
     fixture
         .shared
         .state

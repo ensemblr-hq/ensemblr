@@ -12,7 +12,7 @@ use ensemblr_core::fleet::{Listen, ListenSetting, MachineKey};
 use ensemblr_fake_harness::{FakeConfig, Script};
 use ensemblr_protocol::{AutomationFailure, PickedUpState, RunOutcome};
 
-use super::fixture::{Fixture, MINUTE, T0};
+use super::fixture::{Fixture, MINUTE, T0, pair};
 use super::pickup::{DONE, PICKUP, from_issues, on_github, ready, write_gh};
 use crate::PATIENCE;
 use crate::automation::pickup::{active, holds_an_issue};
@@ -97,22 +97,12 @@ impl Member {
     }
 }
 
-/// Both join and each takes the other's list, as an app does.
-async fn pair(a: &Member, b: &Member) {
-    a.client.fleet_join().await.unwrap();
-    b.client.fleet_join().await.unwrap();
-    let from_a = a.client.fleet_view().await.unwrap().list;
-    let from_b = b.client.fleet_view().await.unwrap().list;
-    a.client.fleet_merge(from_b).await.unwrap();
-    b.client.fleet_merge(from_a).await.unwrap();
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_selected_machine_picks_an_issue_up() {
     let (a, b) = (Member::new(DONE).await, Member::new(DONE).await);
     ready(&a.fixture, &[(1, "One")]);
     ready(&b.fixture, &[(1, "One")]);
-    pair(&a, &b).await;
+    pair(&a.client, &b.client).await;
 
     a.fixture.tick(T0 + MINUTE).await;
     b.fixture.tick(T0 + MINUTE).await;
@@ -148,7 +138,7 @@ async fn a_move_waits_until_the_old_machines_session_lets_its_issue_go() {
     let (a, b) = (Member::new(BUSY).await, Member::new(DONE).await);
     ready(&a.fixture, &[(1, "One")]);
     ready(&b.fixture, &[(1, "One")]);
-    pair(&a, &b).await;
+    pair(&a.client, &b.client).await;
     let (key_a, key_b) = (a.key().await, b.key().await);
     b.client.select_automation_machine(key_a).await.unwrap();
     a.may_start().await;

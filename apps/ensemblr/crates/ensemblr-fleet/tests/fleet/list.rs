@@ -35,6 +35,8 @@ fn member(rng: &mut Rng, of: u8) -> FleetMember {
     }
 }
 
+/// A list drawn from `rng`: each of four Machines a member, removed or neither,
+/// and duties for some of them.
 fn list(rng: &mut Rng) -> FleetList {
     let mut list = FleetList::default();
     for of in 0..4 {

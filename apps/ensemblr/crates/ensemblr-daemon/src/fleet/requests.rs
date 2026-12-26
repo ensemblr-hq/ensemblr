@@ -188,7 +188,8 @@ fn is_leaving(shared: &Shared) -> bool {
 /// Loads the key of a Machine that joined before and listens again. One that
 /// was removed while the daemon was down, or stopped while leaving, finishes
 /// leaving. Call it holding the change lock. The port is refreshed and every
-/// member hears the stored list, including removals queued before restart.
+/// member hears the stored list, including removals queued before restart. With
+/// its key it can settle a stop it owes, which an unchanged list wouldn't say.
 async fn resume_held(shared: &Arc<Shared>) {
     let fleet = &shared.fleet;
     if is_leaving(shared) {
@@ -214,6 +215,7 @@ async fn resume_held(shared: &Arc<Shared>) {
             if let Err(failure) = commit(shared, fleet.list()).await {
                 tracing::warn!(%failure, "couldn't update this Machine's entry in the Fleet");
             }
+            runner::changed(shared);
             let members = fleet.list().members;
             fleet
                 .gossip
@@ -261,18 +263,26 @@ pub(super) async fn retry(shared: &Arc<Shared>) {
 /// if it did → the result. This Machine's own entry is never taken from
 /// another's list: it alone writes it.
 pub(super) async fn merge(shared: &Arc<Shared>, theirs: &FleetList) -> Result<FleetView, Failure> {
-    let fleet = &shared.fleet;
-    let _turn = fleet.change.lock().await;
+    let _turn = shared.fleet.change.lock().await;
+    merge_held(shared, theirs).await?;
+    Ok(snapshot(shared))
+}
+
+/// [`merge`] for a caller that holds the change lock.
+///
+/// # Errors
+///
+/// `NotJoined` without a key, and the store's.
+pub(super) async fn merge_held(shared: &Arc<Shared>, theirs: &FleetList) -> Result<(), Failure> {
     let me = own_key(shared).ok_or_else(not_joined)?;
-    let ours = fleet.list();
+    let ours = shared.fleet.list();
     let mut next = ensemblr_fleet::merge(&ours, theirs);
     if !next.removed.contains_key(&me)
         && let Some(mine) = ours.members.get(&me)
     {
         next.members.insert(me, mine.clone());
     }
-    commit(shared, next).await?;
-    Ok(snapshot(shared))
+    commit(shared, next).await
 }
 
 /// `Remove`: a tombstone for `key`; its live connections end and the list is

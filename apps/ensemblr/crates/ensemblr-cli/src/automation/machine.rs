@@ -163,7 +163,8 @@ async fn give_up(client: &Client, member: &str, yes: bool) -> Result<(), CliErro
         .map_or_else(|| "The selected Machine".to_owned(), |it| visible(&it.name));
     let question = format!(
         "{name} won't come back? {selected} stops waiting for it. If it is still on somewhere, \
-         it can run automations too until it reaches your Fleet again."
+         it can run automations too until it reaches your Fleet again, and what is running there \
+         then goes on to its end."
     );
     if !yes && !fleet::ask(&question)? {
         return out("Nothing changed.\n");
@@ -284,9 +285,54 @@ fn refusal(error: ClientError) -> CliError {
             AutomationFailure::SelectionChanged => {
                 "the choice changed meanwhile; nothing was done".to_owned()
             }
-            AutomationFailure::NotAMember => "no such member of the Fleet".to_owned(),
+            AutomationFailure::Held {
+                held,
+                selected,
+                stopping,
+            } => held_text(
+                &held,
+                selected.as_deref(),
+                &stopping.iter().collect::<Vec<_>>(),
+            ),
             other => other.to_string(),
         }),
         other => CliError::Client(other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Machine `byte` names.
+    fn machine(byte: u8, name: &str) -> MachineRef {
+        MachineRef {
+            key: MachineKey([byte; 32]),
+            environment: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e".parse().unwrap(),
+            name: name.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_refused_choice_says_why_and_names_who_is_waited_for() {
+        let busy = AutomationFailure::Held {
+            held: Held::WaitingFor {
+                machines: vec![MachineKey([1; 32])],
+            },
+            selected: Some(Box::new(machine(2, "studio"))),
+            stopping: vec![machine(1, "macbook"), machine(3, "mini")],
+        };
+        for (failure, says) in [
+            (busy, "waiting for macbook, mini to stop"),
+            (
+                AutomationFailure::SelectionChanged,
+                "the choice changed meanwhile; nothing was done",
+            ),
+            (AutomationFailure::NotAMember, "no such member of the Fleet"),
+        ] {
+            let refused = refusal(ClientError::Daemon(Failure::Automation(failure)));
+
+            assert!(matches!(&refused, CliError::Failed(text) if text == says));
+        }
     }
 }

@@ -5,6 +5,7 @@ mod engine;
 mod fixture;
 mod lifecycle;
 mod machine;
+mod moves;
 mod pickup;
 mod pickup_machine;
 mod pickup_sources;

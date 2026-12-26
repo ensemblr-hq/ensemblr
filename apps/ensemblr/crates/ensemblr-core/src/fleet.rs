@@ -148,7 +148,6 @@ pub struct FleetList {
     /// Tombstones by key.
     pub removed: BTreeMap<MachineKey, Removal>,
     /// Which Machine runs automations, and which have stopped (ADR 0276).
-    #[serde(default)]
     pub automations: automations::Duties,
 }
 

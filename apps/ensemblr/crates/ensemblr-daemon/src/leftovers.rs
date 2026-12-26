@@ -14,7 +14,9 @@
 //! An automation's group is recorded for its run too, before its command runs
 //! (ADR 0276). A row of one that a sweep can't settle counts as an open run,
 //! for starting and for a stop's confirmation, and [`retry_automations`] tries
-//! it again while the daemon runs.
+//! it again while the daemon runs. The release before recorded no runs, so a
+//! row without one that a start finds may be a run's too: [`link_unknown`]
+//! marks it, and it counts as an open run of every Project.
 
 use std::sync::{Arc, Weak};
 
@@ -51,7 +53,34 @@ pub(crate) fn ledger(shared: &Arc<Shared>) -> Arc<dyn GroupLedger> {
     })
 }
 
+/// What `automation_groups` holds in place of a run for a group that an earlier
+/// daemon left without one.
+const UNKNOWN_RUN: &str = "";
+
+/// Marks every recorded group that isn't linked to a run as one that may be a
+/// run's. Call it as the store opens, before this daemon starts any group: then
+/// every row is an earlier daemon's, and one that fails here fails the start,
+/// so none is ever overlooked. The mark stays with the row until a sweep
+/// settles it.
+///
+/// # Errors
+///
+/// SQLite's error when the rows can't be read or written.
+pub(crate) fn link_unknown(sql: &rusqlite::Connection) -> rusqlite::Result<()> {
+    sql.execute(
+        "INSERT OR IGNORE INTO automation_groups (grp, started, run)
+         SELECT grp, started, ?1 FROM process_groups",
+        [UNKNOWN_RUN],
+    )?;
+    Ok(())
+}
+
 impl GroupLedger for Ledger {
+    /// Records `group`, a Session's or an ordinary job's.
+    ///
+    /// # Returns
+    ///
+    /// What takes the record away when it is dropped.
     fn started(&self, group: u32) -> Registration {
         Registration::new(self.write(group, None))
     }
@@ -76,7 +105,8 @@ pub(crate) fn record_run(
 
 impl Ledger {
     /// Writes the row of `group`, with the `run` it is of when an automation
-    /// started it, and returns the entry that removes it.
+    /// started it and without one otherwise, and returns the entry that removes
+    /// it. The row replaces an earlier boot's of the same group and start.
     /// `None` when there is nothing to write, or it can't be written, which
     /// is logged: a process that isn't on the ledger is a risk, not a reason
     /// to fail its Session or job.
@@ -95,6 +125,11 @@ impl Ledger {
                 sql.execute(
                     "INSERT OR REPLACE INTO automation_groups (grp, started, run) VALUES (?1, ?2, ?3)",
                     params![record.group, record.started, run.to_string()],
+                )?;
+            } else {
+                sql.execute(
+                    "DELETE FROM automation_groups WHERE grp = ?1 AND started = ?2",
+                    params![record.group, record.started],
                 )?;
             }
             Ok(())
@@ -182,6 +217,23 @@ pub(crate) fn automations_left(shared: &Shared) -> bool {
             true
         }
     }
+}
+
+/// Whether a process an earlier daemon left may be a run of any Project, since
+/// nothing says what it was, which is also so when the store can't say.
+pub(crate) fn unknown_left(shared: &Shared) -> bool {
+    let left = shared.state.store().read(|sql| {
+        Ok(sql.query_row(
+            "SELECT EXISTS (SELECT 1 FROM automation_groups
+                 JOIN process_groups USING (grp, started) WHERE run = ?1)",
+            [UNKNOWN_RUN],
+            |row| row.get(0),
+        )?)
+    });
+    left.unwrap_or_else(|error| {
+        tracing::warn!(%error, "couldn't tell whether processes of an earlier daemon are left");
+        true
+    })
 }
 
 /// [`sweep`] with `graces` and `probe` spelled out.
