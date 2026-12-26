@@ -567,16 +567,27 @@ impl gpui::Render for Settings {
     }
 }
 
+/// Opens a window on `cx` whose root draws [`Settings`] over `model`, and
+/// returns it.
+fn open_settings<'a>(
+    cx: &'a mut gpui::TestAppContext,
+    model: &gpui::Entity<super::Updates<Fake>>,
+) -> &'a mut gpui::VisualTestContext {
+    use gpui::AppContext as _;
+    let model = model.clone();
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| Settings(model));
+        gpui::base::Root::new(body, window, cx)
+    });
+    window
+}
+
 /// Switching the preference saves it through the daemon and removes the ready notice.
 #[gpui::test]
 fn the_settings_switch_waits_for_the_daemons_saved_value(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
     let (model, seen, _runtime, _endpoint) = connected(false, cx);
-    let view = model.clone();
-    let (_, window) = cx.add_window_view(|window, cx| {
-        let body = cx.new(|_| Settings(view));
-        gpui::base::Root::new(body, window, cx)
-    });
+    let window = open_settings(cx, &model);
     window.run_until_parked();
     assert!(window.debug_bounds("updates-notice").is_some());
     let bounds = window.debug_bounds("updates-switch").unwrap();
@@ -593,11 +604,7 @@ fn the_settings_switch_waits_for_the_daemons_saved_value(cx: &mut gpui::TestAppC
 fn closing_the_toast_dismisses_its_notice(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
     let (model, _seen, _runtime, _endpoint) = connected(false, cx);
-    let view = model.clone();
-    let (_, window) = cx.add_window_view(|window, cx| {
-        let body = cx.new(|_| Settings(view));
-        gpui::base::Root::new(body, window, cx)
-    });
+    let window = open_settings(cx, &model);
     window.run_until_parked();
     let close = window.debug_bounds("updates-notice-close").unwrap();
     window.simulate_click(close.center(), gpui::Modifiers::none());
@@ -611,10 +618,7 @@ fn closing_the_toast_dismisses_its_notice(cx: &mut gpui::TestAppContext) {
 fn the_notice_only_forces_restart_from_its_confirmation(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
     let (model, seen, _runtime, _endpoint) = connected(false, cx);
-    let (_, window) = cx.add_window_view(|window, cx| {
-        let body = cx.new(|_| Settings(model.clone()));
-        gpui::base::Root::new(body, window, cx)
-    });
+    let window = open_settings(cx, &model);
     window.run_until_parked();
     let trigger = window
         .debug_bounds("updates-notice-restart")
@@ -652,20 +656,8 @@ fn disconnect_closes_the_counted_question(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
     use gpui_component::WindowExt;
     let (model, seen, _runtime, _endpoint) = connected(false, cx);
-    let (_, window) = cx.add_window_view(|window, cx| {
-        let body = cx.new(|_| Settings(model.clone()));
-        gpui::base::Root::new(body, window, cx)
-    });
-    window.run_until_parked();
-    let trigger = window
-        .debug_bounds("updates-notice-restart")
-        .unwrap()
-        .center();
-    window.simulate_click(trigger, gpui::Modifiers::none());
-    assert_eq!(
-        seen.recv_timeout(PATIENCE).unwrap(),
-        Call::Install("4.0".into(), 0)
-    );
+    let window = open_settings(cx, &model);
+    ask_to_install(window, &seen, "4.0");
     wait_for_confirmation(window);
     window.update(|window, cx| window.draw(cx).clear(cx));
     model.update(window, super::Updates::disconnect);
@@ -737,10 +729,7 @@ fn approve_with_keyboard(window: &mut gpui::VisualTestContext) {
 fn more_work_requires_a_new_explicit_approval(cx: &mut gpui::TestAppContext) {
     use gpui::AppContext as _;
     let (model, calls, _runtime, endpoint) = connected(false, cx);
-    let (_, window) = cx.add_window_view(|window, cx| {
-        let body = cx.new(|_| Settings(model.clone()));
-        gpui::base::Root::new(body, window, cx)
-    });
+    let window = open_settings(cx, &model);
     ask_to_install(window, &calls, "4.0");
     wait_for_confirmation(window);
     endpoint
@@ -780,10 +769,7 @@ fn a_new_snapshot_closes_the_old_release_question(cx: &mut gpui::TestAppContext)
     use gpui::AppContext as _;
     use gpui_component::WindowExt;
     let (model, calls, _runtime, endpoint) = connected(false, cx);
-    let (_, window) = cx.add_window_view(|window, cx| {
-        let body = cx.new(|_| Settings(model.clone()));
-        gpui::base::Root::new(body, window, cx)
-    });
+    let window = open_settings(cx, &model);
     ask_to_install(window, &calls, "4.0");
     wait_for_confirmation(window);
     endpoint.snapshot.send_replace(ready("4.1"));
@@ -813,10 +799,7 @@ fn refused_or_failed_installs_keep_the_app_open(cx: &mut gpui::TestAppContext) {
         wait(cx, |cx| {
             model.read_with(cx, |model, _| model.available_restart() == Some("4.0"))
         });
-        let (_, window) = cx.add_window_view(|window, cx| {
-            let body = cx.new(|_| Settings(model.clone()));
-            gpui::base::Root::new(body, window, cx)
-        });
+        let window = open_settings(cx, &model);
         ask_to_install(window, &calls, "4.0");
         wait(window, |cx| {
             model.read_with(cx, |model, _| model.model().restart_feedback().is_some())
