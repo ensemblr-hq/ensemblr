@@ -529,17 +529,13 @@ fn cut_input(input: &mut Value) {
     }
 }
 
-/// Cuts `text` to at most `max` bytes on a character boundary; whether it
-/// cut anything.
+/// Cuts `text` to at most `max` bytes on a character boundary. Returns
+/// whether it cut anything.
 fn cut_text(text: &mut String, max: usize) -> bool {
     if text.len() <= max {
         return false;
     }
-    let end = (0..=max)
-        .rev()
-        .find(|&end| text.is_char_boundary(end))
-        .unwrap_or(0);
-    text.truncate(end);
+    text.truncate(text.floor_char_boundary(max));
     true
 }
 
