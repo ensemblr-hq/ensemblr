@@ -399,7 +399,11 @@ async fn a_childs_files_feed_hears_of_a_turn_that_ends_in_it_and_the_roots_does_
         .subscribe_files_in(world.workspace, Some(child.id))
         .await
         .unwrap();
-    let mut in_root = world.client.subscribe_files_in(world.workspace, None).await.unwrap();
+    let mut in_root = world
+        .client
+        .subscribe_files_in(world.workspace, None)
+        .await
+        .unwrap();
     fs::write(folder.join("made-in-child.txt"), "new\n").unwrap();
 
     world

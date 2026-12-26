@@ -284,7 +284,9 @@ pub(crate) async fn open_in(
         }
         return out(text.trim_end());
     };
-    client.open_in(workspace, None, target, launch_env()).await?;
+    client
+        .open_in(workspace, None, target, launch_env())
+        .await?;
     Ok(())
 }
 

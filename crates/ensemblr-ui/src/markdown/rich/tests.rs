@@ -6,14 +6,14 @@ use std::sync::{Arc, Mutex};
 use ensemblr_chart::Marker;
 use gpui::base::Root;
 use gpui::{
-    App, AppContext as _, Context, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, TestAppContext, VisualTestContext, Window, div,
+    App, AppContext as _, Context, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, TestAppContext, VisualTestContext, Window, div,
 };
 use gpui_component::text::TextView;
 
 use super::plot::{self, Mark};
-use crate::test_support::click;
 use super::{Answers, Media, Resolver, Resolving, Shown, store};
+use crate::test_support::click;
 
 thread_local! {
     /// Every file the renderer asked to read, in order.

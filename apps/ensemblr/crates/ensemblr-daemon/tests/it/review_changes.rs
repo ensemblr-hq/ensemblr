@@ -382,7 +382,11 @@ async fn moved(feed: &mut FilesFeed) {
 async fn the_files_feed_hears_an_entry_come_and_go_an_ignored_one_too() {
     let world = world().await;
     let _detail = watch(&world).await;
-    let mut files = world.client.subscribe_files_in(world.workspace, None).await.unwrap();
+    let mut files = world
+        .client
+        .subscribe_files_in(world.workspace, None)
+        .await
+        .unwrap();
 
     fs::write(world.worktree.join("secret.txt"), "shh\n").unwrap();
     moved(&mut files).await;

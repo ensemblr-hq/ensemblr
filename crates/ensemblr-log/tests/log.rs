@@ -158,9 +158,7 @@ fn foreign(n: u128, sequence: u64, millis: u64, about: Option<Subject>) -> Recor
 
 /// Appends `payload` about `about` to `log`. Returns the event.
 fn append(log: &mut Log, about: Option<Subject>, payload: &str) -> Recorded<String> {
-    log.write(|write| write.append(about, payload))
-        .unwrap()
-        .0
+    log.write(|write| write.append(about, payload)).unwrap().0
 }
 
 fn insert(
@@ -298,9 +296,7 @@ fn a_machine_out_of_numbers_writes_nothing_more() {
         drop(log);
         let mut log = reopen(&directory, layout);
 
-        let error = log
-            .write(|write| write.append(None, "{}"))
-            .unwrap_err();
+        let error = log.write(|write| write.append(None, "{}")).unwrap_err();
 
         assert!(matches!(error, LogError::SequenceExhausted), "{error:?}");
     }

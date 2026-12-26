@@ -116,8 +116,8 @@ mod tests {
         AccountMove, AccountThing, ReachPlace, ReachWarning, account_choice_word,
         parse_account_choice,
     };
-    use crate::{NewTask, Request, Response};
     use crate::message::tests::round_trip;
+    use crate::{NewTask, Request, Response};
 
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
     const ACCOUNT: &str = "0190f0e2-6c1e-7b1a-9f00-000000000007";

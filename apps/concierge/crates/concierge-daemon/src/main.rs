@@ -53,8 +53,8 @@ use concierge_daemon::{
     StartError, WarmSpareSetup,
 };
 use concierge_protocol::{LogSink, SocketPathError, default_socket_path};
-use ensemblr_claude::Cli;
 use ensemblr_base::describe;
+use ensemblr_claude::Cli;
 use ensemblr_codex::Codex;
 use ensemblr_host::logging;
 use ensemblr_pi::Pi;

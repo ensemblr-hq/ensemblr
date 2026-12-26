@@ -31,10 +31,10 @@ use uuid::Uuid;
 
 use crate::config::WarmSpareSetup;
 use crate::connectors::{self, Launched, Plan};
-use crate::describe::describe;
 use crate::registry::Shared;
 use crate::remembered;
 use crate::task::{Warm, launch};
+use ensemblr_base::describe;
 
 /// How long to wait before trying again after a spare couldn't be started.
 const RETRY_AFTER: Duration = Duration::from_secs(30);

@@ -13,8 +13,8 @@ use std::sync::Arc;
 use ensemblr_core::terminal::{TerminalKind, TerminalState};
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{
-    AgentResponse, JobState, JobView, MoveBusy, Response, SessionSummary,
-    TerminalInfo, TerminalRequest, TerminalResponse,
+    AgentResponse, JobState, JobView, MoveBusy, Response, SessionSummary, TerminalInfo,
+    TerminalRequest, TerminalResponse,
 };
 use rusqlite::params;
 

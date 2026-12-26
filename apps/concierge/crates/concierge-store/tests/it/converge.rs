@@ -14,7 +14,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use crate::common::{own_after};
+use crate::common::own_after;
 use crate::common::{
     Rng, TestClock, deliver, folder, folder_mode, name, project_id, store, store_at, task_id,
 };
@@ -647,11 +647,7 @@ fn trade_everything(writers: &mut [Writer]) {
 fn logs(writers: &[Writer], forged: &[Replicated]) -> Vec<Vec<Replicated>> {
     writers
         .iter()
-        .map(|writer| {
-            writer
-                .own_after(&store, 0, usize::MAX, usize::MAX)
-                .unwrap()
-        })
+        .map(|writer| own_after(&writer.store, 0, usize::MAX, usize::MAX).unwrap())
         .chain([forged.to_vec()])
         .collect()
 }

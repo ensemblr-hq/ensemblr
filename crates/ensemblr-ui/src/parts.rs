@@ -117,7 +117,7 @@ pub fn sunken(cx: &App) -> gpui::Hsla {
     }
 }
 
-pub fn attention_card(cx: &App) -> gpui::Div {
+pub fn attention_card(cx: &App) -> Div {
     gpui_component::v_flex()
         .gap_3()
         .p_4()
@@ -174,7 +174,7 @@ pub const KEYCAP_HEIGHT: f32 = 20.;
 /// A chord, or a key, as the one keycap both apps draw: `⌘J` on macOS,
 /// `Ctrl+J` on Linux, in one cap, on the sunken fill. The sidebar, the
 /// palette, the hints and Settings all draw their keys with it.
-pub fn keycap(key: impl Into<SharedString>, cx: &App) -> gpui::Div {
+pub fn keycap(key: impl Into<SharedString>, cx: &App) -> Div {
     gpui_component::h_flex()
         .flex_none()
         .h(px(KEYCAP_HEIGHT))

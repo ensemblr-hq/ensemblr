@@ -432,12 +432,7 @@ impl Render for ActivityStrip {
             let room = roomy(self.width) || f32::from(self.width) < 1.;
             status::status_half(&self.handles, &facts, room, cx).into_any_element()
         });
-        ensemblr_ui::clock::every_second(
-            self,
-            |strip| &mut strip.tick,
-            facts.status.is_some(),
-            cx,
-        );
+        ensemblr_ui::clock::every_second(self, |strip| &mut strip.tick, facts.status.is_some(), cx);
         let goal = facts.has_goal().then(|| {
             trigger::goal_half(&self.handles, &facts, self.editor.clone(), self.wide, cx)
                 .into_any_element()

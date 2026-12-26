@@ -6,7 +6,7 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-use crate::common::{own_after};
+use crate::common::own_after;
 use crate::common::{deliver, name, store, store_at, task, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, Output, OutputChange, Run,
@@ -91,7 +91,7 @@ fn two_tasks_with(store: &mut Store, deleted: bool) -> Run {
 
 /// Every event the store holds of its own, as `(id, clock, task, payload)`.
 fn log(store: &Store) -> Vec<(String, i64, Option<concierge_core::TaskId>, String)> {
-    own_after(&store, 0, usize::MAX, usize::MAX)
+    own_after(store, 0, usize::MAX, usize::MAX)
         .unwrap()
         .into_iter()
         .map(|event| {

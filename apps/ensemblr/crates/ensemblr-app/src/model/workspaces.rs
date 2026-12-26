@@ -7,8 +7,7 @@
 use std::collections::BTreeMap;
 
 use ensemblr_client::{
-    AutomationList, HarnessInfo, ProjectInfo, SessionSummary, WorkspaceSummary,
-    WorkspacesEvent,
+    AutomationList, HarnessInfo, ProjectInfo, SessionSummary, WorkspaceSummary, WorkspacesEvent,
 };
 use ensemblr_core::activity::Mark;
 use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};

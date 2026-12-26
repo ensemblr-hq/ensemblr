@@ -332,9 +332,9 @@ fn edited(
     (queue, prompt_ids): (&[Message], &[Option<PromptId>]),
     base: &[PromptId],
 ) -> Vec<(Message, Option<PromptId>)> {
-    let (seen, since): (Vec<_>, Vec<_>) = before.into_iter().partition(|queued| {
-        queued.prompt_id.is_none_or(|id| base.contains(&id))
-    });
+    let (seen, since): (Vec<_>, Vec<_>) = before
+        .into_iter()
+        .partition(|queued| queued.prompt_id.is_none_or(|id| base.contains(&id)));
     reconciled(&seen, queue, prompt_ids)
         .into_iter()
         .chain(

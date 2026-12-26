@@ -41,6 +41,7 @@ mod thinking;
 mod widening;
 
 use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::future::pending;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -67,7 +68,6 @@ use super::{Command, Gone, TaskHandle, stopped};
 use crate::computer_use::launch::Registration;
 use crate::connection::Subscriber;
 use crate::connectors::Launched;
-use crate::describe::describe;
 use crate::ensemblr::{Attached, Link};
 use crate::options;
 use crate::registry::{Shared, unknown_task};
@@ -78,6 +78,7 @@ use begin::{Preparing, next_prepared};
 use connectors::{McpStatus, next_mcp_status};
 use context_window::ContextWindowMeter;
 use cut_off::OpenCall;
+use ensemblr_base::describe;
 use filing::{Titling, next_title};
 use held::Held;
 use lease::{Parking, Uploads};
@@ -916,7 +917,6 @@ impl Actor {
         }
     }
 }
-
 
 /// What the session says next. Cancel safe, so the actor can wait on it
 /// beside its commands.

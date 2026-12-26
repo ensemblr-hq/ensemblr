@@ -417,8 +417,7 @@ impl ComposerView {
             TabKey::Session(session) => app.store().sessions.get(&session),
             TabKey::Draft(_) => None,
         };
-        let running =
-            summary.is_some_and(|summary| summary.state.in_turn());
+        let running = summary.is_some_and(|summary| summary.state.in_turn());
         let detail = state
             .timeline()
             .and_then(|timeline| timeline.read(cx).detail());

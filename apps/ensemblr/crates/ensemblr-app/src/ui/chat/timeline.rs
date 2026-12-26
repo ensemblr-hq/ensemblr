@@ -33,6 +33,7 @@ pub(crate) mod row;
 mod text;
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_ui::clock;

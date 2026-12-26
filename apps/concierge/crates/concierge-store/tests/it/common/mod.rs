@@ -9,9 +9,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use concierge_core::{
-    MachineId,
-    Access, AccessLevel, ApprovalMode, Folder, FolderMode, Name, Project, ProjectId, SessionId,
-    Task, TaskId,
+    Access, AccessLevel, ApprovalMode, Folder, FolderMode, MachineId, Name, Project, ProjectId,
+    SessionId, Task, TaskId,
 };
 use concierge_event::{Clock, Replicated};
 use concierge_store::{Store, StoreError};
@@ -99,7 +98,7 @@ pub(crate) fn deliver(from: &Store, to: &mut Store) -> concierge_store::Ingested
         .into_iter()
         .find_map(|(machine, sequence)| (machine == from.machine()).then_some(sequence))
         .unwrap_or(0);
-    let events = own_after(&from, held, usize::MAX, usize::MAX).unwrap();
+    let events = own_after(from, held, usize::MAX, usize::MAX).unwrap();
     to.ingest(events).unwrap()
 }
 
@@ -162,5 +161,8 @@ pub(crate) fn stream_after(
     let outgoing = store
         .reader()?
         .outgoing_after(stream, after, max_events, max_bytes)?;
-    Ok(outgoing.into_iter().map(|outgoing| outgoing.event).collect())
+    Ok(outgoing
+        .into_iter()
+        .map(|outgoing| outgoing.event)
+        .collect())
 }

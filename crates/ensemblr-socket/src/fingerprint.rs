@@ -3,12 +3,9 @@
 //! under a source folder but one, the file that records it. Blank lines,
 //! comments and the version's own line don't count.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        clippy::unwrap_used,
-        reason = "a source folder that can't be read fails the test that asked"
-    )
+#![expect(
+    clippy::unwrap_used,
+    reason = "a source folder that can't be read fails the test that asked"
 )]
 
 use std::fs;

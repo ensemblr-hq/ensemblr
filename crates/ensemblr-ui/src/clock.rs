@@ -54,9 +54,7 @@ pub fn every_second<V: 'static>(
         *tick = None;
     } else if tick.is_none() {
         *tick = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_secs(1))
-                .await;
+            cx.background_executor().timer(Duration::from_secs(1)).await;
             let _gone = this.update(cx, |this, cx| {
                 *slot(this) = None;
                 cx.notify();

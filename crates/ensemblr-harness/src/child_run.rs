@@ -249,10 +249,7 @@ impl ChildRun {
             .flatten()
             .map(GroupGuard::new);
         let waiting = tokio::spawn(wait(child, options.limit, Arc::clone(&printed), group));
-        Self {
-            waiting,
-            printed,
-        }
+        Self { waiting, printed }
     }
 
     /// The last lines it printed so far, oldest first: what "Show details"

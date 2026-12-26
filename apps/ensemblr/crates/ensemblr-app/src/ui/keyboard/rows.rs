@@ -6,9 +6,7 @@
 use ensemblr_ui::focus::RING;
 use ensemblr_ui::parts::DENSE_CONTROL;
 use ensemblr_ui::test_support::press;
-use gpui::{
-    Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, px,
-};
+use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, px};
 
 use super::tab_order::{draw, every_region};
 use crate::model::sidebar::Row;

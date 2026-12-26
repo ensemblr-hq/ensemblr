@@ -1429,6 +1429,7 @@ version = "0.3.4"
 dependencies = [
  "concierge-core",
  "concierge-protocol",
+ "ensemblr-base",
  "ensemblr-socket",
  "tempfile",
  "thiserror 2.0.21",
@@ -2925,6 +2926,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing-subscriber",
+ "uuid",
  "zbus",
 ]
 
@@ -3040,6 +3042,7 @@ dependencies = [
  "async-trait",
  "ensemblr-base",
  "ensemblr-harness",
+ "ensemblr-host",
  "serde_json",
  "tempfile",
  "tokio",
@@ -3269,6 +3272,7 @@ dependencies = [
  "close_fds",
  "core-foundation 0.10.1",
  "ensemblr-base",
+ "ensemblr-socket",
  "libc",
  "minisign-verify",
  "rustix",

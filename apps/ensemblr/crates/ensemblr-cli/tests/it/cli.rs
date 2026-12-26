@@ -19,9 +19,9 @@ use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{Hello, HelloReply};
 use ensemblr_protocol::settings::{LaunchEnv, SettingsRequest};
 use ensemblr_protocol::{
-    WorkspaceSummary,
     ClientFrame, Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse,
     LinearScriptKind, LinearScriptState, Outcome, PROTOCOL_VERSION, Request, Response, ServerFrame,
+    WorkspaceSummary,
 };
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::UnixListener;

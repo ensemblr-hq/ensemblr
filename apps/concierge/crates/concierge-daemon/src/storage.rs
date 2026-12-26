@@ -28,10 +28,10 @@ use concierge_protocol::{
 use concierge_store::Thing;
 use tokio::task::spawn_blocking;
 
-use crate::describe::describe;
 use crate::layout::Layout;
 use crate::registry::{Registry, internal, unknown_task};
 use crate::sync::files;
+use ensemblr_base::describe;
 use inventory::Inventory;
 use scan::Scan;
 

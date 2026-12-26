@@ -13,9 +13,9 @@ use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::review::{CommentId, CommitId, ContentHash, DiffSource, ReplyId, TodoId};
 use ensemblr_core::{RepoPath, SessionId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
-    ChecksWant, CommitInfo, ConflictDiff, ConflictList, DiffKey, DirListing, DiscardPreview,
-    DiscardScope, DiscardToken, DocumentSelection, FileDiff, HunkWords, NewComment, Request,
-    Response, ReviewRequest, ReviewResponse, ReviewUpdate, TextAnswer, TextRef, Update,
+    ChecksWant, ConflictDiff, ConflictList, DiffKey, DirListing, DiscardPreview, DiscardScope,
+    DiscardToken, DocumentSelection, FileDiff, HunkWords, NewComment, Request, Response,
+    ReviewRequest, ReviewResponse, ReviewUpdate, TextAnswer, TextRef, Update,
 };
 
 pub use feed::{ChangesFeed, ChecksFeed, Feed, FeedEvent, FilesFeed, ReviewFeed};

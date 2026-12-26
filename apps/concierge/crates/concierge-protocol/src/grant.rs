@@ -36,8 +36,8 @@ mod tests {
     use serde_json::json;
 
     use super::{GrantAvailability, GrantStatus};
-    use crate::message::{ClientFrame, FailureKind, RequestId};
     use crate::message::tests::round_trip;
+    use crate::message::{ClientFrame, FailureKind, RequestId};
     use crate::request::Request;
     use crate::response::Response;
     use crate::task::EntryKind;

@@ -136,16 +136,14 @@ pub(super) fn live(built: &Built, timeline: &Entity<SessionTimeline>, cx: &App) 
         })
         .collect();
     let state = state(read, cx);
-    let under_way = state
-        .filter(SessionState::in_turn)
-        .map(|state| UnderWay {
-            state,
-            call: running_call(built),
-            elapsed: started(read).map(|at| {
-                let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
-                Duration::from_millis(u64::try_from(now - at).unwrap_or(0))
-            }),
-        });
+    let under_way = state.filter(SessionState::in_turn).map(|state| UnderWay {
+        state,
+        call: running_call(built),
+        elapsed: started(read).map(|at| {
+            let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
+            Duration::from_millis(u64::try_from(now - at).unwrap_or(0))
+        }),
+    });
     let root = root(read, cx);
     live_lines(&blocks, under_way, root.as_deref())
 }
@@ -238,10 +236,7 @@ pub(super) fn summary_of<T>(
 /// The turn that runs now, if one does: the last one, while the Session
 /// in `state` works or waits for the user.
 pub(super) fn running_turn(timeline: &SessionTimeline, state: Option<SessionState>) -> Option<u32> {
-    let running = state.map_or_else(
-        || !timeline.live().is_empty(),
-        |state| state.in_turn(),
-    );
+    let running = state.map_or_else(|| !timeline.live().is_empty(), |state| state.in_turn());
     running
         .then(|| {
             timeline.rows().iter().rev().find_map(|row| match row {

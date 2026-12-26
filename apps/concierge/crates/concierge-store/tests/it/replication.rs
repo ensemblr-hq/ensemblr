@@ -6,7 +6,7 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-use crate::common::{own_after};
+use crate::common::own_after;
 use crate::common::{deliver, name, project, project_id, store_at, task, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, MachineId, Run, RunCause, RunId,
@@ -164,9 +164,7 @@ fn own_events_stop_before_the_one_that_would_pass_the_most_bytes_asked_for() {
     let (_a, mut a, _) = store_at(1_000);
     a.append_all((0..4).map(|n| message(1, &format!("m{n}"))))
         .unwrap();
-    let one = own_after(&a, 0, 1, usize::MAX).unwrap()[0]
-        .payload
-        .len();
+    let one = own_after(&a, 0, 1, usize::MAX).unwrap()[0].payload.len();
 
     assert_eq!(own_after(&a, 0, 100, one * 3).unwrap().len(), 3);
     assert_eq!(own_after(&a, 0, 100, one * 3 - 1).unwrap().len(), 2);

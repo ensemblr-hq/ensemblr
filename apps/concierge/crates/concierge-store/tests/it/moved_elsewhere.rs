@@ -8,7 +8,7 @@
 )]
 
 use crate::common;
-use crate::common::{stream_after};
+use crate::common::stream_after;
 use crate::common::{project, project_id, store, store_at, task_id};
 use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId, Skill, SkillName};
 use concierge_event::{
@@ -57,8 +57,7 @@ fn stream(store: &Store, account: AccountChoice) -> MachineId {
 
 /// Every event of `store`'s `stream`. Returns them.
 fn events_of(store: &Store, stream: MachineId) -> Vec<Replicated> {
-    stream_after(&store, stream, 0, usize::MAX, usize::MAX)
-        .unwrap()
+    stream_after(store, stream, 0, usize::MAX, usize::MAX).unwrap()
 }
 
 fn live(store: &Store, stream: MachineId) -> Vec<String> {
@@ -79,8 +78,7 @@ fn deliver_via(from: &Store, to: &mut Store, account: AccountId) {
         .into_iter()
         .find_map(|(machine, top)| (machine == stream).then_some(top))
         .unwrap_or(0);
-    let events = stream_after(&from, stream, held, usize::MAX, usize::MAX)
-        .unwrap();
+    let events = stream_after(from, stream, held, usize::MAX, usize::MAX).unwrap();
     let ingested = to.ingest_via(account, events).unwrap();
     assert_eq!(ingested.refused, 0);
 }
@@ -173,13 +171,14 @@ fn originals_that_arrive_after_the_copy_dont_take_the_thing_back() {
     late.add_stream(account(1)).unwrap();
 
     deliver_via(&mover, &mut late, account(2));
-    let originals = stream_after(&store, 
-            mover.stream_for(in_account(1)).unwrap(),
-            0,
-            usize::MAX,
-            usize::MAX,
-        )
-        .unwrap();
+    let originals = stream_after(
+        &store,
+        mover.stream_for(in_account(1)).unwrap(),
+        0,
+        usize::MAX,
+        usize::MAX,
+    )
+    .unwrap();
     assert!(originals.iter().all(|event| !is_tombstone(&event.payload)));
     let ingested = late.ingest_via(account(1), originals).unwrap();
     assert_eq!(ingested.refused, 0);

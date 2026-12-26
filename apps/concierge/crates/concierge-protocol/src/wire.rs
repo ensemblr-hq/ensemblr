@@ -447,12 +447,6 @@ pub(crate) mod account_choice {
         parse_account_choice(&word)
             .ok_or_else(|| D::Error::custom(format!("{word:?} isn't an Account")))
     }
-
-    /// This Machine only, for a field a daemon from before Accounts left
-    /// out.
-    pub(crate) const fn this_machine_only() -> AccountChoice {
-        AccountChoice::ThisMachineOnly
-    }
 }
 
 /// An optional [`AccountChoice`](concierge_core::AccountChoice), as

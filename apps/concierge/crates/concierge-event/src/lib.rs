@@ -38,12 +38,12 @@ extern crate self as concierge_event;
 mod every_variant;
 
 pub use codec::{
-    BARE_TOMBSTONE, Corrupt, decode_event, encode_event, is_tombstone, tombstone,
-    tombstone_of, tombstoned,
+    BARE_TOMBSTONE, Corrupt, decode_event, encode_event, is_tombstone, tombstone, tombstone_of,
+    tombstoned,
 };
 pub use ensemblr_event::{
-    BlobHash, BlobHasher, BlobRef, BlobSeal, Clock, EventId, Hlc, InvalidBlobHash,
-    Subject, SubjectKind, SystemClock,
+    BlobHash, BlobHasher, BlobRef, BlobSeal, Clock, EventId, Hlc, InvalidBlobHash, Subject,
+    SubjectKind, SystemClock,
 };
 pub use event::{
     AnsweredQuestion, Author, AutomationEvent, Event, FileContent, FilesEvent, NoticeRemedy,

@@ -9,7 +9,7 @@ use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 use ensemblr_ui::parts::DENSE_CONTROL;
 use ensemblr_ui::source_scan::{rust_files, small_controls};
-use gpui::{AppContext as _, Entity, FocusHandle, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use tokio::runtime::Runtime;
 
 use super::{RING, bind_keys};

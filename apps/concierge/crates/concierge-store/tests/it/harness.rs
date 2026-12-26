@@ -6,7 +6,7 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-use crate::common::{own_after};
+use crate::common::own_after;
 use crate::common::{deliver, store, store_at, task, task_id};
 use concierge_core::{AccountId, EmailAddress, Harness, Model, SessionId, TaskId, ThinkingLevel};
 use concierge_event::{Author, Event, TaskActivity, TaskEvent};
@@ -194,7 +194,7 @@ fn email(n: u128) -> EmailAddress {
 /// `from`'s events above `after`, as the shared log carries them, owned by
 /// `owner`. Returns them.
 fn shared_from(from: &Store, owner: u128, after: u64) -> Vec<SharedEvent> {
-    own_after(&from, after, usize::MAX, usize::MAX)
+    own_after(from, after, usize::MAX, usize::MAX)
         .unwrap()
         .into_iter()
         .map(|event| SharedEvent::new(event, account(owner), email(owner)))

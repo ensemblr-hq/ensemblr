@@ -621,10 +621,7 @@ fn phase_23_request_failures_keep_their_details_and_read_older_frames() {
         "code",
         "resume_failed",
     );
-    for setting in [
-        SessionSetting::Model,
-        SessionSetting::ThinkingLevel,
-    ] {
+    for setting in [SessionSetting::Model, SessionSetting::ThinkingLevel] {
         round_trip(
             &Failure::ChangeRefused {
                 harness: HarnessId::Codex,

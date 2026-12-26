@@ -14,10 +14,7 @@ pub mod id {
     /// # Errors
     ///
     /// The serializer's own.
-    pub fn serialize<T: Display, S: Serializer>(
-        id: &T,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
+    pub fn serialize<T: Display, S: Serializer>(id: &T, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(id)
     }
 
@@ -49,10 +46,6 @@ pub mod opt_id {
     /// # Errors
     ///
     /// The serializer's own.
-    #[expect(
-        clippy::ref_option,
-        reason = "serde's `with` hands the value over by reference"
-    )]
     pub fn serialize<T: Display, S: Serializer>(
         id: &Option<T>,
         serializer: S,

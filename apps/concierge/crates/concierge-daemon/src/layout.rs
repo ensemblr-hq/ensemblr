@@ -30,8 +30,6 @@ use concierge_core::{
 use ensemblr_sandbox::claude_projects_entry;
 use tokio::fs::{DirBuilder, OpenOptions};
 
-use ensemblr_host::replace::write_replacing;
-
 /// The history database's file name.
 const DATABASE: &str = "concierge.db";
 

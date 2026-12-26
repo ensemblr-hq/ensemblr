@@ -182,8 +182,6 @@ fn work_on_issue_failures_round_trip() {
 /// Checks the live and held Linear updates, including a subscription without a held update.
 #[test]
 fn work_on_issue_control_events_round_trip() {
-    use ensemblr_protocol::ControlResponse;
-
     for update in [
         json!({"kind": "opened", "workspace": ACCOUNT, "seed": true}),
         json!({

@@ -99,7 +99,10 @@ async fn a_new_skill_never_takes_the_place_of_one_already_called_so() {
     client.save_skill_in(None, REPORT, None).await.unwrap();
     let other = REPORT.replace("description:", "description: Another");
 
-    let taken = client.save_skill_in(None, other.clone(), None).await.unwrap_err();
+    let taken = client
+        .save_skill_in(None, other.clone(), None)
+        .await
+        .unwrap_err();
     assert!(refused(&taken), "{taken:?}");
     assert_eq!(client.read_skill("weekly-report").await.unwrap(), REPORT);
 

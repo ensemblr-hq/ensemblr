@@ -11,7 +11,7 @@
 use crate::common;
 use std::path::PathBuf;
 
-use crate::common::{stream_after};
+use crate::common::stream_after;
 use crate::common::{folder, name, project, project_id, store, task, task_id};
 use concierge_core::{
     Access, AccessLevel, AccountChoice, AccountId, ApprovalMode, Automation, AutomationId,
@@ -99,8 +99,7 @@ fn skill(name: &str) -> Skill {
 
 /// Every event of `stream`, in sequence order.
 fn events_of(store: &Store, stream: MachineId) -> Vec<concierge_event::Replicated> {
-    stream_after(&store, stream, 0, usize::MAX, usize::MAX)
-        .unwrap()
+    stream_after(store, stream, 0, usize::MAX, usize::MAX).unwrap()
 }
 
 fn stream(store: &Store, account: AccountChoice) -> MachineId {
@@ -125,8 +124,7 @@ fn deliver_via(from: &Store, to: &mut Store, account: AccountId) -> concierge_st
         .into_iter()
         .find_map(|(machine, top)| (machine == stream).then_some(top))
         .unwrap_or(0);
-    let events = stream_after(&from, stream, held, usize::MAX, usize::MAX)
-        .unwrap();
+    let events = stream_after(from, stream, held, usize::MAX, usize::MAX).unwrap();
     to.ingest_via(account, events).unwrap()
 }
 
@@ -793,8 +791,14 @@ fn this_machine_only_and_other_accounts_never_show_in_an_accounts_holds() {
 fn a_machine_that_came_through_one_account_is_refused_through_another() {
     let (_directory, mut store, _) = store();
     let (_other_directory, other, _) = a_project_with_everything(&mut store);
-    let other_events = stream_after(&other, other.stream_for(in_account(1)).unwrap(), 0, 100, usize::MAX)
-        .unwrap();
+    let other_events = stream_after(
+        &other,
+        other.stream_for(in_account(1)).unwrap(),
+        0,
+        100,
+        usize::MAX,
+    )
+    .unwrap();
     let own = events_of(&store, stream(&store, in_account(1)));
 
     let through_two = store.ingest_via(account(2), other_events.clone()).unwrap();
