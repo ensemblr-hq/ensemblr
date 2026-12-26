@@ -228,17 +228,13 @@ fn check_files(files: &[PathBuf]) -> Result<(), CliError> {
                 file.display()
             )));
         }
-        match fs::metadata(file) {
-            Ok(metadata) if metadata.is_dir() => {
-                return Err(CliError::Usage(format!(
-                    "{} is a folder, and a folder can't go with a message",
-                    file.display()
-                )));
-            }
-            Ok(_) => {}
-            Err(error) => {
-                return Err(CliError::Usage(format!("{}: {error}", file.display())));
-            }
+        let metadata = fs::metadata(file)
+            .map_err(|error| CliError::Usage(format!("{}: {error}", file.display())))?;
+        if metadata.is_dir() {
+            return Err(CliError::Usage(format!(
+                "{} is a folder, and a folder can't go with a message",
+                file.display()
+            )));
         }
     }
     Ok(())

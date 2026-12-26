@@ -12,6 +12,7 @@ use concierge_client::{
 };
 use concierge_core::OutputChange;
 
+use crate::sign_out::counted;
 use crate::render::{ago, now_millis, one_line, visible};
 use crate::{CliError, out};
 
@@ -101,7 +102,7 @@ fn confirmed(picked: &[&StorageItem]) -> Result<bool, CliError> {
     }
     out(&format!(
         "Move {} to the trash? [y/N] ",
-        items(picked.len())
+        counted(picked.len(), "item")
     ));
     let mut answer = String::new();
     io::stdin()
@@ -109,15 +110,6 @@ fn confirmed(picked: &[&StorageItem]) -> Result<bool, CliError> {
         .read_line(&mut answer)
         .map_err(|error| CliError::App(format!("couldn't read the answer: {error}")))?;
     Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
-}
-
-/// "1 item" or "3 items".
-fn items(count: usize) -> String {
-    if count == 1 {
-        "1 item".to_owned()
-    } else {
-        format!("{count} items")
-    }
 }
 
 /// The files `clean` would move and their total, before it does.
@@ -136,7 +128,7 @@ fn preview(picked: &[&StorageItem]) -> String {
         text,
         "{:>9}  in {}",
         readable_size(total),
-        items(picked.len())
+        counted(picked.len(), "item")
     );
     text
 }
@@ -145,7 +137,7 @@ fn preview(picked: &[&StorageItem]) -> String {
 fn summary(outcome: &TrashOutcome) -> String {
     let mut text = format!(
         "Moved {} ({}) to the trash.\n",
-        items(outcome.trashed.len()),
+        counted(outcome.trashed.len(), "item"),
         readable_size(outcome.freed)
     );
     for refusal in &outcome.refused {

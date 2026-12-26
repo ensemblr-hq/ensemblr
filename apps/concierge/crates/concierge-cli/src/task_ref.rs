@@ -69,13 +69,14 @@ impl TaskRef {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use concierge_client::{TaskInfo, TaskStatus};
     use concierge_core::{AccessLevel, ApprovalMode};
 
     use super::TaskRef;
 
-    fn task(id: &str) -> TaskInfo {
+    /// An idle Task with the id `id` and nothing else set.
+    pub(crate) fn task(id: &str) -> TaskInfo {
         TaskInfo {
             id: id.parse().unwrap(),
             title: None,

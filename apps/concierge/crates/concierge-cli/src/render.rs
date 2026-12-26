@@ -27,16 +27,6 @@ const TELLING_FIELDS: [&str; 7] = [
     "description",
 ];
 
-/// An Access level by name, as the glossary spells it.
-pub(crate) const fn access_level(level: AccessLevel) -> &'static str {
-    match level {
-        AccessLevel::Sandboxed => "Sandboxed",
-        AccessLevel::FolderAccess => "Folder access",
-        AccessLevel::HomeAccess => "Home access",
-        AccessLevel::FullAccess => "Full access",
-    }
-}
-
 pub(crate) use ensemblr_base::{error_chain, visible};
 
 /// Milliseconds since the Unix epoch, now.
@@ -60,7 +50,7 @@ pub(crate) fn task_table(tasks: &[TaskInfo], now: u64) -> String {
         if task.archived {
             status.push_str(", archived");
         }
-        let access = access_level(task.access);
+        let access = task.access.to_string();
         let mode = match task.approval_mode {
             ApprovalMode::Ask => "ask",
             ApprovalMode::Auto => "auto",

@@ -719,7 +719,7 @@ fn setting_line(kind: &EntryKind, harness: Harness) -> Option<String> {
         },
         EntryKind::AccessChanged { access, grants } => format!(
             "Access level is now {}{}",
-            render::access_level(*access),
+            access,
             render::grants_held(grants)
         ),
         EntryKind::GrantsChanged {

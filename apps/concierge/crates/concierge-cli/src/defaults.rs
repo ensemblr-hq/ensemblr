@@ -202,11 +202,6 @@ fn model_line(model: Option<&str>, models: &[ModelOption]) -> String {
 
 /// The defaults, one per line.
 fn table(defaults: &NewTaskDefaults, models: &[ModelOption]) -> String {
-    let mode = match defaults.approval_mode {
-        ApprovalMode::Ask => "Ask",
-        ApprovalMode::Auto => "Auto",
-        ApprovalMode::NeverAsk => "Never ask",
-    };
     let grants = if defaults.grants.is_empty() {
         "none".to_owned()
     } else {
@@ -228,8 +223,8 @@ fn table(defaults: &NewTaskDefaults, models: &[ModelOption]) -> String {
         .map_or_else(|| CLAUDE_CODE_DEFAULT.to_owned(), |level| level.to_string());
     let mut table = String::new();
     for (label, value) in [
-        ("Access level", render::access_level(defaults.access)),
-        ("Approval mode", mode),
+        ("Access level", &defaults.access.to_string()),
+        ("Approval mode", &defaults.approval_mode.to_string()),
         ("Grants", &grants),
         ("Model", &model),
         ("Thinking level", &thinking),

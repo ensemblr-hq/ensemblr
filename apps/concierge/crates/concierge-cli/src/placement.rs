@@ -59,10 +59,7 @@ pub(crate) async fn default_account(
         None => client.new_task_defaults().await?,
     };
     let status = client.accounts().await?;
-    let shown = answer.defaults.account.map_or_else(
-        || "This Machine only".to_owned(),
-        |account| named(&status, account),
-    );
+    let shown = named(&status, answer.defaults.account.unwrap_or(AccountChoice::ThisMachineOnly));
     out(&format!("Default Account: {shown}\n"));
     Ok(())
 }

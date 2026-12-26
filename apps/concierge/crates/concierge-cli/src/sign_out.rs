@@ -55,7 +55,7 @@ pub(crate) struct Leaving {
 }
 
 /// `count` and `noun`, plural when it isn't one.
-fn counted(count: usize, noun: &str) -> String {
+pub(crate) fn counted(count: usize, noun: &str) -> String {
     format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
 }
 

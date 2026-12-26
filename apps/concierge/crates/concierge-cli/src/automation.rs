@@ -417,7 +417,7 @@ async fn edit(
     }
     let connectors = std::mem::take(&mut fields.connectors);
     let names = limit_names(client, &connectors, fields.unseen).await?;
-    let current = current_spec(client, id).await?;
+    let current = current_info(client, id).await?.spec;
     let project = match &fields.project {
         Some(project) => Some(project.resolve(client).await?),
         None => None,
@@ -615,10 +615,6 @@ async fn current_info(client: &Client, id: AutomationId) -> Result<AutomationInf
         .into_iter()
         .find(|automation| automation.id == id)
         .ok_or_else(|| CliError::Usage(format!("there's no Automation {id}")))
-}
-
-async fn current_spec(client: &Client, id: AutomationId) -> Result<AutomationSpec, CliError> {
-    Ok(current_info(client, id).await?.spec)
 }
 
 /// The webhook's URL and secret, or why there are none.
