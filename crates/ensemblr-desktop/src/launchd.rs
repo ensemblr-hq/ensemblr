@@ -450,8 +450,7 @@ fn unregister_result(refusal: Refusal) -> Result<(), Refusal> {
     reason = "objc2 reads SMAppService's error domain from an extern static"
 )]
 fn refusal(error: &NSError) -> Refusal {
-    // SAFETY: the framework defines the constant, which never changes once
-    // the process has loaded it.
+    // SAFETY: the framework's constant, unchanged once the process loads it.
     let domain = unsafe { SMAppServiceErrorDomain };
     let ours = error.domain().to_string() == domain.to_string();
     Refusal {

@@ -137,6 +137,7 @@ fn a_notification_body_shows_markup_characters_as_written() {
     );
 }
 
+/// A connection to the bus at `address`, or why it couldn't be opened.
 async fn connect(address: String) -> zbus::Result<Connection> {
     Builder::address(address.as_str())?.build().await
 }

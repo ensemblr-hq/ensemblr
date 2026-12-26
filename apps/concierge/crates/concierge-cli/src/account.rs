@@ -288,6 +288,8 @@ pub(crate) fn find_account<'a>(
     }
 }
 
+/// The lines naming every Account of `accounts`, as [`listed_refs`] writes
+/// them.
 fn listed(accounts: &[AccountEntry]) -> String {
     listed_refs(&accounts.iter().collect::<Vec<_>>())
 }

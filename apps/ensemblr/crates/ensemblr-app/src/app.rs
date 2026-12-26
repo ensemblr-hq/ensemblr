@@ -241,6 +241,7 @@ fn activation(line: &str, activate: &mpsc::UnboundedSender<()>) -> Result<(), St
     }
 }
 
+/// The name of the environment variable that sets `product`'s log filter.
 const fn log_variable(product: Product) -> &'static str {
     product.channel.spec().environment.log
 }
