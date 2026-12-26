@@ -12,8 +12,8 @@ use ensemblr_core::session::resolve;
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_protocol::{Failure, HarnessInfo, Readiness};
 
-use super::{Picked, standard};
-use crate::sessions::{self, Opened};
+use super::Picked;
+use crate::sessions::{self, Opened, Unpicked};
 use crate::shared::Shared;
 
 /// The root Session to start.
@@ -48,15 +48,22 @@ pub(crate) async fn unattended_model(shared: &Shared) -> Result<Picked, String> 
         .as_deref()
         .and_then(resolve)
         .map(|(harness, _)| harness);
-    let config = standard(shared, config);
     let choice = harnesses
-        .choose(None, None, &config)
-        .map_err(|_| unstartable(&harnesses.infos(), wanted))?;
+        .implicit(&config)
+        .map_err(|unpicked| match unpicked {
+            Unpicked::Unavailable(_) => unstartable(&harnesses.infos(), wanted),
+            Unpicked::FrontierOnly(harness) => only_frontier(harness),
+        })?;
     Ok(Picked {
         harness: choice.harness,
         model: choice.model,
         thinking: choice.thinking,
     })
+}
+
+/// Why nothing starts on a `harness` with no standard model.
+fn only_frontier(harness: HarnessId) -> String {
+    format!("{} offers only frontier models", harness.word())
 }
 
 /// Why no Harness could be chosen: what `infos` says of the `wanted` one, else
@@ -129,7 +136,11 @@ pub(crate) async fn start_unattended(
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_control::{Origin, OriginKind};
+
+    use super::super::{Caller, pick};
     use super::*;
+    use crate::control::ops::workspace::tests::fixture::Fixture;
 
     /// What the daemon knows of `harness`.
     fn info(harness: HarnessId, readiness: Readiness) -> HarnessInfo {
@@ -138,6 +149,46 @@ mod tests {
             readiness,
             program: None,
             can_branch: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_pickup_and_a_concierge_spawn_keep_the_harness_of_a_frontier_default() {
+        let fixture = Fixture::new().await;
+        let shared = &fixture.shared;
+        shared.sessions.harnesses.pretend(&[
+            (HarnessId::ClaudeCode, &[("sonnet", "Sonnet 5.6")]),
+            (
+                HarnessId::Codex,
+                &[("gpt-6-pro", "GPT-6 Pro"), ("gpt-6", "GPT-6")],
+            ),
+        ]);
+        shared
+            .state
+            .set_user_config(ensemblr_core::config::UserConfig {
+                default_model: Some("gpt-6-pro".to_owned()),
+                ..shared.state.user_config()
+            });
+        let origin = Origin {
+            kind: OriginKind::Concierge {
+                task: "task".to_owned(),
+                title: "Title".to_owned(),
+                lease: ensemblr_control::LeaseId::from_bytes([1; 16]),
+                projects: Vec::new(),
+            },
+            workspace: None,
+            lineage: Lineage::ROOT,
+            has_chat_tab: false,
+            spelling: ensemblr_policy::Spelling::Mcp,
+        };
+        let caller = Caller::of(shared, &origin).unwrap();
+
+        let pickup = unattended_model(shared).await.unwrap();
+        let spawn = pick(shared, &origin, &caller, None, None).unwrap();
+
+        for picked in [pickup, spawn] {
+            assert_eq!(picked.harness, HarnessId::Codex);
+            assert_eq!(picked.model.as_deref(), Some("gpt-6"));
         }
     }
 

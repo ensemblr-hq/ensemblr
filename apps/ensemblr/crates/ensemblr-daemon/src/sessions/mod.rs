@@ -83,7 +83,7 @@ pub(crate) use self::feeds::{
     at_rest, at_rest_now, disconnected, follow, imported, opened, plan_pending, subscribe,
     unsubscribe,
 };
-pub(crate) use self::harnesses::Choice;
+pub(crate) use self::harnesses::{Choice, Unpicked};
 pub(crate) use self::notes::{flush_timeline, note, stop};
 use self::open::send;
 pub(crate) use self::open::{Opened, check_agent_message, open, send_agent};
