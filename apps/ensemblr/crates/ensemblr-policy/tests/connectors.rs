@@ -2,14 +2,12 @@
 //! its resources in every mode, Ask first asks (or refuses while AFK is
 //! on), and Allowed, which keeps no rule, passes.
 
-use std::path::Path;
-use std::sync::LazyLock;
+mod common;
 
-use ensemblr_core::HarnessId;
+use common::moment;
 use ensemblr_core::connector::{ConnectorRule, ConnectorSetting};
-use ensemblr_core::permission::{PermissionMode, RefuseReason};
-use ensemblr_core::queue::QueueSettings;
-use ensemblr_policy::{Call, Gate, Moment, Role, Spelling, gate};
+use ensemblr_core::permission::RefuseReason;
+use ensemblr_policy::{Call, Gate, Moment, gate};
 use serde_json::{Value, json};
 
 fn rules() -> Vec<ConnectorRule> {
@@ -25,29 +23,6 @@ fn rules() -> Vec<ConnectorRule> {
             setting: ConnectorSetting::AskFirst,
         },
     ]
-}
-
-/// The compute queue as a Machine has it unless its user says otherwise.
-static QUEUE: LazyLock<QueueSettings> = LazyLock::new(QueueSettings::default);
-
-/// A moment with the Connector rules `rules` and no mode on.
-fn moment(rules: &[ConnectorRule]) -> Moment<'_> {
-    Moment {
-        stopped: false,
-        plan: false,
-        afk: false,
-        mode: PermissionMode::WorkspaceTrusted,
-        role: Role::Root,
-        harness: HarnessId::ClaudeCode,
-        spelling: Spelling::Mcp,
-        trusted: &[],
-        queue: &QUEUE,
-        linked: &[],
-        worktree: Path::new("/home/u/proj"),
-        root: None,
-        connectors: rules,
-        annotated: &[],
-    }
 }
 
 fn judge(moment: &Moment<'_>, tool: &str, input: &Value) -> Gate {

@@ -3,9 +3,11 @@
 //! Workspace), then the trust lists, a descendant, the Harnesses' own
 //! spellings, linked directories and the queue.
 
-use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+mod common;
 
+use std::path::{Path, PathBuf};
+
+use common::moment;
 use ensemblr_core::HarnessId;
 use ensemblr_core::permission::{PermissionMode, RefuseReason};
 use ensemblr_core::queue::QueueSettings;
@@ -23,27 +25,9 @@ enum Expect {
 
 use Expect::{Pass, Refuse, Submit};
 
-/// The compute queue as a Machine has it unless its user says otherwise.
-static QUEUE: LazyLock<QueueSettings> = LazyLock::new(QueueSettings::default);
-
 /// A root Claude Code Session with no mode on.
 fn base() -> Moment<'static> {
-    Moment {
-        stopped: false,
-        plan: false,
-        afk: false,
-        mode: PermissionMode::WorkspaceTrusted,
-        role: Role::Root,
-        harness: HarnessId::ClaudeCode,
-        spelling: Spelling::Mcp,
-        trusted: &[],
-        queue: &QUEUE,
-        linked: &[],
-        worktree: Path::new("/home/u/proj"),
-        root: None,
-        connectors: &[],
-        annotated: &[],
-    }
+    moment(&[])
 }
 
 /// The five moments, in the order of a row's expectations.
@@ -116,25 +100,18 @@ type Row = (&'static str, Value, bool, [Expect; 5]);
 ///
 /// # Returns
 ///
-/// The first half followed by the second.
+/// Its four parts, in order.
 fn rows() -> Vec<Row> {
-    let mut rows = rows_first_half();
-    rows.extend(rows_second_half());
-    rows
+    [
+        rows_first_half_head(),
+        rows_first_half_tail(),
+        rows_second_half_head(),
+        rows_second_half_tail(),
+    ]
+    .concat()
 }
 
-/// The first half of the gate table.
-///
-/// # Returns
-///
-/// The rows from the reads up to the split.
-fn rows_first_half() -> Vec<Row> {
-    let mut rows = rows_first_half_head();
-    rows.extend(rows_first_half_tail());
-    rows
-}
-
-/// The first part of `rows_first_half`.
+/// The table's first part.
 ///
 /// # Returns
 ///
@@ -187,7 +164,7 @@ fn rows_first_half_head() -> Vec<Row> {
     ]
 }
 
-/// The last part of `rows_first_half`.
+/// The table's second part.
 ///
 /// # Returns
 ///
@@ -283,18 +260,7 @@ fn rows_first_half_tail() -> Vec<Row> {
     ]
 }
 
-/// The second half of the gate table.
-///
-/// # Returns
-///
-/// The rows after the split.
-fn rows_second_half() -> Vec<Row> {
-    let mut rows = rows_second_half_head();
-    rows.extend(rows_second_half_tail());
-    rows
-}
-
-/// The first part of `rows_second_half`.
+/// The table's third part.
 ///
 /// # Returns
 ///
@@ -364,7 +330,7 @@ fn rows_second_half_head() -> Vec<Row> {
     ]
 }
 
-/// The last part of `rows_second_half`.
+/// The table's last part.
 ///
 /// # Returns
 ///
