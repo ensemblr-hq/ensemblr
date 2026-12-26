@@ -14,6 +14,10 @@ const QUOTES: [char; 2] = ['\'', '"'];
 /// The longest a line's words run before they are cut with an ellipsis.
 const MOST: usize = 60;
 
+/// What ends a shell argument outside quotes. Any other blank, such as a
+/// nonbreaking space, is part of the argument.
+const SEPARATORS: [char; 3] = [' ', '\t', '\n'];
+
 /// What stands in for a secret.
 const MASKED: &str = "•••";
 
@@ -170,12 +174,12 @@ pub fn mask(command: &str) -> String {
     masked
 }
 
-/// How much of `text` comes before its first shell argument: blanks, and
-/// backslashes that join the next line.
+/// How much of `text` comes before its first shell argument: [`SEPARATORS`],
+/// and backslashes that join the next line.
 fn leading_blank(text: &str) -> usize {
     let mut rest = text;
     while let Some(after) = rest
-        .strip_prefix(char::is_whitespace)
+        .strip_prefix(SEPARATORS)
         .or_else(|| rest.strip_prefix("\\\n"))
     {
         rest = after;
@@ -246,8 +250,9 @@ struct Quoting {
 }
 
 impl Quoting {
-    /// Reads `text` on from where the argument stands: where a blank outside
-    /// quotes ends it, or `None` when it runs past `text`.
+    /// Reads `text` on from where the argument stands: where one of
+    /// [`SEPARATORS`] outside quotes ends it, or `None` when it runs past
+    /// `text`.
     fn end(&mut self, text: &str) -> Option<usize> {
         for (at, c) in text.char_indices() {
             if self.escape {
@@ -259,7 +264,7 @@ impl Quoting {
                 (Some('\''), _) => {}
                 (_, '\\') => self.escape = true,
                 (None, '\'' | '"') => self.quote = Some(c),
-                (None, _) if c.is_whitespace() => return Some(at),
+                (None, _) if SEPARATORS.contains(&c) => return Some(at),
                 _ => {}
             }
         }

@@ -203,6 +203,17 @@ fn a_secret_is_hidden_to_the_end_of_its_shell_argument() {
             "sh -c 'tool --password •••' x",
         ),
         ("tool --password 'a b", "tool --password '•••"),
+        (
+            "tool --password alpha\u{a0}bravo x",
+            "tool --password ••• x",
+        ),
+        (
+            "tool --password=alpha\u{a0}bravo x",
+            "tool --password=••• x",
+        ),
+        ("API_KEY=alpha\u{a0}bravo run", "API_KEY=••• run"),
+        ("tool --password \u{a0}alpha x", "tool --password ••• x"),
+        ("tool --password\talpha\tx", "tool --password\t•••\tx"),
         ("tool --password= x", "tool --password= x"),
         ("tool --password='' x", "tool --password='' x"),
     ] {
