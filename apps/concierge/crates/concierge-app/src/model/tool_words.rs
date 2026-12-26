@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use ensemblr_lang::{TARGET_MARKER, split_at_target};
-use ensemblr_ui::timeline::{CallInput, DiffLine, DiffSide, ToolKind, shell_words};
+use ensemblr_ui::timeline::{CallInput, DiffLine, DiffSide, ToolKind, shell_words, unified_lines};
 use serde_json::Value;
 
 use crate::model::timeline::{ToolCall, is_subagent_tool};
@@ -365,7 +365,7 @@ fn written(content: Option<&str>) -> CallInput {
 /// [`CallInput::None`] when the input changes no line.
 fn edited(input: &Value) -> CallInput {
     let lines = match input.get("diff").and_then(Value::as_str) {
-        Some(diff) => hunk_lines(diff),
+        Some(diff) => unified_lines(diff),
         None => replaced_lines(input),
     };
     if lines.is_empty() {
@@ -373,26 +373,6 @@ fn edited(input: &Value) -> CallInput {
     } else {
         CallInput::Diff(lines)
     }
-}
-
-/// The lines of `diff`, hunks with no file headers as Codex sends them.
-/// Returns them with their sides, the `@@` and "\ No newline" lines left out.
-fn hunk_lines(diff: &str) -> Vec<DiffLine> {
-    diff.lines()
-        .filter(|line| !line.starts_with("@@") && !line.starts_with('\\'))
-        .map(|line| {
-            let (side, text) = match line.split_at_checked(1) {
-                Some(("+", rest)) => (DiffSide::Added, rest),
-                Some(("-", rest)) => (DiffSide::Removed, rest),
-                Some((" ", rest)) => (DiffSide::Context, rest),
-                _ => (DiffSide::Context, line),
-            };
-            DiffLine {
-                side,
-                text: text.to_owned().into(),
-            }
-        })
-        .collect()
 }
 
 /// What each edit in `input` took out, then what it put in. Returns the lines
