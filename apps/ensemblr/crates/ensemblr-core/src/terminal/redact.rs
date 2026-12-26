@@ -35,11 +35,21 @@ impl Redactor {
 
     /// One that replaces each of `values`, by name, with
     /// `[redacted:NAME]`. Empty values are ignored.
+    ///
+    /// A value of several lines is also looked for as a terminal writes it:
+    /// a PTY's `ONLCR` turns each `\n` into `\r\n`.
     #[must_use]
     pub fn with(values: Vec<(String, Vec<u8>)>) -> Self {
         let values: Vec<(String, Vec<u8>)> = values
             .into_iter()
             .filter(|(_, value)| !value.is_empty())
+            .flat_map(|(name, value)| {
+                let written = value.contains(&b'\n').then(|| {
+                    let value = value.split(|byte| *byte == b'\n').collect::<Vec<_>>();
+                    (name.clone(), value.join(&b"\r\n"[..]))
+                });
+                [Some((name, value)), written].into_iter().flatten()
+            })
             .collect();
         // Leftmost start, then longest: the order `earliest` always chose by.
         let automaton = AhoCorasick::builder()
