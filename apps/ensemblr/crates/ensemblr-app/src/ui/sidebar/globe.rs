@@ -146,7 +146,9 @@ fn environment(row: &Down, app: &gpui::Entity<AppState>, cx: &App) -> AnyElement
         .into_any_element()
 }
 
-/// The row: mark, name, state; an unreachable one retries on a click.
+/// Returns the popover's row for `row`, the one `tag` numbers, drawn in
+/// `cx`'s theme: mark, name, state; an unreachable one retries on a click
+/// through `app`.
 fn line(row: &Down, tag: u64, app: &gpui::Entity<AppState>, cx: &App) -> AnyElement {
     let slot = row.slot;
     let app = app.clone();
@@ -176,7 +178,7 @@ fn line(row: &Down, tag: u64, app: &gpui::Entity<AppState>, cx: &App) -> AnyElem
         .when(retry, |row| {
             row.cursor_pointer()
                 .tip(words::RETRY_TIP)
-                .hover(|style| style.bg(super::rows::hover_fill(cx)))
+                .hover(|style| style.bg(ensemblr_ui::nav_row::hover_bg(cx)))
                 .on_click(move |_, _, cx| {
                     app.update(cx, |app, cx| app.reconnect_environment(slot, cx));
                 })
