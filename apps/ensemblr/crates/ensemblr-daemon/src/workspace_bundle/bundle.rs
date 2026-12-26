@@ -83,6 +83,10 @@ pub(super) struct Now {
 
 /// What `workspace`'s worktree at `place` holds now, the WIP commit's index
 /// made in `staging`.
+///
+/// `head` is the WIP commit's own parent: a `HEAD` read before it could miss a
+/// commit made in a shell in between, which would then arrive as uncommitted
+/// changes.
 pub(super) async fn now(
     git: Git<'_>,
     place: &WorkspaceGit,
@@ -106,8 +110,6 @@ pub(super) async fn now(
     .map_err(|failure| BundleError::Failed(failure.to_string()))?;
     let wip =
         GitOid::parse(&wip).map_err(|_| BundleError::Failed("git printed no commit".to_owned()))?;
-    // The WIP's own parent: a `HEAD` read before it could miss a commit made
-    // in a shell in between, which would then arrive as uncommitted changes.
     let head = git
         .resolve(&format!("{wip}^"))
         .await

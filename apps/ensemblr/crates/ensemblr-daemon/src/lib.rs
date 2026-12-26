@@ -134,10 +134,6 @@ mod updates;
 mod uploads;
 mod user_config;
 mod watch;
-#[expect(
-    dead_code,
-    reason = "phase 19 part C's Move builds and restores the Workspace bundle"
-)]
 mod workspace_bundle;
 mod workspaces;
 
