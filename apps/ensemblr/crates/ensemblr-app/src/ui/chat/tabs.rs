@@ -17,6 +17,7 @@ pub(crate) use close::close_front;
 pub(crate) use close::question as close_question;
 mod tab;
 
+use ensemblr_ui::measure::advance_width;
 use ensemblr_client::{SessionSummary, WorktreeSummary};
 use ensemblr_core::SessionId;
 use ensemblr_core::activity::Mark;
@@ -797,17 +798,8 @@ fn measured_width(label: &str, unread: bool, cx: &gpui::App) -> f32 {
         weight: gpui::FontWeight::MEDIUM,
         ..gpui::font(cx.theme().font_family.clone())
     };
-    let text = cx.text_system();
-    let id = text.resolve_font(&font);
     let size = gpui::px(ensemblr_ui::type_ramp::BODY.size);
-    let advances: Option<f32> = label
-        .chars()
-        .map(|ch| {
-            text.advance(id, size, ch)
-                .ok()
-                .map(|advance| f32::from(advance.width))
-        })
-        .sum();
+    let advances = advance_width(label, &font, size, cx);
     // Shaping kerns and rounds past the sum of advances: a word's room, so
     // the title never ends in an ellipsis it doesn't need.
     let dot = if unread {

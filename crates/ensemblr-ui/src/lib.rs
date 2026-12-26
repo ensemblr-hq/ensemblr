@@ -45,6 +45,7 @@ pub mod keys;
 pub mod labels;
 pub mod language;
 pub mod markdown;
+pub mod measure;
 pub mod menu;
 pub mod menu_fit;
 mod model;
