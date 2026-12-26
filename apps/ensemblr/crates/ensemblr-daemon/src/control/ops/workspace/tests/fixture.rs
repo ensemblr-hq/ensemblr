@@ -118,10 +118,20 @@ impl Fixture {
         self.session_in(lineage, modes, None)
     }
 
-    /// Records a live Child worktree `name` of the Workspace, as
-    /// [`record_child`] does.
+    /// Records a live Child worktree `name` of the Workspace, in the log
+    /// only: there is no folder or branch behind it (ADR 0205).
     pub(crate) fn child(&self, name: &str) -> WorktreeId {
-        record_child(&self.shared, self.workspace, name)
+        let worktree = WorktreeId::from_uuid(uuid::Uuid::now_v7());
+        let event = WorkspaceEvent::Worktree(WorktreeEvent::Cut {
+            worktree,
+            name: WorktreeName::new(name).unwrap(),
+            slug: name.to_owned(),
+            branch: BranchName::new(format!("control-tests--{name}")).unwrap(),
+            fork: GitOid::parse(&"a".repeat(40)).unwrap(),
+            cut_by: None,
+        });
+        crate::workspaces::record(&self.shared, self.workspace, &event, |_| Ok(())).unwrap();
+        worktree
     }
 
     /// [`Fixture::session`] in the Child worktree `worktree`.
@@ -213,22 +223,6 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         self.shared.close();
     }
-}
-
-/// Records a live Child worktree `name` of `workspace` in `shared`, in the log
-/// only: there is no folder or branch behind it (ADR 0205). Returns its id.
-pub(crate) fn record_child(shared: &Shared, workspace: WorkspaceId, name: &str) -> WorktreeId {
-    let worktree = WorktreeId::from_uuid(uuid::Uuid::now_v7());
-    let event = WorkspaceEvent::Worktree(WorktreeEvent::Cut {
-        worktree,
-        name: WorktreeName::new(name).unwrap(),
-        slug: name.to_owned(),
-        branch: BranchName::new(format!("control-tests--{name}")).unwrap(),
-        fork: GitOid::parse(&"a".repeat(40)).unwrap(),
-        cut_by: None,
-    });
-    crate::workspaces::record(shared, workspace, &event, |_| Ok(())).unwrap();
-    worktree
 }
 
 /// The control updates `received` holds now.

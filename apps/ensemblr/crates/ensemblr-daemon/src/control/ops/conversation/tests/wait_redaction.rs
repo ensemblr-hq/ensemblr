@@ -4,19 +4,13 @@
 use ensemblr_control::Op;
 use serde_json::json;
 
-use super::{World, world};
+use super::{World, remember, world};
 
 #[tokio::test]
 async fn a_pending_targets_live_line_is_redacted() {
     let world: World = world().await;
     // `fake/long` says "Working." and then pauses, so it is still pending.
-    let secret = ensemblr_secrets::Secret::from("Working.".to_owned());
-    world
-        .shared
-        .integrations
-        .secrets
-        .redaction
-        .remember(world.workspace, &[("API_KEY".to_owned(), secret)]);
+    remember(&world, "Working.");
     let root = world.root("fake/hello", None, None).await;
     let child = world.child(root, "fake/long").await;
     world

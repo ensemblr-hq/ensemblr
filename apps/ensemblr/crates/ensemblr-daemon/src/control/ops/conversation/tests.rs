@@ -5,7 +5,7 @@
 //! cascades; scope refuses deadlocks; reviews; the questionnaire; plans;
 //! the reads and records.
 
-use std::ffi::OsString;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,23 +16,20 @@ use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::SessionModes;
-use ensemblr_core::paths::Places;
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId};
 use ensemblr_event::Subject;
 use ensemblr_fake_harness::{FakeConfig, Script};
 use ensemblr_policy::Spelling;
-use ensemblr_protocol::{
-    Failure, NewSession, NewWorkspace, QuestionAnswer, QuestionReply, Request, Response,
-    SourceRequest,
-};
+use ensemblr_protocol::{Failure, NewSession, QuestionAnswer, QuestionReply, Request, Response};
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
 
 use crate::config::Config;
+use crate::control::ops::workspace::tests::fixture::{self, Fixture};
 use crate::shared::Shared;
-use crate::{ops, sessions, spawn, workspaces};
+use crate::{ops, sessions, workspaces};
 
 mod activity;
 mod automation;
@@ -59,15 +56,6 @@ const SCRIPTS: [(&str, &str); 3] = [
     ),
 ];
 
-const GIT_ENV: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-    ("GIT_AUTHOR_NAME", "Test"),
-    ("GIT_AUTHOR_EMAIL", "test@example.com"),
-    ("GIT_COMMITTER_NAME", "Test"),
-    ("GIT_COMMITTER_EMAIL", "test@example.com"),
-];
-
 fn fake() -> FakeConfig {
     let scripts = SCRIPTS
         .iter()
@@ -82,25 +70,25 @@ fn fake() -> FakeConfig {
     }
 }
 
+/// The config of the shared fixture under `top`, with the stock fake Harness.
 fn config(top: &Path) -> Config {
     Config {
-        gh: top.join("no-gh"),
-        git_env: GIT_ENV
-            .iter()
-            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
-            .collect(),
-        harnesses: false,
         fake: Some(fake()),
-        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
+        ..fixture::config(top)
     }
 }
 
 /// A daemon's state on the fake with one Workspace, in a temporary
-/// directory.
-struct World {
-    temp: tempfile::TempDir,
-    shared: Arc<Shared>,
-    workspace: WorkspaceId,
+/// directory: the control tests' fixture, whose fields it reads through.
+struct World(Fixture);
+
+impl Deref for World {
+    type Target = Fixture;
+
+    /// The fixture underneath.
+    fn deref(&self) -> &Fixture {
+        &self.0
+    }
 }
 
 /// Opens the conversation fixture on the stock fake Harness.
@@ -108,53 +96,9 @@ async fn world() -> World {
     world_with_fake(fake()).await
 }
 
-/// Opens the conversation fixture with a caller-selected fake Harness.
+/// Opens the conversation fixture on the `fake` Harness.
 async fn world_with_fake(fake: FakeConfig) -> World {
-    let temp = tempfile::tempdir().unwrap();
-    let top = temp.path().to_owned();
-    let root = top.join("repo");
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("README.md"), "# repo\n").unwrap();
-    let config = Config {
-        fake: Some(fake),
-        ..config(&top)
-    };
-    let made = spawn::script(
-        &config,
-        "git init --quiet --initial-branch main && git add . && git commit --quiet --message first",
-    )
-    .current_dir(&root)
-    .envs(config.git_env.iter().map(|(name, value)| (name, value)))
-    .status()
-    .await
-    .unwrap();
-    assert!(made.success());
-    let shared = Shared::open(config).unwrap();
-    let Ok(Response::Project { project }) =
-        ops::handle(&shared, Request::AddProject { path: root }).await
-    else {
-        panic!("no Project");
-    };
-    let created = ops::handle(
-        &shared,
-        Request::CreateWorkspace(NewWorkspace {
-            id: None,
-            project: project.id,
-            source: SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        }),
-    )
-    .await;
-    let Ok(Response::Workspace { summary, .. }) = created else {
-        panic!("{created:?}");
-    };
-    World {
-        temp,
-        shared,
-        workspace: summary.id,
-    }
+    World(Fixture::with_config(|config| config.fake = Some(fake)).await)
 }
 
 impl World {
@@ -252,22 +196,43 @@ impl World {
             .clone()
     }
 
-    fn close(self) -> tempfile::TempDir {
-        self.shared.close();
-        self.temp
+    /// Until `session` has a questionnaire waiting, or, with `waiting` false,
+    /// none.
+    async fn until_asked(&self, session: SessionId, waiting: bool) {
+        let what = if waiting {
+            "the question shows"
+        } else {
+            "the question goes"
+        };
+        self.until(what, |shared| {
+            let detail = shared.live.hub.session(session).unwrap().detail();
+            detail.questions.is_empty() != waiting
+        })
+        .await;
+    }
+
+    /// Stops the daemon and removes its directory.
+    fn close(self) {
+        drop(self);
     }
 }
 
 /// The same daemon state reopened, so every Session is stopped.
-fn restarted(world: World) -> World {
-    let workspace = world.workspace;
-    let temp = world.close();
-    let shared = Shared::open(config(temp.path())).unwrap();
-    World {
-        temp,
-        shared,
-        workspace,
-    }
+fn restarted(mut world: World) -> World {
+    world.shared.close();
+    world.0.shared = Shared::open(config(world.temp.path())).unwrap();
+    world
+}
+
+/// A secret `value` that `world` redacts everywhere.
+fn remember(world: &World, value: &str) {
+    let secret = ensemblr_secrets::Secret::from(value.to_owned());
+    world
+        .shared
+        .integrations
+        .secrets
+        .redaction
+        .remember(world.workspace, &[("API_KEY".to_owned(), secret)]);
 }
 
 /// Parses `args` for `op` as the server does, then runs the handler.
@@ -804,18 +769,7 @@ async fn a_questionnaire_waits_for_its_answer_and_one_waits_at_a_time() {
         Op::AskUserQuestion,
         questions(&header),
     ));
-    world
-        .until("the question shows", |shared| {
-            !shared
-                .live
-                .hub
-                .session(root)
-                .unwrap()
-                .detail()
-                .questions
-                .is_empty()
-        })
-        .await;
+    world.until_asked(root, true).await;
     let shown = world.detail(root).questions[0].clone();
     assert_eq!(
         shown.questions[0].header.chars().count(),
@@ -870,33 +824,11 @@ async fn a_questionnaire_whose_caller_goes_away_is_withdrawn() {
         Op::AskUserQuestion,
         questions("Parser"),
     ));
-    world
-        .until("the question shows", |shared| {
-            !shared
-                .live
-                .hub
-                .session(root)
-                .unwrap()
-                .detail()
-                .questions
-                .is_empty()
-        })
-        .await;
+    world.until_asked(root, true).await;
 
     asking.abort();
 
-    world
-        .until("the question goes", |shared| {
-            shared
-                .live
-                .hub
-                .session(root)
-                .unwrap()
-                .detail()
-                .questions
-                .is_empty()
-        })
-        .await;
+    world.until_asked(root, false).await;
     world.close();
 }
 

@@ -11,12 +11,22 @@ use ensemblr_core::{HarnessId, ProjectId, SessionId};
 use ensemblr_policy::Spelling;
 use serde_json::{Value, json};
 
-use super::{World, code, id, world};
+use super::{World, code, id, remember, world};
 use crate::control::run_of;
 
 /// The Project `world` was opened with.
 fn project(world: &World) -> ProjectId {
     *world.shared.state.records().projects.keys().next().unwrap()
+}
+
+/// The row `list_tabs`' `answer` has for `session`, which it must list.
+fn row(answer: &Value, session: SessionId) -> &Value {
+    answer["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["agentSessionId"] == session.to_string())
+        .unwrap()
 }
 
 /// `list_tabs` of `world`'s Workspace as `origin`.
@@ -31,31 +41,13 @@ async fn list(world: &World, origin: &Origin) -> Value {
         .unwrap()
 }
 
-/// A secret `world` redacts everywhere.
-fn remember(world: &World, value: &str) {
-    let secret = ensemblr_secrets::Secret::from(value.to_owned());
-    world
-        .shared
-        .integrations
-        .secrets
-        .redaction
-        .remember(world.workspace, &[("API_KEY".to_owned(), secret)]);
-}
-
 #[tokio::test]
 async fn list_tabs_says_the_status_of_every_tab_to_every_origin() {
     let world = world().await;
     let root = world.root("fake/hello", None, Some("Say hello.")).await;
     world.settled(root).await;
     let me = world.origin(root);
-    let child = id(&world
-        .call(
-            &me,
-            Op::StartConversation,
-            json!({"prompt": "Work.", "model": "fake/hello"}),
-        )
-        .await
-        .unwrap()["agentSessionId"]);
+    let child = world.child(root, "fake/hello").await;
     world.settled(child).await;
     world
         .call(&me, Op::CloseTab, json!({"chatTabId": child.to_string()}))
@@ -76,16 +68,8 @@ async fn list_tabs_says_the_status_of_every_tab_to_every_origin() {
 
     for origin in [&me, &run_of(project(&world)), &concierge] {
         let answer = list(&world, origin).await;
-        let status_of = |session: SessionId| {
-            answer["tabs"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|row| row["agentSessionId"] == session.to_string())
-                .map(|row| row["status"].clone())
-        };
-        assert_eq!(status_of(root), Some(json!("idle")), "{answer}");
-        assert_eq!(status_of(child), Some(json!("closed")), "{answer}");
+        assert_eq!(row(&answer, root)["status"], json!("idle"), "{answer}");
+        assert_eq!(row(&answer, child)["status"], json!("closed"), "{answer}");
     }
     world.close();
 }
@@ -101,18 +85,9 @@ async fn first_prompt_is_the_automation_runs_alone_and_null_before_a_message() {
     let empty = id(&world.call(&me, Op::SpawnChatTab, json!({})).await.unwrap()["chatTabId"]);
 
     let seen = list(&world, &run_of(project(&world))).await;
-    let row = |session: SessionId| {
-        seen["tabs"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["agentSessionId"] == session.to_string())
-            .cloned()
-            .unwrap()
-    };
-    assert_eq!(row(root)["firstPrompt"], "Triage the backlog.");
+    assert_eq!(row(&seen, root)["firstPrompt"], "Triage the backlog.");
     assert_eq!(
-        row(empty)["firstPrompt"],
+        row(&seen, empty)["firstPrompt"],
         Value::Null,
         "no message sent yet"
     );
@@ -137,15 +112,11 @@ async fn first_prompt_is_redacted_then_cut_to_500_characters() {
     world.settled(crossing_root).await;
 
     let seen = list(&world, &run_of(project(&world))).await;
-    let first = |session: SessionId| {
-        seen["tabs"]
-            .as_array()
+    let first = |session| {
+        row(&seen, session)["firstPrompt"]
+            .as_str()
             .unwrap()
-            .iter()
-            .find(|row| row["agentSessionId"] == session.to_string())
-            .and_then(|row| row["firstPrompt"].as_str())
-            .map(str::to_owned)
-            .unwrap()
+            .to_owned()
     };
 
     assert_eq!(first(short_root), "use KEY=[redacted:API_KEY] now");
@@ -170,14 +141,7 @@ async fn a_provisional_title_holding_a_secret_is_redacted_for_an_automation_run_
     world.settled(root).await;
 
     let seen = list(&world, &run_of(project(&world))).await;
-    let title = seen["tabs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["agentSessionId"] == root.to_string())
-        .and_then(|row| row["title"].as_str())
-        .unwrap()
-        .to_owned();
+    let title = row(&seen, root)["title"].as_str().unwrap().to_owned();
     assert!(!title.contains("SECRET"), "{title}");
     world.close();
 }
@@ -208,14 +172,7 @@ async fn a_workspace_secret_row_only_in_the_store_is_redacted_from_first_prompt_
     world.settled(root).await;
 
     let seen = list(&world, &run_of(project(&world))).await;
-    let cut = seen["tabs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["agentSessionId"] == root.to_string())
-        .and_then(|row| row["firstPrompt"].as_str())
-        .unwrap()
-        .to_owned();
+    let cut = row(&seen, root)["firstPrompt"].as_str().unwrap().to_owned();
     assert_eq!(cut, format!("{}[re", "a".repeat(497)));
     assert!(
         !cut.contains('W'),
@@ -266,13 +223,7 @@ async fn a_first_prompt_past_the_first_page_of_entries_is_still_found() {
         .unwrap();
 
     let seen = list(&world, &run_of(project(&world))).await;
-    let first = seen["tabs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["agentSessionId"] == root.to_string())
-        .and_then(|row| row["firstPrompt"].as_str())
-        .map(str::to_owned);
+    let first = row(&seen, root)["firstPrompt"].as_str().map(str::to_owned);
     assert_eq!(first.as_deref(), Some("Find me."));
     world.close();
 }
@@ -362,14 +313,7 @@ async fn an_automation_run_starts_a_root_orchestrator_that_records_the_run() {
         record.lineage.automation, origin.lineage.automation,
         "the run that started it"
     );
-    let sub = id(&world
-        .call(
-            &world.origin(session),
-            Op::StartConversation,
-            json!({"prompt": "Help.", "model": "fake/hello"}),
-        )
-        .await
-        .unwrap()["agentSessionId"]);
+    let sub = world.child(session, "fake/hello").await;
     assert_eq!(
         world.record(sub).lineage.automation,
         None,
@@ -389,14 +333,7 @@ async fn only_a_root_an_automation_started_shows_the_run_in_its_summary() {
         .unwrap();
     let root = id(&started["agentSessionId"]);
     world.settled(root).await;
-    let sub = id(&world
-        .call(
-            &world.origin(root),
-            Op::StartConversation,
-            json!({"prompt": "Help.", "model": "fake/hello"}),
-        )
-        .await
-        .unwrap()["agentSessionId"]);
+    let sub = world.child(root, "fake/hello").await;
     let by_user = id(&world
         .call(&world.origin(root), Op::StartConversation, args("Hi."))
         .await
