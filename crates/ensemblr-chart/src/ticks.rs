@@ -29,7 +29,6 @@ pub enum Moment {
 pub struct AxisTick {
     /// Its value, in the field's units (milliseconds for a time).
     pub value: f64,
-    /// Its label.
     pub label: String,
     /// The moment it names, for a time axis whose step a system has a form
     /// for. `None` for a number, for steps under a second and for whole
@@ -346,7 +345,9 @@ pub(crate) fn count(n: usize) -> f64 {
 mod tests {
     use chrono::NaiveDate;
 
-    use super::{Moment, TARGET_TICKS, decimals, format_number, nice_ticks, tick_label, time_label};
+    use super::{
+        Moment, TARGET_TICKS, decimals, format_number, nice_ticks, tick_label, time_label,
+    };
     use crate::parse;
 
     #[test]

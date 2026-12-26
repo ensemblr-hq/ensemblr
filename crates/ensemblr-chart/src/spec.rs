@@ -346,16 +346,11 @@ fn encoding_of(
         channel,
         found: word.to_owned(),
     })?;
-    let unit = if channel == Channel::Y {
-        text(object.get("unit"))
-    } else {
-        None
-    };
     Ok(Encoding {
         field: field.to_owned(),
         kind,
         title: text(object.get("title")),
-        unit,
+        unit: text(object.get("unit").filter(|_| channel == Channel::Y)),
     })
 }
 
@@ -416,13 +411,10 @@ fn scalar(value: &Value) -> String {
 }
 
 fn number(row: usize, field: &str, value: &Value) -> Result<f64, ChartError> {
-    value
-        .as_f64()
-        .filter(|number| number.is_finite())
-        .ok_or_else(|| ChartError::NotANumber {
-            row,
-            field: field.to_owned(),
-        })
+    value.as_f64().ok_or_else(|| ChartError::NotANumber {
+        row,
+        field: field.to_owned(),
+    })
 }
 
 /// A temporal value in milliseconds since the epoch: a number of them, or
