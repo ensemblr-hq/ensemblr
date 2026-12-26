@@ -17,6 +17,26 @@ fn own(session: SessionId) -> ensemblr_base::SessionId {
     ensemblr_base::SessionId::from_uuid(session.uuid())
 }
 
+/// Asserts that the Harness starts `journal` recorded are `session`'s own id
+/// started new, then resumed.
+fn assert_started_new_then_resumed(journal: &FakeJournal, session: SessionId) {
+    let starts: Vec<_> = journal
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            FakeCall::Start(start) => Some(start),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        starts,
+        [
+            SessionStart::New(own(session)),
+            SessionStart::Resume(own(session))
+        ]
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_recorded_session_takes_a_message_after_a_restart() {
     let mut world = World::new(fake(50.0), None).await;
@@ -66,21 +86,7 @@ async fn a_session_resumes_the_same_conversation_after_a_restart() {
         .until(|view| !view.entries.is_empty())
         .await;
 
-    let starts: Vec<_> = journal
-        .calls()
-        .into_iter()
-        .filter_map(|call| match call {
-            FakeCall::Start(start) => Some(start),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        starts,
-        [
-            SessionStart::New(own(session)),
-            SessionStart::Resume(own(session))
-        ]
-    );
+    assert_started_new_then_resumed(&journal, session);
     world.shutdown().await;
 }
 
@@ -118,21 +124,7 @@ async fn archiving_stops_a_sessions_harness_and_restoring_resumes_it() {
         matches!(refused, Err(ClientError::Daemon(Failure::NoLiveWorkspace))),
         "{refused:?}"
     );
-    let starts: Vec<_> = journal
-        .calls()
-        .into_iter()
-        .filter_map(|call| match call {
-            FakeCall::Start(start) => Some(start),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        starts,
-        [
-            SessionStart::New(own(session)),
-            SessionStart::Resume(own(session))
-        ]
-    );
+    assert_started_new_then_resumed(&journal, session);
     world.shutdown().await;
 }
 
