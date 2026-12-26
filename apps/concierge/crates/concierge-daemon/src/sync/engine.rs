@@ -273,10 +273,7 @@ impl Engine {
                 Ok(()) = self.written.changed() => {
                     self.debounce_at.get_or_insert_with(|| Instant::now() + DEBOUNCE);
                 }
-                () = wait_until(self.debounce_at) => {
-                    self.debounce_at = None;
-                    self.wanted = self.unsent() > 0;
-                }
+                () = wait_until(self.debounce_at) => self.debounce_due(),
                 () = wait_until(self.retry_at) => {
                     self.retry_at = None;
                     self.wanted = true;
@@ -292,6 +289,14 @@ impl Engine {
             }
         }
         self.stop().await;
+    }
+
+    /// The debounce after a write ran out: a round is due if the server
+    /// lacks any of the stream. One already due, for events the server
+    /// pushed, stays due.
+    fn debounce_due(&mut self) {
+        self.debounce_at = None;
+        self.wanted |= self.unsent() > 0;
     }
 
     /// What a background job of the engine needs.
@@ -625,4 +630,40 @@ async fn refresh_turns(registry: &Arc<Registry>, account: &Arc<Account>, lane: &
 /// Now, in milliseconds since the Unix epoch.
 fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::sync::Arc;
+
+    use super::Engine;
+    use crate::layout::Layout;
+    use crate::registry::{Registry, Shared};
+    use crate::store::StoreHandle;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_round_already_due_stays_due_when_the_debounce_finds_nothing_unsent() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().to_owned();
+        let layout = Layout::new(path.clone(), path.clone());
+        let saved = serde_json::json!({"version": 2, "accounts": [{
+            "server": "http://127.0.0.1:9",
+            "email": "ada@example.com",
+            "account": "0198c3a5-6e0b-7c2a-9d41-5a3f8e2b1c07",
+            "token": "secret-token",
+            "stream": "67e55044-10b1-426f-9247-bb680e5fe0c8",
+        }]});
+        fs::write(layout.accounts(), saved.to_string()).unwrap();
+        let (store, _thread) = StoreHandle::open(&path.join("concierge.db")).unwrap();
+        let shared = Shared::for_tests(store, layout, path, "none in this test", 0);
+        let registry = Arc::new(Registry::new(shared));
+        let account = registry.shared.accounts.all().remove(0);
+        let mut engine = Engine::new(Arc::clone(&registry), account).unwrap();
+        engine.wanted = true;
+
+        engine.debounce_due();
+
+        assert!(engine.wanted);
+    }
 }
