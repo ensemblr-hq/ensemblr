@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use ensemblr_base::AccessLevel;
@@ -279,6 +279,48 @@ async fn dropping_the_programs_kills_every_program_and_what_it_started() {
 
     assert!(stops(started).await);
     assert!(ends(&mut connection).await);
+}
+
+#[tokio::test]
+async fn dropping_the_programs_while_a_group_is_recorded_kills_what_it_started() {
+    let directory = TempDir::new().unwrap();
+    let report = directory.path().join("started");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&report)
+            .status()
+            .await
+            .unwrap()
+            .success()
+    );
+    let (release, released) = mpsc::channel::<()>();
+    let released = Mutex::new(released);
+    let hosted = HostedPrograms::start_recorded(
+        vec![program(
+            "mail",
+            &format!("sleep 1000 & echo $! > '{}'; wait", report.display()),
+        )],
+        Vec::new(),
+        directory.path().to_owned(),
+        Arc::new(move |_group| {
+            let _released = released.lock().unwrap().recv();
+            Box::new(())
+        }),
+    )
+    .await
+    .unwrap();
+    let connection = connect(&hosted, &token(&hosted, "mail")).await;
+    let started = timeout(WAIT, tokio::fs::read_to_string(&report))
+        .await
+        .unwrap()
+        .unwrap();
+
+    drop(hosted);
+
+    let stopped = stops(started.trim().parse().unwrap()).await;
+    release.send(()).unwrap();
+    drop(connection);
+    assert!(stopped);
 }
 
 #[tokio::test]

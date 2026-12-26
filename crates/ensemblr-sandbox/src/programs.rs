@@ -298,7 +298,20 @@ async fn accept_loop(listener: TcpListener, shared: Arc<Shared>) {
 }
 
 /// Serves one connection, holding its `permit` until it ends: starts the
-/// program whose token it sends and splices the two together.
+/// program whose token it sends and splices the two together. The record
+/// [`register`] makes is held until the program is reaped.
+///
+/// The program's group is recorded before the first await after the spawn:
+/// an abort there drops the instance, which kills the whole group, where
+/// dropping the child would kill only its leader. A group the closed
+/// programs refuse is killed at once, and dropping the instance kills the
+/// group while its leader is unreaped, if the program didn't exit by itself.
+///
+/// # Arguments
+///
+/// * `stream` - the connection.
+/// * `shared` - the programs and what they start with.
+/// * `permit` - its place among the connections.
 async fn serve(stream: TcpStream, shared: Arc<Shared>, permit: OwnedSemaphorePermit) {
     let (read, mut writer) = stream.into_split();
     let mut reader = BufReader::new(read);
@@ -326,17 +339,14 @@ async fn serve(stream: TcpStream, shared: Arc<Shared>, permit: OwnedSemaphorePer
         tokio::spawn(log_stderr(name.clone(), stderr));
     }
     let group = group_of(&child);
-    // Held until the program is reaped, below.
-    let _registration = register(shared.on_started.clone(), child.id()).await;
     let instance = group.and_then(|group| shared.running.register(index, group));
-    if instance.is_some() {
-        splice(&mut reader, &mut writer, &mut child).await;
-    } else if let Some(group) = group {
-        // The programs were dropped while this one started.
+    if let (None, Some(group)) = (&instance, group) {
         kill(group);
     }
-    // Kills the group while its leader is still unreaped, if the program
-    // didn't exit by itself.
+    let _registration = register(shared.on_started.clone(), child.id()).await;
+    if instance.is_some() {
+        splice(&mut reader, &mut writer, &mut child).await;
+    }
     drop(instance);
     if let Err(error) = child.start_kill()
         && error.kind() != io::ErrorKind::InvalidInput
