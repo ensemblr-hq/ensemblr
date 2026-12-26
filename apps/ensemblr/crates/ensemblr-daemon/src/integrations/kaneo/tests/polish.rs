@@ -1,7 +1,10 @@
 //! Pacing by the instance's own window, what each sync reads, what it pushes
 //! and what an account is called (ADR 0257).
 use super::*;
-use crate::integrations::linear::tests::{follow, notices};
+use crate::integrations::{
+    feed,
+    linear::tests::{follow, notices},
+};
 use ensemblr_protocol::{
     IntegrationsNotice, IntegrationsUpdate, IssueScope, ServerFrame, TrackerProblem, Update,
 };
@@ -50,10 +53,10 @@ async fn read_issue(shared: &Arc<Shared>, account: KaneoAccountId) -> Result<(),
         .map(|_| ())
 }
 
-/// Lets the feed flush, then returns how many times `received` was told the
-/// accounts changed, and how many notices it was sent.
-async fn pushes(received: &mut mpsc::Receiver<ServerFrame>) -> (usize, usize) {
-    tokio::time::sleep(Duration::from_millis(200)).await;
+/// Flushes `shared`'s Integrations feed, then returns how many times `received`
+/// was told the accounts changed, and how many notices it was sent.
+fn pushes(shared: &Shared, received: &mut mpsc::Receiver<ServerFrame>) -> (usize, usize) {
+    feed::flush(shared);
     let (mut changed, mut notices) = (0, 0);
     while let Ok(frame) = received.try_recv() {
         let ServerFrame::Update {
@@ -177,12 +180,12 @@ async fn a_paused_sync_pushes_no_account_info() {
     let account = connect(shared, &fake).await;
     sync::refresh(shared, account, true).await.unwrap();
     let mut received = follow(shared);
-    pushes(&mut received).await;
+    pushes(shared, &mut received);
     pass(&fake, 31).await;
     fake.spend(100);
     assert!(sync::refresh(shared, account, false).await.is_err());
     assert!(sync::refresh(shared, account, false).await.is_err());
-    assert_eq!(pushes(&mut received).await, (0, 0));
+    assert_eq!(pushes(shared, &mut received), (0, 0));
 }
 
 #[tokio::test(start_paused = true)]
@@ -193,13 +196,13 @@ async fn a_refused_credential_is_announced_once() {
     let account = connect(shared, &fake).await;
     sync::refresh(shared, account, true).await.unwrap();
     let mut received = follow(shared);
-    pushes(&mut received).await;
+    pushes(shared, &mut received);
     fake.expire_tokens();
     pass(&fake, 31).await;
     assert!(sync::refresh(shared, account, false).await.is_err());
-    assert_eq!(pushes(&mut received).await.0, 1);
+    assert_eq!(pushes(shared, &mut received).0, 1);
     assert!(sync::refresh(shared, account, false).await.is_err());
-    assert_eq!(pushes(&mut received).await.0, 0);
+    assert_eq!(pushes(shared, &mut received).0, 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]

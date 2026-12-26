@@ -385,6 +385,17 @@ fn a_send_reads_back_with_its_prompt_id_and_without_one_as_before() {
 }
 
 #[test]
+fn a_branch_request_that_leaves_the_id_to_the_daemon_writes_it_as_null() {
+    let written = serde_json::to_value(Request::BranchSession {
+        session: session(),
+        at: TimelineSeq(4),
+        id: None,
+    })
+    .unwrap();
+    assert_eq!(written.get("id"), Some(&serde_json::Value::Null));
+}
+
+#[test]
 fn an_untouched_delete_round_trips_separately_from_an_unconditional_delete() {
     round_trip(
         &Request::DeleteUntouchedWorkspace {
