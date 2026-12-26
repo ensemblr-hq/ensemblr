@@ -82,9 +82,7 @@ async fn native_goal_mutations_respect_pending_plan_review() {
     })
     .await;
 
-    crate::plans::submit(&world.shared, id, "plan", None, "# Prepare the rollout")
-        .await
-        .unwrap();
+    crate::plans::submit(&world.shared, id, "plan", None, "# Prepare the rollout").unwrap();
     assert!(matches!(
         goal(&world, id, GoalChange::Pause).await,
         Ok(Response::Done)

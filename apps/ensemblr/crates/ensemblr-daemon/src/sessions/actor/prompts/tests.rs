@@ -63,9 +63,7 @@ async fn a_plan_submitted_between_the_request_check_and_the_actor_holds_prompts(
             before,
             "the request already passed its guard"
         );
-        crate::plans::submit(shared, session, "test", None, "Review this plan")
-            .await
-            .unwrap();
+        crate::plans::submit(shared, session, "test", None, "Review this plan").unwrap();
 
         let result = send.await;
         if how.is_some() {
@@ -155,9 +153,7 @@ async fn a_plan_submitted_during_turn_preparation_holds_the_prompt() {
             while shared.agent.modes.running_turns() == 0 {
                 tokio::task::yield_now().await;
             }
-            crate::plans::submit(shared, session, "late", None, "Review this plan")
-                .await
-                .unwrap();
+            crate::plans::submit(shared, session, "late", None, "Review this plan").unwrap();
         };
         let (result, ()) = timeout(crate::PATIENCE, async { tokio::join!(send, submit) })
             .await
@@ -395,9 +391,7 @@ async fn a_plan_submitted_before_a_steer_reaches_the_actor_holds_it_back() {
                 .is_pending()
         );
         assert_eq!(commands.capacity() + 1, before);
-        crate::plans::submit(shared, session, "test", None, "Review this plan")
-            .await
-            .unwrap();
+        crate::plans::submit(shared, session, "test", None, "Review this plan").unwrap();
         let answered = send.await;
         if queued {
             assert!(
