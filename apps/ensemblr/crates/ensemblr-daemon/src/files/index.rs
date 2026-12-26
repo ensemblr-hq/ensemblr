@@ -18,8 +18,9 @@
 //! only those, so another one's would go stale. A search of one nobody
 //! follows walks, answers and forgets.
 //!
-//! A batch that comes while the walk runs waits for it, so the walk can't
-//! put back a path the batch saw go. Each path a batch names is looked at
+//! A batch that comes while the walk or another batch runs waits for it, so
+//! neither can put back a path the later batch saw go, or drop one it saw
+//! appear. Each path a batch names is looked at
 //! again on disk: there, it goes in (a new folder with what is under it);
 //! gone, it goes out with what was under it.
 
@@ -106,7 +107,9 @@ struct Inner {
     walk: u64,
     /// A walk runs.
     walking: bool,
-    /// What batches named while it ran.
+    /// A batch is being looked at.
+    applying: bool,
+    /// What batches named while either ran.
     waiting: BTreeSet<PathBuf>,
 }
 
@@ -119,6 +122,7 @@ impl Index {
                 tree: Tree::new(cap),
                 walk: 0,
                 walking: false,
+                applying: false,
                 waiting: BTreeSet::new(),
             }),
         }
@@ -204,24 +208,43 @@ impl Index {
 
     /// Looks at each of `paths`, relative to the worktree, again: what is
     /// there goes in, a folder with what is under it now; what is gone goes
-    /// out. While a walk runs they wait for it. A `.gitignore` among them
-    /// changes which other paths belong, so the whole worktree is walked
-    /// again on this thread.
+    /// out. While a walk or another batch runs they wait for it. A
+    /// `.gitignore` among them changes which other paths belong, so the whole
+    /// worktree is walked again on this thread.
     fn apply(&self, paths: BTreeSet<PathBuf>) {
+        self.apply_with(paths, &mut || {});
+    }
+
+    /// [`Self::apply`] of `paths`, calling `walked` after each folder's walk,
+    /// before what it found goes in.
+    fn apply_with(&self, mut paths: BTreeSet<PathBuf>, walked: &mut dyn FnMut()) {
         {
             let mut inner = lock(&self.inner);
-            if inner.walking {
+            if inner.walking || inner.applying {
                 inner.waiting.extend(paths);
                 return;
             }
+            inner.applying = true;
         }
-        if changes_rules(&paths) {
-            self.fill(self.begin_walk());
-            return;
+        while !changes_rules(&paths) {
+            self.look(paths, walked);
+            let mut inner = lock(&self.inner);
+            if inner.walking || inner.waiting.is_empty() {
+                inner.applying = false;
+                return;
+            }
+            paths = std::mem::take(&mut inner.waiting);
         }
-        let mut walked: Option<PathBuf> = None;
+        lock(&self.inner).applying = false;
+        self.fill(self.begin_walk());
+    }
+
+    /// One batch of [`Self::apply_with`]: looks at each of `paths` on disk,
+    /// handing `walked` on to [`Self::replace_folder`].
+    fn look(&self, paths: BTreeSet<PathBuf>, walked: &mut dyn FnMut()) {
+        let mut replaced: Option<PathBuf> = None;
         for path in paths {
-            if walked
+            if replaced
                 .as_ref()
                 .is_some_and(|folder| path.starts_with(folder))
             {
@@ -232,8 +255,8 @@ impl Index {
             };
             match std::fs::symlink_metadata(self.root.join(&path)) {
                 Ok(metadata) if metadata.is_dir() => {
-                    self.replace_folder(&path, &text);
-                    walked = Some(path);
+                    self.replace_folder(&path, &text, walked);
+                    replaced = Some(path);
                 }
                 Ok(_) => {
                     let mut inner = lock(&self.inner);
@@ -257,14 +280,21 @@ impl Index {
 
     /// The folder at `path`, `text` in the tree, appeared or changed: what the
     /// tree held under it goes, and what is there now that git doesn't ignore
-    /// goes in. It may be another folder under an old name.
-    fn replace_folder(&self, path: &Path, text: &str) {
+    /// goes in. It may be another folder under an old name. `walked` is called
+    /// between the walk and that swap. A walk of the whole worktree started
+    /// meanwhile has the newer picture, so nothing goes in.
+    fn replace_folder(&self, path: &Path, text: &str, walked: &mut dyn FnMut()) {
+        let walk = lock(&self.inner).walk;
         let mut found = Vec::new();
         walk::walk(&self.root, &self.root.join(path), |path, dir| {
             found.push((path, dir));
             ControlFlow::Continue(())
         });
+        walked();
         let mut inner = lock(&self.inner);
+        if inner.walk != walk {
+            return;
+        }
         inner.tree.remove(text);
         for (path, dir) in found {
             inner.tree.insert(path, dir);
@@ -366,6 +396,25 @@ mod tests {
         let inner = lock(&index.inner);
         assert_eq!(inner.walk, walk + 1);
         assert!(!inner.walking);
+    }
+
+    #[test]
+    fn a_file_named_while_its_folder_is_walked_is_kept() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().to_owned();
+        fs::create_dir_all(root.join("src")).unwrap();
+        let index = Index::new(root.clone(), 100);
+        index.fill(0);
+
+        index.apply_with(BTreeSet::from([PathBuf::from("src")]), &mut || {
+            fs::write(root.join("src/a.rs"), "").unwrap();
+            index.apply(BTreeSet::from([PathBuf::from("src/a.rs")]));
+        });
+
+        assert_eq!(
+            names(&index),
+            [PathBuf::from("src"), PathBuf::from("src/a.rs")]
+        );
     }
 
     #[test]
