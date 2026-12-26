@@ -1,6 +1,6 @@
 use uuid::Uuid;
 
-use super::{AccessLevelChange, Task, TaskKind, WorkingDirectory, WrongProject};
+use super::{AccessLevelChange, Task, WorkingDirectory, WrongProject};
 use crate::Harness;
 use crate::approval::ApprovalMode;
 use crate::folder::{Folder, FolderMode};
@@ -36,42 +36,16 @@ fn folder(path: &str) -> Folder {
     Folder::new(path).unwrap()
 }
 
+/// The restart `change` asks for.
+///
+/// # Panics
+///
+/// When `change` restarts nothing.
 fn restart(change: AccessLevelChange) -> super::Restart {
     match change {
         AccessLevelChange::Restart(restart) => restart,
         AccessLevelChange::Unchanged => panic!("expected a restart"),
     }
-}
-
-#[test]
-fn a_task_with_no_folder_is_a_chat() {
-    assert_eq!(
-        task_at(AccessLevel::Sandboxed).kind(None),
-        Ok(TaskKind::Chat)
-    );
-}
-
-#[test]
-fn a_task_with_a_folder_is_a_cowork_task() {
-    let task = task_at(AccessLevel::FolderAccess).with_folder(folder("/home/ada/Taxes"));
-
-    assert_eq!(task.kind(None), Ok(TaskKind::Cowork));
-}
-
-#[test]
-fn a_task_gets_the_folders_of_its_project_and_becomes_a_cowork_task() {
-    let project = project(9).with_folder(folder("/home/ada/Taxes"));
-    let task = task_at(AccessLevel::FolderAccess).in_project(project.id());
-
-    assert_eq!(task.kind(Some(&project)), Ok(TaskKind::Cowork));
-}
-
-#[test]
-fn a_task_in_a_project_without_folders_is_still_a_chat() {
-    let project = project(9);
-    let task = task_at(AccessLevel::FolderAccess).in_project(project.id());
-
-    assert_eq!(task.kind(Some(&project)), Ok(TaskKind::Chat));
 }
 
 #[test]
@@ -92,12 +66,12 @@ fn a_task_that_moves_runs_in_its_new_place_and_keeps_its_own_folders() {
 }
 
 #[test]
-fn detaching_the_last_folder_turns_a_cowork_task_back_into_a_chat() {
+fn detaching_the_last_folder_leaves_a_task_with_none() {
     let task = task_at(AccessLevel::FolderAccess)
         .with_folder(folder("/home/ada/Taxes"))
         .without_folder(&folder("/home/ada/Taxes"));
 
-    assert_eq!(task.kind(None), Ok(TaskKind::Chat));
+    assert!(task.folders(None).unwrap().is_empty());
 }
 
 #[test]
@@ -127,17 +101,17 @@ fn asking_about_a_task_with_someone_elses_project_is_refused() {
     let task = task_at(AccessLevel::FolderAccess).in_project(project(9).id());
 
     assert_eq!(
-        task.kind(Some(&project(8))),
+        task.folders(Some(&project(8))),
         Err(WrongProject {
             task: task.id(),
             expected: Some(project(9).id()),
             given: Some(project(8).id()),
         })
     );
-    assert!(task.kind(None).is_err());
+    assert!(task.folders(None).is_err());
     assert!(
         task_at(AccessLevel::Sandboxed)
-            .kind(Some(&project(9)))
+            .folders(Some(&project(9)))
             .is_err()
     );
 }
@@ -260,11 +234,11 @@ fn every_access_level_change_is_a_restart_that_resumes_the_same_session() {
     for from in ALL_LEVELS {
         for to in ALL_LEVELS.into_iter().filter(|to| *to != from) {
             let task = task_at(from);
-            let restart = restart(task.change_access_level(to));
+            let restarted = restart(task.change_access_level(to)).into_task();
 
-            assert_eq!(restart.resume(), task.session(), "{from} to {to}");
-            assert_eq!(restart.task().access().level(), to);
-            assert_eq!(restart.task().id(), task.id());
+            assert_eq!(restarted.session(), task.session(), "{from} to {to}");
+            assert_eq!(restarted.access().level(), to);
+            assert_eq!(restarted.id(), task.id());
         }
     }
 }
@@ -284,7 +258,7 @@ fn lowering_the_access_level_reports_the_grants_it_switched_off() {
     let restart = restart(task.change_access_level(AccessLevel::HomeAccess));
 
     assert!(restart.switched_off().contains(Grant::ComputerUse));
-    assert!(restart.task().access().grants().is_empty());
+    assert!(restart.into_task().access().grants().is_empty());
 }
 
 #[test]
@@ -293,17 +267,10 @@ fn raising_a_chat_from_folder_to_home_access_moves_it_out_of_its_scratch() {
 
     let restart = restart(task.change_access_level(AccessLevel::HomeAccess));
 
-    assert_eq!(restart.moved_from(), Some(WorkingDirectory::Scratch));
-    assert_eq!(restart.task().working_directory(), WorkingDirectory::Home);
-}
-
-#[test]
-fn raising_a_task_in_a_project_keeps_its_working_directory() {
-    let task = task_at(AccessLevel::FolderAccess).in_project(project(9).id());
-
-    let restart = restart(task.change_access_level(AccessLevel::FullAccess));
-
-    assert_eq!(restart.moved_from(), None);
+    assert_eq!(
+        restart.into_task().working_directory(),
+        WorkingDirectory::Home
+    );
 }
 
 #[test]

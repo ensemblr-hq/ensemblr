@@ -10,7 +10,7 @@
 //! | Term | Type or rule |
 //! | --- | --- |
 //! | Task | [`Task`], identified by [`TaskId`] |
-//! | Chat, Cowork task | [`TaskKind`], derived by [`Task::kind`] |
+//! | Chat, Cowork task | a [`Task`] without or with [`Task::folders`] |
 //! | Folder | [`Folder`], [`AccessLevel::reaches_folders`] |
 //! | Project | [`Project`], identified by [`ProjectId`] |
 //! | Instructions | [`Instructions`] |
@@ -101,4 +101,4 @@ pub use skill::{
 };
 pub use slug::{InvalidSlug, Slug};
 pub use starred::StarredModels;
-pub use task::{AccessLevelChange, Restart, Task, TaskKind, WorkingDirectory, WrongProject};
+pub use task::{AccessLevelChange, Restart, Task, WorkingDirectory, WrongProject};
