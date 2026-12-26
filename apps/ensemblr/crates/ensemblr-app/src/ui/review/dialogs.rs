@@ -183,7 +183,9 @@ impl MergeDialog {
                     command: failures::command(&error),
                 };
                 self.review.update(cx, |review, cx| {
-                    review.set_merge_failure(Some(failure), cx);
+                    if review.shown().workspace == self.workspace {
+                        review.set_merge_failure(Some(failure), cx);
+                    }
                 });
                 MergeStep::Failed(why)
             }

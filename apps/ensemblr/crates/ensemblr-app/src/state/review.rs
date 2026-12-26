@@ -702,6 +702,7 @@ impl ReviewState {
             self.follows = Follows::default();
             self.list_focus = None;
             self.diff_focus = None;
+            self.merge_failure = None;
             self.shown = Shown {
                 workspace,
                 revision: self.shown.revision + 1,
@@ -820,7 +821,7 @@ mod tests {
 
     use gpui::{AppContext as _, TestAppContext};
 
-    use super::{Preview, ReviewState, still_kept};
+    use super::{MergeFailure, Preview, ReviewState, still_kept};
     use crate::model::workspaces::Store;
     use crate::model::workspaces::testing::{workspace, workspace_id};
 
@@ -843,6 +844,28 @@ mod tests {
             review.set_front(None, cx);
             assert_eq!(review.take_reveal(&preview), None);
         });
+    }
+
+    #[gpui::test]
+    fn a_merge_failure_stays_on_the_workspace_it_happened_in(cx: &mut TestAppContext) {
+        let app = crate::ui::chat::view::tests::offline(Vec::new(), cx);
+        let review = cx.new(|cx| ReviewState::new(app.clone(), cx));
+        review.update(cx, |review, cx| {
+            let why = MergeFailure {
+                why: "not signed in".into(),
+                command: None,
+            };
+            review.set_merge_failure(Some(why), cx);
+        });
+        let dialog = cx.new(|cx| crate::ui::review::dialogs::MergeDialog::new(review.clone(), cx));
+        app.update(cx, |app, cx| app.select(workspace_id(2), cx));
+        cx.run_until_parked();
+
+        assert!(review.read_with(cx, |review, _| review.merge_failure().is_none()));
+        assert!(matches!(
+            dialog.read_with(cx, |dialog, _| format!("{:?}", dialog.step())),
+            step if step.starts_with("Failed")
+        ));
     }
 
     #[test]
