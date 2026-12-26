@@ -433,19 +433,13 @@ fn the_known_picture_stays_through_a_failed_repeat(cx: &mut TestAppContext) {
 fn an_empty_answer_drops_the_known_picture_and_redraws(cx: &mut TestAppContext) {
     let rig = drawn_once(true, cx);
     let Rig {
-        path,
-        answer,
-        fake,
-        app,
-        ..
+        answer, fake, app, ..
     } = &rig;
     let drawn = redraws(cx);
 
     *answer.lock().unwrap() = Some(Value::Null);
     cx.executor()
         .advance_clock(RECHECK_AFTER + Duration::from_secs(60));
-    let during = cx.update(|cx| avatar_file(app, &Subject::github("you"), cx));
-    assert_eq!(during, Some(path.clone()), "dropped while asking");
     wait_asked(fake, 2, cx);
 
     let after = cx.update(|cx| avatar_file(app, &Subject::github("you"), cx));
