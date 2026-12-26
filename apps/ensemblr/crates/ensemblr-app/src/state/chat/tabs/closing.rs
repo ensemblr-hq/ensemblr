@@ -61,8 +61,10 @@ impl TabsModel {
     /// Closes `key`'s tab at once: it goes, the tab after it opens (a new
     /// draft tab when it was the last), all in one update; then a
     /// Session's is closed in the daemon, its queue going, and comes back
-    /// if the daemon refuses. Nothing happens to a sub-agent's tab while it
-    /// works ([`Self::can_close`]).
+    /// if the daemon refuses. A draft tab's unsent text is discarded now; a
+    /// Session's stays until the daemon closes it, for a refusal to bring
+    /// back. Nothing happens to a sub-agent's tab while it works
+    /// ([`Self::can_close`]). `cx` is the tabs'.
     pub(crate) fn close(&mut self, key: TabKey, cx: &mut Context<'_, Self>) {
         if !self.can_close(key, cx) {
             return;
@@ -73,12 +75,9 @@ impl TabsModel {
         self.app.update(cx, |app, _| {
             let chat = app.chat_mut();
             match key {
-                // Its draft and echoes stay until the daemon closes it: a
-                // refusal brings the tab back with them.
                 TabKey::Session(session) => chat.closing(workspace, session),
                 TabKey::Draft(number) => {
-                    chat.drafts.remove(&key);
-                    chat.echoes.remove(&key);
+                    chat.discard(key);
                     if let Some(tabs) = chat.workspaces.get_mut(&workspace) {
                         tabs.drafts.retain(|draft| *draft != number);
                         tabs.opening.retain(|opening| opening.draft != number);
@@ -100,7 +99,8 @@ impl TabsModel {
 
     /// Asks the daemon to close `session`, whose tab already went, and
     /// says how many queued messages went with it; a refusal brings the
-    /// tab back, in front, and says why.
+    /// tab back, in front, and says why. `session` is closed at this app's
+    /// time until the daemon's own follows in its summary. `cx` is the tabs'.
     fn close_session(&mut self, session: SessionId, cx: &mut Context<'_, Self>) {
         let summary = self.app.read(cx).store().sessions.get(&session).cloned();
         let Some(closing) = self.client_work(cx, move |client| async move {
@@ -118,7 +118,6 @@ impl TabsModel {
                         this.changed(
                             SessionSummary {
                                 state: ensemblr_client::SessionState::Closed,
-                                // The daemon's own time follows in its summary.
                                 closed_at: i64::try_from(ensemblr_ui::clock::now_ms(cx)).ok(),
                                 ..summary
                             },
@@ -128,8 +127,7 @@ impl TabsModel {
                     let workspace = this.workspace;
                     this.app.update(cx, |app, _| {
                         let chat = app.chat_mut();
-                        chat.drafts.remove(&TabKey::Session(session));
-                        chat.echoes.remove(&TabKey::Session(session));
+                        chat.discard(TabKey::Session(session));
                         chat.closed(workspace, session);
                     });
                     if dropped > 0 {

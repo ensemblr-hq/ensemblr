@@ -10,7 +10,7 @@ use ensemblr_core::review::comment::Document;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 
-use super::{ComposerState, hand_over};
+use super::{ComposerState, deliver, hand_over};
 use crate::command::chat::ChatTabCommand;
 use crate::model::chat::TabKey;
 use crate::model::workspaces::testing::workspace_id;
@@ -289,5 +289,80 @@ fn a_failed_paste_comes_back_beside_a_file_still_being_stored(cx: &mut TestAppCo
         let tokens: Vec<&Attachment> = draft.tokens.iter().map(|token| &token.attachment).collect();
         assert_eq!(tokens, [&file]);
         assert_eq!(draft.text, "spec.txt \n\na long paste");
+    });
+}
+
+#[gpui::test]
+fn a_closed_sessions_failed_paste_stays_gone_when_it_reopens(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let (fail_paste, hold_paste) = gate();
+    let sessions = vec![
+        session(1, SessionState::Idle, 0),
+        session(2, SessionState::Idle, 0),
+    ];
+    let fake = fake(sessions, move |request| {
+        if request["chat_tab"] == "store_attachment" {
+            hold_paste();
+            return Some(json!({"err": {"code": "unsupported"}}));
+        }
+        match request["type"].as_str() {
+            Some("close_session") => Some(json!({"ok": {"type": "closed", "dropped": 0}})),
+            Some("reopen_session") => Some(json!({"ok": {
+                "type": "session", "summary": session(1, SessionState::Idle, 0),
+            }})),
+            _ => None,
+        }
+    });
+    let (app, _runtime) = connected(&fake, 2, cx);
+    let (chat, cx) = window(&app, cx);
+    let tab = TabKey::Session(session_id(1));
+    assert_eq!(open_tab(&chat, cx), Some(tab));
+    paste(&shown(&chat, cx), cx);
+    settle(cx, |_| stored(&fake).len() == 1);
+    run(&chat, ChatTabCommand::GoToTab(2), cx);
+    drop(fail_paste);
+    settle(cx, |cx| {
+        cx.update(|_, cx| app.read(cx).chat().unstored.contains_key(&tab))
+    });
+    let tabs = tabs(&chat, cx);
+    cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.close(tab, cx)));
+    settle(cx, |cx| {
+        cx.update(|_, cx| {
+            let workspaces = &app.read(cx).chat().workspaces;
+            workspaces[&workspace_id(1)].closing.is_empty()
+        })
+    });
+
+    cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.reopen(session_id(1), cx)));
+
+    settle(cx, |cx| open_tab(&chat, cx) == Some(tab));
+    assert_eq!(field(&chat, cx), "");
+    let composer = shown(&chat, cx);
+    assert!(cx.update(|_, cx| composer.read(cx).problem().is_none()));
+}
+
+#[gpui::test]
+fn a_store_answering_after_its_tab_was_discarded_leaves_nothing(cx: &mut TestAppContext) {
+    let app = cx.new(|_| AppState::offline());
+    let tab = TabKey::Session(session_id(9));
+    let asked = app.read_with(cx, |app, _| app.chat().discards(tab));
+    app.update(cx, |app, _| app.chat_mut().discard(tab));
+    let attachment = Attachment {
+        kind: AttachmentKind::Text,
+        name: "paste.txt".to_owned(),
+        path: PathBuf::from(".context/attachments/3f9a/paste.txt"),
+        bytes: 12,
+        preview: None,
+    };
+
+    cx.update(|cx| {
+        let pasted = Some("a long paste".to_owned());
+        deliver(&app, (tab, asked), Err("full".into()), pasted, cx);
+        deliver(&app, (tab, asked), Ok(attachment), None, cx);
+    });
+
+    app.read_with(cx, |app, _| {
+        assert!(app.chat().unstored.is_empty());
+        assert!(app.chat().drafts.is_empty());
     });
 }

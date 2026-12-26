@@ -109,6 +109,22 @@ impl ChatTabs {
         }
     }
 
+    /// Drops what `tab` holds unsent, as closing it does: its draft, its
+    /// echoes, and what waits for its composer to take back.
+    pub(crate) fn discard(&mut self, tab: TabKey) {
+        self.drafts.remove(&tab);
+        self.echoes.remove(&tab);
+        self.given_back.remove(&tab);
+        self.unstored.remove(&tab);
+        *self.discards.entry(tab).or_default() += 1;
+    }
+
+    /// How often `tab`'s holder was discarded ([`Self::discard`]). Returns
+    /// that count.
+    pub(crate) fn discards(&self, tab: TabKey) -> u32 {
+        self.discards.get(&self.holder(tab)).copied().unwrap_or(0)
+    }
+
     /// `workspace`'s draft tab `draft` is opening `session`.
     pub(crate) fn opening(&mut self, workspace: WorkspaceId, draft: u32, session: SessionId) {
         let tabs = self.workspaces.entry(workspace).or_default();

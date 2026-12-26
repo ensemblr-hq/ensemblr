@@ -179,6 +179,9 @@ pub(crate) struct ChatTabs {
     /// Each draft tab that became its Session's, so what was on its way for
     /// it follows.
     pub(crate) became: HashMap<TabKey, TabKey>,
+    /// How often what each tab held unsent was discarded, so a store asked
+    /// before then leaves nothing behind.
+    pub(crate) discards: HashMap<TabKey, u32>,
     /// Each tab's prompts sent and not yet recorded ([`echo`]).
     pub(crate) echoes: HashMap<TabKey, Vec<echo::Echo>>,
     /// The last echo's id.

@@ -246,6 +246,7 @@ impl ComposerState {
         let workspace = self.workspace;
         let state = self.app.clone();
         let (tab, unwanted) = (self.tab, Rc::clone(&self.unwanted));
+        let asked = app.chat().discards(tab);
         let pasted = match &source {
             Sourced::Source(AttachmentSource::Text { text, .. }) => Some(text.clone()),
             _ => None,
@@ -262,19 +263,7 @@ impl ComposerState {
             if gone.is_ok() || unwanted.borrow().contains(&id) {
                 return;
             }
-            cx.update(|cx| match kept {
-                Ok(attachment) => hand_over(&state, tab, attachment, cx),
-                Err(why) => {
-                    let typed = Message {
-                        text: pasted.unwrap_or_default(),
-                        ..Message::default()
-                    };
-                    state.update(cx, |app, cx| {
-                        app.chat_mut().keep_unstored(tab, typed, why.into());
-                        cx.notify();
-                    });
-                }
-            });
+            cx.update(|cx| deliver(&state, (tab, asked), kept, pasted, cx));
         })
         .detach();
     }
@@ -357,6 +346,35 @@ impl ComposerState {
             Goes::Tray => self.tray.retain(|item| item.id != *id),
         }
         self.say(why, cx);
+    }
+}
+
+/// Takes a store's answer, `kept`, to `tab` once the composer that asked is
+/// gone: the stored attachment, or why there is none, which keeps `pasted`,
+/// the text it was to store, for the tab's next composer. Nothing when the tab
+/// was discarded since `asked`, its count at the time. `cx` updates `app`.
+fn deliver(
+    app: &Entity<AppState>,
+    (tab, asked): (TabKey, u32),
+    kept: Result<Attachment, SharedString>,
+    pasted: Option<String>,
+    cx: &mut App,
+) {
+    if app.read(cx).chat().discards(tab) != asked {
+        return;
+    }
+    match kept {
+        Ok(attachment) => hand_over(app, tab, attachment, cx),
+        Err(why) => {
+            let typed = Message {
+                text: pasted.unwrap_or_default(),
+                ..Message::default()
+            };
+            app.update(cx, |app, cx| {
+                app.chat_mut().keep_unstored(tab, typed, why.into());
+                cx.notify();
+            });
+        }
     }
 }
 
