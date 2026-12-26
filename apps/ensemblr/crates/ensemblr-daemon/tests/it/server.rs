@@ -149,17 +149,15 @@ fn a_daemon_on_the_installed_apps_places_in_a_scratch_run_refuses_to_start_and_t
     let home = directory.path().join("home");
     fs::create_dir(&home).unwrap();
     let theirs = home.join("Ensemblr");
+    let dirs = directory.path().join("next-alias");
 
-    let status = daemon_process(
-        &directory.path().join("next-alias"),
-        &[("HOME", &home), ("ENSEMBLR_ROOT", &theirs)],
-    )
-    .status()
-    .unwrap();
+    let status = daemon_process(&dirs, &[("HOME", &home), ("ENSEMBLR_ROOT", &theirs)])
+        .status()
+        .unwrap();
 
     assert!(!status.success());
     assert!(!theirs.exists());
-    assert!(!directory.path().join("next/run/daemon.sock").exists());
+    assert!(!dirs.join("run/daemon.sock").exists());
 }
 
 #[cfg(unix)]
@@ -174,17 +172,15 @@ fn a_scratch_daemon_refuses_a_not_yet_created_place_through_the_installed_apps_s
     let alias = directory.path().join("alias");
     symlink(&release, &alias).unwrap();
     let through_alias = alias.join("not-created-yet");
+    let dirs = directory.path().join("next");
 
-    let status = daemon_process(
-        &directory.path().join("next"),
-        &[("HOME", &home), ("ENSEMBLR_ROOT", &through_alias)],
-    )
-    .status()
-    .unwrap();
+    let status = daemon_process(&dirs, &[("HOME", &home), ("ENSEMBLR_ROOT", &through_alias)])
+        .status()
+        .unwrap();
 
     assert!(!status.success());
     assert!(!through_alias.exists());
-    assert!(!directory.path().join("next-alias/run/daemon.sock").exists());
+    assert!(!dirs.join("run/daemon.sock").exists());
 
     let home = directory.path().join("home-protected");
     fs::create_dir(&home).unwrap();
