@@ -79,6 +79,13 @@ impl ItemKey {
         matches!(self, Self::AppRow { .. } | Self::ProjectRow { .. })
     }
 
+    /// Whether this names a repository's Issue links, the one item that is no
+    /// secret, so that no keyring is needed to read, send or take it.
+    #[must_use]
+    pub const fn is_links(&self) -> bool {
+        matches!(self, Self::IssueLinks { .. })
+    }
+
     /// The item's kind, which is all a log or an error says about it.
     #[must_use]
     pub const fn kind(&self) -> &'static str {

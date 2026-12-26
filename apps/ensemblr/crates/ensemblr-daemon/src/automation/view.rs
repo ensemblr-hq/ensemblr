@@ -12,6 +12,7 @@ use ensemblr_protocol::{AutomationList, AutomationRunView, AutomationView};
 
 use super::pickup;
 use super::store;
+use crate::integrations::links;
 use crate::shared::Shared;
 use crate::store::StoreError;
 
@@ -60,8 +61,8 @@ pub(crate) fn automation_view(
 }
 
 /// `project`'s automations as they stand: the declarations of its checkout's
-/// last fetch with their state, whether a run holds the Project, and the last
-/// fetch's error.
+/// last fetch with their state, whether a run holds the Project, the last
+/// fetch's error and the Issue links picked in the app.
 ///
 /// # Arguments
 ///
@@ -105,6 +106,7 @@ pub(crate) fn list(shared: &Shared, project: ProjectId) -> Result<AutomationList
         fetch_error: cached
             .fetch_error
             .or_else(|| cached.declared.is_none().then(|| NOT_FETCHED.to_owned())),
+        picked: links::picked(shared, project),
     })
 }
 

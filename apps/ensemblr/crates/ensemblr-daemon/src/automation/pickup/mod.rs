@@ -149,12 +149,9 @@ pub(super) fn status(
     };
     let cached = shared.automations.cached(shared, project);
     let settings = cached.settings.unwrap_or_default();
-    let (links, picked) = links::root_of(shared, project).map_or_else(
-        |_| (Links::default(), Vec::new()),
-        |root| {
-            let picked = links::picked(shared, project, &root);
-            (links::over(shared, project, &root, &settings), picked)
-        },
+    let links = links::root_of(shared, project).map_or_else(
+        |_| Links::default(),
+        |root| links::over(shared, project, &root, &settings),
     );
     let limit = limit_in_force(shared, *max_active).unwrap_or_else(|error| {
         tracing::warn!(%error, "couldn't read this Environment's pickup limit");
@@ -182,7 +179,6 @@ pub(super) fn status(
     notices.extend(sign_in);
     Some(PickupStatus {
         scope: PickupScope::of(&settings),
-        picked,
         limit,
         notices,
     })

@@ -5,6 +5,10 @@ integrations-trackers-failure-no-linked-issue = This Workspace wasn't created fr
 # What `failure` says. Case: issue-not-taken.
 integrations-trackers-failure-issue-not-taken = This issue doesn't belong to that repository. Pick another repository, or add the issue's team or project in Settings › { settings-rows-repository } › { settings-pane-issues }.
 integrations-trackers-failure-issue-links-unreadable = What was chosen for this repository in Settings › { settings-rows-repository } › { settings-pane-issues } can't be read. It takes no issues and can't be changed on this Machine.
+# A change under Repository → Issues was refused, because it would have copied a list the settings file has a mistake in. $key is where, such as linear.projects.
+integrations-trackers-failure-issue-links-file-unread = Nothing was changed: Ensemblr can't read { $key } in .ensemblr/settings.toml. Correct it there, then try again.
+# The same for a settings file that doesn't parse at all.
+integrations-trackers-failure-issue-links-file-unparseable = Nothing was changed: Ensemblr can't read .ensemblr/settings.toml. Correct the file, then try again.
 # What `notice` says.
 integrations-trackers-notice-team-key-ambiguous = The team key { $key } is used in { $organizations }. Pick the team you mean in Settings › { settings-rows-repository } › { settings-pane-issues }.
 # The toast after a dismissal.

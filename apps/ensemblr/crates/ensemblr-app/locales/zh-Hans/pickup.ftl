@@ -113,6 +113,8 @@ pickup-choices-reading-labels = 正在读取标签…
 pickup-choices-failed = 现在无法读取 { $tracker }。仍可手动输入名称。
 pickup-choices-no-team = 请先指定团队。
 pickup-choices-no-project = 请先指定项目。
+# $tracker is Linear or Kaneo. Every link was removed under Repository → Issues, which counts instead of the file.
+pickup-choices-none-picked = 不自动接手 { $tracker } 事项：在“{ settings-pane-issues }”中未选择任何内容。
 pickup-choices-no-status = { $tracker } 中没有此名称的状态。
 pickup-choices-no-label = { $tracker } 中没有此名称的标签。
 # $teams is a list of team or project keys.

@@ -5,6 +5,7 @@
 //! either is made, so whatever stops the daemon in between, the next one can
 //! tell what exists ([`super::report::recover`]).
 
+use std::path::Path;
 use std::sync::Arc;
 
 use ensemblr_core::automation::AutomationRef;
@@ -19,6 +20,8 @@ use ensemblr_protocol::{
     RunOutcome, StartProblem,
 };
 
+use tokio::sync::OwnedMutexGuard;
+
 use super::super::permit::permit;
 use super::super::run::Refused;
 use super::super::store::{self, Ended};
@@ -28,12 +31,21 @@ use crate::control::ops::conversation::{
     Picked, UnattendedRoot, start_unattended, unattended_model,
 };
 use crate::fleet::runner;
+use crate::integrations::links::{self, Links};
 use crate::integrations::trackers::ready::{self, ReadyIssue};
 use crate::shared::Shared;
 use crate::workspaces::create::{IssueWorkspace, Unmade, create_for_issue};
 
 /// Why a pass whose store failed it stops.
 const STORE_FAILED: &str = "the automation's store couldn't be read or written";
+
+/// Why a pass stops once other Issue links are in effect than its issues were
+/// looked for by.
+const LINKS_CHANGED: &str = "where the repository takes issues from changed during the run";
+
+/// Why a pass stops while the Fleet may hold a pick this Machine doesn't have.
+const LINKS_UNHEARD: &str =
+    "another Machine of the Fleet hasn't said where the repository takes issues from";
 
 /// The run a pass makes.
 pub(super) struct Pass {
@@ -53,6 +65,40 @@ enum Stop {
     Failed(String),
     /// The automation may start nothing any more.
     Cancelled(Option<String>),
+}
+
+/// Why a step of a start may not be taken.
+enum Barred {
+    /// The pass can't go on.
+    Stop(Stop),
+    /// The Project has no free place left.
+    Full,
+}
+
+impl From<Stop> for Barred {
+    /// A step that ends the pass.
+    fn from(stop: Stop) -> Self {
+        Self::Stop(stop)
+    }
+}
+
+/// What the starts of one pass go by.
+struct Terms<'a> {
+    /// The model and level each Session opens on.
+    picked: &'a Picked,
+    /// The checkout of the Project.
+    root: &'a Path,
+    /// The Issue links the issues were looked for by.
+    links: &'a Links,
+}
+
+/// The locks a step is taken under: nothing of what [`may_go_on`] looked at
+/// changes until they are let go of.
+struct Admitted {
+    /// The Fleet's change lock.
+    _turn: runner::Turn,
+    /// The lock over the Issue links.
+    _links: OwnedMutexGuard<()>,
 }
 
 /// What a pass has done.
@@ -124,11 +170,13 @@ async fn work(shared: &Arc<Shared>, pass: &Pass, done: &mut Done) -> Result<(), 
         .get(&pass.project)
         .map(|entry| entry.place.path.clone())
         .ok_or(Stop::Cancelled(None))?;
+    let links = links::over(shared, pass.project, &root, &pass.declared.settings);
     let found = ready::find(
         shared,
         pass.project,
         &root,
         &pass.declared.settings,
+        &links,
         &pass.declared.issues,
     )
     .await;
@@ -142,7 +190,12 @@ async fn work(shared: &Arc<Shared>, pass: &Pass, done: &mut Done) -> Result<(), 
     }
     done.report.notices = found.notices;
     let issues = free(shared, pass, found.issues, &mut done.report)?;
-    start(shared, pass, &picked, issues, done).await
+    let terms = Terms {
+        picked: &picked,
+        root: &root,
+        links: &links,
+    };
+    start(shared, pass, &terms, issues, done).await
 }
 
 /// The `issues` no Workspace holds, in the order they are started; the others
@@ -190,34 +243,36 @@ fn free(
 async fn start(
     shared: &Arc<Shared>,
     pass: &Pass,
-    picked: &Picked,
+    terms: &Terms<'_>,
     issues: Vec<ReadyIssue>,
     done: &mut Done,
 ) -> Result<(), Stop> {
-    let before = active(shared, pass.project).len();
-    let mut attempts = 0;
+    let mut used = active(shared, pass.project).len();
     let gate = shared.automations.gate(pass.project);
     for issue in issues {
         let _held = gate.lock().await;
-        let limit = limit_in_force(shared, pass.declared.max_active).map_err(store_failed)?;
-        let limit = usize::from(limit.get());
-        if active(shared, pass.project).len().max(before + attempts) >= limit {
-            report::leave_out(&mut done.report, named(&issue), LeftOutReason::OverLimit);
-            continue;
+        match allowed(shared, pass, terms, used) {
+            Ok(()) => {}
+            Err(Barred::Stop(stop)) => return Err(stop),
+            Err(Barred::Full) => {
+                report::leave_out(&mut done.report, named(&issue), LeftOutReason::OverLimit);
+                continue;
+            }
         }
-        allowed(shared, pass)?;
         let Some(_admitted) = shared.updates.admit() else {
-            return Err(Stop::Cancelled(Some("an update is installing".to_owned())));
+            return Err(cancelled("an update is installing"));
         };
-        if start_one(shared, pass, picked, issue, done).await? {
-            attempts += 1;
+        if start_one(shared, pass, terms, issue, used, done).await? {
+            used += 1;
         }
     }
     Ok(())
 }
 
 /// Makes the Workspace of `issue` and starts its Session, under the gate and
-/// an update's admission the caller holds.
+/// an update's admission the caller holds, with `used` places taken before it.
+/// Each of the two steps asks [`may_go_on`] first, so a change made while git
+/// or the trackers were at work counts.
 ///
 /// # Returns
 ///
@@ -229,8 +284,9 @@ async fn start(
 async fn start_one(
     shared: &Arc<Shared>,
     pass: &Pass,
-    picked: &Picked,
+    terms: &Terms<'_>,
     issue: ReadyIssue,
+    used: usize,
     done: &mut Done,
 ) -> Result<bool, Stop> {
     let named = named(&issue);
@@ -271,17 +327,23 @@ async fn start_one(
         committed: &pass.declared.settings,
         holder: &holder,
     };
-    let mut refused = None;
+    let mut barred = None;
     let admit = async {
-        may_go_on(shared, pass).await.map_err(|stop| {
-            refused = Some(stop);
+        may_go_on(shared, pass, terms, used).await.map_err(|why| {
+            barred = Some(why);
             Unmade::Refused
         })
     };
     let made = Box::pin(create_for_issue(shared, new, admit)).await;
-    if let Some(stop) = refused {
+    if let Some(why) = barred {
         done.report.started.pop();
-        return Err(stop);
+        return match why {
+            Barred::Stop(stop) => Err(stop),
+            Barred::Full => {
+                report::leave_out(&mut done.report, named, LeftOutReason::OverLimit);
+                Ok(true)
+            }
+        };
     }
     if let Err(unmade) = made {
         return not_made(shared, pass, done, named, workspace, unmade);
@@ -295,13 +357,13 @@ async fn start_one(
             run: pass.run,
             pickup: true,
         },
-        picked: picked.clone(),
+        picked: terms.picked.clone(),
         title: identifier,
         message,
     };
-    let started = match may_go_on(shared, pass).await {
-        Ok(turn) => Ok(Box::pin(start_unattended(shared, root, turn)).await),
-        Err(stop) => Err(stop),
+    let started = match may_go_on(shared, pass, terms, used).await {
+        Ok(admitted) => Ok(Box::pin(start_unattended(shared, root, admitted)).await),
+        Err(barred) => Err(barred),
     };
     let (state, stopped) = match started {
         Ok(Ok(())) => (PickedUpState::Started, Ok(true)),
@@ -311,16 +373,35 @@ async fn start_one(
             let why = StartProblem::Failed { failure };
             (PickedUpState::NotStarted { why }, Ok(true))
         }
-        Err(stop) => {
-            done.fail(|| "a Workspace was left without its Session".to_owned());
+        Err(barred) => {
+            let (why, stopped) = left_without_session(barred);
+            done.fail(|| why);
             let why = StartProblem::Interrupted;
-            (PickedUpState::NotStarted { why }, Err(stop))
+            (PickedUpState::NotStarted { why }, stopped)
         }
     };
     set_state(&mut done.report, session, state);
     save(shared, pass, done)?;
     view::push(shared, pass.project);
     stopped
+}
+
+/// Why a recorded Workspace got no Session once its start was `barred`, and
+/// whether the pass goes on, the place used up.
+fn left_without_session(barred: Barred) -> (String, Result<bool, Stop>) {
+    let (because, stopped) = match barred {
+        Barred::Full => (Some("the limit was lowered".to_owned()), Ok(true)),
+        Barred::Stop(stop) => {
+            let because = match &stop {
+                Stop::Failed(reason) => Some(reason.clone()),
+                Stop::Cancelled(reason) => reason.clone(),
+            };
+            (because, Err(stop))
+        }
+    };
+    let left = "a Workspace was left without its Session";
+    let why = because.map_or_else(|| left.to_owned(), |because| format!("{left}: {because}"));
+    (why, stopped)
 }
 
 /// Reports why the Workspace of `issue` wasn't made. One that was recorded
@@ -380,44 +461,70 @@ fn not_made(
     })
 }
 
-/// The Fleet's change lock, once [`permit`] allows the start under it: asked
-/// right before a step that can't be undone and held until that step is
-/// recorded, so no move of the automations Machine lands in between (ADR 0276).
+/// The Fleet's change lock and the one over the Issue links, once [`allowed`]
+/// holds under them: asked right before a step that can't be undone and held
+/// until that step is recorded, so neither a move of the automations Machine, a
+/// new limit nor other Issue links land in between (ADR 0276, 0278).
 ///
 /// # Errors
 ///
-/// [`Stop`] when the start may not go on.
-async fn may_go_on(shared: &Shared, pass: &Pass) -> Result<runner::Turn, Stop> {
+/// [`Barred`] when the start may not go on, with `used` places taken before it.
+async fn may_go_on(
+    shared: &Shared,
+    pass: &Pass,
+    terms: &Terms<'_>,
+    used: usize,
+) -> Result<Admitted, Barred> {
     let turn = runner::turn(shared).await.map_err(|_| held())?;
-    allowed(shared, pass)?;
-    Ok(turn)
+    let links = Arc::clone(&shared.fleet.items).lock_owned().await;
+    allowed(shared, pass, terms, used)?;
+    Ok(Admitted {
+        _turn: turn,
+        _links: links,
+    })
 }
 
 /// How a pass stops on a Machine that starts no automation now.
 fn held() -> Stop {
-    Stop::Cancelled(Some("this Machine starts no automation now".to_owned()))
+    cancelled("this Machine starts no automation now")
 }
 
-/// Asks [`permit`] for the block this pass began with.
+/// Asks [`permit`] for the block this pass began with, whether the Issue links
+/// in effect are still those its issues were looked for by, and whether the
+/// Project has a place left with `used` of them taken.
 ///
 /// # Errors
 ///
-/// [`Stop`] when it was turned off, what it does changed, its Project went,
-/// this Environment starts nothing now, or the store can't say.
-fn allowed(shared: &Shared, pass: &Pass) -> Result<(), Stop> {
-    match permit(
-        shared,
-        pass.project,
-        pass.automation,
-        Some(pass.declared.fingerprint),
-    ) {
-        Ok(_) => Ok(()),
-        Err(Refused::Store) => Err(Stop::Failed(
-            "the automation's store couldn't be read".to_owned(),
-        )),
-        Err(Refused::Held(_)) => Err(held()),
-        Err(_) => Err(Stop::Cancelled(None)),
+/// [`Barred::Stop`] when it was turned off, what it does or takes issues from
+/// changed, its Project went, this Environment starts nothing now, or the store
+/// can't say; [`Barred::Full`] when only the place is missing.
+fn allowed(shared: &Shared, pass: &Pass, terms: &Terms<'_>, used: usize) -> Result<(), Barred> {
+    let (project, declared) = (pass.project, &pass.declared);
+    match permit(shared, project, pass.automation, Some(declared.fingerprint)) {
+        Ok(_) => {}
+        Err(Refused::Store) => {
+            let reason = "the automation's store couldn't be read".to_owned();
+            return Err(Stop::Failed(reason).into());
+        }
+        Err(Refused::Held(_)) => return Err(held().into()),
+        Err(_) => return Err(Stop::Cancelled(None).into()),
     }
+    if !runner::links_heard(shared, &links::items_of(shared, project, terms.root)) {
+        return Err(cancelled(LINKS_UNHEARD).into());
+    }
+    if links::over(shared, project, terms.root, &declared.settings) != *terms.links {
+        return Err(cancelled(LINKS_CHANGED).into());
+    }
+    let limit = limit_in_force(shared, declared.max_active).map_err(store_failed)?;
+    if active(shared, project).len().max(used) >= usize::from(limit.get()) {
+        return Err(Barred::Full);
+    }
+    Ok(())
+}
+
+/// How a pass stops for `reason`, which is no failure.
+fn cancelled(reason: &str) -> Stop {
+    Stop::Cancelled(Some(reason.to_owned()))
 }
 
 /// Stores the report as it stands.

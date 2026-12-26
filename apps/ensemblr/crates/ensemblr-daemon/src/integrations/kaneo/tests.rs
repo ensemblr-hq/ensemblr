@@ -814,3 +814,47 @@ async fn kaneo_due_date_and_deferred_description() {
     assert_eq!(detail.due_date.as_deref(), Some("2026-12-31"));
     assert_eq!(detail.description.as_deref(), Some("## Deferred Markdown"));
 }
+
+#[tokio::test]
+async fn a_kaneo_issue_is_held_by_its_id_in_whatever_project_it_is() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let fake = fake().await;
+    connect(shared, &fake).await;
+    let task = |project: &str| {
+        json!({"id":"issue","projectId":project,"number":1,"title":"Fix the bug",
+            "status":"ready","priority":"high","description":"","createdAt":"2026-01-01",
+            "recurrence":null,"subtaskCounts":null,"labels":[],"externalLinks":[]})
+    };
+    let board = |project: &str, tasks: serde_json::Value| {
+        let path = format!("/task/tasks/{project}?page=1&limit=100&relatedPage=1");
+        let answer = json!({
+            "data": {"id":project,"name":"Project","slug":"KAN","workspaceId":"org",
+                "columns":[{"id":"ready","slug":"ready","name":"Ready","isFinal":false,
+                    "tasks":tasks}],
+                "archivedTasks":[],"plannedTasks":[]},
+            "pagination": {"total":1,"page":1,"pageSize":100,"totalPages":1,
+                "relatedPage":1,"relatedPageSize":100,"relatedTotalPages":1},
+        });
+        fake.set(&path, answer);
+    };
+    let held = |organization: &str| {
+        [Tracker::Kaneo(Box::new(KaneoIssueRef {
+            organization: KaneoOrganizationId::new(organization),
+            issue: KaneoIssueId::new("issue"),
+            key: "KAN-1".to_owned(),
+            project: KaneoProjectId::new("project"),
+        }))]
+    };
+
+    fake.set("/task/issue", task("moved"));
+    board("moved", json!([task("moved")]));
+    assert!(ready::still_ready(shared, &held("org"), "ready").await);
+    assert!(
+        ready::still_ready(shared, &held("elsewhere"), "ready").await,
+        "no account can tell"
+    );
+
+    board("moved", json!([]));
+    assert!(!ready::still_ready(shared, &held("org"), "ready").await);
+}

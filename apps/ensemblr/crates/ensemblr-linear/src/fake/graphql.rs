@@ -526,7 +526,10 @@ fn ready(org: &Org, variables: &Value) -> Value {
             let project = held.data.project.as_ref().map(|(id, _)| id.as_str());
             let terms = filter.get("or").and_then(Value::as_array);
             terms.into_iter().flatten().any(|term| {
-                has_id(term, "team", Some(&held.data.team_id)) && has_id(term, "project", project)
+                let itself = term.pointer("/id/in").and_then(Value::as_array);
+                itself.is_none_or(|ids| ids.iter().any(|id| id == held.data.id.as_str()))
+                    && has_id(term, "team", Some(&held.data.team_id))
+                    && has_id(term, "project", project)
             })
         })
         .collect();

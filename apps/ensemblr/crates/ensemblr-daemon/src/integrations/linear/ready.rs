@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use ensemblr_core::integrations::{
     IssueLink, IssueSource, LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId,
-    LinearTeamId, LinkKind, TeamRef, links_name, names_team,
+    LinearTeamId, LinkKind, TeamRef, links_name, names_team, teams_named,
 };
 use ensemblr_core::{Source, Tracker};
 use ensemblr_linear::model::{Issue, IssuesPage, Nodes, ReadyProjects, ReadyTeams};
@@ -45,12 +45,10 @@ struct Named {
 impl Named {
     /// What `links` name.
     fn of(links: &[IssueLink]) -> Self {
-        let of = |kind| links.iter().filter(move |link| link.kind == kind);
-        let own = |link: &IssueLink| link.id.clone();
-        let narrowed = links.iter().flat_map(|link| link.teams.iter().cloned());
+        let projects = links.iter().filter(|link| link.kind == LinkKind::Project);
         Self {
-            teams: once(of(LinkKind::Container).map(own).chain(narrowed)),
-            projects: once(of(LinkKind::Project).map(own)),
+            teams: teams_named(links).into_iter().map(str::to_owned).collect(),
+            projects: once(projects.map(|link| link.id.clone())),
         }
     }
 }
@@ -91,6 +89,46 @@ pub(super) async fn ready(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
     found(shared, rows, named, ask.marker)
         .await
         .unwrap_or_else(unread)
+}
+
+/// Whether one of the Linear issues `held` is still open in the status
+/// `marker`. It asks for them by Linear's own ids, in whatever team or project
+/// they are by now. An issue of an organization with no account here counts as
+/// yes, and so does every one when Linear can't be read.
+pub(super) async fn still_ready(shared: &Arc<Shared>, held: &[Tracker], marker: &str) -> bool {
+    let mut issues: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for tracker in held {
+        if let Tracker::Linear(issue) = tracker {
+            let of_organization = issues.entry(issue.organization.as_str()).or_default();
+            of_organization.push(issue.issue.as_str());
+        }
+    }
+    if issues.is_empty() {
+        return false;
+    }
+    let Ok(rows) = accounts::try_all(shared).inspect_err(
+        |error| tracing::warn!(%error, "couldn't read the Linear accounts to ask about an issue"),
+    ) else {
+        return true;
+    };
+    for (organization, ids) in issues {
+        let filter = filter(marker, &[json!({"id": {"in": ids}})]);
+        let accounts: Vec<LinearAccountId> = rows
+            .iter()
+            .filter(|row| row.organization.as_str() == organization)
+            .map(|row| row.id)
+            .collect();
+        if accounts.is_empty() {
+            return true;
+        }
+        for account in accounts {
+            let found = self::issues(shared, account, &filter, MOST).await;
+            if !found.is_ok_and(|(found, _)| found.is_empty()) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// The answer of a Linear that couldn't be read.

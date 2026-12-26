@@ -276,6 +276,61 @@ async fn a_first_origin_changes_nothing_here_until_the_pick_is_shared() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_copied_from_a_list_the_file_lost_a_part_of() {
+    let a = machine(None).await;
+    let (project, root) = a.project(Some(ORIGIN)).await;
+    let tracker = LinkTracker::Linear;
+    let add = |id: &str| LinkChange::Add {
+        link: container(id),
+    };
+    let file = root.join(ensemblr_core::settings::FILE);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    for (text, path) in [
+        (
+            "[linear]\nteams = [\"ENG\"]\nprojects = \"Website\"\n",
+            "$.linear.projects",
+        ),
+        (
+            "[linear]\nteams = \"ENG\"\nprojects = [\"Website\"]\n",
+            "$.linear.teams",
+        ),
+        ("[linear\n", "$"),
+    ] {
+        std::fs::write(&file, text).unwrap();
+        let path = path.to_owned();
+        let unread = Failure::Integrations(IntegrationsFailure::IssueLinksFileUnread { path });
+
+        let refused = a.change(project, tracker, add("apps")).await;
+
+        assert!(is_refusal(&refused, &unread), "{text}: {refused:?}");
+        assert_eq!(a.linear(project).await, None);
+    }
+
+    pick(a.shared(), project, tracker, Some(&[container("own")]), 1).await;
+    a.add(project, "more").await;
+    assert_eq!(a.linear(project).await.as_deref(), Some("own more"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pick_over_a_list_only_another_clone_has_can_be_dropped() {
+    let a = machine(None).await;
+    let (project, _) = a.project(Some(ORIGIN)).await;
+    let (_, other) = a.project(Some(SAME_ORIGIN)).await;
+    let source = async || {
+        let info = a.client.issue_links(project).await.unwrap();
+        info.linear.source
+    };
+    a.add(project, "team").await;
+    assert_eq!(source().await, LinkSource::Picked);
+
+    let file = other.join(ensemblr_core::settings::FILE);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, "[linear]\nteams = [\"ENG\"]\n").unwrap();
+
+    assert_eq!(source().await, LinkSource::PickedOverFile);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_origin_that_has_a_pick_counts_at_once() {
     let a = machine(None).await;
     let (clone, _) = a.project(Some(ORIGIN)).await;

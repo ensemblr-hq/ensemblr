@@ -27,9 +27,9 @@ use ensemblr_core::fleet::sync::ItemKey;
 use ensemblr_core::integrations::{
     IssueLink, LinkChange, LinkTracker, file_links, linear_file_links,
 };
-use ensemblr_core::settings::RepoSettings;
+use ensemblr_core::settings::{Parsed, RepoSettings};
 use ensemblr_core::{ProjectId, WorkspaceId};
-use ensemblr_protocol::{Failure, IntegrationsFailure, ItemValue, Response};
+use ensemblr_protocol::{Failure, IntegrationsFailure, ItemValue, PickedLinks, Response};
 use rusqlite::{Connection, OptionalExtension as _, Row, Transaction, params};
 
 use crate::fleet::items::{self, Change};
@@ -75,7 +75,8 @@ impl Place {
 enum Pick {
     /// To follow the settings file.
     FollowFile,
-    /// This list; an empty one takes every issue.
+    /// This list; an empty one takes every issue on the Backlog and none for
+    /// issue pickup.
     Links(Vec<IssueLink>),
     /// Something that can't be read.
     Unreadable,
@@ -345,18 +346,38 @@ pub(crate) fn over(
     Picks::read(shared).over(project, origin.as_deref(), committed)
 }
 
-/// The trackers whose links in effect for `project` of `shared`, whose checkout
-/// is at `root`, are the user's pick, readable or not, and not the settings
-/// file's.
-pub(crate) fn picked(shared: &Shared, project: ProjectId, root: &Path) -> Vec<LinkTracker> {
-    let origin = origin(shared, project, root);
+/// The user's picks for `project` of `shared`, readable or not: of each tracker
+/// whose links in effect aren't the settings file's.
+pub(crate) fn picked(shared: &Shared, project: ProjectId) -> Vec<PickedLinks> {
+    let Ok(root) = root_of(shared, project) else {
+        return Vec::new();
+    };
+    let origin = origin(shared, project, &root);
     let picks = Picks::read(shared);
     LinkTracker::ALL
         .into_iter()
-        .filter(|tracker| {
-            let pick = picks.find(project, origin.as_deref(), *tracker).pick;
-            !matches!(pick, None | Some(Pick::FollowFile))
+        .filter_map(|tracker| {
+            let links = match picks.find(project, origin.as_deref(), tracker).pick? {
+                Pick::FollowFile => return None,
+                Pick::Links(links) => Some(links),
+                Pick::Unreadable => None,
+            };
+            Some(PickedLinks { tracker, links })
         })
+        .collect()
+}
+
+/// What the Fleet calls the picks for the repository of `project` in `shared`,
+/// whose checkout is at `root`; none without a usable `origin`, whose pick is
+/// never shared.
+pub(crate) fn items_of(shared: &Shared, project: ProjectId, root: &Path) -> Vec<ItemKey> {
+    let Some(origin) = origin(shared, project, root) else {
+        return Vec::new();
+    };
+    let place = Place::Origin(origin);
+    LinkTracker::ALL
+        .into_iter()
+        .filter_map(|tracker| place.item(tracker))
         .collect()
 }
 
@@ -546,7 +567,9 @@ pub(crate) fn root_of(shared: &Shared, project: ProjectId) -> Result<PathBuf, Fa
 ///
 /// `unknown_project`, `invalid_request` for a list `tracker` can't keep
 /// ([`LinkTracker::accepts`]), `issue_links_unreadable` for anything but
-/// following the file over a pick that can't be read, or `internal`.
+/// following the file over a pick that can't be read,
+/// `issue_links_file_unread` for a change of the settings file's list when the
+/// file has a problem there, or `internal`.
 pub(crate) async fn change(
     shared: &Arc<Shared>,
     project: ProjectId,
@@ -557,8 +580,7 @@ pub(crate) async fn change(
     let turn = shared.fleet.items.lock().await;
     let origin = origin(shared, project, &root);
     let found = Picks::read(shared).find(project, origin.as_deref(), tracker);
-    let file = named_by(&settings::read(&root).settings, tracker);
-    let Some(next) = made(change, &found, file)? else {
+    let Some(next) = made(change, &found, &settings::read(&root), tracker)? else {
         return Ok(Response::Done);
     };
     if next.links().is_some_and(|links| !tracker.accepts(links)) {
@@ -587,18 +609,40 @@ pub(crate) async fn change(
     Ok(Response::Done)
 }
 
-/// The pick `change` makes of the one `found` in effect over the settings
-/// file's `file`; `None` when it changes nothing.
+/// The pick for `tracker` that `change` makes of the one `found` in effect over
+/// the settings file read as `file`; `None` when it changes nothing.
+///
+/// # Remarks
+///
+/// A list copied from a file that lost a part of it could name more than the
+/// file does: Linear's teams without the projects they narrow. So nothing is
+/// copied from one, while a pick that stands by itself can still be changed.
 ///
 /// # Errors
 ///
 /// `issue_links_unreadable` for anything but following the file over a pick that
-/// can't be read.
-fn made(change: &LinkChange, found: &Found, file: Vec<IssueLink>) -> Result<Option<Pick>, Failure> {
+/// can't be read, and `issue_links_file_unread` for a change of the file's list
+/// when it couldn't be read whole.
+fn made(
+    change: &LinkChange,
+    found: &Found,
+    file: &Parsed,
+    tracker: LinkTracker,
+) -> Result<Option<Pick>, Failure> {
     if *change == LinkChange::Share && !found.this_clone {
         return Ok(None);
     }
     let follows = matches!(found.pick, None | Some(Pick::FollowFile));
+    if follows
+        && *change != LinkChange::FollowFile
+        && let Some(path) = file.unread_links(tracker)
+    {
+        let path = path.to_owned();
+        return Err(Failure::Integrations(
+            IntegrationsFailure::IssueLinksFileUnread { path },
+        ));
+    }
+    let file = named_by(&file.settings, tracker);
     let next = match found.clone().over(file) {
         Some(in_effect) => {
             let next = change.apply(&in_effect);

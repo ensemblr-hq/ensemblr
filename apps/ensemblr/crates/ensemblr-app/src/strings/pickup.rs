@@ -254,6 +254,14 @@ pub(crate) fn held(held: Held, source: IssueSource) -> String {
         ),
         Held::NoTeam => NO_TEAM.get().to_owned(),
         Held::NoProject => NO_PROJECT.get().to_owned(),
+        Held::NonePicked => tr_with(
+            "pickup-choices-none-picked",
+            &[("tracker", source.name().into())],
+        ),
+        Held::LinksUnreadable => tr_with(
+            "pickup-skip-links-unreadable",
+            &[("tracker", source.name().into())],
+        ),
     }
 }
 

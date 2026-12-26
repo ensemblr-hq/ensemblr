@@ -114,6 +114,8 @@ pickup-choices-reading-labels = Leyendo las etiquetas…
 pickup-choices-failed = Ahora no se puede leer { $tracker }. Puedes escribir el nombre igualmente.
 pickup-choices-no-team = Indica primero un equipo de Linear.
 pickup-choices-no-project = Indica primero un proyecto.
+# $tracker is Linear or Kaneo. Every link was removed under Repository → Issues, which counts instead of the file.
+pickup-choices-none-picked = No se recogen incidencias de { $tracker }: no hay nada elegido en { settings-pane-issues }.
 pickup-choices-no-status = { $tracker } no tiene ningún estado con este nombre.
 pickup-choices-no-label = { $tracker } no tiene ninguna etiqueta con este nombre.
 # $teams is a list of team or project keys.

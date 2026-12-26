@@ -29,6 +29,7 @@ Newest first.
 - **Why:** a pick wins over the file everywhere else, and two rules for the same question would show one set of issues and start agents on another. The approval never covered the scope.
 - **Known limit:** a pick starts from the file in the clone, and pickup without a pick reads the file on the Base branch. When the clone is behind, the first pick starts from the older list, which the pane shows.
 - **How to undo:** `find` in `src/integrations/trackers/ready.rs` of `apps/ensemblr/crates/ensemblr-daemon/` would read the verified settings alone again; an hour, plus the wording in the pane and the guide.
+- **Decided after the review of the merge:** a run whose Issue links change ends instead of searching again, and the next interval uses the new ones. A pickup waits for the picks of every Machine that answers after a start, a wake or a selection; commands don't. A file list with a mistake in it can't be the start of a pick, for Kaneo as for Linear. An issue that no connected account can tell of keeps its hold.
 - **ADR:** 0275, 0278.
 
 ### 2026-12-26 · Issue pickup: small choices in finding and starting

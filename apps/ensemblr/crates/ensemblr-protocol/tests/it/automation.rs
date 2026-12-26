@@ -199,7 +199,6 @@ fn list() -> AutomationList {
             latest: Some(run()),
             pickup: Some(PickupStatus {
                 scope: PickupScope::default(),
-                picked: vec![ensemblr_core::integrations::LinkTracker::Linear],
                 limit: PickupLimit::DEFAULT,
                 notices: notices(),
             }),
@@ -207,6 +206,10 @@ fn list() -> AutomationList {
         busy: true,
         fetch_error: None,
         active_pickups: 1,
+        picked: vec![ensemblr_protocol::PickedLinks {
+            tracker: ensemblr_core::integrations::LinkTracker::Linear,
+            links: None,
+        }],
     }
 }
 

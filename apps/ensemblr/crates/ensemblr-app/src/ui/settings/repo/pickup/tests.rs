@@ -4,11 +4,12 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ensemblr_client::AutomationView;
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
+use ensemblr_client::{AutomationList, AutomationView, PickedLinks};
 use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::pickup::{PickupLimit, PickupScope, PickupSettings};
 use ensemblr_core::automation::state::AutomationState;
+use ensemblr_core::integrations::{LinkTracker, file_links};
 use ensemblr_core::paths::Places;
 use ensemblr_ui::dialog;
 use gpui::{AppContext as _, Bounds, Entity, Pixels, TestAppContext, VisualTestContext};
@@ -19,7 +20,7 @@ use super::form::{self, PickupForm};
 use crate::model::automations::testing::{list, view as command_view};
 use crate::model::pickup::Field;
 use crate::model::pickup::testing::{name, pickup, view};
-use crate::model::pickup_choices::{List, Sources};
+use crate::model::pickup_choices::{Links, List, Sources};
 use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
@@ -597,4 +598,25 @@ fn an_edit_made_under_the_dialog_is_never_written_over(cx: &mut TestAppContext) 
         next.pickups.get(&name("build")),
         Some(&pickup("Ready for agent", "/theirs", "1h"))
     );
+}
+
+#[gpui::test]
+fn the_first_pickup_goes_by_the_links_picked_in_the_app(cx: &mut TestAppContext) {
+    let picked = vec![PickedLinks {
+        tracker: LinkTracker::Linear,
+        links: Some(file_links(&["OPS".to_owned()])),
+    }];
+    let mut answer = to_json(AutomationList {
+        picked: picked.clone(),
+        ..list(Vec::new(), false)
+    });
+    answer["type"] = json!("automation");
+    answer["answer"] = json!("listed");
+    let mut rig = Rig::serving(json!({}), json!({"ok": answer}), cx);
+
+    let form = rig.open(None);
+
+    let links = rig.window.update(|_, cx| form.read(cx).links(cx));
+    assert_eq!(links, Links::of(&held().scope, &picked));
+    assert_ne!(links, Links::of(&held().scope, &[]));
 }

@@ -169,6 +169,7 @@ fn project_list(
         busy,
         fetch_error: fetch_error.map(str::to_owned),
         active_pickups: 0,
+        picked: Vec::new(),
     }
 }
 

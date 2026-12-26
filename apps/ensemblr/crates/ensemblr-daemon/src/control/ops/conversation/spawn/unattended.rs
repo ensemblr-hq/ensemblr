@@ -13,7 +13,6 @@ use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_protocol::{Failure, HarnessInfo, Readiness};
 
 use super::Picked;
-use crate::fleet::runner::Turn;
 use crate::sessions::{self, Opened, Unpicked};
 use crate::shared::Shared;
 
@@ -92,18 +91,18 @@ fn unstartable(infos: &[HarnessInfo], wanted: Option<HarnessId>) -> String {
 ///
 /// * `shared` - the daemon's state.
 /// * `root` - the Session to start.
-/// * `turn` - the Fleet's change lock, let go of once the Session is recorded:
-///   from then on it counts as at work, and a slow Harness holds no move and no
-///   other Project up.
+/// * `held` - the locks the start was allowed under, let go of once the Session
+///   is recorded: from then on it counts as at work, and a slow Harness holds no
+///   move and no other Project up.
 ///
 /// # Errors
 ///
 /// A [`Failure`] when the message is one an agent may not send or the open
 /// fails.
-pub(crate) async fn start_unattended(
+pub(crate) async fn start_unattended<Guard: Send>(
     shared: &Arc<Shared>,
     root: UnattendedRoot,
-    turn: Turn,
+    held: Guard,
 ) -> Result<(), Failure> {
     sessions::check_agent_message(&root.message)?;
     let UnattendedRoot {
@@ -134,7 +133,7 @@ pub(crate) async fn start_unattended(
         started_by: None,
         brief: None,
     };
-    sessions::open_holding(shared, opened, turn).await?;
+    sessions::open_holding(shared, opened, held).await?;
     Ok(())
 }
 

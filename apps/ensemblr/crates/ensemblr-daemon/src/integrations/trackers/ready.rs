@@ -16,7 +16,7 @@ use ensemblr_protocol::{PickupNotice, SourceProblem};
 use super::github::{self, GhIssue};
 use super::gitlab;
 use super::source::source;
-use crate::integrations::links::{self, Links};
+use crate::integrations::links::Links;
 use crate::integrations::tracker::{TrackerAccounts as _, TrackerRegistry};
 use crate::shared::Shared;
 
@@ -114,24 +114,23 @@ pub(crate) fn unasked(shared: &Shared, links: &Links) -> Vec<PickupNotice> {
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
 /// * `root` - its checkout.
-/// * `committed` - the verified settings: the forge, the remote, whether
-///   upstream issues count and the file's scopes are read from these, never
-///   from the checkout. The user's own pick of Issue links goes before those
-///   scopes, as it does everywhere (ADR 0278).
+/// * `committed` - the verified settings: the forge, the remote and whether
+///   upstream issues count are read from these, never from the checkout.
+/// * `links` - the Issue links in effect. The caller keeps them, and starts
+///   nothing by the answer once others are (ADR 0278).
 /// * `marker` - the ready marker.
 pub(crate) async fn find(
     shared: &Arc<Shared>,
     project: ProjectId,
     root: &Path,
     committed: &RepoSettings,
+    links: &Links,
     marker: &str,
 ) -> Ready {
-    let links = links::over(shared, project, root, committed);
-    let ask = Ask {
-        marker,
-        links: &links,
-    };
-    let mut found = forge(shared, project, root, committed, marker).await;
+    let ask = Ask { marker, links };
+    let mut found = on_forge(shared, project, root, committed, marker)
+        .await
+        .unwrap_or_default();
     found.merge(TrackerRegistry.ready(shared, &ask).await);
     let mut pages = HashSet::new();
     found.issues.retain(|issue| match &issue.source {
@@ -141,21 +140,21 @@ pub(crate) async fn find(
     found
 }
 
-/// The forge's part of [`find`]: nothing for a Project whose forge is off or
+/// The forge's part of [`find`]: `None` for a Project whose forge is off or
 /// that is on none, and a notice when that can't be told.
-async fn forge(
+pub(crate) async fn on_forge(
     shared: &Shared,
     project: ProjectId,
     root: &Path,
     committed: &RepoSettings,
     marker: &str,
-) -> Ready {
+) -> Option<Ready> {
     let asked = match source(shared, project, root, committed).await {
         Ok(Some(asked)) => asked,
-        Ok(None) => return Ready::default(),
-        Err(unnamed) => return Ready::unasked(Some(unnamed.notice())),
+        Ok(None) => return None,
+        Err(unnamed) => return Some(Ready::unasked(Some(unnamed.notice()))),
     };
-    match asked.repo.forge {
+    Some(match asked.repo.forge {
         Forge::Gitlab => answered(
             IssueSource::Gitlab,
             gitlab::ready(shared, &asked.repo, asked.upstream, marker).await,
@@ -164,7 +163,7 @@ async fn forge(
             IssueSource::Github,
             github::ready(shared, root, asked.repo.prompt_argument(), marker).await,
         ),
-    }
+    })
 }
 
 /// What a forge's list of `tracker` answered, as ready issues: its rows and

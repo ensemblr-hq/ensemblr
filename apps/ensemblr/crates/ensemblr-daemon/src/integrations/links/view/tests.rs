@@ -53,6 +53,7 @@ fn judged(
         pick: None,
         this_clone: false,
     };
+    let found = (found, !file.is_empty());
     tracker_info(tracker, found, file_links(&file), accounts, offered)
 }
 
@@ -273,7 +274,8 @@ async fn a_pick_that_cannot_be_read_stops_pickup_though_the_file_names_a_team() 
         tracker: IssueSource::Linear,
     }];
     assert_eq!(notices(), unreadable);
-    let found = ready::find(shared, project, &root, &committed, "Todo").await;
+    let links = over(shared, project, &root, &committed);
+    let found = ready::find(shared, project, &root, &committed, &links, "Todo").await;
     assert_eq!(found.issues.len(), 0);
     assert!(found.notices.contains(&unreadable[0]));
 }

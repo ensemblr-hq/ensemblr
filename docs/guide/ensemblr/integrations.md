@@ -91,11 +91,11 @@ projects = ["Website"]
 
 Name a team by its key or its id, and a Linear project by its name or its id. Upper and lower case don't matter. When two connected organizations use the same key or name, use the id. With both lists, an issue belongs to the repository when it is in one of the projects and in one of the teams, and the pane shows which teams each project is limited to. Leave `projects` out to take every issue of the teams, or `teams` out to take the projects' issues from any team. [Terminals](terminals.md) has the full `settings.toml` reference.
 
-The **Issues** pane shows the file's list until you change it. From then on your own list is used instead, and the two are never combined. **Use settings.toml** drops yours and goes back to the file's, on every Machine in your Fleet.
+The **Issues** pane shows the file's list until you change it. From then on your own list is used instead, and the two are never combined. **Use settings.toml** drops yours and goes back to the file's, on every Machine in your Fleet. If `teams` or `projects` in the file has a mistake that keeps Ensemblr from reading it, you can't change the file's list in the pane until you correct the file.
 
 #### Issue pickup uses the same list
 
-An automation that picks up ready issues takes Linear and Kaneo issues from the list in effect here: yours if you changed it, the file's otherwise. The repository's **Scripts** pane says when your list is used in place of the file's. A change to your list counts from the next run and leaves the automation on.
+An automation that picks up ready issues takes Linear and Kaneo issues from the list in effect here: yours if you changed it, the file's otherwise. The repository's **Scripts** pane says when your list is used in place of the file's. A change to your list leaves the automation on. It counts at once: a run that is still looking for issues or starting one stops, and the next run uses the new list.
 
 For pickup, the file's list counts once it is merged into the base branch, so an edit in a Workspace changes nothing yet. With an empty list, pickup takes no Linear or Kaneo issues at all, because it would start an agent on each one.
 

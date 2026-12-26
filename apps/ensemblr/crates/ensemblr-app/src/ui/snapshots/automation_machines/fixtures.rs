@@ -137,7 +137,6 @@ fn pickup_of(
     AutomationView {
         pickup: Some(PickupStatus {
             scope: PickupScope::default(),
-            picked: Vec::new(),
             limit: PickupLimit::DEFAULT,
             notices,
         }),
@@ -184,6 +183,7 @@ pub(super) fn list_of(automations: Vec<AutomationView>) -> AutomationList {
         busy: false,
         fetch_error: None,
         active_pickups: 0,
+        picked: Vec::new(),
     }
 }
 

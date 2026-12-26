@@ -5,6 +5,10 @@ integrations-trackers-failure-no-linked-issue = Это рабочее прост
 # What `failure` says. Case: issue-not-taken.
 integrations-trackers-failure-issue-not-taken = Эта задача не относится к этому репозиторию. Выберите другой репозиторий или добавьте команду или проект задачи в Настройки › { settings-rows-repository } › { settings-pane-issues }.
 integrations-trackers-failure-issue-links-unreadable = Не удаётся прочитать, что выбрано для этого репозитория в Настройки › { settings-rows-repository } › { settings-pane-issues }. Он не принимает задачи, и изменить выбор в этой системе нельзя.
+# A change under Repository → Issues was refused, because it would have copied a list the settings file has a mistake in. $key is where, such as linear.projects.
+integrations-trackers-failure-issue-links-file-unread = Ничего не изменено: не удаётся прочитать { $key } в .ensemblr/settings.toml. Исправьте это в файле и повторите попытку.
+# The same for a settings file that doesn't parse at all.
+integrations-trackers-failure-issue-links-file-unparseable = Ничего не изменено: не удаётся прочитать .ensemblr/settings.toml. Исправьте файл и повторите попытку.
 # What `notice` says.
 integrations-trackers-notice-team-key-ambiguous = Ключ команды { $key } используется в { $organizations }. Выберите нужную команду в Настройки › { settings-rows-repository } › { settings-pane-issues }.
 # The toast after a dismissal.

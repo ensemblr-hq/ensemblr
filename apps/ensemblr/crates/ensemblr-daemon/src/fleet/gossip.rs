@@ -9,7 +9,8 @@
 //! runs ADR 0105's `Hello` as client `ensemblr-daemon-fleet`, sends one
 //! `Merge` and takes in the list it answers with. A member of both lists then
 //! gets `Exchange` and `Give` on the same connection, which carries both
-//! directions, so a member nobody can dial sends and receives in its own call.
+//! directions, so a member nobody can dial sends and receives in its own call:
+//! once for the Issue links, which need no keyring, and once for everything.
 //! Every member does so every [`ROUND`] too. It writes frames with the
 //! protocol's codec: the daemon doesn't depend on `ensemblr-client`
 //! (ADR 0195, D9).
@@ -33,7 +34,7 @@ use ensemblr_protocol::{
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadHalf, WriteHalf};
 use tokio::net::TcpStream;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, interval_at, sleep, timeout};
 
@@ -497,10 +498,12 @@ async fn meet(
     Ok((reader, writer, answer))
 }
 
-/// [`meet`]s `member` and takes in the list it answers with; then, with `exchange` and while each still has the
-/// other, exchanges what is shared. A removed Machine gets the `Merge` that
-/// tells it so, and nothing else. Answers the items the member left out or this
-/// Machine couldn't take in, which hold up no other.
+/// [`meet`]s `member` and takes in the list it answers with; then, with
+/// `exchange` and while each still has the other, exchanges what is shared: the
+/// Issue links first, which go through though a keyring doesn't answer, then
+/// everything. A removed Machine gets the `Merge` that tells it so, and nothing
+/// else. Answers the items the member left out or this Machine couldn't take in,
+/// which hold up no other.
 ///
 /// # Errors
 ///
@@ -513,54 +516,219 @@ async fn tell(
     list: FleetList,
     exchange: bool,
 ) -> Result<BTreeSet<ItemKey>, String> {
-    let (mut reader, mut writer, answer) = meet(secret, channel, member, list).await?;
+    let met = meet(secret, channel, member, list).await?;
     #[cfg(test)]
     shared.fleet.gossip.sent.fetch_add(1, Ordering::Relaxed);
     if !exchange {
         return Ok(BTreeSet::new());
     }
-    let FleetResponse::View(view) = answer else {
-        return Err("it answered the list with something else".to_owned());
-    };
-    if !shared.fleet.list().members.contains_key(&member.key) {
-        return Ok(BTreeSet::new());
-    }
-    requests::merge(shared, &view.list)
-        .await
-        .map_err(|failure| failure.to_string())?;
-    let Some(me) = items::me(shared) else {
+    let Some(mut peer) = Peer::of(shared, member, met).await? else {
         return Ok(BTreeSet::new());
     };
-    let list = shared.fleet.list();
-    if !list.members.contains_key(&member.key) || !view.list.members.contains_key(&me) {
-        return Ok(BTreeSet::new());
-    }
+    peer.exchange(shared, true).await?;
     if !shared.integrations.keyring.unlocked().await {
         return Err("this Machine's keyring doesn't answer".to_owned());
     }
-    let offer = items::offer(shared, me)
-        .await
-        .map_err(|error| error.to_string())?;
-    let exchange = FleetRequest::Exchange {
-        stamps: offer.stamps,
-        left_out: offer.left_out,
-    };
-    let FleetResponse::Exchanged {
-        items,
-        want,
-        left_out,
-    } = ask(&mut reader, &mut writer, 2, exchange).await?
-    else {
-        return Err("it answered the exchange with something else".to_owned());
-    };
-    let give = items::give(shared, me, Some(member.key), &want).await?;
-    #[cfg(test)]
-    shared.fleet.count_values(&give);
-    let give = FleetRequest::Give { items: give };
-    let given = ask(&mut reader, &mut writer, 3, give).await;
-    let taken = items::take_in(shared, me, Some(member.key), items).await?;
-    let left_out = left_out.into_iter().chain(taken.left_out).collect();
-    given?;
+    let left_out = peer.exchange(shared, false).await?;
     items::completed(shared);
     Ok(left_out)
+}
+
+/// A connection to a member that has this Machine in its list, as this Machine
+/// has it.
+struct Peer {
+    /// This Machine's key.
+    me: MachineKey,
+    /// The member's.
+    key: MachineKey,
+    /// What it sends.
+    reader: FleetReader<ReadHalf<TcpStream>>,
+    /// What it is sent.
+    writer: FleetWriter<WriteHalf<TcpStream>>,
+    /// The id of the last request, which `meet`'s `Merge` was the first of.
+    asked: u64,
+}
+
+impl Peer {
+    /// Takes in the list `member` answered with when `shared` `met` it; `None`
+    /// when either is no longer a member, so nothing is to be exchanged.
+    ///
+    /// # Errors
+    ///
+    /// Why the list couldn't be taken in, or that it answered something else.
+    async fn of(
+        shared: &Arc<Shared>,
+        member: &FleetMember,
+        (reader, writer, answer): Met,
+    ) -> Result<Option<Self>, String> {
+        let FleetResponse::View(view) = answer else {
+            return Err("it answered the list with something else".to_owned());
+        };
+        if !shared.fleet.list().members.contains_key(&member.key) {
+            return Ok(None);
+        }
+        requests::merge(shared, &view.list)
+            .await
+            .map_err(|failure| failure.to_string())?;
+        let still_there = shared.fleet.list().members.contains_key(&member.key);
+        Ok(items::me(shared)
+            .filter(|me| still_there && view.list.members.contains_key(me))
+            .map(|me| Self {
+                me,
+                key: member.key,
+                reader,
+                writer,
+                asked: 1,
+            }))
+    }
+
+    /// Sends `request` → its answer about the Fleet.
+    ///
+    /// # Errors
+    ///
+    /// As [`ask`].
+    async fn ask(&mut self, request: FleetRequest) -> Result<FleetResponse, Missed> {
+        self.asked += 1;
+        ask(&mut self.reader, &mut self.writer, self.asked, request).await
+    }
+
+    /// Exchanges what `shared` and the member share, the Issue links alone with
+    /// `links_only`. Answers the items the member left out or this Machine
+    /// couldn't take in.
+    ///
+    /// # Errors
+    ///
+    /// Why it didn't complete.
+    async fn exchange(
+        &mut self,
+        shared: &Arc<Shared>,
+        links_only: bool,
+    ) -> Result<BTreeSet<ItemKey>, String> {
+        let offer = items::offer(shared, self.me, links_only)
+            .await
+            .map_err(|error| error.to_string())?;
+        let exchange = FleetRequest::Exchange {
+            links_only,
+            stamps: offer.stamps,
+            left_out: offer.left_out,
+        };
+        let FleetResponse::Exchanged {
+            items,
+            want,
+            left_out,
+        } = self.ask(exchange).await?
+        else {
+            return Err("it answered the exchange with something else".to_owned());
+        };
+        let given = if links_only && want.is_empty() {
+            Ok(FleetResponse::Given)
+        } else {
+            let give = items::give(shared, self.me, Some(self.key), &want, links_only).await?;
+            #[cfg(test)]
+            shared.fleet.count_values(&give);
+            self.ask(FleetRequest::Give {
+                links_only,
+                items: give,
+            })
+            .await
+        };
+        let taken = items::take_in(shared, self.me, Some(self.key), items).await?;
+        let left_out = left_out.into_iter().chain(taken.left_out).collect();
+        given?;
+        Ok(left_out)
+    }
+}
+
+/// What came of exchanging the Issue links with every other member.
+#[derive(Debug, Default)]
+pub(super) struct Links {
+    /// A member answered, if only to turn this Machine away, or there is no
+    /// other one.
+    pub(super) answered: bool,
+    /// A member answered the list, and its links weren't exchanged: it may have
+    /// a pick this Machine doesn't know of.
+    pub(super) missing: bool,
+    /// The picks a member has and couldn't send, or this Machine couldn't take.
+    pub(super) left_out: BTreeSet<ItemKey>,
+}
+
+/// Exchanges the Issue links, and the list before them, with every other member
+/// at once, as far as each answers within [`EACH`] (ADR 0278). `secret` is this
+/// Machine's. One that takes longer isn't cut off: what it brings is still
+/// taken in.
+pub(super) async fn ask_links(shared: &Arc<Shared>, secret: &Arc<MachineSecret>) -> Links {
+    let me = secret.public();
+    let list = shared.fleet.list();
+    let asked: Vec<_> = list
+        .members
+        .values()
+        .filter(|member| member.key != me)
+        .map(|member| {
+            let (secret, list, member) = (Arc::clone(secret), list.clone(), member.clone());
+            let (met, meeting) = oneshot::channel();
+            let asking = Arc::clone(shared);
+            let task = shared.tasks.clone().spawn(async move {
+                let went = links_of(&asking, &secret, &member, list, met).await;
+                went.inspect_err(|reason| {
+                    tracing::debug!(member = %member.name, %reason, "couldn't exchange Issue links");
+                })
+            });
+            (meeting, task)
+        })
+        .collect();
+    let deadline = Instant::now() + EACH;
+    let mut heard = Links {
+        answered: asked.is_empty(),
+        ..Links::default()
+    };
+    for (mut meeting, task) in asked {
+        let went = tokio::time::timeout_at(deadline, task).await;
+        let answer = meeting.try_recv().ok();
+        heard.answered |= answer.is_some();
+        if let Ok(Ok(Some(Ok(left_out)))) = went {
+            heard.left_out.extend(left_out);
+        } else {
+            heard.missing |= answer == Some(Answered::List);
+        }
+    }
+    heard
+}
+
+/// How a member answered this Machine's list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answered {
+    /// With its own.
+    List,
+    /// It turned this Machine away, so it has nothing to exchange.
+    Refusal,
+}
+
+/// Meets `member` with `list` and exchanges the Issue links with it, telling
+/// `met` once it has answered the list. Answers as [`Peer::exchange`].
+///
+/// # Errors
+///
+/// Why it wasn't met or the exchange didn't complete.
+async fn links_of(
+    shared: &Arc<Shared>,
+    secret: &Arc<MachineSecret>,
+    member: &FleetMember,
+    list: FleetList,
+    met: oneshot::Sender<Answered>,
+) -> Result<BTreeSet<ItemKey>, String> {
+    let channel = shared.config.product.channel;
+    let answer = match meet(secret, channel, member, list).await {
+        Ok(answer) => answer,
+        Err(missed) => {
+            if matches!(missed, Missed::Refused(_)) {
+                let _gone = met.send(Answered::Refusal);
+            }
+            return Err(missed.into());
+        }
+    };
+    let _gone = met.send(Answered::List);
+    match Peer::of(shared, member, answer).await? {
+        Some(mut peer) => peer.exchange(shared, true).await,
+        None => Ok(BTreeSet::new()),
+    }
 }

@@ -12,7 +12,7 @@ use ensemblr_core::integrations::{
     KaneoProjectId, TrackerKey,
 };
 use ensemblr_core::{Source, Tracker};
-use ensemblr_kaneo::model::{BoardPage, BoardTask, KaneoProject};
+use ensemblr_kaneo::model::{BoardPage, BoardTask, KaneoProject, Task};
 use ensemblr_protocol::{Failure, KaneoAccountInfo, PickupNotice, SourceProblem, TrackerProblem};
 use serde::de::DeserializeOwned;
 
@@ -51,6 +51,60 @@ pub(super) async fn ready(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
     }
 }
 
+/// Whether one of the Kaneo issues `held` is still in the ready status
+/// `marker`. One of an organization with no account here counts as yes, and so
+/// does one that an account can't tell of.
+pub(super) async fn still_ready(shared: &Arc<Shared>, held: &[Tracker], marker: &str) -> bool {
+    for tracker in held {
+        let Tracker::Kaneo(issue) = tracker else {
+            continue;
+        };
+        let Ok(rows) = accounts::try_all(shared).inspect_err(|error| {
+            tracing::warn!(%error, "couldn't read the Kaneo accounts to ask about an issue");
+        }) else {
+            return true;
+        };
+        let reaching: Vec<KaneoAccountId> = rows
+            .iter()
+            .filter(|row| {
+                let mut organizations = row.organizations.iter();
+                organizations.any(|organization| organization.id == issue.organization.as_str())
+            })
+            .map(|row| row.id)
+            .collect();
+        if reaching.is_empty() {
+            return true;
+        }
+        for account in reaching {
+            let id = issue.issue.as_str();
+            if in_status(shared, account, id, marker).await != Ok(false) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Whether the task `id` is in the ready status `marker` on the board of the
+/// project it is in by now, as `account` sees it; `false` for one that is gone.
+///
+/// # Errors
+///
+/// The [`Failure`] of the request that failed.
+async fn in_status(
+    shared: &Arc<Shared>,
+    account: KaneoAccountId,
+    id: &str,
+    marker: &str,
+) -> Result<bool, Failure> {
+    let task: Task = match get(shared, account, &format!("/task/{}", call::segment(id))).await {
+        Err(failure) if problem::code(&failure) == TrackerProblem::NotFound => return Ok(false),
+        answered => answered?,
+    };
+    let (tasks, more) = tasks(shared, account, &task.project_id, marker, MOST).await?;
+    Ok(more || tasks.iter().any(|task| task.id == id))
+}
+
 /// The answer of a Kaneo that couldn't be read.
 fn unread(failure: &Failure) -> Ready {
     Ready::unasked(Some(PickupNotice::Unread {
@@ -86,7 +140,7 @@ async fn found(
     let mut cut = false;
     for (account, project) in claimed {
         let left = MOST - ready.issues.len();
-        let (tasks, more) = tasks(shared, account.id, project, marker, left).await?;
+        let (tasks, more) = tasks(shared, account.id, &project.id, marker, left).await?;
         cut |= more;
         let tables = cache::Tables {
             projects: vec![project.clone()],
@@ -148,7 +202,7 @@ fn claimed<'a>(
     (taken.into_values().collect(), doubled)
 }
 
-/// The tasks of `project` in the status `marker` names, the planned ones when
+/// The tasks of the project `project` in the status `marker` names, the planned ones when
 /// it names `planned` and never the archived ones, at most `most`; and whether
 /// there may be more.
 ///
@@ -158,7 +212,7 @@ fn claimed<'a>(
 async fn tasks(
     shared: &Arc<Shared>,
     account: KaneoAccountId,
-    project: &KaneoProject,
+    project: &str,
     marker: &str,
     most: usize,
 ) -> Result<(Vec<BoardTask>, bool), Failure> {
@@ -167,7 +221,7 @@ async fn tasks(
     loop {
         let path = format!(
             "/task/tasks/{}?page={page}&limit=100&relatedPage={related}",
-            call::segment(&project.id)
+            call::segment(project)
         );
         let board: BoardPage = get(shared, account, &path).await?;
         let columns = board.data.columns;

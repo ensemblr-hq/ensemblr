@@ -189,13 +189,15 @@ impl World {
     /// that none is stored at revision 0.
     async fn exchange(&self, caller: usize, member: usize, lost: Lost) {
         let (a, b) = (&self.nodes[caller], &self.nodes[member]);
-        let offer = super::super::offer(a.shared(), a.key()).await.unwrap();
-        let answer = super::super::answer(b.shared(), b.key(), Some(a.key()), offer)
+        let offer = super::super::offer(a.shared(), a.key(), false)
+            .await
+            .unwrap();
+        let answer = super::super::answer(b.shared(), b.key(), Some(a.key()), offer, false)
             .await
             .unwrap();
         stored_as_sent(b, &answer.items);
         if lost != Lost::Exchanged {
-            let give = super::super::give(a.shared(), a.key(), Some(b.key()), &answer.want)
+            let give = super::super::give(a.shared(), a.key(), Some(b.key()), &answer.want, false)
                 .await
                 .unwrap();
             stored_as_sent(a, &give);

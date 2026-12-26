@@ -4,14 +4,17 @@
 //!
 //! - [`allowed`], which every start asks through `automation::permit`.
 //! - [`ask`]: reaching the Fleet after each start and each wake.
+//! - [`ask_links`]: hearing of the picked Issue links then, and once this
+//!   Machine is selected, which issue pickup alone waits for (ADR 0278).
 //! - [`turn`]: the Fleet's change lock, held from the last check until a run is
 //!   recorded and until its process has its watcher, so no move, leave or
 //!   confirmation lands in between.
 //! - `settle`: stopping for a pick this Machine no longer holds.
 //! - `host`: the socket's requests and what the apps are told.
 //!
-//! Lock order: a Project's gate, the change lock, the Project's lock, the
-//! store. Nothing that holds the change lock waits for a gate.
+//! Lock order: a Project's gate, the change lock, the items lock, the
+//! Project's lock, the store. Nothing that holds the change lock waits for a
+//! gate.
 
 mod host;
 mod settle;
@@ -19,11 +22,13 @@ mod settle;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ensemblr_core::fleet::automations::{Held, may_fire};
+use ensemblr_core::fleet::automations::{Held, Pick, may_fire};
+use ensemblr_core::fleet::sync::ItemKey;
 use ensemblr_protocol::{AutomationFailure, Failure};
 use rustix::time::{ClockId, clock_gettime};
 use tokio::sync::{Notify, OwnedMutexGuard};
@@ -68,6 +73,10 @@ pub(super) struct Runner {
     awake: Mutex<Awake>,
     /// Held while it asks, so it does so once. Only others that ask wait for it.
     asking: tokio::sync::Mutex<()>,
+    /// When it last heard every member that answers out about the Issue links.
+    links: Mutex<Option<LinksHeard>>,
+    /// Held while it asks for those, as `asking` is.
+    asking_links: tokio::sync::Mutex<()>,
     /// Told that an owed stop may be settled.
     settle: Notify,
     /// Counts the Fleets it joined and left.
@@ -77,6 +86,18 @@ pub(super) struct Runner {
     /// Sleep a test adds.
     #[cfg(test)]
     slept: Mutex<Duration>,
+}
+
+/// One exchange of the Issue links with every member that answered.
+#[derive(Debug)]
+struct LinksHeard {
+    /// How long the Machine had slept then.
+    slept: Duration,
+    /// The pick that had this Machine run automations then, if one did.
+    selected: Option<Pick>,
+    /// The Issue links a member has and couldn't send, or this Machine couldn't
+    /// take in.
+    left_out: BTreeSet<ItemKey>,
 }
 
 /// The last start or wake that was noticed.
@@ -100,6 +121,8 @@ impl Default for Runner {
                 since: tokio::time::Instant::now(),
             }),
             asking: tokio::sync::Mutex::default(),
+            links: Mutex::default(),
+            asking_links: tokio::sync::Mutex::default(),
             settle: Notify::new(),
             membership: AtomicU64::new(0),
             started,
@@ -132,7 +155,12 @@ impl Runner {
     /// Whether it has asked its Fleet and not slept since. It notices a wake.
     fn asked(&self) -> bool {
         self.awake();
-        lock(&self.asked).is_some_and(|then| self.slept().abs_diff(then) < SLEEP)
+        lock(&self.asked).is_some_and(|then| self.awake_since(then))
+    }
+
+    /// Whether the Machine hasn't slept since it had slept for `then`.
+    fn awake_since(&self, then: Duration) -> bool {
+        self.slept().abs_diff(then) < SLEEP
     }
 
     /// How long the Machine has been up since the daemon started or a wake was
@@ -154,6 +182,7 @@ impl Runner {
     /// Call it holding the change lock.
     pub(super) fn membership_changed(&self) {
         *lock(&self.asked) = None;
+        *lock(&self.links) = None;
         self.membership.fetch_add(1, Ordering::SeqCst);
     }
 }
@@ -201,6 +230,81 @@ pub(crate) async fn ask(shared: &Arc<Shared>) {
         if allowed(shared) == Err(Held::Unasked) {
             tokio::time::sleep(AGAIN).await;
         }
+    }
+}
+
+/// Whether this Machine knows of every pick of Issue links its Fleet can tell it
+/// of: since it started, last woke or was last selected, it has exchanged them
+/// with each member that answers, and none of `about` was left out. Outside a
+/// Fleet it always does. Issue pickup starts nothing without it: the user may
+/// have picked another list on a Machine this one hasn't heard since
+/// (ADR 0278). It reads memory only.
+pub(crate) fn links_heard(shared: &Shared, about: &[ItemKey]) -> bool {
+    items::me(shared).is_none()
+        || heard_links(shared, |left_out| {
+            !about.iter().any(|key| left_out.contains(key))
+        })
+}
+
+/// Whether the last exchange of the Issue links still stands for `shared` and
+/// what it left out is `fine`.
+fn heard_links(shared: &Shared, fine: impl FnOnce(&BTreeSet<ItemKey>) -> bool) -> bool {
+    let runner = &shared.fleet.runner;
+    let selected = selected_by(shared);
+    lock(&runner.links).as_ref().is_some_and(|heard| {
+        heard.selected == selected && runner.awake_since(heard.slept) && fine(&heard.left_out)
+    })
+}
+
+/// The last pick that named this Machine, if one did.
+fn selected_by(shared: &Shared) -> Option<Pick> {
+    let me = items::me(shared)?;
+    let duty = shared.fleet.list().automations.get(me)?;
+    Some(duty.picked)
+}
+
+/// Exchanges the Issue links with the Fleet unless [`links_heard`] holds with
+/// nothing left out. While a member that answers brings none, or no member
+/// answers, it tries again, until [`REACHING`] after the start or the wake;
+/// from then on one try is all, and a Fleet that is away counts as heard. Call
+/// it as [`ask`].
+pub(crate) async fn ask_links(shared: &Arc<Shared>) {
+    let whole = || items::me(shared).is_none() || heard_links(shared, BTreeSet::is_empty);
+    if whole() {
+        return;
+    }
+    let runner = &shared.fleet.runner;
+    let _one = runner.asking_links.lock().await;
+    while !whole() {
+        hear_links(shared).await;
+        if links_heard(shared, &[]) || runner.awake() >= REACHING {
+            return;
+        }
+        tokio::time::sleep(AGAIN).await;
+    }
+}
+
+/// Exchanges the Issue links once with every member, and notes that they were
+/// heard: once each that answered brought its own, and a member did answer or
+/// none has for [`REACHING`]. Without this Machine's key, or once it is in
+/// another Fleet, it notes nothing.
+async fn hear_links(shared: &Arc<Shared>) {
+    let runner = &shared.fleet.runner;
+    let (slept, asked) = (runner.slept(), membership(shared));
+    let selected = selected_by(shared);
+    let Some(secret) = shared.fleet.secret() else {
+        return;
+    };
+    let heard = gossip::ask_links(shared, &secret).await;
+    let Some(_turn) = still(shared, asked).await else {
+        return;
+    };
+    if !heard.missing && (heard.answered || runner.awake() >= REACHING) {
+        *lock(&runner.links) = Some(LinksHeard {
+            slept,
+            selected,
+            left_out: heard.left_out,
+        });
     }
 }
 

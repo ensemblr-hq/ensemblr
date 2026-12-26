@@ -8,8 +8,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{
-    IssueContainer, IssueLink, IssueState, LinearProjectRef, LinearTeamId, LinkKind, TeamRef,
-    TrackerIssue, TrackerKey, takers,
+    IssueContainer, IssueState, LinearProjectRef, LinearTeamId, TeamRef, TrackerIssue, TrackerKey,
+    takers, teams_named,
 };
 use ensemblr_protocol::{IntegrationsNotice, SourceFreshness, TrackerSource};
 
@@ -289,8 +289,9 @@ fn freshness(shared: &Shared, sources: &HashMap<ProjectId, SourceRow>) -> Vec<So
 }
 
 /// The team keys in a Project's Issue links that match teams of more than one
-/// organization among `issues`: `(project, key, organizations)`. A link that
-/// is a team's id, as every picked one is, pins it and is never ambiguous.
+/// organization among `issues`: `(project, key, organizations)`, whether a link
+/// is to the team or narrows a Linear project to it. A team's id, which every
+/// picked team is linked by, pins it and is never ambiguous.
 pub(crate) fn ambiguous(
     projects: &[Taker],
     issues: &[TrackerIssue],
@@ -323,14 +324,6 @@ pub(crate) fn ambiguous(
         }
     }
     found
-}
-
-/// The team ids and keys `links` name.
-fn teams_named(links: &[IssueLink]) -> impl Iterator<Item = &str> {
-    links
-        .iter()
-        .filter(|link| link.kind == LinkKind::Container)
-        .map(|link| link.id.as_str())
 }
 
 /// Says `linear_team_key_ambiguous` to the clients of `shared`, once per Project
@@ -415,7 +408,7 @@ mod tests {
     use ensemblr_core::ProjectId;
     use ensemblr_core::integrations::{
         IssueState, LinearIssueId, LinearOrganizationId, LinearTeamId, TeamRef, TrackerIssue,
-        TrackerKey, file_links,
+        TrackerKey, file_links, linear_file_links,
     };
 
     use ensemblr_protocol::{SourceFreshness, TrackerSource};
@@ -566,6 +559,19 @@ mod tests {
         );
         let by_id = [taker(1, &["t-a"])];
         assert_eq!(ambiguous(&by_id, &issues), Vec::new());
+
+        let owned = |text: &str| text.to_owned();
+        let file = linear_file_links(&[owned("ENG")], &[owned("Website"), owned("Apps")]);
+        let added = file_links(&[owned("t-other")]);
+        for links in [file.clone(), [file, added].concat()] {
+            let mut narrowing = taker(1, &[]);
+            narrowing.links.linear = Some(links);
+            assert_eq!(
+                ambiguous(&[narrowing], &issues),
+                ambiguous(&by_key, &issues),
+                "a team two projects are narrowed to is said once"
+            );
+        }
     }
 
     #[test]

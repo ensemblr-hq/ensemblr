@@ -81,7 +81,7 @@ impl PickupSection {
         page: &Page<'_>,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
-        let replaced = pickup::picked(page.list).contains(&list.links());
+        let replaced = pickup::is_picked(page.list, list.links());
         let (label, hint) = match list {
             List::LinearTeams => (words::LINEAR_TEAMS, Some(words::LINEAR_TEAMS_HINT)),
             List::LinearProjects => (words::LINEAR_PROJECTS, Some(words::LINEAR_TEAMS_HINT)),

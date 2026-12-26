@@ -1,14 +1,18 @@
 //! What the Issue pickup pane offers from the connected trackers: the ready
-//! markers of the declared scope, the teams and projects a scope list can
+//! markers of what the Issue links in effect take, the teams and projects a scope list can
 //! name, what to write for a pick, and what a typed marker is missing from.
 //! A list that is unread or was cut off never says "missing".
 
 use std::collections::BTreeSet;
 
+use ensemblr_client::PickedLinks;
 use ensemblr_client::integrations::{ContainerChoice, IssueMetadata};
 use ensemblr_core::automation::pickup::{PickupScope, marks};
 use ensemblr_core::forge::Forge;
-use ensemblr_core::integrations::{IssueSource, LinkTracker, names_team};
+use ensemblr_core::integrations::{
+    IssueLink, IssueSource, KaneoNamed, LinkKind, LinkTracker, file_links, linear_file_links,
+    links_reach_team,
+};
 
 /// The most projects the daemon sends of one account
 /// (`IssueMetadata::projects`): a table that holds this many may be cut off.
@@ -76,16 +80,83 @@ pub(crate) struct Sources {
     pub(crate) forge: Option<(Forge, Labels)>,
 }
 
-/// The containers of `tracker` that `list` claims.
-fn scoped<'a>(tracker: &'a Tracker, list: &[String]) -> Vec<&'a ContainerChoice> {
-    tracker
+/// The Issue links a pickup goes by for one tracker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct InEffect {
+    /// They; `None` for a pick that can't be read, which takes no issue.
+    links: Option<Vec<IssueLink>>,
+    /// The user picked them in the app, so the file's list doesn't count.
+    picked: bool,
+}
+
+impl InEffect {
+    /// What is linked; nothing for a pick that can't be read.
+    fn links(&self) -> &[IssueLink] {
+        self.links.as_deref().unwrap_or_default()
+    }
+
+    /// Whether they are the file's and name nothing.
+    fn unnamed(&self) -> bool {
+        !self.picked && self.links().is_empty()
+    }
+}
+
+/// The Issue links a pickup goes by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Links {
+    linear: InEffect,
+    kaneo: InEffect,
+}
+
+impl Links {
+    /// The links the user `picked` in the app, else those the file's `scope`
+    /// makes, by the rule the daemon goes by.
+    pub(crate) fn of(scope: &PickupScope, picked: &[PickedLinks]) -> Self {
+        let in_effect = |tracker, file| {
+            let pick = picked.iter().find(|picked| picked.tracker == tracker);
+            InEffect {
+                picked: pick.is_some(),
+                links: pick.map_or(Some(file), |pick| pick.links.clone()),
+            }
+        };
+        let linear = linear_file_links(&scope.linear_teams, &scope.linear_projects);
+        Self {
+            linear: in_effect(LinkTracker::Linear, linear),
+            kaneo: in_effect(LinkTracker::Kaneo, file_links(&scope.kaneo_projects)),
+        }
+    }
+}
+
+/// The containers of `source`'s `tracker` that `links` may take an issue of:
+/// for a Linear project linked for every team, all of them, since the lists
+/// don't say which teams it is in.
+fn reached<'a>(
+    source: IssueSource,
+    tracker: &'a Tracker,
+    links: &[IssueLink],
+) -> Vec<&'a ContainerChoice> {
+    let containers: Vec<&ContainerChoice> = tracker
         .containers()
         .into_iter()
         .map(|(_, container)| container)
-        .filter(|container| {
-            let mut named = list.iter();
-            named.any(|named| names_team(named, &container.id, &container.key))
-        })
+        .collect();
+    let all = || containers.iter().map(|c| (c.id.as_str(), c.key.as_str()));
+    let named: BTreeSet<&str> = if source == IssueSource::Kaneo {
+        let one = |link: &IssueLink| match link.kaneo_project(all()) {
+            KaneoNamed::One(id) => Some(id),
+            KaneoNamed::Several | KaneoNamed::Nothing => None,
+        };
+        links.iter().filter_map(one).collect()
+    } else {
+        all()
+            .filter(|(id, key)| links_reach_team(links, id, key))
+            .map(|(id, _)| id)
+            .collect()
+    };
+    containers
+        .iter()
+        .filter(|container| named.contains(container.id.as_str()))
+        .copied()
         .collect()
 }
 
@@ -104,6 +175,10 @@ pub(crate) enum Held {
     Unreadable,
     NoTeam,
     NoProject,
+    /// Every link was removed in the app, whose pick counts.
+    NonePicked,
+    /// The pick made in the app can't be read.
+    LinksUnreadable,
 }
 
 /// A tracker's group in the ready marker's menu.
@@ -138,28 +213,32 @@ fn statuses(containers: &[&ContainerChoice]) -> Vec<Marker> {
     markers
 }
 
-/// A status tracker's group, when it is connected or the scope names it.
+/// A status tracker's group, when it is connected or `in_effect` names
+/// something of it.
 fn status_group(
     source: IssueSource,
     tracker: &Tracker,
-    list: &[String],
+    in_effect: &InEffect,
     reading_accounts: bool,
 ) -> Option<MarkerGroup> {
-    if tracker.accounts == 0 && list.is_empty() && !reading_accounts {
+    let links = in_effect.links();
+    if tracker.accounts == 0 && links.is_empty() && !reading_accounts {
         return None;
     }
-    let markers = statuses(&scoped(tracker, list));
+    let markers = statuses(&reached(source, tracker, links));
     let held = if reading_accounts || tracker.reading {
         Some(Held::Reading)
     } else if tracker.failed {
         Some(Held::Unreadable)
-    } else if list.is_empty() {
+    } else if in_effect.links.is_none() {
+        Some(Held::LinksUnreadable)
+    } else if in_effect.unnamed() {
         Some(match source {
             IssueSource::Kaneo => Held::NoProject,
             _ => Held::NoTeam,
         })
     } else {
-        None
+        links.is_empty().then_some(Held::NonePicked)
     };
     Some(MarkerGroup {
         source,
@@ -168,8 +247,9 @@ fn status_group(
     })
 }
 
-/// The ready marker's menu: a group per tracker that has something to say.
-pub(crate) fn marker_groups(sources: &Sources, scope: &PickupScope) -> Vec<MarkerGroup> {
+/// The ready marker's menu: a group per tracker that has something to say, with
+/// the statuses of what `links` may take issues of.
+pub(crate) fn marker_groups(sources: &Sources, links: &Links) -> Vec<MarkerGroup> {
     let forge = sources.forge.as_ref().map(|(forge, labels)| {
         let (names, held) = match labels {
             Labels::Reading => (&[][..], Some(Held::Reading)),
@@ -192,13 +272,13 @@ pub(crate) fn marker_groups(sources: &Sources, scope: &PickupScope) -> Vec<Marke
         status_group(
             IssueSource::Linear,
             &sources.linear,
-            &scope.linear_teams,
+            &links.linear,
             sources.reading_accounts,
         ),
         status_group(
             IssueSource::Kaneo,
             &sources.kaneo,
-            &scope.kaneo_projects,
+            &links.kaneo,
             sources.reading_accounts,
         ),
         forge,
@@ -216,53 +296,6 @@ pub(crate) const fn forge_source(forge: Forge) -> IssueSource {
     }
 }
 
-/// The containers whose statuses can be the ready marker: those `scope` names,
-/// and every one the accounts have of a tracker that picks its issues by
-/// something else, the links `picked` in the app or Linear projects alone.
-pub(crate) fn reachable(
-    sources: &Sources,
-    scope: &PickupScope,
-    picked: &[LinkTracker],
-) -> PickupScope {
-    let every = |tracker: &Tracker| {
-        let containers = tracker.containers().into_iter();
-        containers
-            .map(|(_, container)| container.id.clone())
-            .collect()
-    };
-    let no_teams = scope.linear_teams.is_empty() && !scope.linear_projects.is_empty();
-    PickupScope {
-        linear_teams: if picked.contains(&LinkTracker::Linear) || no_teams {
-            every(&sources.linear)
-        } else {
-            scope.linear_teams.clone()
-        },
-        linear_projects: scope.linear_projects.clone(),
-        kaneo_projects: if picked.contains(&LinkTracker::Kaneo) {
-            every(&sources.kaneo)
-        } else {
-            scope.kaneo_projects.clone()
-        },
-    }
-}
-
-/// `scope` without the lists that the links `picked` in the app replace, so no
-/// status is called missing from a team or project that doesn't count.
-pub(crate) fn counting(scope: &PickupScope, picked: &[LinkTracker]) -> PickupScope {
-    let kept = |list: List| {
-        if picked.contains(&list.links()) {
-            Vec::new()
-        } else {
-            list.of(scope).to_vec()
-        }
-    };
-    PickupScope {
-        linear_teams: kept(List::LinearTeams),
-        linear_projects: kept(List::LinearProjects),
-        kaneo_projects: kept(List::KaneoProjects),
-    }
-}
-
 /// Which words the marker field is labelled with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MarkerKind {
@@ -271,10 +304,10 @@ pub(crate) enum MarkerKind {
     StatusOrLabel,
 }
 
-/// The marker field's label: a status on Linear and Kaneo in scope, a label
-/// on a forge, or both.
-pub(crate) fn marker_kind(sources: &Sources, scope: &PickupScope) -> MarkerKind {
-    let tracked = !scope.linear_teams.is_empty() || !scope.kaneo_projects.is_empty();
+/// The marker field's label: a status on Linear and Kaneo where `links` name
+/// something, a label on a forge, or both.
+pub(crate) fn marker_kind(sources: &Sources, links: &Links) -> MarkerKind {
+    let tracked = !links.linear.links().is_empty() || !links.kaneo.links().is_empty();
     match (tracked, sources.forge.is_some()) {
         (true, true) => MarkerKind::StatusOrLabel,
         (false, true) => MarkerKind::Label,
@@ -296,17 +329,20 @@ pub(crate) enum Missing {
     },
 }
 
-/// What a status tracker lacks of `marker`, when it was fully read.
+/// What a status tracker lacks of `marker`, when it was fully read. Of a Linear
+/// project linked for every team it says nothing: which teams it is in isn't
+/// known.
 fn status_missing(
     source: IssueSource,
     tracker: &Tracker,
-    list: &[String],
+    links: &[IssueLink],
     marker: &str,
 ) -> Option<Missing> {
-    if !tracker.complete() || list.is_empty() {
+    let of_any_team = |link: &IssueLink| link.kind == LinkKind::Project && link.teams.is_empty();
+    if !tracker.complete() || links.iter().any(of_any_team) {
         return None;
     }
-    let containers = scoped(tracker, list);
+    let containers = reached(source, tracker, links);
     if containers.is_empty() {
         return None;
     }
@@ -330,8 +366,8 @@ fn status_missing(
     }
 }
 
-/// What the typed `marker` is missing from, per tracker in scope.
-pub(crate) fn missing(sources: &Sources, scope: &PickupScope, marker: &str) -> Vec<Missing> {
+/// What the typed `marker` is missing from, per tracker `links` take issues of.
+pub(crate) fn missing(sources: &Sources, links: &Links, marker: &str) -> Vec<Missing> {
     if marker.trim().is_empty() || sources.reading_accounts {
         return Vec::new();
     }
@@ -351,13 +387,13 @@ pub(crate) fn missing(sources: &Sources, scope: &PickupScope, marker: &str) -> V
         status_missing(
             IssueSource::Linear,
             &sources.linear,
-            &scope.linear_teams,
+            links.linear.links(),
             marker,
         ),
         status_missing(
             IssueSource::Kaneo,
             &sources.kaneo,
-            &scope.kaneo_projects,
+            links.kaneo.links(),
             marker,
         ),
         label,
@@ -670,6 +706,18 @@ mod tests {
         }
     }
 
+    /// The links the file's `scope` makes, with nothing picked in the app.
+    fn filed(scope: &PickupScope) -> Links {
+        Links::of(scope, &[])
+    }
+
+    /// The links in effect once `links` are picked for `tracker` in the app, over
+    /// a file that names the Linear team `API`; `None` for a pick that can't be
+    /// read.
+    fn picked(tracker: LinkTracker, links: Option<Vec<IssueLink>>) -> Links {
+        Links::of(&scope(&["API"]), &[PickedLinks { tracker, links }])
+    }
+
     /// A scope naming the Linear teams `keys`.
     fn scope(keys: &[&str]) -> PickupScope {
         PickupScope {
@@ -680,7 +728,7 @@ mod tests {
 
     #[test]
     fn a_status_of_two_teams_is_one_choice() {
-        let groups = marker_groups(&sources(), &scope(&["team-web", "API"]));
+        let groups = marker_groups(&sources(), &filed(&scope(&["team-web", "API"])));
 
         let [linear] = groups.as_slice() else {
             panic!("one group: {groups:?}");
@@ -755,10 +803,10 @@ mod tests {
         };
 
         assert_eq!(
-            missing(&read, &teams, marker),
+            missing(&read, &filed(&teams), marker),
             [Missing::Status(IssueSource::Linear)]
         );
-        assert_eq!(missing(&failed, &teams, marker), []);
+        assert_eq!(missing(&failed, &filed(&teams), marker), []);
         assert_eq!(
             chips(List::LinearTeams, &failed, &scope(&["GONE"]))[0],
             Chip {
@@ -802,7 +850,7 @@ mod tests {
     #[test]
     fn a_marker_in_some_teams_names_the_others() {
         assert_eq!(
-            missing(&sources(), &scope(&["team-web", "API"]), "todo"),
+            missing(&sources(), &filed(&scope(&["team-web", "API"])), "todo"),
             [Missing::Partly {
                 source: IssueSource::Linear,
                 keys: vec!["API".to_owned()]
@@ -810,36 +858,81 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_status_is_offered_of_every_team_once_links_are_picked_or_only_projects_named() {
-        let sources = sources();
-        let groups = |scope: &PickupScope, picked: &[LinkTracker]| {
-            marker_groups(&sources, &reachable(&sources, scope, picked))
-                .iter()
-                .flat_map(|group| &group.markers)
-                .flat_map(|marker| marker.keys.clone())
-                .collect::<BTreeSet<String>>()
-        };
-        let all = BTreeSet::from(["API".to_owned(), "WEB".to_owned()]);
-        let api = scope(&["API"]);
-        assert_eq!(groups(&api, &[]), BTreeSet::from(["API".to_owned()]));
-        assert_eq!(groups(&api, &[LinkTracker::Linear]), all);
-        let mobile = PickupScope {
-            linear_projects: vec!["Mobile".to_owned()],
-            ..PickupScope::default()
-        };
-        assert_eq!(groups(&mobile, &[]), all);
-        assert_eq!(groups(&PickupScope::default(), &[]), BTreeSet::new());
+    /// The keys of the containers whose statuses the marker menu offers by
+    /// `links`, and why a group is short.
+    fn offered(sources: &Sources, links: &Links) -> (BTreeSet<String>, Vec<Held>) {
+        let groups = marker_groups(sources, links);
+        let markers = groups.iter().flat_map(|group| &group.markers);
+        (
+            markers.flat_map(|marker| marker.keys.clone()).collect(),
+            groups.iter().filter_map(|group| group.held).collect(),
+        )
     }
 
     #[test]
-    fn a_status_the_files_teams_lack_isnt_missing_once_links_are_picked() {
+    fn a_status_is_offered_of_what_the_links_in_effect_take_alone() {
         let sources = sources();
+        let keys = |keys: &[&str]| keys.iter().map(|key| (*key).to_owned()).collect();
+        let linear = |links| offered(&sources, &picked(LinkTracker::Linear, links));
+        let owned = |text: &str| vec![text.to_owned()];
+
         let api = scope(&["API"]);
-        let said = |picked: &[LinkTracker]| missing(&sources, &counting(&api, picked), "Nowhere");
-        assert_eq!(said(&[]), [Missing::Status(IssueSource::Linear)]);
-        assert_eq!(said(&[LinkTracker::Kaneo]), said(&[]));
-        assert_eq!(said(&[LinkTracker::Linear]), []);
+        assert_eq!(offered(&sources, &filed(&api)), (keys(&["API"]), vec![]));
+        assert_eq!(
+            linear(Some(file_links(&owned("team-web")))),
+            (keys(&["WEB"]), vec![]),
+            "the pick counts and the file doesn't"
+        );
+        let narrowed = linear_file_links(&owned("API"), &owned("p1"));
+        assert_eq!(linear(Some(narrowed)), (keys(&["API"]), vec![]));
+        let anywhere = linear_file_links(&[], &owned("p1"));
+        assert_eq!(linear(Some(anywhere)), (keys(&["API", "WEB"]), vec![]));
+        assert_eq!(linear(Some(vec![])), (keys(&[]), vec![Held::NonePicked]));
+        assert_eq!(linear(None), (keys(&[]), vec![Held::LinksUnreadable]));
+        assert_eq!(
+            offered(&sources, &filed(&PickupScope::default())),
+            (keys(&[]), vec![Held::NoTeam])
+        );
+    }
+
+    #[test]
+    fn a_kaneo_status_is_offered_of_the_picked_projects_alone() {
+        let project = |id, key, state| container(id, key, key, &[state]);
+        let sources = Sources {
+            kaneo: read(vec![
+                table(
+                    "Acme",
+                    vec![project("k1", "WEB", "Todo"), project("k2", "API", "Ready")],
+                    &[],
+                ),
+                table("Other", vec![project("k3", "WEB", "Next")], &[]),
+            ]),
+            ..Sources::default()
+        };
+        let by = |id: &str| {
+            let links = Some(file_links(&[id.to_owned()]));
+            offered(&sources, &picked(LinkTracker::Kaneo, links)).0
+        };
+        assert_eq!(by("k2"), BTreeSet::from(["API".to_owned()]));
+        assert_eq!(by("WEB"), BTreeSet::new(), "a key two projects share");
+    }
+
+    #[test]
+    fn a_status_is_missing_from_the_picked_teams_and_not_from_the_files() {
+        let sources = sources();
+        let said = |links: &Links| missing(&sources, links, "Done");
+        let linear = |links| picked(LinkTracker::Linear, Some(links));
+        assert_eq!(said(&filed(&scope(&["API"]))), []);
+        assert_eq!(
+            said(&linear(file_links(&["team-web".to_owned()]))),
+            [Missing::Status(IssueSource::Linear)]
+        );
+        assert_eq!(said(&linear(vec![])), []);
+        assert_eq!(
+            said(&linear(linear_file_links(&[], &["p1".to_owned()]))),
+            [],
+            "which teams a Linear project is in isn't known"
+        );
     }
 
     #[test]
@@ -854,16 +947,16 @@ mod tests {
             )),
             ..Sources::default()
         };
-        let scope = PickupScope::default();
+        let none = filed(&PickupScope::default());
 
-        assert_eq!(missing(&sources, &scope, "Ready"), []);
+        assert_eq!(missing(&sources, &none, "Ready"), []);
         assert_eq!(
-            missing(&sources, &scope, "triaged"),
+            missing(&sources, &none, "triaged"),
             [Missing::Label(IssueSource::Github)]
         );
-        assert_eq!(marker_kind(&sources, &scope), MarkerKind::Label);
+        assert_eq!(marker_kind(&sources, &none), MarkerKind::Label);
         assert_eq!(
-            marker_kind(&sources, &self::scope(&["WEB"])),
+            marker_kind(&sources, &filed(&scope(&["WEB"]))),
             MarkerKind::StatusOrLabel
         );
     }

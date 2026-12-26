@@ -4,6 +4,7 @@
 use ensemblr_core::automation::AutomationName;
 use ensemblr_core::automation::declaration::{Action, Automation};
 use ensemblr_core::automation::interval::Span;
+use ensemblr_core::integrations::LinkTracker;
 use ensemblr_core::settings::{
     self, EditRefused, Infisical, RunIcon, RunMode, RunScript, SCHEMA_LINE, Scripts,
     edit_infisical, edit_scripts,
@@ -705,4 +706,44 @@ fn the_writers_keep_an_automations_block_byte_for_byte() {
     };
     let written = edit_infisical(Some(FACTORY), Some(&infisical)).unwrap();
     assert!(written.starts_with(FACTORY), "{written}");
+}
+
+#[test]
+fn a_list_of_links_that_was_not_read_whole_is_named() {
+    let unread = |text: &str, tracker| {
+        settings::parse(text)
+            .unread_links(tracker)
+            .map(str::to_owned)
+    };
+    for (text, linear, kaneo) in [
+        (
+            "[linear]\nteams = [\"ENG\"]\n[kaneo]\nprojects = [\"WEB\"]\n",
+            None,
+            None,
+        ),
+        ("[linear]\nteams = [\"ENG\"]\nother = 1\n", None, None),
+        (
+            "[linear]\nteams = [\"ENG\"]\nprojects = \"Website\"\n",
+            Some("$.linear.projects"),
+            None,
+        ),
+        (
+            "[linear]\nteams = [\"\"]\n",
+            Some("$.linear.teams[0]"),
+            None,
+        ),
+        (
+            "linear = 1\n[kaneo]\nprojects = 2\n",
+            Some("$.linear"),
+            Some("$.kaneo.projects"),
+        ),
+        ("[linear\n", Some("$"), Some("$")),
+    ] {
+        assert_eq!(
+            unread(text, LinkTracker::Linear).as_deref(),
+            linear,
+            "{text}"
+        );
+        assert_eq!(unread(text, LinkTracker::Kaneo).as_deref(), kaneo, "{text}");
+    }
 }

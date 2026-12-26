@@ -16,8 +16,9 @@ use serde::{Deserialize, Serialize};
 use crate::automation::AutomationName;
 use crate::automation::declaration::Automation;
 use crate::automation::pickup::PickupSettings;
-use crate::diagnostics::Diagnostic;
+use crate::diagnostics::{Diagnostic, DiagnosticCode};
 use crate::forge::ForgeSetting;
+use crate::integrations::LinkTracker;
 
 mod edit;
 pub use edit::icon_name;
@@ -308,6 +309,38 @@ pub struct Parsed {
     pub settings: RepoSettings,
     /// One per offending key, in the file's order.
     pub diagnostics: Vec<Diagnostic>,
+}
+
+impl Parsed {
+    /// Where the problem is that keeps a list of what the file links for
+    /// `tracker` from being read, the first of them: the list, an entry of it,
+    /// the table it is in, or `$` for a file that doesn't parse. `None` when
+    /// every list was read or left out.
+    ///
+    /// # Remarks
+    ///
+    /// Linear's two lists narrow each other, so one alone would take issues the
+    /// file leaves out. Whoever acts on them asks this first.
+    #[must_use]
+    pub fn unread_links(&self, tracker: LinkTracker) -> Option<&str> {
+        let (table, lists): (_, &[&str]) = match tracker {
+            LinkTracker::Linear => ("$.linear", &["$.linear.teams", "$.linear.projects"]),
+            LinkTracker::Kaneo => ("$.kaneo", &["$.kaneo.projects"]),
+        };
+        let is_of = |path: &str, list: &str| {
+            path.strip_prefix(list)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('['))
+        };
+        self.diagnostics
+            .iter()
+            .filter(|found| {
+                matches!(found.code, DiagnosticCode::Unparseable { .. })
+                    || found.path == table
+                    || lists.iter().any(|list| is_of(&found.path, list))
+            })
+            .map(|found| found.path.as_str())
+            .next()
+    }
 }
 
 /// The settings `text` holds.
