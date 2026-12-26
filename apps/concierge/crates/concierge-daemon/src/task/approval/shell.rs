@@ -11,9 +11,10 @@
 //! (`echo`, `grep`, `ssh` and the like) doesn't count.
 //!
 //! Whenever the reader can't tell, a delete counts and its paths are
-//! unknown, so the Task asks.
+//! unknown, so the Task asks. A prefix's option it doesn't know is read both
+//! with and without the word after it as its value, and `env -S` always asks
+//! (ADR 0275).
 
-mod env_line;
 mod find;
 mod flow;
 mod prefixes;
@@ -52,6 +53,10 @@ pub(super) const UNREADABLE: &str = "sh";
 
 /// How deep scripts inside scripts are read.
 const MAX_DEPTH: usize = 8;
+
+/// How many ways one simple command is read, for the prefixes' options that
+/// may or may not take the next word: past it, the command asks.
+const MAX_READINGS: usize = 64;
 
 /// How many characters of a command a prompt quotes.
 const TRIGGER_CHARS: usize = 200;
@@ -269,6 +274,8 @@ impl Reader {
         self.ended(op, !simple.words.is_empty());
     }
 
+    /// Reads the simple command `words` of the script `src`, whose last word
+    /// ends at `end`, followed by `op` and given `input`.
     fn run(&mut self, src: &str, words: &[Word], end: usize, op: Op, input: &Input) {
         let Some(start) = self.flow.enter(words) else {
             return;
@@ -287,31 +294,68 @@ impl Reader {
             from_input: false,
             git_env: assignments.iter().any(sets_git_location),
         };
-        self.run_words(words.to_vec(), self.cwd.clone(), &template);
+        let here = self.cwd.clone();
+        self.run_words(words.to_vec(), here.as_deref(), &template);
     }
 
-    /// Reads the command `words`, past its prefixes, as run in `here`.
-    /// `template` gives the rest of what is known of the call.
-    fn run_words(&mut self, mut words: Vec<Word>, here: Option<PathBuf>, template: &Call<'_>) {
-        let mut here = here;
-        let Some(prefixed) = prefixes::skip(&mut words, &mut here) else {
-            return;
-        };
+    /// Reads the command `words`, past its prefixes, as run in `here`, in
+    /// every way its prefixes' options can be read. `template` gives the rest
+    /// of what is known of the call. Only the first way, the likeliest, moves
+    /// this shell.
+    fn run_words(&mut self, words: Vec<Word>, here: Option<&Path>, template: &Call<'_>) {
+        let mut readings = self.run_reading(words.clone(), here, template);
+        readings.insert(0, words);
+        let mut at = 1;
+        while let Some(words) = readings.get(at).cloned() {
+            if readings.len() > MAX_READINGS {
+                self.unreadable(&template.trigger);
+                return;
+            }
+            let mut child = self.child();
+            for other in child.run_reading(words, here, template) {
+                if !readings.iter().any(|known| same_words(known, &other)) {
+                    readings.push(other);
+                }
+            }
+            self.touched |= child.touched;
+            self.found.append(&mut child.found);
+            at += 1;
+        }
+    }
+
+    /// Reads the command `words` one way: the scripts its prefixes run, then
+    /// its program. `here` and `template` are as for [`Reader::run_words`].
+    /// Returns the other ways its words can be read.
+    fn run_reading(
+        &mut self,
+        mut words: Vec<Word>,
+        here: Option<&Path>,
+        template: &Call<'_>,
+    ) -> Vec<Vec<Word>> {
+        let mut here = here.map(Path::to_path_buf);
+        let prefixed = prefixes::skip(&mut words, &mut here);
         if prefixed.unread {
             self.unreadable(&template.trigger);
-            return;
+            return prefixed.others;
         }
-        let prefix = words.get(..prefixed.at).unwrap_or_default();
-        let call = Call {
-            src: template.src,
-            trigger: template.trigger.clone(),
-            op: template.op,
-            input: template.input,
-            here: here.as_deref(),
-            from_input: prefixed.from_input,
-            git_env: template.git_env || prefix.iter().any(sets_git_location),
-        };
-        self.dispatch(words.get(prefixed.at..).unwrap_or_default(), &call);
+        for script in &prefixed.scripts {
+            let unsure = script.dynamic || prefixed.from_input;
+            self.nested_judged(&script.text, unsure, here.as_deref());
+        }
+        if let Some(at) = prefixed.at {
+            let prefix = words.get(..at).unwrap_or_default();
+            let call = Call {
+                src: template.src,
+                trigger: template.trigger.clone(),
+                op: template.op,
+                input: template.input,
+                here: here.as_deref(),
+                from_input: prefixed.from_input,
+                git_env: template.git_env || prefix.iter().any(sets_git_location),
+            };
+            self.dispatch(words.get(at..).unwrap_or_default(), &call);
+        }
+        prefixed.others
     }
 
     /// Reads what the program `words` start with does.
@@ -364,14 +408,18 @@ impl Reader {
                 vec![(name.to_owned(), self.removes(args, call.here, follows))]
             }
             name if prefixes::EXEMPT.contains(&name) => return None,
-            name => match scripts::script_of(name, args) {
-                Some(script) => {
-                    let unsure = script.dynamic || call.from_input;
-                    self.nested_judged(&script.text, unsure, call.here);
+            name => {
+                let scripts = scripts::scripts_of(name, args);
+                if scripts.is_empty() {
+                    bare_deleters(args)
+                } else {
+                    for script in scripts {
+                        let unsure = script.dynamic || call.from_input;
+                        self.nested_judged(&script.text, unsure, call.here);
+                    }
                     return None;
                 }
-                None => bare_deleters(args),
-            },
+            }
         };
         Some(found)
     }
@@ -444,6 +492,16 @@ impl Reader {
         }
         self.push(found, call);
     }
+}
+
+/// Whether `left` and `right`, both taken from one command, hold the same
+/// words.
+fn same_words(left: &[Word], right: &[Word]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|(left, right)| left.span == right.span && left.text == right.text)
 }
 
 /// Whether a `(` after `words` opens words rather than a subshell:
