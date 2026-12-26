@@ -436,3 +436,22 @@ ui-trade-mark-label = Εμπορικό σήμα
 
 # The row's value. $number is the mark's number in the EU register, $owner its owner's name. Name the EU, and never use the ® symbol.
 ui-trade-mark-notice = Το Ensemblr είναι καταχωρισμένο σήμα της Ευρωπαϊκής Ένωσης (αρ. { $number }). Δικαιούχος: { $owner }.
+
+# Why signing in to Claude Code failed. `claude auth login` is a command: keep it as it is.
+# It couldn't be started. $detail is the system's own message.
+ui-claude-sign-in-not-started = Δεν ήταν δυνατή η έναρξη της σύνδεσης στο Claude Code: { $detail }
+# It ended with an exit code, having printed $said last.
+ui-claude-sign-in-exited-saying = Η σύνδεση δεν ολοκληρώθηκε. Δοκιμάστε ξανά. (claude auth login, κωδικός εξόδου { $code }: { $said })
+# It ended with an exit code and printed nothing.
+ui-claude-sign-in-exited = Η σύνδεση δεν ολοκληρώθηκε. Δοκιμάστε ξανά. (claude auth login, κωδικός εξόδου { $code })
+# It was stopped, having printed $said last.
+ui-claude-sign-in-stopped-saying = Η σύνδεση δεν ολοκληρώθηκε. Δοκιμάστε ξανά. (claude auth login διακόπηκε: { $said })
+# It was stopped and had printed nothing.
+ui-claude-sign-in-stopped = Η σύνδεση δεν ολοκληρώθηκε. Δοκιμάστε ξανά. (claude auth login διακόπηκε)
+# Nobody finished in the browser in time.
+ui-claude-sign-in-timed-out = { $minutes ->
+    [one] Κανείς δεν ολοκλήρωσε τη σύνδεση μέσα σε { $minutes } λεπτό, γι' αυτό η αναμονή σταμάτησε.
+   *[other] Κανείς δεν ολοκλήρωσε τη σύνδεση μέσα σε { $minutes } λεπτά, γι' αυτό η αναμονή σταμάτησε.
+}
+# Ensemblr can't tell how it ended. $detail is the system's own message.
+ui-claude-sign-in-lost-track = Η κατάσταση της σύνδεσης δεν είναι πια γνωστή: { $detail }

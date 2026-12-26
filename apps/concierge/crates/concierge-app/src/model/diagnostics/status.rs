@@ -15,6 +15,7 @@ use crate::hotkey::OFF_SWITCH;
 use crate::model::status::{Connection, Hotkey};
 use crate::words::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
+use ensemblr_ui::claude_sign_in;
 
 /// The colour of a status's dot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,10 +227,10 @@ pub(crate) fn sign_in(progress: &SignInProgress) -> Status {
                 &[("target", sign_in_target(*method).into())],
             )),
         ),
-        SignInProgress::Failed { message, .. } => Status::new(
+        SignInProgress::Failed { message, why, .. } => Status::new(
             Tone::Warning,
             tr("diagnostics-word-failed"),
-            Some(message.clone()),
+            Some(claude_sign_in::said(message, why.as_ref())),
         ),
     }
 }
@@ -535,6 +536,7 @@ mod tests {
             sign_in(&SignInProgress::Failed {
                 method: SignInMethod::Subscription,
                 message: "claude auth login exited with code 1".to_owned(),
+                why: None,
                 lines: Vec::new(),
             }),
             status(

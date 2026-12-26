@@ -15,6 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use ensemblr_base::ClaudeSignInFailure;
 use ensemblr_client::Client;
 use ensemblr_client::settings::{Followed, SetupSubscription};
 use ensemblr_core::HarnessId;
@@ -591,10 +592,12 @@ esac"#,
 
     for harness in [HarnessId::ClaudeCode, HarnessId::Codex] {
         let run = run_of(&report, Program::Harness(harness)).unwrap();
-        let RunState::Failed { message, .. } = &run.state else {
+        let RunState::Failed { message, why, .. } = &run.state else {
             unreachable!()
         };
         assert_ne!(message, "", "{harness:?}");
+        let claudes = matches!(why, Some(ClaudeSignInFailure::TimedOut { .. }));
+        assert_eq!(claudes, harness == HarnessId::ClaudeCode, "{why:?}");
     }
     world.no_sudo();
 }

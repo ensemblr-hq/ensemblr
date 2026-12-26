@@ -120,6 +120,7 @@ fn stop_runs_ends_only_the_runs_that_go_on(cx: &mut TestAppContext) {
             Program::Harness(HarnessId::Codex),
             RunState::Failed {
                 message: "Sign-in didn't finish.".to_owned(),
+                why: None,
                 lines: Vec::new(),
             },
         ),

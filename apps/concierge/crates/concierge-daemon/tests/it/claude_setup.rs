@@ -21,6 +21,7 @@ use concierge_client::{
 };
 use concierge_core::Harness;
 use concierge_daemon::{ClaudeSearch, Config, Daemon};
+use ensemblr_base::ClaudeSignInFailure;
 use ensemblr_claude::Cli;
 use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
@@ -283,6 +284,10 @@ async fn a_failed_sign_in_says_why_until_it_is_cancelled() {
             message: "Sign-in didn't finish. Try again. (claude auth login, exit code 1: OAuth \
                       error: access denied)"
                 .to_owned(),
+            why: Some(ClaudeSignInFailure::Ended {
+                code: Some(1),
+                said: "OAuth error: access denied".to_owned(),
+            }),
             lines: vec!["OAuth error: access denied".to_owned()],
         })
     );

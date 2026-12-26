@@ -27,6 +27,7 @@ pub mod assets;
 mod background_blur;
 pub mod bounded_image;
 pub mod chrome;
+pub mod claude_sign_in;
 pub mod clock;
 pub mod commands;
 pub mod composer_frame;

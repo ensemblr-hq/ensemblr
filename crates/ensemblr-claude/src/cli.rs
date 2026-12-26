@@ -244,7 +244,7 @@ impl Cli {
 
     /// As [`Cli::sign_in`], as the [`ChildRun`] an Install returns too,
     /// waiting `limit` for the user and with `on_line` hearing each line it
-    /// prints. [`sign_in_end`] says in words how it ended.
+    /// prints. [`sign_in_end`] says how it ended.
     ///
     /// [`sign_in_end`]: crate::sign_in_end
     ///

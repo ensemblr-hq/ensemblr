@@ -426,3 +426,19 @@ ui-trade-mark-label = 상표
 
 # The row's value. $number is the mark's number in the EU register, $owner its owner's name. Name the EU, and never use the ® symbol.
 ui-trade-mark-notice = Ensemblr는 { $owner }의 유럽연합 등록 상표입니다(등록번호 { $number }).
+
+# Why signing in to Claude Code failed. `claude auth login` is a command: keep it as it is.
+# It couldn't be started. $detail is the system's own message.
+ui-claude-sign-in-not-started = Claude Code 로그인을 시작하지 못했어요: { $detail }
+# It ended with an exit code, having printed $said last.
+ui-claude-sign-in-exited-saying = 로그인이 완료되지 않았어요. 다시 시도하세요. (claude auth login, 종료 코드 { $code }: { $said })
+# It ended with an exit code and printed nothing.
+ui-claude-sign-in-exited = 로그인이 완료되지 않았어요. 다시 시도하세요. (claude auth login, 종료 코드 { $code })
+# It was stopped, having printed $said last.
+ui-claude-sign-in-stopped-saying = 로그인이 완료되지 않았어요. 다시 시도하세요. (claude auth login 중지됨: { $said })
+# It was stopped and had printed nothing.
+ui-claude-sign-in-stopped = 로그인이 완료되지 않았어요. 다시 시도하세요. (claude auth login 중지됨)
+# Nobody finished in the browser in time.
+ui-claude-sign-in-timed-out = { $minutes }분 안에 로그인이 완료되지 않아 기다리기를 멈췄어요.
+# Ensemblr can't tell how it ended. $detail is the system's own message.
+ui-claude-sign-in-lost-track = 로그인 상태를 더 이상 확인할 수 없어요: { $detail }

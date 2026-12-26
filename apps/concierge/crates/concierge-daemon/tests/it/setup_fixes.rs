@@ -559,6 +559,7 @@ async fn a_failed_codex_sign_in_says_why_until_it_is_stopped() {
         Some(SignInProgress::Failed {
             method: SignInMethod::Browser,
             message: "codex login failed (exit code 1).".to_owned(),
+            why: None,
             lines: vec!["Error: access denied".to_owned()],
         })
     );

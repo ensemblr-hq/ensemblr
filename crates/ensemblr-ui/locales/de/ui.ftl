@@ -437,3 +437,22 @@ ui-trade-mark-label = Marke
 
 # The row's value. $number is the mark's number in the EU register, $owner its owner's name. Name the EU, and never use the ® symbol.
 ui-trade-mark-notice = Ensemblr ist eine eingetragene Unionsmarke (Nr. { $number }) von { $owner }.
+
+# Why signing in to Claude Code failed. `claude auth login` is a command: keep it as it is.
+# It couldn't be started. $detail is the system's own message.
+ui-claude-sign-in-not-started = Die Anmeldung bei Claude Code konnte nicht gestartet werden: { $detail }
+# It ended with an exit code, having printed $said last.
+ui-claude-sign-in-exited-saying = Die Anmeldung wurde nicht abgeschlossen. Versuchen Sie es erneut. (claude auth login, Exit-Code { $code }: { $said })
+# It ended with an exit code and printed nothing.
+ui-claude-sign-in-exited = Die Anmeldung wurde nicht abgeschlossen. Versuchen Sie es erneut. (claude auth login, Exit-Code { $code })
+# It was stopped, having printed $said last.
+ui-claude-sign-in-stopped-saying = Die Anmeldung wurde nicht abgeschlossen. Versuchen Sie es erneut. (claude auth login wurde beendet: { $said })
+# It was stopped and had printed nothing.
+ui-claude-sign-in-stopped = Die Anmeldung wurde nicht abgeschlossen. Versuchen Sie es erneut. (claude auth login wurde beendet)
+# Nobody finished in the browser in time.
+ui-claude-sign-in-timed-out = { $minutes ->
+    [one] Die Anmeldung wurde nicht innerhalb von { $minutes } Minute abgeschlossen und wartet nicht länger.
+   *[other] Die Anmeldung wurde nicht innerhalb von { $minutes } Minuten abgeschlossen und wartet nicht länger.
+}
+# Ensemblr can't tell how it ended. $detail is the system's own message.
+ui-claude-sign-in-lost-track = Der Stand der Anmeldung ist nicht mehr bekannt: { $detail }

@@ -185,6 +185,7 @@ impl SetupFixes {
             CodexSignIn::Failed { message, lines } => Some(SignInProgress::Failed {
                 method: SignInMethod::Browser,
                 message: message.clone(),
+                why: None,
                 lines: lines.clone(),
             }),
         }

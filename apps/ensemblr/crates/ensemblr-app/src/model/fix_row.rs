@@ -303,6 +303,7 @@ mod tests {
             FixKind::SignIn,
             RunState::Failed {
                 message: "Sign-in didn't finish.".to_owned(),
+                why: None,
                 lines: vec!["error".to_owned()],
             },
         );

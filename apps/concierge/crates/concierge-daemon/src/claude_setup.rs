@@ -22,6 +22,7 @@ use concierge_protocol::{
     AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Failure, FailureKind, SetupCheck,
     SignInMethod, SignInProgress,
 };
+use ensemblr_base::ClaudeSignInFailure;
 use ensemblr_claude::{
     Account, AuthMethod as CliAuthMethod, AuthStatus, Cli, OLDEST_SUPPORTED, SignIn, SignInEnd,
     SignInMethod as CliSignInMethod, is_outdated,
@@ -93,7 +94,7 @@ enum SignInState {
     /// The last one ended without signing in.
     Failed {
         method: SignInMethod,
-        message: String,
+        failure: ClaudeSignInFailure,
         lines: Vec<String>,
     },
 }
@@ -273,11 +274,12 @@ impl ClaudeSetup {
             }),
             SignInState::Failed {
                 method,
-                message,
+                failure,
                 lines,
             } => Some(SignInProgress::Failed {
                 method: *method,
-                message: message.clone(),
+                message: failure.to_string(),
+                why: Some(failure.clone()),
                 lines: lines.clone(),
             }),
         }
@@ -452,11 +454,11 @@ fn ended(method: SignInMethod, lines: Vec<String>, end: SignInEnd) -> SignInStat
             tracing::info!("signed in to Claude Code");
             SignInState::None
         }
-        SignInEnd::Failed(message) => {
-            tracing::warn!(%message, "signing in to Claude Code failed");
+        SignInEnd::Failed(failure) => {
+            tracing::warn!(message = %failure, "signing in to Claude Code failed");
             SignInState::Failed {
                 method,
-                message,
+                failure,
                 lines,
             }
         }

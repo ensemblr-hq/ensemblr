@@ -438,3 +438,24 @@ ui-trade-mark-label = Товарный знак
 
 # The row's value. $number is the mark's number in the EU register, $owner its owner's name. Name the EU, and never use the ® symbol.
 ui-trade-mark-notice = Товарный знак Ensemblr зарегистрирован в Европейском союзе (№ { $number }). Правообладатель: { $owner }.
+
+# Why signing in to Claude Code failed. `claude auth login` is a command: keep it as it is.
+# It couldn't be started. $detail is the system's own message.
+ui-claude-sign-in-not-started = Не удалось начать вход в Claude Code: { $detail }
+# It ended with an exit code, having printed $said last.
+ui-claude-sign-in-exited-saying = Вход не завершён. Попробуйте снова. (claude auth login, код выхода { $code }: { $said })
+# It ended with an exit code and printed nothing.
+ui-claude-sign-in-exited = Вход не завершён. Попробуйте снова. (claude auth login, код выхода { $code })
+# It was stopped, having printed $said last.
+ui-claude-sign-in-stopped-saying = Вход не завершён. Попробуйте снова. (claude auth login остановлен: { $said })
+# It was stopped and had printed nothing.
+ui-claude-sign-in-stopped = Вход не завершён. Попробуйте снова. (claude auth login остановлен)
+# Nobody finished in the browser in time.
+ui-claude-sign-in-timed-out = { $minutes ->
+    [one] Вход не завершили за { $minutes } минуту, поэтому ожидание прекращено.
+    [few] Вход не завершили за { $minutes } минуты, поэтому ожидание прекращено.
+    [many] Вход не завершили за { $minutes } минут, поэтому ожидание прекращено.
+   *[other] Вход не завершили за { $minutes } минуты, поэтому ожидание прекращено.
+}
+# Ensemblr can't tell how it ended. $detail is the system's own message.
+ui-claude-sign-in-lost-track = Состояние входа больше не известно: { $detail }

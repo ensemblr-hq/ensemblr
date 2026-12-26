@@ -52,7 +52,7 @@ pub use concierge_protocol::{
     Update, WaitingChange, WebhookInfo, account_choice_word, default_socket_path,
     parse_account_choice, plain_label, turn_failed_notice,
 };
-pub use ensemblr_base::readable_size;
+pub use ensemblr_base::{ClaudeSignInFailure, readable_size};
 pub use ensemblr_socket::retry_from;
 pub use error::ClientError;
 pub use machines::{list_names, run_machines_note, run_now_asked};
