@@ -3,7 +3,7 @@
 use concierge_client::{EntryKind, HeldMessage, TaskStatus};
 use concierge_core::{AccessLevel, Grant, Harness};
 
-use super::{drop_typed, elsewhere_notes, folder_line, next_line, setting_line};
+use super::{Streamed, drop_typed, elsewhere_notes, folder_line, next_line, setting_line};
 
 fn held(text: &str, files: &[&str]) -> HeldMessage {
     HeldMessage {
@@ -157,4 +157,14 @@ async fn a_line_typed_before_a_prompt_is_dropped_and_the_next_one_answers_it() {
     );
     drop(sender);
     assert_eq!(next_line(&mut terminal).await.unwrap(), None);
+}
+
+#[test]
+fn a_snapshot_after_falling_behind_prints_only_what_is_new() {
+    let mut streamed = Streamed::default();
+    streamed.push("Hello, ");
+
+    assert_eq!(streamed.catch_up("Hello, world"), "world");
+    assert_eq!(streamed.finish("Hello, world."), Some("."));
+    assert_eq!(streamed.finish("Next"), None);
 }

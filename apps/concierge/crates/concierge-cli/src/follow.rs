@@ -36,13 +36,46 @@ pub(crate) enum Until {
     Detached,
 }
 
+/// The text of Claude's current message already printed from its deltas, so
+/// a message is never printed twice, a resubscription's snapshot included.
+#[derive(Debug, Default)]
+struct Streamed(String);
+
+impl Streamed {
+    /// Records `delta` as printed.
+    fn push(&mut self, delta: &str) {
+        self.0.push_str(delta);
+    }
+
+    /// Takes `partial`, the message as far as a snapshot has it. Returns the
+    /// part of it still to print, and counts it as printed.
+    fn catch_up<'a>(&mut self, partial: &'a str) -> &'a str {
+        let rest = partial.strip_prefix(self.0.as_str()).unwrap_or(partial);
+        partial.clone_into(&mut self.0);
+        rest
+    }
+
+    /// Takes `text`, the finished message, and forgets what was printed of
+    /// it. Returns `None` when none of it was, or else the part still to
+    /// print.
+    fn finish<'a>(&mut self, text: &'a str) -> Option<&'a str> {
+        let printed = std::mem::take(&mut self.0);
+        (!printed.is_empty()).then(|| text.strip_prefix(printed.as_str()).unwrap_or_default())
+    }
+
+    /// Forgets a message that will get no entry.
+    fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
 /// A Task being followed.
 pub(crate) struct Follow<'a> {
     client: &'a Client,
     subscription: TaskSubscription,
     shown: HashSet<EntryId>,
-    /// Text deltas of Claude's current message are on screen.
-    streamed: bool,
+    /// What of Claude's current message is on screen.
+    streamed: Streamed,
     /// The cursor isn't at the start of a line on stdout.
     mid_line: bool,
     /// Whether the user's own messages are printed.
@@ -79,7 +112,7 @@ impl<'a> Follow<'a> {
             client,
             subscription,
             shown: HashSet::new(),
-            streamed: false,
+            streamed: Streamed::default(),
             mid_line: false,
             quote_user: true,
             prompts: VecDeque::new(),
@@ -101,18 +134,21 @@ impl<'a> Follow<'a> {
     }
 
     /// Prints entries from the Task's history.
+    ///
+    /// `history` holds them oldest first; those already printed are skipped.
     pub(crate) fn show_history(&mut self, history: &[Entry]) {
         for entry in history {
             self.show_entry(entry);
         }
     }
 
-    /// Prints the answer being written and the requests waiting, as of
-    /// `state`.
+    /// Prints what of the answer being written isn't on screen yet, and the
+    /// requests waiting, as of `state`.
     pub(crate) fn show_state(&mut self, state: &TaskState) {
         self.subagents.clone_from(&state.subagents);
         if let Some(partial) = &state.partial {
-            self.text(partial);
+            let rest = self.streamed.catch_up(partial);
+            self.print_answer(rest);
         }
         for prompt in &state.prompts {
             self.prompt_arrived(prompt.clone());
@@ -152,7 +188,12 @@ impl<'a> Follow<'a> {
         }
     }
 
-    /// Handles one event, and says how to exit if following is over.
+    /// Handles `event`. Returns how to exit if following is over under
+    /// `until`.
+    ///
+    /// # Errors
+    ///
+    /// The history can't be read after a resubscription.
     async fn on_event(
         &mut self,
         event: TaskEvent,
@@ -161,7 +202,9 @@ impl<'a> Follow<'a> {
         match event {
             TaskEvent::Update(update) => Ok(self.on_update(update, until)),
             TaskEvent::Disconnected => {
-                self.end_line();
+                if self.mid_line {
+                    eprintln!();
+                }
                 eprintln!("Lost the connection to the daemon; reconnecting…");
                 Ok(None)
             }
@@ -169,14 +212,15 @@ impl<'a> Follow<'a> {
                 let task = self.subscription.task();
                 let history = self.client.history_until(task, state.last_entry).await?;
                 eprintln!("Reconnected.");
-                self.streamed = false;
                 self.prompts.clear();
                 self.asking = None;
                 self.questions.clear();
                 self.dialog = None;
                 self.show_history(&history);
                 self.show_state(&state);
-                self.end_line();
+                if state.partial.is_none() {
+                    self.end_line();
+                }
                 if state.task.status == TaskStatus::Idle && self.waited_for(until) {
                     return Ok(Some(ExitCode::SUCCESS));
                 }
@@ -264,11 +308,13 @@ impl<'a> Follow<'a> {
         }
     }
 
-    /// A turn ended as `outcome`, and how to exit if following is over.
+    /// A turn ended as `outcome`. Returns how to exit if following is over
+    /// under `until`.
     /// A completed one ends following once the Task is idle: Subagents go
     /// on after Claude's turn, and Claude Code starts more turns to hand
     /// Claude their answers.
     fn turn_finished(&mut self, outcome: TurnOutcome, until: Until) -> Option<ExitCode> {
+        self.streamed.clear();
         self.end_line();
         let code = match outcome {
             TurnOutcome::Completed => {
@@ -361,13 +407,15 @@ impl<'a> Follow<'a> {
         }
     }
 
+    /// Prints `text`, a finished message of Claude's, or what of it its deltas
+    /// didn't.
     fn show_claude_message(&mut self, text: &str) {
-        if self.streamed {
-            self.streamed = false;
-        } else {
-            self.end_line();
-            out(&render::visible(text));
-            self.mid_line = !text.ends_with('\n');
+        match self.streamed.finish(text) {
+            Some(rest) => self.print_answer(rest),
+            None => {
+                self.end_line();
+                self.print_answer(text);
+            }
         }
         self.end_line();
     }
@@ -436,10 +484,18 @@ impl<'a> Follow<'a> {
         }
     }
 
+    /// Puts `text`, part of Claude's answer, on stdout.
+    fn print_answer(&mut self, text: &str) {
+        if !text.is_empty() {
+            out(&render::visible(text));
+            self.mid_line = !text.ends_with('\n');
+        }
+    }
+
+    /// Prints `text`, a delta of the message being written.
     fn text(&mut self, text: &str) {
-        out(&render::visible(text));
-        self.streamed = true;
-        self.mid_line = !text.ends_with('\n');
+        self.streamed.push(text);
+        self.print_answer(text);
     }
 }
 
