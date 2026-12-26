@@ -253,6 +253,8 @@ impl SecretsPane {
         .into_any_element()
     }
 
+    /// Returns the picker of the chosen project's environments, drawn with
+    /// `cx`.
     fn environment_picker(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let state = self.state.read(cx);
         let project = self.project_index(state);

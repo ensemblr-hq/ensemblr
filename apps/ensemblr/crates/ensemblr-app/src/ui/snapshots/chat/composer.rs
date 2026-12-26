@@ -493,10 +493,10 @@ fn gitlab_references(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
     })
 }
 
-/// C2: the `@` popup with the matched characters in 600.
+/// C2: the `@` popup with the matched characters in 600: the query's
+/// characters, matched at each path's last "tabs".
 /// In `chrome` and `window`, through `cx`.
 fn at_files(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    // The query's characters, matched at the path's last "tabs".
     let found = |path: &str, dir: bool| {
         let at = u32::try_from(path.rfind("tabs").unwrap_or(0)).unwrap();
         PopupItem::File(FileMatch {

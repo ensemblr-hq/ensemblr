@@ -396,6 +396,7 @@ fn long_timeline(cx: &mut App) -> Entity<SessionTimeline> {
 /// T5: far into a long session, scrolled to where older entries load,
 /// Jump to latest showing.
 /// In `chrome` and `window`, through `cx`.
+/// It goes Home, as the user would, so the view stops following.
 fn long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     scene(
         SessionState::Idle,
@@ -406,7 +407,6 @@ fn long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         |chat, _, cx| {
             let tabs = chat.read(cx).current().cloned();
             if let Some(timeline) = tabs.and_then(|tabs| tabs.read(cx).timeline().cloned()) {
-                // Home, as the user would: the view stops following.
                 timeline.update(cx, SessionTimeline::scroll_to_top);
             }
         },
