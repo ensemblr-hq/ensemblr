@@ -23,6 +23,7 @@ pickup-choose = Επιλογή
 pickup-more = Περισσότερα
 # A refused write: somebody else changed settings.toml meanwhile.
 pickup-file-changed = Το αρχείο άλλαξε μετά την ανάγνωση, οπότε δεν αποθηκεύτηκε τίποτα. Κάντε ξανά την αλλαγή.
+pickup-file-unwritable = Δεν αποθηκεύτηκε τίποτα. Η εγγραφή θα έχανε κάτι από το settings.toml, οπότε κάντε την αλλαγή στο αρχείο.
 
 # The card of teams and projects whose issues are picked up.
 pickup-scope-title = Ζητήματα από
@@ -89,6 +90,7 @@ pickup-form-at-most-unit = ζητήματα ταυτόχρονα
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = Αποθηκεύεται στο { $workspace }. Ισχύει όταν γίνει merge αυτός ο κλάδος.
 pickup-form-turns-off = Απενεργοποιείται με το merge, μέχρι να την ενεργοποιήσετε ξανά.
+pickup-form-stale = Το αρχείο άλλαξε από τότε που άνοιξε αυτό το παράθυρο. Κλείστε το και ανοίξτε το ξανά.
 pickup-form-add = Προσθήκη
 pickup-form-save = Αποθήκευση
 pickup-form-saving = Αποθήκευση…
@@ -97,6 +99,7 @@ pickup-problem-name = Χρησιμοποιήστε γράμματα, ψηφία 
 pickup-problem-name-taken = Άλλος αυτοματισμός έχει αυτό το όνομα.
 pickup-problem-marker = Γράψτε την κατάσταση ή την ετικέτα.
 pickup-problem-prompt = Γράψτε ένα prompt.
+pickup-problem-goal = Το prompt δεν μπορεί να είναι εντολή /goal. Στόχο ορίζετε μόνο εσείς.
 pickup-problem-every = Γράψτε έναν ακέραιο και s, m ή h, όπως 15m.
 pickup-problem-every-short = Το μικρότερο διάστημα είναι 1m.
 pickup-problem-at-most = Γράψτε έναν αριθμό από 1 έως 10.
@@ -104,6 +107,7 @@ pickup-problem-at-most = Γράψτε έναν αριθμό από 1 έως 10.
 # A group of the ready marker's menu. $forge is GitHub or GitLab.
 pickup-choices-labels = Ετικέτες { $forge }
 pickup-choices-reading = Ανάγνωση καταστάσεων…
+pickup-choices-reading-labels = Γίνεται ανάγνωση των labels…
 # $tracker is Linear, Kaneo, GitHub or GitLab.
 pickup-choices-failed = Δεν είναι δυνατή η ανάγνωση του { $tracker } τώρα. Μπορείτε να πληκτρολογήσετε το όνομα.
 pickup-choices-no-team = Ορίστε πρώτα μια ομάδα.
@@ -112,6 +116,7 @@ pickup-choices-no-status = Το { $tracker } δεν έχει κατάσταση 
 pickup-choices-no-label = Το { $tracker } δεν έχει ετικέτα με αυτό το όνομα.
 # $teams is a list of team or project keys.
 pickup-choices-partly = Δεν υπάρχει σε όλες τις ομάδες: λείπει από { $teams }.
+pickup-choices-partly-projects = Δεν υπάρχει σε όλα τα project: λείπει από { $projects }.
 
 pickup-remove-title = Αφαίρεση του { $name };
 # $workspace is the Workspace whose settings.toml is written.

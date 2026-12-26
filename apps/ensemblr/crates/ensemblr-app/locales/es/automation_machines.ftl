@@ -52,7 +52,7 @@ automation-machines-note-nothing-runs = No se ejecuta nada hasta que vuelva.
 automation-machines-note-waits = { $machine } lo está esperando.
 
 # Under the selected Machine's row when it lacks the repository.
-automation-machines-note-no-repository = Este repositorio no está en él. Crea allí un Workspace para clonarlo.
+automation-machines-note-no-repository = Este repositorio no está en él. Crea allí un espacio de trabajo para clonarlo.
 
 # Under a row that is stopping. $machine takes over.
 automation-machines-note-stopping = No inicia nada nuevo. { $machine } toma el relevo cuando termine su trabajo.
@@ -76,7 +76,7 @@ automation-machines-outside-alone = { $machine } no está en tu flota, así que 
 automation-machines-lacks-tracker = Allí no se ha iniciado sesión en { $tracker }. Conéctalo en Ajustes, Integraciones.
 
 # A Machine lacks a forge sign-in. $forge is GitHub or GitLab; the command follows.
-automation-machines-lacks-forge = Necesita iniciar sesión en { $forge } para recoger issues.
+automation-machines-lacks-forge = Necesita iniciar sesión en { $forge } para recoger incidencias.
 
 # The label of a Machine's limit picker.
 automation-machines-limit-label = A la vez
@@ -88,10 +88,11 @@ automation-machines-limit-as-set = Según el repositorio
 automation-machines-limit-as-set-detail = Lo que indique cada repositorio
 
 # Under the rows.
-automation-machines-limit-hint = A la vez: en cuántos issues de un repositorio trabaja un equipo. Se aplica a todos los repositorios de ese equipo y no cambia ningún archivo.
+automation-machines-limit-hint = A la vez: en cuántas incidencias de un repositorio trabaja un equipo. Se aplica a todos los repositorios de ese equipo y no cambia ningún archivo.
 
 # A switch's tooltip: the runner can't be reached. $machine is it.
 automation-machines-held-unreachable = No se puede acceder a { $machine }.
+automation-machines-held-connecting = Conectando con { $machine }.
 
 # A switch's tooltip: the runner lacks the repository. $machine is it.
 automation-machines-held-no-repository = Este repositorio no está en { $machine }.
@@ -112,7 +113,7 @@ automation-machines-copy-note = Qué automatizaciones están activadas y qué eq
 runs-on-title = Las automatizaciones se ejecutan en
 
 # Under it.
-runs-on-body = Solo este equipo ejecuta automatizaciones y recoge issues, para todos los repositorios. Si está apagado, no se ejecuta nada.
+runs-on-body = Solo este equipo ejecuta automatizaciones y recoge incidencias, para todos los repositorios. Si está apagado, no se ejecuta nada.
 
 # The picker while nothing is chosen.
 runs-on-choose = Elegir un equipo
@@ -125,6 +126,7 @@ runs-on-waiting = Esperando a que se detenga { $machine }. El trabajo ya iniciad
 
 # The same when it can't be reached.
 runs-on-waiting-unreachable = Esperando a que se detenga { $machine }. No se puede acceder a él.
+runs-on-waiting-older = Esperando a que se detenga { $machine }. Necesita actualizarse.
 
 # Stops waiting for an unreachable Machine.
 runs-on-give-up = No va a volver
@@ -136,13 +138,13 @@ runs-on-older = { $machine } usa otra versión de Ensemblr y puede seguir ejecut
 runs-on-limits = Límites de esta elección
 
 # A limit of the one-Machine rule.
-runs-on-limit-removed = Un equipo que quitaste o diste por perdido sigue ejecutando hasta que se entera.
+runs-on-limit-removed = Un equipo que quitaste o diste por perdido sigue iniciando ejecuciones hasta que se entera. Lo que ya ha iniciado termina.
 
 # A limit of the one-Machine rule.
 runs-on-limit-apart = Los equipos que aún no se conocen funcionan por su cuenta y, al encontrarse, terminan lo que estaban ejecutando. Dos elecciones hechas en equipos que no se alcanzan pueden ejecutarse las dos hasta que se encuentren.
 
 # A limit of the one-Machine rule.
-runs-on-limit-again = Tras un cambio, un issue que vuelve a estar listo, o una Session que reanudas en el equipo anterior, pueden provocar un segundo inicio.
+runs-on-limit-again = Tras un cambio, una incidencia que vuelve a estar lista, o una sesión que reanudas en el equipo anterior, pueden provocar un segundo inicio.
 
 # A limit of the one-Machine rule.
 runs-on-limit-backup = Un equipo restaurado desde una copia antigua puede creer que sigue elegido hasta que alcanza la flota.
@@ -151,7 +153,8 @@ runs-on-limit-backup = Un equipo restaurado desde una copia antigua puede creer 
 give-up-title = ¿{ $machine } no va a volver?
 
 # Its body. $selected stops waiting for $machine.
-give-up-body = { $selected } deja de esperarlo. Si { $machine } sigue encendido en algún sitio, también puede ejecutar automatizaciones hasta que vuelva a alcanzar tu flota.
+give-up-body = { $selected } deja de esperarlo. Si { $machine } sigue encendido en algún sitio, también puede iniciar automatizaciones hasta que vuelva a alcanzar tu flota. Lo que ya ha iniciado termina.
+give-up-body-alone = Tu flota deja de esperarlo. Si { $machine } sigue encendido en algún sitio, también puede iniciar automatizaciones hasta que vuelva a alcanzar tu flota. Lo que ya ha iniciado termina.
 
 # Its button.
 give-up-ok = Dejar de esperarlo
@@ -160,7 +163,7 @@ give-up-ok = Dejar de esperarlo
 give-up-unreachable = Ahora no se puede acceder a { $machines }; lo sabrá más tarde. Mientras tanto, no elijas allí otro equipo.
 
 # Added to the removal of the selected Machine. $machine is it.
-give-up-remove-selected = Las automatizaciones se ejecutan en él y se detienen hasta que elijas otro equipo. Si { $machine } sigue encendido en algún sitio, puede ejecutarlas hasta que vuelva a alcanzar tu flota.
+give-up-remove-selected = Las automatizaciones se ejecutan en él y se detienen hasta que elijas otro equipo. Si { $machine } sigue encendido en algún sitio, puede iniciarlas hasta que vuelva a alcanzar tu flota. Lo que ya ha iniciado termina.
 
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = ¿Ejecutar las automatizaciones en { $machine }?
@@ -175,7 +178,7 @@ choose-machine-first = A partir de entonces, ningún otro equipo de tu flota eje
 choose-machine-turn-on = Activar allí
 
 # A pickup's ready marker. $marker is a status or label.
-choose-machine-marked = Issues marcados { $marker }
+choose-machine-marked = Incidencias marcadas { $marker }
 
 # Repositories the chosen Machine doesn't have. $machine is it, $repositories their names.
 choose-machine-missing = No están en { $machine }: { $repositories }
@@ -194,6 +197,7 @@ choose-machine-empty = Ningún repositorio de { $machine } declara todavía una 
 
 # The automations couldn't be read. $machine is it.
 choose-machine-failed = No se pudieron leer las automatizaciones de { $machine }.
+choose-machine-selected-unread = No se pudo leer qué se ejecuta ahora en { $machine }.
 
 # An automation changed while the dialog was open. $name is the automation.
 choose-machine-changed = { $name } cambió mientras mirabas. Revísala de nuevo.

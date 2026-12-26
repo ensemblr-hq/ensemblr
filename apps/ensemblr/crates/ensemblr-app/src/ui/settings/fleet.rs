@@ -65,7 +65,7 @@ pub(super) struct FleetSection {
     /// The card's four limits are shown.
     limits_open: bool,
     /// Why the last "won't come back" was refused.
-    give_up_failure: Option<String>,
+    give_up_failure: Option<runs_on::GiveUpFailure>,
     /// The members whose addresses show.
     addresses_open: BTreeSet<MachineKey>,
     _subscriptions: Vec<Subscription>,

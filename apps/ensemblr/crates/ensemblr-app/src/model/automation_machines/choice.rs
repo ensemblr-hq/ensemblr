@@ -57,6 +57,9 @@ pub(crate) struct Plan {
     pub(crate) offers: Vec<Offer>,
     /// The repositories that declare one elsewhere and aren't at the target.
     pub(crate) missing: Vec<String>,
+    /// The Machine selected now couldn't be read, so what runs there ticked
+    /// nothing.
+    pub(crate) unread: bool,
 }
 
 /// Whether an automation in `state` runs.
@@ -95,7 +98,8 @@ fn runs_the_same(survey: &Survey, key: &str, view: &AutomationView) -> bool {
 ///
 /// # Returns
 ///
-/// The offers by repository, and what the target lacks.
+/// The offers by repository, what the target lacks and whether the selected
+/// Machine was missing.
 pub(crate) fn plan(target: &Survey, others: &[Survey], selected: Option<EnvironmentId>) -> Plan {
     let reference: Vec<&Survey> = others
         .iter()
@@ -152,7 +156,13 @@ pub(crate) fn plan(target: &Survey, others: &[Survey], selected: Option<Environm
         .collect();
     missing.sort();
     missing.dedup();
-    Plan { offers, missing }
+    let unread = selected
+        .is_some_and(|env| env != target.env && !others.iter().any(|survey| survey.env == env));
+    Plan {
+        offers,
+        missing,
+        unread,
+    }
 }
 
 impl Plan {
@@ -169,16 +179,25 @@ impl Plan {
         next
     }
 
-    /// This plan with every automation called `name` unticked, for one that
-    /// changed since it was shown.
+    /// This plan, read again, with the boxes of `was`: an automation of a
+    /// repository keeps its tick while its text is the one that was shown, and
+    /// is unticked once it isn't. One `was` didn't offer keeps the plan's own.
     #[must_use]
-    pub(crate) fn unticked(&self, name: AutomationName) -> Self {
+    pub(crate) fn carrying(&self, was: &Self) -> Self {
         let mut next = self.clone();
-        next.offers
-            .iter_mut()
-            .flat_map(|offer| &mut offer.automations)
-            .filter(|offered| offered.view.name == name)
-            .for_each(|offered| offered.ticked = false);
+        for offer in &mut next.offers {
+            let before = was
+                .offers
+                .iter()
+                .filter(|before| before.project == offer.project);
+            let before: Vec<&Offered> = before.flat_map(|before| &before.automations).collect();
+            for offered in &mut offer.automations {
+                if let Some(old) = before.iter().find(|old| old.view.name == offered.view.name) {
+                    offered.ticked =
+                        old.ticked && old.view.action.shown() == offered.view.action.shown();
+                }
+            }
+        }
         next
     }
 

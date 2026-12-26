@@ -52,7 +52,7 @@ automation-machines-note-nothing-runs = Non viene eseguito nulla finché non tor
 automation-machines-note-waits = { $machine } la sta aspettando.
 
 # Under the selected Machine's row when it lacks the repository.
-automation-machines-note-no-repository = Questo repository non c'è. Crea lì un Workspace per clonarlo.
+automation-machines-note-no-repository = Questo repository non c'è. Crea lì uno spazio di lavoro per clonarlo.
 
 # Under a row that is stopping. $machine takes over.
 automation-machines-note-stopping = Non avvia nulla di nuovo. { $machine } subentra quando il suo lavoro è finito.
@@ -92,6 +92,7 @@ automation-machines-limit-hint = Insieme: su quante issue di un repository lavor
 
 # A switch's tooltip: the runner can't be reached. $machine is it.
 automation-machines-held-unreachable = { $machine } non è raggiungibile.
+automation-machines-held-connecting = Connessione a { $machine } in corso.
 
 # A switch's tooltip: the runner lacks the repository. $machine is it.
 automation-machines-held-no-repository = Questo repository non è su { $machine }.
@@ -125,6 +126,7 @@ runs-on-waiting = In attesa che si fermi { $machine }. Il lavoro già avviato l�
 
 # The same when it can't be reached.
 runs-on-waiting-unreachable = In attesa che si fermi { $machine }. Non è raggiungibile.
+runs-on-waiting-older = In attesa che si fermi { $machine }. Va aggiornata.
 
 # Stops waiting for an unreachable Machine.
 runs-on-give-up = Non tornerà
@@ -136,7 +138,7 @@ runs-on-older = { $machine } usa un'altra versione di Ensemblr e può ancora ese
 runs-on-limits = Limiti di questa scelta
 
 # A limit of the one-Machine rule.
-runs-on-limit-removed = Una macchina che hai rimosso o abbandonato continua finché non lo viene a sapere.
+runs-on-limit-removed = Una macchina che hai rimosso o abbandonato continua ad avviare esecuzioni finché non lo viene a sapere. Ciò che ha già avviato arriva alla fine.
 
 # A limit of the one-Machine rule.
 runs-on-limit-apart = Le macchine che non si sono mai incontrate lavorano da sole e, quando si incontrano, finiscono ciò che era in corso. Due scelte fatte su macchine che non si raggiungono possono restare entrambe attive finché non si incontrano.
@@ -151,7 +153,8 @@ runs-on-limit-backup = Una macchina ripristinata da un vecchio backup può crede
 give-up-title = { $machine } non tornerà?
 
 # Its body. $selected stops waiting for $machine.
-give-up-body = { $selected } smette di aspettarla. Se { $machine } è ancora accesa da qualche parte, può eseguire automazioni anche lei finché non raggiunge di nuovo la flotta.
+give-up-body = { $selected } smette di aspettarla. Se { $machine } è ancora accesa da qualche parte, può avviare automazioni anche lei finché non raggiunge di nuovo la flotta. Ciò che ha già avviato arriva alla fine.
+give-up-body-alone = La tua flotta smette di aspettarla. Se { $machine } è ancora accesa da qualche parte, può avviare automazioni anche lei finché non raggiunge di nuovo la flotta. Ciò che ha già avviato arriva alla fine.
 
 # Its button.
 give-up-ok = Smetti di aspettarla
@@ -160,7 +163,7 @@ give-up-ok = Smetti di aspettarla
 give-up-unreachable = { $machines } ora non è raggiungibile e lo saprà più tardi. Nel frattempo non scegliere lì un'altra macchina.
 
 # Added to the removal of the selected Machine. $machine is it.
-give-up-remove-selected = Le automazioni vengono eseguite su di essa e si fermano finché non scegli un'altra macchina. Se { $machine } è ancora accesa da qualche parte, può eseguirle finché non raggiunge di nuovo la flotta.
+give-up-remove-selected = Le automazioni vengono eseguite su di essa e si fermano finché non scegli un'altra macchina. Se { $machine } è ancora accesa da qualche parte, può avviarle finché non raggiunge di nuovo la flotta. Ciò che ha già avviato arriva alla fine.
 
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = Eseguire le automazioni su { $machine }?
@@ -194,6 +197,7 @@ choose-machine-empty = Nessun repository su { $machine } dichiara ancora un'auto
 
 # The automations couldn't be read. $machine is it.
 choose-machine-failed = Impossibile leggere le automazioni di { $machine }.
+choose-machine-selected-unread = Impossibile leggere cosa è in esecuzione ora su { $machine }.
 
 # An automation changed while the dialog was open. $name is the automation.
 choose-machine-changed = { $name } è cambiata mentre guardavi. Controllala di nuovo.

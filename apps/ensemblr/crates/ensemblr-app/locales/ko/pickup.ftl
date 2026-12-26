@@ -23,6 +23,7 @@ pickup-choose = 선택
 pickup-more = 더 보기
 # A refused write: somebody else changed settings.toml meanwhile.
 pickup-file-changed = 읽은 뒤 파일이 바뀌어 아무것도 저장하지 않았습니다. 다시 변경하세요.
+pickup-file-unwritable = 아무것도 저장하지 않았어요. 이대로 쓰면 settings.toml의 일부가 사라지므로 파일에서 직접 바꿔 주세요.
 
 # The card of teams and projects whose issues are picked up.
 pickup-scope-title = 이슈 출처
@@ -88,6 +89,7 @@ pickup-form-at-most-unit = 개 이슈 동시 처리
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = { $workspace }에 저장됩니다. 해당 브랜치를 병합하면 적용됩니다.
 pickup-form-turns-off = 병합하면 꺼지며 다시 켤 때까지 실행되지 않습니다.
+pickup-form-stale = 이 대화상자를 연 뒤에 파일이 바뀌었어요. 닫고 다시 열어 주세요.
 pickup-form-add = 추가
 pickup-form-save = 저장
 pickup-form-saving = 저장 중…
@@ -96,6 +98,7 @@ pickup-problem-name = 문자, 숫자, 하이픈을 최대 64자까지 사용하�
 pickup-problem-name-taken = 다른 자동화가 이 이름을 사용합니다.
 pickup-problem-marker = 상태나 레이블을 입력하세요.
 pickup-problem-prompt = 프롬프트를 입력하세요.
+pickup-problem-goal = 프롬프트는 /goal 명령일 수 없어요. 목표는 직접 설정해야 해요.
 pickup-problem-every = 정수에 s, m 또는 h를 붙여 입력하세요. 예: 15m.
 pickup-problem-every-short = 최소 간격은 1m입니다.
 pickup-problem-at-most = 1에서 10 사이의 숫자를 입력하세요.
@@ -103,6 +106,7 @@ pickup-problem-at-most = 1에서 10 사이의 숫자를 입력하세요.
 # A group of the ready marker's menu. $forge is GitHub or GitLab.
 pickup-choices-labels = { $forge } 레이블
 pickup-choices-reading = 상태를 읽는 중…
+pickup-choices-reading-labels = 레이블을 읽고 있어요…
 # $tracker is Linear, Kaneo, GitHub or GitLab.
 pickup-choices-failed = 지금은 { $tracker }을(를) 읽을 수 없습니다. 이름을 직접 입력할 수 있습니다.
 pickup-choices-no-team = 먼저 팀을 지정하세요.
@@ -111,6 +115,7 @@ pickup-choices-no-status = { $tracker }에 이 이름의 상태가 없습니다.
 pickup-choices-no-label = { $tracker }에 이 이름의 레이블이 없습니다.
 # $teams is a list of team or project keys.
 pickup-choices-partly = 일부 팀에 없습니다: { $teams }에 없음.
+pickup-choices-partly-projects = 모든 프로젝트에 있지는 않아요: { $projects }에 없어요.
 
 pickup-remove-title = { $name }을(를) 제거할까요?
 # $workspace is the Workspace whose settings.toml is written.

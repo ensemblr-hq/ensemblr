@@ -16,8 +16,7 @@ use gpui_component::notification::Notification;
 
 use super::app::{AppState, Feed};
 use super::environments::{EnvironmentConn, Slot, list};
-use crate::model::Connection;
-use crate::model::automation_machines::{Checkout, Contact, Machine, Runner, runner};
+use crate::model::automation_machines::{Checkout, Machine, Runner, runner};
 use crate::model::environment::UNKNOWN;
 use crate::strings::automation_machines as words;
 use crate::strings::failures;
@@ -30,16 +29,6 @@ const NOTICED: &str = "automations-machine-noticed";
 
 /// What one request about automations came to: a refusal in words.
 pub(crate) type Asked = Task<Result<(), String>>;
-
-/// The contact a connection in `state` stands for.
-const fn contact(state: Connection) -> Contact {
-    match state {
-        Connection::Ready => Contact::Ready,
-        Connection::Connecting => Contact::Connecting,
-        Connection::Unreachable => Contact::Unreachable,
-        Connection::Incompatible => Contact::NeedsUpdate,
-    }
-}
 
 /// `project` as a checkout of the repository.
 fn checkout(project: &ProjectInfo) -> Checkout {
@@ -87,7 +76,7 @@ impl AppState {
                     name: list::name_of(conn),
                     own: slot == Slot::Own,
                     key: self.member_key(slot, conn),
-                    contact: contact(conn.connection),
+                    contact: conn.connection,
                     host: conn.store.automation_host.clone(),
                     list: held
                         .and_then(|held| conn.store.automations(held.id))
@@ -180,30 +169,32 @@ impl AppState {
     }
 
     /// Reads `project`'s automations on `env` into that Environment's Store,
-    /// for a row that shows their state.
+    /// for a row that shows their state. An answer that arrives once `env`
+    /// left its slot is dropped. The task ends once the answer was taken.
     pub(crate) fn read_automation_list(
         &mut self,
         env: EnvironmentId,
         project: ProjectId,
         cx: &mut Context<'_, Self>,
-    ) {
+    ) -> Task<()> {
         let (Some(io), Some(client), Some(slot)) = (
             self.io.clone(),
             self.client_for(env).cloned(),
             self.environments.slot_of(env),
         ) else {
-            return;
+            return Task::ready(());
         };
         let running = io.run(async move { client.list_automations(project).await });
         cx.spawn(async move |this, cx| {
             if let Some(Ok(list)) = running.await {
                 let _gone = this.update(cx, |app, cx| {
-                    let event = WorkspacesEvent::AutomationsChanged(list);
-                    app.receive_from(slot, Feed::Event(event), cx);
+                    if app.environments.slot_of(env) == Some(slot) {
+                        let event = WorkspacesEvent::AutomationsChanged(list);
+                        app.receive_from(slot, Feed::Event(event), cx);
+                    }
                 });
             }
         })
-        .detach();
     }
 
     /// "Add to My Fleet" for the Environment `env`.
@@ -296,8 +287,9 @@ impl AppState {
     }
 
     /// Says once, ever, that a Fleet's automations now run on one Machine,
-    /// with the way to choose it. With no window open it waits for the next
-    /// word.
+    /// with the way to choose it. Tried at each word of who runs them and at
+    /// each view of the Fleet, since either may come last. With no window
+    /// open it waits for the next one.
     pub(super) fn announce_stopped_automations(&mut self, cx: &mut Context<'_, Self>) {
         let window = cx.active_window().or_else(|| cx.windows().first().copied());
         let (true, Some(window), Some(places)) = (self.automations_stopped(), window, &self.places)

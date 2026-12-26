@@ -1,7 +1,8 @@
-//! What the Issue pickup pane offers, read once while the section is open
-//! from the Project's own Environment: the connected Linear and Kaneo
-//! accounts, each one's teams, statuses and projects, and the forge's labels.
-//! An account that can't be read only takes its own choices away.
+//! What the Issue pickup pane offers, read while the section is open from the
+//! Project's own Environment, and again each time that Environment comes
+//! back: the connected Linear and Kaneo accounts, each one's teams, statuses
+//! and projects, and the forge's labels. An account that can't be read only
+//! takes its own choices away.
 
 use std::future::Future;
 
@@ -10,7 +11,7 @@ use ensemblr_client::{Client, ClientError, ForgeLabels};
 use ensemblr_core::ProjectId;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::TrackerAccountRef;
-use gpui::{Context, Entity};
+use gpui::{Context, Entity, Subscription};
 
 use crate::model::pickup_choices::{Labels, Sources, Table, Tracker};
 use crate::state::app::AppState;
@@ -24,11 +25,26 @@ pub(crate) struct Fixture(pub(crate) Sources);
 impl gpui::Global for Fixture {}
 
 /// The trackers' choices of one Project.
-#[derive(Debug)]
 pub(crate) struct PickupChoices {
     sources: Sources,
-    /// Account reads on their way, Linear's then Kaneo's.
-    pending: [u32; 2],
+    /// Linear account reads on their way.
+    pending_linear: u32,
+    /// Kaneo account reads on their way.
+    pending_kaneo: u32,
+    /// Counted up at each new reading, so an answer of an earlier one is
+    /// dropped.
+    generation: u64,
+    /// The Project's Environment answered when last looked.
+    ready: bool,
+    _app: Subscription,
+}
+
+/// Whether the Environment holding `project` answers now.
+fn answers(app: &AppState, project: Option<ProjectId>) -> bool {
+    project.is_some_and(|project| {
+        let env = app.project_key(project).env;
+        app.ready_clients().iter().any(|(ready, _)| *ready == env)
+    })
 }
 
 /// Which status tracker an account belongs to.
@@ -46,48 +62,82 @@ impl PickupChoices {
         project: Option<ProjectId>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
+        let mut choices = Self {
+            sources: Sources::default(),
+            pending_linear: 0,
+            pending_kaneo: 0,
+            generation: 0,
+            ready: answers(app.read(cx), project),
+            _app: cx.observe(app, move |this, app, cx| this.follow(&app, project, cx)),
+        };
         #[cfg(any(test, feature = "ui-snapshots"))]
         if let Some(fixture) = cx.try_global::<Fixture>() {
-            return Self {
-                sources: fixture.0.clone(),
-                pending: [0, 0],
-            };
+            choices.sources.clone_from(&fixture.0);
+            return choices;
         }
+        choices.read(app, project, cx);
+        choices
+    }
+
+    /// Reads afresh once `project`'s Environment answers again.
+    fn follow(
+        &mut self,
+        app: &Entity<AppState>,
+        project: Option<ProjectId>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let ready = answers(app.read(cx), project);
+        if ready && !self.ready {
+            self.read(app, project, cx);
+            cx.notify();
+        }
+        self.ready = ready;
+    }
+
+    /// Reads everything the pane offers for `project` afresh.
+    fn read(
+        &mut self,
+        app: &Entity<AppState>,
+        project: Option<ProjectId>,
+        cx: &mut Context<'_, Self>,
+    ) {
         let state = app.read(cx);
         let forge = project
             .and_then(|project| state.store().project(project))
             .and_then(|info| info.forge.as_ref())
             .map(|info| info.forge);
-        let mut choices = Self {
-            sources: Sources {
-                reading_accounts: true,
-                forge: forge.map(|forge| (forge, Labels::Reading)),
-                ..Sources::default()
-            },
-            pending: [0, 0],
-        };
         let client = project.and_then(|project| state.client_of_project(project).cloned());
+        self.generation += 1;
+        self.pending_linear = 0;
+        self.pending_kaneo = 0;
+        self.sources = Sources {
+            reading_accounts: true,
+            forge: forge.map(|forge| (forge, Labels::Reading)),
+            ..Sources::default()
+        };
         let (Some(project), Some(client)) = (project, client) else {
-            choices.accounts(&Err(ClientError::Disconnected), app, None, cx);
-            return choices;
+            self.accounts(&Err(ClientError::Disconnected), app, None, cx);
+            if let Some(forge) = forge {
+                self.labels(forge, Err(ClientError::Disconnected));
+            }
+            return;
         };
         let (asked, labelled) = (client.clone(), client.clone());
         let held = app.clone();
-        choices.ask(
+        self.ask(
             app,
             async move { asked.integrations_info().await },
             move |this, info, cx| this.accounts(&info, &held, Some(&client), cx),
             cx,
         );
         if let Some(forge) = forge {
-            choices.ask(
+            self.ask(
                 app,
                 async move { labelled.automation_forge_labels(project).await },
                 move |this, labels, _| this.labels(forge, labels),
                 cx,
             );
         }
-        choices
     }
 
     /// What can be offered.
@@ -131,7 +181,7 @@ impl PickupChoices {
             let tracker = self.tracker(kind);
             tracker.accounts += 1;
             tracker.reading = true;
-            self.pending[kind as usize] += 1;
+            *self.pending(kind) += 1;
             let Some(client) = client.cloned() else {
                 continue;
             };
@@ -152,6 +202,14 @@ impl PickupChoices {
         }
     }
 
+    /// The count of `kind`'s account reads on their way.
+    const fn pending(&mut self, kind: Kind) -> &mut u32 {
+        match kind {
+            Kind::Linear => &mut self.pending_linear,
+            Kind::Kaneo => &mut self.pending_kaneo,
+        }
+    }
+
     /// Takes one account's tables, or notes that it couldn't be read.
     fn table(
         &mut self,
@@ -159,8 +217,9 @@ impl PickupChoices {
         organization: String,
         metadata: Result<IssueMetadata, ClientError>,
     ) {
-        self.pending[kind as usize] = self.pending[kind as usize].saturating_sub(1);
-        let reading = self.pending[kind as usize] > 0;
+        let pending = self.pending(kind);
+        *pending = pending.saturating_sub(1);
+        let reading = *pending > 0;
         let tracker = self.tracker(kind);
         tracker.reading = reading;
         match metadata {
@@ -203,9 +262,13 @@ impl PickupChoices {
             return;
         };
         let running = io.run(work);
+        let generation = self.generation;
         cx.spawn(async move |this, cx| {
             let answer = running.await.unwrap_or(Err(ClientError::Disconnected));
             let _gone = this.update(cx, |this, cx| {
+                if this.generation != generation {
+                    return;
+                }
                 done(this, answer, cx);
                 cx.notify();
             });
@@ -213,3 +276,6 @@ impl PickupChoices {
         .detach();
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -7,10 +7,10 @@ use ensemblr_core::fleet::automations::Held;
 use ensemblr_core::integrations::IssueSource;
 
 use super::card::card;
-use super::choice::{Repo, Survey, plan};
+use super::choice::{Plan, Repo, Survey, plan};
 use super::rows::{Lack, Limit, Line, State, rows, sign_in_command};
 use super::testing::{all_say, env, fleet, host, listed, machine, named, project};
-use super::{Above, Contact, Machine, Off, above, runner};
+use super::{Above, Connection, Machine, Off, above, runner};
 
 /// The names and states of the rows of a pane of `pane`.
 fn shown(pane: u8, machines: &[Machine]) -> Vec<(String, Option<State>)> {
@@ -119,10 +119,10 @@ fn a_row_has_one_state() {
     };
 
     let older = with(|studio| {
-        studio.contact = Contact::NeedsUpdate;
+        studio.contact = Connection::Incompatible;
         studio.list = Some(listed(&[AutomationState::Changed]));
     });
-    let away = with(|studio| studio.contact = Contact::Unreachable);
+    let away = with(|studio| studio.contact = Connection::Unreachable);
     let asking = with(|studio| {
         if let Some(host) = &mut studio.host {
             host.held = Some(Held::Unasked);
@@ -145,7 +145,7 @@ fn a_row_has_one_state() {
     assert_eq!(older.limit, Limit::Unknown);
     assert_eq!(away.state, Some(State::Unreachable { stops: true }));
     assert_eq!(away.line, Some(Line::NothingRuns));
-    assert_eq!(away.limit, Limit::Held(None));
+    assert_eq!(away.limit, Limit::Held(None, Off::Unreachable));
     assert_eq!(asking.state, Some(State::Checking));
     assert_eq!(changed.state, Some(State::Changed));
     assert_eq!(failing.state, Some(State::Failing));
@@ -259,7 +259,7 @@ fn the_card_lists_this_machine_first_and_offers_to_give_up_only_the_unreachable(
     );
 
     let reachable = card(&machines);
-    machines[2].contact = Contact::Unreachable;
+    machines[2].contact = Connection::Unreachable;
     let away = card(&machines);
 
     let names: Vec<&str> = reachable
@@ -268,8 +268,8 @@ fn the_card_lists_this_machine_first_and_offers_to_give_up_only_the_unreachable(
         .map(|member| member.name.as_str())
         .collect();
     assert_eq!(names, ["This Mac", "Studio", "build-box"]);
-    assert!(reachable.waiting[0].reachable);
-    assert!(!away.waiting[0].reachable);
+    assert_eq!(reachable.waiting[0].contact, Connection::Ready);
+    assert_eq!(away.waiting[0].contact, Connection::Unreachable);
     assert_eq!(away.unreached(build.key), Vec::<String>::new());
 }
 
@@ -349,5 +349,123 @@ fn a_repository_the_target_lacks_is_named_and_unticking_turns_off() {
     let name = planned.offers[0].automations[0].view.name;
     let unticked = planned.ticked(project(2), name, false);
     assert!(matches!(unticked.changes().as_slice(), [(_, _, false)]));
-    assert_eq!(unticked.unticked(name), unticked);
+    assert_eq!(unticked.carrying(&unticked), unticked);
+    assert_eq!(planned.carrying(&unticked), unticked);
+}
+
+/// The plan of two repositories that each declare `audit`, running `command`,
+/// off.
+fn two_repositories(command: &str) -> Plan {
+    let mut target = survey(2, command, AutomationState::Off);
+    target.repos.push(Repo {
+        project: project(9),
+        key: "github.com/acme/api".to_owned(),
+        label: "acme/api".to_owned(),
+    });
+    target.lists.push(ensemblr_client::AutomationList {
+        project: project(9),
+        ..target.lists[0].clone()
+    });
+    plan(&target, &[], None)
+}
+
+#[test]
+fn a_tick_is_carried_by_repository_and_name_while_the_text_is_the_same() {
+    let shown = two_repositories("just audit");
+    let name = shown.offers[0].automations[0].view.name;
+    let chosen = shown.ticked(project(9), name, true);
+    let ticks = |plan: &Plan| {
+        plan.offers
+            .iter()
+            .map(|offer| (offer.project, offer.automations[0].ticked))
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        ticks(&shown.carrying(&chosen)),
+        [(project(9), true), (project(2), false)]
+    );
+    assert_eq!(
+        ticks(&two_repositories("just audit --fix").carrying(&chosen)),
+        [(project(9), false), (project(2), false)]
+    );
+}
+
+#[test]
+fn a_dialed_machine_says_connecting_not_unreachable() {
+    let mut machines = all_say(fleet(), Some(&named(2, "Studio")), &[]);
+    machines[1].contact = Connection::Connecting;
+
+    let rows = rows(env(1), true, &machines);
+
+    assert_eq!(rows[0].limit, Limit::Held(None, Off::Connecting));
+}
+
+#[test]
+fn with_nothing_selected_a_stopping_machine_names_no_successor() {
+    let build = named(3, "build-box");
+    let mut machines = all_say(fleet(), None, std::slice::from_ref(&build));
+
+    let stopping = |machines: &[Machine]| {
+        let rows = rows(env(1), true, machines);
+        let row = rows.into_iter().find(|row| row.env == env(3));
+        row.map(|row| (row.state, row.line))
+    };
+
+    assert_eq!(stopping(&machines), Some((Some(State::Stopping), None)));
+    machines[2].contact = Connection::Unreachable;
+    assert_eq!(
+        stopping(&machines),
+        Some((Some(State::Unreachable { stops: true }), None))
+    );
+}
+
+#[test]
+fn a_stopping_member_of_another_version_is_told_apart_from_an_unreachable_one() {
+    let build = named(3, "build-box");
+    let mut machines = all_say(
+        fleet(),
+        Some(&named(2, "Studio")),
+        std::slice::from_ref(&build),
+    );
+    machines[2].contact = Connection::Incompatible;
+
+    assert_eq!(card(&machines).waiting[0].contact, Connection::Incompatible);
+}
+
+#[test]
+fn a_pane_of_a_machine_that_dropped_off_follows_the_fleets_word() {
+    let mut machines = all_say(fleet(), Some(&named(1, "This Mac")), &[]);
+    machines[2].contact = Connection::Unreachable;
+    if let Some(host) = &mut machines[2].host {
+        host.selected = Some(named(2, "Studio"));
+    }
+
+    assert_eq!(runner(env(3), &machines).env, env(1));
+    assert_eq!(
+        above(env(3), &machines),
+        Some(Above::Runs("This Mac".to_owned()))
+    );
+
+    machines[0].contact = Connection::Unreachable;
+    if let Some(host) = &mut machines[0].host {
+        host.selected = Some(named(3, "build-box"));
+    }
+    assert_eq!(
+        runner(env(3), &machines).env,
+        env(1),
+        "Studio still answers"
+    );
+}
+
+#[test]
+fn nothing_is_changed_on_the_word_of_a_machine_that_does_not_answer() {
+    let mut machines = all_say(fleet(), Some(&named(2, "Studio")), &[]);
+    machines[2].key = None;
+    machines[2].contact = Connection::Unreachable;
+
+    let outside = runner(env(3), &machines);
+
+    assert_eq!(outside.env, env(2), "its own last word still names it");
+    assert_eq!(outside.off, Some(Off::Connecting));
 }

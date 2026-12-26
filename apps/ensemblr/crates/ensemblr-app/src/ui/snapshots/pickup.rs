@@ -52,13 +52,7 @@ const PROMPT: &str = "/ensemblr-factory:maintain implement";
 
 /// The scenes.
 pub(super) fn surfaces() -> Vec<Surface> {
-    let scene = |name, build, act: Option<Act>| Surface {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-        act,
-    };
+    let scene = Surface::both;
     let scrolled: Option<Act> = Some(|d| d.scroll_to_top(SECTION, PANE));
     let mut surfaces = vec![
         scene("pickup-empty", empty, scrolled),

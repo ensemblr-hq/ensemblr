@@ -23,6 +23,7 @@ pickup-choose = Choisir
 pickup-more = Plus
 # A refused write: somebody else changed settings.toml meanwhile.
 pickup-file-changed = Le fichier a changé depuis sa lecture ; rien n'a été enregistré. Refaites le changement.
+pickup-file-unwritable = Rien n'a été enregistré. L'écrire ferait perdre une partie de settings.toml : faites la modification dans le fichier.
 
 # The card of teams and projects whose issues are picked up.
 pickup-scope-title = Tickets provenant de
@@ -89,6 +90,7 @@ pickup-form-at-most-unit = tickets à la fois
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = Enregistré dans { $workspace }. S'applique une fois cette branche fusionnée.
 pickup-form-turns-off = La prise en charge sera désactivée à la fusion, jusqu'à ce que vous la réactiviez.
+pickup-form-stale = Le fichier a changé depuis l'ouverture de cette boîte de dialogue. Fermez-la et rouvrez-la.
 pickup-form-add = Ajouter
 pickup-form-save = Enregistrer
 pickup-form-saving = Enregistrement…
@@ -97,6 +99,7 @@ pickup-problem-name = Utilisez des lettres, des chiffres et des traits d'union, 
 pickup-problem-name-taken = Une autre automatisation porte ce nom.
 pickup-problem-marker = Saisissez le statut ou l'étiquette.
 pickup-problem-prompt = Saisissez un prompt.
+pickup-problem-goal = Un prompt ne peut pas être une commande /goal. Vous seul pouvez fixer un objectif.
 pickup-problem-every = Saisissez un entier suivi de s, m ou h, par exemple 15m.
 pickup-problem-every-short = L'intervalle minimal est 1m.
 pickup-problem-at-most = Saisissez un nombre de 1 à 10.
@@ -104,6 +107,7 @@ pickup-problem-at-most = Saisissez un nombre de 1 à 10.
 # A group of the ready marker's menu. $forge is GitHub or GitLab.
 pickup-choices-labels = Étiquettes { $forge }
 pickup-choices-reading = Lecture des statuts…
+pickup-choices-reading-labels = Lecture des étiquettes…
 # $tracker is Linear, Kaneo, GitHub or GitLab.
 pickup-choices-failed = Impossible de lire { $tracker } pour le moment. Vous pouvez quand même saisir le nom.
 pickup-choices-no-team = Indiquez d'abord une équipe.
@@ -112,6 +116,7 @@ pickup-choices-no-status = { $tracker } n'a aucun statut de ce nom.
 pickup-choices-no-label = { $tracker } n'a aucune étiquette de ce nom.
 # $teams is a list of team or project keys.
 pickup-choices-partly = Absent de certaines équipes : manque dans { $teams }.
+pickup-choices-partly-projects = Absent de certains projets : manque dans { $projects }.
 
 pickup-remove-title = Supprimer { $name } ?
 # $workspace is the Workspace whose settings.toml is written.

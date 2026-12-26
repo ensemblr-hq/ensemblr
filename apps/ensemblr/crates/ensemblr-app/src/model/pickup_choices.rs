@@ -10,6 +10,10 @@ use ensemblr_core::automation::pickup::{PickupScope, marks};
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{ClaimedContainer, IssueSource, team_claims};
 
+/// The most projects the daemon sends of one account
+/// (`IssueMetadata::projects`): a table that holds this many may be cut off.
+const PROJECTS_AT_MOST: usize = 250;
+
 /// One account's tables and what the menus call its organization.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Table {
@@ -179,29 +183,21 @@ fn status_group(
 /// The ready marker's menu: a group per tracker that has something to say.
 pub(crate) fn marker_groups(sources: &Sources, scope: &PickupScope) -> Vec<MarkerGroup> {
     let forge = sources.forge.as_ref().map(|(forge, labels)| {
-        let source = forge_source(*forge);
-        match labels {
-            Labels::Reading => MarkerGroup {
-                source,
-                markers: Vec::new(),
-                held: Some(Held::Reading),
-            },
-            Labels::Failed => MarkerGroup {
-                source,
-                markers: Vec::new(),
-                held: Some(Held::Unreadable),
-            },
-            Labels::Read { names, .. } => MarkerGroup {
-                source,
-                markers: names
-                    .iter()
-                    .map(|name| Marker {
-                        name: name.clone(),
-                        keys: Vec::new(),
-                    })
-                    .collect(),
-                held: None,
-            },
+        let (names, held) = match labels {
+            Labels::Reading => (&[][..], Some(Held::Reading)),
+            Labels::Failed => (&[][..], Some(Held::Unreadable)),
+            Labels::Read { names, .. } => (names.as_slice(), None),
+        };
+        MarkerGroup {
+            source: forge_source(*forge),
+            markers: names
+                .iter()
+                .map(|name| Marker {
+                    name: name.clone(),
+                    keys: Vec::new(),
+                })
+                .collect(),
+            held,
         }
     });
     [
@@ -494,10 +490,19 @@ pub(crate) struct Chip {
     pub(crate) unknown: bool,
 }
 
-/// `scope`'s entries of `list` as chips.
+/// `scope`'s entries of `list` as chips. An entry is unknown only when every
+/// account answered with its whole list and nothing is called that: a key or
+/// name two share is ambiguous, not unknown, and a list at
+/// [`PROJECTS_AT_MOST`] may hold less than the account has.
 pub(crate) fn chips(list: List, sources: &Sources, scope: &PickupScope) -> Vec<Chip> {
     let known = candidates(list, sources);
-    let complete = !sources.reading_accounts && list.tracker(sources).complete();
+    let tracker = list.tracker(sources);
+    let cut_off = list == List::LinearProjects
+        && tracker
+            .tables
+            .iter()
+            .any(|table| table.metadata.projects.len() >= PROJECTS_AT_MOST);
+    let complete = !sources.reading_accounts && tracker.complete() && !cut_off;
     list.of(scope)
         .iter()
         .map(
@@ -508,7 +513,10 @@ pub(crate) fn chips(list: List, sources: &Sources, scope: &PickupScope) -> Vec<C
                 },
                 None => Chip {
                     label: entry.clone(),
-                    unknown: complete,
+                    unknown: complete
+                        && !known
+                            .iter()
+                            .any(|candidate| candidate.plain.eq_ignore_ascii_case(entry)),
                 },
             },
         )
@@ -714,6 +722,37 @@ mod tests {
                 unknown: false
             }
         );
+    }
+
+    #[test]
+    fn a_shared_key_is_ambiguous_and_a_cut_off_list_knows_of_no_absence() {
+        let unknown = |list, sources: &Sources, scope: &PickupScope| {
+            let chips = chips(list, sources, scope);
+            chips.iter().map(|chip| chip.unknown).collect::<Vec<_>>()
+        };
+        let listed = scope(&["WEB", "NONE"]);
+        assert_eq!(
+            unknown(List::LinearTeams, &sources(), &listed),
+            [false, true]
+        );
+
+        let written = PickupScope {
+            linear_projects: vec!["Elsewhere".to_owned()],
+            ..PickupScope::default()
+        };
+        let holding = |projects: usize| {
+            let ids: Vec<String> = (0..projects).map(|n| format!("p{n}")).collect();
+            let projects: Vec<(&str, &str)> =
+                ids.iter().map(|id| (id.as_str(), id.as_str())).collect();
+            Sources {
+                linear: read(vec![table("Acme", Vec::new(), &projects)]),
+                ..Sources::default()
+            }
+        };
+        let whole = holding(PROJECTS_AT_MOST - 1);
+        assert_eq!(unknown(List::LinearProjects, &whole, &written), [true]);
+        let cut_off = holding(PROJECTS_AT_MOST);
+        assert_eq!(unknown(List::LinearProjects, &cut_off, &written), [false]);
     }
 
     #[test]

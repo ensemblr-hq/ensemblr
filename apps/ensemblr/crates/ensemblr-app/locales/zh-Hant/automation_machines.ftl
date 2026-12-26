@@ -92,6 +92,7 @@ automation-machines-limit-hint = 同時：一部裝置在一個儲存庫中同�
 
 # A switch's tooltip: the runner can't be reached. $machine is it.
 automation-machines-held-unreachable = 無法連線至 { $machine }。
+automation-machines-held-connecting = 正在連線至 { $machine }。
 
 # A switch's tooltip: the runner lacks the repository. $machine is it.
 automation-machines-held-no-repository = { $machine } 上沒有這個儲存庫。
@@ -125,6 +126,7 @@ runs-on-waiting = 正在等待 { $machine } 停止。那裡已開始的工作會
 
 # The same when it can't be reached.
 runs-on-waiting-unreachable = 正在等待 { $machine } 停止，但無法連線至它。
+runs-on-waiting-older = 正在等待 { $machine } 停止，但它需要更新。
 
 # Stops waiting for an unreachable Machine.
 runs-on-give-up = 它不會回來了
@@ -136,7 +138,7 @@ runs-on-older = { $machine } 執行的是另一個版本的 Ensemblr，仍可能
 runs-on-limits = 此選擇的限制
 
 # A limit of the one-Machine rule.
-runs-on-limit-removed = 你移除或放棄的裝置，在得知此事之前會繼續執行。
+runs-on-limit-removed = 你移除或放棄的裝置，在得知此事之前仍會啟動新的執行。它已經啟動的工作會執行到結束。
 
 # A limit of the one-Machine rule.
 runs-on-limit-apart = 尚未相遇的裝置各自執行，相遇時會把正在執行的做完。在彼此無法連線的裝置上做出的兩次選擇，在相遇之前可能同時執行。
@@ -151,7 +153,8 @@ runs-on-limit-backup = 從舊備份還原的裝置，在連上裝置群組之前
 give-up-title = { $machine } 不會回來了嗎？
 
 # Its body. $selected stops waiting for $machine.
-give-up-body = { $selected } 將不再等待它。如果 { $machine } 仍在某處開著，在重新連上裝置群組之前，它也可能執行自動化。
+give-up-body = { $selected } 將不再等待它。如果 { $machine } 仍在某處開著，在重新連上裝置群組之前，它也可能啟動自動化。它已經啟動的工作會執行到結束。
+give-up-body-alone = 你的裝置群組將不再等待它。如果 { $machine } 仍在某處開著，在重新連上裝置群組之前，它也可能啟動自動化。它已經啟動的工作會執行到結束。
 
 # Its button.
 give-up-ok = 不再等待它
@@ -160,7 +163,7 @@ give-up-ok = 不再等待它
 give-up-unreachable = 現在無法連線至 { $machines }，它稍後才會得知。在此期間請勿在那裡選擇其他裝置。
 
 # Added to the removal of the selected Machine. $machine is it.
-give-up-remove-selected = 自動化正在它上面執行，在你選擇另一部裝置之前會停止。如果 { $machine } 仍在某處開著，在重新連上裝置群組之前，它可能繼續執行自動化。
+give-up-remove-selected = 自動化正在它上面執行，在你選擇另一部裝置之前會停止。如果 { $machine } 仍在某處開著，在重新連上裝置群組之前，它可能繼續啟動自動化。它已經啟動的工作會執行到結束。
 
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = 要在 { $machine } 上執行自動化嗎？
@@ -194,6 +197,7 @@ choose-machine-empty = { $machine } 上還沒有儲存庫宣告自動化。
 
 # The automations couldn't be read. $machine is it.
 choose-machine-failed = 無法讀取 { $machine } 的自動化。
+choose-machine-selected-unread = 無法讀取 { $machine } 上目前執行的內容。
 
 # An automation changed while the dialog was open. $name is the automation.
 choose-machine-changed = 檢視期間 { $name } 發生了變化。請再檢查一次。

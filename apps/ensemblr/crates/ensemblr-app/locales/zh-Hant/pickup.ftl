@@ -23,6 +23,7 @@ pickup-choose = 選擇
 pickup-more = 更多
 # A refused write: somebody else changed settings.toml meanwhile.
 pickup-file-changed = 檔案在讀取後有變動，未儲存任何內容。請重新修改。
+pickup-file-unwritable = 未儲存任何內容。寫入會遺失 settings.toml 中的部分內容，請直接在檔案中修改。
 
 # The card of teams and projects whose issues are picked up.
 pickup-scope-title = 議題來源
@@ -88,6 +89,7 @@ pickup-form-at-most-unit = 個議題同時處理
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = 儲存到 { $workspace }。待該分支合併後才會生效。
 pickup-form-turns-off = 合併後會關閉，直到你重新開啟。
+pickup-form-stale = 開啟此對話框後，檔案已變更。請關閉後重新開啟。
 pickup-form-add = 新增
 pickup-form-save = 儲存
 pickup-form-saving = 正在儲存…
@@ -96,6 +98,7 @@ pickup-problem-name = 請使用字母、數字和連字號，最多 64 個字元
 pickup-problem-name-taken = 其他自動化已使用此名稱。
 pickup-problem-marker = 請輸入狀態或標籤。
 pickup-problem-prompt = 請輸入提示詞。
+pickup-problem-goal = 提示詞不能是 /goal 指令。只有你能設定目標。
 pickup-problem-every = 請輸入整數並附上 s、m 或 h，例如 15m。
 pickup-problem-every-short = 最短間隔為 1m。
 pickup-problem-at-most = 請輸入 1 到 10 之間的數字。
@@ -103,6 +106,7 @@ pickup-problem-at-most = 請輸入 1 到 10 之間的數字。
 # A group of the ready marker's menu. $forge is GitHub or GitLab.
 pickup-choices-labels = { $forge } 標籤
 pickup-choices-reading = 正在讀取狀態…
+pickup-choices-reading-labels = 正在讀取標籤…
 # $tracker is Linear, Kaneo, GitHub or GitLab.
 pickup-choices-failed = 目前無法讀取 { $tracker }。仍可手動輸入名稱。
 pickup-choices-no-team = 請先指定團隊。
@@ -111,6 +115,7 @@ pickup-choices-no-status = { $tracker } 中沒有此名稱的狀態。
 pickup-choices-no-label = { $tracker } 中沒有此名稱的標籤。
 # $teams is a list of team or project keys.
 pickup-choices-partly = 並非所有團隊都有：{ $teams } 中缺少此項目。
+pickup-choices-partly-projects = 並非所有專案都有：{ $projects } 中缺少。
 
 pickup-remove-title = 要移除 { $name } 嗎？
 # $workspace is the Workspace whose settings.toml is written.

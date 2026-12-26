@@ -23,6 +23,7 @@ pickup-choose = Choose
 pickup-more = More
 # A refused write: somebody else changed settings.toml meanwhile.
 pickup-file-changed = The file changed since it was read, so nothing was saved. Make the change again.
+pickup-file-unwritable = Nothing was saved. Writing this would lose something in settings.toml, so make the change in the file.
 
 # The card of teams and projects whose issues are picked up.
 pickup-scope-title = Issues from
@@ -88,6 +89,7 @@ pickup-form-at-most-unit = issues at once
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = Saved in { $workspace }. It counts once that branch is merged.
 pickup-form-turns-off = It turns off when this is merged, until you turn it on again.
+pickup-form-stale = The file changed since this dialog opened. Close it and open it again.
 pickup-form-add = Add
 pickup-form-save = Save
 pickup-form-saving = Saving…
@@ -96,6 +98,7 @@ pickup-problem-name = Use letters, digits and hyphens, at most 64.
 pickup-problem-name-taken = Another automation has this name.
 pickup-problem-marker = Write the status or label.
 pickup-problem-prompt = Write a prompt.
+pickup-problem-goal = A prompt can’t be a /goal command: only you can set a goal.
 pickup-problem-every = Write a whole number and s, m or h, such as 15m.
 pickup-problem-every-short = The shortest interval is 1m.
 pickup-problem-at-most = Write a number from 1 to 10.
@@ -103,14 +106,17 @@ pickup-problem-at-most = Write a number from 1 to 10.
 # A group of the ready marker's menu. $forge is GitHub or GitLab.
 pickup-choices-labels = { $forge } labels
 pickup-choices-reading = Reading the statuses…
+pickup-choices-reading-labels = Reading the labels…
 # $tracker is Linear, Kaneo, GitHub or GitLab.
 pickup-choices-failed = { $tracker } can't be read now. You can still type the name.
 pickup-choices-no-team = Name a team first.
 pickup-choices-no-project = Name a Kaneo project first.
 pickup-choices-no-status = { $tracker } has no status with this name.
 pickup-choices-no-label = { $tracker } has no label with this name.
-# $teams is a list of team or project keys.
+# $teams is a list of Linear team keys.
 pickup-choices-partly = Not in every team: missing in { $teams }.
+# $projects is a list of Kaneo project keys.
+pickup-choices-partly-projects = Not in every Kaneo project: missing in { $projects }.
 
 pickup-remove-title = Remove { $name }?
 # $workspace is the Workspace whose settings.toml is written.

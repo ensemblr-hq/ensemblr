@@ -44,8 +44,13 @@ pub(crate) struct ChooseMachine {
     /// The Machine being chosen.
     env: EnvironmentId,
     loaded: Loaded,
-    /// The automation that changed between showing it and turning it on.
-    changed: Option<AutomationName>,
+    /// The automation of a Project that changed between showing it and
+    /// turning it on.
+    changed: Option<(ProjectId, AutomationName)>,
+    /// How many reads of an Environment have answered, for a test to wait on
+    /// before it moves the clock past the deadline.
+    #[cfg(test)]
+    answered: usize,
 }
 
 /// Opens the dialog for running automations on `env`.
@@ -55,7 +60,8 @@ pub(crate) fn open(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<ChooseMachine> {
-    let view = cx.new(|cx| ChooseMachine::new(app.clone(), env, cx));
+    let app = app.clone();
+    let view = cx.new(|cx| ChooseMachine::new(app, env, cx));
     dialog::open(Size::Medium, &view, window, cx);
     view
 }
@@ -68,8 +74,10 @@ impl ChooseMachine {
             env,
             loaded: Loaded::Reading,
             changed: None,
+            #[cfg(test)]
+            answered: 0,
         };
-        view.read(cx);
+        view.read(None, cx);
         view
     }
 
@@ -78,7 +86,7 @@ impl ChooseMachine {
     pub(crate) fn shows(
         &mut self,
         loaded: Loaded,
-        changed: Option<AutomationName>,
+        changed: Option<(ProjectId, AutomationName)>,
         cx: &mut Context<'_, Self>,
     ) {
         self.loaded = loaded;
@@ -195,8 +203,8 @@ impl Render for ChooseMachine {
     /// What the choice does, what to turn on, and what changed meanwhile.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let (name, selected) = self.names(cx);
-        let lead = match selected {
-            Some((env, from)) if env != self.env => words::moves_from(&from),
+        let lead = match &selected {
+            Some((env, from)) if *env != self.env => words::moves_from(from),
             _ => words::FIRST.get().to_owned(),
         };
         let body = match &self.loaded {
@@ -209,11 +217,16 @@ impl Render for ChooseMachine {
             ),
             Loaded::Read(plan) => Self::plan(plan, &name, cx),
         };
+        let unread = matches!(&self.loaded, Loaded::Read(plan) if plan.unread);
+        let unread = selected
+            .filter(|_| unread)
+            .map(|(_, from)| note(words::selected_unread(&from), cx));
         v_flex()
             .debug_selector(|| "choose-machine".to_owned())
             .gap(px(ensemblr_ui::space::CARD))
             .child(div().text_body().child(lead))
-            .children(self.changed.map(|changed| {
+            .children(unread)
+            .children(self.changed.map(|(_, changed)| {
                 alert(
                     IconName::TriangleAlert,
                     cx.theme().warning,
@@ -226,10 +239,12 @@ impl Render for ChooseMachine {
 }
 
 impl Dialog for ChooseMachine {
+    /// The question, naming the Machine.
     fn title(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
         Some(words::choose_title(&self.names(cx).0).into())
     }
 
+    /// "Run on" the Machine, or that the switches are being turned.
     fn button(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
         let label = if dialog::working(cx.entity_id()) {
             words::WORKING.get().to_owned()
@@ -239,10 +254,12 @@ impl Dialog for ChooseMachine {
         Some(label.into())
     }
 
+    /// Only once what the Machine can run was read.
     fn ready(&self, _cx: &Context<'_, Self>) -> bool {
         matches!(self.loaded, Loaded::Read(_))
     }
 
+    /// Turns the switches as ticked, then selects the Machine.
     fn submit(
         &mut self,
         _window: &mut Window,

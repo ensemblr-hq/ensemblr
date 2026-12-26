@@ -3,6 +3,7 @@
 
 use ensemblr_core::automation::pickup::PickupScope;
 use ensemblr_core::integrations::IssueSource;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{code, group, note, row};
 use ensemblr_ui::tooltip::Tipped as _;
@@ -162,7 +163,7 @@ impl PickupSection {
                 let body = div()
                     .id(SharedString::from(format!("pickup-chip-{list:?}-{at}")))
                     .text_small()
-                    .py_0p5()
+                    .py_1()
                     .pr_1()
                     .child(chip.label.clone());
                 let body = if unknown {
@@ -198,6 +199,7 @@ impl PickupSection {
                     },
                     cx,
                 )
+                .probe(format!("pickup-chip-{list:?}-{at}"))
             }))
             .into_any_element()
     }

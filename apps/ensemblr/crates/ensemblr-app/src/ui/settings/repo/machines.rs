@@ -37,8 +37,10 @@ use crate::strings::automation_machines as words;
 pub(in super::super) struct MachinesSection {
     app: Entity<AppState>,
     automations: Entity<Automations>,
-    /// The lists asked for, for rows of Machines that aren't the runner.
-    asked: BTreeSet<(EnvironmentId, ProjectId)>,
+    /// The lists asked for, for rows of Machines that aren't the runner, each
+    /// with how often that Environment's Store had resubscribed then. A
+    /// Machine that stops answering is taken out, so it is asked again.
+    asked: BTreeMap<(EnvironmentId, ProjectId), u64>,
     /// Why each Machine's last limit was refused.
     failures: BTreeMap<EnvironmentId, String>,
     /// The Machines a limit is being saved on.
@@ -68,7 +70,7 @@ impl MachinesSection {
         let mut section = Self {
             app,
             automations,
-            asked: BTreeSet::new(),
+            asked: BTreeMap::new(),
             failures: BTreeMap::new(),
             saving: BTreeSet::new(),
         };
@@ -76,27 +78,37 @@ impl MachinesSection {
         section
     }
 
-    /// Asks each Machine outside the Fleet for its list once, since its row
-    /// says whether its automations are on.
+    /// Asks each Machine outside the Fleet for its list, since its row says
+    /// whether its automations are on: once while it keeps answering, and
+    /// again once it came back or its subscription started over.
     fn read_rows(&mut self, cx: &mut Context<'_, Self>) {
         let Some(project) = self.automations.read(cx).pane() else {
             return;
         };
-        let machines = self.app.read(cx).automation_machines(Some(project));
+        let app = self.app.read(cx);
+        let machines = app.automation_machines(Some(project));
         if !model::joined(&machines) {
             return;
         }
-        let unread: Vec<(EnvironmentId, ProjectId)> = machines
+        let answering: Vec<_> = machines
             .iter()
-            .filter(|machine| machine.key.is_none() && !machine.own && machine.list.is_none())
-            .filter(|machine| machine.contact == model::Contact::Ready)
-            .filter_map(|machine| Some((machine.env, machine.checkout.as_ref()?.project)))
-            .filter(|key| !self.asked.contains(key))
+            .filter(|machine| machine.key.is_none() && !machine.own)
+            .filter(|machine| machine.contact == crate::model::Connection::Ready)
+            .filter_map(|machine| {
+                let key = (machine.env, machine.checkout.as_ref()?.project);
+                let count = app.store_for(machine.env)?.resubscriptions();
+                Some((key, count, machine.list.is_none()))
+            })
             .collect();
-        for (env, project) in unread {
-            self.asked.insert((env, project));
-            self.app
-                .update(cx, |app, cx| app.read_automation_list(env, project, cx));
+        self.asked
+            .retain(|key, _| answering.iter().any(|(held, ..)| held == key));
+        for ((env, project), count, unread) in answering {
+            if unread && self.asked.get(&(env, project)) != Some(&count) {
+                self.asked.insert((env, project), count);
+                self.app
+                    .update(cx, |app, cx| app.read_automation_list(env, project, cx))
+                    .detach();
+            }
         }
     }
 
@@ -350,11 +362,11 @@ impl MachinesSection {
     /// The row's "At once" picker: `As set`, then 1 to 10.
     fn limit(&self, index: usize, row: &Row, cx: &Context<'_, Self>) -> AnyElement {
         let (limit, held) = match row.limit {
-            Limit::Open(limit) => (limit, false),
-            Limit::Held(limit) => (limit, true),
+            Limit::Open(limit) => (limit, None),
+            Limit::Held(limit, off) => (limit, Some(off)),
             Limit::Unknown => return note("—", cx).into_any_element(),
         };
-        let off = held || self.saving.contains(&row.env);
+        let off = held.is_some() || self.saving.contains(&row.env);
         let shown = limit.map_or_else(
             || words::AS_SET.get().to_owned(),
             |limit| limit.get().to_string(),
@@ -385,7 +397,7 @@ impl MachinesSection {
                 let _gone = this.update(cx, |this, cx| this.set_limit(env, choice, cx));
             },
         );
-        let tip = held.then(|| words::off(model::Off::Unreachable, &row.name));
+        let tip = held.map(|held| words::off(held, &row.name));
         let wrapped = div()
             .id(("automation-machines-limit-tip", index))
             .child(picker);
@@ -427,3 +439,6 @@ const fn tone(state: State) -> Tone {
         | State::Off => Tone::Neutral,
     }
 }
+
+#[cfg(test)]
+mod tests;

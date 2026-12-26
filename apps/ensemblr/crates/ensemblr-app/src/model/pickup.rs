@@ -8,9 +8,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ensemblr_client::{AutomationList, AutomationView, Failure, LeftOutReason, PickupIssue};
 use ensemblr_core::AutomationName;
-use ensemblr_core::automation::declaration::{self, Action, Automation};
+use ensemblr_core::DiagnosticCode;
+use ensemblr_core::automation::declaration::{self, Action, Automation, Shown};
 use ensemblr_core::automation::interval::{Span, SpanProblem};
 use ensemblr_core::automation::pickup::{PickupLimit, PickupScope, PickupSettings};
+use ensemblr_core::automation::state::AutomationState;
 
 /// The most issues one reason of a run's record names.
 pub(crate) const SHOWN_PER_REASON: usize = 20;
@@ -55,10 +57,15 @@ pub(crate) struct Row<'a> {
     pub(crate) view: Option<&'a AutomationView>,
 }
 
-/// The daemon's pickups of `merged`, by name, each with its declaration.
-fn declared(merged: &AutomationList) -> BTreeMap<AutomationName, (Automation, &AutomationView)> {
-    merged
-        .automations
+/// The Base branch's pickups: each block as the daemon declares it, with the
+/// daemon's view of that same block.
+pub(crate) type Merged<'a> = BTreeMap<AutomationName, (Automation, &'a AutomationView)>;
+
+/// The pickups of `list`, by name. A command automation of the same name as a
+/// block in a file is not one of them, so no row can borrow its state or
+/// approve its command.
+pub(crate) fn merged_blocks(list: &AutomationList) -> Merged<'_> {
+    list.automations
         .iter()
         .filter(|view| matches!(view.action, Action::Pickup { .. }))
         .map(|view| {
@@ -71,22 +78,10 @@ fn declared(merged: &AutomationList) -> BTreeMap<AutomationName, (Automation, &A
         .collect()
 }
 
-/// The merged blocks of `list` as the owned declarations [`rows`] borrows.
-pub(crate) fn merged_blocks(list: &AutomationList) -> BTreeMap<AutomationName, Automation> {
-    declared(list)
-        .into_iter()
-        .map(|(name, (automation, _))| (name, automation))
-        .collect()
-}
-
-/// The pane's rows, by name: `merged`, from [`merged_blocks`] of `list`,
-/// joined with `edited`, the picked file's. With no file to compare
-/// (`None`), the rows are the merged ones.
-pub(crate) fn rows<'a>(
-    list: &'a AutomationList,
-    merged: &'a BTreeMap<AutomationName, Automation>,
-    edited: Option<&'a PickupSettings>,
-) -> Vec<Row<'a>> {
+/// The pane's rows, by name: `merged`, from [`merged_blocks`], joined with
+/// `edited`, the picked file's. With no file to compare (`None`), the rows are
+/// the merged ones.
+pub(crate) fn rows<'a>(merged: &'a Merged<'a>, edited: Option<&'a PickupSettings>) -> Vec<Row<'a>> {
     let mut names: Vec<AutomationName> = merged
         .keys()
         .chain(edited.into_iter().flat_map(|edited| edited.pickups.keys()))
@@ -97,7 +92,10 @@ pub(crate) fn rows<'a>(
     names
         .into_iter()
         .filter_map(|name| {
-            let base = merged.get(&name);
+            let (base, view) = merged
+                .get(&name)
+                .map(|(block, view)| (block, *view))
+                .unzip();
             let file = match edited {
                 Some(edited) => edited.pickups.get(&name),
                 None => base,
@@ -108,7 +106,7 @@ pub(crate) fn rows<'a>(
                 shown,
                 edited: file,
                 edit: edit(base, file),
-                view: list.automations.iter().find(|view| view.name == name),
+                view,
             })
         })
         .collect()
@@ -211,6 +209,9 @@ pub(crate) enum Problem {
     NameTaken,
     Marker,
     Prompt,
+    /// The prompt has text the file's parser refuses: a `/goal` command,
+    /// which only the user may send.
+    Goal,
     Every,
     EveryShort,
     AtMost,
@@ -272,7 +273,10 @@ impl Draft {
                 .map(|_| Problem::Marker),
             Field::Prompt => declaration::prompt(&self.prompt)
                 .err()
-                .map(|_| Problem::Prompt),
+                .map(|refused| match refused {
+                    DiagnosticCode::InvalidValue => Problem::Goal,
+                    _ => Problem::Prompt,
+                }),
             Field::Every => match Span::parse_every(self.every.trim()) {
                 Ok(_) => None,
                 Err(SpanProblem::TooShort) => Some(Problem::EveryShort),
@@ -316,6 +320,24 @@ impl Draft {
         };
         Some((AutomationName::new(self.name.trim()).ok()?, automation))
     }
+}
+
+/// Whether writing `draft` changes what was approved of the merged block
+/// `view`, so it turns off once merged: the merged pickup is on, and the
+/// draft's marker or prompt isn't what it shows.
+pub(crate) fn turns_off(draft: &Draft, view: Option<&AutomationView>) -> bool {
+    let Some(view) =
+        view.filter(|view| matches!(view.state, AutomationState::On | AutomationState::Failing))
+    else {
+        return false;
+    };
+    let (Ok(issues), Ok(prompt)) = (
+        declaration::ready_marker(&draft.marker),
+        declaration::prompt(&draft.prompt),
+    ) else {
+        return false;
+    };
+    view.action.shown() != Shown::Pickup { issues, prompt }
 }
 
 /// The names a new block can't take: every automation the Base branch or the
@@ -496,7 +518,7 @@ mod tests {
         let merged = merged_blocks(&held);
         let edited = file(&[("build", pickup("Ready", "/go fast", "30m"))]);
 
-        let rows = rows(&held, &merged, Some(&edited));
+        let rows = rows(&merged, Some(&edited));
 
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].shown, &base, "the text shown is the Base branch's");
@@ -526,7 +548,7 @@ mod tests {
         let merged = merged_blocks(&held);
         let edited = file(&[("audit", pickup("Todo", "/sort", "1h"))]);
 
-        let joined = rows(&held, &merged, Some(&edited));
+        let joined = rows(&merged, Some(&edited));
 
         let edits: Vec<(String, &Edit)> = joined
             .iter()
@@ -540,7 +562,7 @@ mod tests {
             ]
         );
         assert!(joined[0].view.is_none());
-        assert_eq!(rows(&held, &merged, None)[0].edit, Edit::Same);
+        assert_eq!(rows(&merged, None)[0].edit, Edit::Same);
         assert_eq!(joined[0].name, name("audit"), "rows go by name, not length");
     }
 
@@ -550,10 +572,48 @@ mod tests {
         let merged = merged_blocks(&held);
         let edited = file(&[("build", pickup("Ready", "/go", "15m"))]);
 
-        let rows = rows(&held, &merged, Some(&edited));
+        let rows = rows(&merged, Some(&edited));
 
         assert_eq!(rows[0].edit, Edit::New);
         assert!(rows[0].view.is_none(), "there is nothing to enable");
+    }
+
+    #[test]
+    fn a_goal_command_is_a_problem_of_its_own() {
+        let problem = |prompt: &str| {
+            let draft = Draft {
+                prompt: prompt.to_owned(),
+                ..Draft::new()
+            };
+            draft.problem(Field::Prompt, &BTreeSet::new())
+        };
+
+        assert_eq!(problem("/goal ship it"), Some(Problem::Goal));
+        assert_eq!(problem("  "), Some(Problem::Prompt));
+        assert_eq!(problem("/goals"), None);
+    }
+
+    #[test]
+    fn only_a_change_of_what_is_on_turns_it_off() {
+        let block = pickup("Ready", "/go", "15m");
+        let on = view("build", &block, AutomationState::On, PickupScope::default());
+        let off = view(
+            "build",
+            &block,
+            AutomationState::Off,
+            PickupScope::default(),
+        );
+        let draft = |marker: &str, prompt: &str, every: &str| Draft {
+            marker: marker.to_owned(),
+            prompt: prompt.to_owned(),
+            every: every.to_owned(),
+            ..Draft::of(name("build"), &block)
+        };
+
+        assert!(turns_off(&draft("Ready", "/go fast", "15m"), Some(&on)));
+        assert!(!turns_off(&draft(" Ready ", "/go", "1h"), Some(&on)));
+        assert!(!turns_off(&draft("Ready", "/go fast", "15m"), Some(&off)));
+        assert!(!turns_off(&draft("Ready", "/go fast", "15m"), None));
     }
 
     #[test]

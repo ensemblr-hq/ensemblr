@@ -11,8 +11,8 @@ mod scope;
 
 use ensemblr_client::AutomationList;
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
-use ensemblr_core::AutomationName;
 use ensemblr_core::automation::pickup::PickupSettings;
+use ensemblr_core::{AutomationName, WorkspaceId};
 use ensemblr_ui::dialog::{self, Question};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
@@ -23,8 +23,9 @@ use gpui::{
     SharedString, Styled as _, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariant};
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, v_flex};
 
+use super::automations::quiet_card;
 use super::{live_targets, workspace_branch};
 use crate::model::pickup::{self, merged_blocks};
 use crate::state::automations::Automations;
@@ -69,8 +70,8 @@ pub(super) struct PickupSection {
     settings: Entity<RepoSettings>,
     automations: Entity<Automations>,
     choices: Entity<PickupChoices>,
-    /// Why the last write was refused.
-    refused: Option<SharedString>,
+    /// Why the last write was refused, and the Workspace it was to.
+    refused: Option<(Option<WorkspaceId>, SharedString)>,
 }
 
 impl PickupSection {
@@ -126,13 +127,14 @@ impl PickupSection {
             return;
         };
         self.refused = None;
+        let workspace = self.settings.read(cx).workspace();
         let written = self
             .settings
             .update(cx, |settings, cx| settings.write_pickup(was, next, cx));
         cx.spawn(async move |this, cx| {
             let written = written.await;
             let _gone = this.update(cx, |this, cx| {
-                this.refused = written.err();
+                this.refused = written.err().map(|refused| (workspace, refused));
                 cx.notify();
             });
         })
@@ -182,8 +184,8 @@ impl PickupSection {
             .automations
             .read(cx)
             .list()
-            .map(merged_blocks)
-            .and_then(|mut blocks| blocks.remove(&name));
+            .and_then(|list| merged_blocks(list).remove(&name))
+            .map(|(block, _)| block);
         let next = self
             .settings
             .read(cx)
@@ -205,6 +207,8 @@ impl PickupSection {
         let Some(writes) = Self::writes(self.settings.read(cx), cx) else {
             return;
         };
+        self.refused = None;
+        cx.notify();
         form::open(
             form::Target {
                 settings: self.settings.clone(),
@@ -218,12 +222,21 @@ impl PickupSection {
         );
     }
 
+    /// Why the last write to the picked Workspace was refused.
+    fn refused(&self, cx: &App) -> Option<&SharedString> {
+        let picked = self.settings.read(cx).workspace();
+        self.refused
+            .as_ref()
+            .filter(|(workspace, _)| *workspace == picked)
+            .map(|(_, refused)| refused)
+    }
+
     /// The refused write and what the trackers skip, over the rows. What the
     /// runner refused is the page's to say.
     fn alerts(&self, page: &Page<'_>, cx: &Context<'_, Self>) -> Vec<AnyElement> {
         let refused = self
-            .refused
-            .clone()
+            .refused(cx)
+            .cloned()
             .map(|refused| alert(IconName::CircleX, cx.theme().danger, refused, cx));
         refused
             .into_iter()
@@ -268,7 +281,7 @@ impl PickupSection {
             None => words::INTRO.get().to_owned(),
         };
         let merged = merged_blocks(page.list);
-        let rows = pickup::rows(page.list, &merged, page.edited());
+        let rows = pickup::rows(&merged, page.edited());
         let mut body = v_flex().gap_3().child(
             div()
                 .px(gpui::px(ensemblr_ui::space::CARD))
@@ -311,12 +324,6 @@ fn skipped_alert(list: &AutomationList, cx: &App) -> Option<AnyElement> {
             .children(lines.into_iter().map(|line| div().child(line)));
         alert_of(IconName::TriangleAlert, cx.theme().warning, body, cx)
     })
-}
-
-/// `text` as the one row of a card.
-fn quiet_card(text: &'static str, cx: &App) -> AnyElement {
-    let line = h_flex().px_4().py_2().child(note(text, cx));
-    group(vec![line.into_any_element()], cx).into_any_element()
 }
 
 impl Render for PickupSection {

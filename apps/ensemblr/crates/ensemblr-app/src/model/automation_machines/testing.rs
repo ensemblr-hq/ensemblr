@@ -6,7 +6,7 @@ use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::fleet::automations::{Held, Pick};
 use ensemblr_core::{EnvironmentId, ProjectId};
 
-use super::{Checkout, Contact, Machine};
+use super::{Checkout, Connection, Machine};
 use crate::model::automations::testing::{list, view};
 
 /// Environment `n`.
@@ -83,7 +83,7 @@ pub(crate) fn machine(n: u8, name: &str) -> Machine {
         name: name.to_owned(),
         own: false,
         key: Some(key(n)),
-        contact: Contact::Ready,
+        contact: Connection::Ready,
         host: Some(host(n, Some(named(2, "Studio")), Vec::new())),
         checkout: Some(Checkout {
             project: project(n),

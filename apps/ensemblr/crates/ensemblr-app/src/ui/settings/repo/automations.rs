@@ -10,6 +10,7 @@
 
 use ensemblr_client::{AutomationRunView, AutomationView};
 use ensemblr_core::automation::declaration::Action;
+use ensemblr_core::automation::interval::Span;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_ui::commands::{command_chip, output_box_tracking};
 use ensemblr_ui::parts::Dense as _;
@@ -62,15 +63,17 @@ impl AutomationsSection {
 /// automation that changed under the user, what the daemon refused and why the
 /// checkout couldn't be fetched. `None` while there is nothing to say.
 pub(super) fn notices(state: &Automations, cx: &App) -> Option<AnyElement> {
-    let mut alerts = Vec::new();
-    if let Some(changed) = state.changed() {
-        alerts.push(alert(
-            IconName::TriangleAlert,
-            cx.theme().warning,
-            words::command_changed_notice(changed.as_str()),
-            cx,
-        ));
-    }
+    let mut alerts: Vec<AnyElement> = state
+        .changed()
+        .map(|changed| {
+            alert(
+                IconName::TriangleAlert,
+                cx.theme().warning,
+                words::command_changed_notice(changed.as_str()),
+                cx,
+            )
+        })
+        .collect();
     if let Some(failure) = state.failure() {
         alerts.push(refused(failure, cx));
     }
@@ -93,15 +96,16 @@ pub(super) fn notices(state: &Automations, cx: &App) -> Option<AnyElement> {
 
 impl Render for AutomationsSection {
     /// The section: a row per command automation, then the log panel when a
-    /// command's is open.
+    /// command's is open. A pickup's run is its record, which the Issue
+    /// pickup section shows.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let mut body = v_flex().gap_3();
-        let commands: Vec<&AutomationView> = state
+        let commands: Vec<CommandRow<'_>> = state
             .list()
             .iter()
             .flat_map(|list| &list.automations)
-            .filter(|view| matches!(view.action, Action::Command { .. }))
+            .filter_map(CommandRow::of)
             .collect();
         let only_pickups = commands.is_empty()
             && state
@@ -112,10 +116,11 @@ impl Render for AutomationsSection {
             (Some(_), Some(_)) => (!only_pickups).then(|| quiet_card(words::EMPTY.get(), cx)),
             _ => Some(quiet_card(words::LOADING.get(), cx)),
         });
-        // A pickup's run is its record, which the Issue pickup section shows.
-        let log = state
-            .log()
-            .filter(|open| commands.iter().any(|view| view.name == open.automation));
+        let log = state.log().filter(|open| {
+            commands
+                .iter()
+                .any(|command| command.view.name == open.automation)
+        });
         let shown = log.is_some_and(|open| matches!(open.state, LogState::Shown { .. }));
         if shown && !self.log_pinned {
             self.log_scroll.scroll_to_bottom();
@@ -140,20 +145,42 @@ impl Render for AutomationsSection {
 
 /// Draws `text` as the one row of a card, on the inset the section's title and
 /// rows share; `cx` reads the theme.
-fn quiet_card(text: &'static str, cx: &App) -> AnyElement {
+pub(super) fn quiet_card(text: &'static str, cx: &App) -> AnyElement {
     let line = h_flex().px_4().py_2().child(note(text, cx));
     group(vec![line.into_any_element()], cx).into_any_element()
 }
 
+/// A command automation and what only a command has: its text and how long a
+/// run of it may take.
+struct CommandRow<'a> {
+    view: &'a AutomationView,
+    command: &'a str,
+    timeout: Span,
+}
+
+impl<'a> CommandRow<'a> {
+    /// `view`'s row; `None` for a pickup.
+    fn of(view: &'a AutomationView) -> Option<Self> {
+        match &view.action {
+            Action::Command { command, timeout } => Some(Self {
+                view,
+                command,
+                timeout: *timeout,
+            }),
+            Action::Pickup { .. } => None,
+        }
+    }
+}
+
 impl AutomationsSection {
     /// The rows of `commands`, in one group.
-    fn rows(&self, commands: &[&AutomationView], cx: &Context<'_, Self>) -> AnyElement {
+    fn rows(&self, commands: &[CommandRow<'_>], cx: &Context<'_, Self>) -> AnyElement {
         let now = ensemblr_ui::clock::now_ms(cx);
         let now = i64::try_from(now).unwrap_or(i64::MAX);
         let rows = commands
             .iter()
             .enumerate()
-            .map(|(index, automation)| self.row(index, automation, now, cx))
+            .map(|(index, command)| self.row(index, command, now, cx))
             .collect();
         group(rows, cx).into_any_element()
     }
@@ -163,18 +190,23 @@ impl AutomationsSection {
     fn row(
         &self,
         index: usize,
-        automation: &AutomationView,
+        command: &CommandRow<'_>,
         now: i64,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
+        let automation = command.view;
         let name = automation.name;
         let state = self.state.read(cx);
         let known = state.of_runner(cx);
         let switch = self.switch(index, automation, known, cx);
         let mut extra = v_flex()
             .gap_2()
-            .child(shown(index, automation, cx))
-            .child(facts(automation, known, cx));
+            .child(command_chip(
+                ("automation-command", index),
+                command.command.to_owned(),
+                cx,
+            ))
+            .child(facts(command, known, cx));
         if known && automation.state == AutomationState::Changed {
             extra = extra.child(note(words::CHANGED_REASON.get(), cx));
         }
@@ -221,6 +253,7 @@ impl AutomationsSection {
         div()
             .id(("automation-switch-tip", index))
             .tip(tip)
+            .probe(format!("automation-switch-{index}"))
             .child(
                 Switch::new(("automation-switch", index))
                     .checked(on)
@@ -347,39 +380,22 @@ pub(super) fn held_off(runner: &Runner) -> Option<String> {
     runner.off.map(|off| off_words(off, &runner.name))
 }
 
-/// What the switch approves, in full: a command in its box, or a pickup's
-/// ready marker and prompt.
-fn shown(index: usize, automation: &AutomationView, cx: &App) -> AnyElement {
-    match &automation.action {
-        Action::Command { command, .. } => {
-            command_chip(("automation-command", index), command.clone(), cx).into_any_element()
-        }
-        Action::Pickup { issues, prompt, .. } => v_flex()
-            .gap_1()
-            .child(note(issues.clone(), cx))
-            .child(note(prompt.clone(), cx))
-            .into_any_element(),
-    }
-}
-
-/// An automation's state chip, while the runner's state is `known`, how often
-/// it fires and how long a command's run may take.
-fn facts(automation: &AutomationView, known: bool, cx: &App) -> AnyElement {
+/// A command's state chip, while the runner's state is `known`, how often it
+/// fires and how long a run of it may take.
+fn facts(command: &CommandRow<'_>, known: bool, cx: &App) -> AnyElement {
+    let automation = command.view;
     h_flex()
         .flex_wrap()
         .items_center()
         .gap_2()
         .children(known.then(|| pill(tone(automation.state), words::state(automation.state), cx)))
         .child(note(words::every(&automation.every.to_string()), cx))
-        .children(match &automation.action {
-            Action::Command { timeout, .. } => Some(note(words::timeout(&timeout.to_string()), cx)),
-            Action::Pickup { .. } => None,
-        })
+        .child(note(words::timeout(&command.timeout.to_string()), cx))
         .into_any_element()
 }
 
 /// The chip's tone for `state`.
-const fn tone(state: AutomationState) -> Tone {
+pub(super) const fn tone(state: AutomationState) -> Tone {
     match state {
         AutomationState::Off => Tone::Neutral,
         AutomationState::On => Tone::Finished,

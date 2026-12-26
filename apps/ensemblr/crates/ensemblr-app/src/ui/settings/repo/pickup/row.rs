@@ -24,7 +24,7 @@ use crate::model::automations::compact_span;
 use crate::model::pickup::{Changes, Edit, Pickup, Row};
 use crate::strings::automations as automation_words;
 use crate::strings::pickup as words;
-use crate::ui::settings::repo::automations::{held_off, run_availability};
+use crate::ui::settings::repo::automations::{held_off, run_availability, tone};
 use crate::ui::settings::row::{RowState, setting_row_over};
 
 impl PickupSection {
@@ -222,23 +222,27 @@ fn declared(index: usize, row: &Row<'_>, cx: &App) -> AnyElement {
     };
     v_flex()
         .gap_2()
-        .child(
-            h_flex()
-                .flex_wrap()
-                .gap_2()
-                .child(note(words::MARKED.get(), cx))
-                .child(
-                    div()
-                        .text_small()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(pickup.issues.to_owned()),
-                ),
-        )
+        .child(marked(pickup.issues, cx))
         .child(command_chip(
             ("pickup-prompt", index),
             pickup.prompt.to_owned(),
             cx,
         ))
+        .into_any_element()
+}
+
+/// The line naming the ready marker `issues`.
+fn marked(issues: &str, cx: &App) -> AnyElement {
+    h_flex()
+        .flex_wrap()
+        .gap_2()
+        .child(note(words::MARKED.get(), cx))
+        .child(
+            div()
+                .text_small()
+                .font_weight(FontWeight::MEDIUM)
+                .child(issues.to_owned()),
+        )
         .into_any_element()
 }
 
@@ -251,18 +255,7 @@ fn changed_keys(index: usize, branch: &str, changes: &Changes, cx: &App) -> AnyE
         .border_color(cx.theme().border)
         .child(note(words::after_merge(branch), cx));
     if let Some(issues) = &changes.issues {
-        lines = lines.child(
-            h_flex()
-                .flex_wrap()
-                .gap_2()
-                .child(note(words::MARKED.get(), cx))
-                .child(
-                    div()
-                        .text_small()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(issues.clone()),
-                ),
-        );
+        lines = lines.child(marked(issues, cx));
     }
     if let Some(prompt) = &changes.prompt {
         lines = lines.child(command_chip(
@@ -304,16 +297,6 @@ fn facts(row: &Row<'_>, page: &Page<'_>, cx: &App) -> AnyElement {
         .child(note(every, cx))
         .children(at_work)
         .into_any_element()
-}
-
-/// The chip's tone for `state`.
-const fn tone(state: AutomationState) -> Tone {
-    match state {
-        AutomationState::Off => Tone::Neutral,
-        AutomationState::On => Tone::Finished,
-        AutomationState::Changed => Tone::Needs,
-        AutomationState::Failing => Tone::Failed,
-    }
 }
 
 /// When the next run is due and how the latest one went.

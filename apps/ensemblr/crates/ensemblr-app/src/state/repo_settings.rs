@@ -303,6 +303,9 @@ impl RepoSettings {
                     ClientError::Daemon(Failure::SettingsChanged) => {
                         crate::strings::pickup::FILE_CHANGED.get().to_owned()
                     }
+                    ClientError::Daemon(Failure::InvalidRequest { field }) if field == "next" => {
+                        crate::strings::pickup::FILE_UNWRITABLE.get().to_owned()
+                    }
                     error => failures::of(&error),
                 }
             });

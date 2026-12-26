@@ -92,6 +92,7 @@ automation-machines-limit-hint = 同時実行：1 台のマシンが 1 つのリ
 
 # A switch's tooltip: the runner can't be reached. $machine is it.
 automation-machines-held-unreachable = { $machine } に接続できません。
+automation-machines-held-connecting = { $machine } に接続しています。
 
 # A switch's tooltip: the runner lacks the repository. $machine is it.
 automation-machines-held-no-repository = このリポジトリは { $machine } にありません。
@@ -125,6 +126,7 @@ runs-on-waiting = { $machine } の停止を待っています。そこで開始�
 
 # The same when it can't be reached.
 runs-on-waiting-unreachable = { $machine } の停止を待っていますが、接続できません。
+runs-on-waiting-older = { $machine } の停止を待っていますが、アップデートが必要です。
 
 # Stops waiting for an unreachable Machine.
 runs-on-give-up = もう戻らない
@@ -136,7 +138,7 @@ runs-on-older = { $machine } は別のバージョンの Ensemblr を実行し�
 runs-on-limits = この選択の制限
 
 # A limit of the one-Machine rule.
-runs-on-limit-removed = 削除した、または待つのをやめたマシンは、それを知るまで実行を続けます。
+runs-on-limit-removed = 削除した、または待つのをやめたマシンは、それを知るまで新しい実行を開始します。開始済みの処理は最後まで実行されます。
 
 # A limit of the one-Machine rule.
 runs-on-limit-apart = まだ出会っていないマシンはそれぞれ単独で実行し、出会った時点で実行中のものは最後まで実行します。互いに接続できないマシンで行った 2 つの選択は、出会うまで両方とも実行される可能性があります。
@@ -151,7 +153,8 @@ runs-on-limit-backup = 古いバックアップから復元したマシンは、
 give-up-title = { $machine } はもう戻りませんか？
 
 # Its body. $selected stops waiting for $machine.
-give-up-body = { $selected } は待つのをやめます。{ $machine } がどこかでまだ動いている場合、フリートに再び接続するまで、そちらでもオートメーションが実行される可能性があります。
+give-up-body = { $selected } は待つのをやめます。{ $machine } がどこかでまだ動いている場合、フリートに再び接続するまで、そちらでもオートメーションが開始される可能性があります。開始済みの処理は最後まで実行されます。
+give-up-body-alone = フリートは待つのをやめます。{ $machine } がどこかでまだ動いている場合、フリートに再び接続するまで、そちらでもオートメーションが開始される可能性があります。開始済みの処理は最後まで実行されます。
 
 # Its button.
 give-up-ok = 待つのをやめる
@@ -160,7 +163,7 @@ give-up-ok = 待つのをやめる
 give-up-unreachable = { $machines } には今接続できないため、後で伝わります。それまでは、そちらで別のマシンを選択しないでください。
 
 # Added to the removal of the selected Machine. $machine is it.
-give-up-remove-selected = オートメーションはこのマシンで実行されているため、別のマシンを選択するまで停止します。{ $machine } がどこかでまだ動いている場合、フリートに再び接続するまで実行される可能性があります。
+give-up-remove-selected = オートメーションはこのマシンで実行されているため、別のマシンを選択するまで停止します。{ $machine } がどこかでまだ動いている場合、フリートに再び接続するまで開始される可能性があります。開始済みの処理は最後まで実行されます。
 
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = オートメーションを { $machine } で実行しますか？
@@ -194,6 +197,7 @@ choose-machine-empty = { $machine } には、オートメーションを宣言�
 
 # The automations couldn't be read. $machine is it.
 choose-machine-failed = { $machine } のオートメーションを読み込めませんでした。
+choose-machine-selected-unread = { $machine } で今実行されているものを読み込めませんでした。
 
 # An automation changed while the dialog was open. $name is the automation.
 choose-machine-changed = 表示中に { $name } が変更されました。もう一度確認してください。

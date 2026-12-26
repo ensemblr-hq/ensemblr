@@ -98,3 +98,69 @@ fn the_section_draws_the_rows_of_the_list_the_daemon_gave(cx: &mut TestAppContex
         assert_eq!(held, &shown);
     });
 }
+
+#[gpui::test]
+fn a_commands_switch_sends_the_command_its_row_shows(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let shown = list(
+        vec![view("nightly", "just nightly", AutomationState::Off)],
+        false,
+    );
+    let answer = {
+        let mut answer = to_json(&shown);
+        answer["type"] = json!("automation");
+        answer["answer"] = json!("listed");
+        json!({"ok": answer})
+    };
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => subscribed(
+            &json!([to_json(project(1, "concierge"))]),
+            &json!([to_json(workspace(1, 1, "scripts"))]),
+        ),
+        Some("automation") => answer.clone(),
+        _ => done(),
+    });
+    let dir = std::env::temp_dir().join("ensemblr-app-test-automations-switch");
+    let places = Places {
+        root: dir.join("root"),
+        config_dir: dir.join("config"),
+        data_dir: dir.join("data"),
+        socket: fake.socket().to_path_buf(),
+    };
+    let runtime = runtime::start().expect("the runtime starts");
+    let io = Io::new(runtime.handle().clone());
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())
+    });
+    let (section, cx) = cx.add_window_view(|_, cx| {
+        let state = cx.new(|cx| Automations::new(app, Some(project_id(1)), cx));
+        AutomationsSection::new(state, cx)
+    });
+    wait_until(cx, |cx| {
+        section.read_with(cx, |section, cx| {
+            let state = section.state.read(cx);
+            state.list().is_some() && !state.pending()
+        })
+    });
+    ensemblr_ui::probe::clear();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let at = ensemblr_ui::probe::bounds("automation-switch-0")
+        .expect("the switch draws")
+        .center();
+
+    cx.simulate_click(at, gpui::Modifiers::none());
+
+    let enable = || {
+        let sent = fake.requests("automation");
+        sent.into_iter().find(|request| request["op"] == "enable")
+    };
+    wait_until(cx, |_| enable().is_some());
+    assert_eq!(
+        enable().expect("sent")["shown"],
+        to_json(shown.automations[0].action.shown())
+    );
+}
