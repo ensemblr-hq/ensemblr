@@ -28,9 +28,9 @@ pub(crate) async fn stop(shared: &Shared, session: SessionId) -> bool {
 }
 
 /// Writes every timeline entry waiting for the writer's tick into the
-/// store now.
-pub(crate) fn flush_timeline(shared: &Shared) {
-    shared.sessions.writer.flush(shared);
+/// store now. Returns whether the store couldn't take some yet.
+pub(crate) fn flush_timeline(shared: &Shared) -> bool {
+    shared.sessions.writer.flush(shared)
 }
 
 /// Records `notice` at the end of `session`'s timeline, the way a mode
