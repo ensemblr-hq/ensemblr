@@ -3,7 +3,6 @@
 //! the footer's globe popover (`globe`). Nothing here shows for someone with
 //! only their own Environment.
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
@@ -11,18 +10,11 @@ use gpui::{
 };
 use gpui_component::ActiveTheme as _;
 
-use crate::state::app::AppState;
 use crate::strings::picker as words;
 
 /// The mark's height: a step under a status pill, which stands in a taller
 /// line.
 const CHIP_HEIGHT: f32 = 16.;
-
-/// The Machine's name for a Workspace's row or card, while the app has more
-/// than one Environment in its list; `None` for someone with one.
-pub(crate) fn mark_text(app: &AppState, workspace: WorkspaceId) -> Option<String> {
-    app.environment_mark(workspace)
-}
 
 /// The mark itself: the Machine's name in a small muted pill, its tip saying
 /// what it is.
