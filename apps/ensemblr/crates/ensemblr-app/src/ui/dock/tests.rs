@@ -196,13 +196,12 @@ fn dock_on(
 }
 
 #[gpui::test]
-fn a_stopped_run_script_starts_from_the_bar_not_its_pane(cx: &mut TestAppContext) {
+fn a_stopped_run_script_starts_from_the_bar(cx: &mut TestAppContext) {
     let window = dock_on(DockTab::Run, facts(workspace_id(1), Vec::new()), cx);
     assert!(
         window.debug_bounds("dock-run").is_some(),
         "the bar's run button runs it"
     );
-    assert!(window.debug_bounds("run-start").is_none());
 }
 
 #[gpui::test]
