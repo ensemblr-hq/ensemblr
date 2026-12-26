@@ -3,6 +3,7 @@
 //! Settings: every stop is reached, the same set both ways, and each
 //! region has stops of its own.
 
+pub(super) use ensemblr_ui::test_support::draw;
 use std::collections::BTreeSet;
 
 use ensemblr_client::SessionState;
@@ -41,13 +42,6 @@ fn linux() -> Chrome {
         },
         decorated: true,
     }
-}
-
-pub(super) fn draw(cx: &mut VisualTestContext) {
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
 }
 
 /// The Main window on the selected Workspace with every region open: its

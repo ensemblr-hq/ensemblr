@@ -106,6 +106,7 @@ impl MainWindow {
 mod tests {
     use concierge_client::{AccountEntry, TaskInfo, TaskListEvent, TaskStatus};
     use concierge_core::{AccessLevel, AccountChoice, AccountId, ApprovalMode, TaskId};
+    use ensemblr_ui::test_support::draw;
     use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
     use tokio::runtime::Runtime;
 
@@ -144,13 +145,6 @@ mod tests {
             can_change_account: false,
             ensemblr_projects: Vec::new(),
         }
-    }
-
-    fn draw(cx: &mut VisualTestContext) {
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            let _drawn = window.draw(cx);
-        });
     }
 
     /// The Main window on the Task with Settings open, and the keyboard in

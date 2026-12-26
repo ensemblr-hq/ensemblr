@@ -2,6 +2,7 @@
 //! window, Settings and the Quick panel, a row the keyboard is on wears the
 //! ring, and no control is smaller than the 28 px floor.
 
+use ensemblr_ui::test_support::draw;
 use std::path::Path;
 
 use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
@@ -53,13 +54,6 @@ fn task() -> TaskInfo {
         can_change_account: false,
         ensemblr_projects: Vec::new(),
     }
-}
-
-fn draw(cx: &mut VisualTestContext) {
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
 }
 
 /// The Main window on a Task, with Settings open when `settings`.

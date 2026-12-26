@@ -35,6 +35,8 @@ pub mod context_ring;
 pub mod copied;
 pub mod dialog;
 pub mod dictation;
+#[cfg(feature = "test-support")]
+pub mod fake_daemon;
 pub mod file_icon;
 pub mod focus;
 pub mod grow;
@@ -74,6 +76,8 @@ pub mod split_button;
 pub mod state;
 pub mod status_mark;
 pub mod tab_strip;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 pub mod theme;
 pub mod timeline;
 pub mod title_bar;

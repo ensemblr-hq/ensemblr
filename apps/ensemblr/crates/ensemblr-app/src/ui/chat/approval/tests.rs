@@ -2,6 +2,7 @@
 //! one at a time, and only by its buttons.
 
 use ensemblr_core::permission::ApprovalAnswer;
+use ensemblr_ui::test_support::draw as drawn;
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 
 use super::ApprovalCard;
@@ -139,13 +140,6 @@ fn rooted(
     window.update(|window, _| window.activate_window());
     window.run_until_parked();
     (made.expect("the window built its card"), window)
-}
-
-fn drawn(window: &mut VisualTestContext) {
-    window.run_until_parked();
-    window.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
 }
 
 #[gpui::test]

@@ -1,4 +1,5 @@
 use concierge_client::{AccountEntry, AccountMachine, AccountsStatus, PendingSignIn};
+use ensemblr_ui::test_support::draw;
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 use tokio::runtime::Runtime;
 
@@ -7,14 +8,6 @@ use crate::model::account::Action;
 use crate::runtime::{self, Io};
 use crate::state::account::AccountModel;
 use crate::state::app::AppState;
-
-/// Lays the window out again, as a frame would.
-fn draw(cx: &mut VisualTestContext) {
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
-}
 
 /// The pane in a window of its own, over a model that has `status`.
 fn pane(

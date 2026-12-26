@@ -6,6 +6,7 @@
 //! folder click or a press let go elsewhere leaves the keyboard where it
 //! was.
 
+pub(super) use ensemblr_ui::test_support::draw;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -56,14 +57,6 @@ impl Render for Short {
             )
             .child(div().size(px(20.)).track_focus(&self.other))
     }
-}
-
-/// Runs what is pending and draws the window.
-pub(super) fn draw(cx: &mut VisualTestContext) {
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
 }
 
 /// Presses `key` and draws.

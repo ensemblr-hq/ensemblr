@@ -1,6 +1,7 @@
 //! Settings' keyboard: Esc goes back to what was open, unless the shortcut
 //! recorder is waiting for a key.
 
+use ensemblr_ui::test_support::draw;
 use std::path::PathBuf;
 
 use concierge_client::{
@@ -49,14 +50,6 @@ fn task() -> TaskInfo {
         can_change_account: false,
         ensemblr_projects: Vec::new(),
     }
-}
-
-/// Lays the window out again, as a frame would.
-fn draw(cx: &mut VisualTestContext) {
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
 }
 
 /// Settings open over the Task, in a window of its own, with the keyboard.
