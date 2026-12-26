@@ -89,6 +89,7 @@ pickup-form-at-most-unit = incidencias a la vez
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = Se guarda en { $workspace }. Se aplica al fusionar esa rama.
 pickup-form-turns-off = Se desactiva al fusionar, hasta que la actives de nuevo.
+pickup-form-stale = El archivo cambió desde que abriste este diálogo. Ciérralo y vuelve a abrirlo.
 pickup-form-add = Añadir
 pickup-form-save = Guardar
 pickup-form-saving = Guardando…
@@ -97,6 +98,7 @@ pickup-problem-name = Usa letras, dígitos y guiones, hasta 64 caracteres.
 pickup-problem-name-taken = Otra automatización tiene este nombre.
 pickup-problem-marker = Escribe el estado o la etiqueta.
 pickup-problem-prompt = Escribe un prompt.
+pickup-problem-goal = El prompt no puede ser un comando /goal. Solo tú puedes fijar un objetivo.
 pickup-problem-every = Escribe un número entero y s, m o h, como 15m.
 pickup-problem-every-short = El intervalo mínimo es 1m.
 pickup-problem-at-most = Escribe un número del 1 al 10.
@@ -104,14 +106,16 @@ pickup-problem-at-most = Escribe un número del 1 al 10.
 # A group of the ready marker's menu. $forge is GitHub or GitLab.
 pickup-choices-labels = Etiquetas de { $forge }
 pickup-choices-reading = Leyendo los estados…
+pickup-choices-reading-labels = Leyendo las etiquetas…
 # $tracker is Linear, Kaneo, GitHub or GitLab.
 pickup-choices-failed = Ahora no se puede leer { $tracker }. Puedes escribir el nombre igualmente.
-pickup-choices-no-team = Indica primero un equipo.
+pickup-choices-no-team = Indica primero un equipo de Linear.
 pickup-choices-no-project = Indica primero un proyecto.
 pickup-choices-no-status = { $tracker } no tiene ningún estado con este nombre.
 pickup-choices-no-label = { $tracker } no tiene ninguna etiqueta con este nombre.
 # $teams is a list of team or project keys.
-pickup-choices-partly = No está en todos los equipos: falta en { $teams }.
+pickup-choices-partly = No está en todos los equipos de Linear: falta en { $teams }.
+pickup-choices-partly-projects = No está en todos los proyectos: falta en { $projects }.
 
 pickup-remove-title = ¿Eliminar { $name }?
 # $workspace is the Workspace whose settings.toml is written.

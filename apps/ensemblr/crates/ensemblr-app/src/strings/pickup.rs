@@ -47,6 +47,7 @@ pub(crate) const FORM_EVERY: Msg = msg("pickup-form-every");
 pub(crate) const FORM_AT_MOST: Msg = msg("pickup-form-at-most");
 pub(crate) const FORM_AT_MOST_UNIT: Msg = msg("pickup-form-at-most-unit");
 pub(crate) const FORM_TURNS_OFF: Msg = msg("pickup-form-turns-off");
+pub(crate) const FORM_STALE: Msg = msg("pickup-form-stale");
 pub(crate) const FORM_ADD: Msg = msg("pickup-form-add");
 pub(crate) const FORM_SAVE: Msg = msg("pickup-form-save");
 pub(crate) const FORM_SAVING: Msg = msg("pickup-form-saving");
@@ -230,6 +231,7 @@ pub(crate) fn problem(problem: Problem) -> &'static str {
         Problem::NameTaken => tr("pickup-problem-name-taken"),
         Problem::Marker => tr("pickup-problem-marker"),
         Problem::Prompt => tr("pickup-problem-prompt"),
+        Problem::Goal => tr("pickup-problem-goal"),
         Problem::Every => tr("pickup-problem-every"),
         Problem::EveryShort => tr("pickup-problem-every-short"),
         Problem::AtMost => tr("pickup-problem-at-most"),
@@ -244,7 +246,12 @@ pub(crate) fn labels_group(forge: Forge) -> String {
 /// Why a marker group is short.
 pub(crate) fn held(held: Held, source: IssueSource) -> String {
     match held {
-        Held::Reading => READING_STATUSES.get().to_owned(),
+        Held::Reading => match source {
+            IssueSource::Linear | IssueSource::Kaneo => READING_STATUSES.get().to_owned(),
+            IssueSource::Github | IssueSource::Gitlab => {
+                tr("pickup-choices-reading-labels").to_owned()
+            }
+        },
         Held::Unreadable => tr_with(
             "pickup-choices-failed",
             &[("tracker", tracker(source).into())],
@@ -265,10 +272,16 @@ pub(crate) fn missing(missing: &Missing) -> String {
             "pickup-choices-no-label",
             &[("tracker", tracker(*source).into())],
         ),
-        Missing::Partly { keys, .. } => tr_with(
-            "pickup-choices-partly",
-            &[("teams", keys.join(", ").into())],
-        ),
+        Missing::Partly { source, keys } => {
+            let keys = keys.join(", ");
+            match source {
+                IssueSource::Kaneo => tr_with(
+                    "pickup-choices-partly-projects",
+                    &[("projects", keys.into())],
+                ),
+                _ => tr_with("pickup-choices-partly", &[("teams", keys.into())]),
+            }
+        }
     }
 }
 

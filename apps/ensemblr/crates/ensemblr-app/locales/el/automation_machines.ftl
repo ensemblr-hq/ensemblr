@@ -92,6 +92,7 @@ automation-machines-limit-hint = Ταυτόχρονα: σε πόσα issues εν
 
 # A switch's tooltip: the runner can't be reached. $machine is it.
 automation-machines-held-unreachable = Το { $machine } δεν είναι προσβάσιμο.
+automation-machines-held-connecting = Γίνεται σύνδεση με το { $machine }.
 
 # A switch's tooltip: the runner lacks the repository. $machine is it.
 automation-machines-held-no-repository = Αυτό το αποθετήριο δεν υπάρχει στο { $machine }.
@@ -125,6 +126,7 @@ runs-on-waiting = Περιμένει να σταματήσει το { $machine }
 
 # The same when it can't be reached.
 runs-on-waiting-unreachable = Περιμένει να σταματήσει το { $machine }. Δεν είναι προσβάσιμο.
+runs-on-waiting-older = Περιμένει να σταματήσει το { $machine }. Χρειάζεται ενημέρωση.
 
 # Stops waiting for an unreachable Machine.
 runs-on-give-up = Δεν θα επιστρέψει
@@ -136,7 +138,7 @@ runs-on-older = Το { $machine } τρέχει άλλη έκδοση του Ense
 runs-on-limits = Όρια αυτής της επιλογής
 
 # A limit of the one-Machine rule.
-runs-on-limit-removed = Ένα μηχάνημα που αφαιρέσατε ή παρατήσατε εκτελεί μέχρι να το μάθει.
+runs-on-limit-removed = Ένα μηχάνημα που αφαιρέσατε ή παρατήσατε ξεκινά εκτελέσεις μέχρι να το μάθει. Ό,τι έχει ήδη ξεκινήσει ολοκληρώνεται.
 
 # A limit of the one-Machine rule.
 runs-on-limit-apart = Μηχανήματα που δεν έχουν συναντηθεί εκτελούν μόνα τους και ολοκληρώνουν ό,τι έτρεχε όταν συναντηθούν. Δύο επιλογές σε μηχανήματα που δεν φτάνουν το ένα το άλλο μπορούν να εκτελούν και οι δύο μέχρι να συναντηθούν.
@@ -151,7 +153,8 @@ runs-on-limit-backup = Ένα μηχάνημα που αποκαταστάθηκ
 give-up-title = Το { $machine } δεν θα επιστρέψει;
 
 # Its body. $selected stops waiting for $machine.
-give-up-body = Το { $selected } σταματά να το περιμένει. Αν το { $machine } είναι ακόμα ανοιχτό κάπου, μπορεί κι αυτό να εκτελεί αυτοματισμούς μέχρι να φτάσει ξανά το Fleet σας.
+give-up-body = Το { $selected } σταματά να το περιμένει. Αν το { $machine } είναι ακόμα ανοιχτό κάπου, μπορεί κι αυτό να ξεκινά αυτοματισμούς μέχρι να φτάσει ξανά το Fleet σας. Ό,τι έχει ήδη ξεκινήσει ολοκληρώνεται.
+give-up-body-alone = Το Fleet σας σταματά να το περιμένει. Αν το { $machine } είναι ακόμα ανοιχτό κάπου, μπορεί κι αυτό να ξεκινά αυτοματισμούς μέχρι να φτάσει ξανά το Fleet σας. Ό,τι έχει ήδη ξεκινήσει ολοκληρώνεται.
 
 # Its button.
 give-up-ok = Να μην το περιμένει άλλο
@@ -160,7 +163,7 @@ give-up-ok = Να μην το περιμένει άλλο
 give-up-unreachable = Το { $machines } δεν είναι προσβάσιμο τώρα και θα το μάθει αργότερα. Μην επιλέξετε στο μεταξύ άλλο μηχάνημα εκεί.
 
 # Added to the removal of the selected Machine. $machine is it.
-give-up-remove-selected = Οι αυτοματισμοί εκτελούνται σε αυτό και σταματούν μέχρι να επιλέξετε άλλο μηχάνημα. Αν το { $machine } είναι ακόμα ανοιχτό κάπου, μπορεί να τους εκτελεί μέχρι να φτάσει ξανά το Fleet σας.
+give-up-remove-selected = Οι αυτοματισμοί εκτελούνται σε αυτό και σταματούν μέχρι να επιλέξετε άλλο μηχάνημα. Αν το { $machine } είναι ακόμα ανοιχτό κάπου, μπορεί να τους ξεκινά μέχρι να φτάσει ξανά το Fleet σας. Ό,τι έχει ήδη ξεκινήσει ολοκληρώνεται.
 
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = Να εκτελούνται οι αυτοματισμοί στο { $machine };
@@ -194,6 +197,7 @@ choose-machine-empty = Κανένα αποθετήριο στο { $machine } δ�
 
 # The automations couldn't be read. $machine is it.
 choose-machine-failed = Δεν ήταν δυνατή η ανάγνωση των αυτοματισμών του { $machine }.
+choose-machine-selected-unread = Δεν ήταν δυνατή η ανάγνωση του τι εκτελείται τώρα στο { $machine }.
 
 # An automation changed while the dialog was open. $name is the automation.
 choose-machine-changed = Το { $name } άλλαξε ενώ κοιτούσατε. Ελέγξτε το ξανά.

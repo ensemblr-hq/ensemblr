@@ -93,6 +93,9 @@ automation-machines-limit-hint = At once: how many issues of one repository a Ma
 # A switch's tooltip: the runner can't be reached. $machine is it.
 automation-machines-held-unreachable = { $machine } can't be reached.
 
+# A switch's tooltip: the app is dialing the runner, or it hasn't answered yet. $machine is it.
+automation-machines-held-connecting = Connecting to { $machine }.
+
 # A switch's tooltip: the runner lacks the repository. $machine is it.
 automation-machines-held-no-repository = This repository isn't on { $machine }.
 
@@ -126,6 +129,9 @@ runs-on-waiting = Waiting for { $machine } to stop. Work already started there r
 # The same when it can't be reached.
 runs-on-waiting-unreachable = Waiting for { $machine } to stop. It can't be reached.
 
+# The same when it runs another Ensemblr version.
+runs-on-waiting-older = Waiting for { $machine } to stop. It needs an update.
+
 # Stops waiting for an unreachable Machine.
 runs-on-give-up = It won't come back
 
@@ -136,7 +142,7 @@ runs-on-older = { $machine } runs another Ensemblr version and can still run wha
 runs-on-limits = Limits of this choice
 
 # A limit of the one-Machine rule.
-runs-on-limit-removed = A Machine you removed or gave up on runs until it hears of it.
+runs-on-limit-removed = A Machine you removed or gave up on starts runs until it hears of it. What it has already started runs to its end.
 
 # A limit of the one-Machine rule.
 runs-on-limit-apart = Machines that haven't met run by themselves, and finish what was running when they meet. Two choices made on Machines that can't reach each other can both run until they meet.
@@ -151,7 +157,10 @@ runs-on-limit-backup = A Machine restored from an old backup can believe it is s
 give-up-title = { $machine } won't come back?
 
 # Its body. $selected stops waiting for $machine.
-give-up-body = { $selected } stops waiting for it. If { $machine } is still on somewhere, it can run automations too until it reaches your Fleet again.
+give-up-body = { $selected } stops waiting for it. If { $machine } is still on somewhere, it can start automations too until it reaches your Fleet again. What it has already started runs to its end.
+
+# The same while no Machine is chosen. $machine is the one given up on.
+give-up-body-alone = Your Fleet stops waiting for it. If { $machine } is still on somewhere, it can start automations too until it reaches your Fleet again. What it has already started runs to its end.
 
 # Its button.
 give-up-ok = Stop waiting for it
@@ -160,7 +169,7 @@ give-up-ok = Stop waiting for it
 give-up-unreachable = { $machines } can't be reached now and will hear of this later. Don't choose another Machine there meanwhile.
 
 # Added to the removal of the selected Machine. $machine is it.
-give-up-remove-selected = Automations run on it, and stop until you choose another Machine. If { $machine } is still on somewhere, it can run them until it reaches your Fleet again.
+give-up-remove-selected = Automations run on it, and stop until you choose another Machine. If { $machine } is still on somewhere, it can start them until it reaches your Fleet again. What it has already started runs to its end.
 
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = Run automations on { $machine }?
@@ -194,6 +203,9 @@ choose-machine-empty = No repository on { $machine } declares an automation yet.
 
 # The automations couldn't be read. $machine is it.
 choose-machine-failed = Couldn't read { $machine }'s automations.
+
+# The Machine selected now didn't answer. $machine is it.
+choose-machine-selected-unread = Couldn't read what runs on { $machine } now.
 
 # An automation changed while the dialog was open. $name is the automation.
 choose-machine-changed = { $name } changed while you were looking. Check it again.

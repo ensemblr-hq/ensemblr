@@ -88,6 +88,7 @@ pickup-form-at-most-unit = задач одновременно
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = Сохраняется в { $workspace }. Применяется после merge этой ветки.
 pickup-form-turns-off = После merge отключается, пока вы не включите снова.
+pickup-form-stale = Файл изменился после открытия этого окна. Закройте его и откройте снова.
 pickup-form-add = Добавить
 pickup-form-save = Сохранить
 pickup-form-saving = Сохранение…
@@ -96,6 +97,7 @@ pickup-problem-name = Используйте буквы, цифры и дефи�
 pickup-problem-name-taken = У другой автоматизации уже есть это имя.
 pickup-problem-marker = Введите статус или метку.
 pickup-problem-prompt = Введите промпт.
+pickup-problem-goal = Промпт не может быть командой /goal. Цель задаёте только вы.
 pickup-problem-every = Введите целое число и s, m или h, например 15m.
 pickup-problem-every-short = Минимальный интервал — 1m.
 pickup-problem-at-most = Введите число от 1 до 10.
@@ -103,6 +105,7 @@ pickup-problem-at-most = Введите число от 1 до 10.
 # A group of the ready marker's menu. $forge is GitHub or GitLab.
 pickup-choices-labels = Метки { $forge }
 pickup-choices-reading = Чтение статусов…
+pickup-choices-reading-labels = Чтение меток…
 # $tracker is Linear, Kaneo, GitHub or GitLab.
 pickup-choices-failed = Сейчас не удаётся прочитать { $tracker }. Имя всё равно можно ввести вручную.
 pickup-choices-no-team = Сначала укажите команду.
@@ -111,6 +114,7 @@ pickup-choices-no-status = В { $tracker } нет статуса с таким �
 pickup-choices-no-label = В { $tracker } нет метки с таким именем.
 # $teams is a list of team or project keys.
 pickup-choices-partly = Есть не во всех командах: отсутствует в { $teams }.
+pickup-choices-partly-projects = Есть не во всех проектах: отсутствует в { $projects }.
 
 pickup-remove-title = Удалить { $name }?
 # $workspace is the Workspace whose settings.toml is written.

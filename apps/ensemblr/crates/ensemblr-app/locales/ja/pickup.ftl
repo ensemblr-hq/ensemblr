@@ -88,6 +88,7 @@ pickup-form-at-most-unit = 件を同時に処理
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = { $workspace } に保存されます。そのブランチがマージされると反映されます。
 pickup-form-turns-off = マージ時にオフになり、再びオンにするまで実行されません。
+pickup-form-stale = このダイアログを開いたあとにファイルが変更されました。閉じて開き直してください。
 pickup-form-add = 追加
 pickup-form-save = 保存
 pickup-form-saving = 保存中…
@@ -96,6 +97,7 @@ pickup-problem-name = 英字、数字、ハイフンを使い、64文字以内�
 pickup-problem-name-taken = 別のオートメーションがこの名前を使っています。
 pickup-problem-marker = ステータスまたはラベルを入力してください。
 pickup-problem-prompt = プロンプトを入力してください。
+pickup-problem-goal = プロンプトに /goal コマンドは使えません。ゴールを設定できるのはあなただけです。
 pickup-problem-every = 整数に s、m、h のいずれかを付けてください。例：15m。
 pickup-problem-every-short = 最短の間隔は 1m です。
 pickup-problem-at-most = 1から10の数値を入力してください。
@@ -103,6 +105,7 @@ pickup-problem-at-most = 1から10の数値を入力してください。
 # A group of the ready marker's menu. $forge is GitHub or GitLab.
 pickup-choices-labels = { $forge } のラベル
 pickup-choices-reading = ステータスを読み込み中…
+pickup-choices-reading-labels = ラベルを読み込んでいます…
 # $tracker is Linear, Kaneo, GitHub or GitLab.
 pickup-choices-failed = 今は { $tracker } を読み込めません。名前は直接入力できます。
 pickup-choices-no-team = 先にチームを指定してください。
@@ -111,6 +114,7 @@ pickup-choices-no-status = { $tracker } にこの名前のステータスはあ�
 pickup-choices-no-label = { $tracker } にこの名前のラベルはありません。
 # $teams is a list of team or project keys.
 pickup-choices-partly = すべてのチームには存在しません。{ $teams } にはありません。
+pickup-choices-partly-projects = 一部のプロジェクトにありません: { $projects } にありません。
 
 pickup-remove-title = { $name } を削除しますか？
 # $workspace is the Workspace whose settings.toml is written.

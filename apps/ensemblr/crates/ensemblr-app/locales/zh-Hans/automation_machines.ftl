@@ -92,6 +92,7 @@ automation-machines-limit-hint = 同时：一台计算机在一个仓库中同�
 
 # A switch's tooltip: the runner can't be reached. $machine is it.
 automation-machines-held-unreachable = 无法连接 { $machine }。
+automation-machines-held-connecting = 正在连接 { $machine }。
 
 # A switch's tooltip: the runner lacks the repository. $machine is it.
 automation-machines-held-no-repository = { $machine } 上没有这个仓库。
@@ -125,6 +126,7 @@ runs-on-waiting = 正在等待 { $machine } 停止。那里已开始的工作会
 
 # The same when it can't be reached.
 runs-on-waiting-unreachable = 正在等待 { $machine } 停止，但无法连接它。
+runs-on-waiting-older = 正在等待 { $machine } 停止，但它需要更新。
 
 # Stops waiting for an unreachable Machine.
 runs-on-give-up = 它不会回来了
@@ -136,7 +138,7 @@ runs-on-older = { $machine } 运行的是另一个版本的 Ensemblr，仍可能
 runs-on-limits = 此选择的局限
 
 # A limit of the one-Machine rule.
-runs-on-limit-removed = 你移除或放弃的计算机，在得知此事之前会继续运行。
+runs-on-limit-removed = 你移除或放弃的计算机，在得知此事之前仍会启动新的运行。它已经启动的工作会运行到结束。
 
 # A limit of the one-Machine rule.
 runs-on-limit-apart = 尚未相遇的计算机各自运行，相遇时会把正在运行的做完。在彼此无法连接的计算机上做出的两次选择，在相遇之前可能同时运行。
@@ -151,7 +153,8 @@ runs-on-limit-backup = 从旧备份恢复的计算机，在连上设备群之前
 give-up-title = { $machine } 不会回来了？
 
 # Its body. $selected stops waiting for $machine.
-give-up-body = { $selected } 将不再等待它。如果 { $machine } 仍在某处开着，在重新连上设备群之前，它也可能运行自动化。
+give-up-body = { $selected } 将不再等待它。如果 { $machine } 仍在某处开着，在重新连上设备群之前，它也可能启动自动化。它已经启动的工作会运行到结束。
+give-up-body-alone = 你的设备群将不再等待它。如果 { $machine } 仍在某处开着，在重新连上设备群之前，它也可能启动自动化。它已经启动的工作会运行到结束。
 
 # Its button.
 give-up-ok = 不再等待它
@@ -160,7 +163,7 @@ give-up-ok = 不再等待它
 give-up-unreachable = 现在无法连接 { $machines }，它稍后才会得知。在此期间请勿在那里选择其他计算机。
 
 # Added to the removal of the selected Machine. $machine is it.
-give-up-remove-selected = 自动化正在它上面运行，在你选择另一台计算机之前会停止。如果 { $machine } 仍在某处开着，在重新连上设备群之前，它可能继续运行自动化。
+give-up-remove-selected = 自动化正在它上面运行，在你选择另一台计算机之前会停止。如果 { $machine } 仍在某处开着，在重新连上设备群之前，它可能继续启动自动化。它已经启动的工作会运行到结束。
 
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = 在 { $machine } 上运行自动化？
@@ -194,6 +197,7 @@ choose-machine-empty = { $machine } 上还没有仓库声明自动化。
 
 # The automations couldn't be read. $machine is it.
 choose-machine-failed = 无法读取 { $machine } 的自动化。
+choose-machine-selected-unread = 无法读取 { $machine } 上当前运行的内容。
 
 # An automation changed while the dialog was open. $name is the automation.
 choose-machine-changed = 查看期间 { $name } 发生了变化。请再检查一次。

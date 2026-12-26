@@ -52,7 +52,7 @@ automation-machines-note-nothing-runs = Пока она не вернётся, �
 automation-machines-note-waits = { $machine } ждёт её.
 
 # Under the selected Machine's row when it lacks the repository.
-automation-machines-note-no-repository = Этого репозитория на ней нет. Создайте там Workspace, чтобы клонировать его.
+automation-machines-note-no-repository = Этого репозитория на ней нет. Создайте там рабочее пространство, чтобы клонировать его.
 
 # Under a row that is stopping. $machine takes over.
 automation-machines-note-stopping = Нового она не запускает. { $machine } возьмёт всё на себя, когда её работа закончится.
@@ -76,7 +76,7 @@ automation-machines-outside-alone = { $machine } не в вашем Fleet и п�
 automation-machines-lacks-tracker = Там не выполнен вход в { $tracker }. Подключите его в Настройках, раздел «Интеграции».
 
 # A Machine lacks a forge sign-in. $forge is GitHub or GitLab; the command follows.
-automation-machines-lacks-forge = Чтобы брать issues, нужен вход в { $forge }.
+automation-machines-lacks-forge = Чтобы брать задачи, нужен вход в { $forge }.
 
 # The label of a Machine's limit picker.
 automation-machines-limit-label = Одновременно
@@ -88,10 +88,11 @@ automation-machines-limit-as-set = Как задано
 automation-machines-limit-as-set-detail = Как указано в каждом репозитории
 
 # Under the rows.
-automation-machines-limit-hint = Одновременно: над сколькими issues одного репозитория работает система. Действует для всех репозиториев на ней и не меняет файлы.
+automation-machines-limit-hint = Одновременно: над сколькими задачами одного репозитория работает система. Действует для всех репозиториев на ней и не меняет файлы.
 
 # A switch's tooltip: the runner can't be reached. $machine is it.
 automation-machines-held-unreachable = { $machine } недоступна.
+automation-machines-held-connecting = Подключение к { $machine }.
 
 # A switch's tooltip: the runner lacks the repository. $machine is it.
 automation-machines-held-no-repository = Этого репозитория нет на { $machine }.
@@ -112,7 +113,7 @@ automation-machines-copy-note = Какие автоматизации включ
 runs-on-title = Автоматизации выполняются на
 
 # Under it.
-runs-on-body = Только эта система выполняет автоматизации и берёт issues всех репозиториев. Пока она выключена, ничего не выполняется.
+runs-on-body = Только эта система выполняет автоматизации и берёт задачи всех репозиториев. Пока она выключена, ничего не выполняется.
 
 # The picker while nothing is chosen.
 runs-on-choose = Выбрать систему
@@ -125,6 +126,7 @@ runs-on-waiting = Ждём остановки { $machine }. Начатая та�
 
 # The same when it can't be reached.
 runs-on-waiting-unreachable = Ждём остановки { $machine }. Она недоступна.
+runs-on-waiting-older = Ждём остановки { $machine }. Ей нужно обновление.
 
 # Stops waiting for an unreachable Machine.
 runs-on-give-up = Она не вернётся
@@ -136,13 +138,13 @@ runs-on-older = На { $machine } другая версия Ensemblr, и она 
 runs-on-limits = Ограничения этого выбора
 
 # A limit of the one-Machine rule.
-runs-on-limit-removed = Система, которую вы удалили или перестали ждать, продолжает работать, пока не узнает об этом.
+runs-on-limit-removed = Система, которую вы удалили или перестали ждать, продолжает запускать новые прогоны, пока не узнает об этом. Уже запущенное доработает до конца.
 
 # A limit of the one-Machine rule.
 runs-on-limit-apart = Системы, ещё не встречавшиеся друг с другом, работают сами по себе и при встрече заканчивают начатое. Два выбора, сделанные на системах без связи друг с другом, могут действовать оба, пока те не встретятся.
 
 # A limit of the one-Machine rule.
-runs-on-limit-again = После переноса снова готовый issue или Session, возобновлённая на прежней системе, могут привести ко второму запуску.
+runs-on-limit-again = После переноса снова готовая задача или сессия, возобновлённая на прежней системе, могут привести ко второму запуску.
 
 # A limit of the one-Machine rule.
 runs-on-limit-backup = Система, восстановленная из старой резервной копии, может считать себя выбранной, пока не свяжется с Fleet.
@@ -151,7 +153,8 @@ runs-on-limit-backup = Система, восстановленная из ст�
 give-up-title = { $machine } не вернётся?
 
 # Its body. $selected stops waiting for $machine.
-give-up-body = { $selected } перестанет её ждать. Если { $machine } где-то ещё включена, она тоже может выполнять автоматизации, пока снова не свяжется с вашим Fleet.
+give-up-body = { $selected } перестанет её ждать. Если { $machine } где-то ещё включена, она тоже может запускать автоматизации, пока снова не свяжется с вашим Fleet. Уже запущенное доработает до конца.
+give-up-body-alone = Ваш Fleet перестанет её ждать. Если { $machine } где-то ещё включена, она тоже может запускать автоматизации, пока снова не свяжется с вашим Fleet. Уже запущенное доработает до конца.
 
 # Its button.
 give-up-ok = Больше не ждать
@@ -160,7 +163,7 @@ give-up-ok = Больше не ждать
 give-up-unreachable = Сейчас недоступны: { $machines }. Они узнают об этом позже. Пока не выбирайте на них другую систему.
 
 # Added to the removal of the selected Machine. $machine is it.
-give-up-remove-selected = Автоматизации выполняются на ней и остановятся, пока вы не выберете другую систему. Если { $machine } где-то ещё включена, она может выполнять их, пока снова не свяжется с вашим Fleet.
+give-up-remove-selected = Автоматизации выполняются на ней и остановятся, пока вы не выберете другую систему. Если { $machine } где-то ещё включена, она может запускать их, пока снова не свяжется с вашим Fleet. Уже запущенное доработает до конца.
 
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = Выполнять автоматизации на { $machine }?
@@ -175,7 +178,7 @@ choose-machine-first = После этого другие системы ваш�
 choose-machine-turn-on = Включить там
 
 # A pickup's ready marker. $marker is a status or label.
-choose-machine-marked = Issues с отметкой { $marker }
+choose-machine-marked = Задачи с отметкой { $marker }
 
 # Repositories the chosen Machine doesn't have. $machine is it, $repositories their names.
 choose-machine-missing = Нет на { $machine }: { $repositories }
@@ -194,6 +197,7 @@ choose-machine-empty = Ни один репозиторий на { $machine } п
 
 # The automations couldn't be read. $machine is it.
 choose-machine-failed = Не удалось прочитать автоматизации на { $machine }.
+choose-machine-selected-unread = Не удалось прочитать, что сейчас выполняется на { $machine }.
 
 # An automation changed while the dialog was open. $name is the automation.
 choose-machine-changed = { $name } изменилась, пока окно было открыто. Проверьте её ещё раз.

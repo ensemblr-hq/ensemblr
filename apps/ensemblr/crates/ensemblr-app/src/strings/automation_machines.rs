@@ -5,8 +5,10 @@
 use ensemblr_core::integrations::IssueSource;
 use ensemblr_lang::Msg;
 
+use crate::model::Connection;
 use crate::model::automation_machines::Off;
 use crate::model::automation_machines::rows::{Line, State};
+use crate::strings::pickup::tracker as tracker_name;
 use crate::strings::{msg, tr, tr_with};
 
 pub(crate) const TITLE: Msg = msg("automation-machines-title");
@@ -34,16 +36,6 @@ pub(crate) const GIVE_UP_OK: Msg = msg("give-up-ok");
 pub(crate) const MOVE_TURN_ON: Msg = msg("choose-machine-turn-on");
 pub(crate) const FIRST: Msg = msg("choose-machine-first");
 pub(crate) const WORKING: Msg = msg("choose-machine-working");
-
-/// A tracker's or forge's name, which no language translates.
-fn source_name(source: IssueSource) -> &'static str {
-    match source {
-        IssueSource::Linear => crate::strings::copy::LINEAR,
-        IssueSource::Kaneo => crate::strings::integrations::kaneo::NAME.get(),
-        IssueSource::Github => "GitHub",
-        IssueSource::Gitlab => "GitLab",
-    }
-}
 
 /// The four limits of the one-Machine rule, as the `ensemblr` skill's
 /// settings reference states them.
@@ -122,7 +114,11 @@ pub(crate) fn line(line: &Line) -> String {
 pub(crate) fn off(off: Off, machine: &str) -> String {
     match off {
         Off::NoSelection => tr("automations-held-none").to_owned(),
-        Off::Connecting | Off::Unreachable => tr_with(
+        Off::Connecting => tr_with(
+            "automation-machines-held-connecting",
+            &[("machine", machine.into())],
+        ),
+        Off::Unreachable => tr_with(
             "automation-machines-held-unreachable",
             &[("machine", machine.into())],
         ),
@@ -156,7 +152,7 @@ pub(crate) fn outside_alert(machine: &str, selected: Option<&str>) -> String {
 pub(crate) fn lacks_tracker(tracker: IssueSource) -> String {
     tr_with(
         "automation-machines-lacks-tracker",
-        &[("tracker", source_name(tracker).into())],
+        &[("tracker", tracker_name(tracker).into())],
     )
 }
 
@@ -164,19 +160,17 @@ pub(crate) fn lacks_tracker(tracker: IssueSource) -> String {
 pub(crate) fn lacks_forge(forge: IssueSource) -> String {
     tr_with(
         "automation-machines-lacks-forge",
-        &[("forge", source_name(forge).into())],
+        &[("forge", tracker_name(forge).into())],
     )
 }
 
 /// The Fleet card's alert while a member that answers hasn't stopped.
-pub(crate) fn waiting_for(machine: &str, reachable: bool) -> String {
-    if reachable {
-        tr_with("runs-on-waiting", &[("machine", machine.into())])
-    } else {
-        tr_with(
-            "runs-on-waiting-unreachable",
-            &[("machine", machine.into())],
-        )
+pub(crate) fn waiting_for(machine: &str, contact: Connection) -> String {
+    let args = [("machine", machine.into())];
+    match contact {
+        Connection::Ready | Connection::Connecting => tr_with("runs-on-waiting", &args),
+        Connection::Unreachable => tr_with("runs-on-waiting-unreachable", &args),
+        Connection::Incompatible => tr_with("runs-on-waiting-older", &args),
     }
 }
 
@@ -190,12 +184,16 @@ pub(crate) fn give_up_title(machine: &str) -> String {
     tr_with("give-up-title", &[("machine", machine.into())])
 }
 
-/// "It won't come back"'s body.
-pub(crate) fn give_up_body(selected: &str, machine: &str) -> String {
-    tr_with(
-        "give-up-body",
-        &[("selected", selected.into()), ("machine", machine.into())],
-    )
+/// "It won't come back"'s body, naming the selected Machine while there is
+/// one.
+pub(crate) fn give_up_body(selected: Option<&str>, machine: &str) -> String {
+    match selected {
+        Some(selected) => tr_with(
+            "give-up-body",
+            &[("selected", selected.into()), ("machine", machine.into())],
+        ),
+        None => tr_with("give-up-body-alone", &[("machine", machine.into())]),
+    }
 }
 
 /// The members that will hear of a choice later.
@@ -255,6 +253,14 @@ pub(crate) fn nothing_declared(machine: &str) -> String {
 /// The target's automations couldn't be read.
 pub(crate) fn read_failed(machine: &str) -> String {
     tr_with("choose-machine-failed", &[("machine", machine.into())])
+}
+
+/// The selected Machine didn't answer, so what runs there ticked nothing.
+pub(crate) fn selected_unread(machine: &str) -> String {
+    tr_with(
+        "choose-machine-selected-unread",
+        &[("machine", machine.into())],
+    )
 }
 
 /// An automation changed between the dialog showing it and turning it on.

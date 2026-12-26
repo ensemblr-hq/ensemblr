@@ -92,6 +92,7 @@ automation-machines-limit-hint = Gleichzeitig: an wie vielen Issues eines Reposi
 
 # A switch's tooltip: the runner can't be reached. $machine is it.
 automation-machines-held-unreachable = { $machine } ist nicht erreichbar.
+automation-machines-held-connecting = Verbindung mit { $machine } wird hergestellt.
 
 # A switch's tooltip: the runner lacks the repository. $machine is it.
 automation-machines-held-no-repository = Dieses Repository liegt nicht auf { $machine }.
@@ -125,6 +126,7 @@ runs-on-waiting = Wartet, bis { $machine } angehalten ist. Dort begonnene Arbeit
 
 # The same when it can't be reached.
 runs-on-waiting-unreachable = Wartet, bis { $machine } angehalten ist. Er ist nicht erreichbar.
+runs-on-waiting-older = Wartet, bis { $machine } angehalten ist. Er braucht ein Update.
 
 # Stops waiting for an unreachable Machine.
 runs-on-give-up = Er kommt nicht zurück
@@ -136,13 +138,13 @@ runs-on-older = { $machine } läuft mit einer anderen Ensemblr-Version und kann 
 runs-on-limits = Grenzen dieser Wahl
 
 # A limit of the one-Machine rule.
-runs-on-limit-removed = Ein Rechner, den Sie entfernt oder aufgegeben haben, läuft weiter, bis er davon erfährt.
+runs-on-limit-removed = Ein Rechner, den Sie entfernt oder aufgegeben haben, startet weiter Läufe, bis er davon erfährt. Was er schon gestartet hat, läuft zu Ende.
 
 # A limit of the one-Machine rule.
 runs-on-limit-apart = Rechner, die sich noch nicht kennen, laufen für sich und bringen beim Zusammentreffen Begonnenes zu Ende. Zwei Wahlen auf Rechnern, die sich nicht erreichen, können beide laufen, bis sie sich treffen.
 
 # A limit of the one-Machine rule.
-runs-on-limit-again = Nach einem Wechsel kann ein wieder bereites Issue oder eine auf dem alten Rechner fortgesetzte Session zu einem zweiten Start führen.
+runs-on-limit-again = Nach einem Wechsel kann ein wieder bereites Issue oder eine auf dem alten Rechner fortgesetzte Sitzung zu einem zweiten Start führen.
 
 # A limit of the one-Machine rule.
 runs-on-limit-backup = Ein aus einer alten Sicherung wiederhergestellter Rechner kann sich für noch gewählt halten, bis er die Flotte erreicht.
@@ -151,7 +153,8 @@ runs-on-limit-backup = Ein aus einer alten Sicherung wiederhergestellter Rechner
 give-up-title = Kommt { $machine } nicht zurück?
 
 # Its body. $selected stops waiting for $machine.
-give-up-body = { $selected } wartet dann nicht mehr. Ist { $machine } noch irgendwo an, kann er ebenfalls Automatisierungen ausführen, bis er Ihre Flotte wieder erreicht.
+give-up-body = { $selected } wartet dann nicht mehr. Ist { $machine } noch irgendwo an, kann er ebenfalls Automatisierungen starten, bis er Ihre Flotte wieder erreicht. Was er schon gestartet hat, läuft zu Ende.
+give-up-body-alone = Ihre Flotte wartet dann nicht mehr. Ist { $machine } noch irgendwo an, kann er ebenfalls Automatisierungen starten, bis er Ihre Flotte wieder erreicht. Was er schon gestartet hat, läuft zu Ende.
 
 # Its button.
 give-up-ok = Nicht mehr warten
@@ -160,7 +163,7 @@ give-up-ok = Nicht mehr warten
 give-up-unreachable = { $machines } ist gerade nicht erreichbar und erfährt später davon. Wählen Sie in der Zwischenzeit dort keinen anderen Rechner.
 
 # Added to the removal of the selected Machine. $machine is it.
-give-up-remove-selected = Automatisierungen laufen auf ihm und halten an, bis Sie einen anderen Rechner wählen. Ist { $machine } noch irgendwo an, kann er sie ausführen, bis er Ihre Flotte wieder erreicht.
+give-up-remove-selected = Automatisierungen laufen auf ihm und halten an, bis Sie einen anderen Rechner wählen. Ist { $machine } noch irgendwo an, kann er sie starten, bis er Ihre Flotte wieder erreicht. Was er schon gestartet hat, läuft zu Ende.
 
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = Automatisierungen auf { $machine } ausführen?
@@ -194,6 +197,7 @@ choose-machine-empty = Noch kein Repository auf { $machine } deklariert eine Aut
 
 # The automations couldn't be read. $machine is it.
 choose-machine-failed = Die Automatisierungen von { $machine } konnten nicht gelesen werden.
+choose-machine-selected-unread = Was gerade auf { $machine } läuft, konnte nicht gelesen werden.
 
 # An automation changed while the dialog was open. $name is the automation.
 choose-machine-changed = { $name } hat sich geändert, während der Dialog offen war. Prüfen Sie die Automatisierung noch einmal.

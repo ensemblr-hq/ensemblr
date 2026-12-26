@@ -89,6 +89,7 @@ pickup-form-at-most-unit = issue alla volta
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = Salvato in { $workspace }. Si applica dopo il merge di quel branch.
 pickup-form-turns-off = Si disattiva al merge, finché non la riattivi.
+pickup-form-stale = Il file è cambiato da quando hai aperto questa finestra. Chiudila e riaprila.
 pickup-form-add = Aggiungi
 pickup-form-save = Salva
 pickup-form-saving = Salvataggio…
@@ -97,6 +98,7 @@ pickup-problem-name = Usa lettere, cifre e trattini, al massimo 64 caratteri.
 pickup-problem-name-taken = Un'altra automazione ha questo nome.
 pickup-problem-marker = Scrivi lo stato o l'etichetta.
 pickup-problem-prompt = Scrivi un prompt.
+pickup-problem-goal = Un prompt non può essere un comando /goal. Solo tu puoi impostare un obiettivo.
 pickup-problem-every = Scrivi un numero intero e s, m o h, ad esempio 15m.
 pickup-problem-every-short = L'intervallo minimo è 1m.
 pickup-problem-at-most = Scrivi un numero da 1 a 10.
@@ -104,6 +106,7 @@ pickup-problem-at-most = Scrivi un numero da 1 a 10.
 # A group of the ready marker's menu. $forge is GitHub or GitLab.
 pickup-choices-labels = Etichette di { $forge }
 pickup-choices-reading = Lettura degli stati…
+pickup-choices-reading-labels = Lettura delle etichette…
 # $tracker is Linear, Kaneo, GitHub or GitLab.
 pickup-choices-failed = Non è possibile leggere { $tracker } ora. Puoi comunque digitare il nome.
 pickup-choices-no-team = Indica prima un team.
@@ -112,6 +115,7 @@ pickup-choices-no-status = { $tracker } non ha uno stato con questo nome.
 pickup-choices-no-label = { $tracker } non ha un'etichetta con questo nome.
 # $teams is a list of team or project keys.
 pickup-choices-partly = Non presente in tutti i team: manca in { $teams }.
+pickup-choices-partly-projects = Non presente in tutti i progetti: manca in { $projects }.
 
 pickup-remove-title = Rimuovere { $name }?
 # $workspace is the Workspace whose settings.toml is written.
