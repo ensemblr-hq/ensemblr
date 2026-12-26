@@ -67,13 +67,13 @@ async fn holds(shared: &Arc<Shared>, project: ProjectId, sessions: &[PickedSessi
     }));
     let workspaces: HashSet<WorkspaceId> = sessions.iter().map(|picked| picked.workspace).collect();
     let held = Taken::of(shared, |workspace| workspaces.contains(&workspace.id));
-    let trackers = trackers_of(shared, &workspaces);
+    let sources = sources_of(shared, &workspaces);
     for marker in markers {
         let found = ready::find(shared, project, &root, &settings, &marker).await;
         let unsure = found
             .notices
             .iter()
-            .any(|notice| trackers.contains(&about(notice)));
+            .any(|notice| sources.contains(&about(notice)));
         let listed = found.issues.iter().any(|issue| match &issue.source {
             Source::Issue { url, tracker, .. } => held.holder(tracker, url).is_some(),
             _ => false,
@@ -85,18 +85,30 @@ async fn holds(shared: &Arc<Shared>, project: ProjectId, sessions: &[PickedSessi
     false
 }
 
-/// The trackers the issues of `workspaces` are on.
-fn trackers_of(shared: &Shared, workspaces: &HashSet<WorkspaceId>) -> HashSet<IssueSource> {
+/// Where a Project's issues are listed. A Project is on one forge, and a
+/// notice that its repository couldn't be named can't always say which, so the
+/// two forges are one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Listed {
+    /// On Linear.
+    Linear,
+    /// On Kaneo.
+    Kaneo,
+    /// On the Project's forge.
+    Forge,
+}
+
+/// Where the issues of `workspaces` are listed.
+fn sources_of(shared: &Shared, workspaces: &HashSet<WorkspaceId>) -> HashSet<Listed> {
     let records = shared.state.records();
     workspaces
         .iter()
         .filter_map(|workspace| records.workspaces.get(workspace))
         .filter_map(|entry| match &entry.workspace.source {
             Source::Issue { tracker, .. } => match tracker {
-                Tracker::Linear(_) => Some(IssueSource::Linear),
-                Tracker::Kaneo(_) => Some(IssueSource::Kaneo),
-                Tracker::Github { .. } => Some(IssueSource::Github),
-                Tracker::Gitlab { .. } => Some(IssueSource::Gitlab),
+                Tracker::Linear(_) => Some(Listed::Linear),
+                Tracker::Kaneo(_) => Some(Listed::Kaneo),
+                Tracker::Github { .. } | Tracker::Gitlab { .. } => Some(Listed::Forge),
                 Tracker::Other => None,
             },
             _ => None,
@@ -104,13 +116,16 @@ fn trackers_of(shared: &Shared, workspaces: &HashSet<WorkspaceId>) -> HashSet<Is
         .collect()
 }
 
-/// The tracker `notice` is about.
-const fn about(notice: &PickupNotice) -> IssueSource {
-    match notice {
-        PickupNotice::NoScope { tracker }
-        | PickupNotice::NotConnected { tracker }
-        | PickupNotice::Ambiguous { tracker, .. }
-        | PickupNotice::Unread { tracker, .. }
-        | PickupNotice::Truncated { tracker } => *tracker,
+/// Where the issues `notice` is about are listed.
+const fn about(notice: &PickupNotice) -> Listed {
+    let (PickupNotice::NoScope { tracker }
+    | PickupNotice::NotConnected { tracker }
+    | PickupNotice::Ambiguous { tracker, .. }
+    | PickupNotice::Unread { tracker, .. }
+    | PickupNotice::Truncated { tracker }) = notice;
+    match tracker {
+        IssueSource::Linear => Listed::Linear,
+        IssueSource::Kaneo => Listed::Kaneo,
+        IssueSource::Github | IssueSource::Gitlab => Listed::Forge,
     }
 }

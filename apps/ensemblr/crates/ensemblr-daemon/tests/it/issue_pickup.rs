@@ -120,15 +120,10 @@ async fn a_labelled_gitlab_work_item_is_picked_up_once() {
     rig.fixture.gitlab_get("user", r#"{"username":"bob"}"#);
     let project = r#"{"id":5,"issues_enabled":true,"path_with_namespace":"group/repo"}"#;
     rig.fixture.gitlab_get("projects/group%2Frepo", project);
-    rig.fixture.gitlab_get("projects/5", project);
     rig.fixture
         .gitlab_get("projects/5/labels", r#"[{"name":"ready"}]"#);
     rig.fixture
         .gitlab_get("projects/5/issues", &json!([issue]).to_string());
-    rig.fixture
-        .gitlab_get("projects/group%2Frepo/issues/3", &issue.to_string());
-    rig.fixture
-        .gitlab_get("projects/5/issues/3", &issue.to_string());
     rig.enable(rig.project, "work").await;
 
     let report = rig.pick("work").await;
@@ -138,6 +133,47 @@ async fn a_labelled_gitlab_work_item_is_picked_up_once() {
     assert!(again.started.is_empty(), "{again:#?}");
     assert_taken(&again, only(&report));
     rig.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gitlab_forks_issues_and_labels_come_from_one_project() {
+    for (upstream, id, marker) in [(false, 5, "fork"), (true, 7, "parent")] {
+        let settings =
+            block("work", marker, PROMPT) + &format!("[git]\nshow_upstream_issues = {upstream}\n");
+        let rig = Rig::gitlab("pickup-done", &settings).await;
+        let fork = json!({"id": 5, "issues_enabled": true, "path_with_namespace": "group/repo",
+            "forked_from_project": {"id": 7}});
+        let parent = json!({"id": 7, "issues_enabled": true, "path_with_namespace": "main/repo"});
+        rig.fixture
+            .gitlab_get("projects/group%2Frepo", &fork.to_string());
+        rig.fixture.gitlab_get("projects/7", &parent.to_string());
+        for (key, name) in [("5", "fork"), ("group%2Frepo", "fork"), ("7", "parent")] {
+            let labels = json!([{ "name": name }]).to_string();
+            rig.fixture
+                .gitlab_get(&format!("projects/{key}/labels"), &labels);
+        }
+        let issue = json!({
+            "id": 9001, "iid": 3, "title": "Fix it", "labels": [marker],
+            "web_url": "https://gitlab.com/any/repo/-/issues/3",
+            "updated_at": "2026-12-01T00:00:00Z",
+        });
+        rig.fixture.gitlab_get(
+            &format!("projects/{id}/issues"),
+            &json!([issue]).to_string(),
+        );
+        rig.enable(rig.project, "work").await;
+
+        let report = rig.pick("work").await;
+
+        assert_eq!(only(&report).issue.identifier, "#3", "{report:#?}");
+        let labels = rig
+            .client
+            .automation_forge_labels(rig.project)
+            .await
+            .unwrap_or_else(|error| panic!("no labels: {error}"));
+        assert_eq!(labels.names, [marker]);
+        rig.shutdown().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

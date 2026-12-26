@@ -17,6 +17,8 @@
 # `pr list` prints `prs.json` (`[]` without one), or `prs.fail` as its error.
 # Phase 27: `api --include ...` answers from `api/<METHOD>/<path>.json`, see
 # `fake_api` below.
+# `label list --repo <o/n>` prints `labels-<o>-<n>.json`, else `labels.json`
+# (`[]` without either), or `labels.fail` as its error.
 # Anything else goes to `more` in the same folder, if a test put one there.
 state="$(cd "$(dirname "$0")/.." && pwd)/gh"
 printf '%s\n' "$*" >> "$state/log"
@@ -148,6 +150,13 @@ case "$1 $2" in
     ;;
 "label list")
     if [ -f "$state/labels.fail" ]; then cat "$state/labels.fail" >&2; exit 1; fi
+    repo="" previous=""
+    for argument in "$@"; do
+        case "$previous" in --repo) repo="${argument#github.com/}" ;; esac
+        previous="$argument"
+    done
+    name=$(printf '%s' "$repo" | tr '/' '-')
+    if [ -f "$state/labels-$name.json" ]; then exec cat "$state/labels-$name.json"; fi
     if [ -f "$state/labels.json" ]; then exec cat "$state/labels.json"; fi
     echo '[]'
     exit 0

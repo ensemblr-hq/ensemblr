@@ -7,6 +7,7 @@ mod lifecycle;
 mod machine;
 mod pickup;
 mod pickup_machine;
+mod pickup_sources;
 mod pickup_waiting;
 mod requests;
 mod security;

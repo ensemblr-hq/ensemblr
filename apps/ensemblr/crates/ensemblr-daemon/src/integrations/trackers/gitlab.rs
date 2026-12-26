@@ -111,6 +111,21 @@ async fn source_project(
     Ok(project)
 }
 
+/// The id of the project [`source_project`] picks.
+///
+/// # Errors
+///
+/// The [`SourceProblem`] of the request that failed.
+pub(super) async fn source_id(
+    shared: &Shared,
+    target: &ForgeRepo,
+    upstream: bool,
+) -> Result<u64, SourceProblem> {
+    source_project(shared, target, upstream)
+        .await
+        .map(|project| project.id)
+}
+
 /// Reads `project`'s open, unassigned issues on `host`; none when its Issues
 /// are off.
 async fn open_issues(

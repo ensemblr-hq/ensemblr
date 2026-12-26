@@ -12,7 +12,7 @@ use ensemblr_core::automation::pickup::marks;
 use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting};
 use ensemblr_core::layers::{self, Layers};
 use ensemblr_core::settings::RepoSettings;
-use ensemblr_protocol::SourceProblem;
+use ensemblr_protocol::{Failure, GhCommand, SourceProblem};
 use serde::{Deserialize, Serialize};
 
 use super::ready::MOST;
@@ -187,9 +187,9 @@ async fn fetch(shared: &Shared, project: ProjectId, root: &Path) -> Fetched {
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
 /// * `root` - its checkout.
-/// * `committed` - the committed settings to read the remote and the forge
-///   from: the checkout's for the Backlog, the verified ones for pickup.
-pub(super) async fn remote_forge(
+/// * `committed` - the checkout's committed settings, to read the remote and
+///   the forge from.
+async fn remote_forge(
     shared: &Shared,
     project: ProjectId,
     root: &Path,
@@ -229,7 +229,7 @@ async fn list(shared: &Shared, root: &Path, repo: String) -> Fetched {
 ///
 /// * `shared` - the daemon's state.
 /// * `root` - the Project's checkout, where `gh` runs.
-/// * `repo` - `owner/name`.
+/// * `repo` - the repository, as `gh --repo` takes it.
 /// * `marker` - the ready marker.
 ///
 /// # Errors
@@ -324,7 +324,7 @@ fn classify_and_log_failure(repo: &str, status: Option<i32>, said: &str) -> Opti
 /// `upstream`'s, else the one `gh repo set-default --view` names, else the
 /// remote's. `None` when none of them is on GitHub. `committed` is as for
 /// [`remote_forge`].
-pub(super) async fn repository(
+async fn repository(
     shared: &Shared,
     project: ProjectId,
     root: &Path,
@@ -336,7 +336,7 @@ pub(super) async fn repository(
         if let Some(repo) = remote_github_repository(shared, root, "upstream").await {
             return Some(repo);
         }
-        if let Some(repo) = set_default(shared, root).await {
+        if let Ok(Some(repo)) = set_default(shared, root).await {
             return Some(repo);
         }
     }
@@ -366,22 +366,29 @@ pub(super) fn show_upstream(layers: &Layers<'_>) -> bool {
 }
 
 /// The repository `gh repo set-default --view` names in `root`, if any.
-async fn set_default(shared: &Shared, root: &Path) -> Option<String> {
+///
+/// # Errors
+///
+/// `GhUnavailable` when `gh` can't be started, `GhFailed` when it fails.
+pub(super) async fn set_default(shared: &Shared, root: &Path) -> Result<Option<String>, Failure> {
     let output = gh_ran(
         &shared.config,
         Some(root),
         ["repo", "set-default", "--view"],
     )
     .await
-    .ok()?;
+    .map_err(|_| Failure::GhUnavailable)?;
     if !output.succeeded() {
-        return None;
+        return Err(Failure::GhFailed {
+            command: GhCommand::RepoView,
+            status: output.status,
+        });
     }
     let said = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     let mut parts = said.split('/');
     let named = matches!((parts.next(), parts.next(), parts.next()),
         (Some(owner), Some(name), None) if !owner.is_empty() && !name.is_empty() && !said.contains(char::is_whitespace));
-    named.then_some(said)
+    Ok(named.then_some(said))
 }
 
 /// The repository `project`'s GitHub source asked last, else the one it

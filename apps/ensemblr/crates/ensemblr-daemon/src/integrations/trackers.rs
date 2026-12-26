@@ -26,6 +26,7 @@ mod github;
 mod gitlab;
 pub(crate) mod ready;
 mod seed;
+mod source;
 mod store;
 mod taken;
 
@@ -43,6 +44,7 @@ use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tokio::task::JoinSet;
 
 pub(crate) use seed::{kaneo_source, linear_source, link};
+pub(crate) use source::{ForgeSource, source};
 pub(crate) use taken::Taken;
 
 use crate::forge::api::ApiAnswer;
