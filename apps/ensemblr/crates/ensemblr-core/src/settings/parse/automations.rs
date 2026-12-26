@@ -50,7 +50,6 @@ impl Reader {
             self.notes.error(path, DiagnosticCode::InvalidValue);
             return None;
         }
-        let has_every = has(&["every"]);
         let mut every = None;
         for (key, item) in &entries {
             let key_path = child(path, key);
@@ -60,12 +59,12 @@ impl Reader {
                 _ => self.notes.unknown(&key_path),
             }
         }
-        let action = if has(&["issues", "prompt"]) {
+        let action = if pickup {
             self.pickup_action(path, &entries)
         } else {
             self.command_action(path, &entries)
         };
-        let every = self.every_present(path, has_every, every);
+        self.require(path, &entries, "every");
         Some(Automation {
             every: every?,
             action: action?,
@@ -200,18 +199,5 @@ impl Reader {
             self.notes.warn(path, DiagnosticCode::InvalidValue);
             Span::DEFAULT_TIMEOUT
         })
-    }
-
-    /// `every`, with an error when the block lacks it.
-    fn every_present(&mut self, path: &str, has: bool, every: Option<Span>) -> Option<Span> {
-        if !has {
-            self.notes.error(
-                path,
-                DiagnosticCode::MissingRequired {
-                    key: "every".to_owned(),
-                },
-            );
-        }
-        every
     }
 }

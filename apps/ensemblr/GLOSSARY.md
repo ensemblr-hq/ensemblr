@@ -214,7 +214,7 @@ The name that makes a Tracker issue ready for an Issue pickup: a workflow status
 _Avoid_: Trigger status, Ready state, Tag
 
 **Automations Machine**:
-The one Machine of a Fleet that runs its Automations, selected by the user for every Project. A Machine that was selected before it is stopping until its own work has ended (ADR 0276).
+The one Machine of a Fleet that runs its Automations, selected by the user for every Project. A Machine that was selected before it is stopping until its own work has ended (ADR 0276). In code, `AutomationHost` is what one Environment answers about the selection and `fleet::runner` is the part of its daemon that enforces it. Neither is a name for this Machine.
 _Avoid_: Runner, Leader, Primary, Host, Dispatcher
 
 **Automation checkout**:

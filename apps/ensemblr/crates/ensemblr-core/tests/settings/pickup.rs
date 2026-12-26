@@ -93,22 +93,63 @@ fn a_block_of_both_kinds_is_an_error_and_is_dropped() {
 
 #[test]
 fn a_pickup_needs_both_its_marker_and_its_prompt_and_neither_blank() {
+    let both = vec![missing("issues"), missing("prompt")];
     for (rest, expected) in [
-        ("issues = \"r\"\n", missing("prompt")),
-        ("prompt = \"p\"\n", missing("issues")),
-        ("max_active = 2\n", missing("command")),
+        ("issues = \"r\"\n", vec![missing("prompt")]),
+        ("prompt = \"p\"\n", vec![missing("issues")]),
+        ("max_active = 2\n", both.clone()),
+        (
+            "max_active = 0\n",
+            [
+                vec![at(
+                    "$.automations.a.max_active",
+                    DiagnosticCode::OutOfRange {
+                        min: 1.into(),
+                        max: 10.into(),
+                    },
+                )],
+                both,
+            ]
+            .concat(),
+        ),
         (
             "issues = \"  \"\nprompt = \"p\"\n",
-            at("$.automations.a.issues", DiagnosticCode::EmptyValue),
+            vec![at("$.automations.a.issues", DiagnosticCode::EmptyValue)],
         ),
         (
             "issues = \"r\"\nprompt = \"\"\n",
-            at("$.automations.a.prompt", DiagnosticCode::EmptyValue),
+            vec![at("$.automations.a.prompt", DiagnosticCode::EmptyValue)],
         ),
     ] {
         let text = pickup_block(rest);
-        assert_eq!(found(&text), [expected], "{rest}");
+        assert_eq!(found(&text), expected, "{rest}");
         assert!(automation(&text, "a").is_none(), "{rest}");
+    }
+    let text = "[automations.a]\nmax_active = 2\n";
+    assert_eq!(
+        found(text),
+        [missing("issues"), missing("prompt"), missing("every")]
+    );
+}
+
+#[test]
+fn a_goal_command_is_no_pickup_prompt() {
+    let block = |marker: &str, prompt: &str| {
+        pickup_block(&format!("issues = \"{marker}\"\nprompt = \"{prompt}\"\n"))
+    };
+    for prompt in ["/goal", "/goal fix it", "  /goal\\t", "/goal\\nfix it"] {
+        let text = block("r", prompt);
+        assert_eq!(
+            found(&text),
+            [at("$.automations.a.prompt", DiagnosticCode::InvalidValue)],
+            "{prompt:?}"
+        );
+        assert!(automation(&text, "a").is_none(), "{prompt:?}");
+    }
+    for (marker, prompt) in [("r", "/goals fix"), ("r", "say /goal"), ("/goal", "/go")] {
+        let text = block(marker, prompt);
+        assert_eq!(found(&text), [], "{marker} {prompt}");
+        assert!(automation(&text, "a").is_some(), "{marker} {prompt}");
     }
 }
 

@@ -131,7 +131,7 @@ Each ready issue gets a Workspace made from it and a root Orchestrator with AFK 
 | --- | --- |
 | `automations.<name>.every` | How often it looks for ready issues. Same grammar as above. Required. |
 | `automations.<name>.issues` | The ready marker: the name of a workflow status on Linear and Kaneo, or of a label on GitHub and GitLab. Case doesn't matter. Required. |
-| `automations.<name>.prompt` | What the Session is told. Required. |
+| `automations.<name>.prompt` | What the Session is told. Required. It can't be a `/goal` command, which only the user may send. |
 | `automations.<name>.max_active` | How many Sessions started by the Project's pickups may be at work at once, 1 to 10. The default is 2. Another value drops the block. |
 
 ```toml
@@ -146,21 +146,22 @@ teams = ["WEB"]
 projects = ["Website"]
 ```
 
-- **Scope.** GitHub and GitLab issues come from the Project's own repository, and from its upstream with `git.show_upstream_issues`. Linear issues need `linear.teams`, and Kaneo issues need `kaneo.projects`. A connected tracker without its scope is skipped, and the run says so. A key that two organizations use is skipped too: name the team or project by its id.
-- **Order.** Highest priority first, then the oldest update. Kaneo reports no update time, so its issues go by creation time.
-- **What it leaves out.** An issue that a live Workspace on this Environment came from, whoever made that Workspace. A Workspace that another pickup of the same Project made stops counting once its Session is idle, so one block can hand an issue on to the next by moving it to that block's marker. An assignee or a Backlog dismissal doesn't matter.
-- **No retry.** A failed Session frees its place, and its Workspace still blocks the issue. The user retries by archiving that Workspace while the issue is ready.
+- **Scope.** GitHub and GitLab issues come from the Project's own repository. With `git.show_upstream_issues` they come from its upstream instead, or from its own repository when it has none. Linear issues need `linear.teams`, and Kaneo issues need `kaneo.projects`. A connected tracker without its scope is skipped, and the run says so. So are Linear issues when `linear.teams` or `linear.projects` can't be read. A key or name that two organizations use is skipped too: name the team or project by its id.
+- **Order.** Highest priority first, then the oldest update. Kaneo reports no update time, so its issues go by creation time. A run reads at most 1,000 ready issues of each tracker and says when there were more.
+- **What it starts from.** The remote and base branch come from the merged file, under your own settings. The Session starts on your default model, except that a frontier default is swapped for the standard model of the same Harness.
+- **What it leaves out.** An issue that a live Workspace on this Environment came from, whoever made that Workspace. A Workspace that another pickup of the same Project made stops counting once its Session is idle and not set to continue at a reset, so one block can hand an issue on to the next by moving it to that block's marker. Moving a Workspace to another Machine archives the copy here, so its ready issue can be picked up again. An assignee or a Backlog dismissal doesn't matter.
+- **No retry.** A failed Session frees its place, and its Workspace still blocks the issue. A Session that hit a usage limit with Continue at reset armed keeps its place until it resumes. The user retries by archiving that Workspace while the issue is ready.
 - **The tracker.** Pickup changes no issue. The prompt has to tell the Session to move the issue off the ready marker; `ensemblr_get_linked_issue` names the issue and the account to use.
 - **The limit.** The user can set one limit for an Environment, 1 to 10, in Settings or with `ensemblr automation limit`. It replaces `max_active` there, for each Project by itself, and is never written to this file.
 - **A slash command.** A prompt that starts with `/` runs as a command, ahead of `prompts.general`, the attachment and Ensemblr's own context, which follow as its arguments. In Pi, a prompt template passes on only the arguments it names, and an extension command passes on nothing.
 
 ### Which Machine runs them
 
-In a Fleet, automations of both kinds run only on the one Machine the user selected, for every repository. The user selects it in Settings, Environments, or with `ensemblr automation machine set`; an agent can't. With none selected, or while that Machine is off, nothing runs. After a change, the new Machine waits until the old one's work has ended. A Machine outside a Fleet, or reached only over SSH, runs what is turned on there.
+In a Fleet, automations of both kinds run only on the one Machine the user selected, for every repository. The user selects it in Settings, Environments, or with `ensemblr automation machine set`; an agent can't. With none selected, or while that Machine is off, nothing runs. After a change, the new Machine waits until the old one's work has ended. After a start or a wake, the selected Machine asks the others first. While it can reach none of them it keeps trying for 30 seconds, then runs anyway. A Machine outside a Fleet, or reached only over SSH, runs what is turned on there.
 
 The limits of that rule:
 
-- A Machine you removed or gave up on runs until it hears of it.
+- A Machine you removed or gave up on runs until it hears of it. It then starts nothing more, and what is already running finishes.
 - Machines that haven't met run by themselves, and finish what was running when they meet. Two choices made on Machines that can't reach each other can both run until they meet.
 - After a move, an issue that is ready again, or a Session you resume on the old Machine, can lead to a second start.
 - A Machine restored from an old backup can believe it is still chosen until it reaches the Fleet.
