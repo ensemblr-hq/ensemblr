@@ -80,7 +80,7 @@ pub use event::{
     GoalStatus, HarnessFailure, HarnessWarning, HarnessWarningSource, IMAGE_NOTE, Init, LimitKind,
     McpServer, Message, MessageDelta, PartialMessage, RateLimit, ResultSubtype, Retry, StreamEvent,
     SystemMessage, TOOL_GATE_HOLD, TOOL_GATE_TIMEOUT, TaskUsage, TurnResult, UserContent,
-    UserMessage, image_note, result_image, starts_subagent,
+    UserMessage, background_kind, image_note, result_image, starts_subagent,
 };
 pub use install::{
     INSTALL_TIMEOUT, InstallContext, InstallError, InstallPlan, InstallWay, install_command,

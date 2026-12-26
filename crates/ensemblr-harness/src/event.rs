@@ -29,7 +29,8 @@ use crate::question::QuestionRequest;
 
 pub use background::{
     Background, BackgroundEnded, BackgroundKind, BackgroundOutcome, BackgroundOutput,
-    BackgroundStarted, BackgroundStatus, BackgroundTask, TaskUsage, starts_subagent,
+    BackgroundStarted, BackgroundStatus, BackgroundTask, TaskUsage, background_kind,
+    starts_subagent,
 };
 pub use content::{ContentBlock, IMAGE_NOTE, Message, UserContent, image_note, result_image};
 pub use goal::{Goal, GoalChange, GoalStatus};
