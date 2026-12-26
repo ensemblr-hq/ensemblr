@@ -22,6 +22,7 @@
 use std::collections::HashSet;
 
 use ensemblr_core::RepoPath;
+use ensemblr_ui::focus::step;
 use gpui::{
     App, Bounds, Context, FocusHandle, KeyDownEvent, Pixels, Point, ScrollStrategy, Subscription,
     UniformListScrollHandle, Window, point, px, size,
@@ -325,20 +326,6 @@ impl ListKeys {
         }
         self.rows.keep(|path| paths.contains(path));
         self.mores.keep(|dir| mores.contains(&dir.as_ref()));
-    }
-}
-
-/// Which way `event` steps: `Some(true)` for a plain ↓, `Some(false)` for
-/// a plain ↑, `None` for any other key or one held with a modifier, which
-/// the list leaves to whoever hears it next.
-fn step(event: &KeyDownEvent) -> Option<bool> {
-    if event.keystroke.modifiers.modified() {
-        return None;
-    }
-    match event.keystroke.key.as_str() {
-        "down" => Some(true),
-        "up" => Some(false),
-        _ => None,
     }
 }
 

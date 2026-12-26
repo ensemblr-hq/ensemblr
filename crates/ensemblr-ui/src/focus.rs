@@ -7,8 +7,8 @@
 //! click handler.
 
 use gpui::{
-    App, Div, FocusHandle, InteractiveElement, IntoElement, KeyBinding, MouseButton, RenderOnce,
-    Stateful, Styled as _, Window, actions, div, prelude::*,
+    App, Div, FocusHandle, InteractiveElement, IntoElement, KeyBinding, KeyDownEvent, MouseButton,
+    RenderOnce, Stateful, Styled as _, Window, actions, div, prelude::*,
 };
 use gpui_component::input::{IndentInline, OutdentInline};
 
@@ -75,20 +75,32 @@ pub trait TabStops: InteractiveElement + Sized {
 
 impl<T: InteractiveElement> TabStops for T {}
 
+/// Which way `event` steps through a list. Returns `Some(true)` for a plain
+/// ↓, `Some(false)` for a plain ↑, and `None` for any other key or one held
+/// with a modifier, which the list leaves to whoever hears it next.
+#[must_use]
+pub fn step(event: &KeyDownEvent) -> Option<bool> {
+    if event.keystroke.modifiers.modified() {
+        return None;
+    }
+    match event.keystroke.key.as_str() {
+        "down" => Some(true),
+        "up" => Some(false),
+        _ => None,
+    }
+}
+
 /// A list of [`Reachable`] rows: ↑ and ↓ move the keyboard to the row
 /// before or after, as Shift+Tab and Tab do, and Enter clicks it.
 pub trait ArrowKeys: InteractiveElement + Sized {
-    /// ↑ and ↓ move between the rows inside.
+    /// ↑ and ↓ move between the rows inside. Returns the element, listening.
     #[must_use]
     fn arrow_keys(self) -> Self {
         self.on_key_down(|event, window, cx| {
-            if event.keystroke.modifiers.modified() {
-                return;
-            }
-            match event.keystroke.key.as_str() {
-                "up" => window.focus_prev(cx),
-                "down" => window.focus_next(cx),
-                _ => return,
+            match step(event) {
+                Some(true) => window.focus_next(cx),
+                Some(false) => window.focus_prev(cx),
+                None => return,
             }
             cx.stop_propagation();
         })
