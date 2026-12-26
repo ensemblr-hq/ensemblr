@@ -5,8 +5,9 @@
 //! refused in every mode; a shell write is held only by the Permission
 //! mode (ADR 0109).
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
+pub use ensemblr_base::lexical;
 use serde::{Deserialize, Serialize};
 
 /// The most linked directories one chat has.
@@ -52,23 +53,6 @@ pub fn checked(path: &Path, worktree: &Path) -> Result<PathBuf, LinkProblem> {
         return Err(LinkProblem::InsideWorkspace);
     }
     Ok(path)
-}
-
-/// `path` without `.` and with each `..` taking its parent away, by its
-/// text alone (no symlink is read); a trailing `/` goes too.
-#[must_use]
-pub fn lexical(path: &Path) -> PathBuf {
-    let mut normal = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normal.pop();
-            }
-            other => normal.push(other),
-        }
-    }
-    normal
 }
 
 #[cfg(test)]

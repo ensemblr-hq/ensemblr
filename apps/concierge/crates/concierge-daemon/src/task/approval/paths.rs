@@ -4,6 +4,8 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+pub(super) use concierge_core::lexical;
+
 /// Something a delete touches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Target {
@@ -29,21 +31,6 @@ impl Target {
     }
 }
 
-/// `path` with `.` and `..` read away as `cd` reads them: `a/b/..` is `a`,
-/// whatever `b` is.
-pub(super) fn lexical(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other),
-        }
-    }
-    out
-}
 
 /// Whether `target` stays inside `scratch`, the Scratch's canonical path.
 /// The Scratch itself is not inside it; what is below it is.

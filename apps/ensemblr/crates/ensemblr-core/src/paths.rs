@@ -10,8 +10,9 @@
 //! [`Platform`] whose defaults apply.
 
 use std::ffi::OsString;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
+pub use ensemblr_base::lexical;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -631,23 +632,6 @@ fn protected(home: &Path, isolation: &Isolation) -> Vec<PathBuf> {
         }
     }
     protected
-}
-
-/// `path` with `.` and `..` resolved by name, without asking the file
-/// system.
-#[must_use]
-pub fn lexical(path: &Path) -> PathBuf {
-    path.components()
-        .fold(PathBuf::new(), |mut resolved, component| {
-            match component {
-                Component::ParentDir => {
-                    resolved.pop();
-                }
-                Component::CurDir => {}
-                other => resolved.push(other),
-            }
-            resolved
-        })
 }
 
 /// Whether `path` is `dir` or under it, component by component, ignoring
