@@ -30,9 +30,10 @@ pub(super) fn split(value: &Word) -> Option<Vec<Word>> {
         if quote.is_none() {
             let underscore = character == '\\' && rest.starts_with('_');
             if underscore || SPACES.contains(&character) {
-                if underscore {
-                    characters.next();
-                }
+                characters
+                    .by_ref()
+                    .take(usize::from(underscore))
+                    .for_each(drop);
                 words.extend(open.take().map(|open| close(open, line, at, value.dynamic)));
                 continue;
             }
@@ -62,11 +63,8 @@ pub(super) fn split(value: &Word) -> Option<Vec<Word>> {
         word.text.extend(read);
         word.dynamic |= expands;
     }
-    if quote.is_some() {
-        return None;
-    }
     words.extend(open.map(|open| close(open, line, end, value.dynamic)));
-    Some(words)
+    quote.is_none().then_some(words)
 }
 
 /// The argument `open`, which started at its index in `line` and ends at

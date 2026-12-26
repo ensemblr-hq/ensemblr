@@ -359,7 +359,9 @@ impl ReviewState {
             cx,
         )
     }
+}
 
+impl ReviewState {
     /// Writes one comment, as the user.
     pub(crate) fn add_comment(
         &self,

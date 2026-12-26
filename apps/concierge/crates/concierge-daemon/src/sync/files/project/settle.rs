@@ -333,7 +333,9 @@ impl<'a> Pass<'a> {
                 base,
             }));
     }
+}
 
+impl Pass<'_> {
     /// Downloads the version of a file that held `hash`, decrypted, to a
     /// file that goes when the pass does. The blob and its key are those of
     /// the Project's event that stored that version.

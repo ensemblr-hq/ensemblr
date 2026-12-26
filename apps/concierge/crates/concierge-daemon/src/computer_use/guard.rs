@@ -131,6 +131,14 @@ fn refusal(request: &Request, running: TaskId) -> Option<&'static str> {
             action: FixAction::Install { .. } | FixAction::SignIn { .. },
             ..
         }) => NO_FIX,
+        _ => return account_or_sharing_refusal(request),
+    })
+}
+
+/// What `request` is refused with when it reaches an Account, its keys or
+/// another reader of a Task, or `None` when it is not refused.
+fn account_or_sharing_refusal(request: &Request) -> Option<&'static str> {
+    Some(match request {
         Request::SendAccountCode { .. }
         | Request::SignInAccount { .. }
         | Request::AccountKey(AccountKeyRequest::SignInAccountWithKey { .. }) => NO_ACCOUNT_SIGN_IN,

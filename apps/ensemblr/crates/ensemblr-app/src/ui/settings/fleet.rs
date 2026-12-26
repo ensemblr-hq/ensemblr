@@ -306,7 +306,9 @@ impl FleetSection {
                 .update(cx, |app, cx| app.set_fleet_hostnames(all, cx));
         }
     }
+}
 
+impl FleetSection {
     /// The listening choices as one segmented control, as Theme's are,
     /// each choice's line its tooltip.
     fn listen_control(

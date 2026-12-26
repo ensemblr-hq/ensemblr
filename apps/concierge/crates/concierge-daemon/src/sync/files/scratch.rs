@@ -383,6 +383,61 @@ async fn remember(
     Ok(())
 }
 
+/// What [`bring`] did about a file of the log.
+enum Brought {
+    /// It is here already.
+    Held,
+    /// Something else is there, which the scan didn't read; it stays.
+    Unread,
+    /// Its bytes were written, and read back.
+    Fetched(KnownHash),
+}
+
+/// Fetches `blob` from `server` into `task`'s `scratch` at `relative`. A file
+/// the scan didn't `list` is never written over.
+///
+/// # Errors
+///
+/// A [`FilesError`] when what is there can't be checked, or the fetch fails.
+async fn bring(
+    server: &ServerSession,
+    task: TaskId,
+    scratch: &Path,
+    relative: &Path,
+    blob: &BlobRef,
+    listed: bool,
+) -> Result<Brought, FilesError> {
+    if !listed && let Some(holds) = held(scratch.to_owned(), relative.to_owned(), blob.hash).await?
+    {
+        return Ok(if holds {
+            Brought::Held
+        } else {
+            Brought::Unread
+        });
+    }
+    fetch_file(server, task, scratch, relative, blob)
+        .await
+        .map(Brought::Fetched)
+}
+
+/// The names the scan `found` under `scratch`, the unread ones included.
+fn listed(scratch: &Path, found: &Scan) -> Placed {
+    let unread = found
+        .unread
+        .iter()
+        .filter_map(|path| path.strip_prefix(scratch).ok());
+    let mut placed = Placed::default();
+    for relative in found
+        .files
+        .iter()
+        .map(|local| local.relative.as_path())
+        .chain(unread)
+    {
+        placed.add(relative);
+    }
+    placed
+}
+
 /// Writes the files the log has that this Machine's don't match, and
 /// removes the ones it says were removed, in the order the log says them. A
 /// file changed here that isn't in the log yet stays as it is. A file that
@@ -417,19 +472,7 @@ async fn bring_down(
         .collect();
     let mut entries: Vec<&ScratchEntry> = manifest.values().collect();
     entries.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.path.cmp(&b.path)));
-    let mut placed = Placed::default();
-    let unread = found
-        .unread
-        .iter()
-        .filter_map(|path| path.strip_prefix(scratch).ok());
-    for relative in found
-        .files
-        .iter()
-        .map(|local| local.relative.as_path())
-        .chain(unread)
-    {
-        placed.add(relative);
-    }
+    let mut placed = listed(scratch, found);
     let mut fetched: Vec<KnownHash> = Vec::new();
     let mut outcome = Ok(());
     let mut left = 0;
@@ -451,23 +494,15 @@ async fn bring_down(
                     tracing::info!(path = %entry.path.display(), "left a Scratch file out: another file here has the same name in other letters");
                     continue;
                 }
-                let looked = if here.is_none() {
-                    held(scratch.to_owned(), entry.path.clone(), blob.hash).await
-                } else {
-                    Ok(None)
-                };
-                let brought = match looked {
-                    Ok(Some(true)) => continue,
-                    Ok(Some(false)) => {
+                let brought =
+                    bring(server, task, scratch, &entry.path, &blob, here.is_some()).await;
+                match brought {
+                    Ok(Brought::Held) => {}
+                    Ok(Brought::Unread) => {
                         tracing::warn!(path = %entry.path.display(), "kept a Scratch file the scan didn't read");
                         left += 1;
-                        continue;
                     }
-                    Ok(None) => fetch_file(server, task, scratch, &entry.path, &blob).await,
-                    Err(error) => Err(error),
-                };
-                match brought {
-                    Ok(known) => {
+                    Ok(Brought::Fetched(known)) => {
                         placed.add(&entry.path);
                         fetched.push(known);
                     }

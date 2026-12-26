@@ -673,30 +673,51 @@ async fn show(client: &Client, command: Command) -> Result<(), CliError> {
 async fn act(client: &Client, command: Command) -> Result<(), CliError> {
     match command {
         Command::Interrupt { task } => client.interrupt(task.resolve(client).await?).await?,
-        Command::Mode { task, mode, yes } => {
-            let mode = ApprovalMode::from(mode);
-            if !never_ask::confirm(Some(mode), yes)? {
-                return Ok(());
-            }
-            let task = task.resolve(client).await?;
-            client.set_approval_mode(task, mode).await?;
-        }
-        Command::Access { task, level } => {
-            let task = task.resolve(client).await?;
-            let level = AccessLevel::from(level);
-            client.set_access_level(task, level).await?;
-            let id = task.to_string();
-            eprintln!(
-                "Task {} is at {} from its next message.",
-                id.get(..13).unwrap_or(&id),
-                level
-            );
-        }
+        Command::Mode { task, mode, yes } => set_mode(client, &task, mode.into(), yes).await?,
+        Command::Access { task, level } => set_access(client, &task, level.into()).await?,
         Command::Archive { task } => client.archive(task.resolve(client).await?).await?,
         Command::Unarchive { task } => client.unarchive(task.resolve(client).await?).await?,
         Command::Delete { task } => client.delete_task(task.resolve(client).await?).await?,
         _ => {}
     }
+    Ok(())
+}
+
+/// Sets the Approval mode of `task` to `mode` through `client`, after asking
+/// about Never ask unless `yes`.
+///
+/// # Errors
+///
+/// No Task matches, the question can't be asked, or the daemon refuses.
+async fn set_mode(
+    client: &Client,
+    task: &TaskRef,
+    mode: ApprovalMode,
+    yes: bool,
+) -> Result<(), CliError> {
+    if never_ask::confirm(Some(mode), yes)? {
+        client
+            .set_approval_mode(task.resolve(client).await?, mode)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Sets the Access level of `task` to `level` through `client` and says when
+/// it takes effect.
+///
+/// # Errors
+///
+/// No Task matches, or the daemon refuses.
+async fn set_access(client: &Client, task: &TaskRef, level: AccessLevel) -> Result<(), CliError> {
+    let task = task.resolve(client).await?;
+    client.set_access_level(task, level).await?;
+    let id = task.to_string();
+    eprintln!(
+        "Task {} is at {} from its next message.",
+        id.get(..13).unwrap_or(&id),
+        level
+    );
     Ok(())
 }
 

@@ -452,7 +452,9 @@ impl CodeDoc {
             .get(&line)
             .map_or(&[], Vec::as_slice)
     }
+}
 
+impl CodeDoc {
     /// Whether the surface is wide enough to split. `width` leaves out the
     /// scrollbar's gutter; the threshold is the pane's, as Split's tip says.
     pub(crate) fn can_split(&self) -> bool {
