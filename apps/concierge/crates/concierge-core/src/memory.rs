@@ -1,6 +1,7 @@
 //! A Project's Memory: Markdown files every Harness reads and adds to, one
 //! per thing remembered, with an index beside them (ADR 0090).
 
+use std::path::Path;
 use std::error::Error;
 use std::fmt;
 
@@ -26,14 +27,9 @@ impl MemoryFileName {
     /// `.md` ending, or is over [`MAX_MEMORY_FILE_NAME`].
     pub fn new(name: impl Into<String>) -> Result<Self, InvalidMemoryFileName> {
         let name = name.into();
-        let stem = name.len().checked_sub(3).and_then(|end| {
-            let ending = name.get(end..)?;
-            ending
-                .eq_ignore_ascii_case(".md")
-                .then(|| name.get(..end))
-                .flatten()
-        });
-        let fits = stem.is_some_and(|stem| !stem.is_empty())
+        let fits = Path::new(&name)
+            .extension()
+            .is_some_and(|ending| ending.eq_ignore_ascii_case("md"))
             && name.len() <= MAX_MEMORY_FILE_NAME
             && !name.starts_with('.')
             && !name
