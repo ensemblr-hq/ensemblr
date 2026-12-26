@@ -535,3 +535,30 @@ fn a_command_inside_arithmetic_is_read() {
     assert_eq!(refused(&root, "echo $((1<<2))\ncodex exec x"), Some(RefuseReason::HarnessLaunch));
     assert_eq!(refused(&root, "echo $((1 + 2))"), None);
 }
+
+#[test]
+fn ls_remotes_exec_alias_runs_a_program() {
+    let reading = moment(false, PermissionMode::ReadOnly);
+
+    assert_eq!(
+        refused(&reading, "git ls-remote --exec='touch x' ."),
+        Some(RefuseReason::ReadOnly)
+    );
+    assert_eq!(refused(&reading, "git ls-remote ."), None);
+}
+
+#[test]
+fn symbolic_ref_deletes_only_outside_reading() {
+    let reading = moment(false, PermissionMode::ReadOnly);
+    for command in [
+        "git symbolic-ref -qd refs/remotes/origin/HEAD",
+        "git symbolic-ref --del refs/remotes/origin/HEAD",
+    ] {
+        assert_eq!(
+            refused(&reading, command),
+            Some(RefuseReason::ReadOnly),
+            "{command}"
+        );
+    }
+    assert_eq!(refused(&reading, "git symbolic-ref -q --short HEAD"), None);
+}
