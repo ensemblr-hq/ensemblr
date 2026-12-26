@@ -130,8 +130,8 @@ pub(crate) fn joined(machines: &[Machine]) -> bool {
         .any(|machine| machine.own && machine.key.is_some())
 }
 
-/// What this Machine's Fleet says of the selection: this Machine's own word,
-/// else a member's that answers, else the last one heard.
+/// What this Machine's Fleet says of the selection: this Machine's own word
+/// while it answers, else a member's that answers, else the last one heard.
 pub(crate) fn fleet_host(machines: &[Machine]) -> Option<&AutomationHost> {
     let hosts = |ready: bool| {
         machines
@@ -144,20 +144,39 @@ pub(crate) fn fleet_host(machines: &[Machine]) -> Option<&AutomationHost> {
     let own = machines
         .iter()
         .find(|machine| machine.own && machine.key.is_some())
+        .filter(|machine| machine.contact == Connection::Ready)
         .and_then(|machine| machine.host.as_ref())
         .filter(|host| host.fleet);
     own.or_else(|| hosts(true).next())
         .or_else(|| hosts(false).next())
 }
 
-/// The word of the Fleet `pane` is in: `pane`'s own, else this Machine's.
-/// `None` when `pane` is in no Fleet.
+/// The word of the Fleet `pane` is in. `None` when `pane` is in no Fleet.
+///
+/// The pane's own word counts while it answers. Once it doesn't, a member of
+/// this Machine's Fleet is spoken for by the Fleet's members that do; a
+/// Machine outside it keeps the last word it said.
 pub(crate) fn authority(pane: EnvironmentId, machines: &[Machine]) -> Option<&AutomationHost> {
     let machine = find(pane, machines)?;
     if !in_fleet(machine) {
         return None;
     }
-    machine.host.as_ref().or_else(|| fleet_host(machines))
+    let answering = machine.contact == Connection::Ready;
+    let own = machine.host.as_ref();
+    let fleets = || fleet_host(machines).filter(|_| answering || machine.key.is_some());
+    own.filter(|_| answering).or_else(fleets).or(own)
+}
+
+/// Whether a Machine that answers is saying `word`: nothing is changed on the
+/// word of one that doesn't.
+fn is_said(word: &AutomationHost, machines: &[Machine]) -> bool {
+    machines.iter().any(|machine| {
+        machine.contact == Connection::Ready
+            && machine
+                .host
+                .as_ref()
+                .is_some_and(|said| std::ptr::eq(said, word))
+    })
 }
 
 /// Why nothing can be turned on at a Machine reached like `contact`.
@@ -215,11 +234,14 @@ pub(crate) fn runner(pane: EnvironmentId, machines: &[Machine]) -> Runner {
     let there = find(selected.environment, machines);
     let checkout = there.and_then(|machine| machine.checkout.as_ref());
     let contact = there.map_or(Connection::Connecting, |machine| machine.contact);
+    let stale = (!is_said(host, machines)).then_some(Off::Connecting);
     Runner {
         env: selected.environment,
         name: selected.name.clone(),
         project: checkout.map(|checkout| checkout.project),
-        off: off_of(contact).or_else(|| checkout.is_none().then_some(Off::NoRepository)),
+        off: off_of(contact)
+            .or_else(|| checkout.is_none().then_some(Off::NoRepository))
+            .or(stale),
         held: there
             .and_then(|machine| machine.host.as_ref())
             .and_then(|host| host.held.clone()),

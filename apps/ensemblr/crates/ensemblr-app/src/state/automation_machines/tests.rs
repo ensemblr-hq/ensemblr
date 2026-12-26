@@ -27,6 +27,7 @@ use crate::state::fake_daemon::{FakeDaemon, PATIENCE, done, subscribed, wait_unt
 /// The other Environment's id, which the Fleet lists as Studio.
 const STUDIO: u8 = 2;
 
+/// `value` as JSON; panics when it can't be.
 fn to_json<T: serde::Serialize>(value: T) -> Value {
     serde_json::to_value(value).expect("it serialises")
 }
@@ -131,6 +132,7 @@ struct Two {
     app: Entity<AppState>,
 }
 
+/// [`Two`] Machines, Studio's daemon answering at once.
 fn two(cx: &mut TestAppContext) -> Two {
     two_with(daemon(STUDIO), cx)
 }
@@ -185,6 +187,7 @@ fn asked(daemon: &FakeDaemon, op: &str) -> Vec<Value> {
         .collect()
 }
 
+/// The automations page of `project` over `two`'s app.
 fn page(two: &Two, project: ProjectId, cx: &mut TestAppContext) -> Entity<Automations> {
     let app = two.app.clone();
     cx.new(|cx| Automations::new(app, Some(project), cx))
@@ -436,4 +439,45 @@ fn a_list_that_arrives_after_its_slot_was_taken_is_dropped(cx: &mut TestAppConte
         let store = app.store_for(env(3)).expect("it was added");
         assert_eq!(store.automations(project_id(u128::from(STUDIO))), None);
     });
+}
+
+#[gpui::test]
+fn changes_from_a_sleeping_machines_pane_go_to_the_newly_selected_one(cx: &mut TestAppContext) {
+    let two = two(cx);
+    let automations = page(&two, project_id(u128::from(STUDIO)), cx);
+    two.app.update(cx, |app, cx| {
+        let slot = app.environments.slot_of(env(STUDIO)).expect("it was added");
+        app.receive_from(slot, Feed::Event(WorkspacesEvent::Disconnected), cx);
+    });
+    select_this_machine(&two, cx);
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| {
+            this.project() == Some(project_id(1)) && this.list().is_some()
+        })
+    });
+    automations.read_with(cx, |this, _| {
+        assert_eq!(
+            this.runner().map(|runner| runner.name.as_str()),
+            Some("Laptop")
+        );
+    });
+    let nightly = || AutomationName::new("nightly").expect("a valid name");
+
+    automations.update(cx, |this, cx| {
+        let shown = Shown::Command {
+            command: "just nightly".to_owned(),
+        };
+        this.enable(nightly(), shown, cx);
+        this.disable(nightly(), cx);
+        this.run_now(nightly(), cx);
+    });
+
+    wait_until(cx, |_| {
+        ["enable", "disable", "run_now"]
+            .into_iter()
+            .all(|op| !asked(&two.own, op).is_empty())
+    });
+    for op in ["enable", "disable", "run_now"] {
+        assert_eq!(asked(&two.studio, op), Vec::<Value>::new(), "{op}");
+    }
 }

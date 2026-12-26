@@ -432,3 +432,40 @@ fn a_stopping_member_of_another_version_is_told_apart_from_an_unreachable_one() 
 
     assert_eq!(card(&machines).waiting[0].contact, Connection::Incompatible);
 }
+
+#[test]
+fn a_pane_of_a_machine_that_dropped_off_follows_the_fleets_word() {
+    let mut machines = all_say(fleet(), Some(&named(1, "This Mac")), &[]);
+    machines[2].contact = Connection::Unreachable;
+    if let Some(host) = &mut machines[2].host {
+        host.selected = Some(named(2, "Studio"));
+    }
+
+    assert_eq!(runner(env(3), &machines).env, env(1));
+    assert_eq!(
+        above(env(3), &machines),
+        Some(Above::Runs("This Mac".to_owned()))
+    );
+
+    machines[0].contact = Connection::Unreachable;
+    if let Some(host) = &mut machines[0].host {
+        host.selected = Some(named(3, "build-box"));
+    }
+    assert_eq!(
+        runner(env(3), &machines).env,
+        env(1),
+        "Studio still answers"
+    );
+}
+
+#[test]
+fn nothing_is_changed_on_the_word_of_a_machine_that_does_not_answer() {
+    let mut machines = all_say(fleet(), Some(&named(2, "Studio")), &[]);
+    machines[2].key = None;
+    machines[2].contact = Connection::Unreachable;
+
+    let outside = runner(env(3), &machines);
+
+    assert_eq!(outside.env, env(2), "its own last word still names it");
+    assert_eq!(outside.off, Some(Off::Connecting));
+}
