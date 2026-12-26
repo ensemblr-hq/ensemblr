@@ -9,8 +9,8 @@ use std::time::Duration;
 use ensemblr_core::paths::{self, Isolation, Places};
 use ensemblr_protocol::places;
 use tokio::sync::watch;
-use tokio::task::{JoinHandle, JoinSet};
-use tokio::time::{Instant, sleep, timeout, timeout_at};
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::config::Config;
 use crate::connection::{self, Server};
@@ -325,32 +325,14 @@ fn wait_for_owners(shared: &Arc<Shared>, deadline: Instant) {
 /// for their connections to close. Backs off on errors such as descriptor exhaustion.
 /// A process an agent started gets `agent_process` and nothing else (ADR 0237).
 async fn accept(listener: Listening, server: Server) {
-    let mut stopping = server.stopping.clone();
-    let mut connections = JoinSet::new();
+    let stopping = server.stopping.clone();
     let mut next = 0;
-    loop {
-        tokio::select! {
-            accepted = listener.accept() => match accepted {
-                Ok((stream, pid)) => {
-                    next += 1;
-                    connections.spawn(connection::serve_local(
-                        stream,
-                        server.clone(),
-                        ConnectionId(next),
-                        pid,
-                    ));
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "couldn't accept a connection");
-                    sleep(Duration::from_millis(100)).await;
-                }
-            },
-            Some(_) = connections.join_next(), if !connections.is_empty() => {}
-            _ = stopping.changed() => break,
-        }
-    }
-    drop(listener);
-    while connections.join_next().await.is_some() {}
+    listener
+        .accept_until(stopping, "connection", move |stream, pid| {
+            next += 1;
+            connection::serve_local(stream, server.clone(), ConnectionId(next), pid)
+        })
+        .await;
 }
 
 #[cfg(test)]
