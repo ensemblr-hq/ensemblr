@@ -103,11 +103,14 @@ fn failure_of(error: &ClientError, places: &Places) -> PipeFailure {
     }
 }
 
-/// The last lines of the daemon's log, each cut short.
+/// Returns the last lines of the daemon log at `log`, each cut short, or
+/// none when it can't be read. Bytes that aren't UTF-8 are replaced, so one
+/// of them doesn't cost the whole tail.
 fn log_tail(log: &Path) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(log) else {
+    let Ok(bytes) = std::fs::read(log) else {
         return Vec::new();
     };
+    let text = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = text.lines().collect();
     let skip = lines.len().saturating_sub(LOG_TAIL_LINES);
     lines
@@ -115,4 +118,23 @@ fn log_tail(log: &Path) -> Vec<String> {
         .skip(skip)
         .map(|line| line.chars().take(LOG_LINE_MAX).collect())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::unwrap_used,
+        reason = "a broken fixture fails the test on purpose"
+    )]
+
+    use super::*;
+
+    #[test]
+    fn a_log_with_a_byte_that_is_not_utf8_still_gives_its_tail() {
+        let directory = tempfile::tempdir().unwrap();
+        let log = directory.path().join("daemon.log");
+        std::fs::write(&log, b"broken \xff\nlast line\n").unwrap();
+
+        assert_eq!(log_tail(&log), ["broken \u{fffd}", "last line"]);
+    }
 }
