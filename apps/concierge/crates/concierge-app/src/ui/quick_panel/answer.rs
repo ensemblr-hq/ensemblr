@@ -120,7 +120,6 @@ impl QuickPanel {
                 NOTICE,
                 Entry::Notice(Notice {
                     text: notice.text().into_owned().into(),
-                    action: None,
                     ..Notice::default()
                 }),
             )
@@ -136,10 +135,6 @@ impl QuickPanel {
                 PROBLEM,
                 Entry::Failure(Failure {
                     title: error.to_owned().into(),
-                    command: None,
-                    next: None,
-                    recoveries: Vec::new(),
-                    resets_at: None,
                     ..Failure::default()
                 }),
             )
