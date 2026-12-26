@@ -287,6 +287,7 @@ fn a_question_the_new_chat_cant_send_after_the_panel_closed_waits_in_its_draft(
     });
 }
 
+/// The first Chat is still being made; its own finish clears the flag.
 #[gpui::test]
 fn a_second_chat_asked_while_one_is_being_made_is_refused_without_clearing_the_flag(
     cx: &mut TestAppContext,
@@ -301,7 +302,6 @@ fn a_second_chat_asked_while_one_is_being_made_is_refused_without_clearing_the_f
     });
     cx.run_until_parked();
 
-    // The first Chat is still being made; its own finish clears the flag.
     app.read_with(cx, |app, _| assert!(app.creating_detached));
 }
 

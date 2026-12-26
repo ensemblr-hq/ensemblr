@@ -109,6 +109,7 @@ mod tests {
         "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
     }
 
+    /// An untitled Task with Folder access.
     fn task() -> TaskInfo {
         TaskInfo {
             title: None,

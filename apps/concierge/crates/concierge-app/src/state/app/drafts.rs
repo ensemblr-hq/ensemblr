@@ -199,6 +199,7 @@ mod tests {
 
     use crate::state::app::{AppState, DraftWaiting, ListFeed, ShareReturned};
 
+    /// An untitled Task numbered `n`.
     fn task(n: u8) -> TaskInfo {
         TaskInfo {
             title: None,

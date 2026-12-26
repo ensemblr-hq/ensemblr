@@ -267,6 +267,7 @@ mod tests {
     const OTHER: &str = "0190f0e2-6c1e-7b1a-9f00-000000000003";
     const PROJECT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000bb";
 
+    /// The Task `id`, titled "Receipts".
     fn task(id: &str) -> TaskInfo {
         TaskInfo {
             id: id.parse().unwrap(),

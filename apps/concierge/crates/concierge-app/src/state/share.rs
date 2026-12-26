@@ -252,6 +252,8 @@ mod tests {
     use crate::runtime::{self, Io};
     use crate::state::app::{AppState, ListFeed};
 
+    /// A picker open on `share`, taken from the selection when
+    /// `for_selection`, over an app with two Tasks and no daemon.
     fn picker(
         share: Share,
         for_selection: bool,

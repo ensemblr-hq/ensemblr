@@ -82,6 +82,7 @@ mod tests {
 
     use super::{TaskList, title};
 
+    /// An idle Task numbered `n`, last active at `last_activity`.
     fn task(n: u8, last_activity: u64) -> TaskInfo {
         TaskInfo {
             id: format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")

@@ -28,6 +28,7 @@ fn task_id() -> TaskId {
     "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
 }
 
+/// The open Task the keyboard tests reach.
 fn task() -> TaskInfo {
     TaskInfo {
         title: Some("Plan the offsite".to_owned()),

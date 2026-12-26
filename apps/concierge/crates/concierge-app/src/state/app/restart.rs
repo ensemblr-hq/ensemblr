@@ -228,6 +228,7 @@ mod tests {
     use crate::state::app::{AppState, ListFeed};
     use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 
+    /// The Task numbered `n`, in `status`.
     fn task(n: u8, status: TaskStatus) -> TaskInfo {
         TaskInfo {
             status,

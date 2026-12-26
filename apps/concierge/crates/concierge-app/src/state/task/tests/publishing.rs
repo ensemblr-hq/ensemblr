@@ -181,6 +181,7 @@ fn a_read_begun_before_a_publish_doesnt_undo_it(cx: &mut TestAppContext) {
     assert_eq!(ids(&model, cx), ["new", "old"]);
 }
 
+/// Read before the publish landed, answered after it has.
 #[gpui::test]
 fn a_read_begun_during_a_publish_doesnt_undo_it(cx: &mut TestAppContext) {
     let (release, hold) = gate();
@@ -199,7 +200,6 @@ fn a_read_begun_during_a_publish_doesnt_undo_it(cx: &mut TestAppContext) {
     settle(&model, cx);
     assert_eq!(ids(&model, cx), ["new", "old"]);
 
-    // Read before the publish landed, answered after it has.
     wait_until(cx, |_| fake.requests("published_copies").len() == 1);
     release.send(()).unwrap();
     wait_until(cx, |cx| {

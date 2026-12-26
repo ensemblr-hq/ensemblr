@@ -157,13 +157,13 @@ fn starred(app: &Entity<AppState>, cx: &TestAppContext) -> Vec<String> {
 }
 
 /// The status read from `fake`, with the app connected to it.
+/// The app reads the Accounts itself as it connects, for the rest of the
+/// app; the pane's reads come after it.
 fn loaded(
     fake: &FakeDaemon,
     cx: &mut TestAppContext,
 ) -> (Entity<AppState>, Entity<AccountModel>, Runtime) {
     let (app, runtime) = connected(fake, cx);
-    // The app reads the Accounts itself as it connects, for the rest of the
-    // app; the pane's reads come after it.
     wait_until(cx, |_| fake.requests("accounts").len() == 1);
     let model = cx.new(|cx| AccountModel::new(app.clone(), cx));
     wait_until(cx, |cx| {

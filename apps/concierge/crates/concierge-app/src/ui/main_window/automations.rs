@@ -542,6 +542,7 @@ mod tests {
         "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
     }
 
+    /// The Task of a Run, asking before it acts.
     fn run_task() -> TaskInfo {
         TaskInfo {
             approval_mode: ApprovalMode::Ask,

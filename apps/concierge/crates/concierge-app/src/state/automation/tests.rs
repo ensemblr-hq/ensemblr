@@ -63,6 +63,7 @@ pub(crate) fn receipts() -> AutomationInfo {
     }
 }
 
+/// The Task of a Run of the fixture Automation.
 pub(crate) fn run_task() -> TaskInfo {
     TaskInfo {
         id: task_id(),
@@ -422,9 +423,10 @@ fn a_change_the_daemon_reports_comes_into_every_field_the_user_left_alone(cx: &m
     });
 }
 
+/// What the daemon has, which the switch changes.
+/// The switch shows what was asked while the daemon answers.
 #[gpui::test]
 fn switching_the_automation_off_goes_out_at_once_and_spares_a_dirty_draft(cx: &mut TestAppContext) {
-    // What the daemon has, which the switch changes.
     let known = Arc::new(Mutex::new(receipts()));
     let fake = FakeDaemon::start(move |request| {
         let mut known = known.lock().unwrap();
@@ -452,7 +454,6 @@ fn switching_the_automation_off_goes_out_at_once_and_spares_a_dirty_draft(cx: &m
     });
 
     editor.update(cx, |editor, cx| editor.set_enabled(false, cx));
-    // The switch shows what was asked while the daemon answers.
     editor.read_with(cx, |editor, cx| {
         assert_eq!(editor.shows_enabled(cx), Some(false));
     });
@@ -513,6 +514,7 @@ fn a_run_whose_task_was_deleted_opens_nothing(cx: &mut TestAppContext) {
     });
 }
 
+/// The editor keeps its list, which now follows the saved Automation.
 #[gpui::test]
 fn a_new_automation_is_created_with_its_connectors_in_one_request(cx: &mut TestAppContext) {
     let connectors = slack_report();
@@ -555,7 +557,6 @@ fn a_new_automation_is_created_with_its_connectors_in_one_request(cx: &mut TestA
         ])
     );
     assert_eq!(fake.requests("set_connectors").len(), 0);
-    // The editor keeps its list, which now follows the saved Automation.
     editor.read_with(cx, |editor, _| assert_eq!(editor.connectors(), &list));
     list.read_with(cx, |list, _| {
         assert_eq!(
@@ -567,6 +568,7 @@ fn a_new_automation_is_created_with_its_connectors_in_one_request(cx: &mut TestA
     });
 }
 
+/// The Task opens, not the Automation just saved.
 #[gpui::test]
 fn saving_a_new_automation_to_leave_it_opens_what_the_user_asked_for(cx: &mut TestAppContext) {
     let saved = serde_json::to_value(receipts()).unwrap();
@@ -587,7 +589,6 @@ fn saving_a_new_automation_to_leave_it_opens_what_the_user_asked_for(cx: &mut Te
         editor.read_with(cx, |editor, _| editor.id().is_some())
     });
 
-    // The Task opens, not the Automation just saved.
     app.read_with(cx, |app, _| {
         assert_eq!(app.selected(), Some(task_id()));
         assert!(!app.is_asking_to_discard());

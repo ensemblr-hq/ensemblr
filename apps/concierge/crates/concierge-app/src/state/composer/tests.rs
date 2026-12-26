@@ -406,6 +406,7 @@ fn nothing_sends_while_a_paste_is_still_reading_the_clipboard(cx: &mut TestAppCo
     });
 }
 
+/// The report went with the message, which the history shows.
 #[gpui::test]
 fn an_attachment_added_while_a_message_is_on_its_way_stays_for_the_next(cx: &mut TestAppContext) {
     let (fake, release, arrived) = accepting_when_released();
@@ -424,7 +425,6 @@ fn an_attachment_added_while_a_message_is_on_its_way_stays_for_the_next(cx: &mut
         composer.send("Here's the report".to_owned(), cx);
     });
     wait_until(cx, |_| arrived.load(Ordering::SeqCst));
-    // The report went with the message, which the history shows.
     composer.read_with(cx, |composer, _| {
         assert_eq!(composer.attachments(), Vec::<PathBuf>::new());
     });
@@ -450,6 +450,7 @@ fn an_attachment_added_while_a_message_is_on_its_way_stays_for_the_next(cx: &mut
     );
 }
 
+/// Added again for the next message.
 #[gpui::test]
 fn an_attachment_added_again_while_its_message_is_on_its_way_stays(cx: &mut TestAppContext) {
     let (fake, release, arrived) = accepting_when_released();
@@ -467,7 +468,6 @@ fn an_attachment_added_again_while_its_message_is_on_its_way_stays(cx: &mut Test
     });
     wait_until(cx, |_| arrived.load(Ordering::SeqCst));
 
-    // Added again for the next message.
     composer.update(cx, |composer, cx| {
         composer.add_attachments([report.clone()], cx);
     });

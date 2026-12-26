@@ -121,6 +121,7 @@ fn taking_everything_out_of_the_field_leaves_no_draft(cx: &mut TestAppContext) {
     });
 }
 
+/// It leaves the field at once, for the history.
 #[gpui::test]
 fn a_message_the_daemon_took_leaves_its_tasks_draft(cx: &mut TestAppContext) {
     let fake = FakeDaemon::start(|request| match request["type"].as_str() {
@@ -135,7 +136,6 @@ fn a_message_the_daemon_took_leaves_its_tasks_draft(cx: &mut TestAppContext) {
     attach(&composer, "/tmp/ticket.pdf", cx);
 
     composer.update(cx, |composer, cx| composer.send(cx));
-    // It leaves the field at once, for the history.
     composer.read_with(cx, |composer, cx| {
         assert!(composer.input.read(cx).value().is_empty());
         assert_eq!(composer.state.read(cx).attachments(), Vec::<PathBuf>::new());
@@ -171,6 +171,8 @@ fn a_message_that_couldnt_go_out_comes_back_in_the_draft_once_its_task_closes(
     assert_eq!(holds(&again, cx).0, "Book the train");
 }
 
+/// The user clicks another Task and comes back before the daemon answers.
+/// A keystroke saves the field, message and all.
 #[gpui::test]
 fn a_message_refused_after_its_task_was_opened_again_lands_in_the_open_composer(
     cx: &mut TestAppContext,
@@ -184,7 +186,6 @@ fn a_message_refused_after_its_task_was_opened_again_lands_in_the_open_composer(
     composer.update(cx, |composer, cx| composer.send(cx));
     wait_until(cx, |_| arrived.load(Ordering::SeqCst));
 
-    // The user clicks another Task and comes back before the daemon answers.
     close(composer, cx);
     let again = open(&app, TASK, cx);
     write(&again, "And a hotel", 11, cx);
@@ -197,7 +198,6 @@ fn a_message_refused_after_its_task_was_opened_again_lands_in_the_open_composer(
 
     let text = "And a hotel\n\nBook the train";
     assert_eq!(holds(&again, cx), (text.to_owned(), text.len(), Vec::new()));
-    // A keystroke saves the field, message and all.
     write(&again, text, 0, cx);
     app.read_with(cx, |app, _| {
         let draft = app.composer_draft(DraftFor::Task(id(TASK)));
