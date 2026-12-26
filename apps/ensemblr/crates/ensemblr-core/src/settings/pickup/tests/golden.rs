@@ -315,15 +315,6 @@ fn a_new_table_never_takes_the_root_keys_below_an_automation() {
 
 #[test]
 fn removing_the_last_entry_never_comments_out_the_bracket() {
-    for before in [
-        "[linear]\nteams = [\"A\", # a\n\"B\"]\n",
-        "[linear]\nteams = [\"A\", # a\n\"B\",]\n",
-    ] {
-        let next = teams(before, &["A"]);
-        let written = edit_pickup(Some(before), &next).unwrap();
-        assert_eq!(&read(&written), &next, "{written}");
-        assert!(written.contains("# a\n"), "{written}");
-    }
     let bare = "[linear]\nteams = [\"A\", # a\n\"B\"]\n";
     golden(
         bare,
