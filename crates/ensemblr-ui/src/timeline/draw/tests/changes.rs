@@ -285,7 +285,8 @@ impl Render for Folding {
 }
 
 /// [`test_support::press`] of `key`, then a second pass of drawing, which
-/// fits what the first one measured.
+/// fits what the first one measured. Both the key event and the extra draw
+/// go to `cx`'s test window.
 fn press(cx: &mut VisualTestContext, key: &'static str) {
     test_support::press(key, cx);
     test_support::draw(cx);

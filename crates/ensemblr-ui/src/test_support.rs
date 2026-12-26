@@ -39,8 +39,8 @@ pub fn press(key: &'static str, cx: &mut VisualTestContext) {
     draw(cx);
 }
 
-/// Presses `key` until focus comes back round, at most `presses` times, and
-/// returns each stop in order. A control that steps through its own parts on
+/// Presses `key` in `cx`'s window until focus comes back round, at most
+/// `presses` times, and returns each stop there in order. A control that steps through its own parts on
 /// Tab keeps the keyboard for a few presses; the walk goes on until the
 /// keyboard leaves it. Where the keyboard started needn't be a stop: the
 /// cycle is what `key` comes back round to.

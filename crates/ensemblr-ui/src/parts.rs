@@ -175,7 +175,8 @@ pub const KEYCAP_HEIGHT: f32 = 20.;
 
 /// A chord, or a key, as the one keycap both apps draw: `⌘J` on macOS,
 /// `Ctrl+J` on Linux, in one cap, on the sunken fill. The sidebar, the
-/// palette, the hints and Settings all draw their keys with it.
+/// palette, the hints and Settings all draw their keys with it. Returns the
+/// keycap for `key`, with its radius, border and colours from `cx`'s theme.
 pub fn keycap(key: impl Into<SharedString>, cx: &App) -> Div {
     gpui_component::h_flex()
         .flex_none()
