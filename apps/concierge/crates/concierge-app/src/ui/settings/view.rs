@@ -220,6 +220,9 @@ impl SettingsView {
 
     /// Returns the pane for `section`, built in `window` the first time it is
     /// shown. `cx` builds and reloads it.
+    ///
+    /// The levels of Defaults grey out from the sandbox's status, which
+    /// Diagnostics reads, so it is read whichever section came first.
     fn pane(
         &mut self,
         section: SettingsSection,
@@ -236,8 +239,6 @@ impl SettingsView {
                 .into_any_element(),
             SettingsSection::Defaults => {
                 if self.defaults.is_none() {
-                    // The levels grey out from the sandbox's status, which
-                    // Diagnostics reads: read it now, whichever section came first.
                     self.build_diagnostics(cx);
                     let model = cx.new(|cx| DefaultsModel::new(app, cx));
                     self.share_sandbox(Some(&model), cx);

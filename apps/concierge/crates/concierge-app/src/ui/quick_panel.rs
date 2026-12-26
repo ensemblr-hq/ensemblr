@@ -282,6 +282,10 @@ impl QuickPanel {
 
     /// The Harness picker, until the first question makes the Chat: none
     /// unless more than one is installed.
+    ///
+    /// Returns it from `cx`. A click moves to the next Harness rather than
+    /// opening a menu: the panel's window is too short for one, and GPUI clips
+    /// a menu to its window.
     fn harness_picker(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
         let state = self.state.read(cx);
         let offered = state.offered_harnesses(cx);
@@ -289,9 +293,6 @@ impl QuickPanel {
         if offered.is_empty() {
             return None;
         }
-        // A click moves to the next Harness rather than opening a menu: the
-        // panel's window is too short for one, and GPUI clips a menu to its
-        // window.
         let next = next_harness(current, &offered);
         let panel = self.state.clone();
         Some(

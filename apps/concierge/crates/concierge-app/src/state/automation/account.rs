@@ -176,7 +176,6 @@ mod tests {
 
         editor.update(cx, |editor, cx| {
             assert_eq!(editor.machines_account(cx), in_work);
-            // A reply for the Default Account, read before, comes late.
             let home_choice = AccountChoice::Account(home.parse().unwrap());
             editor.take_machines(
                 home_choice,
@@ -191,8 +190,6 @@ mod tests {
             );
             assert_eq!(editor.account_machines().len(), 1);
 
-            // Leaving the Project moves it to the Default Account, This
-            // Machine only here: the Work roster and its picks go.
             editor.edit(|draft| draft.machines = Some(RunMachinesSpec::Every), cx);
             editor.edit(|draft| draft.set_project(None), cx);
             assert_eq!(editor.machines_account(cx), AccountChoice::ThisMachineOnly);
@@ -222,12 +219,10 @@ mod tests {
                 vec![entry(home, "0190f0e2-6c1e-7b1a-9f00-000000000001")],
                 cx,
             );
-            // This Machine alone, by its Home Machine id.
             editor.switch_every_machine(false, cx);
             assert!(editor.draft().machines.is_some());
         });
 
-        // The sidebar moves the Project to Work.
         app.update(cx, |app, cx| {
             app.projects_loaded(vec![project_in(project, in_work)], cx);
         });

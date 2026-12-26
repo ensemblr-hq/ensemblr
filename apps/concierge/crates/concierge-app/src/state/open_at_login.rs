@@ -150,6 +150,7 @@ mod tests {
     }
 
     impl Fake {
+        /// Returns the state the fake's fields describe.
         fn state(&self) -> OpenAtLogin {
             OpenAtLogin {
                 on: *self.on.lock().unwrap_or_else(PoisonError::into_inner),

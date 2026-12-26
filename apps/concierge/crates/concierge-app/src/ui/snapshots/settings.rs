@@ -602,6 +602,10 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
 
 /// Opens Settings on `scene`, with what the daemon would have said and the
 /// dialog the scene asks in, if any.
+///
+/// Returns the window. Without a tray icon, Quit shows at the foot of About.
+/// The first frame builds the pane, which then gets what the daemon would have
+/// said.
 pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
     use crate::model::open_at_login::{DecidedBy, OFF, OpenAtLogin};
     let login = match scene {
@@ -627,7 +631,6 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
                 },
                 cx,
             );
-            // Without a tray icon, Quit shows at the foot of About.
             if !matches!(scene, Scene::About) {
                 app.set_tray(Tray::Shown, cx);
             }
@@ -651,8 +654,6 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
         Theme::change(mode, None, cx);
         cx.refresh_windows();
     });
-    // The first frame builds the pane; then it gets what the daemon would
-    // have said.
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
     let _first = cx.capture_screenshot(window.into()).unwrap();

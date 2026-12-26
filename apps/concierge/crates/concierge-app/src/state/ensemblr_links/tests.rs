@@ -332,7 +332,6 @@ fn a_task_shows_its_projects_links_locked_and_sends_only_its_own(cx: &mut TestAp
 fn a_task_whose_project_links_none_has_no_links_until_it_links_one(cx: &mut TestAppContext) {
     let fake = daemon(running());
     let (app, model, _runtime) = connected(&fake, Owner::Task(task_id()), Vec::new(), cx);
-    // The Project unlinks its one.
     app.update(cx, |app, cx| {
         let mut projects: Vec<_> = app.projects().iter().cloned().collect();
         projects[0].ensemblr_projects.clear();

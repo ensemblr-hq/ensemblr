@@ -202,8 +202,18 @@ pub(crate) fn run() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Starts the app in `cx`: its globals, menus, tray, windows and services. `io`
+/// runs the client, `startup` says what to open and `commands` brings what
+/// later launches ask for. macOS says a login item started the app only while
+/// it handles the launch, so that is read first. The daemon's agent and the app
+/// start at login once the app from the bundle registered them. The menu bar's
+/// own keys go before the user's shortcuts, so a shortcut put on one of them
+/// keeps it, and the menus, which show the shortcuts, come after. A daemon that
+/// doesn't answer is started through its service manager (ADR 0064). Computer
+/// use refuses to start while no UI hosts its consent prompts and overlays, so
+/// the app hosts them for as long as it runs. A Share that couldn't go where it
+/// was sent comes back to the picker.
 fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>>, cx: &mut App) {
-    // macOS says so only while the app handles the launch, which is now.
     #[cfg(target_os = "macos")]
     let at_login = ensemblr_desktop::login::main_app::launched_at_login();
     #[cfg(not(target_os = "macos"))]
@@ -211,8 +221,6 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     if at_login {
         tracing::info!("started as a login item; no window opens");
     }
-    // The daemon's agent and the app itself start at login once the app
-    // from the bundle registered them.
     #[cfg(target_os = "macos")]
     crate::login_item::start();
     theme::init(cx);
@@ -220,8 +228,6 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     theme::use_desktop_ui_font(cx);
     Theme::sync_system_appearance(None, cx);
     ensemblr_ui::clock::tick(cx);
-    // The menu bar's own keys go first, so a shortcut the user put on one of
-    // them keeps it; the menus show the shortcuts, so they come after.
     #[cfg(target_os = "macos")]
     crate::menus::bind_keys(cx);
     crate::ui::keyboard::bind_keys(cx);
@@ -247,20 +253,13 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
         if let Some(problem) = startup.install_problem {
             app.report(problem, cx);
         }
-        // A daemon that doesn't answer is started through its service
-        // manager (ADR 0064).
         app.supervise(Supervisor::system(), cx);
         app.connect(cx);
     });
-    // Computer use refuses to start while no UI hosts its consent prompts
-    // and overlays, so the app hosts them for as long as it runs.
     computer_use::start(&app, cx);
-    // The composer's microphone, where this machine can dictate.
     dictation::start(cx);
-    // Files and pictures pasted into a composer.
     let drafts = app.clone();
     clipboard::start(move |cx| drafts.read(cx).draft_files(), cx);
-    // Whether the desktop asks for reduced motion.
     motion::start(io, cx);
     cx.set_global(Concierge {
         app,
@@ -272,14 +271,12 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     #[cfg(target_os = "macos")]
     cx.on_app_quit(dock_quit).detach();
 
-    // A Share that couldn't go where it was sent comes back to the picker.
     let shares = cx.global::<Concierge>().app.clone();
     cx.subscribe(&shares, |_, returned: &ShareReturned, cx| {
         open_share_picker(&returned.share, false, Some(returned.problem.clone()), cx);
     })
     .detach();
 
-    // The tray asks for attention while Tasks wait for the user.
     let (waiting, waiting_seen) = tokio::sync::watch::channel(0);
     let watched = cx.global::<Concierge>().app.clone();
     cx.observe(&watched, move |app, cx| {

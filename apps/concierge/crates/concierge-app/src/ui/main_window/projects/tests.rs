@@ -87,7 +87,6 @@ fn a_project_opens_on_its_screen_and_its_screen_goes_when_it_does(cx: &mut TestA
     });
     assert_eq!(shown, Some(id));
 
-    // Deleted by another client: the next list doesn't have it.
     app.update(cx, |app, cx| app.projects_loaded(Vec::new(), cx));
     cx.run_until_parked();
     assert!(main.read_with(cx, |main, _| main.project_view().is_none()));
@@ -177,7 +176,6 @@ fn a_blank_or_unchanged_project_name_sends_nothing_and_a_new_one_goes_out(cx: &m
         None
     );
 
-    // The new name went to the daemon, which isn't there.
     rename("Taxes 2026", cx);
     assert_eq!(
         app.read_with(cx, |app, _| app.error().map(str::to_owned)),

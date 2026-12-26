@@ -185,7 +185,6 @@ impl AutomationModel {
 /// task ends with the editor.
 fn watch(path: PathBuf, cx: &mut Context<'_, AutomationModel>) -> Task<()> {
     cx.spawn(async move |this, cx| {
-        // The file as the last look found it, when that wasn't as taken in.
         let mut changing: Option<Stamp> = None;
         loop {
             cx.background_executor().timer(POLL).await;

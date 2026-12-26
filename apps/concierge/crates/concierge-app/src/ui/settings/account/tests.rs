@@ -310,8 +310,6 @@ fn an_account_signed_out_elsewhere_draws_its_card_and_signing_in_again_asks_for_
     });
     draw(window);
 
-    // The code is asked for at the Account's own server and address; with
-    // no daemon to ask, the pane says so beside them.
     pane.read_with(window, |pane, cx| {
         assert_eq!(pane.server.read(cx).value(), "https://sync.example.com");
         assert_eq!(pane.email.read(cx).value(), "ada@example.com");

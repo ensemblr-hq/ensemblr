@@ -240,8 +240,6 @@ fn the_ensemblr_tab_isnt_there_while_ensemblr_was_never_run(cx: &mut TestAppCont
 
 #[gpui::test]
 fn a_chosen_ensemblr_tab_falls_back_to_tasks_while_it_is_hidden(cx: &mut TestAppContext) {
-    // The tab the Project last opened on was the Ensemblr tab, and Ensemblr
-    // is gone from this computer now.
     let fake = with_ensemblr(&json!({"kind": "not_installed"}));
     let (view, _app, cx, _runtime) = screen_on(&fake, Some(ProjectTab::Ensemblr), cx);
     assert_eq!(view.read_with(cx, ProjectView::tab), ProjectTab::Tasks);

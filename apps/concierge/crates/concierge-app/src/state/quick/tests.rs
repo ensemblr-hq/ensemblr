@@ -437,7 +437,6 @@ fn a_question_takes_its_attachments_and_they_clear_once_it_is_in_the_chat(cx: &m
     let panel = cx.new(|_| QuickPanelState::new(app.clone()));
     let (_directory, report) = a_file("report.pdf");
     panel.update(cx, |panel, cx| {
-        // The Chat a first question made, nothing asked in it yet.
         panel.created(Ok(chat_id()), cx);
         panel.add_attachments(vec![report.clone()], cx);
     });

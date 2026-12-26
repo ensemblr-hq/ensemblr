@@ -97,6 +97,9 @@ fn pane(title: impl IntoElement, detail: &'static str, cx: &Context<'_, MainWind
 
 /// Returns the pane while nothing answers for the daemon: what is wrong, that
 /// nothing is lost, and Try again, which `cx` wires.
+///
+/// This pane gives way to the connecting one as the click lands, so Try again's
+/// arrows have nothing to wait for here.
 fn offline(cx: &Context<'_, MainWindow>) -> AnyElement {
     pane(
         tr("main-window-offline-title"),
@@ -104,8 +107,6 @@ fn offline(cx: &Context<'_, MainWindow>) -> AnyElement {
         cx,
     )
     .child(
-        // This pane gives way to the connecting one as the click lands,
-        // so its arrows have nothing to wait for here.
         Refresh::new("welcome-reconnect", false)
             .map(|button| button.primary().label(tr("main-window-offline-try-again")))
             .on_click(cx.listener(|this, _, _, cx| this.app.update(cx, AppState::connect))),
