@@ -1,0 +1,162 @@
+# An automation can pick up ready issues and start a Session for each
+
+Applies to Ensemblr. Extends ADR 0250 and 0251. Amends ADR 0111: `getLinkedIssue` becomes a tool. ADR 0276 says which Machine of a Fleet runs automations.
+
+A repository that wants an agent on every ready issue has to bring its own program for it: a command automation that reads the tracker with its own key, remembers what it started and calls the Control layer (ADR 0250, 0251). The daemon already has the tracker accounts, the Workspaces and the interval. This ADR gives an automation a second action, issue pickup, which does that work in the daemon. When no issue is ready, it runs no command and spends no tokens.
+
+## Decision
+
+### The second action
+
+**An automation has one action: a command, or issue pickup.**
+
+```toml
+[automations.implement]
+every = "15m"
+issues = "Ready for agent"
+prompt = "/ensemblr-factory:maintain implement"
+max_active = 2
+
+[linear]
+teams = ["WEB"]
+projects = ["Website"]
+```
+
+- `issues` is the ready marker: the name of a workflow status on Linear and Kaneo, or of a label on GitHub and GitLab. It is compared without regard to case.
+- `prompt` is what the Session is told.
+- `max_active` is 1 to 10, and 2 when unset.
+- A block that mixes the two actions, or has neither, is skipped with a diagnostic. So is one whose `max_active` is out of range. Falling back to 2 would start agents for someone who wrote `0`.
+
+A Project may declare several pickup blocks, usually one for each status.
+
+**A pickup calls the daemon's own functions.** It has no Control token, is not a Compute queue job and holds no slot. Its run takes the Project's one place for a run, as a command's does, so interval, catch-up, skipped ticks, Run now and retention stay as ADR 0250 has them.
+
+**One run works in this order:**
+
+1. Find the open issues that carry the ready marker. It asks the trackers and not the Backlog's cache, which leaves out assigned issues and some statuses, and which nothing refreshes while no app is open.
+2. Keep the issues in the Project's scope.
+3. Drop each issue a live Workspace of this Environment came from, whoever created that Workspace.
+4. Sort by priority, 1 to 4 and then 0, and then by the oldest update.
+5. While the Project has a free place, create a Workspace from the issue and start a root Orchestrator in it with AFK on. The approval, the free place and step 3 are checked again right before each creation.
+
+**One block can hand an issue to another.** A Workspace that another pickup block of the same Project created stops counting in step 3 once its Session is idle. An issue that a triage block moved to the build block's status is then built.
+
+**Active** means a Session that a pickup of this Project started and that is starting, running or waiting for something. The count reads Sessions' lineage, because run records are pruned after 50 runs. A finished or failed Session frees its place. Its Workspace stays and still blocks its issue for the block that started it.
+
+### The scope is required for Linear and Kaneo
+
+GitHub and GitLab issues belong to the Project whose repository holds them, `git.show_upstream_issues` included. A Linear or Kaneo issue names no repository, and the Backlog shows one to every Project that names no team. That suits a list a person reads. Pickup would start an agent in each of those repositories on the same issue.
+
+- A Linear issue is picked up only when `linear.teams` names its team and `linear.projects`, when set, names its project.
+- A Kaneo issue is picked up only when `kaneo.projects` names its project.
+- A connected tracker without a scope is skipped, and the automation and its run say so. That fails nothing.
+- A key that matches a team or a project of two organizations is skipped with a notice. An id names the right one. While one account of a tracker can't be read, no key is known to be unambiguous, so none of that tracker's issues start.
+
+The scope comes from the same verified settings as the declaration (ADR 0250, rule 3), so an unmerged edit to it changes nothing.
+
+### What the user approves
+
+**The approval covers `issues` and `prompt`.** A change to either turns the automation off until the user enables it again. A change to `every`, `max_active`, the scope or a Machine's limit leaves it on. `enable` carries the marker and the prompt the user was shown, and is refused when the declaration says something else by then.
+
+**Every approval given before this stays valid.** A command's fingerprint is still the SHA-256 of its text. A pickup's is the SHA-256 over three hashes: a fixed word, the marker and the prompt. No command text has a pickup's fingerprint, and text can't move from the marker to the prompt unnoticed. A block that changes its action therefore loses its approval.
+
+### No retry
+
+**A failed run isn't tried again.** Its Workspace stays on the Board and blocks the issue. The user retries by archiving that Workspace while the issue is still ready. A retry by itself would spend tokens on the same failure at every interval.
+
+- A tracker that can't be read fails the run. The other trackers' issues start first.
+- Before anything is created, the run looks for a model to start. It fails there when the daemon already knows that the Harness is missing or signed out.
+- Each attempt uses up a place in its run, a failed one too, so a full disk doesn't work through the whole list.
+
+**Pickup writes nothing to a tracker.** The Session moves the issue with the tools it has. Assignees and Backlog dismissals don't matter: the ready marker decides.
+
+### Who holds which value
+
+| Value | Belongs to | Kept in |
+| --- | --- | --- |
+| `issues`, `prompt`, `every`, `max_active`, `linear.teams`, `linear.projects`, `kaneo.projects` | the repository | `.ensemblr/settings.toml`; it counts once merged |
+| which Machine runs automations | the Fleet | the Fleet's list (ADR 0276) |
+| on or off with its approval, and the limit | one Environment | that Environment's store |
+
+**An Environment has one limit, 1 to 10, or none.** It replaces `max_active` for every Project there, and each Project is still counted by itself. A server can work on six issues of a repository while a laptop works on one. The limit describes a computer, so it is not kept for each repository, and it never goes into the repository's file.
+
+Settings writes the repository's keys to the file in a live Workspace the user picks. The daemon checks under the write's lock that the file still says what the user saw, and saves nothing that the parser would read differently.
+
+### No migration
+
+The run records, the limit and ADR 0276's selection go into tables and values that are made when the store opens, unless they are there. `user_version` and `EVENT_FORMAT` stay as they are. A new `user_version` would stop the previous release from opening the store and would cost this release its rollback (ADR 0271). After a rollback the previous release drops a pickup block, because it has no `command`, and starts nothing from it.
+
+A run's outcome keeps to the words the store already has, since the previous release can't read a list with an unknown one. What a pickup did stands in a report beside the run: the issues it started, the ones it left out and why, and a notice for each tracker that was skipped or couldn't be read. The report names an issue by its identifier and link. Titles and bodies are in neither the report nor a log.
+
+### The first message
+
+**The first message is `prompt`, a space and the issue's link.** The title is cut from a Linear link. The issue is also attached, as for any Workspace made from an issue. The Session runs in the app's default Permission mode with the default model.
+
+**A first message that starts with `/` goes to the Harness ahead of everything Ensemblr adds.** Ensemblr puts its context block, `prompts.general` and the attachments before a message, and a Harness finds a command only at the start of its text. For such a message they follow the command. This holds for the first message of every Session, also one the user typed. What becomes of the part that follows depends on the Harness:
+
+| Harness | What follows the command |
+| --- | --- |
+| Claude Code, Codex | reaches the agent as the command's arguments |
+| Pi, a skill | reaches the agent |
+| Pi, a prompt template | only the arguments the template names reach the agent |
+| Pi, an extension command | the command keeps the whole message to itself |
+
+With the last two, a pickup's agent may see neither the attachment nor the general prompt. The link stands in the prompt's own line, so a template that passes on its arguments passes it on.
+
+**`prompts.general` is sent with the first message of every new chat tab.** Settings and the schema had promised this, and nothing sent it.
+
+**A pickup's Session gets a shorter directive.** A Session whose Workspace came from a Linear or Kaneo issue is told about that issue on every turn. For a pickup, that text leaves out the title, which anyone who can file an issue can write, and the steps that comment on the issue and take the assignee slot. The issue, its state and the steps that move it stay. The prompt says the rest.
+
+### `getLinkedIssue` is a tool for four trackers
+
+An agent could not ask which issue its Workspace came from: the op was served over `/invoke` alone and knew Linear only. It is now `ensemblr_get_linked_issue`, a read. It gives the tracker, identifier, title and link of a Linear, Kaneo, GitHub or GitLab issue, and for Linear and Kaneo the account and organization to pass to that tracker's tools.
+
+### A stop in the middle of a creation
+
+The run chooses the ids of the Workspace and the Session and stores both before it creates either. At the next start the daemon looks for them:
+
+| Found at start | Recorded as | The issue |
+| --- | --- | --- |
+| no Workspace with that id | left out, interrupted | is picked up at the next tick |
+| a Workspace and no Session, or a Session that was sent nothing | not started, interrupted | stays blocked by the Workspace |
+| a Session with its first message | started | stays blocked by the Workspace |
+
+The Project's gate is held from the last check until the Session has its first message, so whoever takes the gate knows that no start is half done. Each creation also holds an update's admission (ADR 0269). Two Projects with one scope, or a user who creates a Workspace by hand at that moment, meet at the point where a Workspace is recorded. One of them is recorded, and the pickup that loses reports its issue as taken.
+
+### Kaneo's order
+
+Kaneo's API gives no update time for the tasks of a board. Its issues are ordered by their creation time instead.
+
+## Considered options
+
+- **Leave it to a command automation.** It works today. Every repository needs a program with its own tracker key and its own record of what it started, and the daemon keeps both already.
+- **Create through the Control layer's sources.** That path refuses an assigned issue when a repository is named, and reads the scope from the user's checkout, where an unmerged edit counts.
+- **Read the Backlog's cache.** It costs no request. It misses assigned issues, issues past its row limit and statuses such as Linear's `started` type.
+- **Let an unscoped Project take every issue, as the Backlog does.** Two repositories would each start an agent on one issue.
+- **Pause a block after several failures.** It would save tokens when a Harness fails at once. It adds a state and a counter, and the user has to learn how to leave it. The check before the first creation covers the failures the daemon knows of.
+- **A limit for each repository on each Machine.** It is more exact. A user with twenty repositories would set twenty numbers to say that a laptop is small.
+- **Escape a slash command in `prompt`.** The first consumer's prompt is a command, so it has to run.
+
+## Consequences
+
+- `Automation` now means both actions, and every place that showed a command shows an action.
+- A repository on GitHub that picks up Linear issues only still asks GitHub. On a headless Machine without a `gh` sign-in, its runs are recorded as failed until the user signs in. The notice names the sign-in.
+- An empty run is recorded as well, so at `15m` the 50 kept runs cover half a day.
+- A slash command typed as the first message now runs in Plan Mode, with AFK on and in a Workspace made from an issue. The added context used to hide it.
+- Concierge needs no counterpart. Its Automations run prompts already, and it has no repositories to pick issues for.
+- `PROTOCOL_VERSION` goes from 90 to 91, one raise for this ADR and ADR 0276. This ADR adds:
+  - `AutomationRequest::Enable` carries `shown`, a command or a marker and a prompt, in place of `command`.
+  - `AutomationRequest::Overview` answers every Project's automations from the last good fetch, and `ForgeLabels` the labels of a Project's repository.
+  - `AutomationView` has `action` in place of `command` and `timeout`, and `pickup` with the scope, the limit in force and the notices.
+  - `AutomationList.active_pickups` and `AutomationRunView.pickup`, the report.
+  - `AutomationFailure::Updating`.
+  - `Request::WritePickup` and `RepoSettingsView.pickup`, which carry the pickup blocks and the scope of a settings file.
+  - `RepoSettings.linear_projects`.
+  - `AutomationRef.pickup`, which marks a pickup's Session in its lineage. It is left out when false, so older events keep their bytes.
+
+## Limits
+
+- A run reads at most 1,000 issues of a tracker and says when there were more.
+- An issue's status isn't read again between the search and the start.
+- A Session that fails at once for a reason the daemon didn't know beforehand still uses up its issue. The next tick takes the next issue, until none is left or the user turns the automation off.
+- A root Session that is idle while its sub-agents work counts as finished.
