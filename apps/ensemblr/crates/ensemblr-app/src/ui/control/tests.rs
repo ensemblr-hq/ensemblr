@@ -76,6 +76,7 @@ fn a_confirmation_shows_in_the_asking_tab_and_answers(cx: &mut TestAppContext) {
         "type": "control",
         "control": "subscribed",
         "pending": [serde_json::to_value(&pending).unwrap()],
+        "notifications": [],
     }});
     let fake = FakeDaemon::start(move |request| {
         match (request["type"].as_str(), request["control"].as_str()) {

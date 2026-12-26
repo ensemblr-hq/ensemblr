@@ -77,9 +77,7 @@ pub enum ConfirmationKind {
     AppSettings {
         /// The sections the patch touches (`models`, `git`).
         sections: Vec<String>,
-        /// Each setting the patch changes, in its order. Empty from a
-        /// daemon that predates it.
-        #[serde(default)]
+        /// Each setting the patch changes, in its order.
         changes: Vec<SettingChange>,
     },
 }
@@ -199,10 +197,8 @@ pub enum ControlResponse {
         /// They, oldest first.
         pending: Vec<PendingConfirmation>,
         /// Every unread Concierge fallback notification, oldest first.
-        #[serde(default)]
         notifications: Vec<ConciergeNotification>,
         /// The recent Linear issue update held for the next subscriber.
-        #[serde(default)]
         work_on_issue: Option<WorkOnIssue>,
     },
     /// The server's status.

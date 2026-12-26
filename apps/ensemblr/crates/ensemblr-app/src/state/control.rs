@@ -487,7 +487,7 @@ mod tests {
         let welcome = json!({"outcome": "welcome", "protocol": PROTOCOL_VERSION, "daemon": "fake"});
         write_frame(&mut stream, &welcome).ok()?;
         let request = read_frame(&mut stream)?;
-        let outcome = json!({"ok": {"type": "control", "control": "subscribed", "pending": []}});
+        let outcome = json!({"ok": {"type": "control", "control": "subscribed", "pending": [], "notifications": []}});
         let response = json!({"frame": "response", "id": request["id"], "outcome": outcome});
         write_frame(&mut stream, &response).ok()?;
         Some(stream)

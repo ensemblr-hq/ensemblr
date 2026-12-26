@@ -198,19 +198,6 @@ fn work_on_issue_control_events_round_trip() {
             "type": "control", "control": "subscribed", "pending": [], "notifications": [], "work_on_issue": update
         }));
     }
-
-    let response: Response = serde_json::from_value(json!({
-        "type": "control", "control": "subscribed", "pending": []
-    }))
-    .unwrap();
-    assert_eq!(
-        response,
-        Response::Control(ControlResponse::Subscribed {
-            pending: Vec::new(),
-            notifications: Vec::new(),
-            work_on_issue: None,
-        })
-    );
 }
 
 /// Pins the bytes of one account's editor tables. The Rust names are
