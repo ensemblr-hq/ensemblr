@@ -11,15 +11,14 @@ use super::PATIENCE;
 use std::path::Path;
 
 use ensemblr_client::{
-    Client, NewWorkspace, SessionState, SessionSummary, SourceRequest, WorkspacesEvent,
-    WorkspacesSubscription,
+    Client, SessionState, SessionSummary, WorkspacesEvent, WorkspacesSubscription,
 };
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_daemon::{Config, Daemon};
 use ensemblr_fake_harness::{FakeConfig, Script};
 use tokio::time::timeout;
 
-use super::Fixture;
+use super::{Fixture, sessions};
 
 /// A daemon on the fake, a client, and a live Workspace.
 pub(crate) struct World {
@@ -48,24 +47,7 @@ pub(crate) async fn world(rate: f64, scripts: &[(&str, &str)]) -> World {
         }),
         ..fixture.config()
     };
-    let daemon = Daemon::start(config).await.unwrap();
-    let client = Client::connect(daemon.socket(), "timeline test")
-        .await
-        .unwrap();
-    let project = client.add_project(&fixture.root).await.unwrap();
-    let workspace = client
-        .create_workspace(NewWorkspace {
-            id: None,
-            project: project.id,
-            source: SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        })
-        .await
-        .unwrap()
-        .summary
-        .id;
+    let (daemon, client, workspace) = sessions::start(&fixture, config).await;
     World {
         fixture,
         daemon,

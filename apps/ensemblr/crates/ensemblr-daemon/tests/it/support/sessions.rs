@@ -89,6 +89,46 @@ pub(crate) fn fake(rate: f64) -> FakeConfig {
     }
 }
 
+/// Starts a daemon with `config` on `fixture`'s places, connects a client,
+/// and adds the fixture's Project with one Workspace on its default branch.
+/// Returns the daemon, the client and the Workspace.
+pub(crate) async fn start(fixture: &Fixture, config: Config) -> (Daemon, Client, WorkspaceId) {
+    let daemon = Daemon::start(config).await.unwrap();
+    let client = Client::connect(daemon.socket(), "session test")
+        .await
+        .unwrap();
+    let project = client.add_project(&fixture.root).await.unwrap();
+    let workspace = client
+        .create_workspace(NewWorkspace {
+            id: None,
+            project: project.id,
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: None,
+        })
+        .await
+        .unwrap()
+        .summary
+        .id;
+    (daemon, client, workspace)
+}
+
+/// `session`'s rows in the `timeline` table of `fixture`'s places, in order,
+/// once the writer wrote them: after the daemon stopped, or a moment after
+/// the last entry.
+pub(crate) fn stored(fixture: &Fixture, session: SessionId) -> Vec<TimelineEntry> {
+    let store = rusqlite::Connection::open(fixture.places.database()).unwrap();
+    let mut select = store
+        .prepare("SELECT body FROM timeline WHERE session = ?1 ORDER BY seq")
+        .unwrap();
+    select
+        .query_map([session.to_string()], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(|body| serde_json::from_str(&body.unwrap()).unwrap())
+        .collect()
+}
+
 /// A daemon on the fake, a client, and a Workspace to open Sessions in.
 pub(crate) struct World {
     pub(crate) fixture: Fixture,
@@ -119,24 +159,7 @@ impl World {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
-        let daemon = Daemon::start(config(&fixture, &fake, tweak)).await.unwrap();
-        let client = Client::connect(daemon.socket(), "session test")
-            .await
-            .unwrap();
-        let project = client.add_project(&fixture.root).await.unwrap();
-        let workspace = client
-            .create_workspace(NewWorkspace {
-                id: None,
-                project: project.id,
-                source: SourceRequest::DefaultBranch,
-                base: None,
-                name: None,
-                prompt: None,
-            })
-            .await
-            .unwrap()
-            .summary
-            .id;
+        let (daemon, client, workspace) = start(&fixture, config(&fixture, &fake, tweak)).await;
         Self {
             fixture,
             daemon: Some(daemon),
@@ -180,18 +203,9 @@ impl World {
         Follow { subscription, view }
     }
 
-    /// `session`'s rows in the `timeline` table, once the writer wrote
-    /// them: after the daemon stopped, or a moment after the last entry.
+    /// [`stored`] for `session`, on this World's places.
     pub(crate) fn stored(&self, session: SessionId) -> Vec<TimelineEntry> {
-        let store = rusqlite::Connection::open(self.fixture.places.database()).unwrap();
-        let mut select = store
-            .prepare("SELECT body FROM timeline WHERE session = ?1 ORDER BY seq")
-            .unwrap();
-        select
-            .query_map([session.to_string()], |row| row.get::<_, String>(0))
-            .unwrap()
-            .map(|body| serde_json::from_str(&body.unwrap()).unwrap())
-            .collect()
+        stored(&self.fixture, session)
     }
 
     /// Stops the daemon.

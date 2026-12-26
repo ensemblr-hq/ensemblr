@@ -14,78 +14,34 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::support::Fixture;
+use crate::support::sessions::stored;
+use crate::support::timeline::{World, ended, world};
 use ensemblr_client::{
-    Client, LiveBlock, NewWorkspace, SessionChange, SessionEvent, SessionState,
-    SessionSubscription, SessionView, SourceRequest, WorkspacesEvent, WorkspacesSubscription,
+    Client, LiveBlock, SessionChange, SessionEvent, SessionState, SessionSubscription, SessionView,
+    WorkspacesEvent, WorkspacesSubscription,
 };
 use ensemblr_core::followup::Disposition;
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::timeline::{EntryKind, SubagentOutcome, TaskItem, TaskStatus, TimelineEntry};
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::SessionId;
 use ensemblr_daemon::{Config, Daemon};
 use ensemblr_fake_harness::FakeConfig;
 use serde_json::json;
 use tokio::time::timeout;
 
-/// A daemon with the fake at rate 50, a client, and a Workspace to open
-/// Sessions in.
-struct World {
-    fixture: Fixture,
-    daemon: Daemon,
-    client: Client,
-    workspace: WorkspaceId,
-}
-
 /// The daemon's config: the fixture's, with the bench's scripts at rate 50.
+/// A restarted daemon takes it.
 fn config(fixture: &Fixture) -> Config {
-    config_at(fixture, 50.0)
-}
-
-/// The daemon's config: the fixture's, with the bench's scripts at `rate`.
-fn config_at(fixture: &Fixture, rate: f64) -> Config {
     let scripts = ensemblr_fake_harness::load_dir(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/scripts"),
     )
     .unwrap();
     Config {
         fake: Some(FakeConfig {
-            rate,
+            rate: 50.0,
             ..FakeConfig::new(scripts)
         }),
         ..fixture.config()
-    }
-}
-
-async fn world() -> World {
-    world_at(50.0).await
-}
-
-/// [`world`] with the fake at `rate`.
-async fn world_at(rate: f64) -> World {
-    let fixture = Fixture::new();
-    let daemon = Daemon::start(config_at(&fixture, rate)).await.unwrap();
-    let client = Client::connect(daemon.socket(), "fake session test")
-        .await
-        .unwrap();
-    let project = client.add_project(&fixture.root).await.unwrap();
-    let workspace = client
-        .create_workspace(NewWorkspace {
-            id: None,
-            project: project.id,
-            source: SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        })
-        .await
-        .unwrap()
-        .summary
-        .id;
-    World {
-        fixture,
-        daemon,
-        client,
-        workspace,
     }
 }
 
@@ -113,7 +69,7 @@ async fn play_in(script: &str, mode: Option<PermissionMode>, rate: f64) -> Playe
         daemon,
         client,
         workspace,
-    } = world_at(rate).await;
+    } = world(rate, &[]).await;
     if mode.is_some() {
         client.set_permission_mode(workspace, mode).await.unwrap();
     }
@@ -140,11 +96,6 @@ async fn play_in(script: &str, mode: Option<PermissionMode>, rate: f64) -> Playe
         followed,
         stored: stored(&fixture, started.id),
     }
-}
-
-/// Whether a turn in `state` has ended.
-const fn ended(state: SessionState) -> bool {
-    matches!(state, SessionState::Idle | SessionState::Failed { .. })
 }
 
 /// The states `session`'s summary takes on `SessionsChanged`, until its
@@ -247,19 +198,6 @@ impl Followed {
     }
 }
 
-/// `session`'s rows in the `timeline` table, in order.
-fn stored(fixture: &Fixture, session: SessionId) -> Vec<TimelineEntry> {
-    let store = rusqlite::Connection::open(fixture.places.database()).unwrap();
-    let mut select = store
-        .prepare("SELECT body FROM timeline WHERE session = ?1 ORDER BY seq")
-        .unwrap();
-    select
-        .query_map([session.to_string()], |row| row.get::<_, String>(0))
-        .unwrap()
-        .map(|body| serde_json::from_str(&body.unwrap()).unwrap())
-        .collect()
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_message_runs_the_next_turn_and_a_restarted_daemon_resumes_the_session() {
     let World {
@@ -267,7 +205,7 @@ async fn a_second_message_runs_the_next_turn_and_a_restarted_daemon_resumes_the_
         daemon,
         client,
         workspace,
-    } = world().await;
+    } = world(50.0, &[]).await;
     let id = client
         .start_session(workspace, "fake/e2e", "go")
         .await
