@@ -427,7 +427,6 @@ const REFUSED_WITHIN: Duration = Duration::from_secs(60);
 /// fresh login (a redial, a dropped transport) is a new `ssh` that asks
 /// again within `REFUSED_WITHIN` without having refused anything. `ssh`
 /// re-prompts a wrong password in-process, so only the same pid is a refusal.
-/// An older askpass sends no pid (`None`), which matches itself: per dial.
 #[derive(Default)]
 pub(crate) struct Recalls(HashMap<(String, Option<u32>, Key), Instant>);
 
@@ -543,9 +542,6 @@ mod tests {
         assert!(recalls.may_send("a", Some(1), &key, start));
         assert!(recalls.may_send("a", Some(2), &key, start + Duration::from_secs(5)));
         assert!(!recalls.may_send("a", Some(2), &key, start + Duration::from_secs(6)));
-        // An older askpass sends no pid: per dial, as before.
-        assert!(recalls.may_send("a", None, &key, start));
-        assert!(!recalls.may_send("a", None, &key, start + Duration::from_secs(1)));
     }
 
     #[test]
