@@ -404,6 +404,8 @@ impl Engine {
 
     /// What the board says about the `kind` Trigger of `automation`: whether
     /// it is armed, what is wrong with it, and when a schedule runs next.
+    ///
+    /// Login still fires when wake can't be heard.
     fn state(&self, automation: AutomationId, kind: TriggerKind) -> TriggerState {
         let armed = |problem: Option<String>| TriggerState {
             armed: problem.is_none(),
@@ -434,7 +436,6 @@ impl Engine {
             },
             TriggerKind::WatchedFolder => armed(self.watching.problem(automation)),
             TriggerKind::LocalWebhook => armed(self.webhook_problem.clone()),
-            // Login still fires when wake can't be heard.
             TriggerKind::LoginOrWake => TriggerState {
                 armed: true,
                 problem: self.wake_problem.clone(),
@@ -614,22 +615,22 @@ enum Resumed {
     Unread,
 }
 
-/// Picks a schedule's checkpoint from the `stored` one, `None` when the store
-/// couldn't be read, and the `remembered` one. The later wins, unless
+/// Picks a schedule's checkpoint from the `stored` one, an error when the
+/// store couldn't be read, and the `remembered` one. The later wins, unless
 /// `prefer_stored` says the stored one does.
 fn resumed(
-    stored: Option<Option<DateTime<Utc>>>,
+    stored: Result<Option<DateTime<Utc>>, ()>,
     remembered: Option<DateTime<Utc>>,
     prefer_stored: bool,
 ) -> Resumed {
     let checked = match stored {
-        Some(stored) if prefer_stored => stored.or(remembered),
-        Some(stored) => stored.max(remembered),
-        None => remembered,
+        Ok(stored) if prefer_stored => stored.or(remembered),
+        Ok(stored) => stored.max(remembered),
+        Err(()) => remembered,
     };
     match checked {
         Some(checked) => Resumed::At(checked),
-        None if stored.is_some() => Resumed::New,
+        None if stored.is_ok() => Resumed::New,
         None => Resumed::Unread,
     }
 }
@@ -664,6 +665,8 @@ mod tests {
         assert!(!is_newer_checkpoint(&key, "200", Some("200")));
     }
 
+    /// Turned on, or this Machine picked, elsewhere. Rewritten elsewhere.
+    /// Unchanged, saved here, or read as the daemon starts.
     #[test]
     fn a_schedule_another_machine_hands_this_one_counts_from_now() {
         let followed = Scheduled {
@@ -672,16 +675,13 @@ mod tests {
             written: "0 9 * * *".to_owned(),
         };
 
-        // Turned on, or this Machine picked, elsewhere.
         assert!(taken_up_elsewhere(None, "0 9 * * *", true, false));
-        // Rewritten elsewhere.
         assert!(taken_up_elsewhere(
             Some(&followed),
             "0 10 * * *",
             true,
             false
         ));
-        // Unchanged, saved here, or read as the daemon starts.
         assert!(!taken_up_elsewhere(
             Some(&followed),
             "0 9 * * *",
@@ -696,10 +696,10 @@ mod tests {
     fn a_schedule_whose_checkpoint_cannot_be_read_waits_instead_of_starting_over() {
         let now = Utc::now();
 
-        assert_eq!(resumed(None, None, false), Resumed::Unread);
-        assert_eq!(resumed(None, Some(now), true), Resumed::At(now));
-        assert_eq!(resumed(Some(None), None, false), Resumed::New);
-        assert_eq!(resumed(Some(Some(now)), None, false), Resumed::At(now));
+        assert_eq!(resumed(Err(()), None, false), Resumed::Unread);
+        assert_eq!(resumed(Err(()), Some(now), true), Resumed::At(now));
+        assert_eq!(resumed(Ok(None), None, false), Resumed::New);
+        assert_eq!(resumed(Ok(Some(now)), None, false), Resumed::At(now));
     }
 
     #[test]

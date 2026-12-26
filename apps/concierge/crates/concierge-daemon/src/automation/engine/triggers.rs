@@ -104,14 +104,12 @@ impl Engine {
     ) -> Option<DateTime<Utc>> {
         let store = &self.registry.shared.store;
         let stored = match store.meta(&checkpoint_key(automation)).await {
-            Ok(value) => Some(
-                value
-                    .and_then(|value| value.parse::<u64>().ok())
-                    .and_then(from_millis),
-            ),
+            Ok(value) => Ok(value
+                .and_then(|value| value.parse::<u64>().ok())
+                .and_then(from_millis)),
             Err(error) => {
                 tracing::warn!(%error, %automation, "couldn't read a schedule's checkpoint");
-                None
+                Err(())
             }
         };
         let remembered = self

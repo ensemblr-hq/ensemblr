@@ -9,7 +9,7 @@ use std::path::Path;
 use concierge_core::{AccountChoice, AccountId, MachineId};
 use concierge_store::{Store, StoreError};
 
-use super::saved::{self, Legacy};
+use super::saved;
 use crate::layout::Layout;
 use crate::sync::{CURSOR_KEY, DIVERGED_KEY, account_key};
 

@@ -730,10 +730,13 @@ impl Inner {
     /// push task and tells its engine, which drops what the Account holds on
     /// this Machine. Leaves `notice`. Returns whether this Machine still
     /// held it.
+    ///
+    /// Under the lock `view` reads the Accounts with: no client sees the
+    /// Account gone without the notice that says why. Before `accounts.json`
+    /// drops it: a daemon that stops in between finishes the sign-out at its
+    /// next start, and only then.
     async fn forget(&self, account: &Arc<Account>, notice: Option<String>) -> bool {
         let held = {
-            // Under the lock `view` reads the Accounts with: no client sees
-            // the Account gone without the notice that says why.
             let mut sign_in = self.sign_in.lock().await;
             let held = self.unlist(account);
             if held {
@@ -744,8 +747,6 @@ impl Inner {
         if !held {
             return false;
         }
-        // Before `accounts.json` drops it: a daemon that stops in between
-        // finishes the sign-out at its next start, and only then.
         let leaving = vec![(
             crate::sync::account_key(LEAVING_KEY, account.id),
             "1".to_owned(),

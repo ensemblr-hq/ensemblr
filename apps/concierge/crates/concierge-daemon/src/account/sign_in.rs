@@ -186,10 +186,7 @@ impl Inner {
             account: signed.account.id.to_string(),
             token: signed.token,
             stream: request.machine.to_string(),
-            key: resolved
-                .key
-                .as_ref()
-                .map(|key| SecretText(key.to_base64())),
+            key: resolved.key.as_ref().map(|key| SecretText(key.to_base64())),
             wrapped_key: resolved.wrapped,
             public_key: resolved.public,
             signed_out_elsewhere: false,

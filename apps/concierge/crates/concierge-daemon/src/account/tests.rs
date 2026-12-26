@@ -546,6 +546,7 @@ async fn a_sign_out_during_a_slow_status_read_goes_through_and_wins() {
     assert_eq!(rig.saved(), 0);
 }
 
+/// The client goes away while the server is answering.
 #[tokio::test]
 async fn a_client_gone_mid_sign_in_keeps_the_token_the_server_issued() {
     let mut stand_in = StandIn::start(|line| {
@@ -575,7 +576,6 @@ async fn a_client_gone_mid_sign_in_keeps_the_token_the_server_issued() {
     });
     stand_in.arrives("POST /v1/sign-in").await;
 
-    // The client goes away while the server is answering.
     request.abort();
     assert!(request.await.unwrap_err().is_cancelled());
     stand_in.release();
@@ -647,6 +647,8 @@ async fn a_lost_reply_to_a_new_accounts_first_sign_in_keeps_its_recovery_key() {
     rig.accounts.stop();
 }
 
+/// The key this Machine made for the new Account. `accounts.json` was set
+/// aside, and the store still has the Account's stream from before.
 #[tokio::test]
 async fn signing_in_again_retires_a_stream_left_from_a_list_that_couldnt_be_read() {
     let stand_in = StandIn::start(|line| {
@@ -658,7 +660,6 @@ async fn signing_in_again_retires_a_stream_left_from_a_list_that_couldnt_be_read
         } else if line.starts_with("GET /v1/account") {
             Answer::now("200 OK", ACCOUNT_STATE)
         } else if line.starts_with("PUT ") {
-            // The key this Machine made for the new Account.
             Answer::now("200 OK", "{}")
         } else {
             Answer::now("404 Not Found", "")
@@ -667,8 +668,6 @@ async fn signing_in_again_retires_a_stream_left_from_a_list_that_couldnt_be_read
     .await;
     let directory = tempfile::tempdir().unwrap();
     let (store, _thread) = StoreHandle::open(&directory.path().join("concierge.db")).unwrap();
-    // `accounts.json` was set aside, and the store still has the Account's
-    // stream from before.
     let left: MachineId = THIS.parse().unwrap();
     let id = account();
     store
