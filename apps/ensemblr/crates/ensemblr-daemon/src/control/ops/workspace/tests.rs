@@ -21,7 +21,7 @@ use crate::control::dispatch::dispatcher;
 use crate::shared::Shared;
 
 /// Runs `op` with `arguments` for `origin`, past the dispatcher.
-async fn run(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: Value) -> Reply {
+pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: Value) -> Reply {
     let parsed = args::parse(op, arguments).map_err(|envelope: Envelope| envelope)?;
     let OpArgs::Workspace(parsed) = parsed else {
         panic!("{op:?} isn't a Workspace op");
@@ -780,7 +780,6 @@ async fn kaneo_distinguishes_unconnected_missing_and_failed_reads() {
 /// Verifies a real Kaneo refusal names the caller's Kaneo metadata tool in both spellings.
 #[tokio::test]
 async fn kaneo_refusals_use_spelled_kaneo_tools() {
-    use ensemblr_policy::Spelling;
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
     shared

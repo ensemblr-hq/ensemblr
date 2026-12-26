@@ -3,12 +3,9 @@
 //! the live tokens. The ops through the server are the daemon's
 //! `tests/it/control_terminals.rs` and `tests/it/control_queue.rs`.
 
-use std::sync::Arc;
-
 use ensemblr_control::Code;
 use ensemblr_control::origin::{Origin, OriginKind};
 use ensemblr_core::control::Lineage;
-use ensemblr_core::paths::Places;
 use ensemblr_core::terminal::TerminalId;
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_policy::Spelling;
@@ -17,17 +14,8 @@ use ensemblr_protocol::{Failure, TerminalFailure};
 mod worktree;
 
 use super::{heavy_refusal, lines, may_type, redact, refused, submitted};
-use crate::config::Config;
+use crate::control::ops::workspace::tests::fixture::open_harnessless as open;
 use crate::control::server;
-use crate::shared::Shared;
-
-fn open(top: &std::path::Path) -> Arc<Shared> {
-    Shared::open(Config {
-        harnesses: false,
-        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
-    })
-    .unwrap()
-}
 
 #[test]
 fn a_newline_submits_and_whats_after_the_last_waits() {

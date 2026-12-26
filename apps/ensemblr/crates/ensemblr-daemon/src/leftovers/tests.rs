@@ -1,23 +1,12 @@
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::path::Path;
 use std::process::Command;
-use std::sync::Arc;
 use std::thread;
 
-use ensemblr_core::paths::Places;
 use rustix::process::Signal;
 
 use super::ledger;
-use crate::config::Config;
+use crate::control::ops::workspace::tests::fixture::open_harnessless as open;
 use crate::shared::Shared;
-
-fn open(top: &Path) -> Arc<Shared> {
-    Shared::open(Config {
-        harnesses: false,
-        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
-    })
-    .unwrap()
-}
 
 fn rows(shared: &Shared) -> i64 {
     shared

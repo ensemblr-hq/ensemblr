@@ -36,6 +36,28 @@ const GIT_ENV: [(&str, &str); 6] = [
     ("GIT_COMMITTER_EMAIL", "test@example.com"),
 ];
 
+/// Opens a daemon with no Harness and no file watching, its places under
+/// `top`, so opening `top` again restarts it.
+///
+/// # Arguments
+///
+/// * `top` - the folder the daemon's places go under.
+///
+/// # Returns
+///
+/// The daemon's state.
+///
+/// # Panics
+///
+/// When the daemon can't be opened.
+pub(crate) fn open_harnessless(top: &Path) -> Arc<Shared> {
+    Shared::open(Config {
+        harnesses: false,
+        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
+    })
+    .unwrap()
+}
+
 /// The daemon and its one Workspace.
 pub(crate) struct Fixture {
     pub(crate) temp: TempDir,
