@@ -443,10 +443,12 @@ fn refresh(main: WindowHandle<Root>, cx: &mut AsyncApp) {
 /// The frame of `frames` that painted what `main`'s window had in at
 /// `ready`, drawn anew when nothing changed after it landed.
 ///
-/// It waits through `cx`.
+/// The frame must be drawn within `patience` of `ready`, the caller's own
+/// bound on one open. It waits through `cx`.
 async fn painted(
     main: WindowHandle<Root>,
     ready: Instant,
+    patience: Duration,
     frames: &mut Frames,
     cx: &mut AsyncApp,
 ) -> Result<Frame, String> {
@@ -454,7 +456,7 @@ async fn painted(
         return Ok(frame);
     }
     refresh(main, cx);
-    frames.first_after(ready, PATIENCE, cx).await
+    frames.first_after(ready, patience, cx).await
 }
 
 /// A `ms` long typing step into the sidebar's filter, `keys_per_s` keys a

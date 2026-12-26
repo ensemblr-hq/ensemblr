@@ -133,7 +133,7 @@ async fn open_transcript(
             .map_err(|_| format!("open {index}: no frame was drawn"))?;
         any_paint.push(ms_of(shown.present.present_end.duration_since(at)));
         let ready = until_content(long, &tabs, at, cx).await?;
-        let painted = painted(main, ready, frames, cx).await?;
+        let painted = painted(main, ready, PATIENCE, frames, cx).await?;
         first_paint.push(ms_of(painted.present.present_end.duration_since(at)));
     }
     let none = || "no transcript was opened".to_owned();

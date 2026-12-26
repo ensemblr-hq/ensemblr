@@ -148,7 +148,7 @@ impl Target {
             let at = Instant::now();
             let (ready, rows) = self.open(file, at, cx).await?;
             rows_max = rows_max.max(rows);
-            let painted = painted(self.main, ready, frames, cx).await?;
+            let painted = painted(self.main, ready, PATIENCE, frames, cx).await?;
             first_paint.push(ms_of(painted.present.present_end.duration_since(at)));
         }
         self.close_preview(frames, cx).await?;
