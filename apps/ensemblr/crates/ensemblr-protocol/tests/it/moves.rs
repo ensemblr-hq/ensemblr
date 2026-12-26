@@ -318,6 +318,13 @@ fn every_refusal_reads_back_with_its_numbers() {
             },
             "base_missing",
         ),
+        (
+            MoveFailure::NamesCollide {
+                first: ".context/A.md".to_owned(),
+                second: ".context/a.md".to_owned(),
+            },
+            "names_collide",
+        ),
         (MoveFailure::OutOfOrder { expected: 8 }, "out_of_order"),
         (MoveFailure::HashMismatch, "hash_mismatch"),
         (MoveFailure::Expired, "expired"),

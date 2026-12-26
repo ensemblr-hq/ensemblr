@@ -115,6 +115,8 @@ moving-refused-hash-mismatch = Die Dateien änderten sich unterwegs. Nichts wurd
 # What a refusal says, for the dialog's alert and the failure toast. Case: out-of-order-unknown-committed.
 moving-refused-out-of-order-unknown-committed = Die beiden Computer waren sich beim Verschieben uneinig. Nichts wurde verschoben; versuchen Sie es erneut.
 # What a refusal says, for the dialog's alert and the failure toast.
+moving-refused-names-collide = { $machine } kann { $first } und { $second } nicht auseinanderhalten. Nichts wurde verschoben. Benennen Sie eine der Dateien um und versuchen Sie es erneut.
+# What a refusal says, for the dialog's alert and the failure toast.
 moving-refused-has-child-worktrees = { $workspace } hat Unter-Worktrees. Führen Sie sie zurück oder verwerfen Sie sie, und verschieben Sie dann den Workspace.
 # What a refusal says, for the dialog's alert and the failure toast.
 moving-refused-failed = Das Verschieben ist fehlgeschlagen: { $reason }. Nichts wurde verschoben.

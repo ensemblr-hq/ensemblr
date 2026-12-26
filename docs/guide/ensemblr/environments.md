@@ -199,6 +199,8 @@ The dialog refuses a Move, and says why, when:
 
 It warns, without refusing, when a Session's Harness is not installed, not signed in, has no usable model, or does not run on the target. Those Sessions cannot continue there yet.
 
+The target refuses a Move while it unpacks if its disk treats two files in `.context/` as the same one, such as `A.md` and `a.md` on most Macs. Nothing moves. Rename one of them, then try again.
+
 After a Move, **History** shows the old copy as **Moved to** the computer. Restoring it asks whether to restore the copy too.
 
 A Workspace that depends on a gitignored file such as `.env` needs that file on the target, or its value from Infisical. See [Workspaces](workspaces.md) for archiving and History, and [Integrations](integrations.md) for Infisical.
