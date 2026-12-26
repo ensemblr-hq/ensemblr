@@ -6,8 +6,8 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Div, IntoElement, ParentElement as _, SharedString, StyleRefinement,
-    Styled as _, div, transparent_black,
+    AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StyleRefinement, Styled as _, div, transparent_black,
 };
 use gpui_component::clipboard::Clipboard;
 use gpui_component::text::TextView;
@@ -26,7 +26,9 @@ use crate::type_ramp::TypeRamp as _;
 /// The most lines of an input or of a diff an opened call shows.
 const SHOWN_LINES: usize = 40;
 
-/// What `call` opens to.
+/// What `call`, on the line `id` of `column`, opens to. Returns the sunken
+/// step; output past [`SHOWN_LINES`] lines, or cut before it got here, is
+/// named hidden under it.
 pub(super) fn detail(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> AnyElement {
     let rich = call
         .rich
@@ -53,6 +55,11 @@ pub(super) fn detail(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Any
         CallInput::Diff(_) | CallInput::None => None,
     };
     let output_text = call.output_head.clone().filter(|_| rich.is_none());
+    let output_hidden = rich.is_none()
+        && (call.output_cut
+            || output_text
+                .as_ref()
+                .is_some_and(|head| head.lines().nth(SHOWN_LINES).is_some()));
     let output = match rich {
         Some(RichResult::Diff(lines)) => Some(diff(lines, cx).into_any_element()),
         Some(RichResult::Tests(run)) => Some(tests(run, cx).into_any_element()),
@@ -83,9 +90,10 @@ pub(super) fn detail(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Any
                 .gap_1()
                 .child(heading(words::OUTPUT, copy(id, "copy-output", output_text.clone()), cx))
                 .child(output)
-                .when(call.output_cut && rich.is_none(), |part| {
+                .when(output_hidden, |part| {
                     part.child(
                         div()
+                            .debug_selector(|| "output-cut".into())
                             .text_color(cx.theme().muted_foreground)
                             .child(words::SHOWN_FIRST),
                     )
