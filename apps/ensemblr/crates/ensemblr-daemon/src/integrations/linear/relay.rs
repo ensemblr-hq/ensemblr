@@ -15,7 +15,7 @@ use ensemblr_protocol::{
     Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse, Response, SecretValue,
 };
 
-use super::super::trackers::relay::TIMEOUT;
+use super::super::trackers::relay::{TIMEOUT, unless_canceled};
 use super::{call, sign_in};
 use crate::shared::Shared;
 
@@ -79,10 +79,7 @@ async fn wait(shared: &Arc<Shared>, id: CallbackId) -> Result<Response, Failure>
     let Some((callback, canceled)) = shared.integrations.linear.callbacks.claim(id)? else {
         return Err(failure(IntegrationsFailure::LinearSignInCanceled));
     };
-    let came = tokio::select! {
-        code = callback.code() => Some(code),
-        _ = canceled => None,
-    };
+    let came = unless_canceled(callback.code(), canceled).await;
     shared.integrations.linear.callbacks.finish(id);
     match came {
         Some(Ok(code)) => Ok(Response::Integrations(

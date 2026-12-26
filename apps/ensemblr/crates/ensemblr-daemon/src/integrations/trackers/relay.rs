@@ -32,6 +32,18 @@ struct Bound {
 #[derive(Debug, Default)]
 pub(in crate::integrations) struct Callbacks(Mutex<HashMap<CallbackId, Bound>>);
 
+/// Returns what `code`, a claimed callback's wait, came to, or `None` when
+/// `canceled` ended the wait first.
+pub(in crate::integrations) async fn unless_canceled<T>(
+    code: impl Future<Output = T>,
+    canceled: oneshot::Receiver<()>,
+) -> Option<T> {
+    tokio::select! {
+        code = code => Some(code),
+        _ = canceled => None,
+    }
+}
+
 /// The refusal for an unknown callback.
 fn unknown() -> Failure {
     Failure::InvalidRequest {

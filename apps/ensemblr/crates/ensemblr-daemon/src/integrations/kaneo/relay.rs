@@ -7,6 +7,7 @@ use ensemblr_protocol::{
     Failure, IntegrationsRequest, IntegrationsResponse, Response, SecretValue,
 };
 
+use super::super::trackers::relay::unless_canceled;
 use super::sign_in::{self, refused};
 use crate::shared::Shared;
 
@@ -69,10 +70,7 @@ async fn wait(shared: &Arc<Shared>, id: CallbackId) -> Result<Response, Failure>
     let Some((callback, canceled)) = shared.integrations.kaneo.callbacks.claim(id)? else {
         return Err(canceled_notice());
     };
-    let came = tokio::select! {
-        code = callback.code() => Some(code),
-        _ = canceled => None,
-    };
+    let came = unless_canceled(callback.code(), canceled).await;
     if !shared.integrations.kaneo.callbacks.finish(id) {
         return Err(canceled_notice());
     }
