@@ -7,6 +7,10 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+mod scripts;
+
+pub(crate) use scripts::{HANDSHAKE, REPLY};
+
 use std::fmt::Write as _;
 use std::fs;
 use std::net::SocketAddr;
@@ -53,22 +57,6 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(120);
 
 /// The command Tasks at Full access are told runs the terminal client.
 pub(crate) const TERMINAL_CLIENT: &str = "concierge";
-
-/// Every session starts with the `initialize` handshake.
-pub(crate) const HANDSHAKE: &str = r#"<
-> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
-"#;
-
-/// Reads the user's message, then streams "Hello" in two pieces and ends
-/// the turn.
-pub(crate) const REPLY: &str = r#"<
-> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
-> {"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","content":[]}},"session_id":"{{session_id}}","parent_tool_use_id":null}
-> {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
-> {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"lo"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
-> {"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Hello"}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
-> {"type":"result","subtype":"success","is_error":false,"result":"Hello","session_id":"{{session_id}}"}
-"#;
 
 /// A file the fake `claude` waits for before its turn goes on, so a test
 /// decides when the turn ends instead of guessing how long it takes.
