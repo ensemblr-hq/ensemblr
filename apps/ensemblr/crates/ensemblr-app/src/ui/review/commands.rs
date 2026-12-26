@@ -232,8 +232,9 @@ fn resolve_conflicts(review: &Entity<ReviewState>, window: &Window, cx: &mut App
 }
 
 /// Asks the agent to fix the checks that fail now for the Workspace `review`
-/// shows, using `window` for toasts and `cx`; with none failing any more,
-/// says so instead.
+/// shows, using `window` for toasts and `cx`. With the forge's last refresh
+/// failed, whatever checks are cached are stale, so says why instead; with
+/// none failing any more, says so.
 fn fix_errors(review: &Entity<ReviewState>, window: &Window, cx: &mut App) {
     let handle = Some(window.window_handle());
     review.update(cx, |review, cx| {
@@ -247,6 +248,14 @@ fn fix_errors(review: &Entity<ReviewState>, window: &Window, cx: &mut App) {
             handle,
             cx,
             |review, checks, window, cx| {
+                if let Some(failure) = checks.failure {
+                    let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
+                    let since = crate::strings::review::ago(failure.since, now);
+                    let why =
+                        crate::strings::review::checks::refresh_failed(&failure.problem, &since);
+                    say(window, why, cx);
+                    return;
+                }
                 let failing: Vec<_> = checks
                     .pr
                     .map(|pr| pr.checks)
@@ -780,6 +789,20 @@ mod tests {
     #[gpui::test]
     fn fix_errors_says_why_it_was_refused(cx: &mut TestAppContext) {
         toasted(ReviewCommand::FixErrors, None, cx);
+    }
+
+    #[gpui::test]
+    fn fix_errors_after_a_failed_refresh_asks_no_agent(cx: &mut TestAppContext) {
+        let mut stale = fixtures::checks(PrPill::Failing);
+        stale.failure = fixtures::refresh_failed().failure;
+        let stale = serde_json::to_value(stale).expect("it serialises");
+        let (fake, _runtime, window) = toasted(ReviewCommand::FixErrors, Some(stale), cx);
+        window.run_until_parked();
+        assert!(
+            fake.requests("review")
+                .iter()
+                .all(|request| request["review"] != "send_action")
+        );
     }
 
     #[gpui::test]
