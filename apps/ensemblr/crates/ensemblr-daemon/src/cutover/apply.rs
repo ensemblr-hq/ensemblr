@@ -14,7 +14,7 @@ use ensemblr_protocol::{CutoverApplyProblem, CutoverFailure, CutoverResponse, Fa
 use crate::shared::Shared;
 use crate::{projects, sessions, workspaces};
 
-use super::scan;
+use super::scan::{self, canonical};
 
 /// Records the reviewed Projects, Workspaces and Sessions and returns their counts.
 pub(super) async fn plan(
@@ -167,10 +167,6 @@ fn existing_workspaces(shared: &Shared) -> BTreeMap<PathBuf, WorkspaceId> {
         .iter()
         .map(|(id, entry)| (canonical(&entry.place.path), *id))
         .collect()
-}
-
-fn canonical(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
 }
 
 fn apply_failure(detail: CutoverApplyProblem) -> Failure {

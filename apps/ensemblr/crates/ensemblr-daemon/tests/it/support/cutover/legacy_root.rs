@@ -229,26 +229,22 @@ impl Drop for LegacyProcess {
     }
 }
 
+/// Builds the legacy root's repositories and Workspaces under `top` and
+/// `places`, running git in `environment`; returns both.
+///
+/// # Errors
+///
+/// Any filesystem or git step that fails.
 fn build_git(
     top: &Path,
     places: &FixturePlaces,
     environment: &BTreeMap<OsString, OsString>,
 ) -> io::Result<(Vec<PathBuf>, Vec<WorkspaceFact>)> {
-    let alpha = build_alpha_repository(top, places, environment)?;
+    let origin = build_alpha_remote(top, environment)?;
+    let alpha = clone_alpha_repository(top, places, &origin, environment)?;
     let mut workspaces = build_alpha_workspaces(top, places, &alpha, environment)?;
     let repositories = finish_repositories(top, places, &alpha, &mut workspaces, environment)?;
     Ok((repositories, workspaces))
-}
-
-/// Creates the Alpha remote and its local repository with every fixture
-/// branch checked out locally.
-fn build_alpha_repository(
-    top: &Path,
-    places: &FixturePlaces,
-    environment: &BTreeMap<OsString, OsString>,
-) -> io::Result<PathBuf> {
-    let origin = build_alpha_remote(top, environment)?;
-    clone_alpha_repository(top, places, &origin, environment)
 }
 
 /// Creates and seeds Alpha's bare remote.
