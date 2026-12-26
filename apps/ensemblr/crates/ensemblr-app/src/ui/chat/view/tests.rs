@@ -441,6 +441,32 @@ fn unread_clears_only_when_the_tab_is_seen(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_workspace_first_shown_in_the_active_window_clears_its_unread(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let fake = fake(vec![session(5, SessionState::Idle, 0)], |_| None);
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (_chat, cx) = window(&app, cx);
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let mut other = session(7, SessionState::Idle, 2);
+    other.workspace = workspace_id(2);
+    feed(
+        &app,
+        Feed::Event(WorkspacesEvent::SessionsChanged(vec![other])),
+        cx,
+    );
+    feed(
+        &app,
+        Feed::Event(WorkspacesEvent::WorkspaceChanged(workspace(2, 1, "Two"))),
+        cx,
+    );
+
+    cx.update(|_, cx| app.update(cx, |app, cx| app.select(workspace_id(2), cx)));
+
+    settle(cx, |_| reads(&fake, 7));
+}
+
+#[gpui::test]
 fn a_tab_left_lets_its_timeline_go(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
     let sessions = vec![

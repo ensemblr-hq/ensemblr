@@ -74,6 +74,9 @@ pub(crate) struct ChatTabsView {
     window: Option<AnyWindowHandle>,
     /// The composer takes the keyboard once it is made.
     focus_next: bool,
+    /// Whether its window is the one the user is in, for the tabs made
+    /// after the window said so.
+    focused: bool,
     /// Where review's Add to chat and agent actions go (phase 10).
     review: Option<Entity<ReviewState>>,
     _subscriptions: Vec<Subscription>,
@@ -127,6 +130,7 @@ impl ChatTabsView {
             shown: None,
             window: None,
             focus_next: false,
+            focused: false,
             review: None,
             _subscriptions: subscriptions,
         };
@@ -291,8 +295,10 @@ impl ChatTabsView {
             tabs.update(cx, TabsModel::resume);
             tabs
         } else {
-            let app = self.app.clone();
-            cx.new(|cx| TabsModel::new(selected, app, cx))
+            let (app, focused) = (self.app.clone(), self.focused);
+            let tabs = cx.new(|cx| TabsModel::new(selected, app, cx));
+            tabs.update(cx, |tabs, cx| tabs.set_focused(focused, cx));
+            tabs
         };
         self.recent.push_front(tabs.clone());
         self.recent.truncate(RECENT);
@@ -526,7 +532,8 @@ impl ChatTabsView {
     }
 
     /// The window became the one the user is in, or stopped being it.
-    fn focus_changed(&self, active: bool, cx: &mut Context<'_, Self>) {
+    fn focus_changed(&mut self, active: bool, cx: &mut Context<'_, Self>) {
+        self.focused = active;
         for tabs in &self.recent {
             tabs.update(cx, |tabs, cx| tabs.set_focused(active, cx));
         }
