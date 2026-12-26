@@ -63,6 +63,27 @@ fn draw(cx: &mut VisualTestContext) {
     });
 }
 
+/// Opens `shown` in a window of [`WIDTH`] by [`HEIGHT`] in `cx`, its rows
+/// drawn by `row`, and draws it once. Returns the window and the view.
+fn open_view(
+    shown: Entity<SessionTimeline>,
+    row: super::RowFn,
+    cx: &mut TestAppContext,
+) -> (VisualTestContext, Entity<TimelineView>) {
+    let made = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let slot = made.clone();
+    let window = cx.add_window(move |window, cx| {
+        let view = cx.new(|cx| TimelineView::new(shown, cx).drawing_rows_with(row));
+        *slot.borrow_mut() = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    let view = made.borrow().clone().expect("the view");
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
+    draw(&mut cx);
+    (cx, view)
+}
+
 /// A window showing `timeline` with rows of [`ROW`].
 fn open(timeline: &Entity<SessionTimeline>, cx: &mut TestAppContext) -> VisualTestContext {
     cx.update(gpui_component::init);
@@ -387,18 +408,9 @@ fn a_code_look_change_measures_the_rows_again_once(cx: &mut TestAppContext) {
     feed(&shown, view(entries(1..=50), Vec::new(), false), cx);
     cx.update(gpui_component::init);
     cx.update(|cx| theme::init_with(theme::Look::Ensemblr, cx));
-    let made = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let slot = made.clone();
     let list = shown.read_with(cx, |timeline, _| timeline.list().clone());
-    let window = cx.add_window(move |window, cx| {
-        let view = cx.new(|cx| TimelineView::new(shown, cx).drawing_rows_with(by_density));
-        *slot.borrow_mut() = Some(view.clone());
-        Root::new(view, window, cx)
-    });
-    let cx = &mut VisualTestContext::from_window(window.into(), cx);
-    let view = made.borrow().clone().expect("the view");
-    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
-    draw(cx);
+    let (mut cx, view) = open_view(shown, by_density, cx);
+    let cx = &mut cx;
     let seen = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, _| view.built_from.map(|from| from.4.0))
     };
@@ -431,17 +443,8 @@ fn a_language_change_lays_the_lines_out_again(cx: &mut TestAppContext) {
     feed(&shown, view(entries(1..=5), Vec::new(), false), cx);
     cx.update(gpui_component::init);
     cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
-    let made = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let slot = made.clone();
-    let window = cx.add_window(move |window, cx| {
-        let view = cx.new(|cx| TimelineView::new(shown, cx).drawing_rows_with(by_density));
-        *slot.borrow_mut() = Some(view.clone());
-        Root::new(view, window, cx)
-    });
-    let cx = &mut VisualTestContext::from_window(window.into(), cx);
-    let view = made.borrow().clone().expect("the view");
-    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
-    draw(cx);
+    let (mut cx, view) = open_view(shown, by_density, cx);
+    let cx = &mut cx;
     let epoch = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, _| view.built_from.map(|from| from.4.1))
     };
@@ -496,17 +499,7 @@ fn expanded_changes(
 
     cx.update(gpui_component::init);
     let state = shown.clone();
-    let made = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let slot = made.clone();
-    let window = cx.add_window(move |window, cx| {
-        let view = cx.new(|cx| TimelineView::new(shown, cx).drawing_rows_with(fixed));
-        *slot.borrow_mut() = Some(view.clone());
-        Root::new(view, window, cx)
-    });
-    let view = made.borrow().clone().expect("the timeline view");
-    let mut cx = VisualTestContext::from_window(window.into(), cx);
-    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
-    draw(&mut cx);
+    let (mut cx, view) = open_view(shown, fixed, cx);
     cx.run_until_parked();
     draw(&mut cx);
     (state, view, cx)
@@ -662,17 +655,7 @@ fn child_write(
         })),
         cx,
     );
-    let made = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let slot = made.clone();
-    let window = cx.add_window(move |window, cx| {
-        let view = cx.new(|cx| TimelineView::new(shown, cx).drawing_rows_with(fixed));
-        *slot.borrow_mut() = Some(view.clone());
-        Root::new(view, window, cx)
-    });
-    let view = made.borrow().clone().expect("the view");
-    let mut cx = VisualTestContext::from_window(window.into(), cx);
-    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
-    draw(&mut cx);
+    let (mut cx, view) = open_view(shown, fixed, cx);
     (fake, runtime, view, cx)
 }
 
