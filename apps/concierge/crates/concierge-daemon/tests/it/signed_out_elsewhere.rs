@@ -68,6 +68,8 @@ struct SignedOut {
 }
 
 impl SignedOut {
+    /// Two Machines of one Account, the second signed out by the first and
+    /// holding a rename it couldn't send.
     async fn start() -> Self {
         let server = Server::start(open()).await;
         let (first_daemon, mut second) = (daemon(), daemon());
@@ -79,25 +81,7 @@ impl SignedOut {
             .set_account_alias(account, Some(ALIAS.to_owned()))
             .await
             .unwrap();
-        let task = client
-            .create_task_with(ApprovalMode::Auto, None, Vec::new())
-            .await
-            .unwrap()
-            .id;
-        let mut subscription = client.subscribe_task(task).await.unwrap();
-        client
-            .send_message_past_unmapped(task, "before", Vec::new(), true)
-            .await
-            .unwrap();
-        updates_until(&mut subscription, turn_finished).await;
-        drop(subscription);
-        until("the Task on the first Machine", || async {
-            messages(&first, task)
-                .await
-                .contains(&"before".to_owned())
-                .then_some(())
-        })
-        .await;
+        let task = started_and_replicated(&client, &first).await;
 
         second.stop().await;
         first.sign_out_machine(account, machine).await.unwrap();
@@ -119,6 +103,31 @@ impl SignedOut {
             task,
         }
     }
+}
+
+/// Starts an Auto Task on `client`'s Machine, sends it "before", waits for
+/// the turn to end and until `first` has that message, and returns its id.
+async fn started_and_replicated(client: &Client, first: &Client) -> TaskId {
+    let task = client
+        .create_task_with(ApprovalMode::Auto, None, Vec::new())
+        .await
+        .unwrap()
+        .id;
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+    client
+        .send_message_past_unmapped(task, "before", Vec::new(), true)
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+    drop(subscription);
+    until("the Task on the first Machine", || async {
+        messages(first, task)
+            .await
+            .contains(&"before".to_owned())
+            .then_some(())
+    })
+    .await;
+    task
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -202,6 +211,8 @@ async fn a_move_out_of_an_account_signed_out_here_is_refused_not_dropped() {
     assert_eq!(task.account, AccountChoice::Account(out.account));
 }
 
+/// The second Machine's list of Accounts can't be read, while the server
+/// still lists it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_left_over_stream_the_server_still_lists_hands_its_unsent_changes_to_a_new_one() {
     let server = Server::start(open()).await;
@@ -210,26 +221,7 @@ async fn a_left_over_stream_the_server_still_lists_hands_its_unsent_changes_to_a
     let client = second.client().await;
     server.sign_in(&first, ADA).await;
     let old = this(&server.sign_in(&client, ADA).await);
-    let task = client
-        .create_task_with(ApprovalMode::Auto, None, Vec::new())
-        .await
-        .unwrap()
-        .id;
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client
-        .send_message_past_unmapped(task, "before", Vec::new(), true)
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
-    drop(subscription);
-    until("the Task on the first Machine", || async {
-        messages(&first, task)
-            .await
-            .contains(&"before".to_owned())
-            .then_some(())
-    })
-    .await;
-    // Everything went up, and the second Machine noted how far.
+    let task = started_and_replicated(&client, &first).await;
     until("the second Machine synced", || async {
         only(&client)
             .await
@@ -239,7 +231,6 @@ async fn a_left_over_stream_the_server_still_lists_hands_its_unsent_changes_to_a
     })
     .await;
 
-    // Its list of Accounts can't be read; the server still lists it.
     second.stop().await;
     std::fs::write(
         second.data().join("accounts.json"),
@@ -264,7 +255,6 @@ async fn a_left_over_stream_the_server_still_lists_hands_its_unsent_changes_to_a
     assert_eq!(left.email, ADA);
     client.rename_task(task, RENAMED.to_owned()).await.unwrap();
 
-    // Signing in again works, as a new Machine, and the rename goes up.
     let back = server.sign_in(&client, ADA).await;
     assert!(!back.signed_out_elsewhere);
     assert_ne!(this(&back), old);

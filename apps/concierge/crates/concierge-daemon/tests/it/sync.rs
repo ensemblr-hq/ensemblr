@@ -1356,10 +1356,6 @@ async fn a_task_deleted_on_one_machine_that_the_other_never_opened_has_its_scrat
 
 /// A server a couple of minutes behind: it refuses what the Machines
 /// write, since that is stamped ahead of it.
-///
-/// The server's time has passed what the events carry: they go up.
-///
-/// And the other Machine has them.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_sync_status_counts_unsent_events_and_says_when_the_clock_is_ahead() {
     let clock = Arc::new(OffsetClock::default());

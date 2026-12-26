@@ -445,9 +445,6 @@ fn task_blob_requires_membership_and_a_matching_file_event() {
     );
 }
 
-/// Bob's turn uploads a part of the transcript and names it in the Task.
-///
-/// Bob no longer shares the Task, so Ada's files in it are out of reach.
 #[test]
 fn a_removed_collaborators_files_stay_readable_to_the_task_and_they_lose_the_task_s() {
     let server = TestServer::start();

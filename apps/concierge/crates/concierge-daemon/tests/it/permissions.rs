@@ -154,7 +154,6 @@ async fn in_auto_mode_a_write_goes_ahead_without_asking() {
     );
 }
 
-/// It still waits for whoever comes along.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_nobody_watches_waits_and_raises_a_notification() {
     let harness = Harness::start(&format!("{HANDSHAKE}{ASKS_TO_WRITE}"));
