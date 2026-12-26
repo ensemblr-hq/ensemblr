@@ -17,6 +17,10 @@ pub enum AutomationState {
     /// It is on and its latest run failed, fetch failures included; it stays
     /// so until a run succeeds.
     Failing,
+    /// It was on, but the Issue links picked in the app are no longer the ones
+    /// in effect when the user turned this pickup on: it is off until enabled
+    /// again, as `Changed` is (ADR 0278).
+    LinksChanged,
 }
 
 impl AutomationState {
@@ -25,13 +29,31 @@ impl AutomationState {
     pub const fn runs(self) -> bool {
         matches!(self, Self::On | Self::Failing)
     }
+
+    /// Whether it is off because what the user approved is no longer what would
+    /// run.
+    #[must_use]
+    pub const fn changed(self) -> bool {
+        matches!(self, Self::Changed | Self::LinksChanged)
+    }
 }
 
-/// The command approved on this Environment and the time it was enabled.
+/// What an automation shows the user, as an approval keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fingerprint {
+    /// Of its command, or of its ready marker and prompt.
+    pub action: [u8; 32],
+    /// Of the Issue links picked in the app, or of there being none; `None` for
+    /// a command, and for a pickup approved over other links than are in effect
+    /// since.
+    pub links: Option<[u8; 32]>,
+}
+
+/// What was approved on this Environment and the time it was enabled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Approval {
-    /// The SHA-256 of the command the user was shown.
-    pub fingerprint: [u8; 32],
+    /// What the user was shown.
+    pub fingerprint: Fingerprint,
     /// When they turned it on, in milliseconds since the Unix epoch.
     pub enabled_at: i64,
     /// A fetch saw the declared command differ from the approved one; only
@@ -40,11 +62,11 @@ pub struct Approval {
 }
 
 impl Approval {
-    /// Whether this approval still covers the command with fingerprint
-    /// `command`: no fetch has seen it change and it is the one approved.
+    /// Whether this approval still covers what has the fingerprint `declared`:
+    /// no fetch has seen it change and it is what was approved.
     #[must_use]
-    pub fn approves(&self, command: [u8; 32]) -> bool {
-        !self.invalidated && self.fingerprint == command
+    pub fn approves(&self, declared: Fingerprint) -> bool {
+        !self.invalidated && self.fingerprint == declared
     }
 
     /// When the interval counts from, in milliseconds since the Unix epoch:
@@ -55,14 +77,25 @@ impl Approval {
     }
 }
 
-/// The state of an automation whose declared command has fingerprint
-/// `declared`: `approval` is what the user approved, `None` when they haven't
-/// enabled it, and `failing` whether a run failed and none has succeeded since.
+/// The state of an automation that shows what has the fingerprint `declared`:
+/// `approval` is what the user approved, `None` when they haven't enabled it, and
+/// `failing` whether a run failed and none has succeeded since.
 #[must_use]
-pub fn state_of(declared: [u8; 32], approval: Option<Approval>, failing: bool) -> AutomationState {
+pub fn state_of(
+    declared: Fingerprint,
+    approval: Option<Approval>,
+    failing: bool,
+) -> AutomationState {
     match approval {
         None => AutomationState::Off,
-        Some(approval) if !approval.approves(declared) => AutomationState::Changed,
+        Some(approval)
+            if approval.invalidated || approval.fingerprint.action != declared.action =>
+        {
+            AutomationState::Changed
+        }
+        Some(approval) if approval.fingerprint.links != declared.links => {
+            AutomationState::LinksChanged
+        }
         Some(_) if failing => AutomationState::Failing,
         Some(_) => AutomationState::On,
     }
@@ -70,7 +103,7 @@ pub fn state_of(declared: [u8; 32], approval: Option<Approval>, failing: bool) -
 
 #[cfg(test)]
 mod tests {
-    use super::{Approval, AutomationState, state_of};
+    use super::{Approval, AutomationState, Fingerprint, state_of};
     use crate::automation::declaration::command_fingerprint;
 
     /// An approval of `echo hi`, turned on at 100.
@@ -138,6 +171,24 @@ mod tests {
         assert!(AutomationState::Failing.runs());
         assert!(!AutomationState::Changed.runs());
         assert!(!AutomationState::Off.runs());
+    }
+
+    #[test]
+    fn links_that_changed_are_named_unless_the_declaration_changed_too() {
+        let pickup = |action, links| Fingerprint {
+            action: [action; 32],
+            links: Some([links; 32]),
+        };
+        let on = Approval {
+            fingerprint: pickup(1, 1),
+            ..approval(false)
+        };
+        let state = |declared| state_of(declared, Some(on), true);
+        assert_eq!(state(pickup(1, 1)), AutomationState::Failing);
+        assert_eq!(state(pickup(1, 2)), AutomationState::LinksChanged);
+        assert_eq!(state(pickup(2, 2)), AutomationState::Changed);
+        assert!(!AutomationState::LinksChanged.runs());
+        assert!(!on.approves(pickup(1, 2)));
     }
 
     /// A reverted command stays changed once a fetch has seen it differ.

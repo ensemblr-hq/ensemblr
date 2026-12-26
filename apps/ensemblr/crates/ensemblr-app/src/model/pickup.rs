@@ -344,7 +344,13 @@ pub(crate) fn turns_off(draft: &Draft, view: Option<&AutomationView>) -> bool {
     ) else {
         return false;
     };
-    view.action.shown() != Shown::Pickup { issues, prompt }
+    let picked = Vec::new();
+    view.action.shown(&picked)
+        != Shown::Pickup {
+            issues,
+            prompt,
+            picked,
+        }
 }
 
 /// The names a new block can't take: every automation the Base branch or the

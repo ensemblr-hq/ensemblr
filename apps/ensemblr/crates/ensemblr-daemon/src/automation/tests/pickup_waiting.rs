@@ -10,7 +10,7 @@ use ensemblr_core::timeline::TurnFailure;
 use ensemblr_protocol::{LeftOutReason, SessionState, SessionSummary};
 
 use super::fixture::Fixture;
-use super::pickup::{ended, picking_with, playing, ready, run};
+use super::pickup::{ended, labelled, picking_with, playing, ready, run};
 use crate::PATIENCE;
 use crate::automation::pickup::{active, holds_an_issue};
 use crate::config::Config;
@@ -21,7 +21,7 @@ const ONE_PLACE: &str = "[automations.build]\nevery = \"1m\"\nissues = \"Ready\"
 
 /// A script whose first turn hits a usage limit that resets in `seconds`, and
 /// whose second one works for as long as any test runs.
-fn limited(seconds: u32) -> String {
+pub(super) fn limited(seconds: u32) -> String {
     [
         &format!(
             r#"{{"step":"rate_window","status":"rejected","window":"five_hour","resets_in_s":{seconds}}}"#
@@ -81,6 +81,14 @@ async fn at_work_until(
     }
 }
 
+/// Waits until `session` has hit its limit and will continue by itself.
+pub(super) async fn armed(fixture: &Fixture, session: SessionId) {
+    at_work_until(fixture, session, |now| {
+        hit_the_limit(now.state) && now.continue_at.is_some()
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_that_waits_for_its_limit_keeps_its_place_until_it_has_continued() {
     let fixture = picking_limited(3).await;
@@ -101,7 +109,7 @@ async fn a_session_that_waits_for_its_limit_keeps_its_place_until_it_has_continu
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_session_that_will_not_continue_lets_its_place_and_its_issue_go() {
+async fn a_session_that_will_not_continue_lets_its_place_go_and_its_issue_once_that_moved_on() {
     let fixture = picking_limited(3600).await;
     ready(&fixture, &[(1, "One"), (2, "Two")]);
     let (_, first) = run(&fixture).await;
@@ -115,6 +123,8 @@ async fn a_session_that_will_not_continue_lets_its_place_and_its_issue_go() {
         .unwrap();
 
     assert_eq!(active(&fixture.shared, fixture.project), []);
+    assert!(holds_an_issue(&fixture.shared).await, "it is still ready");
+    labelled(&fixture, 1, &["building"]);
     assert!(!holds_an_issue(&fixture.shared).await);
     fixture.run_now("build").await.unwrap();
     let (_, second) = ended(&fixture).await;

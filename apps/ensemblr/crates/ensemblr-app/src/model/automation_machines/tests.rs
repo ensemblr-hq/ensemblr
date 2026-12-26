@@ -346,7 +346,7 @@ fn a_repository_the_target_lacks_is_named_and_unticking_turns_off() {
     assert_eq!(planned.changes(), Vec::new());
     let name = planned.offers[0].automations[0].view.name;
     let unticked = planned.ticked(project(2), name, false);
-    assert!(matches!(unticked.changes().as_slice(), [(_, _, false)]));
+    assert!(matches!(unticked.changes().as_slice(), [(_, offered)] if !offered.ticked));
     assert_eq!(unticked.carrying(&unticked), unticked);
     assert_eq!(planned.carrying(&unticked), unticked);
 }

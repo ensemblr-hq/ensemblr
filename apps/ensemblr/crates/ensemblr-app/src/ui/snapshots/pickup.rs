@@ -5,16 +5,16 @@ use std::path::PathBuf;
 
 use ensemblr_client::settings::RepoSettingsView;
 use ensemblr_client::{
-    AutomationList, AutomationRunView, AutomationView, Failure, LeftOut, LeftOutReason,
-    PickedLinks, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport, RunOutcome,
-    SessionState, SessionSummary, StartProblem, WorkspacesEvent,
+    AutomationList, AutomationRunView, AutomationView, Failure, LeftOut, LeftOutReason, PickedUp,
+    PickedUpState, PickupIssue, PickupNotice, PickupReport, RunOutcome, SessionState,
+    SessionSummary, StartProblem, WorkspacesEvent,
 };
 use ensemblr_core::automation::declaration::{Action, Automation};
 use ensemblr_core::automation::interval::Cause;
 use ensemblr_core::automation::pickup::{PickupLimit, PickupScope, PickupSettings};
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::forge::{Forge, ForgeCapabilities};
-use ensemblr_core::integrations::{IssueSource, LinkTracker, file_links};
+use ensemblr_core::integrations::{IssueSource, LinkTracker, PickedLinks, file_links};
 use ensemblr_core::{
     AutomationRef, AutomationRunId, Diagnostic, DiagnosticCode, HarnessId, SessionId, Severity,
     WorkspaceId,
@@ -503,16 +503,15 @@ fn removed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     scene(shown, chrome, window, cx)
 }
 
-/// A merged change turned a pickup off.
+/// A merged change turned one pickup off, and another pick of Issue links the
+/// other.
 fn changed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let held = blocks();
-    let shown = listed(vec![merged_view(
-        held[0].0,
-        &held[0].1,
-        AutomationState::Changed,
-        scope(),
-    )]);
-    let shown = usual(Some(shown), file(&held[..1], scope()));
+    let states = [AutomationState::Changed, AutomationState::LinksChanged];
+    let views = held.iter().zip(states);
+    let views = views.map(|((name, block), state)| merged_view(name, block, state, scope()));
+    let shown = listed(views.collect());
+    let shown = usual(Some(shown), file(&held, scope()));
     scene(shown, chrome, window, cx)
 }
 

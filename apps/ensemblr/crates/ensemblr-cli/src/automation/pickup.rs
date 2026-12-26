@@ -4,17 +4,17 @@
 use std::fmt::Write as _;
 
 use ensemblr_client::{
-    ForgeInfo, LeftOutReason, PickedLinks, PickedUp, PickedUpState, PickupNotice, PickupReport,
-    PickupStatus, StartProblem, WorkspaceSummary,
+    ForgeInfo, LeftOutReason, PickedUp, PickedUpState, PickupNotice, PickupReport, PickupStatus,
+    StartProblem, WorkspaceSummary,
 };
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::integrations::LinkTracker;
+use ensemblr_core::integrations::{LinkTracker, PickedLinks};
 
 use crate::render::visible;
 
 /// The containers `status` takes issues from and the repository `forge` is, on
 /// one line; `None` when there is neither. For a tracker the user `picked` links
-/// for in the app, that they count stands in place of the file's names.
+/// for in the app, those stand in place of the file's names.
 pub(super) fn scope_line(
     status: &PickupStatus,
     picked: &[PickedLinks],
@@ -36,7 +36,19 @@ pub(super) fn scope_line(
             LinkTracker::Linear => "Linear",
             LinkTracker::Kaneo => "Kaneo",
         };
-        format!("the {name} links picked in the app")
+        let links = picked.links.as_deref().map(|links| {
+            let names = links.iter().map(|link| match link.name.as_str() {
+                "" => link.id.as_str(),
+                name => name,
+            });
+            names.collect::<Vec<_>>().join(", ")
+        });
+        let links = match links.as_deref() {
+            None => "that can't be read".to_owned(),
+            Some("") => "none".to_owned(),
+            Some(names) => visible(names),
+        };
+        format!("{name} links picked in the app: {links}")
     });
     let parts: Vec<String> = lists
         .into_iter()
@@ -136,6 +148,7 @@ fn skipped(notice: &PickupNotice) -> String {
 mod tests {
     use ensemblr_client::PickupStatus;
     use ensemblr_core::automation::pickup::{PickupLimit, PickupScope};
+    use ensemblr_core::integrations::file_links;
 
     use super::*;
 
@@ -156,11 +169,19 @@ mod tests {
         );
         let linear = PickedLinks {
             tracker: LinkTracker::Linear,
+            links: Some(file_links(&["API".to_owned(), "WEB".to_owned()])),
+        };
+        let none = PickedLinks {
             links: Some(Vec::new()),
+            ..linear.clone()
         };
         assert_eq!(
             scope_line(&status, &[linear], None).as_deref(),
-            Some("Kaneo projects OPS; the Linear links picked in the app")
+            Some("Kaneo projects OPS; Linear links picked in the app: API, WEB")
+        );
+        assert_eq!(
+            scope_line(&status, &[none], None).as_deref(),
+            Some("Kaneo projects OPS; Linear links picked in the app: none")
         );
     }
 }

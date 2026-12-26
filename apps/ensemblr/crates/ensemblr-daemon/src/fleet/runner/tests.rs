@@ -20,13 +20,9 @@ use ensemblr_protocol::{
 };
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::time::{Instant, timeout};
+use tokio::time::Instant;
 
-use super::{
-    allowed, answer, ask, ask_links, hear, links_heard, membership, reason, settle, sleep, still,
-    turn, up_for,
-};
-use crate::PATIENCE;
+use super::{allowed, answer, ask, hear, membership, reason, settle, sleep, still, turn, up_for};
 use crate::config::Config;
 use crate::fleet::{key, requests};
 use crate::hub::tests::{subscriber, updates};
@@ -323,55 +319,6 @@ async fn a_member_that_refuses_the_connection_has_answered() {
     let ((), ()) = tokio::join!(peer.refuse(&shared), ask(&shared));
 
     assert_eq!(allowed(&shared), Ok(()));
-    shared.close();
-}
-
-#[tokio::test]
-async fn a_member_that_answers_and_brings_no_links_keeps_pickup_waiting() {
-    let top = tempfile::tempdir().unwrap();
-    let shared = open(top.path());
-    let peer = Peer::new().await;
-    let me = join(&shared).await;
-    add_and_select(&shared, peer.entry(), me).await;
-    up_for(&shared, TRYING);
-    let answers_the_list = async {
-        let call = peer.called(&shared).await;
-        call.answer(shared.fleet.list()).await;
-    };
-
-    let asked = async { tokio::join!(ask_links(&shared), answers_the_list) };
-    timeout(PATIENCE, asked).await.expect("it asks the member");
-    assert!(!links_heard(&shared, &[]), "it hung up before the links");
-
-    let asked = async { tokio::join!(ask_links(&shared), peer.refuse(&shared)) };
-    timeout(PATIENCE, asked).await.expect("it asks again");
-    assert!(links_heard(&shared, &[]), "it has nothing to exchange");
-    shared.close();
-}
-
-#[tokio::test(start_paused = true)]
-async fn links_are_asked_for_after_a_start_a_wake_and_a_selection() {
-    let top = tempfile::tempdir().unwrap();
-    let (shared, other) = selected_beside_another(top.path());
-    let select_again = || {
-        let list = shared.fleet.list();
-        let me = selected(&list).unwrap();
-        *lock(&shared.fleet.list) = select(&select(&list, other, me), me, me);
-    };
-    let wake = || sleep(&shared, Duration::from_secs(60));
-    let nothing = || {};
-    let again: [&dyn Fn(); 3] = [&nothing, &wake, &select_again];
-    for again in again {
-        again();
-        assert!(!links_heard(&shared, &[]));
-
-        ask_links(&shared).await;
-
-        assert!(
-            links_heard(&shared, &[]),
-            "a Fleet that is away has to work"
-        );
-    }
     shared.close();
 }
 

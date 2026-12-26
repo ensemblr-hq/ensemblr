@@ -55,6 +55,8 @@ pickup-row-latest = Последний запуск { $ago } назад: нач�
 # $ago is a span such as 4m.
 pickup-row-latest-none = Последний запуск { $ago } назад: готовых задач не было
 pickup-row-changed = Статус или промпт изменился после включения. Проверьте и включите снова.
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = Выбор в разделе «{ settings-pane-issues }» изменился после включения. Проверьте его и включите снова.
 pickup-row-not-merged = Merge не выполнен
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = После merge ветки { $branch }:

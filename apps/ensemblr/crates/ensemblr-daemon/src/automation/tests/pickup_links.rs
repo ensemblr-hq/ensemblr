@@ -1,18 +1,17 @@
-//! What a pickup starts while the Issue links it was found by, or the limit it
-//! had room under, change (ADR 0275, 0278): nothing the state at that moment
-//! doesn't cover.
+//! A pickup starts nothing by other Issue links than the user approved with it,
+//! nor over the limit in effect at that moment (ADR 0275, 0278).
 
 use std::time::Instant;
 
 use ensemblr_core::automation::pickup::PickupLimit;
-use ensemblr_core::integrations::{LinkChange, LinkTracker};
+use ensemblr_core::automation::state::AutomationState;
+use ensemblr_core::integrations::{IssueLink, LinkTracker, PickedLinks};
 use ensemblr_linear::fake::FakeLinear;
 use ensemblr_protocol::{
-    AutomationRequest, IntegrationsResponse, LeftOutReason, LinkSource, PickedLinks, PickedUpState,
-    Response, RunOutcome, StartProblem,
+    AutomationFailure, AutomationRequest, LeftOutReason, PickedUpState, RunOutcome, StartProblem,
 };
 
-use super::fixture::{Fixture, git};
+use super::fixture::{Fixture, MINUTE, T0, git, name};
 use super::pickup::{
     PICKUP, ended, from_issues, pause_at, picking, picking_with, playing, ready, run,
 };
@@ -22,7 +21,6 @@ use crate::automation::pickup::active;
 use crate::config::Config;
 use crate::integrations::linear::tests::sign_in;
 use crate::integrations::links::tests::{container, damage, pick};
-use crate::integrations::links::{self, view};
 use crate::workspaces::pause::PauseAt;
 
 /// The settings of a repository that takes the issues of Linear's team `ENG`.
@@ -46,16 +44,86 @@ async fn on_linear() -> (FakeLinear, Fixture) {
     (fake, fixture)
 }
 
-/// Links the fixture's Project to another team as Settings does, which leaves
-/// the file's team out.
-async fn link_elsewhere(fixture: &Fixture) {
-    let (shared, tracker) = (&fixture.shared, LinkTracker::Linear);
-    let added = LinkChange::Add {
-        link: container("team-b"),
-    };
-    links::change(shared, fixture.project, tracker, &added)
+/// Picks `links` for the fixture's Project, or with `None` drops the pick.
+async fn picks(fixture: &Fixture, links: Option<&[IssueLink]>) {
+    let tracker = LinkTracker::Linear;
+    pick(&fixture.shared, fixture.project, tracker, links, 1).await;
+}
+
+/// The state of `build`.
+async fn state(fixture: &Fixture) -> AutomationState {
+    fixture.view("build").await.state
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pick_that_differs_from_the_approved_one_stops_the_pickup_until_it_is_turned_on_again() {
+    let (_fake, fixture) = on_linear().await;
+    let team = [container("team-a")];
+    let both = [container("team-a"), container("team-b")];
+    let mut now = T0;
+    for links in [Some(&team[..]), Some(&both), Some(&[]), None] {
+        picks(&fixture, links).await;
+
+        assert_eq!(state(&fixture).await, AutomationState::LinksChanged);
+        now += 10 * MINUTE;
+        fixture.tick(now).await;
+        let refused = fixture.run_now("build").await.unwrap_err();
+        assert!(
+            matches!(refused, AutomationFailure::Changed { .. }),
+            "{refused:?}"
+        );
+        assert_eq!(fixture.runs("build"), 0, "{links:?}");
+
+        fixture.enable_declared("build").await;
+        assert_eq!(state(&fixture).await, AutomationState::On);
+        picks(&fixture, Some(&[container("elsewhere")])).await;
+        picks(&fixture, links).await;
+        assert_eq!(
+            state(&fixture).await,
+            AutomationState::LinksChanged,
+            "a pick that goes back stays unapproved"
+        );
+        fixture.enable_declared("build").await;
+    }
+
+    fixture.tick(now + 10 * MINUTE).await;
+    let (run, report) = ended(&fixture).await;
+    assert_eq!(run.outcome, RunOutcome::Succeeded, "{:?}", run.reason);
+    assert_eq!(report.started.len(), 1);
+}
+
+/// The pick is changed in the store alone, as by a daemon that stopped before it
+/// told its automations.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_compares_the_pick_itself_and_an_app_that_shows_an_old_one_is_refused() {
+    let (_fake, fixture) = on_linear().await;
+    let team = [container("team-a")];
+    picks(&fixture, Some(&team)).await;
+    fixture.enable_declared("build").await;
+    let shown = fixture
+        .view("build")
         .await
-        .unwrap();
+        .action
+        .shown(&fixture.list().await.picked);
+    let emptied = |sql: &rusqlite::Transaction<'_>| {
+        sql.execute("UPDATE issue_links SET links = '[]'", [])?;
+        Ok(())
+    };
+    fixture.shared.state.store().local(emptied).unwrap();
+
+    fixture.tick(T0 + 10 * MINUTE).await;
+    assert_eq!(fixture.runs("build"), 0);
+    assert_eq!(state(&fixture).await, AutomationState::LinksChanged);
+    let enable = AutomationRequest::Enable {
+        project: fixture.project,
+        automation: name("build"),
+        shown,
+    };
+    let refused = fixture.request(enable).await.unwrap_err();
+    assert!(
+        matches!(refused, AutomationFailure::CommandChanged { .. }),
+        "{refused:?}"
+    );
 }
 
 /// Lowers this Environment's limit to one Session.
@@ -87,57 +155,50 @@ async fn links_that_change_while_issues_are_looked_for_start_nothing() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
 
-    pick(
-        &fixture.shared,
-        fixture.project,
-        LinkTracker::Linear,
-        Some(&[]),
-        1,
-    )
-    .await;
+    picks(&fixture, Some(&[])).await;
     std::fs::write(&go, "").unwrap();
     let (run, report) = ended(&fixture).await;
 
     assert_eq!(run.outcome, RunOutcome::Cancelled, "{:?}", run.reason);
-    let reason = "where the repository takes issues from changed during the run";
-    assert_eq!(run.reason.as_deref(), Some(reason));
     assert_eq!(report.started, []);
     assert_eq!(from_issues(&fixture), []);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn links_that_change_while_git_is_at_work_leave_no_workspace() {
-    let (_fake, fixture) = on_linear().await;
-    let held = pause_at(&fixture, PauseAt::AfterMake);
-    fixture.run_now("build").await.unwrap();
-    held.reached.notified().await;
+    let more = [container("team-a"), container("team-b")];
+    for links in [&[][..], &more] {
+        let (_fake, fixture) = on_linear().await;
+        let held = pause_at(&fixture, PauseAt::AfterMake);
+        fixture.run_now("build").await.unwrap();
+        held.reached.notified().await;
 
-    link_elsewhere(&fixture).await;
-    held.resume.notify_one();
-    let (run, report) = ended(&fixture).await;
+        picks(&fixture, Some(links)).await;
+        held.resume.notify_one();
+        let (run, report) = ended(&fixture).await;
 
-    assert_eq!(run.outcome, RunOutcome::Cancelled, "{:?}", run.reason);
-    assert_eq!(report.started, []);
-    assert_eq!(from_issues(&fixture), []);
-    let worktrees = git(&fixture.users_checkout(), &["worktree", "list"]);
-    assert_eq!(worktrees.lines().count(), 2, "{worktrees}");
+        assert_eq!(run.outcome, RunOutcome::Cancelled, "{:?}", run.reason);
+        assert_eq!(report.started, []);
+        assert_eq!(from_issues(&fixture), []);
+        let worktrees = git(&fixture.users_checkout(), &["worktree", "list"]);
+        assert_eq!(worktrees.lines().count(), 2, "{worktrees}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn links_that_change_once_the_workspace_is_recorded_start_no_session() {
+async fn links_withdrawn_once_the_workspace_is_recorded_start_no_session() {
     let (_fake, fixture) = on_linear().await;
     let held = pause_at(&fixture, PauseAt::AfterRecord);
     fixture.run_now("build").await.unwrap();
     held.reached.notified().await;
 
-    link_elsewhere(&fixture).await;
+    picks(&fixture, Some(&[])).await;
     held.resume.notify_one();
     let (run, report) = ended(&fixture).await;
 
     assert_eq!(run.outcome, RunOutcome::Failed);
-    let reason = run.reason.unwrap();
-    assert!(reason.contains("without its Session"), "{reason}");
-    assert!(reason.contains("changed during the run"), "{reason}");
+    let reason = "a Workspace was left without its Session";
+    assert_eq!(run.reason.as_deref(), Some(reason));
     let why = StartProblem::Interrupted;
     assert_eq!(report.started[0].state, PickedUpState::NotStarted { why });
     assert_eq!(active(&fixture.shared, fixture.project), []);
@@ -204,33 +265,4 @@ async fn a_project_without_a_pickup_lists_the_links_picked_for_it() {
     );
     pick(shared, fixture.project, tracker, None, 2).await;
     assert_eq!(fixture.list().await.picked, []);
-}
-
-/// Where the Linear links of the fixture's Project come from, as Settings says.
-async fn source(fixture: &Fixture) -> LinkSource {
-    let answer = view::answer(&fixture.shared, fixture.project).await;
-    let Ok(Response::Integrations(IntegrationsResponse::IssueLinks { info })) = answer else {
-        panic!("no links: {answer:?}");
-    };
-    info.linear.source
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_pick_over_a_list_only_the_base_branch_has_can_be_dropped() {
-    let fixture = picking(&of_team()).await;
-    let file = fixture.users_checkout().join(".ensemblr/settings.toml");
-    std::fs::write(file, PICKUP).unwrap();
-    pick(
-        &fixture.shared,
-        fixture.project,
-        LinkTracker::Linear,
-        Some(&[]),
-        1,
-    )
-    .await;
-    assert_eq!(source(&fixture).await, LinkSource::Picked);
-
-    fixture.refresh().await;
-
-    assert_eq!(source(&fixture).await, LinkSource::PickedOverFile);
 }

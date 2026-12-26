@@ -314,7 +314,7 @@ impl Automations {
             }) else {
                 continue;
             };
-            if before.action.shown() != view.action.shown() {
+            if before.action.shown(&[]) != view.action.shown(&[]) {
                 self.changed.insert(view.name);
             } else if !before.state.runs() && view.state.runs() {
                 self.changed.remove(&view.name);

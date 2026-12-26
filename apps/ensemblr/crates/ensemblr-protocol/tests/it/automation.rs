@@ -206,7 +206,7 @@ fn list() -> AutomationList {
         busy: true,
         fetch_error: None,
         active_pickups: 1,
-        picked: vec![ensemblr_protocol::PickedLinks {
+        picked: vec![ensemblr_core::integrations::PickedLinks {
             tracker: ensemblr_core::integrations::LinkTracker::Linear,
             links: None,
         }],

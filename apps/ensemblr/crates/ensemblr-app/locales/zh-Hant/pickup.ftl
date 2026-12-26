@@ -55,6 +55,8 @@ pickup-row-latest = 最近一次在 { $ago } 前：啟動 { $started } 個，略
 # $ago is a span such as 4m.
 pickup-row-latest-none = 最近一次在 { $ago } 前：沒有已就緒的議題
 pickup-row-changed = 狀態或提示詞在開啟後已變更。請檢查並重新開啟。
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = 在「{ settings-pane-issues }」中所做的選擇在開啟後已變更。請檢查並重新開啟。
 pickup-row-not-merged = 尚未合併
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = { $branch } 合併後：

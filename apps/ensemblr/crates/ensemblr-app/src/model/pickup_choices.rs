@@ -5,13 +5,12 @@
 
 use std::collections::BTreeSet;
 
-use ensemblr_client::PickedLinks;
 use ensemblr_client::integrations::{ContainerChoice, IssueMetadata};
 use ensemblr_core::automation::pickup::{PickupScope, marks};
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{
-    IssueLink, IssueSource, KaneoNamed, LinkKind, LinkTracker, file_links, linear_file_links,
-    links_reach_team,
+    IssueLink, IssueSource, KaneoNamed, LinkKind, LinkTracker, PickedLinks, file_links,
+    linear_file_links, links_reach_team,
 };
 
 /// The most projects the daemon sends of one account

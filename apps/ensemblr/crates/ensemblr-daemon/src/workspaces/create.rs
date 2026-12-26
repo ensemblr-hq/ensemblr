@@ -228,7 +228,7 @@ pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Re
         &root,
         plan,
         made,
-        (&|_| Ok(None), async { Ok(()) }),
+        (&|_| Ok(None), || Ok(())),
     )
     .await
     .map_err(Unmade::failure)
@@ -400,21 +400,21 @@ async fn make(
 /// * `plan` - what the creation resolved.
 /// * `made` - the worktree git made.
 /// * `holder` - the Workspace that holds the source already, if one does.
-/// * `admit` - awaited before the record, under no lock; what it answers is
-///   held while the Workspace is recorded.
+/// * `admit` - asked right before the record, under the Project's lock, so no
+///   git another creation runs there comes in between.
 ///
 /// # Errors
 ///
 /// [`Unmade`] when the Workspace can't be named or recorded, its Project is
 /// gone, or `holder` names another or can't tell; the worktree is rolled back
 /// then.
-async fn finish<G>(
+async fn finish(
     shared: &Arc<Shared>,
     (id, project): (WorkspaceId, ProjectId),
     root: &Path,
     plan: Creation,
     made: Made,
-    (holder, admit): (Holder<'_>, impl Future<Output = Result<G, Unmade>>),
+    (holder, admit): (Holder<'_>, impl FnOnce() -> Result<(), Unmade>),
 ) -> Result<Response, Unmade> {
     let Creation {
         explicit,
@@ -449,13 +449,10 @@ async fn finish<G>(
         source: resolved.source,
         column: BoardColumn::default(),
     };
-    let recorded = match admit.await {
-        Ok(_admitted) => {
-            let git_lock = shared.state.project_lock(project);
-            let _held = git_lock.lock().await;
-            insert(shared, id, &event, &made, worktree_settings, holder)
-        }
-        Err(refused) => Err(refused),
+    let recorded = {
+        let git_lock = shared.state.project_lock(project);
+        let _held = git_lock.lock().await;
+        admit().and_then(|()| insert(shared, id, &event, &made, worktree_settings, holder))
     };
     if let Err(failure) = recorded {
         roll_back(shared, root, &made.path, made.cut.then_some(&made.branch)).await;

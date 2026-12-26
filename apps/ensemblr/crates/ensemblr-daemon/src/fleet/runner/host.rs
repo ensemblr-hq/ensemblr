@@ -111,9 +111,7 @@ pub(crate) fn reason(shared: &Shared, held: &Held) -> String {
     }
 }
 
-/// Answers `Host`, `SetLimit`, `SelectMachine` and `GiveUpMachine`. A limit is
-/// set under the change lock, which a pickup holds from its last look at it
-/// until what it starts is recorded.
+/// Answers `Host`, `SetLimit`, `SelectMachine` and `GiveUpMachine`.
 ///
 /// # Errors
 ///
@@ -130,10 +128,7 @@ pub(crate) async fn answer(
             }
         }
         AutomationRequest::SetLimit { limit } => {
-            {
-                let _turn = shared.fleet.change.lock().await;
-                limit::set_limit(&mut shared.state.store(), limit).map_err(store_failed)?;
-            }
+            limit::set_limit(&mut shared.state.store(), limit).map_err(store_failed)?;
             changed(shared);
             view::push_all(shared);
         }

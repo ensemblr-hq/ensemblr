@@ -12,7 +12,7 @@ use ensemblr_core::integrations::{
     KaneoProjectId, TrackerKey,
 };
 use ensemblr_core::{Source, Tracker};
-use ensemblr_kaneo::model::{BoardPage, BoardTask, KaneoProject, Task};
+use ensemblr_kaneo::model::{BoardPage, BoardTask, Column, KaneoProject, Task};
 use ensemblr_protocol::{Failure, KaneoAccountInfo, PickupNotice, SourceProblem, TrackerProblem};
 use serde::de::DeserializeOwned;
 
@@ -26,6 +26,9 @@ const PAUSE: Duration = Duration::from_secs(5);
 /// How many pauses one request waits out, a minute of them: Kaneo's budget is
 /// counted by the minute.
 const PAUSES: u32 = 12;
+
+/// The status of a task that is on no column yet, which a marker can name.
+const PLANNED: &str = "planned";
 
 /// A linked project and an account that reaches it.
 type Claimed<'a> = (&'a KaneoAccountInfo, &'a KaneoProject);
@@ -51,58 +54,52 @@ pub(super) async fn ready(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
     }
 }
 
-/// Whether one of the Kaneo issues `held` is still in the ready status
-/// `marker`. One of an organization with no account here counts as yes, and so
-/// does one that an account can't tell of.
-pub(super) async fn still_ready(shared: &Arc<Shared>, held: &[Tracker], marker: &str) -> bool {
-    for tracker in held {
-        let Tracker::Kaneo(issue) = tracker else {
+/// Whether `issue` is open in a status whose name or slug `carries` accepts, in
+/// whatever project it is by now; `None` when an account of its organization
+/// can't tell, or there is none here.
+pub(in crate::integrations) async fn carries_marker(
+    shared: &Arc<Shared>,
+    issue: &KaneoIssueRef,
+    carries: impl Fn(&str) -> bool,
+) -> Option<bool> {
+    let mut told = None;
+    for row in accounts::all(shared) {
+        let mut organizations = row.organizations.iter();
+        if !organizations.any(|found| found.id == issue.organization.as_str()) {
             continue;
-        };
-        let Ok(rows) = accounts::try_all(shared).inspect_err(|error| {
-            tracing::warn!(%error, "couldn't read the Kaneo accounts to ask about an issue");
-        }) else {
-            return true;
-        };
-        let reaching: Vec<KaneoAccountId> = rows
-            .iter()
-            .filter(|row| {
-                let mut organizations = row.organizations.iter();
-                organizations.any(|organization| organization.id == issue.organization.as_str())
-            })
-            .map(|row| row.id)
-            .collect();
-        if reaching.is_empty() {
-            return true;
         }
-        for account in reaching {
-            let id = issue.issue.as_str();
-            if in_status(shared, account, id, marker).await != Ok(false) {
-                return true;
-            }
-        }
+        let ready = in_status(shared, row.id, issue.issue.as_str(), &carries).await;
+        told = Some(told == Some(true) || ready?);
     }
-    false
+    told
 }
 
-/// Whether the task `id` is in the ready status `marker` on the board of the
-/// project it is in by now, as `account` sees it; `false` for one that is gone.
-///
-/// # Errors
-///
-/// The [`Failure`] of the request that failed.
+/// Whether the task `id`, as `account` sees it, is in a status `carries` accepts:
+/// a column of its project that isn't final, or the planned ones. One that is
+/// gone or archived isn't; `None` when that can't be told.
 async fn in_status(
     shared: &Arc<Shared>,
     account: KaneoAccountId,
     id: &str,
-    marker: &str,
-) -> Result<bool, Failure> {
+    carries: impl Fn(&str) -> bool,
+) -> Option<bool> {
     let task: Task = match get(shared, account, &format!("/task/{}", call::segment(id))).await {
-        Err(failure) if problem::code(&failure) == TrackerProblem::NotFound => return Ok(false),
-        answered => answered?,
+        Err(failure) if problem::code(&failure) == TrackerProblem::NotFound => return Some(false),
+        answered => answered.ok()?,
     };
-    let (tasks, more) = tasks(shared, account, &task.project_id, marker, MOST).await?;
-    Ok(more || tasks.iter().any(|task| task.id == id))
+    let path = format!("/column/{}", call::segment(&task.project_id));
+    let columns: Vec<Column> = get(shared, account, &path).await.ok()?;
+    let column = columns
+        .iter()
+        .find(|column| column.id == task.status || column.slug == task.status);
+    match (column, task.status.as_str()) {
+        (Some(column), _) => {
+            Some(!column.is_final && (carries(&column.name) || carries(&column.slug)))
+        }
+        (None, PLANNED) => Some(carries(PLANNED)),
+        (None, "archived") => Some(false),
+        (None, _) => None,
+    }
 }
 
 /// The answer of a Kaneo that couldn't be read.
@@ -140,7 +137,7 @@ async fn found(
     let mut cut = false;
     for (account, project) in claimed {
         let left = MOST - ready.issues.len();
-        let (tasks, more) = tasks(shared, account.id, &project.id, marker, left).await?;
+        let (tasks, more) = tasks(shared, account.id, project, marker, left).await?;
         cut |= more;
         let tables = cache::Tables {
             projects: vec![project.clone()],
@@ -202,7 +199,7 @@ fn claimed<'a>(
     (taken.into_values().collect(), doubled)
 }
 
-/// The tasks of the project `project` in the status `marker` names, the planned ones when
+/// The tasks of `project` in the status `marker` names, the planned ones when
 /// it names `planned` and never the archived ones, at most `most`; and whether
 /// there may be more.
 ///
@@ -212,7 +209,7 @@ fn claimed<'a>(
 async fn tasks(
     shared: &Arc<Shared>,
     account: KaneoAccountId,
-    project: &str,
+    project: &KaneoProject,
     marker: &str,
     most: usize,
 ) -> Result<(Vec<BoardTask>, bool), Failure> {
@@ -221,14 +218,14 @@ async fn tasks(
     loop {
         let path = format!(
             "/task/tasks/{}?page={page}&limit=100&relatedPage={related}",
-            call::segment(project)
+            call::segment(&project.id)
         );
         let board: BoardPage = get(shared, account, &path).await?;
         let columns = board.data.columns;
         let empty = columns.iter().all(|column| column.tasks.is_empty())
             && board.data.planned_tasks.is_empty()
             && board.data.archived_tasks.is_empty();
-        let planned = if marks(marker, "planned") {
+        let planned = if marks(marker, PLANNED) {
             board.data.planned_tasks
         } else {
             Vec::new()

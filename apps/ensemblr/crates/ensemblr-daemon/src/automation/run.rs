@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use ensemblr_core::automation::declaration::{Action, Automation};
+use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::interval::{Cause, Decision, Span, decide};
 use ensemblr_core::fleet::automations::Held;
 use ensemblr_core::queue::JobId;
@@ -24,6 +24,7 @@ use super::store::{self, Ended};
 use super::{fetch, places, view};
 use crate::compute_queue::{Finished, Progress, finished};
 use crate::fleet::runner;
+use crate::integrations::links::{self, Links};
 use crate::shared::Shared;
 
 /// What starts a run, and what it may assume.
@@ -76,7 +77,8 @@ pub(crate) enum Refused {
     Unknown,
     /// The user hasn't turned it on, or turned it off meanwhile.
     Off,
-    /// The declared command is no longer the one the user approved.
+    /// The declared command, or what a pickup goes by, is no longer the one the
+    /// user approved.
     Changed,
     /// A fetch moved `every`, and it is no longer due.
     NotDue,
@@ -99,8 +101,7 @@ pub(crate) enum Refused {
 /// does not hold while it decides, so a run recorded, an automation turned
 /// off or its clock moved meanwhile is seen. What comes after the fetch, the
 /// record of a failed one included, is done under [`runner::turn`], so no run
-/// is recorded once the Fleet's automations moved to another Machine. Before
-/// the gate a pickup asks the Fleet for the picked Issue links.
+/// is recorded once the Fleet's automations moved to another Machine.
 ///
 /// # Arguments
 ///
@@ -120,9 +121,6 @@ pub(crate) async fn start(
     mode: Mode,
     now: i64,
 ) -> Result<AutomationRunView, Refused> {
-    if runner::allowed(shared).is_ok() && is_pickup(shared, project, automation) {
-        runner::ask_links(shared).await;
-    }
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
     let since = admitted(shared, project, automation, mode, now)?;
@@ -159,16 +157,6 @@ pub(crate) async fn start(
             Ok(run)
         }
     }
-}
-
-/// Whether `automation` of `project` is a pickup, as last verified.
-fn is_pickup(shared: &Shared, project: ProjectId, automation: AutomationName) -> bool {
-    let declared = shared.automations.cached(shared, project).declared;
-    let action = declared
-        .as_deref()
-        .and_then(|declared| declared.get(&automation))
-        .map(|declared| &declared.action);
-    matches!(action, Some(Action::Pickup { .. }))
 }
 
 /// The checks that come before the fetch: the Project is still there, none of
@@ -215,10 +203,9 @@ fn admitted(
 }
 
 /// The checks that come after the fetch, against what it found: the
-/// automation is still declared, the command is the one the user approved and,
-/// for an interval firing, it is still due with the interval the fetch found.
-/// A pickup also needs the picked Issue links heard ([`runner::links_heard`]):
-/// refused here, it uses no interval up.
+/// automation is still declared, the command, or a pickup's marker, prompt and
+/// picked Issue links, is the one the user approved and, for an interval firing,
+/// it is still due with the interval the fetch found.
 ///
 /// # Arguments
 ///
@@ -248,7 +235,10 @@ fn verified(
     let declared = cached
         .declared
         .and_then(|declared| declared.get(&automation).cloned());
-    let fingerprint = declared.as_ref().map(Automation::fingerprint);
+    let picked = links::picked(shared, project);
+    let fingerprint = declared
+        .as_ref()
+        .map(|declared| declared.action.shown(&picked).fingerprint());
     permit(shared, project, automation, fingerprint)?;
     let declared = declared.ok_or(Refused::Unknown)?;
     let cause = match mode {
@@ -262,15 +252,14 @@ fn verified(
             prompt,
             max_active,
         } => {
-            if !runner::links_heard(shared, &[]) {
-                return Err(Refused::Held(Held::Unasked));
-            }
+            let settings = cached.settings.ok_or(Refused::Unknown)?;
             Verified::Pickup(Declared {
                 issues,
                 prompt,
                 max_active,
                 fingerprint: fingerprint.ok_or(Refused::Unknown)?,
-                settings: cached.settings.ok_or(Refused::Unknown)?,
+                links: Links::over(&picked, &settings),
+                settings,
             })
         }
     };

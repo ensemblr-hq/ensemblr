@@ -99,7 +99,7 @@ fn the_issue_links_come_back_whole() {
         file: ensemblr_protocol::settings::RepoFile::Unparseable { line: 3, column: 7 },
         reach: LinkReach::ThisClone,
         linear: TrackerLinksInfo {
-            source: LinkSource::PickedOverFile,
+            source: LinkSource::Picked,
             this_clone: true,
             rows: vec![LinkRow {
                 kind: LinkKind::Project,

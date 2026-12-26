@@ -29,8 +29,8 @@ issue-links-unconnected-kaneo = Ни один аккаунт Kaneo не подк
 # Under the links when the repository's settings file names them. The part in backticks is a file name.
 issue-links-from-file = Из `settings.toml` этого репозитория.
 
-# Under the links when the user picked them and the repository's settings file has a list of its own. The part in backticks is a file name.
-issue-links-over-file = Ваш собственный выбор вместо списка из `settings.toml` этого репозитория.
+# Under the links the user picked, which count instead of what the repository's settings file names, if anything. The part in backticks is a file name.
+issue-links-over-file = Ваш собственный выбор вместо `settings.toml` этого репозитория.
 
 # Button beside the line above: drops the user's own choice, so the file's list counts again. A file name, so no backticks.
 issue-links-use-file = Взять из settings.toml

@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use ensemblr_core::ProjectId;
 use ensemblr_core::automation::pickup::marks;
-use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting};
+use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting, parse_issue_url};
 use ensemblr_core::layers::{self, Layers};
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_protocol::{Failure, GhCommand, SourceProblem};
@@ -18,6 +18,7 @@ use serde::de::DeserializeOwned;
 
 use super::ready::MOST;
 use super::{changed, now_ms, single_flight, store};
+use crate::gh::{self, Label};
 use crate::projects::remote_github_repository;
 use crate::review::run::gh_ran;
 use crate::settings;
@@ -75,13 +76,6 @@ struct Labelled {
     issue: GhIssue,
     /// Its labels.
     labels: Vec<Label>,
-}
-
-/// A label of a GitHub issue.
-#[derive(Deserialize)]
-struct Label {
-    /// Its name.
-    name: String,
 }
 
 /// What one ask of a Project's repository came to.
@@ -199,6 +193,21 @@ async fn list(shared: &Shared, root: &Path, repo: String) -> Fetched {
         Ok(issues) => Fetched::Issues { repo, issues },
         Err(problem) => Fetched::Failed { repo, problem },
     }
+}
+
+/// Whether the issue whose page is `url` is open with a label `carries` accepts,
+/// in the repository of that page; `None` when `gh` can't tell.
+pub(super) async fn carries_marker(
+    shared: &Shared,
+    url: &str,
+    carries: impl Fn(&str) -> bool,
+) -> Option<bool> {
+    let page = parse_issue_url(url)?;
+    let anywhere = &shared.config.places.root;
+    let asked = gh::issue_view(&shared.config, anywhere, &page.path, page.number).await;
+    let issue = asked.ok()?;
+    let open = issue.state? == "OPEN";
+    Some(open && issue.labels?.iter().any(|label| carries(&label.name)))
 }
 
 /// The open issues of `repo` that carry the label `marker`, assigned or not,

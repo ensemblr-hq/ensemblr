@@ -21,6 +21,7 @@ use crate::shared::Shared;
 use ensemblr_core::integrations::{KaneoAccountId, KaneoNamed};
 use ensemblr_protocol::{Failure, IntegrationsRequest, Response};
 pub(crate) use implementation::{Implementation, claim_problems, repository_claims};
+pub(super) use ready::carries_marker;
 use std::{collections::HashMap, sync::Arc};
 
 /// Local-only identities, metadata and issue cache; appended after schema 24.

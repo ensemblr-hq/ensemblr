@@ -264,7 +264,7 @@ fn picking_what_is_linked_already_only_closes_the_dialog(cx: &mut TestAppContext
 fn each_button_sends_what_it_says_and_nothing_else(cx: &mut TestAppContext) {
     let mut info = from_file();
     info.reach = LinkReach::ThisClone;
-    info.linear.source = LinkSource::PickedOverFile;
+    info.linear.source = LinkSource::Picked;
     info.linear.this_clone = true;
     let held = Arc::new(Mutex::new(info));
     let fake = daemon(&held, None);
@@ -438,7 +438,7 @@ fn check_the_tree(cx: &mut TestAppContext) {
     let part = |rows: &[LinkRow]| TrackerLinksInfo {
         this_clone: true,
         ..tracker(
-            LinkSource::PickedOverFile,
+            LinkSource::Picked,
             rows.to_vec(),
             twins.iter().map(choice).collect(),
             vec![account("Acme", Listed::Listed)],

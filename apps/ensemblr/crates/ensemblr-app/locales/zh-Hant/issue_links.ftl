@@ -29,8 +29,8 @@ issue-links-unconnected-kaneo = 尚未連線 Kaneo 帳號。
 # Under the links when the repository's settings file names them. The part in backticks is a file name.
 issue-links-from-file = 來自此儲存庫的 `settings.toml`。
 
-# Under the links when the user picked them and the repository's settings file has a list of its own. The part in backticks is a file name.
-issue-links-over-file = 這是你自己的選擇，用來取代此儲存庫 `settings.toml` 中的清單。
+# Under the links the user picked, which count instead of what the repository's settings file names, if anything. The part in backticks is a file name.
+issue-links-over-file = 這是你自己的選擇，用來取代此儲存庫的 `settings.toml`。
 
 # Button beside the line above: drops the user's own choice, so the file's list counts again. A file name, so no backticks.
 issue-links-use-file = 使用 settings.toml

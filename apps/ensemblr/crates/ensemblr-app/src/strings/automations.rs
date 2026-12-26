@@ -57,7 +57,7 @@ pub(crate) fn state(state: AutomationState) -> &'static str {
     match state {
         AutomationState::Off => tr("automations-state-off"),
         AutomationState::On => tr("automations-state-on"),
-        AutomationState::Changed => tr("automations-state-changed"),
+        AutomationState::Changed | AutomationState::LinksChanged => tr("automations-state-changed"),
         AutomationState::Failing => tr("automations-state-failing"),
     }
 }

@@ -195,15 +195,6 @@ pub(crate) trait TrackerAccounts: Send + Sync + std::fmt::Debug {
     /// Asks the accounts in `shared` for the open issues `ask` names, for
     /// issue pickup: read from the service, never from a cache.
     fn ready<'a>(&'a self, shared: &'a Arc<Shared>, ask: &'a Ask<'a>) -> Answer<'a, Ready>;
-    /// Whether one of the issues `held` that is this implementation's is still
-    /// open and carries `marker`. Each is asked for by its own id, whatever
-    /// `shared` links now, and one that can't be told of counts as yes.
-    fn still_ready<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        held: &'a [Tracker],
-        marker: &'a str,
-    ) -> Answer<'a, bool>;
     /// Returns advisory Setup problems from `shared`; never blocks Setup.
     fn check(&self, shared: &Shared) -> Vec<CheckProblem>;
     /// Returns the implementation's supported operations and controls.
@@ -564,22 +555,6 @@ impl TrackerAccounts for TrackerRegistry {
                 joined.merge(implementation.ready(shared, ask).await);
             }
             joined
-        })
-    }
-    /// Asks every account implementation about its own of the issues `held`.
-    fn still_ready<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        held: &'a [Tracker],
-        marker: &'a str,
-    ) -> Answer<'a, bool> {
-        Box::pin(async move {
-            for implementation in Self::implementations() {
-                if implementation.still_ready(shared, held, marker).await {
-                    return true;
-                }
-            }
-            false
         })
     }
     /// Returns advisory Setup problems from `shared`; never blocks Setup.

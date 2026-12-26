@@ -224,7 +224,7 @@ async fn picked_issue_links_win_over_the_file_and_survive_a_restart() {
     let ids = |part: &TrackerLinksInfo| -> Vec<String> {
         part.rows.iter().map(|row| row.id.clone()).collect()
     };
-    assert_eq!(info.linear.source, LinkSource::PickedOverFile);
+    assert_eq!(info.linear.source, LinkSource::Picked);
     assert_eq!(ids(&info.linear), ["ENG", "next"]);
     assert_eq!(info.kaneo.source, LinkSource::File);
     assert_eq!(ids(&info.kaneo), ["web"]);

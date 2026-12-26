@@ -2,6 +2,7 @@
 //! automation the Machine can run, each ticked or not (ADR 0276).
 
 use ensemblr_client::{AutomationList, AutomationView};
+use ensemblr_core::automation::declaration::Shown;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::{AutomationName, EnvironmentId, ProjectId};
 
@@ -33,6 +34,9 @@ pub(crate) struct Survey {
 pub(crate) struct Offered {
     /// It, as the target declares it.
     pub(crate) view: AutomationView,
+    /// What turning it on approves: its text, and the Issue links picked at the
+    /// target.
+    pub(crate) shown: Shown,
     /// It runs at the target now.
     pub(crate) on: bool,
     /// The dialog's box.
@@ -67,9 +71,9 @@ const fn runs(state: AutomationState) -> bool {
     matches!(state, AutomationState::On | AutomationState::Failing)
 }
 
-/// Whether `survey` runs `view`'s automation of the repository `key` with
-/// the same text.
-fn runs_the_same(survey: &Survey, key: &str, view: &AutomationView) -> bool {
+/// Whether `survey` runs the automation `name` of the repository `key` and shows
+/// the same of it as `shown`.
+fn runs_the_same(survey: &Survey, key: &str, name: AutomationName, shown: &Shown) -> bool {
     let Some(repo) = survey.repos.iter().find(|repo| repo.key == key) else {
         return false;
     };
@@ -77,16 +81,17 @@ fn runs_the_same(survey: &Survey, key: &str, view: &AutomationView) -> bool {
         .lists
         .iter()
         .filter(|list| list.project == repo.project)
-        .flat_map(|list| &list.automations)
-        .any(|other| {
-            other.name == view.name
-                && runs(other.state)
-                && other.action.shown() == view.action.shown()
+        .any(|list| {
+            list.automations.iter().any(|other| {
+                other.name == name
+                    && runs(other.state)
+                    && other.action.shown(&list.picked) == *shown
+            })
         })
 }
 
 /// The dialog's plan for running automations on `target`. Ticked at first:
-/// what runs at the target, and what runs with the same text on the Machine
+/// what runs at the target, and what runs and shows the same on the Machine
 /// selected now, or on any reachable member while none is. A changed one is
 /// never ticked.
 ///
@@ -119,12 +124,14 @@ pub(crate) fn plan(target: &Survey, others: &[Survey], selected: Option<Environm
                 .iter()
                 .map(|view| {
                     let on = runs(view.state);
+                    let shown = view.action.shown(&list.picked);
                     let elsewhere = reference
                         .iter()
-                        .any(|survey| runs_the_same(survey, &repo.key, view));
+                        .any(|survey| runs_the_same(survey, &repo.key, view.name, &shown));
                     Offered {
                         on,
-                        ticked: view.state != AutomationState::Changed && (on || elsewhere),
+                        ticked: !view.state.changed() && (on || elsewhere),
+                        shown,
                         view: view.clone(),
                     }
                 })
@@ -180,7 +187,7 @@ impl Plan {
     }
 
     /// This plan, read again, with the boxes of `was`: an automation of a
-    /// repository keeps its tick while its text is the one that was shown, and
+    /// repository keeps its tick while it shows what was shown before, and
     /// is unticked once it isn't. One `was` didn't offer keeps the plan's own.
     #[must_use]
     pub(crate) fn carrying(&self, was: &Self) -> Self {
@@ -193,8 +200,7 @@ impl Plan {
             let before: Vec<&Offered> = before.flat_map(|before| &before.automations).collect();
             for offered in &mut offer.automations {
                 if let Some(old) = before.iter().find(|old| old.view.name == offered.view.name) {
-                    offered.ticked =
-                        old.ticked && old.view.action.shown() == offered.view.action.shown();
+                    offered.ticked = old.ticked && old.shown == offered.shown;
                 }
             }
         }
@@ -203,8 +209,8 @@ impl Plan {
 
     /// What confirming changes at the target: each ticked one that doesn't
     /// run, to turn on, then each unticked one that does, to turn off.
-    pub(crate) fn changes(&self) -> Vec<(ProjectId, AutomationView, bool)> {
-        let mut changes: Vec<(ProjectId, AutomationView, bool)> = self
+    pub(crate) fn changes(&self) -> Vec<(ProjectId, Offered)> {
+        let mut changes: Vec<(ProjectId, Offered)> = self
             .offers
             .iter()
             .flat_map(|offer| {
@@ -212,10 +218,10 @@ impl Plan {
                     .automations
                     .iter()
                     .filter(|offered| offered.ticked != offered.on)
-                    .map(|offered| (offer.project, offered.view.clone(), offered.ticked))
+                    .map(|offered| (offer.project, offered.clone()))
             })
             .collect();
-        changes.sort_by_key(|(_, _, on)| !on);
+        changes.sort_by_key(|(_, offered)| !offered.ticked);
         changes
     }
 }

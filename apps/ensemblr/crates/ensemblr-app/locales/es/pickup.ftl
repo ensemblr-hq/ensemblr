@@ -55,6 +55,8 @@ pickup-row-latest = Última vez hace { $ago }: { $started } iniciadas, { $left }
 # $ago is a span such as 4m.
 pickup-row-latest-none = Última vez hace { $ago }: ninguna incidencia estaba lista
 pickup-row-changed = Su estado o prompt cambió desde que la activaste. Revísala y actívala de nuevo.
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = Lo elegido en { settings-pane-issues } cambió desde que la activaste. Revísalo y actívala de nuevo.
 pickup-row-not-merged = Sin fusionar
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = Tras fusionar { $branch }:

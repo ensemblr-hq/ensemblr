@@ -55,6 +55,8 @@ pickup-row-latest = 最終実行は { $ago } 前：開始 { $started } 件、対
 # $ago is a span such as 4m.
 pickup-row-latest-none = 最終実行は { $ago } 前：準備ができた課題はありませんでした
 pickup-row-changed = オンにしたあとでステータスまたはプロンプトが変更されました。確認して、もう一度オンにしてください。
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = オンにしたあとで「{ settings-pane-issues }」で選んだ内容が変更されました。確認して、もう一度オンにしてください。
 pickup-row-not-merged = 未マージ
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = { $branch } のマージ後：

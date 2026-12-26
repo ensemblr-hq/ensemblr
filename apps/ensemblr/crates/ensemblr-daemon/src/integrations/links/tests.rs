@@ -75,7 +75,7 @@ pub(crate) async fn picked(
 ) -> Option<Vec<String>> {
     let info = client.issue_links(project).await.unwrap();
     let part = info.of(tracker);
-    matches!(part.source, LinkSource::Picked | LinkSource::PickedOverFile)
+    matches!(part.source, LinkSource::Picked)
         .then(|| part.rows.iter().map(|row| row.id.clone()).collect())
 }
 
@@ -309,25 +309,6 @@ async fn nothing_is_copied_from_a_list_the_file_lost_a_part_of() {
     pick(a.shared(), project, tracker, Some(&[container("own")]), 1).await;
     a.add(project, "more").await;
     assert_eq!(a.linear(project).await.as_deref(), Some("own more"));
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_pick_over_a_list_only_another_clone_has_can_be_dropped() {
-    let a = machine(None).await;
-    let (project, _) = a.project(Some(ORIGIN)).await;
-    let (_, other) = a.project(Some(SAME_ORIGIN)).await;
-    let source = async || {
-        let info = a.client.issue_links(project).await.unwrap();
-        info.linear.source
-    };
-    a.add(project, "team").await;
-    assert_eq!(source().await, LinkSource::Picked);
-
-    let file = other.join(ensemblr_core::settings::FILE);
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(file, "[linear]\nteams = [\"ENG\"]\n").unwrap();
-
-    assert_eq!(source().await, LinkSource::PickedOverFile);
 }
 
 #[tokio::test(flavor = "multi_thread")]

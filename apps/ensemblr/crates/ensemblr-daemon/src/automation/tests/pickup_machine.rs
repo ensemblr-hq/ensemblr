@@ -7,26 +7,30 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ensemblr_client::Client;
+use ensemblr_core::automation::pickup::PickupLimit;
+use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::fleet::automations::Held;
 use ensemblr_core::fleet::{Listen, ListenSetting, MachineKey};
-use ensemblr_core::integrations::LinkTracker;
+use ensemblr_core::integrations::{IssueLink, LinkTracker};
 use ensemblr_fake_harness::{FakeConfig, Script};
-use ensemblr_linear::fake::FakeLinear;
-use ensemblr_protocol::{AutomationFailure, PickedLinks, PickedUpState, RunOutcome};
+use ensemblr_linear::fake::{Failure, FakeLinear};
+use ensemblr_protocol::{
+    AutomationFailure, NewWorkspace, PickedUpState, RunOutcome, SourceRequest,
+};
 
 use super::fixture::{Fixture, MINUTE, T0, pair};
-use super::pickup::{
-    DONE, NO_GITHUB_HOST, PICKUP, from_issues, gh_answers, on_github, origin_at, ready, write_gh,
-};
-use super::pickup_sources::{BUSY, linear_with, on_an_alias};
+use super::pickup::{DONE, PICKUP, from_issues, labelled, on_github, pause_at, ready, write_gh};
+use super::pickup_sources::{linear_with, on_an_alias, script, until_idle};
+use super::pickup_waiting::{armed, limited};
 use crate::PATIENCE;
 use crate::automation::pickup::{active, holds_an_issue};
 use crate::config::Config;
 use crate::daemon::Daemon;
 use crate::fleet::runner;
 use crate::integrations::linear::tests::sign_in;
-use crate::integrations::links::picked;
 use crate::integrations::links::tests::{container, pick};
+use crate::sessions;
+use crate::workspaces::pause::PauseAt;
 
 /// A daemon that listens on loopback, its Project on GitHub with `build` on.
 struct Member {
@@ -108,6 +112,30 @@ impl Member {
         }
     }
 
+    /// Picks `links` for its Project, or with `None` follows the file, and tells
+    /// the Fleet.
+    async fn picks(&self, links: Option<&[IssueLink]>) {
+        let project = self.fixture.project;
+        let at = crate::integrations::trackers::now_ms();
+        pick(
+            self.daemon.shared(),
+            project,
+            LinkTracker::Linear,
+            links,
+            at,
+        )
+        .await;
+    }
+
+    /// Waits until `build` is off because of its Issue links.
+    async fn links_changed(&self) {
+        let deadline = Instant::now() + PATIENCE;
+        while self.fixture.view("build").await.state != AutomationState::LinksChanged {
+            assert!(Instant::now() < deadline, "the pick never arrived");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
     /// How many runs of `build` it has recorded, once none is going.
     async fn runs(&self) -> i64 {
         if self.fixture.latest("build").is_some() {
@@ -153,11 +181,9 @@ async fn only_the_selected_machine_picks_an_issue_up() {
     assert_eq!(from_issues(&b.fixture), []);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_move_waits_until_the_old_machines_session_lets_its_issue_go() {
-    let (a, b) = (Member::new(BUSY).await, Member::new(DONE).await);
-    ready(&a.fixture, &[(1, "One")]);
-    ready(&b.fixture, &[(1, "One")]);
+/// Pairs `a` and `b`, has `a` run automations and starts what is ready there.
+/// Answers both keys.
+async fn started_on(a: &Member, b: &Member) -> (MachineKey, MachineKey) {
     pair(&a.client, &b.client).await;
     let (key_a, key_b) = (a.key().await, b.key().await);
     b.client.select_automation_machine(key_a).await.unwrap();
@@ -165,40 +191,38 @@ async fn a_move_waits_until_the_old_machines_session_lets_its_issue_go() {
     a.fixture.run_now("build").await.unwrap();
     let run = a.fixture.wait_ended("build").await;
     assert_eq!(run.outcome, RunOutcome::Succeeded, "{:?}", run.reason);
-    let report = a
-        .fixture
-        .view("build")
-        .await
-        .latest
-        .unwrap()
-        .pickup
-        .unwrap();
-    assert_eq!(report.started[0].state, PickedUpState::Started);
-    assert_eq!(active(a.daemon.shared(), a.fixture.project).len(), 1);
+    assert_eq!(from_issues(&a.fixture).len(), 1);
+    (key_a, key_b)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_waits_while_the_old_machines_session_works_and_then_while_its_issue_is_ready() {
+    let (a, b) = (Member::new(&limited(3600)).await, Member::new(DONE).await);
+    ready(&a.fixture, &[(1, "One")]);
+    ready(&b.fixture, &[(1, "One")]);
+    let (key_a, key_b) = started_on(&a, &b).await;
+    let session = active(a.daemon.shared(), a.fixture.project)[0];
 
     b.client.select_automation_machine(key_b).await.unwrap();
     b.fixture.tick(T0 + 30 * MINUTE).await;
 
-    assert!(holds_an_issue(a.daemon.shared()).await);
-    let waiting = Held::WaitingFor {
+    let waiting = Some(Held::WaitingFor {
         machines: vec![key_a],
-    };
-    assert_eq!(b.held().await, Some(waiting.clone()));
-    assert_eq!(b.runs().await, 0);
+    });
+    labelled(&a.fixture, 1, &[]);
+    assert!(holds_an_issue(a.daemon.shared()).await, "it works on");
+    assert_eq!((b.held().await, b.runs().await), (waiting.clone(), 0));
 
-    let unreadable = a.fixture.temp.path().join("gh/issues-o-r.fail");
-    ready(&a.fixture, &[]);
-    std::fs::write(&unreadable, "HTTP 502").unwrap();
-    assert!(holds_an_issue(a.daemon.shared()).await);
-    assert_eq!(b.held().await, Some(waiting.clone()));
+    labelled(&a.fixture, 1, &["ready"]);
+    armed(&a.fixture, session).await;
+    sessions::continue_at_reset(a.daemon.shared(), session, false)
+        .await
+        .unwrap();
+    assert_eq!(active(a.daemon.shared(), a.fixture.project), []);
+    assert!(holds_an_issue(a.daemon.shared()).await, "it is still ready");
+    assert_eq!((b.held().await, b.runs().await), (waiting, 0));
 
-    std::fs::remove_file(&unreadable).unwrap();
-    origin_at(&a.fixture, "", "https://git.example.org/o/r.git");
-    gh_answers(&a.fixture, NO_GITHUB_HOST);
-    assert!(holds_an_issue(a.daemon.shared()).await);
-    assert_eq!(b.held().await, Some(waiting));
-
-    on_github(&a.fixture, "");
+    labelled(&a.fixture, 1, &[]);
     assert!(!holds_an_issue(a.daemon.shared()).await);
     runner::ended(a.daemon.shared());
     b.may_start().await;
@@ -219,30 +243,23 @@ fn of_team() -> String {
     format!("{PICKUP}[linear]\nteams = [\"ENG\"]\n[git]\nforge = \"none\"\n")
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_move_waits_for_an_issue_the_picked_links_no_longer_take() {
+/// Two Machines with a repository of [`of_team`] each, signed in to a Linear
+/// with one ready issue there.
+async fn on_linear() -> (FakeLinear, Member, Member) {
     let fake = FakeLinear::start().await.unwrap();
     fake.seed(linear_with(1));
-    let a = Member::with(BUSY, &of_team(), Some(&fake)).await;
+    let a = Member::with(DONE, &of_team(), Some(&fake)).await;
     let b = Member::with(DONE, &of_team(), Some(&fake)).await;
-    pair(&a.client, &b.client).await;
-    let (key_a, key_b) = (a.key().await, b.key().await);
-    b.client.select_automation_machine(key_a).await.unwrap();
-    a.may_start().await;
-    a.fixture.run_now("build").await.unwrap();
-    a.fixture.wait_ended("build").await;
-    assert_eq!(active(a.daemon.shared(), a.fixture.project).len(), 1);
+    (fake, a, b)
+}
 
-    let elsewhere = [container("team-b")];
-    let tracker = LinkTracker::Linear;
-    pick(
-        a.daemon.shared(),
-        a.fixture.project,
-        tracker,
-        Some(&elsewhere),
-        1,
-    )
-    .await;
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_waits_for_an_issue_the_picked_links_no_longer_take_and_for_no_other() {
+    let (fake, a, b) = on_linear().await;
+    let (key_a, key_b) = started_on(&a, &b).await;
+    until_idle(&a.fixture).await;
+
+    a.picks(Some(&[container("team-b")])).await;
     b.client.select_automation_machine(key_b).await.unwrap();
 
     assert!(holds_an_issue(a.daemon.shared()).await);
@@ -250,49 +267,113 @@ async fn a_move_waits_for_an_issue_the_picked_links_no_longer_take() {
         machines: vec![key_a],
     };
     assert_eq!(b.held().await, Some(waiting));
-    pick(a.daemon.shared(), a.fixture.project, tracker, None, 2).await;
-    b.fixture.tick(T0 + 30 * MINUTE).await;
-    assert_eq!(b.runs().await, 0);
+    fake.fail("org-a", Failure::Http500);
+    assert!(holds_an_issue(a.daemon.shared()).await, "Linear can't tell");
+    fake.heal("org-a");
 
-    fake.seed(linear_with(0));
-    assert!(!holds_an_issue(a.daemon.shared()).await);
+    let mut moved_on = linear_with(2);
+    moved_on.issues[0].state_name = Some("Building".to_owned());
+    fake.seed(moved_on);
+    assert!(
+        !holds_an_issue(a.daemon.shared()).await,
+        "the other ready issue isn't its own"
+    );
     runner::ended(a.daemon.shared());
     b.may_start().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_machine_that_wakes_hears_of_a_pick_from_one_with_a_locked_keyring_first() {
-    let fake = FakeLinear::start().await.unwrap();
-    fake.seed(linear_with(1));
-    let a = Member::with(DONE, &of_team(), Some(&fake)).await;
-    let b = Member::with(DONE, &of_team(), Some(&fake)).await;
+async fn a_pick_that_arrives_from_another_machine_stops_the_pickup_until_it_is_turned_on_again() {
+    let (_fake, a, b) = on_linear().await;
     pair(&a.client, &b.client).await;
     let key_b = b.key().await;
     a.client.select_automation_machine(key_b).await.unwrap();
     b.may_start().await;
-    let daemons = [&a.daemon, &b.daemon];
-    crate::fleet::tests::quiet(&daemons).await;
-    for daemon in daemons {
-        crate::fleet::tests::stop_gossip(daemon.shared());
+
+    let team = [container("team-a")];
+    let mut now = T0;
+    for links in [Some(&team[..]), Some(&[]), None] {
+        a.picks(links).await;
+        b.links_changed().await;
+
+        now += 10 * MINUTE;
+        b.fixture.tick(now).await;
+        assert_eq!(b.runs().await, 0, "{links:?}");
+        assert_eq!(from_issues(&b.fixture), []);
+
+        b.fixture.enable_declared("build").await;
+        let state = b.fixture.view("build").await.state;
+        assert_eq!(state, AutomationState::On, "{links:?}");
     }
-    runner::sleep(b.daemon.shared(), Duration::from_secs(3600));
 
-    let keyring = &a.daemon.shared().integrations.keyring;
-    let (_store, _script) = keyring.lock_for_tests();
-    let tracker = LinkTracker::Linear;
-    pick(a.daemon.shared(), a.fixture.project, tracker, Some(&[]), 1).await;
-    crate::fleet::tests::stop_gossip(a.daemon.shared());
-    assert_eq!(picked(b.daemon.shared(), b.fixture.project), []);
-    b.fixture.tick(T0 + 30 * MINUTE).await;
-
+    b.fixture.tick(now + 10 * MINUTE).await;
     assert_eq!(b.runs().await, 1);
-    let run = b.fixture.view("build").await.latest.unwrap();
-    assert_eq!(run.outcome, RunOutcome::Succeeded, "{:?}", run.reason);
-    assert_eq!(run.pickup.unwrap().started, []);
-    assert_eq!(from_issues(&b.fixture), []);
-    let links = Some(Vec::new());
-    assert_eq!(
-        picked(b.daemon.shared(), b.fixture.project),
-        [PickedLinks { tracker, links }]
+    assert_eq!(from_issues(&b.fixture).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_request_of_the_fleet_waits_while_git_hangs_under_a_start() {
+    let (_fake, a, b) = on_linear().await;
+    pair(&a.client, &b.client).await;
+    let (key_a, key_b) = (a.key().await, b.key().await);
+    b.client.select_automation_machine(key_a).await.unwrap();
+    a.may_start().await;
+    let held = pause_at(&a.fixture, PauseAt::AfterMake);
+    a.fixture.run_now("build").await.unwrap();
+    held.reached.notified().await;
+    let top = a.fixture.temp.path();
+    let (asked, go) = (top.join("asked"), top.join("go"));
+    let hooks = a.fixture.users_checkout().join(".git/hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    script(
+        &hooks.join("post-checkout"),
+        &format!(
+            "touch '{}'; while [ ! -e '{}' ]; do sleep 0.05; done",
+            asked.display(),
+            go.display()
+        ),
     );
+    let by_hand = NewWorkspace {
+        id: None,
+        project: a.fixture.project,
+        source: SourceRequest::DefaultBranch,
+        base: None,
+        name: None,
+        prompt: None,
+    };
+    let client = a.client.clone();
+    let making = tokio::spawn(async move { client.create_workspace(by_hand).await });
+    let deadline = Instant::now() + PATIENCE;
+    while !asked.exists() {
+        assert!(Instant::now() < deadline, "git never ran the hook");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    held.resume.notify_one();
+
+    let requests = async {
+        a.client
+            .set_automation_limit(PickupLimit::new(3))
+            .await
+            .unwrap();
+        a.picks(Some(&[])).await;
+        b.client.select_automation_machine(key_b).await.unwrap();
+        a.client
+            .fleet_merge(b.client.fleet_view().await.unwrap().list)
+            .await
+            .unwrap();
+    };
+    tokio::time::timeout(PATIENCE, requests)
+        .await
+        .expect("no request waits for git");
+    assert_eq!(
+        a.fixture.latest("build").unwrap().outcome,
+        RunOutcome::Running
+    );
+    assert!(!making.is_finished(), "git still hangs");
+
+    std::fs::write(&go, "").unwrap();
+    making.await.unwrap().unwrap();
+    let run = a.fixture.wait_ended("build").await;
+    assert_eq!(run.outcome, RunOutcome::Cancelled, "{:?}", run.reason);
+    assert_eq!(from_issues(&a.fixture), []);
 }

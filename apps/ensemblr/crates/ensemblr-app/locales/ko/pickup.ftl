@@ -55,6 +55,8 @@ pickup-row-latest = { $ago } 전 마지막 실행: { $started }개 시작, { $le
 # $ago is a span such as 4m.
 pickup-row-latest-none = { $ago } 전 마지막 실행: 준비된 이슈 없음
 pickup-row-changed = 켠 뒤 상태나 프롬프트가 바뀌었습니다. 확인하고 다시 켜세요.
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = 켠 뒤 { settings-pane-issues }에서 고른 내용이 바뀌었습니다. 확인하고 다시 켜세요.
 pickup-row-not-merged = 병합되지 않음
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = { $branch } 병합 후:

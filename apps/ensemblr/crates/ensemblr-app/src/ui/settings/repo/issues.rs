@@ -285,7 +285,7 @@ fn source_line(
     cx: &mut Context<'_, IssuesPane>,
 ) -> Option<AnyElement> {
     let line = note_with_code(words::source(source)?, cx).into_any_element();
-    let button = (source == LinkSource::PickedOverFile).then(|| use_file(tracker, pending, cx));
+    let button = (source == LinkSource::Picked).then(|| use_file(tracker, pending, cx));
     Some(line_with(line, button))
 }
 

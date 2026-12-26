@@ -25,7 +25,7 @@ async fn enable_in(fixture: &Fixture, project: ProjectId) {
     else {
         panic!("no list");
     };
-    let shown = list.automations[0].action.shown();
+    let shown = list.automations[0].action.shown(&[]);
     fixture
         .request(AutomationRequest::Enable {
             project,

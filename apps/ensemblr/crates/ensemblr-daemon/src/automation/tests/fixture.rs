@@ -372,10 +372,10 @@ impl Fixture {
         .await
     }
 
-    /// Turns `automation` on with the command the checkout declares.
+    /// Turns `automation` on with what the checkout declares and what is picked.
     pub(super) async fn enable_declared(&self, automation: &str) {
-        self.refresh().await;
-        let shown = self.view(automation).await.action.shown();
+        let picked = self.refresh().await.picked;
+        let shown = self.view(automation).await.action.shown(&picked);
         self.request(AutomationRequest::Enable {
             project: self.project,
             automation: name(automation),

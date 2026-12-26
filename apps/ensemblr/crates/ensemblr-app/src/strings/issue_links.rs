@@ -120,9 +120,9 @@ pub(crate) fn unconnected(tracker: LinkTracker) -> &'static str {
 /// Where the links come from, when that isn't plain.
 pub(crate) fn source(source: LinkSource) -> Option<&'static str> {
     match source {
-        LinkSource::Nowhere | LinkSource::Picked | LinkSource::Unreadable => None,
+        LinkSource::Nowhere | LinkSource::Unreadable => None,
         LinkSource::File => Some(tr("issue-links-from-file")),
-        LinkSource::PickedOverFile => Some(tr("issue-links-over-file")),
+        LinkSource::Picked => Some(tr("issue-links-over-file")),
     }
 }
 

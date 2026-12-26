@@ -17,6 +17,7 @@ use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::fleet::automations::{Held, Pick};
+use ensemblr_core::integrations::PickedLinks;
 use ensemblr_core::{AutomationName, AutomationRunId};
 use serde::{Deserialize, Serialize};
 
@@ -25,8 +26,8 @@ mod pickup;
 
 pub use host::{AutomationHost, MachineRef, Stopping};
 pub use pickup::{
-    LeftOut, LeftOutReason, PickedLinks, PickedUp, PickedUpState, PickupIssue, PickupNotice,
-    PickupReport, PickupStatus, StartProblem,
+    LeftOut, LeftOutReason, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport,
+    PickupStatus, StartProblem,
 };
 
 /// The most bytes of a run's log one `Log` answer carries; a longer log is
@@ -51,8 +52,9 @@ pub enum AutomationRequest {
     },
     /// Turns an automation on and records the fingerprint of `shown`
     /// → `Enabled`. `shown` is what the user was shown; the daemon refuses
-    /// with `CommandChanged` when the checkout declares something else now,
-    /// so the user never enables what they didn't see.
+    /// with `CommandChanged` when the checkout declares something else now, or
+    /// other Issue links are picked, so the user never enables what they didn't
+    /// see.
     Enable {
         /// The Project.
         project: ProjectId,
@@ -292,8 +294,8 @@ pub enum AutomationFailure {
         /// Why, as the fetch said.
         reason: String,
     },
-    /// What the user saw is not what the checkout declares now. Enabling again
-    /// shows the new one.
+    /// What the user saw is not what the checkout declares, or what Issue links
+    /// are picked, now. Enabling again shows the new one.
     #[error("what {automation} does changed since it was shown")]
     CommandChanged {
         /// The automation.
@@ -305,7 +307,8 @@ pub enum AutomationFailure {
         /// The automation.
         automation: AutomationName,
     },
-    /// Run now needs an unchanged declaration: what it does was changed since
+    /// Run now needs an unchanged declaration, and for a pickup the Issue links
+    /// picked when it was enabled: what it does was changed since
     /// it was enabled, and it stays off until enabled again.
     #[error("what {automation} does changed since it was enabled: enable it again")]
     Changed {

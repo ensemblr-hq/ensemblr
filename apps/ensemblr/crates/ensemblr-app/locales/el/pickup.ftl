@@ -55,6 +55,8 @@ pickup-row-latest = Τελευταία εκτέλεση πριν από { $ago }
 # $ago is a span such as 4m.
 pickup-row-latest-none = Τελευταία εκτέλεση πριν από { $ago }: κανένα ζήτημα δεν ήταν έτοιμο
 pickup-row-changed = Η κατάσταση ή το prompt άλλαξε από την ενεργοποίηση. Ελέγξτε τα και ενεργοποιήστε ξανά την ανάληψη.
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = Η επιλογή στα { settings-pane-issues } άλλαξε από την ενεργοποίηση. Ελέγξτε την και ενεργοποιήστε ξανά την ανάληψη.
 pickup-row-not-merged = Δεν έχει γίνει merge
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = Μετά το merge του { $branch }:

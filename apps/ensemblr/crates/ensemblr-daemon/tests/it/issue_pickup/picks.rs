@@ -1,6 +1,7 @@
 //! A pickup in a repository whose Issue links the user picked (ADR 0278): the
 //! pick goes before the settings file here as it does on the Backlog.
 
+use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::integrations::{IssueLink, IssueSource, LinkChange, LinkKind, LinkTracker};
 use ensemblr_linear::fake::Issue;
 use ensemblr_protocol::{PickupNotice, PickupReport};
@@ -33,13 +34,18 @@ async fn website_and_apps() -> Rig {
     rig
 }
 
-/// Makes `change` to the Linear links of `rig`'s Project.
+/// Makes `change` to the Linear links of `rig`'s Project, which turns its pickup
+/// off, and turns that on again.
 async fn change(rig: &Rig, change: LinkChange) {
     let changed = rig
         .client
         .change_issue_links(rig.project, LinkTracker::Linear, change)
         .await;
     changed.unwrap_or_else(|error| panic!("the pick wasn't kept: {error}"));
+    let listed = rig.client.list_automations(rig.project).await;
+    let listed = listed.unwrap_or_else(|error| panic!("no list: {error}"));
+    assert_eq!(listed.automations[0].state, AutomationState::LinksChanged);
+    rig.enable(rig.project, "work").await;
 }
 
 /// The identifiers of the issues `report` says were started, in order.

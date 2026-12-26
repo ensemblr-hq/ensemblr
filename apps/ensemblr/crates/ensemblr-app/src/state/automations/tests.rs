@@ -231,7 +231,8 @@ fn a_changed_command_refresh_shows_the_new_command(cx: &mut TestAppContext) {
         assert_eq!(this.changed().collect::<Vec<_>>(), [name("nightly")]);
         assert_eq!(this.failure(), None, "a notice, not a refusal");
         assert_eq!(
-            this.list().map(|list| list.automations[0].action.shown()),
+            this.list()
+                .map(|list| list.automations[0].action.shown(&[])),
             Some(command("just nightly --fast"))
         );
     });

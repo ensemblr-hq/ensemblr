@@ -5,11 +5,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
-use ensemblr_client::{AutomationList, AutomationView, PickedLinks};
+use ensemblr_client::{AutomationList, AutomationView};
 use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::pickup::{PickupLimit, PickupScope, PickupSettings};
 use ensemblr_core::automation::state::AutomationState;
-use ensemblr_core::integrations::{LinkTracker, file_links};
+use ensemblr_core::integrations::{LinkTracker, PickedLinks, file_links};
 use ensemblr_core::paths::Places;
 use ensemblr_ui::dialog;
 use gpui::{AppContext as _, Bounds, Entity, Pixels, TestAppContext, VisualTestContext};
@@ -473,8 +473,14 @@ fn enabling_a_merged_pickup_the_workspace_list_lacks_sends_what_the_row_shows(
 ) {
     let block = held().pickups[&name("build")].clone();
     let merged = view("audit", &block, AutomationState::Off, held().scope);
+    let picked = [PickedLinks {
+        tracker: LinkTracker::Linear,
+        links: Some(file_links(&["OPS".to_owned()])),
+    }];
+    let mut answer = answer_listing(merged);
+    answer["ok"]["picked"] = to_json(&picked);
     let done = json!({"ok": {"type": "done"}});
-    let mut rig = Rig::serving(done, answer_listing(merged), cx);
+    let mut rig = Rig::serving(done, answer, cx);
 
     rig.click("pickup-switch-0");
 
@@ -486,7 +492,7 @@ fn enabling_a_merged_pickup_the_workspace_list_lacks_sends_what_the_row_shows(
     });
     let asked = &rig.asked("enable")[0];
     assert_eq!(asked["automation"], to_json(name("audit")));
-    assert_eq!(asked["shown"], to_json(block.action.shown()));
+    assert_eq!(asked["shown"], to_json(block.action.shown(&picked)));
 }
 
 #[gpui::test]

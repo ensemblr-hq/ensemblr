@@ -38,6 +38,7 @@ pub(crate) const MERGED_NONE: Msg = msg("pickup-scope-merged-none");
 pub(crate) const UNKNOWN: Msg = msg("pickup-scope-unknown");
 pub(crate) const MARKED: Msg = msg("pickup-row-marked");
 pub(crate) const CHANGED: Msg = msg("pickup-row-changed");
+pub(crate) const LINKS_CHANGED: Msg = msg("pickup-row-links-changed");
 pub(crate) const NOT_MERGED: Msg = msg("pickup-row-not-merged");
 pub(crate) const SWITCH_NOT_MERGED: Msg = msg("pickup-row-switch-not-merged");
 pub(crate) const FORM_ADD_TITLE: Msg = msg("pickup-form-add-title");

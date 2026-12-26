@@ -74,16 +74,15 @@ async fn answer(shared: &Arc<Shared>, request: FleetRequest) -> Result<Response,
     Ok(Response::Fleet(answer))
 }
 
-/// This Machine's key, for an exchange, which with `links_only` needs no
-/// keyring.
+/// This Machine's key, for an exchange.
 ///
 /// # Errors
 ///
-/// `NotJoined` outside a Fleet, and `Keyring` when the keyring is needed and
-/// doesn't answer: an exchange never opens or unlocks it.
-async fn exchanging(shared: &Shared, links_only: bool) -> Result<MachineKey, Failure> {
+/// `NotJoined` outside a Fleet, and `Keyring` when the keyring doesn't answer:
+/// an exchange never opens or unlocks it.
+async fn exchanging(shared: &Shared) -> Result<MachineKey, Failure> {
     let me = items::me(shared).ok_or_else(not_joined)?;
-    if !links_only && !shared.integrations.keyring.unlocked().await {
+    if !shared.integrations.keyring.unlocked().await {
         return Err(Failure::Fleet(FleetFailure::Keyring {
             reason: "it doesn't answer".to_owned(),
         }));
@@ -91,31 +90,21 @@ async fn exchanging(shared: &Shared, links_only: bool) -> Result<MachineKey, Fai
     Ok(me)
 }
 
-/// Takes `sender`'s `items` into `shared`, which ends the exchange, one of the
-/// Issue links alone with `links_only`.
+/// Takes `sender`'s `items` into `shared`, which ends the exchange.
 ///
 /// # Errors
 ///
-/// As [`exchanging`], `NotJoined` once either was removed, and
-/// `invalid_request` for another item in an exchange of `links_only`.
+/// As [`exchanging`], and `NotJoined` once either was removed.
 async fn give(
     shared: &Arc<Shared>,
     sender: MachineKey,
     items: Vec<FleetItem>,
-    links_only: bool,
 ) -> Result<(), Failure> {
-    let me = exchanging(shared, links_only).await?;
-    if links_only && !items.iter().all(|item| item.key.is_links()) {
-        return Err(Failure::InvalidRequest {
-            field: "items".to_owned(),
-        });
-    }
+    let me = exchanging(shared).await?;
     items::take_in(shared, me, Some(sender), items)
         .await
         .map_err(|_| not_joined())?;
-    if !links_only {
-        items::completed(shared);
-    }
+    items::completed(shared);
     Ok(())
 }
 
@@ -493,8 +482,8 @@ pub(crate) async fn from_member(
     request: FleetRequest,
 ) -> Result<Response, Failure> {
     let response = match request {
-        FleetRequest::Give { links_only, items } => {
-            give(shared, sender, items, links_only).await?;
+        FleetRequest::Give { items } => {
+            give(shared, sender, items).await?;
             #[cfg(test)]
             if shared
                 .fleet
@@ -505,14 +494,9 @@ pub(crate) async fn from_member(
             }
             FleetResponse::Given
         }
-        FleetRequest::Exchange {
-            links_only,
-            stamps,
-            left_out,
-        } => {
-            let me = exchanging(shared, links_only).await?;
-            let theirs = items::Offer { stamps, left_out };
-            let answer = items::answer(shared, me, Some(sender), theirs, links_only)
+        FleetRequest::Exchange { stamps, left_out } => {
+            let me = exchanging(shared).await?;
+            let answer = items::answer(shared, me, Some(sender), items::Offer { stamps, left_out })
                 .await
                 .map_err(|reason| {
                     tracing::warn!(%reason, "couldn't answer a member's exchange");

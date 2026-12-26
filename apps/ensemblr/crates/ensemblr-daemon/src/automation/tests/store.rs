@@ -57,6 +57,7 @@ fn the_migration_makes_the_automation_tables_in_a_fresh_store() {
     assert_eq!(
         tables,
         [
+            "automation_approved_links",
             "automation_checkout",
             "automation_enabled",
             "automation_groups",

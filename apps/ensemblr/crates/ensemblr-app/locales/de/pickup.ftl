@@ -55,6 +55,8 @@ pickup-row-latest = Zuletzt vor { $ago }: { $started } gestartet, { $left } ausg
 # $ago is a span such as 4m.
 pickup-row-latest-none = Zuletzt vor { $ago }: kein Issue war bereit
 pickup-row-changed = Status oder Prompt hat sich seit dem Einschalten geändert. Prüfen Sie beides und schalten Sie die Übernahme erneut ein.
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = Die Auswahl unter { settings-pane-issues } hat sich seit dem Einschalten geändert. Prüfen Sie sie und schalten Sie die Übernahme erneut ein.
 pickup-row-not-merged = Nicht gemergt
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = Nach dem Merge von { $branch }:

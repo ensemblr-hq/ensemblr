@@ -138,6 +138,29 @@ pub(super) fn ready(fixture: &Fixture, issues: &[(u64, &str)]) {
         serde_json::Value::Array(rows).to_string(),
     )
     .unwrap();
+    for (number, _) in issues {
+        labelled(fixture, *number, &["ready"]);
+    }
+}
+
+/// Has `gh` say of issue `number` of `o/r`, asked for alone, that it is open with
+/// `labels`.
+pub(super) fn labelled(fixture: &Fixture, number: u64, labels: &[&str]) {
+    let labels: Vec<_> = labels
+        .iter()
+        .map(|name| serde_json::json!({ "name": name }))
+        .collect();
+    let issue = serde_json::json!({
+        "number": number,
+        "title": "One",
+        "url": format!("https://github.com/o/r/issues/{number}"),
+        "body": "",
+        "state": "OPEN",
+        "assignees": [],
+        "labels": labels,
+    });
+    let file = format!("gh/issue-o-r-{number}.json");
+    std::fs::write(fixture.temp.path().join(file), issue.to_string()).unwrap();
 }
 
 /// Turns `build` on and runs it now, to its end.
@@ -476,7 +499,7 @@ pub(super) async fn enable_in(fixture: &Fixture, project: ProjectId) {
         .request(AutomationRequest::Refresh { project })
         .await
         .unwrap();
-    let shown = fixture.view("build").await.action.shown();
+    let shown = fixture.view("build").await.action.shown(&[]);
     let enable = AutomationRequest::Enable {
         project,
         automation: name("build"),

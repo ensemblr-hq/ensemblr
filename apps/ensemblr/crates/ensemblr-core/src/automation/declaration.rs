@@ -5,7 +5,9 @@ use sha2::{Digest, Sha256};
 
 use super::interval::Span;
 use super::pickup::PickupLimit;
+use super::state::Fingerprint;
 use crate::diagnostics::DiagnosticCode;
+use crate::integrations::{LinkKind, PickedLinks};
 
 /// What the bytes hashed for a pickup start with, hashed on their own, so no
 /// `command` string can produce them but by a hash collision.
@@ -53,19 +55,23 @@ pub enum Shown {
         /// The shell command.
         command: String,
     },
-    /// A pickup's ready marker and prompt.
+    /// A pickup's ready marker and prompt, and the Issue links it goes by.
     Pickup {
         /// The ready marker.
         issues: String,
         /// The prompt.
         prompt: String,
+        /// The links picked in the app, a tracker without a pick left out: the
+        /// settings file's, which a merge reviewed, count for that one.
+        picked: Vec<PickedLinks>,
     },
 }
 
 impl Action {
-    /// What the user is shown of this action.
+    /// What the user is shown of this action in a repository whose picked Issue
+    /// links are `picked`, which only a pickup goes by.
     #[must_use]
-    pub fn shown(&self) -> Shown {
+    pub fn shown(&self, picked: &[PickedLinks]) -> Shown {
         match self {
             Self::Command { command, .. } => Shown::Command {
                 command: command.clone(),
@@ -73,6 +79,7 @@ impl Action {
             Self::Pickup { issues, prompt, .. } => Shown::Pickup {
                 issues: issues.clone(),
                 prompt: prompt.clone(),
+                picked: picked.to_vec(),
             },
         }
     }
@@ -81,35 +88,65 @@ impl Action {
 impl Shown {
     /// The fingerprint an approval records: the plain SHA-256 of a command,
     /// as it always was, or a hash of a pickup's marker and prompt, each
-    /// hashed apart so text can't move between them unseen.
+    /// hashed apart so text can't move between them unseen, beside one of its
+    /// picked links.
     #[must_use]
-    pub fn fingerprint(&self) -> [u8; 32] {
+    pub fn fingerprint(&self) -> Fingerprint {
         match self {
             Self::Command { command } => command_fingerprint(command),
-            Self::Pickup { issues, prompt } => Sha256::new()
-                .chain_update(Sha256::digest(PICKUP_DOMAIN))
-                .chain_update(Sha256::digest(issues.as_bytes()))
-                .chain_update(Sha256::digest(prompt.as_bytes()))
-                .finalize()
-                .into(),
+            Self::Pickup {
+                issues,
+                prompt,
+                picked,
+            } => Fingerprint {
+                action: Sha256::new()
+                    .chain_update(Sha256::digest(PICKUP_DOMAIN))
+                    .chain_update(Sha256::digest(issues.as_bytes()))
+                    .chain_update(Sha256::digest(prompt.as_bytes()))
+                    .finalize()
+                    .into(),
+                links: Some(links_fingerprint(picked)),
+            },
         }
     }
 }
 
-impl Automation {
-    /// The fingerprint of what this automation shows the user.
-    #[must_use]
-    pub fn fingerprint(&self) -> [u8; 32] {
-        self.action.shown().fingerprint()
+/// The SHA-256 of `picked`, field by field. Each text and each list has its
+/// length before it, so two picks that differ in anything never share one but
+/// by a hash collision.
+#[must_use]
+pub fn links_fingerprint(picked: &[PickedLinks]) -> [u8; 32] {
+    let count = |hash: &mut Sha256, count: usize| hash.update(count.to_be_bytes());
+    let text = |hash: &mut Sha256, text: &str| {
+        count(hash, text.len());
+        hash.update(text);
+    };
+    let mut hash = Sha256::new();
+    for PickedLinks { tracker, links } in picked {
+        text(&mut hash, tracker.as_str());
+        hash.update([u8::from(links.is_some())]);
+        let links = links.as_deref().unwrap_or_default();
+        count(&mut hash, links.len());
+        for link in links {
+            hash.update([u8::from(link.kind == LinkKind::Project)]);
+            text(&mut hash, &link.id);
+            text(&mut hash, &link.name);
+            count(&mut hash, link.teams.len());
+            link.teams.iter().for_each(|team| text(&mut hash, team));
+        }
     }
+    hash.finalize().into()
 }
 
-/// The SHA-256 of `command`'s bytes. A turned-on automation whose command
-/// changes no longer matches the fingerprint the user approved, so it is
-/// turned off.
+/// The fingerprint of a command automation, the SHA-256 of `command`'s bytes. A
+/// turned-on automation whose command changes no longer matches the one the user
+/// approved, so it is turned off.
 #[must_use]
-pub fn command_fingerprint(command: &str) -> [u8; 32] {
-    Sha256::digest(command.as_bytes()).into()
+pub fn command_fingerprint(command: &str) -> Fingerprint {
+    Fingerprint {
+        action: Sha256::digest(command.as_bytes()).into(),
+        links: None,
+    }
 }
 
 /// The ready marker `text` spells, trimmed. The parser and the form that
@@ -156,6 +193,8 @@ fn filled(text: &str) -> Result<String, DiagnosticCode> {
 
 #[cfg(test)]
 mod tests {
+    use crate::integrations::{IssueLink, LinkTracker};
+
     use super::*;
 
     const ECHO_HI: [u8; 32] = [
@@ -176,25 +215,31 @@ mod tests {
         }
     }
 
-    /// A pickup's [`Shown`] of `issues` and `prompt`.
+    /// A pickup's [`Shown`] of `issues` and `prompt`, with no links picked.
     fn pickup(issues: &str, prompt: &str) -> Shown {
         Shown::Pickup {
             issues: issues.to_owned(),
             prompt: prompt.to_owned(),
+            picked: Vec::new(),
         }
+    }
+
+    /// The fingerprint of what `automation` shows, with no links picked.
+    fn print_of(automation: &Automation) -> Fingerprint {
+        automation.action.shown(&[]).fingerprint()
     }
 
     #[test]
     fn the_fingerprint_is_the_plain_sha256_of_the_command() {
-        assert_eq!(command_fingerprint("echo hi"), ECHO_HI);
+        assert_eq!(command_fingerprint("echo hi").action, ECHO_HI);
     }
 
     #[test]
     fn every_and_timeout_do_not_change_the_fingerprint() {
         let one = automation("15m", "echo hi", "10m");
         let other = automation("2h", "echo hi", "30s");
-        assert_eq!(one.fingerprint(), other.fingerprint());
-        assert_eq!(one.fingerprint(), command_fingerprint("echo hi"));
+        assert_eq!(print_of(&one), print_of(&other));
+        assert_eq!(print_of(&one), command_fingerprint("echo hi"));
     }
 
     #[test]
@@ -204,7 +249,7 @@ mod tests {
             prompt: prompt.to_owned(),
             max_active: PickupLimit::new(limit).unwrap(),
         };
-        let print = |action: Action| action.shown().fingerprint();
+        let print = |action: Action| action.shown(&[]).fingerprint();
 
         assert_eq!(
             print(action("Ready", "go", 1)),
@@ -233,6 +278,46 @@ mod tests {
             }
             .fingerprint()
         );
+    }
+
+    #[test]
+    fn a_pick_that_differs_in_anything_has_a_links_fingerprint_of_its_own() {
+        let link = |kind, id: &str, name: &str, teams: &[&str]| IssueLink {
+            kind,
+            id: id.to_owned(),
+            name: name.to_owned(),
+            teams: teams.iter().map(|team| (*team).to_owned()).collect(),
+        };
+        let one = |link: IssueLink| Some(vec![link]);
+        let (team, project) = (LinkKind::Container, LinkKind::Project);
+        let picks = [
+            None,
+            Some(Vec::new()),
+            one(link(team, "ab", "", &[])),
+            one(link(project, "ab", "", &[])),
+            one(link(team, "a", "b", &[])),
+            one(link(project, "ab", "", &["c", "d"])),
+            one(link(project, "ab", "", &["cd"])),
+            Some(vec![link(team, "a", "", &[]), link(team, "b", "", &[])]),
+        ];
+        let print = |picked: &[PickedLinks]| {
+            let action = Action::Pickup {
+                issues: "Ready".to_owned(),
+                prompt: "go".to_owned(),
+                max_active: PickupLimit::DEFAULT,
+            };
+            action.shown(picked).fingerprint()
+        };
+        let mut seen = vec![print(&[])];
+        for tracker in LinkTracker::ALL {
+            for links in &picks {
+                let links = links.clone();
+                let next = print(&[PickedLinks { tracker, links }]);
+                assert_eq!(next.action, seen[0].action);
+                assert!(!seen.contains(&next));
+                seen.push(next);
+            }
+        }
     }
 
     #[test]

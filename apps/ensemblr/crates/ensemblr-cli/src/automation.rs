@@ -297,7 +297,7 @@ async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Re
         out(&format!("  scope    {scope}\n"))?;
     }
     let view = client
-        .enable_automation(project, name, declared.action.shown())
+        .enable_automation(project, name, declared.action.shown(&list.picked))
         .await
         .map_err(refused(project))?;
     out(&format!("{} is on.\n", view.name))?;
@@ -507,7 +507,7 @@ const fn state_word(state: AutomationState) -> &'static str {
     match state {
         AutomationState::Off => "off",
         AutomationState::On => "on",
-        AutomationState::Changed => "changed",
+        AutomationState::Changed | AutomationState::LinksChanged => "changed",
         AutomationState::Failing => "failing",
     }
 }

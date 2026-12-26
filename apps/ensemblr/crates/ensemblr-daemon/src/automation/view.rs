@@ -8,6 +8,7 @@ use ensemblr_core::AutomationName;
 use ensemblr_core::ProjectId;
 use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::automation::state::{Approval, state_of};
+use ensemblr_core::integrations::PickedLinks;
 use ensemblr_protocol::{AutomationList, AutomationRunView, AutomationView};
 
 use super::pickup;
@@ -25,6 +26,7 @@ const NOT_FETCHED: &str = "the automation checkout hasn't been fetched yet";
 ///
 /// * `name` - its name.
 /// * `declared` - what the checkout declares.
+/// * `picked` - the Issue links picked in the app.
 /// * `enabled` - what the user approved, if they turned it on.
 /// * `last_fired_at` - when it last fired.
 /// * `failing` - a run failed and none has succeeded since.
@@ -32,17 +34,22 @@ const NOT_FETCHED: &str = "the automation checkout hasn't been fetched yet";
 ///
 /// # Returns
 ///
-/// The view, its state worked out from the declared command's fingerprint
+/// The view, its state worked out from the fingerprint of what it shows
 /// against the approved one, and its next due time only while it runs.
 pub(crate) fn automation_view(
     name: AutomationName,
     declared: &Automation,
+    picked: &[PickedLinks],
     enabled: Option<Approval>,
     last_fired_at: Option<i64>,
     failing: bool,
     latest: Option<AutomationRunView>,
 ) -> AutomationView {
-    let state = state_of(declared.fingerprint(), enabled, failing);
+    let state = state_of(
+        declared.action.shown(picked).fingerprint(),
+        enabled,
+        failing,
+    );
     AutomationView {
         name,
         action: declared.action.clone(),
@@ -88,15 +95,16 @@ pub(crate) fn list(shared: &Shared, project: ProjectId) -> Result<AutomationList
             store::active(&store, project)?,
         )
     };
+    let picked = links::picked(shared, project);
     let mut automations = cached
         .declared
         .as_deref()
         .map_or_else(Vec::new, |declared| {
-            views(declared, &enabled, &fired, &failing, &latest)
+            views(declared, &picked, &enabled, &fired, &failing, &latest)
         });
     for view in &mut automations {
         let report = view.latest.as_ref().and_then(|run| run.pickup.as_ref());
-        view.pickup = pickup::status(shared, project, &view.action, report);
+        view.pickup = pickup::status(shared, project, &view.action, &picked, report);
     }
     Ok(AutomationList {
         project,
@@ -106,7 +114,7 @@ pub(crate) fn list(shared: &Shared, project: ProjectId) -> Result<AutomationList
         fetch_error: cached
             .fetch_error
             .or_else(|| cached.declared.is_none().then(|| NOT_FETCHED.to_owned())),
-        picked: links::picked(shared, project),
+        picked,
     })
 }
 
@@ -150,6 +158,7 @@ pub(crate) fn push_all(shared: &Shared) {
 /// # Arguments
 ///
 /// * `declared` - what the checkout declares.
+/// * `picked` - the Issue links picked in the app.
 /// * `enabled` - what the user approved, by automation.
 /// * `fired` - when each last fired; one that is off shows none.
 /// * `failing` - the automations whose runs are failing, off ones too.
@@ -160,6 +169,7 @@ pub(crate) fn push_all(shared: &Shared) {
 /// One view per declared automation.
 fn views(
     declared: &BTreeMap<AutomationName, Automation>,
+    picked: &[PickedLinks],
     enabled: &BTreeMap<AutomationName, Approval>,
     fired: &BTreeMap<AutomationName, i64>,
     failing: &BTreeSet<AutomationName>,
@@ -171,6 +181,7 @@ fn views(
             automation_view(
                 *name,
                 automation,
+                picked,
                 enabled.get(name).copied(),
                 enabled.get(name).and_then(|_| fired.get(name).copied()),
                 failing.contains(name),

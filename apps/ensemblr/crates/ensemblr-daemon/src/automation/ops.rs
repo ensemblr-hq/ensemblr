@@ -20,6 +20,7 @@ use super::permit::permit;
 use super::run::{self, Mode, Refused};
 use super::{checkout, fetch, pickup, places, store, view};
 use crate::fleet::runner;
+use crate::integrations::links;
 use crate::shared::Shared;
 use crate::store::StoreError;
 
@@ -263,8 +264,8 @@ fn declared_of(
 
 /// `Enable`: turns `automation` on, recording the fingerprint of what the user
 /// was shown. The checkout is fetched first when the Project is idle, so a
-/// declaration changed since the user saw it is refused rather than approved
-/// unseen. So is one that this Machine joined or left a Fleet during:
+/// declaration or a pick of Issue links changed since the user saw it is refused
+/// rather than approved unseen. So is one that this Machine joined or left a Fleet during:
 /// leaving turned everything off, and this mustn't turn it on again. It works
 /// on a Machine that isn't the one that runs automations (ADR 0276).
 ///
@@ -308,7 +309,8 @@ async fn enable(
         }
         let declared = declared_of(shared, project, automation)
             .ok_or(AutomationFailure::Unknown { automation })?;
-        if declared.action.shown() != *shown {
+        let picked = links::picked(shared, project);
+        if declared.action.shown(&picked) != *shown {
             return Err(AutomationFailure::CommandChanged { automation }.into());
         }
         let now = shared.automations.now();
@@ -440,7 +442,8 @@ fn check_runnable(
 ) -> Result<(), Denied> {
     let declared = declared_of(shared, project, automation)
         .ok_or(AutomationFailure::Unknown { automation })?;
-    permit(shared, project, automation, Some(declared.fingerprint()))
+    let shown = declared.action.shown(&links::picked(shared, project));
+    permit(shared, project, automation, Some(shown.fingerprint()))
         .map_err(|refused| refusal(shared, automation, refused))?;
     match store::active(&shared.state.store(), project).map_err(store_failed)? {
         Some((running, _)) => Err(AutomationFailure::Busy { running }.into()),
