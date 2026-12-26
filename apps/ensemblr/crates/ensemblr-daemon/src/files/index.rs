@@ -116,6 +116,7 @@ struct Inner {
 }
 
 impl Index {
+    /// An empty index of the worktree at `root`, holding at most `cap` paths.
     fn new(root: PathBuf, cap: usize) -> Self {
         Self {
             root,
@@ -130,16 +131,20 @@ impl Index {
 
     /// Walks the worktree again, from nothing, off the runtime.
     fn start_walk(self: &Arc<Self>) {
-        let walk = {
-            let mut inner = lock(&self.inner);
-            inner.walk += 1;
-            inner.walking = true;
-            inner.tree = Tree::new(cap());
-            inner.waiting.clear();
-            inner.walk
-        };
+        let walk = self.begin_walk();
         let index = Arc::clone(self);
         drop(tokio::task::spawn_blocking(move || index.fill(walk)));
+    }
+
+    /// Empties the tree for a new walk and returns its number, which stops an
+    /// older walk.
+    fn begin_walk(&self) -> u64 {
+        let mut inner = lock(&self.inner);
+        inner.walk += 1;
+        inner.walking = true;
+        inner.tree = Tree::new(cap());
+        inner.waiting.clear();
+        inner.walk
     }
 
     /// Walk `walk`: puts what it finds in a chunk at a time, then takes the
@@ -195,8 +200,10 @@ impl Index {
     }
 
     /// Looks at each of `paths`, relative to the worktree, again: what is
-    /// there goes in, a new folder with what is under it; what is gone goes
-    /// out. While a walk runs they wait for it.
+    /// there goes in, a folder with what is under it now; what is gone goes
+    /// out. While a walk runs they wait for it. A `.gitignore` among them
+    /// changes which other paths belong, so the whole worktree is walked
+    /// again on this thread.
     fn apply(&self, paths: BTreeSet<PathBuf>) {
         {
             let mut inner = lock(&self.inner);
@@ -205,14 +212,40 @@ impl Index {
                 return;
             }
         }
+        if paths
+            .iter()
+            .any(|path| path.file_name().is_some_and(|name| name == ".gitignore"))
+        {
+            self.fill(self.begin_walk());
+            return;
+        }
+        let mut walked: Option<PathBuf> = None;
         for path in paths {
+            if walked
+                .as_ref()
+                .is_some_and(|folder| path.starts_with(folder))
+            {
+                continue;
+            }
             let Some(text) = walk::relative(&self.root, &self.root.join(&path)) else {
                 continue;
             };
             match std::fs::symlink_metadata(self.root.join(&path)) {
-                Ok(metadata) if metadata.is_dir() => self.add_folder(&path, &text),
-                Ok(_) => lock(&self.inner).tree.insert(text, false),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Ok(metadata) if metadata.is_dir() => {
+                    self.replace_folder(&path, &text);
+                    walked = Some(path);
+                }
+                Ok(_) => {
+                    let mut inner = lock(&self.inner);
+                    inner.tree.remove(&text);
+                    inner.tree.insert(text, false);
+                }
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                    ) =>
+                {
                     lock(&self.inner).tree.remove(&text);
                 }
                 Err(error) => {
@@ -222,18 +255,17 @@ impl Index {
         }
     }
 
-    /// A folder appeared, or changed: it goes in, and if it is new, what is
-    /// under it that git doesn't ignore.
-    fn add_folder(&self, path: &Path, text: &str) {
-        if lock(&self.inner).tree.contains(text) {
-            return;
-        }
+    /// The folder at `path`, `text` in the tree, appeared or changed: what the
+    /// tree held under it goes, and what is there now that git doesn't ignore
+    /// goes in. It may be another folder under an old name.
+    fn replace_folder(&self, path: &Path, text: &str) {
         let mut found = Vec::new();
         walk::walk(&self.root, &self.root.join(path), |path, dir| {
             found.push((path, dir));
             ControlFlow::Continue(())
         });
         let mut inner = lock(&self.inner);
+        inner.tree.remove(text);
         for (path, dir) in found {
             inner.tree.insert(path, dir);
         }
@@ -299,6 +331,7 @@ mod tests {
 
     use super::Index;
 
+    /// The paths `index` holds, as an empty search lists them.
     fn names(index: &Index) -> Vec<PathBuf> {
         index
             .search("", 100)
@@ -336,6 +369,64 @@ mod tests {
                 PathBuf::from("docs/guide"),
                 PathBuf::from("docs/guide/a.md")
             ]
+        );
+    }
+
+    #[test]
+    fn a_folder_replaced_by_another_shows_the_new_ones_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("root");
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("src/old.rs"), "").unwrap();
+        fs::create_dir_all(temp.path().join("new")).unwrap();
+        fs::write(temp.path().join("new/new.rs"), "").unwrap();
+        let index = Index::new(root.clone(), 100);
+        index.fill(0);
+
+        fs::rename(root.join("src"), temp.path().join("old")).unwrap();
+        fs::rename(temp.path().join("new"), root.join("src")).unwrap();
+        index.apply(BTreeSet::from([PathBuf::from("src")]));
+
+        assert_eq!(
+            names(&index),
+            [PathBuf::from("src"), PathBuf::from("src/new.rs")]
+        );
+    }
+
+    #[test]
+    fn a_folder_replaced_by_a_file_takes_its_old_children_out() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().to_owned();
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("src/lib.rs"), "").unwrap();
+        let index = Index::new(root.clone(), 100);
+        index.fill(0);
+
+        fs::remove_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("src"), "").unwrap();
+        index.apply(BTreeSet::from([PathBuf::from("src")]));
+
+        assert_eq!(names(&index), [PathBuf::from("src")]);
+    }
+
+    #[test]
+    fn an_edited_gitignore_changes_what_is_indexed() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().to_owned();
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::write(root.join("a.log"), "").unwrap();
+        let index = Index::new(root.clone(), 100);
+        index.fill(0);
+
+        fs::write(root.join(".gitignore"), "*.log\n").unwrap();
+        index.apply(BTreeSet::from([PathBuf::from(".gitignore")]));
+        assert_eq!(names(&index), [PathBuf::from(".gitignore")]);
+
+        fs::write(root.join(".gitignore"), "").unwrap();
+        index.apply(BTreeSet::from([PathBuf::from(".gitignore")]));
+        assert_eq!(
+            names(&index),
+            [PathBuf::from(".gitignore"), PathBuf::from("a.log")]
         );
     }
 
