@@ -212,8 +212,9 @@ fn ensure_exists(shared: &Shared, project: ProjectId) -> Result<(), Denied> {
     }
 }
 
-/// What the checkout declares for `automation`, as the cache holds it.
-fn declared_of(
+/// What the checkout of `project` declares for `automation`, as `shared`'s
+/// cache holds it; `None` when it declares none.
+pub(super) fn declared_of(
     shared: &Shared,
     project: ProjectId,
     automation: AutomationName,
