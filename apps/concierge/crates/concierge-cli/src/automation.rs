@@ -14,6 +14,7 @@ use concierge_client::{
 use concierge_core::{
     AccessLevel, AccountChoice, ApprovalMode, AutomationId, Grant, NEW_AUTOMATION_ACCESS_LEVEL,
 };
+use ensemblr_base::same_name;
 
 use crate::connectors::{limit_to, resolve_names};
 use crate::project::{ProjectRef, absolute};
@@ -295,7 +296,7 @@ impl AutomationRef {
         let prefix = self.0.to_ascii_lowercase();
         let tests: [&dyn Fn(&AutomationInfo) -> bool; 3] = [
             &|automation| automation.slug == self.0,
-            &|automation| automation.spec.name.eq_ignore_ascii_case(&self.0),
+            &|automation| same_name(&automation.spec.name, &self.0),
             &|automation| automation.id.to_string().starts_with(&prefix),
         ];
         let matching = tests

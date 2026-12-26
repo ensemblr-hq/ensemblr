@@ -22,6 +22,7 @@ mod link;
 mod model;
 mod path;
 mod question;
+mod same_name;
 #[cfg(feature = "serde")]
 pub mod serde_text;
 mod sign_in;
@@ -45,6 +46,7 @@ pub use link::trim_link;
 pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
 pub use path::lexical;
 pub use question::{RECOMMENDED, plain_label};
+pub use same_name::same_name;
 pub use sign_in::{InvalidSignInCode, SignInCode};
 pub use size::readable_size;
 pub use terminal_text::{describe, error_chain, for_stdout, visible};

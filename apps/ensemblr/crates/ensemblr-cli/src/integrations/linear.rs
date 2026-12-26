@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use clap::Subcommand;
+use ensemblr_base::same_name;
 use ensemblr_client::ClientError;
 use ensemblr_client::integrations::{LinearAccountInfo, LinearScriptKind, TrackerAccountState};
 use ensemblr_core::appimage::scrub_launch;
@@ -296,7 +297,7 @@ fn named<'a>(
     let matching: Vec<&LinearAccountInfo> = accounts
         .iter()
         .filter(|held| {
-            held.organization_name.eq_ignore_ascii_case(typed)
+            same_name(&held.organization_name, typed)
                 || held.url_key.eq_ignore_ascii_case(typed)
         })
         .collect();
@@ -384,10 +385,12 @@ mod tests {
             account(1, &later, "first"),
             account(2, "Acme", "acme"),
             account(3, "Acme", "acme-eu"),
+            account(4, "Ärzte", "arzte"),
         ];
 
         assert_eq!(named(&accounts, &later).unwrap().url_key, "acme");
         assert_eq!(named(&accounts, "ACME-EU").unwrap().url_key, "acme-eu");
+        assert_eq!(named(&accounts, "ärzte").unwrap().url_key, "arzte");
         assert!(named(&accounts, "acme").is_err());
         assert!(named(&accounts, "nobody").is_err());
     }

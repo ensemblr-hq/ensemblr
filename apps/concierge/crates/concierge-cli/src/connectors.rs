@@ -8,6 +8,7 @@ use concierge_client::{
     Client, ConnectorChangeSpec, ConnectorInfo, ConnectorScope, ConnectorStatus, ConnectorsReport,
 };
 use concierge_core::{ConnectorName, ConnectorOrigin, ConnectorSetting, Harness};
+use ensemblr_base::same_name;
 
 use crate::automation::AutomationRef;
 use crate::project::ProjectRef;
@@ -292,8 +293,8 @@ fn pick_name(catalog: &ConnectorsReport, typed: &str, unseen: bool) -> Result<Pi
     let typed = typed.trim();
     let tests: [&dyn Fn(&str) -> bool; 3] = [
         &|name| name == typed,
-        &|name| name.eq_ignore_ascii_case(typed),
-        &|name| ConnectorName::title_of(name).eq_ignore_ascii_case(typed),
+        &|name| same_name(name, typed),
+        &|name| same_name(ConnectorName::title_of(name), typed),
     ];
     for test in tests {
         let matching: Vec<&str> = catalog
