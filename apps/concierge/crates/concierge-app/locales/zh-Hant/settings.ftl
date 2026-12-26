@@ -342,7 +342,7 @@ settings-m-network-list-covers = 清單中的 `{ $listed }` 已涵蓋 `{ $host }
 
 settings-m-network-invalid = `{ $host }` 不是主機名稱、`*.` 萬用字元或 IP 位址。
 settings-m-network-apex = 這涵蓋 { $apex } 的子網域，但不包括 { $apex } 本身。如果也需要，請另外加入 { $apex }。
-settings-m-network-shared-service = { $service } 為任何人代管網站，因此 *.{ $service } 會讓 Task 連到其中所有網站，包括陌生人的。請改填確切的主機。
+settings-m-network-shared-service = { $service } 為任何人代管網站，因此 *.{ $service } 會讓任務連到其中所有網站，包括陌生人的。請改填確切的主機。
 settings-m-network-top-level = *.{ $domain } 涵蓋 .{ $domain } 底下的所有網站。請改填你需要的主機。
 
 # Refusal under the host field when a built-in host is reached at every access level.

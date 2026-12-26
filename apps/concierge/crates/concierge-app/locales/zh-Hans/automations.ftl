@@ -32,7 +32,7 @@ automations-header-last-run = 上次运行：{ $when }
 # Same as English.
 automations-header-dotted = · { $text }
 
-automations-header-runs-every = 在每台 Machine 上运行
+automations-header-runs-every = 在每台计算机上运行
 automations-header-runs-on = 在 { $machines } 上运行
 automations-run-now-asked = 已请求 { $machines } 运行。
 # A tab's name. Keep it short.

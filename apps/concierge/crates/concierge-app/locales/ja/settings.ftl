@@ -354,7 +354,7 @@ settings-m-network-list-covers = この一覧の `{ $listed }` が、すでに `
 
 settings-m-network-invalid = `{ $host }` はホスト名、`*.` ワイルドカード、IPアドレスのいずれでもありません。
 settings-m-network-apex = これは{ $apex }のサブドメインが対象で、{ $apex }自体は含みません。必要な場合は{ $apex }も追加してください。
-settings-m-network-shared-service = { $service }は誰のサイトでもホストするため、*.{ $service }ではTaskが他人のものを含むすべてのサイトにアクセスできます。正確なホストを指定してください。
+settings-m-network-shared-service = { $service }は誰のサイトでもホストするため、*.{ $service }ではタスクが他人のものを含むすべてのサイトにアクセスできます。正確なホストを指定してください。
 settings-m-network-top-level = *.{ $domain }は.{ $domain }のすべてのサイトが対象です。必要なホストを指定してください。
 
 # Refusal under the host field when a built-in host is reached at every access level.
