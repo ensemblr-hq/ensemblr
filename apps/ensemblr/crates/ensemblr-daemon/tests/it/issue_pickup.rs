@@ -331,7 +331,7 @@ async fn a_build_block_takes_over_from_triage_once_triage_is_idle() {
     rig.enable(rig.project, "build").await;
 
     let triage = only(&rig.run_now("triage").await).clone();
-    assert!(rig.run_now("build").await.started.is_empty());
+    assert_eq!(rig.run_now("build").await.started, []);
     rig.running(&triage).await;
     rig.linear
         .seed(rig::organization(vec![linear_issue(1, "Build", None)]));
@@ -376,18 +376,16 @@ async fn the_limit_counts_across_blocks_and_a_finished_session_frees_a_place() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "ADR 0250 skips and consumes the second block's tick, so it never runs"]
-async fn two_blocks_of_one_interval_both_get_their_turn() {
+async fn two_blocks_of_one_interval_take_turns() {
     let settings = block("first", "first", PROMPT) + &block("second", "second", PROMPT);
     let rig = Rig::new("pickup-done", &settings).await;
     rig.enable(rig.project, "first").await;
     rig.enable(rig.project, "second").await;
 
-    for _ in 0..3 {
-        rig.pick("first").await;
-    }
+    rig.pick("first").await;
+    rig.pick("second").await;
+    rig.pick("first").await;
 
-    assert!(rig.latest(rig.project, "second").await.is_some());
     rig.shutdown().await;
 }
 
@@ -412,8 +410,8 @@ async fn an_account_shared_by_projects_starts_nothing_without_a_scope() {
             }]
         );
     }
-    assert!(rig.workspaces(rig.project).await.is_empty());
-    assert!(rig.workspaces(second).await.is_empty());
+    assert_eq!(rig.workspaces(rig.project).await, []);
+    assert_eq!(rig.workspaces(second).await, []);
     rig.shutdown().await;
 }
 

@@ -29,7 +29,7 @@ projects = ["Website"]
 
 A Project may declare several pickup blocks, usually one for each status.
 
-**A pickup calls the daemon's own functions.** It has no Control token, is not a Compute queue job and holds no slot. Its run takes the Project's one place for a run, as a command's does, so interval, catch-up, skipped ticks, Run now and retention stay as ADR 0250 has them.
+**A pickup calls the daemon's own functions.** It has no Control token, is not a Compute queue job and holds no slot. Its run takes the Project's one place for a run, as a command's does, so interval, catch-up, skipped ticks, Run now and retention stay as ADR 0250 has them. When several automations are due at the same tick, the one whose last run is oldest goes first. Going by name, the second of two blocks with the same `every` would be skipped at every tick and never run.
 
 **One run works in this order:**
 
