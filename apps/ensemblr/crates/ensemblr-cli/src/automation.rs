@@ -24,7 +24,6 @@ pub(crate) enum AutomationCommand {
     /// List the Project's automations: state, interval, next due and latest
     /// run.
     List {
-        /// The Project: a name, an id, or the start of an id.
         #[command(flatten)]
         project: ProjectArgument,
         /// Print the list as JSON.
@@ -35,7 +34,6 @@ pub(crate) enum AutomationCommand {
     Enable {
         /// The automation's name.
         name: AutomationName,
-        /// The Project: a name, an id, or the start of an id.
         #[command(flatten)]
         project: ProjectArgument,
     },
@@ -43,7 +41,6 @@ pub(crate) enum AutomationCommand {
     Disable {
         /// The automation's name.
         name: AutomationName,
-        /// The Project: a name, an id, or the start of an id.
         #[command(flatten)]
         project: ProjectArgument,
     },
@@ -51,7 +48,6 @@ pub(crate) enum AutomationCommand {
     RunNow {
         /// The automation's name.
         name: AutomationName,
-        /// The Project: a name, an id, or the start of an id.
         #[command(flatten)]
         project: ProjectArgument,
     },
@@ -59,7 +55,6 @@ pub(crate) enum AutomationCommand {
     Log {
         /// The automation's name.
         name: AutomationName,
-        /// The Project: a name, an id, or the start of an id.
         #[command(flatten)]
         project: ProjectArgument,
         /// A run's id, instead of the latest.

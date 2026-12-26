@@ -1,8 +1,8 @@
 //! `ensemblr checkpoint|link` (phase 11, Builder C).
 
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
+use chrono::Utc;
 use ensemblr_client::{CheckpointInfo, Client};
 use ensemblr_core::checkpoint::TurnId;
 
@@ -23,7 +23,7 @@ pub(super) async fn checkpoint(
             if json {
                 out(&json::pretty(&checkpoints)?)
             } else {
-                out(&checkpoint_table(&checkpoints, now_ms()))
+                out(&checkpoint_table(&checkpoints, Utc::now().timestamp_millis().max(0)))
             }
         }
         CheckpointCommand::Restore {
@@ -112,14 +112,6 @@ fn age(elapsed: i64) -> String {
         3600..86_400 => format!("{}h ago", seconds / 3600),
         _ => format!("{}d ago", seconds / 86_400),
     }
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|since| i64::try_from(since.as_millis()).ok())
-        .unwrap_or_default()
 }
 
 #[cfg(test)]
