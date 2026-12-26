@@ -4,7 +4,7 @@
 
 use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
-use super::parse::location;
+use super::parse::{self, location};
 use super::{EditRefused, Infisical, RunIcon, RunMode, RunScript, SCHEMA_LINE, Scripts};
 
 /// [`super::edit_scripts`].
@@ -216,6 +216,14 @@ fn block<'a>(parent: &'a mut dyn TableLike, key: &str) -> Option<&'a mut dyn Tab
 /// Sets `key` to `value`, or removes it for `None`. An equal value keeps
 /// its bytes, a changed one its comments. A value that is the key's
 /// default (`is_default`) is written only where the file already has it.
+///
+/// Nothing to write leaves a value the reader skipped ([`is_read`]) where
+/// it is: it is the user's to fix.
+///
+/// - `table`: the block that holds the key.
+/// - `key`: the key to set.
+/// - `value`: what it should say, `None` for nothing.
+/// - `is_default`: whether `value` is what the key means when absent.
 fn put(table: &mut dyn TableLike, key: &str, value: Option<Value>, is_default: bool) {
     let unchanged = match (table.get(key), &value) {
         (Some(Item::Value(old)), Some(new)) => same(old, new),
@@ -234,8 +242,33 @@ fn put(table: &mut dyn TableLike, key: &str, value: Option<Value>, is_default: b
             }
         }
         _ => {
-            table.remove(key);
+            if table.get(key).is_some_and(|old| is_read(key, old)) {
+                table.remove(key);
+            }
         }
+    }
+}
+
+/// Whether the reader takes `old` as the value of `key`, rather than
+/// skipping it with a diagnostic.
+///
+/// - `key`: a key [`put`] writes.
+/// - `old`: what the file has there.
+///
+/// Returns `false` for the wrong type, an unknown icon or an unknown run
+/// mode.
+fn is_read(key: &str, old: &Item) -> bool {
+    let Some(old) = old.as_value() else {
+        return false;
+    };
+    match key {
+        "icon" => old.as_str().and_then(parse::run_icon).is_some(),
+        "run_mode" => old.as_str().and_then(parse::run_mode).is_some(),
+        "default" | "auto_run_after_setup" | "recursive" => old.is_bool(),
+        "available_in" => old
+            .as_array()
+            .is_some_and(|items| items.iter().all(Value::is_str)),
+        _ => old.is_str(),
     }
 }
 

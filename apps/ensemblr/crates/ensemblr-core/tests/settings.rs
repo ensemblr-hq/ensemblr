@@ -362,6 +362,21 @@ fn a_new_file_starts_with_the_schema_line_and_only_non_defaults() {
 }
 
 #[test]
+fn a_save_leaves_the_values_it_could_not_read() {
+    let original = "[scripts]\nsetup = 3\nrun_mode = \"parallel\"\nauto_run_after_setup = \"yes\" # mine\n\n\
+        [scripts.run.web]\ncommand = \"serve\"\nicon = \"rocket-ship\"\ndefault = \"yes\"\n\
+        available_in = \"local\"\n\n[infisical]\nproject_id = \"p\"\nenvironment = \"dev\"\n\
+        recursive = \"yes\"\n";
+    let read = settings::parse(original).settings;
+
+    let scripts = edit_scripts(Some(original), &read.scripts).unwrap();
+    let infisical = edit_infisical(Some(original), read.infisical.as_ref()).unwrap();
+
+    assert_eq!(scripts, original);
+    assert_eq!(infisical, original);
+}
+
+#[test]
 fn a_cleared_setup_command_removes_its_key() {
     let written = edit_scripts(
         Some("[scripts]\n# Installs.\nsetup = \"bun ci\"\narchive = \"x\"\n"),
