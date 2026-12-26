@@ -14,6 +14,7 @@ use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window, point, px};
 
 use super::fixtures::crowded;
+use super::surfaces::surface;
 use super::{Chromes, Scene};
 use crate::model::create_from::Tab;
 use crate::model::workspaces::testing::{project_id, workspace_id};
@@ -96,31 +97,17 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
-/// The scenes that open one of the Issues toolbar's menus, with what a
-/// person does to open each.
+/// Returns the scenes that open one of the Issues toolbar's menus, with what
+/// a person does to open each.
 pub(super) fn menu_surfaces() -> Vec<super::surface::Surface> {
-    let open = |name, probe: fn(&mut super::surface::Driver<'_>)| {
-        let scene = Scene {
+    let open = |name, probe| {
+        surface(
             name,
-            sizes: &SIZES,
-            chromes: Chromes::Both,
-            build: |chrome, window, cx| elsewhere(Backlog::Mixed, chrome, window, cx),
-        };
-        let mut surface = super::surface::Surface::from(scene);
-        surface.act = Some(probe);
-        surface
+            |chrome, window, cx| elsewhere(Backlog::Mixed, chrome, window, cx),
+            probe,
+        )
     };
-    let machines = |name, build| {
-        let scene = Scene {
-            name,
-            sizes: &SIZES,
-            chromes: Chromes::Both,
-            build,
-        };
-        let mut surface = super::surface::Surface::from(scene);
-        surface.act = Some(|driver| driver.click("create-from-machine"));
-        surface
-    };
+    let machines = |name, build| surface(name, build, |driver| driver.click("create-from-machine"));
     vec![
         machines("create-from-machines", |chrome, window, cx| {
             machine_menu(1, chrome, window, cx)
