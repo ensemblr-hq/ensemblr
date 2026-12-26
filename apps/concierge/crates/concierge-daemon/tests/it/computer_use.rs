@@ -929,9 +929,10 @@ async fn while_a_session_runs_the_connectors_tasks_get_hold_still() {
     }
     let created = rig
         .client
-        .create_automation_with_connectors(
+        .create_automation_in(
             automation("Limited", TriggerSpec::TerminalCommand),
-            off(),
+            Some(off()),
+            None,
         )
         .await
         .unwrap_err();
