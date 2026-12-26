@@ -8,6 +8,8 @@
 //! policy. [`Connection`] carries the client side after its handshake through
 //! [`Protocol`]. Each app retains its protocol types and admission policy (ADR 0267).
 
+#[cfg(feature = "test-support")]
+pub mod fingerprint;
 pub mod frame;
 
 mod connection;

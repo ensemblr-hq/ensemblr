@@ -26,6 +26,7 @@ thiserror.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+ensemblr-socket = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
