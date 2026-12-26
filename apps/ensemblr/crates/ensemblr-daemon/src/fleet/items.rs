@@ -39,9 +39,7 @@ pub(super) use take::{raise, take_in};
 use crate::integrations::keyring::{Keyring, kaneo_key};
 use crate::integrations::local::keys;
 use crate::integrations::secrets::rows::{self, Place as RowPlace};
-use crate::integrations::{
-    feed, infisical, kaneo, linear as tracker, links as issue_links, trackers,
-};
+use crate::integrations::{feed, infisical, kaneo, linear as tracker, links as issue_links};
 use crate::shared::Shared;
 use crate::store::StoreError;
 
@@ -701,11 +699,10 @@ pub(crate) fn kaneo_family(id: KaneoAccountId) -> Key {
     Key::new(format!("kaneo:{id}:credential"))
 }
 
-/// Tells the apps that the accounts, rows and Issue links changed.
+/// Tells the apps of `shared` that the accounts, rows and Issue links changed.
 pub(crate) fn publish(shared: &Arc<Shared>) {
-    feed::changed(shared);
+    issue_links::changed(shared);
     feed::linear_changed(shared, None);
-    trackers::changed(shared);
 }
 
 /// Whether `scope` of `shared` is shared with the Fleet, and where its shared

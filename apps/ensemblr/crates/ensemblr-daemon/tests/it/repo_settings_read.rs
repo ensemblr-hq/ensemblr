@@ -173,10 +173,15 @@ async fn picked_issue_links_stand_beside_the_files_and_survive_a_restart() {
         id: "next".to_owned(),
         name: "Ensemblr Next".to_owned(),
     };
+    let seen = view(&daemon, project, None)
+        .await
+        .issue_links
+        .seen(LinkTracker::Linear);
     let answer = daemon
         .request(Request::Integrations(IntegrationsRequest::SetIssueLinks {
             project,
             tracker: LinkTracker::Linear,
+            seen,
             links: Some(vec![next.clone()]),
         }))
         .await;

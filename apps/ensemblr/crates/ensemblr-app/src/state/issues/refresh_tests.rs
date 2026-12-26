@@ -51,6 +51,7 @@ fn issue(title: &str, updated_at: &str) -> TrackerIssue {
 /// Returns issue ENG-1 with the supplied `title` and `description`.
 pub(super) fn detail(title: &str, description: &str) -> IssueDetail {
     IssueDetail {
+        takers: None,
         due_date: None,
         issue: issue(title, "2026-11-07T10:00:00Z"),
         state_id: "unstarted".to_owned(),

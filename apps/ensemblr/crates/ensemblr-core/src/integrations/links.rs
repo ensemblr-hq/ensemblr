@@ -42,6 +42,45 @@ impl IssueLink {
     pub fn names_container(&self, id: &str, key: &str) -> bool {
         self.kind == LinkKind::Container && (self.id == id || self.id.eq_ignore_ascii_case(key))
     }
+
+    /// Which of `projects`, each Kaneo project's id and key, this names: the
+    /// one with its id, else the only one with its key, in any case. One
+    /// project two accounts reach counts once.
+    #[must_use]
+    pub fn kaneo_project<'a>(
+        &self,
+        projects: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> KaneoNamed<'a> {
+        let mut by_key = KaneoNamed::Nothing;
+        for (id, key) in projects {
+            if self.kind != LinkKind::Container {
+                return KaneoNamed::Nothing;
+            }
+            if self.id == id {
+                return KaneoNamed::One(id);
+            }
+            if self.id.eq_ignore_ascii_case(key) {
+                by_key = match by_key {
+                    KaneoNamed::Nothing => KaneoNamed::One(id),
+                    KaneoNamed::One(held) if held == id => by_key,
+                    _ => KaneoNamed::Several,
+                };
+            }
+        }
+        by_key
+    }
+}
+
+/// What a link names among Kaneo's projects ([`IssueLink::kaneo_project`]).
+/// Linear differs: there a key takes the issues of every team that has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KaneoNamed<'a> {
+    /// The project with this id.
+    One(&'a str),
+    /// A key more than one project has, which so names none of them.
+    Several,
+    /// No project there.
+    Nothing,
 }
 
 /// Which tracker a repository's links are for.

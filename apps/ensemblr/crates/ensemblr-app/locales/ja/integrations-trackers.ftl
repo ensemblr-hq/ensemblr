@@ -4,6 +4,8 @@
 integrations-trackers-failure-no-linked-issue = このワークスペースは課題から作成されたものではありません。
 # What `failure` says. Case: issue-not-taken.
 integrations-trackers-failure-issue-not-taken = この課題はそのリポジトリに属していません。別のリポジトリを選ぶか、設定 › { settings-rows-repository } › { settings-pane-issues } で課題のチームかプロジェクトを追加してください。
+integrations-trackers-failure-issue-links-changed = この一覧はその間に変更されたため、今回の変更は保存されませんでした。一覧を確認して、もう一度お試しください。
+integrations-trackers-failure-issue-links-unreadable = 設定 › { settings-rows-repository } › { settings-pane-issues } でこのリポジトリ用に選んだ内容を読み取れません。課題は受け付けられず、このマシンでは変更もできません。
 # What `notice` says.
 integrations-trackers-notice-team-key-ambiguous = チームキー { $key } は { $organizations } で使われています。設定 › { settings-rows-repository } › { settings-pane-issues } で目的のチームを選んでください。
 # The toast after a dismissal.

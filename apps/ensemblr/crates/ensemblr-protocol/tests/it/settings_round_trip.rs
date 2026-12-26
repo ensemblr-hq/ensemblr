@@ -168,6 +168,7 @@ fn palette() -> PaletteResults {
     }
 }
 
+/// Returns a Project's settings with every field set.
 fn repo_view() -> Box<RepoSettingsView> {
     Box::new(RepoSettingsView {
         project: project(),
@@ -185,6 +186,7 @@ fn repo_view() -> Box<RepoSettingsView> {
         scripts: ensemblr_core::settings::Scripts::default(),
         infisical: None,
         issue_links: IssueLinksView {
+            origin: Some("github.com/acme/web".to_owned()),
             linear: TrackerLinks {
                 picked: Some(vec![IssueLink {
                     kind: LinkKind::Project,
@@ -192,10 +194,12 @@ fn repo_view() -> Box<RepoSettingsView> {
                     name: "Desktop".to_owned(),
                 }]),
                 file: file_links(&["ENG".to_owned()]),
+                unreadable: false,
             },
             kaneo: TrackerLinks {
-                picked: Some(Vec::new()),
+                picked: None,
                 file: Vec::new(),
+                unreadable: true,
             },
         },
         diagnostics: vec![],

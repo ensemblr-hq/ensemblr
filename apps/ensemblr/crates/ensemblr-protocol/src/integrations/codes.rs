@@ -179,6 +179,14 @@ pub enum IntegrationsFailure {
         /// The Project.
         project: ProjectId,
     },
+    /// The Issue links changed since the list a change was made from was read,
+    /// or the repository's `origin` did, so nothing was written.
+    #[error("the Issue links changed meanwhile, so nothing was written")]
+    IssueLinksChanged,
+    /// What was picked for the repository can't be read, so nothing is taken
+    /// by it or written over it.
+    #[error("the picked Issue links can't be read")]
+    IssueLinksUnreadable,
 }
 
 /// Something in phase 14 that went differently, on the Integrations

@@ -1,7 +1,6 @@
 //! Repository → Issues (ADR 0276): links of both trackers, none, no account,
 //! what can go wrong, long names, and the dialog that adds a link.
 
-use ensemblr_client::WorkspacesEvent;
 use ensemblr_client::settings::{IssueLinksView, RepoFile, TrackerLinks};
 use ensemblr_core::integrations::{
     IssueLink, KaneoAccountId, LinearAccountId, LinkKind, TrackerAccountRef, file_links,
@@ -12,12 +11,10 @@ use gpui::{AnyView, App, Window};
 
 use super::Chromes;
 use super::fixtures::crowded;
-use super::repo_settings::{PROJECT, checkout, framed};
+use super::repo_settings::{checkout, framed};
 use super::surface::{Act, Surface};
 use crate::model::settings::Pane;
 use crate::model::settings::issue_links::{AccountList, IssueChoice, Listed};
-use crate::model::workspaces::testing::project_id;
-use crate::state::app::{AppState, Feed};
 use crate::state::issue_links::Fixture;
 use crate::state::repo_settings::Merge;
 
@@ -43,6 +40,7 @@ pub(super) fn surfaces() -> Vec<Surface> {
         surface("repo-issues-problems", problems, None),
         surface("repo-issues-long", long, None),
         surface("repo-issues-file", from_file, None),
+        surface("repo-issues-unsettled", unsettled, None),
         surface("repo-issues-dialog", linked, Some(add)),
         surface("repo-issues-dialog-kaneo", linked, Some(add_kaneo)),
         surface("repo-issues-dialog-long", long, Some(add)),
@@ -57,6 +55,7 @@ fn linked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let links = IssueLinksView {
         linear: picked(&[&anvil()[0], &walrus()[2]]),
         kaneo: picked(&[&acme()[0]]),
+        origin: None,
     };
     pane(links, Some(accounts()), true, chrome, window, cx)
 }
@@ -79,6 +78,7 @@ fn unconnected(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let links = IssueLinksView {
         linear: picked(&[&anvil()[0]]),
         kaneo: TrackerLinks::default(),
+        origin: None,
     };
     set(Vec::new(), true, cx);
     let mut view = checkout();
@@ -108,6 +108,7 @@ fn problems(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let links = IssueLinksView {
         linear: picked(&[&anvil()[0], &walrus()[2]]),
         kaneo: picked(&[&acme()[0], &gone]),
+        origin: None,
     };
     set(accounts, true, cx);
     let mut view = checkout();
@@ -134,13 +135,35 @@ fn from_file(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         linear: TrackerLinks {
             picked: None,
             file: file_links(&["DES".to_owned(), "PLAT".to_owned()]),
+            unreadable: false,
         },
         kaneo: TrackerLinks {
             file: file_links(&["OPS".to_owned()]),
             ..picked(&[&acme()[0]])
         },
+        origin: None,
     };
     pane(links, Some(accounts()), false, chrome, window, cx)
+}
+
+/// Returns the pane with a Linear pick that can't be read, and a Kaneo key two
+/// projects have.
+fn unsettled(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut accounts = accounts();
+    let twin = choice(LinkKind::Container, "k-web-2", "WEB", "Web shop", "Globex");
+    accounts[2].listed = ready([acme(), vec![twin]].concat());
+    let links = IssueLinksView {
+        linear: TrackerLinks {
+            unreadable: true,
+            ..TrackerLinks::default()
+        },
+        kaneo: TrackerLinks {
+            file: file_links(&["WEB".to_owned(), "OPS".to_owned()]),
+            ..TrackerLinks::default()
+        },
+        origin: None,
+    };
+    pane(links, Some(accounts), false, chrome, window, cx)
 }
 
 /// Returns the pane with long names, many links and a repository in a Fleet.
@@ -162,6 +185,7 @@ fn long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             "Customer portal and warehouse planning for the northern region",
             "Northstar Logistics International Planning",
         )]),
+        origin: None,
     };
     pane(links, Some(accounts), true, chrome, window, cx)
 }
@@ -186,17 +210,6 @@ fn failed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     )
 }
 
-/// Returns the crowded app whose shown repository has a remote.
-fn hosted() -> AppState {
-    let mut app = crowded();
-    let project = app.store().project(project_id(PROJECT)).cloned();
-    if let Some(mut project) = project {
-        project.origin = Some("github.com/you/concierge".to_owned());
-        app.fold(Feed::Event(WorkspacesEvent::ProjectChanged(project)));
-    }
-    app
-}
-
 /// Returns the pane over `links` and `accounts` for a repository with a remote,
 /// inside a Fleet or not as `fleet` says.
 fn pane(
@@ -209,10 +222,13 @@ fn pane(
 ) -> AnyView {
     cx.set_global(Fixture { accounts, fleet });
     let mut view = checkout();
-    view.issue_links = links;
+    view.issue_links = IssueLinksView {
+        origin: Some("github.com/you/concierge".to_owned()),
+        ..links
+    };
     framed(
         Pane::RepoIssues,
-        hosted(),
+        crowded(),
         view,
         Merge::Idle,
         chrome,
@@ -243,6 +259,7 @@ fn picked(choices: &[&IssueChoice]) -> TrackerLinks {
                 .collect(),
         ),
         file: Vec::new(),
+        unreadable: false,
     }
 }
 

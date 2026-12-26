@@ -35,6 +35,8 @@ use ensemblr_core::integrations::{
 use ensemblr_core::{CallbackId, ProjectId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
+use crate::settings::SeenLinks;
+
 pub use codes::{IntegrationsFailure, IntegrationsNotice, SecretValue};
 pub use info::{
     AccountFailure, AccountMatch, Assignee, ContainerChoice, FleetSharing, InfisicalAccountInfo,
@@ -418,12 +420,15 @@ pub enum IntegrationsRequest {
     },
     /// Set which teams and projects of a tracker the Project takes issues
     /// from, over what its `settings.toml` names, on every Machine of the
-    /// Fleet (ADR 0276) → `Done`.
+    /// Fleet (ADR 0276) → `Done`; `issue_links_changed` when `seen` is no
+    /// longer what is there.
     SetIssueLinks {
         /// The Project.
         project: ProjectId,
         /// The tracker.
         tracker: LinkTracker,
+        /// The list `links` was made from.
+        seen: SeenLinks,
         /// The whole list, an empty one taking every issue; `None` drops the
         /// pick, and the file's list is in effect again.
         links: Option<Vec<IssueLink>>,

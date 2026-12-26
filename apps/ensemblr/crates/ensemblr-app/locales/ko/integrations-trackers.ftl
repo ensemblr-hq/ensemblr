@@ -4,6 +4,8 @@
 integrations-trackers-failure-no-linked-issue = 이 워크스페이스는 이슈에서 만들지 않았어요.
 # What `failure` says. Case: issue-not-taken.
 integrations-trackers-failure-issue-not-taken = 이 이슈는 그 저장소에 속하지 않아요. 다른 저장소를 선택하거나 설정 › { settings-rows-repository } › { settings-pane-issues }에서 이슈의 팀이나 프로젝트를 추가하세요.
+integrations-trackers-failure-issue-links-changed = 그사이 이 목록이 바뀌어서 변경 내용을 저장하지 않았어요. 목록을 확인하고 다시 시도하세요.
+integrations-trackers-failure-issue-links-unreadable = 설정 › { settings-rows-repository } › { settings-pane-issues }에서 이 저장소에 대해 고른 내용을 읽을 수 없어요. 이슈를 받지 않으며 이 기기에서는 바꿀 수 없어요.
 # What `notice` says.
 integrations-trackers-notice-team-key-ambiguous = { $organizations }에서 { $key } 팀 키를 사용해요. 설정 › { settings-rows-repository } › { settings-pane-issues }에서 원하는 팀을 고르세요.
 # The toast after a dismissal.

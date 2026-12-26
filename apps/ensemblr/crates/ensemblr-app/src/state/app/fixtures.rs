@@ -77,12 +77,23 @@ impl AppState {
         env: EnvironmentId,
         client: ensemblr_client::Client,
     ) -> Self {
+        self.set_environment_client(env, Some(client));
+        self
+    }
+
+    /// Makes `client` what Environment `env` is reached through, as a dropped
+    /// connection (`None`) or one made again does.
+    #[cfg(test)]
+    pub(crate) fn set_environment_client(
+        &mut self,
+        env: EnvironmentId,
+        client: Option<ensemblr_client::Client>,
+    ) {
         if let Some(slot) = self.environments.slot_of(env)
             && let Some(conn) = self.environments.slot_mut(slot)
         {
-            conn.client = Some(client);
+            conn.client = client;
         }
-        self
     }
 
     /// Takes this Machine's own client away, as before its daemon first

@@ -4,6 +4,8 @@
 integrations-trackers-failure-no-linked-issue = Questo spazio di lavoro non è stato creato da una issue.
 # What `failure` says. Case: issue-not-taken.
 integrations-trackers-failure-issue-not-taken = Questa issue non appartiene a quel repository. Scegli un altro repository o aggiungi il team o il progetto della issue in Impostazioni › { settings-rows-repository } › { settings-pane-issues }.
+integrations-trackers-failure-issue-links-changed = Nel frattempo questo elenco è cambiato, quindi la tua modifica non è stata salvata. Controlla l’elenco e riprova.
+integrations-trackers-failure-issue-links-unreadable = Non è possibile leggere la scelta fatta per questo repository in Impostazioni › { settings-rows-repository } › { settings-pane-issues }. Non accetta issue e non si può modificare su questa macchina.
 # What `notice` says.
 integrations-trackers-notice-team-key-ambiguous = La chiave del team { $key } è usata in { $organizations }. Scegli il team giusto in Impostazioni › { settings-rows-repository } › { settings-pane-issues }.
 # The toast after a dismissal.

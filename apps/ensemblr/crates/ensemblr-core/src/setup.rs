@@ -208,6 +208,11 @@ pub enum CheckProblem {
         /// The claimed project key or id.
         project: String,
     },
+    /// Several Kaneo projects have the claimed key, so it names none of them.
+    KaneoKeyAmbiguous {
+        /// The claimed key.
+        key: String,
+    },
     /// Linear accounts need connecting again: a warning.
     LinearReconnect {
         /// How many.

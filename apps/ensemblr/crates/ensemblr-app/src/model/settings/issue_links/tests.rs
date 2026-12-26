@@ -53,6 +53,24 @@ fn links(picked: Option<Vec<IssueLink>>, file: &[&str]) -> TrackerLinks {
     TrackerLinks {
         picked,
         file: file_links(&file),
+        unreadable: false,
+    }
+}
+
+/// Returns the Kaneo project `id` called `name`, with `key`, of Acme.
+fn board(id: &str, key: &str, name: &str) -> IssueChoice {
+    IssueChoice {
+        id: id.to_owned(),
+        ..team(name, key, "Acme")
+    }
+}
+
+/// Returns a Kaneo account that lists `projects`.
+fn kaneo(projects: Vec<IssueChoice>) -> AccountList {
+    let id = ensemblr_core::integrations::KaneoAccountId::from_uuid(uuid::Uuid::from_u128(9));
+    AccountList {
+        account: id.into(),
+        ..account(9, ready(projects))
     }
 }
 
@@ -234,4 +252,48 @@ fn an_empty_pick_is_a_source_of_its_own() {
         LinkSource::PickedOverFile
     );
     assert_eq!(in_effect(&links(Some(Vec::new()), &["ENG"])), []);
+}
+
+#[test]
+fn a_kaneo_key_two_projects_have_links_neither_until_one_is_picked() {
+    let (site, shop) = (board("site", "WEB", "Site"), board("shop", "web", "Shop"));
+    let ops = board("ops", "OPS", "Operations");
+    let accounts = [kaneo(vec![site.clone(), shop.clone(), ops.clone()])];
+    let offers = Offers::new(Some(&accounts), LinkTracker::Kaneo);
+    let file = links(None, &["WEB", "ops"]);
+
+    let shown = rows(&file, offers);
+    assert!(shown[0].ambiguous && !shown[0].missing && !shown[1].ambiguous);
+    assert_eq!(
+        linked(&file, offers),
+        HashSet::from([(LinkKind::Container, "ops".to_owned())])
+    );
+
+    let sent = added(&file, &shop, offers);
+    assert_eq!(sent, [shop.link(), ops.link()], "it settles the key");
+    let settled = links(Some(sent), &["WEB", "ops"]);
+    assert!(!rows(&settled, offers)[0].ambiguous);
+    assert_eq!(added(&settled, &site, offers).len(), 3);
+}
+
+#[test]
+fn a_key_stays_a_key_while_an_account_has_more_teams_than_it_lists() {
+    let next = project("Next", "Acme");
+    let cut_short = Listed::Ready {
+        choices: vec![team("Sales", "SAL", "Globex")],
+        more_projects: false,
+        more_teams: true,
+    };
+    let accounts = [
+        account(
+            1,
+            ready(vec![team("Engineering", "ENG", "Acme"), next.clone()]),
+        ),
+        account(2, cut_short),
+    ];
+    let file = links(None, &["ENG", "OPS"]);
+    let kept = file_links(&["ENG".to_owned()])[0].clone();
+
+    assert_eq!(added(&file, &next, linear(&accounts))[0], kept);
+    assert_eq!(removed(&file, 1, linear(&accounts)), [kept]);
 }

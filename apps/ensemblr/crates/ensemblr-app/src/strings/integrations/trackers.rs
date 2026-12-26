@@ -20,6 +20,12 @@ pub(super) fn failure(failure: &IntegrationsFailure) -> String {
         IntegrationsFailure::IssueNotTaken { .. } => {
             tr("integrations-trackers-failure-issue-not-taken").to_owned()
         }
+        IntegrationsFailure::IssueLinksChanged => {
+            tr("integrations-trackers-failure-issue-links-changed").to_owned()
+        }
+        IntegrationsFailure::IssueLinksUnreadable => {
+            tr("integrations-trackers-failure-issue-links-unreadable").to_owned()
+        }
         other => other.to_string(),
     }
 }

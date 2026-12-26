@@ -27,7 +27,9 @@ async fn repository_consumers_require_claims_and_seed_kaneo_links() {
         })
     };
     assert_eq!(consumer_backlog(shared).len(), 1);
+    assert_eq!(takers(shared, account).await, Some(vec![project]));
     write_settings(&fixture, "[kaneo]\nprojects=['other']\n");
+    assert_eq!(takers(shared, account).await, Some(vec![]));
     assert!(matches!(
         crate::ops::handle(shared, create()).await,
         Err(Failure::Integrations(
@@ -104,6 +106,10 @@ async fn repository_claims_refuse_duplicate_keys_and_final_rows() {
                 ensemblr_protocol::IntegrationsNotice::KaneoProjectKeyAmbiguous { .. }
             ))
     );
+    assert_eq!(
+        Implementation.check(shared),
+        vec![ensemblr_core::setup::CheckProblem::KaneoKeyAmbiguous { key: "kan".into() }]
+    );
     write_settings(&fixture, "[kaneo]\nprojects=['project']\n");
     assert_eq!(consumer_backlog(shared).len(), 1);
     let linked = LinkedIssue {
@@ -122,6 +128,23 @@ async fn repository_claims_refuse_duplicate_keys_and_final_rows() {
     );
     assert_eq!(fake.column_of("issue").as_deref(), Some("shipped"));
     assert_eq!(consumer_backlog(shared), []);
+}
+
+/// Returns the Projects the detail of the seeded issue, read through `account` in `shared`, says take it.
+async fn takers(
+    shared: &Arc<Shared>,
+    account: KaneoAccountId,
+) -> Option<Vec<ensemblr_core::ProjectId>> {
+    let request = R::Issue {
+        account: Some(account.into()),
+        issue: "issue".into(),
+    };
+    let Response::Integrations(IntegrationsResponse::Issue { detail }) =
+        crate::integrations::handle(shared, request).await.unwrap()
+    else {
+        panic!("expected a detail")
+    };
+    detail.takers
 }
 
 /// Returns the Backlog through the subscription boundary of `shared`.
@@ -271,6 +294,7 @@ async fn a_picked_link_scopes_the_backlog_and_names_a_missing_project() {
             R::SetIssueLinks {
                 project,
                 tracker: LinkTracker::Kaneo,
+                seen: crate::integrations::links::seen(shared, project, LinkTracker::Kaneo),
                 links: Some(vec![IssueLink {
                     kind: LinkKind::Container,
                     id: id.to_owned(),

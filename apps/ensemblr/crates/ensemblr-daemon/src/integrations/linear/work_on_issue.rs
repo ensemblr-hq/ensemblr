@@ -256,14 +256,18 @@ fn select_project(
 }
 
 /// Returns the Projects on `shared` whose Issue links name `found`'s team or
-/// Linear project, or those without a Linear link when none does.
+/// Linear project, or those without a Linear link when none does. One whose
+/// pick can't be read is in neither.
 fn projects_for(shared: &Shared, found: &Identified) -> Vec<ProjectId> {
     let mut matching = Vec::new();
     let mut unmapped = Vec::new();
     for (project, links) in links::all(shared) {
-        if links.linear.is_empty() {
+        let Some(links) = links.linear else {
+            continue;
+        };
+        if links.is_empty() {
             unmapped.push(project);
-        } else if links_name(&links.linear, &found.team, found.linear_project.as_deref()) {
+        } else if links_name(&links, &found.team, found.linear_project.as_deref()) {
             matching.push(project);
         }
     }

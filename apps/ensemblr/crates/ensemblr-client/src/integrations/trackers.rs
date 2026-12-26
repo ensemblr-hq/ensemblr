@@ -8,6 +8,7 @@ use std::fmt;
 use ensemblr_core::attachment::Attachment;
 use ensemblr_core::integrations::{IssueLink, LinkTracker, TrackerIssue, TrackerKey};
 use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_protocol::settings::SeenLinks;
 use ensemblr_protocol::{
     IntegrationsRequest, IntegrationsResponse, IntegrationsUpdate, Request, Response,
     SourceFreshness, Update,
@@ -62,21 +63,25 @@ impl Client {
 
     /// Makes `links` what `project` takes issues of `tracker` from, on every
     /// Machine of the Fleet; an empty list takes every issue, and `None` goes
-    /// back to what its `settings.toml` names (ADR 0276).
+    /// back to what its `settings.toml` names (ADR 0276). `seen` is the list
+    /// they were made from, as Settings read it.
     ///
     /// # Errors
     ///
-    /// `unknown_project`, `invalid_request` for a list the tracker can't keep,
+    /// `issue_links_changed` when that list is no longer the one there,
+    /// `issue_links_unreadable` when the daemon can't read it, `unknown_project`, `invalid_request` for a list the tracker can't keep,
     /// or a [`ClientError`] when the daemon can't be reached.
     pub async fn set_issue_links(
         &self,
         project: ProjectId,
         tracker: LinkTracker,
+        seen: SeenLinks,
         links: Option<Vec<IssueLink>>,
     ) -> Result<(), ClientError> {
         self.integrations_done(IntegrationsRequest::SetIssueLinks {
             project,
             tracker,
+            seen,
             links,
         })
         .await

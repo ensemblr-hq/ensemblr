@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use ensemblr_core::integrations::LinkTracker;
 use ensemblr_core::{BranchName, ProjectId, Source};
 use ensemblr_protocol::{Failure, SourceRequest};
 
@@ -30,7 +31,8 @@ pub(super) struct Resolved {
 }
 
 /// Resolves the `request` in `shared` for `project`, whose checkout is at
-/// `root`, using its forge or the Issue links in effect for it as needed. Returns the source or a validation or lookup failure. A duplicate
+/// `root`, using its forge or the Issue links in effect for it as needed.
+/// Returns the source or a validation or lookup failure. A duplicate
 /// uses its source branch as the Base branch so its diff shows only new work.
 ///
 /// # Errors
@@ -94,7 +96,7 @@ pub(super) async fn resolve(
             }
         }
         SourceRequest::LinearIssue { account, issue } => {
-            let links = links::in_effect(shared, project, root).linear;
+            let links = links::in_effect(shared, project, root, LinkTracker::Linear)?;
             let linked = crate::integrations::trackers::linear_source(
                 shared, project, &links, account, &issue,
             )
@@ -109,7 +111,7 @@ pub(super) async fn resolve(
 
 /// Resolves `issue` as `account` through `shared` for repository `project` at `root`.
 /// # Errors
-/// Returns Tracker lookup failures or a repository claim refusal.
+/// Returns Tracker lookup failures, a repository claim refusal, or that the picked links can't be read.
 async fn resolve_kaneo(
     shared: &Arc<Shared>,
     project: ProjectId,
@@ -117,7 +119,7 @@ async fn resolve_kaneo(
     account: ensemblr_core::integrations::KaneoAccountId,
     issue: &ensemblr_core::integrations::KaneoIssueId,
 ) -> Result<Resolved, Failure> {
-    let claims = links::in_effect(shared, project, root).kaneo;
+    let claims = links::in_effect(shared, project, root, LinkTracker::Kaneo)?;
     let linked =
         crate::integrations::trackers::kaneo_source(shared, project, &claims, account, issue)
             .await?;

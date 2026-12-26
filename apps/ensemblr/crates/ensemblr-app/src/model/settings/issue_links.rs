@@ -8,7 +8,9 @@ use ensemblr_client::integrations::{
     IssueMetadata, KaneoAccountInfo, KaneoAccountState, LinearAccountInfo, TrackerAccountState,
 };
 use ensemblr_client::settings::TrackerLinks;
-use ensemblr_core::integrations::{IssueLink, LinkKind, LinkTracker, TrackerAccountRef};
+use ensemblr_core::integrations::{
+    IssueLink, KaneoNamed, LinkKind, LinkTracker, TrackerAccountRef,
+};
 
 /// The most Linear projects an account's answer lists. As many came back means
 /// there may be more.
@@ -283,6 +285,8 @@ pub(crate) struct LinkRow {
     pub(crate) organizations: Vec<String>,
     /// Every account has answered and none has it, so it takes no issues.
     pub(crate) missing: bool,
+    /// A Kaneo key more than one project has, so it takes no issues either.
+    pub(crate) ambiguous: bool,
 }
 
 /// The rows of `links` in effect, named by what `offers` knows.
@@ -294,13 +298,37 @@ pub(crate) fn rows(links: &TrackerLinks, offers: Offers<'_>) -> Vec<LinkRow> {
         .collect()
 }
 
+/// Those of `choices` of `tracker` that `link` names, and whether it is a Kaneo
+/// key several of them have. Such a key takes no issue, while a Linear one takes
+/// those of every team that has it.
+fn named<'a>(
+    link: &IssueLink,
+    choices: &'a [IssueChoice],
+    tracker: LinkTracker,
+) -> (Vec<&'a IssueChoice>, bool) {
+    let found = choices.iter().filter(|choice| choice.is(link));
+    if tracker == LinkTracker::Linear {
+        return (found.collect(), false);
+    }
+    let projects = choices
+        .iter()
+        .map(|choice| (choice.id.as_str(), choice.key.as_str()));
+    match link.kaneo_project(projects) {
+        KaneoNamed::One(id) => (found.filter(|choice| choice.id == id).collect(), false),
+        KaneoNamed::Several => (found.collect(), true),
+        KaneoNamed::Nothing => (Vec::new(), false),
+    }
+}
+
 /// The row of `link` over `choices`, all that `offers` has.
 fn row(link: &IssueLink, choices: &[IssueChoice], offers: Offers<'_>) -> LinkRow {
-    let found: Vec<&IssueChoice> = choices.iter().filter(|choice| choice.is(link)).collect();
-    let organizations = found
-        .iter()
-        .map(|choice| choice.organization.clone())
-        .collect();
+    let (found, ambiguous) = named(link, choices, offers.tracker);
+    let mut organizations: Vec<String> = Vec::new();
+    for choice in &found {
+        if !organizations.contains(&choice.organization) {
+            organizations.push(choice.organization.clone());
+        }
+    }
     let (name, key) = match found.as_slice() {
         [one] => (Some(one.name.clone()), one.key.clone()),
         _ => (stored_name(link), String::new()),
@@ -311,6 +339,7 @@ fn row(link: &IssueLink, choices: &[IssueChoice], offers: Offers<'_>) -> LinkRow
         key,
         organizations,
         missing: found.is_empty() && offers.complete() && !offers.cut_short(link.kind),
+        ambiguous,
     }
 }
 
@@ -339,25 +368,39 @@ pub(crate) fn search(choices: &[IssueChoice], text: &str) -> Vec<IssueChoice> {
         .collect()
 }
 
-/// Whether `choice` is among `links` in effect.
-pub(crate) fn linked(links: &TrackerLinks, choice: &IssueChoice) -> bool {
-    in_effect(links).iter().any(|link| choice.is(link))
+/// The kind and the id of everything `offers` has that `links` in effect name.
+pub(crate) fn linked(links: &TrackerLinks, offers: Offers<'_>) -> HashSet<(LinkKind, String)> {
+    let choices = offers.choices();
+    in_effect(links)
+        .iter()
+        .map(|link| named(link, &choices, offers.tracker))
+        .filter(|(_, ambiguous)| !ambiguous)
+        .flat_map(|(found, _)| found)
+        .map(|choice| (choice.kind, choice.id.clone()))
+        .collect()
 }
 
 /// The list to send when `choice` is added to `links`: what is in effect, so a
-/// first pick keeps what the file names, and `choice` after it. A key the file
-/// names one thing by becomes that thing's id, once `offers` is complete.
+/// first pick keeps what the file names, and `choice` after it, or in place of
+/// the ambiguous Kaneo key it settles. A key that names one thing becomes that
+/// thing's id, once `offers` is complete.
 pub(crate) fn added(
     links: &TrackerLinks,
     choice: &IssueChoice,
     offers: Offers<'_>,
 ) -> Vec<IssueLink> {
     let choices = offers.choices();
-    let mut list: Vec<IssueLink> = in_effect(links)
-        .iter()
-        .map(|link| pinned(link, &choices, offers))
-        .collect();
-    if !linked(links, choice) {
+    let mut there = linked(links, offers).contains(&(choice.kind, choice.id.clone()));
+    let mut list = Vec::new();
+    for link in in_effect(links) {
+        if !choice.is(link) || !named(link, &choices, offers.tracker).1 {
+            list.push(pinned(link, &choices, offers));
+        } else if !there {
+            list.push(choice.link());
+            there = true;
+        }
+    }
+    if !there {
         list.push(choice.link());
     }
     list
@@ -376,11 +419,12 @@ pub(crate) fn removed(links: &TrackerLinks, index: usize, offers: Offers<'_>) ->
 }
 
 /// `link` by the id and the name of the one thing among `choices` it names, or
-/// as it is while an account of `offers` that may have another hasn't answered.
+/// as it is while `offers` may lack another: an account that hasn't answered,
+/// or one with more than it lists.
 fn pinned(link: &IssueLink, choices: &[IssueChoice], offers: Offers<'_>) -> IssueLink {
-    let mut found = choices.iter().filter(|choice| choice.is(link));
-    match (found.next(), found.next()) {
-        (Some(one), None) if one.id == link.id || offers.complete() => one.link(),
+    let all = offers.complete() && !offers.cut_short(link.kind);
+    match named(link, choices, offers.tracker).0.as_slice() {
+        [one] if one.id == link.id || all => one.link(),
         _ => link.clone(),
     }
 }

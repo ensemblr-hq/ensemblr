@@ -8,7 +8,7 @@ Which Linear or Kaneo issues belong to a repository could only be said in `.ense
 
 **A repository's Linear and Kaneo links can be picked in the app.** Settings → Repository → Issues lists them per tracker. A pick wins over `[linear]` and `[kaneo]` in `settings.toml`, which the app still only reads, so ADR 0107 stands. It works at once.
 
-**In a Fleet a pick is a shared item**, named by the repository's normalised `origin` and the tracker, ordered and deleted as an account is (ADR 0259). A repository with no `origin` keeps its pick on its Machine, under the Project's id. When it gets an `origin`, the pick moves there, unless that `origin` has one already. Removing a Project keeps the pick of its `origin`.
+**In a Fleet a pick is a shared item**, named by the repository's normalised `origin` and the tracker, ordered and deleted as an account is (ADR 0259). A repository with no `origin` keeps its pick on its Machine, under the Project's id. When it gets an `origin`, the pick moves there, unless that `origin` has one already. It counts there as soon as the repository has the `origin`, and the daemon files it there the next time it reads the links, sees the git configuration of a live Workspace change, or removes the Project. Removing a Project keeps the pick of its `origin`.
 
 **One item is a whole list.** Two lists changed apart are never merged: the one with the higher revision wins on every Machine, then the later one.
 
@@ -17,6 +17,10 @@ Which Linear or Kaneo issues belong to a repository could only be said in `.ense
 **A link names a container or a project.** A container is a Linear team or a Kaneo project, as in the file. A Linear project is new, and only a pick can name one. A link keeps the tracker's id and the name last seen, so a Machine without the account can still show it. An issue belongs to the repository when any link matches it.
 
 **A Machine that lacks the account keeps the pick**, and it applies once the account is there. The upkeep that drops the stamps of forgotten accounts leaves the stamps of picks alone. A Machine that leaves the Fleet forgets the shared picks and keeps the ones it never shared.
+
+**A change names the list it was made from**: the repository's `origin` and the links as Settings read them. When either is no longer so, the daemon writes nothing, and the pane says so and reads the links again.
+
+**A pick that can't be read isn't taken for no pick.** The repository takes no issues of that tracker, New Workspace refuses them, and nothing is written over the row, a member's newer version included. Other repositories' picks are unaffected.
 
 **The daemon has one reader of links.** The Backlog, New Workspace, Work on issue, the base picker and the Setup check all ask it, so what the Board shows and what Create accepts can't differ.
 

@@ -11,8 +11,8 @@ use crate::strings::{msg, tr, tr_with};
 pub(crate) const ADD: Msg = msg("issue-links-add");
 /// Removes a link.
 pub(crate) const REMOVE: Msg = msg("issue-links-remove");
-/// Under a link no connected account has.
-pub(crate) const MISSING: Msg = msg("issue-links-missing");
+/// A section whose pick the daemon can't read.
+pub(crate) const UNREADABLE: Msg = msg("issue-links-unreadable");
 /// Drops the pick, so the settings file is in effect again.
 pub(crate) const USE_FILE: Msg = msg("issue-links-use-file");
 /// Under both sections, in a Fleet.
@@ -31,6 +31,62 @@ pub(crate) fn tracker(tracker: LinkTracker) -> &'static str {
     match tracker {
         LinkTracker::Linear => tr("issue-links-linear"),
         LinkTracker::Kaneo => tr("issue-links-kaneo"),
+    }
+}
+
+/// What a screen reader calls [`ADD`] in `tracker`'s section.
+pub(crate) fn add_to(tracker: LinkTracker) -> &'static str {
+    match tracker {
+        LinkTracker::Linear => tr("issue-links-add-linear"),
+        LinkTracker::Kaneo => tr("issue-links-add-kaneo"),
+    }
+}
+
+/// What a screen reader calls [`USE_FILE`] in `tracker`'s section.
+pub(crate) fn use_file(tracker: LinkTracker) -> &'static str {
+    match tracker {
+        LinkTracker::Linear => tr("issue-links-use-file-linear"),
+        LinkTracker::Kaneo => tr("issue-links-use-file-kaneo"),
+    }
+}
+
+/// What a screen reader calls [`REMOVE`] on the `row` of `tracker`: with the
+/// link's name, and what it is and whose, since two may share a name.
+pub(crate) fn remove(row: &LinkRow, tracker: LinkTracker) -> String {
+    let name = name(row, tracker);
+    match row_line(row, tracker) {
+        Some(line) => tr_with(
+            "issue-links-remove-of",
+            &[("name", name.into()), ("about", line.into())],
+        ),
+        None => tr_with("issue-links-remove-named", &[("name", name.into())]),
+    }
+}
+
+/// What a screen reader calls the dialog's row of `choice` of `tracker`: its
+/// name, what it is and whose, and whether it is `linked` already.
+pub(crate) fn choice(choice: &IssueChoice, tracker: LinkTracker, linked: bool) -> String {
+    let named = [
+        ("name", choice.name.as_str().into()),
+        (
+            "about",
+            choice_line(choice, tracker).unwrap_or_default().into(),
+        ),
+    ];
+    if linked {
+        tr_with("issue-links-choice-linked", &named)
+    } else {
+        tr_with("issue-links-choice", &named)
+    }
+}
+
+/// Under the link of `row` when it takes no issues: no connected account has
+/// it, or it is a key several Kaneo projects have.
+pub(crate) fn takes_nothing(row: &LinkRow) -> Option<&'static str> {
+    if row.ambiguous {
+        Some(tr("issue-links-ambiguous"))
+    } else {
+        row.missing.then(|| tr("issue-links-missing"))
     }
 }
 

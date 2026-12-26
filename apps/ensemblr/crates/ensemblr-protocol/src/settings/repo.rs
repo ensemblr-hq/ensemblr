@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use ensemblr_core::integrations::IssueLink;
+use ensemblr_core::integrations::{IssueLink, LinkTracker};
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::layers::prompts::PromptKey;
 use ensemblr_core::settings::{Infisical, Scripts};
@@ -103,16 +103,54 @@ pub struct TrackerLinks {
     /// What the checkout's `settings.toml` names, by key or id and without
     /// names.
     pub file: Vec<IssueLink>,
+    /// There is a pick, but the daemon can't read it, so `picked` is `None`,
+    /// no list is in effect and none can be set over it.
+    #[serde(default)]
+    pub unreadable: bool,
+}
+
+/// The list a change of a Project's Issue links was made from, so that a
+/// change made from an older one, or from another repository's, is refused.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeenLinks {
+    /// [`IssueLinksView::origin`] as it was read.
+    pub origin: Option<String>,
+    /// The tracker's links as they were read.
+    pub links: TrackerLinks,
 }
 
 /// A Project's Issue links, read from its checkout whichever file the rest
 /// of the view came from.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IssueLinksView {
+    /// The checkout's normalised `origin`, which its picks are filed under and
+    /// shared by; `None` for a repository with no usable one.
+    pub origin: Option<String>,
     /// Linear's.
     pub linear: TrackerLinks,
     /// Kaneo's.
     pub kaneo: TrackerLinks,
+}
+
+impl IssueLinksView {
+    /// The links for `tracker`.
+    #[must_use]
+    pub const fn of(&self, tracker: LinkTracker) -> &TrackerLinks {
+        match tracker {
+            LinkTracker::Linear => &self.linear,
+            LinkTracker::Kaneo => &self.kaneo,
+        }
+    }
+
+    /// What a change of the links for `tracker` made from this view names as
+    /// the list it was made from.
+    #[must_use]
+    pub fn seen(&self, tracker: LinkTracker) -> SeenLinks {
+        SeenLinks {
+            origin: self.origin.clone(),
+            links: self.of(tracker).clone(),
+        }
+    }
 }
 
 /// A Project's settings, read from one Workspace's file or its checkout's.

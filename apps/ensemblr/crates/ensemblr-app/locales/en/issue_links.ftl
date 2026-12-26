@@ -89,3 +89,33 @@ issue-links-reconnect = Reconnect it in { settings-pane-integrations }.
 
 # Under the dialog's list when Linear gave as many projects as it gives at once.
 issue-links-cut-short = Only the first 250 Linear projects are listed.
+
+# A section whose saved choice is damaged on this Machine. Nothing in it can be changed.
+issue-links-unreadable = What was chosen for this repository can't be read, so it takes no issues here.
+
+# Under a link that is a key several Kaneo projects have. The Add button is at the top of the section.
+issue-links-ambiguous = Several Kaneo projects have this key, so it takes no issues. Add the one you mean.
+
+# What a screen reader calls the Add button of the Linear section.
+issue-links-add-linear = Add a Linear team or project
+
+# What a screen reader calls the Add button of the Kaneo section.
+issue-links-add-kaneo = Add a Kaneo project
+
+# What a screen reader calls the Use settings.toml button of the Linear section.
+issue-links-use-file-linear = Use settings.toml for Linear
+
+# What a screen reader calls the Use settings.toml button of the Kaneo section.
+issue-links-use-file-kaneo = Use settings.toml for Kaneo
+
+# What a screen reader calls a link's Remove button. $name is a team or project.
+issue-links-remove-named = Remove { $name }
+
+# The same when more is known. $about is its kind and its organization, such as Team · Acme.
+issue-links-remove-of = Remove { $name }, { $about }
+
+# What a screen reader calls a row of the dialog: a team or project, then its kind and its organization.
+issue-links-choice = { $name }, { $about }
+
+# The same for one that is linked already, which the row shows with a check.
+issue-links-choice-linked = { $name }, { $about }, already added

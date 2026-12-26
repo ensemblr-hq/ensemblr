@@ -35,7 +35,8 @@ projects = ["KAN", "project-id"]
 ```
 
 Keys match without case sensitivity. Use a Kaneo project id when several Kaneo
-projects share a key. A list you pick in Settings is used instead of this one,
+projects share a key: such a key takes no issues, and the **Issues** pane and
+Setup say so. Adding the project you mean in the pane settles it. A list you pick in Settings is used instead of this one,
 and **Use settings.toml** goes back to it. [Integrations](integrations.md#which-issues-belong-to-which-repository)
 has the details, which are the same for Linear.
 

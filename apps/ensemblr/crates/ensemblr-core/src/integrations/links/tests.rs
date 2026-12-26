@@ -89,3 +89,18 @@ fn a_list_with_an_empty_id_a_kaneo_team_or_too_many_links_is_refused() {
     assert!(LinkTracker::Linear.accepts(&vec![named.clone(); MAX_ISSUE_LINKS]));
     assert!(!LinkTracker::Linear.accepts(&vec![named; MAX_ISSUE_LINKS + 1]));
 }
+
+#[test]
+fn a_kaneo_key_two_projects_have_names_neither_until_one_is_named_by_id() {
+    let projects = [("one", "WEB"), ("two", "web"), ("ops", "OPS")];
+    let named = |id: &str| link(LinkKind::Container, id).kaneo_project(projects);
+    assert_eq!(named("web"), KaneoNamed::Several);
+    assert_eq!(named("two"), KaneoNamed::One("two"));
+    assert_eq!(named("ops"), KaneoNamed::One("ops"));
+    assert_eq!(named("gone"), KaneoNamed::Nothing);
+    assert_eq!(
+        link(LinkKind::Container, "web").kaneo_project([("one", "WEB"), ("one", "WEB")]),
+        KaneoNamed::One("one"),
+        "one project two accounts reach"
+    );
+}

@@ -805,7 +805,8 @@ fn removable(shared: &Arc<Shared>, project: ProjectId) -> Result<Removable, Fail
 /// removal is refused if its run can't be ended. Then the Project's lock is
 /// taken and the checks run again, so a Workspace created while the teardown
 /// waited is seen; this second check is the only one that can refuse after
-/// a run was cancelled. The lock is held to the deletion, so a creation that
+/// a run was cancelled. Issue links picked before the repository had its
+/// `origin` move there first, so that they outlive the Project. The lock is held to the deletion, so a creation that
 /// finishes meanwhile waits and then finds the Project gone. The automation's
 /// rows and files go, and its gate with them, only once the Project is out of
 /// the records.
@@ -833,6 +834,7 @@ pub(crate) async fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<R
         archived,
         held: _held,
     } = removable(shared, project)?;
+    crate::integrations::links::settle_known(shared).await;
     for (workspace, sessions) in archived {
         crate::media::forget(shared, sessions);
         workspaces::record(

@@ -41,6 +41,7 @@ use ensemblr_protocol::{
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tokio::task::JoinSet;
 
+pub(crate) use backlog::takers_of_kaneo;
 pub(crate) use seed::{kaneo_source, linear_source};
 
 use crate::forge::api::ApiAnswer;
@@ -164,8 +165,9 @@ pub(crate) fn marked(shared: &Shared) -> bool {
     std::pin::pin!(shared.integrations.trackers.stale.notified()).enable()
 }
 
-/// Starts the task that recomputes the Backlog each time it is marked stale
-/// ([`changed`]). It stops with the daemon.
+/// Starts the task that recomputes the Backlog of `shared` each time it is
+/// marked stale ([`changed`]), once the picks whose repositories got an
+/// `origin` have moved there. It stops with the daemon.
 pub(crate) fn started(shared: &Arc<Shared>) {
     let stale = Arc::clone(&shared.integrations.trackers.stale);
     let daemon = Arc::downgrade(shared);
@@ -175,6 +177,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
             let Some(shared) = daemon.upgrade() else {
                 return;
             };
+            super::links::settle_known(&shared).await;
             if let Err(error) = tokio::task::spawn_blocking(move || recompute(&shared)).await {
                 tracing::error!(%error, "recomputing the Backlog panicked");
             }

@@ -91,3 +91,33 @@ issue-links-reconnect = Reconnectez ce compte dans { settings-pane-integrations 
 
 # Under the dialog's list when Linear gave as many projects as it gives at once.
 issue-links-cut-short = Seuls les 250 premiers projets Linear sont affichés.
+
+# A section whose saved choice is damaged on this Machine. Nothing in it can be changed.
+issue-links-unreadable = Le choix fait pour ce dépôt est illisible : aucun ticket n'arrive ici.
+
+# Under a link that is a key several Kaneo projects have. The Add button is at the top of the section.
+issue-links-ambiguous = Plusieurs projets Kaneo ont cette clé : aucun ticket n'en provient. Ajoutez celui que vous voulez.
+
+# What a screen reader calls the Add button of the Linear section.
+issue-links-add-linear = Ajouter une équipe ou un projet Linear
+
+# What a screen reader calls the Add button of the Kaneo section.
+issue-links-add-kaneo = Ajouter un projet Kaneo
+
+# What a screen reader calls the Use settings.toml button of the Linear section.
+issue-links-use-file-linear = Utiliser settings.toml pour Linear
+
+# What a screen reader calls the Use settings.toml button of the Kaneo section.
+issue-links-use-file-kaneo = Utiliser settings.toml pour Kaneo
+
+# What a screen reader calls a link's Remove button. $name is a team or project.
+issue-links-remove-named = Retirer { $name }
+
+# The same when more is known. $about is its kind and its organization, such as Team · Acme.
+issue-links-remove-of = Retirer { $name }, { $about }
+
+# What a screen reader calls a row of the dialog: a team or project, then its kind and its organization.
+issue-links-choice = { $name }, { $about }
+
+# The same for one that is linked already, which the row shows with a check.
+issue-links-choice-linked = { $name }, { $about }, déjà ajouté

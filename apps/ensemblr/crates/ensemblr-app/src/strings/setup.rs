@@ -86,7 +86,8 @@ pub(crate) fn problem_word(problem: &CheckProblem) -> &'static str {
     match problem {
         CheckProblem::KaneoReconnect
         | CheckProblem::KaneoSpecRefused
-        | CheckProblem::KaneoUnreachable { .. } => kaneo_problem_word(problem),
+        | CheckProblem::KaneoUnreachable { .. }
+        | CheckProblem::KaneoKeyAmbiguous { .. } => kaneo_problem_word(problem),
         CheckProblem::Harness { problem } => harness_problem_word(problem),
         CheckProblem::ConfigUnparseable { .. } => tr("setup-word-config-unparseable"),
         CheckProblem::Root { .. } => tr("setup-word-root"),
@@ -118,6 +119,7 @@ fn kaneo_problem_word(problem: &CheckProblem) -> &'static str {
     match problem {
         CheckProblem::KaneoReconnect => tr("setup-word-kaneo-reconnect"),
         CheckProblem::KaneoSpecRefused => tr("setup-word-kaneo-spec-refused"),
+        CheckProblem::KaneoKeyAmbiguous { .. } => tr("setup-word-kaneo-key-ambiguous"),
         _ => tr("setup-word-kaneo-unreachable"),
     }
 }
@@ -282,6 +284,10 @@ fn service_problem(problem: &CheckProblem) -> Option<String> {
         CheckProblem::KaneoReconnect => tr("setup-problem-kaneo-reconnect").to_owned(),
         CheckProblem::KaneoSpecRefused => tr("setup-problem-kaneo-spec-refused").to_owned(),
         CheckProblem::KaneoUnreachable { .. } => tr("setup-problem-kaneo-unreachable").to_owned(),
+        CheckProblem::KaneoKeyAmbiguous { key } => tr_with(
+            "setup-problem-kaneo-key-ambiguous",
+            &[("key", key.as_str().into())],
+        ),
         CheckProblem::Harness { problem } => harness_problem(problem),
         CheckProblem::LinearNotConnected => tr("setup-problem-linear-not-connected").to_owned(),
         CheckProblem::LinearReconnect { count } => tr_with(

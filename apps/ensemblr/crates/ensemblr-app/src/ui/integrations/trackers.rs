@@ -229,19 +229,32 @@ fn connected<'a>(
     (app, runtime, window)
 }
 
-/// Opens the existing Workspace or a repository chooser retaining the exact `issue` from `app` in `window`.
+/// Opens the existing Workspace or a repository chooser retaining the exact `issue` from `app` in `window`. The
+/// chooser has the Projects among `takers`, or any when `None`; when none of them is there it says so instead.
 pub(crate) fn choose_issue(
     app: &Entity<AppState>,
     issue: &ensemblr_core::integrations::TrackerIssue,
+    takers: Option<&[ProjectId]>,
     window: &mut Window,
     cx: &mut App,
 ) {
     if app.update(cx, |app, cx| app.show_live_kaneo_issue(issue, cx)) {
         return;
     }
+    if takers.is_some() && repositories(app.read(cx), takers).is_empty() {
+        let refusal = crate::strings::integrations::linear::workspace_project_refusal(
+            &issue.identifier,
+            None,
+        );
+        crate::state::toast::error(window.window_handle(), refusal, cx);
+        return;
+    }
     repository::show(
         app,
-        repository::Target::Selected(Box::new(issue.clone())),
+        repository::Target::Selected {
+            issue: Box::new(issue.clone()),
+            takers: takers.map(<[ProjectId]>::to_vec),
+        },
         window,
         cx,
     );

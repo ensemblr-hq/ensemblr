@@ -23,7 +23,7 @@ use gpui::{
 use gpui_component::input::{Input, InputEvent, InputState, MoveDown, MoveUp};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use super::{of, unread};
+use super::unread;
 use crate::model::settings::issue_links::{self as links, IssueChoice};
 use crate::state::issue_links::IssueLists;
 use crate::state::repo_settings::RepoSettings;
@@ -55,7 +55,11 @@ pub(super) struct LinkPicker {
     search: Entity<InputState>,
     text: String,
     rows: Rc<[Offered]>,
-    selected: usize,
+    /// The row Enter links; `None` with no row, or once the one selected went
+    /// away, until another is chosen.
+    selected: Option<usize>,
+    /// The row that was selected went away.
+    lost: bool,
     scroll: UniformListScrollHandle,
     _subscriptions: [Subscription; 3],
 }
@@ -106,7 +110,8 @@ impl LinkPicker {
             search,
             text: String::new(),
             rows: Rc::from(Vec::new()),
-            selected: 0,
+            selected: None,
+            lost: false,
             scroll: UniformListScrollHandle::new(),
             _subscriptions: subscriptions,
         };
@@ -114,29 +119,38 @@ impl LinkPicker {
         picker
     }
 
-    /// Works the rows out again. `reset` selects the first; otherwise the
-    /// selection stays on the row it was on while accounts answer.
+    /// Works the rows out again through `cx`. `reset` selects the first;
+    /// otherwise the selection stays on what it was on, scrolled into view,
+    /// while accounts answer. When that went away nothing is selected, so Enter
+    /// can't link another thing than the one chosen.
     fn refilter(&mut self, reset: bool, cx: &mut Context<'_, Self>) {
         let held = self
             .state
             .read(cx)
             .view()
-            .map(|view| of(&view.issue_links, self.tracker).clone())
+            .map(|view| view.issue_links.of(self.tracker).clone())
             .unwrap_or_default();
-        let choices = self.lists.read(cx).offers(self.tracker).choices();
-        let rows: Vec<Offered> = links::search(&choices, &self.text)
+        let offers = self.lists.read(cx).offers(self.tracker);
+        let linked = links::linked(&held, offers);
+        let rows: Vec<Offered> = links::search(&offers.choices(), &self.text)
             .into_iter()
             .map(|choice| Offered {
-                linked: links::linked(&held, &choice),
+                linked: linked.contains(&(choice.kind, choice.id.clone())),
                 choice,
             })
             .collect();
-        let chosen = self.rows.get(self.selected).filter(|_| !reset);
-        self.selected = chosen
-            .and_then(|chosen| rows.iter().position(|row| row.choice == chosen.choice))
-            .unwrap_or(0);
-        if reset {
-            self.scroll.scroll_to_item(0, ScrollStrategy::Nearest);
+        let chosen = self.selected.filter(|_| !reset);
+        let first = (!rows.is_empty()).then_some(0);
+        self.selected = match chosen.and_then(|at| self.rows.get(at)) {
+            Some(chosen) => rows.iter().position(|row| {
+                (row.choice.kind, &row.choice.id) == (chosen.choice.kind, &chosen.choice.id)
+            }),
+            None if self.lost && !reset => None,
+            None => first,
+        };
+        self.lost = self.selected.is_none() && (chosen.is_some() || (self.lost && !reset));
+        if let Some(at) = self.selected {
+            self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
         }
         self.rows = Rc::from(rows);
         cx.notify();
@@ -154,16 +168,30 @@ impl LinkPicker {
         self.step(1, cx);
     }
 
-    /// Moves the selection `by` rows.
+    /// Moves the selection `by` rows through `cx`; with none, to the first row
+    /// or, going up, the last.
     fn step(&mut self, by: isize, cx: &mut Context<'_, Self>) {
-        step_through(&mut self.selected, by, self.rows.len(), &self.scroll);
+        if self.rows.is_empty() {
+            return;
+        }
+        let mut at = self
+            .selected
+            .unwrap_or(if by > 0 { self.rows.len() - 1 } else { 0 });
+        step_through(&mut at, by, self.rows.len(), &self.scroll);
+        self.select(at, cx);
+    }
+
+    /// Selects row `at` through `cx`.
+    fn select(&mut self, at: usize, cx: &mut Context<'_, Self>) {
+        self.selected = Some(at);
+        self.lost = false;
         cx.notify();
     }
 
     /// Links the selected row, unless it is linked already. Answers whether the
-    /// dialog is done: not while there is no row, or a change is on its way.
+    /// dialog is done: not while no row is selected, or a change is on its way.
     fn pick(&self, cx: &mut Context<'_, Self>) -> bool {
-        let Some(picked) = self.rows.get(self.selected) else {
+        let Some(picked) = self.selected.and_then(|at| self.rows.get(at)) else {
             return false;
         };
         if picked.linked {
@@ -178,7 +206,7 @@ impl LinkPicker {
                 return false;
             };
             links::added(
-                of(&view.issue_links, self.tracker),
+                view.issue_links.of(self.tracker),
                 &picked.choice,
                 self.lists.read(cx).offers(self.tracker),
             )
@@ -204,13 +232,23 @@ impl LinkPicker {
         let list = uniform_list("issue-links-rows", count, move |range, _, cx| {
             range
                 .filter_map(|at| Some((at, rows.get(at)?)))
-                .map(|(at, offered)| row(at, offered, tracker, marks, at == selected, &this, cx))
+                .map(|(at, offered)| {
+                    let look = Look {
+                        marks,
+                        selected: selected == Some(at),
+                        count,
+                    };
+                    row(at, offered, tracker, look, &this, cx)
+                })
                 .collect()
         })
         .h(height)
         .track_scroll(&self.scroll);
         Some(
             div()
+                .id("issue-links-list")
+                .role(gpui::Role::ListBox)
+                .aria_label(words::search(self.tracker))
                 .relative()
                 .child(list)
                 .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
@@ -321,25 +359,45 @@ const fn mark(kind: LinkKind, tracker: LinkTracker) -> &'static str {
     }
 }
 
-/// Row `at` for `offered`: its mark and name, what it is and whose, and a check
-/// when it is linked, whose place `marks` keeps free on every row so that the
-/// column before it stays straight. A click selects it in `this`; a double click links it, as
-/// Enter does.
+/// How a row looks among the others.
+#[derive(Debug, Clone, Copy)]
+struct Look {
+    /// A row of the list has a check, whose place every row keeps free so that
+    /// the column before it stays straight.
+    marks: bool,
+    /// It is the one Enter links.
+    selected: bool,
+    /// How many rows there are.
+    count: usize,
+}
+
+/// Row `at` for `offered`, drawn as `look` says: its mark and name, what it is
+/// and whose, and a check when it is linked. A click selects it in `this`; a
+/// double click links it, as Enter does.
 fn row(
     at: usize,
     offered: &Offered,
     tracker: LinkTracker,
-    marks: bool,
-    selected: bool,
+    look: Look,
     this: &WeakEntity<LinkPicker>,
     cx: &App,
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let pick = this.clone();
     let line = words::choice_line(&offered.choice, tracker);
+    let Look {
+        marks,
+        selected,
+        count,
+    } = look;
     h_flex()
         .id(SharedString::from(format!("issue-links-{at}")))
         .debug_selector(move || format!("issue-links-row-{at}"))
+        .role(gpui::Role::ListBoxOption)
+        .aria_label(words::choice(&offered.choice, tracker, offered.linked))
+        .aria_selected(selected)
+        .aria_position_in_set(at + 1)
+        .aria_size_of_set(count)
         .w_full()
         .h(px(ROW))
         .gap_3()
@@ -352,8 +410,7 @@ fn row(
         })
         .on_click(move |event, window, cx| {
             let _gone = pick.update(cx, |this, cx| {
-                this.selected = at;
-                cx.notify();
+                this.select(at, cx);
                 if event.click_count() >= 2 {
                     dialog::submit(window, cx);
                 }

@@ -4,6 +4,8 @@
 integrations-trackers-failure-no-linked-issue = Cet espace de travail n'a pas été créé à partir d'un ticket.
 # What `failure` says. Case: issue-not-taken.
 integrations-trackers-failure-issue-not-taken = Ce ticket ne concerne pas ce dépôt. Choisissez un autre dépôt ou ajoutez l'équipe ou le projet du ticket dans Réglages › { settings-rows-repository } › { settings-pane-issues }.
+integrations-trackers-failure-issue-links-changed = Cette liste a changé entre-temps : votre modification n'a pas été enregistrée. Vérifiez la liste et réessayez.
+integrations-trackers-failure-issue-links-unreadable = Le choix fait pour ce dépôt dans Réglages › { settings-rows-repository } › { settings-pane-issues } est illisible. Il n'accepte aucun ticket et ne peut pas être modifié sur cette machine.
 # What `notice` says.
 integrations-trackers-notice-team-key-ambiguous = La clé d'équipe { $key } est utilisée dans { $organizations }. Choisissez la bonne équipe dans Réglages › { settings-rows-repository } › { settings-pane-issues }.
 # The toast after a dismissal.

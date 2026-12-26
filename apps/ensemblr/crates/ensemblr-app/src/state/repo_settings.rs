@@ -8,8 +8,9 @@
 use std::future::Future;
 use std::path::PathBuf;
 
+use ensemblr_client::integrations::IntegrationsFailure;
 use ensemblr_client::settings::{MergePreview, MergeToken, RepoSettingsView};
-use ensemblr_client::{BranchInfo, Client, ClientError};
+use ensemblr_client::{BranchInfo, Client, ClientError, Failure};
 use ensemblr_core::integrations::{IssueLink, LinkTracker};
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::settings::Scripts;
@@ -74,6 +75,9 @@ pub(crate) struct RepoSettings {
     reads: u64,
     /// What the last request was refused for, in words.
     failure: Option<String>,
+    /// Whether that was a read, which the next one that works out clears; a
+    /// refused write stays said until the next write.
+    read_failed: bool,
     merge: Merge,
     /// The Project's branches, for Branch from's picker; empty until the
     /// daemon answers, or when it couldn't.
@@ -114,6 +118,7 @@ impl RepoSettings {
             pending: 0,
             reads: 0,
             failure: None,
+            read_failed: false,
             merge: Merge::Idle,
             branches: Vec::new(),
         }
@@ -220,6 +225,7 @@ impl RepoSettings {
     pub(crate) fn read_from(&mut self, workspace: Option<WorkspaceId>, cx: &mut Context<'_, Self>) {
         if self.workspace != workspace {
             self.workspace = workspace;
+            self.failure = None;
             self.load(cx);
         }
     }
@@ -238,19 +244,35 @@ impl RepoSettings {
     }
 
     /// Makes `links` what the Project takes issues of `tracker` from, or with
-    /// `None` goes back to its settings file, then reads again.
+    /// `None` goes back to its settings file, then reads again. `links` has to
+    /// be made from the settings as last read: when the daemon has others by
+    /// now it writes nothing, and the pane says so over what it reads.
     pub(crate) fn set_issue_links(
         &mut self,
         tracker: LinkTracker,
         links: Option<Vec<IssueLink>>,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(project) = self.project else {
+        let (Some(project), Some(seen)) = (
+            self.project,
+            self.view().map(|view| view.issue_links.seen(tracker)),
+        ) else {
             return;
         };
         self.run(
-            move |client| async move { client.set_issue_links(project, tracker, links).await },
-            |_, ()| {},
+            move |client| async move {
+                match client.set_issue_links(project, tracker, seen, links).await {
+                    Err(ClientError::Daemon(
+                        refused @ Failure::Integrations(IntegrationsFailure::IssueLinksChanged),
+                    )) => Ok(Some(refused)),
+                    answer => answer.map(|()| None),
+                }
+            },
+            |this, refused| {
+                if let Some(refused) = refused {
+                    this.failure = Some(failures::refused(&refused));
+                }
+            },
             true,
             cx,
         );
@@ -342,13 +364,13 @@ impl RepoSettings {
     }
 
     /// Runs `work` on the client on the I/O runtime; on its answer, `done`,
-    /// then, with `reread`, a fresh read. A refusal is kept, in words, for
+    /// then, with `write`, a fresh read. A refusal is kept, in words, for
     /// the pane to say. Nothing runs while disconnected, and the pane says so.
     fn run<T, F>(
         &mut self,
         work: impl FnOnce(Client) -> F,
         done: impl FnOnce(&mut Self, T) + 'static,
-        reread: bool,
+        write: bool,
         cx: &mut Context<'_, Self>,
     ) where
         T: Send + 'static,
@@ -356,17 +378,16 @@ impl RepoSettings {
     {
         let app = self.app.read(cx);
         let (Some(client), Some(io)) = (self.client(app), app.io().cloned()) else {
-            self.failure = Some(
-                crate::strings::repo_settings::NOT_CONNECTED
-                    .get()
-                    .to_owned(),
-            );
+            let gone = crate::strings::repo_settings::NOT_CONNECTED.get();
+            self.failed(gone.to_owned(), write);
             cx.notify();
             return;
         };
         let running = io.run(work(client));
         self.pending += 1;
-        self.failure = None;
+        if write || self.read_failed {
+            self.failure = None;
+        }
         cx.notify();
         cx.spawn(async move |this, cx| {
             let outcome = running.await.unwrap_or(Err(ClientError::Disconnected));
@@ -374,22 +395,27 @@ impl RepoSettings {
                 this.pending = this.pending.saturating_sub(1);
                 match outcome {
                     Ok(answer) => {
-                        // Read first: starting a read clears the failure,
-                        // and `done` may set one.
-                        if reread {
+                        this.read_failed = false;
+                        done(this, answer);
+                        if write {
                             this.load(cx);
                         }
-                        done(this, answer);
                     }
                     Err(error) => {
                         tracing::warn!(%error, "the daemon refused a repository settings request");
-                        this.failure = Some(failures::of(&error));
+                        this.failed(failures::of(&error), write);
                     }
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// Keeps `why` a request, a `write` or a read, came to nothing.
+    fn failed(&mut self, why: String, write: bool) {
+        self.failure = Some(why);
+        self.read_failed = !write;
     }
 }
 

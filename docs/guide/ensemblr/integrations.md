@@ -73,6 +73,8 @@ An issue belongs to the repository when its Linear project or its team is in the
 
 What you pick works at once and writes no file. In a Fleet, every Machine uses the same list for the same repository. See [What the Fleet shares](environments.md#what-the-fleet-shares).
 
+If the list changed on another Machine, or the repository's `origin` did, while you had the pane open, your change isn't saved. The pane says so and shows the list as it is now.
+
 #### A default for the team
 
 To give everyone who clones the repository the same start, list its teams in `.ensemblr/settings.toml`:

@@ -266,6 +266,12 @@ pub(crate) fn projects_changed(shared: &Arc<Shared>) {
     }
 }
 
+/// Runs the Kaneo check of `shared` again, since the Issue links it looks for,
+/// or the accounts that reach them, may have changed (ADR 0276).
+pub(crate) fn kaneo_links_changed(shared: &Arc<Shared>) {
+    run(shared, Some(&[CheckId::Kaneo]), false);
+}
+
 /// Returns the sorted unique GitLab authorities required by `shared`'s Projects.
 fn required_gitlab_hosts(shared: &Shared) -> Vec<String> {
     let projects: Vec<_> = shared.state.records().projects.keys().copied().collect();

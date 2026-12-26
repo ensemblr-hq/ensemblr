@@ -136,7 +136,11 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
         .into_iter()
         .filter(|row| known.contains(&row.project) && !started.holds(&row.issue))
         .map(github_issue);
-    let linear_projects = crate::integrations::linear::project_ids(shared);
+    let linear_projects = if scopes.iter().any(names_a_project) {
+        crate::integrations::linear::project_ids(shared)
+    } else {
+        HashMap::new()
+    };
     let linear = TrackerRegistry::backlog(shared)
         .into_iter()
         .filter_map(|mut issue| {
@@ -169,6 +173,12 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
         issues,
         freshness: freshness(shared, &sources),
     }
+}
+
+/// Whether an Issue link of `taker` names a Linear project.
+fn names_a_project(taker: &Taker) -> bool {
+    let mut links = taker.links.linear.iter().flatten();
+    links.any(|link| link.kind == LinkKind::Project)
 }
 
 /// Adds `issue`; one two Projects' repositories both have takes both.
@@ -254,7 +264,7 @@ pub(crate) fn taken_by(
     takers(
         projects
             .iter()
-            .map(|taker| (taker.project, taker.links.linear.as_slice())),
+            .filter_map(|taker| Some((taker.project, taker.links.linear.as_deref()?))),
         team,
         project,
     )
@@ -364,7 +374,7 @@ pub(crate) fn ambiguous(
 ) -> Vec<(ProjectId, String, Vec<String>)> {
     let mut found = Vec::new();
     for taker in projects {
-        for named in teams_named(&taker.links.linear) {
+        for named in teams_named(taker.links.linear.as_deref().unwrap_or_default()) {
             let mut organizations: BTreeSet<String> = BTreeSet::new();
             let mut pinned = false;
             for issue in issues {
@@ -425,8 +435,8 @@ pub(crate) fn say_ambiguous(shared: &Shared) {
     }
 }
 
-/// Returns the `projects` explicitly claiming `issue`'s Kaneo project, as
-/// the accounts in `shared` name it.
+/// Returns the `projects` whose Issue links take `issue` of Kaneo, as the
+/// accounts in `shared` name its project.
 fn kaneo_takers(shared: &Shared, projects: &[Taker], issue: &TrackerIssue) -> Vec<ProjectId> {
     let Some(container) = &issue.container else {
         return Vec::new();
@@ -434,16 +444,24 @@ fn kaneo_takers(shared: &Shared, projects: &[Taker], issue: &TrackerIssue) -> Ve
     projects
         .iter()
         .filter(|taker| {
-            crate::integrations::kaneo::claimed(
-                shared,
-                taker.project,
-                &taker.links.kaneo,
-                &container.id,
-                &container.key,
-            )
+            taker.links.kaneo.as_ref().is_some_and(|links| {
+                crate::integrations::kaneo::claimed(
+                    shared,
+                    taker.project,
+                    links,
+                    &container.id,
+                    &container.key,
+                )
+            })
         })
         .map(|taker| taker.project)
         .collect()
+}
+
+/// Returns the Projects of `shared` that take `issue` of Kaneo, on the Backlog
+/// or not.
+pub(crate) fn takers_of_kaneo(shared: &Shared, issue: &TrackerIssue) -> Vec<ProjectId> {
+    kaneo_takers(shared, &projects(shared), issue)
 }
 
 #[cfg(test)]
@@ -471,8 +489,8 @@ mod tests {
         Taker {
             project: project(n),
             links: Links {
-                linear: file_links(&teams),
-                kaneo: Vec::new(),
+                linear: Some(file_links(&teams)),
+                kaneo: Some(Vec::new()),
             },
         }
     }

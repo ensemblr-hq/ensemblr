@@ -34,7 +34,7 @@ pub use projects::{
 };
 pub use repo::{
     DiffLine, DiffLineKind, IssueLinksView, LayerValue, MergePreview, MergeToken, RepoFile,
-    RepoKey, RepoKeyView, RepoSettingsView, TrackerLinks,
+    RepoKey, RepoKeyView, RepoSettingsView, SeenLinks, TrackerLinks,
 };
 
 use crate::info::ProjectInfo;

@@ -17,8 +17,7 @@ use std::sync::Arc;
 use ensemblr_core::settings::{self, Parsed};
 use ensemblr_core::{DiagnosticCode, Lifecycle, ProjectId, WorkspaceId};
 use ensemblr_protocol::settings::{
-    IssueLinksView, MergePreview, MergeToken, RepoFile, RepoSettingsView, SettingsFailure,
-    SettingsResponse, TrackerLinks,
+    MergePreview, MergeToken, RepoFile, RepoSettingsView, SettingsFailure, SettingsResponse,
 };
 use ensemblr_protocol::{Failure, Response, WorkState};
 
@@ -30,7 +29,10 @@ use merge::{Inputs, Merged};
 /// The file a Workspace's `.worktreeinclude` is, beside its settings.
 const WORKTREE_INCLUDE: &str = ".worktreeinclude";
 
-/// `project`'s settings in every layer → `RepoSettings`.
+/// `project`'s settings in `shared` in every layer, with the file of
+/// `workspace`, or the checkout's with `None` → `RepoSettings`. The Issue links
+/// are read from the checkout's own file whichever that is, as every reader of
+/// them does.
 ///
 /// # Errors
 ///
@@ -41,6 +43,7 @@ pub(crate) async fn read(
     workspace: Option<WorkspaceId>,
 ) -> Result<Response, Failure> {
     let root = checkout(shared, project)?;
+    links::settle_known(shared).await;
     let dir = match workspace {
         Some(workspace) => worktree(shared, project, workspace)?,
         None => root.clone(),
@@ -55,7 +58,7 @@ pub(crate) async fn read(
     let stranded = merge::stranded(&shared.config, &root).await?;
     let data = layer::layer_data(shared, project, parsed.settings.clone())?;
     let app = user_config::resolved(shared);
-    let issue_links = issue_links(shared, project, &root);
+    let issue_links = links::Picks::read(shared).view(project, &root, &layer::read(&root).settings);
     let gh_login = workspaces::login_for_root(shared, &root).await;
     let keys = read::keys(&read::Inputs {
         layers: data.layers(),
@@ -77,24 +80,6 @@ pub(crate) async fn read(
             stranded,
         }),
     }))
-}
-
-/// The Issue links of `project`, whose checkout is at `root`: what was picked
-/// on `shared` and what the checkout's own file names, which is the one every
-/// reader of the links uses.
-fn issue_links(shared: &Shared, project: ProjectId, root: &Path) -> IssueLinksView {
-    let picked = links::Picks::read(shared).of(project, root);
-    let file = links::file(&layer::read(root).settings);
-    IssueLinksView {
-        linear: TrackerLinks {
-            picked: picked.linear,
-            file: file.linear,
-        },
-        kaneo: TrackerLinks {
-            picked: picked.kaneo,
-            file: file.kaneo,
-        },
-    }
 }
 
 /// The settings file in `dir`, where it stands, and the `.worktreeinclude`

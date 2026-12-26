@@ -181,6 +181,10 @@ pub struct IssueDetail {
     pub labels: Vec<NamedChoice>,
     /// Its row.
     pub issue: TrackerIssue,
+    /// The Projects whose repositories take it, on the Backlog or not; `None`
+    /// when they weren't worked out, as for a Linear issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub takers: Option<Vec<ProjectId>>,
     /// Its state's id, for the editor.
     pub state_id: String,
     /// Its state's name.

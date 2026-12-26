@@ -1,11 +1,18 @@
 //! Issue links between daemons and on one (ADR 0276): who ends up with which
 //! list, and what the Backlog shows by it.
 
-use ensemblr_core::integrations::{IssueLink, LinkKind, LinkTracker};
+use ensemblr_client::ClientError;
+use ensemblr_client::integrations::TrackersEvent;
+use ensemblr_client::settings::Followed;
+use ensemblr_core::integrations::{IssueLink, LinearIssueId, LinkKind, LinkTracker, TrackerKey};
+use ensemblr_core::setup::{CheckId, CheckProblem, CheckState};
 use ensemblr_linear::fake::{FakeLinear, Issue, org};
 
+use ensemblr_protocol::IntegrationsFailure;
+use ensemblr_protocol::settings::SeenLinks;
+use rusqlite::params;
+
 use super::*;
-use crate::integrations::trackers::now_ms;
 
 /// The other address of [`ORIGIN`]'s repository.
 const SAME_ORIGIN: &str = "https://github.com/Acme/Web";
@@ -38,30 +45,94 @@ fn key(tracker: LinkTracker) -> ItemKey {
     }
 }
 
-/// Waits until a pick made now is later than every one before.
-async fn later() {
-    let now = now_ms();
-    until("the clock moves on", || std::future::ready(now_ms() > now)).await;
+/// Whether `answer` is the refusal `failure`.
+fn is_refusal(answer: &Result<(), ClientError>, failure: &IntegrationsFailure) -> bool {
+    matches!(answer, Err(ClientError::Daemon(Failure::Integrations(said))) if said == failure)
 }
 
 impl Node {
+    /// The list Settings shows for `tracker` of `project`, as a change names it.
+    async fn seen(&self, project: ProjectId, tracker: LinkTracker) -> SeenLinks {
+        let view = self.client.read_repo_settings(project, None).await.unwrap();
+        view.issue_links.seen(tracker)
+    }
+
+    /// Asks to make `links` the pick for `tracker` of `project`, from the list
+    /// Settings shows now. Returns the answer.
+    async fn set_links(
+        &self,
+        project: ProjectId,
+        tracker: LinkTracker,
+        links: Option<Vec<IssueLink>>,
+    ) -> Result<(), ClientError> {
+        let seen = self.seen(project, tracker).await;
+        self.client
+            .set_issue_links(project, tracker, seen, links)
+            .await
+    }
+
     /// Picks `links` for `project`, or drops its pick with `None`.
     async fn pick(&self, project: ProjectId, tracker: LinkTracker, links: Option<&[&str]>) {
         let links = links.map(|ids| ids.iter().map(|id| container(id)).collect());
-        self.client
-            .set_issue_links(project, tracker, links)
-            .await
-            .unwrap();
+        self.set_links(project, tracker, links).await.unwrap();
+    }
+
+    /// Picks `links` for `project` of [`ORIGIN`]'s repository, or drops its
+    /// pick, as [`pick`](Self::pick) does with the clock at `at`. Nothing may
+    /// share it before this returns.
+    async fn pick_at(
+        &self,
+        project: ProjectId,
+        tracker: LinkTracker,
+        links: Option<&[&str]>,
+        at: i64,
+    ) {
+        self.pick(project, tracker, links).await;
+        let write = |sql: &rusqlite::Transaction<'_>| {
+            let key = key(tracker);
+            if let Some((stamp, _)) = super::super::stamp_of(sql, &key)? {
+                super::super::put(sql, &key, &Stamp { fresh: at, ..stamp }, None)?;
+            }
+            sql.execute(
+                "UPDATE issue_links SET picked_at = ?1 WHERE scope_id = ?2 AND tracker = ?3",
+                params![at, ORIGIN_KEY, tracker.as_str()],
+            )?;
+            Ok(())
+        };
+        self.shared().state.store().local(write).unwrap();
+    }
+
+    /// Takes the stamp off the pick for `tracker` of [`ORIGIN`]'s repository, as
+    /// though it had been made before this Machine joined.
+    fn unshare(&self, tracker: LinkTracker) {
+        let write = |sql: &rusqlite::Transaction<'_>| {
+            sql.execute(
+                "DELETE FROM fleet_items WHERE item = ?1",
+                [key(tracker).to_text()],
+            )?;
+            Ok(())
+        };
+        self.shared().state.store().local(write).unwrap();
+    }
+
+    /// Damages the pick for `tracker` of [`ORIGIN`]'s repository.
+    fn damage(&self, tracker: LinkTracker) {
+        let write = |sql: &rusqlite::Transaction<'_>| {
+            let damaged = sql.execute(
+                "UPDATE issue_links SET links = '[{' WHERE scope_id = ?1 AND tracker = ?2",
+                params![ORIGIN_KEY, tracker.as_str()],
+            )?;
+            assert_eq!(damaged, 1);
+            Ok(())
+        };
+        self.shared().state.store().local(write).unwrap();
     }
 
     /// The ids picked for `project`, as Settings reads them; `None` for no pick.
     async fn picked(&self, project: ProjectId, tracker: LinkTracker) -> Option<Vec<String>> {
         let view = self.client.read_repo_settings(project, None).await.unwrap();
-        let links = match tracker {
-            LinkTracker::Linear => view.issue_links.linear,
-            LinkTracker::Kaneo => view.issue_links.kaneo,
-        };
-        Some(links.picked?.into_iter().map(|link| link.id).collect())
+        let links = view.issue_links.of(tracker).picked.as_ref()?;
+        Some(links.iter().map(|link| link.id.clone()).collect())
     }
 
     /// Whether what is picked for `project` is `ids`, or nothing for `None`.
@@ -165,23 +236,43 @@ async fn a_pick_reaches_the_other_member_and_changes_its_backlog() {
         b.backlog().await == ["ENG-1", "ENG-2"]
     })
     .await;
+    let mut feed = b.client.subscribe_trackers().await.unwrap();
 
-    a.client
-        .set_issue_links(on_a, LinkTracker::Linear, Some(vec![project_link("next")]))
+    a.set_links(on_a, LinkTracker::Linear, Some(vec![project_link("next")]))
         .await
         .unwrap();
 
-    until("B lists the project's issue alone", || async {
-        b.backlog().await == ["ENG-1"]
-    })
-    .await;
+    assert_eq!(moved(&mut feed).await, (vec![], vec!["two".to_owned()]));
     assert!(b.has(on_b, LinkTracker::Linear, Some(&["next"])).await);
 
     a.pick(on_a, LinkTracker::Linear, None).await;
-    until("B lists both again", || async {
-        b.backlog().await == ["ENG-1", "ENG-2"]
-    })
-    .await;
+    assert_eq!(moved(&mut feed).await, (vec!["two".to_owned()], vec![]));
+}
+
+/// The ids of the Linear issues the next change of `feed` that has any puts on
+/// the Backlog, and of those it takes off.
+async fn moved(
+    feed: &mut ensemblr_client::integrations::TrackersFeed,
+) -> (Vec<String>, Vec<String>) {
+    let id = |key: &TrackerKey| match key {
+        TrackerKey::Linear { issue, .. } => issue.to_string(),
+        other => panic!("not a Linear issue: {other:?}"),
+    };
+    loop {
+        let event = tokio::time::timeout(PATIENCE, feed.next()).await;
+        let TrackersEvent::Changed {
+            upserts, removed, ..
+        } = event.expect("the Backlog changes").unwrap()
+        else {
+            continue;
+        };
+        if !upserts.is_empty() || !removed.is_empty() {
+            return (
+                upserts.iter().map(|issue| id(&issue.key)).collect(),
+                removed.iter().map(id).collect(),
+            );
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -194,8 +285,7 @@ async fn a_pick_that_arrives_before_its_account_is_kept_and_applies_once_it_is_t
     pair(&a, &b).await;
     let (on_a, _) = a.project(Some(ORIGIN)).await;
     let (on_b, _) = b.project(Some(SAME_ORIGIN)).await;
-    a.client
-        .set_issue_links(on_a, LinkTracker::Linear, Some(vec![project_link("next")]))
+    a.set_links(on_a, LinkTracker::Linear, Some(vec![project_link("next")]))
         .await
         .unwrap();
     until("B has the pick", || {
@@ -274,28 +364,33 @@ async fn changes_made_apart_end_the_same_on_both() {
     let tracker = LinkTracker::Linear;
     stop(&a);
     stop(&b);
-    a.pick(on_a, tracker, Some(&["a-one"])).await;
-    a.pick(on_a, tracker, Some(&["a-two"])).await;
-    later().await;
-    b.pick(on_b, tracker, Some(&["b"])).await;
+    a.pick_at(on_a, tracker, Some(&["a-one"]), 200).await;
+    a.pick_at(on_a, tracker, Some(&["a-two"]), 100).await;
+    b.pick_at(on_b, tracker, Some(&["b"]), 300).await;
     exchange(&b, &a).await;
     for (node, project) in [(&a, on_a), (&b, on_b)] {
         assert!(
             node.has(project, tracker, Some(&["a-two"])).await,
-            "the list changed more often wins"
+            "the list changed more often wins, whatever the clocks say"
         );
     }
 
-    b.pick(on_b, tracker, Some(&["b-later-lost"])).await;
-    later().await;
-    a.pick(on_a, tracker, Some(&["a-last"])).await;
+    b.pick_at(on_b, tracker, Some(&["b-earlier"]), 50).await;
+    a.pick_at(on_a, tracker, Some(&["a-later"]), 60).await;
     exchange(&b, &a).await;
     for (node, project) in [(&a, on_a), (&b, on_b)] {
         assert!(
-            node.has(project, tracker, Some(&["a-last"])).await,
+            node.has(project, tracker, Some(&["a-later"])).await,
             "of as many changes the later pick wins, whole"
         );
     }
+
+    a.pick_at(on_a, tracker, Some(&["a-at-once"]), 70).await;
+    b.pick_at(on_b, tracker, Some(&["b-at-once"]), 70).await;
+    exchange(&a, &b).await;
+    let settled = a.picked(on_a, tracker).await.unwrap();
+    assert!(["a-at-once", "b-at-once"].contains(&settled[0].as_str()));
+    assert_eq!(b.picked(on_b, tracker).await, Some(settled));
     assert_eq!(a.stamp(), b.stamp());
 }
 
@@ -309,9 +404,8 @@ async fn a_pick_beats_a_drop_made_apart_with_as_many_changes() {
     stop(&a);
     stop(&b);
 
-    a.pick(on_a, tracker, Some(&["kept"])).await;
-    later().await;
-    b.pick(on_b, tracker, None).await;
+    a.pick_at(on_a, tracker, Some(&["kept"]), 10).await;
+    b.pick_at(on_b, tracker, None, 20).await;
     exchange(&a, &b).await;
 
     assert!(a.has(on_a, tracker, Some(&["kept"])).await);
@@ -448,12 +542,11 @@ async fn the_later_of_two_picks_from_before_the_first_exchange_is_kept() {
         };
         first
             .0
-            .pick(first.1, LinkTracker::Linear, Some(&[first.2]))
+            .pick_at(first.1, LinkTracker::Linear, Some(&[first.2]), 10)
             .await;
-        later().await;
         second
             .0
-            .pick(second.1, LinkTracker::Linear, Some(&[second.2]))
+            .pick_at(second.1, LinkTracker::Linear, Some(&[second.2]), 20)
             .await;
 
         pair(&a, &b).await;
@@ -475,8 +568,7 @@ async fn a_joining_machines_pick_outlives_a_drop_and_loses_to_a_later_one() {
     let tracker = LinkTracker::Linear;
     let older = Node::start().await;
     let (on_older, _) = older.project(Some(ORIGIN)).await;
-    older.pick(on_older, tracker, Some(&["older"])).await;
-    later().await;
+    older.pick_at(on_older, tracker, Some(&["older"]), 10).await;
     fleet.pick(on_fleet, tracker, Some(&["fleets"])).await;
 
     pair(&fleet, &older).await;
@@ -603,8 +695,12 @@ async fn a_list_the_tracker_cant_keep_and_an_unknown_project_are_refused() {
     let a = Node::start().await;
     let (project, _) = a.project(None).await;
     let refused = |project, links| {
-        a.client
-            .set_issue_links(project, LinkTracker::Kaneo, Some(links))
+        a.client.set_issue_links(
+            project,
+            LinkTracker::Kaneo,
+            SeenLinks::default(),
+            Some(links),
+        )
     };
 
     assert!(refused(project, vec![project_link("next")]).await.is_err());
@@ -615,4 +711,229 @@ async fn a_list_the_tracker_cant_keep_and_an_unknown_project_are_refused() {
             .is_err()
     );
     assert!(a.has(project, LinkTracker::Kaneo, None).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pick_whose_exchange_broke_off_can_still_be_changed_and_dropped() {
+    let tracker = LinkTracker::Linear;
+    for change in [None, Some(&[][..])] {
+        let (a, b, on_a, on_b) = cloned().await;
+        stop(&a);
+        stop(&b);
+        a.pick_at(on_a, tracker, Some(&["before-the-fleet"]), 100)
+            .await;
+        a.unshare(tracker);
+        let given = everything(&a).await;
+        assert_eq!(given[0].stamp.revision, 0);
+        let taken = apply(b.shared(), b.key(), given).await;
+        assert_eq!(taken.left_out, []);
+        assert!(b.has(on_b, tracker, Some(&["before-the-fleet"])).await);
+
+        a.pick_at(on_a, tracker, change, 50).await;
+        exchange(&a, &b).await;
+
+        assert!(a.has(on_a, tracker, change).await, "{change:?}");
+        assert!(b.has(on_b, tracker, change).await, "{change:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn outside_a_fleet_a_pick_becomes_the_origins_as_soon_as_there_is_one() {
+    let a = Node::start().await;
+    let tracker = LinkTracker::Linear;
+    let (first, root) = a.project(None).await;
+    a.pick(first, tracker, Some(&["team"])).await;
+    git(&root, &["remote", "add", "origin", ORIGIN]);
+
+    let (clone, _) = a.project(Some(SAME_ORIGIN)).await;
+    assert!(a.has(clone, tracker, Some(&["team"])).await);
+
+    git(
+        &root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@github.com:acme/other.git",
+        ],
+    );
+    assert!(
+        a.has(first, tracker, None).await,
+        "another origin is another repository"
+    );
+    assert!(a.has(clone, tracker, Some(&["team"])).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pick_whose_repository_got_an_origin_outlives_its_project() {
+    let a = Node::start().await;
+    let tracker = LinkTracker::Linear;
+    let (first, root) = a.project(None).await;
+    a.pick(first, tracker, Some(&["team"])).await;
+    git(&root, &["remote", "add", "origin", ORIGIN]);
+
+    a.client.remove_project(first).await.unwrap();
+
+    let (clone, _) = a.project(Some(SAME_ORIGIN)).await;
+    assert!(a.has(clone, tracker, Some(&["team"])).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_made_from_another_origins_list_is_refused() {
+    let a = Node::start().await;
+    let tracker = LinkTracker::Linear;
+    let (project, root) = a.project(Some(ORIGIN)).await;
+    a.pick(project, tracker, Some(&["x", "y"])).await;
+    let seen = a.seen(project, tracker).await;
+    git(
+        &root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@github.com:acme/other.git",
+        ],
+    );
+    a.pick(project, tracker, Some(&["others"])).await;
+
+    let answer = a
+        .client
+        .set_issue_links(project, tracker, seen, Some(vec![container("x")]))
+        .await;
+
+    assert!(is_refusal(&answer, &IntegrationsFailure::IssueLinksChanged));
+    assert!(a.has(project, tracker, Some(&["others"])).await);
+    git(&root, &["remote", "set-url", "origin", ORIGIN]);
+    assert!(a.has(project, tracker, Some(&["x", "y"])).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_made_from_a_list_another_machine_changed_since_is_refused() {
+    let (a, b, on_a, on_b) = cloned().await;
+    let tracker = LinkTracker::Linear;
+    a.pick(on_a, tracker, Some(&["x", "y"])).await;
+    until("B has both", || b.has(on_b, tracker, Some(&["x", "y"]))).await;
+    let seen = b.seen(on_b, tracker).await;
+    a.pick(on_a, tracker, Some(&["y"])).await;
+    until("B has the removal", || b.has(on_b, tracker, Some(&["y"]))).await;
+
+    let stale = Some(vec![container("x"), container("y"), container("z")]);
+    let answer = b.client.set_issue_links(on_b, tracker, seen, stale).await;
+
+    assert!(is_refusal(&answer, &IntegrationsFailure::IssueLinksChanged));
+    quiet(&[&a, &b]).await;
+    assert!(a.has(on_a, tracker, Some(&["y"])).await);
+    assert!(b.has(on_b, tracker, Some(&["y"])).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pick_that_cant_be_read_hides_no_other_and_isnt_taken_for_none() {
+    let fake = linear_with_issues().await;
+    let a = linear::node(&fake, false).await;
+    let account = linear::connect(&a, &fake).await;
+    let tracker = LinkTracker::Linear;
+    let (broken, _) = a.project(Some(ORIGIN)).await;
+    a.pick(broken, tracker, Some(&["team"])).await;
+    a.damage(tracker);
+    a.client.refresh_trackers(true).await.unwrap();
+    assert!(a.backlog().await.is_empty(), "it takes nothing");
+
+    let (other, _) = a.project(None).await;
+    a.set_links(other, tracker, Some(vec![project_link("next")]))
+        .await
+        .unwrap();
+
+    assert!(a.has(other, tracker, Some(&["next"])).await);
+    until("the other repository's issue is listed", || async {
+        a.backlog().await == ["ENG-1"]
+    })
+    .await;
+    let seen = a.seen(broken, tracker).await;
+    assert!(seen.links.unreadable && seen.links.picked.is_none());
+    let unreadable = IntegrationsFailure::IssueLinksUnreadable;
+    for links in [Some(vec![container("team")]), None] {
+        let answer = a.set_links(broken, tracker, links).await;
+        assert!(is_refusal(&answer, &unreadable));
+    }
+    let created = a
+        .client
+        .create_workspace(NewWorkspace {
+            id: None,
+            project: broken,
+            source: SourceRequest::LinearIssue {
+                account,
+                issue: LinearIssueId::new("one"),
+            },
+            base: None,
+            name: None,
+            prompt: None,
+        })
+        .await;
+    assert!(is_refusal(&created.map(drop), &unreadable));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pick_that_cant_be_read_stops_no_other_from_being_shared() {
+    let (a, b, on_a, on_b) = cloned().await;
+    a.pick(on_a, LinkTracker::Kaneo, Some(&["web"])).await;
+    until("B has the pick", || {
+        b.has(on_b, LinkTracker::Kaneo, Some(&["web"]))
+    })
+    .await;
+    quiet(&[&a, &b]).await;
+    a.damage(LinkTracker::Kaneo);
+
+    a.pick(on_a, LinkTracker::Linear, Some(&["team"])).await;
+    until("B has the other pick", || {
+        b.has(on_b, LinkTracker::Linear, Some(&["team"]))
+    })
+    .await;
+    b.pick(on_b, LinkTracker::Kaneo, Some(&["newer"])).await;
+    b.pick(on_b, LinkTracker::Linear, Some(&["newer"])).await;
+
+    until("A has the newer one", || {
+        a.has(on_a, LinkTracker::Linear, Some(&["newer"]))
+    })
+    .await;
+    let kaneo = a.seen(on_a, LinkTracker::Kaneo).await;
+    assert!(kaneo.links.unreadable, "nothing is written over it");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kaneo_pick_and_its_removal_have_setup_look_again_on_both_machines() {
+    let (a, b, on_a, on_b) = cloned().await;
+    let mut feeds = [
+        a.client.subscribe_setup().await.unwrap(),
+        b.client.subscribe_setup().await.unwrap(),
+    ];
+    for feed in &mut feeds {
+        kaneo_stands(feed, &CheckState::Passed).await;
+    }
+
+    a.pick(on_a, LinkTracker::Kaneo, Some(&["web"])).await;
+    let unconnected = CheckState::Warning(CheckProblem::KaneoNotConnected);
+    for feed in &mut feeds {
+        kaneo_stands(feed, &unconnected).await;
+    }
+
+    b.pick(on_b, LinkTracker::Kaneo, Some(&[])).await;
+    for feed in &mut feeds {
+        kaneo_stands(feed, &CheckState::Passed).await;
+    }
+}
+
+/// Follows the Setup subscription `feed` until its Kaneo check stands at
+/// `state`.
+async fn kaneo_stands(feed: &mut ensemblr_client::settings::SetupSubscription, state: &CheckState) {
+    let stands = |report: &ensemblr_core::setup::SetupReport| {
+        let mut checks = report.checks.iter();
+        checks.any(|check| check.id == CheckId::Kaneo && check.state == *state)
+    };
+    let mut there = stands(feed.start());
+    while !there {
+        let next = tokio::time::timeout(PATIENCE, feed.next()).await;
+        if let Followed::Changed(report) = next.expect("Setup changes").unwrap() {
+            there = stands(&report);
+        }
+    }
 }

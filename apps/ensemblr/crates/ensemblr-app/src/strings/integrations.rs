@@ -70,7 +70,10 @@ pub(crate) fn failure(failure: &IntegrationsFailure) -> String {
         | F::LinearSignInCanceled
         | F::LinearSignInPortsBusy
         | F::LinearAssetHostRefused => linear::failure(failure),
-        F::NoLinkedIssue | F::IssueNotTaken { .. } => trackers::failure(failure),
+        F::NoLinkedIssue
+        | F::IssueNotTaken { .. }
+        | F::IssueLinksChanged
+        | F::IssueLinksUnreadable => trackers::failure(failure),
         F::LinearIssueNotFound { .. }
         | F::LinearIssueAmbiguous { .. }
         | F::NoProjectForIssue { .. }

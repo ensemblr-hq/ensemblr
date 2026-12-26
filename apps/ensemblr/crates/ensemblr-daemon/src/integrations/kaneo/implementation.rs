@@ -4,14 +4,15 @@ use super::super::tracker::{
     TrackerAccounts,
 };
 use super::{
-    Arc, Failure, Shared, accounts, assets, cache, close_out, comments, directive, port, problem,
-    reads, sync,
+    Arc, Failure, Shared, accounts, assets, cache, close_out, comments, directive, ids_and_keys,
+    port, problem, projects, reads, sync,
 };
 use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
 use ensemblr_core::{
     SessionId, Tracker,
     integrations::{
-        IssueCapabilities, IssueLink, IssueOwner, IssueState, KaneoAccountId, TrackerAccountRef,
+        IssueCapabilities, IssueLink, IssueOwner, IssueState, KaneoAccountId, KaneoNamed,
+        TrackerAccountRef,
     },
     review::merge::LinkedIssue,
     setup::CheckProblem,
@@ -392,23 +393,20 @@ impl TrackerAccounts for Implementation {
         if accounts.is_empty() {
             return vec![CheckProblem::KaneoNotConnected];
         }
+        let known = projects(shared, |_| true);
+        let reached = projects(shared, |account| usable(&account.state));
         let missing: Vec<_> = claims
             .into_iter()
-            .filter_map(|claim| {
-                let reached = accounts.iter().filter(|a| usable(&a.state)).any(|a| {
-                    cache::tables(shared, a.id).is_ok_and(|t| {
-                        t.projects
-                            .iter()
-                            .any(|p| claim.names_container(&p.id, &p.slug))
-                    })
-                });
-                (!reached).then_some(CheckProblem::KaneoUnreachable {
+            .filter_map(|claim| match claim.kaneo_project(ids_and_keys(&known)) {
+                KaneoNamed::One(id) if reached.iter().any(|project| project.id == id) => None,
+                KaneoNamed::Several => Some(CheckProblem::KaneoKeyAmbiguous { key: claim.id }),
+                KaneoNamed::One(_) | KaneoNamed::Nothing => Some(CheckProblem::KaneoUnreachable {
                     project: if claim.name.is_empty() {
                         claim.id
                     } else {
                         claim.name
                     },
-                })
+                }),
             })
             .collect();
         if missing.is_empty() {
@@ -481,7 +479,8 @@ fn narrowed(shared: &Shared, filter: &IssueFilter, failures: &[AccountFailure], 
 fn repository_claims(shared: &Shared) -> Vec<IssueLink> {
     crate::integrations::links::all(shared)
         .into_iter()
-        .flat_map(|(_, links)| links.kaneo)
+        .filter_map(|(_, links)| links.kaneo)
+        .flatten()
         .collect()
 }
 

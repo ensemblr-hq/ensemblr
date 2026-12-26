@@ -185,8 +185,9 @@ pub(crate) async fn handle(
         R::SetIssueLinks {
             project,
             tracker,
+            seen,
             links,
-        } => links::set(shared, project, tracker, links).await,
+        } => links::set(shared, project, tracker, seen, links).await,
     }
 }
 

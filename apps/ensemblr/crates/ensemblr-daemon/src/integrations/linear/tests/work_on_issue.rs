@@ -421,6 +421,7 @@ async fn pick(shared: &Arc<Shared>, project: ProjectId, links: Vec<IssueLink>) {
     let request = Request::Integrations(IntegrationsRequest::SetIssueLinks {
         project,
         tracker: LinkTracker::Linear,
+        seen: crate::integrations::links::seen(shared, project, LinkTracker::Linear),
         links: Some(links),
     });
     assert_eq!(
@@ -473,14 +474,16 @@ async fn a_picked_link_chooses_the_project_and_refuses_other_issues() {
     ));
 }
 
-/// Verifies that an issue cached before its project was asked for gets the
-/// project's id from the next sync though the issue itself didn't change.
+/// Verifies that an issue cached before its project's id was asked for gets it
+/// from the next sync though nothing else about the issue changed.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_cached_issue_without_its_project_gets_it_from_the_next_sync() {
+async fn a_cached_issue_without_its_projects_id_gets_it_from_the_next_sync() {
     let (fake, fixture) = world().await;
     let shared = &fixture.shared;
+    for issue in ["a-1", "a-2"] {
+        fake.put_in_project(issue, "next", "Ensemblr Next");
+    }
     sign_in(shared, &fake, "org-a").await;
-    let key = ("org-a".to_owned(), "a-1".to_owned());
     let refresh = || {
         crate::ops::answer(
             shared,
@@ -488,15 +491,25 @@ async fn a_cached_issue_without_its_project_gets_it_from_the_next_sync() {
         )
     };
     refresh().await.unwrap();
-    assert_eq!(super::super::project_ids(shared).get(&key), None);
+    let next = |issue: &str| {
+        let key = ("org-a".to_owned(), issue.to_owned());
+        super::super::project_ids(shared).remove(&key)
+    };
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(
+                "UPDATE linear_issues SET project_id = NULL WHERE id = 'a-1'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!((next("a-1"), next("a-2")), (None, Some("next".to_owned())));
 
-    fake.put_in_project("a-1", "next", "Ensemblr Next");
     refresh().await.unwrap();
 
-    assert_eq!(
-        super::super::project_ids(shared)
-            .get(&key)
-            .map(String::as_str),
-        Some("next")
-    );
+    assert_eq!(next("a-1").as_deref(), Some("next"));
+    assert_eq!(next("a-2").as_deref(), Some("next"));
 }

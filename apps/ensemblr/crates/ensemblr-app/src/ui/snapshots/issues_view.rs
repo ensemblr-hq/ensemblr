@@ -194,6 +194,7 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
         identifier: issues[0].identifier.clone(),
     };
     let detail = IssueDetail {
+        takers: None,
         due_date: None,
         issue: issues[0].clone(),
         state_id: "started".to_owned(),

@@ -14,7 +14,8 @@ mod links;
 mod wire;
 pub use kaneo::{KaneoColumn, KaneoProjectClaim, KaneoStates};
 pub use links::{
-    IssueLink, LinkKind, LinkTracker, MAX_ISSUE_LINKS, file_links, links_name, links_take, takers,
+    IssueLink, KaneoNamed, LinkKind, LinkTracker, MAX_ISSUE_LINKS, file_links, links_name,
+    links_take, takers,
 };
 
 use crate::{ProjectId, WorkspaceId};
