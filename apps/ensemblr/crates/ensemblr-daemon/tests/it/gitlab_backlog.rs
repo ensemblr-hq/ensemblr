@@ -1,32 +1,18 @@
 //! GitLab issue availability through the public daemon request surface.
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
 
-use crate::support::{Fixture, add_project, git};
+use crate::support::{Fixture, add_project};
 use ensemblr_core::forge::Forge;
+use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::{IntegrationsRequest, IntegrationsResponse, Request, Response};
 
-/// Disabled GitLab issues produce an empty successful Backlog source.
-#[tokio::test]
-async fn disabled_gitlab_issues_are_empty_without_failure() {
-    let fixture = Fixture::new();
-    git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://gitlab.com/a/b/c.git",
-        ],
-    );
-    fixture.write_api(
-        Forge::Gitlab,
-        "GET",
-        "projects/a%2Fb%2Fc",
-        200,
-        None,
-        r#"{"id":7,"path_with_namespace":"a/b/c","issues_enabled":false}"#,
-    );
-    let daemon = fixture.open();
-    add_project(&daemon, &fixture.root).await;
+/// Adds the Project of `fixture` to `daemon`, forces a tracker refresh, and
+/// fails the test unless the GitLab source comes back without a failure.
+async fn refresh_without_failure(daemon: &InProcess, fixture: &Fixture) {
+    add_project(daemon, &fixture.root).await;
     let response = daemon
         .request(Request::Integrations(
             IntegrationsRequest::RefreshTrackers { force: true },
@@ -40,6 +26,23 @@ async fn disabled_gitlab_issues_are_empty_without_failure() {
         source.source,
         ensemblr_protocol::TrackerSource::Gitlab { .. }
     ) && source.failure.is_none()));
+}
+
+/// Disabled GitLab issues produce an empty successful Backlog source.
+#[tokio::test]
+async fn disabled_gitlab_issues_are_empty_without_failure() {
+    let fixture = Fixture::new();
+    fixture.set_origin("https://gitlab.com/a/b/c.git");
+    fixture.write_api(
+        Forge::Gitlab,
+        "GET",
+        "projects/a%2Fb%2Fc",
+        200,
+        None,
+        r#"{"id":7,"path_with_namespace":"a/b/c","issues_enabled":false}"#,
+    );
+    let daemon = fixture.open();
+    refresh_without_failure(&daemon, &fixture).await;
     let log = std::fs::read_to_string(fixture.glab.join("log")).unwrap();
     assert!(!log.contains("/issues"));
     daemon.close();
@@ -49,15 +52,7 @@ async fn disabled_gitlab_issues_are_empty_without_failure() {
 #[tokio::test]
 async fn upstream_issues_off_uses_full_project_metadata() {
     let fixture = Fixture::new();
-    git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://gitlab.com/a/b/c.git",
-        ],
-    );
+    fixture.set_origin("https://gitlab.com/a/b/c.git");
     std::fs::create_dir_all(fixture.root.join(".ensemblr")).unwrap();
     std::fs::write(
         fixture.root.join(".ensemblr/settings.toml"),
@@ -75,20 +70,7 @@ async fn upstream_issues_off_uses_full_project_metadata() {
         r#"{"id":8,"path_with_namespace":"upstream/c","issues_enabled":false}"#,
     );
     let daemon = fixture.open();
-    add_project(&daemon, &fixture.root).await;
-    let response = daemon
-        .request(Request::Integrations(
-            IntegrationsRequest::RefreshTrackers { force: true },
-        ))
-        .await
-        .unwrap();
-    let Response::Integrations(IntegrationsResponse::Freshness { freshness }) = response else {
-        panic!("freshness response");
-    };
-    assert!(freshness.iter().any(|source| matches!(
-        source.source,
-        ensemblr_protocol::TrackerSource::Gitlab { .. }
-    ) && source.failure.is_none()));
+    refresh_without_failure(&daemon, &fixture).await;
     let log = std::fs::read_to_string(fixture.glab.join("log")).unwrap();
     assert!(log.contains("projects/8"));
     assert!(!log.contains("/issues"));

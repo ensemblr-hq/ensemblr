@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use ensemblr_client::{WatchState, WorkspaceEvent, WorkspaceSubscription};
 use ensemblr_core::paths::Places;
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_daemon::Config;
@@ -27,6 +28,7 @@ use ensemblr_protocol::{
 };
 use rustix::process::{Pid, Signal, kill_process};
 use tempfile::TempDir;
+use tokio::time::timeout;
 
 // Phase 6: each part's own helpers, so their patches don't touch the same
 // lines. B the Sessions' (a daemon on the fake, its journal), C the
@@ -45,6 +47,24 @@ pub(crate) mod review;
 pub(crate) mod sessions;
 pub(crate) mod terminals;
 pub(crate) mod timeline;
+
+/// Waits until `following` says the watcher watches its Workspace; panics
+/// when it never does.
+pub(crate) async fn until_watching(following: &mut WorkspaceSubscription) {
+    let mut watch = following.detail().watch;
+    timeout(PATIENCE, async {
+        while watch != WatchState::Watching {
+            match following.next().await.unwrap() {
+                WorkspaceEvent::Changed(now) | WorkspaceEvent::Resubscribed(now) => {
+                    watch = now.watch;
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    })
+    .await
+    .expect("the Workspace is watched");
+}
 
 /// Long enough that only a hang runs into it, however busy the machine: every
 /// wait for something that happens shares it.
@@ -214,6 +234,25 @@ impl Fixture {
         fs::set_permissions(&glab, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
+    /// The files the fake `gh` or `glab` answers `method` `path` from,
+    /// without their extension.
+    pub(crate) fn api_answer(
+        &self,
+        forge: ensemblr_core::forge::Forge,
+        method: &str,
+        path: &str,
+    ) -> PathBuf {
+        let state = match forge {
+            ensemblr_core::forge::Forge::Github => &self.gh,
+            ensemblr_core::forge::Forge::Gitlab => &self.glab,
+        };
+        let name = path.split('?').next().unwrap_or_default().replace('/', "_");
+        state
+            .join("api")
+            .join(method)
+            .join(name.trim_start_matches('_'))
+    }
+
     /// Makes the fake `gh` or `glab` answer `method` `path` with `status`, an
     /// optional `ETag` and `body` (`api/<METHOD>/<path>` with `/` as `_`, and
     /// without a query string).
@@ -226,16 +265,10 @@ impl Fixture {
         etag: Option<&str>,
         body: &str,
     ) {
-        let state = match forge {
-            ensemblr_core::forge::Forge::Github => &self.gh,
-            ensemblr_core::forge::Forge::Gitlab => &self.glab,
-        };
-        let name = path.split('?').next().unwrap_or_default().replace('/', "_");
-        let directory = state.join("api").join(method);
-        fs::create_dir_all(&directory).unwrap();
+        let answer = self.api_answer(forge, method, path);
+        fs::create_dir_all(answer.parent().unwrap()).unwrap();
         let write = |extension: &str, contents: &str| {
-            let file = format!("{}.{extension}", name.trim_start_matches('_'));
-            fs::write(directory.join(file), contents).unwrap();
+            fs::write(format!("{}.{extension}", answer.display()), contents).unwrap();
         };
         write("json", body);
         write("status", &status.to_string());
@@ -315,11 +348,16 @@ impl Fixture {
         commit
     }
 
+    /// Sets the root clone's `origin` to `url`.
+    pub(crate) fn set_origin(&self, url: &str) {
+        git(&self.root, &["remote", "set-url", "origin", url]);
+    }
+
     /// Sets the root clone's `origin` to `url`, a forge's address, and returns
     /// the daemon's config under which its git reaches the fixture's origin
     /// there.
     pub(crate) fn config_at(&self, url: &str) -> Config {
-        git(&self.root, &["remote", "set-url", "origin", url]);
+        self.set_origin(url);
         let rewrite = format!("url.{}.insteadOf", path(&self.origin));
         let mut config = self.config();
         config.git_env.extend(

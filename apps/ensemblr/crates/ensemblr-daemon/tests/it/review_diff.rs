@@ -3,64 +3,15 @@
 //! display caps; binary files; CRLF under `.gitattributes`; texts by
 //! content, gone ones refused; files outside the worktree badged; All
 //! files' pages with ignored entries flagged.
-#![expect(
-    clippy::unwrap_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
-)]
-
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 
-use crate::support::{Fixture, git};
-use ensemblr_client::{
-    Client, ClientError, DirEntryKind, Failure, FileRef, NewWorkspace, ReviewFailure,
-    SourceRequest, TextRef,
-};
+use crate::review_changes::{path, world};
+use crate::support::git;
+use ensemblr_client::{ClientError, DirEntryKind, Failure, FileRef, ReviewFailure, TextRef};
 use ensemblr_core::review::{ChangeStatus, ContentHash, DiffSource, Lines};
-use ensemblr_core::{RepoPath, WorkspaceId};
-use ensemblr_daemon::Daemon;
-
-struct World {
-    fixture: Fixture,
-    daemon: Daemon,
-    client: Client,
-    workspace: WorkspaceId,
-    worktree: PathBuf,
-}
-
-async fn world() -> World {
-    let fixture = Fixture::new();
-    let daemon = Daemon::start(fixture.config()).await.unwrap();
-    let client = Client::connect(daemon.socket(), "review test")
-        .await
-        .unwrap();
-    let project = client.add_project(&fixture.root).await.unwrap();
-    let summary = client
-        .create_workspace(NewWorkspace {
-            id: None,
-            project: project.id,
-            source: SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        })
-        .await
-        .unwrap()
-        .summary;
-    let worktree = fixture.worktree(&summary);
-    World {
-        fixture,
-        daemon,
-        client,
-        workspace: summary.id,
-        worktree,
-    }
-}
-
-fn path(text: &str) -> RepoPath {
-    RepoPath::parse(text).unwrap()
-}
+use ensemblr_core::RepoPath;
 
 fn refused(result: Result<impl std::fmt::Debug, ClientError>) -> ReviewFailure {
     match result {
@@ -71,7 +22,7 @@ fn refused(result: Result<impl std::fmt::Debug, ClientError>) -> ReviewFailure {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn one_read_opens_a_diff_with_the_texts_the_client_lacks_and_its_words() {
-    let world = world().await;
+    let world = world(false).await;
     fs::write(world.worktree.join("README.md"), "demo two\nmore\n").unwrap();
 
     let diff = world
@@ -148,7 +99,7 @@ async fn one_read_opens_a_diff_with_the_texts_the_client_lacks_and_its_words() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_long_file_opens_cut_a_binary_one_has_no_text_and_crlf_follows_gitattributes() {
-    let world = world().await;
+    let world = world(false).await;
     let tree = &world.worktree;
     let long: String = (0..25_000).map(|line| line.to_string() + "\n").collect();
     fs::write(tree.join("long.txt"), &long).unwrap();
@@ -215,7 +166,7 @@ async fn a_long_file_opens_cut_a_binary_one_has_no_text_and_crlf_follows_gitattr
 
 #[tokio::test(flavor = "multi_thread")]
 async fn files_outside_the_worktree_are_badged_and_one_that_climbs_out_starts_at_the_root() {
-    let world = world().await;
+    let world = world(false).await;
     let outside = world.fixture.temp.path().join("notes.md");
     fs::write(&outside, "outside\n").unwrap();
     symlink(&outside, world.worktree.join("link.md")).unwrap();
@@ -273,7 +224,7 @@ async fn files_outside_the_worktree_are_badged_and_one_that_climbs_out_starts_at
 /// The daemon confirms regular files and refuses directories, symlinks and oversized batches.
 #[tokio::test(flavor = "multi_thread")]
 async fn existing_files_names_only_files_inside_the_worktree() {
-    let world = world().await;
+    let world = world(false).await;
     let tree = &world.worktree;
     fs::create_dir_all(tree.join("node_modules")).unwrap();
     let outside = &world.fixture.root;
@@ -337,7 +288,7 @@ async fn existing_files_names_only_files_inside_the_worktree() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ignored_paths_names_only_what_git_leaves_out() {
-    let world = world().await;
+    let world = world(false).await;
     let asked = vec![
         path("node_modules/left-pad/index.js"),
         path("secret.txt"),
@@ -370,7 +321,7 @@ async fn ignored_paths_names_only_what_git_leaves_out() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn all_files_pages_a_directory_and_flags_ignored_and_large_ones() {
-    let world = world().await;
+    let world = world(false).await;
     let tree = &world.worktree;
     fs::create_dir_all(tree.join("many")).unwrap();
     for file in 0..2001 {
