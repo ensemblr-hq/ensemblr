@@ -125,19 +125,7 @@ fn the_password_field_never_takes_the_keyboard_by_itself(cx: &mut TestAppContext
 
 #[gpui::test]
 fn the_run_scripts_chevron_closes_its_open_menu(cx: &mut TestAppContext) {
-    cx.update(ensemblr_ui::theme::init);
-    let app = cx.new(|_| crowded());
-    let layout = cx.new(|_| Layout::in_memory());
-    layout.update(cx, |layout, cx| {
-        layout.update(|saved| saved.set_dock_open(workspace_id(1), true), cx);
-    });
-    let (dock, window) =
-        cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
-    let state = window.update(|_, cx| dock.read(cx).state().clone());
-    state.update(window, |state, cx| {
-        state.show_offline(facts(workspace_id(1), Vec::new()), Vec::new(), cx);
-    });
-    window.run_until_parked();
+    let (dock, window) = open_empty_dock(cx);
     let open = |window: &mut gpui::VisualTestContext| {
         window.update(|_, cx| dock.read(cx).run_menu.is_some())
     };
@@ -517,6 +505,27 @@ fn click_open_port(window: &mut gpui::VisualTestContext) -> String {
     window.opened_url().expect("the click opened an address")
 }
 
+/// Opens Workspace 1's dock with no terminals in a window and lets it settle;
+/// returns the view and the window.
+fn open_empty_dock(
+    cx: &mut TestAppContext,
+) -> (gpui::Entity<DockView>, &mut gpui::VisualTestContext) {
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    layout.update(cx, |layout, cx| {
+        layout.update(|saved| saved.set_dock_open(workspace_id(1), true), cx);
+    });
+    let (dock, window) =
+        cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
+    let state = window.update(|_, cx| dock.read(cx).state().clone());
+    state.update(window, |state, cx| {
+        state.show_offline(facts(workspace_id(1), Vec::new()), Vec::new(), cx);
+    });
+    window.run_until_parked();
+    (dock, window)
+}
+
 /// A dock with no terminals yet, its layout and its state.
 fn empty_dock(
     cx: &mut TestAppContext,
@@ -631,19 +640,7 @@ fn a_shells_close_sits_inside_its_tab_evenly(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_press_beside_the_run_chevron_inside_the_floor_opens_its_menu(cx: &mut TestAppContext) {
     use ensemblr_ui::nested::{BAR_CONTROL, HIT};
-    cx.update(ensemblr_ui::theme::init);
-    let app = cx.new(|_| crowded());
-    let layout = cx.new(|_| Layout::in_memory());
-    layout.update(cx, |layout, cx| {
-        layout.update(|saved| saved.set_dock_open(workspace_id(1), true), cx);
-    });
-    let (dock, window) =
-        cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
-    let state = window.update(|_, cx| dock.read(cx).state().clone());
-    state.update(window, |state, cx| {
-        state.show_offline(facts(workspace_id(1), Vec::new()), Vec::new(), cx);
-    });
-    window.run_until_parked();
+    let (dock, window) = open_empty_dock(cx);
     let chevron = window
         .debug_bounds("dock-run-more")
         .expect("the bar shows the run scripts' chevron");
