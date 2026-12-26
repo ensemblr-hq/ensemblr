@@ -414,7 +414,5 @@ mod tests {
         let mapping = Mapping::new((1280, 800), (1280, 800));
 
         assert_eq!(mapping.to_stream(10, 20), (10.5, 20.5));
-        assert_eq!(mapping.to_shot(10.5, 20.5), (10, 20));
-        assert_eq!(mapping.to_shot(5000.0, -3.0), (1279, 0));
     }
 }

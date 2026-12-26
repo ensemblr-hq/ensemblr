@@ -103,7 +103,7 @@ pub(crate) async fn arm() -> Result<Armed, KillSwitchError> {
         let _closed = session.close().await;
         drop(portal);
     });
-    Ok(Armed::new(fired_rx, Binding { _cancel: cancel }).with_trigger(trigger))
+    Ok(Armed::new(fired_rx, cancel).with_trigger(trigger))
 }
 
 /// The keys the desktop bound [`SHORTCUT_ID`] to, from what it reported
@@ -121,11 +121,6 @@ pub(crate) fn bound_trigger<'a>(
         return Err("the desktop bound the shortcut to no keys.");
     }
     Ok(trigger.to_owned())
-}
-
-/// What keeps the shortcut bound. Dropping it closes the portal session.
-struct Binding {
-    _cancel: oneshot::Sender<()>,
 }
 
 /// The user's cancel, or the error.

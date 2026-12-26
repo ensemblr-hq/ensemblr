@@ -54,7 +54,7 @@ const POLL: f64 = 0.25;
 
 /// Binds the kill switch and returns it armed.
 pub(crate) async fn arm() -> Result<Armed, KillSwitchError> {
-    permission::require(true).map_err(KillSwitchError)?;
+    permission::require().map_err(KillSwitchError)?;
     let (fire, fired) = oneshot::channel();
     let (ready, is_ready) = oneshot::channel();
     thread::Builder::new()

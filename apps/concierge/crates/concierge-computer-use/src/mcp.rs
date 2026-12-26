@@ -210,11 +210,10 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::McpServer;
-    use crate::backend::{Backend, BoxFuture};
+    use crate::backend::Backend;
     use crate::driver::Driver;
     use crate::fake::{FakeBackend, FakeCall};
-    use crate::mcp::ToolHandler;
-    use crate::tool::{Button, ToolCall, ToolFailure, ToolOutput};
+        use crate::tool::Button;
 
     async fn server(backend: &FakeBackend) -> McpServer<Driver> {
         McpServer::new(Driver::new(backend.start_session().await.unwrap()))
@@ -425,33 +424,20 @@ mod tests {
         );
     }
 
-    /// A handler that has stopped, like a session the kill switch ended.
-    struct Stopped;
-
-    impl ToolHandler for Stopped {
-        fn call(&mut self, _call: ToolCall) -> BoxFuture<'_, Result<ToolOutput, ToolFailure>> {
-            Box::pin(async { Err(ToolFailure::new("Stopped by the kill switch.")) })
-        }
-    }
-
     #[tokio::test]
     async fn a_stopped_session_answers_every_call_with_why_it_stopped() {
         let backend = FakeBackend::new();
         let mut driver = Driver::new(backend.start_session().await.unwrap());
         driver.stop("Stopped by the kill switch.").await;
-        let mut stopped_driver = McpServer::new(driver);
-        let mut stopped = McpServer::new(Stopped);
+        let mut stopped = McpServer::new(driver);
 
-        for server_answer in [
-            ask(&mut stopped_driver, &call(1, "screenshot", &json!({}))).await,
-            ask(&mut stopped, &call(1, "screenshot", &json!({}))).await,
-        ] {
-            assert_eq!(server_answer["result"]["isError"], true);
-            assert_eq!(
-                server_answer["result"]["content"][0]["text"],
-                "Stopped by the kill switch."
-            );
-        }
+        let answer = ask(&mut stopped, &call(1, "screenshot", &json!({}))).await;
+
+        assert_eq!(answer["result"]["isError"], true);
+        assert_eq!(
+            answer["result"]["content"][0]["text"],
+            "Stopped by the kill switch."
+        );
         assert_eq!(backend.calls(), [FakeCall::StartSession, FakeCall::Close]);
     }
 

@@ -123,12 +123,8 @@ async fn negotiate(
     let sources = SelectSourcesOptions::default()
         .set_sources(BitFlags::from(SourceType::Monitor))
         .set_multiple(false)
-        .set_persist_mode(PersistMode::DoNot);
-    let sources = if cursor {
-        sources.set_cursor_mode(CursorMode::Embedded)
-    } else {
-        sources
-    };
+        .set_persist_mode(PersistMode::DoNot)
+        .set_cursor_mode(cursor.then_some(CursorMode::Embedded));
     cast.select_sources(session, sources)
         .await
         .and_then(|request| request.response())
