@@ -74,7 +74,8 @@ pub(crate) struct Batch {
     /// The Workspace's git index was written: what is tracked, staged or in
     /// conflict may differ with no file in the worktree changing.
     pub(crate) index: bool,
-    /// Events were lost; work everything out again.
+    /// Events were lost, or a `.gitignore` changed which paths belong; work
+    /// everything out again.
     pub(crate) rescan: bool,
     /// A file or folder appeared, went or was renamed in a folder git
     /// doesn't ignore, an ignored one too: All files lists again.
@@ -598,6 +599,10 @@ impl Router {
     /// and watches directories that appeared. What goes wrong rides the batch
     /// pending at `now`.
     ///
+    /// A `.gitignore` in a folder git doesn't ignore asks for a rescan, one
+    /// that ignores itself too, and the folder is looked at again for
+    /// directories its rules let in.
+    ///
     /// An ignored entry counts where Linux watches: in the root or a folder
     /// git doesn't ignore, as macOS hears deeper.
     fn seen(
@@ -612,26 +617,30 @@ impl Router {
         };
         let worktree = registration.worktree.clone();
         let generation = registration.generation;
-        let (kept, entries, directories) = {
+        let (kept, entries, rules, directories) = {
             let repo = self.repo(workspace, generation, &worktree);
-            let mut rules = repo.and_then(|repo| Ignores::new(repo).ok());
+            let mut ignores = repo.and_then(|repo| Ignores::new(repo).ok());
             let mut ignored = |path: &Path, is_dir: bool| {
-                rules
+                ignores
                     .as_mut()
-                    .is_some_and(|rules| rules.ignores(path, is_dir))
+                    .is_some_and(|ignores| ignores.ignores(path, is_dir))
             };
             let mut kept = Vec::new();
             let mut entries = false;
+            let mut rules = false;
             let mut directories = Vec::new();
             for (path, moved) in paths {
                 let full = worktree.join(&path);
                 let is_dir = fs::symlink_metadata(&full).is_ok_and(|meta| meta.is_dir());
                 let skipped = ignored(&path, is_dir);
+                let mut reached =
+                    || !skipped || path.parent().is_none_or(|parent| !ignored(parent, true));
                 if moved && !entries {
-                    entries = !skipped
-                        || path.parent().is_none_or(|parent| {
-                            parent.as_os_str().is_empty() || !ignored(parent, true)
-                        });
+                    entries = reached();
+                }
+                if path.file_name().is_some_and(|name| name == ".gitignore") && reached() {
+                    rules = true;
+                    directories.extend(full.parent().map(Path::to_path_buf));
                 }
                 if skipped {
                     continue;
@@ -644,6 +653,7 @@ impl Router {
             (
                 kept,
                 entries,
+                rules,
                 platform::created(repo, &worktree, &directories),
             )
         };
@@ -653,7 +663,7 @@ impl Router {
             }
             _ => None,
         };
-        if kept.is_empty() && !entries && problem.is_none() {
+        if kept.is_empty() && !entries && !rules && problem.is_none() {
             return;
         }
         let batch = &mut self.touch(Key::Workspace(workspace), now).batch;
@@ -662,6 +672,7 @@ impl Router {
         for path in kept {
             batch.add(path);
         }
+        batch.rescan |= rules;
     }
 
     /// `workspace`'s repository as of `generation`, opened on this thread.
@@ -903,6 +914,36 @@ mod tests {
                 .recv_timeout(crate::PATIENCE)
                 .expect("no batch came"),
         ) {}
+    }
+
+    #[test]
+    fn a_gitignore_that_ignores_itself_still_asks_for_a_rescan() {
+        let repo = repo("bach");
+        let folder = repo.git.worktree.join("sub");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join(".gitignore"), ".gitignore\n").unwrap();
+        let watching = watching();
+        let batches = open(&watching.watch, workspace(1), &repo.git);
+
+        fs::write(folder.join(".gitignore"), ".gitignore\n*.log\n").unwrap();
+
+        until(&batches, |batch| batch.rescan);
+    }
+
+    #[test]
+    fn a_gitignore_in_a_folder_another_one_let_in_asks_for_a_rescan() {
+        let repo = repo("bach");
+        let worktree = &repo.git.worktree;
+        fs::create_dir(worktree.join("target")).unwrap();
+        fs::write(worktree.join("target/a.log"), "a\n").unwrap();
+        let watching = watching();
+        let batches = open(&watching.watch, workspace(1), &repo.git);
+
+        fs::write(worktree.join(".gitignore"), "node_modules/\n").unwrap();
+        assert!(naming(&batches, ".gitignore").rescan);
+        fs::write(worktree.join("target/.gitignore"), "*.log\n").unwrap();
+
+        assert!(naming(&batches, "target/.gitignore").rescan);
     }
 
     #[test]

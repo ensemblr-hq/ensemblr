@@ -6,7 +6,8 @@
 //! walked with `ignore` off the async runtime as the Workspace opens
 //! ([`warm`]) or the first time a search asks for it, kept current from
 //! the watcher's batches while the Workspace is open
-//! ([`Indexes::changed`]; a rescan walks again), and dropped when it
+//! ([`Indexes::changed`]; a rescan, which an edited `.gitignore` asks for
+//! too, walks again), and dropped when it
 //! closes ([`Indexes::forget`]). It holds at most [`CAP`] paths and says
 //! so ([`IndexState::Capped`]). A search ranks paths by Concierge's
 //! subsequence scorer (`concierge-daemon`'s `files/search.rs`, ported),
@@ -340,10 +341,13 @@ mod tests {
     use std::collections::BTreeSet;
     use std::fs;
     use std::path::PathBuf;
+    use std::time::Duration;
 
+    use ensemblr_core::WorkspaceId;
     use ensemblr_protocol::IndexState;
 
-    use super::Index;
+    use super::{Index, Indexes};
+    use crate::watch::Batch;
 
     /// The paths `index` holds, as an empty search lists them.
     fn names(index: &Index) -> Vec<PathBuf> {
@@ -440,6 +444,41 @@ mod tests {
         index.apply(BTreeSet::from([PathBuf::from("src")]));
 
         assert_eq!(names(&index), [PathBuf::from("src")]);
+    }
+
+    #[tokio::test]
+    async fn a_gitignore_edited_during_every_walk_ends_in_its_last_rules() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().to_owned();
+        fs::create_dir(root.join(".git")).unwrap();
+        fs::write(root.join("a.skipped"), "").unwrap();
+        let workspace = WorkspaceId::from_uuid(uuid::Uuid::from_u128(1));
+        let indexes = Indexes::default();
+        let index = indexes.open(workspace, &root);
+        let rules = Batch {
+            paths: BTreeSet::from([PathBuf::from(".gitignore")]),
+            rescan: true,
+            ..Batch::default()
+        };
+
+        for (last, listed) in [
+            ("*.skipped\n", vec![".gitignore"]),
+            ("", vec![".gitignore", "a.skipped"]),
+        ] {
+            for edit in 0..200 {
+                fs::write(root.join(".gitignore"), format!("*.{edit}\n{last}")).unwrap();
+                indexes.changed(workspace, &rules);
+            }
+            let built = tokio::time::timeout(crate::PATIENCE, async {
+                while index.search("", 1).1 != IndexState::Ready {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            });
+            built.await.expect("the last walk never ended");
+
+            let listed: Vec<PathBuf> = listed.into_iter().map(PathBuf::from).collect();
+            assert_eq!(names(&index), listed);
+        }
     }
 
     #[test]
