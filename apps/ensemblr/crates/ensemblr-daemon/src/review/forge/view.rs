@@ -147,6 +147,8 @@ pub(in crate::review) async fn put_checks(shared: &Arc<Shared>, workspace: Works
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
     use ensemblr_core::forge::{ForgeRepo, ForgeSetting};
 
     use super::*;
@@ -179,7 +181,12 @@ mod tests {
     #[tokio::test]
     async fn an_uncountable_worktree_is_not_reported_clean() {
         let world = World::new().await;
-        std::fs::write(world.root().join(".git/index"), "not an index").unwrap();
+        let worktree = facts::live(&world.shared, world.workspace)
+            .unwrap()
+            .worktree;
+        let unreadable = worktree.join("unreadable");
+        std::fs::write(&unreadable, "secret").unwrap();
+        std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
         let view = checks_view(&world.shared, world.workspace).await;
         assert_eq!(view.git.uncommitted, UNCOUNTED_FILES);
     }
