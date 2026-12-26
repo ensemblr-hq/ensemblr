@@ -182,7 +182,7 @@ Either way the decision and the test result go in `ASSUMPTIONS.md`.
 - **Protocol.** `PROTOCOL_VERSION` is 80 with the account's `instance_name`. The phase shipped as 79, one step above master's 78: the Kaneo contracts, the extended `TrackerProblem`, `IssueDetail.labels`, the two Setup problems and `IssueDetail.due_date` are one version. While the branch was built the number climbed to 84 in six steps; merging master (phases 21 and 31, protocol 78) folded them into 79.
 - **Sign-in.** `KaneoConnect` also carries a defaulted `kind` and `expires_at`, so a copied browser session isn't imported as a non-expiring API key. A cancel, a timeout and a denial each have a notice and share the `PermissionDenied` failure code.
 - **Backlog.** With no repository claim, every reachable project counts; a claim narrows it. Final and archived are read from the cached column's final flag.
-- **Agent tools.** `teamId` stays the numbering-project field of the shared request, and the organization is required on all six tools. `getLinkedIssue` stays Linear-only.
+- **Agent tools.** `teamId` stays the numbering-project field of the shared request, and the organization is required on all six tools. `getLinkedIssue` stayed Linear-only here; phase 33 made it a tool for Linear, Kaneo, GitHub and GitLab (ADR 0275).
 - **Issues view.** It has had no label filter since phase 29, so the label-filter clause of the Issues item's first acceptance line wasn't built. Kaneo-only pickers hide the Linear project menu.
 - **Live check.** It ran read-only against `kaneo.almostalways.dev` and passed 19 of 19 required operations. The spec check compares the HTTP method and literal path segments, because Kaneo's pinned spec spells four parameters differently from the list above.
 
