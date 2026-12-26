@@ -252,7 +252,7 @@ pub const BRANCH_FAILED: Msg = msg("ui-timeline-branch-failed");
 pub const TRY_AGAIN: Msg = msg("ui-timeline-try-again");
 
 /// `markdown` as plain text, for Copy as plain text: the marks that format
-/// it gone, its words, lines and list items kept.
+/// it gone, its words, lines and list items kept. Returns it.
 #[must_use]
 pub fn plain_text(markdown: &str) -> String {
     let mut fenced = false;
@@ -339,28 +339,132 @@ fn block_plain(line: &str) -> String {
     line.to_owned()
 }
 
-/// `text` without emphasis, inline code marks, or a link's target.
+/// `text` without emphasis, inline code marks, or a link's target. A `*`, a
+/// backtick or a `[` that marks nothing is the words' own and stays, and code
+/// between backticks is never read for marks. Returns the plain text.
 fn inline_plain(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let code = code_spans(&chars);
+    let emphasis = emphasis_marks(&chars, &code);
     let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '*' | '`' | '[' => {}
-            '_' if out.is_empty()
-                || out.ends_with(' ')
-                || chars.peek().is_none_or(|n| *n == ' ') => {}
-            '!' if chars.peek() == Some(&'[') => {}
-            ']' if chars.peek() == Some(&'(') => {
-                for skipped in chars.by_ref() {
-                    if skipped == ')' {
-                        break;
-                    }
-                }
+    let mut links = 0;
+    let mut at = 0;
+    while let Some(&c) = chars.get(at) {
+        let next = chars.get(at + 1);
+        match (c, code.get(at)) {
+            (_, Some(Code::Delimiter)) => {}
+            (_, Some(Code::Body)) => out.push(c),
+            ('*', _) if emphasis.contains(&at) => {}
+            ('_', _)
+                if out.is_empty() || out.ends_with(' ') || next.is_none_or(|n| *n == ' ') => {}
+            ('!', _) if next == Some(&'[') && opens_link(&chars, at + 1) => {}
+            ('[', _) if opens_link(&chars, at) => links += 1,
+            (']', _) if links > 0 && next == Some(&'(') => {
+                links -= 1;
+                at += chars
+                    .iter()
+                    .skip(at)
+                    .position(|&c| c == ')')
+                    .unwrap_or(chars.len());
             }
-            c => out.push(c),
+            _ => out.push(c),
         }
+        at += 1;
     }
     out
+}
+
+/// What a character is to a code span.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Code {
+    /// In no code span.
+    Prose,
+    /// A backtick that opens or closes one.
+    Delimiter,
+    /// The code itself.
+    Body,
+}
+
+/// Which of `chars` are a code span's backticks and which its code: a run of
+/// backticks opens one only where a run of the same length closes it. Returns
+/// one entry for each character.
+fn code_spans(chars: &[char]) -> Vec<Code> {
+    let mut code = vec![Code::Prose; chars.len()];
+    let run = |from: usize| chars.iter().skip(from).take_while(|&&c| c == '`').count();
+    let mut at = 0;
+    while at < chars.len() {
+        let ticks = run(at);
+        if ticks == 0 {
+            at += 1;
+            continue;
+        }
+        let mut end = at + ticks;
+        while end < chars.len() && run(end) != ticks {
+            end += run(end).max(1);
+        }
+        if end < chars.len() {
+            for (index, kind) in code.iter_mut().enumerate().take(end + ticks).skip(at) {
+                *kind = if index < at + ticks || index >= end {
+                    Code::Delimiter
+                } else {
+                    Code::Body
+                };
+            }
+            at = end;
+        }
+        at += ticks;
+    }
+    code
+}
+
+/// Where the `*`s of emphasis are in `chars`, outside the code `code` marks:
+/// each run that opens before a word and the run of its length that closes it
+/// after one. A glob such as `*.log` has no partner. Returns their places.
+fn emphasis_marks(chars: &[char], code: &[Code]) -> std::collections::HashSet<usize> {
+    let mut marks = std::collections::HashSet::new();
+    let mut open: Vec<(usize, usize)> = Vec::new();
+    let solid = |at: Option<usize>| {
+        at.and_then(|at| chars.get(at))
+            .is_some_and(|c| !c.is_whitespace())
+    };
+    let is_star = |at: usize| chars.get(at) == Some(&'*') && code.get(at) == Some(&Code::Prose);
+    let mut at = 0;
+    while at < chars.len() {
+        let len = (at..).take_while(|&i| is_star(i)).count();
+        if len == 0 {
+            at += 1;
+            continue;
+        }
+        let partner = solid(at.checked_sub(1))
+            .then(|| open.iter().rposition(|&(_, opened)| opened == len))
+            .flatten();
+        if let Some((start, _)) = partner.and_then(|index| open.drain(index..).next()) {
+            marks.extend((start..start + len).chain(at..at + len));
+        } else if solid(Some(at + len)) {
+            open.push((at, len));
+        }
+        at += len;
+    }
+    marks
+}
+
+/// Whether the `[` at `at` of `chars` opens a link: its `]` is followed by a
+/// `(`. Returns it.
+fn opens_link(chars: &[char], at: usize) -> bool {
+    let mut depth = 0_usize;
+    for (index, &c) in chars.iter().enumerate().skip(at) {
+        match c {
+            '[' => depth += 1,
+            ']' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return chars.get(index + 1) == Some(&'(');
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The tooltip and accessible name for focusing the chat tab called `title`.

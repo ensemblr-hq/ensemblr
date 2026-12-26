@@ -126,6 +126,20 @@ fn a_preview_line_drops_markdowns_marks() {
 }
 
 #[test]
+fn plain_text_keeps_the_marks_that_mark_nothing() {
+    for (markdown, plain) in [
+        ("run `rm *.log`", "run rm *.log"),
+        ("rm *.log and *.tmp", "rm *.log and *.tmp"),
+        ("arr[0] is *first*", "arr[0] is first"),
+        ("2 * 3 ** 4", "2 * 3 ** 4"),
+        ("a lone ` tick", "a lone ` tick"),
+        ("**run `x`** ![shot](a.png)", "run x shot"),
+    ] {
+        assert_eq!(words::plain_text(markdown), plain);
+    }
+}
+
+#[test]
 fn snake_case_words_keep_their_underscores() {
     assert_eq!(words::plain_text("Run my_script now"), "Run my_script now");
 }
