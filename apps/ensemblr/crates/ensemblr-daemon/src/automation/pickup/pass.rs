@@ -32,6 +32,9 @@ use crate::integrations::trackers::ready::{self, ReadyIssue};
 use crate::shared::Shared;
 use crate::workspaces::create::{IssueWorkspace, Unmade, create_for_issue};
 
+/// Why a pass whose store failed it stops.
+const STORE_FAILED: &str = "the automation's store couldn't be read or written";
+
 /// The run a pass makes.
 pub(super) struct Pass {
     /// Its Project.
@@ -74,13 +77,7 @@ pub(super) async fn run(shared: &Arc<Shared>, pass: Pass) {
         failed: None,
     };
     let stopped = work(shared, &pass, &mut done).await;
-    let (outcome, reason) = match (stopped, done.failed) {
-        (Err(Stop::Cancelled(reason)), _) => (RunOutcome::Cancelled, reason),
-        (Err(Stop::Failed(reason)), _) | (Ok(()), Some(reason)) => {
-            (RunOutcome::Failed, Some(reason))
-        }
-        (Ok(()), None) => (RunOutcome::Succeeded, None),
-    };
+    let (outcome, reason) = outcome(stopped, done.failed);
     let ended = Ended {
         outcome,
         started_at: None,
@@ -98,6 +95,16 @@ pub(super) async fn run(shared: &Arc<Shared>, pass: Pass) {
     }
     runner::ended(shared);
     view::push(shared, pass.project);
+}
+
+/// How a pass that `stopped` so ended, and why. What `failed` before a stop
+/// that is no failure itself still fails the run, so its automation shows it.
+fn outcome(stopped: Result<(), Stop>, failed: Option<String>) -> (RunOutcome, Option<String>) {
+    match (stopped, failed) {
+        (Err(Stop::Failed(reason)), _) | (_, Some(reason)) => (RunOutcome::Failed, Some(reason)),
+        (Err(Stop::Cancelled(reason)), None) => (RunOutcome::Cancelled, reason),
+        (Ok(()), None) => (RunOutcome::Succeeded, None),
+    }
 }
 
 /// Finds the ready issues and starts them, filling in `done`.
@@ -191,7 +198,8 @@ async fn start(
     let gate = shared.automations.gate(pass.project);
     for issue in issues {
         let _held = gate.lock().await;
-        let limit = usize::from(limit_in_force(shared, pass.declared.max_active).get());
+        let limit = limit_in_force(shared, pass.declared.max_active).map_err(store_failed)?;
+        let limit = usize::from(limit.get());
         if active(shared, pass.project).len().max(before + attempts) >= limit {
             report::leave_out(&mut done.report, named(&issue), LeftOutReason::OverLimit);
             continue;
@@ -228,20 +236,19 @@ async fn start_one(
     let ReadyIssue {
         source, identifier, ..
     } = issue;
-    let Source::Issue {
-        title,
-        url,
-        tracker,
-    } = &source
-    else {
+    let Source::Issue { url, tracker, .. } = &source else {
         return Ok(false);
     };
     let holder = |shared: &Shared| {
         taken::blocking(shared, pass.project, pass.automation)
-            .ok()?
-            .holder(tracker, url)
+            .map(|taken| taken.holder(tracker, url))
+            .map_err(|error| {
+                tracing::warn!(%error, "couldn't tell whether a Workspace holds a ready issue");
+                Unmade::Unsure
+            })
     };
-    if let Some(workspace) = holder(shared) {
+    let held = holder(shared).map_err(|_| Stop::Failed(STORE_FAILED.to_owned()))?;
+    if let Some(workspace) = held {
         report::leave_out(&mut done.report, named, LeftOutReason::Taken { workspace });
         return Ok(false);
     }
@@ -259,7 +266,8 @@ async fn start_one(
         id: workspace,
         project: pass.project,
         source: source.clone(),
-        name_from: name_from(tracker, &identifier, title),
+        name_from: identifier.clone(),
+        committed: &pass.declared.settings,
         holder: &holder,
     };
     let mut refused = None;
@@ -275,7 +283,7 @@ async fn start_one(
         return Err(stop);
     }
     if let Err(unmade) = made {
-        return Ok(not_made(shared, pass, done, named, workspace, unmade));
+        return not_made(shared, pass, done, named, workspace, unmade);
     }
     let root = UnattendedRoot {
         id: session,
@@ -291,7 +299,7 @@ async fn start_one(
         message,
     };
     let started = match may_go_on(shared, pass).await {
-        Ok(_turn) => Ok(Box::pin(start_unattended(shared, root)).await),
+        Ok(turn) => Ok(Box::pin(start_unattended(shared, root, turn)).await),
         Err(stop) => Err(stop),
     };
     let (state, stopped) = match started {
@@ -303,6 +311,7 @@ async fn start_one(
             (PickedUpState::NotStarted { why }, Ok(true))
         }
         Err(stop) => {
+            done.fail(|| "a Workspace was left without its Session".to_owned());
             let why = StartProblem::Interrupted;
             (PickedUpState::NotStarted { why }, Err(stop))
         }
@@ -320,6 +329,11 @@ async fn start_one(
 /// # Returns
 ///
 /// Whether it used up a place.
+///
+/// # Errors
+///
+/// [`Stop::Failed`] when it couldn't be told whether a Workspace holds the
+/// issue.
 fn not_made(
     shared: &Shared,
     pass: &Pass,
@@ -327,7 +341,7 @@ fn not_made(
     issue: PickupIssue,
     workspace: WorkspaceId,
     unmade: Unmade,
-) -> bool {
+) -> Result<bool, Stop> {
     if shared.state.records().workspaces.contains_key(&workspace) {
         done.fail(|| "couldn't finish a Workspace".to_owned());
         if let Some(picked) = done.report.started.last_mut() {
@@ -337,16 +351,17 @@ fn not_made(
                 },
             };
         }
-        return true;
+        return Ok(true);
     }
     done.report.started.pop();
-    match unmade {
+    Ok(match unmade {
         Unmade::Taken(holder) => {
             let reason = LeftOutReason::Taken { workspace: holder };
             report::leave_out(&mut done.report, issue, reason);
             false
         }
         Unmade::Refused => false,
+        Unmade::Unsure => return Err(Stop::Failed(STORE_FAILED.to_owned())),
         Unmade::Failed(failure) => {
             tracing::warn!(
                 project = %pass.project,
@@ -361,12 +376,12 @@ fn not_made(
             );
             true
         }
-    }
+    })
 }
 
 /// The Fleet's change lock, once [`permit`] allows the start under it: asked
-/// right before a step that can't be undone and held over that step, so no
-/// move of the automations Machine lands in between (ADR 0276).
+/// right before a step that can't be undone and held until that step is
+/// recorded, so no move of the automations Machine lands in between (ADR 0276).
 ///
 /// # Errors
 ///
@@ -422,7 +437,7 @@ fn save(shared: &Shared, pass: &Pass, done: &Done) -> Result<(), Stop> {
 )]
 fn store_failed(error: crate::store::StoreError) -> Stop {
     tracing::warn!(%error, "the automation store failed");
-    Stop::Failed("the automation's store couldn't be read or written".to_owned())
+    Stop::Failed(STORE_FAILED.to_owned())
 }
 
 /// Sets how the start of `session` stands in `report`.
@@ -461,15 +476,6 @@ fn issue_source(tracker: &Tracker) -> IssueSource {
     }
 }
 
-/// What names a Workspace of the issue and its branch provisionally, as any
-/// Workspace made from such an issue is named.
-fn name_from(tracker: &Tracker, identifier: &str, title: &str) -> String {
-    match tracker {
-        Tracker::Linear(_) | Tracker::Kaneo(_) => format!("{identifier} {title}"),
-        _ => title.to_owned(),
-    }
-}
-
 /// The Session's first message: the prompt and the issue's page, with the
 /// issue attached. Neither holds its title, so a Linear page is cut after the
 /// identifier.
@@ -481,5 +487,27 @@ fn first_message(prompt: &str, tracker: &Tracker, url: &str) -> Message {
             .into_iter()
             .collect(),
         ..Message::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_before_a_stop_still_fails_the_run() {
+        let unread = || Some("couldn't read GitHub".to_owned());
+        let cancelled = || Err(Stop::Cancelled(Some("an update is installing".to_owned())));
+        assert_eq!(outcome(cancelled(), unread()), (RunOutcome::Failed, unread()));
+        assert_eq!(outcome(Ok(()), unread()), (RunOutcome::Failed, unread()));
+        assert_eq!(
+            outcome(cancelled(), None),
+            (RunOutcome::Cancelled, Some("an update is installing".to_owned()))
+        );
+        assert_eq!(outcome(Ok(()), None), (RunOutcome::Succeeded, None));
+        assert_eq!(
+            outcome(Err(Stop::Failed("full".to_owned())), unread()),
+            (RunOutcome::Failed, Some("full".to_owned()))
+        );
     }
 }

@@ -1,4 +1,4 @@
-//! A test's pause inside a Workspace creation.
+//! A test's pause inside a Workspace creation or the start of its Session.
 
 use std::sync::Arc;
 
@@ -12,6 +12,10 @@ pub(crate) enum PauseAt {
     BeforeLock,
     /// After the worktree is made and the lock released.
     AfterMake,
+    /// After an issue pickup's Workspace is recorded.
+    AfterRecord,
+    /// After a Session is recorded, before its Harness starts.
+    BeforeHarness,
 }
 
 /// A test's rendezvous with a creation: the creation says it reached the

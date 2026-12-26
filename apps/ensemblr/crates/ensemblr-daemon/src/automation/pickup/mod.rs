@@ -32,6 +32,7 @@ use super::limit;
 use crate::control::ops::conversation::turn_open;
 use crate::integrations::trackers::ready;
 use crate::shared::Shared;
+use crate::store::StoreError;
 
 /// A pickup block as the gate verified it.
 pub(super) struct Declared {
@@ -150,7 +151,10 @@ pub(super) fn status(
         .cached(shared, project)
         .settings
         .map_or_else(PickupScope::default, |settings| PickupScope::of(&settings));
-    let limit = limit_in_force(shared, *max_active);
+    let limit = limit_in_force(shared, *max_active).unwrap_or_else(|error| {
+        tracing::warn!(%error, "couldn't read this Environment's pickup limit");
+        *max_active
+    });
     let sign_in = sign_in_notice(shared, project);
     let mut notices = ready::unasked(shared, &scope);
     let earlier = latest.into_iter().flat_map(|report| &report.notices);
@@ -176,14 +180,12 @@ pub(super) fn status(
 
 /// The limit on a Project's active pickups here: this Environment's, else the
 /// block's `max_active`.
-fn limit_in_force(shared: &Shared, max_active: PickupLimit) -> PickupLimit {
-    match limit::limit(&shared.state.store()) {
-        Ok(own) => own.unwrap_or(max_active),
-        Err(error) => {
-            tracing::warn!(%error, "couldn't read this Environment's pickup limit");
-            max_active
-        }
-    }
+///
+/// # Errors
+///
+/// A [`StoreError`] when it can't be told whether this Environment has one.
+fn limit_in_force(shared: &Shared, max_active: PickupLimit) -> Result<PickupLimit, StoreError> {
+    limit::limit(&shared.state.store()).map(|own| own.unwrap_or(max_active))
 }
 
 /// The notice for a `gh` or `glab` that `project`'s forge needs and the
