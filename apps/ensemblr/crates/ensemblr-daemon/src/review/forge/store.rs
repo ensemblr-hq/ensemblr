@@ -22,7 +22,6 @@ use crate::store::StoreError;
 /// it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::review) struct Repo {
-    /// Which repository.
     pub(in crate::review) forge: ForgeRepo,
     /// The project's numeric id on GitLab, which its REST paths can use in
     /// place of the encoded path; `None` on GitHub.
@@ -76,9 +75,7 @@ impl Repo {
 /// redirect, and what the Workspace's remote said then.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::review) struct Verified {
-    /// What the remote said.
     pub(in crate::review) remote: RemoteKey,
-    /// The repository.
     pub(in crate::review) repo: ForgeRepo,
 }
 
