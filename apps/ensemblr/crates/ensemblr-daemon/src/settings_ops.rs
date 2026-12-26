@@ -186,7 +186,9 @@ async fn tool_requests(
     }
 }
 
-/// The new-Project requests: the owners and repositories each forge lists, their avatars and creating a Project.
+/// Answers `request`, one of the new-Project requests, from `shared`: the
+/// owners and repositories each forge lists, their avatars and creating a
+/// Project.
 async fn project_requests(
     shared: &Arc<Shared>,
     request: SettingsRequest,

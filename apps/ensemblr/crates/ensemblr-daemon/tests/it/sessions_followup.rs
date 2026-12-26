@@ -190,6 +190,8 @@ async fn a_stop_holds_the_queue() {
     world.shutdown().await;
 }
 
+/// The turn runs the `slow` script, which ends by itself, so the queued
+/// message goes next.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steer_the_harness_cant_take_goes_into_the_queue() {
     let world = World::new(
@@ -200,7 +202,6 @@ async fn a_steer_the_harness_cant_take_goes_into_the_queue() {
         None,
     )
     .await;
-    // A turn that ends by itself, so the queued message goes next.
     let session = world.open("slow", "go").await.id;
     let mut follow = world.follow(session).await;
     follow

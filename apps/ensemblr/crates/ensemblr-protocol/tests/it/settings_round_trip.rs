@@ -95,6 +95,7 @@ fn snapshot() -> Box<ConfigSnapshot> {
     })
 }
 
+/// Returns a setup report with one sample of every fact a check can show.
 fn report() -> SetupReport {
     SetupReport {
         ready: true,
@@ -217,7 +218,8 @@ const fn request_tag(request: &SettingsRequest) -> &'static str {
     }
 }
 
-/// The wire tag of a `SettingsResponse`, written by hand so a new variant fails to compile here.
+/// Returns the wire tag of `response`, written by hand so a new variant fails
+/// to compile here.
 const fn response_tag(response: &SettingsResponse) -> &'static str {
     match response {
         SettingsResponse::ConfigSubscribed { .. } => "config_subscribed",

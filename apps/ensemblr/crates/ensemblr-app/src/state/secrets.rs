@@ -86,6 +86,8 @@ impl SecretsAccounts {
         self.accounts = info.infisical;
     }
 
+    /// Asks for the keyring and the accounts, and holds what comes back,
+    /// through `cx`.
     pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
         self.run(
             |client| async move { client.integrations_overview().await },

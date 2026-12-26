@@ -236,6 +236,10 @@ mod tests {
         SessionId::from_uuid(Uuid::from_u128(1))
     }
 
+    /// Returns settings with every field set. `codex_apps` is read by Codex
+    /// alone and `extensions` by Pi alone; `gate_tool_calls` goes in the
+    /// initialize request, not the command line; `native_subagents` keeps the
+    /// default, Claude Code's own sub-agents.
     fn everything_set() -> SpawnSettings {
         SpawnSettings {
             working_directory: "/home/user/project".into(),
@@ -251,16 +255,12 @@ mod tests {
             mcp_configs: vec![r#"{"mcpServers":{}}"#.to_owned()],
             state_directory: Some("/home/user/state".into()),
             skills: Some("/data/skills".into()),
-            // Only Codex reads it.
             codex_apps: vec![("connector_76".to_owned(), ConnectorSetting::Off)],
             environment: vec![("ENSEMBLR_CONTROL_TOKEN".into(), None)],
             setting_sources: None,
-            // The hook is the initialize request's, not the command line's.
             gate_tool_calls: true,
-            // The default: Claude Code keeps its own sub-agents.
             native_subagents: true,
             native_plan_mode: true,
-            // Only Pi reads it.
             extensions: Vec::new(),
         }
     }

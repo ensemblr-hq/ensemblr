@@ -68,7 +68,8 @@ pub(crate) fn user_message(text: &str) -> String {
     .to_string()
 }
 
-/// Encodes the session's control `request` with its correlation id for stdin.
+/// Encodes the session's control `request` with its correlation id
+/// `request_id` for stdin, and returns the line.
 ///
 /// The SDK's `PreToolUse` hook omits the matcher so it applies to every tool.
 /// Claude Code 2.1.310 accepts a string or an absent matcher. Its timeout

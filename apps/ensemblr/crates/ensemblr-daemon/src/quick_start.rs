@@ -105,7 +105,7 @@ struct Organization {
 
 /// GitHub's owners in the forge-neutral shape, the user first and then their
 /// organizations by login → `ForgeOwners`, with the owner a Project was last
-/// published under when it is still listed.
+/// published under when it is still listed. `shared` holds that and runs `gh`.
 ///
 /// # Errors
 ///
@@ -189,7 +189,8 @@ struct Reachable {
 }
 
 /// GitHub's repositories of `owner`, or every one the user reaches, newest
-/// updated first → `ForgeRepositories`.
+/// updated first → `ForgeRepositories`; `shared` runs `gh`. The order comes from GitHub's ISO 8601
+/// times, which sort as text.
 ///
 /// # Errors
 ///
@@ -208,7 +209,6 @@ pub(crate) async fn github_forge_repositories(
         Some(owner) => owned(&shared.config, &owner).await?,
         None => reachable(&shared.config).await?,
     };
-    // ISO 8601 times sort as text.
     repositories.sort_by(|one, two| two.updated_at.cmp(&one.updated_at));
     Ok(Response::Settings(SettingsResponse::ForgeRepositories {
         repositories,
@@ -704,7 +704,8 @@ async fn group_owners(shared: &Arc<Shared>, host: &str) -> Result<Vec<ForgeOwner
     Ok(found)
 }
 
-/// Lists creation namespaces on `host`, returning the user and groups with their permission blocks.
+/// Lists creation namespaces on `host` with `shared`'s `glab`, returning the
+/// user and groups with their permission blocks.
 pub(crate) async fn forge_owners(shared: &Arc<Shared>, host: String) -> Result<Response, Failure> {
     let user: serde_json::Value = gitlab_json(shared, &host, "user").await?;
     let username = str_field(&user, "username")
@@ -734,7 +735,8 @@ pub(crate) async fn forge_owners(shared: &Arc<Shared>, host: String) -> Result<R
     }))
 }
 
-/// Lists visible projects on `host`, optionally restricted to the namespace `owner`.
+/// Lists visible projects on `host` with `shared`'s `glab`, optionally
+/// restricted to the namespace `owner`; returns them.
 pub(crate) async fn forge_repositories(
     shared: &Arc<Shared>,
     host: String,

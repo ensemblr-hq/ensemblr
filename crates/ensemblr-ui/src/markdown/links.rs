@@ -50,7 +50,12 @@ fn part(text: &str, range: Range<usize>) -> &str {
     text.get(range).unwrap_or_default()
 }
 
-/// The link that starts at byte `at` of `text`, if one does.
+/// Returns the link that starts at byte `at` of `text`, if one does.
+///
+/// The run is scanned to its end only where a link starts and can hold: at
+/// every word start, or at every candidate that fails, that would make a long
+/// unbroken line quadratic. A web host has a name under its `www.`, so
+/// `www.localhost` isn't one.
 fn link_at(text: &str, at: usize) -> Option<Found> {
     if !starts_word(text, at) {
         return None;
@@ -58,9 +63,6 @@ fn link_at(text: &str, at: usize) -> Option<Found> {
     let rest = from(text, at);
     let lower = opening(rest);
     let scheme = SCHEMES.iter().find(|scheme| lower.starts_with(**scheme));
-    // Scanned to the run's end only where a link starts and can hold: at
-    // every word start, or at every candidate that fails, it would make a
-    // long unbroken line quadratic.
     if scheme.is_none() && !lower.starts_with("www.") {
         return email_at(text, at);
     }
@@ -82,7 +84,6 @@ fn link_at(text: &str, at: usize) -> Option<Found> {
         });
     }
     let host = link.split(['/', '?', '#']).next().unwrap_or_default();
-    // A web host has a name under its `www.`: `www.localhost` isn't one.
     (is_domain(host) && host.split('.').count() >= 3).then(|| Found {
         range: at..end,
         href: format!("https://{link}"),

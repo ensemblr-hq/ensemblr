@@ -208,7 +208,9 @@ fn snapshot() -> PrSnapshot {
     }
 }
 
-/// Checks every sample, and that no two share a tag.
+/// Checks that every one of `samples`, made a `T` by `wrap`, reads back with
+/// `field` saying `review` and the tag `tag` gives it, and that no two share a
+/// tag.
 fn check_all<T, U>(samples: Vec<U>, wrap: fn(U) -> T, field: &str, tag: fn(&U) -> &'static str)
 where
     T: Serialize + DeserializeOwned + PartialEq + Debug,
@@ -246,7 +248,8 @@ const fn request_tag(request: &ReviewRequest) -> &'static str {
     }
 }
 
-/// The tags of the `ReviewRequest` variants `request_tag` leaves to this one.
+/// Returns the tag of `request`, one of the `ReviewRequest` variants
+/// `request_tag` leaves to this one.
 const fn request_tag_rest(request: &ReviewRequest) -> &'static str {
     match request {
         ReviewRequest::SubscribeChanges { .. }

@@ -180,8 +180,10 @@ impl Render for StartProblem {
 }
 
 impl StartProblem {
-    /// The card: mark and sentence, the lines under it, the disclosure and
-    /// the buttons.
+    /// The card of `problem` in the Session `summary` describes: mark and
+    /// sentence, the lines under it (`answered` says when it was last
+    /// answered), the disclosure and the buttons, which may send `prompt`
+    /// again. Draws through `window` and `cx` and returns it.
     fn card(
         &self,
         summary: &SessionSummary,

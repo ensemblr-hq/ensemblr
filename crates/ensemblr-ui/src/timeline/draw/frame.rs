@@ -302,6 +302,7 @@ pub(super) enum Drawn {
 }
 
 impl From<Drawn> for Icon {
+    /// Returns the icon that draws `drawn`.
     fn from(drawn: Drawn) -> Self {
         Self::default().data(match drawn {
             Drawn::Brain => BRAIN,

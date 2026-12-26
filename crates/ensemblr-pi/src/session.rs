@@ -159,6 +159,14 @@ impl Backend for PiBackend {
     }
 }
 
+/// Starts `backend`'s `pi` with `settings` on the session `start` names.
+/// Returns the session; on a failure it is dropped, which kills the process.
+///
+/// The session directory is refused when a link stands in its place, as a Task
+/// below Full access can write it, and is made for a new session. A session the
+/// daemon thought was new can exist already, when Pi took a message the daemon
+/// never heard of; Pi would start a second file under the same id from another
+/// working directory, so the one there is opened instead.
 async fn start_session(
     backend: PiBackend,
     settings: SpawnSettings,
@@ -167,8 +175,6 @@ async fn start_session(
     let directory = &settings.working_directory;
     check_working_directory(directory).await?;
     let id = start.session_id();
-    // Refused when a link stands in its place, as a Task below Full access
-    // can write it; made for a new session.
     let new = matches!(start, SessionStart::New(_));
     let sessions = config::ensure_session_directory(&backend.pi_home, id, new)
         .await
@@ -177,10 +183,6 @@ async fn start_session(
             source,
         })?;
     let file = match start {
-        // A session the daemon thought was new can exist already, when Pi
-        // took a message the daemon never heard of. Pi would start a second
-        // file under the same id from another working directory, so the
-        // one there is opened instead.
         SessionStart::New(_) => config::session_file(&backend.pi_home, id).await,
         SessionStart::Resume(_) => Some(
             config::session_file(&backend.pi_home, id)
@@ -196,7 +198,6 @@ async fn start_session(
     let mut session = spawn(&backend, &settings, id, arguments).await?;
     match handshake(&mut session, &settings).await {
         Ok(()) => Ok(session),
-        // Dropping the session kills the process.
         Err(Step::Failed(error)) => Err(error),
         Err(Step::Exited) => Err(exited(session).await),
     }
@@ -450,6 +451,8 @@ impl PiSession {
         self.send_request(id, &message, timeout)
     }
 
+    /// Sends `message`, the command `id`, and returns the wait for its answer,
+    /// up to `timeout`. The wait doesn't borrow the session.
     fn send_request(
         &mut self,
         id: String,

@@ -2,10 +2,11 @@
 
 /// Returns `link` without the sentence's punctuation after it, or a closing
 /// `)`, `]` or `}` that nothing inside it opens.
+///
+/// Brackets are counted once and kept as characters drop: recounting at each
+/// one would make a long run of closing brackets quadratic.
 #[must_use]
 pub fn trim_link(link: &str) -> &str {
-    // Counted once and kept as characters drop: recounting at each one
-    // makes a long run of closing brackets quadratic.
     let count = |c: char| link.matches(c).count();
     let mut parens = (count('('), count(')'));
     let mut brackets = (count('['), count(']'));

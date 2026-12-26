@@ -273,6 +273,9 @@ impl Opening {
     }
 }
 
+/// Starts `codex`'s app-server with `settings`, puts it on `ledger` and opens
+/// the thread `opening` names. Returns the session; on a failure it is dropped,
+/// which kills the process.
 async fn start_session(
     codex: &Codex,
     ledger: Option<Arc<dyn GroupLedger>>,
@@ -297,7 +300,6 @@ async fn start_session(
             session.open_activity(opening.reopens()).await;
             Ok(session)
         }
-        // Dropping the session kills the process.
         Err(Step::Failed(error)) => Err(error),
         Err(Step::Exited(why)) => Err(exited(session, why).await),
     }
@@ -662,7 +664,8 @@ impl CodexSession {
         Ok(async move { pending.await.map_err(SessionError::from) })
     }
 
-    /// Sends the JSON request under `id`, preserving the RPC error code in its timed wait.
+    /// Sends the JSON request `message` under `id` and returns the wait for its
+    /// answer, up to `timeout`, which keeps the RPC error code.
     fn send_rpc(
         &mut self,
         id: u64,
