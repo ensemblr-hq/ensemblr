@@ -580,20 +580,6 @@ async fn a_client_gone_mid_sign_in_keeps_the_token_the_server_issued() {
     assert!(request.await.unwrap_err().is_cancelled());
     stand_in.release();
 
-    // The completion saves the token, then signs the Machine in here.
-    // Up to 10 s, for a loaded machine running every suite at once.
-    let mut status = rig.accounts.status().await;
-    for _ in 0..500 {
-        if !status.accounts.is_empty() {
-            break;
-        }
-        sleep(Duration::from_millis(20)).await;
-        status = rig.accounts.status().await;
-    }
-    assert_eq!(status.accounts.len(), 1, "not signed in: {status:?}");
-    assert_eq!(status.signing_in, None);
-    // The Account is listed a moment before the file holding its token is
-    // written, so wait for the file too.
     let mut saved = saved::read(&rig.file()).unwrap();
     for _ in 0..500 {
         if !saved.is_empty() {
@@ -602,6 +588,9 @@ async fn a_client_gone_mid_sign_in_keeps_the_token_the_server_issued() {
         sleep(Duration::from_millis(20)).await;
         saved = saved::read(&rig.file()).unwrap();
     }
+    let status = rig.accounts.status().await;
+    assert_eq!(status.accounts.len(), 1, "not signed in: {status:?}");
+    assert_eq!(status.signing_in, None);
     assert_eq!(saved.len(), 1, "the token was lost");
     assert_eq!(saved[0].token, MachineToken::new("fresh-token".to_owned()));
     rig.accounts.stop();

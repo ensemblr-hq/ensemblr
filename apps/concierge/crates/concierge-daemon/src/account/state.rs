@@ -175,7 +175,7 @@ impl Account {
         Saved {
             key: self
                 .keys()
-                .map(|keys| SecretText(keys::to_text(keys.key()))),
+                .map(|keys| SecretText(keys.key().to_base64())),
             wrapped_key: self.wrapped_key(),
             alias: self.alias(),
             ..self.saved.clone()

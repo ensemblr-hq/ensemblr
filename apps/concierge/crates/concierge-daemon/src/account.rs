@@ -432,16 +432,12 @@ impl Accounts {
         self.sign_in_with(code, None).await
     }
 
-    /// [`Accounts::sign_in`] to an Account that exists, with its Recovery
-    /// key (ADR 0098).
-    pub(crate) async fn sign_in_with_key(
-        &self,
-        code: &str,
-        recovery_key: &str,
-    ) -> Result<AccountsStatus, Failure> {
-        self.sign_in_with(code, Some(recovery_key)).await
-    }
-
+    /// [`Accounts::sign_in`] with `code`, to an Account that exists when its
+    /// `recovery_key` is given (ADR 0098).
+    ///
+    /// # Errors
+    ///
+    /// What the sign-in was refused with.
     async fn sign_in_with(
         &self,
         code: &str,
@@ -603,7 +599,7 @@ pub(crate) async fn answer(accounts: &Accounts, request: Request) -> Result<Resp
     };
     let keys = match request {
         AccountKeyRequest::SignInAccountWithKey { code, recovery_key } => {
-            let status = accounts.sign_in_with_key(&code, &recovery_key).await?;
+            let status = accounts.sign_in_with(&code, Some(&recovery_key)).await?;
             return Ok(Response::Accounts {
                 status: Box::new(status),
             });
@@ -641,6 +637,16 @@ async fn answer_status(accounts: &Accounts, request: Request) -> Result<Response
 }
 
 impl Inner {
+    /// Takes `account` out of the signed-in ones and answers whether it was
+    /// among them. The caller holds `sign_in`, so no client sees it gone
+    /// without the notice that says why.
+    fn unlist(&self, account: &Arc<Account>) -> bool {
+        let mut list = lock(&self.list);
+        let before = list.len();
+        list.retain(|known| !Arc::ptr_eq(known, account));
+        list.len() != before
+    }
+
     /// Adds `account` to the signed-in ones and tells the sync engines.
     fn add(&self, account: Arc<Account>) {
         lock(&self.list).push(Arc::clone(&account));
@@ -729,12 +735,7 @@ impl Inner {
             // Under the lock `view` reads the Accounts with: no client sees
             // the Account gone without the notice that says why.
             let mut sign_in = self.sign_in.lock().await;
-            let held = {
-                let mut list = lock(&self.list);
-                let before = list.len();
-                list.retain(|known| !Arc::ptr_eq(known, account));
-                list.len() != before
-            };
+            let held = self.unlist(account);
             if held {
                 sign_in.notice = notice;
             }

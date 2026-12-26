@@ -360,11 +360,6 @@ impl Accounts {
     }
 }
 
-/// `key` as `accounts.json` keeps it.
-pub(super) fn to_text(key: &AccountKey) -> String {
-    key.to_base64()
-}
-
 /// The fingerprint of the public key `text`, in standard base64, or empty
 /// for one that isn't a key.
 pub(super) fn fingerprint_of(text: &str) -> String {
