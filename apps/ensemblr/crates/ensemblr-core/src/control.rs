@@ -224,6 +224,7 @@ mod tests {
                 project: ProjectId::from_uuid(ensemblr_base::__private::Uuid::from_u128(1)),
                 automation: AutomationName::new("factory-dispatch").unwrap(),
                 run: AutomationRunId::from_uuid(ensemblr_base::__private::Uuid::from_u128(2)),
+                pickup: false,
             }),
             ..Lineage::ROOT
         };
