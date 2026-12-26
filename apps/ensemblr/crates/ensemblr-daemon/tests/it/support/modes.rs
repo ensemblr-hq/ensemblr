@@ -54,6 +54,18 @@ pub(crate) fn tool(name: &str, input: &serde_json::Value) -> String {
     serde_json::json!({"step": "tool", "name": name, "input": input, "result": "ok"}).to_string()
 }
 
+/// A script that writes `path` through the file tool, asking first.
+pub(crate) fn writes(path: impl serde::Serialize) -> Script {
+    let step = serde_json::json!({
+        "step": "tool",
+        "name": "Write",
+        "input": { "file_path": path, "content": "x" },
+        "result": "ok",
+        "permission": { "wait_ms": 30_000_000, "on_timeout": "deny" },
+    });
+    Script::parse(Path::new("write.jsonl"), &step.to_string()).unwrap()
+}
+
 /// A text step.
 pub(crate) fn text(literal: &str) -> String {
     serde_json::json!({"step": "text", "literal": literal}).to_string()
