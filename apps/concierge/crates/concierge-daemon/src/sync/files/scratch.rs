@@ -451,15 +451,22 @@ async fn bring_down(
                     tracing::info!(path = %entry.path.display(), "left a Scratch file out: another file here has the same name in other letters");
                     continue;
                 }
-                let destination = scratch.join(&entry.path);
-                if here.is_none() && !gone(&destination) {
-                    if !holds(destination, blob.hash).await? {
+                let looked = if here.is_none() {
+                    held(scratch.to_owned(), entry.path.clone(), blob.hash).await
+                } else {
+                    Ok(None)
+                };
+                let brought = match looked {
+                    Ok(Some(true)) => continue,
+                    Ok(Some(false)) => {
                         tracing::warn!(path = %entry.path.display(), "kept a Scratch file the scan didn't read");
                         left += 1;
+                        continue;
                     }
-                    continue;
-                }
-                match fetch_file(server, task, scratch, &entry.path, &blob).await {
+                    Ok(None) => fetch_file(server, task, scratch, &entry.path, &blob).await,
+                    Err(error) => Err(error),
+                };
+                match brought {
                     Ok(known) => {
                         placed.add(&entry.path);
                         fetched.push(known);
@@ -486,18 +493,28 @@ async fn bring_down(
     outcome.map(|()| left)
 }
 
-/// Whether the regular file at `path` holds the bytes `hash` names. A link,
-/// which isn't followed, a directory and a file that can't be read don't.
+/// Whether what is already at `relative` under `scratch` is a regular file
+/// holding the bytes `hash` names; `None` when nothing is there. A directory
+/// and a file that can't be read don't hold them. The path is checked first,
+/// so nothing is read through a link or outside the Scratch.
 ///
 /// # Errors
 ///
-/// A [`FilesError`] when the daemon is stopping.
-async fn holds(path: PathBuf, hash: BlobHash) -> Result<bool, FilesError> {
+/// A [`FilesError`] when no file may be put at that path, or the daemon is
+/// stopping.
+async fn held(
+    scratch: PathBuf,
+    relative: PathBuf,
+    hash: BlobHash,
+) -> Result<Option<bool>, FilesError> {
     disk::blocking(move || {
-        fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file())
-            && disk::hash_file(&path).is_ok_and(|held| held == hash)
+        let path = disk::place_inside(&scratch, &relative)?;
+        Ok((!gone(&path)).then(|| {
+            fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file())
+                && disk::hash_file(&path).is_ok_and(|held| held == hash)
+        }))
     })
-    .await
+    .await?
 }
 
 /// Fetches `blob` into the Scratch at `relative`, and reads what it made.

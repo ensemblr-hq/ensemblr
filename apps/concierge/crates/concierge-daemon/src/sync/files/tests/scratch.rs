@@ -533,7 +533,6 @@ async fn a_link_in_the_scratch_is_never_sent_and_a_file_is_never_written_through
         .unwrap();
 
     assert_eq!(paths(&manifest(&studio, task.id()).await), ["real.md"]);
-    // The log names a file where a link is, and one under a link.
     let (replacement, under) = (studio.blob("replacement").await, studio.blob("under").await);
     studio
         .append(vec![stored(
@@ -541,12 +540,20 @@ async fn a_link_in_the_scratch_is_never_sent_and_a_file_is_never_written_through
             vec![
                 ("link.md", FileContent::Stored(replacement)),
                 ("folder/new.md", FileContent::Stored(under)),
+                ("folder/secret.txt", FileContent::Stored(under)),
             ],
         )])
         .await;
-    scratch::sync(&studio.shared, &studio.server, task.id(), true)
-        .await
-        .unwrap();
+    let left = scratch::sync_counting(
+        &studio.shared,
+        &studio.server,
+        task.id(),
+        true,
+        &HashSet::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(left, 0, "a path through a link holds no move up");
     assert_eq!(
         fs::read_to_string(outside.path().join("secret.txt")).unwrap(),
         "secret"
