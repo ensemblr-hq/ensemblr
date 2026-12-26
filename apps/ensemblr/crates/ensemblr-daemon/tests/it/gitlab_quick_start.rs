@@ -3,7 +3,7 @@
 use crate::support::Fixture;
 use ensemblr_core::forge::Forge;
 use ensemblr_protocol::settings::{ForgeOwnerKind, SettingsRequest, SettingsResponse};
-use ensemblr_protocol::{Request, Response};
+use ensemblr_protocol::{Failure, Request, Response, ReviewFailure};
 
 /// The GitLab user namespace is offered when no groups are returned.
 #[tokio::test]
