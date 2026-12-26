@@ -121,7 +121,7 @@ fn work_refusal(request: &Request, running: TaskId) -> Option<&'static str> {
         | Request::SetFolderMode {
             read_only: false, ..
         } => NO_WIDENING,
-        Request::SetNewTaskDefaults { .. } => NO_NEW_DEFAULTS,
+        Request::SetNewTaskDefaults { .. } | Request::SetDefaultAccount { .. } => NO_NEW_DEFAULTS,
         Request::SetNetworkSettings { .. } => NO_NEW_HOSTS,
         Request::SetConnectors(_) | Request::SetEnsemblrTask { .. } => NO_NEW_CONNECTORS,
         Request::SaveSkill { .. }

@@ -37,6 +37,7 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
         },
         settings @ (Request::NewTaskDefaults
         | Request::SetNewTaskDefaults { .. }
+        | Request::SetDefaultAccount { .. }
         | Request::StarModel(_)
         | Request::Diagnostics
         | Request::NetworkSettings
@@ -253,6 +254,10 @@ async fn answer_settings(registry: &Registry, request: Request) -> Result<Respon
         },
         Request::SetNewTaskDefaults { defaults } => {
             let defaults = remembered::set(&registry.shared, defaults).await?;
+            defaults_answer(&registry.shared, defaults).await?
+        }
+        Request::SetDefaultAccount { account } => {
+            let defaults = remembered::set_default_account(&registry.shared, account).await?;
             defaults_answer(&registry.shared, defaults).await?
         }
         Request::StarModel(star) => {

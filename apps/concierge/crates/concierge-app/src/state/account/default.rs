@@ -1,8 +1,5 @@
-//! Changing the Default Account on [`AccountModel`] (ADR 0097): it saves
-//! the daemon's new-Task defaults with the Account changed and the rest as
-//! the daemon has them.
+//! Changing the Default Account on [`AccountModel`] (ADR 0097).
 
-use concierge_client::NewTaskDefaults;
 use concierge_core::AccountChoice;
 use gpui::Context;
 
@@ -13,7 +10,8 @@ use crate::state::app::NOT_CONNECTED;
 impl AccountModel {
     /// Makes `account` the Default Account: new Chats and Tasks outside a
     /// Project start there (ADR 0097). The other defaults stay as the daemon
-    /// has them; what it stores is what the rest of the app shows.
+    /// has them; what it stores is what the rest of the app shows. A refusal
+    /// advances the epoch, so a read asked for before it can't clear it.
     pub(crate) fn set_default_account(
         &mut self,
         account: AccountChoice,
@@ -26,15 +24,9 @@ impl AccountModel {
         let Some(client) = app.client().cloned() else {
             return self.refuse(Action::SetDefaultAccount, NOT_CONNECTED.to_string(), cx);
         };
-        let saved = app.io().run(async move {
-            let current = client.new_task_defaults().await?.defaults;
-            client
-                .set_new_task_defaults(NewTaskDefaults {
-                    account: Some(account),
-                    ..current
-                })
-                .await
-        });
+        let saved = app
+            .io()
+            .run(async move { client.set_default_account(account).await });
         self.busy = Some(Action::SetDefaultAccount);
         self.failure = None;
         self.requests.retain(|task| !task.is_ready());
@@ -55,8 +47,8 @@ impl AccountModel {
                             message: failure_message(&error),
                             kind: failure_kind(&error),
                         });
+                        this.epoch += 1;
                     }
-                    // The runtime stopped with the app.
                     None => {}
                 }
                 cx.notify();

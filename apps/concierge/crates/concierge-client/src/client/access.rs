@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ProjectId, TaskId};
+use concierge_core::{AccessLevel, AccountChoice, ApprovalMode, Grant, Harness, ProjectId, TaskId};
 use concierge_protocol::{
     GrantStatus, HarnessModels, ModelOption, NewTask, NewTaskDefaults, Request, Response, TaskInfo,
 };
@@ -202,22 +202,7 @@ impl Client {
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn new_task_defaults(&self) -> Result<DefaultsWithModels, ClientError> {
-        match self.request(Request::NewTaskDefaults).await? {
-            Response::NewTaskDefaults {
-                defaults,
-                models,
-                installed_harnesses,
-                starred_models,
-                harness_models,
-            } => Ok(DefaultsWithModels {
-                defaults,
-                models,
-                installed_harnesses,
-                starred_models,
-                harness_models,
-            }),
-            _ => Err(ClientError::Unexpected),
-        }
+        defaults_with_models(self.request(Request::NewTaskDefaults).await?)
     }
 
     /// Sets what a new Task starts with when its request leaves it out, and
@@ -237,25 +222,24 @@ impl Client {
         &self,
         defaults: NewTaskDefaults,
     ) -> Result<DefaultsWithModels, ClientError> {
-        match self
-            .request(Request::SetNewTaskDefaults { defaults })
-            .await?
-        {
-            Response::NewTaskDefaults {
-                defaults,
-                models,
-                installed_harnesses,
-                starred_models,
-                harness_models,
-            } => Ok(DefaultsWithModels {
-                defaults,
-                models,
-                installed_harnesses,
-                starred_models,
-                harness_models,
-            }),
-            _ => Err(ClientError::Unexpected),
-        }
+        defaults_with_models(
+            self.request(Request::SetNewTaskDefaults { defaults })
+                .await?,
+        )
+    }
+
+    /// Makes `account` the Default Account and leaves every other default as
+    /// the daemon has it (ADR 0097), and returns what is stored now.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses: an
+    /// Account it isn't signed in to.
+    pub async fn set_default_account(
+        &self,
+        account: AccountChoice,
+    ) -> Result<DefaultsWithModels, ClientError> {
+        defaults_with_models(self.request(Request::SetDefaultAccount { account }).await?)
     }
 
     /// Stars `model` in the model picker, `<harness word>/<model>`, or
@@ -272,28 +256,13 @@ impl Client {
         model: String,
         starred: bool,
     ) -> Result<DefaultsWithModels, ClientError> {
-        match self
-            .request(Request::StarModel(concierge_protocol::StarModel {
+        defaults_with_models(
+            self.request(Request::StarModel(concierge_protocol::StarModel {
                 model,
                 starred,
             }))
-            .await?
-        {
-            Response::NewTaskDefaults {
-                defaults,
-                models,
-                installed_harnesses,
-                starred_models,
-                harness_models,
-            } => Ok(DefaultsWithModels {
-                defaults,
-                models,
-                installed_harnesses,
-                starred_models,
-                harness_models,
-            }),
-            _ => Err(ClientError::Unexpected),
-        }
+            .await?,
+        )
     }
 
     /// Changes `task`'s Access level. Its `claude` stops, and the next
@@ -309,5 +278,29 @@ impl Client {
         access: AccessLevel,
     ) -> Result<(), ClientError> {
         self.done(Request::SetAccessLevel { task, access }).await
+    }
+}
+
+/// The defaults and the offered models `response` carries.
+///
+/// # Errors
+///
+/// [`ClientError::Unexpected`] when `response` is another answer.
+fn defaults_with_models(response: Response) -> Result<DefaultsWithModels, ClientError> {
+    match response {
+        Response::NewTaskDefaults {
+            defaults,
+            models,
+            installed_harnesses,
+            starred_models,
+            harness_models,
+        } => Ok(DefaultsWithModels {
+            defaults,
+            models,
+            installed_harnesses,
+            starred_models,
+            harness_models,
+        }),
+        _ => Err(ClientError::Unexpected),
     }
 }

@@ -699,3 +699,40 @@ fn a_local_refusal_doesnt_discard_a_read_on_its_way(cx: &mut TestAppContext) {
         );
     });
 }
+
+#[gpui::test]
+fn changing_the_default_account_sends_only_the_account(cx: &mut TestAppContext) {
+    let fake = daemon(signed_out(None));
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    model.update(cx, |model, cx| {
+        model.set_default_account(concierge_core::AccountChoice::ThisMachineOnly, cx);
+    });
+    settled(&model, cx);
+
+    let sent = fake.requests("set_default_account");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["account"], "this-machine");
+    assert!(fake.requests("set_new_task_defaults").is_empty());
+}
+
+#[gpui::test]
+fn a_refused_default_change_outlives_a_read_asked_before_it(cx: &mut TestAppContext) {
+    let (fake, release) = holding_a_read();
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    model.update(cx, AccountModel::load);
+    wait_until(cx, |_| fake.requests("accounts").len() == 3);
+    model.update(cx, |model, cx| {
+        model.set_default_account(concierge_core::AccountChoice::ThisMachineOnly, cx);
+    });
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.busy().is_none())
+    });
+    release.send(()).unwrap();
+    settled(&model, cx);
+
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.failure().unwrap().action, Action::SetDefaultAccount);
+    });
+}
