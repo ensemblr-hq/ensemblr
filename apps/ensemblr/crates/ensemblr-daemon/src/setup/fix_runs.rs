@@ -29,12 +29,6 @@ pub(super) struct Slot {
     stop: Option<oneshot::Sender<()>>,
 }
 
-impl Slot {
-    pub(super) const fn run(&self) -> &FixRun {
-        &self.run
-    }
-}
-
 /// The checks that a run for `program` changes the answer of.
 fn checks_of(program: Program) -> Vec<CheckId> {
     match program {
@@ -216,11 +210,7 @@ pub(super) fn device_code(lines: &[String]) -> Option<(String, String)> {
 
 /// Every program's run, in order, for the report.
 pub(super) fn runs(inner: &Inner) -> Vec<FixRun> {
-    inner
-        .fixes
-        .values()
-        .map(|slot| slot.run().clone())
-        .collect()
+    inner.fixes.values().map(|slot| slot.run.clone()).collect()
 }
 
 #[cfg(test)]
