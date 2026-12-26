@@ -128,7 +128,18 @@ fn date(task: &TaskStorage) -> u64 {
     task.deleted.unwrap_or(task.last_activity)
 }
 
-/// `known`'s Scratch, Outputs and Claude Code, Codex or Pi files.
+/// `known`'s Scratch, Outputs and Claude Code, Codex or Pi files, with
+/// what each removable one of them may be removed from added to
+/// `removable`. An Output may be moved to the trash from the Task's
+/// Scratch, its Folders and its Project's, its Project's directory and the
+/// home directory (ADR 0051). `inventory` says its Project, `layout` where
+/// the daemon keeps its files and `shared` Claude Code's shared entries.
+///
+/// The Scratch's size counts the Work files in it, and its work folder
+/// is listed whole (ADR 0057).
+///
+/// The daemon's `storage::report` decides it, once it knows the
+/// Account (ADR 0095).
 fn task(
     known: &Known,
     inventory: &Inventory,
@@ -139,19 +150,18 @@ fn task(
     let id = known.task.id();
     let deleted = known.deleted.is_some();
     let scratch = layout.scratch(id);
-    let roots = output_roots(known, inventory, layout);
     let project = known
         .task
         .project()
         .and_then(|project| inventory.project(project));
     let work_files = Roots::of(layout, &known.task, project);
+    let mut roots = work_files.paths().to_vec();
+    roots.push(layout.home().to_owned());
     let mut items = Vec::new();
     if let Some(item) = scratch_item(&scratch, deleted) {
         items.push(item);
     }
     items.extend(work_folder_item(&layout.work_folder(id)));
-    // The Scratch's size counts the Work files in it, and its work folder
-    // is listed whole (ADR 0057).
     let listed = known.outputs.iter().filter(|output| {
         !(output.path().starts_with(&scratch) && work_files.is_work_file(output.path()))
     });
@@ -200,8 +210,6 @@ fn task(
         deleted: known.deleted,
         size,
         items,
-        // The daemon's `storage::report` decides it, once it knows the
-        // Account (ADR 0095).
         removable_from_server: false,
     }
 }
@@ -281,34 +289,6 @@ fn output_item(
                 .any(|root| path.starts_with(root) && path != root),
         cleanup: false,
     }
-}
-
-/// The folders an Output of `known` may be moved to the trash from: its
-/// Scratch, its Folders and its Project's, its Project's directory and the
-/// home directory (ADR 0051).
-fn output_roots(known: &Known, inventory: &Inventory, layout: &Layout) -> Vec<PathBuf> {
-    let project = known
-        .task
-        .project()
-        .and_then(|project| inventory.project(project));
-    let mut roots = vec![layout.scratch(known.task.id()), layout.home().to_owned()];
-    roots.extend(
-        known
-            .task
-            .own_folders()
-            .iter()
-            .map(|folder| folder.path().to_owned()),
-    );
-    if let Some(project) = project {
-        roots.push(layout.project_directory(project));
-        roots.extend(
-            project
-                .folders()
-                .iter()
-                .map(|folder| folder.path().to_owned()),
-        );
-    }
-    roots
 }
 
 /// `known`'s Claude Code files: the entry of its Scratch, and its

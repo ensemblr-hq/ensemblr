@@ -77,6 +77,11 @@ impl Roots {
         }
     }
 
+    /// The directories files are judged from.
+    pub(crate) fn paths(&self) -> &[PathBuf] {
+        &self.roots
+    }
+
     /// Whether the file at `path` is a Work file rather than an Output.
     pub(crate) fn is_work_file(&self, path: &Path) -> bool {
         is_work_file(path, &self.roots)
