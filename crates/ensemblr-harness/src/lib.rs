@@ -54,6 +54,7 @@ mod locate;
 mod mcp;
 mod options;
 mod permission;
+mod plain_text;
 mod probe;
 mod process;
 mod question;
@@ -102,6 +103,7 @@ pub use options::{
     SlashCommand, default_model,
 };
 pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId};
+pub use plain_text::plain_text;
 pub use probe::{LoginStatus, ask, check_version, probe};
 pub use process::{HarnessProcess, Lines};
 pub use question::{

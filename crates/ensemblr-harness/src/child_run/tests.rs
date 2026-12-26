@@ -189,6 +189,7 @@ fn colour_codes_and_carriage_returns_are_left_out_of_a_line() {
         clean("\u{1b}[1;32mone-time code\u{1b}[0m: AB-12\r"),
         "one-time code: AB-12"
     );
+    assert_eq!(clean("\u{1b}]0;title\u{7}installed"), "installed");
     assert_eq!(clean(&"x".repeat(5000)).len(), 2000);
 }
 

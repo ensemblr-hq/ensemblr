@@ -30,6 +30,8 @@ use tokio::process::{Child, Command};
 use tokio::task::JoinHandle;
 use tokio::time;
 
+use crate::plain_text::plain_text;
+
 /// How long what it printed last gets to arrive once it has exited. A
 /// browser it started can hold the pipes open for much longer.
 const OUTPUT_GRACE: Duration = Duration::from_millis(200);
@@ -405,26 +407,10 @@ async fn read_lines(pipe: impl AsyncRead + Unpin, printed: Arc<Printed>) {
     }
 }
 
-/// `line` without colour and cursor codes, cut to [`MAX_LINE`] characters.
+/// Takes the terminal escapes and control characters out of `line`, one line a
+/// program printed. Returns it cut to [`MAX_LINE`] characters.
 fn clean(line: &str) -> String {
-    let mut out = String::with_capacity(line.len().min(MAX_LINE));
-    let mut kept = 0;
-    let mut chars = line.chars().peekable();
-    while let Some(character) = chars.next() {
-        if character == '\u{1b}' && chars.peek() == Some(&'[') {
-            chars.next();
-            // A control sequence ends at its first byte in `@`..=`~`.
-            for next in chars.by_ref() {
-                if ('@'..='~').contains(&next) {
-                    break;
-                }
-            }
-        } else if character != '\r' && kept < MAX_LINE {
-            out.push(character);
-            kept += 1;
-        }
-    }
-    out
+    plain_text(line).chars().take(MAX_LINE).collect()
 }
 
 #[cfg(test)]
