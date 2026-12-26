@@ -29,9 +29,13 @@ pub(super) fn holds_notes(old: Option<&Array>) -> bool {
 
 /// `names` as an array laid out like `old`: an entry it already had keeps its
 /// spelling and its comments. `None` when an entry that goes has a note set
-/// apart from it by a blank line, which would go with it.
+/// apart from it by a blank line, which would go with it, or when `old` has a
+/// note between an entry and its comma, which no entry holds.
 pub(super) fn rebuilt(old: Option<&Array>, names: &[String]) -> Option<Value> {
     let mut array = old.cloned().unwrap_or_default();
+    if notes_before_a_comma(&array) {
+        return None;
+    }
     let Parts {
         opening,
         mut entries,
@@ -83,19 +87,40 @@ pub(super) fn rebuilt(old: Option<&Array>, names: &[String]) -> Option<Value> {
         entry.value.decor_mut().set_suffix("");
         tail = std::mem::take(&mut entry.tail);
         if at + 1 == count && !array.trailing_comma() {
-            entry
-                .value
-                .decor_mut()
-                .set_suffix(format!("{tail}{closing}"));
+            entry.value.decor_mut().set_suffix(close(&tail, &closing));
         }
         array.push_formatted(entry.value.clone());
     }
     if count == 0 || array.trailing_comma() {
-        array.set_trailing(format!("{tail}{closing}"));
+        array.set_trailing(close(&tail, &closing));
     } else {
         array.set_trailing("");
     }
     Some(Value::Array(array))
+}
+
+/// Whether a comment sits between a value of `array` and the comma after it.
+fn notes_before_a_comma(array: &Array) -> bool {
+    let commas = if array.trailing_comma() {
+        array.len()
+    } else {
+        array.len().saturating_sub(1)
+    };
+    array
+        .iter()
+        .take(commas)
+        .any(|value| text(value.decor().suffix()).contains('#'))
+}
+
+/// What goes before the `]`: the last line's `tail` and the `closing` notes,
+/// with a line break between when the `]` would end up in a comment.
+fn close(tail: &str, closing: &str) -> String {
+    let newline = if tail.contains('#') && !closing.contains('\n') {
+        "\n"
+    } else {
+        ""
+    };
+    format!("{tail}{newline}{closing}")
 }
 
 /// `array` taken apart.
