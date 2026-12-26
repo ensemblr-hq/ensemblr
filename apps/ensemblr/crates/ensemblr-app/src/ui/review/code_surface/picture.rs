@@ -29,8 +29,9 @@ const LINE: f32 = 20.;
 #[derive(Default)]
 pub(super) struct Viewer {
     zoom: Zoom,
-    /// The picture's own size, read when the zoom began.
-    picture: Option<Xy>,
+    /// The picture's own size, read when the zoom began and again at each
+    /// draw after it.
+    picture: Cell<Option<Xy>>,
     /// The box the picture fits in, in the window, measured each frame.
     view: Rc<Cell<Bounds<Pixels>>>,
     /// Where the pointer was at the last step of a drag that pans.
@@ -38,14 +39,15 @@ pub(super) struct Viewer {
 }
 
 impl Viewer {
-    /// Zooms by `factor` about the window point `at`.
+    /// Zooms by `factor` about the window point `at`, `picture` being the
+    /// picture's own size.
     fn zoom_by(&mut self, factor: f32, at: Point<Pixels>, picture: Xy) {
         let Some(stage) = self.stage(picture) else {
             return;
         };
         let centre = self.view.get().center();
         let at = Xy::new((at.x - centre.x).as_f32(), (at.y - centre.y).as_f32());
-        self.picture = Some(picture);
+        self.picture.set(Some(picture));
         self.zoom = self.zoom.zoom_at(factor, at, stage);
         if !self.zoom.is_zoomed() {
             self.grab = None;
@@ -54,7 +56,7 @@ impl Viewer {
 
     /// Pans by `by` when zoomed.
     fn pan_by(&mut self, by: Point<Pixels>) {
-        let Some(stage) = self.picture.and_then(|picture| self.stage(picture)) else {
+        let Some(stage) = self.picture.get().and_then(|picture| self.stage(picture)) else {
             return;
         };
         self.zoom = self.zoom.pan(Xy::new(by.x.as_f32(), by.y.as_f32()), stage);
@@ -74,7 +76,8 @@ impl Viewer {
     }
 }
 
-/// The picture at `path`, as `viewer` has it zoomed. Placed absolutely, so
+/// The picture at `path`, as `viewer` has it zoomed, at the size the file has
+/// now: one drawn again mustn't be stretched to the old one. Placed absolutely, so
 /// the box is the body's whatever the picture's shape: in the flow taffy
 /// would make it at least its width over the picture's ratio tall
 /// (`docs/gpui.md` §Images).
@@ -87,10 +90,12 @@ pub(super) fn picture(
     let zoomed = viewer.zoom.is_zoomed();
     let grabbing = viewer.grab.is_some();
     let image = img(bounded_image::source(source.clone())).absolute();
-    let image = match viewer
-        .picture
-        .and_then(|picture| viewer.zoom.frame(picture))
-    {
+    let mut size = viewer.picture.get();
+    if size.is_some() {
+        size = natural_size(&source, cx).or(size);
+        viewer.picture.set(size);
+    }
+    let image = match size.and_then(|picture| viewer.zoom.frame(picture)) {
         Some((size, corner)) => image
             .left(relative(0.5))
             .top(relative(0.5))
@@ -211,4 +216,63 @@ fn natural_size(source: &Arc<Path>, cx: &mut App) -> Option<Xy> {
     let size = image.size(0);
     let length = |pixels| Pixels::from(u32::from(pixels)).as_f32();
     Some(Xy::new(length(size.width), length(size.height)))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use ensemblr_ui::bounded_image::Bounded;
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::{CodeSurface, Xy, natural_size};
+    use crate::state::fake_daemon::wait_until;
+    use crate::state::review::code_doc::CodeDoc;
+    use crate::ui::review::tests::{file_content, file_preview, offline};
+
+    #[gpui::test]
+    fn a_picture_drawn_again_at_another_size_keeps_its_shape_while_zoomed(cx: &mut TestAppContext) {
+        let (_, review) = offline(cx);
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let path = dir.path().join("shot.png");
+        let draw = |height| {
+            image::RgbaImage::new(40, height)
+                .save(&path)
+                .expect("the picture saves");
+        };
+        draw(40);
+        let doc = cx.new(|cx| {
+            let preview = file_preview("shot.png");
+            let mut doc = CodeDoc::offline(review.clone(), preview, file_content(None), cx);
+            doc.set_picture(path.clone());
+            doc
+        });
+        let (surface, window) = cx.add_window_view(|_, cx| CodeSurface::showing(review, doc, cx));
+        let source: Arc<Path> = Arc::from(path.as_path());
+        wait_until(window, |cx| {
+            cx.update(|cx| natural_size(&source, cx).is_some())
+        });
+        window.run_until_parked();
+        surface.update(window, |surface, cx| {
+            let centre = surface.picture.view.get().center();
+            surface.picture.zoom_by(2., centre, Xy::new(40., 40.));
+            cx.notify();
+        });
+        window.run_until_parked();
+
+        draw(20);
+        window.update(|_, cx| cx.remove_asset::<Bounded>(&source));
+        surface.update(window, |_, cx| cx.notify());
+        wait_until(window, |cx| {
+            cx.update(|cx| natural_size(&source, cx) == Some(Xy::new(40., 20.)))
+        });
+        surface.update(window, |_, cx| cx.notify());
+        window.run_until_parked();
+
+        surface.read_with(window, |surface, _| {
+            assert!(surface.picture.zoom.is_zoomed());
+            assert_eq!(surface.picture.picture.get(), Some(Xy::new(40., 20.)));
+        });
+    }
 }
