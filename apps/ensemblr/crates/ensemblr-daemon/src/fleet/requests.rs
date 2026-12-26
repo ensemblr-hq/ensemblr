@@ -28,8 +28,13 @@ fn store_failed(error: &impl std::fmt::Display) -> Failure {
     Failure::Internal
 }
 
-/// The answer to one request.
-pub(super) async fn handle(
+/// The answer to one `request` about the Fleet, made on a task of `shared`'s
+/// so that shutdown ends it.
+///
+/// # Errors
+///
+/// The request's refusal, or `internal` when its task stopped.
+pub(crate) async fn handle(
     shared: &Arc<Shared>,
     request: FleetRequest,
 ) -> Result<Response, Failure> {

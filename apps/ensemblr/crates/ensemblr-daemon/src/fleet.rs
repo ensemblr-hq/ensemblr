@@ -39,7 +39,6 @@ use ensemblr_core::fleet::{FleetList, ListenSetting, MachineKey};
 use ensemblr_fleet::MachineSecret;
 #[cfg(test)]
 use ensemblr_protocol::FleetItem;
-use ensemblr_protocol::{Failure, FleetRequest, Response};
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -49,7 +48,8 @@ use crate::shared::Shared;
 use crate::state::{State, lock};
 use crate::store::StoreError;
 
-pub(crate) use gossip::Heard;
+pub(crate) use gossip::{Heard, ask_members};
+pub(crate) use requests::handle;
 pub(crate) use store::MIGRATION;
 
 /// How many connections may be in their handshake at once; a caller past it
@@ -185,14 +185,6 @@ pub(crate) fn share_soon(shared: &Arc<Shared>) {
         .changed(members.filter(|member| member.key != me));
 }
 
-/// The answer to a request about the Fleet.
-pub(crate) async fn handle(
-    shared: &Arc<Shared>,
-    request: FleetRequest,
-) -> Result<Response, Failure> {
-    requests::handle(shared, request).await
-}
-
 /// Starts what the Fleet runs beside the requests: the tunnel socket, the
 /// passing on, the upkeep, and, for a Machine that joined before, its
 /// listener. `server` is what every Fleet connection is served with.
@@ -249,9 +241,4 @@ pub(crate) async fn stop(shared: &Shared, grace: Duration) {
         tracing::warn!("Fleet work did not finish within its shutdown grace");
     }
     accept::kick_all(fleet);
-}
-
-/// Asks every member of `shared` for newer items → what was heard of them.
-pub(crate) async fn ask_members(shared: &Arc<Shared>) -> Heard {
-    gossip::ask_members(shared).await
 }

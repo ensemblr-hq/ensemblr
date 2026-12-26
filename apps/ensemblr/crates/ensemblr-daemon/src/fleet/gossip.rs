@@ -255,10 +255,10 @@ impl Heard {
     }
 }
 
-/// Exchanges with every other member at once and says which completed it
-/// within [`EACH`]. One that takes longer isn't cut off: what it brings is
-/// still taken in.
-pub(super) async fn ask_members(shared: &Arc<Shared>) -> Heard {
+/// Exchanges with every other member of `shared`'s Fleet at once and says
+/// which completed it within [`EACH`] → what was heard of them. One that
+/// takes longer isn't cut off: what it brings is still taken in.
+pub(crate) async fn ask_members(shared: &Arc<Shared>) -> Heard {
     let fleet = &shared.fleet;
     let list = fleet.list();
     let Some(me) = items::me(shared) else {
