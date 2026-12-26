@@ -194,9 +194,9 @@ fn history(card: &Card) -> Vec<Fact> {
 /// What a run's ending says, as a dot.
 fn tone_of(outcome: Outcome) -> Tone {
     match outcome {
-        Outcome::Exited(Some(0)) => Tone::Passed,
-        Outcome::Exited(Some(_)) => Tone::Failed,
-        Outcome::Exited(None) | Outcome::Cancelled => Tone::Quiet,
+        Outcome::Exited { code: Some(0) } => Tone::Passed,
+        Outcome::Exited { code: Some(_) } => Tone::Failed,
+        Outcome::Exited { code: None } | Outcome::Cancelled => Tone::Quiet,
     }
 }
 

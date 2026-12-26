@@ -98,7 +98,7 @@ fn full() -> Detail {
     Detail {
         worktree: Some("cq-card".to_owned()),
         dir: Some("apps/ensemblr".to_owned()),
-        history: history(210_000, Outcome::Exited(Some(0)), 204_000, 47 * 60_000),
+        history: history(210_000, Outcome::Exited { code: Some(0) }, 204_000, 47 * 60_000),
         usage: Some(Usage {
             cpu_percent: Some(386.),
             rss_bytes: 3 << 29,
@@ -110,7 +110,7 @@ fn full() -> Detail {
 /// Past a typical duration of 1:05, after a last run that failed.
 fn over() -> Detail {
     Detail {
-        history: history(65_000, Outcome::Exited(Some(101)), 71_000, 3 * 3_600_000),
+        history: history(65_000, Outcome::Exited { code: Some(101) }, 71_000, 3 * 3_600_000),
         usage: Some(Usage {
             cpu_percent: Some(12.),
             rss_bytes: 640 << 20,
@@ -145,7 +145,7 @@ fn cancelled() -> Detail {
 /// duration of 1:20 and a last run that passed.
 fn automation_detail() -> Detail {
     Detail {
-        history: history(80_000, Outcome::Exited(Some(0)), 77_000, 15 * 60_000),
+        history: history(80_000, Outcome::Exited { code: Some(0) }, 77_000, 15 * 60_000),
         usage: Some(Usage {
             cpu_percent: Some(240.),
             rss_bytes: 2 << 30,

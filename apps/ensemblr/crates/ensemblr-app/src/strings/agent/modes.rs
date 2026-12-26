@@ -232,12 +232,12 @@ pub(crate) fn last_run(run: &PastRun, now: i64) -> String {
         ("ago", crate::strings::review::ago(run.ended_at, now).into()),
     ];
     match run.outcome {
-        Outcome::Exited(Some(0)) => tr_with("agent-modes-card-last-passed", &args),
-        Outcome::Exited(Some(code)) => {
+        Outcome::Exited { code: Some(0) } => tr_with("agent-modes-card-last-passed", &args),
+        Outcome::Exited { code: Some(code) } => {
             let args = [args[0].clone(), args[1].clone(), ("code", code.into())];
             tr_with("agent-modes-card-last-failed", &args)
         }
-        Outcome::Exited(None) => tr_with("agent-modes-card-last-signal", &args),
+        Outcome::Exited { code: None } => tr_with("agent-modes-card-last-signal", &args),
         Outcome::Cancelled => tr_with("agent-modes-card-last-cancelled", &args),
     }
 }
