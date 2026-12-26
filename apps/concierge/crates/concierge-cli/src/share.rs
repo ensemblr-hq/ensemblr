@@ -210,10 +210,24 @@ fn write_message(output: &mut impl io::Write, message: &Value) -> io::Result<()>
     output.flush()
 }
 
-/// Refuses a file that isn't there or is a directory before the app sees
-/// it, so the user hears of it here rather than in the Composer.
+/// Refuses a file that isn't there, is a directory or has a path that isn't
+/// UTF-8 before the app sees it, so the user hears of it here rather than in
+/// the Composer. The app is handed the paths as JSON, which can't carry other
+/// bytes.
+///
+/// `files` are the paths to share.
+///
+/// # Errors
+///
+/// The first file that can't be shared, by name.
 fn check_files(files: &[PathBuf]) -> Result<(), CliError> {
     for file in files {
+        if file.to_str().is_none() {
+            return Err(CliError::Usage(format!(
+                "{}: the path isn't valid UTF-8, so the app can't be given it",
+                file.display()
+            )));
+        }
         match fs::metadata(file) {
             Ok(metadata) if metadata.is_dir() => {
                 return Err(CliError::Usage(format!(
@@ -462,7 +476,9 @@ mod tests {
     use concierge_core::Share;
     use serde_json::json;
 
-    use super::{Target, appimage_command, browser_share, payload, read_message, write_message};
+    use super::{
+        Target, appimage_command, browser_share, check_files, payload, read_message, write_message,
+    };
 
     #[test]
     fn sharing_from_an_unpacking_appimage_starts_the_app_from_its_own_extraction() {
@@ -552,5 +568,19 @@ mod tests {
             "0190f0e2-6c1e-7b1a-9f00-000000000001"
         );
         assert_eq!(payload(&shared, Target::NewChat)["new"], true);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_the_app_cant_be_given_as_utf_8_is_refused() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        use std::path::PathBuf;
+
+        let file = PathBuf::from(OsStr::from_bytes(b"/tmp/\xff/notes.txt"));
+
+        let refused = check_files(&[file]).unwrap_err();
+
+        assert!(refused.to_string().contains("UTF-8"), "{refused}");
     }
 }
