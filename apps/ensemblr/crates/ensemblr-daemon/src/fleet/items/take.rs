@@ -116,7 +116,7 @@ pub(super) enum Met {
 pub(super) async fn meet(shared: &Shared, me: MachineKey, item: &FleetItem) -> Result<Met, String> {
     let mut held = held(shared, me).map_err(|_| "couldn't read what is held here")?;
     let Some(ours) = held.remove(&item.key) else {
-        return Ok(Met::Taken(item.stamp));
+        return Ok(Met::Taken(received(item.stamp)));
     };
     let value = if ours.stamp.deleted || item.stamp.deleted {
         None
@@ -128,7 +128,7 @@ pub(super) async fn meet(shared: &Shared, me: MachineKey, item: &FleetItem) -> R
     }
     let next = |stamp: Stamp| stamp.revision.saturating_add(1);
     match meet_account(Some(&ours.stamp), &item.stamp) {
-        Meet::Take => Ok(Met::Taken(item.stamp)),
+        Meet::Take => Ok(Met::Taken(received(item.stamp))),
         Meet::KeepNext => {
             let stamp = Stamp {
                 revision: next(item.stamp),
@@ -141,6 +141,22 @@ pub(super) async fn meet(shared: &Shared, me: MachineKey, item: &FleetItem) -> R
             Ok(Met::Kept(true))
         }
         Meet::Keep | Meet::Mark | Meet::MarkAndTake => Ok(Met::Kept(false)),
+    }
+}
+
+/// `stamp` as a taken account or list of Issue links is filed: at `revision` 1
+/// at least, as [`raise`] stamps its sender's.
+///
+/// # Remarks
+///
+/// Only what a Machine had before it shared anything is at 0, where it outlives
+/// the Fleet's removal of it. A copy left there by an exchange that broke off
+/// would read as this Machine's own and bring back what the sender has removed
+/// since.
+fn received(stamp: Stamp) -> Stamp {
+    Stamp {
+        revision: stamp.revision.max(1),
+        ..stamp
     }
 }
 
