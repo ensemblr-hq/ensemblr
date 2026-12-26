@@ -608,6 +608,32 @@ async fn claude_codes_earlier_memory_comes_in_once_and_a_memory_deleted_since_st
     assert!(old.join("tone.md").exists(), "Claude Code's copy stays");
 }
 
+/// Root looks through the closed folder all the same, so it has nothing to
+/// check there.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_memory_that_cant_be_looked_at_is_imported_once_it_can() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    let project = client.create_project("Taxes", Vec::new()).await.unwrap();
+    let entry = ensemblr_sandbox::claude_projects_entry(
+        &harness.home(),
+        &harness.project_directory(project.id),
+    );
+    let old = entry.join("memory");
+    fs::create_dir_all(&old).unwrap();
+    fs::write(old.join("tone.md"), "Keep it short.\n").unwrap();
+    fs::set_permissions(&entry, fs::Permissions::from_mode(0o000)).unwrap();
+    let reachable = fs::metadata(&old).is_ok();
+
+    let closed = client.project_memory(project.id).await;
+
+    fs::set_permissions(&entry, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(closed.is_err(), !reachable, "{closed:?}");
+    let imported = client.project_memory(project.id).await.unwrap();
+    assert_eq!(imported.files.len(), 1, "{imported:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_user_writes_reads_and_deletes_a_memory_file_and_the_index_forgets_it() {
     let harness = Harness::start("");

@@ -174,12 +174,29 @@ fn unlink_impostor(directory: &Path) -> io::Result<()> {
 /// files go to a staging directory that is renamed into place, so a sync
 /// pass sees all of them or none. Claude Code's directory is left as it
 /// was, and nothing is made when it has no Memory.
+///
+/// # Errors
+///
+/// Claude Code's Memory can't be looked at or copied, so the import is
+/// tried again later rather than noted as done.
 fn import(layout: &Layout, project: &Project) -> io::Result<()> {
     let directory = layout.memory_directory(project.id());
     let old = layout.claude_memory_directory(&layout.project_directory(project));
-    let has_old = fs::metadata(&old).is_ok_and(|metadata| metadata.is_dir());
-    if !has_old || fs::symlink_metadata(&directory).is_ok() {
+    if fs::symlink_metadata(&directory).is_ok() {
         return Ok(());
+    }
+    match fs::metadata(&old) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Ok(_) => return Ok(()),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(());
+        }
+        Err(error) => return Err(error),
     }
     let parent = layout.memories();
     private_directory(&parent)?;
