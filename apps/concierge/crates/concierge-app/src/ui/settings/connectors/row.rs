@@ -254,7 +254,12 @@ fn details(
 
 /// Each tool it offered, by what it does and what it may change, then
 /// "Technical details": how the Connector starts and each tool's own name,
-/// which only someone setting it up needs.
+/// which only someone setting it up needs. The tool list is reference, so it
+/// is set in from the row's settings.
+///
+/// `row` supplies where the Connector starts and `info` lists its tools.
+/// `state` and `cx` determine whether the technical details show. Returns the
+/// block drawn under the opened row.
 fn tools(row: &ConnectorRow, info: &ConnectorInfo, state: &RowState<'_>, cx: &App) -> AnyElement {
     let technical = state.model.read(cx).shows_technical(&info.name);
     let listed = if info.tools.is_empty() {
@@ -269,7 +274,6 @@ fn tools(row: &ConnectorRow, info: &ConnectorInfo, state: &RowState<'_>, cx: &Ap
     v_flex()
         .gap_2()
         .pt_1()
-        // The catalogue is reference, set in from the row's settings.
         .child(
             v_flex()
                 .gap_2()

@@ -704,6 +704,9 @@ fn scroll_the_prompt(
 
 /// Fills the open Task's view: its history, a waiting write and the answer
 /// Claude is writing.
+///
+/// `main` holds the open Task view, and the headless `cx` applies the
+/// attachment and text updates to it.
 fn show_the_open_task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) {
     cx.update(|cx| {
         let model = task_model(main, cx);
