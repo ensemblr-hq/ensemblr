@@ -58,7 +58,6 @@ fn projects_another_machine_changed_are_read_again(cx: &mut TestAppContext) {
         app.read_with(cx, |app, _| app.projects().iter().count() == 1)
     });
     assert_eq!(fake.requests("list_projects").len(), 2);
-    // Nothing asked for the Automations again.
     assert_eq!(fake.requests("list_automations").len(), 1);
 }
 
