@@ -296,17 +296,8 @@ impl SettingsPane {
 
     /// Whether it is about one Project.
     #[must_use]
-    pub const fn is_repo(self) -> bool {
-        matches!(
-            self,
-            Self::RepoEnvironment
-                | Self::RepoSecrets
-                | Self::RepoGit
-                | Self::RepoScripts
-                | Self::RepoSettingsFile
-                | Self::RepoActions
-                | Self::RepoSecurity
-        )
+    pub fn is_repo(self) -> bool {
+        Self::REPO.contains(&self)
     }
 
     /// Whether it shows one Environment's own settings, so Settings can show
