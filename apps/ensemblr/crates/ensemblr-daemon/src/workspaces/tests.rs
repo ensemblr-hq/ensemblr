@@ -2,14 +2,12 @@
 //! subscriber would call it: in-crate, since subscriptions are the
 //! server's (phase plan §6.1 #9).
 
-use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ensemblr_core::events::{NamedBy, WORKSPACE, WorkspaceEvent};
-use ensemblr_core::paths::Places;
 use ensemblr_core::{
     BoardColumn, BranchName, NameState, Ownership, Source, WorkspaceId, WorkspaceName,
 };
@@ -17,18 +15,10 @@ use ensemblr_event::Subject;
 use ensemblr_protocol::{NewWorkspace, Request, Response, SetupState, SourceRequest};
 
 use crate::config::Config;
+use crate::control::ops::workspace::tests::fixture::config;
 use crate::shared::Shared;
 use crate::store::{WorkspacePlace, put_workspace_place};
 use crate::{ops, spawn};
-
-const GIT_ENV: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-    ("GIT_AUTHOR_NAME", "Test"),
-    ("GIT_AUTHOR_EMAIL", "test@example.com"),
-    ("GIT_COMMITTER_NAME", "Test"),
-    ("GIT_COMMITTER_EMAIL", "test@example.com"),
-];
 
 /// Runs `script` in `dir` the way the daemon runs a script, with the
 /// test's git variables: no user or system config, none of Ensemblr's
@@ -50,18 +40,6 @@ fn settings(log: &Path, setup: &str) -> String {
         "[git]\nbranch_prefix = \"t/\"\n\n[scripts]\nsetup = \"echo ran >> '{}'; {setup}\"\n",
         log.display()
     )
-}
-
-fn config(top: &Path) -> Config {
-    Config {
-        gh: top.join("no-gh"),
-        git_env: GIT_ENV
-            .iter()
-            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
-            .collect(),
-        harnesses: false,
-        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
-    }
 }
 
 /// Waits, at most 10 seconds, for `workspace`'s setup to finish, and says

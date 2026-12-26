@@ -4,7 +4,6 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
@@ -19,6 +18,7 @@ use tempfile::TempDir;
 
 use crate::automation::{engine, handle, store};
 use crate::config::Config;
+pub(super) use crate::git::read::tests::git;
 use crate::ops;
 use crate::shared::Shared;
 
@@ -39,37 +39,12 @@ const EXT_ENV: [(&str, &str); 3] = [
     ("GIT_CONFIG_VALUE_0", "always"),
 ];
 
-const GIT_ENV: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-    ("GIT_AUTHOR_NAME", "Test"),
-    ("GIT_AUTHOR_EMAIL", "test@example.com"),
-    ("GIT_COMMITTER_NAME", "Test"),
-    ("GIT_COMMITTER_EMAIL", "test@example.com"),
-];
-
 /// The daemon, its Project and the fake remote.
 pub(super) struct Fixture {
     pub(super) temp: TempDir,
     pub(super) shared: Arc<Shared>,
     pub(super) project: ProjectId,
     pub(super) clock: Arc<AtomicI64>,
-}
-
-/// Runs `git args` in `dir` and returns its trimmed output.
-pub(super) fn git(dir: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .envs(GIT_ENV)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).trim().to_owned()
 }
 
 /// A settings file declaring `blocks`, each `(name, every, command, timeout)`.
@@ -134,7 +109,7 @@ impl Fixture {
             } else {
                 PathBuf::from("git")
             },
-            git_env: GIT_ENV
+            git_env: crate::GIT_ENV
                 .iter()
                 .chain(EXT_ENV.iter())
                 .map(|(key, value)| (OsString::from(key), OsString::from(value)))

@@ -25,6 +25,7 @@ use tempfile::TempDir;
 use super::monitor::{Scope, Watched};
 use crate::config::Config;
 use crate::forge::Remote;
+pub(in crate::review) use crate::git::read::tests::git;
 use crate::git::remote::RemoteKey;
 use crate::ops;
 use crate::shared::Shared;
@@ -32,39 +33,8 @@ use crate::shared::Shared;
 const FAKE_GH: &str = include_str!("../../../tests/it/support/fake-gh");
 const REVIEW_GH: &str = include_str!("../../../tests/it/support/review-gh");
 
-const GIT_ENV: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-    ("GIT_AUTHOR_NAME", "Test"),
-    ("GIT_AUTHOR_EMAIL", "test@example.com"),
-    ("GIT_COMMITTER_NAME", "Test"),
-    ("GIT_COMMITTER_EMAIL", "test@example.com"),
-];
-
 /// The pull request the fixture opens.
 pub(in crate::review) const NUMBER: u64 = 7;
-
-/// Runs `git args` in `dir`, which must succeed; what it printed.
-pub(in crate::review) fn git(dir: &Path, args: &[&str]) -> String {
-    let mut command = Command::new("git");
-    for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
-            command.env_remove(name);
-        }
-    }
-    let output = command
-        .current_dir(dir)
-        .args(args)
-        .envs(GIT_ENV)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?} failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
 
 /// Gives `root` a classified GitHub origin fetched through local `origin`.
 fn github_origin(root: &Path, origin: &Path) {
@@ -177,7 +147,7 @@ fn config(top: &Path, watch_files: bool) -> Config {
     Config {
         path,
         gh: bin.join("gh"),
-        git_env: GIT_ENV
+        git_env: crate::GIT_ENV
             .iter()
             .map(|(name, value)| (OsString::from(name), OsString::from(value)))
             .collect(),

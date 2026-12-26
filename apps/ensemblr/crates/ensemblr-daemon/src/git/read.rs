@@ -297,27 +297,28 @@ pub(crate) mod tests {
         resolve, status_paths, tree,
     };
 
-    /// Runs `git` in `dir` with no user or system config and none of
-    /// Ensemblr's variables (ADR 0106).
-    pub(crate) fn git(dir: &Path, args: &[&str]) {
+    /// Runs `git args` in `dir` with [`crate::GIT_ENV`] and none of
+    /// Ensemblr's variables (ADR 0106), which must succeed → what it
+    /// printed, trimmed.
+    pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
         let mut command = Command::new("git");
         for (name, _) in std::env::vars_os() {
             if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
                 command.env_remove(name);
             }
         }
-        let status = command
+        let output = command
             .current_dir(dir)
             .args(args)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com")
-            .status()
+            .envs(crate::GIT_ENV)
+            .output()
             .unwrap();
-        assert!(status.success(), "git {args:?} failed");
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
     }
 
     #[test]

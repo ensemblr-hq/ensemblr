@@ -51,6 +51,18 @@
 #[cfg(test)]
 pub(crate) const PATIENCE: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// The git environment this crate's tests run with: no user or system config,
+/// and a fixed author and committer.
+#[cfg(test)]
+pub(crate) const GIT_ENV: [(&str, &str); 6] = [
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+    ("GIT_AUTHOR_NAME", "Test"),
+    ("GIT_AUTHOR_EMAIL", "test@example.com"),
+    ("GIT_COMMITTER_NAME", "Test"),
+    ("GIT_COMMITTER_EMAIL", "test@example.com"),
+];
+
 #[cfg(target_os = "linux")]
 mod appimage_cleanup;
 

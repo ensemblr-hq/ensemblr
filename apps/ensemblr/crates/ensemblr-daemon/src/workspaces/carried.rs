@@ -107,27 +107,11 @@ pub(crate) static HISTORY_PAUSE: std::sync::LazyLock<
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-    use std::process::Command;
-
     use ensemblr_core::review::CommitId;
     use ensemblr_core::{BaseBranch, BranchName, ForkHead, Source};
 
     use super::{carried, provenance};
-
-    /// Runs git with `args` in `dir` and returns what it printed.
-    fn git(dir: &Path, args: &[&str]) -> String {
-        let output = Command::new("git")
-            .current_dir(dir)
-            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
-            .args(args)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "git {args:?}: {output:?}");
-        String::from_utf8(output.stdout).unwrap().trim().to_owned()
-    }
+    use crate::git::read::tests::git;
 
     #[test]
     fn a_branch_carries_the_commits_until_the_base_has_them() {

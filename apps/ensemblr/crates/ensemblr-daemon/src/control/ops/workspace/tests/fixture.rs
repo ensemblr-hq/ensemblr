@@ -27,15 +27,6 @@ use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::shared::Shared;
 use crate::{ops, spawn};
 
-const GIT_ENV: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-    ("GIT_AUTHOR_NAME", "Test"),
-    ("GIT_AUTHOR_EMAIL", "test@example.com"),
-    ("GIT_COMMITTER_NAME", "Test"),
-    ("GIT_COMMITTER_EMAIL", "test@example.com"),
-];
-
 /// The daemon and its one Workspace.
 pub(crate) struct Fixture {
     pub(crate) temp: TempDir,
@@ -44,10 +35,12 @@ pub(crate) struct Fixture {
     pub(crate) worktree: PathBuf,
 }
 
-fn config(top: &Path) -> Config {
+/// The config of a daemon under `top` that runs nothing of the user's: no
+/// `gh`, no Harness, no file watching.
+pub(crate) fn config(top: &Path) -> Config {
     Config {
         gh: top.join("no-gh"),
-        git_env: GIT_ENV
+        git_env: crate::GIT_ENV
             .iter()
             .map(|(name, value)| (OsString::from(name), OsString::from(value)))
             .collect(),
@@ -125,20 +118,10 @@ impl Fixture {
         self.session_in(lineage, modes, None)
     }
 
-    /// Records a live Child worktree `name` of the Workspace, in the log
-    /// only: there is no folder or branch behind it (ADR 0205).
+    /// Records a live Child worktree `name` of the Workspace, as
+    /// [`record_child`] does.
     pub(crate) fn child(&self, name: &str) -> WorktreeId {
-        let worktree = WorktreeId::from_uuid(uuid::Uuid::now_v7());
-        let event = WorkspaceEvent::Worktree(WorktreeEvent::Cut {
-            worktree,
-            name: WorktreeName::new(name).unwrap(),
-            slug: name.to_owned(),
-            branch: BranchName::new(format!("control-tests--{name}")).unwrap(),
-            fork: GitOid::parse(&"a".repeat(40)).unwrap(),
-            cut_by: None,
-        });
-        crate::workspaces::record(&self.shared, self.workspace, &event, |_| Ok(())).unwrap();
-        worktree
+        record_child(&self.shared, self.workspace, name)
     }
 
     /// [`Fixture::session`] in the Child worktree `worktree`.
@@ -230,6 +213,22 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         self.shared.close();
     }
+}
+
+/// Records a live Child worktree `name` of `workspace` in `shared`, in the log
+/// only: there is no folder or branch behind it (ADR 0205). Returns its id.
+pub(crate) fn record_child(shared: &Shared, workspace: WorkspaceId, name: &str) -> WorktreeId {
+    let worktree = WorktreeId::from_uuid(uuid::Uuid::now_v7());
+    let event = WorkspaceEvent::Worktree(WorktreeEvent::Cut {
+        worktree,
+        name: WorktreeName::new(name).unwrap(),
+        slug: name.to_owned(),
+        branch: BranchName::new(format!("control-tests--{name}")).unwrap(),
+        fork: GitOid::parse(&"a".repeat(40)).unwrap(),
+        cut_by: None,
+    });
+    crate::workspaces::record(shared, workspace, &event, |_| Ok(())).unwrap();
+    worktree
 }
 
 /// The control updates `received` holds now.

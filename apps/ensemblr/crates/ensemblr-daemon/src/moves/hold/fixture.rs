@@ -5,7 +5,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 
 use ensemblr_core::layers::PersonalSettings;
@@ -21,35 +20,10 @@ use ensemblr_protocol::{SetupState, WorkState};
 use tempfile::TempDir;
 
 use crate::config::Config;
+pub(in crate::moves) use crate::git::read::tests::git;
 use crate::shared::Shared;
 use crate::state::{ProjectEntry, WorkspaceEntry};
 use crate::store::{ProjectPlace, WorkspacePlace};
-
-/// The git environment tests run with.
-pub(in crate::moves) const GIT_ENV: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-    ("GIT_AUTHOR_NAME", "Test"),
-    ("GIT_AUTHOR_EMAIL", "test@example.com"),
-    ("GIT_COMMITTER_NAME", "Test"),
-    ("GIT_COMMITTER_EMAIL", "test@example.com"),
-];
-
-/// `git <args>` in `dir`: its output, trimmed.
-pub(in crate::moves) fn git(dir: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .current_dir(dir)
-        .args(args)
-        .envs(GIT_ENV)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?} failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).trim().to_owned()
-}
 
 /// A state with a Project and a live Workspace.
 pub(in crate::moves) struct Fixture {
@@ -71,7 +45,7 @@ impl Fixture {
     pub(in crate::moves) fn new() -> Self {
         let dir = TempDir::new().unwrap();
         let config = Config {
-            git_env: GIT_ENV
+            git_env: crate::GIT_ENV
                 .iter()
                 .map(|(name, value)| (name.into(), value.into()))
                 .collect(),
