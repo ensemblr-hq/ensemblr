@@ -14,6 +14,7 @@ use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::{ProjectId, WorkspaceId};
 
 use crate::model::project::{AppProject, ProjectKey};
+use crate::model::review::diff_rows::splice as splice_rows;
 use crate::model::workspaces::Store;
 use crate::state::layout::SavedLayout;
 
@@ -224,7 +225,11 @@ pub(crate) fn keep(
 /// The sidebar's rows: the pinned group, then each Project with its
 /// Workspaces unless folded, under the Projects' header when the pinned
 /// group is listed. While filtering, folding is ignored, and only
-/// matching Workspaces and the Projects that hold one are listed.
+/// matching Workspaces and the Projects that hold one are listed; a Project
+/// whose own name matches stays listed, even with no Workspace.
+///
+/// `store` holds the Workspaces, `projects` the Projects in their order,
+/// `layout` the folds and the pins, and `filter` the search text.
 pub(crate) fn rows(
     store: &Store,
     projects: &[AppProject],
@@ -233,13 +238,14 @@ pub(crate) fn rows(
 ) -> Vec<Row> {
     let filtering = !filter.trim().is_empty();
     let mut rows = Vec::new();
+    let shown = |id: &WorkspaceId| {
+        store
+            .workspace(*id)
+            .is_some_and(|workspace| matches(store, workspace, filter))
+    };
     let pinned: Vec<WorkspaceId> = members(store, projects, layout, Group::Pinned)
         .into_iter()
-        .filter(|id| {
-            store
-                .workspace(*id)
-                .is_some_and(|workspace| matches(store, workspace, filter))
-        })
+        .filter(shown)
         .collect();
     let pinned_listed = !pinned.is_empty();
     if pinned_listed {
@@ -254,13 +260,8 @@ pub(crate) fn rows(
     for project in projects {
         let listed: Vec<WorkspaceId> = workspaces_of(store, projects, layout, project.rep())
             .into_iter()
-            .filter(|id| {
-                store
-                    .workspace(*id)
-                    .is_some_and(|workspace| matches(store, workspace, filter))
-            })
+            .filter(shown)
             .collect();
-        // A Project whose own name matches stays listed, even with no Workspace.
         let named = filtering && text_matches(project.name.as_str(), filter);
         if filtering && listed.is_empty() && !named {
             continue;
@@ -302,8 +303,6 @@ pub(crate) fn order(
         .collect()
 }
 
-pub(crate) use super::step;
-
 /// The order of `workspace`'s group, the pinned one or its Project's,
 /// with it moved one place up or down; `None` when it can't go further,
 /// or isn't there.
@@ -336,6 +335,8 @@ pub(crate) fn moved(
 /// end takes the row before it too, since the last row is laid out with
 /// room below it that the row taking its place at the end must gain and
 /// it must lose.
+///
+/// `old` and `new` are the list's rows before and after.
 pub(crate) fn splice(
     old: &[Row],
     new: &[Row],
@@ -348,24 +349,11 @@ pub(crate) fn splice(
         })?;
         return Some((at..at + 1, 1));
     }
-    let prefix = old
-        .iter()
-        .zip(new)
-        .take_while(|(one, two)| one == two)
-        .count();
-    let (old_rest, new_rest) = (old.get(prefix..)?, new.get(prefix..)?);
-    let suffix = old_rest
-        .iter()
-        .rev()
-        .zip(new_rest.iter().rev())
-        .take_while(|(one, two)| one == two)
-        .count();
-    let (start, end) = (prefix, old.len() - suffix);
-    let count = new.len() - prefix - suffix;
-    if end == old.len() && start > 0 {
-        return Some((start - 1..end, count + 1));
+    let (range, count) = splice_rows(old, new)?;
+    if range.end == old.len() && range.start > 0 {
+        return Some((range.start - 1..range.end, count + 1));
     }
-    Some((start..end, count))
+    Some((range, count))
 }
 
 /// The row ↑ or ↓ moves the keyboard to from row `from`: the next one,
@@ -390,8 +378,9 @@ pub(crate) fn next_stop(rows: &[Row], from: usize, forward: bool) -> Option<usiz
 mod tests {
     use ensemblr_client::WorkspacesEvent;
 
-    use super::{Group, Row, next_stop, placed, splice, step};
+    use super::{Group, Row, next_stop, placed, splice};
     use crate::model::project::{AppProject, ProjectKey, of_store};
+    use crate::model::step;
     use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
     use crate::model::workspaces::{Everything, Store};
     use crate::state::layout::SavedLayout;

@@ -8,15 +8,15 @@
 //! row, shown under the pointer, and a locked row's box, which says why it
 //! can't be ticked.
 
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 use serde_json::json;
 
-use super::Chromes;
 use super::chat::fixtures::{prompt, text, tool_call};
 use super::chat::timeline::idle_with;
-use super::surface::{Driver, Surface};
+use super::surface::Surface;
+use super::surfaces::surface;
+use super::{Chromes, LEDGER_SHOWN};
 use crate::model::chat::timeline::Row;
 use crate::model::workspaces::testing::workspace_id;
 
@@ -34,20 +34,10 @@ const PATH: &str = "/home/you/code/ensemblr/apps/ensemblr/crates/ensemblr-app/sr
 /// it stops.
 const REST: u64 = 600;
 
-/// The sizes where the open ledger's tool lines are on screen: at the
-/// smallest the answer below them fills the timeline, and its rows sit
-/// above the view out of the scroller's reach.
-const LEDGER_SHOWN: [(&str, f32, f32); 4] = [SIZES[1], SIZES[2], SIZES[3], SIZES[4]];
-
-/// Each scene, the pointer resting on its control until the tooltip shows.
+/// Returns each scene, the pointer resting on its control until the tooltip
+/// shows.
 pub(super) fn surfaces() -> Vec<Surface> {
-    let scene = |name, act: fn(&mut Driver<'_>)| Surface {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build: timeline,
-        act: Some(act),
-    };
+    let scene = |name, act| surface(name, timeline, act);
     vec![
         scene("tooltip-long", |d| {
             d.hover("composer-plan-mode");
@@ -61,26 +51,18 @@ pub(super) fn surfaces() -> Vec<Surface> {
             d.hover("sidebar-settings");
             d.wait(REST);
         }),
-        Surface {
-            name: "tooltip-history-lock",
-            sizes: &SIZES,
-            chromes: Chromes::Both,
-            build: super::shell::history_locked,
-            act: Some(|d| {
-                d.hover(&format!("history-lock-{}", workspace_id(52)));
-                d.wait(REST);
-            }),
-        },
-        Surface {
-            name: "tooltip-history-locked-tick",
-            sizes: &SIZES,
-            chromes: Chromes::Both,
-            build: super::shell::history_locked,
-            act: Some(|d| {
+        surface("tooltip-history-lock", super::shell::history_locked, |d| {
+            d.hover(&format!("history-lock-{}", workspace_id(52)));
+            d.wait(REST);
+        }),
+        surface(
+            "tooltip-history-locked-tick",
+            super::shell::history_locked,
+            |d| {
                 d.hover(&format!("history-tick-slot-{}", workspace_id(55)));
                 d.wait(REST);
-            }),
-        },
+            },
+        ),
         Surface {
             name: "tooltip-path-link",
             sizes: &LEDGER_SHOWN,
@@ -91,26 +73,18 @@ pub(super) fn surfaces() -> Vec<Surface> {
                 d.wait(REST);
             }),
         },
-        Surface {
-            name: "tooltip-answer-path-chip",
-            sizes: &SIZES,
-            chromes: Chromes::Both,
-            build: super::chat::rich::answer_path_chips,
-            act: Some(|d| {
+        surface(
+            "tooltip-answer-path-chip",
+            super::chat::rich::answer_path_chips,
+            |d| {
                 d.hover("answer-path-chip");
                 d.wait(REST);
-            }),
-        },
-        Surface {
-            name: "tooltip-read-picture",
-            sizes: &SIZES,
-            chromes: Chromes::Both,
-            build: super::chat::rich::image_read,
-            act: Some(|d| {
-                d.hover("read-picture");
-                d.wait(REST);
-            }),
-        },
+            },
+        ),
+        surface("tooltip-read-picture", super::chat::rich::image_read, |d| {
+            d.hover("read-picture");
+            d.wait(REST);
+        }),
     ]
 }
 

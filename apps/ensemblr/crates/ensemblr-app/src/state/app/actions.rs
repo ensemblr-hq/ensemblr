@@ -118,71 +118,66 @@ impl AppState {
     }
 
     /// Archives `workspace`: keeps its work, removes its worktree. It shows
-    /// as archiving from the moment the user confirms.
+    /// as archiving from the moment the user confirms. A refusal is said in
+    /// `window`; `cx` sends the request and the task answers whether it was
+    /// done.
     pub(crate) fn archive(
         &mut self,
         workspace: WorkspaceId,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        let request = move |app: &Self, cx: &mut Context<'_, Self>| {
-            app.request_on(
-                workspace,
-                move |client| async move {
-                    client
-                        .archive_workspace(workspace)
-                        .await
-                        .map(|archived| (Some(archived.summary), archived.notices))
-                },
-                window,
-                cx,
-            )
-        };
-        self.held(workspace, Busy::Archiving, request, cx)
+        self.held(
+            workspace,
+            Busy::Archiving,
+            move |client| async move {
+                client
+                    .archive_workspace(workspace)
+                    .await
+                    .map(|archived| (Some(archived.summary), archived.notices))
+            },
+            window,
+            cx,
+        )
     }
 
     /// Puts `workspace`'s worktree back: an archived one's, or a live one's
-    /// that went missing. It shows as restoring from the moment it's asked.
+    /// that went missing. It shows as restoring from the moment it's asked. A
+    /// refusal is said in `window`; `cx` sends the request and the task
+    /// answers whether it was done.
     pub(crate) fn restore(
         &mut self,
         workspace: WorkspaceId,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        let request = move |app: &Self, cx: &mut Context<'_, Self>| {
-            app.request_on(
-                workspace,
-                move |client| async move { client.restore_workspace(workspace).await.map(changed) },
-                window,
-                cx,
-            )
-        };
-        self.held(workspace, Busy::Restoring, request, cx)
+        self.held(
+            workspace,
+            Busy::Restoring,
+            move |client| async move { client.restore_workspace(workspace).await.map(changed) },
+            window,
+            cx,
+        )
     }
 
     /// Moves `workspace`, whose pull request merged, onto a numbered
     /// successor branch forked from its freshly fetched base (ADR 0156). It
-    /// shows as continuing from the moment it's asked.
+    /// shows as continuing from the moment it's asked. A refusal is said in
+    /// `window`; `cx` sends the request and the task answers whether it was
+    /// done.
     pub(crate) fn continue_workspace(
         &mut self,
         workspace: WorkspaceId,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        let request = move |app: &Self, cx: &mut Context<'_, Self>| {
-            app.request_on(
-                workspace,
-                move |client| async move {
-                    client
-                        .continue_workspace(workspace)
-                        .await
-                        .map(changed)
-                },
-                window,
-                cx,
-            )
-        };
-        self.held(workspace, Busy::Continuing, request, cx)
+        self.held(
+            workspace,
+            Busy::Continuing,
+            move |client| async move { client.continue_workspace(workspace).await.map(changed) },
+            window,
+            cx,
+        )
     }
 
     /// Deletes `workspace` for good, locked or not: the user confirmed this
@@ -209,7 +204,9 @@ impl AppState {
     }
 
     /// Asks for `workspace`'s deletion, held as deleting until the answer;
-    /// `ticked` asks for the deletion a lock refuses.
+    /// `ticked` asks for the deletion a lock refuses. A refusal is said in
+    /// `window`; `cx` sends the request and the task answers whether it was
+    /// done.
     fn deleting(
         &mut self,
         workspace: WorkspaceId,
@@ -217,22 +214,20 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        let request = move |app: &Self, cx: &mut Context<'_, Self>| {
-            app.request_on(
-                workspace,
-                move |client| async move {
-                    let answer = if ticked {
-                        client.delete_unlocked_workspace(workspace).await
-                    } else {
-                        client.delete_workspace(workspace).await
-                    };
-                    answer.map(|()| (None, Vec::new()))
-                },
-                window,
-                cx,
-            )
-        };
-        self.held(workspace, Busy::Deleting, request, cx)
+        self.held(
+            workspace,
+            Busy::Deleting,
+            move |client| async move {
+                let answer = if ticked {
+                    client.delete_unlocked_workspace(workspace).await
+                } else {
+                    client.delete_workspace(workspace).await
+                };
+                answer.map(|()| (None, Vec::new()))
+            },
+            window,
+            cx,
+        )
     }
 
     /// Opens the checkout at `path` as a Project.

@@ -9,7 +9,7 @@ use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
-use super::fixtures::crowded;
+use super::fixtures::{crowded, harnesses};
 use super::settings::{on_settings_in, snapshot, usual};
 use super::{Chromes, Scene};
 use crate::model::fix_row::testing::{harness, with};
@@ -32,25 +32,19 @@ pub(super) fn scenes() -> Vec<Scene> {
     )]
 }
 
-/// Codex answered, but its list of models didn't read; Claude Code runs.
+/// Returns the fixtures' Harnesses with a Codex that answered but whose list
+/// of models didn't read; Claude Code runs.
 pub(super) fn unreadable_harnesses() -> Vec<HarnessInfo> {
-    let info = |harness, readiness| HarnessInfo {
-        harness,
-        readiness,
-        program: None,
-        can_branch: false,
-    };
-    vec![
-        info(
-            HarnessId::ClaudeCode,
-            Readiness::Ready {
-                version: "2.4.1".to_owned(),
-                fit: ensemblr_client::VersionFit::Tested,
+    harnesses()
+        .into_iter()
+        .map(|info| match info.harness {
+            HarnessId::Codex => HarnessInfo {
+                readiness: Readiness::ModelsUnreadable,
+                ..info
             },
-        ),
-        info(HarnessId::Codex, Readiness::ModelsUnreadable),
-        info(HarnessId::Pi, Readiness::NotInstalled),
-    ]
+            _ => info,
+        })
+        .collect()
 }
 
 /// The crowded app with those Harnesses.

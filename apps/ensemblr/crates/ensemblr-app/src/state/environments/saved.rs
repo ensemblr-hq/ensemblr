@@ -85,24 +85,8 @@ pub(crate) fn save(file: &Path, list: &[SavedEnvironment]) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_client::SshTarget;
-    use ensemblr_core::EnvironmentId;
-
+    use super::super::manage_tests::saved as entry;
     use super::*;
-
-    fn entry(n: u128, host: &str) -> SavedEnvironment {
-        SavedEnvironment::over_ssh(
-            EnvironmentId::from_uuid(uuid::Uuid::from_u128(n)),
-            format!("box {n}"),
-            SshTarget {
-                host: host.to_owned(),
-                user: Some("me".to_owned()),
-                port: None,
-                identity: None,
-            },
-            None,
-        )
-    }
 
     #[test]
     fn a_saved_list_reads_back_as_written() {

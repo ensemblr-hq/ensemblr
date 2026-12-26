@@ -530,51 +530,52 @@ impl AppState {
         target.filter(|id| self.store().live().any(|workspace| workspace.id == *id))
     }
 
-    /// Where `workspace` stands: busy while the daemon works on it or the
-    /// user's request is on its way, missing without its worktree.
+    /// Returns where `workspace` stands: busy while the daemon works on it or
+    /// the user's request is on its way, missing without its worktree.
     pub(crate) fn standing(&self, workspace: WorkspaceId) -> Standing {
         self.store()
             .workspace(workspace)
-            .map_or(Standing::Ready, |summary| {
-                let moving = self.moves.runs(self.key(workspace)).then_some(Busy::Moving);
-                standing(
-                    summary.state,
-                    moving.or(self.pending.get(self.key(workspace))),
-                )
-            })
+            .map_or(Standing::Ready, |summary| self.standing_of(summary))
     }
 
-    /// Every busy Workspace, live or archived, and what it waits for.
+    /// [`Self::standing`] of the Workspace `summary` is of.
+    fn standing_of(&self, summary: &WorkspaceSummary) -> Standing {
+        let moving = self
+            .moves
+            .runs(self.key(summary.id))
+            .then_some(Busy::Moving);
+        standing(
+            summary.state,
+            moving.or(self.pending.get(self.key(summary.id))),
+        )
+    }
+
+    /// Returns every busy Workspace, live or archived, and what it waits for.
     pub(crate) fn busy_workspaces(&self) -> BTreeMap<WorkspaceId, Busy> {
         self.store()
             .workspaces()
-            .filter_map(|summary| {
-                let moving = self
-                    .moves
-                    .runs(self.key(summary.id))
-                    .then_some(Busy::Moving);
-                let busy = standing(
-                    summary.state,
-                    moving.or(self.pending.get(self.key(summary.id))),
-                )
-                .busy()?;
-                Some((summary.id, busy))
-            })
+            .filter_map(|summary| Some((summary.id, self.standing_of(summary).busy()?)))
             .collect()
     }
 
-    /// Holds `workspace` busy with `busy` until `request` is answered.
-    fn held(
+    /// Holds `workspace` busy with `busy` until the daemon that holds it
+    /// answers `work`, saying a refusal in `window`. `cx` sends it. The task
+    /// resolves to whether the request succeeded.
+    fn held<F>(
         &mut self,
         workspace: WorkspaceId,
         busy: Busy,
-        request: impl FnOnce(&Self, &mut Context<'_, Self>) -> Task<bool>,
+        work: impl FnOnce(Client) -> F,
+        window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
+    ) -> Task<bool>
+    where
+        F: Future<Output = Result<Answer, ClientError>> + Send + 'static,
+    {
         let key = self.key(workspace);
         self.pending.hold(key, busy);
         cx.notify();
-        let answer = request(self, cx);
+        let answer = self.request_on(workspace, work, window, cx);
         cx.spawn(async move |this, cx| {
             let done = answer.await;
             let _gone = this.update(cx, |app, cx| {
@@ -670,10 +671,11 @@ impl AppState {
         self.follow(cx);
     }
 
-    /// Selects the next or previous Workspace in the sidebar's order.
+    /// Selects the next Workspace in the sidebar's order as `layout` has it,
+    /// or the previous one when `forward` is false, and shows it through `cx`.
     pub(crate) fn step(&mut self, layout: &SavedLayout, forward: bool, cx: &mut Context<'_, Self>) {
         let order = sidebar::order(self.store(), &self.projects(layout), layout);
-        if let Some(next) = sidebar::step(&order, self.selected(), forward) {
+        if let Some(next) = crate::model::step(&order, self.selected(), forward) {
             self.select(next, cx);
         }
     }

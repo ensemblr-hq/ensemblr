@@ -281,16 +281,11 @@ fn reveal(project: ProjectId, app: &Entity<AppState>, layout: &Entity<Layout>, c
         .projects(layout.read(cx).saved())
         .into_iter()
         .find(|held| held.holds(project));
-    layout.update(cx, |layout, cx| {
-        layout.update(
-            |saved| {
-                if let Some(held) = &held {
-                    saved.set_collapsed(held, false);
-                }
-            },
-            cx,
-        );
-    });
+    if let Some(held) = &held {
+        layout.update(cx, |layout, cx| {
+            layout.update(|saved| saved.set_collapsed(held, false), cx);
+        });
+    }
     let newest = app
         .read(cx)
         .store()
@@ -395,7 +390,7 @@ impl Render for PaletteView {
 
 /// The keys at the foot: ↑↓ move, ↵ open, esc close.
 fn hints(cx: &App) -> impl IntoElement {
-    let mac = crate::ui::shortcuts::mac(cx);
+    let mac = ensemblr_ui::keys::mac(cx);
     let cap = |chord: &str| {
         ensemblr_ui::settings_parts::key_caps(&crate::strings::shortcuts::caps(chord, mac), cx)
     };
@@ -442,6 +437,12 @@ fn heading(group: Group, cx: &App) -> AnyElement {
 /// The metadata column's width, in px.
 const DETAIL_COLUMN: f32 = 200.;
 
+/// Returns line `at`, `row`, `selected` or not, drawn through `cx`; a click
+/// submits it through `view`. A row that can't run now takes no hover and no
+/// pointer, and keeps its whole name: the reason after it gives way instead,
+/// whole in its tooltip. The metadata is in the quieter ink: a Workspace's
+/// branch on its own line under its title, any other row's in one column with
+/// the same left edge, so the titles scan down a steady edge.
 fn row_view(
     at: usize,
     row: &Row,
@@ -467,7 +468,6 @@ fn row_view(
         .gap_2()
         .rounded_md()
         .when(selected, |row| row.bg(Fill::Selected.color(cx)))
-        // A row that can't run now takes no hover and no pointer.
         .when(!selected && row.disabled.is_none(), |row| {
             row.hover(|row| row.bg(Fill::Hover.color(cx)))
         })
@@ -492,8 +492,6 @@ fn row_view(
                 .justify_center()
                 .child(icon(row, cx)),
         )
-        // A command that can't run keeps its whole name: the reason after it
-        // gives way instead, whole in its tooltip.
         .child({
             let label = div()
                 .text_body()
@@ -501,10 +499,6 @@ fn row_view(
                 .when(row.disabled.is_some(), gpui::Styled::flex_none)
                 .when(row.disabled.is_none(), |label| label.min_w_0().truncate())
                 .child(highlighted(&row.label, &row.label_hits));
-            // The metadata, in the quieter ink: a Workspace's branch on
-            // its own line under its title; any other row's in one column,
-            // the same left edge on every row, so the titles scan down a
-            // steady edge.
             let detail = div()
                 .min_w_0()
                 .truncate()
@@ -543,7 +537,7 @@ fn row_view(
                     div()
                         .flex_none()
                         .child(ensemblr_ui::settings_parts::key_caps(
-                            &crate::strings::shortcuts::caps(keys, crate::ui::shortcuts::mac(cx)),
+                            &crate::strings::shortcuts::caps(keys, ensemblr_ui::keys::mac(cx)),
                             cx,
                         )),
                 )
@@ -598,13 +592,21 @@ fn highlighted(text: &str, hits: &[u32]) -> StyledText {
         font_weight: Some(FontWeight::SEMIBOLD),
         ..HighlightStyle::default()
     };
-    let ranges: Vec<(Range<usize>, HighlightStyle)> = text
-        .char_indices()
+    StyledText::new(text.to_owned()).with_highlights(styled_at(text, hits, bold))
+}
+
+/// Returns the byte range of each character of `text` at the character
+/// indices in `hits`, each drawn in `style`.
+pub(crate) fn styled_at(
+    text: &str,
+    hits: &[u32],
+    style: HighlightStyle,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    text.char_indices()
         .enumerate()
         .filter(|(n, _)| u32::try_from(*n).is_ok_and(|n| hits.contains(&n)))
-        .map(|(_, (byte, c))| (byte..byte + c.len_utf8(), bold))
-        .collect();
-    StyledText::new(text.to_owned()).with_highlights(ranges)
+        .map(|(_, (byte, c))| (byte..byte + c.len_utf8(), style))
+        .collect()
 }
 
 /// Opens the palette over the window.

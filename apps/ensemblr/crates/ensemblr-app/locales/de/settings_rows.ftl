@@ -527,21 +527,6 @@ settings-rows-models-no-models = Noch kein Harness bietet ein Modell an.
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = Kein Modell passt zu „{ $filter }“.
 
-# A thinking level's name.
-settings-rows-models-level-low = Niedrig
-
-# A thinking level's name.
-settings-rows-models-level-medium = Mittel
-
-# A thinking level's name.
-settings-rows-models-level-high = Hoch
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = Sehr hoch
-
-# A thinking level's name.
-settings-rows-models-level-max = Maximal
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = Unbekannt
 
@@ -650,3 +635,11 @@ settings-rows-forges-account = Konto
 
 # Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
 settings-rows-forges-optional = Optional. Richte es ein, um mit { $forge }-Projekten zu arbeiten.
+
+# Under a script's password field: the answer never reached Ensemblr's daemon.
+settings-rows-prompt-unsent = Ensemblr konnte das Passwort nicht senden.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } und { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

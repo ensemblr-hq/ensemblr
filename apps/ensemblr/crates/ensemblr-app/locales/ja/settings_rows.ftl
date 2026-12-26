@@ -510,21 +510,6 @@ settings-rows-models-no-models = モデルを提供するハーネスがまだ�
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = 「{ $filter }」に一致するモデルはありません。
 
-# A thinking level's name.
-settings-rows-models-level-low = 低
-
-# A thinking level's name.
-settings-rows-models-level-medium = 中
-
-# A thinking level's name.
-settings-rows-models-level-high = 高
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = 超高
-
-# A thinking level's name.
-settings-rows-models-level-max = 最大
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = 不明
 
@@ -632,3 +617,11 @@ settings-rows-forges-account = アカウント
 
 # Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
 settings-rows-forges-optional = 任意です。{ $forge } のプロジェクトで使うには設定してください。
+
+# Under a script's password field: the answer never reached Ensemblr's daemon.
+settings-rows-prompt-unsent = Ensemblr はパスワードを送信できませんでした。
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest }と{ $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {"、"}

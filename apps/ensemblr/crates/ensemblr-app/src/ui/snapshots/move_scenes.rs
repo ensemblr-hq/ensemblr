@@ -10,12 +10,11 @@ use ensemblr_client::{HarnessInfo, MoveBusy, MoveCheck, Readiness, WorkspacesEve
 use ensemblr_core::paths::Places;
 use ensemblr_core::product::Product;
 use ensemblr_core::{EnvironmentId, HarnessId, MoveId, MovedTo, SessionId};
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
 use super::fixtures::{self, SELECTED};
-use super::{Chromes, Scene};
+use super::{Scene, scene};
 use crate::model::Connection;
 use crate::model::View;
 use crate::model::environment::Reach;
@@ -27,13 +26,8 @@ use crate::state::layout::Layout;
 use crate::ui::main_window::MainWindow;
 use crate::ui::move_to;
 
+/// Returns this part's scenes.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("move-dialog", |chrome, window, cx| {
             dialog(clean(), ready(), chrome, window, cx)

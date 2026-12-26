@@ -502,21 +502,6 @@ settings-rows-models-no-models = 尚無代理程式執行工具提供模型。
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = 沒有符合「{ $filter }」的模型。
 
-# A thinking level's name.
-settings-rows-models-level-low = 低
-
-# A thinking level's name.
-settings-rows-models-level-medium = 中
-
-# A thinking level's name.
-settings-rows-models-level-high = 高
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = 極高
-
-# A thinking level's name.
-settings-rows-models-level-max = 最高
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = 未知
 
@@ -624,3 +609,11 @@ settings-rows-forges-account = 帳號
 
 # Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
 settings-rows-forges-optional = 選用。設定後即可使用 { $forge } 專案。
+
+# Under a script's password field: the answer never reached Ensemblr's daemon.
+settings-rows-prompt-unsent = Ensemblr 無法傳送密碼。
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } 和 { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {"、"}

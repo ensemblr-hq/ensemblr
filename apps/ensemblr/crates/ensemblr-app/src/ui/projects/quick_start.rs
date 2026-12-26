@@ -35,8 +35,9 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v
 mod parts;
 
 use self::parts::{owner_mark, owners_loading, select_frame, this_computer_only};
-use super::owners::{Entry, OwnerChoice, Target, default_pick, entries, targets};
-use super::signed_in::{follow_setup, settled};
+use super::open_input::{Source, sources};
+use super::owners::{Entry, OwnerChoice, default_pick, entries, takes};
+use super::signed_in::{follow_into, settled};
 use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, notices, settings as forge_words, setup as words};
@@ -47,7 +48,7 @@ const MENU_WIDTH: f32 = Size::Medium.pixels() - 2. * space::DIALOG;
 
 /// One forge host the user is signed in to, and what it said about owners.
 struct Group {
-    target: Target,
+    target: Source,
     owners: Loaded<ForgeOwners>,
 }
 
@@ -65,8 +66,6 @@ struct OwnerLine {
 
 /// One row of the owner menu.
 struct OwnerRow {
-    /// The forge host's group it belongs to.
-    group: usize,
     line: OwnerLine,
     /// It is the owner chosen.
     checked: bool,
@@ -126,8 +125,10 @@ pub(crate) struct QuickStartDialog {
     groups: Vec<Group>,
     /// The owner chosen: an index into `groups` and the owner's path.
     chosen: Option<(usize, String)>,
-    /// The user picked the owner: a later answer doesn't change it.
-    manual: bool,
+    /// The owner the user picked, by forge host and path: kept through the
+    /// sign-in reports, and chosen again when its host lists it as one that
+    /// can take a repository.
+    picked: Option<(Source, String)>,
     menu: Option<(Entity<PopupMenu>, Subscription)>,
     /// The owner select's, so Tab reaches it and Space opens it.
     owner_focus: FocusHandle,
@@ -138,6 +139,8 @@ pub(crate) struct QuickStartDialog {
     /// The sign-in checks of the Environment haven't settled: the owners
     /// can't be asked for yet, and Create waits.
     discovering: bool,
+    /// Why the Environment's sign-ins couldn't be followed.
+    failed: Option<String>,
     /// Counts each replacement of `groups`; an owner answer carries the one
     /// it was asked under and is dropped when it is older.
     generation: u64,
@@ -145,6 +148,10 @@ pub(crate) struct QuickStartDialog {
 }
 
 impl QuickStartDialog {
+    /// Builds the dialog for `app`: its name field, and the owners of every
+    /// forge the Setup report says is signed in, following the sign-ins
+    /// until they settle. Create is held back only by a report that says they
+    /// haven't: before the first one, GitHub alone is offered.
     pub(super) fn new(
         app: Entity<AppState>,
         window: &mut Window,
@@ -167,7 +174,7 @@ impl QuickStartDialog {
             env,
             name,
             parent: None,
-            groups: targets(report.as_ref())
+            groups: sources(report.as_ref(), true)
                 .into_iter()
                 .map(|target| Group {
                     target,
@@ -175,18 +182,20 @@ impl QuickStartDialog {
                 })
                 .collect(),
             chosen: None,
-            manual: false,
+            picked: None,
             menu: None,
             owner_focus: cx.focus_handle(),
             scene_online: false,
             follow: None,
             discovering: false,
+            failed: None,
             generation: 0,
             _changed: changed,
         };
         dialog.load(cx);
-        if report.as_ref().is_some_and(|report| !settled(report)) {
+        if report.as_ref().is_none_or(|report| !settled(report)) {
             dialog.discover(cx);
+            dialog.discovering &= report.is_some();
         }
         dialog
     }
@@ -205,7 +214,7 @@ impl QuickStartDialog {
         for group in &self.groups {
             let (forge, host) = (group.target.forge, group.target.host.clone());
             let client = client.clone();
-            let target = Target {
+            let target = Source {
                 forge,
                 host: host.clone(),
             };
@@ -228,7 +237,7 @@ impl QuickStartDialog {
         &mut self,
         env: EnvironmentId,
         generation: u64,
-        target: &Target,
+        target: &Source,
         answer: Result<ForgeOwners, ClientError>,
         cx: &mut Context<'_, Self>,
     ) {
@@ -249,21 +258,62 @@ impl QuickStartDialog {
         }
     }
 
-    /// Keeps the owners of the group at `index` and, unless the user has
-    /// picked, chooses its default owner when no earlier group has one.
+    /// Keeps the `owners` of the group at `index` and chooses the user's
+    /// pick when it is one of them that can take a repository. Failing that,
+    /// chooses the group's default owner, unless an earlier group's owner or
+    /// the pick is chosen already. `cx` redraws.
     fn take(&mut self, index: usize, owners: ForgeOwners, cx: &mut Context<'_, Self>) {
-        let pick = default_pick(&owners);
-        if let Some(group) = self.groups.get_mut(index) {
-            group.owners = Loaded::Ready(owners);
-        }
-        let earlier = self.chosen.as_ref().is_some_and(|(at, _)| *at < index);
-        if let Some(path) = pick
-            && !self.manual
-            && !earlier
-        {
+        let Some(group) = self.groups.get_mut(index) else {
+            return;
+        };
+        let restored = self
+            .picked
+            .as_ref()
+            .filter(|(target, path)| *target == group.target && takes(&owners, path))
+            .map(|(_, path)| path.clone());
+        let default = default_pick(&owners);
+        group.owners = Loaded::Ready(owners);
+        let held = self.chosen.as_ref().is_some_and(|(at, path)| {
+            *at < index
+                || self.picked.as_ref().is_some_and(|(target, picked)| {
+                    picked == path
+                        && self
+                            .groups
+                            .get(*at)
+                            .is_some_and(|group| group.target == *target)
+                })
+        });
+        if let Some(path) = restored.or_else(|| default.filter(|_| !held)) {
             self.chosen = Some((index, path));
         }
         cx.notify();
+    }
+
+    /// Takes the user's pick of the owner at `path` on `target` and closes
+    /// the menu; a host no group is for any more is ignored. `cx` redraws.
+    pub(super) fn pick(&mut self, target: Source, path: String, cx: &mut Context<'_, Self>) {
+        if let Some(index) = self.groups.iter().position(|group| group.target == target) {
+            self.chosen = Some((index, path.clone()));
+            self.picked = Some((target, path));
+        }
+        self.menu = None;
+        cx.notify();
+    }
+
+    /// Replaces the groups with a loading one for each host of `targets`.
+    /// What was read from the old ones goes with them: the chosen owner, the
+    /// open menu and, by the generation, the answers still on their way.
+    fn regroup(&mut self, targets: Vec<Source>) {
+        self.generation += 1;
+        self.groups = targets
+            .into_iter()
+            .map(|target| Group {
+                target,
+                owners: Loaded::Loading,
+            })
+            .collect();
+        self.chosen = None;
+        self.menu = None;
     }
 
     /// For a scene: signed in to GitHub with `github`'s owners, when it has
@@ -288,7 +338,7 @@ impl QuickStartDialog {
         self.groups = hosts
             .iter()
             .map(|(forge, host, _)| Group {
-                target: Target {
+                target: Source {
                     forge: *forge,
                     host: (*host).to_owned(),
                 },
@@ -296,7 +346,7 @@ impl QuickStartDialog {
             })
             .collect();
         self.chosen = None;
-        self.manual = false;
+        self.picked = None;
         for (index, (_, _, owners)) in hosts.into_iter().enumerate() {
             self.take(index, owners, cx);
         }
@@ -314,7 +364,7 @@ impl QuickStartDialog {
                 self.groups.insert(
                     0,
                     Group {
-                        target: Target {
+                        target: Source {
                             forge: Forge::Github,
                             host: "github.com".to_owned(),
                         },
@@ -347,7 +397,7 @@ impl QuickStartDialog {
 
     /// The owner and the forge host the Project is published to; `None`
     /// when it stays on this computer.
-    fn publish_to(&self) -> Option<(String, Target)> {
+    pub(super) fn publish_to(&self) -> Option<(String, Source)> {
         let (index, path) = self.chosen.as_ref()?;
         let group = self.groups.get(*index)?;
         Some((path.clone(), group.target.clone()))
@@ -379,14 +429,13 @@ impl QuickStartDialog {
             .iter()
             .enumerate()
             .flat_map(|(index, group)| {
-                let Target { forge, host } = &group.target;
+                let Source { forge, host } = &group.target;
                 entries
                     .iter()
                     .filter(move |entry| entry.group == index)
                     .map(move |entry| {
                         let owner = &entry.owner;
                         OwnerRow {
-                            group: index,
                             checked: chosen
                                 .is_some_and(|(at, path)| *at == index && *path == owner.path),
                             blocked: owner.blocked.is_some(),
@@ -417,17 +466,18 @@ impl QuickStartDialog {
             let mut rows = Menu::new();
             for owner in owners {
                 let this = this.clone();
-                let (group, login) = (owner.group, owner.line.login.clone());
+                let target = Source {
+                    forge: owner.line.forge,
+                    host: owner.line.host.clone(),
+                };
+                let login = owner.line.login.clone();
                 rows = rows.item_with_icon(
                     owner_item(owner.line)
                         .checked(owner.checked)
                         .disabled(owner.blocked)
                         .on_click(move |_, _, cx| {
                             let _gone = this.update(cx, |this, cx| {
-                                this.chosen = Some((group, login.clone()));
-                                this.manual = true;
-                                this.menu = None;
-                                cx.notify();
+                                this.pick(target.clone(), login.clone(), cx);
                             });
                         }),
                 );
@@ -443,27 +493,16 @@ impl QuickStartDialog {
         cx.notify();
     }
 
+    /// Asks, through `window` and `cx`, for another Parent folder.
     fn choose_parent(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let picked = crate::state::folders::pick(
+        crate::ui::projects::choose_folder(
             &self.app,
             self.env,
-            crate::state::folders::Pick::folder_on(words::PARENT.get()),
+            words::PARENT.get(),
+            |this: &mut Self, path| this.parent = Some(path),
             window,
             cx,
         );
-        cx.spawn(async move |this, cx| {
-            let Some(path) = picked
-                .await
-                .and_then(|picked| picked.paths.into_iter().next())
-            else {
-                return;
-            };
-            let _gone = this.update(cx, |this, cx| {
-                this.parent = Some(path);
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// Creates the Project, says what went differently and opens its first
@@ -599,11 +638,14 @@ impl QuickStartDialog {
             .map(|group| group.target.forge)
     }
 
-    /// Why no owner came, when every group failed to give one.
-    fn failure(&self) -> Option<&str> {
-        self.groups.iter().find_map(|group| match &group.owners {
-            Loaded::Failed(why) => Some(why.as_str()),
-            Loaded::Loading | Loaded::Ready(_) => None,
+    /// Why no owner came: the sign-ins couldn't be followed, or every group
+    /// failed to give one.
+    pub(super) fn failure(&self) -> Option<&str> {
+        self.failed.as_deref().or_else(|| {
+            self.groups.iter().find_map(|group| match &group.owners {
+                Loaded::Failed(why) => Some(why.as_str()),
+                Loaded::Loading | Loaded::Ready(_) => None,
+            })
         })
     }
 
@@ -630,7 +672,8 @@ impl QuickStartDialog {
         }
         self.parent = None;
         self.chosen = None;
-        self.manual = false;
+        self.picked = None;
+        self.failed = None;
         for group in &mut self.groups {
             group.owners = Loaded::Loading;
         }
@@ -648,23 +691,14 @@ impl QuickStartDialog {
             self.load(cx);
             return;
         };
-        let env = self.env;
         self.discovering = true;
-        let mut feed = follow_setup(&io, client);
-        self.follow = Some(cx.spawn(async move |this, cx| {
-            while let Some(answer) = feed.recv().await {
-                if this
-                    .update(cx, |this, cx| this.discovered(env, answer, cx))
-                    .is_err()
-                {
-                    return;
-                }
-            }
-        }));
+        self.follow = Some(follow_into(&io, client, self.env, Self::discovered, cx));
     }
 
     /// Takes the sign-ins `env` reported and asks each host for its owners;
-    /// an answer for an Environment no longer picked is dropped.
+    /// an answer for an Environment no longer picked is dropped. A feed that
+    /// failed leaves no owner and no pick, so the Project stays on this
+    /// computer, and keeps the words of `answer`'s error. `cx` redraws.
     pub(super) fn discovered(
         &mut self,
         env: EnvironmentId,
@@ -677,31 +711,19 @@ impl QuickStartDialog {
         match answer {
             Ok(report) if !settled(&report) => {
                 self.discovering = true;
-                self.generation += 1;
-                self.groups.clear();
-                self.chosen = None;
-                self.manual = false;
+                self.regroup(Vec::new());
             }
             Ok(report) => {
                 self.discovering = false;
-                self.generation += 1;
-                self.groups = targets(Some(&report))
-                    .into_iter()
-                    .map(|target| Group {
-                        target,
-                        owners: Loaded::Loading,
-                    })
-                    .collect();
-                self.chosen = None;
-                self.manual = false;
+                self.failed = None;
+                self.regroup(sources(Some(&report), true));
                 self.load(cx);
             }
             Err(error) => {
                 self.discovering = false;
-                let why = failures::of(&error);
-                for group in &mut self.groups {
-                    group.owners = Loaded::Failed(why.clone());
-                }
+                self.regroup(Vec::new());
+                self.picked = None;
+                self.failed = Some(failures::of(&error));
             }
         }
         cx.notify();
@@ -711,12 +733,6 @@ impl QuickStartDialog {
     #[cfg(test)]
     pub(super) fn generation(&self) -> u64 {
         self.generation
-    }
-
-    /// Whether the dialog still waits for sign-ins or owners, for the tests.
-    #[cfg(test)]
-    pub(super) fn is_loading(&self) -> bool {
-        self.loading()
     }
 
     /// The hosts whose owners are in, for the tests.
@@ -739,7 +755,7 @@ impl QuickStartDialog {
     }
 
     /// Whether a forge is still being asked for its owners: Create waits.
-    fn loading(&self) -> bool {
+    pub(super) fn loading(&self) -> bool {
         self.discovering || self.loading_forge().is_some()
     }
 
@@ -771,7 +787,7 @@ impl QuickStartDialog {
         {
             return Some(field(label, owners_loading(forge, cx)).into_any_element());
         }
-        if self.groups.is_empty() {
+        if self.groups.is_empty() && self.failed.is_none() {
             return Some(this_computer_only(cx));
         }
         match self.choice() {

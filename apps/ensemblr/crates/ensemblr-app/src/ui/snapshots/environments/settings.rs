@@ -15,6 +15,7 @@ use gpui::{AnyView, App, AppContext as _, Window};
 use crate::model::Connection;
 use crate::model::View;
 use crate::model::environment::Reach;
+use crate::model::issues::IssuesModel;
 use crate::model::settings::{Pane, Route};
 use crate::model::workspaces::Everything;
 use crate::model::workspaces::testing::{project, project_id};
@@ -140,10 +141,25 @@ pub(super) fn state() -> AppState {
     )
 }
 
-/// The Main window on Settings at `pane`, over `app`.
+/// Returns the Main window on Settings at `pane`, over `app`, and the app's
+/// state, in `chrome` and `window`, made through `cx`.
 pub(in crate::ui::snapshots) fn on_pane(
     app: AppState,
     pane: Pane,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> (AnyView, gpui::Entity<AppState>) {
+    on_route(app, Route::to(pane), None, chrome, window, cx)
+}
+
+/// Returns the Main window on Settings at `route`, over `app`, and the app's
+/// state, in `chrome` and `window`, made through `cx`, with the usual config
+/// and, when given, `issues` as the Issues view's answers.
+pub(in crate::ui::snapshots) fn on_route(
+    app: AppState,
+    route: Route,
+    issues: Option<IssuesModel>,
     chrome: Chrome,
     window: &mut Window,
     cx: &mut App,
@@ -155,10 +171,13 @@ pub(in crate::ui::snapshots) fn on_pane(
             config.receive(base::snapshot(&base::usual()), cx);
         });
     }
+    if let Some(issues) = issues {
+        app.update(cx, |app, cx| app.set_issues_fixture(issues, cx));
+    }
     let layout = cx.new(|_| Layout::in_memory());
     let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
     app.update(cx, |app: &mut AppState, cx| {
-        app.show(View::Settings(Route::to(pane)), cx);
+        app.show(View::Settings(route), cx);
     });
     (main.into(), app)
 }

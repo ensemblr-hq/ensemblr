@@ -10,7 +10,7 @@ mod automations;
 mod board;
 pub(crate) mod chat;
 mod control;
-mod cutover;
+pub(crate) mod cutover;
 mod dictation;
 mod environments;
 mod fix_scenes;
@@ -78,6 +78,25 @@ pub(super) struct Scene {
     /// Builds its view, in `chrome`, from fixtures alone: no runtime, no
     /// client, the clock frozen.
     pub(super) build: fn(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView,
+}
+
+/// The sizes where the ledger's opened tool line is on screen: at the
+/// smallest the answer below it fills the timeline, and the line sits above
+/// the view, out of the scroller's reach.
+const LEDGER_SHOWN: [(&str, f32, f32); 4] = {
+    use ensemblr_ui::snapshots::SIZES;
+    [SIZES[1], SIZES[2], SIZES[3], SIZES[4]]
+};
+
+/// Returns the scene `name` that `build` builds, at every size in both
+/// chromes.
+fn scene(name: &'static str, build: fn(Chrome, &mut Window, &mut App) -> AnyView) -> Scene {
+    Scene {
+        name,
+        sizes: &ensemblr_ui::snapshots::SIZES,
+        chromes: Chromes::Both,
+        build,
+    }
 }
 
 /// Every scene, the surfaces' with what a person does to open each.

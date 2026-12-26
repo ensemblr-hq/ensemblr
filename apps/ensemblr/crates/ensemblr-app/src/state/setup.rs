@@ -385,27 +385,21 @@ impl Setup {
     }
 
     /// Writes `changes` through the daemon's one writer, then runs `check`
-    /// again: a program chosen for a Harness.
+    /// again: a program chosen for a Harness. `cx` sends both.
     pub(crate) fn patch_then_recheck(
         &self,
         changes: Vec<ConfigChange>,
         check: CheckId,
         cx: &mut Context<'_, Self>,
     ) {
-        let (Some(client), Some(io)) = (self.app.read(cx).client().cloned(), &self.io) else {
-            return;
-        };
-        let asked = io.run(async move {
-            client.patch_config(changes).await?;
-            client.recheck_setup(Some(vec![check])).await
-        });
-        cx.background_executor()
-            .spawn(async move {
-                if let Some(Err(error)) = asked.await {
-                    tracing::warn!(%error, "couldn't keep the program chosen for a Harness");
-                }
-            })
-            .detach();
+        self.ask(
+            "keep the program chosen for a Harness",
+            cx,
+            move |client| async move {
+                client.patch_config(changes).await?;
+                client.recheck_setup(Some(vec![check])).await
+            },
+        );
     }
 
     /// Starts following once connected, unless it does already.

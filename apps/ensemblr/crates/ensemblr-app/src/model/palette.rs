@@ -13,6 +13,7 @@
 use crate::model::workspace_mark::{WorkspaceMark, workspace_mark};
 use ensemblr_client::settings::{Hit, MatchedOn, PaletteResults};
 use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
+use nucleo_matcher::chars::graphemes;
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Matcher, Utf32Str};
 use serde::{Deserialize, Serialize};
@@ -244,8 +245,9 @@ impl Default for Scorer {
 }
 
 impl Scorer {
-    /// `text`'s score against `pattern`, and its matched characters.
-    fn score(&mut self, pattern: &Pattern, text: &str) -> Option<(u32, Vec<u32>)> {
+    /// Returns `text`'s score against `pattern` and its matched characters,
+    /// or `None` when it doesn't match.
+    pub(crate) fn score(&mut self, pattern: &Pattern, text: &str) -> Option<(u32, Vec<u32>)> {
         self.hits.clear();
         let haystack = Utf32Str::new(text, &mut self.chars);
         let score = pattern.indices(haystack, &mut self.matcher, &mut self.hits)?;
@@ -253,6 +255,20 @@ impl Scorer {
         self.hits.dedup();
         Some((score, self.hits.clone()))
     }
+}
+
+/// Returns the characters of `text` that the matcher's `hits` name. It
+/// counts graphemes, each by its first character, so every character of a
+/// matched grapheme is named.
+fn char_hits(text: &str, hits: &[u32]) -> Vec<u32> {
+    text.char_indices()
+        .zip(0_u32..)
+        .filter(|((byte, character), _)| {
+            let grapheme = graphemes(&text[..byte + character.len_utf8()]).count() - 1;
+            u32::try_from(grapheme).is_ok_and(|grapheme| hits.contains(&grapheme))
+        })
+        .map(|(_, at)| at)
+        .collect()
 }
 
 /// `query` as the daemon parses it.
@@ -284,7 +300,7 @@ pub(crate) fn match_commands(query: &str, ctx: &Ctx, scorer: &mut Scorer) -> Vec
             Some((
                 score,
                 Row {
-                    label_hits: hits,
+                    label_hits: char_hits(&label, &hits),
                     disabled,
                     keys,
                     ..Row::plain(Item::Command(id), label)
@@ -385,7 +401,7 @@ fn matched(sources: &Sources<'_>) -> Vec<(Group, Vec<Row>)> {
             |hit| {
                 let project = sources.store.project(hit.id)?;
                 Some(Row {
-                    label_hits: hit.positions.clone(),
+                    label_hits: char_hits(project.name.as_str(), &hit.positions),
                     ..Row::plain(Item::Project(hit.id), project.name.to_string())
                 })
             },
@@ -433,11 +449,19 @@ fn group<T>(
     )
 }
 
+/// Returns the row of the Workspace `hit` names in `store`, its matched
+/// characters on the name or the branch; `None` once it is gone.
 fn workspace_row(hit: &Hit<WorkspaceId>, store: &Store) -> Option<Row> {
     let workspace = store.workspace(hit.id)?;
     let (label_hits, detail_hits) = match hit.on {
-        MatchedOn::Branch => (Vec::new(), hit.positions.clone()),
-        MatchedOn::Name | MatchedOn::Path => (hit.positions.clone(), Vec::new()),
+        MatchedOn::Branch => (
+            Vec::new(),
+            char_hits(workspace.branch.as_str(), &hit.positions),
+        ),
+        MatchedOn::Name | MatchedOn::Path => (
+            char_hits(workspace.name.as_str(), &hit.positions),
+            Vec::new(),
+        ),
     };
     Some(Row {
         label_hits,
@@ -452,12 +476,14 @@ fn workspace_row(hit: &Hit<WorkspaceId>, store: &Store) -> Option<Row> {
     })
 }
 
+/// Returns the row of the chat `hit` names in `store`, the matched characters
+/// of its name; `None` once it or its Workspace is gone, or it has no name.
 fn chat_row(hit: &Hit<SessionId>, store: &Store) -> Option<Row> {
     let session = store.sessions.get(&hit.id)?;
     let name = session.name.clone()?;
     let workspace = store.workspace(session.workspace)?;
     Some(Row {
-        label_hits: hit.positions.clone(),
+        label_hits: char_hits(&name, &hit.positions),
         detail: Some(words::chat_in(workspace.name.as_str())),
         ..Row::plain(
             Item::Chat {
@@ -501,7 +527,8 @@ fn file_row(workspace: WorkspaceId, path: &str, positions: &[u32]) -> Row {
     }
 }
 
-/// `item`'s row with no matched characters: Recent's and Opened's.
+/// Returns the row of `item` as `sources` have it now, with no matched
+/// characters; `None` once it is gone.
 fn row_of(item: Item, sources: &Sources<'_>) -> Option<Row> {
     let store = sources.store;
     match item {
@@ -513,18 +540,15 @@ fn row_of(item: Item, sources: &Sources<'_>) -> Option<Row> {
                 label_hits: Vec::new(),
                 ..row.clone()
             }),
-        Item::Workspace(id) => {
-            let workspace = store.workspace(id)?;
-            Some(Row {
-                detail: Some(workspace.branch.to_string()),
-                mark: Some(workspace_mark(
-                    workspace.activity.mark,
-                    workspace.pr,
-                    workspace.lifecycle,
-                )),
-                ..Row::plain(item, workspace.name.to_string())
-            })
-        }
+        Item::Workspace(id) => workspace_row(
+            &Hit {
+                id,
+                score: 0,
+                positions: Vec::new(),
+                on: MatchedOn::Name,
+            },
+            store,
+        ),
         Item::Project(id) => Some(Row::plain(item, store.project(id)?.name.to_string())),
         Item::Chat { workspace, session } => {
             let name = store.sessions.get(&session)?.name.clone()?;
@@ -593,6 +617,7 @@ impl Requests {
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_client::SessionState;
     use ensemblr_client::settings::{FilesIndex, Hit, MatchedOn, PaletteResults};
 
     use super::{
@@ -604,6 +629,7 @@ mod tests {
     use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
     use crate::state::app::AppState;
     use crate::state::layout::SavedLayout;
+    use crate::ui::chat::view::tests::session;
 
     fn ctx() -> Ctx {
         Ctx::for_model_test(&AppState::offline(), &SavedLayout::default(), true)
@@ -650,6 +676,45 @@ mod tests {
         assert_eq!(requests.ask("x"), Some((4, "x".to_owned())));
         assert_eq!(requests.ask(""), None);
         assert!(!requests.answered(4).0);
+    }
+
+    /// The daemon answers the matcher's positions, which count graphemes.
+    #[test]
+    fn a_match_after_an_emoji_bolds_the_matched_characters() {
+        let mut store = store();
+        let mut chat = session(1, SessionState::Idle, 0);
+        chat.name = Some("\u{2764}\u{fe0f} fix".to_owned());
+        let id = chat.id;
+        store.sessions.insert(id, chat);
+        let results = PaletteResults {
+            seq: 1,
+            workspaces: Vec::new(),
+            projects: Vec::new(),
+            sessions: vec![Hit {
+                id,
+                score: 1,
+                positions: vec![2, 3, 4],
+                on: MatchedOn::Name,
+            }],
+            files: Vec::new(),
+            files_index: FilesIndex::NoWorkspace,
+        };
+
+        let lines = lines(&Sources {
+            query: "fix",
+            commands: &[],
+            results: Some(&results),
+            store: &store,
+            files_of: None,
+            recent: &[],
+            opened: &[],
+        });
+
+        let row = lines.iter().find_map(|line| match line {
+            Line::Row(row) => Some(row),
+            Line::Heading(_) => None,
+        });
+        assert_eq!(row.map(|row| row.label_hits.clone()), Some(vec![3, 4, 5]));
     }
 
     #[test]

@@ -10,24 +10,17 @@ use ensemblr_core::connector::{
     ConnectorKind, ConnectorLock, ConnectorSetting, ConnectorSource, ConnectorStatus,
 };
 use ensemblr_core::modes::SessionModes;
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
 use super::super::chat::fixtures;
-use super::super::{Chromes, Scene};
+use super::super::{Scene, scene};
 use super::modes::{app, planning, shown_then};
 use crate::state::app::Feed;
 
 /// Every Connectors scene, at every size: the panel's list scrolls in the
 /// room above the composer, which each window height changes (ADR 0116).
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("connectors-closed", closed),
         scene("connectors-open", open),
@@ -110,7 +103,7 @@ fn with(
         cx,
         |composer, cx| {
             if open {
-                composer.update(cx, crate::ui::chat::composer::ComposerView::show_connectors);
+                composer.update(cx, crate::ui::chat::composer::ComposerView::open_connectors);
             }
         },
     )

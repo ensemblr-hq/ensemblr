@@ -78,141 +78,53 @@ pub(crate) const MENU_PULL_REQUEST: Msg = msg("review-menu-pull-request");
 /// File's submenu of Changes actions.
 pub(crate) const MENU_CHANGES: Msg = msg("review-menu-changes");
 
-/// What each command is called. A test holds that every command has its
-/// words here.
-const LABELS: [(ReviewCommand, Msg); 43] = [
-    (ReviewCommand::SearchFiles, msg("review-label-search-files")),
-    (
-        ReviewCommand::KeepPreviewTabOpen,
-        msg("review-label-keep-preview-tab-open"),
-    ),
-    (ReviewCommand::PushBranch, msg("review-label-push-branch")),
-    (
-        ReviewCommand::CommitAndPush,
-        msg("review-label-commit-and-push"),
-    ),
-    (
-        ReviewCommand::CreateOrUpdatePr,
-        msg("review-label-create-or-update-pr"),
-    ),
-    (
-        ReviewCommand::CreateDraftPr,
-        msg("review-label-create-draft-pr"),
-    ),
-    (
-        ReviewCommand::CreatePrManually,
-        msg("review-label-create-pr-manually"),
-    ),
-    (
-        ReviewCommand::MarkPrReady,
-        msg("review-label-mark-pr-ready"),
-    ),
-    (ReviewCommand::MergePr, msg("review-label-merge-pr")),
-    (
-        ReviewCommand::ResolveConflicts,
-        msg("review-label-resolve-conflicts"),
-    ),
-    (ReviewCommand::FixErrors, msg("review-label-fix-errors")),
-    (
-        ReviewCommand::ReviewChanges,
-        msg("review-label-review-changes"),
-    ),
-    (
-        ReviewCommand::RefreshChecks,
-        msg("review-label-refresh-checks"),
-    ),
-    (
-        ReviewCommand::DiscardAllUncommitted,
-        msg("review-label-discard-all-uncommitted"),
-    ),
-    (
-        ReviewCommand::AddAllCommentsToChat,
-        msg("review-label-add-all-comments-to-chat"),
-    ),
-    (ReviewCommand::ShowAgents, msg("review-label-show-agents")),
-    (
-        ReviewCommand::ShowAllFiles,
-        msg("review-label-show-all-files"),
-    ),
-    (ReviewCommand::ShowChanges, msg("review-label-show-changes")),
-    (ReviewCommand::ShowChecks, msg("review-label-show-checks")),
-    (
-        ReviewCommand::ShowUncommitted,
-        msg("review-label-show-uncommitted"),
-    ),
-    (ReviewCommand::ToggleSplit, msg("review-label-toggle-split")),
-    (ReviewCommand::ToggleWrap, msg("review-label-toggle-wrap")),
-    (
-        ReviewCommand::ToggleHiddenChars,
-        msg("review-label-toggle-hidden-chars"),
-    ),
-    (
-        ReviewCommand::ToggleFileMode,
-        msg("review-label-toggle-file-mode"),
-    ),
-    (
-        ReviewCommand::ToggleMarkdownSource,
-        msg("review-label-toggle-markdown-source"),
-    ),
-    (
-        ReviewCommand::ToggleViewed,
-        msg("review-label-toggle-viewed"),
-    ),
-    (ReviewCommand::NextChange, msg("review-label-next-change")),
-    (
-        ReviewCommand::PreviousChange,
-        msg("review-label-previous-change"),
-    ),
-    (ReviewCommand::NextFile, msg("review-label-next-file")),
-    (
-        ReviewCommand::PreviousFile,
-        msg("review-label-previous-file"),
-    ),
-    (ReviewCommand::AddComment, msg("review-label-add-comment")),
-    (
-        ReviewCommand::SubmitComment,
-        msg("review-label-submit-comment"),
-    ),
-    (ReviewCommand::OpenDiff, msg("review-label-open-diff")),
-    (ReviewCommand::OpenFile, msg("review-label-open-file")),
-    (
-        ReviewCommand::AttachToChat,
-        msg("review-label-attach-to-chat"),
-    ),
-    (
-        ReviewCommand::AttachDiffToChat,
-        msg("review-label-attach-diff-to-chat"),
-    ),
-    (ReviewCommand::DiscardFile, msg("review-label-discard-file")),
-    (ReviewCommand::CopyPath, msg("review-label-copy-path")),
-    (
-        ReviewCommand::AddCommentToChat,
-        msg("review-label-add-comment-to-chat"),
-    ),
-    (
-        ReviewCommand::ResolveComment,
-        msg("review-label-resolve-comment"),
-    ),
-    (
-        ReviewCommand::ReplyToComment,
-        msg("review-label-reply-to-comment"),
-    ),
-    (
-        ReviewCommand::DeleteComment,
-        msg("review-label-delete-comment"),
-    ),
-    (
-        ReviewCommand::OpenOnGithub,
-        msg("review-label-open-on-forge"),
-    ),
-];
-
-/// What `command` is called in every menu.
+/// Returns what `command` is called in every menu.
 pub(crate) fn label(command: ReviewCommand) -> &'static str {
-    LABELS
-        .iter()
-        .find(|(listed, _)| *listed == command)
-        .map_or("", |(_, label)| label.get())
+    match command {
+        ReviewCommand::SearchFiles => tr("review-label-search-files"),
+        ReviewCommand::KeepPreviewTabOpen => tr("review-label-keep-preview-tab-open"),
+        ReviewCommand::PushBranch => tr("review-label-push-branch"),
+        ReviewCommand::CommitAndPush => tr("review-label-commit-and-push"),
+        ReviewCommand::CreateOrUpdatePr => tr("review-label-create-or-update-pr"),
+        ReviewCommand::CreateDraftPr => tr("review-label-create-draft-pr"),
+        ReviewCommand::CreatePrManually => tr("review-label-create-pr-manually"),
+        ReviewCommand::MarkPrReady => tr("review-label-mark-pr-ready"),
+        ReviewCommand::MergePr => tr("review-label-merge-pr"),
+        ReviewCommand::ResolveConflicts => tr("review-label-resolve-conflicts"),
+        ReviewCommand::FixErrors => tr("review-label-fix-errors"),
+        ReviewCommand::ReviewChanges => tr("review-label-review-changes"),
+        ReviewCommand::RefreshChecks => tr("review-label-refresh-checks"),
+        ReviewCommand::DiscardAllUncommitted => tr("review-label-discard-all-uncommitted"),
+        ReviewCommand::AddAllCommentsToChat => tr("review-label-add-all-comments-to-chat"),
+        ReviewCommand::ShowAgents => tr("review-label-show-agents"),
+        ReviewCommand::ShowAllFiles => tr("review-label-show-all-files"),
+        ReviewCommand::ShowChanges => tr("review-label-show-changes"),
+        ReviewCommand::ShowChecks => tr("review-label-show-checks"),
+        ReviewCommand::ShowUncommitted => tr("review-label-show-uncommitted"),
+        ReviewCommand::ToggleSplit => tr("review-label-toggle-split"),
+        ReviewCommand::ToggleWrap => tr("review-label-toggle-wrap"),
+        ReviewCommand::ToggleHiddenChars => tr("review-label-toggle-hidden-chars"),
+        ReviewCommand::ToggleFileMode => tr("review-label-toggle-file-mode"),
+        ReviewCommand::ToggleMarkdownSource => tr("review-label-toggle-markdown-source"),
+        ReviewCommand::ToggleViewed => tr("review-label-toggle-viewed"),
+        ReviewCommand::NextChange => tr("review-label-next-change"),
+        ReviewCommand::PreviousChange => tr("review-label-previous-change"),
+        ReviewCommand::NextFile => tr("review-label-next-file"),
+        ReviewCommand::PreviousFile => tr("review-label-previous-file"),
+        ReviewCommand::AddComment => tr("review-label-add-comment"),
+        ReviewCommand::SubmitComment => tr("review-label-submit-comment"),
+        ReviewCommand::OpenDiff => tr("review-label-open-diff"),
+        ReviewCommand::OpenFile => tr("review-label-open-file"),
+        ReviewCommand::AttachToChat => tr("review-label-attach-to-chat"),
+        ReviewCommand::AttachDiffToChat => tr("review-label-attach-diff-to-chat"),
+        ReviewCommand::DiscardFile => tr("review-label-discard-file"),
+        ReviewCommand::CopyPath => tr("review-label-copy-path"),
+        ReviewCommand::AddCommentToChat => tr("review-label-add-comment-to-chat"),
+        ReviewCommand::ResolveComment => tr("review-label-resolve-comment"),
+        ReviewCommand::ReplyToComment => tr("review-label-reply-to-comment"),
+        ReviewCommand::DeleteComment => tr("review-label-delete-comment"),
+        ReviewCommand::OpenOnGithub => tr("review-label-open-on-forge"),
+    }
 }
 
 /// Mark Viewed's item on a file already viewed.

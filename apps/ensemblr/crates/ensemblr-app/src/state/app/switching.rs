@@ -16,7 +16,7 @@ use ensemblr_client::{
 use ensemblr_core::integrations::TrackerIssue;
 use ensemblr_core::queue::JobOwner;
 use ensemblr_core::{EnvironmentId, Ownership, ProjectId, WorkspaceId};
-use gpui::{AnyWindowHandle, Context};
+use gpui::Context;
 
 use super::place::{Place, why};
 use super::{AppState, Ask, Feed};
@@ -154,7 +154,7 @@ impl AppState {
         )
     }
 
-    /// Moves `workspace` to Environment `to`: the Workspace is made there
+    /// Moves `workspace` to Environment `to`, notifying through `cx`: the Workspace is made there
     /// from the same request, the Project cloned first when it isn't there,
     /// and the empty one removed. The draft stays with the new Workspace.
     /// A failure leaves the first as it was and says why in the composer, as
@@ -163,7 +163,6 @@ impl AppState {
         &mut self,
         workspace: WorkspaceId,
         to: EnvironmentId,
-        window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) {
         let from = self.key(workspace);
@@ -232,7 +231,7 @@ impl AppState {
             let made = made
                 .await
                 .unwrap_or(Err(AcrossError::Client(ClientError::Disconnected)));
-            let _gone = this.update(cx, |app, cx| app.switched(workspace, to, made, window, cx));
+            let _gone = this.update(cx, |app, cx| app.switched(workspace, to, made, cx));
         });
         self.switch_tasks.insert(workspace, (task, cancelled));
     }
@@ -255,15 +254,14 @@ impl AppState {
         }
     }
 
-    /// The work ended: the Workspace is on `to`, or it stays and the composer
-    /// says why. A cancelled switch that made nothing ends quietly. The
+    /// The work ended with `made`: the Workspace is on `to`, or it stays and
+    /// the composer says why, telling `cx`. A cancelled switch that made nothing ends quietly. The
     /// draft, its text and its model, move to the new Workspace's tabs.
     pub(crate) fn switched(
         &mut self,
         workspace: WorkspaceId,
         to: EnvironmentId,
         made: Result<Option<WorkspaceSummary>, AcrossError>,
-        _window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) {
         let cancelled = self
@@ -476,14 +474,14 @@ mod tests {
                 app.switch_tasks.contains_key(&mine),
                 "its result is awaited"
             );
-            app.switch_environment(mine, env(2), None, cx);
+            app.switch_environment(mine, env(2), cx);
             let refused = app.switching.get(&mine).and_then(|s| s.error.as_deref());
             assert!(
                 refused.is_some_and(|error| error.ends_with(words::CANCEL_FINISHING.get())),
                 "no second switch starts while the first one's work runs, and the composer says why"
             );
             let made = Ok(Some(workspace(103, 101, "mine")));
-            app.switched(mine, env(2), made, None, cx);
+            app.switched(mine, env(2), made, cx);
             assert_eq!(app.successor(mine), Some(workspace_id(103)));
         });
     }
@@ -636,7 +634,7 @@ mod tests {
                 prompt: None,
             };
             app.remember_made(workspace_id(1), (env(1), new), Some(issue), cx);
-            app.switch_environment(workspace_id(1), env(2), None, cx);
+            app.switch_environment(workspace_id(1), env(2), cx);
         });
 
         wait_until(cx, |_| !fake.requests("create_workspace").is_empty());
@@ -680,7 +678,7 @@ mod tests {
                 prompt: None,
             };
             app.remember_made(workspace_id(1), (env(1), new), Some(issue), cx);
-            app.switch_environment(workspace_id(1), env(3), None, cx);
+            app.switch_environment(workspace_id(1), env(3), cx);
         });
 
         wait_until(cx, |cx| {

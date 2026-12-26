@@ -20,6 +20,7 @@ use ensemblr_core::setup::{
     SetupReport,
 };
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_lang::Msg;
 use ensemblr_ui::parts::{Dense as _, command_chip};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
@@ -399,23 +400,7 @@ pub(crate) fn models_unreadable_recovery(check: &Check, cx: &App) -> Option<AnyE
 /// * `checks`: the checks the button covers.
 /// * `cx`: the app, for whether a recheck is in flight.
 pub(crate) fn check_all(checks: &[&Check], cx: &App) -> AnyElement {
-    let ids: Vec<CheckId> = checks.iter().map(|check| check.id).collect();
-    let running = checks
-        .iter()
-        .any(|check| check.state == CheckState::Running)
-        || Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).rechecking(&ids));
-    Refresh::new("retry-all", running)
-        .map(|button| button.ghost().dense().tip(words::CHECK_ALL))
-        .on_click(move |_, _, cx| {
-            if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
-                setup.update(cx, |setup, cx| {
-                    if !setup.rechecking(&ids) {
-                        setup.recheck(Some(ids.clone()), cx);
-                    }
-                });
-            }
-        })
-        .into_any_element()
+    recheck_button("retry-all", words::CHECK_ALL, checks, cx)
 }
 
 /// The Forges section's own Check again: the four forge checks run again,
@@ -427,19 +412,24 @@ pub(crate) fn check_all(checks: &[&Check], cx: &App) -> AnyElement {
 /// * `report`: the setup report, for the forge checks and whether any runs.
 /// * `cx`: the app, for whether a recheck is in flight.
 pub(crate) fn check_forges(report: &SetupReport, cx: &App) -> AnyElement {
-    let ids: Vec<CheckId> = report
+    let forges: Vec<&Check> = report
         .checks
         .iter()
-        .map(|check| check.id)
-        .filter(|id| id.forge().is_some())
+        .filter(|check| check.id.forge().is_some())
         .collect();
-    let running = report
-        .checks
+    recheck_button("retry-forges", words::RETRY, &forges, cx)
+}
+
+/// Returns the Refresh button `id`, saying `tip`, that runs `checks` again.
+/// `cx` says whether one of them is already being checked.
+fn recheck_button(id: &'static str, tip: Msg, checks: &[&Check], cx: &App) -> AnyElement {
+    let ids: Vec<CheckId> = checks.iter().map(|check| check.id).collect();
+    let running = checks
         .iter()
-        .any(|check| ids.contains(&check.id) && check.state == CheckState::Running)
+        .any(|check| check.state == CheckState::Running)
         || Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).rechecking(&ids));
-    Refresh::new("retry-forges", running)
-        .map(|button| button.ghost().dense().tip(words::RETRY))
+    Refresh::new(id, running)
+        .map(|button| button.ghost().dense().tip(tip))
         .on_click(move |_, _, cx| {
             if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
                 setup.update(cx, |setup, cx| {

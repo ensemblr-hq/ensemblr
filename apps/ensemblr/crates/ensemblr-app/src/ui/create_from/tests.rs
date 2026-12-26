@@ -181,16 +181,15 @@ fn on_branches<'a>(
         ensemblr_ui::theme::init(cx);
         cx.set_reduce_motion(true);
     });
-    let dir = std::env::temp_dir().join("ensemblr-app-test-create-from");
-    let places = ensemblr_core::paths::Places {
-        root: dir.join("root"),
-        config_dir: dir.join("config"),
-        data_dir: dir.join("data"),
-        socket: fake.socket().to_path_buf(),
-    };
     let runtime = crate::runtime::start().expect("the runtime starts");
     let io = crate::runtime::Io::new(runtime.handle().clone());
-    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    let app = cx.new(|cx| {
+        AppState::connect(
+            &io,
+            crate::state::app::tests::places_in("ensemblr-app-test-create-from", fake.socket()),
+            cx,
+        )
+    });
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())
     });
@@ -431,7 +430,7 @@ fn refreshed_issues_keep_selection_and_feedback_by_tracker_key(cx: &mut TestAppC
         dialog.update(cx, |dialog, cx| {
             dialog.refilter(false, cx);
             assert_ne!(dialog.rows[0].key, key);
-            assert_eq!(dialog.selected_key(), Some(&key));
+            assert_eq!(dialog.selected.as_ref(), Some(&key));
             assert_eq!(dialog.failed.as_ref().map(|(key, _)| key), Some(&key));
         });
 
@@ -439,7 +438,7 @@ fn refreshed_issues_keep_selection_and_feedback_by_tracker_key(cx: &mut TestAppC
         dialog.update(cx, |dialog, cx| {
             dialog.refilter(false, cx);
             assert_eq!(
-                dialog.selected_key(),
+                dialog.selected.as_ref(),
                 Some(&key),
                 "no other row is picked in the vanished one's place"
             );
@@ -460,7 +459,9 @@ fn the_organization_and_project_filters_scope_the_rows_and_survive_reopening(
                 cx,
             );
             dialog.filter(
-                super::filters::IssueFilter::Project(Some(linear_project("org-acme", "Helix"))),
+                super::filters::IssueFilter::Project(Some(IssueProject::linear(
+                    "org-acme", "Helix",
+                ))),
                 cx,
             );
             assert_eq!(dialog.rows.len(), 2);
@@ -497,7 +498,7 @@ fn a_remembered_project_outside_the_choices_counts_as_none(cx: &mut TestAppConte
     window.update(|_, cx| {
         let app = dialog.read(cx).app.clone();
         app.update(cx, |app, _| {
-            app.create_from.project = Some(linear_project("org-acme", "Elsewhere"));
+            app.create_from.project = Some(IssueProject::linear("org-acme", "Elsewhere"));
         });
         dialog.update(cx, |dialog, cx| {
             dialog.refilter(false, cx);
@@ -512,18 +513,16 @@ fn a_remembered_project_outside_the_choices_counts_as_none(cx: &mut TestAppConte
             let orbit = IssueOrganization::linear("org-orbit");
             dialog.filter(super::filters::IssueFilter::Organization(Some(orbit)), cx);
             dialog.filter(
-                super::filters::IssueFilter::Project(Some(linear_project("org-orbit", "CVRD"))),
+                super::filters::IssueFilter::Project(Some(IssueProject::linear(
+                    "org-orbit",
+                    "CVRD",
+                ))),
                 cx,
             );
             assert_eq!(dialog.issue_project(cx), None, "CVRD has no Orbit issue");
             assert_eq!(dialog.rows.len(), 1);
         });
     });
-}
-
-/// The Linear project `name` of `organization`.
-fn linear_project(organization: &str, name: &str) -> IssueProject {
-    IssueProject::linear(organization, name)
 }
 
 #[gpui::test]
@@ -546,11 +545,11 @@ fn the_project_menu_keys_projects_by_organization_and_follows_the_chosen_one(
                 helix(dialog, cx),
                 [
                     (
-                        linear_project("org-acme", "Helix"),
+                        IssueProject::linear("org-acme", "Helix"),
                         "Acme · Helix".to_owned()
                     ),
                     (
-                        linear_project("org-orbit", "Helix"),
+                        IssueProject::linear("org-orbit", "Helix"),
                         "Orbit · Helix".to_owned()
                     ),
                 ],
@@ -564,11 +563,14 @@ fn the_project_menu_keys_projects_by_organization_and_follows_the_chosen_one(
             let choices = dialog.project_choices(cx);
             assert_eq!(
                 choices,
-                [(linear_project("org-orbit", "Helix"), "Helix".to_owned())]
+                [(
+                    IssueProject::linear("org-orbit", "Helix"),
+                    "Helix".to_owned()
+                )]
             );
 
             dialog.filter(
-                IssueFilter::Project(Some(linear_project("org-orbit", "Helix"))),
+                IssueFilter::Project(Some(IssueProject::linear("org-orbit", "Helix"))),
                 cx,
             );
             assert_eq!(dialog.rows.len(), 1);
@@ -597,7 +599,7 @@ fn typing_an_issue_id_selects_its_row_so_enter_has_a_target(cx: &mut TestAppCont
         })
     };
     let (window, dialog) = issues_open(cx, 960., 600.);
-    let first = window.update(|_, cx| dialog.read(cx).selected_key().cloned());
+    let first = window.update(|_, cx| dialog.read(cx).selected.clone());
     let typed = if first == Some(key(205)) { 206 } else { 205 };
     window.simulate_input(&format!("AA-{typed}"));
     window.run_until_parked();
@@ -605,7 +607,7 @@ fn typing_an_issue_id_selects_its_row_so_enter_has_a_target(cx: &mut TestAppCont
         let dialog = dialog.read(cx);
         assert_eq!(dialog.rows.len(), 1);
         assert_eq!(dialog.rows[0].key, key(typed));
-        assert_eq!(dialog.selected_key(), Some(&key(typed)));
+        assert_eq!(dialog.selected.as_ref(), Some(&key(typed)));
     });
 }
 

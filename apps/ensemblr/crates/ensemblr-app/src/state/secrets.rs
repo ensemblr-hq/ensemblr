@@ -325,7 +325,9 @@ impl RepoSecrets {
         scope != RowScope::Workspace || self.workspace == asked
     }
 
-    fn selected_scope(&self) -> Option<SecretScope> {
+    /// Returns the daemon scope the shown rows are written into; `None` when
+    /// the pane has no id for it, so nothing can be written.
+    pub(crate) fn selected_scope(&self) -> Option<SecretScope> {
         self.scope.resolve(self.project, self.workspace)
     }
 
@@ -490,18 +492,18 @@ impl RepoSecrets {
         );
     }
 
+    /// Writes `link` as the picked Workspace's Infisical link, through `cx`.
     pub(crate) fn save_link(&mut self, link: Infisical, cx: &mut Context<'_, Self>) {
         let Some(workspace) = self.workspace else {
             return;
         };
         self.request(
             move |client| async move { client.write_infisical(workspace, Some(link)).await },
-            |_, _| {},
-            true,
             cx,
         );
     }
 
+    /// Makes `account` the picked Project's Infisical account, through `cx`.
     pub(crate) fn choose_account(
         &mut self,
         account: InfisicalAccountId,
@@ -512,20 +514,18 @@ impl RepoSecrets {
         };
         self.request(
             move |client| async move { client.choose_infisical_account(project, account).await },
-            |_, ()| {},
-            true,
             cx,
         );
     }
 
+    /// Dismisses the Infisical link found for the picked Project, through
+    /// `cx`.
     pub(crate) fn dismiss_detected(&mut self, cx: &mut Context<'_, Self>) {
         let Some(project) = self.project else {
             return;
         };
         self.request(
             move |client| async move { client.dismiss_detected_infisical(project).await },
-            |_, ()| {},
-            true,
             cx,
         );
     }
@@ -575,11 +575,11 @@ impl RepoSecrets {
         cx.notify();
     }
 
+    /// Runs `work`, a change to the picked Project's secrets, then loads
+    /// the pane again through `cx`; a failure is kept to be said instead.
     fn request<T, F>(
         &mut self,
         work: impl FnOnce(ensemblr_client::Client) -> F,
-        done: impl FnOnce(&mut Self, T) + 'static,
-        reread: bool,
         cx: &mut Context<'_, Self>,
     ) where
         T: Send + 'static,
@@ -598,12 +598,7 @@ impl RepoSecrets {
                 let _gone = state.update(cx, |state, cx| {
                     state.busy = false;
                     match answer {
-                        Ok(answer) => {
-                            done(state, answer);
-                            if reread {
-                                state.load(cx);
-                            }
-                        }
+                        Ok(_) => state.load(cx),
                         Err(error) => state.failure = Some(said(&error)),
                     }
                     cx.notify();
@@ -616,7 +611,8 @@ impl RepoSecrets {
         cx.notify();
     }
 
-    /// No client to ask: say so, instead of an empty pane that saves nothing.
+    /// Says there is no client to ask, instead of an empty pane that saves
+    /// nothing.
     fn unasked(&mut self) {
         self.busy = false;
         self.failure = Some(words::NOT_CONNECTED.into());

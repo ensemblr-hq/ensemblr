@@ -131,7 +131,7 @@ fn plan() -> CutoverPlan {
 }
 
 /// Builds the reviewed fixture with no records or settings to add.
-fn empty_plan() -> CutoverPlan {
+pub(crate) fn empty_plan() -> CutoverPlan {
     CutoverPlan::from_facts(CutoverFacts {
         places: places(),
         root_identity: ensemblr_core::cutover::CutoverRootIdentity::default(),
@@ -158,7 +158,7 @@ fn places() -> CutoverPlaces {
 }
 
 /// Builds the cutover model after the supplied scan result.
-fn scanned(result: Result<CutoverPlan, CutoverProblem>) -> CutoverModel {
+pub(crate) fn scanned(result: Result<CutoverPlan, CutoverProblem>) -> CutoverModel {
     let mut model = CutoverModel::default();
     let root = result.as_ref().map_or_else(
         |_| places().source_root.as_str().into(),

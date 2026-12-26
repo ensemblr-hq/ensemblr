@@ -296,13 +296,8 @@ fn the_latest_runs_log_is_read_and_its_truncation_kept(cx: &mut TestAppContext) 
         false,
     );
     let listing = listed(&shown);
-    let run = json!({
-        "id": to_json(ensemblr_core::AutomationRunId::from_uuid(uuid::Uuid::from_u128(1))),
-        "automation": "nightly", "cause": "interval", "outcome": "succeeded",
-        "queued_at": 1, "started_at": 2, "ended_at": 3, "exit_code": 0, "reason": null,
-    });
     let log = json!({"ok": {
-        "type": "automation", "answer": "log", "run": run, "text": "done\n", "truncated": true,
+        "type": "automation", "answer": "log", "run": run_json(1), "text": "done\n", "truncated": true,
     }});
     let (_runtime, _fake, _app, automations) = connected(
         move |request| match request["op"].as_str() {
@@ -442,20 +437,7 @@ fn a_resubscription_reads_the_open_projects_automations_again(cx: &mut TestAppCo
 #[gpui::test]
 fn an_open_log_reloads_when_the_latest_run_changes(cx: &mut TestAppContext) {
     let first = list(vec![with_latest(1)], false);
-    let listing = listed(&first);
-    let ask = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1));
-    let asking = ask.clone();
-    let (_runtime, fake, app, automations) = connected(
-        move |request| match request["op"].as_str() {
-            Some("logs") => json!({"ok": {
-                "type": "automation", "answer": "log",
-                "run": run_json(u128::from(asking.load(std::sync::atomic::Ordering::SeqCst))),
-                "text": "output\n", "truncated": false,
-            }}),
-            _ => listing.clone(),
-        },
-        cx,
-    );
+    let (_runtime, fake, app, automations) = connected(serving(&first), cx);
     wait_until(cx, |cx| {
         automations.read_with(cx, |this, _| this.list().is_some())
     });
@@ -469,7 +451,6 @@ fn an_open_log_reloads_when_the_latest_run_changes(cx: &mut TestAppContext) {
         })
     });
 
-    ask.store(2, std::sync::atomic::Ordering::SeqCst);
     let next = list(vec![with_latest(2)], false);
     app.update(cx, |app, cx| {
         app.receive(Feed::Event(WorkspacesEvent::AutomationsChanged(next)), cx);

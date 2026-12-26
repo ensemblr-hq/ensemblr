@@ -131,7 +131,9 @@ fn account_row(app: &Entity<AppState>, row_data: AccountRow<'_>, cx: &App) -> An
             })
             .disabled(signing_in || blocked.is_some())
             .on_click(move |_, _, cx| {
-                action.update(cx, |app, cx| app.reconnect_linear(name.clone(), cx));
+                action.update(cx, |app, cx| {
+                    app.start_linear_sign_in(Some(name.clone()), cx);
+                });
             })
     });
     let action = app.clone();
@@ -211,12 +213,12 @@ fn connect_row(
             } else {
                 words::CONNECT
             })
-            .on_click(move |_, window, cx| {
+            .on_click(move |_, _, cx| {
                 connect.update(cx, |app, cx| {
                     if let Some(attempt) = sign_in {
                         app.cancel_linear_sign_in(attempt, cx);
                     } else {
-                        app.connect_linear(Some(window.window_handle()), cx);
+                        app.start_linear_sign_in(None, cx);
                     }
                 });
             })

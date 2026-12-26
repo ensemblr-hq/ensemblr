@@ -15,7 +15,6 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use ensemblr_core::paths::Places;
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
 use gpui_component::WindowExt as _;
 use serde_json::{Value, json};
@@ -23,7 +22,7 @@ use serde_json::{Value, json};
 use super::{OpenProjectDialog, QuickStartDialog, Source, show_open_project, show_quick_start};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
-use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until, wait_until_window};
 
 /// The Project the daemon answers with.
 const PROJECT: &str = "0196a000-0000-7000-8000-000000000001";
@@ -93,16 +92,15 @@ fn connected<'a>(
     tokio::runtime::Runtime,
 ) {
     FakeDaemon::allow(cx);
-    let dir = std::env::temp_dir().join("ensemblr-app-test-projects");
-    let places = Places {
-        root: dir.join("root"),
-        config_dir: dir.join("config"),
-        data_dir: dir.join("data"),
-        socket: fake.socket().to_path_buf(),
-    };
     let runtime = runtime::start().expect("the runtime starts");
     let io = Io::new(runtime.handle().clone());
-    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    let app = cx.new(|cx| {
+        AppState::connect(
+            &io,
+            crate::state::app::tests::places_in("ensemblr-app-test-projects", fake.socket()),
+            cx,
+        )
+    });
     wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
     cx.update(ensemblr_ui::theme::init);
     let (_, cx) = cx.add_window_view(|window, cx| {
@@ -129,22 +127,6 @@ fn held(started: &Receiver<()>) {
 fn workspace_asked_for(fake: &FakeDaemon, cx: &mut VisualTestContext) -> Value {
     wait_until_window(cx, |_| fake.requests("create_workspace").len() == 1);
     fake.requests("create_workspace").remove(0)
-}
-
-/// [`wait_until`] for a window's context.
-fn wait_until_window(
-    cx: &mut VisualTestContext,
-    mut done: impl FnMut(&mut VisualTestContext) -> bool,
-) {
-    let started = std::time::Instant::now();
-    loop {
-        cx.run_until_parked();
-        if done(cx) {
-            return;
-        }
-        assert!(started.elapsed() < PATIENCE, "the app never got there");
-        std::thread::sleep(Duration::from_millis(5));
-    }
 }
 
 /// Opens the Open repository dialog with its one repository selected and
@@ -411,10 +393,9 @@ fn owners_answered_for_an_environment_no_longer_picked_are_dropped(cx: &mut Test
     cx.run_until_parked();
     let before = dialog.read_with(cx, |dialog, _| dialog.choice());
 
-    // A slow lookup of an Environment the user has since left answers.
     let left = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(9));
     dialog.update(cx, |dialog, cx| {
-        let github = super::owners::Target {
+        let github = Source {
             forge: ensemblr_core::forge::Forge::Github,
             host: "github.com".to_owned(),
         };
@@ -475,7 +456,7 @@ fn an_owner_list_asked_before_the_groups_were_reordered_is_dropped(cx: &mut Test
     let dialog = cx.update(|window, cx| show_quick_start(&app, window, cx));
     cx.run_until_parked();
     let env = cx.update(|_, cx| crate::state::folders::own(&app, cx));
-    let gitlab = super::owners::Target {
+    let gitlab = Source {
         forge: ensemblr_core::forge::Forge::Gitlab,
         host: "git.corp.example".to_owned(),
     };
@@ -533,7 +514,7 @@ fn a_cold_daemons_unsettled_report_keeps_quick_start_loading(cx: &mut TestAppCon
         dialog.discovered(env, Ok(super::signed_in::pending_glab_report(&[])), cx);
     });
     assert!(
-        dialog.read_with(cx, |dialog, _| dialog.is_loading()),
+        dialog.read_with(cx, |dialog, _| dialog.loading()),
         "no host is known to be signed out before the checks settle"
     );
     dialog.update(cx, |dialog, cx| {
@@ -544,4 +525,155 @@ fn a_cold_daemons_unsettled_report_keeps_quick_start_loading(cx: &mut TestAppCon
         );
     });
     assert!(dialog.read_with(cx, |dialog, _| dialog.hosts() == ["git.corp.example"]));
+}
+
+#[gpui::test]
+fn dialogs_opened_before_the_first_report_follow_the_sign_ins(cx: &mut TestAppContext) {
+    let (started, _seen) = channel();
+    let (_release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+
+    cx.update(|window, cx| {
+        show_open_project(&app, window, cx);
+    });
+    wait_until_window(cx, |_| fake.requests("subscribe_setup").len() == 1);
+    cx.update(|window, cx| {
+        show_quick_start(&app, window, cx);
+    });
+    wait_until_window(cx, |_| fake.requests("subscribe_setup").len() == 2);
+}
+
+#[gpui::test]
+fn a_setup_feed_failing_before_any_group_is_said_in_quick_start(cx: &mut TestAppContext) {
+    let (started, _seen) = channel();
+    let (_release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+    let dialog = cx.update(|window, cx| show_quick_start(&app, window, cx));
+    cx.run_until_parked();
+    let env = cx.update(|_, cx| crate::state::folders::own(&app, cx));
+
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(env, Ok(super::signed_in::pending_glab_report(&[])), cx);
+        dialog.discovered(env, Err(ensemblr_client::ClientError::Disconnected), cx);
+    });
+
+    assert!(dialog.read_with(cx, |dialog, _| dialog.failure().is_some()));
+}
+
+/// Quick start on an app with no daemon, where only what a test injects
+/// arrives. Returns the dialog, its Environment and the window.
+fn offline_quick_start(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<QuickStartDialog>,
+    ensemblr_core::EnvironmentId,
+    &mut VisualTestContext,
+) {
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    let app = cx.update(|_, cx| cx.new(|_| AppState::offline()));
+    let dialog = cx.update(|window, cx| show_quick_start(&app, window, cx));
+    let env = cx.update(|_, cx| crate::state::folders::own(&app, cx));
+    (dialog, env, cx)
+}
+
+/// A settled report signed in to GitHub and to `glab` on each of `hosts`.
+fn signed_in_report(hosts: &[&str]) -> ensemblr_core::setup::SetupReport {
+    let mut report = super::signed_in::glab_report(hosts);
+    for check in &mut report.checks {
+        check.state = ensemblr_core::setup::CheckState::Passed;
+    }
+    report
+}
+
+/// The owner and host `dialog` would publish under, read through `cx`.
+fn published(
+    dialog: &Entity<QuickStartDialog>,
+    cx: &mut VisualTestContext,
+) -> Option<(String, String)> {
+    dialog.read_with(cx, |dialog, _| {
+        dialog
+            .publish_to()
+            .map(|(owner, target)| (owner, target.host))
+    })
+}
+
+#[gpui::test]
+fn an_owner_picked_before_the_first_report_is_kept_while_its_host_takes_it(
+    cx: &mut TestAppContext,
+) {
+    let (dialog, env, cx) = offline_quick_start(cx);
+    let github = Source::github();
+    let owners = || super::owners::testing::owners(None);
+    let picked = Some(("ensemblr-hq".to_owned(), "github.com".to_owned()));
+    dialog.update(cx, |dialog, cx| {
+        dialog.receive(&owners(), cx);
+        dialog.pick(github.clone(), "ensemblr-hq".to_owned(), cx);
+        dialog.discovered(env, Ok(super::signed_in::pending_glab_report(&[])), cx);
+        dialog.discovered(env, Ok(signed_in_report(&["git.corp.example"])), cx);
+        let now = dialog.generation();
+        let gitlab = Source::gitlab("git.corp.example");
+        dialog.answered(
+            env,
+            now,
+            &gitlab,
+            Ok(super::testing_self_managed_owners()),
+            cx,
+        );
+        dialog.answered(env, now, &github, Ok(owners()), cx);
+    });
+    assert_eq!(
+        published(&dialog, cx),
+        picked,
+        "the pick outlives the reports"
+    );
+
+    let mut blocked = owners();
+    for owner in &mut blocked.owners {
+        if owner.path == "ensemblr-hq" {
+            owner.blocked = Some(ensemblr_client::settings::OwnerBlock::OwnersOnly);
+        }
+    }
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(env, Ok(signed_in_report(&[])), cx);
+        let now = dialog.generation();
+        dialog.answered(env, now, &github, Ok(blocked), cx);
+    });
+    assert_eq!(
+        published(&dialog, cx),
+        Some(("sam".to_owned(), "github.com".to_owned())),
+        "an owner that can take no repository is not restored"
+    );
+}
+
+#[gpui::test]
+fn a_failed_setup_feed_leaves_no_owner_to_publish_under(cx: &mut TestAppContext) {
+    let (dialog, env, cx) = offline_quick_start(cx);
+    let github = Source::github();
+    let asked = dialog.update(cx, |dialog, cx| {
+        dialog.receive(&super::testing_owners(), cx);
+        dialog.pick(github.clone(), "sam".to_owned(), cx);
+        dialog.generation()
+    });
+    assert!(published(&dialog, cx).is_some());
+
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(env, Err(ensemblr_client::ClientError::Disconnected), cx);
+    });
+    assert_eq!(
+        published(&dialog, cx),
+        None,
+        "the dialog says it stays local"
+    );
+
+    dialog.update(cx, |dialog, cx| {
+        dialog.answered(env, asked, &github, Ok(super::testing_owners()), cx);
+    });
+    assert_eq!(published(&dialog, cx), None, "a late answer is dropped");
 }

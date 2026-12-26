@@ -178,7 +178,7 @@ Each identity shows its state: **Connected**, **Client credentials refused**, **
 A Secrets link names an Infisical project, an environment and a path. It is set per repository, under the repository's **Secrets** pane in Settings (also reachable with **Repository Secrets…** in the command palette).
 
 - **Project**, **Environment** and **Path** pick what to read. A path of `/` reads the environment's root folder.
-- **Save link** writes the choice to `.ensemblr/settings.toml` as an `[infisical]` block (`project_id`, `environment`, and optionally `path`, `recursive` and `site_url`). The block holds no credential, so a teammate who clones the repository is already pointed at the right secrets.
+- **Save link** writes the choice to `.ensemblr/settings.toml` as an `[infisical]` block (`project_id`, `environment`, and optionally `path`, `recursive` and `site_url`). The block holds no credential, so a teammate who clones the repository is already pointed at the right secrets. While the repository has no Workspace to write to, **Save link** is off, and so is **Add** for a Secret row of the Workspace scope.
 - A repository that already has a `.infisical.json` shows its link as **Detected from .infisical.json**. Ensemblr never writes it back. **Save** commits the selection to `.ensemblr/settings.toml`, or **Dismiss** hides the detected link. A saved link reads **Saved in .ensemblr/settings.toml**.
 - Ensemblr picks the Machine Identity whose instance matches the link. When several match, the pane says **More than one identity matches this instance** and **Choose identity** lets you decide.
 

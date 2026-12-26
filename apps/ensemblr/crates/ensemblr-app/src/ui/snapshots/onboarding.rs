@@ -2,12 +2,11 @@
 
 use ensemblr_client::integrations::{IntegrationsInfo, KeyringState};
 use ensemblr_core::setup::{CheckState, SetupReport};
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Context, Window};
 
 use super::fixtures::empty;
-use super::{Chromes, Scene};
+use super::{Scene, scene};
 use crate::model::fix_row::testing::{gitlab, glab_missing, glab_signed_out, with};
 use crate::model::issues::IssuesModel;
 use crate::model::onboarding::Start;
@@ -19,12 +18,6 @@ use crate::ui::main_window::MainWindow;
 
 /// Every wizard scene.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("wizard-welcome", welcome),
         scene("wizard-welcome-picked", welcome_picked),

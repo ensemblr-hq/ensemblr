@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ensemblr_client::settings::OpenTargets;
+use ensemblr_client::settings::{ForgeOwners, OpenTargets};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
@@ -228,68 +228,52 @@ fn quick_start_with(
 const GITLAB_HOSTS: [&str; 2] = ["gitlab.com", "git.corp.example"];
 
 /// Quick start signed in to GitLab alone: the owner menu open over nested
-/// groups, one of them closed to new projects.
+/// groups, one of them closed to new projects. In `chrome` and `window`,
+/// through `cx`.
 fn gitlab_quick_start(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let (app, main) = window_with_targets(chrome, window, cx);
-    window.defer(cx, move |window, cx| {
-        let dialog = projects::show_quick_start(&app, window, cx);
-        dialog.update(cx, |dialog, cx| {
-            dialog.as_signed_in(
-                None,
-                vec![(GITLAB_HOSTS[0], projects::testing_gitlab_owners())],
-                cx,
-            );
-            dialog.fill(
-                "billing-dashboard",
-                PathBuf::from("/home/you/code"),
-                true,
-                window,
-                cx,
-            );
-        });
-    });
-    main.into()
+    let hosts = vec![(GITLAB_HOSTS[0], projects::testing_gitlab_owners())];
+    quick_start_signed_in(None, hosts, true, chrome, window, cx)
 }
 
 /// Quick start signed in to GitHub, gitlab.com and a self-managed GitLab:
-/// one owner menu, open, with a heading for each host.
+/// one owner menu, open, with a heading for each host. In `chrome` and
+/// `window`, through `cx`.
 fn quick_start_both(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let (app, main) = window_with_targets(chrome, window, cx);
-    window.defer(cx, move |window, cx| {
-        let dialog = projects::show_quick_start(&app, window, cx);
-        dialog.update(cx, |dialog, cx| {
-            dialog.as_signed_in(
-                Some(projects::testing_owners()),
-                vec![
-                    (GITLAB_HOSTS[0], projects::testing_gitlab_owners()),
-                    (GITLAB_HOSTS[1], projects::testing_self_managed_owners()),
-                ],
-                cx,
-            );
-            dialog.fill(
-                "billing-dashboard",
-                PathBuf::from("/home/you/code"),
-                true,
-                window,
-                cx,
-            );
-        });
-    });
-    main.into()
+    let hosts = vec![
+        (GITLAB_HOSTS[0], projects::testing_gitlab_owners()),
+        (GITLAB_HOSTS[1], projects::testing_self_managed_owners()),
+    ];
+    let github = Some(projects::testing_owners());
+    quick_start_signed_in(github, hosts, true, chrome, window, cx)
 }
 
 /// Quick start with neither forge signed in: the Project can only stay on
-/// this computer, and the dialog says how to change that.
+/// this computer, and the dialog says how to change that. In `chrome` and
+/// `window`, through `cx`.
 fn quick_start_local_only(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    quick_start_signed_in(None, Vec::new(), false, chrome, window, cx)
+}
+
+/// Returns a filled Quick start, signed in to GitHub with `github`'s owners
+/// and to each GitLab host of `gitlab` with its own, the owner menu open
+/// when `menu`; in `chrome` and `window`, through `cx`.
+fn quick_start_signed_in(
+    github: Option<ForgeOwners>,
+    gitlab: Vec<(&'static str, ForgeOwners)>,
+    menu: bool,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     let (app, main) = window_with_targets(chrome, window, cx);
     window.defer(cx, move |window, cx| {
         let dialog = projects::show_quick_start(&app, window, cx);
         dialog.update(cx, |dialog, cx| {
-            dialog.as_signed_in(None, Vec::new(), cx);
+            dialog.as_signed_in(github, gitlab, cx);
             dialog.fill(
                 "billing-dashboard",
                 PathBuf::from("/home/you/code"),
-                false,
+                menu,
                 window,
                 cx,
             );

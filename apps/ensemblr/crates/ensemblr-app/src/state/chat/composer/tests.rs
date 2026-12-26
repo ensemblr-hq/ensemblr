@@ -83,7 +83,6 @@ fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
     cx: &mut TestAppContext,
 ) {
     use ensemblr_client::{IssueInfo, PullRequestInfo, PullRequestState};
-    use ensemblr_core::integrations::{IssueState, TrackerIssue, TrackerKey};
 
     use crate::model::chat::composer::Found;
 
@@ -94,26 +93,10 @@ fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
         sessions: Vec::new(),
         harnesses: Vec::new(),
     }));
-    let issue = TrackerIssue {
-        key: TrackerKey::Github {
-            repo: "o/r".to_owned(),
-            number: 7,
-        },
-        identifier: "#7".to_owned(),
-        title: "Slow search".to_owned(),
-        url: "https://github.com/o/r/issues/7".to_owned(),
-        container: None,
-        project_name: None,
-        priority: 0,
-        state: IssueState::Open,
-        state_name: String::new(),
-        assignee: None,
-        viewer: None,
-        owner: None,
-        account: None,
-        takers: vec![crate::model::workspaces::testing::project_id(1)],
-        updated_at: String::new(),
-    };
+    let issue = crate::ui::create_from::testing::github_issue(
+        7,
+        crate::model::workspaces::testing::project_id(1),
+    );
     app.trackers.backlog.reset(vec![issue], Vec::new());
     let app = cx.new(|_| app);
     let composer =
@@ -170,7 +153,7 @@ fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
     assert_eq!(
         labels,
         [
-            "#7 Slow search",
+            "#7 Slow search on large repositories",
             "#8 Assigned search bug",
             "#9 Speed up search"
         ]
@@ -354,6 +337,8 @@ fn a_given_back_messages_tray_joins_the_tray_once(cx: &mut TestAppContext) {
     });
 }
 
+/// What was typed or pasted while the request was in flight, an attachment
+/// still being stored included, is kept.
 #[gpui::test]
 fn an_approved_plan_clears_the_carried_draft_and_its_tray_only_if_unchanged(
     cx: &mut TestAppContext,
@@ -367,10 +352,6 @@ fn an_approved_plan_clears_the_carried_draft_and_its_tray_only_if_unchanged(
     composer.update(cx, |state, cx| {
         state.content_of(&carried);
         let tab = state.tab();
-        state.app().clone().update(cx, |app, _| {
-            app.chat_mut().drafts.entry(tab).or_default().message = carried.clone();
-        });
-        // Typed while the request was in flight: kept.
         let edited = ensemblr_core::message::Message {
             text: "go on".to_owned(),
             ..carried.clone()
@@ -384,7 +365,6 @@ fn an_approved_plan_clears_the_carried_draft_and_its_tray_only_if_unchanged(
         state.app().clone().update(cx, |app, _| {
             app.chat_mut().drafts.entry(tab).or_default().message = carried.clone();
         });
-        // Pasted while the request was in flight, still being stored: kept.
         state.tray.push(super::TrayItem {
             id: "pasted".into(),
             name: "a.log".into(),

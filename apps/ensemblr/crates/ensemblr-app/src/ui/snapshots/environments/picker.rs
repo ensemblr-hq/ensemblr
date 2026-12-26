@@ -3,11 +3,12 @@
 //! part B §10.5).
 
 use ensemblr_client::{Older, WorkspacesEvent};
-use ensemblr_core::{BoardColumn, EnvironmentId};
+use ensemblr_core::BoardColumn;
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
+use super::settings::env;
 use crate::model::Connection;
 use crate::model::chat::TabKey;
 use crate::model::environment_picker::Switching;
@@ -17,6 +18,7 @@ use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
 use crate::ui::chat::composer::ComposerView;
 use crate::ui::main_window::MainWindow;
+use crate::ui::sidebar::OpenPopover;
 use crate::ui::snapshots::chat::composer::chat_window;
 use crate::ui::snapshots::{Chromes, Scene, fixtures};
 
@@ -42,10 +44,6 @@ pub(super) fn scenes() -> Vec<Scene> {
             picker(false, Some(cloning()), chrome, window, cx)
         }),
     ]
-}
-
-fn env(n: u128) -> EnvironmentId {
-    EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
 }
 
 /// The Project the Workspaces below share, on every Environment.
@@ -151,12 +149,13 @@ fn pinned_missing(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
 }
 
 /// The globe's popover: every Environment, a sleeping one greyed with `ssh`'s
-/// words under it, the one that needs an update with what to do.
+/// words under it, the one that needs an update with what to do. `chrome`,
+/// `window` and `cx` make the Main window it returns.
 fn popover(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let main = main_window(several(), chrome, window, cx);
     let sidebar = main.read(cx).sidebar().clone();
     sidebar.update(cx, |sidebar, cx| {
-        sidebar.set_environments_open(true, cx);
+        sidebar.set_popover_open(OpenPopover::Environments, true, cx);
     });
     main.into()
 }

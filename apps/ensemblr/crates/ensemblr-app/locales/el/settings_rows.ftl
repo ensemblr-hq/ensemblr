@@ -518,21 +518,6 @@ settings-rows-models-no-models = Κανένα Harness δεν προσφέρει 
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = Κανένα μοντέλο δεν ταιριάζει με «{ $filter }».
 
-# A thinking level's name.
-settings-rows-models-level-low = Χαμηλό
-
-# A thinking level's name.
-settings-rows-models-level-medium = Μεσαίο
-
-# A thinking level's name.
-settings-rows-models-level-high = Υψηλό
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = Πολύ υψηλό
-
-# A thinking level's name.
-settings-rows-models-level-max = Μέγιστο
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = Άγνωστο
 
@@ -640,3 +625,11 @@ settings-rows-forges-account = Λογαριασμός
 
 # Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
 settings-rows-forges-optional = Προαιρετικό. Ρυθμίστε το για να εργάζεστε με έργα { $forge }.
+
+# Under a script's password field: the answer never reached Ensemblr's daemon.
+settings-rows-prompt-unsent = Το Ensemblr δεν μπόρεσε να στείλει τον κωδικό πρόσβασης.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } και { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

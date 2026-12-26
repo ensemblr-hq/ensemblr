@@ -69,10 +69,7 @@ impl ComposerView {
                         .tip(Tip::new(tip))
                         .probe("composer-environment-button"),
                 )
-                .content(move |_, window, cx| {
-                    let handle = window.window_handle();
-                    menu(&facts, &app, &view, workspace, handle, cx)
-                })
+                .content(move |_, _, cx| menu(&facts, &app, &view, workspace, cx))
                 .into_any_element(),
         )
     }
@@ -88,7 +85,10 @@ impl ComposerView {
             .workspaces
             .get(&state.workspace())
             .and_then(|tabs| tabs.active);
-        if self.facts.environment.is_some() && front.is_none_or(|active| active == self.tab) {
+        let free = self.facts.environment.as_ref().is_some_and(|facts| {
+            !facts.held && !facts.switching.as_ref().is_some_and(Switching::running)
+        });
+        if free && front.is_none_or(|active| active == self.tab) {
             self.set_environment_open(true, cx);
         }
     }
@@ -156,13 +156,13 @@ impl ComposerView {
     }
 }
 
-/// The menu's body: a heading, each Environment, and what picking one does.
+/// Returns the menu `facts` describes for `workspace`: each Environment,
+/// which `app` switches to and `view` closes on, drawn through `cx`.
 fn menu(
     facts: &PickerFacts,
     app: &gpui::Entity<crate::state::app::AppState>,
     view: &gpui::WeakEntity<ComposerView>,
     workspace: ensemblr_core::WorkspaceId,
-    handle: gpui::AnyWindowHandle,
     cx: &App,
 ) -> AnyElement {
     v_flex()
@@ -183,7 +183,7 @@ fn menu(
                 .choices
                 .iter()
                 .enumerate()
-                .map(|(at, choice)| entry(at, choice, app, view, workspace, handle, cx)),
+                .map(|(at, choice)| entry(at, choice, app, view, workspace, cx)),
         )
         .child(
             div()
@@ -200,15 +200,14 @@ fn menu(
         .into_any_element()
 }
 
-/// One Environment in the menu: ticked when the Workspace is there, grey with
-/// its reason when it can't be picked.
+/// Returns row `at` of the menu, for `choice`: picking it moves `workspace`
+/// in `app` and closes the menu of `view`.
 fn entry(
     at: usize,
     choice: &Choice,
     app: &gpui::Entity<crate::state::app::AppState>,
     view: &gpui::WeakEntity<ComposerView>,
     workspace: ensemblr_core::WorkspaceId,
-    handle: gpui::AnyWindowHandle,
     cx: &App,
 ) -> AnyElement {
     let pickable = choice.unavailable.is_none() && !choice.current;
@@ -256,7 +255,7 @@ fn entry(
             .on_click(move |_, _, cx| {
                 let _gone = view.update(cx, |this, cx| this.set_environment_open(false, cx));
                 app.update(cx, |app, cx| {
-                    app.switch_environment(workspace, env, Some(handle), cx);
+                    app.switch_environment(workspace, env, cx);
                 });
             })
             .into_any_element()
@@ -304,6 +303,24 @@ mod tests {
             },
         );
         cx.new(|_| app.selecting(workspace_id(1)))
+    }
+
+    #[gpui::test]
+    fn switch_environment_on_a_held_picker_leaves_no_menu_waiting(cx: &mut TestAppContext) {
+        let app = two_environments(cx);
+        let (chat, cx) = window(&app, cx);
+        let composer = cx
+            .update(|_, cx| chat.read(cx).composer().cloned())
+            .expect("a Workspace shows a composer");
+        cx.update(|_, cx| {
+            composer.update(cx, |composer, cx| {
+                if let Some(facts) = composer.facts.environment.as_mut() {
+                    facts.held = true;
+                }
+                composer.open_environment_picker(cx);
+                assert_eq!(composer.environment_menu, super::Menu::Closed);
+            });
+        });
     }
 
     #[gpui::test]

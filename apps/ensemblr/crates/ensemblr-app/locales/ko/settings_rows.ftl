@@ -502,21 +502,6 @@ settings-rows-models-no-models = 아직 모델을 제공하는 하네스가 없�
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = '{ $filter }'에 일치하는 모델이 없어요.
 
-# A thinking level's name.
-settings-rows-models-level-low = 낮음
-
-# A thinking level's name.
-settings-rows-models-level-medium = 보통
-
-# A thinking level's name.
-settings-rows-models-level-high = 높음
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = 매우 높음
-
-# A thinking level's name.
-settings-rows-models-level-max = 최대
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = 알 수 없음
 
@@ -624,3 +609,11 @@ settings-rows-forges-account = 계정
 
 # Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
 settings-rows-forges-optional = 선택 사항이에요. { $forge } 프로젝트를 쓰려면 설정하세요.
+
+# Under a script's password field: the answer never reached Ensemblr's daemon.
+settings-rows-prompt-unsent = Ensemblr에서 비밀번호를 보내지 못했어요.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } 및 { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

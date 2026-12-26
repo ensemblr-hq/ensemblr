@@ -5,15 +5,14 @@ use ensemblr_client::settings::{FilesIndex, Hit, MatchedOn, PaletteResults};
 use ensemblr_client::{SessionSummary, WorkspacesEvent};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
-use gpui::{AnyView, App, AppContext as _, Entity, Window};
+use gpui::{AnyView, App, AppContext as _, Window};
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
-use nucleo_matcher::{Matcher, Utf32Str};
 
 use super::fixtures::crowded;
 use super::{Chromes, Scene};
 use crate::command::CommandId;
 use crate::command::settings::{SettingsCommand, ThemeChoice};
-use crate::model::palette::{Item, Pick};
+use crate::model::palette::{Item, Pick, Scorer};
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
@@ -90,14 +89,10 @@ fn with_palette(
             view.update(cx, |view, cx| view.type_query(query, window, cx));
         }
         if let Some(results) = results {
-            feed(&shown, results, cx);
+            shown.update(cx, |palette, cx| palette.receive(results, cx));
         }
     });
     main.into()
-}
-
-fn feed(palette: &Entity<crate::state::palette::Palette>, results: PaletteResults, cx: &mut App) {
-    palette.update(cx, |palette, cx| palette.receive(results, cx));
 }
 
 /// Two of the crowded window's Sessions, named as their first message
@@ -188,18 +183,10 @@ fn best<T>(
     limit: usize,
 ) -> Vec<Hit<T>> {
     let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
-    let mut matcher = Matcher::new(nucleo_matcher::Config::DEFAULT);
-    let mut chars = Vec::new();
+    let mut matching = Scorer::default();
     let mut scored: Vec<(String, Hit<T>)> = items
         .filter_map(|(id, text, on)| {
-            let mut positions = Vec::new();
-            let score = pattern.indices(
-                Utf32Str::new(&text, &mut chars),
-                &mut matcher,
-                &mut positions,
-            )?;
-            positions.sort_unstable();
-            positions.dedup();
+            let (score, positions) = matching.score(&pattern, &text)?;
             Some((
                 text,
                 Hit {

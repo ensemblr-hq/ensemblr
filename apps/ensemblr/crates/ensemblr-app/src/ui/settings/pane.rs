@@ -6,9 +6,7 @@
 //! own.
 
 use ensemblr_core::ProjectId;
-use gpui::{
-    AnyView, App, AppContext as _, Context, Entity, IntoElement, Render, ScrollHandle, Window,
-};
+use gpui::{AnyView, App, AppContext as _, Entity, ScrollHandle, Window};
 
 use super::{
     about, appearance, diagnostics, environment, environments, experimental, general, git,
@@ -64,19 +62,8 @@ pub(crate) fn build(
     }
 }
 
-/// A pane with nothing in it yet: step 0's stand-in for each.
-#[derive(Debug)]
-pub(crate) struct Blank;
-
-impl Blank {
-    /// One, as a view.
-    pub(crate) fn view(cx: &mut App) -> AnyView {
-        cx.new(|_| Self).into()
-    }
-}
-
-impl Render for Blank {
-    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
-        gpui::Empty
-    }
+/// Returns a view with nothing in it, built through `cx`, for a pane that
+/// has nothing to show.
+pub(crate) fn blank(cx: &mut App) -> AnyView {
+    cx.new(|_| gpui::Empty).into()
 }

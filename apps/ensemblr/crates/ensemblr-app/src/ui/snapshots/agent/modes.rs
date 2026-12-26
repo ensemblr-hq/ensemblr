@@ -4,8 +4,6 @@
 //! the timeline; the card opened with the decision's line under it;
 //! refining; the compute queue's panel, queued and running.
 
-use std::sync::Arc;
-
 use ensemblr_client::{
     JobState, JobView, SessionDetail, SessionState, SessionSummary, WorkspacesEvent,
 };
@@ -15,15 +13,13 @@ use ensemblr_core::plan::{PlanDecision, PlanRecord, PlanState};
 use ensemblr_core::queue::JobId;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_core::{HarnessId, ThinkingLevel};
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
 use super::super::chat::{fixtures, timeline};
 use super::super::fixtures::SELECTED;
-use super::super::{Chromes, Scene};
+use super::super::{Scene, scene};
 use crate::model::chat::timeline::Row;
-use crate::model::chat::timeline::rows::EntryRow;
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::agent::modes::Queue;
 use crate::state::app::{AppState, Feed};
@@ -68,12 +64,6 @@ user who signs in from a deep link lands on the dashboard instead.
 
 /// Every scene of the modes, the plan's review and the queue.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("modes-plan-on", plan_on),
         scene("modes-afk-tabs", afk_tabs),
@@ -94,13 +84,9 @@ fn record(state: PlanState) -> PlanRecord {
     }
 }
 
-/// `kind` as row `seq` of turn `turn`, standing on its own.
+/// Returns `kind` as row `seq` of turn `turn`, standing on its own.
 fn row(seq: u64, turn: u32, kind: EntryKind) -> Row {
-    Row::Entry(Arc::new(EntryRow {
-        entry: fixtures::entry(seq, turn, kind),
-        followers: Vec::new(),
-        steps: Vec::new(),
-    }))
+    fixtures::alone(fixtures::entry(seq, turn, kind))
 }
 
 /// A planning turn: the prompt, what the agent read, the plan's card.

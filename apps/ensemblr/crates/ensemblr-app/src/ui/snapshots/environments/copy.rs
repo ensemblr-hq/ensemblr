@@ -161,7 +161,11 @@ fn targets() -> Vec<OpenTarget> {
     .collect()
 }
 
-fn open_in_remote(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+/// Returns the Open in menu of a Workspace on another Environment, shown on
+/// its own in `window` through `cx`: the title band draws a Workspace from
+/// the own Store only, so the menu stands as it looks beside the split
+/// button.
+fn open_in_remote(_: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut state = state();
     state.fold_into_saved(
         0,
@@ -173,25 +177,21 @@ fn open_in_remote(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
     );
     let app = cx.new(|_| state.selecting(workspace_id(100)));
     Prefs::offline(&app, cx);
-    if let Some(open_in) = Prefs::get(cx).map(|prefs| prefs.open_in.clone()) {
-        open_in.update(cx, |open_in, cx| {
-            open_in.receive(
-                OpenTargets {
-                    targets: targets(),
-                    primary: Some("code.desktop".to_owned()),
-                },
-                cx,
-            );
+    let menu = Prefs::get(cx)
+        .map(|prefs| prefs.open_in.clone())
+        .and_then(|held| {
+            held.update(cx, |held, cx| {
+                held.receive(
+                    OpenTargets {
+                        targets: targets(),
+                        primary: Some("code.desktop".to_owned()),
+                    },
+                    cx,
+                );
+            });
+            open_in::show_menu(&app, &held, workspace_id(100), window, cx);
+            held.read(cx).menu().map(|shown| shown.menu.clone())
         });
-    }
-    // The title band draws a Workspace from the own Store only, so the menu
-    // is shown on its own, as it looks beside the split button.
-    let _ = chrome;
-    let state = Prefs::get(cx).map(|prefs| prefs.open_in.clone());
-    let menu = state.and_then(|state| {
-        open_in::show_menu(&app, &state, workspace_id(100), window, cx);
-        state.read(cx).menu().map(|shown| shown.menu.clone())
-    });
     cx.new(|_| MenuFrame(menu)).into()
 }
 

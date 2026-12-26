@@ -38,7 +38,6 @@ use crate::state::app::AppState;
 use crate::state::chat::composer::ComposerState;
 use crate::state::review::Preview;
 use crate::strings::agent::modes as words;
-use crate::ui::chat::view::ChatTabsView;
 use crate::ui::main_window::MainWindow;
 use crate::ui::status_mark;
 
@@ -59,16 +58,13 @@ fn chord(id: AgentCommand) -> Option<String> {
     }
 }
 
-/// The composer's Plan and AFK toggles, in the attachments' group: icon
-/// buttons like theirs, on in the accent on its soft fill (the owner's
-/// call, 2026-11-06), their state from the open tab's
+/// Returns `composer`'s Plan and AFK toggles, in the attachments' group, as
+/// `cx` draws them now: icon buttons like theirs, on in the accent on its
+/// soft fill (the owner's call, 2026-11-06), their state from the open tab's
 /// `SessionSummary.modes` (a draft tab's from its draft), the daemon
-/// deciding which may be on.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "phase 11's seam answers an Option, which step 0's answered None"
-)]
-pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyElement> {
+/// deciding which may be on. A watch among them tells the composer when the
+/// modes or the plan change.
+pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> AnyElement {
     let modes = state::facts(composer, cx).modes;
     let toggle = |command: AgentCommand, on: bool| {
         let plan = command == AgentCommand::TogglePlanMode;
@@ -106,7 +102,6 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
             });
         ensemblr_ui::state::toggle(button, on, cx)
     };
-    // The watch tells the composer when the modes or the plan change.
     let watch = {
         let composer = composer.clone();
         canvas(
@@ -119,16 +114,14 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
         .absolute()
         .size_0()
     };
-    Some(
-        h_flex()
-            .relative()
-            .flex_none()
-            .gap(px(ensemblr_ui::composer_frame::CONTROL_GAP))
-            .child(toggle(AgentCommand::TogglePlanMode, modes.plan))
-            .child(toggle(AgentCommand::ToggleAfkMode, modes.afk))
-            .child(watch)
-            .into_any_element(),
-    )
+    h_flex()
+        .relative()
+        .flex_none()
+        .gap(px(ensemblr_ui::composer_frame::CONTROL_GAP))
+        .child(toggle(AgentCommand::TogglePlanMode, modes.plan))
+        .child(toggle(AgentCommand::ToggleAfkMode, modes.afk))
+        .child(watch)
+        .into_any_element()
 }
 
 /// The composer's border while AFK is on: the secondary grey, a step
@@ -163,15 +156,10 @@ pub(crate) fn afk_mark(mark: Mark, modes: SessionModes, cx: &App) -> Option<AnyE
     })
 }
 
-/// Runs one of Builder A's commands on the open tab.
-pub(crate) fn run(
-    id: AgentCommand,
-    app: &Entity<AppState>,
-    chat: &Entity<ChatTabsView>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let _ = chat;
+/// Runs `id`, one of Builder A's commands, on the tab of `app` open in
+/// `window`; a refusal is said there. Hand Off keeps the model; the menu of
+/// the plan's bar picks another.
+pub(crate) fn run(id: AgentCommand, app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
     let handle = window.window_handle();
     if id == AgentCommand::ShowComputeQueue {
         let queue = Queue::of(app, cx);
@@ -204,7 +192,6 @@ pub(crate) fn run(
         (AgentCommand::RefinePlan, Some(session)) => {
             state::answer(app, session, PlanAnswer::Refine, handle, cx);
         }
-        // The menu's Hand Off keeps the model; the bar's menu picks one.
         (AgentCommand::HandOffPlan, Some(session)) => {
             state::answer(
                 app,

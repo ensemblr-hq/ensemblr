@@ -3,7 +3,7 @@
 //! Environment, and the app's own list of them.
 
 use ensemblr_client::{FleetMember, SshTarget};
-use ensemblr_core::{EnvironmentId, ProjectId, SessionId, WorkspaceId};
+use ensemblr_core::{EnvironmentId, ProjectId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 /// An id qualified by the Environment that holds it.
@@ -27,9 +27,6 @@ impl<T> At<T> {
 
 /// A Workspace in an Environment.
 pub(crate) type WsKey = At<WorkspaceId>;
-/// A Session in an Environment.
-#[expect(dead_code, reason = "keys the Chat tabs once they are qualified")]
-pub(crate) type SessionKey = At<SessionId>;
 /// A Project in an Environment.
 pub(crate) type ProjectAt = At<ProjectId>;
 

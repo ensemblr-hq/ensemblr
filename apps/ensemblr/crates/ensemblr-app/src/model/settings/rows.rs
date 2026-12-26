@@ -79,8 +79,6 @@ pub(crate) struct RowModel {
     pub(crate) locked: bool,
     /// The value the file has that was ignored, and why.
     pub(crate) diagnostic: Option<ConfigDiagnostic>,
-    /// The row that turns this one on, while it is off.
-    pub(crate) enabled_by: Option<SettingId>,
     /// A change has waited long enough for a spinner.
     pub(crate) pending: bool,
     /// Why its control is off.
@@ -176,7 +174,6 @@ pub(crate) fn row(id: SettingId, facts: &Facts<'_>) -> RowModel {
         value,
         badge,
         locked,
-        enabled_by,
         off,
     }
 }
@@ -329,7 +326,6 @@ mod tests {
         )]);
         let off = row(SettingId::BranchPrefixCustom, &facts(&snapshot));
         assert_eq!(off.off, Some(Off::NeedsAnother));
-        assert_eq!(off.enabled_by, Some(SettingId::BranchPrefixSource));
         snapshot.values = vec![resolved(
             SettingId::BranchPrefixSource,
             json!("custom"),

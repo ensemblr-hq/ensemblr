@@ -1,6 +1,5 @@
 //! The window handlers of phase 19's commands. Each calls its part's
-//! function, a no-op until that part lands; the commands are Disabled until
-//! then, so `on` registers none of them.
+//! function, and `on` registers only those that are live.
 
 use gpui::{Div, Entity};
 
@@ -10,14 +9,16 @@ use super::{
 };
 use crate::command::handlers::on;
 use crate::command::{CommandId, Ctx};
-use crate::state::app::AppState;
+use crate::state::app::{AppState, Ask};
+use crate::ui::integrations::copy_sign_in;
+use crate::ui::settings::copy_settings;
 
-mod copy;
 mod fleet;
 mod moving;
-mod picker;
 mod settings;
 
+/// Returns `root` with phase 19's handlers that are live in `ctx`, each
+/// acting on `app`.
 pub(crate) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
     let id = CommandId::Environment;
     let root = on(root, id(EnvironmentCommand::Add), ctx, {
@@ -34,15 +35,21 @@ pub(crate) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
     });
     let root = on(root, id(EnvironmentCommand::Switch), ctx, {
         let app = app.clone();
-        move |_: &SwitchEnvironment, _, cx| picker::switch(&app, cx)
+        move |_: &SwitchEnvironment, _, cx| {
+            app.update(cx, |_, cx| cx.emit(Ask::OpenEnvironmentPicker));
+        }
     });
     let root = on(root, id(EnvironmentCommand::CopySettings), ctx, {
         let app = app.clone();
-        move |_: &CopySettings, window, cx| copy::copy_settings(&app, window, cx)
+        move |_: &CopySettings, window, cx| {
+            let _view = copy_settings::open(&app, window, cx);
+        }
     });
     let root = on(root, id(EnvironmentCommand::CopySignIn), ctx, {
         let app = app.clone();
-        move |_: &CopySignIn, window, cx| copy::copy_sign_in(&app, window, cx)
+        move |_: &CopySignIn, window, cx| {
+            let _view = copy_sign_in::open(&app, window, cx);
+        }
     });
     let root = on(root, id(EnvironmentCommand::MoveTo), ctx, {
         let app = app.clone();

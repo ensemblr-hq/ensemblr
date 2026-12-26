@@ -217,7 +217,7 @@ impl CreateFrom {
         });
         let followed = cx.observe(&app, |this, _, cx| {
             this.follow_listing(cx);
-            this.follow_backlog(cx);
+            crate::state::trackers::follow_backlog_of(&this.app.clone(), this.project, cx);
             if this.failed.is_none() && revisions(&this.app, this.project, cx) == this.made_at {
                 cx.notify();
             } else {
@@ -301,13 +301,6 @@ impl CreateFrom {
         if let Some(listing) = listing {
             self.retarget(listing, cx);
         }
-    }
-
-    /// Follows the Backlog of the Environment that holds the dialog's clone
-    /// when nothing has yet, so a destination on another Machine lists that
-    /// Machine's issues, and again after that Environment reconnects.
-    fn follow_backlog(&self, cx: &mut Context<'_, Self>) {
-        crate::state::trackers::follow_backlog_of(&self.app.clone(), self.project, cx);
     }
 
     /// Asks the daemon of the clone's own Environment for the Project's
@@ -440,11 +433,6 @@ impl CreateFrom {
         }
     }
 
-    /// The key of the row picked, listed or not.
-    fn selected_key(&self) -> Option<&RowKey> {
-        self.selected.as_ref()
-    }
-
     /// Shows the fixture's `branches` and `pulls` on `tab` with row `selected`
     /// picked, using `window` and `cx` to update search focus.
     #[cfg(any(test, feature = "ui-snapshots"))]
@@ -467,7 +455,7 @@ impl CreateFrom {
     /// why it wasn't made, for the scenes.
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn show_made(&mut self, failed: Option<&str>, cx: &mut Context<'_, Self>) {
-        let Some(key) = self.selected_key().cloned() else {
+        let Some(key) = self.selected.clone() else {
             return;
         };
         match failed {
@@ -594,7 +582,8 @@ impl CreateFrom {
             return;
         }
         let current = self
-            .selected_key()
+            .selected
+            .as_ref()
             .and_then(|key| self.rows.iter().position(|row| row.key == *key));
         let mut next = current.unwrap_or(if by < 0 { 0 } else { count - 1 });
         step_through(&mut next, by, count, &self.scroll);
@@ -630,7 +619,7 @@ impl Dialog for CreateFrom {
         if revisions(&self.app, self.project, cx) != self.made_at {
             self.refilter(false, cx);
         }
-        let selected = self.selected_key();
+        let selected = self.selected.as_ref();
         let Some(line) = self
             .rows
             .iter()

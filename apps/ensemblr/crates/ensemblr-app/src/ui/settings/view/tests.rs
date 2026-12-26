@@ -2,8 +2,7 @@
 //! inside it first, then leaves it; the title band stays over it.
 
 use ensemblr_ui::theme::{self, Look};
-use ensemblr_ui::title_bar::Chrome;
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, WindowControls};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
 use ensemblr_client::WorkspacesEvent;
 use ensemblr_core::EnvironmentId;
@@ -67,18 +66,9 @@ fn settings_over(
             config.receive(snapshot(Some("2026-10-01T09:00:00Z")), cx);
         });
     }
-    let chrome = Chrome::Linux {
-        controls: WindowControls {
-            fullscreen: true,
-            maximize: true,
-            minimize: true,
-            window_menu: true,
-        },
-        decorated: true,
-    };
+    let chrome = crate::ui::cutover::tests::linux();
     let layout = cx.new(|_| Layout::in_memory());
     let shown = app.clone();
-    // Under a Root, as the app opens it, so the window can hold a dialog.
     let (_, cx) = cx.add_window_view(|window, cx| {
         let main = cx.new(|cx| MainWindow::new(shown, layout, chrome, window, cx));
         gpui::base::Root::new(main, window, cx)

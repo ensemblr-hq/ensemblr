@@ -1,5 +1,5 @@
-//! A mark's shape, colour key and accessible name, and an unread row's
-//! weight (the design language, §2.3; phase 7, Builder B).
+//! A mark's shape and colour key (the design language, §2.3; phase 7,
+//! Builder B).
 //!
 //! Shape comes first, so colour is never the only cue: an icon per state
 //! from the shared set (ADR 0138): a dashed circle for idle, the spinner
@@ -13,30 +13,6 @@ use ensemblr_core::timeline::TurnFailure;
 /// What a mark draws and its colour key: `ensemblr_ui::status_mark`'s,
 /// which Concierge shares (ADR 0129).
 pub(crate) use ensemblr_ui::status_mark::{Shape, Tone};
-
-/// What a mark says to a screen reader and in its tooltip: a code
-/// `strings::sidebar::mark_name` words.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum MarkName {
-    /// Idle.
-    Idle,
-    /// Working.
-    Working,
-    /// Needs you, for a permission.
-    NeedsApproval,
-    /// Needs you, for an answer.
-    NeedsAnswer,
-    /// Needs you, for a script's password (phase 9).
-    NeedsPassword,
-    /// Needs you, for a plan's review (phase 11).
-    NeedsReview,
-    /// Needs you, for a message an agent left that no Concierge took (ADR 0252).
-    NeedsNotification,
-    /// Failed, and why.
-    Failed(TurnFailure),
-    /// Finished, unread.
-    Finished,
-}
 
 /// What a tab's icon shows (the dock's and the chat strip's): its own
 /// icon at rest, a spinner badge over it while it works, and a glyph of its own in the
@@ -53,7 +29,7 @@ pub(crate) enum TabGlyph {
     Failed,
 }
 
-/// A tab's glyph for its mark.
+/// Returns the glyph a tab wears for `mark`.
 pub(crate) const fn tab_glyph(mark: &Mark) -> TabGlyph {
     match mark {
         Mark::Idle | Mark::Finished => TabGlyph::Identity,
@@ -61,16 +37,6 @@ pub(crate) const fn tab_glyph(mark: &Mark) -> TabGlyph {
         Mark::NeedsYou { why } => TabGlyph::Needs(*why),
         Mark::Failed { .. } => TabGlyph::Failed,
     }
-}
-
-/// How a name is set: unread rows and tabs are bolder, never a second
-/// mark.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Weight {
-    /// 500.
-    Read,
-    /// 600.
-    Unread,
 }
 
 /// A mark's shape.
@@ -100,36 +66,6 @@ pub(crate) const fn tone(mark: &Mark) -> Tone {
         Mark::NeedsYou { .. } => Tone::Needs,
         Mark::Failed { .. } => Tone::Failed,
     }
-}
-
-/// A mark's accessible name.
-pub(crate) const fn name(mark: &Mark) -> MarkName {
-    match mark {
-        Mark::Idle => MarkName::Idle,
-        Mark::Working => MarkName::Working,
-        Mark::NeedsYou {
-            why: NeedsYou::Approval,
-        } => MarkName::NeedsApproval,
-        Mark::NeedsYou {
-            why: NeedsYou::Question,
-        } => MarkName::NeedsAnswer,
-        Mark::NeedsYou {
-            why: NeedsYou::Password,
-        } => MarkName::NeedsPassword,
-        Mark::NeedsYou {
-            why: NeedsYou::Plan,
-        } => MarkName::NeedsReview,
-        Mark::NeedsYou {
-            why: NeedsYou::Notification,
-        } => MarkName::NeedsNotification,
-        Mark::Failed { failure } => MarkName::Failed(*failure),
-        Mark::Finished => MarkName::Finished,
-    }
-}
-
-/// How a name with `unread` entries is set.
-pub(crate) const fn weight(unread: bool) -> Weight {
-    if unread { Weight::Unread } else { Weight::Read }
 }
 
 #[cfg(test)]

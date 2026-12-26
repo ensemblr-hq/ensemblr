@@ -6,12 +6,12 @@ use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::refresh::Refresh;
-use ensemblr_ui::settings_parts::{alert, alert_of, group, note, row, section};
+use ensemblr_ui::settings_parts::{alert, group, note, row, section};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div, px,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
@@ -26,8 +26,9 @@ use crate::ui::field_fault;
 use ensemblr_ui::dialog::{self, Dialog, Question, Size, confirm};
 use gpui_component::button::ButtonVariant;
 
+/// The last app's panel, kept while that app's Settings show it.
 #[derive(Default)]
-struct Panels(Vec<(gpui::EntityId, Entity<AccountsPanel>)>);
+struct Panels(Option<(gpui::EntityId, Entity<AccountsPanel>)>);
 
 impl gpui::Global for Panels {}
 
@@ -47,21 +48,18 @@ impl AccountsPanel {
     }
 }
 
-fn panel(app: &Entity<AppState>, cx: &mut App) -> Entity<AccountsPanel> {
+/// Returns the keyring's and Machine Identities' sections of Settings →
+/// Integrations for `app`: one panel per app, made through `cx` on first use.
+pub(crate) fn panel(app: &Entity<AppState>, cx: &mut App) -> AnyElement {
     let app_id = app.entity_id();
+    if let Some((id, panel)) = &cx.default_global::<Panels>().0
+        && *id == app_id
     {
-        let panels = &mut cx.default_global::<Panels>().0;
-        panels.retain(|(id, _)| *id == app_id);
-        if let Some(panel) = panels
-            .iter()
-            .find_map(|(id, panel)| (*id == app_id).then(|| panel.clone()))
-        {
-            return panel;
-        }
+        return panel.clone().into_any_element();
     }
     let panel = cx.new(|cx| AccountsPanel::new(app.clone(), cx));
-    cx.global_mut::<Panels>().0.push((app_id, panel.clone()));
-    panel
+    cx.global_mut::<Panels>().0 = Some((app_id, panel.clone()));
+    panel.into_any_element()
 }
 
 /// Shows the Secrets pane of the repository of `app`'s selected Workspace,
@@ -128,28 +126,11 @@ pub(crate) fn workspace_notice(
                 cx.notify();
             });
         });
-    alert_of(
-        IconName::Info,
-        cx.theme().warning,
-        h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .child(div().min_w_0().child(notice))
-            // Overhangs the text's line, so the icon stays level with it.
-            .child(h_flex().flex_none().my_neg_1().child(fix).child(hide)),
+    crate::ui::settings::repo::trailing_notice(
+        notice,
+        h_flex().flex_none().child(fix).child(hide),
         cx,
     )
-}
-
-/// The keyring's and Machine Identities' sections of Settings → Integrations.
-pub(crate) fn sections(
-    app: &Entity<AppState>,
-    _window: &mut Window,
-    cx: &mut App,
-) -> Vec<AnyElement> {
-    vec![panel(app, cx).into_any_element()]
 }
 
 impl Render for AccountsPanel {

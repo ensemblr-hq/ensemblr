@@ -129,16 +129,12 @@ fn version_report(daemon: Option<&str>) -> String {
 }
 
 impl AboutPane {
-    /// The report the Copy button puts on the clipboard.
-    fn version_info(&self) -> String {
-        version_report(self.daemon.as_deref())
-    }
-
-    /// Puts the version report on the clipboard and says so for a moment.
+    /// Puts the version report on the clipboard and says so for a moment,
+    /// redrawing through `cx`.
     fn copy_version(&mut self, cx: &mut Context<'_, Self>) {
         self.clearing = Some(copied::copy(
             self,
-            self.version_info(),
+            version_report(self.daemon.as_deref()),
             |this| &mut this.copied,
             cx,
         ));

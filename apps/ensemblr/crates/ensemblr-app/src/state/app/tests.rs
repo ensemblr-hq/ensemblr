@@ -14,8 +14,17 @@ use crate::model::{Connection, View};
 use crate::runtime::{self, Io};
 use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
 
+/// Returns the places of an app that dials `socket`, in the scratch folder
+/// the tests share.
 pub(crate) fn places(socket: &std::path::Path) -> Places {
-    let dir = std::env::temp_dir().join("ensemblr-app-test-places");
+    places_in("ensemblr-app-test-places", socket)
+}
+
+/// Returns the places of an app that dials `socket`, under `dir`: a folder's
+/// name in the temporary directory, or an absolute path. A test whose saved
+/// Environments must be its own names one of its own.
+pub(crate) fn places_in(dir: impl AsRef<std::path::Path>, socket: &std::path::Path) -> Places {
+    let dir = std::env::temp_dir().join(dir);
     Places {
         root: dir.join("root"),
         config_dir: dir.join("config"),

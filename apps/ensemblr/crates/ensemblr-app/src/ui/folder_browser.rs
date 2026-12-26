@@ -26,7 +26,7 @@ use tokio::sync::oneshot;
 
 use crate::model::folder_browser::{Listing, crumbs, shown};
 use crate::state::app::AppState;
-use crate::state::folders::{EnvChoice, FolderBrowser, Pick, Picked};
+use crate::state::folders::{FolderBrowser, Pick, Picked};
 use crate::strings::folders as words;
 
 /// A row of the list.
@@ -118,9 +118,6 @@ impl Render for Browse {
     }
 }
 
-/// What a click on an Environment's segment does.
-pub(crate) type OnPick = std::rc::Rc<dyn Fn(EnvironmentId, &mut Window, &mut App)>;
-
 /// Moves `current` to `env` unless it is there already or `busy`; whether it
 /// moved. The dialogs that run on a chosen Environment start over only then.
 pub(crate) fn move_to(current: &mut EnvironmentId, env: EnvironmentId, busy: bool) -> bool {
@@ -131,44 +128,22 @@ pub(crate) fn move_to(current: &mut EnvironmentId, env: EnvironmentId, busy: boo
     true
 }
 
-/// An [`OnPick`] from `act`, which gives the closure its signature.
-pub(crate) fn on_pick(act: impl Fn(EnvironmentId, &mut Window, &mut App) + 'static) -> OnPick {
-    std::rc::Rc::new(act)
-}
-
-/// The Environments to choose among, one segment each, for the browser.
+/// Returns the Environments `browser` chooses among, read through `cx`: one
+/// segment each, the one it browses marked, a click switching to it.
 fn environments(browser: &Entity<FolderBrowser>, cx: &App) -> AnyElement {
     let state = browser.read(cx);
-    let browser = browser.clone();
-    segments(
-        "folder-env",
-        &state.envs,
-        state.env,
-        &on_pick(move |id, _, cx| {
-            browser.update(cx, |browser, cx| browser.switch(id, cx));
-        }),
-    )
-}
-
-/// One segment for each of `choices`, `current` marked; `pick` gets the one
-/// clicked. The browser and the flows that put a Project on an Environment
-/// share it, each under its own `prefix` for element ids.
-pub(crate) fn segments(
-    prefix: &'static str,
-    choices: &[EnvChoice],
-    current: EnvironmentId,
-    pick: &OnPick,
-) -> AnyElement {
     h_flex()
         .gap_1()
-        .children(choices.iter().map(|choice| {
-            let (id, pick) = (choice.id, pick.clone());
-            Button::new(SharedString::from(format!("{prefix}-{}", choice.id)))
+        .children(state.envs.iter().map(|choice| {
+            let (id, browser) = (choice.id, browser.clone());
+            Button::new(SharedString::from(format!("folder-env-{id}")))
                 .dense()
                 .ghost()
-                .selected(choice.id == current)
+                .selected(id == state.env)
                 .label(choice.name.clone())
-                .on_click(move |_, window, cx| pick(id, window, cx))
+                .on_click(move |_, _, cx| {
+                    browser.update(cx, |browser, cx| browser.switch(id, cx));
+                })
         }))
         .into_any_element()
 }
