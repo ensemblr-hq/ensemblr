@@ -345,9 +345,7 @@ impl ChatTabsView {
         };
         if let Some(TabKey::Session(session)) = tabs.read(cx).active() {
             let workspace = tabs.read(cx).workspace();
-            review.update(cx, |review, cx| {
-                review.set_chat_target(workspace, session, cx);
-            });
+            review.update(cx, |review, _| review.set_chat_target(workspace, session));
         }
         // The panel's rows mark the preview tab in front, none behind a chat.
         // Updated only when it changed, as `ReviewState::new` explains.

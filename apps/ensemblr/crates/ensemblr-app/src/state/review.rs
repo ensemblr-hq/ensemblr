@@ -429,14 +429,9 @@ impl ReviewState {
         self
     }
 
-    /// The chat `workspace`'s agent actions go to: phase 8's tab strip
-    /// sets it.
-    pub(crate) fn set_chat_target(
-        &mut self,
-        workspace: WorkspaceId,
-        session: SessionId,
-        _cx: &mut Context<'_, Self>,
-    ) {
+    /// Sets `session` as the chat `workspace`'s agent actions go to: phase 8's
+    /// tab strip does.
+    pub(crate) fn set_chat_target(&mut self, workspace: WorkspaceId, session: SessionId) {
         self.chats.insert(workspace, session);
     }
 
