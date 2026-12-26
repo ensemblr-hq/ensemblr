@@ -17,6 +17,7 @@ use concierge_core::{
 use crate::model::tasks::TaskList;
 use crate::words::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
+use ensemblr_ui::parts::file_name;
 
 pub(crate) mod form;
 pub(crate) mod header;
@@ -556,13 +557,6 @@ fn state(info: &AutomationInfo, now: u64) -> (String, Option<String>) {
         (trigger, _) => TriggerKind::of(trigger).label().to_owned(),
     };
     (text, None)
-}
-
-fn file_name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
 }
 
 /// `distance` in whole `unit`s, halves rounded up.

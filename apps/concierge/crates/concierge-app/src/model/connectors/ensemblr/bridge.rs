@@ -8,6 +8,7 @@ use concierge_core::ConnectorSetting;
 
 use crate::words::{msg, tr_with};
 use ensemblr_lang::Msg;
+use ensemblr_ui::parts::ellipsized;
 
 use super::links::{LinkRow, NO_LINKS};
 use super::state_status;
@@ -46,9 +47,9 @@ pub(crate) fn linked(rows: &[LinkRow]) -> Vec<EnsemblrProjectInfo> {
         .collect()
 }
 
-/// The button for a Task that links `linked`, whose Ensemblr Connector
-/// comes to `effective` once the daemon has said, while Ensemblr is in
-/// `state`.
+/// Returns the button for a Task that links `linked`, whose Ensemblr
+/// Connector comes to `effective` once the daemon has said, while Ensemblr is
+/// in `state`.
 pub(crate) fn look(
     linked: &[EnsemblrProjectInfo],
     effective: Option<ConnectorSetting>,
@@ -58,7 +59,7 @@ pub(crate) fn look(
     let on = effective.filter(|setting| *setting != ConnectorSetting::Off);
     let off = effective == Some(ConnectorSetting::Off);
     let label = linked.first().map(|first| {
-        let first = shortened(&first.name);
+        let first = ellipsized(&first.name, LABEL_MOST);
         let counted = match linked.len() {
             1 => first,
             count => tr_with(
@@ -103,15 +104,6 @@ pub(crate) fn look(
         label,
         tip,
     }
-}
-
-/// `name` cut to [`LABEL_MOST`] characters, the cut marked.
-fn shortened(name: &str) -> String {
-    if name.chars().count() <= LABEL_MOST {
-        return name.to_owned();
-    }
-    let kept: String = name.chars().take(LABEL_MOST - 1).collect();
-    format!("{kept}…")
 }
 
 /// "Website, API and 2 more", or `None` for no Projects.
