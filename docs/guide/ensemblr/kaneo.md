@@ -21,7 +21,12 @@ Ensemblr checks the instance's API specification before accepting the account.
 If required operations are missing, the message names them and the supported
 release floor, v2.29.3. Upgrade that Kaneo instance before reconnecting.
 
-To limit a repository to particular Kaneo projects, add this to its
+A repository takes every issue the account reaches until you choose which Kaneo
+projects belong to it. Open **Settings**, pick the repository under
+**Repository**, choose **Issues**, then **Add** beside **Kaneo**. The list works
+at once, and every Machine in your Fleet uses it.
+
+To give everyone who clones the repository a default, add this to its
 `.ensemblr/settings.toml`:
 
 ```toml
@@ -30,8 +35,9 @@ projects = ["KAN", "project-id"]
 ```
 
 Keys match without case sensitivity. Use a Kaneo project id when several Kaneo
-projects share a key. Without this block, the repository takes every issue the
-account reaches.
+projects share a key. A list you pick in Settings is used instead of this one,
+and **Use settings.toml** goes back to it. [Integrations](integrations.md#which-issues-belong-to-which-repository)
+has the details, which are the same for Linear.
 
 Ensemblr calls an account by its instance's name. When the instance has no name
 of its own, it uses the host, with the port if the address has one. Settings shows who is signed in, the state and

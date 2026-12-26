@@ -1,0 +1,36 @@
+# A repository's Issue links are picked in the app and shared with the Fleet
+
+Amends [ADR 0254](0254-kaneo-is-reached-through-its-rest-api-with-an-api-key-or-a-browser-sign-in.md) and ADR 0259.
+
+Which Linear or Kaneo issues belong to a repository could only be said in `.ensemblr/settings.toml`, by a key or an id typed by hand, and only by team for Linear. The app offered nothing. The user asked for a picker, and wants every Machine of a Fleet to show the same issues.
+
+## Decision
+
+**A repository's Linear and Kaneo links can be picked in the app.** Settings → Repository → Issues lists them per tracker. A pick wins over `[linear]` and `[kaneo]` in `settings.toml`, which the app still only reads, so ADR 0107 stands. It works at once.
+
+**In a Fleet a pick is a shared item**, named by the repository's normalised `origin` and the tracker, ordered and deleted as an account is (ADR 0259). A repository with no `origin` keeps its pick on its Machine, under the Project's id. When it gets an `origin`, the pick moves there, unless that `origin` has one already. Removing a Project keeps the pick of its `origin`.
+
+**One item is a whole list.** Two lists changed apart are never merged: the one with the higher revision wins on every Machine, then the later one.
+
+**An empty pick isn't the same as no pick.** An empty one takes every issue even when the file has a list. No pick follows the file. "Use settings.toml" deletes the pick, which the Fleet passes on as a tombstone, so an older pick can't come back.
+
+**A link names a container or a project.** A container is a Linear team or a Kaneo project, as in the file. A Linear project is new, and only a pick can name one. A link keeps the tracker's id and the name last seen, so a Machine without the account can still show it. An issue belongs to the repository when any link matches it.
+
+**A Machine that lacks the account keeps the pick**, and it applies once the account is there. The upkeep that drops the stamps of forgotten accounts leaves the stamps of picks alone. A Machine that leaves the Fleet forgets the shared picks and keeps the ones it never shared.
+
+**The daemon has one reader of links.** The Backlog, New Workspace, Work on issue, the base picker and the Setup check all ask it, so what the Board shows and what Create accepts can't differ.
+
+## Consequences
+
+- The store's schema goes to 27, with a table for the picks and a project id on cached Linear issues. An earlier release can't open it.
+- A cached issue has no project id until the next full sync reads it, so a link to a Linear project alone can miss it until then.
+- A Linear issue in no Linear project isn't in a repository linked only to a project. Linking its team as well adds it.
+- Linear gives at most 250 projects at once. The dialog says so, and a link isn't called missing while the list is cut short.
+- A Machine outside the Fleet, reached only over SSH, keeps its own picks.
+
+## Considered options
+
+- **Write `settings.toml`, as for Infisical.** Rejected: the link would work only after a merge and a pull on each Machine, and it needs a new file writer. An Infisical link is committed because it points at credentials (ADR 0175). A tracker link spends none.
+- **A personal setting of the Project.** Rejected: those stay on one Environment (ADR 0113, 0189), so two Machines would show different issues.
+- **Merge the two lists.** Rejected: a link removed on one Machine would come back from the other.
+- **An "Only on this Machine" mark, as Secret rows have.** Rejected: it allows the very difference this is meant to end.
