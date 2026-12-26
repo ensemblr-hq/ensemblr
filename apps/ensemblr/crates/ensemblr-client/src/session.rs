@@ -329,31 +329,11 @@ impl Client {
         .await
     }
 
-    /// Replaces a Session's queue. `prompt_ids` are the ids the messages
-    /// were queued under, by place: a message whose id the daemon no longer
-    /// has queued (it already started) is dropped.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn edit_queue(
-        &self,
-        session: SessionId,
-        queue: Vec<Message>,
-        prompt_ids: Vec<Option<PromptId>>,
-    ) -> Result<(), ClientError> {
-        self.done(Request::EditQueue {
-            session,
-            queue,
-            prompt_ids,
-            base: None,
-        })
-        .await
-    }
-
-    /// [`Client::edit_queue`] of the queue whose prompt ids were `base`
-    /// when the client read it: a message queued since, under another id,
-    /// stays after the client's instead of going.
+    /// Replaces a Session's queue with `queue`. `prompt_ids` are the ids the
+    /// messages were queued under, by place: a message whose id the daemon no
+    /// longer has queued (it already started) is dropped. `base` holds the
+    /// prompt ids of the queue of `session` as the client read it: a message
+    /// queued since, under another id, stays after the client's.
     ///
     /// # Errors
     ///
@@ -369,7 +349,7 @@ impl Client {
             session,
             queue,
             prompt_ids,
-            base: Some(base),
+            base,
         })
         .await
     }

@@ -389,10 +389,8 @@ pub enum Request {
         prompt_ids: Vec<Option<PromptId>>,
         /// The prompt ids of the queue the client edited, as it saw it: a
         /// message queued since, under an id not here (another client's,
-        /// an agent's follow-up), stays, after the client's. `None`, from
-        /// an older client, replaces the queue as before.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        base: Option<Vec<PromptId>>,
+        /// an agent's follow-up), stays, after the client's.
+        base: Vec<PromptId>,
     },
     /// Let a held queue go again → `Done`.
     ResumeQueue {

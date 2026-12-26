@@ -250,7 +250,7 @@ pub(super) fn clear(shared: &Shared, session: SessionId) -> Result<u32, Failure>
 /// and the timeline already records is refused. One it names and the queue has is an edit, which keeps the
 /// id. A message with no id is new, or the first one equal to it in order
 /// keeps its own, so a reordered queue still pairs with the prompts its
-/// client shows. With `base`, the ids of the queue the client edited, a
+/// client shows. `base` holds the ids of the queue the client edited: a
 /// message queued since under another id stays, after the client's. It
 /// reads and replaces in one transaction, so a turn that ends meanwhile
 /// can't take a message the edit then puts back.
@@ -258,7 +258,7 @@ pub(super) fn edit(
     shared: &Arc<Shared>,
     session: SessionId,
     (queue, prompt_ids): (&[Message], &[Option<PromptId>]),
-    base: Option<&[PromptId]>,
+    base: &[PromptId],
 ) -> Result<Response, Failure> {
     for message in queue {
         super::open::checked(message)?;
@@ -324,15 +324,16 @@ pub(super) fn edit(
 }
 
 /// What the queue becomes: `queue` against the part of `before`, what is
-/// queued now, that the client saw (`base`; all of it without one), then
-/// the rest of `before`, queued since, in its order.
+/// queued now, that the client saw (the ids in `base`, and any row without
+/// one), then the rest of `before`, queued since, in its order. Returns the
+/// messages with their prompt ids.
 fn edited(
     before: Vec<QueuedMessage>,
     (queue, prompt_ids): (&[Message], &[Option<PromptId>]),
-    base: Option<&[PromptId]>,
+    base: &[PromptId],
 ) -> Vec<(Message, Option<PromptId>)> {
     let (seen, since): (Vec<_>, Vec<_>) = before.into_iter().partition(|queued| {
-        base.is_none_or(|base| queued.prompt_id.is_none_or(|id| base.contains(&id)))
+        queued.prompt_id.is_none_or(|id| base.contains(&id))
     });
     reconciled(&seen, queue, prompt_ids)
         .into_iter()
@@ -551,7 +552,7 @@ mod tests {
         let kept = edited(
             before,
             (&[Message::text("A'")][..], &[Some(id(1))][..]),
-            Some(&[id(1)][..]),
+            &[id(1)],
         );
 
         assert_eq!(

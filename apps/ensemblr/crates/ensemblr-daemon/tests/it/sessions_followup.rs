@@ -159,12 +159,20 @@ async fn a_stop_holds_the_queue() {
     );
     assert_eq!(plain(&follow.view.detail.queue), queued(&["later"], true));
     assert_eq!(prompts(&follow.view.entries).len(), 1);
+    let seen = follow
+        .view
+        .detail
+        .queue
+        .iter()
+        .filter_map(|queued| queued.prompt_id)
+        .collect();
     world
         .client
-        .edit_queue(
+        .edit_queue_from(
             session,
             vec![Message::text("sooner"), Message::text("later")],
             Vec::new(),
+            seen,
         )
         .await
         .unwrap();

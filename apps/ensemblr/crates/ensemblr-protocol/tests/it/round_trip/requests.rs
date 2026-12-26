@@ -285,9 +285,7 @@ fn every_phase_6_request_reads_back_as_it_was_written() {
                     Some("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap()),
                     None,
                 ],
-                base: Some(vec![
-                    "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap(),
-                ]),
+                base: vec!["0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap()],
             },
             Request::ResumeQueue { session: session() },
             Request::SendQueued {
@@ -405,19 +403,6 @@ fn a_pull_request_list_from_an_older_client_asks_for_every_open_one() {
             search: String::new(),
         }
     );
-}
-
-#[test]
-fn a_queue_edit_from_an_older_client_reads_without_a_base() {
-    let older = serde_json::json!({
-        "type": "edit_queue",
-        "session": session(),
-        "queue": [message()],
-    });
-
-    let read: Request = serde_json::from_value(older).unwrap();
-
-    assert!(matches!(read, Request::EditQueue { base: None, .. }));
 }
 
 #[test]

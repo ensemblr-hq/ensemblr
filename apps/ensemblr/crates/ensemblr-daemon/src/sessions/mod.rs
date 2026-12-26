@@ -391,7 +391,7 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
             shared,
             session,
             (queue.as_slice(), prompt_ids.as_slice()),
-            base.as_deref(),
+            &base,
         ),
         Request::ResumeQueue { session } => followup::resume(shared, session).await,
         Request::SendQueued { session, prompt_id } => {
