@@ -350,14 +350,16 @@ async fn pack_up(
     })
 }
 
-/// What a Move that no hold keeps answers: `Expired` for one the ledger says
-/// ran out or that was left `Prepared` by a daemon that restarted, which
-/// lost its hold; else `Unknown`. A restarted daemon's leftover is noted as
-/// expired, and its package deleted.
+/// What the Move `mv`, which no hold in `shared` keeps, answers: `Expired`
+/// for one the ledger says ran out or that was left `Prepared` by a daemon
+/// that restarted, which lost its hold; `Failed` when the ledger can't be
+/// read; else `Unknown`. A restarted daemon's leftover is noted as expired,
+/// and its package deleted.
 fn gone(shared: &Shared, mv: MoveId) -> MoveFailure {
     match status(shared, mv) {
-        MoveState::Expired => MoveFailure::Expired,
-        _ => MoveFailure::Unknown,
+        Ok(MoveState::Expired) => MoveFailure::Expired,
+        Ok(_) => MoveFailure::Unknown,
+        Err(failure) => failure,
     }
 }
 
@@ -416,7 +418,7 @@ pub(crate) async fn read(
 /// work is in the archive, which restores).
 pub(crate) async fn finish(shared: &Arc<Shared>, mv: MoveId) -> Result<(), MoveFailure> {
     let Some((workspace, held)) = hold::find(shared, mv) else {
-        return match status(shared, mv) {
+        return match status(shared, mv)? {
             MoveState::Finished => Ok(()),
             MoveState::Expired => Err(MoveFailure::Expired),
             _ => Err(MoveFailure::Unknown),
@@ -497,26 +499,30 @@ pub(crate) async fn abandon(shared: &Arc<Shared>, mv: MoveId) -> Result<(), Move
         hold::lift(shared, workspace, Some(MoveState::Abandoned));
         return Ok(());
     }
-    match status(shared, mv) {
+    match status(shared, mv)? {
         MoveState::Abandoned | MoveState::Expired => Ok(()),
         MoveState::Finished | MoveState::Reclaimed => Err(failed("the Move already finished")),
         MoveState::Prepared | MoveState::Unknown => Err(MoveFailure::Unknown),
     }
 }
 
-/// What became of `mv`. A Move with a hold is `Prepared` and its hold is
-/// renewed; one the ledger has `Prepared` and no hold keeps lost it to a
-/// restart, and is `Expired`.
-pub(crate) fn status(shared: &Shared, mv: MoveId) -> MoveState {
+/// What became of the Move `mv`, by `shared`'s holds and ledger. A Move
+/// with a hold is `Prepared` and its hold is renewed; one the ledger has
+/// `Prepared` and no hold keeps lost it to a restart, and is `Expired`.
+///
+/// # Errors
+///
+/// `MoveFailure::Failed` when the ledger can't be read.
+pub(crate) fn status(shared: &Shared, mv: MoveId) -> Result<MoveState, MoveFailure> {
     if hold::touch(shared, mv) {
-        return MoveState::Prepared;
+        return Ok(MoveState::Prepared);
     }
-    match ledger::out_state(shared, mv) {
+    Ok(match ledger::out_state(shared, mv)? {
         MoveState::Prepared => {
             hold::note(shared, mv, MoveState::Expired);
             hold::remove_package(&package::path_of(shared, mv));
             MoveState::Expired
         }
         other => other,
-    }
+    })
 }

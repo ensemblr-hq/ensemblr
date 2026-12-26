@@ -133,8 +133,14 @@ pub(crate) fn out_started(
         .map_err(|error| store_failed(&error))
 }
 
-/// What the source's ledger says became of `mv`.
-pub(crate) fn out_state(shared: &Shared, mv: MoveId) -> MoveState {
+/// What the source's ledger says became of the Move `mv`, read from
+/// `shared`'s store; `Unknown` for one it has no row of.
+///
+/// # Errors
+///
+/// `MoveFailure::Failed` when the store can't be read. A target discards
+/// its arrival on `Unknown`, so a read that failed must never answer it.
+pub(crate) fn out_state(shared: &Shared, mv: MoveId) -> Result<MoveState, MoveFailure> {
     let read = shared.state.store().read(|connection| {
         Ok(connection
             .query_row(
@@ -144,14 +150,8 @@ pub(crate) fn out_state(shared: &Shared, mv: MoveId) -> MoveState {
             )
             .optional()?)
     });
-    match read {
-        Ok(Some(text)) => out_parse(&text),
-        Ok(None) => MoveState::Unknown,
-        Err(error) => {
-            tracing::error!(%error, "couldn't read the Move ledger");
-            MoveState::Unknown
-        }
-    }
+    let kept = read.map_err(|error| store_failed(&error))?;
+    Ok(kept.map_or(MoveState::Unknown, |text| out_parse(&text)))
 }
 
 /// Sets `mv`'s state inside `tx`, so it commits with the event that goes
