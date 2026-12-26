@@ -272,17 +272,15 @@ async fn repository(shared: &Shared, project: ProjectId, root: &Path) -> Option<
     remote_github_repository(shared, root, &layers::remote(&layers)).await
 }
 
-/// `show_upstream_issues` through every layer: committed, personal, then
-/// `config.json`'s rules and defaults; off unless one says.
+/// Returns `show_upstream_issues` through every layer of `layers`: committed,
+/// personal, then `config.json`'s rules and defaults; off unless one says.
 pub(super) fn show_upstream(layers: &Layers<'_>) -> bool {
     let user = || {
         layers
             .config
-            .repository_rules
-            .iter()
-            .rev()
-            .filter(|rule| rule.applies_to(layers.project_path))
-            .find_map(|rule| rule.settings.show_upstream_issues)
+            .rule_value(layers.project_path, |settings| {
+                settings.show_upstream_issues
+            })
             .or(layers.config.repository_defaults.show_upstream_issues)
     };
     layers
