@@ -29,6 +29,11 @@ const ROW_HEIGHT: f32 = 40.;
 const MARK_WIDTH: f32 = 14.;
 
 impl ProjectView {
+    /// The Tasks tab: the count, the switch for the archived ones and the
+    /// list, read through `cx`.
+    ///
+    /// The count and switch stay while every Task is archived, so those can
+    /// still be listed.
     pub(super) fn tasks_section(&self, cx: &Context<'_, Self>) -> AnyElement {
         let app = self.app.read(cx);
         let project = self.project(cx);
@@ -51,9 +56,6 @@ impl ProjectView {
             )
             .into_any_element()
         };
-        // How many show, and the switch for the archived ones, on one line
-        // inside the list's edges, where the heading's words and the rows'
-        // start.
         let summary = h_flex()
             .justify_between()
             .px(px(ensemblr_ui::space::CARD))
@@ -64,16 +66,15 @@ impl ProjectView {
             .children((archived > 0).then(|| self.archived_switch(show_archived, archived)));
         let body = v_flex()
             .gap_2()
-            .when(count > 0, |body| body.child(summary))
+            .when(count > 0 || archived > 0, |body| body.child(summary))
             .child(list);
-        // The tab names the list, so it starts at its count and switch.
         body.into_any_element()
     }
 
-    /// The switch that lists the `count` archived Tasks too.
+    /// The switch that lists the `count` archived Tasks too, on while `shown`.
     fn archived_switch(&self, shown: bool, count: usize) -> impl IntoElement {
         let model = self.model.clone();
-        h_flex().child(
+        h_flex().debug_selector(|| "project-archived-switch".to_owned()).child(
             Switch::new("project-show-archived")
                 .label(tr_with(
                     "projects-show-archived",

@@ -2,7 +2,7 @@ use std::sync::mpsc;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use concierge_client::ProjectInfo;
+use concierge_client::{ProjectInfo, TaskListEvent};
 use concierge_core::ProjectId;
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
@@ -10,6 +10,7 @@ use tokio::runtime::Runtime;
 
 use super::{ProjectView, bind_keys};
 use crate::model::projects::screen::ProjectTab;
+use crate::model::projects::tests::task;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
@@ -578,4 +579,19 @@ fn a_memory_read_on_its_way_cant_bring_a_deleted_file_back(cx: &mut TestAppConte
     cx.run_until_parked();
 
     assert_eq!(memory_files(&model, cx), ["user_prefers_german.md"]);
+}
+
+#[gpui::test]
+fn a_project_with_only_archived_tasks_keeps_the_switch_that_lists_them(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(answer);
+    let (_view, app, cx, _runtime) = screen(&fake, cx);
+    app.update(cx, |app, cx| {
+        let mut task = task(1, None, 1);
+        task.project = Some(project_id());
+        task.archived = true;
+        app.receive(ListFeed::Event(TaskListEvent::Changed(task)), cx);
+    });
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("project-archived-switch").is_some());
 }
