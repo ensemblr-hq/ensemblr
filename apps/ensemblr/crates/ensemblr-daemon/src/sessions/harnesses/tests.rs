@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_base::ThinkingLevel;
+use ensemblr_claude::{Cli, CliBackend};
 use ensemblr_codex::{Codex, CodexBackend};
 use ensemblr_core::catalogue::ModelEntry;
 use ensemblr_core::config::UserConfig;
@@ -12,7 +13,7 @@ use ensemblr_core::{HarnessId, WorkspaceId};
 use ensemblr_fake_harness::{FakeConfig, Script};
 use ensemblr_protocol::{Failure, Readiness, SlashCommandInfo};
 
-use super::{Choice, Found, HarnessBackend, Harnesses, PROBE_PATIENCE};
+use super::{Choice, Found, HarnessBackend, Harnesses, PROBE_PATIENCE, Unpicked};
 use crate::config::Config;
 
 fn config(fake: bool) -> Config {
@@ -284,6 +285,91 @@ fn a_harnesss_own_default_opens_on_that_harness_with_no_model_named() {
         Err(Failure::HarnessUnavailable {
             harness: HarnessId::Pi
         })
+    );
+}
+
+impl Harnesses {
+    /// Marks no model of `harness` as its default.
+    pub(crate) fn unmark(&self, harness: HarnessId) {
+        let mut listed = super::lock(&self.models);
+        for model in listed.get_mut(&harness).into_iter().flatten() {
+            model.is_default = false;
+        }
+    }
+
+    /// Has the two real Harnesses `ready` run here, each offering the models
+    /// with it, an id and a name, the first its default; no other does.
+    pub(crate) fn pretend(&self, ready: &[(HarnessId, &[(&str, &str)])]) {
+        for harness in HarnessId::ALL {
+            let models = ready.iter().find(|(named, _)| *named == harness);
+            let readiness = if models.is_some() {
+                Readiness::Ready {
+                    version: "1.0.0".to_owned(),
+                    fit: ensemblr_protocol::VersionFit::Tested,
+                }
+            } else {
+                Readiness::NotInstalled
+            };
+            let found = Found {
+                readiness,
+                program: None,
+            };
+            let backend = models.map(|_| match harness {
+                HarnessId::Codex => HarnessBackend::Codex(CodexBackend::new(Codex::at("/bin/no"))),
+                _ => HarnessBackend::ClaudeCode(CliBackend::new(Cli::at("/bin/no"))),
+            });
+            self.put(harness, found, backend);
+            let entries = models.into_iter().flat_map(|(_, models)| *models);
+            let entries = entries.enumerate().map(|(at, (id, name))| ModelEntry {
+                display_name: (*name).to_owned(),
+                is_default: at == 0,
+                ..entry(id, harness, &[])
+            });
+            super::lock(&self.models).insert(harness, entries.collect());
+        }
+    }
+}
+
+/// What a start that names no model picks with `default` configured, while
+/// Claude Code runs and Codex offers `codex`, or doesn't run without any.
+fn implicit(
+    default: &str,
+    codex: &[(&str, &str)],
+) -> Result<(HarnessId, Option<String>), Unpicked> {
+    let harnesses = Harnesses::new(&config(false));
+    let mut ready = vec![(HarnessId::ClaudeCode, &[("sonnet", "Sonnet 5.6")][..])];
+    if !codex.is_empty() {
+        ready.push((HarnessId::Codex, codex));
+    }
+    harnesses.pretend(&ready);
+    let config = UserConfig {
+        default_model: Some(default.to_owned()),
+        ..UserConfig::default()
+    };
+    harnesses
+        .implicit(&config)
+        .map(|choice| (choice.harness, choice.model))
+}
+
+#[test]
+fn a_frontier_default_stays_on_its_harness_with_a_standard_model() {
+    let (pro, plain) = (("gpt-6-pro", "GPT-6 Pro"), ("gpt-6", "GPT-6"));
+    let on_codex = |model: Option<&str>| Ok((HarnessId::Codex, model.map(str::to_owned)));
+
+    assert_eq!(
+        implicit("gpt-6-pro", &[pro, plain]),
+        on_codex(Some("gpt-6"))
+    );
+    assert_eq!(implicit("gpt-6-pro", &[plain, pro]), on_codex(None));
+    assert_eq!(implicit("gpt-6", &[pro, plain]), on_codex(Some("gpt-6")));
+    assert_eq!(
+        implicit("gpt-6-pro", &[pro]),
+        Err(Unpicked::FrontierOnly(HarnessId::Codex))
+    );
+    assert_eq!(
+        implicit("codex/gpt-6-pro", &[]),
+        Ok((HarnessId::ClaudeCode, None)),
+        "a default whose Harness doesn't run"
     );
 }
 

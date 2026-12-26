@@ -126,7 +126,7 @@ fn value_changes(word: &str, depth: u8) -> bool {
 /// when it holds a blank (`env -S`, a shell's `-c`). The script reading comes
 /// first: a script may start with a dash or hold a `=`. A shell's `+x` counts
 /// as an option. A misread costs one needless refresh, a missed change waits
-/// for the next periodic one (ADR 0275).
+/// for the next periodic one (ADR 0277).
 fn argv_changes(mut words: &[&str], depth: u8) -> bool {
     let mut after_option = false;
     let mut wrapper = "";

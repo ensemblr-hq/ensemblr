@@ -23,6 +23,10 @@ use crate::git::cli::{self, BranchTip};
 use crate::shared::Shared;
 use crate::{gh, settings};
 
+mod labels;
+
+pub(crate) use labels::forge_labels;
+
 /// `ListBranches`.
 pub(crate) async fn branches(shared: &Shared, project: ProjectId) -> Result<Response, Failure> {
     let (root, _) = create::project_place(shared, project)?;

@@ -275,7 +275,7 @@ pub(crate) fn projects_changed(shared: &Arc<Shared>) {
 ///
 /// Each recomputed Backlog ends here: what the check looks for, the Projects'
 /// Issue links, and what reaches it, the accounts and their caches, are what
-/// the Backlog's Kaneo issues come from too (ADR 0276). It reads caches only,
+/// the Backlog's Kaneo issues come from too (ADR 0278). It reads caches only,
 /// so the check never shows as running for it.
 pub(crate) fn follow_kaneo(shared: &Arc<Shared>, claims: Vec<IssueLink>) {
     let run = next_run(&mut shared.settings.setup.lock(), CheckId::Kaneo);

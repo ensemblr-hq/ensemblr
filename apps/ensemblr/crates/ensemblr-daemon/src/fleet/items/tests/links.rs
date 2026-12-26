@@ -1,4 +1,4 @@
-//! Issue links between daemons and on one (ADR 0276): who ends up with which
+//! Issue links between daemons and on one (ADR 0278): who ends up with which
 //! list, and what the Backlog shows by it.
 
 use ensemblr_core::integrations::{IssueLink, LinkChange, LinkTracker};

@@ -9,15 +9,17 @@ use std::io::{Read as _, Seek as _, SeekFrom};
 use std::pin::Pin;
 use std::sync::Arc;
 
-use ensemblr_core::automation::declaration::{Automation, command_fingerprint};
+use ensemblr_core::automation::declaration::{Automation, Shown};
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{
     AutomationFailure, AutomationRequest, AutomationResponse, AutomationRunView, AutomationView,
     Failure, LOG_MAX, Response,
 };
 
+use super::permit::permit;
 use super::run::{self, Mode, Refused};
-use super::{checkout, fetch, places, store, view};
+use super::{checkout, fetch, pickup, places, store, view};
+use crate::fleet::runner;
 use crate::shared::Shared;
 use crate::store::StoreError;
 
@@ -58,16 +60,17 @@ pub(crate) fn handle(
 /// A [`Failure`]: an unknown Project, or an [`AutomationFailure`] saying why
 /// the request was refused.
 async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
-    let project = project_of(&request);
-    ensure_project(shared, project)?;
+    if let Some(project) = project_of(&request) {
+        ensure_project(shared, project)?;
+    }
     let answer = match request {
         AutomationRequest::List { project } => list(shared, project).map_err(Denied::Refused),
         AutomationRequest::Refresh { project } => refresh(shared, project).await,
         AutomationRequest::Enable {
             project,
             automation,
-            command,
-        } => enable(shared, project, automation, &command).await,
+            shown,
+        } => enable(shared, project, automation, &shown).await,
         AutomationRequest::Disable {
             project,
             automation,
@@ -83,24 +86,36 @@ async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
             automation,
             run,
         } => logs(shared, project, automation, run).map_err(Denied::Refused),
+        AutomationRequest::Overview => overview(shared).map_err(Denied::Refused),
+        AutomationRequest::Host
+        | AutomationRequest::SetLimit { .. }
+        | AutomationRequest::SelectMachine { .. }
+        | AutomationRequest::GiveUpMachine { .. } => runner::answer(shared, request)
+            .await
+            .map(AutomationResponse::Host)
+            .map_err(Denied::Failed),
+        AutomationRequest::ForgeLabels { .. } => {
+            return Err(Failure::Unsupported);
+        }
     };
     answer
         .map(Response::Automation)
         .map_err(|denied| match denied {
             Denied::Removed(project) => Failure::UnknownProject { project },
             Denied::Refused(failure) => Failure::Automation(failure),
-            Denied::Queue(failure) => failure,
+            Denied::Failed(failure) => failure,
         })
 }
 
-/// Why a request that waited for its Project's gate was turned away.
+/// Why a request was turned away.
 enum Denied {
     /// The Project was removed while the request waited.
     Removed(ProjectId),
     /// An [`AutomationFailure`] says why.
     Refused(AutomationFailure),
-    /// The compute queue refused the run's job, with its own refusal.
-    Queue(Failure),
+    /// Another part of the daemon, such as the compute queue, refused it, with
+    /// its own refusal.
+    Failed(Failure),
 }
 
 impl From<AutomationFailure> for Denied {
@@ -110,15 +125,21 @@ impl From<AutomationFailure> for Denied {
     }
 }
 
-/// The Project `request` is about.
-const fn project_of(request: &AutomationRequest) -> ProjectId {
+/// The Project `request` is about, when it names one.
+const fn project_of(request: &AutomationRequest) -> Option<ProjectId> {
     match request {
         AutomationRequest::List { project }
         | AutomationRequest::Refresh { project }
         | AutomationRequest::Enable { project, .. }
         | AutomationRequest::Disable { project, .. }
         | AutomationRequest::RunNow { project, .. }
-        | AutomationRequest::Logs { project, .. } => *project,
+        | AutomationRequest::Logs { project, .. }
+        | AutomationRequest::ForgeLabels { project } => Some(*project),
+        AutomationRequest::Overview
+        | AutomationRequest::Host
+        | AutomationRequest::SetLimit { .. }
+        | AutomationRequest::SelectMachine { .. }
+        | AutomationRequest::GiveUpMachine { .. } => None,
     }
 }
 
@@ -169,6 +190,20 @@ fn list(shared: &Shared, project: ProjectId) -> Result<AutomationResponse, Autom
         .map_err(store_failed)
 }
 
+/// `Overview`: every Project that declares an automation, as of each last good
+/// fetch, without fetching anything.
+fn overview(shared: &Shared) -> Result<AutomationResponse, AutomationFailure> {
+    let projects: Vec<ProjectId> = shared.state.records().projects.keys().copied().collect();
+    let mut lists = Vec::new();
+    for project in projects {
+        let list = view::list(shared, project).map_err(store_failed)?;
+        if !list.automations.is_empty() {
+            lists.push(list);
+        }
+    }
+    Ok(AutomationResponse::Overview { projects: lists })
+}
+
 /// `Refresh`: fetches the checkout when no run holds the Project, then lists.
 ///
 /// # Arguments
@@ -214,7 +249,7 @@ fn ensure_exists(shared: &Shared, project: ProjectId) -> Result<(), Denied> {
 
 /// What the checkout of `project` declares for `automation`, as `shared`'s
 /// cache holds it; `None` when it declares none.
-pub(super) fn declared_of(
+fn declared_of(
     shared: &Shared,
     project: ProjectId,
     automation: AutomationName,
@@ -226,17 +261,19 @@ pub(super) fn declared_of(
         .and_then(|declared| declared.get(&automation).cloned())
 }
 
-/// `Enable`: turns `automation` on, recording the fingerprint of the command
-/// the user was shown. The checkout is fetched first when the Project is idle,
-/// so a command changed since the user saw it is refused rather than approved
-/// unseen.
+/// `Enable`: turns `automation` on, recording the fingerprint of what the user
+/// was shown. The checkout is fetched first when the Project is idle, so a
+/// declaration changed since the user saw it is refused rather than approved
+/// unseen. So is one that this Machine joined or left a Fleet during:
+/// leaving turned everything off, and this mustn't turn it on again. It works
+/// on a Machine that isn't the one that runs automations (ADR 0276).
 ///
 /// # Arguments
 ///
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
 /// * `automation` - the automation to turn on.
-/// * `command` - the command the user was shown.
+/// * `shown` - what the user was shown.
 ///
 /// # Errors
 ///
@@ -246,8 +283,9 @@ async fn enable(
     shared: &Arc<Shared>,
     project: ProjectId,
     automation: AutomationName,
-    command: &str,
+    shown: &Shown,
 ) -> Result<AutomationResponse, Denied> {
+    let membership = runner::membership(shared);
     {
         let gate = shared.automations.gate(project);
         let _held = gate.lock().await;
@@ -270,21 +308,25 @@ async fn enable(
         }
         let declared = declared_of(shared, project, automation)
             .ok_or(AutomationFailure::Unknown { automation })?;
-        if declared.command != command {
+        if declared.action.shown() != *shown {
             return Err(AutomationFailure::CommandChanged { automation }.into());
         }
         let now = shared.automations.now();
+        let _turn = runner::still(shared, membership)
+            .await
+            .ok_or_else(|| runner::moved_on(shared))?;
         store::enable(
             &mut shared.state.store(),
             project,
             automation,
-            command_fingerprint(command),
+            shown.fingerprint(),
             now,
         )
         .map_err(store_failed)?;
         shared.automations.wake_engine();
     }
     view::push(shared, project);
+    runner::changed(shared);
     Ok(
         one(shared, project, automation).map(|automation| AutomationResponse::Enabled {
             automation: Box::new(automation),
@@ -318,6 +360,7 @@ async fn disable(
         cancel_unspawned(shared, project, automation);
     }
     view::push(shared, project);
+    runner::changed(shared);
     one(shared, project, automation).map(|automation| AutomationResponse::Disabled {
         automation: Box::new(automation),
     })
@@ -356,7 +399,8 @@ fn one(
 }
 
 /// `RunNow`: queues in `shared` a run of `project`'s `automation`, if it is
-/// enabled and unchanged and no run holds the Project.
+/// enabled and unchanged and no run holds the Project, on the Machine that runs
+/// automations.
 ///
 /// # Errors
 ///
@@ -366,11 +410,12 @@ async fn run_now(
     project: ProjectId,
     automation: AutomationName,
 ) -> Result<AutomationResponse, Denied> {
+    runner::ask(shared).await;
     check_runnable(shared, project, automation)?;
     let now = shared.automations.now();
     match run::start(shared, project, automation, Mode::RunNow, now).await {
         Ok(started) => Ok(AutomationResponse::Started { run: started }),
-        Err(refused) => Err(refusal(automation, refused)),
+        Err(refused) => Err(refusal(shared, automation, refused)),
     }
 }
 
@@ -386,38 +431,27 @@ async fn run_now(
 ///
 /// # Errors
 ///
-/// The [`AutomationFailure`] for the first check that fails, or
-/// [`AutomationFailure::StoreFailed`] when the store can't be read.
+/// [`Denied`] with the [`AutomationFailure`] for the first check that fails, or
+/// with [`AutomationFailure::StoreFailed`] when the store can't be read.
 fn check_runnable(
     shared: &Shared,
     project: ProjectId,
     automation: AutomationName,
-) -> Result<(), AutomationFailure> {
-    let (approved, active) = {
-        let store = shared.state.store();
-        (
-            store::enabled(&store, project).map_err(store_failed)?,
-            store::active(&store, project).map_err(store_failed)?,
-        )
-    };
+) -> Result<(), Denied> {
     let declared = declared_of(shared, project, automation)
         .ok_or(AutomationFailure::Unknown { automation })?;
-    let approved = approved
-        .get(&automation)
-        .ok_or(AutomationFailure::Off { automation })?;
-    if !approved.approves(declared.fingerprint()) {
-        return Err(AutomationFailure::Changed { automation });
-    }
-    match active {
-        Some((running, _)) => Err(AutomationFailure::Busy { running }),
+    permit(shared, project, automation, Some(declared.fingerprint()))
+        .map_err(|refused| refusal(shared, automation, refused))?;
+    match store::active(&shared.state.store(), project).map_err(store_failed)? {
+        Some((running, _)) => Err(AutomationFailure::Busy { running }.into()),
         None => Ok(()),
     }
 }
 
-/// What the user is told when [`run::start`] refused `automation` with
-/// `refused`: the compute queue's own refusal as it is, anything else as an
-/// [`AutomationFailure`].
-fn refusal(automation: AutomationName, refused: Refused) -> Denied {
+/// What the user is told in `shared` when [`run::start`] refused `automation`
+/// with `refused`: the compute queue's own refusal as it is, anything else as
+/// an [`AutomationFailure`].
+fn refusal(shared: &Shared, automation: AutomationName, refused: Refused) -> Denied {
     let failure = match refused {
         Refused::Busy { running } => AutomationFailure::Busy { running },
         Refused::Unknown => AutomationFailure::Unknown { automation },
@@ -425,7 +459,8 @@ fn refusal(automation: AutomationName, refused: Refused) -> Denied {
         Refused::Changed | Refused::NotDue => AutomationFailure::Changed { automation },
         Refused::Fetch(reason) => AutomationFailure::NoCheckout { reason },
         Refused::Store => AutomationFailure::StoreFailed,
-        Refused::Queue(failure) => return Denied::Queue(failure),
+        Refused::Queue(failure) => return Denied::Failed(failure),
+        Refused::Held(held) => runner::refusal(shared, held),
     };
     Denied::Refused(failure)
 }
@@ -439,7 +474,8 @@ fn logs(
 ) -> Result<AutomationResponse, AutomationFailure> {
     let found: Option<AutomationRunView> =
         store::run(&shared.state.store(), project, automation, named).map_err(store_failed)?;
-    let run = found.ok_or(AutomationFailure::UnknownRun)?;
+    let mut run = found.ok_or(AutomationFailure::UnknownRun)?;
+    pickup::report::attach(&shared.state.store(), &mut run).map_err(store_failed)?;
     let path = places::run_log(&shared.config.places, project, run.id);
     let (text, truncated) = read_tail(&path).map_err(|error| {
         tracing::warn!(%project, path = %path.display(), %error, "couldn't read an automation run's log");

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::integrations::{LinearAccountId, LinearIssueId};
 use ensemblr_core::layers::PersonalSetting;
@@ -213,6 +214,18 @@ pub enum Request {
         workspace: WorkspaceId,
         /// The block, or `None` to remove it.
         infisical: Option<Infisical>,
+    },
+    /// Write the pickup blocks and the scope lists into the live Workspace's
+    /// `.ensemblr/settings.toml` → `Workspace`. Refused as `settings_changed`
+    /// when the file no longer holds `was`, and as `invalid_request` when the
+    /// parser wouldn't read `next` back.
+    WritePickup {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// What the user started from.
+        was: PickupSettings,
+        /// What the user wants there.
+        next: PickupSettings,
     },
     /// Set or clear one of the user's personal overrides for a Project,
     /// kept on this Machine only → `Done`.

@@ -1,5 +1,7 @@
 # The control layer moves into the daemon and keeps its tools, origins and guardrails
 
+Amended by ADR 0275: `getLinkedIssue` is a tool, for four trackers.
+
 Ensemblr 0.2 lets agents drive the app through a control server in the Electron main process (Ensemblr 0.2 ADR 0040, 0069, 0080). Agent skills, playbooks and the user's own prompts name its tools, so the names and what they do are a contract. The code behind them isn't: it is rewritten in the daemon from the behaviour that `apps/desktop/docs/agent-control.md` in Ensemblr 0.2 describes (ADR 0103).
 
 ## Decision

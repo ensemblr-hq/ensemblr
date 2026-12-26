@@ -23,9 +23,11 @@ use ensemblr_core::{AutomationRunId, ProjectId};
 use ensemblr_protocol::{Failure, JobView};
 use tokio::sync::watch;
 
-use super::store;
+use super::permit::permit;
+use super::run::Refused;
 use crate::compute_queue::{self, Deferred, Prepared, Progress, Unstarted};
 use crate::control::{launch, server};
+use crate::fleet::runner;
 use crate::shared::Shared;
 use crate::terminals::{self, ProjectEnvironment};
 use crate::{agent_mark, integrations};
@@ -108,6 +110,7 @@ pub(crate) fn submit(
         settings,
     };
     let job = Deferred {
+        run,
         owner: JobOwner::Automation {
             project,
             automation,
@@ -128,10 +131,11 @@ pub(crate) fn submit(
 }
 
 /// Builds the run's environment outside the Project's gate, then takes the
-/// gate and checks that the user still has the automation on with the queued
-/// command. The gate goes to the queue with the environment and is held until
-/// the process has its watcher, so a disable either lands before the check, and
-/// nothing starts, or after the process exists.
+/// gate and the Fleet's change lock and checks that this Machine still runs
+/// automations and the user still has this one on with the queued command.
+/// Both go to the queue with the environment and are held until the process
+/// has its watcher, so a disable, a move to another Machine or a leave either
+/// lands before the check, and nothing starts, or after the process exists.
 ///
 /// # Arguments
 ///
@@ -151,16 +155,31 @@ async fn prepare(
         .upgrade()
         .ok_or_else(|| Unstarted::Cancelled("the daemon stopped".to_owned()))?;
     let (env, redactor) = environment(&shared, &pending, &cancelling).await?;
-    let held = shared.automations.gate(pending.project).lock_owned().await;
-    if !still_approved(&shared, &pending) {
-        return Err(Unstarted::Cancelled(
-            "turned off, or its command changed, before it started".to_owned(),
-        ));
-    }
+    runner::ask(&shared).await;
+    let gate = shared.automations.gate(pending.project).lock_owned().await;
+    let refused = |refused| {
+        Unstarted::Cancelled(match refused {
+            Refused::Held(held) => runner::reason(&shared, &held),
+            Refused::Off | Refused::Changed | Refused::Unknown => {
+                "turned off, or its command changed, before it started".to_owned()
+            }
+            _ => "couldn't check whether it may still start".to_owned(),
+        })
+    };
+    let turn = runner::turn(&shared)
+        .await
+        .map_err(|held| refused(Refused::Held(held)))?;
+    permit(
+        &shared,
+        pending.project,
+        pending.automation,
+        Some(pending.command),
+    )
+    .map_err(refused)?;
     Ok(Prepared {
         env,
         redactor,
-        held,
+        held: vec![gate, turn],
     })
 }
 
@@ -226,20 +245,6 @@ async fn environment(
     env.push(mark);
     let redactor = integrations::secrets::project_redactor(shared, &secrets, &live);
     Ok((env, redactor))
-}
-
-/// Whether the user still has `pending` turned on with the command it was
-/// queued with. A store that can't be read says no.
-fn still_approved(shared: &Shared, pending: &Pending) -> bool {
-    match store::enabled(&shared.state.store(), pending.project) {
-        Ok(approvals) => approvals
-            .get(&pending.automation)
-            .is_some_and(|approval| approval.approves(pending.command)),
-        Err(error) => {
-            tracing::warn!(project = %pending.project, %error, "couldn't read an automation run's approval");
-            false
-        }
-    }
 }
 
 /// The entry that sets `name` to `value`.

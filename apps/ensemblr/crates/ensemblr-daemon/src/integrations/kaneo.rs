@@ -12,6 +12,7 @@ mod implementation;
 mod port;
 mod problem;
 mod reads;
+mod ready;
 mod relay;
 mod sign_in;
 pub(crate) mod sync;
@@ -297,6 +298,7 @@ pub(super) fn offered(shared: &Shared) -> super::links::view::Offered {
                     kind: ensemblr_core::integrations::LinkKind::Container,
                     id: project.id,
                     name: project.name,
+                    teams: Vec::new(),
                 },
                 key: project.slug,
                 organization,

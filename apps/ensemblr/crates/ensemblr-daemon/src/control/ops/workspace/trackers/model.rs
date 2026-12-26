@@ -1,5 +1,7 @@
 //! Stable control reply and write shapes, independent of the protocol.
+use ensemblr_core::integrations::LinearProjectRef;
 use serde::Serialize;
+
 /// An issue, as an op shows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -11,9 +13,9 @@ pub(crate) struct Issue {
     /// The team key for matching a Project's Issue links.
     #[serde(skip)]
     pub(crate) team_key: String,
-    /// The Linear project's id, for the same.
+    /// Its Linear project, for the same.
     #[serde(skip)]
-    pub(crate) project_id: Option<String>,
+    pub(crate) project: Option<LinearProjectRef>,
     pub(crate) state_id: String,
     pub(crate) state: Option<String>,
     pub(crate) assignee_id: Option<String>,
@@ -54,7 +56,19 @@ pub(crate) struct WorkflowState {
     pub(crate) team_id: String,
 }
 
-/// A team, a user, a project or a label.
+/// A team, or a Kaneo numbering project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Team {
+    pub(crate) id: String,
+    /// The key a Project's `[linear] teams` names a Linear team by; a Kaneo
+    /// numbering project has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) key: Option<String>,
+    pub(crate) name: String,
+}
+
+/// A user, a project or a label.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Named {
@@ -66,7 +80,7 @@ pub(crate) struct Named {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Metadata {
     pub(crate) states: Vec<WorkflowState>,
-    pub(crate) teams: Vec<Named>,
+    pub(crate) teams: Vec<Team>,
     pub(crate) users: Vec<Named>,
     pub(crate) projects: Vec<Named>,
     pub(crate) labels: Vec<Named>,

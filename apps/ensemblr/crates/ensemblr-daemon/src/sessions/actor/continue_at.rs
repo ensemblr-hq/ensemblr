@@ -233,6 +233,8 @@ fn fire_at(reset: i64, now: i64, margin: Duration) -> i64 {
 
 /// Sends the scheduled prompt through the normal send path if `armed`
 /// still owns `session`'s reset. Preflight refusals consume the ticket too.
+/// Publishes the switch once the send is over: until its turn is open the
+/// Session shows it as armed, so it never looks like one that stopped.
 async fn fire(shared: &Arc<Shared>, session: SessionId, armed: Armed) {
     let result = open::send_reset(shared, session, Message::text(CONTINUE_MESSAGE), armed).await;
     if let Err(error) = &result
@@ -244,8 +246,10 @@ async fn fire(shared: &Arc<Shared>, session: SessionId, armed: Armed) {
         tracing::info!(%session, %error, "Continue at reset couldn't send its message");
     }
     let mut resets = lock(&shared.sessions.resets);
-    if let Some(reset) = resets.get_mut(&session).filter(|reset| reset.owns(armed)) {
-        *reset = Reset::default();
+    if let Some(reset) = resets.get_mut(&session) {
+        if reset.owns(armed) {
+            *reset = Reset::default();
+        }
         if let Some(feed) = shared.live.hub.session(session) {
             publish(shared, &feed, reset);
         }
@@ -356,6 +360,8 @@ impl Actor {
 impl Publisher {
     /// Records the latest reset eligibility after a turn and applies any
     /// standing AFK instruction. An idle successful turn clears eligibility.
+    /// Call it before the turn's last state is published, so that a Session
+    /// about to continue by itself is never seen as only failed.
     pub(super) fn reset_after_turn(&self) {
         let waiting = match self.state {
             SessionState::Failed {
@@ -380,7 +386,8 @@ impl Publisher {
     }
 
     /// Claims an automatic delivery once, returning who armed the timer.
-    /// A previous message or AFK turning off can invalidate the ticket.
+    /// A previous message or AFK turning off can invalidate the ticket. The
+    /// switch stays published until the turn is open, or [`fire`] is through.
     pub(super) fn claim_continue(&self, armed: Armed) -> Result<ContinueBy, Failure> {
         let (_, record) = recorded(&self.shared, self.id)?;
         let mut resets = lock(&self.shared.sessions.resets);
@@ -392,7 +399,6 @@ impl Publisher {
             .owner(armed, record.modes.afk)
             .ok_or(Failure::NoResetWaiting { session: self.id })?;
         *reset = Reset::default();
-        publish(&self.shared, &self.feed, reset);
         Ok(by)
     }
 

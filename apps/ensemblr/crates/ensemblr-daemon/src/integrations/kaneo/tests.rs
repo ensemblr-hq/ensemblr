@@ -568,6 +568,32 @@ async fn short_rate_limit_is_retried_once() {
     assert_eq!(count(&fake, "GET /task/issue"), 3);
 }
 
+/// Verifies a control call names a Kaneo organization by its id or its slug.
+#[tokio::test]
+async fn control_ops_take_an_organization_by_id_or_slug() {
+    use crate::control::ops::workspace::run;
+    use ensemblr_control::{Op, OpArgs, args};
+
+    let fake = fake().await;
+    fake.set(
+        "/workspace",
+        json!([{"id":"org","name":"Organization","slug":"acme","createdAt":"2026-01-01"}]),
+    );
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    sync::refresh(shared, account, true).await.unwrap();
+    let origin = fixture.root(ensemblr_core::modes::SessionModes::OFF);
+    for (organization, status) in [("org", "ok"), ("acme", "ok"), ("other", "not-found")] {
+        let arguments = json!({"organization": organization});
+        let Ok(OpArgs::Workspace(parsed)) = args::parse(Op::KaneoGetMetadata, arguments) else {
+            panic!("kaneoGetMetadata takes an organization");
+        };
+        let reply = run(shared, &origin, parsed).await.unwrap();
+        assert_eq!(reply["status"], status, "{organization}: {reply}");
+    }
+}
+
 /// Verifies directives use cached column targets and absent-account close-out emits its own notice.
 #[tokio::test]
 async fn directives_use_column_targets_and_missing_accounts_skip_close_out() {

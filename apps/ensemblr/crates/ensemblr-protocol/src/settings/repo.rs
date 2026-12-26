@@ -7,6 +7,7 @@
 
 use std::path::PathBuf;
 
+use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::layers::prompts::PromptKey;
 use ensemblr_core::settings::{Infisical, Scripts};
@@ -110,6 +111,9 @@ pub struct RepoSettingsView {
     pub scripts: Scripts,
     /// `[infisical]`, as committed there.
     pub infisical: Option<Infisical>,
+    /// The pickup blocks and the scope lists, as committed there.
+    #[serde(default)]
+    pub pickup: PickupSettings,
     /// The file's problems, one per key.
     pub diagnostics: Vec<Diagnostic>,
     /// The root checkout's file differs from its `HEAD`: edits stranded

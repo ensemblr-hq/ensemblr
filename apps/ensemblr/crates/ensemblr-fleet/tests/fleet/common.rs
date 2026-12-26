@@ -1,5 +1,6 @@
 //! What the integration tests share: keys, a stream that counts and records,
-//! and a responder that a replayed first message got through to.
+//! a responder that a replayed first message got through to, and the
+//! generator the generated lists and histories draw from.
 
 use std::io;
 use std::pin::Pin;
@@ -12,6 +13,24 @@ use ensemblr_fleet::{FleetStream, MachineSecret, accept, connect};
 use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf, duplex};
 
 pub(crate) const CHANNEL: Channel = Channel::Release;
+
+/// A xorshift, so what it generates is the same on every run.
+pub(crate) struct Rng(pub(crate) u64);
+
+impl Rng {
+    /// The next number below `n`.
+    pub(crate) fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+
+    /// The next index below `len`.
+    pub(crate) fn index(&mut self, len: usize) -> usize {
+        usize::try_from(self.below(u64::try_from(len).unwrap_or(1))).unwrap_or(0)
+    }
+}
 
 pub(crate) fn secret() -> MachineSecret {
     MachineSecret::generate().expect("a key")

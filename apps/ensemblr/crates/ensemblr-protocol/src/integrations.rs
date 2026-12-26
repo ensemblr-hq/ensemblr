@@ -424,14 +424,14 @@ pub enum IntegrationsRequest {
         name: String,
     },
     /// Which teams and projects the Project takes issues from, and what else
-    /// its accounts offer (ADR 0276) → `Integrations(IssueLinks)`.
+    /// its accounts offer (ADR 0278) → `Integrations(IssueLinks)`.
     IssueLinks {
         /// The Project.
         project: ProjectId,
     },
     /// Change which teams and projects of a tracker the Project takes issues
     /// from, over what its `settings.toml` names, for every clone and every
-    /// Machine of the Fleet (ADR 0276) → `Done`. The daemon applies it to the
+    /// Machine of the Fleet (ADR 0278) → `Done`. The daemon applies it to the
     /// links in effect by then.
     ChangeIssueLinks {
         /// The Project.

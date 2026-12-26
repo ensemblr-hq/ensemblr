@@ -53,7 +53,7 @@ pub(crate) use record::{change, insert, publish, publish_all, record, record_eve
 pub(crate) use restore::restore;
 pub(crate) use setup::start as opened;
 pub(crate) use setup::stop_all as stop_setups;
-pub(crate) use sources::{branches, issues, pull_requests};
+pub(crate) use sources::{branches, forge_labels, issues, pull_requests};
 pub(crate) use successor::continue_on;
 
 use crate::git::{WorkspaceGit, read};

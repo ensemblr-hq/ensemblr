@@ -1,5 +1,5 @@
 //! What the members of a Fleet share, and which version of it wins (ADR 0259,
-//! 0276).
+//! 0278).
 //!
 //! Pure: no I/O, no secret and no clock. Values never enter this module: a
 //! caller that has both says whether they are equal.

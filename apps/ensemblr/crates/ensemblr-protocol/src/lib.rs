@@ -76,8 +76,10 @@ pub use agent::{
     JobDetail, JobHistory, JobState, JobUsage, JobView, PastOutcome, PastRun, PlanAnswer,
 };
 pub use automation::{
-    AutomationFailure, AutomationList, AutomationRequest, AutomationResponse, AutomationRunView,
-    AutomationUpdate, AutomationView, LOG_MAX, RunOutcome,
+    AutomationFailure, AutomationHost, AutomationList, AutomationRequest, AutomationResponse,
+    AutomationRunView, AutomationUpdate, AutomationView, LOG_MAX, LeftOut, LeftOutReason,
+    MachineRef, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport, PickupStatus,
+    RunOutcome, StartProblem, Stopping,
 };
 pub use blob::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobRequest, BlobStat,

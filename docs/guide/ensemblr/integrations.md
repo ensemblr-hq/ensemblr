@@ -81,16 +81,23 @@ If the pane says that what was chosen can't be read, the repository takes no iss
 
 #### A default for the team
 
-To give everyone who clones the repository the same start, list its teams in `.ensemblr/settings.toml`:
+To give everyone who clones the repository the same start, list its teams or its Linear projects in `.ensemblr/settings.toml`:
 
 ```toml
 [linear]
 teams = ["ENG", "design-team-id"]
+projects = ["Website"]
 ```
 
-Each entry is a team key (matched case-insensitively) or a team id. When two connected organizations use the same key, name the team by its id; Ensemblr says so when a key is ambiguous. [Terminals](terminals.md) has the full `settings.toml` reference.
+Name a team by its key or its id, and a Linear project by its name or its id. Upper and lower case don't matter. When two connected organizations use the same key or name, use the id. With both lists, an issue belongs to the repository when it is in one of the projects and in one of the teams, and the pane shows which teams each project is limited to. Leave `projects` out to take every issue of the teams, or `teams` out to take the projects' issues from any team. [Terminals](terminals.md) has the full `settings.toml` reference.
 
 The **Issues** pane shows the file's list until you change it. From then on your own list is used instead, and the two are never combined. **Use settings.toml** drops yours and goes back to the file's, on every Machine in your Fleet.
+
+#### Issue pickup uses the same list
+
+An automation that picks up ready issues takes Linear and Kaneo issues from the list in effect here: yours if you changed it, the file's otherwise. The repository's **Scripts** pane says when your list is used in place of the file's. A change to your list counts from the next run and leaves the automation on.
+
+For pickup, the file's list counts once it is merged into the base branch, so an edit in a Workspace changes nothing yet. With an empty list, pickup takes no Linear or Kaneo issues at all, because it would start an agent on each one.
 
 ### Work on issue from Linear
 

@@ -456,6 +456,7 @@ async fn a_picked_link_chooses_the_project_and_refuses_other_issues() {
         kind: LinkKind::Project,
         id: "next".to_owned(),
         name: "Ensemblr Next".to_owned(),
+        teams: Vec::new(),
     };
     pick(shared, second, "OTHER", next.clone()).await;
     pick(
@@ -503,6 +504,7 @@ async fn a_cached_issue_without_its_projects_id_gets_it_from_the_next_sync() {
     let next = |issue: &str| {
         let organization = LinearOrganizationId::new("org-a");
         super::super::project_of(shared, &organization, &LinearIssueId::new(issue))
+            .and_then(|project| project.id)
     };
     shared
         .state

@@ -34,7 +34,7 @@
 //! - `fleet_items` (ADR 0259): each shared account's and row's name and
 //!   stamp, a tombstone's too, and each shared choice of Issue links', with the
 //!   account's id on this Machine.
-//! - `issue_links` (ADR 0276): the Linear teams and projects and the Kaneo
+//! - `issue_links` (ADR 0278): the Linear teams and projects and the Kaneo
 //!   projects picked for a repository, or that it follows its settings file;
 //!   one row per repository and tracker.
 //! - `integrations_meta`: by key; `secret_store = weak` once the user
@@ -275,7 +275,7 @@ ALTER TABLE secret_rows ADD COLUMN only_here INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE linear_accounts ADD COLUMN client_id TEXT;
 ";
 
-/// ADR 0276: the Issue links picked for a repository, and the Linear project
+/// ADR 0278: the Issue links picked for a repository, and the Linear project
 /// of each cached issue, which a link may name. `scope` is `origin`, with the
 /// normalised `origin` as `scope_id`, or `project`, with the id of a Project
 /// that had no usable one. `links` is null where the user chose to follow the

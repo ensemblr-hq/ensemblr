@@ -351,6 +351,7 @@ tag_fn! {
         Failure::PromptNotSaved => "prompt_not_saved",
         Failure::UpdateInProgress => "update_in_progress",
         Failure::Internal => "internal",
+        Failure::SettingsChanged => "settings_changed",
         Failure::Cutover(_) => "cutover",
         Failure::Dictation { .. } => "dictation",
         Failure::UnknownProject { .. } => "unknown_project",
@@ -443,6 +444,7 @@ fn every_early_failure_reads_back_as_it_was_written() {
                 problem: ensemblr_protocol::DictationProblem::Network,
             },
             Failure::Internal,
+            Failure::SettingsChanged,
             Failure::Cutover(CutoverFailure::WrongChannel {
                 channel: ensemblr_core::product::Channel::Release,
             }),

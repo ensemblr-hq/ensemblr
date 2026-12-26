@@ -5,7 +5,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ensemblr_core::integrations::{
-    LinearAccountId, LinearIssueId, LinearOrganizationId, LinearTeamId, TeamRef, links_name,
+    LinearAccountId, LinearIssueId, LinearOrganizationId, LinearProjectRef, LinearTeamId, TeamRef,
+    links_name,
 };
 use ensemblr_core::{Lifecycle, ProjectId, Source, Tracker, WorkspaceId};
 use ensemblr_protocol::{
@@ -71,8 +72,8 @@ pub(crate) struct Identified {
     pub(crate) issue: LinearIssueId,
     /// Its team.
     pub(crate) team: TeamRef,
-    /// Its Linear project's id, if it is in one.
-    pub(crate) linear_project: Option<String>,
+    /// Its Linear project, if it is in one.
+    pub(crate) linear_project: Option<LinearProjectRef>,
 }
 
 /// Finds the issue `identifier` names in the named `account`, or across
@@ -114,7 +115,7 @@ pub(crate) async fn identify(
             id: LinearTeamId::new(found.team_id),
             key: found.team_key,
         },
-        linear_project: found.project_id,
+        linear_project: found.project,
     })
 }
 
@@ -267,7 +268,7 @@ fn projects_for(shared: &Shared, found: &Identified) -> Vec<ProjectId> {
         };
         if links.is_empty() {
             unmapped.push(project);
-        } else if links_name(&links, &found.team, found.linear_project.as_deref()) {
+        } else if links_name(&links, &found.team, found.linear_project.as_ref()) {
             matching.push(project);
         }
     }

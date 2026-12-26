@@ -433,7 +433,7 @@ pub struct CheckPlanModeTool {
     pub command: Option<String>,
 }
 
-/// `getLinkedIssue` (`/invoke` only).
+/// `getLinkedIssue`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GetLinkedIssue {}

@@ -19,6 +19,68 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-26 · Issue pickup follows the picked Issue links
+
+- **Phase:** 33, PS-430.
+- **Decision:** chosen without the user, when the two features were merged:
+  - A pickup takes its Linear and Kaneo issues from the Issue links in effect, so a pick in Settings counts in place of the file there too, at once and with the approval kept.
+  - An empty pick, or one that can't be read, starts nothing.
+  - `[linear] projects` narrows `teams` for the Backlog and New Workspace too, and alone it takes those projects' issues from any team.
+- **Why:** a pick wins over the file everywhere else, and two rules for the same question would show one set of issues and start agents on another. The approval never covered the scope.
+- **Known limit:** a pick starts from the file in the clone, and pickup without a pick reads the file on the Base branch. When the clone is behind, the first pick starts from the older list, which the pane shows.
+- **How to undo:** `find` in `src/integrations/trackers/ready.rs` of `apps/ensemblr/crates/ensemblr-daemon/` would read the verified settings alone again; an hour, plus the wording in the pane and the guide.
+- **ADR:** 0275, 0278.
+
+### 2026-12-26 · Issue pickup: small choices in finding and starting
+
+- **Phase:** 33, PS-430.
+- **Decision:** chosen without the user:
+  - Blocks of one Project with different `max_active` each compare their own number with the Project's total.
+  - An empty `linear.projects` narrows nothing.
+  - A ready marker that names a completed, canceled or final status finds nothing, because only open issues are read.
+  - A pass that finds nothing is recorded as a run.
+  - A Workspace that arrived by a Move blocks its issue for every block here. A Workspace whose Session never started counts again for the other blocks once its run's report is pruned.
+  - The Base branch, the branch prefix and the copied files come from the user's checkout, as for any Workspace.
+  - GitLab's label filter is taken to be case-sensitive, which nobody has tried against a server. The finder asks for the labels first, so it is right either way.
+- **Why:** the brief settles the behaviour and leaves these edges open. Where one could start an agent too many, the choice is the one that starts none.
+- **How to undo:** the pickup module in `apps/ensemblr/crates/ensemblr-daemon/src/automation/` and the finders in `src/integrations/`; hours each.
+- **ADR:** 0275.
+
+### 2026-12-26 · The automations Machine: which way it leans when it can't tell
+
+- **Phase:** 33, PS-430.
+- **Decision:** chosen without the user:
+  - Nobody can be deselected. "No selection" exists before the first one and after the selected Machine was removed. Turning automations off is the way to stop them all.
+  - A Machine whose Fleet key can't be read fires nothing until the key loads, so in a Fleet the first tick after a start can come 30 seconds late.
+  - The app greys a Machine it can't reach in the picker, since it can't show what would run there. The CLI can still select it.
+- **Why:** each trades a late run for the promise that two Machines never run at once.
+- **How to undo:** `may_fire` and `select` in `ensemblr-core`, and the picker in the app; small, but a change to `may_fire` needs ADR 0276's argument checked again.
+- **ADR:** 0278.
+
+### 2026-12-26 · Settings and the CLI for issue pickup
+
+- **Phase:** 33, PS-430.
+- **Decision:** chosen without the user:
+  - The pane shows the switches, the state and the runs of the Machine that would run the automation, so it reads the same from every Machine. Another member shows its limit and no switch; what is on there shows, ticked, in the dialog that selects it.
+  - A Machine that is off has a row only when it is selected or stopping, since the app doesn't know what the others hold.
+  - Command automations stay without Add, Edit and Remove, and a pickup can't be renamed there: a new name is another automation with its own approval.
+  - "It won't come back" is offered only while the app can't reach that Machine.
+  - An Environment reached only over SSH gets a standing alert in place of a question at each switch.
+  - Settings shows the latest run only. The CLI's `--run` reads an older one.
+  - The file's keys have no CLI writer.
+  - The marker picker never says that a tracker lacks a name while its list is unread or was cut off.
+- **Why:** the brief asks for every value in Settings and leaves the layout open. A switch on a Machine that starts nothing would look as if it worked.
+- **How to undo:** the app's model of the Machine rows and the pickup pane, and `ensemblr-cli/src/automation.rs`; a day for the first point, hours for the others.
+- **ADR:** 0275, 0276.
+
+### 2026-12-26 · Agents that fail at once don't pause a pickup
+
+- **Phase:** 33, PS-430.
+- **Decision:** chosen without the user: a failed Session frees its place and nothing pauses the block, as the brief has it. A run fails before it creates anything when the daemon already knows that the Harness is missing or signed out.
+- **Why:** a pause after several failures needs a state, a counter and a way out of it, and the brief rules out retries and names no such state.
+- **How to undo:** add a count of failures in a row to the run's end and turn the block off at a threshold; about a day with its words in eleven languages.
+- **ADR:** 0275.
+
 ### 2026-12-26 · Continue refuses a merge into another repository
 
 - **Phase:** codebase revamp.
@@ -4702,4 +4764,4 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Also decided without the user:** a pick made before the repository had an `origin` stays with that clone until **Share** or another change, and goes with the Project if that is removed first. Of two different Secret rows from before a first sync, one becomes the Fleet's and the other is marked "Only on this Machine"; both were marked before. A pick that can't be read is never replaced by another Machine's version, only by **Use settings.toml** on that Machine.
 - **Known limits:** when two Machines changed a list while apart, one of the two lists is lost. An unlinked repository still takes every issue, also those another repository links. A Machine that leaves the Fleet right after an exchange broke off can forget an account or a row that no other member got.
 - **How to undo:** the picks are one table, `issue_links`, read only by `ensemblr-daemon/src/integrations/links.rs`. Without a row, or with one that has no list, the file counts, as before.
-- **ADR:** 0276.
+- **ADR:** 0278.

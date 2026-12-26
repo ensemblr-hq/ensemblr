@@ -1,8 +1,9 @@
 //! Issue links: which Linear teams, Linear projects and Kaneo projects a
-//! repository takes its issues from (ADR 0276).
+//! repository takes its issues from (ADR 0278).
 //!
 //! The user's pick is in effect when there is one, else what the committed
-//! `settings.toml` names. An empty list takes every issue.
+//! `settings.toml` names. An empty list takes every issue on the Backlog, and
+//! none for issue pickup, which needs something named (ADR 0275).
 
 use serde::{Deserialize, Serialize};
 
@@ -33,14 +34,52 @@ pub struct IssueLink {
     /// empty for one from a settings file.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
+    /// The Linear teams whose issues alone it takes, each by key or id, as a
+    /// settings file's `teams` narrow its `projects`; empty for every team's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub teams: Vec<String>,
+}
+
+/// The Linear project an issue is in, as an [`IssueLink`] is matched against it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LinearProjectRef {
+    /// Linear's id of it; `None` in a row cached before ids were kept.
+    pub id: Option<String>,
+    /// Its name.
+    pub name: Option<String>,
 }
 
 impl IssueLink {
+    /// Whether this names the Linear project with `id`, or one called `name`, in
+    /// any case, as a settings file names it.
+    #[must_use]
+    pub fn names_project(&self, id: Option<&str>, name: Option<&str>) -> bool {
+        self.kind == LinkKind::Project
+            && (id == Some(self.id.as_str())
+                || name.is_some_and(|name| name.to_lowercase() == self.id.to_lowercase()))
+    }
+
+    /// Whether this takes a Linear issue of `team` in `project`.
+    fn takes(&self, team: &TeamRef, project: Option<&LinearProjectRef>) -> bool {
+        let teams = &self.teams;
+        match self.kind {
+            LinkKind::Container => self.names_container(team.id.as_str(), &team.key),
+            LinkKind::Project => {
+                project.is_some_and(|project| {
+                    self.names_project(project.id.as_deref(), project.name.as_deref())
+                }) && (teams.is_empty()
+                    || teams
+                        .iter()
+                        .any(|named| names_team(named, team.id.as_str(), &team.key)))
+            }
+        }
+    }
+
     /// Whether this names the container with `id`, or the one whose numbering
     /// prefix is `key`, in any case.
     #[must_use]
     pub fn names_container(&self, id: &str, key: &str) -> bool {
-        self.kind == LinkKind::Container && (self.id == id || self.id.eq_ignore_ascii_case(key))
+        self.kind == LinkKind::Container && names_team(&self.id, id, key)
     }
 
     /// Which of `projects`, each Kaneo project's id and key, this names: the
@@ -69,6 +108,12 @@ impl IssueLink {
         }
         by_key
     }
+}
+
+/// Whether `named` is the id `id`, or the numbering prefix `key` in any case.
+#[must_use]
+pub fn names_team(named: &str, id: &str, key: &str) -> bool {
+    named == id || named.eq_ignore_ascii_case(key)
 }
 
 /// What a link names among Kaneo's projects ([`IssueLink::kaneo_project`]).
@@ -107,20 +152,22 @@ impl LinkTracker {
     }
 
     /// Whether `links` can be kept for this tracker: at most
-    /// [`MAX_ISSUE_LINKS`], each with an id, and no [`LinkKind::Project`] for
-    /// Kaneo, whose projects are containers.
+    /// [`MAX_ISSUE_LINKS`], each with an id, no [`LinkKind::Project`] for Kaneo,
+    /// whose projects are containers, and teams only beside a Linear project.
     #[must_use]
     pub fn accepts(self, links: &[IssueLink]) -> bool {
         links.len() <= MAX_ISSUE_LINKS
             && links.iter().all(|link| {
                 !link.id.trim().is_empty()
                     && (self == Self::Linear || link.kind == LinkKind::Container)
+                    && (link.kind == LinkKind::Project || link.teams.is_empty())
+                    && link.teams.len() <= MAX_ISSUE_LINKS
             })
     }
 }
 
 /// One change of a repository's links for one tracker, as the user made it
-/// (ADR 0276).
+/// (ADR 0278).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "change", rename_all = "snake_case")]
 pub enum LinkChange {
@@ -176,24 +223,41 @@ pub fn file_links(entries: &[String]) -> Vec<IssueLink> {
             kind: LinkKind::Container,
             id: entry.clone(),
             name: String::new(),
+            teams: Vec::new(),
         })
         .collect()
 }
 
-/// Whether one of `links` names the Linear issue's `team`, or its Linear
-/// `project` by id. No link at all names nothing.
+/// The links a settings file's `[linear]` makes of its `teams` and `projects`:
+/// each team, or with any project each project, narrowed to those teams when the
+/// file names some. Each is a key, a name or an id, as the file has it.
 #[must_use]
-pub fn links_name(links: &[IssueLink], team: &TeamRef, project: Option<&str>) -> bool {
-    links.iter().any(|link| match link.kind {
-        LinkKind::Container => link.names_container(team.id.as_str(), &team.key),
-        LinkKind::Project => project == Some(link.id.as_str()),
-    })
+pub fn linear_file_links(teams: &[String], projects: &[String]) -> Vec<IssueLink> {
+    if projects.is_empty() {
+        return file_links(teams);
+    }
+    projects
+        .iter()
+        .map(|project| IssueLink {
+            kind: LinkKind::Project,
+            id: project.clone(),
+            name: String::new(),
+            teams: teams.to_vec(),
+        })
+        .collect()
+}
+
+/// Whether one of `links` names the Linear issue's `team` or its Linear
+/// `project`. No link at all names nothing.
+#[must_use]
+pub fn links_name(links: &[IssueLink], team: &TeamRef, project: Option<&LinearProjectRef>) -> bool {
+    links.iter().any(|link| link.takes(team, project))
 }
 
 /// Whether a repository with `links` takes a Linear issue of `team` in
 /// `project`: every issue when it has none, else what [`links_name`] says.
 #[must_use]
-pub fn links_take(links: &[IssueLink], team: &TeamRef, project: Option<&str>) -> bool {
+pub fn links_take(links: &[IssueLink], team: &TeamRef, project: Option<&LinearProjectRef>) -> bool {
     links.is_empty() || links_name(links, team, project)
 }
 
@@ -203,7 +267,7 @@ pub fn links_take(links: &[IssueLink], team: &TeamRef, project: Option<&str>) ->
 pub fn takers<'a>(
     repos: impl IntoIterator<Item = (ProjectId, &'a [IssueLink])>,
     team: &TeamRef,
-    project: Option<&str>,
+    project: Option<&LinearProjectRef>,
 ) -> Vec<ProjectId> {
     repos
         .into_iter()

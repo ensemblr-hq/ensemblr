@@ -4,9 +4,10 @@
 //!
 //! [`parse`] never fails: a key with a problem gets a [`Diagnostic`] and is
 //! skipped, and a file that doesn't parse falls back to defaults with an
-//! error. The writers change `[scripts]` or `[infisical]` only, keep every
-//! other byte, the `#:schema` line and comments included, and refuse a file
-//! that doesn't parse.
+//! error. Each writer changes only what it names (`[scripts]`, `[infisical]`,
+//! or issue pickup's blocks and scope lists), keeps every other byte, the
+//! `#:schema` line and comments included, and refuses a file that doesn't
+//! parse.
 
 use std::collections::BTreeMap;
 
@@ -14,12 +15,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::automation::AutomationName;
 use crate::automation::declaration::Automation;
+use crate::automation::pickup::PickupSettings;
 use crate::diagnostics::Diagnostic;
 use crate::forge::ForgeSetting;
 
 mod edit;
 pub use edit::icon_name;
 mod parse;
+mod pickup;
+mod splice;
 
 pub use parse::EXECUTABLE_PATHS;
 
@@ -47,12 +51,17 @@ pub struct RepoSettings {
     pub infisical: Option<Infisical>,
     /// `[linear] teams` (phase 14).
     pub linear_teams: Option<Vec<String>>,
+    /// `[linear] projects`: the names or ids of the Linear projects whose
+    /// issues belong here, in `linear.teams` alone when that names any
+    /// (ADR 0278).
+    #[serde(default)]
+    pub linear_projects: Option<Vec<String>>,
     /// `[kaneo] projects`, empty meaning every reachable project.
     #[serde(default)]
     pub kaneo_projects: Vec<crate::integrations::KaneoProjectClaim>,
     pub prompts: Prompts,
-    /// `[automations.<name>]`: commands the daemon runs on an interval once
-    /// the user turns them on (ADR 0250).
+    /// `[automations.<name>]`: what the daemon does on an interval once the
+    /// user turns it on (ADR 0250, 0275).
     pub automations: BTreeMap<AutomationName, Automation>,
 }
 
@@ -318,6 +327,20 @@ pub enum EditRefused {
         /// The column, from 1.
         column: u32,
     },
+    /// A new pickup's name is held by a command or by a block with a problem.
+    #[error("another block is named `{name}`")]
+    NameTaken {
+        /// The name.
+        name: String,
+    },
+    /// The change would lose something written under `key`: a value the
+    /// parser didn't read, a note set apart from the entry that goes, or a
+    /// note between an entry and its comma.
+    #[error("`{key}` can't be changed without losing what is written there")]
+    Unwritable {
+        /// The table or key, as the file names it.
+        key: String,
+    },
 }
 
 /// `original` with `[scripts]` replaced by `scripts`, every other byte
@@ -347,4 +370,27 @@ pub fn edit_infisical(
     infisical: Option<&Infisical>,
 ) -> Result<String, EditRefused> {
     edit::infisical(original, infisical)
+}
+
+/// `original` with its issue pickup blocks and its three scope lists made to
+/// say `next`, every other byte kept, CRLF line endings included when every
+/// line has them. A key whose value doesn't change keeps its bytes, one that
+/// does keeps its comments. A block the parser read as a pickup and `next`
+/// leaves out is removed with its comments, those with no blank line between
+/// them and its header or keys; a command and a block with a problem are
+/// never touched. An empty list removes its whole key and the comments in
+/// it, unless a note stands on its own lines below the last entry: the array
+/// is then rebuilt, empty, around that note. A limit set back to the default
+/// keeps its key when a comment is about it. `None` starts a new file with
+/// [`SCHEMA_LINE`].
+///
+/// # Errors
+///
+/// [`EditRefused::Unparseable`] when `original` doesn't parse,
+/// [`EditRefused::NameTaken`] when a new pickup's name is already a block,
+/// and [`EditRefused::Unwritable`] when the change would lose something the
+/// parser didn't read, a note that no entry takes with it or a note between an
+/// entry and its comma.
+pub fn edit_pickup(original: Option<&str>, next: &PickupSettings) -> Result<String, EditRefused> {
+    pickup::write(original, next)
 }

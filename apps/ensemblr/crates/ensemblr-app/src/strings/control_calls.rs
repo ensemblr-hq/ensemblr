@@ -274,6 +274,14 @@ presenters! {
         msg("control-calls-get-workspace-status-attempt"),
     ),
     (
+        GetLinkedIssue,
+        "ensemblr_get_linked_issue",
+        Icon::Workspace,
+        msg("control-calls-get-linked-issue-pending"),
+        msg("control-calls-get-linked-issue-done"),
+        msg("control-calls-get-linked-issue-attempt"),
+    ),
+    (
         ListProjects,
         "ensemblr_list_projects",
         Icon::Workspace,

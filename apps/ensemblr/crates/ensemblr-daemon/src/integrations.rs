@@ -14,7 +14,7 @@
 //! - Builder C: `trackers` (GitHub's issues, the Backlog, dismissals, the
 //!   Trackers subscription, Workspaces from issues).
 //! - `links`: which teams and projects a repository takes issues from
-//!   (ADR 0276).
+//!   (ADR 0278).
 //!
 //! [`local::LOCAL`] holds the local tables every part writes, the store's
 //! `LOCAL_V11`. Nothing here

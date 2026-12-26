@@ -139,7 +139,7 @@ pub fn summary(command: &str) -> Option<String> {
 /// The first secret in a shell argument hides the argument from there to its
 /// end, and a secret's flag or scheme that ends one hides the next whole.
 /// After an [`UNFOLLOWED`] construct it hides the rest of the command, since
-/// where its argument ends isn't known (ADR 0275). Returns the result.
+/// where its argument ends isn't known (ADR 0277). Returns the result.
 #[must_use]
 pub fn mask(command: &str) -> String {
     let mut masked = String::with_capacity(command.len());

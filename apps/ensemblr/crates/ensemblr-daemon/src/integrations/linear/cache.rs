@@ -5,8 +5,8 @@
 use std::collections::HashSet;
 
 use ensemblr_core::integrations::{
-    IssueState, LinearAccountId, LinearIssueId, LinearOrganizationId, LinearTeamId, Person,
-    TeamRef, TrackerIssue, TrackerKey,
+    IssueState, LinearAccountId, LinearIssueId, LinearOrganizationId, LinearProjectRef,
+    LinearTeamId, Person, TeamRef, TrackerIssue, TrackerKey,
 };
 use ensemblr_linear::model::{Issue, Metadata, ProjectRef};
 use rusqlite::{OptionalExtension as _, Row as SqlRow, Transaction, params};
@@ -195,15 +195,14 @@ pub(super) fn rows(
         .collect()
 }
 
-/// [`rows`] of `shared` for `accounts`, `bit` and `team`, each with the id of the
-/// Linear project it is in, for the Issue links that name one (ADR 0276); `None`
-/// for an issue in none, or cached before ids were kept.
+/// [`rows`] of `shared` for `accounts`, `bit` and `team`, each with the Linear
+/// project it is in, for the Issue links that name one (ADR 0278).
 pub(super) fn rows_in_projects(
     shared: &Shared,
     accounts: &[Account],
     bit: i64,
     team: Option<&LinearTeamId>,
-) -> Vec<(TrackerIssue, Option<String>)> {
+) -> Vec<(TrackerIssue, Option<LinearProjectRef>)> {
     let mask = if bit == 0 { -1 } else { bit };
     let read = shared.state.store().read(|db| {
         let mut statement = db.prepare(
@@ -227,7 +226,13 @@ pub(super) fn rows_in_projects(
                     team.map(LinearTeamId::as_str),
                     limit
                 ],
-                |row| Ok((tracker_issue(account, row)?, row.get(13)?)),
+                |row| {
+                    let project = project_ref(row.get(13)?, row.get(9)?);
+                    Ok((
+                        tracker_issue(account, row)?,
+                        project.map(super::project_ref),
+                    ))
+                },
             )?;
             for row in rows {
                 found.push(row?);
@@ -414,23 +419,27 @@ fn project_ref(id: Option<String>, name: Option<String>) -> Option<ProjectRef> {
     (id.is_some() || name.is_some()).then_some(ProjectRef { id, name })
 }
 
-/// The id of the Linear project the cached `issue` of `organization` in `shared`
-/// is in; `None` when it is in none or isn't cached.
+/// The Linear project the cached `issue` of `organization` in `shared` is in;
+/// `None` when it is in none or isn't cached. An account that has cached the
+/// project's id goes before one that hasn't.
 pub(super) fn project_of(
     shared: &Shared,
     organization: &LinearOrganizationId,
     issue: &LinearIssueId,
-) -> Option<String> {
+) -> Option<LinearProjectRef> {
     let read = shared.state.store().read(|db| {
         Ok(db
             .query_row(
-                "SELECT i.project_id FROM linear_issues i \
+                "SELECT i.project_id, i.project_name FROM linear_issues i \
                  JOIN linear_accounts a ON a.id = i.account \
-                 WHERE a.organization_id = ?1 AND i.id = ?2 AND i.project_id IS NOT NULL",
+                 WHERE a.organization_id = ?1 AND i.id = ?2 \
+                 ORDER BY i.project_id IS NULL LIMIT 1",
                 params![organization.as_str(), issue.as_str()],
-                |row| row.get(0),
+                |row| Ok(project_ref(row.get(0)?, row.get(1)?)),
             )
-            .optional()?)
+            .optional()?
+            .flatten()
+            .map(super::project_ref))
     });
     read.unwrap_or_else(|error| {
         tracing::warn!(%error, "couldn't read an issue's project in the Linear cache");

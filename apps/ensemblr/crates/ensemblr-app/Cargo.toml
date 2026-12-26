@@ -74,10 +74,10 @@ ensemblr-secrets.workspace = true
 sha2.workspace = true
 # Phase 15, B: the palette's command matching, the daemon's scorer.
 nucleo-matcher.workspace = true
+# The choosing dialog's reads, taken as each answers; Linux's notifications.
+futures-util.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# C: notifications over the session bus, from a task of their own.
-futures-util.workspace = true
 tokio = { workspace = true, features = ["macros", "time"] }
 zbus.workspace = true
 

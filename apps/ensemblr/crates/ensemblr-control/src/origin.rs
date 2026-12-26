@@ -179,6 +179,7 @@ impl Origin {
                     project,
                     automation,
                     run,
+                    pickup: false,
                 }),
                 ..Lineage::ROOT
             },

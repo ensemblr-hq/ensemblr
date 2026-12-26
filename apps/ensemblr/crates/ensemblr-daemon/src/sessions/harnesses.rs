@@ -13,16 +13,15 @@
 //! their models are.
 
 mod catalogue;
+mod probe;
 mod readiness;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ensemblr_claude::CliBackend;
-use ensemblr_codex::CodexBackend;
 use ensemblr_control::frontier::is_frontier;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry, harness_for_model};
 use ensemblr_core::config::UserConfig;
@@ -30,14 +29,12 @@ use ensemblr_core::env::is_scrubbed;
 use ensemblr_core::session::resolve;
 use ensemblr_core::{HarnessId, ThinkingLevel, WorkspaceId};
 use ensemblr_fake_harness::FakeBackend;
-use ensemblr_harness::{SessionOptions, SpawnSettings, StartError};
-use ensemblr_pi::PiBackend;
+use ensemblr_harness::{SessionOptions, StartError};
 use ensemblr_protocol::{Failure, HarnessInfo, Readiness, SlashCommandInfo};
 use tokio::sync::watch;
 use tokio::time::timeout;
 
 pub(super) use self::catalogue::commands;
-use self::readiness::{Probed, Program};
 use super::harness::HarnessBackend;
 use crate::config::Config;
 use crate::shared::Shared;
@@ -93,6 +90,15 @@ struct Found {
     program: Option<PathBuf>,
 }
 
+/// Why no model could be picked for a start that names none.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Unpicked {
+    /// No Harness can run.
+    Unavailable(Failure),
+    /// This Harness offers nothing outside the frontier tier.
+    FrontierOnly(HarnessId),
+}
+
 /// Which Harness a Session opens on, and what it is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Choice {
@@ -106,6 +112,24 @@ pub(crate) struct Choice {
     pub(crate) harness_model: Option<String>,
     /// The thinking level it starts with.
     pub(crate) thinking: Option<ThinkingLevel>,
+}
+
+/// A Session on `harness` that opens on `model`, a catalogue id, or on the
+/// Harness's own default with none.
+fn opening_on(
+    harness: HarnessId,
+    model: Option<String>,
+    thinking: Option<ThinkingLevel>,
+) -> Choice {
+    let harness_model = model
+        .as_deref()
+        .map(|model| resolve(model).map_or_else(|| model.to_owned(), |(_, rest)| rest.to_owned()));
+    Choice {
+        harness,
+        model,
+        harness_model,
+        thinking,
+    }
 }
 
 impl Harnesses {
@@ -241,6 +265,46 @@ impl Harnesses {
         self.own_default(harness, thinking)
     }
 
+    /// What a start that names no model opens on: `config`'s default, unless
+    /// that is of the frontier tier. Then the Harness that would have run it
+    /// opens on its standard default ([`Self::own_default`]), or on its first
+    /// standard model when it marks none, so the user's choice of Harness,
+    /// and with it the account, holds (ADR 0124).
+    ///
+    /// # Errors
+    ///
+    /// [`Unpicked`] when no Harness runs, or the one chosen lists only
+    /// frontier models and no model is named.
+    pub(crate) fn implicit(&self, config: &UserConfig) -> Result<Choice, Unpicked> {
+        let chosen = self
+            .choose(None, None, config)
+            .map_err(Unpicked::Unavailable)?;
+        let harness = chosen.harness;
+        let models = self.models(harness);
+        let frontier = |entry: &ModelEntry| is_frontier(&entry.id, Some(&entry.display_name));
+        let replaced = chosen.model.as_deref().is_some_and(|model| {
+            let entry = models.iter().find(|entry| {
+                entry.id == model || Some(&entry.id) == chosen.harness_model.as_ref()
+            });
+            is_frontier(model, entry.map(|entry| entry.display_name.as_str()))
+        });
+        let choice = if !replaced {
+            chosen
+        } else if models.iter().any(|entry| entry.is_default) {
+            self.own_default(harness, config.default_thinking)
+                .map_err(Unpicked::Unavailable)?
+        } else {
+            let standard = models.iter().find(|entry| !frontier(entry));
+            let thinking = closest_of(standard, config.default_thinking);
+            opening_on(harness, standard.map(|entry| entry.id.clone()), thinking)
+        };
+        let only_frontier = !models.is_empty() && models.iter().all(frontier);
+        if choice.model.is_none() && only_frontier {
+            return Err(Unpicked::FrontierOnly(harness));
+        }
+        Ok(choice)
+    }
+
     /// `harness` on its own default model, whatever the app's default is:
     /// what a Session opens on when no model is named, and Hand off's "same
     /// model" for a Session that recorded none. The fake, which has no
@@ -269,15 +333,7 @@ impl Harnesses {
         let thinking = closest_of(instead.or(default), thinking);
         let fake = default.filter(|entry| harness == HarnessId::Fake && !frontier(entry));
         let model = instead.or(fake).map(|entry| entry.id.clone());
-        let harness_model = model.as_deref().map(|model| {
-            resolve(model).map_or_else(|| model.to_owned(), |(_, rest)| rest.to_owned())
-        });
-        Ok(Choice {
-            harness,
-            model,
-            harness_model,
-            thinking,
-        })
+        Ok(opening_on(harness, model, thinking))
     }
 
     /// `thinking`, moved to the closest level `harness`'s `model` offers
@@ -398,162 +454,6 @@ impl Harnesses {
             .or_else(|| commands.get(&(None, harness)))
             .cloned()
             .unwrap_or_default()
-    }
-
-    /// Finds and probes every Harness, keeps the catalogue, and tells the
-    /// hub (`Hub::put_harnesses`). The daemon runs it in the background as
-    /// it starts, and `ProbeHarnesses` runs it again.
-    pub(crate) async fn probe(&self, shared: &Arc<Shared>) {
-        let _probing = self.probing.lock().await;
-        if lock(&self.found).is_empty() {
-            shared.live.hub.put_harnesses(self.infos());
-            return;
-        }
-        self.restore(shared);
-        shared.live.hub.put_harnesses(self.infos());
-        let config = shared.state.user_config();
-        let home = home();
-        // Boxed: a Harness's start is a large future, which every request's
-        // would otherwise carry.
-        tokio::join!(
-            Box::pin(self.probe_one(shared, HarnessId::ClaudeCode, &config, &home)),
-            Box::pin(self.probe_one(shared, HarnessId::Codex, &config, &home)),
-            Box::pin(self.probe_one(shared, HarnessId::Pi, &config, &home)),
-        );
-    }
-
-    /// Fills in the models and slash commands the last run kept for every
-    /// Harness that has none yet.
-    fn restore(&self, shared: &Shared) {
-        let kept = catalogue::restore(shared);
-        let mut models = lock(&self.models);
-        let mut commands = lock(&self.commands);
-        for (harness, entries, listed) in kept {
-            models.entry(harness).or_insert(entries);
-            commands.entry((None, harness)).or_insert(listed);
-        }
-    }
-
-    /// Probes `harness`: whether it runs, then which models it offers.
-    async fn probe_one(
-        &self,
-        shared: &Arc<Shared>,
-        harness: HarnessId,
-        config: &UserConfig,
-        home: &Path,
-    ) {
-        let at = readiness::program_override(config, harness);
-        let probed = timeout(READINESS_TIMEOUT, readiness::probe(harness, at))
-            .await
-            .unwrap_or(Probed {
-                readiness: Readiness::ProbeTimedOut,
-                program: None,
-            });
-        let backend = match (&probed.readiness, &probed.program) {
-            (Readiness::Ready { .. }, Some(program)) => {
-                self.backend_for(shared, program, home).await
-            }
-            _ => None,
-        };
-        let found = Found {
-            readiness: probed.readiness,
-            program: probed
-                .program
-                .as_ref()
-                .map(|program| program.path().to_owned()),
-        };
-        if let Some(backend) = backend {
-            let listing = Found {
-                readiness: Readiness::Unprobed,
-                ..found.clone()
-            };
-            self.put(
-                harness,
-                listing,
-                (harness != HarnessId::Pi).then(|| backend.clone()),
-            );
-            shared.live.hub.put_harnesses(self.infos());
-            self.list_models(shared, harness, &backend, found, home)
-                .await;
-        } else {
-            let readiness = if found.readiness.is_ready() {
-                Readiness::ModelsUnreadable
-            } else {
-                found.readiness
-            };
-            self.put(harness, Found { readiness, ..found }, None);
-        }
-        shared.live.hub.put_harnesses(self.infos());
-    }
-
-    /// The backend that runs `program`, its process groups on the ledger of the
-    /// daemon in `shared` (ADR 0203). Claude Code's context meter reads against the
-    /// window it compacts at (ADR 0176); `home` is where Pi looks for its own folder.
-    /// Returns `None` when Pi's extension can't be written.
-    async fn backend_for(
-        &self,
-        shared: &Arc<Shared>,
-        program: &Program,
-        home: &Path,
-    ) -> Option<HarnessBackend> {
-        let ledger = crate::leftovers::ledger(shared);
-        match program {
-            Program::Claude(cli) => Some(HarnessBackend::ClaudeCode(
-                CliBackend::new(cli.clone())
-                    .reading_compact_window()
-                    .with_ledger(ledger),
-            )),
-            Program::Codex(codex) => Some(HarnessBackend::Codex(
-                CodexBackend::new(codex.clone()).with_ledger(ledger),
-            )),
-            Program::Pi(pi) => {
-                let directory = shared.config.places.data_dir.join(PI_DIRECTORY);
-                match ensemblr_pi::install_extension(&directory).await {
-                    Ok(extension) => Some(HarnessBackend::Pi(
-                        PiBackend::new(pi.clone(), extension, pi.home_directory(home))
-                            .with_ledger(ledger),
-                    )),
-                    Err(error) => {
-                        tracing::warn!(harness = HarnessId::Pi.word(), %error, "couldn't write the Pi extension");
-                        None
-                    }
-                }
-            }
-        }
-    }
-
-    /// Lists `backend`'s models in the home directory, and updates readiness
-    /// for `harness`. Claude Code and Codex can still open a known model or
-    /// resume a conversation when discovery fails. Pi needs an eligible model.
-    async fn list_models(
-        &self,
-        shared: &Shared,
-        harness: HarnessId,
-        backend: &HarnessBackend,
-        found: Found,
-        home: &Path,
-    ) {
-        let settings = SpawnSettings {
-            environment: without_inherited_ensemblr(),
-            ..SpawnSettings::new(home)
-        };
-        let listed = timeout(CATALOGUE_TIMEOUT, catalogue::offered(backend, &settings)).await;
-        let readiness = match listed {
-            Ok(Ok(options)) if !options.models.is_empty() => {
-                let models = catalogue::entries(harness, &options);
-                catalogue::save(shared, harness, &models, &options);
-                lock(&self.models).insert(harness, models);
-                lock(&self.commands).insert((None, harness), commands(&options));
-                found.readiness
-            }
-            outcome => model_list_failure(harness, outcome),
-        };
-        let runs = can_run(harness, &readiness);
-        self.put(
-            harness,
-            Found { readiness, ..found },
-            runs.then(|| backend.clone()),
-        );
     }
 
     /// Records what was `found` of `harness`, and the `backend` that runs it,

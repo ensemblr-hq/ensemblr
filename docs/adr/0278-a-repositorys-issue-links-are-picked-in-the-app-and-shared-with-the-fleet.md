@@ -1,6 +1,6 @@
 # A repository's Issue links are picked in the app and shared with the Fleet
 
-Amends [ADR 0254](0254-kaneo-is-reached-through-its-rest-api-with-an-api-key-or-a-browser-sign-in.md) and ADR 0259.
+Amends [ADR 0254](0254-kaneo-is-reached-through-its-rest-api-with-an-api-key-or-a-browser-sign-in.md), ADR 0259 and ADR 0275.
 
 Which Linear or Kaneo issues belong to a repository could only be said in `.ensemblr/settings.toml`, by a key or an id typed by hand, and only by team for Linear. The app offered nothing. The user asked for a picker, and wants every Machine of a Fleet to show the same issues.
 
@@ -16,7 +16,11 @@ Which Linear or Kaneo issues belong to a repository could only be said in `.ense
 
 **An empty pick isn't the same as no pick.** An empty one takes every issue even when the file has a list. No pick follows the file. **Use settings.toml** is a choice as well: it is stored and shared like a list, with no list in it. An older pick can't come back behind it, and Issue links need no tombstone. Between a Machine that joins and the Fleet the later choice counts, whether it names links or follows the file.
 
-**A link names a container or a project.** A container is a Linear team or a Kaneo project, as in the file. A Linear project is new, and only a pick can name one. A link keeps the tracker's id and the name last seen, so a Machine without the account can still show it. An issue belongs to the repository when any link matches it.
+**A link names a container or a project.** A container is a Linear team or a Kaneo project, as in the file. A Linear project is named by a pick's id, or by a name or an id in the file's `[linear] projects`. A link keeps the tracker's id and the name last seen, so a Machine without the account can still show it. An issue belongs to the repository when any link matches it.
+
+**The file's `projects` are links too.** ADR 0275 added them for issue pickup, to narrow `teams`. Each becomes a link to that project that takes only those teams' issues, and the teams alone are links only when the file names no project. A pick made over the file copies the link with its teams, so it takes the same issues as before. The narrowing now holds for the Backlog and New Workspace as well, and `projects` without `teams` takes those projects' issues from any team. The app adds a project without teams; only the file can narrow one.
+
+**Issue pickup goes by the links in effect** (ADR 0275), over the file as last verified on the Base branch. When nothing is linked, the Backlog shows every issue and pickup starts none. The approval covers the marker and the prompt, so a pick leaves the automation on. The pickup's part of Settings, and `ensemblr automation enable`, say when a pick counts in place of the file.
 
 **A Machine that lacks the account keeps the pick**, and it applies once the account is there. The upkeep that drops the stamps of forgotten accounts leaves the stamps of picks alone. A Machine that leaves the Fleet forgets the shared picks and keeps the ones it never shared.
 
@@ -32,7 +36,8 @@ Which Linear or Kaneo issues belong to a repository could only be said in `.ense
 
 ## Consequences
 
-- The store's schema goes to 27, with a table for the picks and a project id on cached Linear issues. An earlier release can't open it.
+- The store's schema goes to 27, with a table for the picks and a project id on cached Linear issues. An earlier release can't open it. The tables of ADR 0275 and 0276 are made without a schema number, so a store from before or after them reaches 27 the same way.
+- `PROTOCOL_VERSION` goes to 92. `PickupStatus.picked` names the trackers with a pick, `PickupNotice::LinksUnreadable` is new, and `LinkRow.teams` holds the teams a project is narrowed to.
 - A cached issue has no project id until the next full sync reads it, so a link to a Linear project alone can miss it until then.
 - A Linear issue in no Linear project isn't in a repository linked only to a project. Linking its team as well adds it.
 - Linear gives at most 250 projects at once. The dialog says so, and a link isn't called missing while the list is cut short.

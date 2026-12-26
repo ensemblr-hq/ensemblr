@@ -11,6 +11,8 @@ mod automations;
 mod environment;
 pub(crate) mod git;
 mod issues;
+mod machines;
+mod pickup;
 mod scripts;
 mod secrets;
 mod security;
@@ -37,6 +39,7 @@ use super::pane::PaneContext;
 use super::row::{Badge, RowState};
 use crate::model::settings::Pane;
 use crate::model::settings::repo::{KeyRow, Target, targets};
+use crate::state::automations::Automations;
 use crate::state::repo_settings::RepoSettings;
 use crate::strings::repo_settings as words;
 
@@ -78,35 +81,55 @@ fn view(pane: Pane, state: Entity<RepoSettings>, window: &mut Window, cx: &mut A
     }
 }
 
-/// The Scripts page: the scripts pane over the Project's Automations
-/// section, which reads the automation checkout, not a Workspace's file.
+/// The Scripts page: the scripts pane, Where automations run and the
+/// Project's Automations, which read the automation checkout of the Machine
+/// that runs them, not a Workspace's file.
 fn scripts_page(state: Entity<RepoSettings>, window: &mut Window, cx: &mut App) -> AnyView {
     let (app, project) = {
         let settings = state.read(cx);
         (settings.app().clone(), settings.project())
     };
-    let scripts = cx.new(|cx| scripts::ScriptsPane::new(state, window, cx));
-    let automations = cx.new(|cx| automations::AutomationsSection::new(app, project, cx));
-    cx.new(|_| ScriptsPage {
-        scripts,
-        automations,
+    let scripts = cx.new(|cx| scripts::ScriptsPane::new(state.clone(), window, cx));
+    let shared = cx.new(|cx| Automations::new(app.clone(), project, cx));
+    let machines = cx.new(|cx| machines::MachinesSection::new(app, shared.clone(), cx));
+    let pickup = cx.new(|cx| pickup::PickupSection::new(state, shared.clone(), cx));
+    let automations = cx.new(|cx| automations::AutomationsSection::new(shared.clone(), cx));
+    cx.new(|cx| {
+        cx.observe(&shared, |_, _, cx| cx.notify()).detach();
+        ScriptsPage {
+            runner: shared,
+            scripts,
+            machines,
+            pickup,
+            automations,
+        }
     })
     .into()
 }
 
-/// The Scripts page's two parts, one over the other.
+/// The Scripts page's parts, one over the other.
 struct ScriptsPage {
+    /// What the sections below share, whose alerts the page says once.
+    runner: Entity<Automations>,
     scripts: Entity<scripts::ScriptsPane>,
+    machines: Entity<machines::MachinesSection>,
+    pickup: Entity<pickup::PickupSection>,
     automations: Entity<automations::AutomationsSection>,
 }
 
 impl gpui::Render for ScriptsPage {
-    /// The scripts pane, then the Automations section.
-    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl gpui::IntoElement {
-        column(vec![
+    /// The scripts pane, then where automations run, what the runner refused,
+    /// Issue pickup and the Automations section.
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl gpui::IntoElement {
+        let notices = automations::notices(self.runner.read(cx), cx);
+        let mut parts = vec![
             self.scripts.clone().into_any_element(),
-            self.automations.clone().into_any_element(),
-        ])
+            self.machines.clone().into_any_element(),
+        ];
+        parts.extend(notices);
+        parts.push(self.pickup.clone().into_any_element());
+        parts.push(self.automations.clone().into_any_element());
+        column(parts)
     }
 }
 

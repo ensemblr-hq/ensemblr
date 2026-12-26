@@ -13,7 +13,7 @@
 //! Whenever the reader can't tell, a delete counts and its paths are
 //! unknown, so the Task asks. A prefix's option it doesn't know is read both
 //! with and without the word after it as its value, and `env -S` always asks
-//! (ADR 0275).
+//! (ADR 0277).
 
 mod find;
 mod flow;

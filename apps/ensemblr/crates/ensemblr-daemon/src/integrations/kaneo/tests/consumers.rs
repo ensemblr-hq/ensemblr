@@ -307,6 +307,7 @@ async fn a_picked_link_scopes_the_backlog_and_names_a_missing_project() {
             kind: LinkKind::Container,
             id: id.to_owned(),
             name: name.to_owned(),
+            teams: Vec::new(),
         },
     };
     let remove = |id: &str| LinkChange::Remove {

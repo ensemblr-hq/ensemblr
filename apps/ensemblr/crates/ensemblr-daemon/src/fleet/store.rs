@@ -4,8 +4,9 @@
 //! The tables are local: another Machine's list reaches this one only by a
 //! merge (ADR 0195), never by the log's sync.
 
+use ensemblr_core::fleet::automations::Duty;
 use ensemblr_core::fleet::{FleetList, FleetMember, ListenSetting, MachineKey, Removal};
-use rusqlite::params;
+use rusqlite::{Connection, Transaction, params};
 
 use crate::state::State;
 use crate::store::{Store, StoreError, local_setting, put_local_setting};
@@ -28,6 +29,11 @@ CREATE TABLE fleet_removed (
 /// `local_settings`' key for the listen setting.
 const SETTING_KEY: &str = "fleet.listen";
 
+/// `local_settings`' key that is set from the transaction that forgets a Fleet
+/// until the one that clears its list, so a daemon that stops in between
+/// finishes leaving, with or without the key (ADR 0276).
+const LEAVING_KEY: &str = "fleet.leaving";
+
 fn encode(error: impl std::fmt::Display) -> StoreError {
     StoreError::Encode(error.to_string())
 }
@@ -42,6 +48,28 @@ pub(super) fn load(state: &State) -> Result<(FleetList, ListenSetting), StoreErr
     Ok((read_list(&store)?, read_setting(&store)?))
 }
 
+/// Every Machine's duty (ADR 0276).
+///
+/// # Errors
+///
+/// When the table can't be read or a row isn't a duty.
+fn read_duties(connection: &Connection) -> Result<Vec<(MachineKey, Duty)>, StoreError> {
+    let mut duties = connection.prepare("SELECT key, duty FROM fleet_automations")?;
+    let rows = duties.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    rows.map(|row| {
+        let (key, duty) = row?;
+        Ok((key_of(&key)?, serde_json::from_str(&duty).map_err(encode)?))
+    })
+    .collect()
+}
+
+/// The list `store` holds: members, removed keys and duties.
+///
+/// # Errors
+///
+/// When a table can't be read or a row is corrupt.
 fn read_list(store: &Store) -> Result<FleetList, StoreError> {
     store.read(|connection| {
         let mut list = FleetList::default();
@@ -69,6 +97,7 @@ fn read_list(store: &Store) -> Result<FleetList, StoreError> {
                 },
             );
         }
+        list.automations = read_duties(connection)?.into_iter().collect();
         Ok(list)
     })
 }
@@ -90,13 +119,50 @@ fn put_list(store: &mut Store, list: &FleetList) -> Result<(), StoreError> {
     store.local(|sql| insert_list(sql, list))
 }
 
-/// Replaces the stored list with `list` in the transaction `sql`.
-pub(super) fn insert_list(
-    sql: &rusqlite::Transaction<'_>,
-    list: &FleetList,
-) -> Result<(), StoreError> {
+/// Notes in `sql` that this Machine is leaving its Fleet, until [`clear`].
+///
+/// # Errors
+///
+/// When the store refuses.
+pub(super) fn mark_leaving(sql: &Transaction<'_>) -> Result<(), StoreError> {
+    put_local_setting(sql, LEAVING_KEY, Some("1"))
+}
+
+/// Whether this Machine forgot its Fleet and hasn't cleared its list yet.
+///
+/// # Errors
+///
+/// When the store can't be read.
+pub(super) fn is_leaving(state: &State) -> Result<bool, StoreError> {
+    let held = state
+        .store()
+        .read(|connection| local_setting(connection, LEAVING_KEY))?;
+    Ok(held.is_some())
+}
+
+/// The last step of leaving, in one transaction: the list is empty and this
+/// Machine is no longer leaving.
+///
+/// # Errors
+///
+/// When the store refuses; it is then still leaving.
+pub(super) fn clear(state: &State) -> Result<(), StoreError> {
+    state.store().local(|sql| {
+        insert_list(sql, &FleetList::default())?;
+        put_local_setting(sql, LEAVING_KEY, None)
+    })
+}
+
+/// Replaces the stored list with `list` in the transaction `sql`, the duties
+/// with the members they are of.
+///
+/// # Errors
+///
+/// When the store refuses; the caller's transaction then changes nothing.
+pub(super) fn insert_list(sql: &Transaction<'_>, list: &FleetList) -> Result<(), StoreError> {
     sql.execute("DELETE FROM fleet_members", [])?;
     sql.execute("DELETE FROM fleet_removed", [])?;
+    sql.execute("DELETE FROM fleet_automations", [])?;
     for (key, member) in &list.members {
         let member = serde_json::to_string(member).map_err(encode)?;
         sql.execute(
@@ -108,6 +174,13 @@ pub(super) fn insert_list(
         sql.execute(
             "INSERT INTO fleet_removed (key, removed_by) VALUES (?1, ?2)",
             params![key.to_hex(), removal.removed_by.to_hex()],
+        )?;
+    }
+    for (key, duty) in list.automations.iter() {
+        let duty = serde_json::to_string(&duty).map_err(encode)?;
+        sql.execute(
+            "INSERT INTO fleet_automations (key, duty) VALUES (?1, ?2)",
+            params![key.to_hex(), duty],
         )?;
     }
     Ok(())
@@ -126,6 +199,7 @@ mod tests {
     use std::net::{IpAddr, Ipv4Addr};
 
     use ensemblr_core::EnvironmentId;
+    use ensemblr_core::fleet::automations::{joined, select};
     use ensemblr_core::fleet::{FleetList, FleetMember, ListenSetting, MachineKey, Removal};
 
     use super::{put_list, read_list, read_setting};
@@ -162,11 +236,13 @@ mod tests {
                 removed_by: key(1),
             },
         );
+        let list = select(&joined(&list, key(1)), key(2), key(1));
         put_list(&mut store, &list).unwrap();
 
         // A second write replaces the first.
         let mut smaller = list.clone();
         smaller.members.remove(&key(2));
+        smaller.automations = joined(&FleetList::default(), key(1)).automations;
         put_list(&mut store, &smaller).unwrap();
         assert_eq!(read_list(&store).unwrap(), smaller);
         put_list(&mut store, &list).unwrap();

@@ -81,6 +81,10 @@ impl AppState {
         }
         let connected = matches!(&feed, Feed::Connected { .. });
         let resubscribed = matches!(&feed, Feed::Event(WorkspacesEvent::Resubscribed { .. }));
+        let hosted = matches!(
+            &feed,
+            Feed::Event(WorkspacesEvent::AutomationHostChanged(_))
+        );
         let id_before = self.environments.slot(slot).and_then(|conn| conn.id);
         let changed = self.fold_slot(slot, feed);
         if id_before != self.environments.slot(slot).and_then(|conn| conn.id) {
@@ -94,6 +98,7 @@ impl AppState {
             self.reopen_over(slot, cx);
         }
         if connected || resubscribed {
+            self.read_automation_host(slot, cx);
             self.refresh_web_host(slot, cx);
             self.finish_pending_moves(cx);
         }
@@ -103,6 +108,9 @@ impl AppState {
             .and_then(|conn| conn.id)
             .filter(|_| connected);
         crate::state::trackers::settle(self, reconnected);
+        if hosted {
+            self.announce_stopped_automations(cx);
+        }
         cx.notify();
     }
 
@@ -157,6 +165,10 @@ impl AppState {
             Feed::Event(WorkspacesEvent::FleetChanged | WorkspacesEvent::Resubscribed { .. })
         );
         let resubscribed = matches!(&feed, Feed::Event(WorkspacesEvent::Resubscribed { .. }));
+        let hosted = matches!(
+            &feed,
+            Feed::Event(WorkspacesEvent::AutomationHostChanged(_))
+        );
         let before = self.selected();
         let arrival = self.arrival(&feed);
         let changed = self.fold(feed);
@@ -170,6 +182,7 @@ impl AppState {
             self.follow_integrations(cx);
         }
         if connected || resubscribed {
+            self.read_automation_host(Slot::Own, cx);
             self.cutover_connection = self.cutover_connection.wrapping_add(1);
             self.follow_updates(cx);
             self.finish_pending_moves(cx);
@@ -191,6 +204,9 @@ impl AppState {
             self.arrived(arrival, afar, cx);
         }
         crate::state::trackers::follow(self, cx);
+        if hosted {
+            self.announce_stopped_automations(cx);
+        }
         cx.notify();
     }
 

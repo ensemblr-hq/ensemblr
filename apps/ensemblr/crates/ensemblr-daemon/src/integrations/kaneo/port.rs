@@ -62,8 +62,9 @@ pub(super) async fn metadata_scoped(
             .collect(),
         teams: containers
             .iter()
-            .map(|p| crate::control::ops::workspace::trackers::Named {
+            .map(|p| crate::control::ops::workspace::trackers::Team {
                 id: p.id.clone(),
+                key: None,
                 name: p.name.clone(),
             })
             .collect(),

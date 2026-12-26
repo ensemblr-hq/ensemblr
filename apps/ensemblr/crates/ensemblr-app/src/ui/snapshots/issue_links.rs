@@ -1,4 +1,4 @@
-//! Repository → Issues (ADR 0276): links of both trackers, none, no account,
+//! Repository → Issues (ADR 0278): links of both trackers, none, no account,
 //! what can go wrong, a pick only this clone has, long names, and the dialog
 //! that adds a link.
 
@@ -332,6 +332,7 @@ pub(crate) fn row(kind: LinkKind, id: &str, key: &str, name: &str, organization:
         id: id.to_owned(),
         name: Some(name.to_owned()),
         key: key.to_owned(),
+        teams: Vec::new(),
         organizations: vec![organization.to_owned()],
         state: LinkState::Found,
     }
@@ -344,6 +345,7 @@ pub(crate) fn choice(row: &LinkRow) -> LinkChoice {
             kind: row.kind,
             id: row.id.clone(),
             name: row.name.clone().unwrap_or_default(),
+            teams: Vec::new(),
         },
         key: row.key.clone(),
         organization: row.organizations.concat(),

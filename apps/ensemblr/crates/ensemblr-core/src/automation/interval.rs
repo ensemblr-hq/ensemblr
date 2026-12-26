@@ -146,6 +146,14 @@ pub enum Cause {
     RunNow,
 }
 
+/// A look that is less than this short of a tick counts as on it.
+///
+/// The engine looks at a fixed pace and reads the wall clock, so a look can
+/// land a few milliseconds before the tick it is there for. Held to the full
+/// interval, that tick would wait for the next look: a `1m` automation would
+/// run at 90 s.
+const EARLY_LOOK_MS: i128 = 1000;
+
 /// What [`decide`] says about one automation at one moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
@@ -174,6 +182,8 @@ pub enum Decision {
 /// `since_ms` is when it last fired, or when it was enabled if it never
 /// has. `project_busy` is true while one of the Project's automation runs
 /// is queued or running. Checked in order: clock back, not due, busy, due.
+/// A look less than one second short of a tick counts as on it, for the
+/// first tick and for the second, which makes the run a catch-up.
 #[must_use]
 pub fn decide(every: Span, since_ms: i64, now_ms: i64, project_busy: bool) -> Decision {
     if now_ms < since_ms {
@@ -181,7 +191,8 @@ pub fn decide(every: Span, since_ms: i64, now_ms: i64, project_busy: bool) -> De
     }
     let every_ms = i128::from(every.0) * 1000;
     let elapsed = i128::from(now_ms) - i128::from(since_ms);
-    if elapsed < every_ms {
+    let reached = elapsed + EARLY_LOOK_MS - 1;
+    if reached < every_ms {
         return Decision::NotDue {
             due_at_ms: i64::try_from(i128::from(since_ms) + every_ms).unwrap_or(i64::MAX),
         };
@@ -189,7 +200,7 @@ pub fn decide(every: Span, since_ms: i64, now_ms: i64, project_busy: bool) -> De
     if project_busy {
         return Decision::Skipped;
     }
-    let cause = if elapsed >= every_ms * 2 {
+    let cause = if reached >= every_ms * 2 {
         Cause::CatchUp
     } else {
         Cause::Interval
@@ -291,9 +302,22 @@ mod tests {
     }
 
     #[test]
-    fn it_is_not_due_one_millisecond_before() {
+    fn a_look_less_than_a_second_short_is_due() {
+        for short in [1, 3, 999] {
+            assert_eq!(
+                decide(EVERY, 1000, 1000 + EVERY_MS - short, false),
+                Decision::Due {
+                    cause: Cause::Interval
+                },
+                "{short}"
+            );
+        }
+    }
+
+    #[test]
+    fn it_is_not_due_a_whole_second_before() {
         assert_eq!(
-            decide(EVERY, 1000, 1000 + EVERY_MS - 1, false),
+            decide(EVERY, 1000, 1000 + EVERY_MS - 1000, false),
             Decision::NotDue {
                 due_at_ms: 1000 + EVERY_MS
             }
@@ -301,15 +325,15 @@ mod tests {
     }
 
     #[test]
-    fn exactly_two_intervals_is_a_catch_up_and_just_under_is_not() {
+    fn a_catch_up_starts_less_than_a_second_short_of_two_intervals() {
         assert_eq!(
-            decide(EVERY, 0, 2 * EVERY_MS, false),
+            decide(EVERY, 0, 2 * EVERY_MS - 999, false),
             Decision::Due {
                 cause: Cause::CatchUp
             }
         );
         assert_eq!(
-            decide(EVERY, 0, 2 * EVERY_MS - 1, false),
+            decide(EVERY, 0, 2 * EVERY_MS - 1000, false),
             Decision::Due {
                 cause: Cause::Interval
             }
@@ -331,7 +355,7 @@ mod tests {
     #[test]
     fn busy_does_not_matter_when_not_due() {
         assert_eq!(
-            decide(EVERY, 0, EVERY_MS - 1, true),
+            decide(EVERY, 0, EVERY_MS - 1000, true),
             Decision::NotDue {
                 due_at_ms: EVERY_MS
             }

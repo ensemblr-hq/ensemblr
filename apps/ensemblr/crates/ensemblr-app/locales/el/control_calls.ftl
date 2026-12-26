@@ -174,6 +174,9 @@ control-calls-get-workspace-status-pending = Ανάγνωση κατάσταση
 control-calls-get-workspace-status-done = Διαβάστηκε η κατάσταση χώρου εργασίας
 # ensemblr_get_workspace_status as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
 control-calls-get-workspace-status-attempt = ανάγνωση κατάστασης χώρου εργασίας
+control-calls-get-linked-issue-pending = Ανάγνωση συνδεδεμένου ζητήματος
+control-calls-get-linked-issue-done = Διαβάστηκε το συνδεδεμένο ζήτημα
+control-calls-get-linked-issue-attempt = ανάγνωση συνδεδεμένου ζητήματος
 
 # The timeline line while ensemblr_list_projects runs.
 control-calls-list-projects-pending = Λίστα έργων

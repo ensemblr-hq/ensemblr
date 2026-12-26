@@ -187,6 +187,7 @@ fn added(id: &str, name: &str) -> LinkChange {
             kind: LinkKind::Project,
             id: id.to_owned(),
             name: name.to_owned(),
+            teams: Vec::new(),
         },
     }
 }

@@ -1,4 +1,4 @@
-//! Repository → Issues (ADR 0276): which Linear teams and projects and which
+//! Repository → Issues (ADR 0278): which Linear teams and projects and which
 //! Kaneo projects the repository takes issues from, a section for each
 //! tracker. Each click is one finished change the daemon makes at once, on
 //! every Machine of the Fleet; no file is written.

@@ -161,6 +161,20 @@ pub(crate) async fn open(
     shared: &Arc<Shared>,
     opened: Opened,
 ) -> Result<Arc<SessionFeed>, Failure> {
+    open_holding(shared, opened, ()).await
+}
+
+/// [`open`], letting go of `held` once the Session is recorded and before its
+/// Harness starts, which can take seconds.
+///
+/// # Errors
+///
+/// As [`open`].
+pub(crate) async fn open_holding<Guard: Send>(
+    shared: &Arc<Shared>,
+    opened: Opened,
+    held: Guard,
+) -> Result<Arc<SessionFeed>, Failure> {
     if let Some(message) = &opened.prompt {
         checked(message)?;
     }
@@ -211,6 +225,9 @@ pub(crate) async fn open(
         let _order = shared.sessions.tab_order(opened.workspace).await;
         record_opened(shared, &opened, id, choice, lineage, backend.picks_id())?
     };
+    drop(held);
+    #[cfg(test)]
+    workspaces::pause::pause_for_test(shared, workspaces::pause::PauseAt::BeforeHarness).await;
     let Some(settings) = settings else {
         provisional.by = None;
         return Ok(feed);

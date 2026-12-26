@@ -9,18 +9,17 @@
 use ensemblr_client::{
     AutomationList, AutomationRunView, AutomationView, RunOutcome, WorkspacesEvent,
 };
+use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::interval::{Cause, Span};
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::{AutomationName, AutomationRunId};
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
-use super::Chromes;
 use super::chat::fixtures::NOW;
 use super::fixtures::crowded;
 use super::repo_settings::{PROJECT, framed_with, on_workspace};
-use super::surface::{Act, Surface};
+use super::surface::{Act, Build, Surface};
 use crate::model::automations::{LogState, OpenLog};
 use crate::model::settings::Pane;
 use crate::model::workspaces::testing::project_id;
@@ -39,31 +38,26 @@ const PANE: &str = "settings-pane";
 /// Every Automations scene, each opened the way a person gets there: the
 /// Scripts page scrolled until the section starts the window.
 pub(super) fn surfaces() -> Vec<Surface> {
-    let scene = |name, build, act: Option<Act>| Surface {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-        act,
-    };
     let scrolled: Option<Act> = Some(|d| d.scroll_to_top(SECTION, PANE));
-    vec![
-        scene("automations-empty", empty, scrolled),
-        scene("automations-loading", loading, scrolled),
-        scene("automations-list", list, scrolled),
-        scene("automations-changed", changed, scrolled),
-        scene("automations-failing", failing, scrolled),
-        scene(
-            "automations-run-now-busy",
-            busy,
-            Some(|d| {
-                d.scroll_to_top(SECTION, PANE);
-                d.move_onto("automation-run-0");
-                d.wait(REST);
-            }),
-        ),
-        scene("automations-log-truncated", log_truncated, scrolled),
-    ]
+    let failing_act: Option<Act> = Some(|d| d.scroll_to_top("automation-notices", PANE));
+    let busy_act: Option<Act> = Some(|d| {
+        d.scroll_to_top(SECTION, PANE);
+        d.move_onto("automation-run-0");
+        d.wait(REST);
+    });
+    let scenes: [(&str, Build, Option<Act>); 7] = [
+        ("automations-empty", empty, scrolled),
+        ("automations-loading", loading, scrolled),
+        ("automations-list", list, scrolled),
+        ("automations-changed", changed, scrolled),
+        ("automations-failing", failing, failing_act),
+        ("automations-run-now-busy", busy, busy_act),
+        ("automations-log-truncated", log_truncated, scrolled),
+    ];
+    scenes
+        .into_iter()
+        .map(|(name, build, act)| Surface::both(name, build, act))
+        .collect()
 }
 
 /// The name `name`, which the fixtures spell right.
@@ -93,6 +87,7 @@ fn run(
         ended_at: Some(ended),
         exit_code,
         reason: reason.map(str::to_owned),
+        pickup: None,
     }
 }
 
@@ -101,14 +96,17 @@ fn run(
 fn automation(name: &str, command: &str, every: &str, state: AutomationState) -> AutomationView {
     AutomationView {
         name: named(name),
-        command: command.to_owned(),
+        action: Action::Command {
+            command: command.to_owned(),
+            timeout: Span::parse("1h").expect("a valid timeout"),
+        },
         every: Span::parse_every(every).expect("a valid interval"),
-        timeout: Span::parse("1h").expect("a valid timeout"),
         state,
         enabled_at: None,
         last_fired_at: None,
         next_due_at: None,
         latest: None,
+        pickup: None,
     }
 }
 
@@ -170,6 +168,7 @@ fn project_list(
         automations,
         busy,
         fetch_error: fetch_error.map(str::to_owned),
+        active_pickups: 0,
     }
 }
 

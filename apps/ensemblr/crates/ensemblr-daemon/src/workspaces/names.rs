@@ -203,6 +203,8 @@ async fn rename_and_record(
             });
         }
         cli::branch_rename(&shared.config, root, &current.branch, new).await?;
+        #[cfg(test)]
+        workspaces::pause::pause_for_test(shared, workspaces::pause::PauseAt::BranchRenamed).await;
     }
     let recorded = workspaces::record(shared, current.id, event, |_| Ok(()));
     if recorded.is_err()

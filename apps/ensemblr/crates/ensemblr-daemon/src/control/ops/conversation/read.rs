@@ -145,26 +145,31 @@ fn roles_of(assignments: &Value, entry: &ModelEntry) -> Value {
 }
 
 /// The model a spawn that names none opens on: the caller's own, else the
-/// config's default, else the first standard default among `entries`. A
+/// config's default, else the first standard default among `entries`, or
+/// their first standard model, on the Harness of the config's default when
+/// that is one of them; `None` when that Harness has no standard model. A
 /// default never lands on the frontier tier (phase 12's §3.8).
 fn default_model(shared: &Shared, caller: &Caller, entries: &[&ModelEntry]) -> Option<String> {
     if caller.model.is_some() {
         return caller.model.clone();
     }
     let standard = |entry: &&&ModelEntry| !is_frontier(&entry.id, Some(&entry.display_name));
-    shared
-        .state
-        .user_config()
-        .default_model
+    let configured = shared.state.user_config().default_model;
+    let home = caller.harness.or_else(|| {
+        let own = entries
+            .iter()
+            .find(|entry| Some(&entry.id) == configured.as_ref());
+        own.map(|entry| entry.harness)
+    });
+    let at_home = |entry: &&&ModelEntry| home.is_none_or(|own| own == entry.harness);
+    configured
         .filter(|id| entries.iter().filter(standard).any(|entry| entry.id == *id))
         .or_else(|| {
             entries
                 .iter()
                 .filter(standard)
-                .find(|entry| {
-                    entry.is_default && caller.harness.is_none_or(|own| own == entry.harness)
-                })
-                .or_else(|| entries.iter().find(standard))
+                .find(|entry| entry.is_default && at_home(entry))
+                .or_else(|| entries.iter().filter(standard).find(at_home))
                 .map(|entry| entry.id.clone())
         })
 }

@@ -1,4 +1,4 @@
-//! Repository › Issues' words (ADR 0276): the links of each tracker, where
+//! Repository › Issues' words (ADR 0278): the links of each tracker, where
 //! they come from, and the dialog that adds one.
 
 use ensemblr_client::integrations::{LinkChoice, LinkRow, LinkSource, LinkState};
@@ -170,11 +170,21 @@ pub(crate) fn name(row: &LinkRow, tracker: LinkTracker) -> String {
     }
 }
 
-/// What a row's link of `tracker` is and whose; `None` for a Kaneo project
-/// nothing connected has.
+/// What a row's link of `tracker` is and whose, and the teams it is narrowed to;
+/// `None` for a Kaneo project nothing connected has.
 pub(crate) fn row_line(row: &LinkRow, tracker: LinkTracker) -> Option<String> {
     let whose = row.organizations.join(", ");
-    line(row.kind, &row.key, &whose, tracker)
+    let about = line(row.kind, &row.key, &whose, tracker)?;
+    if row.teams.is_empty() {
+        return Some(about);
+    }
+    Some(tr_with(
+        "issue-links-in-teams",
+        &[
+            ("about", about.into()),
+            ("teams", row.teams.join(", ").into()),
+        ],
+    ))
 }
 
 /// What `choice` of `tracker` is and whose, at the right of its row.

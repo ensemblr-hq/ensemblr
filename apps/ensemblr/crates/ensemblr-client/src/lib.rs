@@ -57,6 +57,7 @@ pub mod integrations;
 mod media;
 pub mod move_workspace;
 mod moves;
+mod repo_settings;
 mod review;
 mod session;
 pub mod settings;
@@ -67,7 +68,7 @@ mod upload;
 mod worktree;
 
 pub use agent::{Linked, QueueFeed, Restored};
-pub use automation::RunLog;
+pub use automation::{ForgeLabels, RunLog};
 pub use chat_tab::FileMatches;
 pub use client::{Archived, Changed, Client};
 pub use control::{ControlEvent, ControlFeed};
@@ -102,7 +103,9 @@ pub use ensemblr_protocol::{
     WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary, places,
 };
 pub use ensemblr_protocol::{
-    AutomationFailure, AutomationList, AutomationRunView, AutomationView, RunOutcome,
+    AutomationFailure, AutomationHost, AutomationList, AutomationRunView, AutomationView, LeftOut,
+    LeftOutReason, MachineRef, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport,
+    PickupStatus, RunOutcome, StartProblem, Stopping,
 };
 pub use ensemblr_protocol::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobStat, FolderEntry,

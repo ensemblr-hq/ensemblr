@@ -1,5 +1,5 @@
 //! What the user picks on one Machine, as its `origin` comes, goes and is
-//! shared by clones (ADR 0276), and who hears of it. What members of a Fleet do
+//! shared by clones (ADR 0278), and who hears of it. What members of a Fleet do
 //! with a pick is tested beside the Fleet's items.
 
 use ensemblr_client::integrations::TrackersEvent;
@@ -30,6 +30,7 @@ pub(crate) fn container(id: &str) -> IssueLink {
         kind: LinkKind::Container,
         id: id.to_owned(),
         name: format!("Name of {id}"),
+        teams: Vec::new(),
     }
 }
 
@@ -125,6 +126,8 @@ pub(crate) async fn linear_with_issues() -> FakeLinear {
         team_id: "team".to_owned(),
         title: "An issue".to_owned(),
         state_type: "unstarted".to_owned(),
+        state_name: None,
+        project: None,
         priority: 2,
         updated_at: "2026-10-20T10:00:00.000Z".to_owned(),
     };

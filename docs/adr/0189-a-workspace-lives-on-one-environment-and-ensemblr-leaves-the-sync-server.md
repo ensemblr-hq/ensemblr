@@ -43,3 +43,5 @@ Phase 16 let a Workspace follow the user from Machine to Machine through the Syn
 - ADR 0125's rule that a Machine's accounts never sync still holds. ADR 0191 adds a copy the user asks for.
 
 Update (ADR 0259): the daemons of a Fleet share its accounts and Secret rows directly, as they already pass on its list (ADR 0195). They still exchange nothing about Workspaces or Sessions, and an agent still stays inside its Environment.
+
+Update (ADR 0276): in a Fleet, automations run only on the one Machine the user selects, and the daemons pass that selection on with the Fleet's list. An automation's switch still belongs to one Environment.

@@ -29,7 +29,8 @@ use super::{group, note};
 mod picker;
 mod segmented;
 pub use picker::{
-    Pick, PickGroup, PickRow, grouped_picker, labelled_pick_button, pick_button, picker,
+    Pick, PickGroup, PickRow, grouped_pick_button, grouped_picker, labelled_pick_button,
+    pick_button, picker,
 };
 pub use segmented::{INSET as SEGMENT_INSET, fills as segment_fills, segmented};
 

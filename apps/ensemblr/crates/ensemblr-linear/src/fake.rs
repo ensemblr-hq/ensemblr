@@ -93,6 +93,10 @@ pub struct Issue {
     /// Its state's workflow type: `backlog`, `unstarted`, `started`,
     /// `completed`, `canceled` or `triage`.
     pub state_type: String,
+    /// Its state's name, when it isn't the team's usual one for the type.
+    pub state_name: Option<String>,
+    /// The id and name of its project.
+    pub project: Option<(String, String)>,
     /// 0 (none) to 4 (low), Linear's scale.
     pub priority: u8,
     /// RFC 3339.
@@ -403,7 +407,7 @@ impl FakeLinear {
             let Some(issue) = org.issues.iter_mut().find(|issue| issue.data.id == id) else {
                 continue;
             };
-            issue.project = Some(put.clone());
+            issue.data.project = Some(put.clone());
             if !org.projects.contains(&put) {
                 org.projects.push(put.clone());
             }

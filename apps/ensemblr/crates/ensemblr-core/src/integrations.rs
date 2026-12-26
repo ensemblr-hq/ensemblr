@@ -14,8 +14,8 @@ mod links;
 mod wire;
 pub use kaneo::{KaneoColumn, KaneoProjectClaim, KaneoStates};
 pub use links::{
-    IssueLink, KaneoNamed, LinkChange, LinkKind, LinkTracker, MAX_ISSUE_LINKS, file_links,
-    links_name, links_take, takers,
+    IssueLink, KaneoNamed, LinearProjectRef, LinkChange, LinkKind, LinkTracker, MAX_ISSUE_LINKS,
+    file_links, linear_file_links, links_name, links_take, names_team, takers,
 };
 
 use crate::{ProjectId, WorkspaceId};
@@ -237,6 +237,19 @@ pub enum IssueSource {
     Github,
     /// GitLab, through `glab`.
     Gitlab,
+}
+
+impl IssueSource {
+    /// Its name, which no language translates.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Kaneo => "Kaneo",
+            Self::Linear => "Linear",
+            Self::Github => "GitHub",
+            Self::Gitlab => "GitLab",
+        }
+    }
 }
 
 /// What names a Tracker issue on every Machine: Linear's by organization

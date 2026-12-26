@@ -54,6 +54,13 @@ const LOOKUP_TIMEOUT: Duration = if cfg!(test) {
 /// names the Base branch.
 const FALLBACK_BRANCHES: [&str; 2] = ["main", "master"];
 
+/// Where a diagnostic points at the Linear teams a Project takes issues of.
+const LINEAR_TEAMS: &str = "$.linear.teams";
+
+/// Where a diagnostic points at the Linear projects those teams are narrowed
+/// to.
+const LINEAR_PROJECTS: &str = "$.linear.projects";
+
 /// Why the checkout couldn't be brought to the Base branch's tip; the message
 /// is what the user sees as the fetch's error.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -109,7 +116,10 @@ pub(crate) fn load_pinned(shared: &Shared, project: ProjectId) -> Cached {
 ///
 /// # Returns
 ///
-/// The cache holding its declarations and settings.
+/// The cache holding its declarations and settings. When `[linear] teams` or
+/// `[linear] projects` can't be read, the file names nothing on Linear: each
+/// narrows the other, so one alone would have a pickup take issues the file
+/// leaves out.
 ///
 /// # Errors
 ///
@@ -130,11 +140,31 @@ fn parsed(project: ProjectId, revision: &str, text: &str) -> Result<Cached, Chec
             "ignoring a problem in the automation checkout's settings"
         );
     }
+    let unread = |list: &str| {
+        let diagnostics = &parsed.diagnostics;
+        diagnostics.iter().any(|found| is_of(list, &found.path))
+    };
+    let widened = unread(LINEAR_TEAMS) || unread(LINEAR_PROJECTS);
+    let settings = if widened {
+        RepoSettings {
+            linear_teams: None,
+            linear_projects: None,
+            ..parsed.settings
+        }
+    } else {
+        parsed.settings
+    };
     Ok(Cached {
-        declared: Some(std::sync::Arc::new(parsed.settings.automations.clone())),
-        settings: Some(std::sync::Arc::new(parsed.settings)),
+        declared: Some(std::sync::Arc::new(settings.automations.clone())),
+        settings: Some(std::sync::Arc::new(settings)),
         fetch_error: None,
     })
+}
+
+/// Whether a diagnostic at `path` is about the list `list` or an entry of it.
+fn is_of(list: &str, path: &str) -> bool {
+    path.strip_prefix(list)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('['))
 }
 
 /// What a fetch verified: the commit, the settings file's text there and the
@@ -600,4 +630,39 @@ async fn git_bytes(
         "git {operation} exited with {}",
         output.status
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Linear teams and projects a verified file with the `[linear]` table
+    /// `table` names.
+    fn linear(table: &str) -> (Option<Vec<String>>, Option<Vec<String>>) {
+        let text = format!("[linear]\n{table}\n");
+        let cached = parsed(ProjectId::from_uuid(uuid::Uuid::nil()), "abc", &text).unwrap();
+        let settings = cached.settings.unwrap();
+        (
+            settings.linear_teams.clone(),
+            settings.linear_projects.clone(),
+        )
+    }
+
+    #[test]
+    fn a_linear_list_that_cannot_be_read_never_widens_the_other() {
+        let named = |name: &str| Some(vec![name.to_owned()]);
+        for unread in [
+            "teams = [\"ENG\"]\nprojects = \"Website\"",
+            "teams = [\"ENG\"]\nprojects = [\"Website\", 3]",
+            "teams = \"ENG\"\nprojects = [\"Website\"]",
+            "teams = [\"ENG\", 3]\nprojects = [\"Website\"]",
+        ] {
+            assert_eq!(linear(unread), (None, None), "{unread}");
+        }
+        assert_eq!(
+            linear("projects = [\"Website\"]").1,
+            named("Website"),
+            "projects alone are a scope"
+        );
+    }
 }

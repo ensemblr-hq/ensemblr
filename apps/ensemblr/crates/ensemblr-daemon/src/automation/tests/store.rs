@@ -21,6 +21,7 @@ fn a_run(queued_at: i64, outcome: RunOutcome) -> AutomationRunView {
         ended_at: None,
         exit_code: None,
         reason: None,
+        pickup: None,
     }
 }
 
@@ -58,6 +59,8 @@ fn the_migration_makes_the_automation_tables_in_a_fresh_store() {
         [
             "automation_checkout",
             "automation_enabled",
+            "automation_groups",
+            "automation_pickup_runs",
             "automation_runs",
             "automation_state"
         ]
@@ -108,6 +111,51 @@ async fn retention_keeps_the_last_50_runs_and_their_logs() {
     }
     let newest = store::latest(&fixture.shared.state.store(), fixture.project).unwrap();
     assert_eq!(newest[&name("job")].id, runs[54].id);
+}
+
+/// How many pickup records the store holds.
+fn reports(store: &Store) -> u32 {
+    store
+        .read(|connection| {
+            Ok(
+                connection.query_row("SELECT count(*) FROM automation_pickup_runs", [], |row| {
+                    row.get(0)
+                })?,
+            )
+        })
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_pickups_record_goes_with_its_run_and_with_its_project() {
+    let fixture = fixture().await;
+    let project = fixture.project.to_string();
+    for index in 0..55 {
+        let run = a_run(T0 + index, RunOutcome::Succeeded);
+        run::record(&fixture.shared, fixture.project, &run, run.queued_at)
+            .unwrap_or_else(|_| panic!("record"));
+        fixture
+            .shared
+            .state
+            .store()
+            .local(|sql| {
+                sql.execute(
+                    "INSERT INTO automation_pickup_runs (run, project, report)
+                     VALUES (?1, ?2, '{}')",
+                    [run.id.to_string(), project.clone()],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    }
+    let last = a_run(T0 + 60, RunOutcome::Succeeded);
+    run::record(&fixture.shared, fixture.project, &last, last.queued_at)
+        .unwrap_or_else(|_| panic!("record"));
+    assert_eq!(reports(&fixture.shared.state.store()), 49);
+
+    store::drop_project(&mut fixture.shared.state.store(), fixture.project).unwrap();
+
+    assert_eq!(reports(&fixture.shared.state.store()), 0);
 }
 
 #[tokio::test]

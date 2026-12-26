@@ -74,8 +74,7 @@ pub(crate) struct Shared {
     pub(crate) cutover: tokio::sync::Mutex<()>,
     /// The one desktop connection that has claimed the cutover review.
     pub(crate) cutover_claim: std::sync::Mutex<crate::cutover::Claim>,
-    /// A test's pause inside a Workspace creation, after its worktree is
-    /// made and before it is recorded.
+    /// A test's pause, where its `PauseAt` says.
     #[cfg(test)]
     pub(crate) creation_pause: std::sync::Mutex<Option<crate::workspaces::pause::Pause>>,
 }

@@ -47,6 +47,7 @@ fn desktop() -> IssueLink {
         kind: LinkKind::Project,
         id: "p1".to_owned(),
         name: "Desktop".to_owned(),
+        teams: Vec::new(),
     }
 }
 
@@ -105,6 +106,7 @@ fn the_issue_links_come_back_whole() {
                 id: "p1".to_owned(),
                 name: Some("Desktop".to_owned()),
                 key: String::new(),
+                teams: vec!["ENG".to_owned()],
                 organizations: vec!["Acme".to_owned()],
                 state: LinkState::Found,
             }],

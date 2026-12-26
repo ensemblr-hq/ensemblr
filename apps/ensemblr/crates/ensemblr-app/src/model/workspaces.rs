@@ -7,7 +7,8 @@
 use std::collections::BTreeMap;
 
 use ensemblr_client::{
-    AutomationList, HarnessInfo, ProjectInfo, SessionSummary, WorkspaceSummary, WorkspacesEvent,
+    AutomationHost, AutomationList, HarnessInfo, ProjectInfo, SessionState, SessionSummary,
+    WorkspaceSummary, WorkspacesEvent,
 };
 use ensemblr_core::activity::Mark;
 use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
@@ -23,6 +24,9 @@ pub(crate) struct Store {
     /// Each Project's automations, as the daemon last pushed them; a
     /// Project's list is absent until one of its automations changes.
     pub(crate) automations: BTreeMap<ProjectId, AutomationList>,
+    /// Who runs automations, as this Environment last said (ADR 0276);
+    /// absent until it answers. A merged Store holds none.
+    pub(crate) automation_host: Option<AutomationHost>,
     /// How many times the subscription started over, across the Stores
     /// merged here: a view that read something the daemon pushes while it
     /// was away reads it again when this moves.
@@ -64,6 +68,31 @@ impl Store {
         self.sessions
             .values()
             .filter(move |session| session.workspace == workspace)
+    }
+
+    /// `project`'s active pickups on this Environment, counted as its daemon
+    /// does: the Sessions a pickup of it started, in a live Workspace, that
+    /// are starting, running or waiting for the user or for a Continue at
+    /// reset. The number in an [`AutomationList`] is right only as of when the
+    /// list was built, so a row counts from here.
+    pub(crate) fn active_pickups(&self, project: ProjectId) -> usize {
+        self.sessions
+            .values()
+            .filter(|session| {
+                session
+                    .started_by_automation
+                    .is_some_and(|by| by.pickup && by.project == project)
+            })
+            .filter(|session| {
+                session.continue_at.is_some()
+                    || session.state.in_turn()
+                    || session.state == SessionState::AwaitingPlanReview
+            })
+            .filter(|session| {
+                self.workspace(session.workspace)
+                    .is_some_and(|workspace| workspace.lifecycle == Lifecycle::Live)
+            })
+            .count()
     }
 
     /// How many times the subscription started over.
@@ -222,6 +251,7 @@ impl Store {
                 .collect(),
             harnesses: everything.harnesses,
             automations: BTreeMap::new(),
+            automation_host: None,
             resubscriptions: self.resubscriptions,
         };
         if next == *self {
@@ -289,6 +319,7 @@ impl Store {
                 }
             }
             WorkspacesEvent::AutomationsChanged(list) => self.automations_changed(list),
+            WorkspacesEvent::AutomationHostChanged(host) => self.automation_host_changed(*host),
             WorkspacesEvent::FleetChanged | WorkspacesEvent::Disconnected => Changed::Nothing,
             WorkspacesEvent::Resubscribed {
                 projects,
@@ -314,6 +345,15 @@ impl Store {
             self.revision += 1;
         }
         changed
+    }
+
+    /// The Environment's new word of who runs automations.
+    fn automation_host_changed(&mut self, host: AutomationHost) -> Changed {
+        if self.automation_host.as_ref() == Some(&host) {
+            return Changed::Nothing;
+        }
+        self.automation_host = Some(host);
+        Changed::Other
     }
 
     /// One Project's new automations, kept for the views that show them.
@@ -487,6 +527,7 @@ mod tests {
             automations: Vec::new(),
             busy: true,
             fetch_error: None,
+            active_pickups: 0,
         };
 
         let first = store.apply(WorkspacesEvent::AutomationsChanged(list.clone()));
@@ -506,6 +547,7 @@ mod tests {
             automations: Vec::new(),
             busy: false,
             fetch_error: None,
+            active_pickups: 0,
         }));
         store.apply(WorkspacesEvent::Resubscribed {
             projects: store.projects.values().cloned().collect(),
@@ -514,6 +556,71 @@ mod tests {
             harnesses: Vec::new(),
         });
         assert_eq!(store.automations(project_id(1)), None);
+    }
+
+    #[test]
+    fn active_pickups_are_the_pickup_sessions_still_at_work() {
+        use ensemblr_client::{SessionState, SessionSummary};
+        use ensemblr_core::{AutomationRef, HarnessId, SessionId};
+
+        let mut store = store();
+        let session = |n: u128, state: SessionState, pickup: bool| {
+            let mut summary = SessionSummary::new(
+                SessionId::from_uuid(uuid::Uuid::from_u128(n)),
+                workspace_id(1),
+                HarnessId::Fake,
+                None,
+                state,
+            );
+            summary.started_by_automation = Some(AutomationRef {
+                project: project_id(1),
+                automation: ensemblr_core::AutomationName::new("implement").unwrap(),
+                run: ensemblr_core::AutomationRunId::from_uuid(uuid::Uuid::from_u128(1)),
+                pickup,
+            });
+            summary
+        };
+        let armed = |n: u128, state: SessionState| {
+            let mut summary = session(n, state, true);
+            summary.continue_at = Some(ensemblr_client::ContinueAt {
+                at: 1,
+                by: ensemblr_core::ContinueBy::Afk,
+            });
+            summary
+        };
+        store.apply(WorkspacesEvent::SessionsChanged(vec![
+            session(1, SessionState::Running, true),
+            session(2, SessionState::AwaitingPlanReview, true),
+            session(3, SessionState::Idle, true),
+            session(4, SessionState::Running, false),
+        ]));
+
+        assert_eq!(store.active_pickups(project_id(1)), 2);
+        assert_eq!(store.active_pickups(project_id(2)), 0);
+
+        store.apply(WorkspacesEvent::SessionsChanged(vec![armed(
+            5,
+            SessionState::Idle,
+        )]));
+        assert_eq!(
+            store.active_pickups(project_id(1)),
+            3,
+            "an armed one holds its place"
+        );
+
+        store.apply(WorkspacesEvent::SessionsChanged(vec![session(
+            5,
+            SessionState::Idle,
+            true,
+        )]));
+        assert_eq!(store.active_pickups(project_id(1)), 2, "disarmed");
+
+        store.apply(WorkspacesEvent::SessionsChanged(vec![session(
+            5,
+            SessionState::Running,
+            true,
+        )]));
+        assert_eq!(store.active_pickups(project_id(1)), 3, "resumed");
     }
 
     #[test]

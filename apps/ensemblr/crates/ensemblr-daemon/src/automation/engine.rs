@@ -28,7 +28,8 @@ use tokio::time::MissedTickBehavior;
 
 use super::run::{self, Mode, Refused};
 use super::store;
-use super::{fetch, view};
+use super::{fetch, pickup, view};
+use crate::fleet::runner;
 use crate::shared::Shared;
 
 /// How often the engine looks at the Projects with an automation turned on.
@@ -65,6 +66,7 @@ pub(super) fn start(shared: &Arc<Shared>) {
 /// they must not hold their Projects.
 pub(super) fn sweep(shared: &Shared) {
     let now = shared.automations.now();
+    pickup::report::recover(shared, now);
     match store::cancel_stale(&mut shared.state.store(), now) {
         Ok(projects) => {
             for project in projects {
@@ -256,10 +258,12 @@ fn facts(shared: &Shared, project: ProjectId) -> Option<Facts> {
     }
 }
 
-/// One Project's tick: decides each turned-on automation in name order. A
-/// run holds the whole Project, so the ones decided after a firing one are
-/// skipped. Each is decided from the store and the declarations as they are
-/// when its turn comes, since the one before may have fetched or fired.
+/// One Project's tick: decides each turned-on automation in the order of
+/// [`in_turn`]. A run holds the whole Project, so the ones decided after a
+/// firing one are skipped. Each is decided from the store and the declarations as they are
+/// when its turn comes, since the one before may have fetched or fired. On a
+/// Machine that may start nothing now it fetches, fires and consumes nothing,
+/// so what is overdue fires once when it may (ADR 0276).
 ///
 /// # Arguments
 ///
@@ -267,6 +271,11 @@ fn facts(shared: &Shared, project: ProjectId) -> Option<Facts> {
 /// * `project` - the Project.
 /// * `now` - the time, in milliseconds since the Unix epoch.
 async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
+    runner::ask(shared).await;
+    if let Err(held) = runner::allowed(shared) {
+        tracing::debug!(%project, ?held, "this Machine starts no automation now");
+        return;
+    }
     let Some(first) = facts(shared, project) else {
         return;
     };
@@ -276,9 +285,7 @@ async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
     {
         recover(shared, project).await;
     }
-    let mut names: Vec<AutomationName> = first.enabled.keys().copied().collect();
-    names.sort_by(|first, second| first.as_str().cmp(second.as_str()));
-    for name in names {
+    for name in in_turn(shared, project, first.enabled.keys().copied().collect()) {
         let Some(facts) = facts(shared, project) else {
             return;
         };
@@ -310,12 +317,35 @@ async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
     }
 }
 
+/// `names` in the order a tick decides them: the one whose newest run is the
+/// oldest first, ones that never ran before any, ties by name. By name alone,
+/// two automations of one interval would leave the second skipped for good.
+fn in_turn(
+    shared: &Shared,
+    project: ProjectId,
+    mut names: Vec<AutomationName>,
+) -> Vec<AutomationName> {
+    let latest = store::latest(&shared.state.store(), project).unwrap_or_else(|error| {
+        tracing::warn!(%project, %error, "couldn't read the newest runs; deciding by name");
+        BTreeMap::default()
+    });
+    let ran = |name: &AutomationName| latest.get(name).map(|run| run.queued_at);
+    names.sort_by(|first, second| {
+        ran(first)
+            .cmp(&ran(second))
+            .then_with(|| first.as_str().cmp(second.as_str()))
+    });
+    names
+}
+
 /// Moves `automation`'s last-fired time to the time now without a run, under
 /// the Project's gate and only if it is still on and still has that to
 /// consume: a Run now, a turn-off or a turn-on since the tick read the store
 /// leaves it alone. The decision is made again against the clock as it reads
 /// under the gate, not the tick's: a last-fired time newer than the tick's
-/// clock may only be an enable that landed while the tick waited.
+/// clock may only be an enable that landed while the tick waited. The Fleet's
+/// lock is held through the write, so a Machine that starts nothing any more
+/// uses nothing up.
 ///
 /// # Arguments
 ///
@@ -325,6 +355,9 @@ async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
 async fn consume(shared: &Shared, project: ProjectId, automation: AutomationName) {
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
+    let Ok(_turn) = runner::turn(shared).await else {
+        return;
+    };
     let now = shared.automations.now();
     let Some(facts) = facts(shared, project) else {
         return;
@@ -410,10 +443,10 @@ fn needs_recovery(shared: &Shared, project: ProjectId, facts: &Facts) -> bool {
 /// Tries to fetch the checkout of a Project that [`needs_recovery`], under the
 /// Project's gate and no more often than [`RECOVERY_RETRY`] after the last
 /// attempt, by the daemon's monotonic clock. Everything the tick read is read
-/// again under the gate: the Project may have been removed, its automations
-/// turned off, a run started or new settings verified since. A failed attempt
-/// writes nothing to the store, no run and no state row; the fetch keeps its
-/// error in memory, which the list shows.
+/// again under the gate: since then another Machine may have been selected, the
+/// Project removed, its automations turned off, a run started or new settings
+/// verified. A failed attempt writes nothing to the store, no run and no state
+/// row; the fetch keeps its error in memory, which the list shows.
 ///
 /// # Arguments
 ///
@@ -422,6 +455,9 @@ fn needs_recovery(shared: &Shared, project: ProjectId, facts: &Facts) -> bool {
 async fn recover(shared: &Arc<Shared>, project: ProjectId) {
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
+    if runner::allowed(shared).is_err() {
+        return;
+    }
     if !shared.state.records().projects.contains_key(&project) {
         return;
     }

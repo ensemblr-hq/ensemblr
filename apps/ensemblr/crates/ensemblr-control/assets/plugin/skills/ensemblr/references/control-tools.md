@@ -32,7 +32,8 @@ Tools are written bare here; Claude Code and Codex prefix each with `mcp__ensemb
 | Show the user something | `ensemblr_focus_tab`, `ensemblr_focus_dock_tab`, `ensemblr_focus_panel`, `ensemblr_open_tab` |
 | See the Workspaces and their tabs | `ensemblr_list_workspaces`, `ensemblr_list_tabs`, `ensemblr_get_workspace_status` |
 | Move the Workspace on the Board | `ensemblr_set_workspace_status` |
-| Read Linear | `ensemblr_linear_list_issues`, `ensemblr_linear_get_issue`, `ensemblr_linear_get_metadata` |
+| Name the issue the Workspace came from | `ensemblr_get_linked_issue`: Linear, Kaneo, GitHub or GitLab, with the `accountId` and `organization` to pass on |
+| Read Linear | `ensemblr_linear_list_issues`, `ensemblr_linear_get_issue`, `ensemblr_linear_get_metadata`, whose teams carry the `key` that `[linear] teams` names |
 | Write to Linear | `ensemblr_linear_create_comment`, `ensemblr_linear_update_issue`, `ensemblr_linear_create_issue` |
 
 The Concierge alone holds `ensemblr_list_projects`, `ensemblr_create_workspace`, `ensemblr_focus_workspace`, `ensemblr_get_app_settings` and `ensemblr_update_app_settings`.
@@ -75,4 +76,4 @@ A delegation tree goes two levels below its root: an Orchestrator, its Managers,
 - `ensemblr_kaneo_create_issue`
 - `ensemblr_kaneo_update_issue`
 
-Name `organization` on every call; issue operations take the ticket `issueId`. `teamId` names the numbering project. List before creating; never move issues to final or archived columns.
+Name `organization` on every call, by its id or the slug in an issue's URL; issue operations take the ticket `issueId`. `teamId` names the numbering project. List before creating; never move issues to final or archived columns.

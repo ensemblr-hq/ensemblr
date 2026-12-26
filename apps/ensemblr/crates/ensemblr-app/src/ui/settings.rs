@@ -36,6 +36,7 @@ mod integrations;
 mod models;
 mod nav;
 pub(crate) mod pane;
+mod removable_chips;
 pub(crate) mod repo;
 pub(crate) mod row;
 mod shortcuts;

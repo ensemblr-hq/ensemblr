@@ -8,6 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 
+use ensemblr_client::Client;
+use ensemblr_core::automation::declaration::{Action, Shown};
 use ensemblr_core::paths::Places;
 use ensemblr_core::{AutomationName, ProjectId};
 use ensemblr_protocol::{
@@ -45,6 +47,17 @@ pub(super) struct Fixture {
     pub(super) shared: Arc<Shared>,
     pub(super) project: ProjectId,
     pub(super) clock: Arc<AtomicI64>,
+}
+
+/// The daemons of `a` and `b` join a Fleet and each takes the other's list, as
+/// an app does.
+pub(super) async fn pair(a: &Client, b: &Client) {
+    a.fleet_join().await.unwrap();
+    b.fleet_join().await.unwrap();
+    let from_a = a.fleet_view().await.unwrap().list;
+    let from_b = b.fleet_view().await.unwrap().list;
+    a.fleet_merge(from_b).await.unwrap();
+    b.fleet_merge(from_a).await.unwrap();
 }
 
 /// A settings file with one automation, `job`, every minute, running
@@ -98,9 +111,34 @@ impl Fixture {
     ///
     /// `settings` is the text of its checkout's settings file.
     pub(super) async fn with_git(settings: &str, slow_lookups: bool) -> Self {
+        Self::configured(settings, slow_lookups, |_, config| config).await
+    }
+
+    /// [`Self::with_git`], with the daemon's configuration as `adjust` leaves
+    /// it, given the test's folder.
+    ///
+    /// # Panics
+    ///
+    /// When the fake remote, the wrapper, the daemon or the Project can't be
+    /// made.
+    pub(super) async fn configured(
+        settings: &str,
+        slow_lookups: bool,
+        adjust: impl FnOnce(&Path, Config) -> Config,
+    ) -> Self {
         let temp = tempfile::tempdir().unwrap();
-        let top = temp.path();
-        make_repo(top, "", settings);
+        let config = adjust(temp.path(), Self::config(temp.path(), slow_lookups));
+        let shared = Shared::open(config).unwrap();
+        Self::on(temp, shared, settings).await
+    }
+
+    /// The configuration of a daemon in `top`, with git run through the
+    /// wrapper of [`Self::with_git`] when `slow_lookups`.
+    ///
+    /// # Panics
+    ///
+    /// When the wrapper can't be made.
+    pub(super) fn config(top: &Path, slow_lookups: bool) -> Config {
         let wrapper = top.join("git-wrapper.sh");
         std::fs::write(
             &wrapper,
@@ -115,7 +153,7 @@ impl Fixture {
             std::os::unix::fs::PermissionsExt::from_mode(0o755),
         )
         .unwrap();
-        let config = Config {
+        Config {
             gh: top.join("no-gh"),
             git: if slow_lookups {
                 wrapper
@@ -129,8 +167,18 @@ impl Fixture {
                 .collect(),
             harnesses: false,
             ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
-        };
-        let shared = Shared::open(config).unwrap();
+        }
+    }
+
+    /// A Project on the open daemon `shared`, whose folder is `temp`, with its
+    /// remote's Base branch holding `settings` and the clock at [`T0`].
+    ///
+    /// # Panics
+    ///
+    /// When the fake remote or the Project can't be made.
+    pub(super) async fn on(temp: TempDir, shared: Arc<Shared>, settings: &str) -> Self {
+        let top = temp.path();
+        make_repo(top, "", settings);
         let clock = Arc::new(AtomicI64::new(T0));
         let driven = Arc::clone(&clock);
         shared
@@ -182,6 +230,32 @@ impl Fixture {
             &self.temp.path().join(format!("repo{tag}")),
             &["remote", "set-url", "origin", &url],
         );
+    }
+
+    /// Points the user's clone at a remote that makes the file `fetching` in
+    /// the test's folder, waits for the file `fail` there and then fails.
+    ///
+    /// # Returns
+    ///
+    /// The two files.
+    pub(super) fn block_remote(&self) -> (PathBuf, PathBuf) {
+        let top = self.temp.path();
+        let (script, fetching, fail) =
+            (top.join("block.sh"), top.join("fetching"), top.join("fail"));
+        let text = format!(
+            "#!/bin/sh\ntouch {}\nwhile [ ! -e {} ]; do sleep 0.05; done\nexit 1\n",
+            fetching.display(),
+            fail.display()
+        );
+        std::fs::write(&script, text).unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let url = format!("ext::{}", script.display());
+        git(
+            &self.users_checkout(),
+            &["remote", "set-url", "origin", &url],
+        );
+        (fetching, fail)
     }
 
     /// The fake remote.
@@ -291,7 +365,9 @@ impl Fixture {
         self.request(AutomationRequest::Enable {
             project: self.project,
             automation: name(automation),
-            command: command.to_owned(),
+            shown: Shown::Command {
+                command: command.to_owned(),
+            },
         })
         .await
     }
@@ -299,8 +375,14 @@ impl Fixture {
     /// Turns `automation` on with the command the checkout declares.
     pub(super) async fn enable_declared(&self, automation: &str) {
         self.refresh().await;
-        let command = self.view(automation).await.command;
-        self.enable(automation, &command).await.unwrap();
+        let shown = self.view(automation).await.action.shown();
+        self.request(AutomationRequest::Enable {
+            project: self.project,
+            automation: name(automation),
+            shown,
+        })
+        .await
+        .unwrap();
     }
 
     /// Asks for a run of `automation` now.
@@ -459,4 +541,12 @@ fn write_settings(dir: &Path, settings: &str) {
     let folder = dir.join(".ensemblr");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("settings.toml"), settings).unwrap();
+}
+
+/// The command `view` declares; panics on a pickup.
+pub(super) fn command_of(view: &AutomationView) -> &str {
+    match &view.action {
+        Action::Command { command, .. } => command,
+        Action::Pickup { .. } => panic!("{} is a pickup", view.name),
+    }
 }

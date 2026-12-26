@@ -1,4 +1,4 @@
-//! A Project's Issue links as Settings shows them (ADR 0276): the daemon's
+//! A Project's Issue links as Settings shows them (ADR 0278): the daemon's
 //! finished answer, each link and each choice with its state worked out, so an
 //! app only draws them.
 
@@ -100,6 +100,9 @@ pub struct LinkRow {
     /// The numbering prefix of the one thing it names; empty for a Linear
     /// project and for a link nothing connected has.
     pub key: String,
+    /// The Linear teams whose issues alone it takes, by key where one is known, as
+    /// a settings file's `teams` narrow its `projects`; empty for every one.
+    pub teams: Vec<String>,
     /// The organizations of what it names: none for a link nothing connected
     /// has, several for a key more than one of them uses.
     pub organizations: Vec<String>,

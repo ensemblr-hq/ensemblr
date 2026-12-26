@@ -1,4 +1,4 @@
-//! What Repository › Issues shows (ADR 0276): the finished answer of the daemon
+//! What Repository › Issues shows (ADR 0278): the finished answer of the daemon
 //! that holds the Project, asked for again after each thing that may change it.
 //!
 //! One task per connection asks and listens in turn: the next question isn't

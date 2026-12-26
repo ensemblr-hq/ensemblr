@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
-use ensemblr_core::automation::declaration::Automation;
+use ensemblr_core::automation::declaration::{Action, Automation};
 use ensemblr_core::automation::interval::{Cause, Decision, Span, decide};
-use ensemblr_core::automation::state::Approval;
+use ensemblr_core::fleet::automations::Held;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{AutomationRunView, Failure, JobState, RunOutcome};
@@ -18,9 +18,12 @@ use tokio::sync::watch::Receiver;
 
 use super::checkout::CheckoutError;
 use super::job::{self, AutomationSubmit};
+use super::permit::permit;
+use super::pickup::{self, Declared};
 use super::store::{self, Ended};
-use super::{fetch, ops, places, view};
+use super::{fetch, places, view};
 use crate::compute_queue::{Finished, Progress, finished};
+use crate::fleet::runner;
 use crate::shared::Shared;
 
 /// What starts a run, and what it may assume.
@@ -48,6 +51,19 @@ impl Mode {
     }
 }
 
+/// What a run does, as the gate verified it.
+enum Verified {
+    /// A command automation's action.
+    Command {
+        /// The shell command.
+        command: String,
+        /// How long a run may last.
+        timeout: Span,
+    },
+    /// A pickup block.
+    Pickup(Declared),
+}
+
 /// Why no run was started.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Refused {
@@ -71,6 +87,8 @@ pub(crate) enum Refused {
     Store,
     /// The compute queue refused the job, with its own refusal.
     Queue(Failure),
+    /// This Environment starts no automation now (ADR 0276).
+    Held(Held),
 }
 
 /// Starts a run of `automation` of `project` if everything allows it:
@@ -79,7 +97,9 @@ pub(crate) enum Refused {
 /// interval firing, it is still due with the interval the fetch found. Every
 /// check reads the store under the Project's gate, which the engine's tick
 /// does not hold while it decides, so a run recorded, an automation turned
-/// off or its clock moved meanwhile is seen.
+/// off or its clock moved meanwhile is seen. What comes after the fetch, the
+/// record of a failed one included, is done under [`runner::turn`], so no run
+/// is recorded once the Fleet's automations moved to another Machine.
 ///
 /// # Arguments
 ///
@@ -102,11 +122,13 @@ pub(crate) async fn start(
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
     let since = admitted(shared, project, automation, mode, now)?;
-    if let Err(error) = fetch::refresh(shared, project).await {
+    let fetched = fetch::refresh(shared, project).await;
+    let _turn = runner::turn(shared).await.map_err(Refused::Held)?;
+    if let Err(error) = fetched {
         return Err(fetch_failed(shared, project, automation, mode, now, &error));
     }
-    let (declared, cause) = verified(shared, project, automation, mode, since, now)?;
-    let run = AutomationRunView {
+    let (verified, cause) = verified(shared, project, automation, mode, since, now)?;
+    let mut run = AutomationRunView {
         id: AutomationRunId::from_uuid(uuid::Uuid::now_v7()),
         automation,
         cause,
@@ -116,9 +138,23 @@ pub(crate) async fn start(
         ended_at: None,
         exit_code: None,
         reason: None,
+        pickup: None,
     };
-    record(shared, project, &run, now)?;
-    queue(shared, project, &run, declared, now)
+    match verified {
+        Verified::Command { command, timeout } => {
+            record(shared, project, &run, now)?;
+            queue(shared, project, &run, (command, timeout), now)
+        }
+        Verified::Pickup(declared) => {
+            run.outcome = RunOutcome::Running;
+            run.started_at = Some(now);
+            run.pickup = Some(pickup::report::empty(&declared.issues));
+            record(shared, project, &run, now)?;
+            pickup::begin(shared, project, &run, declared);
+            view::push(shared, project);
+            Ok(run)
+        }
+    }
 }
 
 /// The checks that come before the fetch: the Project is still there, none of
@@ -147,18 +183,13 @@ fn admitted(
     mode: Mode,
     now: i64,
 ) -> Result<i64, Refused> {
-    if !shared.state.records().projects.contains_key(&project) {
-        return Err(Refused::Unknown);
+    let active = store::active(&shared.state.store(), project).map_err(logged)?;
+    if let Some((running, _)) = active {
+        return Err(Refused::Busy { running });
     }
-    let since = {
-        let store = shared.state.store();
-        if let Some((running, _)) = store::active(&store, project).map_err(logged)? {
-            return Err(Refused::Busy { running });
-        }
-        let approved = approval(&store, project, automation)?;
-        let fired = store::last_fired(&store, project).map_err(logged)?;
-        approved.since(fired.get(&automation).copied())
-    };
+    let approved = permit(shared, project, automation, None)?;
+    let fired = store::last_fired(&shared.state.store(), project).map_err(logged)?;
+    let since = approved.since(fired.get(&automation).copied());
     let known = shared.automations.cached(shared, project).declared;
     if matches!(mode, Mode::Interval { .. })
         && let Some(known) = known.as_deref().and_then(|known| known.get(&automation))
@@ -184,7 +215,7 @@ fn admitted(
 ///
 /// # Returns
 ///
-/// The declaration to run and why the run fires.
+/// What to run and why the run fires.
 ///
 /// # Errors
 ///
@@ -196,17 +227,33 @@ fn verified(
     mode: Mode,
     since: i64,
     now: i64,
-) -> Result<(Automation, Cause), Refused> {
-    let approved = approval(&shared.state.store(), project, automation)?;
-    let declared = ops::declared_of(shared, project, automation).ok_or(Refused::Unknown)?;
-    if !approved.approves(declared.fingerprint()) {
-        return Err(Refused::Changed);
-    }
+) -> Result<(Verified, Cause), Refused> {
+    let cached = shared.automations.cached(shared, project);
+    let declared = cached
+        .declared
+        .and_then(|declared| declared.get(&automation).cloned());
+    let fingerprint = declared.as_ref().map(Automation::fingerprint);
+    permit(shared, project, automation, fingerprint)?;
+    let declared = declared.ok_or(Refused::Unknown)?;
     let cause = match mode {
         Mode::RunNow => Cause::RunNow,
         Mode::Interval { .. } => due(declared.every, since, now).ok_or(Refused::NotDue)?,
     };
-    Ok((declared, cause))
+    let verified = match declared.action {
+        Action::Command { command, timeout } => Verified::Command { command, timeout },
+        Action::Pickup {
+            issues,
+            prompt,
+            max_active,
+        } => Verified::Pickup(Declared {
+            issues,
+            prompt,
+            max_active,
+            fingerprint: fingerprint.ok_or(Refused::Unknown)?,
+            settings: cached.settings.ok_or(Refused::Unknown)?,
+        }),
+    };
+    Ok((verified, cause))
 }
 
 /// Hands a recorded run to the compute queue and starts watching its job. A
@@ -217,7 +264,7 @@ fn verified(
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
 /// * `run` - the run, recorded as queued.
-/// * `declared` - what it runs.
+/// * `(command, timeout)` - the command it runs and how long it may.
 /// * `now` - the time, in milliseconds since the Unix epoch.
 ///
 /// # Returns
@@ -231,7 +278,7 @@ fn queue(
     shared: &Arc<Shared>,
     project: ProjectId,
     run: &AutomationRunView,
-    declared: Automation,
+    (command, timeout): (String, Span),
     now: i64,
 ) -> Result<AutomationRunView, Refused> {
     let settings = shared
@@ -243,10 +290,10 @@ fn queue(
         project,
         automation: run.automation,
         run: run.id,
-        command: declared.command,
+        command,
         settings,
         checkout: places::checkout_dir(&shared.config.places, project),
-        timeout: declared.timeout,
+        timeout,
         log: places::run_log(&shared.config.places, project, run.id),
     };
     if let Some(runs) = submit.log.parent()
@@ -272,28 +319,6 @@ fn queue(
             Err(Refused::Queue(failure))
         }
     }
-}
-
-/// What the user approved for `automation`, or [`Refused::Off`].
-///
-/// # Arguments
-///
-/// * `store` - the store to read.
-/// * `project` - the Project.
-/// * `automation` - the automation.
-///
-/// # Errors
-///
-/// [`Refused::Off`] when it isn't on, [`Refused::Store`] when the store fails.
-fn approval(
-    store: &crate::store::Store,
-    project: ProjectId,
-    automation: AutomationName,
-) -> Result<Approval, Refused> {
-    store::enabled(store, project)
-        .map_err(logged)?
-        .remove(&automation)
-        .ok_or(Refused::Off)
 }
 
 /// Why an interval of `every` that last fired at `since` fires at `now`, if
@@ -349,6 +374,7 @@ pub(super) fn fetch_failed(
         ended_at: Some(now),
         exit_code: None,
         reason: Some(error.0.clone()),
+        pickup: None,
     };
     if let Err(refused) = record(shared, project, &run, now) {
         return refused;
@@ -379,11 +405,6 @@ pub(super) fn record(
 
 /// Logs a store error and answers [`Refused::Store`]. It takes the error by
 /// value to serve as a `map_err` adapter.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "a map_err adapter receives the error by value"
-)]
-/// Logs a store error and answers [`Refused::Store`].
 ///
 /// # Arguments
 ///
@@ -392,7 +413,11 @@ pub(super) fn record(
 /// # Returns
 ///
 /// The refusal.
-fn logged(error: crate::store::StoreError) -> Refused {
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a map_err adapter receives the error by value"
+)]
+pub(super) fn logged(error: crate::store::StoreError) -> Refused {
     tracing::warn!(%error, "the automation store failed");
     Refused::Store
 }
@@ -506,10 +531,11 @@ pub(super) fn ended_of(end: Option<Finished>, now: i64) -> Ended {
     }
 }
 
-/// Writes how `run` ended and tells the subscribers.
+/// Writes how `run` ended, tells the subscribers and lets an owed stop go on.
 fn end(shared: &Arc<Shared>, project: ProjectId, run: AutomationRunId, ended: &Ended) {
     if let Err(error) = store::finish_run(&mut shared.state.store(), run, ended) {
         tracing::warn!(%project, %run, %error, "couldn't record how an automation run ended");
     }
+    runner::ended(shared);
     view::push(shared, project);
 }
