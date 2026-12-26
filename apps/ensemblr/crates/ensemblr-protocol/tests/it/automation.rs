@@ -13,7 +13,6 @@ use ensemblr_protocol::{
     AutomationFailure, AutomationList, AutomationRequest, AutomationResponse, AutomationRunView,
     AutomationUpdate, AutomationView, Failure, Request, Response, RunOutcome, Update,
 };
-use serde_json::Value;
 
 use super::agent::round_trip;
 

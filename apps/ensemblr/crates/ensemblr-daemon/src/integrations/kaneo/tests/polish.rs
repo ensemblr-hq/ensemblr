@@ -3,7 +3,7 @@
 use super::*;
 use crate::integrations::linear::tests::{follow, notices};
 use ensemblr_protocol::{
-    IntegrationsUpdate, IssueScope, ServerFrame, TrackerProblem, Update,
+    IntegrationsNotice, IntegrationsUpdate, IssueScope, ServerFrame, TrackerProblem, Update,
 };
 use std::time::Duration;
 use tokio::sync::mpsc;

@@ -650,10 +650,7 @@ async fn group_paths(
 /// # Returns
 ///
 /// The group as a `ForgeOwner`, blocked when its creation level is above `level`.
-fn group_owner(
-    group: &serde_json::Value,
-    level: u64,
-) -> Result<ensemblr_protocol::settings::ForgeOwner, Failure> {
+fn group_owner(group: &serde_json::Value, level: u64) -> Result<ForgeOwner, Failure> {
     let path = str_field(group, "full_path").ok_or(Failure::Internal)?;
     Ok(ForgeOwner {
         name: str_field(group, "name").unwrap_or(path).to_owned(),
@@ -675,10 +672,7 @@ fn group_owner(
 /// # Returns
 ///
 /// One `ForgeOwner` per group, in listing order.
-async fn group_owners(
-    shared: &Arc<Shared>,
-    host: &str,
-) -> Result<Vec<ensemblr_protocol::settings::ForgeOwner>, Failure> {
+async fn group_owners(shared: &Arc<Shared>, host: &str) -> Result<Vec<ForgeOwner>, Failure> {
     let maintainers = group_paths(shared, host, 40).await?;
     let owners = group_paths(shared, host, 50).await?;
     let level_of = |group: &serde_json::Value| {

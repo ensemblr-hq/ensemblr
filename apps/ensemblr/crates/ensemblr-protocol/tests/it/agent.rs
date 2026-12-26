@@ -14,12 +14,11 @@ use ensemblr_core::message::Message;
 use ensemblr_core::modes::{ModeChange, SessionModes};
 use ensemblr_core::plan::{PlanRecord, PlanState};
 use ensemblr_core::queue::{JobId, JobOwner};
-use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{
     AgentFailure, AgentRequest, AgentResponse, AgentUpdate, AttachmentProblem, CheckpointInfo,
     CheckpointPreview, Failure, FileChange, FileStatus, JobDetail, JobHistory, JobState, JobUsage,
-    JobView, NewSession, PastOutcome, PastRun, PlanAnswer, Request, Response, SessionDetail,
-    SessionState, SessionSummary, Update,
+    JobView, PastOutcome, PastRun, PlanAnswer, Request, Response, Update,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -36,7 +35,9 @@ where
 }
 
 /// `value` as JSON, which reads back as itself. Returns the JSON.
-pub(super) fn round_trip<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(value: &T) -> Value {
+pub(super) fn round_trip<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(
+    value: &T,
+) -> Value {
     let written = serde_json::to_value(value).expect("it serializes");
     let read: T = serde_json::from_value(written.clone()).expect("it reads back");
     assert_eq!(&read, value);

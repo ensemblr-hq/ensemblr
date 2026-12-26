@@ -139,11 +139,7 @@ async fn the_owners_are_the_user_then_the_organizations_with_their_blocks() {
         owners,
         [
             owner("octocat", ForgeOwnerKind::User, None),
-            owner(
-                "Acme",
-                ForgeOwnerKind::Group,
-                Some(OwnerBlock::OwnersOnly)
-            ),
+            owner("Acme", ForgeOwnerKind::Group, Some(OwnerBlock::OwnersOnly)),
             owner(
                 "saml-corp",
                 ForgeOwnerKind::Group,
@@ -161,9 +157,7 @@ async fn the_repositories_include_the_organizations_newest_first() {
     let directory = tempfile::tempdir().unwrap();
     let (daemon, _) = daemon(directory.path());
 
-    let answer = settings(&daemon, list_repositories(None))
-        .await
-        .unwrap();
+    let answer = settings(&daemon, list_repositories(None)).await.unwrap();
 
     let SettingsResponse::ForgeRepositories { repositories } = answer else {
         panic!("{answer:?}");

@@ -32,11 +32,10 @@ use ensemblr_core::{
 };
 use ensemblr_protocol::settings::{
     AppFacts, CloneLine, ConfigDiagnostic, ConfigSnapshot, DiffLine, DiffLineKind, FileState,
-    FilesIndex, ForgeOwner, ForgeOwnerKind, ForgeRepoInfo, ForgeTarget, ForgeVisibility,
-    Hit, IoKind, LaunchEnv, LayerValue, MatchedOn, MergePreview, MergeToken, OpenTarget,
-    OwnerBlock, PaletteResults, PublishProblem, RemoteFolder, RepoFile, RepoKey,
-    RepoKeyView, RepoSettingsView, SettingsFailure, SettingsNotice, SettingsRequest,
-    SettingsResponse, SettingsUpdate,
+    FilesIndex, ForgeOwner, ForgeOwnerKind, ForgeRepoInfo, ForgeTarget, ForgeVisibility, Hit,
+    IoKind, LaunchEnv, LayerValue, MatchedOn, MergePreview, MergeToken, OpenTarget, OwnerBlock,
+    PaletteResults, PublishProblem, RemoteFolder, RepoFile, RepoKey, RepoKeyView, RepoSettingsView,
+    SettingsFailure, SettingsNotice, SettingsRequest, SettingsResponse, SettingsUpdate,
 };
 use ensemblr_protocol::{Failure, Notice, ProjectInfo, Request, Response, Update};
 use serde::Serialize;
@@ -417,10 +416,6 @@ fn every_settings_request_reads_back_through_the_shared_enum() {
 }
 
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one entry per response, listed so a new one cannot be forgotten"
-)]
 fn every_settings_response_reads_back_through_the_shared_enum() {
     let info = ProjectInfo {
         id: project(),

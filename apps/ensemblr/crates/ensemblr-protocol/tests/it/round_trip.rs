@@ -45,10 +45,10 @@ use ensemblr_protocol::{
     KeptBecause, LineCounts, LiveBlock, LiveKind, McpServerInfo, NewSession, NewWorkspace, Notice,
     Outcome, PendingApproval, PendingQuestion, ProjectInfo, PullRequestInfo, PullRequestState,
     QuestionAnswer, QuestionReply, QueuedMessage, Readiness, RefreshSkip, ReplyProblem, Request,
-    RequestId, Response, ResumeProblem, ReviewFailure, ReviewRequest, ReviewResponse, ReviewUpdate,
-    SavedSummary, ServerFrame, SessionChange, SessionDetail, SessionState, SessionSummary,
-    SessionView, SetupState, SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt, Update,
-    WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary,
+    RequestId, Response, ResumeProblem, ReviewFailure, ReviewResponse, ReviewUpdate, SavedSummary,
+    ServerFrame, SessionChange, SessionDetail, SessionState, SessionSummary, SessionView,
+    SetupState, SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt, Update, WatchState,
+    WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;

@@ -14,9 +14,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ensemblr_base::{SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Event, Exit, Goal, GoalCapability, GoalChange, GoalStatus, ModelOption, Output,
-    PendingMcpStatus, PendingTitle, PermissionDecision, PermissionRequestId,
-    RateLimit, Session, SessionCapabilities, SessionError, SessionOptions, SpawnSettings, Turns,
-    build,
+    PendingMcpStatus, PendingTitle, PermissionDecision, PermissionRequestId, RateLimit, Session,
+    SessionCapabilities, SessionError, SessionOptions, SpawnSettings, Turns, build,
 };
 use serde_json::Map;
 use tokio::sync::Mutex;

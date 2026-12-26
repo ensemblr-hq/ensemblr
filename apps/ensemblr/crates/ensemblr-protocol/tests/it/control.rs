@@ -1,10 +1,6 @@
 //! Phase 12's wire: every `control` request, answer, update and code
 //! survives a round trip through its shared enum, under the tags step 0
 //! froze.
-#![expect(
-    clippy::expect_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken sample"
-)]
 
 use std::path::PathBuf;
 
@@ -16,7 +12,7 @@ use ensemblr_protocol::{
     ControlUpdate, Failure, FocusPanel, FocusTarget, OpenView, PendingConfirmation, Request,
     Response, Update,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::agent::{id, round_trip};
 

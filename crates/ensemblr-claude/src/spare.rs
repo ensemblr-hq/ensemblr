@@ -232,7 +232,7 @@ mod tests {
 
     use ensemblr_base::SessionId;
     use ensemblr_harness::{
-        Backend, Event, Exit, PendingMcpStatus, PendingTitle, PermissionDecision, 
+        Backend, Event, Exit, PendingMcpStatus, PendingTitle, PermissionDecision,
         PermissionRequestId, Session, SessionError, SessionOptions, SessionStart, SpawnSettings,
         StartError,
     };

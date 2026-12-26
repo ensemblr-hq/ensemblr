@@ -17,10 +17,10 @@ use ensemblr_protocol::settings::{RemoteFolder, SettingsRequest};
 use ensemblr_protocol::{
     AttachmentSource, BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobRequest,
     BlobStat, DaemonStatus, Failure, FileRef, FolderEntry, FolderEntryKind, FolderFailure,
-    FolderListing, IntegrationsRequest, IntegrationsResponse, LinearRelay, Request,
-    Response, SecretValue, SignInExport, SignInRef, UploadFailure, UploadRequest, UploadStarted,
+    FolderListing, IntegrationsRequest, IntegrationsResponse, LinearRelay, Request, Response,
+    SecretValue, SignInExport, SignInRef, UploadFailure, UploadRequest, UploadStarted,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::agent::round_trip;
 

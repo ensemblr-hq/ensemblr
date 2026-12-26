@@ -19,7 +19,7 @@ use ensemblr_protocol::{
     Dock, Failure, Request, RequestId, Response, ServerFrame, StartTerminal, TerminalFailure,
     TerminalInfo, TerminalOp, TerminalRequest, TerminalResponse, Update,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::agent::round_trip;
 

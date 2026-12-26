@@ -15,7 +15,7 @@ use ensemblr_protocol::{
     ListenSetting, MachineKey, Removal, Request, Response, TUNNEL_LINE_MAX, TUNNEL_MAGIC,
     TunnelAnswer, TunnelFailure, TunnelRequest, parse_tunnel_line, tunnel_line,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::agent::round_trip;
 

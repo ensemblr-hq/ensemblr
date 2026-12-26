@@ -8,7 +8,7 @@ mod pipes;
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::future::{Future, ready};
-use std::io;
+use std::io::{self, ErrorKind};
 use std::path::Path;
 use std::pin::Pin;
 use std::process::Stdio;

@@ -21,7 +21,7 @@ use ensemblr_core::integrations::{
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::review::merge::{IssueCloseOut, LinkedIssue};
 use ensemblr_core::workspace::Source;
-use ensemblr_linear::fake::{FakeLinear, Issue, org};
+use ensemblr_linear::fake::{FakeLinear, Issue, Organization, org};
 use ensemblr_policy::brief::{BriefFacts, Mechanism, WorktreeBrief};
 use ensemblr_policy::{Role, Spelling};
 use ensemblr_protocol::{

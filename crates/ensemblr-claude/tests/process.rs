@@ -18,8 +18,8 @@ use ensemblr_base::ThinkingLevel;
 use ensemblr_claude::{Cli, CliBackend, CliSession, is_tested, session_not_found};
 use ensemblr_harness::{
     Backend, BackgroundStop, BranchPoint, CliVersion, Event, GroupLedger, LoginStatus,
-    McpServerConfig, McpServerState, PermissionDecision, Registration, Reply,
-    Session, SessionError, SessionStart, SpawnSettings, StartError, Wrapper,
+    McpServerConfig, McpServerState, PermissionDecision, Registration, Reply, Session,
+    SessionError, SessionStart, SpawnSettings, StartError, Wrapper,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;

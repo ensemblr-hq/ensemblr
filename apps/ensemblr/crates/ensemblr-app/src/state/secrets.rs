@@ -87,7 +87,10 @@ impl SecretsAccounts {
     }
 
     pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
-        self.run(|client| async move { client.integrations_overview().await }, cx);
+        self.run(
+            |client| async move { client.integrations_overview().await },
+            cx,
+        );
     }
 
     /// Keeps secrets in the encrypted file, once the user said yes.
