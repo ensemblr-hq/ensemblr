@@ -114,7 +114,7 @@ impl Daemon {
                     return;
                 };
                 if shared.config.harnesses {
-                    crate::spawn::adopt_login_environment(&shared.config).await;
+                    crate::spawn::refresh_login_environment(&shared.config).await;
                 }
                 crate::forge::refresh_hosts(&shared).await;
             });

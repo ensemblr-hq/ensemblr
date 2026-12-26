@@ -241,7 +241,7 @@ pub(crate) enum FetchFailed {
 /// user asked for one. Not in `spawn::QUIET`: terminals strip those, and a
 /// terminal keeps the user's own `GIT_ASKPASS`. An agent's own dialog,
 /// such as gpg-agent's pinentry, isn't ssh's to stop: what keeps git off
-/// that one is `spawn::adopt_login_environment`.
+/// that one is `spawn::refresh_login_environment`.
 const NO_ASKPASS: [(&str, &str); 2] = [("GIT_ASKPASS", ""), ("SSH_ASKPASS_REQUIRE", "never")];
 
 /// The `git fetch` of `refspec` from `remote`.

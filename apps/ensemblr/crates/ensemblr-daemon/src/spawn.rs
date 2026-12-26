@@ -7,7 +7,7 @@
 //! Every child loses every inherited `ENSEMBLR_*` variable, Ensemblr 0.2's
 //! control token among them, gets the daemon's `PATH`, the login shell's SSH
 //! agent and, for [`command`] only, the login shell's forge variables
-//! ([`adopt_login_environment`], ADR 0240), and can't stop to ask for a
+//! ([`refresh_login_environment`], ADR 0240), and can't stop to ask for a
 //! password. The rest of the environment passes through, because commands
 //! such as `nix develop` need it. A Workspace's processes get
 //! `ensemblr_core::env::workspace_env` on top.
@@ -152,9 +152,9 @@ pub(crate) fn base_command(config: &Config, program: impl AsRef<OsStr>) -> Comma
     command
 }
 
-/// Asks the user's login shell, once, which SSH agent it uses and which
-/// forge variables it sets (ADR 0240), and hands them to every child
-/// [`command`] starts from then on. The daemon inherits the desktop
+/// Asks the user's login shell which SSH agent it uses and which forge
+/// variables it sets (ADR 0240), and hands them to every child [`command`]
+/// starts from then on. The daemon inherits the desktop
 /// session's agent, which can be another: on NixOS with gpg-agent's SSH
 /// support, gpg-agent's, which asks for a key's passphrase each time its
 /// cache runs out while the shell's agent holds the key unlocked. The
@@ -163,21 +163,13 @@ pub(crate) fn base_command(config: &Config, program: impl AsRef<OsStr>) -> Comma
 /// inherited one; one it doesn't set leaves the inherited one alone. A
 /// shell that won't answer changes nothing.
 ///
+/// A call within [`crate::config::LOGIN_REREAD`] of the last read's start is
+/// a cheap no-op. The daemon calls it as it starts, and Setup's Check again
+/// and the like so that a token the user just exported is used.
+///
 /// shortcut: the SSH agent is taken from the first read only, so an agent
 /// restarted on another socket counts from the next start; the forge
-/// variables follow [`refresh_login_environment`].
-///
-/// # Arguments
-///
-/// * `config` - The daemon's configuration, whose stores this fills.
-pub(crate) async fn adopt_login_environment(config: &Config) {
-    refresh_login_environment(config).await;
-}
-
-/// Reads the login shell again, unless one read started within
-/// [`crate::config::LOGIN_REREAD`]: then it is a cheap no-op. Setup's Check
-/// again and the like call it so that a token the user just exported is
-/// used.
+/// variables follow every read.
 ///
 /// # Arguments
 ///
