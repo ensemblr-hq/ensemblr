@@ -513,7 +513,12 @@ esac
             ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
         })
         .unwrap();
-        check_reads(&shared, CheckId::GhSignedIn, CheckState::Failed(CheckProblem::GhMissing)).await;
+        check_reads(
+            &shared,
+            CheckId::GhSignedIn,
+            CheckState::Failed(CheckProblem::GhMissing),
+        )
+        .await;
         let ids = [
             CheckId::GhInstalled,
             CheckId::GhSignedIn,

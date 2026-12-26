@@ -109,6 +109,9 @@ pub(crate) fn start(
 
 /// Stops `program`'s run, or clears the failure it left → `Done`.
 ///
+/// A running job sees the stop and ends, and `settle` empties its slot. A
+/// failed one runs nothing, so only its message goes.
+///
 /// # Errors
 ///
 /// None: a program with no run has nothing to stop.
@@ -122,10 +125,8 @@ pub(crate) fn stop(shared: &Arc<Shared>, program: Program) -> Result<Response, F
         return Ok(Response::Done);
     };
     if let Some(stop) = slot.stop.take() {
-        // Running: the job sees it, ends, and `settle` empties the slot.
         let _heard = stop.send(());
     } else if !slot.run.is_active() {
-        // Failed: nothing runs; the user is done with the message.
         inner.fixes.remove(&program);
         changed(shared, &mut inner);
     }

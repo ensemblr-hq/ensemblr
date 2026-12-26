@@ -186,7 +186,8 @@ impl Watch {
     /// Starts watching `workspace`'s worktree and git, sending its batches
     /// to `sink`, in place of whatever it watched before. Blocks while it
     /// walks the worktree. Git's `refs` folder is watched whole, so the first
-    /// ref of a remote never fetched is heard.
+    /// ref of a remote never fetched is heard. Git's paths are watched first,
+    /// so they are watched even past the limit.
     ///
     /// # Errors
     ///
@@ -209,7 +210,6 @@ impl Watch {
             (common.clone(), RecursiveMode::NonRecursive),
             (common.join("refs"), RecursiveMode::Recursive),
         ];
-        // Git's paths come first, so they are watched even past the limit.
         wanted.extend(platform::worktree(&worktree));
 
         let mut registry = lock(&self.registry);
@@ -424,6 +424,9 @@ struct Registration {
 }
 
 impl Registration {
+    /// Whether a change at `path` can move a ref: `HEAD`, the packed refs,
+    /// the config, a ref of `refs`, or the folder of every remote's refs
+    /// appearing.
     fn is_ref(&self, path: &Path) -> bool {
         path == self.head
             || path == self.packed_refs
