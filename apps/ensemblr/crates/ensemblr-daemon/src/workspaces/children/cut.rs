@@ -73,7 +73,7 @@ pub(super) async fn cut(
         .await
     };
     if added.is_err() {
-        teardown::remove(shared, gone(&root, &folder, &branch), true).await;
+        teardown::remove(shared, gone(&root, &folder, &branch), Some(fork.as_str())).await;
     }
     added?;
     if let Err(error) = context_link::link(&root.folder, &folder) {
@@ -94,7 +94,7 @@ pub(super) async fn cut(
         cut_by,
     });
     if let Err(failure) = workspaces::record(shared, workspace, &event, |_| Ok(())) {
-        teardown::remove(shared, gone(&root, &folder, &branch), true).await;
+        teardown::remove(shared, gone(&root, &folder, &branch), Some(fork.as_str())).await;
         return Err(failure);
     }
     setup_in(shared, workspace, worktree, cut_by);

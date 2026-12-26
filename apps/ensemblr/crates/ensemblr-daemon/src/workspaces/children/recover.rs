@@ -102,9 +102,9 @@ async fn recover_workspace(shared: &Arc<Shared>, workspace: WorkspaceId) {
         } else if located.folder.exists() || branch_left(&located) {
             // The teardown stopped part way: run it again.
             if matches!(located.child.state, WorktreeState::Merged { .. }) {
-                let delete = holds_tip(shared, &located).await.is_some();
-                if located.folder.exists() || delete {
-                    finish(shared, workspace, &located, delete).await;
+                let proven = holds_tip(shared, &located).await.map(|(_, tip)| tip);
+                if located.folder.exists() || proven.is_some() {
+                    finish(shared, workspace, &located, proven.as_deref()).await;
                 }
             } else {
                 finish_discarded(shared, workspace, &located).await;
@@ -126,9 +126,9 @@ async fn finish_discarded(shared: &Arc<Shared>, workspace: WorkspaceId, located:
         }
     }
     let name = discard::snapshot_ref(located.child.id);
-    let delete = discard::snapshot_holds_branch(shared, located, &name).await;
-    if present || delete {
-        teardown::remove(shared, located.gone(), delete).await;
+    let proven = discard::tip_in_snapshot(shared, located, &name).await;
+    if present || proven.is_some() {
+        teardown::remove(shared, located.gone(), proven.as_deref()).await;
     }
 }
 
@@ -143,7 +143,7 @@ fn branch_left(located: &Located) -> bool {
 
 /// A live child the root already holds the work of is recorded merged.
 async fn recover_live(shared: &Arc<Shared>, workspace: WorkspaceId, located: &Located) {
-    let Some(root_head) = holds_tip(shared, located).await else {
+    let Some((root_head, tip)) = holds_tip(shared, located).await else {
         return;
     };
     let event = WorkspaceEvent::Worktree(WorktreeEvent::Merged {
@@ -155,32 +155,39 @@ async fn recover_live(shared: &Arc<Shared>, workspace: WorkspaceId, located: &Lo
         return;
     }
     tracing::info!(child = %located.child.id, "recorded a Child worktree that had merged back");
-    finish(shared, workspace, located, true).await;
+    finish(shared, workspace, located, Some(&tip)).await;
 }
 
-/// Removes the child `located` in `workspace`, its branch too with `delete`:
-/// its Sessions closed, its terminals stopped, its context kept. Leaves it on
-/// disk when the context can't be kept.
-async fn finish(shared: &Arc<Shared>, workspace: WorkspaceId, located: &Located, delete: bool) {
+/// Removes the child `located` in `workspace`, its branch too while its tip
+/// is still `proven`: its Sessions closed, its terminals stopped, its context
+/// kept. Leaves it on disk when the context can't be kept. `shared` is the
+/// daemon's state.
+async fn finish(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    located: &Located,
+    proven: Option<&str>,
+) {
     teardown::close_sessions(shared, workspace, located.child.id).await;
     teardown::stop_terminals(shared, workspace, located.child.id).await;
     if !teardown::preserve(shared, located).await {
         return;
     }
-    teardown::remove(shared, located.gone(), delete).await;
+    teardown::remove(shared, located.gone(), proven).await;
 }
 
-/// The root's HEAD, if the branch of `located` has a commit of its own and
-/// the root's HEAD holds all of its commits.
-async fn holds_tip(shared: &Shared, located: &Located) -> Option<GitOid> {
+/// The root's HEAD and the tip of the branch of `located`, if that branch has
+/// a commit of its own and the root's HEAD holds all of its commits. `shared`
+/// names the `git` to run.
+async fn holds_tip(shared: &Shared, located: &Located) -> Option<(GitOid, String)> {
     let branch = format!("refs/heads/{}", located.child.branch);
     let tip = cli::rev_parse(&shared.config, &located.root, &branch)
         .await
         .ok()??;
-    let (root, fork) = (located.root.clone(), located.child.fork.clone());
-    tokio::task::spawn_blocking(move || {
+    let (root, fork, at) = (located.root.clone(), located.child.fork.clone(), tip.clone());
+    let head = tokio::task::spawn_blocking(move || {
         let repo = read::open(&root).ok()?;
-        let tip = read::resolve(&repo, &tip).ok()?;
+        let tip = read::resolve(&repo, &at).ok()?;
         let fork = read::resolve(&repo, fork.as_str()).ok()?;
         let head = read::head(&repo).ok()?.0;
         let contained = read::merge_base(&repo, tip, head).ok().flatten() == Some(tip);
@@ -190,5 +197,6 @@ async fn holds_tip(shared: &Shared, located: &Located) -> Option<GitOid> {
     })
     .await
     .ok()
-    .flatten()
+    .flatten()?;
+    Some((head, tip))
 }

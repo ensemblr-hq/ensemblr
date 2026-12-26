@@ -230,27 +230,27 @@ async fn end_child(
         super::refresh(shared, workspace).await;
         return;
     }
-    let contained = holds_tip(shared, located, merged).await;
-    teardown::remove(shared, located.gone(), contained).await;
+    let proven = holds_tip(shared, located, merged).await;
+    teardown::remove(shared, located.gone(), proven.as_deref()).await;
     super::refresh(shared, workspace).await;
 }
 
-/// Whether `merged` holds the tip of the child's branch, so deleting the
-/// branch loses no commit.
-async fn holds_tip(shared: &Shared, located: &Located, merged: &GitOid) -> bool {
+/// The tip of the branch of `located`, if `merged` holds it, so deleting the
+/// branch at that tip loses no commit. `shared` names the `git` to run.
+async fn holds_tip(shared: &Shared, located: &Located, merged: &GitOid) -> Option<String> {
     let branch = format!("refs/heads/{}", located.child.branch);
     let tip = match cli::rev_parse(&shared.config, &located.root, &branch).await {
         Ok(Some(tip)) => tip,
-        Ok(None) => return false,
+        Ok(None) => return None,
         Err(failure) => {
             tracing::warn!(%failure, "couldn't read a Child worktree's branch");
-            return false;
+            return None;
         }
     };
-    let (root, merged) = (located.root.clone(), merged.clone());
+    let (root, merged, at) = (located.root.clone(), merged.clone(), tip.clone());
     tokio::task::spawn_blocking(move || {
         let repo = read::open(&root).ok()?;
-        let tip = read::resolve(&repo, &tip).ok()?;
+        let tip = read::resolve(&repo, &at).ok()?;
         let merged = read::resolve(&repo, merged.as_str()).ok()?;
         read::merge_base(&repo, tip, merged)
             .ok()
@@ -261,6 +261,7 @@ async fn holds_tip(shared: &Shared, located: &Located, merged: &GitOid) -> bool 
     .ok()
     .flatten()
     .unwrap_or(false)
+    .then_some(tip)
 }
 
 const fn refused(refusal: MergeRefusal) -> Failure {

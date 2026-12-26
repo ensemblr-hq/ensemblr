@@ -219,6 +219,50 @@ pub(crate) async fn branch_delete(
     .map(|_| ())
 }
 
+/// Deletes `branch` of the repository at `repo`, and its config section, only
+/// while its tip is still `tip`: the comparison and the delete are one ref
+/// transaction, so a commit made after the caller looked is never lost. A
+/// branch a worktree has checked out stays. `config` names the `git` to run.
+///
+/// # Errors
+///
+/// A `git` that didn't run, or a tip that moved.
+pub(crate) async fn branch_delete_at(
+    config: &Config,
+    repo: &Path,
+    branch: &BranchName,
+    tip: &str,
+) -> Result<(), Failure> {
+    let name = format!("refs/heads/{branch}");
+    let checked_out = run(
+        config,
+        repo,
+        ["for-each-ref", "--format=%(worktreepath)", &name],
+        GitCommand::Read,
+    )
+    .await?;
+    if !checked_out.trim_ascii().is_empty() {
+        tracing::warn!(%branch, "the branch is checked out; it stays");
+        return Ok(());
+    }
+    run(
+        config,
+        repo,
+        ["update-ref", "-d", &name, tip],
+        GitCommand::UpdateRef,
+    )
+    .await?;
+    let section = format!("branch.{branch}");
+    let _none = run(
+        config,
+        repo,
+        ["config", "--remove-section", &section],
+        GitCommand::Branch,
+    )
+    .await;
+    Ok(())
+}
+
 /// Why a fetch didn't happen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FetchFailed {
@@ -625,4 +669,41 @@ pub(crate) async fn restore_snapshot(
     )
     .await
     .map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::BranchName;
+    use ensemblr_core::paths::Places;
+
+    use super::branch_delete_at;
+    use crate::config::Config;
+    use crate::git::read::tests::git;
+
+    #[tokio::test]
+    async fn a_branch_is_deleted_only_at_the_tip_it_was_seen_at_and_never_checked_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        let config = Config::new(Places::under(repo));
+        git(repo, &["init", "--quiet", "--initial-branch", "main"]);
+        git(repo, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
+        let seen = git(repo, &["rev-parse", "HEAD"]);
+        git(repo, &["commit", "--quiet", "--allow-empty", "-m", "two"]);
+        git(repo, &["branch", "moved"]);
+        git(repo, &["branch", "held", &seen]);
+        git(repo, &["config", "branch.held.remote", "origin"]);
+        let branch = |name| BranchName::new(name).unwrap();
+        let tip = git(repo, &["rev-parse", "HEAD"]);
+
+        let moved = branch_delete_at(&config, repo, &branch("moved"), &seen).await;
+        let checked_out = branch_delete_at(&config, repo, &branch("main"), &tip).await;
+        let held = branch_delete_at(&config, repo, &branch("held"), &seen).await;
+
+        assert!(moved.is_err(), "{moved:?}");
+        checked_out.unwrap();
+        held.unwrap();
+        let left = git(repo, &["for-each-ref", "--format=%(refname:short)", "refs/heads"]);
+        assert_eq!(left, "main\nmoved");
+        assert!(!git(repo, &["config", "--list", "--local"]).contains("branch.held."));
+    }
 }

@@ -221,9 +221,11 @@ pub(super) struct Gone<'a> {
     pub(super) branch: &'a BranchName,
 }
 
-/// Removes the child's folder and, if `delete_branch`, its branch. Holds
-/// the Project's git lock while git writes.
-pub(super) async fn remove(shared: &Shared, gone: Gone<'_>, delete_branch: bool) {
+/// Removes the child's folder and, with `proven`, its branch, as long as the
+/// branch's tip is still `proven`, the one the caller showed is held
+/// elsewhere. Holds the Project's git lock while git writes. `shared` is the
+/// daemon's state and `gone` what goes.
+pub(super) async fn remove(shared: &Shared, gone: Gone<'_>, proven: Option<&str>) {
     let config = &shared.config;
     let git_lock = shared.state.project_lock(gone.project);
     let _held = git_lock.lock().await;
@@ -238,9 +240,9 @@ pub(super) async fn remove(shared: &Shared, gone: Gone<'_>, delete_branch: bool)
         tracing::warn!(%failure, "couldn't prune worktrees");
     }
     let branch = gone.branch;
-    if delete_branch
+    if let Some(tip) = proven
         && workspaces::base::exists(gone.root, &format!("refs/heads/{branch}")).unwrap_or(false)
-        && let Err(failure) = cli::branch_delete(config, gone.root, branch).await
+        && let Err(failure) = cli::branch_delete_at(config, gone.root, branch, tip).await
     {
         tracing::warn!(%failure, %branch, "couldn't delete a Child worktree's branch");
     }
