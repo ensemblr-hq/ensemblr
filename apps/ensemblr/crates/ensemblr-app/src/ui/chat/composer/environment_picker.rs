@@ -88,7 +88,10 @@ impl ComposerView {
             .workspaces
             .get(&state.workspace())
             .and_then(|tabs| tabs.active);
-        if self.facts.environment.is_some() && front.is_none_or(|active| active == self.tab) {
+        let free = self.facts.environment.as_ref().is_some_and(|facts| {
+            !facts.held && !facts.switching.as_ref().is_some_and(Switching::running)
+        });
+        if free && front.is_none_or(|active| active == self.tab) {
             self.set_environment_open(true, cx);
         }
     }
@@ -304,6 +307,24 @@ mod tests {
             },
         );
         cx.new(|_| app.selecting(workspace_id(1)))
+    }
+
+    #[gpui::test]
+    fn switch_environment_on_a_held_picker_leaves_no_menu_waiting(cx: &mut TestAppContext) {
+        let app = two_environments(cx);
+        let (chat, cx) = window(&app, cx);
+        let composer = cx
+            .update(|_, cx| chat.read(cx).composer().cloned())
+            .expect("a Workspace shows a composer");
+        cx.update(|_, cx| {
+            composer.update(cx, |composer, cx| {
+                if let Some(facts) = composer.facts.environment.as_mut() {
+                    facts.held = true;
+                }
+                composer.open_environment_picker(cx);
+                assert_eq!(composer.environment_menu, super::Menu::Closed);
+            });
+        });
     }
 
     #[gpui::test]
