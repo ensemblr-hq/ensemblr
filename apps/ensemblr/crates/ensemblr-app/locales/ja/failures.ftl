@@ -141,3 +141,9 @@ failures-forge-cli-failed = { $forge ->
     [gitlab] GitLab CLI が失敗しました。理由は glab auth status で確認してください。
    *[other] GitHub CLI が失敗しました。理由は gh auth status で確認してください。
 }
+
+failures-move-moving = この Workspace は移動中です。
+failures-move-refused = Workspace を移動できませんでした。
+failures-fleet-not-joined = このコンピュータは Fleet に参加していません。
+failures-fleet-keyring = このコンピュータのキーリングは Fleet 鍵を保存できません。
+failures-fleet-unknown-member = Fleet にそのメンバーはいません。

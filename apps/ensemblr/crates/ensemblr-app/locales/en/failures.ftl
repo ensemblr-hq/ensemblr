@@ -143,3 +143,14 @@ failures-change-refused = { $harness } didn't take that { $setting ->
     [model] model
    *[thinking] Thinking level
 } change.
+
+# Toast: a change was asked of a Workspace that a Move holds.
+failures-move-moving = This Workspace is being moved.
+# Beside a control: a Move refused a request.
+failures-move-refused = The Workspace couldn't be moved.
+# Fleet pane: a request needs a Fleet and this computer has joined none.
+failures-fleet-not-joined = This computer isn't in a Fleet.
+# Fleet pane: the keyring can't hold this computer's key.
+failures-fleet-keyring = This computer's keyring can't keep its Fleet key.
+# Fleet pane: the member asked about is not in the list.
+failures-fleet-unknown-member = The Fleet has no such member.

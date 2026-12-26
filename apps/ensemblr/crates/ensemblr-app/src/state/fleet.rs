@@ -296,7 +296,9 @@ impl AppState {
                 app.fleet.busy = None;
                 match answer {
                     Some(Ok(view)) => app.take_fleet_view(view, cx),
-                    Some(Err(error)) => app.fleet.notice = Some(error.to_string()),
+                    Some(Err(error)) => {
+                        app.fleet.notice = Some(crate::strings::failures::of(&error));
+                    }
                     None => app.fleet.notice = Some(words::SAVE_FAILED.get().to_owned()),
                 }
                 cx.notify();

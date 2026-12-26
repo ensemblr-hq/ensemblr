@@ -137,3 +137,9 @@ failures-change-refused = { $harness } non ha accettato la modifica { $setting -
     [model] del modello
    *[thinking] del livello di ragionamento
 }.
+
+failures-move-moving = Questo Workspace è in fase di spostamento.
+failures-move-refused = Non è stato possibile spostare il Workspace.
+failures-fleet-not-joined = Questo computer non fa parte di una Fleet.
+failures-fleet-keyring = Il portachiavi di questo computer non può conservare la sua chiave della Fleet.
+failures-fleet-unknown-member = La Fleet non ha un membro del genere.

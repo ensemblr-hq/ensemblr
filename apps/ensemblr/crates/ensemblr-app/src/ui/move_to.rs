@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use ensemblr_client::{ClientError, HarnessInfo, MoveCheck};
+use ensemblr_client::{ClientError, Failure, HarnessInfo, MoveCheck};
 use ensemblr_core::{EnvironmentId, SessionId, WorkspaceId};
 use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -148,7 +148,7 @@ impl MoveView {
                 }
                 this.stage = match answer {
                     Some(Ok((check, harnesses))) => this.said(&check, &harnesses),
-                    Some(Err(error)) => Stage::Failed(crate::strings::failures::of(&error)),
+                    Some(Err(error)) => Stage::Failed(this.refused(&error, cx)),
                     None => Stage::Failed(words::CHECK_FAILED.to_string()),
                 };
                 cx.notify();
@@ -158,13 +158,31 @@ impl MoveView {
         cx.notify();
     }
 
-    fn said(&self, check: &MoveCheck, harnesses: &[HarnessInfo]) -> Stage {
-        let machine = self
-            .target()
+    /// What a failed check says: a Move refusal names the Workspace and the
+    /// computer, which the dialog knows. `error` is the failure and `cx` reads
+    /// the Workspace's name. Returns the sentence.
+    fn refused(&self, error: &ClientError, cx: &App) -> String {
+        let ClientError::Daemon(Failure::Move(failure)) = error else {
+            return crate::strings::failures::of(error);
+        };
+        let workspace = self.app.read(cx).store().workspace(self.workspace);
+        crate::strings::moving::refused(
+            failure,
+            workspace.map_or("", |workspace| workspace.name.as_str()),
+            self.machine(),
+        )
+    }
+
+    /// The chosen computer's name, or what to call it before it is known.
+    fn machine(&self) -> &str {
+        self.target()
             .map_or(crate::strings::moving::THE_TARGET.get(), |t| {
                 t.name.as_str()
-            });
-        Stage::Checked(verdict(check, harnesses, machine, &self.sessions))
+            })
+    }
+
+    fn said(&self, check: &MoveCheck, harnesses: &[HarnessInfo]) -> Stage {
+        Stage::Checked(verdict(check, harnesses, self.machine(), &self.sessions))
     }
 
     /// Shows `check` and `harnesses` as the answers, without asking: for

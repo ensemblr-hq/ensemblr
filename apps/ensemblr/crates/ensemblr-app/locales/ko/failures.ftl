@@ -139,3 +139,9 @@ failures-forge-cli-failed = { $forge ->
     [gitlab] GitLab CLI가 실패했어요. glab auth status를 실행해 원인을 확인해 주세요.
    *[other] GitHub CLI가 실패했어요. gh auth status를 실행해 원인을 확인해 주세요.
 }
+
+failures-move-moving = 이 Workspace는 이동 중입니다.
+failures-move-refused = Workspace를 이동할 수 없었습니다.
+failures-fleet-not-joined = 이 컴퓨터는 Fleet에 속해 있지 않습니다.
+failures-fleet-keyring = 이 컴퓨터의 키링이 Fleet 키를 보관할 수 없습니다.
+failures-fleet-unknown-member = Fleet에 그런 구성원이 없습니다.
