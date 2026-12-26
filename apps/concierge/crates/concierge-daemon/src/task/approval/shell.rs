@@ -303,16 +303,13 @@ impl Reader {
     /// of what is known of the call. Only the first way, the likeliest, moves
     /// this shell.
     fn run_words(&mut self, words: Vec<Word>, here: Option<&Path>, template: &Call<'_>) {
-        let mut readings = self.run_reading(words.clone(), here, template);
+        let mut readings = self.run_reading(words.clone(), here, template, MAX_READINGS - 1);
         readings.insert(0, words);
         let mut at = 1;
         while let Some(words) = readings.get(at).cloned() {
-            if readings.len() > MAX_READINGS {
-                self.unreadable(&template.trigger);
-                return;
-            }
+            let room = MAX_READINGS.saturating_sub(readings.len());
             let mut child = self.child();
-            for other in child.run_reading(words, here, template) {
+            for other in child.run_reading(words, here, template, room) {
                 if !readings.iter().any(|known| same_words(known, &other)) {
                     readings.push(other);
                 }
@@ -325,15 +322,17 @@ impl Reader {
 
     /// Reads the command `words` one way: the scripts its prefixes run, then
     /// its program. `here` and `template` are as for [`Reader::run_words`].
-    /// Returns the other ways its words can be read.
+    /// Returns the other ways its words can be read, at most `room`: with
+    /// more, the command can't be read.
     fn run_reading(
         &mut self,
         mut words: Vec<Word>,
         here: Option<&Path>,
         template: &Call<'_>,
+        room: usize,
     ) -> Vec<Vec<Word>> {
         let mut here = here.map(Path::to_path_buf);
-        let prefixed = prefixes::skip(&mut words, &mut here);
+        let prefixed = prefixes::skip(&mut words, &mut here, room);
         if prefixed.unread {
             self.unreadable(&template.trigger);
             return prefixed.others;

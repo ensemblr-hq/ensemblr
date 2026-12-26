@@ -325,10 +325,14 @@ fn an_option_the_reader_does_not_know_is_read_both_ways() {
 
 #[test]
 fn a_command_with_too_many_readings_asks() {
-    let command = format!("{}ls", "sudo -E ".repeat(80));
-
-    assert_eq!(bash(&command), ActionKind::PermanentDelete);
+    for prefixes in [80, 5000] {
+        let command = format!("{}ls", "sudo -E ".repeat(prefixes));
+        assert_eq!(bash(&command), ActionKind::PermanentDelete, "{prefixes}");
+    }
+    let scripts = "npx -c ls ".repeat(5000);
+    assert_eq!(bash(&scripts), ActionKind::PermanentDelete);
     assert_eq!(bash("sudo -E sudo -E ls"), ActionKind::ShellCommand);
+    assert_eq!(bash("npx -c ls npx -c ls"), ActionKind::ShellCommand);
 }
 
 #[test]

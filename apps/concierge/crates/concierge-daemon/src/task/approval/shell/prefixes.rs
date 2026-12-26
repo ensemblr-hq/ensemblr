@@ -335,8 +335,9 @@ pub(super) struct Prefixed {
     pub(super) at: Option<usize>,
     /// Whether it takes more arguments from its input, as after `xargs`.
     pub(super) from_input: bool,
-    /// Whether `env -S` is among them, which splits its string by rules of
-    /// its own, so what runs isn't known.
+    /// Whether what runs isn't known: `env -S` is among them, which splits its
+    /// string by rules of its own, or there are more scripts or other ways
+    /// to read the command than there was room for.
     pub(super) unread: bool,
     /// The scripts its prefixes run.
     pub(super) scripts: Vec<Script>,
@@ -345,16 +346,45 @@ pub(super) struct Prefixed {
     pub(super) others: Vec<Vec<Word>>,
 }
 
+impl Prefixed {
+    /// Keeps `words` without the option at `doubtful` and the word after it as
+    /// another way to read the command, if there is such an option. Returns
+    /// `false`, having given up, when `room` others are kept already.
+    fn keep_other(&mut self, words: &[Word], doubtful: Option<usize>, room: usize) -> bool {
+        let Some(at) = doubtful else {
+            return true;
+        };
+        if self.others.len() >= room {
+            self.give_up();
+            return false;
+        }
+        let before = words.get(..at).unwrap_or_default();
+        let after = words.get(at + 2..).unwrap_or_default();
+        self.others.push([before, after].concat());
+        true
+    }
+
+    /// Marks the command unread and drops the other ways to read it, which
+    /// can no longer change that.
+    fn give_up(&mut self) {
+        self.unread = true;
+        self.others.clear();
+    }
+}
+
 /// Skips the prefixes `words` start with, expanding a brace list where a
 /// command starts on the way.
 ///
 /// `words` are the command's words; the expansion happens in them. `here` is
 /// where the command runs, made unknown by a prefix that changes directory.
-/// Returns the command as read, with the other ways to read it.
+/// `room` is how many other ways to read it are kept, and how many scripts:
+/// each way is a copy of the words, so the walk stops before it makes one more.
+/// Returns the command as
+/// read, with the other ways to read it.
 ///
 /// A program the reader can't name is read for its bare deleting words, where
 /// it is dispatched.
-pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Prefixed {
+pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>, room: usize) -> Prefixed {
     let mut read = Prefixed::default();
     let mut at = 0;
     let mut package = false;
@@ -373,7 +403,10 @@ pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Prefixe
             read.at = Some(at);
             return read;
         };
-        read.others.extend(other_subcommand(words, at, prefix));
+        let doubtful = other_subcommand(words, at, prefix);
+        if !read.keep_other(words, doubtful, room) {
+            return read;
+        }
         let after = after_name(words, at, prefix);
         if let After::Options(end) | After::Program(end) = after
             && words
@@ -410,23 +443,24 @@ pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Prefixe
         if !prefix.scripts.is_empty() {
             let args = words.get(at + 1..).unwrap_or_default();
             read.scripts.extend(option_values(args, prefix.scripts));
+            if read.scripts.len() > room {
+                read.give_up();
+                return read;
+            }
         }
-        read.others.extend(without_unknown_option(
-            words,
-            first,
-            next,
-            prefix.with_value,
-        ));
+        let doubtful = unknown_option(words, first, next, prefix.with_value);
+        if !read.keep_other(words, doubtful, room) {
+            return read;
+        }
         read.from_input |= xargs;
         at = next + prefix.operands;
     }
 }
 
-/// The command `words` without an unknown option of `prefix`, named at `at`,
-/// and the word after it, when that word is where its subcommand would be:
-/// `pnpm --loglevel warn exec`. A word that is such a subcommand is read as
-/// one only.
-fn other_subcommand(words: &[Word], at: usize, prefix: &Prefix) -> Option<Vec<Word>> {
+/// Where in `words` an unknown option of `prefix`, named at `at`, is, when the
+/// word after it is where its subcommand would be: `pnpm --loglevel warn
+/// exec`. A word that is such a subcommand is read as one only.
+fn other_subcommand(words: &[Word], at: usize, prefix: &Prefix) -> Option<usize> {
     if prefix.subcommands.is_empty() {
         return None;
     }
@@ -435,19 +469,14 @@ fn other_subcommand(words: &[Word], at: usize, prefix: &Prefix) -> Option<Vec<Wo
     if prefix.subcommands.contains(&subcommand) {
         return None;
     }
-    without_unknown_option(words, at + 1, named, prefix.with_value)
+    unknown_option(words, at + 1, named, prefix.with_value)
 }
 
-/// The command `words` without the option before `stop` and the word there,
-/// which may be its value. `from` is where the prefix's options start, and
-/// `with_value` are those known to take one. `None` when no option comes
-/// right before `stop`, or it is known to take a value or holds one.
-fn without_unknown_option(
-    words: &[Word],
-    from: usize,
-    stop: usize,
-    with_value: &[&str],
-) -> Option<Vec<Word>> {
+/// Where in `words` the option before `stop` is, when the word at `stop` may
+/// be its value. `from` is where the prefix's options start, and `with_value`
+/// are those known to take one. `None` when no option comes right before
+/// `stop`, or it is known to take a value or holds one.
+fn unknown_option(words: &[Word], from: usize, stop: usize, with_value: &[&str]) -> Option<usize> {
     words.get(stop)?;
     let (at, option) = own_options(words.get(from..stop)?, with_value).last()?;
     let known = if option.starts_with("--") {
@@ -455,10 +484,7 @@ fn without_unknown_option(
     } else {
         option == "-" || option.chars().any(|letter| is_valued(letter, with_value))
     };
-    if known || from + at + 1 != stop {
-        return None;
-    }
-    Some([words.get(..from + at)?, words.get(stop + 1..)?].concat())
+    (!known && from + at + 1 == stop).then_some(from + at)
 }
 
 /// Takes the version off a package's program at `at`: `rimraf@5` runs
@@ -594,4 +620,33 @@ fn expand_brace_list(words: &mut Vec<Word>, at: usize) {
         })
         .collect();
     words.splice(at..=at, pieces);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::lex::{Token, Word, lex};
+    use super::skip;
+
+    /// The words of the simple command `command`.
+    fn words(command: &str) -> Vec<Word> {
+        let tokens = lex(command).unwrap_or_default().into_iter();
+        tokens
+            .filter_map(|token| match token {
+                Token::Word(word) => Some(word),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn no_more_readings_are_collected_than_there_is_room_for() {
+        for (prefixes, room, kept) in [(3, 3, 3), (4, 3, 0), (5000, 63, 0), (1, 0, 0)] {
+            let mut words = words(&format!("{}ls", "sudo -E ".repeat(prefixes)));
+
+            let read = skip(&mut words, &mut None, room);
+
+            assert_eq!(read.others.len(), kept, "{prefixes} in {room}");
+            assert_eq!(read.unread, prefixes > room, "{prefixes} in {room}");
+        }
+    }
 }
