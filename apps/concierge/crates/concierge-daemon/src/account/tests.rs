@@ -671,6 +671,7 @@ async fn signing_in_again_retires_a_stream_left_from_a_list_that_couldnt_be_read
     assert_eq!(status.accounts.len(), 1, "{status:?}");
     let notice = status.notice.unwrap_or_default();
     assert!(notice.contains("kept what it held"), "{notice}");
+    assert!(!notice.contains("  "), "{notice}");
     let stream = store
         .read(move |reader| reader.stream_for(AccountChoice::Account(id)))
         .await

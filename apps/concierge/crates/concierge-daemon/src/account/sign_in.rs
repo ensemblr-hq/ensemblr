@@ -335,7 +335,9 @@ impl Inner {
 
 /// What Settings says after a sign-in that took over a stream the server
 /// still listed, as one left from a list of Accounts that couldn't be read.
-const SIGNED_IN_AGAIN: &str = "This Machine kept what it held of this Account, and signed in to     it as a new Machine: the server still lists the old one, which another of the Account's     Machines can sign out. Changes made here that hadn't reached the server go up now.";
+const SIGNED_IN_AGAIN: &str = "This Machine kept what it held of this Account, and signed in to \
+    it as a new Machine: the server still lists the old one, which another of the Account's \
+    Machines can sign out. Changes made here that hadn't reached the server go up now.";
 
 /// The keys a sign-in brings: those this Machine made for a new Account, and
 /// the Recovery key the user typed for one that exists.
