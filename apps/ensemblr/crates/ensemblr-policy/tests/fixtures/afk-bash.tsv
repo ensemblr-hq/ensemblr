@@ -246,3 +246,7 @@ deny	env '/path with space/bash' -c 'git push -f'	a shell's path with a blank
 deny	nohup /opt/a=b/git push -f	a program's path with an equals sign
 deny	sudo '/opt/a = b/git' push -f	the same with blanks
 allow	env '/path with space/git' push	a plain push by a path with a blank
+deny	bash -O extglob -c 'git push -f'	a shell option's value before -c
+deny	bash -c -x 'git push -f'	a shell option between -c and the script
+deny	bash -o pipefail -ec 'git push -f'	a cluster after an option's value
+allow	bash deploy.sh -c 'git push -f'	the -c of a script file is its own

@@ -98,3 +98,4 @@ claude -p	sudo -u bob '/opt/My Tools/claude' -p x	the same behind an option's va
 codex exec	nohup /opt/a=b/codex exec x	a program's path with an equals sign
 codex exec	env '/opt/My Tools/bash' <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell whose path has a blank
 -	env '/opt/My Tools/bin/codex' login status	a harmless command by a path with a blank
+codex exec	sudo bash -O extglob <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell with a valued option

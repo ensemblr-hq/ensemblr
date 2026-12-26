@@ -161,17 +161,8 @@ impl<'a> Walk<'a> {
                 continue;
             }
             let rest = words.get(at + 1..).unwrap_or_default();
+            self.read_word(name, word, before, at, rest);
             let text = given(word);
-            let unread = name == "env" && is_unreadable(word, before);
-            if unread {
-                self.unreadable = Some(self.unreadable.map_or(at, |first| first.min(at)));
-            }
-            if is_script(name, text, option || after_option) || (unread && !text.is_empty()) {
-                self.script(name, text, rest);
-            }
-            if name == "env" && option && after_option && (unread || has_blank(word)) {
-                self.script(name, word, rest);
-            }
             if !text.is_empty() {
                 starts.push(Start { at, head: text });
             }
@@ -184,6 +175,31 @@ impl<'a> Walk<'a> {
             before = option.then_some(word);
         }
         starts
+    }
+
+    /// Keeps what `word`, the one numbered `at` the wrapper `name` is given
+    /// behind the option `before` it, if any, may split into or run as a script
+    /// with `rest`, the words after it, and notes when it can't be read.
+    fn read_word(
+        &mut self,
+        name: &str,
+        word: &str,
+        before: Option<&str>,
+        at: usize,
+        rest: &[&str],
+    ) {
+        let option = word.starts_with('-');
+        let text = given(word);
+        let unread = name == "env" && is_unreadable(word, before);
+        if unread {
+            self.unreadable = Some(self.unreadable.map_or(at, |first| first.min(at)));
+        }
+        if is_script(name, text, option || before.is_some()) || (unread && !text.is_empty()) {
+            self.script(name, text, rest);
+        }
+        if name == "env" && option && before.is_some() && (unread || has_blank(word)) {
+            self.script(name, word, rest);
+        }
     }
 
     /// Keeps the script `text` the wrapper `name` is given, with `rest`, the
@@ -337,22 +353,25 @@ fn takes_next(option: &str, valued: &[&str]) -> bool {
 
 /// The `-c` script the shell `name` is given in `args`, or `None` when it is
 /// no shell or is given none.
+///
+/// The word after an option may be its value (`-O extglob`), so only a word
+/// after none is the shell's script file and ends its options. Options may stand
+/// between `-c` and the script.
 fn shell_script<'a>(name: &str, args: &[&'a str]) -> Option<&'a str> {
     if !is_shell(name) {
         return None;
     }
-    let mut args = args.iter();
-    while let Some(&word) = args.next() {
-        if word.starts_with("--") {
-            continue;
+    let is_option = |word: &str| word.starts_with(['-', '+']);
+    let mut args = args.iter().copied();
+    let mut after_option = false;
+    while let Some(word) = args.next() {
+        if word.starts_with('-') && !word.starts_with("--") && word.contains('c') {
+            return args.find(|word| !is_option(word));
         }
-        let letters = word.strip_prefix('-')?;
-        if letters.contains('c') {
-            return args.next().copied();
+        if !is_option(word) && !after_option {
+            return None;
         }
-        if letters.contains('o') {
-            args.next();
-        }
+        after_option = is_option(word);
     }
     None
 }
