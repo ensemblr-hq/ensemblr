@@ -354,7 +354,7 @@ async fn a_new_recovery_key_is_shown_once() {
     let new = recovery_key_in(&text(&output.stdout));
     assert_ne!(new, old);
     assert!(
-        text(&output.stdout).ends_with("on a new Machine.\n"),
+        text(&output.stdout).ends_with("The old Recovery key no longer works on a new Machine.\n"),
         "{output:?}"
     );
     harness.stop().await;
