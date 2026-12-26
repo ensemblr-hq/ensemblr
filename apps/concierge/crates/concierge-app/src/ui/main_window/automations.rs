@@ -12,8 +12,8 @@ use concierge_client::{AccountThing, AutomationInfo};
 use concierge_core::{AccountChoice, AutomationId, ProjectId};
 use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::parts::{Dense as _, drag_chip};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{

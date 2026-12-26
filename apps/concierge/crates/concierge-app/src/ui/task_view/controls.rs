@@ -1,8 +1,8 @@
 //! What the Task's header and footer hold besides its title: the status mark and the Machine at work.
 
 use concierge_client::TaskStatus;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div,
 };

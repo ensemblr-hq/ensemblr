@@ -25,7 +25,7 @@ use std::rc::Rc;
 
 use concierge_core::AutomationId;
 use ensemblr_ui::language::FollowsLanguage as _;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, FontWeight, Hsla,

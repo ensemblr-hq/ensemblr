@@ -5,8 +5,8 @@
 //! out (ADR 0057). A file only another Machine has says "On" it and opens
 //! nothing (ADR 0076).
 
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,

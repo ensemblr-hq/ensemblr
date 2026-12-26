@@ -7,7 +7,7 @@ use ensemblr_ui::dialog::{self, Dialog, Size};
 use std::path::{Path, PathBuf};
 
 use concierge_client::StorageItem;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,

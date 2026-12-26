@@ -6,7 +6,7 @@ use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use std::path::Path;
 
 use ensemblr_ui::nested::{self, Inner};
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, Window, div, px,

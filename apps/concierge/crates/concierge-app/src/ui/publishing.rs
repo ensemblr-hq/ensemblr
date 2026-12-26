@@ -7,9 +7,9 @@ use concierge_client::PublishedCopy;
 use ensemblr_ui::markdown::is_web;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{

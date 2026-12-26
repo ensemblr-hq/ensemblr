@@ -15,9 +15,9 @@
 use concierge_client::TaskStatus;
 use concierge_core::Harness;
 use ensemblr_ui::parts::PrimaryAction as _;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::parts::position_of;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,

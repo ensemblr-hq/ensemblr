@@ -11,9 +11,9 @@ use concierge_core::{AccessLevel, FolderMode, Harness, ProjectId};
 use ensemblr_ui::labels;
 use ensemblr_ui::nested::{self, Inner};
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::CONTROL_WIDTH;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     Anchor, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, px,

@@ -15,8 +15,9 @@
 pub mod choices;
 pub mod nav;
 
-use crate::parts::{Dense as _, SmallText as _};
+use crate::parts::Dense as _;
 use crate::space;
+use crate::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
