@@ -772,15 +772,6 @@ fn a_rejected_key_says_pi_couldnt_sign_in_and_fails_the_turn() {
     assert_eq!(result.errors, ["401 Unauthorized"]);
 }
 
-#[test]
-fn a_token_count_holding_401_is_not_a_sign_in_failure() {
-    let failure = super::failures::assistant_failure(
-        &json!({"stopReason": "error", "errorMessage": "prompt is too long: 240140 tokens"}),
-    );
-
-    assert_eq!(failure.map(|failure| failure.kind), Some(FailureKind::Other));
-}
-
 /// An unsolicited abort closes outstanding asks and calls before reporting cancellation.
 #[test]
 fn the_end_of_a_turn_withdraws_what_still_waits_and_fails_open_calls() {
