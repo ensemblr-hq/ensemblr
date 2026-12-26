@@ -88,11 +88,7 @@ objc2-app-kit = { workspace = true, features = [
   "NSWorkspace",
   "block2",
 ] }
-# `NSAppleEvent*` and `objc2-core-services`: the launch's Apple event says
-# whether the app started as a login item.
 objc2-foundation = { workspace = true, features = [
-  "NSAppleEventDescriptor",
-  "NSAppleEventManager",
   "NSArray",
   "NSData",
   "NSDictionary",
@@ -103,7 +99,6 @@ objc2-foundation = { workspace = true, features = [
   "NSURL",
   "NSValue",
   "block2",
-  "objc2-core-services",
 ] }
 
 [dev-dependencies]
