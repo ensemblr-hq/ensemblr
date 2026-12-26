@@ -20,6 +20,7 @@ use gpui::{
     px,
 };
 
+use super::tree_tests::files_of;
 use crate::model::review::files::FileRow;
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::review::{Preview, ReviewState};
@@ -147,15 +148,7 @@ pub(super) type Shown<'a> = (Entity<ReviewState>, Seen, &'a mut VisualTestContex
 
 /// A window showing the All files tab over the fixture's root.
 pub(super) fn all_files(cx: &mut TestAppContext) -> Shown<'_> {
-    let (review, seen) = listed(fixtures::listings(), cx);
-    let shown = review.clone();
-    let (_, cx) = cx.add_window_view(move |window, cx| {
-        let files = cx.new(|cx| FilesTab::new(shown, cx));
-        gpui::base::Root::new(files, window, cx)
-    });
-    cx.update(|window, _| window.activate_window());
-    draw(cx);
-    (review, seen, cx)
+    files_of(fixtures::listings(), false, cx)
 }
 
 /// A window `SHORT` tall showing the All files tab over a closed folder

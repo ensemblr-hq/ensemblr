@@ -91,20 +91,7 @@ pub(super) fn thread(
 
 /// One of Ensemblr's comments.
 fn local(comment: &Comment, review: &Entity<ReviewState>, cx: &App) -> Shown {
-    let name = |author: &CommentAuthor| {
-        let session = match author {
-            CommentAuthor::Agent { session } => review
-                .read(cx)
-                .app()
-                .read(cx)
-                .store()
-                .sessions
-                .get(session)
-                .and_then(|summary| summary.name.clone()),
-            _ => None,
-        };
-        checks_words::author(author, session.as_deref())
-    };
+    let name = |author: &CommentAuthor| parts::author_name(review.read(cx), author, cx);
     Shown {
         id: comment.id.to_string(),
         author: name(&comment.author),
@@ -178,7 +165,8 @@ fn action(
         .on_click(move |_, window, cx| on_thread(command, &review, &thread, window, cx))
 }
 
-/// An unresolved thread: header, body, replies, actions.
+/// An unresolved thread as of `now`: header, body, replies, and the actions
+/// on it in `review`.
 fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let head = |author: &str, at: i64| {
@@ -199,61 +187,40 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
                 .on_link_click(ensemblr_ui::markdown::open_address),
         )
     };
+    let button =
+        |label: SharedString, command| action(&shown.id, label, command, &shown.thread, review);
     let github = matches!(shown.thread, ThreadRef::Github(_));
     let actions = if github {
+        let forge =
+            crate::model::review::checks::forge_of(review.read(cx).shown().checks.as_deref());
         h_flex()
             .gap_1()
-            .child(action(
-                &shown.id,
-                words::on_forge(crate::model::review::checks::forge_of(
-                    review.read(cx).shown().checks.as_deref(),
-                )),
+            .child(button(
+                words::on_forge(forge).into(),
                 ReviewCommand::OpenOnGithub,
-                &shown.thread,
-                review,
             ))
-            .child(action(
-                &shown.id,
-                words::TO_CHAT.get(),
+            .child(button(
+                words::TO_CHAT.get().into(),
                 ReviewCommand::AddCommentToChat,
-                &shown.thread,
-                review,
             ))
     } else {
         h_flex()
             .gap_1()
-            .child(action(
-                &shown.id,
-                words::REPLY.get(),
+            .child(button(
+                words::REPLY.get().into(),
                 ReviewCommand::ReplyToComment,
-                &shown.thread,
-                review,
             ))
-            .child(action(
-                &shown.id,
-                words::RESOLVE.get(),
+            .child(button(
+                words::RESOLVE.get().into(),
                 ReviewCommand::ResolveComment,
-                &shown.thread,
-                review,
             ))
-            .child(action(
-                &shown.id,
-                words::TO_CHAT.get(),
+            .child(button(
+                words::TO_CHAT.get().into(),
                 ReviewCommand::AddCommentToChat,
-                &shown.thread,
-                review,
             ))
             .when(shown.own, |row| {
-                row.child(crate::ui::destructive::ghost(
-                    action(
-                        &shown.id,
-                        words::DELETE.get(),
-                        ReviewCommand::DeleteComment,
-                        &shown.thread,
-                        review,
-                    ),
-                    cx,
-                ))
+                let delete = button(words::DELETE.get().into(), ReviewCommand::DeleteComment);
+                row.child(crate::ui::destructive::ghost(delete, cx))
             })
     };
     card(cx)

@@ -108,13 +108,12 @@ impl ChecksTab {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let review = self.review.clone();
-        review.update(cx, |review, _| review.set_thread(thread.clone()));
-        self.menu = Some(OpenMenu::open(
+        self.menu = Some(menus::open_thread(
+            &self.review,
+            thread,
             at,
             window,
             cx,
-            move |menu, window, cx| menus::thread(menu, &review, thread, window, cx),
             |this: &mut Self, cx| {
                 this.menu = None;
                 cx.notify();
@@ -208,8 +207,9 @@ impl ChecksTab {
         cx.notify();
     }
 
-    /// The fields, made the first time the tab draws, and seeded from the
-    /// pull request when it is a new one.
+    /// The title, body and todo fields, made in `window` the first time the
+    /// tab draws, and seeded from the pull request when it is a new one;
+    /// `set_value` sends no Change, so seeding touches nothing.
     pub(super) fn fields(
         &mut self,
         window: &mut Window,
@@ -219,18 +219,15 @@ impl ChecksTab {
         Entity<TextareaState>,
         Entity<InputState>,
     ) {
-        if self.fields.is_none() {
-            let fields = self.make_fields(window, cx);
-            self.fields = Some(fields);
-        }
+        let fields = match self.fields.take() {
+            Some(fields) => fields,
+            None => self.make_fields(window, cx),
+        };
+        let fields = self.fields.insert(fields);
         let state = self.review.read(cx);
         let (draft, workspace) = (state.draft(), state.shown().workspace);
-        let Some(fields) = self.fields.as_mut() else {
-            return self.make_fields(window, cx).inputs();
-        };
         let seed = Some((workspace, draft.seeded));
         if seed != fields.seeded {
-            // `set_value` sends no Change, so seeding touches nothing.
             fields.title.update(cx, |input, cx| {
                 input.set_value(draft.title.clone(), window, cx);
             });
@@ -343,21 +340,21 @@ fn more_below(list: &ListState) -> bool {
 }
 
 impl Render for ChecksTab {
+    /// The head over the rows' list. Rows run on under the panel's foot, so
+    /// the last one fades there rather than being cut; the wrapper carries a
+    /// probe for the scenes to scroll it by, and its rows span the tab, as a
+    /// list lays a row out at its own width.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        // A no-op unless the review moved since the rows were laid out.
         self.relayout(cx);
         let (title, body, todo) = self.fields(window, cx);
         let tab = cx.entity().downgrade();
         let rows = self.rows.clone();
-        // Rows run on under the panel's foot: the last one fades there
-        // rather than being cut.
         let below = more_below(&self.list);
         self.below.set(below);
         v_flex()
             .size_full()
             .children(head(&self.review, cx))
             .child(
-                // A wrapper, which a probe can mark: the scenes scroll it.
                 gpui::div()
                     .relative()
                     .flex_1()
@@ -365,7 +362,7 @@ impl Render for ChecksTab {
                     .w_full()
                     .probe("checks-list")
                     .child(
-                        list(self.list.clone(), move |index, window, cx| {
+                        list(self.list.clone(), move |index, _, cx| {
                             let (Some(row), Some(tab)) = (rows.get(index), tab.upgrade()) else {
                                 return gpui::Empty.into_any_element();
                             };
@@ -374,10 +371,9 @@ impl Render for ChecksTab {
                                 body: &body,
                                 todo: &todo,
                             };
-                            // A list lays a row out at its own width: rows span the tab.
                             gpui::div()
                                 .w_full()
-                                .child(rows::row(&tab, row, &inputs, window, cx))
+                                .child(rows::row(&tab, row, &inputs, cx))
                                 .into_any_element()
                         })
                         .size_full()

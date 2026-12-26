@@ -119,14 +119,15 @@ impl CodeDoc {
     }
 
     /// Takes in what was read: its texts go to the cache, and its sides
-    /// come from there.
+    /// come from there; a text the app said it held that left the cache
+    /// meanwhile is read once more. GPUI keeps a path's first picture for
+    /// good, so a picture's and a Markdown document's images are dropped from
+    /// its cache: a file the agent drew again shows as it is now.
     fn take(&mut self, read: Read, cx: &mut Context<'_, Self>) {
         let picture = match &read {
             Read::Diff { picture, .. } | Read::File { picture, .. } => picture.clone(),
         };
         if let Picture::Drawn(path) = &picture {
-            // GPUI keeps a path's first picture for good: drop it, so a
-            // file the agent drew again shows as it is now.
             cx.remove_asset::<ensemblr_ui::bounded_image::Bounded>(&Arc::from(path.as_path()));
         }
         self.picture = picture;
@@ -140,30 +141,31 @@ impl CodeDoc {
                 for side in &diff.texts {
                     TextCache::put(side.hash, Arc::from(side.text.as_str()), cx);
                 }
-                let mut content = diff_content(diff, conflict, markers);
-                let mut gone = false;
-                if let Content::Diff { old, new, .. } = &mut content {
-                    for side in [old, new] {
-                        side.lines = side
-                            .meta
-                            .hash
-                            .and_then(|hash| TextCache::get(hash, cx))
-                            .map(Lines::new);
-                        gone |=
-                            side.lines.is_none() && side.meta.hash.is_some() && !side.meta.binary;
-                    }
-                }
+                let mut side = |meta: TextMeta| SideDoc {
+                    lines: meta
+                        .hash
+                        .and_then(|hash| TextCache::get(hash, cx))
+                        .map(Lines::new),
+                    meta,
+                };
+                let (old, new) = (side(diff.old), side(diff.new));
+                let gone = [&old, &new].into_iter().any(|side| {
+                    side.lines.is_none() && side.meta.hash.is_some() && !side.meta.binary
+                });
                 if gone && !self.retried {
-                    // A text the app said it held left its cache meanwhile.
                     self.retried = true;
                     self.load(cx);
                     return;
                 }
-                content
+                Content::Diff {
+                    diff,
+                    old,
+                    new,
+                    conflict,
+                    markers,
+                }
             }
             Read::File { answer, root, .. } => {
-                // A Markdown image drawn again under its name: drop its
-                // first decode too, as for the diff's picture above.
                 if let (Some(root), Some(text), Some(document)) =
                     (&root, answer.text.as_deref(), self.path())
                 {
@@ -616,28 +618,6 @@ fn listed(files: &[ChangedFile], path: &RepoPath) -> Hashes {
 
 /// A file's old and new texts, by content.
 pub(super) type Hashes = (Option<ContentHash>, Option<ContentHash>);
-
-/// A diff's content, its texts not yet taken in.
-fn diff_content(
-    diff: Box<FileDiff>,
-    conflict: Option<ConflictKind>,
-    markers: Option<ContentHash>,
-) -> Content {
-    let (old, new) = (diff.old, diff.new);
-    Content::Diff {
-        diff,
-        old: SideDoc {
-            meta: old,
-            lines: None,
-        },
-        new: SideDoc {
-            meta: new,
-            lines: None,
-        },
-        conflict,
-        markers,
-    }
-}
 
 #[cfg(test)]
 mod tests;

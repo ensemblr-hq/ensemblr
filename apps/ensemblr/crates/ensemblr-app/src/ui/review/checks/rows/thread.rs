@@ -28,7 +28,7 @@ use crate::strings::review::surface;
 use crate::ui::reveal::Reveal;
 use crate::ui::review::{commands, menus, parts};
 
-/// One of Ensemblr's comments.
+/// The row of the comment at `index` of `view`, one of Ensemblr's, in `tab`.
 pub(super) fn comment(
     tab: &Entity<ChecksTab>,
     review: &Entity<ReviewState>,
@@ -43,20 +43,9 @@ pub(super) fn comment(
         Placement::At { line } => Some(line),
         Placement::File | Placement::Outdated => comment.comment.anchor.line,
     };
-    let session = match &comment.comment.author {
-        ensemblr_core::review::comment::CommentAuthor::Agent { session } => review
-            .read(cx)
-            .app()
-            .read(cx)
-            .store()
-            .sessions
-            .get(session)
-            .and_then(|summary| summary.name.clone()),
-        _ => None,
-    };
     let note = Note {
         id: format!("comment-{}", comment.comment.id),
-        author: words::author(&comment.comment.author, session.as_deref()),
+        author: parts::author_name(review.read(cx), &comment.comment.author, cx),
         place: words::place(comment.comment.path.as_str(), line),
         body: comment.comment.body.clone(),
         resolved: comment.comment.resolved.is_some(),
