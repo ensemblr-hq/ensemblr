@@ -56,6 +56,7 @@ mod naming;
 mod normalize;
 mod notes;
 mod open;
+mod opening;
 mod prompts;
 pub(crate) mod tabs;
 mod timeline;
