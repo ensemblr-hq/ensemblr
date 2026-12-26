@@ -128,8 +128,6 @@ pub struct ChannelSpec {
     pub xdg_data_dir: &'static str,
     /// macOS Application Support directory name.
     pub mac_support_dir: &'static str,
-    /// Prefix used by the runtime variables.
-    pub env_prefix: &'static str,
     /// systemd unit name base and default keyring service name.
     pub service_name: &'static str,
     /// Exact runtime variables.
@@ -155,7 +153,6 @@ impl Channel {
                 xdg_dir: "ensemblr",
                 xdg_data_dir: "dev.ensemblr.app",
                 mac_support_dir: "Ensemblr",
-                env_prefix: "ENSEMBLR_",
                 service_name: "ensemblr",
                 environment: environment(),
             },
@@ -294,7 +291,6 @@ mod tests {
         assert_eq!(release.xdg_dir, "ensemblr");
         assert_eq!(release.xdg_data_dir, "dev.ensemblr.app");
         assert_eq!(release.mac_support_dir, "Ensemblr");
-        assert_eq!(release.env_prefix, "ENSEMBLR_");
         assert_eq!(release.service_name, "ensemblr");
         assert_eq!(release.environment.root, "ENSEMBLR_ROOT");
         assert_eq!(
