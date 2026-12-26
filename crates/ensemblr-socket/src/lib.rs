@@ -17,6 +17,7 @@ pub use connection::{CallError, Connection, Incoming, Protocol};
 pub mod local;
 pub mod server;
 pub mod tasks;
+mod updates;
 
 mod live;
 mod watch;
