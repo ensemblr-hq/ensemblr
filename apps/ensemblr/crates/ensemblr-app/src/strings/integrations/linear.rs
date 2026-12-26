@@ -4,6 +4,7 @@ use crate::strings::{msg, tr, tr_with};
 use ensemblr_client::integrations::{
     AccountFailure, IntegrationsFailure, IntegrationsNotice, TrackerProblem,
 };
+use ensemblr_core::integrations::TrackerAccountRef;
 use ensemblr_lang::Msg;
 
 /// What `failure` says.
@@ -49,8 +50,13 @@ pub(super) fn failure(failure: &IntegrationsFailure) -> String {
 }
 
 /// Why an organization's issues didn't load, as the clause after its
-/// name.
-fn why(problem: TrackerProblem) -> &'static str {
+/// name. `failure` names the account and what went wrong; a Kaneo account is
+/// worded by Kaneo's strings, which don't name Linear. Returns the clause.
+fn why(failure: &AccountFailure) -> &'static str {
+    let problem = failure.problem;
+    if matches!(failure.account, TrackerAccountRef::Kaneo(_)) {
+        return crate::strings::integrations::kaneo::problem(problem);
+    }
     match problem {
         TrackerProblem::SpecRefused
         | TrackerProblem::AddressInvalid
@@ -76,7 +82,7 @@ pub(crate) fn narrowed(failures: &[AccountFailure]) -> String {
                 "integrations-linear-narrowed-account",
                 &[
                     ("organization", failure.organization_name.as_str().into()),
-                    ("why", why(failure.problem).into()),
+                    ("why", why(failure).into()),
                 ],
             )
         })
@@ -346,5 +352,17 @@ mod tests {
             "Couldn't load new issues from Northstar (Linear couldn't be reached). \
              Showing the issues loaded before."
         );
+    }
+
+    #[test]
+    fn a_kaneo_account_that_didnt_load_is_not_blamed_on_linear() {
+        let failure = AccountFailure {
+            account: ensemblr_core::integrations::TrackerAccountRef::Kaneo(
+                ensemblr_core::integrations::KaneoAccountId::from_uuid(uuid::Uuid::from_u128(1)),
+            ),
+            organization_name: "Board".to_owned(),
+            problem: TrackerProblem::Unreachable,
+        };
+        assert!(!narrowed(&[failure]).contains("Linear"));
     }
 }
