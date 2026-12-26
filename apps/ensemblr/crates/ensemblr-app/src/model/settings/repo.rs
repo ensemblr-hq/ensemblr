@@ -380,6 +380,7 @@ mod tests {
         LayerValue { provenance, value }
     }
 
+    /// Returns a checkout's settings with `keys` and nothing else set.
     fn view(keys: Vec<RepoKeyView>) -> RepoSettingsView {
         RepoSettingsView {
             project: project_id(1),

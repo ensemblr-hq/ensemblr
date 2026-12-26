@@ -35,6 +35,7 @@ fn scripts(names: &[&str]) -> Scripts {
     }
 }
 
+/// Returns a Workspace's settings with `scripts` and nothing else set.
 fn view(scripts: Scripts) -> RepoSettingsView {
     RepoSettingsView {
         project: project_id(1),

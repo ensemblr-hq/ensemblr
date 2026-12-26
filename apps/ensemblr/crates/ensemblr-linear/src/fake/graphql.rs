@@ -339,6 +339,8 @@ fn dispatch(
     }
 }
 
+/// Returns the answer to a query for the teams with their states, the people,
+/// the projects and the labels of `org`.
 fn metadata(org: &Org) -> Value {
     let teams: Vec<Value> = org
         .data
