@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::os::unix::fs::{DirBuilderExt as _, FileExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use ensemblr_core::attachment::STORE_MAX;
@@ -61,9 +61,10 @@ struct Upload {
 /// The uploads of every daemon in this process, by id: an id is a v7 UUID,
 /// so two daemons never share one. Each daemon's limits and sweep count
 /// only its own, those under its uploads folder.
-static UPLOADS: Mutex<Option<HashMap<UploadId, Upload>>> = Mutex::new(None);
+static UPLOADS: LazyLock<Mutex<HashMap<UploadId, Upload>>> = LazyLock::new(Mutex::default);
 
-fn registry() -> MutexGuard<'static, Option<HashMap<UploadId, Upload>>> {
+/// The registry of uploads, locked.
+fn registry() -> MutexGuard<'static, HashMap<UploadId, Upload>> {
     UPLOADS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -75,22 +76,18 @@ fn root(shared: &Shared) -> PathBuf {
     shared.config.places.data_dir.join("uploads")
 }
 
-/// `Request::Upload`.
+/// `Request::Upload`: answers `request` for the daemon in `shared`.
 pub(crate) async fn handle(
     shared: &Arc<Shared>,
     request: UploadRequest,
 ) -> Result<Response, Failure> {
     let uploads = root(shared);
-    let checked = match &request {
-        UploadRequest::Start { workspace, .. } => {
-            workspaces::live_worktree(shared, *workspace)?;
-            Some(*workspace)
-        }
-        _ => None,
-    };
+    if let UploadRequest::Start { workspace, .. } = &request {
+        workspaces::live_worktree(shared, *workspace)?;
+    }
     tokio::task::spawn_blocking(move || {
         sweep(&uploads, SWEEP_AFTER);
-        run(&uploads, request, checked)
+        run(&uploads, request)
     })
     .await
     .map_err(|error| {
@@ -99,16 +96,15 @@ pub(crate) async fn handle(
     })?
 }
 
-fn run(
-    uploads: &Path,
-    request: UploadRequest,
-    workspace: Option<WorkspaceId>,
-) -> Result<Response, Failure> {
+/// Carries out `request` on the uploads under `uploads`, its Workspace
+/// already checked, and returns the answer.
+fn run(uploads: &Path, request: UploadRequest) -> Result<Response, Failure> {
     match request {
-        UploadRequest::Start { name, size, .. } => {
-            let workspace = workspace.ok_or(Failure::Internal)?;
-            start(uploads, workspace, &name, size)
-        }
+        UploadRequest::Start {
+            workspace,
+            name,
+            size,
+        } => start(uploads, workspace, &name, size),
         UploadRequest::Chunk {
             upload,
             offset,
@@ -136,6 +132,8 @@ fn clean(name: &str) -> Option<String> {
         .then(|| last.to_owned())
 }
 
+/// Starts an upload of `size` bytes named `name` for `workspace`, in a folder
+/// of its own under `uploads`; returns its id and chunk size.
 fn start(
     uploads: &Path,
     workspace: WorkspaceId,
@@ -169,8 +167,7 @@ fn start(
         let _gone = fs::remove_dir_all(&folder);
         return Err(refuse(UploadFailure::Disk));
     }
-    let mut guard = registry();
-    let known = guard.get_or_insert_with(HashMap::new);
+    let mut known = registry();
     let (waiting, reserved) = known
         .values()
         .filter(|upload| upload.folder.starts_with(uploads))
@@ -178,7 +175,7 @@ fn start(
             (count + 1, bytes.saturating_add(upload.size))
         });
     if waiting >= WAITING_MAX || reserved.saturating_add(size) > RESERVED_MAX {
-        drop(guard);
+        drop(known);
         tracing::warn!(
             waiting,
             reserved,
@@ -207,16 +204,18 @@ fn start(
     }))
 }
 
+/// Writes `bytes`, base64 at `offset`, into upload `id`. It writes at the
+/// offset, never appends: a write that failed partway left a fragment past
+/// what was received, and the retry must overwrite it.
 fn chunk(id: UploadId, offset: u64, bytes: String) -> Result<(), Failure> {
     let data = BlobChunk { offset, bytes }
         .decode()
         .ok_or(Failure::InvalidRequest {
             field: "bytes".to_owned(),
         })?;
-    let mut guard = registry();
-    let upload = guard
-        .as_mut()
-        .and_then(|uploads| uploads.get_mut(&id))
+    let mut uploads = registry();
+    let upload = uploads
+        .get_mut(&id)
         .filter(|upload| !upload.finished)
         .ok_or_else(|| refuse(UploadFailure::Unknown))?;
     if offset != upload.received {
@@ -230,8 +229,6 @@ fn chunk(id: UploadId, offset: u64, bytes: String) -> Result<(), Failure> {
             field: "bytes".to_owned(),
         });
     }
-    // Not append: a write that failed partway left a fragment past `received`,
-    // and the retry must overwrite it.
     let written = File::options()
         .write(true)
         .open(&upload.file)
@@ -249,9 +246,10 @@ fn chunk(id: UploadId, offset: u64, bytes: String) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Marks upload `id` finished if it holds all its bytes and they hash to
+/// `hash`; forgets it otherwise.
 fn finish(id: UploadId, hash: &BlobHash) -> Result<(), Failure> {
-    let mut guard = registry();
-    let uploads = guard.get_or_insert_with(HashMap::new);
+    let mut uploads = registry();
     let upload = uploads
         .get_mut(&id)
         .filter(|upload| !upload.finished)
@@ -268,8 +266,9 @@ fn finish(id: UploadId, hash: &BlobHash) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Forgets upload `id` and removes its folder.
 fn abort(id: UploadId) {
-    let gone = registry().as_mut().and_then(|uploads| uploads.remove(&id));
+    let gone = registry().remove(&id);
     if let Some(upload) = gone {
         let _gone = fs::remove_dir_all(upload.folder);
     }
@@ -286,8 +285,7 @@ fn abort(id: UploadId) {
 /// `upload` `unknown` when there is no such finished upload, or it is for
 /// another Workspace.
 pub(crate) fn take(id: UploadId, workspace: WorkspaceId) -> Result<PathBuf, Failure> {
-    let mut guard = registry();
-    let uploads = guard.get_or_insert_with(HashMap::new);
+    let mut uploads = registry();
     let folder = uploads
         .get(&id)
         .filter(|upload| upload.finished && upload.workspace == workspace)
@@ -317,8 +315,7 @@ pub(crate) fn discard(file: &Path) {
 /// `uploads` that no upload owns and is older than `after`.
 fn sweep(uploads: &Path, after: Duration) {
     let stale: Vec<PathBuf> = {
-        let mut guard = registry();
-        let map = guard.get_or_insert_with(HashMap::new);
+        let mut map = registry();
         let ids: Vec<UploadId> = map
             .iter()
             .filter(|(_, upload)| {
@@ -338,9 +335,9 @@ fn sweep(uploads: &Path, after: Duration) {
         return;
     };
     let known: Vec<PathBuf> = registry()
-        .as_ref()
-        .map(|map| map.values().map(|upload| upload.folder.clone()).collect())
-        .unwrap_or_default();
+        .values()
+        .map(|upload| upload.folder.clone())
+        .collect();
     for entry in entries.flatten() {
         let path = entry.path();
         let old = entry
@@ -435,7 +432,7 @@ mod tests {
         let ws = workspace();
         let id = started(dir.path(), ws, 5);
         chunk(id, 0, base64(b"hel")).unwrap();
-        let file = super::registry().as_ref().unwrap()[&id].file.clone();
+        let file = super::registry()[&id].file.clone();
         std::fs::OpenOptions::new()
             .append(true)
             .open(&file)
