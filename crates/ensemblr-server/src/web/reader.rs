@@ -5,13 +5,13 @@
 
 use std::sync::LazyLock;
 
-use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::http::{HeaderValue, StatusCode};
+use axum::response::Response;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use sha2::{Digest as _, Sha256};
 
-use super::secure;
+use super::page_under;
 
 const PAGE: &str = include_str!("reader/page.html");
 const SCRIPT: &str = include_str!("reader/reader.js");
@@ -46,17 +46,10 @@ pub(super) fn prepare() {
     LazyLock::force(&SHELL);
 }
 
-/// `GET /p/{id}` for a reader the server lets in.
+/// `GET /p/{id}` for a reader the server lets in: the page that decrypts
+/// the copy, under the policy that lets only its own script run.
 pub(super) fn shell() -> Response {
-    let mut response = (StatusCode::OK, SHELL.page.clone()).into_response();
-    let headers = response.headers_mut();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/html; charset=utf-8"),
-    );
-    headers.insert(header::CONTENT_SECURITY_POLICY, SHELL.policy.clone());
-    secure(headers);
-    response
+    page_under(StatusCode::OK, SHELL.page.clone(), SHELL.policy.clone())
 }
 
 #[cfg(test)]

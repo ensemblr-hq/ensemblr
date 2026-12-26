@@ -51,18 +51,21 @@ pub(crate) fn router(state: AppState) -> Router {
 }
 
 /// A request that went wrong on the server, answered as a page.
-pub(super) struct WebError(ApiError);
+pub(super) struct WebError;
 
 impl From<ApiError> for WebError {
-    fn from(error: ApiError) -> Self {
-        Self(error)
+    /// The page's error for any [`ApiError`].
+    ///
+    /// The error is dropped: `ApiError` has logged what went wrong, and the
+    /// visitor needs none of it.
+    fn from(_: ApiError) -> Self {
+        Self
     }
 }
 
 impl IntoResponse for WebError {
+    /// Answers with a `500` page that asks to try again.
     fn into_response(self) -> Response {
-        // `ApiError` has logged what went wrong; the visitor needs none of it.
-        let _ = self.0;
         html(
             StatusCode::INTERNAL_SERVER_ERROR,
             &page::message_page(
@@ -73,10 +76,10 @@ impl IntoResponse for WebError {
     }
 }
 
-/// Counts one request against `ip`'s window of reader requests, and answers
-/// `429` with how long to wait when it is full. Pages and ciphertext are
-/// served without a sign-in on some servers, and each request reaches the
-/// database, so a client can't ask without end.
+/// Counts one request against `ip`'s window of reader requests in `state`,
+/// and answers `429` with how long to wait when it is full, `None` otherwise.
+/// Pages and ciphertext are served without a sign-in on some servers, and
+/// each request reaches the database, so a client can't ask without end.
 pub(super) fn throttle(state: &AppState, ip: std::net::IpAddr) -> Option<Response> {
     let key = ip_key(ip);
     let wait = state
@@ -88,9 +91,9 @@ pub(super) fn throttle(state: &AppState, ip: std::net::IpAddr) -> Option<Respons
         StatusCode::TOO_MANY_REQUESTS,
         &page::message_page("Too many requests", "Wait a moment and try again."),
     );
-    if let Ok(seconds) = HeaderValue::try_from(wait.to_string()) {
-        response.headers_mut().insert(header::RETRY_AFTER, seconds);
-    }
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from(wait));
     Some(response)
 }
 
@@ -106,18 +109,23 @@ pub(super) fn secure(headers: &mut HeaderMap) {
     }
 }
 
-/// A page, with the policy that keeps script and frames out of it.
+/// A page of `body` with the status `status`, with the policy that keeps
+/// script and frames out of it.
 pub(super) fn html(status: StatusCode, body: &str) -> Response {
-    let mut response = (status, body.to_owned()).into_response();
+    let policy = HeaderValue::from_static(page::CONTENT_SECURITY_POLICY);
+    page_under(status, body.to_owned(), policy)
+}
+
+/// A page of `body` with the status `status`, under the content security
+/// policy `policy` and the headers every answer carries.
+pub(super) fn page_under(status: StatusCode, body: String, policy: HeaderValue) -> Response {
+    let mut response = (status, body).into_response();
     let headers = response.headers_mut();
     headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("text/html; charset=utf-8"),
     );
-    headers.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(page::CONTENT_SECURITY_POLICY),
-    );
+    headers.insert(header::CONTENT_SECURITY_POLICY, policy);
     secure(headers);
     response
 }

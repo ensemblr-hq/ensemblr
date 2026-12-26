@@ -21,7 +21,7 @@ use crate::api::{ApiError, AppState};
 use crate::clock::millis;
 use crate::config::PublishedAudience;
 use crate::rate::ip_key;
-use crate::secret::{code_hash, new_session_token, token_hash};
+use crate::secret::{code_hash, new_token, token_hash};
 use crate::store::WebSignIn;
 
 /// How long a visitor stays signed in.
@@ -61,7 +61,13 @@ async fn needs_sign_in(state: &AppState, id: &str) -> Result<bool, ApiError> {
 }
 
 /// `POST /p/{id}`: the code form when it holds a code, else the address
-/// form.
+/// form. Takes the server's `state`, the visitor's address `ip`, the copy's
+/// `id` and the `request` with the form, and answers with the next page, or
+/// the sign-in page when the address isn't one.
+///
+/// # Errors
+///
+/// [`WebError`] when the store or the randomness fails.
 pub(super) async fn form(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
@@ -82,21 +88,30 @@ pub(super) async fn form(
             return Ok(refused);
         }
     };
-    if form_urlencoded::parse(&form).any(|(key, _)| key == "code") {
-        sign_in(&state, ip, &id, &form).await
-    } else {
-        request_code(&state, ip, &form).await
-    }
-}
-
-/// Mails a code, if the address has an Account.
-async fn request_code(state: &AppState, ip: IpAddr, form: &Bytes) -> Result<Response, WebError> {
-    let typed = field(form, "email");
-    let Ok(email) = EmailAddress::parse(&typed) else {
+    let Ok(email) = EmailAddress::parse(&field(&form, "email")) else {
         let notice = "That doesn't look like an email address.";
         return Ok(html(StatusCode::OK, &sign_in_page(Some(notice))));
     };
-    match send_code(state, ip, &email, true).await {
+    if form_urlencoded::parse(&form).any(|(key, _)| key == "code") {
+        sign_in(&state, ip, &id, email, &form).await
+    } else {
+        request_code(&state, ip, &email).await
+    }
+}
+
+/// Mails a code to `email`, if it has an Account, under `state`'s limits for
+/// the address `ip`. Answers with the code form, or the address form and why
+/// no code went out.
+///
+/// # Errors
+///
+/// None today: a failure to send is told on the page.
+async fn request_code(
+    state: &AppState,
+    ip: IpAddr,
+    email: &EmailAddress,
+) -> Result<Response, WebError> {
+    match send_code(state, ip, email, true).await {
         Ok(_) => Ok(html(StatusCode::OK, &code_page(email.as_str(), None))),
         Err(error) => {
             let notice = notice_for(&error);
@@ -119,19 +134,20 @@ fn notice_for(error: &ApiError) -> String {
     }
 }
 
-/// Trades the code for a session, as a Machine's sign-in checks it, and
-/// sends the visitor on to the copy.
+/// Trades the code in `form` for `email`'s session, as a Machine's sign-in
+/// checks it, and sends the visitor at `ip` on to the copy `id`. Answers
+/// with that redirect, or a page that says why not.
+///
+/// # Errors
+///
+/// [`WebError`] when the store of `state` or the randomness fails.
 async fn sign_in(
     state: &AppState,
     ip: IpAddr,
     id: &str,
+    email: EmailAddress,
     form: &Bytes,
 ) -> Result<Response, WebError> {
-    let typed = field(form, "email");
-    let Ok(email) = EmailAddress::parse(&typed) else {
-        let notice = "That doesn't look like an email address.";
-        return Ok(html(StatusCode::OK, &sign_in_page(Some(notice))));
-    };
     let now = state.now();
     let ip = ip_key(ip);
     let limits = &state.0.limits;
@@ -151,15 +167,15 @@ async fn sign_in(
         ));
     };
     let hash = code_hash(&state.0.code_key, &email, &code);
-    let token = new_session_token().map_err(|error| ApiError::internal(&error))?;
-    let session = token_hash(&token);
+    let token = new_token().map_err(|error| ApiError::internal(&error))?;
+    let session = token_hash(token.as_str());
     let expires = now + millis(SESSION_LIFETIME);
     let lookup = email.clone();
     let outcome = state
         .store(move |store| store.web_sign_in((&lookup, &hash), (&session, now, expires)))
         .await?;
     Ok(match outcome {
-        WebSignIn::SignedIn => signed_in(state, id, &token),
+        WebSignIn::SignedIn => signed_in(state, id, token.as_str()),
         WebSignIn::WrongCode => {
             count_wrong_code(limits, &ip, email.as_str(), now);
             let notice = "That isn't the code we sent.";
