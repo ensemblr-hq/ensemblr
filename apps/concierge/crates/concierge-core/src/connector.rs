@@ -176,13 +176,6 @@ pub enum ConnectorKind {
 }
 
 impl ConnectorKind {
-    /// Every kind.
-    pub const ALL: [Self; 3] = [
-        Self::OnlineService,
-        Self::AppOnThisComputer,
-        Self::ProgramOnThisComputer,
-    ];
-
     /// The kind of a server Claude Code reaches at `url`: an App on this
     /// computer when its host is this computer's loopback, and an Online
     /// service otherwise, a URL that can't be read included.
@@ -448,10 +441,8 @@ impl ConnectorChoices {
                 .unwrap_or(DEFAULT_CONNECTOR_SETTING)
         };
         let effective = |top: &Self, name: &ConnectorName| {
-            let mut layers = Vec::with_capacity(below.len() + 1);
-            layers.push(top);
-            layers.extend_from_slice(below);
-            Self::effective(&layers, name)
+            top.opinion(name)
+                .unwrap_or_else(|| Self::effective(below, name))
         };
         others(after).is_as_open_as(others(before))
             && named
