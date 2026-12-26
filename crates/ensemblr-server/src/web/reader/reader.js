@@ -303,5 +303,7 @@
     }
   }
 
+  // A full address pasted into the same tab changes only the fragment.
+  addEventListener('hashchange', open)
   open()
 })()
