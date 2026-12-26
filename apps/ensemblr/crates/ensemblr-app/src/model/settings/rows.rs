@@ -1,11 +1,11 @@
 //! A pane's rows from the config snapshot, as plain data (phase 15,
-//! Builder C): each [`RowModel`] with its value, badge, lock, inert mark,
+//! Builder C): each [`RowModel`] with its value, badge, lock,
 //! diagnostic and the row that enables it, and why its control is off.
 
 use ensemblr_client::settings::{ConfigDiagnostic, ConfigSnapshot, FileState};
 use ensemblr_core::config::copy::app_only;
 use ensemblr_core::config::resolve::Source;
-use ensemblr_core::config::spec::{INERT, SettingId};
+use ensemblr_core::config::spec::SettingId;
 use serde_json::Value;
 
 /// Where a value comes from, as its badge says; the built-in value has
@@ -37,8 +37,6 @@ pub(crate) enum Off {
     Disconnected,
     /// The managed layer locks it.
     Locked,
-    /// Nothing in this version reads it.
-    Inert,
     /// Another row turns it on: the custom prefix needs its source to be
     /// custom.
     NeedsAnother,
@@ -79,8 +77,6 @@ pub(crate) struct RowModel {
     pub(crate) badge: Option<Badge>,
     /// The managed layer locks it.
     pub(crate) locked: bool,
-    /// Nothing in this version reads it.
-    pub(crate) inert: bool,
     /// The value the file has that was ignored, and why.
     pub(crate) diagnostic: Option<ConfigDiagnostic>,
     /// The row that turns this one on, while it is off.
@@ -149,10 +145,9 @@ fn value_of(id: SettingId, facts: &Facts<'_>) -> (Value, Option<Badge>, bool) {
     }
 }
 
-/// `id`'s row.
+/// `id`'s row, from what `facts` says now. Returns it.
 pub(crate) fn row(id: SettingId, facts: &Facts<'_>) -> RowModel {
     let (value, badge, locked) = value_of(id, facts);
-    let inert = INERT.contains(&id);
     let enabled_by = enabler(id).and_then(|(by, enables)| {
         let (value, _, _) = value_of(by, facts);
         (!enables(&value)).then_some(by)
@@ -166,8 +161,6 @@ pub(crate) fn row(id: SettingId, facts: &Facts<'_>) -> RowModel {
         Some(Off::AppOnly)
     } else if locked {
         Some(Off::Locked)
-    } else if inert {
-        Some(Off::Inert)
     } else {
         enabled_by.map(|_| Off::NeedsAnother)
     };
@@ -183,7 +176,6 @@ pub(crate) fn row(id: SettingId, facts: &Facts<'_>) -> RowModel {
         value,
         badge,
         locked,
-        inert,
         enabled_by,
         off,
     }

@@ -164,7 +164,6 @@ pub(crate) fn off(off: Off) -> &'static str {
         Off::Unparseable => tr("settings-rows-off-unparseable"),
         Off::Disconnected => tr("settings-rows-off-disconnected"),
         Off::Locked => tr("settings-rows-off-locked"),
-        Off::Inert => tr("settings-rows-off-inert"),
         Off::NeedsAnother => tr("settings-rows-off-needs-another"),
         Off::AppOnly => tr("settings-rows-off-app-only"),
     }
@@ -172,9 +171,6 @@ pub(crate) fn off(off: Off) -> &'static str {
 
 /// The tooltip of the mark after a label whose value config.json sets.
 pub(crate) const SET_IN_CONFIG: Msg = msg("settings-rows-set-in-config");
-
-/// What an inert setting shows in place of its control.
-pub(crate) const INERT: Msg = msg("settings-rows-inert");
 
 /// The tooltips on a number's − and + buttons.
 pub(crate) const LESS: Msg = msg("settings-rows-less");
