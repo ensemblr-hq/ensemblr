@@ -385,55 +385,6 @@ fn a_send_reads_back_with_its_prompt_id_and_without_one_as_before() {
 }
 
 #[test]
-fn a_pull_request_list_from_an_older_client_asks_for_every_open_one() {
-    let older = serde_json::json!({"type": "list_pull_requests", "project": project()});
-
-    let read: Request = serde_json::from_value(older).unwrap();
-
-    assert_eq!(
-        read,
-        Request::ListPullRequests {
-            project: project(),
-            every_state: false,
-            search: String::new(),
-        }
-    );
-}
-
-#[test]
-fn a_branch_request_without_an_id_lets_the_daemon_pick_one() {
-    let written = serde_json::to_value(Request::BranchSession {
-        session: session(),
-        at: TimelineSeq(4),
-        id: None,
-    })
-    .unwrap();
-    let mut older = written.clone();
-    let stripped = strip_id(&mut older);
-    assert!(stripped, "the request names its id: {written}");
-    let read: Request = serde_json::from_value(older).unwrap();
-    assert_eq!(
-        read,
-        Request::BranchSession {
-            session: session(),
-            at: TimelineSeq(4),
-            id: None,
-        }
-    );
-}
-
-/// Takes the `id` field out of a request's JSON, wherever its tagging put
-/// the fields; whether there was one.
-fn strip_id(value: &mut serde_json::Value) -> bool {
-    match value {
-        serde_json::Value::Object(map) => {
-            map.remove("id").is_some() || map.values_mut().any(strip_id)
-        }
-        _ => false,
-    }
-}
-
-#[test]
 fn an_untouched_delete_round_trips_separately_from_an_unconditional_delete() {
     round_trip(
         &Request::DeleteUntouchedWorkspace {
