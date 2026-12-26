@@ -199,7 +199,7 @@ pub const PROMPT_LINES: usize = 8;
 /// pasted whole is cut too.
 pub const PROMPT_CHARS: usize = 600;
 
-/// What a prompt shows while collapsed: at most [`PROMPT_LINES`] lines and
+/// What a prompt's `text` shows while collapsed: at most [`PROMPT_LINES`] lines and
 /// [`PROMPT_CHARS`] characters, cut at a line where it can and else at a
 /// word, with an ellipsis; `None` when the whole fits.
 #[must_use]
@@ -213,8 +213,10 @@ pub fn cut_prompt(text: &str) -> Option<String> {
         let room = PROMPT_CHARS.saturating_sub(shown.chars().count());
         if line.chars().count() > room {
             let head: String = line.chars().take(room).collect();
+            let ends_a_word = line.chars().nth(room) == Some(' ');
             let head = head
                 .rsplit_once(' ')
+                .filter(|_| !ends_a_word)
                 .map_or(head.as_str(), |(head, _)| head);
             shown.push_str(head.trim_end());
             shown.push('…');

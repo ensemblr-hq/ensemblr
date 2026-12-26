@@ -410,6 +410,9 @@ fn a_long_prompt_is_cut_at_eight_lines_or_six_hundred_characters() {
     let cut = cut_prompt(&long).unwrap();
     assert!(cut.chars().count() <= PROMPT_CHARS + 1);
     assert!(cut.ends_with("word…"), "{cut}");
+    let exact = format!("{} end more", "a".repeat(PROMPT_CHARS - 4));
+    let cut = cut_prompt(&exact).unwrap();
+    assert!(cut.ends_with(" end…"), "{cut}");
 }
 
 /// The Concierge approval renderer with a replaceable request and its answers.
