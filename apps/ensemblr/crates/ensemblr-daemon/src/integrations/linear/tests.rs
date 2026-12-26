@@ -12,8 +12,7 @@ mod work_on_issue;
 use std::sync::Arc;
 use std::time::Instant;
 
-use ensemblr_control::args;
-use ensemblr_control::{Envelope, Op, OpArgs, Origin};
+use ensemblr_control::{Op, Origin};
 use ensemblr_core::Tracker;
 use ensemblr_core::integrations::{
     LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinearTeamId,
@@ -35,11 +34,11 @@ use tokio::sync::mpsc;
 
 use std::collections::HashSet;
 
-use super::{Closer, accounts, backlog, directive, handle, sync, tokens};
+use super::close_out::complete;
+use super::{accounts, backlog, directive, handle, sync, tokens};
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::integrations::local::keys;
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
-use crate::review::merge::LinkedIssueCloser as _;
 use crate::shared::Shared;
 
 /// An issue of `team`, unstarted unless `state` says.
@@ -498,7 +497,7 @@ async fn the_agent_window_excludes_search_only_rows() {
         .await
         .unwrap();
 
-    let listed = super::port::Daemon::issues(shared, &account.to_string(), None, None, false)
+    let listed = super::port::list(shared, &account.to_string(), None, None, false)
         .await
         .unwrap();
     assert!(listed.iter().any(|issue| issue.identifier == "ENG-1"));
@@ -598,15 +597,10 @@ async fn a_linear_row_names_its_accounts_viewer() {
     assert_eq!(viewers(&issues), signed_in);
 }
 
-/// Runs `op` with `arguments` for `origin`, past the dispatcher.
+/// Runs the Workspace op `op` with `arguments` for `origin`; its reply,
+/// which must not be a refusal envelope.
 async fn run(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: Value) -> Value {
-    let parsed = args::parse(op, arguments)
-        .map_err(|envelope: Envelope| envelope)
-        .unwrap();
-    let OpArgs::Workspace(parsed) = parsed else {
-        panic!("{op:?} isn't a Workspace op");
-    };
-    crate::control::ops::workspace::run(shared, origin, parsed)
+    crate::control::ops::workspace::tests::run(shared, origin, op, arguments)
         .await
         .unwrap()
 }
@@ -693,7 +687,7 @@ async fn the_close_out_completes_leaves_done_and_skips_unavailable_organizations
     let mut feed = follow(shared);
     let issue = linked("org-a", "a-1", "ENG-1", "team-a");
 
-    assert_eq!(Closer.complete(shared, &issue).await, IssueCloseOut::Closed);
+    assert_eq!(complete(shared, &issue).await, IssueCloseOut::Closed);
     assert_eq!(fake.state_of("a-1").as_deref(), Some("completed"));
     let updates: Vec<Value> = fake
         .requests()
@@ -704,10 +698,7 @@ async fn the_close_out_completes_leaves_done_and_skips_unavailable_organizations
     assert_eq!(updates.len(), 1);
     assert_eq!(updates[0]["input"]["stateId"], "team-a-done");
 
-    assert_eq!(
-        Closer.complete(shared, &issue).await,
-        IssueCloseOut::AlreadyDone
-    );
+    assert_eq!(complete(shared, &issue).await, IssueCloseOut::AlreadyDone);
     let mutations = fake
         .requests()
         .iter()
@@ -716,10 +707,7 @@ async fn the_close_out_completes_leaves_done_and_skips_unavailable_organizations
     assert_eq!(mutations, 1, "a done issue is left alone");
 
     let elsewhere = linked("org-b", "b-1", "ENG-1", "team-b");
-    assert_eq!(
-        Closer.complete(shared, &elsewhere).await,
-        IssueCloseOut::Failed
-    );
+    assert_eq!(complete(shared, &elsewhere).await, IssueCloseOut::Failed);
     assert!(
         notices(&mut feed).contains(&IntegrationsNotice::LinearCloseOutSkipped {
             organization: LinearOrganizationId::new("org-b"),
@@ -728,10 +716,7 @@ async fn the_close_out_completes_leaves_done_and_skips_unavailable_organizations
 
     let bolt = sign_in(shared, &fake, "org-b").await;
     tokens::reconnect(shared, bolt);
-    assert_eq!(
-        Closer.complete(shared, &elsewhere).await,
-        IssueCloseOut::Failed
-    );
+    assert_eq!(complete(shared, &elsewhere).await, IssueCloseOut::Failed);
     assert!(
         notices(&mut feed).contains(&IntegrationsNotice::LinearCloseOutSkipped {
             organization: LinearOrganizationId::new("org-b"),

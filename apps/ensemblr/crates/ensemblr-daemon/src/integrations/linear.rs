@@ -82,9 +82,9 @@ use ensemblr_protocol::{
 };
 use tokio::sync::{Mutex as AsyncMutex, RwLock, Semaphore, watch};
 
-pub(crate) use self::close_out::Closer;
 pub(crate) use self::directive::directive;
 use super::tracker::TrackerAccounts as _;
+use super::trackers::{self, now_ms};
 use crate::shared::Shared;
 use crate::state;
 use ensemblr_core::integrations::TrackerAccountRef;
@@ -96,7 +96,7 @@ use ensemblr_core::integrations::TrackerAccountRef;
 pub(crate) struct Linear {
     sign_ins: Mutex<HashMap<SignInId, sign_in::Attempt>>,
     /// Callbacks this Environment holds for another's relayed sign-in.
-    callbacks: Mutex<HashMap<ensemblr_core::CallbackId, relay::Bound>>,
+    callbacks: trackers::relay::Callbacks,
     pub(crate) connecting: tokio::sync::Mutex<()>,
     /// Serializes reopening or creating a Workspace from Linear's custom script.
     opening: tokio::sync::Mutex<()>,
@@ -354,15 +354,11 @@ pub(crate) async fn issue_source(
     account: LinearAccountId,
     issue: &LinearIssueId,
 ) -> Result<LinearIssueSource, Failure> {
-    let accounts = accounts::all(shared);
-    if accounts.is_empty() {
-        return Err(Failure::Integrations(
-            IntegrationsFailure::LinearNotConnected,
-        ));
-    }
-    let row = accounts
+    let (live, reconnect) = reach(shared, Some(account))?;
+    let row = live
         .into_iter()
-        .find(|row| row.id == account)
+        .chain(reconnect)
+        .next()
         .ok_or(Failure::Integrations(
             IntegrationsFailure::UnknownLinearAccount { account },
         ))?;
@@ -442,7 +438,7 @@ pub(crate) async fn refresh(shared: &Arc<Shared>, force: bool) -> Vec<SourceFres
 /// Tells the Backlog and Integrations followers about a cache change or a
 /// successful write to `written` through Ensemblr.
 fn changed(shared: &Arc<Shared>, written: Option<&LinearIssueId>) {
-    super::trackers::changed(shared);
+    trackers::changed(shared);
     super::feed::linear_changed(shared, written);
 }
 
@@ -492,11 +488,6 @@ const fn state_of(reconnect: bool) -> TrackerAccountState {
     } else {
         TrackerAccountState::Connected
     }
-}
-
-/// Now, in ms since the epoch.
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
 }
 
 /// The accounts a call reaches and the ones it must leave out: `named`

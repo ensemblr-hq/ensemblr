@@ -24,6 +24,7 @@ mod backlog;
 mod feed;
 mod github;
 mod gitlab;
+pub(super) mod relay;
 mod seed;
 mod store;
 
@@ -342,7 +343,7 @@ fn is_stale(source: &SourceFreshness, now: i64) -> bool {
 }
 
 /// Now, in ms since the epoch.
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 

@@ -24,12 +24,9 @@ use crate::shared::Shared;
 #[derive(Debug, Default)]
 pub(crate) struct Daemon;
 
+/// Parses the local account id `id`; `NotConnected` when it isn't one.
 fn account(id: &str) -> Result<LinearAccountId, Trouble> {
     id.parse().map_err(|_| Trouble::NotConnected)
-}
-
-fn troubled(problem: Problem) -> Trouble {
-    problem.trouble()
 }
 
 /// Converts `found` into the issue exposed for `account`, using `shared`
@@ -154,7 +151,11 @@ fn input(entries: Vec<(&str, Option<Value>)>) -> Value {
 
 /// Lists one account's Window rows or live matches for `query`, optionally
 /// filtered by `team`. A `refresh` requests a new full Window sync.
-async fn list(
+///
+/// # Errors
+///
+/// The account, network or API refusal.
+pub(super) async fn list(
     shared: &Arc<Shared>,
     id: &str,
     query: Option<&str>,
@@ -172,7 +173,7 @@ async fn list(
             json!({"term": query, "first": 50}),
         )
         .await
-        .map_err(troubled)?;
+        .map_err(Problem::trouble)?;
         return Ok(found
             .search_issues
             .nodes
@@ -183,7 +184,7 @@ async fn list(
     }
     let outcomes = sync::each(shared, &[account], IssueScope::Window, refresh).await;
     if let Some((_, Err(problem))) = outcomes.first() {
-        return Err(troubled(*problem));
+        return Err(problem.trouble());
     }
     Ok(cache::found(shared, account, team)
         .iter()
@@ -201,29 +202,17 @@ impl Daemon {
             .collect()
     }
 
-    /// Reads `account`'s `query` matches in `team` from `shared`, honoring `refresh`.
+    /// Comments `body` as `account` on issue `wanted` and returns the comment id.
     ///
     /// # Errors
-    /// Returns the account, network or API refusal.
-    pub(crate) fn issues<'a>(
-        shared: &'a Arc<Shared>,
-        account: &'a str,
-        query: Option<&'a str>,
-        team: Option<&'a str>,
-        refresh: bool,
-    ) -> Answer<'a, Vec<Issue>> {
-        Box::pin(list(shared, account, query, team, refresh))
-    }
-
-    /// Comments as account `id` on issue `wanted` and returns the comment id.
+    /// Returns the account, transport or API refusal.
     pub(crate) fn comment<'a>(
         shared: &'a Arc<Shared>,
-        id: &'a str,
+        account: LinearAccountId,
         wanted: &'a str,
         body: &'a str,
     ) -> Answer<'a, String> {
         Box::pin(async move {
-            let account = account(id)?;
             let _credentials = accounts::credentials(shared, account).read_owned().await;
             let made: CommentCreate = call::run(
                 shared,
@@ -232,7 +221,7 @@ impl Daemon {
                 json!({"input": {"issueId": wanted, "body": body}}),
             )
             .await
-            .map_err(troubled)?;
+            .map_err(Problem::trouble)?;
             let comment = made
                 .comment_create
                 .comment
@@ -243,14 +232,16 @@ impl Daemon {
         })
     }
 
-    /// Files `new` as account `id` and returns the new issue.
+    /// Files `new` as `account` and returns the new issue.
+    ///
+    /// # Errors
+    /// Returns the account, transport or API refusal.
     pub(crate) fn create<'a>(
         shared: &'a Arc<Shared>,
-        id: &'a str,
+        account: LinearAccountId,
         new: &'a NewIssue,
     ) -> Answer<'a, Issue> {
         Box::pin(async move {
-            let account = account(id)?;
             let _credentials = accounts::credentials(shared, account).read_owned().await;
             let fields = input(vec![
                 ("teamId", Some(json!(new.team_id))),
@@ -281,7 +272,7 @@ impl Daemon {
                 json!({"input": fields}),
             )
             .await
-            .map_err(troubled)?;
+            .map_err(Problem::trouble)?;
             let found = made
                 .issue_create
                 .issue
@@ -296,22 +287,21 @@ impl Daemon {
                 tracing::warn!(%error, "couldn't keep a new Linear issue");
             }
             super::changed(shared, Some(&LinearIssueId::new(found.id.clone())));
-            Ok(issue(shared, id, &found, None))
+            Ok(issue(shared, &account.to_string(), &found, None))
         })
     }
 
-    /// Applies `change` to `wanted` through account `id` in `shared`, returning the updated issue.
+    /// Applies `change` to `wanted` through `account` in `shared`, returning the updated issue.
     ///
     /// # Errors
     /// Returns the account, transport or API refusal from the update.
     pub(crate) fn update<'a>(
         shared: &'a Arc<Shared>,
-        id: &'a str,
+        account: LinearAccountId,
         wanted: &'a str,
         change: &'a Change,
     ) -> Answer<'a, Issue> {
         Box::pin(async move {
-            let account = account(id)?;
             let fields = input(vec![
                 (
                     "stateId",
@@ -330,8 +320,8 @@ impl Daemon {
             ]);
             let found = reads::write(shared, account, wanted, fields)
                 .await
-                .map_err(troubled)?;
-            Ok(issue(shared, id, &found, None))
+                .map_err(Problem::trouble)?;
+            Ok(issue(shared, &account.to_string(), &found, None))
         })
     }
 }
