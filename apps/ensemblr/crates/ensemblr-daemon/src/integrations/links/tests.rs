@@ -208,6 +208,19 @@ impl Node {
             .await
     }
 
+    /// Makes a Workspace of `project` from `source`.
+    async fn create(&self, project: ProjectId, source: SourceRequest) -> Result<(), ClientError> {
+        let new = NewWorkspace {
+            id: None,
+            project,
+            source,
+            base: None,
+            name: None,
+            prompt: None,
+        };
+        self.client.create_workspace(new).await.map(drop)
+    }
+
     /// Adds a link to the Linear team `id` for `project`.
     async fn add(&self, project: ProjectId, id: &str) {
         let link = container(id);
@@ -450,21 +463,11 @@ async fn a_pick_that_cant_be_read_hides_no_other_and_only_the_file_replaces_it()
         &a.change(broken, tracker, next).await,
         &UNREADABLE
     ));
-    let created = a
-        .client
-        .create_workspace(NewWorkspace {
-            id: None,
-            project: broken,
-            source: SourceRequest::LinearIssue {
-                account,
-                issue: LinearIssueId::new("one"),
-            },
-            base: None,
-            name: None,
-            prompt: None,
-        })
-        .await;
-    assert!(is_refusal(&created.map(drop), &UNREADABLE));
+    let issue = SourceRequest::LinearIssue {
+        account,
+        issue: LinearIssueId::new("one"),
+    };
+    assert!(is_refusal(&a.create(broken, issue).await, &UNREADABLE));
     assert_eq!(damaged(a.shared()), 1);
 
     a.change(broken, tracker, LinkChange::FollowFile)
@@ -520,15 +523,7 @@ async fn another_origin_in_a_watched_checkout_changes_the_backlog_and_setup() {
     pick(a.shared(), project, LinkTracker::Linear, Some(&next), 1).await;
     let web = [container("web")];
     pick(a.shared(), project, LinkTracker::Kaneo, Some(&web), 1).await;
-    a.client
-        .create_workspace(NewWorkspace {
-            id: None,
-            project,
-            source: SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        })
+    a.create(project, SourceRequest::DefaultBranch)
         .await
         .unwrap();
     until("only the project's issue is listed", || async {

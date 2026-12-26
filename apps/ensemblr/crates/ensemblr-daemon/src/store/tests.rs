@@ -311,11 +311,15 @@ fn the_issue_cache_of_an_earlier_release_gains_the_forge_id() {
 /// Opens the schema before Issue links were kept, and checks the table and the
 /// issue cache's project column arrive with the cached issues still there, and
 /// that a stamp left at revision 0 becomes 1 and changes in nothing else.
-#[test]
-fn a_store_from_before_issue_links_gains_them_and_loses_its_stamps_at_zero() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("store.sqlite");
-    let connection = rusqlite::Connection::open(&path).unwrap();
+/// A Fleet stamp at `revision`, as the store keeps one.
+fn fleet_stamp(revision: u64) -> serde_json::Value {
+    json!({"revision": revision, "deleted": false, "renewal": 3, "fresh": i64::MAX, "by": "k"})
+}
+
+/// Makes a store at `path` as it was before Issue links, with one Linear issue
+/// and the items `0` and `4`, each stamped at that revision.
+fn store_from_before_issue_links(path: &std::path::Path) {
+    let connection = rusqlite::Connection::open(path).unwrap();
     let before = MIGRATIONS
         .iter()
         .position(|migration| *migration == crate::integrations::local::LOCAL_ISSUE_LINKS)
@@ -332,19 +336,24 @@ fn a_store_from_before_issue_links_gains_them_and_loses_its_stamps_at_zero() {
             [],
         )
         .unwrap();
-    let stamp = |revision: u64| json!({"revision": revision, "deleted": false, "renewal": 3, "fresh": i64::MAX, "by": "k"});
     for revision in [0, 4] {
         connection
             .execute(
                 "INSERT INTO fleet_items (item, stamp, account) VALUES (?1, ?2, 'a')",
-                [revision.to_string(), stamp(revision).to_string()],
+                [revision.to_string(), fleet_stamp(revision).to_string()],
             )
             .unwrap();
     }
     connection
         .pragma_update(None, "user_version", u32::try_from(before).unwrap())
         .unwrap();
-    drop(connection);
+}
+
+#[test]
+fn a_store_from_before_issue_links_gains_them_and_loses_its_stamps_at_zero() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("store.sqlite");
+    store_from_before_issue_links(&path);
 
     let store = Store::open(&path).unwrap();
 
@@ -357,7 +366,7 @@ fn a_store_from_before_issue_links_gains_them_and_loses_its_stamps_at_zero() {
                     |row| row.get(0),
                 )?;
                 let read: serde_json::Value = serde_json::from_str(&read).unwrap();
-                assert_eq!(read, stamp(revision), "none is stored at 0 any more");
+                assert_eq!(read, fleet_stamp(revision), "none is stored at 0 any more");
             }
             let project: Option<String> =
                 db.query_row("SELECT project_id FROM linear_issues", [], |row| row.get(0))?;

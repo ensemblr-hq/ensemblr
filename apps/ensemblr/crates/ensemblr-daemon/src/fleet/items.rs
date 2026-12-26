@@ -428,6 +428,33 @@ async fn linear_value(
     }))
 }
 
+/// Reads the Kaneo account `id` of `shared` with its credential from `keyring`;
+/// `None` when there is no such account or it has none.
+///
+/// # Errors
+///
+/// When the store or the keyring refuses.
+async fn kaneo_value(
+    shared: &Shared,
+    id: KaneoAccountId,
+    keyring: &Keyring,
+) -> Result<Option<ItemValue>, String> {
+    let account = kaneo::accounts::try_all(shared)
+        .map_err(|_| UNREADABLE)?
+        .into_iter()
+        .find(|account| account.id == id);
+    let Some(account) = account else {
+        return Ok(None);
+    };
+    let credential_kind = kaneo::accounts::kind(shared, id).map_err(|_| UNREADABLE)?;
+    let credential = read(keyring, &kaneo_key(id, &account.api_address)).await?;
+    Ok(credential.map(|credential| ItemValue::Kaneo {
+        account: Box::new(account),
+        credential_kind,
+        credential,
+    }))
+}
+
 /// Why an item whose value the store or the keyring refused is left out.
 const UNREADABLE: &str = "its value couldn't be read";
 
@@ -472,23 +499,7 @@ async fn value_of(
                     client_secret,
                 })
         }
-        (_, Place::Kaneo(id)) => {
-            let account = kaneo::accounts::try_all(shared)
-                .map_err(|_| UNREADABLE)?
-                .into_iter()
-                .find(|account| account.id == *id);
-            let Some(account) = account else {
-                return Ok(None);
-            };
-            let credential_kind = kaneo::accounts::kind(shared, *id).map_err(|_| UNREADABLE)?;
-            read(&keyring, &kaneo_key(*id, &account.api_address))
-                .await?
-                .map(|credential| ItemValue::Kaneo {
-                    account: Box::new(account),
-                    credential_kind,
-                    credential,
-                })
-        }
+        (_, Place::Kaneo(id)) => return kaneo_value(shared, *id, &keyring).await,
         _ => None,
     };
     Ok(value)
