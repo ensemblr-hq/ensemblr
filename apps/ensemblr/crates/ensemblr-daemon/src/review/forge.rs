@@ -487,7 +487,7 @@ pub(crate) fn tool_call_seen(shared: &Arc<Shared>, workspace: WorkspaceId, entry
             inner.expect_result(workspace, call);
         }
         EntryKind::ToolResult { call, .. } if inner.take_result(workspace, call) => {
-            command(shared, workspace);
+            actions::expect_command(shared, workspace);
         }
         _ => {}
     }
@@ -499,13 +499,8 @@ pub(crate) fn tool_call_seen(shared: &Arc<Shared>, workspace: WorkspaceId, entry
 /// does.
 pub(crate) fn command_seen(shared: &Arc<Shared>, workspace: WorkspaceId, line: &str) {
     if signals::changes_pull_request(line) {
-        command(shared, workspace);
+        actions::expect_command(shared, workspace);
     }
-}
-
-/// A pull request command ran: ask again soon after.
-fn command(shared: &Arc<Shared>, workspace: WorkspaceId) {
-    actions::expect_command(shared, workspace);
 }
 
 /// The commits of `workspace`'s pull request for its change stats, as of the
