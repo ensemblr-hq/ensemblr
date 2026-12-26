@@ -22,7 +22,13 @@ use crate::state::lock;
 use crate::stats::side::{Computed, Reader, content_hash};
 use crate::workspaces;
 
-/// `ReadFileDiff`.
+/// Answers `ReadFileDiff`: the diff of `path` in `source` of `workspace`'s
+/// root worktree, read through the daemon's `shared` state, with the texts
+/// whose hashes aren't in `have`, those the client holds already.
+///
+/// # Errors
+///
+/// An unknown Workspace, or a base or a side of the file that can't be read.
 pub(super) async fn read_file_diff(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -137,7 +143,14 @@ fn current(repo: &Repository, git: &WorkspaceGit, path: &RepoPath) -> Result<Con
     }
 }
 
-/// `PreviewDiscard`.
+/// Answers `PreviewDiscard`: what discarding `scope` in `workspace` would take
+/// away, as counts of tracked and untracked files, the token `Discard` has to
+/// show again, and how many Sessions in `shared` run a turn there. Changes
+/// nothing.
+///
+/// # Errors
+///
+/// An unknown Workspace, or a worktree `git` can't plan the discard of.
 pub(super) async fn preview_discard(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,

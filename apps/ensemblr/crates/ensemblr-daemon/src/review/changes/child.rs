@@ -211,7 +211,13 @@ pub(crate) async fn commits(
     .await
 }
 
-/// `ReadFileDiff` of a child.
+/// Answers `ReadFileDiff` of `child`: the diff of `path` in `source` of the
+/// Child worktree, read through the daemon's `shared` state, with the texts
+/// whose hashes aren't in `have`, those the client holds already.
+///
+/// # Errors
+///
+/// A list, a base or a side of the file that can't be read.
 pub(crate) async fn file_diff(
     shared: &Arc<Shared>,
     child: &Child,

@@ -90,7 +90,11 @@ impl World {
         String::from_utf8_lossy(&out.stdout).trim().to_owned()
     }
 
-    /// A daemon whose config.json names these Harness programs.
+    /// Starts a daemon whose config.json names these Harness `programs`, and
+    /// returns it. `harnesses` is its `Config::harnesses` switch: whether it
+    /// may start those programs. `tune` edits the configuration before the
+    /// daemon starts with it, and before the test's `sudo` goes first on its
+    /// `PATH`.
     ///
     /// A `sudo` first on `PATH` records any call (ADR 0199: no path calls it);
     /// `no_sudo` asserts the record stays empty.

@@ -41,7 +41,15 @@ pub(crate) struct Links {
     real: Mutex<HashMap<SessionId, Vec<PathBuf>>>,
 }
 
-/// `SetLinkedDirectories` → `Agent(Linked)`.
+/// Answers `SetLinkedDirectories` with `Agent(Linked)`: checks `dirs` against
+/// `session`'s worktree, stores them in the daemon's `shared` state as its
+/// whole set and publishes it. `pending` in the answer says a turn runs, so
+/// the Harness reaches the new set only after it.
+///
+/// # Errors
+///
+/// An unknown Session, a directory that can't be linked or too many of them,
+/// or a store that fails.
 pub(crate) async fn set(
     shared: &Arc<Shared>,
     session: SessionId,
