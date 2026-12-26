@@ -105,7 +105,7 @@ pub use options::{
 pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId};
 pub use plain_text::plain_text;
 pub use probe::{LoginStatus, ask, check_version, probe};
-pub use process::{HarnessProcess, Lines};
+pub use process::{HarnessProcess, Lines, register_group};
 pub use question::{
     Answers, DECLINED, QUESTION_TOOL, Question, QuestionOption, QuestionRequest, Reply, ReplyError,
 };

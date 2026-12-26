@@ -115,7 +115,7 @@ impl HarnessProcess {
             leftovers: None,
             exit: None,
         };
-        process.registration = register(ledger, pid, name).await;
+        process.registration = register_group(ledger, pid, name).await;
         Some((process, stdout, weak))
     }
 
@@ -293,9 +293,12 @@ async fn end_leftovers(group: Pid, registration: Option<Registration>, name: &'s
     drop(registration);
 }
 
-/// Tells `ledger` of the group `group` leads, off the async threads: a
-/// ledger writes a file and may ask the system about the process.
-async fn register(
+/// Tells `ledger` of the process group `group` leads, off the async threads: a
+/// ledger writes a file and may ask the system about the process. `name` says
+/// what leads it in the log. Returns the registration, which holds the group on
+/// the ledger until dropped; `None` without a ledger or a group, or when
+/// recording failed.
+pub async fn register_group(
     ledger: Option<Arc<dyn GroupLedger>>,
     group: Option<u32>,
     name: &'static str,
@@ -304,7 +307,7 @@ async fn register(
     match tokio::task::spawn_blocking(move || ledger.started(group)).await {
         Ok(registration) => Some(registration),
         Err(error) => {
-            tracing::warn!(%error, program = name, "couldn't record the process group");
+            tracing::warn!(%error, program = name, group, "couldn't record the process group");
             None
         }
     }

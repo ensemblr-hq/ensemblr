@@ -4,7 +4,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use ensemblr_core::queue::JobId;
-use ensemblr_harness::{Registration, leftovers};
+use ensemblr_harness::{leftovers, register_group};
 use ensemblr_protocol::{JobState, PastOutcome, PastRun};
 use rustix::process::Signal;
 use tokio::sync::watch;
@@ -15,7 +15,8 @@ use crate::state::lock;
 
 /// Spawns a watcher in `shared` for the running `job`'s `child` and optional log copy `copied`.
 /// It frees the slot after exit and the log wait, recording cancellation when `cancelling`
-/// turned before exit. Registering the group runs alongside the wait so a slow ledger write
+/// turned before exit. The group goes on the daemon's ledger, so a daemon that dies leaves
+/// it for the next one (ADR 0203), alongside the wait so a slow ledger write
 /// cannot delay a cancellation signal. A `timeout` that passes first cancels the job the
 /// same way and marks it timed out. The job is released before its group is first
 /// signalled and, however it went, the moment its process is gone, before the group is
@@ -49,8 +50,11 @@ pub(super) fn watch_exit(
             }
             (code, cancelled, timed_out, ended_at)
         };
+        let ledger = shared
+            .upgrade()
+            .map(|shared| crate::leftovers::ledger(&shared));
         let (registration, (code, cancelled, timed_out, ended_at)) =
-            tokio::join!(register(&shared, leader), ended);
+            tokio::join!(register_group(ledger, leader, "compute job"), ended);
         drop(registration);
         if let Some(copied) = copied {
             drop(tokio::time::timeout(runner::LOG_PATIENCE, copied).await);
@@ -158,20 +162,6 @@ pub(super) async fn finish_running(
         prune(&mut inner);
     }
     changed(shared);
-}
-
-/// Puts the group `leader` leads on the daemon's ledger, off the async
-/// threads, so a daemon that dies leaves it for the next one (ADR 0203).
-async fn register(shared: &Weak<Shared>, leader: Option<u32>) -> Option<Registration> {
-    let ledger = crate::leftovers::ledger(&shared.upgrade()?);
-    let leader = leader?;
-    match tokio::task::spawn_blocking(move || ledger.started(leader)).await {
-        Ok(registration) => Some(registration),
-        Err(error) => {
-            tracing::warn!(%error, leader, "couldn't record a job's process group");
-            None
-        }
-    }
 }
 
 /// Waits for `child` to exit → its exit code, whether it was cancelled and
