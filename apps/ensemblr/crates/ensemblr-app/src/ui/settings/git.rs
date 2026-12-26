@@ -5,14 +5,14 @@
 use gpui::{AnyView, App, AppContext as _, Context, IntoElement, Render, Window};
 
 use super::forges::forges;
-use super::pane::{Blank, PaneContext};
+use super::pane::{PaneContext, blank};
 use super::row::form::{Form, stack};
 use crate::model::settings::Pane;
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
     let Some(config) = context.config.clone() else {
-        return Blank::view(cx);
+        return blank(cx);
     };
     cx.new(|cx| GitPane {
         form: Form::new(Pane::Git, config, window, cx),

@@ -13,7 +13,7 @@ use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{alert, alert_of, chips, group, note, row, section};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AnyView, App, AppContext as _, Context, Entity, Focusable as _, IntoElement,
+    AnyElement, AnyView, App, AppContext as _, Context, Div, Entity, Focusable as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
@@ -685,9 +685,10 @@ fn confirm_share(
     );
 }
 
-/// The link no Machine Identity here can read, and where one is added.
-fn no_identity(app: &Entity<crate::state::app::AppState>, cx: &App) -> AnyElement {
-    let app = app.clone();
+/// Returns a warning notice saying `notice`, with `trailing`, its buttons,
+/// at its right, drawn in `cx`'s theme. The buttons overhang the text's line,
+/// so the icon stays level with it.
+pub(crate) fn trailing_notice(notice: impl IntoElement, trailing: Div, cx: &App) -> AnyElement {
     alert_of(
         IconName::Info,
         cx.theme().warning,
@@ -696,22 +697,30 @@ fn no_identity(app: &Entity<crate::state::app::AppState>, cx: &App) -> AnyElemen
             .items_center()
             .justify_between()
             .gap_3()
-            .child(div().min_w_0().child(words::NO_IDENTITY))
-            // Overhangs the text's line, so the icon stays level with it.
-            .child(
-                div().my_neg_1().child(
-                Button::new("secrets-add-identity")
-                    .ghost()
-                    .dense()
-                    .label(words::ADD_IDENTITY)
-                    .on_click(move |_, _, cx| {
-                        app.update(cx, |app, cx| {
-                            // Back in Repository, the picked Project stays.
-                            let route = Route::opened_from(app.view(), Pane::Integrations);
-                            app.show(View::Settings(route), cx);
-                        });
-                    }),
-            )),
+            .child(div().min_w_0().child(notice))
+            .child(trailing.my_neg_1()),
+        cx,
+    )
+}
+
+/// The link no Machine Identity here can read, and where one is added: back
+/// in Repository, the picked Project stays.
+fn no_identity(app: &Entity<crate::state::app::AppState>, cx: &App) -> AnyElement {
+    let app = app.clone();
+    trailing_notice(
+        words::NO_IDENTITY,
+        div().child(
+            Button::new("secrets-add-identity")
+                .ghost()
+                .dense()
+                .label(words::ADD_IDENTITY)
+                .on_click(move |_, _, cx| {
+                    app.update(cx, |app, cx| {
+                        let route = Route::opened_from(app.view(), Pane::Integrations);
+                        app.show(View::Settings(route), cx);
+                    });
+                }),
+        ),
         cx,
     )
 }

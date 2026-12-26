@@ -15,6 +15,8 @@ mod secrets;
 mod security;
 mod settings_file;
 
+pub(crate) use secrets::trailing_notice;
+
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::layers::Provenance;

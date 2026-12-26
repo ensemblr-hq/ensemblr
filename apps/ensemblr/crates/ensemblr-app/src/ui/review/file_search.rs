@@ -68,6 +68,8 @@ pub(crate) fn show(view: &Entity<FileSearch>, window: &mut Window, cx: &mut App)
 }
 
 impl FileSearch {
+    /// Builds Go to File over `review`'s Workspace: its field, made in `window`,
+    /// asks the index as it changes through `cx`.
     pub(crate) fn new(
         review: Entity<ReviewState>,
         window: &mut Window,
@@ -188,6 +190,7 @@ impl FileSearch {
         true
     }
 
+    /// Returns the rows of the matches in `range`, drawn through `cx`.
     fn rows(&self, range: Range<usize>, cx: &mut Context<'_, Self>) -> Vec<AnyElement> {
         range
             .filter_map(|index| self.matches.get(index).map(|found| (index, found)))
@@ -195,6 +198,8 @@ impl FileSearch {
             .collect()
     }
 
+    /// Returns match `found`'s row at `index`, drawn through `cx`. A folder
+    /// opens nothing and takes no hover; the selected row keeps its fill.
     fn row(&self, index: usize, found: &FileMatch, cx: &mut Context<'_, Self>) -> AnyElement {
         let text = found.path.display().to_string();
         let bold = HighlightStyle {
@@ -202,16 +207,7 @@ impl FileSearch {
             color: Some(cx.theme().foreground),
             ..HighlightStyle::default()
         };
-        let highlights: Vec<(Range<usize>, HighlightStyle)> = text
-            .char_indices()
-            .enumerate()
-            .filter(|(at, _)| {
-                found
-                    .positions
-                    .contains(&u32::try_from(*at).unwrap_or(u32::MAX))
-            })
-            .map(|(_, (byte, character))| (byte..byte + character.len_utf8(), bold))
-            .collect();
+        let highlights = crate::ui::palette::styled_at(&text, &found.positions, bold);
         let icon = if found.dir {
             ensemblr_ui::file_icon::folder_at(&found.path, false)
         } else {
@@ -229,7 +225,6 @@ impl FileSearch {
             .when(index == self.selected, |row| {
                 row.bg(parts::selected_fill(cx))
             })
-            // A folder opens nothing; the selected row keeps its fill.
             .when(!found.dir && index != self.selected, |row| {
                 row.hover(|style| style.bg(parts::hover_fill(cx)))
             })
@@ -256,6 +251,9 @@ fn repo_path(path: &std::path::Path) -> Option<RepoPath> {
 }
 
 impl Render for FileSearch {
+    /// Draws the field, the matches and, with a match, the keys' hint, which
+    /// act on a match, so with none it promises nothing. Returns the dialog's
+    /// body, read through `cx`.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let shown = self.matches.len();
         let rows = f32::from(u16::try_from(shown.max(1)).unwrap_or(u16::MAX));
@@ -308,7 +306,6 @@ impl Render for FileSearch {
                 )
             })
             .children(note.map(|note| parts::quiet(note, cx).px_0()))
-            // The keys act on a match: with none, the hint promises nothing.
             .when(shown > 0, |body| {
                 body.child(
                     div()
@@ -368,7 +365,7 @@ mod tests {
         window.run_until_parked();
 
         search.read_with(window, |search, _| {
-            assert!(search.matches.is_empty());
+            assert_eq!(search.matches, Vec::new());
             assert!(search.failed.is_some());
         });
     }

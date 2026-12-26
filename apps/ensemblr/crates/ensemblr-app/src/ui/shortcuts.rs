@@ -28,11 +28,6 @@ const ROW: f32 = ensemblr_ui::space::rows::DENSE;
 /// and its padding, so the dialog never climbs over the band.
 const CHROME: f32 = 300.;
 
-/// Whether to draw the Mac's keycaps.
-pub(crate) fn mac(cx: &App) -> bool {
-    ensemblr_ui::keys::mac(cx)
-}
-
 /// What the reference says when the filter matches nothing.
 fn nothing(cx: &App) -> AnyElement {
     div()
@@ -48,7 +43,7 @@ fn nothing(cx: &App) -> AnyElement {
 /// rows ends on a row's edge.
 pub(crate) fn table(filter: &str, window: &mut Window, cx: &mut App) -> AnyElement {
     let _ = window;
-    let rows = shortcuts::reference(mac(cx));
+    let rows = shortcuts::reference(ensemblr_ui::keys::mac(cx));
     let groups = shortcuts::filtered(&rows, filter);
     let muted = cx.theme().muted_foreground;
     if groups.is_empty() {
@@ -79,7 +74,7 @@ pub(crate) fn table(filter: &str, window: &mut Window, cx: &mut App) -> AnyEleme
 /// section, its shortcuts rows in the standard card.
 pub(crate) fn cards(filter: &str, cx: &App) -> AnyElement {
     use ensemblr_ui::settings_parts::{group, section, sections};
-    let rows = shortcuts::reference(mac(cx));
+    let rows = shortcuts::reference(ensemblr_ui::keys::mac(cx));
     let groups = shortcuts::filtered(&rows, filter);
     if groups.is_empty() {
         return nothing(cx);

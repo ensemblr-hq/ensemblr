@@ -476,6 +476,8 @@ fn workspace_row(hit: &Hit<WorkspaceId>, store: &Store) -> Option<Row> {
     })
 }
 
+/// Returns the row of the chat `hit` names in `store`, the matched characters
+/// of its name; `None` once it or its Workspace is gone, or it has no name.
 fn chat_row(hit: &Hit<SessionId>, store: &Store) -> Option<Row> {
     let session = store.sessions.get(&hit.id)?;
     let name = session.name.clone()?;

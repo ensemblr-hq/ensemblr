@@ -89,17 +89,11 @@ pub(crate) fn resolve_font(font: &TerminalFont, text: &gpui::TextSystem) -> Term
 }
 
 impl Face {
-    /// `font`'s family at its size in points, as [`resolve_font`] left it: a blank
-    /// one is the bundled default. Looks nothing up.
+    /// `font`'s family at its size in points, as [`resolve_font`] left it or
+    /// the default `TerminalFont` has it. Looks nothing up.
     pub(super) fn new(font: &TerminalFont) -> Self {
-        let family = font.family.trim();
-        let family = if family.is_empty() {
-            DEFAULT_FONT
-        } else {
-            family
-        };
         Self {
-            font: gpui::font(SharedString::from(family.to_owned())),
+            font: gpui::font(SharedString::from(font.family.clone())),
             size: px(f32::from(font.size)),
         }
     }

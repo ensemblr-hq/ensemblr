@@ -643,7 +643,7 @@ pub(crate) fn pane_view<V: gpui::Render>(
     make: impl FnOnce(Entity<ConfigModel>, &mut Window, &mut Context<'_, V>) -> V,
 ) -> gpui::AnyView {
     let Some(config) = context.config.clone() else {
-        return super::super::pane::Blank::view(cx);
+        return super::super::pane::blank(cx);
     };
     cx.new(|cx| make(config, window, cx)).into()
 }

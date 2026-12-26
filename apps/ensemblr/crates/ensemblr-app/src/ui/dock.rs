@@ -227,7 +227,7 @@ impl DockView {
                 .map(|model| cx.new(|cx| TerminalView::new(model, app, layout, &font, window, cx)));
             let focus = self.state.update(cx, |state, _| state.take_focus_request());
             if let (true, Some(view)) = (focus, self.terminal.clone()) {
-                TerminalView::give_focus(&view, window, cx);
+                view.update(cx, |view, cx| view.focus(window, cx));
             }
         }
         if let (Some(view), Some(font)) = (&self.terminal, &font) {

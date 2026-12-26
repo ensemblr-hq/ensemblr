@@ -54,11 +54,9 @@ fn key(key: Key, ctrl: bool) -> TerminalOp {
 #[gpui::test]
 fn a_focused_shell_takes_every_key_but_the_apps(cx: &mut TestAppContext) {
     let (view, model, window) = shown(true, cx);
-    window.update(|window, cx| TerminalView::give_focus(&view, window, cx));
+    window.update(|window, cx| view.update(cx, |view, cx| view.focus(window, cx)));
     window.run_until_parked();
 
-    // Text through the input handler; Ctrl+B and Ctrl+R to readline, not
-    // the sidebar's toggle or the run chord; Enter and Escape as keys.
     window.simulate_keystrokes("l s ctrl-b ctrl-r enter escape");
     let sent = window.update(|_, cx| model.read(cx).sent());
     assert_eq!(
@@ -77,7 +75,6 @@ fn a_focused_shell_takes_every_key_but_the_apps(cx: &mut TestAppContext) {
         ]
     );
 
-    // The app's own chords, and those that skip the terminal, pass by.
     let before = sent.len();
     let app_chord = if cfg!(target_os = "macos") {
         "cmd-r"
@@ -91,7 +88,7 @@ fn a_focused_shell_takes_every_key_but_the_apps(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_scripts_pane_takes_no_keys_and_no_focus(cx: &mut TestAppContext) {
     let (view, model, window) = shown(false, cx);
-    window.update(|window, cx| TerminalView::give_focus(&view, window, cx));
+    window.update(|window, cx| view.update(cx, |view, cx| view.focus(window, cx)));
     window.run_until_parked();
     let focused = window.update(|window, cx| view.read(cx).focus.is_focused(window));
     assert!(!focused);

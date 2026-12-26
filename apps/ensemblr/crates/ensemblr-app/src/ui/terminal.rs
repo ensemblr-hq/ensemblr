@@ -137,20 +137,6 @@ impl TerminalView {
         }
     }
 
-    /// Gives `view` the keyboard, when it takes typing.
-    pub(crate) fn give_focus(view: &Entity<Self>, window: &mut Window, cx: &mut App) {
-        let focus = {
-            let view = view.read(cx);
-            view.model
-                .read(cx)
-                .takes_input()
-                .then(|| view.focus.clone())
-        };
-        if let Some(focus) = focus {
-            focus.focus(window, cx);
-        }
-    }
-
     /// The context menu: Copy, Paste, Attach selection to chat, each
     /// disabled where it can't run.
     fn menu(
