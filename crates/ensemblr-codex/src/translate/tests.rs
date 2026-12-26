@@ -4,7 +4,8 @@
 use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::Turns;
 use ensemblr_harness::{
-    ContentBlock, Delta, Event, PermissionDecision, Reply, StreamEvent, UserMessage,
+    AssistantError, AssistantMessage, ContentBlock, Delta, Event, PermissionDecision, Reply,
+    StreamEvent, UserMessage,
 };
 use serde_json::{Value, json};
 
@@ -384,7 +385,15 @@ fn a_turn_codex_fails_for_a_missing_sign_in_says_so_and_ends_failed() {
         run.shape()[..2],
         ["init", "replay Reply with the single word: hi"]
     );
-    let not_signed_in = run.events.iter().any(Event::is_not_logged_in);
+    let not_signed_in = run.events.iter().any(|event| {
+        matches!(
+            event,
+            Event::Assistant(AssistantMessage {
+                error: Some(AssistantError::AuthenticationFailed),
+                ..
+            })
+        )
+    });
     assert!(not_signed_in, "{:#?}", run.shape());
     let Some(Event::Result(result)) = run.events.last() else {
         panic!("no result")

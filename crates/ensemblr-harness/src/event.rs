@@ -222,21 +222,6 @@ pub enum HarnessWarningSource {
     Harness,
 }
 
-impl Event {
-    /// Whether this event says the user isn't logged in to Claude Code. The
-    /// UIs turn it into "run `claude /login`".
-    #[must_use]
-    pub fn is_not_logged_in(&self) -> bool {
-        matches!(
-            self,
-            Self::Assistant(AssistantMessage {
-                error: Some(AssistantError::AuthenticationFailed),
-                ..
-            })
-        )
-    }
-}
-
 /// The `system` message with subtype `init`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Init {
