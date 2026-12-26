@@ -64,7 +64,7 @@ pub(super) fn open(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<LinkPicker> {
-    links.read(cx).nudge();
+    links.update(cx, IssueLinks::nudge);
     let view = cx.new(|cx| LinkPicker::new(links.clone(), tracker, window, cx));
     dialog::open(Size::Medium, &view, window, cx);
     view
@@ -336,8 +336,8 @@ struct Look {
     count: usize,
 }
 
-/// Row `at` for `choice`, drawn as `look` says: its mark and name, what it is
-/// and whose, and a check when it is linked. A click selects it in `this`; a
+/// Row `at` for `choice`, drawn as `look` says, with a check when it is linked. A
+/// click selects it in `this`; a
 /// double click links it, as Enter does.
 fn row(
     at: usize,
@@ -347,9 +347,7 @@ fn row(
     this: &WeakEntity<LinkPicker>,
     cx: &App,
 ) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
     let pick = this.clone();
-    let line = words::choice_line(choice, tracker);
     let Look {
         marks,
         selected,
@@ -381,43 +379,55 @@ fn row(
                 }
             });
         })
-        .child(
-            Icon::default()
-                .path(mark(choice.link.kind, tracker))
-                .size(px(16.))
-                .flex_none()
-                .text_color(muted),
-        )
-        .child(
-            div()
-                .id(SharedString::from(format!("issue-links-name-{at}")))
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_body()
-                .child(SharedString::from(choice.link.name.clone()))
-                .tip(SharedString::from(choice.link.name.clone())),
-        )
-        .children(line.map(|line| {
-            div()
-                .flex_none()
-                .max_w(relative(LINE_SHARE))
-                .truncate()
-                .text_small()
-                .text_color(muted)
-                .child(line)
-        }))
-        .when(marks, |row| {
-            row.child(
-                div()
-                    .flex_none()
-                    .size(px(16.))
-                    .children(choice.linked.then(|| {
-                        Icon::new(IconName::Check)
-                            .size(px(16.))
-                            .text_color(cx.theme().foreground)
-                    })),
-            )
-        })
+        .children(what(at, choice, tracker, cx))
+        .when(marks, |row| row.child(check(choice.linked, cx)))
+        .into_any_element()
+}
+
+/// What row `at` says of `choice` of `tracker`: its mark, its name, and what it
+/// is and whose.
+fn what(at: usize, choice: &LinkChoice, tracker: LinkTracker, cx: &App) -> Vec<AnyElement> {
+    let muted = cx.theme().muted_foreground;
+    let mark = Icon::default()
+        .path(mark(choice.link.kind, tracker))
+        .size(px(16.))
+        .flex_none()
+        .text_color(muted);
+    let name = SharedString::from(choice.link.name.clone());
+    let name = div()
+        .id(SharedString::from(format!("issue-links-name-{at}")))
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .text_body()
+        .child(name.clone())
+        .tip(name);
+    let line = words::choice_line(choice, tracker).map(|line| {
+        div()
+            .flex_none()
+            .max_w(relative(LINE_SHARE))
+            .truncate()
+            .text_small()
+            .text_color(muted)
+            .child(line)
+            .into_any_element()
+    });
+    [mark.into_any_element(), name.into_any_element()]
+        .into_iter()
+        .chain(line)
+        .collect()
+}
+
+/// The place of a row's check, with one when its thing is `linked`.
+fn check(linked: bool, cx: &App) -> AnyElement {
+    let check = linked.then(|| {
+        Icon::new(IconName::Check)
+            .size(px(16.))
+            .text_color(cx.theme().foreground)
+    });
+    div()
+        .flex_none()
+        .size(px(16.))
+        .children(check)
         .into_any_element()
 }

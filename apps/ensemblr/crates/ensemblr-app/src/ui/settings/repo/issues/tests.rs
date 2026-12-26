@@ -1,7 +1,6 @@
 use std::sync::{Arc, Mutex};
 
 use ensemblr_client::integrations::{LinkState, Listed};
-use ensemblr_client::settings::RepoSettingsView;
 use ensemblr_core::integrations::{IssueLink, LinkKind};
 use ensemblr_ui::probe;
 use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext};
@@ -11,7 +10,7 @@ use super::*;
 use crate::model::workspaces::testing::{project, project_id};
 use crate::runtime::{self, Io};
 use crate::state::fake_daemon::{
-    FakeDaemon, done, overview, subscribed, wait_closed, wait_until, wait_until_window,
+    FakeDaemon, done, gate, overview, subscribed, wait_closed, wait_until, wait_until_window,
 };
 use crate::ui::snapshots::issue_links::{account, choice, row as link, tracker};
 
@@ -30,6 +29,7 @@ fn from_file() -> IssueLinksInfo {
     };
     let accounts = vec![account("Acme", Listed::Listed)];
     IssueLinksInfo {
+        file: RepoFile::Parsed,
         reach: LinkReach::OutsideFleet,
         linear: tracker(
             LinkSource::File,
@@ -63,20 +63,6 @@ fn daemon(held: &Held, refusal: Option<Value>) -> FakeDaemon {
             (Some("subscribe_workspaces"), _) => {
                 subscribed(&json!([project(1, "web")]), &json!([]))
             }
-            (Some("read_repo_settings"), _) => json!({"ok": {
-                "type": "repo_settings",
-                "view": RepoSettingsView {
-                    project: project_id(1),
-                    workspace: None,
-                    path: "/code/web/.ensemblr/settings.toml".into(),
-                    file: RepoFile::Parsed,
-                    keys: Vec::new(),
-                    scripts: ensemblr_core::settings::Scripts::default(),
-                    infisical: None,
-                    diagnostics: Vec::new(),
-                    stranded: false,
-                },
-            }}),
             (_, Some("overview" | "subscribe")) => overview(&[(1, "acme")], &[]),
             (_, Some("issue_links")) => {
                 let held = held.lock().expect("no test thread panicked holding it");
@@ -111,8 +97,8 @@ fn announce(fake: &FakeDaemon, held: &Held, info: IssueLinksInfo) {
 }
 
 /// The pane for the repository of `fake`, in a window whose root shows dialogs,
-/// once its links are there, drawn.
-fn on_issues<'a>(
+/// before its links are there.
+fn opening<'a>(
     fake: &FakeDaemon,
     cx: &'a mut TestAppContext,
 ) -> (
@@ -130,15 +116,24 @@ fn on_issues<'a>(
     });
     cx.update(gpui_component::init);
     cx.update(ensemblr_ui::theme::init);
-    let state = cx.new(|cx| RepoSettings::new(app.clone(), Some(project_id(1)), cx));
-    let pane = cx.new(|cx| IssuesPane::new(state, cx));
+    let pane = cx.new(|cx| IssuesPane::new(app, Some(project_id(1)), cx));
     let body = pane.clone();
     let (_, window) = cx.add_window_view(|window, cx| gpui::base::Root::new(body, window, cx));
-    wait_until_window(window, |cx| {
-        pane.read_with(cx, |pane, cx| {
-            pane.links.read(cx).info().is_some() && pane.state.read(cx).view().is_some()
-        })
-    });
+    (pane, window, runtime)
+}
+
+/// [`opening`] the pane for the repository of `fake`, once its links are there,
+/// drawn.
+fn on_issues<'a>(
+    fake: &FakeDaemon,
+    cx: &'a mut TestAppContext,
+) -> (
+    Entity<IssuesPane>,
+    &'a mut VisualTestContext,
+    tokio::runtime::Runtime,
+) {
+    let (pane, window, runtime) = opening(fake, cx);
+    wait_until_window(window, |cx| source(&pane, cx).is_some());
     draw(window);
     (pane, window, runtime)
 }
@@ -194,6 +189,44 @@ fn added(id: &str, name: &str) -> LinkChange {
             name: name.to_owned(),
         },
     }
+}
+
+/// The settings, which the other Repository panes read, are never asked for:
+/// what this one shows is all in the one answer.
+#[gpui::test]
+fn a_first_read_that_breaks_off_is_made_again_and_drawn(cx: &mut TestAppContext) {
+    let (release, hold) = gate();
+    let fake = FakeDaemon::start(move |request| {
+        match (request["type"].as_str(), request["integrations"].as_str()) {
+            (Some("subscribe_workspaces"), _) => {
+                subscribed(&json!([project(1, "web")]), &json!([]))
+            }
+            (_, Some("overview" | "subscribe")) => overview(&[(1, "acme")], &[]),
+            (_, Some("issue_links")) => {
+                hold();
+                json!({"ok": {
+                    "type": "integrations", "integrations": "issue_links", "info": from_file(),
+                }})
+            }
+            _ => json!({"err": {"code": "internal"}}),
+        }
+    });
+    let (_pane, window, _runtime) = opening(&fake, cx);
+    let asked = |fake: &FakeDaemon| {
+        let requests = fake.requests("integrations");
+        requests
+            .iter()
+            .any(|request| request["integrations"] == "issue_links")
+    };
+    wait_until_window(window, |_| asked(&fake));
+
+    fake.drop_connections();
+    drop(release);
+
+    wait_until_window(window, |window| {
+        place(window, "issue-links-remove-linear-0").is_some()
+    });
+    assert_eq!(fake.requests("read_repo_settings"), Vec::<Value>::new());
 }
 
 #[gpui::test]
@@ -393,9 +426,9 @@ fn names(nodes: &[Value], role: &str) -> Vec<String> {
     names
 }
 
-/// Checks in `cx` that two links and two choices of one name are told apart by
-/// their organization, that both sections' buttons have names of their own, and
-/// that the dialog's rows say which is selected and which is linked.
+/// Checks in `cx` that two links of one name are told apart by their
+/// organization and that both sections' buttons have names of their own, then
+/// the dialog's rows ([`check_the_rows`]).
 fn check_the_tree(cx: &mut TestAppContext) {
     let twin = |id: &str, organization: &str| {
         link(LinkKind::Container, id, "WEB", "Website", organization)
@@ -411,6 +444,7 @@ fn check_the_tree(cx: &mut TestAppContext) {
         )
     };
     let info = IssueLinksInfo {
+        file: RepoFile::Parsed,
         reach: LinkReach::ThisClone,
         linear: part(&twins[1..]),
         kaneo: part(&twins),
@@ -436,19 +470,25 @@ fn check_the_tree(cx: &mut TestAppContext) {
 
     open(&pane, window);
     window.simulate_keystrokes("down");
-    let nodes = nodes(window);
+    check_the_rows(&nodes(window), &twins[0]);
+}
+
+/// Checks that the dialog's rows among `nodes` tell two choices of one name
+/// apart by their organization, and say which is selected and which is linked.
+/// `twin` is the one of Acme, and the one of Globex is both.
+fn check_the_rows(nodes: &[Value], twin: &LinkRow) {
     assert_eq!(
-        names(&nodes, "ListBox"),
+        names(nodes, "ListBox"),
         [words::search(LinkTracker::Linear).get()]
     );
-    let options = names(&nodes, "ListBoxOption");
+    let options = names(nodes, "ListBoxOption");
     assert_eq!(options.len(), 2);
     assert!(options.iter().any(|name| name.contains("Acme")));
     let globex = options.iter().find(|name| name.contains("Globex"));
     let globex = globex.expect("the other organization's is told apart");
     let unlinked = LinkRow {
         organizations: vec!["Globex".to_owned()],
-        ..twins[0].clone()
+        ..twin.clone()
     };
     assert_ne!(
         *globex,

@@ -57,6 +57,7 @@ pub(super) fn surfaces() -> Vec<Surface> {
 /// Returns the pane with links of both trackers, in a Fleet.
 fn linked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let info = IssueLinksInfo {
+        file: RepoFile::Parsed,
         reach: LinkReach::Shared,
         linear: over_linear(
             LinkSource::Picked,
@@ -70,6 +71,7 @@ fn linked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 /// Returns the pane with accounts and no link.
 fn unlinked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let info = IssueLinksInfo {
+        file: RepoFile::Parsed,
         reach: LinkReach::OutsideFleet,
         linear: over_linear(LinkSource::Nowhere, Vec::new()),
         kaneo: over_kaneo(LinkSource::Nowhere, Vec::new()),
@@ -87,6 +89,7 @@ fn unconnected(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         ..found(&ANVIL, 0)
     };
     let info = IssueLinksInfo {
+        file: RepoFile::Parsed,
         reach: LinkReach::NoRemote,
         linear: nothing(LinkSource::Picked, vec![kept]),
         kaneo: nothing(LinkSource::Nowhere, Vec::new()),
@@ -113,31 +116,22 @@ fn problems(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         ..row(LinkKind::Container, "gone", "OLD", "Old website", "Acme")
     };
     let info = IssueLinksInfo {
+        file: RepoFile::Unparseable {
+            line: 12,
+            column: 4,
+        },
         reach: LinkReach::Shared,
         linear,
         kaneo: over_kaneo(LinkSource::Picked, vec![found(&KANEO, 0), gone]),
     };
-    cx.set_global(Fixture(Some(info)));
-    let mut view = checkout();
-    view.file = RepoFile::Unparseable {
-        line: 12,
-        column: 4,
-    };
-    framed(
-        Pane::RepoIssues,
-        crowded(),
-        view,
-        Merge::Idle,
-        chrome,
-        window,
-        cx,
-    )
+    pane(Some(info), chrome, window, cx)
 }
 
 /// Returns the pane over links the settings file names, one tracker's picked
 /// over them.
 fn from_file(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let info = IssueLinksInfo {
+        file: RepoFile::Parsed,
         reach: LinkReach::OutsideFleet,
         linear: over_linear(LinkSource::File, vec![found(&WALRUS, 2), found(&ANVIL, 3)]),
         kaneo: over_kaneo(LinkSource::PickedOverFile, vec![found(&KANEO, 0)]),
@@ -156,6 +150,7 @@ fn unsettled(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         ..found(&KANEO, 0)
     };
     let info = IssueLinksInfo {
+        file: RepoFile::Parsed,
         reach: LinkReach::OutsideFleet,
         linear: over_linear(LinkSource::Unreadable, Vec::new()),
         kaneo: over_kaneo(LinkSource::File, vec![twins, found(&KANEO, 1)]),
@@ -171,6 +166,7 @@ fn this_clone(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         ..part
     };
     let info = IssueLinksInfo {
+        file: RepoFile::Parsed,
         reach: LinkReach::ThisClone,
         linear: only_here(over_linear(LinkSource::Picked, vec![found(&ANVIL, 0)])),
         kaneo: only_here(over_kaneo(
@@ -211,6 +207,7 @@ fn long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         planning,
     );
     let info = IssueLinksInfo {
+        file: RepoFile::Parsed,
         reach: LinkReach::Shared,
         linear: TrackerLinksInfo {
             more_projects: true,
@@ -238,6 +235,7 @@ fn failed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         account("Walrus Pantry", unreachable()),
     ];
     let info = IssueLinksInfo {
+        file: RepoFile::Parsed,
         reach: LinkReach::OutsideFleet,
         linear: tracker(LinkSource::Nowhere, Vec::new(), Vec::new(), accounts),
         kaneo: over_kaneo(LinkSource::Nowhere, Vec::new()),

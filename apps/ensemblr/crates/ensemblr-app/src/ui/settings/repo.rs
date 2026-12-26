@@ -51,6 +51,11 @@ pub(super) fn pane(
         return secrets::pane(context, window, cx);
     }
     let (app, project) = (context.app.clone(), context.project);
+    if pane == Pane::RepoIssues {
+        return cx
+            .new(|cx| issues::IssuesPane::new(app, project, cx))
+            .into();
+    }
     let state = cx.new(|cx| RepoSettings::new(app, project, cx));
     view(pane, state, window, cx)
 }
@@ -66,7 +71,6 @@ fn view(pane: Pane, state: Entity<RepoSettings>, window: &mut Window, cx: &mut A
         Pane::RepoActions => cx
             .new(|cx| actions::ActionsPane::new(state, window, cx))
             .into(),
-        Pane::RepoIssues => cx.new(|cx| issues::IssuesPane::new(state, cx)).into(),
         Pane::RepoSecurity => cx.new(|cx| security::SecurityPane::new(state, cx)).into(),
         _ => cx
             .new(|cx| environment::EnvironmentPane::new(state, window, cx))

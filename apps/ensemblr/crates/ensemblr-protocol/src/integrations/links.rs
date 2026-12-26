@@ -6,11 +6,15 @@ use ensemblr_core::integrations::{IssueLink, LinkKind, LinkTracker};
 use serde::{Deserialize, Serialize};
 
 use crate::Failure;
+use crate::settings::RepoFile;
 
 /// Which Linear and Kaneo issues belong to a Project's repository, and what
 /// else can be linked to it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IssueLinksInfo {
+    /// Where the checkout's settings file stands. One that doesn't parse names
+    /// no link.
+    pub file: RepoFile,
     /// How far what the user picks here goes.
     pub reach: LinkReach,
     /// Linear's teams and projects.

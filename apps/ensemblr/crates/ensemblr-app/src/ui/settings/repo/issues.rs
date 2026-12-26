@@ -9,6 +9,7 @@ use ensemblr_client::integrations::{
     IssueLinksInfo, LinkAccount, LinkReach, LinkRow, LinkSource, Listed, TrackerLinksInfo,
 };
 use ensemblr_client::settings::RepoFile;
+use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{LinkChange, LinkTracker};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
@@ -21,39 +22,34 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::v_flex;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
-use super::{column, empty, last_failure, loaded, refused, unparseable};
+use super::{column, empty, refused, unparseable};
 use crate::model::View;
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::state::issue_links::IssueLinks;
-use crate::state::repo_settings::RepoSettings;
 use crate::strings::failures;
 use crate::strings::integrations::linear::OPEN_INTEGRATIONS;
 use crate::strings::issue_links as words;
+use crate::strings::repo_settings;
 
-/// The pane.
+/// The pane. All it shows is one answer of the daemon that holds the Project,
+/// asked for as the pane is made and followed for as long as it is kept.
 pub(super) struct IssuesPane {
-    state: Entity<RepoSettings>,
     links: Entity<IssueLinks>,
-    _subscriptions: [Subscription; 2],
+    _links_changed: Subscription,
 }
 
 impl IssuesPane {
-    /// The pane over `state`, following the links of its Project through `cx`.
-    pub(super) fn new(state: Entity<RepoSettings>, cx: &mut Context<'_, Self>) -> Self {
-        let (app, project) = {
-            let settings = state.read(cx);
-            (settings.app().clone(), settings.project())
-        };
+    /// The pane for `project` over `app`, following its links through `cx`.
+    pub(super) fn new(
+        app: Entity<AppState>,
+        project: Option<ProjectId>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         let links = cx.new(|cx| IssueLinks::new(app, project, cx));
-        let subscriptions = [
-            super::follow(&state, cx),
-            cx.observe(&links, |_, _, cx| cx.notify()),
-        ];
         Self {
-            state,
+            _links_changed: cx.observe(&links, |_, _, cx| cx.notify()),
             links,
-            _subscriptions: subscriptions,
         }
     }
 
@@ -68,56 +64,45 @@ impl IssuesPane {
         let title = words::tracker(tracker);
         let pending = self.links.read(cx).pending();
         if info.source == LinkSource::Unreadable {
-            let line = h_flex()
-                .gap_4()
-                .px(px(ensemblr_ui::space::CARD))
-                .py_3()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(warning(words::UNREADABLE, cx)),
-                )
-                .child(div().flex_none().child(use_file(tracker, pending, cx)))
-                .into_any_element();
+            let line = unreadable(tracker, pending, cx);
             return section(title, None, group(vec![line], cx), cx).into_any_element();
         }
-        let unconnected = info.accounts.is_empty();
-        let body = if info.rows.is_empty() {
-            self.unlinked(tracker, unconnected, cx)
-        } else {
-            let mut rows: Vec<AnyElement> = info
-                .rows
-                .iter()
-                .enumerate()
-                .map(|(index, link)| link_row(tracker, index, link, pending, cx))
-                .collect();
-            rows.extend(unconnected.then(|| self.unconnected_row(tracker, cx)));
-            group(rows, cx).into_any_element()
-        };
         let body = v_flex()
             .gap_3()
-            .child(body)
+            .child(self.linked(tracker, info, pending, cx))
             .children(unread(&info.accounts, cx))
             .children(source_line(tracker, info.source, pending, cx))
             .children(info.this_clone.then(|| {
                 let line = note(words::THIS_CLONE, cx).into_any_element();
                 line_with(line, Some(share(tracker, pending, cx)))
             }));
-        if unconnected {
+        if info.accounts.is_empty() {
             return section(title, None, body, cx).into_any_element();
         }
-        let add = Button::new(id("add", tracker, 0))
-            .probe(format!("issue-links-add-{}", tracker.as_str()))
-            .outline()
-            .dense()
-            .label(words::ADD)
-            .accessibility_label(words::add_to(tracker))
-            .disabled(pending)
-            .on_click(cx.listener(move |pane, _, window, cx| {
-                dialog::open(&pane.links, tracker, window, cx);
-            }));
-        section_with_action(title, None, add.into_any_element(), body, cx).into_any_element()
+        section_with_action(title, None, add(tracker, pending, cx), body, cx).into_any_element()
+    }
+
+    /// The links of `tracker` in `info`, each with its Remove, off while a change
+    /// is `pending`, and with no account the row that says so.
+    fn linked(
+        &self,
+        tracker: LinkTracker,
+        info: &TrackerLinksInfo,
+        pending: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let unconnected = info.accounts.is_empty();
+        if info.rows.is_empty() {
+            return self.unlinked(tracker, unconnected, cx);
+        }
+        let mut rows: Vec<AnyElement> = info
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(index, link)| link_row(tracker, index, link, pending, cx))
+            .collect();
+        rows.extend(unconnected.then(|| self.unconnected_row(tracker, cx)));
+        group(rows, cx).into_any_element()
     }
 
     /// What `tracker`'s section shows with no link: that every issue is taken,
@@ -137,7 +122,7 @@ impl IssuesPane {
 
     /// The row that says `tracker` has no account and opens Integrations.
     fn unconnected_row(&self, tracker: LinkTracker, cx: &mut Context<'_, Self>) -> AnyElement {
-        let app = self.state.read(cx).app().clone();
+        let app = self.links.read(cx).app().clone();
         let open = Button::new(id("integrations", tracker, 0))
             .outline()
             .dense()
@@ -156,13 +141,17 @@ impl IssuesPane {
     ///
     /// # Errors
     ///
-    /// The line that says they couldn't be read, or are still asked for.
+    /// The line that says no Project is picked, that they couldn't be read, or
+    /// that they are still asked for.
     fn info(&self, cx: &App) -> Result<IssueLinksInfo, AnyElement> {
         let links = self.links.read(cx);
+        if links.project().is_none() {
+            return Err(empty(repo_settings::NO_PROJECT.get(), cx));
+        }
         match (links.info(), links.failure()) {
             (Some(info), _) => Ok(info.clone()),
             (None, Some(failure)) => Err(refused(failure, cx)),
-            (None, None) => Err(empty(crate::strings::repo_settings::LOADING.get(), cx)),
+            (None, None) => Err(empty(repo_settings::LOADING.get(), cx)),
         }
     }
 }
@@ -172,21 +161,18 @@ impl Render for IssuesPane {
     /// read again, a settings file that doesn't parse, then a section for each
     /// tracker and how far the links go.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let file = match loaded(self.state.read(cx), cx) {
-            Ok(view) => view.file,
-            Err(empty) => return column(vec![empty]),
-        };
         let info = match self.info(cx) {
             Ok(info) => info,
             Err(empty) => return column(vec![empty]),
         };
         let links = self.links.read(cx);
-        let mut sections: Vec<AnyElement> = last_failure(self.state.read(cx), cx)
+        let mut sections: Vec<AnyElement> = links
+            .refused()
             .into_iter()
-            .chain(links.refused().map(|failure| refused(failure, cx)))
-            .chain(links.failure().map(|failure| refused(failure, cx)))
+            .chain(links.failure())
+            .map(|failure| refused(failure, cx))
             .collect();
-        if let RepoFile::Unparseable { line, column } = file {
+        if let RepoFile::Unparseable { line, column } = info.file {
             sections.push(unparseable(line, column, cx));
         }
         for tracker in LinkTracker::ALL {
@@ -195,6 +181,39 @@ impl Render for IssuesPane {
         sections.extend(reach(info.reach, cx));
         column(sections)
     }
+}
+
+/// The line that says the pick for `tracker` can't be read, beside the button
+/// that has it follow the settings file, off while a change is `pending`.
+fn unreadable(tracker: LinkTracker, pending: bool, cx: &mut Context<'_, IssuesPane>) -> AnyElement {
+    h_flex()
+        .gap_4()
+        .px(px(ensemblr_ui::space::CARD))
+        .py_3()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(warning(words::UNREADABLE, cx)),
+        )
+        .child(div().flex_none().child(use_file(tracker, pending, cx)))
+        .into_any_element()
+}
+
+/// The button that opens the dialog that adds a link for `tracker`, off while a
+/// change is `pending`.
+fn add(tracker: LinkTracker, pending: bool, cx: &mut Context<'_, IssuesPane>) -> AnyElement {
+    Button::new(id("add", tracker, 0))
+        .probe(format!("issue-links-add-{}", tracker.as_str()))
+        .outline()
+        .dense()
+        .label(words::ADD)
+        .accessibility_label(words::add_to(tracker))
+        .disabled(pending)
+        .on_click(cx.listener(move |pane, _, window, cx| {
+            dialog::open(&pane.links, tracker, window, cx);
+        }))
+        .into_any_element()
 }
 
 /// How far the repository's links go, in a Fleet, as `reach` says; `None` where

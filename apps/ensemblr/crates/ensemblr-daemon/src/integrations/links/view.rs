@@ -53,13 +53,13 @@ pub(crate) async fn answer(shared: &Arc<Shared>, project: ProjectId) -> Result<R
     );
     let origin = origin(shared, project, &root);
     let picks = Picks::read(shared);
-    let committed = settings::read(&root).settings;
+    let (committed, file) = settings::read_with_state(&root);
     let part = |tracker, accounts, offered| {
         let found = picks.find(project, origin.as_deref(), tracker);
         tracker_info(
             tracker,
             found,
-            named_by(&committed, tracker),
+            named_by(&committed.settings, tracker),
             accounts,
             offered,
         )
@@ -77,6 +77,7 @@ pub(crate) async fn answer(shared: &Arc<Shared>, project: ProjectId) -> Result<R
     };
     Ok(Response::Integrations(IntegrationsResponse::IssueLinks {
         info: Box::new(IssueLinksInfo {
+            file,
             reach,
             linear,
             kaneo,
@@ -197,36 +198,28 @@ fn tracker_info(
     let source = source(&found, &file);
     let this_clone = found.this_clone;
     let links = found.over(file).unwrap_or_default();
-    let choices = once(offered.choices);
     let all_listed = !accounts.is_empty()
         && accounts
             .iter()
             .all(|account| account.listed == Listed::Listed);
+    let whole = |kind| {
+        all_listed
+            && match kind {
+                LinkKind::Project => !offered.more_projects,
+                LinkKind::Container => !offered.more_teams,
+            }
+    };
+    let choices = once(offered.choices);
     let judged: Vec<_> = links
         .iter()
-        .map(|link| (link, named(tracker, link, &choices)))
+        .map(|link| named(tracker, link, &choices))
         .collect();
-    let rows = judged
+    let rows = links
         .iter()
-        .map(|(link, (names, ambiguous))| {
-            let cut = match link.kind {
-                LinkKind::Project => offered.more_projects,
-                LinkKind::Container => offered.more_teams,
-            };
-            let state = match (names.is_empty(), ambiguous) {
-                (_, true) => LinkState::Ambiguous,
-                (false, false) => LinkState::Found,
-                (true, false) if all_listed && !cut => LinkState::Missing,
-                (true, false) => LinkState::Unknown,
-            };
-            row(link, names, state)
-        })
+        .zip(&judged)
+        .map(|(link, judged)| row(link, &judged.names, state(judged, whole(link.kind))))
         .collect();
-    let linked: Vec<IssueLink> = judged
-        .iter()
-        .filter(|(_, (_, ambiguous))| !ambiguous)
-        .flat_map(|(_, (names, _))| names.iter().map(|choice| choice.link.clone()))
-        .collect();
+    let linked = linked(&judged);
     TrackerLinksInfo {
         source,
         this_clone,
@@ -241,6 +234,27 @@ fn tracker_info(
         accounts,
         more_projects: offered.more_projects,
     }
+}
+
+/// How a link stands that was `judged` over the choices, which are the `whole`
+/// list of its kind or not.
+const fn state(judged: &Named<'_>, whole: bool) -> LinkState {
+    match (judged.names.is_empty(), judged.ambiguous) {
+        (_, true) => LinkState::Ambiguous,
+        (false, false) => LinkState::Found,
+        (true, false) if whole => LinkState::Missing,
+        (true, false) => LinkState::Unknown,
+    }
+}
+
+/// What the links that were `judged` take issues from: nothing for an ambiguous
+/// one, so that any of what it names can still be added.
+fn linked(judged: &[Named<'_>]) -> Vec<IssueLink> {
+    judged
+        .iter()
+        .filter(|judged| !judged.ambiguous)
+        .flat_map(|judged| judged.names.iter().map(|choice| choice.link.clone()))
+        .collect()
 }
 
 /// Where the links in effect come from: the pick `found`, or the settings file's
@@ -270,31 +284,35 @@ fn once(mut choices: Vec<LinkChoice>) -> Vec<LinkChoice> {
     choices
 }
 
-/// Those of `choices` of `tracker` that `link` names, and whether it is a Kaneo
-/// key several of them have. Such a key takes no issue, while a Linear one takes
-/// those of every team that has it.
-fn named<'a>(
-    tracker: LinkTracker,
-    link: &IssueLink,
-    choices: &'a [LinkChoice],
-) -> (Vec<&'a LinkChoice>, bool) {
+/// What a link names among the choices.
+struct Named<'a> {
+    /// Each of them.
+    names: Vec<&'a LinkChoice>,
+    /// It is a Kaneo key several of them have. Such a key takes no issue, while a
+    /// Linear one takes those of every team that has it.
+    ambiguous: bool,
+}
+
+/// What `link` names among `choices` of `tracker`.
+fn named<'a>(tracker: LinkTracker, link: &IssueLink, choices: &'a [LinkChoice]) -> Named<'a> {
     let by_id_or_key = choices.iter().filter(|choice| match choice.link.kind {
         LinkKind::Container => link.names_container(&choice.link.id, &choice.key),
         LinkKind::Project => link.kind == LinkKind::Project && link.id == choice.link.id,
     });
+    let one_of = |names, ambiguous| Named { names, ambiguous };
     if tracker == LinkTracker::Linear {
-        return (by_id_or_key.collect(), false);
+        return one_of(by_id_or_key.collect(), false);
     }
     let projects = choices
         .iter()
         .map(|choice| (choice.link.id.as_str(), choice.key.as_str()));
     match link.kaneo_project(projects) {
-        KaneoNamed::One(id) => (
+        KaneoNamed::One(id) => one_of(
             by_id_or_key.filter(|choice| choice.link.id == id).collect(),
             false,
         ),
-        KaneoNamed::Several => (by_id_or_key.collect(), true),
-        KaneoNamed::Nothing => (Vec::new(), false),
+        KaneoNamed::Several => one_of(by_id_or_key.collect(), true),
+        KaneoNamed::Nothing => one_of(Vec::new(), false),
     }
 }
 

@@ -80,7 +80,7 @@ fn a_change_of_the_issue_links_says_what_the_user_did() {
 }
 
 #[test]
-fn the_issue_links_and_an_issues_takers_come_back_whole() {
+fn the_issue_links_come_back_whole() {
     let nothing = TrackerLinksInfo {
         source: LinkSource::Unreadable,
         this_clone: false,
@@ -95,6 +95,7 @@ fn the_issue_links_and_an_issues_takers_come_back_whole() {
         more_projects: false,
     };
     let info = IssueLinksInfo {
+        file: ensemblr_protocol::settings::RepoFile::Unparseable { line: 3, column: 7 },
         reach: LinkReach::ThisClone,
         linear: TrackerLinksInfo {
             source: LinkSource::PickedOverFile,
@@ -122,6 +123,11 @@ fn the_issue_links_and_an_issues_takers_come_back_whole() {
     });
     assert_eq!(json["integrations"], "issue_links");
     assert_eq!(json["info"]["reach"], "this_clone");
+    assert_eq!(json["info"]["file"]["state"], "unparseable");
+}
+
+#[test]
+fn an_issues_takers_come_back_whole() {
     let json = round_trip(&IntegrationsRequest::IssueTakers {
         issue: TrackerKey::Kaneo {
             organization: KaneoOrganizationId::new("org"),

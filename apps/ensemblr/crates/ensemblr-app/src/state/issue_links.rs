@@ -3,7 +3,8 @@
 //!
 //! One task per connection asks and listens in turn: the next question isn't
 //! sent before the last is answered, so no answer arrives out of order, and
-//! replacing the connection drops the task with whatever was still on its way.
+//! replacing the connection drops the task with whatever was still on its way,
+//! the answer to a change included.
 
 use ensemblr_client::integrations::{IntegrationsEvent, IntegrationsFeed, IssueLinksInfo};
 use ensemblr_client::{Client, ClientError};
@@ -14,6 +15,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::state::app::AppState;
 use crate::state::ask::said;
+use crate::state::review::follow::{RETRY_FIRST, retried};
 
 /// What the pane shows in a snapshot, which asks no daemon; `None` before it
 /// has answered.
@@ -30,6 +32,10 @@ struct Followed {
     client: Client,
     /// Asks for the links again.
     nudge: UnboundedSender<()>,
+    /// The change on its way over it. Dropped with the connection, it says
+    /// nothing any more: what became of it shows in the links the next
+    /// connection reads.
+    change: Option<Task<()>>,
     _task: Task<()>,
 }
 
@@ -44,8 +50,6 @@ pub(crate) struct IssueLinks {
     failure: Option<SharedString>,
     /// Why the last change was refused, until the next one.
     refused: Option<SharedString>,
-    /// A change is on its way.
-    pending: bool,
     followed: Option<Followed>,
     _app_changed: Subscription,
 }
@@ -63,7 +67,6 @@ impl IssueLinks {
             info: None,
             failure: None,
             refused: None,
-            pending: false,
             followed: None,
             _app_changed: cx.observe(&app, |links, _, cx| links.follow(cx)),
             app,
@@ -93,16 +96,29 @@ impl IssueLinks {
     }
 
     /// Whether a change is on its way.
-    pub(crate) const fn pending(&self) -> bool {
-        self.pending
+    pub(crate) fn pending(&self) -> bool {
+        let followed = self.followed.as_ref();
+        followed.is_some_and(|followed| followed.change.is_some())
     }
 
-    /// Asks for the links again, as the dialog opens and once a change is made:
-    /// a team may have been added in the tracker, and what couldn't be read may
-    /// be by now.
-    pub(crate) fn nudge(&self) {
-        if let Some(followed) = &self.followed {
-            let _ended = followed.nudge.send(());
+    /// The app, which holds the Project's Environment.
+    pub(crate) const fn app(&self) -> &Entity<AppState> {
+        &self.app
+    }
+
+    /// The Project; `None` before one is picked.
+    pub(crate) const fn project(&self) -> Option<ProjectId> {
+        self.project
+    }
+
+    /// Asks for the links again through `cx`, as the dialog opens and once a
+    /// change is made: a team may have been added in the tracker, and what
+    /// couldn't be read may be by now. A task that ended starts anew.
+    pub(crate) fn nudge(&mut self, cx: &mut Context<'_, Self>) {
+        let followed = self.followed.as_ref();
+        if followed.is_some_and(|followed| followed.nudge.send(()).is_err()) {
+            self.followed = None;
+            self.follow(cx);
         }
     }
 
@@ -151,6 +167,7 @@ impl IssueLinks {
         self.followed = Some(Followed {
             client,
             nudge,
+            change: None,
             _task: task,
         });
         self.failure = None;
@@ -158,74 +175,82 @@ impl IssueLinks {
     }
 
     /// Shows `answer` through `cx`. After a failure what was read before stays.
-    fn take(&mut self, answer: Result<IssueLinksInfo, ClientError>, cx: &mut Context<'_, Self>) {
+    fn take(&mut self, answer: Answer, cx: &mut Context<'_, Self>) {
         match answer {
             Ok(info) => {
                 self.info = Some(info);
                 self.failure = None;
             }
-            Err(error) => self.failure = Some(said(&error)),
+            Err(failure) => self.failure = Some(failure),
         }
         cx.notify();
     }
 
     /// Has the daemon make `change` to the links of `tracker` through `cx`, then
-    /// asks for them again. One change is on its way at a time.
+    /// asks for them again. One change is on its way at a time, and only the
+    /// connection it went over says how it ended.
     pub(crate) fn change(
         &mut self,
         tracker: LinkTracker,
         change: LinkChange,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.pending {
+        if self.pending() {
             return;
         }
         self.refused = None;
         cx.notify();
-        let client = self.followed.as_ref().map(|held| held.client.clone());
         let io = self.app.read(cx).io().cloned();
-        let (Some(project), Some(client), Some(io)) = (self.project, client, io) else {
+        let (Some(project), Some(followed), Some(io)) = (self.project, &mut self.followed, io)
+        else {
             self.refused = Some(crate::strings::repo_settings::NOT_CONNECTED.into());
             return;
         };
-        self.pending = true;
+        let client = followed.client.clone();
         let made = io.run(async move { client.change_issue_links(project, tracker, change).await });
-        cx.spawn(async move |links, cx| {
+        followed.change = Some(cx.spawn(async move |links, cx| {
             let made = made.await.unwrap_or(Err(ClientError::Disconnected));
             let _gone = links.update(cx, |links, cx| {
-                links.pending = false;
+                if let Some(followed) = &mut links.followed {
+                    followed.change = None;
+                }
                 links.refused = made.err().map(|error| said(&error));
-                links.nudge();
+                links.nudge(cx);
                 cx.notify();
             });
-        })
-        .detach();
+        }));
     }
 }
 
+/// The links, or why they couldn't be read.
+type Answer = Result<IssueLinksInfo, SharedString>;
+
 /// Hands `answers` the links of `project` over `client`: now, and again after
 /// each thing the daemon says may have changed them and each of `nudged`, until
-/// nobody listens or the feed ends, which it says.
+/// nobody listens or the feed ends, which it says. A feed that doesn't open
+/// because the daemon can't be reached is tried again, as an open one
+/// reconnects by itself.
 async fn pump(
     client: Client,
     project: ProjectId,
     mut nudged: UnboundedReceiver<()>,
-    answers: UnboundedSender<Result<IssueLinksInfo, ClientError>>,
+    answers: UnboundedSender<Answer>,
 ) {
-    let mut feed = match client.subscribe_integrations().await {
+    let failed = |error: &ClientError| {
+        let _gone = answers.send(Err(said(error)));
+    };
+    let open = || client.subscribe_integrations();
+    let mut feed = match retried(open, RETRY_FIRST, |error, _| failed(error)).await {
         Ok(feed) => feed,
-        Err(error) => {
-            let _gone = answers.send(Err(error));
-            return;
-        }
+        Err(error) => return failed(&error),
     };
     loop {
-        if answers.send(client.issue_links(project).await).is_err() {
+        let links = client.issue_links(project).await;
+        if answers.send(links.map_err(|error| said(&error))).is_err() {
             return;
         }
         if let Err(error) = changed(&mut feed, &mut nudged).await {
-            let _gone = answers.send(Err(error));
-            return;
+            return failed(&error);
         }
     }
 }
