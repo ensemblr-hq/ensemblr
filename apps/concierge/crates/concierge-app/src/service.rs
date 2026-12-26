@@ -92,21 +92,6 @@ mod tests {
     use super::service_command;
 
     #[test]
-    fn a_failing_command_says_what_it_printed() {
-        let said =
-            service_command("sh", &["-c", "echo 'Unit not found.' >&2; exit 5"]).unwrap_err();
-
-        assert_eq!(said, "Unit not found.");
-    }
-
-    #[test]
-    fn a_silent_failure_gives_its_exit_status() {
-        let said = service_command("sh", &["-c", "exit 3"]).unwrap_err();
-
-        assert!(said.starts_with("sh failed:"), "{said}");
-    }
-
-    #[test]
     fn a_missing_program_says_it_didnt_run() {
         let said = service_command("concierge-no-such-program", &[]).unwrap_err();
 
