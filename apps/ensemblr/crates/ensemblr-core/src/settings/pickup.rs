@@ -213,12 +213,10 @@ fn write_blocks(
     if before == next {
         return;
     }
-    if !root.contains_key("automations") {
-        let mut tables = Table::new();
-        tables.set_implicit(true);
-        root.insert("automations", Item::Table(tables));
-    }
-    let Some(blocks) = block(root, "automations") else {
+    let Some(blocks) = root
+        .get_mut("automations")
+        .and_then(Item::as_table_like_mut)
+    else {
         return;
     };
     for name in before.keys().filter(|name| !next.contains_key(name)) {

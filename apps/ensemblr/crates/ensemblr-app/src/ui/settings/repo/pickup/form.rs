@@ -349,7 +349,7 @@ fn menu_group(group: &MarkerGroup, chosen: &str) -> PickGroup {
     let heading = match group.source {
         IssueSource::Github => words::labels_group(Forge::Github),
         IssueSource::Gitlab => words::labels_group(Forge::Gitlab),
-        source => words::tracker(source).to_owned(),
+        source => source.name().to_owned(),
     };
     PickGroup {
         heading: Some(heading.into()),

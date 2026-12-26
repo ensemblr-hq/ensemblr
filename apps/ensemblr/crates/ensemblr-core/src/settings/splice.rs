@@ -77,8 +77,9 @@ pub(super) fn insert(text: &str, block: &str, after: Option<&str>) -> String {
     out
 }
 
-/// The line of `text`, split into `lines`, where the first thing below the
-/// tables of the root key `key` starts, its comments included.
+/// The line of `text`, split into `lines`, where the first table header below
+/// the root key `key` starts, its comments included. A root key below `key`
+/// is passed over: a header written above it would take it into its table.
 fn place_after(lines: &[&str], text: &str, key: &str) -> Option<usize> {
     let document = Document::parse(text).ok()?;
     let root = document.as_table();
@@ -86,11 +87,32 @@ fn place_after(lines: &[&str], text: &str, key: &str) -> Option<usize> {
     runs(root.get(key)?.as_table()?, &mut own);
     let end = own.iter().map(|run| run.end).max()?;
     let mut all = Vec::new();
-    runs(root, &mut all);
+    headers(root, &mut all);
     all.into_iter()
-        .filter(|run| run.start >= end)
-        .min_by_key(|run| run.start)
-        .map(|run| owned(lines, text, root, &run).start)
+        .filter(|header| header.start >= end)
+        .min_by_key(|header| header.start)
+        .map(|header| owned(lines, text, root, &header).start)
+}
+
+/// Collects the span of every table header below `table` into `out`.
+fn headers(table: &Table, out: &mut Vec<Range<usize>>) {
+    for (_, item) in table {
+        match item {
+            Item::Table(inner) => {
+                if !inner.is_implicit() && !inner.is_dotted() {
+                    out.extend(inner.span());
+                }
+                headers(inner, out);
+            }
+            Item::ArrayOfTables(tables) => {
+                for inner in tables {
+                    out.extend(inner.span());
+                    headers(inner, out);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// The runs of bytes that make up the table or key at `path` under `root`;

@@ -84,12 +84,12 @@ Test-first, against the existing fakes. Each row is proved by at least one test,
 | 6 | An assigned issue and a dismissed one are both picked up | `ensemblr-daemon/tests/it/` | `an_assigned_issue_and_a_dismissed_issue_are_picked_up` |
 | 7 | One tracker fails: the others' issues start, and the run is recorded as failed | `ensemblr-daemon/tests/it/` | `one_tracker_failing_leaves_the_others_issues_and_fails_the_run` |
 | 8 | A changed `prompt` or `issues` turns the automation off, a changed `every` or `max_active` doesn't, and an existing `command` approval survives the upgrade | `ensemblr-daemon/src/automation/tests/` | `a_changed_marker_or_prompt_turns_it_off_and_a_changed_interval_or_limit_does_not`, `the_fingerprint_is_the_plain_sha256_of_the_command` |
-| 9 | An unmerged edit to the declaration or the scope changes nothing | `ensemblr-daemon/src/automation/tests/` | `an_unmerged_edit_to_the_block_or_its_scope_changes_nothing` |
+| 9 | An unmerged edit to the declaration or the scope changes nothing | `ensemblr-daemon/src/automation/tests/` | `an_unmerged_edit_to_the_block_or_its_scope_changes_nothing`, `an_unmerged_remote_or_base_branch_changes_no_workspace` |
 | 10 | Every key can be set, changed and cleared from Settings, and the file parses to the same values | `ensemblr-core`, `ensemblr-daemon`, `ensemblr-app` | `every_key_of_a_block_is_set_changed_and_cleared_alone`, `every_scope_list_is_set_changed_and_cleared_alone`, `write_pickup_writes_the_workspace_and_refuses_a_stale_or_unreadable_value`, `adding_a_pickup_sends_the_block_the_fields_spell`, `removing_a_pickup_asks_first_then_drops_its_block` |
 | 11 | An Environment's limit wins over `max_active` there and changes no file | `ensemblr-daemon/src/automation/tests/` | `this_environments_limit_wins_over_max_active_and_changes_no_file` |
-| 12 | Two members with clones of one `origin`, both approved: only the selected one fires, for an interval, a catch-up, a wake and Run now, and for both kinds | `ensemblr-daemon/tests/it/` | `only_the_selected_machine_runs_an_automation_both_have_on`, `only_the_selected_machine_picks_an_issue_up` |
+| 12 | Two members with clones of one `origin`, both approved: only the selected one fires, for an interval, a catch-up, a wake and Run now, and for both kinds | `ensemblr-daemon/tests/it/`, `ensemblr-daemon` | `only_the_selected_machine_runs_an_automation_both_have_on`, `only_the_selected_machine_picks_an_issue_up`, `a_machine_that_wakes_before_its_network_hears_of_the_move_and_fires_nothing` |
 | 13 | The handover: nothing fires on B before A's confirmation or on A after it learns of the move, and an issue still ready on A isn't started on B. The connection is cut at each step of a move, a chained move with A unreachable, and two conflicting moves | `ensemblr-fleet/tests/fleet/`, `ensemblr-daemon` | `a_cut_at_every_step_of_a_move_leaves_at_most_one`, `after_a_move_the_new_machine_waits_until_the_old_ones_command_has_ended`, `a_move_waits_until_the_old_machines_session_lets_its_issue_go` |
-| 14 | B waits for an unreachable A until A is given up; an A that returns asks first and fires nothing; a Machine that left or was removed fires nothing until an automation is turned on there again | `ensemblr-daemon` | `a_given_up_machine_that_returns_asks_first_and_fires_nothing`, `a_machine_that_learns_it_was_removed_fires_again_only_once_turned_on_there` |
+| 14 | B waits for an unreachable A until A is given up; an A that returns asks first and fires nothing; a Machine that left or was removed fires nothing until an automation is turned on there again | `ensemblr-daemon` | `a_given_up_machine_that_returns_asks_first_and_fires_nothing`, `a_machine_that_learns_it_was_removed_fires_again_only_once_turned_on_there`, `a_machine_that_leaves_fires_again_only_once_turned_on_there` |
 | 15 | No selection fires nothing in a Fleet, and an agent's process can't change the selection | `ensemblr-daemon/tests/it/` | `an_automation_that_was_on_waits_for_a_selection_in_a_fleet_and_fires_outside_one`, `a_raw_client_this_daemon_marked_is_turned_away_on_both_sockets` |
 | 16 | A `prompt` that starts with `/` runs as a slash command in a repository with `prompts.general`, with the issue attached | `ensemblr-daemon/src/sessions/opening/tests.rs`, `ensemblr-daemon/tests/it/` | `a_slash_command_goes_first_and_the_rest_of_the_preamble_follows_it`, `a_typed_slash_command_still_reaches_the_harness_first`, `a_slash_command_prompt_stays_first_before_the_general_prompt` |
 | 17 | After an upgrade an automation that was on fires nothing in a Fleet until a Machine is selected, and fires as before outside one | `ensemblr-daemon` | `an_automation_that_was_on_waits_for_a_selection_in_a_fleet_and_fires_outside_one` |
@@ -97,11 +97,9 @@ Test-first, against the existing fakes. Each row is proved by at least one test,
 What those tests don't prove yet:
 
 - Row 2: that the Workspace records the tracker's own identity for the issue.
-- Row 9: that an unmerged `linear.projects`, `git.remote_origin` or `git.branch_from` changes neither the issues nor the base.
+- Row 9: that an unmerged `linear.projects` changes no issue.
 - Row 10: every menu, edit and removal through the rendered form.
-- Row 12: that the selected Machine exchanges lists again before it fires for an ask that no longer counts.
 - Row 13: a connection cut under a real transport, with launches in between.
-- Row 14: a Machine that leaves of its own accord, through a tick and a second `enable`.
 - Row 16: that a real Harness runs the command. The fake one only shows the order of the input.
 
 Beyond the list:

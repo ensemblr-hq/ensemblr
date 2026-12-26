@@ -1,7 +1,8 @@
 //! Exact bytes before and after, for what the writer must not lose.
 
-use super::super::super::{EditRefused, edit_pickup};
+use super::super::super::{EditRefused, RepoSettings, edit_pickup, parse};
 use super::{pickup, read, scoped, with};
+use crate::automation::declaration::Action;
 use crate::automation::pickup::{PickupLimit, PickupSettings};
 
 /// Writes `next` over `before`, expects exactly `after`, and that it reads
@@ -280,4 +281,128 @@ fn a_pickup_written_as_a_value_is_removed_and_added_in_place() {
     let before =
         "[automations]\n# About a.\na = { issues = \"R\", prompt = \"p\", every = \"1h\" }\n";
     golden(before, &without(before, "a"), "[automations]\n");
+}
+
+const DOTTED: &str = "automations.a = { issues = \"R\", prompt = \"p\", every = \"1h\" }\n";
+const ROOT_KEYS: &str = "# The forge.\ngit.forge = \"none\"\nscripts.setup = \"x\"\n\
+    file_include_globs = [\".env\"]\nextra = [\n  [1],\n]\n";
+const NEW_B: &str = "[automations.b]\nissues = \"S\"\nprompt = \"q\"\nevery = \"1h\"\n";
+
+#[test]
+fn a_new_table_never_takes_the_root_keys_below_an_automation() {
+    let header = "# The rest.\n[environment_variables]\nA = \"1\"\n";
+    for (before, after) in [
+        (
+            format!("{DOTTED}{ROOT_KEYS}"),
+            format!("{DOTTED}{ROOT_KEYS}\n{NEW_B}"),
+        ),
+        (
+            format!("{DOTTED}{ROOT_KEYS}\n{header}"),
+            format!("{DOTTED}{ROOT_KEYS}\n{NEW_B}\n{header}"),
+        ),
+    ] {
+        golden(&before, &adding(&before, "b"), &after);
+        let mut expected = parse(&before).settings;
+        let added = parse(&after).settings.automations;
+        expected.automations.extend(
+            added
+                .into_iter()
+                .filter(|(name, _)| name.to_string() == "b"),
+        );
+        assert_eq!(parse(&after).settings, expected);
+    }
+}
+
+#[test]
+fn removing_the_last_entry_never_comments_out_the_bracket() {
+    for before in [
+        "[linear]\nteams = [\"A\", # a\n\"B\"]\n",
+        "[linear]\nteams = [\"A\", # a\n\"B\",]\n",
+    ] {
+        let next = teams(before, &["A"]);
+        let written = edit_pickup(Some(before), &next).unwrap();
+        assert_eq!(&read(&written), &next, "{written}");
+        assert!(written.contains("# a\n"), "{written}");
+    }
+    let bare = "[linear]\nteams = [\"A\", # a\n\"B\"]\n";
+    golden(
+        bare,
+        &teams(bare, &["A"]),
+        "[linear]\nteams = [\"A\" # a\n]\n",
+    );
+    let comma = "[linear]\nteams = [\"A\", # a\n\"B\",]\n";
+    golden(
+        comma,
+        &teams(comma, &["A"]),
+        "[linear]\nteams = [\"A\", # a\n]\n",
+    );
+}
+
+#[test]
+fn a_note_between_an_entry_and_its_comma_refuses_the_rebuild() {
+    for before in [
+        "[linear]\nteams = [\"A\" # about A\n, \"B\"]\n",
+        "[linear]\nteams = [\"A\", \"B\" # about B\n,]\n",
+    ] {
+        assert_eq!(
+            edit_pickup(Some(before), &teams(before, &["A", "B", "C"])),
+            Err(EditRefused::Unwritable {
+                key: "linear.teams".to_owned()
+            }),
+            "{before}"
+        );
+    }
+}
+
+/// Every setting of `text` but the pickups and the three scope lists.
+fn untouched(text: &str) -> RepoSettings {
+    let mut settings = parse(text).settings;
+    settings
+        .automations
+        .retain(|_, automation| matches!(automation.action, Action::Command { .. }));
+    settings.linear_teams = None;
+    settings.linear_projects = None;
+    settings.kaneo_projects = Vec::new();
+    settings
+}
+
+#[test]
+fn adding_changing_and_removing_a_pickup_leaves_every_other_setting() {
+    let repository = include_str!("../../../../../../../../.ensemblr/settings.toml");
+    let dotted = format!("{DOTTED}{ROOT_KEYS}");
+    let files = [
+        repository.to_owned(),
+        format!("{DOTTED}{repository}"),
+        dotted,
+        super::FILE.to_owned(),
+        ARRAY.to_owned(),
+        HEADED.to_owned(),
+        NOTED.to_owned(),
+        LIMIT.to_owned(),
+    ];
+    for file in files {
+        let added = edit_pickup(Some(&file), &adding(&file, "zz")).unwrap();
+        let changed = edit_pickup(
+            Some(&added),
+            &with(&read(&added), "zz", pickup("T", "r", "2h", 5)),
+        )
+        .unwrap();
+        let removed = edit_pickup(Some(&changed), &without(&changed, "zz")).unwrap();
+        for written in [added, changed, removed] {
+            assert_eq!(untouched(&written), untouched(&file), "{written}");
+        }
+    }
+}
+
+#[test]
+fn an_automations_table_is_neither_left_empty_nor_needed_as_a_header() {
+    let only = "automations.a = { issues = \"R\", prompt = \"p\", every = \"1h\" }\nx = 1\n";
+    golden(only, &without(only, "a"), "x = 1\n");
+    let inline = "automations = { a = { issues = \"R\", prompt = \"p\", every = \"1h\" } }\n";
+    golden(
+        inline,
+        &adding(inline, "b"),
+        "automations = { a = { issues = \"R\", prompt = \"p\", every = \"1h\" } , \
+         b = { issues = \"S\", prompt = \"q\", every = \"1h\" } }\n",
+    );
 }

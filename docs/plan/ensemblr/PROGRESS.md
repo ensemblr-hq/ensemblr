@@ -80,7 +80,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 30 | Kaneo, at parity with Linear | PS-423 | In Review | ADR 0253–0255; built: `ensemblr-kaneo`, the seam's Kaneo side, six agent tools, Setup, wizard, Issues, Board, composer; live check passed; code council two rounds; protocol 79, `EVENT_FORMAT` 4, migration 25; hands-on test and signoffs open |
 | 31 | Project automations and the `automation` Origin | PS-424 | In Progress | ADR 0250, 0251 (and 0252 for part 3); W1 writes the docs, the declaration and the Origin, W2 part 3, W3 the engine and CLI |
 | 32 | A Fleet shares its accounts and Secret rows | PS-427 | In progress | ADR 0259; all four parts and the review fixes are committed. Left: the Linear probe, which the user runs before the merge, and the check by hand with three Machines |
-| 33 | Issue pickup and the automations Machine | PS-430 | In progress | ADR 0275, 0276; all parts are merged on `psoldunov/issue-pickup` and the fixes of review round 1 are being made. Left: `just check` (the Linux gate failed on rust-doctor at 3e3f18cf1), both signoffs, the gaps the phase file lists, the live run on a scratch repository and the run with two Machines |
+| 33 | Issue pickup and the automations Machine | PS-430 | In progress | ADR 0275, 0276; all parts and the fixes of review round 1 are merged on `psoldunov/issue-pickup`; `just doctor` and `just ci` pass. Left: `just check`, both signoffs, the gaps the phase file lists, the live run on a scratch repository and the run with two Machines |
 
 ## Blockers
 
