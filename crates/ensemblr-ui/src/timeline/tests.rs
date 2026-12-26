@@ -465,26 +465,14 @@ impl gpui::Render for ApprovalReplacement {
     }
 }
 
-/// Sends a mouse press and release of `count` to `selector` in `window`.
+/// Clicks what `selector` names in `window` as the `count`th click of a run,
+/// then draws.
 fn approval_click(window: &mut gpui::VisualTestContext, selector: &'static str, count: usize) {
     let position = window
         .debug_bounds(selector)
         .expect("answer button")
         .center();
-    window.simulate_event(gpui::MouseDownEvent {
-        button: gpui::MouseButton::Left,
-        position,
-        modifiers: gpui::Modifiers::none(),
-        click_count: count,
-        ..Default::default()
-    });
-    window.simulate_event(gpui::MouseUpEvent {
-        button: gpui::MouseButton::Left,
-        position,
-        modifiers: gpui::Modifiers::none(),
-        click_count: count,
-    });
-    window.run_until_parked();
+    crate::test_support::click_as(position, count, window);
     window.update(|window, cx| window.draw(cx).clear(cx));
 }
 

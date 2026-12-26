@@ -1,6 +1,9 @@
 //! What both apps' view tests do with a test window.
 
-use gpui::{FocusHandle, KeyUpEvent, Keystroke, Modifiers, VisualTestContext};
+use gpui::{
+    FocusHandle, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
+    Pixels, Point, VisualTestContext,
+};
 
 /// Lets `cx`'s app settle, then draws its window, so what a test reads next
 /// is what a person would see.
@@ -22,6 +25,26 @@ pub fn click(selector: &'static str, cx: &mut VisualTestContext) {
         .unwrap_or_else(|| panic!("nothing at {selector}"));
     cx.simulate_click(bounds.center(), Modifiers::none());
     draw(cx);
+}
+
+/// Presses and lets go of the left button at `position` in `cx`'s window as
+/// the `count`th click of a run, which [`click`] can't say, then lets the app
+/// settle.
+pub fn click_as(position: Point<Pixels>, count: usize, cx: &mut VisualTestContext) {
+    cx.simulate_event(MouseDownEvent {
+        position,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: count,
+        first_mouse: false,
+    });
+    cx.simulate_event(MouseUpEvent {
+        position,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: count,
+    });
+    cx.run_until_parked();
 }
 
 /// Presses and lets go of `key` in `cx`'s window, as a keyboard does, then
