@@ -69,10 +69,7 @@ impl ComposerView {
                         .tip(Tip::new(tip))
                         .probe("composer-environment-button"),
                 )
-                .content(move |_, window, cx| {
-                    let handle = window.window_handle();
-                    menu(&facts, &app, &view, workspace, handle, cx)
-                })
+                .content(move |_, _, cx| menu(&facts, &app, &view, workspace, cx))
                 .into_any_element(),
         )
     }
@@ -159,13 +156,13 @@ impl ComposerView {
     }
 }
 
-/// The menu's body: a heading, each Environment, and what picking one does.
+/// Returns the menu `facts` describes for `workspace`: each Environment,
+/// which `app` switches to and `view` closes on, drawn through `cx`.
 fn menu(
     facts: &PickerFacts,
     app: &gpui::Entity<crate::state::app::AppState>,
     view: &gpui::WeakEntity<ComposerView>,
     workspace: ensemblr_core::WorkspaceId,
-    handle: gpui::AnyWindowHandle,
     cx: &App,
 ) -> AnyElement {
     v_flex()
@@ -186,7 +183,7 @@ fn menu(
                 .choices
                 .iter()
                 .enumerate()
-                .map(|(at, choice)| entry(at, choice, app, view, workspace, handle, cx)),
+                .map(|(at, choice)| entry(at, choice, app, view, workspace, cx)),
         )
         .child(
             div()
@@ -203,15 +200,14 @@ fn menu(
         .into_any_element()
 }
 
-/// One Environment in the menu: ticked when the Workspace is there, grey with
-/// its reason when it can't be picked.
+/// Returns row `at` of the menu, for `choice`: picking it moves `workspace`
+/// in `app` and closes the menu of `view`.
 fn entry(
     at: usize,
     choice: &Choice,
     app: &gpui::Entity<crate::state::app::AppState>,
     view: &gpui::WeakEntity<ComposerView>,
     workspace: ensemblr_core::WorkspaceId,
-    handle: gpui::AnyWindowHandle,
     cx: &App,
 ) -> AnyElement {
     let pickable = choice.unavailable.is_none() && !choice.current;
@@ -259,7 +255,7 @@ fn entry(
             .on_click(move |_, _, cx| {
                 let _gone = view.update(cx, |this, cx| this.set_environment_open(false, cx));
                 app.update(cx, |app, cx| {
-                    app.switch_environment(workspace, env, Some(handle), cx);
+                    app.switch_environment(workspace, env, cx);
                 });
             })
             .into_any_element()

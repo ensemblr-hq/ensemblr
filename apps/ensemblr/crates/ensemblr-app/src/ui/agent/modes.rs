@@ -38,7 +38,6 @@ use crate::state::app::AppState;
 use crate::state::chat::composer::ComposerState;
 use crate::state::review::Preview;
 use crate::strings::agent::modes as words;
-use crate::ui::chat::view::ChatTabsView;
 use crate::ui::main_window::MainWindow;
 use crate::ui::status_mark;
 
@@ -163,15 +162,9 @@ pub(crate) fn afk_mark(mark: Mark, modes: SessionModes, cx: &App) -> Option<AnyE
     })
 }
 
-/// Runs one of Builder A's commands on the open tab.
-pub(crate) fn run(
-    id: AgentCommand,
-    app: &Entity<AppState>,
-    chat: &Entity<ChatTabsView>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let _ = chat;
+/// Runs `id`, one of Builder A's commands, on the tab of `app` open in
+/// `window`; a refusal is said there.
+pub(crate) fn run(id: AgentCommand, app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
     let handle = window.window_handle();
     if id == AgentCommand::ShowComputeQueue {
         let queue = Queue::of(app, cx);

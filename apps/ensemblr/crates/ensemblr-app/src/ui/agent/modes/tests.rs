@@ -111,7 +111,7 @@ fn a_draft_tabs_plan_mode_opens_the_session_planning(cx: &mut TestAppContext) {
     app.update(cx, |app, cx| app.select(workspace_id(1), cx));
     let (chat, cx) = window(&app, cx);
 
-    cx.update(|window, cx| run(AgentCommand::TogglePlanMode, &app, &chat, window, cx));
+    cx.update(|window, cx| run(AgentCommand::TogglePlanMode, &app, window, cx));
     cx.run_until_parked();
     let tab = cx.update(|_, cx| crate::state::agent::modes::open_tab(&app, cx).map(|(_, tab)| tab));
     assert!(
