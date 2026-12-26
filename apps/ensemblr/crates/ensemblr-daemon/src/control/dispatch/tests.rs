@@ -244,7 +244,7 @@ async fn afk_refuses_a_settings_change_without_asking() {
 async fn a_frontier_model_asks_once_per_workspace() {
     let fixture = Fixture::new().await;
     let origin = fixture.root(SessionModes::OFF);
-    let start = json!({"prompt": "Think hard", "model": "gpt-6-pro"});
+    let start = json!({"prompt": "Think hard", "model": " gpt-6-pro "});
 
     let first = call(
         &fixture.shared,
