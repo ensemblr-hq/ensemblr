@@ -16,7 +16,7 @@ use concierge_core::{OutputChange, ProjectId};
 use ensemblr_lang::Msg;
 
 use crate::model::automations::relative;
-use crate::model::previews::size;
+use concierge_client::readable_size as size;
 use crate::words::{msg, tr, tr_with};
 
 /// The line at the top of the pane.

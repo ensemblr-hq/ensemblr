@@ -12,7 +12,7 @@ use ensemblr_lang::Msg;
 
 use super::deletion::Deletion;
 use super::title;
-use crate::model::previews::size;
+use concierge_client::readable_size as size;
 use crate::words::{msg, tr, tr_with};
 
 /// Why a deleted Task can't be picked.

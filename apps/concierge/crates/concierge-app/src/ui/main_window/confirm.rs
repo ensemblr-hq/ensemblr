@@ -19,7 +19,7 @@ use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::model::network::shown_path;
-use crate::model::previews::size;
+use concierge_client::readable_size as size;
 use crate::model::storage::deletion::{Deletion, Picked, description};
 use crate::words::tr;
 

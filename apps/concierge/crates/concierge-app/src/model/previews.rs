@@ -2,6 +2,7 @@
 //! parts of making one: the first lines of a text file, and the line under a
 //! file's name. Reading and decoding the file is `state::previews`'s.
 
+use concierge_client::readable_size as size;
 use std::path::Path;
 
 use concierge_core::OutputChange;
@@ -209,12 +210,6 @@ pub(crate) fn file_line(path: &Path, change: Option<OutputChange>, found: Found)
         .join(" · ")
 }
 
-/// `bytes` the way a file manager says it: "512 bytes", "2.1 KB", "240 KB",
-/// as `concierge` prints it too.
-pub(crate) fn size(bytes: u64) -> String {
-    concierge_client::readable_size(bytes)
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -299,17 +294,6 @@ mod tests {
     fn binary_files_have_no_snippet() {
         assert_eq!(snippet(b"PK\x03\x04\x00\x00"), None);
         assert_eq!(snippet(&[0xff, 0xfe, b'a', b'b']), None);
-    }
-
-    #[test]
-    fn sizes_read_like_a_file_managers() {
-        assert_eq!(size(512), "512 bytes");
-        assert_eq!(size(2_140), "2.1 KB");
-        assert_eq!(size(240_400), "240 KB");
-        assert_eq!(size(9_960), "10 KB");
-        assert_eq!(size(999_999), "1.0 MB");
-        assert_eq!(size(1_400_000), "1.4 MB");
-        assert_eq!(size(3_200_000_000), "3.2 GB");
     }
 
     #[test]

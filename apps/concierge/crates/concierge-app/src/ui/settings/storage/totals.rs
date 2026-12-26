@@ -10,7 +10,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::super::parts::{group, section};
-use crate::model::previews::size;
+use concierge_client::readable_size as size;
 use crate::model::storage::{Share, fraction, shares};
 use crate::words::msg;
 use ensemblr_ui::type_ramp::{SMALL, Step, TITLE};

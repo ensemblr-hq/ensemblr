@@ -19,7 +19,7 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::super::parts::code;
 use crate::model::network::shown_path;
-use crate::model::previews::size;
+use concierge_client::readable_size as size;
 use crate::model::storage::bulk::BulkDeletion;
 use crate::model::storage::{Batch, kind_label};
 use crate::state::storage::StorageModel;
