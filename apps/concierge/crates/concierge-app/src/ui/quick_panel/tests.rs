@@ -2,10 +2,10 @@
 //! Claude's Questions is the card's. Its height fits an answer.
 
 use concierge_client::{
-    Author, ClaudeOptions, Entry, EntryId, EntryKind, Question, QuestionOption, QuestionPrompt,
-    TaskInfo, TaskState, TaskStatus, Update,
+    Author, Entry, EntryId, EntryKind, Question, QuestionOption, QuestionPrompt, TaskInfo,
+    TaskState, TaskStatus, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
+use concierge_core::{MachineId, TaskId};
 use std::path::PathBuf;
 
 use gpui::{
@@ -18,6 +18,7 @@ use super::{EXPANDED_HEIGHT, QuickPanel};
 use crate::clipboard;
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
+use crate::state::task::tests::{info, state};
 use crate::state::task::{TaskFeed, TaskModel};
 
 const CHAT: &str = "0190f0e2-6c1e-7b1a-9f00-000000000002";
@@ -68,38 +69,6 @@ fn chat_with(
             TaskFeed::Attached {
                 history,
                 state: Box::new(TaskState {
-                    task: TaskInfo {
-                        id,
-                        title: None,
-                        archived: false,
-                        pinned: None,
-                        project: None,
-                        folders: Vec::new(),
-                        read_only: Vec::new(),
-                        access: AccessLevel::FullAccess,
-                        grants: Vec::new(),
-                        approval_mode: ApprovalMode::Ask,
-                        model: None,
-                        thinking_level: None,
-                        harness: concierge_core::Harness::ClaudeCode,
-                        harness_missing: false,
-                        can_change_harness: false,
-                        status: if asking {
-                            TaskStatus::AwaitingAnswer
-                        } else {
-                            TaskStatus::Idle
-                        },
-                        created: 0,
-                        last_activity: 0,
-                        place: 0,
-                        places: Vec::new(),
-                        account: concierge_core::AccountChoice::ThisMachineOnly,
-                        can_change_account: false,
-                        ensemblr_projects: Vec::new(),
-                    },
-                    last_entry: None,
-                    partial: None,
-                    prompts: Vec::new(),
                     questions: if asking {
                         vec![QuestionPrompt {
                             request: "q1".to_owned(),
@@ -108,13 +77,15 @@ fn chat_with(
                     } else {
                         Vec::new()
                     },
-                    options: ClaudeOptions::default(),
-                    context_window: None,
-                    subagents: Vec::new(),
-                    held: Vec::new(),
-                    waiting: Vec::new(),
-                    sharing: concierge_client::Sharing::default(),
-                    typing: Vec::new(),
+                    ..state(TaskInfo {
+                        id,
+                        title: None,
+                        ..info(if asking {
+                            TaskStatus::AwaitingAnswer
+                        } else {
+                            TaskStatus::Idle
+                        })
+                    })
                 }),
             },
             cx,

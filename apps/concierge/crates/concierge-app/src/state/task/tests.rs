@@ -68,7 +68,7 @@ pub(super) fn message(sequence: u64, author: Author, text: &str) -> Entry {
 }
 
 /// The state of `task` before anything happened in it.
-pub(super) fn state(task: TaskInfo) -> TaskState {
+pub(crate) fn state(task: TaskInfo) -> TaskState {
     TaskState {
         task,
         ..crate::model::timeline::tests::state(None, Vec::new())

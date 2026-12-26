@@ -25,6 +25,21 @@ pub(crate) fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
     (cx.new(|_| AppState::new(io)), runtime)
 }
 
+/// An untitled Task with Folder access, as the window and Settings tests open
+/// it.
+pub(crate) fn untitled_task() -> TaskInfo {
+    TaskInfo {
+        title: None,
+        access: concierge_core::AccessLevel::FolderAccess,
+        ..crate::model::projects::tests::task(7, None, 0)
+    }
+}
+
+/// The id of [`untitled_task`].
+pub(crate) fn untitled_task_id() -> TaskId {
+    untitled_task().id
+}
+
 /// An idle Task numbered `n` in no Project, last active at `last_activity`.
 fn task(n: u8, last_activity: u64) -> TaskInfo {
     crate::model::projects::tests::task(n, None, last_activity)

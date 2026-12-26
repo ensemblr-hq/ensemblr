@@ -2,8 +2,8 @@
 //! choices, and the choice picked there is the one asked for.
 
 use crate::state::app::tests::connected;
-use concierge_client::{ClaudeOptions, TaskInfo, TaskState, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
+use concierge_client::{TaskInfo, TaskStatus};
+use concierge_core::Grant;
 use gpui::{
     AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window, div, px,
@@ -15,38 +15,11 @@ use serde_json::{Value, json};
 
 use super::{ROWS_WIDTH, reach_menu};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
+use crate::state::task::tests::{info, state};
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::access::SUBMENU_WIDTH;
 
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
-
-fn info(grants: &[Grant]) -> TaskInfo {
-    TaskInfo {
-        id: TASK.parse::<TaskId>().unwrap(),
-        title: Some("Notes".to_owned()),
-        archived: false,
-        pinned: None,
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FullAccess,
-        grants: grants.to_vec(),
-        approval_mode: ApprovalMode::Ask,
-        model: None,
-        thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
-        harness_missing: false,
-        can_change_harness: false,
-        status: TaskStatus::Idle,
-        created: 0,
-        last_activity: 0,
-        place: 0,
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        can_change_account: false,
-        ensemblr_projects: Vec::new(),
-    }
-}
 
 /// How wide the window is: room for a submenu on either side of the menu.
 const WINDOW_WIDTH: f32 = 1000.;
@@ -103,20 +76,10 @@ fn attached_task(
         task.receive(
             TaskFeed::Attached {
                 history: Vec::new(),
-                state: Box::new(TaskState {
-                    task: info(grants),
-                    last_entry: None,
-                    partial: None,
-                    prompts: Vec::new(),
-                    questions: Vec::new(),
-                    options: ClaudeOptions::default(),
-                    context_window: None,
-                    subagents: Vec::new(),
-                    held: Vec::new(),
-                    waiting: Vec::new(),
-                    sharing: concierge_client::Sharing::default(),
-                    typing: Vec::new(),
-                }),
+                state: Box::new(state(TaskInfo {
+                    grants: grants.to_vec(),
+                    ..info(TaskStatus::Idle)
+                })),
             },
             cx,
         );

@@ -95,28 +95,15 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use crate::state::app::tests::app;
+    use crate::state::app::tests::{app, untitled_task as task, untitled_task_id as task_id};
     use concierge_client::{TaskInfo, TaskListEvent};
-    use concierge_core::{AccessLevel, TaskId};
+    use concierge_core::TaskId;
     use gpui::{Entity, TestAppContext};
     use tokio::runtime::Runtime;
 
     use crate::model::selection::{Selection, SettingsSection};
 
     use crate::state::app::{AppState, ListFeed};
-
-    fn task_id() -> TaskId {
-        "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
-    }
-
-    /// An untitled Task with Folder access.
-    fn task() -> TaskInfo {
-        TaskInfo {
-            title: None,
-            access: AccessLevel::FolderAccess,
-            ..crate::model::projects::tests::task(7, None, 0)
-        }
-    }
 
     /// The app with the Task listed and open.
     fn on_the_task(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {

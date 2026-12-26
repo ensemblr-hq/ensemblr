@@ -1,15 +1,14 @@
-use concierge_client::TaskListEvent;
 use ensemblr_ui::test_support::draw;
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
 use crate::model::selection::SettingsSection;
-use crate::runtime::{self, Io};
-use crate::state::app::{AppState, ListFeed};
+use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 use crate::state::skills::Phase;
 use crate::ui::settings::SettingsView;
+use crate::ui::settings::view::tests::open_connected;
 
 /// A daemon with one Concierge Skill, and Claude Code's own skills.
 fn daemon() -> FakeDaemon {
@@ -36,8 +35,8 @@ fn daemon() -> FakeDaemon {
     })
 }
 
-/// Settings open on the Skills section in a window of its own, connected
-/// to `fake`, with the list read.
+/// Settings open on the Skills section as [`open_connected`] leaves it, with
+/// the list read, for `fake` and through `cx`.
 fn skills_section<'a>(
     fake: &FakeDaemon,
     cx: &'a mut TestAppContext,
@@ -47,30 +46,7 @@ fn skills_section<'a>(
     &'a mut VisualTestContext,
     Runtime,
 ) {
-    cx.update(gpui_component::init);
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-        app.receive(ListFeed::Event(TaskListEvent::Resubscribed(Vec::new())), cx);
-        app.open_settings(cx);
-        app.show_settings_section(SettingsSection::Skills, cx);
-    });
-    let mut view = None;
-    let (_, cx) = cx.add_window_view(|window, cx| {
-        let settings = cx.new(|cx| SettingsView::new(app.clone(), cx));
-        view = Some(settings.clone());
-        gpui::base::Root::new(settings, window, cx)
-    });
-    let view = view.unwrap();
-    draw(cx);
+    let (app, view, cx, runtime) = open_connected(fake, SettingsSection::Skills, cx);
     let model = view.read_with(cx, |view, _| view.skills_model().unwrap().clone());
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.list().is_some())

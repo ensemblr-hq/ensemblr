@@ -74,18 +74,20 @@ impl ProjectView {
     /// The switch that lists the `count` archived Tasks too, on while `shown`.
     fn archived_switch(&self, shown: bool, count: usize) -> impl IntoElement {
         let model = self.model.clone();
-        h_flex().debug_selector(|| "project-archived-switch".to_owned()).child(
-            Switch::new("project-show-archived")
-                .label(tr_with(
-                    "projects-show-archived",
-                    &[("count", count.into())],
-                ))
-                .checked(shown)
-                .on_click(move |show, _, cx| {
-                    let show = *show;
-                    model.update(cx, |model, cx| model.set_show_archived(show, cx));
-                }),
-        )
+        h_flex()
+            .debug_selector(|| "project-archived-switch".to_owned())
+            .child(
+                Switch::new("project-show-archived")
+                    .label(tr_with(
+                        "projects-show-archived",
+                        &[("count", count.into())],
+                    ))
+                    .checked(shown)
+                    .on_click(move |show, _, cx| {
+                        let show = *show;
+                        model.update(cx, |model, cx| model.set_show_archived(show, cx));
+                    }),
+            )
     }
 
     /// One Task: what the sidebar marks it with, its title, whether it is

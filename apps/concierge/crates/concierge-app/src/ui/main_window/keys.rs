@@ -104,48 +104,17 @@ impl MainWindow {
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{AccountEntry, TaskInfo, TaskListEvent, TaskStatus};
-    use concierge_core::{AccessLevel, AccountChoice, AccountId, ApprovalMode, TaskId};
+    use concierge_client::{AccountEntry, TaskInfo, TaskListEvent};
+    use concierge_core::{AccountChoice, AccountId, TaskId};
     use ensemblr_ui::test_support::draw;
     use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
     use tokio::runtime::Runtime;
 
     use super::MainWindow;
     use crate::runtime::{self, Io};
+    use crate::state::app::tests::{untitled_task as task, untitled_task_id as task_id};
     use crate::state::app::{AppState, ListFeed};
     use crate::state::shortcuts;
-
-    fn task_id() -> TaskId {
-        "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
-    }
-
-    fn task() -> TaskInfo {
-        TaskInfo {
-            id: task_id(),
-            title: None,
-            archived: false,
-            pinned: None,
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FolderAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Ask,
-            model: None,
-            thinking_level: None,
-            harness: concierge_core::Harness::ClaudeCode,
-            harness_missing: false,
-            can_change_harness: false,
-            status: TaskStatus::Idle,
-            created: 0,
-            last_activity: 0,
-            place: 0,
-            places: Vec::new(),
-            account: AccountChoice::ThisMachineOnly,
-            can_change_account: false,
-            ensemblr_projects: Vec::new(),
-        }
-    }
 
     /// The Main window on the Task with Settings open, and the keyboard in
     /// the sidebar's search box.
