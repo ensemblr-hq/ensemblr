@@ -79,11 +79,8 @@ pub(crate) struct LegacyRoot {
     pub(crate) malformed_config: PathBuf,
     pub(crate) legacy_database_path: PathBuf,
     pub(crate) electron_dir: PathBuf,
-    #[cfg_attr(
-        not(target_os = "linux"),
-        expect(dead_code, reason = "only the Linux cutover tests read the lock")
-    )]
     pub(crate) singleton_lock: PathBuf,
+    pub(crate) fake_proc: PathBuf,
     pub(crate) outside_guard: PathBuf,
     pub(crate) repositories: Vec<PathBuf>,
     pub(crate) workspaces: Vec<WorkspaceFact>,
@@ -125,7 +122,7 @@ impl LegacyRoot {
         let (repositories, workspaces) = build_git(top, &places, &command_environment)?;
         let (config, valid_config, malformed_config) = build_configs(&places, config_case)?;
         let (legacy_database_path, legacy_database) = build_legacy_database(&places)?;
-        let (electron_dir, singleton_lock) = build_electron_markers(&places)?;
+        let (electron_dir, singleton_lock, fake_proc) = build_electron_markers(&places)?;
         let harness = build_harness_sessions(&places, &workspaces)?;
         Ok(Self {
             temp,
@@ -137,6 +134,7 @@ impl LegacyRoot {
             legacy_database_path,
             electron_dir,
             singleton_lock,
+            fake_proc,
             outside_guard,
             repositories,
             workspaces,
@@ -566,9 +564,7 @@ fn build_legacy_database(places: &FixturePlaces) -> io::Result<(PathBuf, File)> 
     Ok((path, file))
 }
 
-/// Writes the Electron app's data folder under `places`, with a singleton lock
-/// naming a process that isn't running. Returns the folder and the lock.
-fn build_electron_markers(places: &FixturePlaces) -> io::Result<(PathBuf, PathBuf)> {
+fn build_electron_markers(places: &FixturePlaces) -> io::Result<(PathBuf, PathBuf, PathBuf)> {
     let electron = places.config_dir.join("electron");
     write(
         &electron.join("Local Storage/leveldb/CURRENT"),
@@ -576,7 +572,12 @@ fn build_electron_markers(places: &FixturePlaces) -> io::Result<(PathBuf, PathBu
     )?;
     let lock = electron.join("SingletonLock");
     symlink("fixture-host-2147483646", &lock)?;
-    Ok((electron, lock))
+    let fake_proc = places.home.join("fixture-proc/4242/cmdline");
+    write(
+        &fake_proc,
+        format!("Ensemblr\0--user-data-dir={}\0", electron.to_string_lossy()).as_bytes(),
+    )?;
+    Ok((electron, lock, fake_proc))
 }
 
 fn build_harness_sessions(
