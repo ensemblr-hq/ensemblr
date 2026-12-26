@@ -24,31 +24,6 @@ pub const DEFAULT_BRANCH: &str = "ENSEMBLR_DEFAULT_BRANCH";
 /// The Workspace's port.
 pub const PORT: &str = "ENSEMBLR_PORT";
 
-/// `1` turns the fake Harness on in the daemon (phase 5). Unset, as in a
-/// release build's default config, a `fake/…` model is refused with
-/// `harness_unavailable`. The daemon reads the five below only with it on.
-pub const FAKE_HARNESS: &str = "ENSEMBLR_FAKE_HARNESS";
-/// The absolute directory of the fake's `*.jsonl` scripts. Required with
-/// [`FAKE_HARNESS`]; a missing or unparseable one stops the daemon from
-/// starting, naming the file and line.
-pub const FAKE_SCRIPTS: &str = "ENSEMBLR_FAKE_SCRIPTS";
-/// How much faster than real time the fake plays, above 0: `2` halves
-/// every duration. Default 1.
-pub const FAKE_RATE: &str = "ENSEMBLR_FAKE_RATE";
-/// The seed of the fake's generated text and timing. Default 1.
-pub const FAKE_SEED: &str = "ENSEMBLR_FAKE_SEED";
-/// Every how many deltas the fake appends a latency stamp, `[[t:N]]`.
-/// Unset: none.
-pub const FAKE_STAMP_EVERY: &str = "ENSEMBLR_FAKE_STAMP_EVERY";
-/// The bench's slow mode: milliseconds every fake event waits, behind one
-/// lock for the whole daemon. Unset: none.
-pub const FAKE_STALL_MS: &str = "ENSEMBLR_FAKE_STALL_MS";
-
-/// `0` keeps the daemon from looking for Claude Code, Codex and Pi (phase
-/// 6): the tests that start its binary set it, so they never run the
-/// user's own agents. Unset or anything else, it looks for them.
-pub const HARNESSES: &str = "ENSEMBLR_HARNESSES";
-
 /// The session variables a program launched for the user takes from the
 /// session that asked, which a daemon under systemd may lack. The app and the
 /// CLI send these, and the daemon passes on nothing else they send.
