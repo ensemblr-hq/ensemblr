@@ -40,7 +40,7 @@ use ensemblr_harness::{
 use tokio::time::{Instant, sleep, timeout};
 
 use super::{Plan, Reporter, for_defaults, refresh};
-use crate::describe::describe;
+use ensemblr_base::describe;
 use crate::registry::Shared;
 
 /// How long a directory's probe stays fresh: a Task that starts with

@@ -54,6 +54,7 @@ use concierge_daemon::{
 };
 use concierge_protocol::{LogSink, SocketPathError, default_socket_path};
 use ensemblr_claude::Cli;
+use ensemblr_base::describe;
 use ensemblr_codex::Codex;
 use ensemblr_host::logging;
 use ensemblr_pi::Pi;
@@ -713,17 +714,6 @@ fn append_output_to(path: &Path) -> io::Result<()> {
     rustix::stdio::dup2_stdout(&file)?;
     rustix::stdio::dup2_stderr(&file)?;
     Ok(())
-}
-
-fn describe(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
 }
 
 #[cfg(test)]

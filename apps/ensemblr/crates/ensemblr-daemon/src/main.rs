@@ -34,6 +34,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use ensemblr_base::describe;
 use ensemblr_core::paths::{Isolation, Places, PlacesError};
 use ensemblr_core::port::{self, InvalidRange};
 use ensemblr_core::product::{Product, keyring_service};
@@ -406,14 +407,6 @@ fn append_output_to(path: &Path) -> io::Result<()> {
     rustix::stdio::dup2_stdout(&file)?;
     rustix::stdio::dup2_stderr(&file)?;
     Ok(())
-}
-
-/// `error` and its sources, one after the other.
-fn describe(error: &dyn std::error::Error) -> String {
-    std::iter::successors(Some(error), |&error| error.source())
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join(": ")
 }
 
 #[cfg(test)]

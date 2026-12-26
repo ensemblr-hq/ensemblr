@@ -1,8 +1,8 @@
-//! A number of bytes the way a file manager says it, so `concierge` and the
-//! Linux UI print the same sizes (ADR 0051).
+//! A number of bytes the way a file manager says it, so both CLIs and
+//! Concierge's UI print the same sizes (ADR 0051).
 
 /// `bytes` the way a file manager says it: "512 bytes", "2.1 KB", "240 KB",
-/// in powers of 1000.
+/// in powers of 1000. Returns the words.
 #[must_use]
 pub fn readable_size(bytes: u64) -> String {
     const UNITS: [(u128, &str); 4] = [

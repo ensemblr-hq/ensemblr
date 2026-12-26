@@ -88,7 +88,6 @@ mod config;
 mod connection;
 mod connectors;
 mod daemon;
-mod describe;
 mod diagnostics;
 mod ensemblr;
 mod files;

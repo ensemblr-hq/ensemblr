@@ -23,6 +23,7 @@ mod question;
 #[cfg(feature = "serde")]
 pub mod serde_text;
 mod sign_in;
+mod size;
 mod terminal_text;
 #[cfg(feature = "serde")]
 mod text_serde;
@@ -41,7 +42,8 @@ pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
 pub use path::lexical;
 pub use question::{RECOMMENDED, plain_label};
 pub use sign_in::{InvalidSignInCode, SignInCode};
-pub use terminal_text::visible;
+pub use size::readable_size;
+pub use terminal_text::{describe, error_chain, for_stdout, visible};
 pub use thinking::ThinkingLevel;
 
 /// What [`id!`] expands to, so the crate that calls it needs no `uuid` of

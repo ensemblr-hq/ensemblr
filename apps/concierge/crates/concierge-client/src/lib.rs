@@ -25,7 +25,6 @@ pub mod harness;
 mod machines;
 pub mod report;
 mod server;
-mod size;
 mod subscription;
 
 pub use client::{Client, DefaultsWithModels, RunNow, SendOutcome};
@@ -57,7 +56,7 @@ pub use ensemblr_socket::retry_from;
 pub use error::ClientError;
 pub use machines::{list_names, run_machines_note, run_now_asked};
 pub use server::server_host;
-pub use size::readable_size;
+pub use ensemblr_base::readable_size;
 pub use subscription::{
     ComputerUseEvent, ComputerUseSubscription, TaskEvent, TaskListEvent, TaskListSubscription,
     TaskSubscription,
