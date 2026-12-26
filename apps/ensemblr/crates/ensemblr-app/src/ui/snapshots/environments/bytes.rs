@@ -4,11 +4,11 @@
 use std::path::PathBuf;
 
 use ensemblr_client::{FolderEntry, FolderEntryKind, FolderListing};
-use ensemblr_core::EnvironmentId;
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
+use super::settings::env;
 use crate::model::Connection;
 use crate::model::folder_browser::Listing;
 use crate::state::app::AppState;
@@ -37,10 +37,6 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("environment-quick-start", quick_start),
         scene("environment-open-repository", open_repository),
     ]
-}
-
-fn env(n: u128) -> EnvironmentId {
-    EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
 }
 
 fn choices() -> Vec<EnvChoice> {

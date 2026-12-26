@@ -3,11 +3,12 @@
 //! part B §10.5).
 
 use ensemblr_client::{Older, WorkspacesEvent};
-use ensemblr_core::{BoardColumn, EnvironmentId};
+use ensemblr_core::BoardColumn;
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
+use super::settings::env;
 use crate::model::Connection;
 use crate::model::chat::TabKey;
 use crate::model::environment_picker::Switching;
@@ -43,10 +44,6 @@ pub(super) fn scenes() -> Vec<Scene> {
             picker(false, Some(cloning()), chrome, window, cx)
         }),
     ]
-}
-
-fn env(n: u128) -> EnvironmentId {
-    EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
 }
 
 /// The Project the Workspaces below share, on every Environment.
