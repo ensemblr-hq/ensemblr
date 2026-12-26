@@ -54,14 +54,7 @@ fn chain_to(code: &str, at: usize) -> (Vec<&str>, usize) {
             b')' => {
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
-                    let mut rest = code[i + 1..].trim_start();
-                    // A comment between two links doesn't end the chain.
-                    while let Some(comment) = rest.strip_prefix("//") {
-                        rest = comment
-                            .split_once('\n')
-                            .map_or("", |(_, after)| after)
-                            .trim_start();
-                    }
+                    let rest = next_link(&code[i + 1..]);
                     let Some(next) = rest.strip_prefix('.') else {
                         break;
                     };
@@ -78,6 +71,19 @@ fn chain_to(code: &str, at: usize) -> (Vec<&str>, usize) {
         i += 1;
     }
     (methods, i.min(code.len()))
+}
+
+/// `code` from the next thing that isn't blank or a line comment, which
+/// doesn't end a chain between two of its links.
+fn next_link(code: &str) -> &str {
+    let mut rest = code.trim_start();
+    while let Some(comment) = rest.strip_prefix("//") {
+        rest = comment
+            .split_once('\n')
+            .map_or("", |(_, after)| after)
+            .trim_start();
+    }
+    rest
 }
 
 /// Where in `source` (the file `name`) an element both scrolls through
@@ -521,7 +527,7 @@ fn labels(code: &str, at: usize) -> Vec<&str> {
             b')' => {
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
-                    let rest = code[i + 1..].trim_start();
+                    let rest = next_link(&code[i + 1..]);
                     let Some(next) = rest.strip_prefix('.') else {
                         break;
                     };

@@ -82,6 +82,15 @@ fn a_title_case_button_is_found_and_a_sentence_case_one_is_not() {
 }
 
 #[test]
+fn a_title_case_button_is_found_past_a_comment_in_its_chain() {
+    let source = "fn b() {\n    Button::new(\"x\")\n        // why\n        .label(\"Delete Everything\");\n}\n";
+    assert_eq!(
+        capitalised_buttons("b.rs", source, None, &PROPER),
+        ["b.rs:2: Delete Everything"]
+    );
+}
+
+#[test]
 fn a_label_from_a_strings_module_is_read_through_its_alias() {
     let modules = super::string_modules(
         "use crate::strings::review::{checks as checks_words, dialogs as words, said};",
