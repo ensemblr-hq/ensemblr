@@ -422,16 +422,12 @@ impl Window {
         }
     }
 
-    /// A row of its own for `entry`, completed by what waited for `key`.
-    /// A turn's task list that is older than the one leading its turn
-    /// takes that one's place, and that one follows it.
+    /// A row of its own for `entry`, completed by what waited for `key`,
+    /// noting in `ops` what moved. A turn's task list that is older than the
+    /// one leading its turn takes that one's place: the later list's row goes,
+    /// and it and its followers follow this one.
     fn lead(&mut self, entry: TimelineEntry, key: Option<&Key>, ops: &mut Ops) {
-        let at = self.rows.partition_point(|row| row.entry.seq < entry.seq);
-        if self
-            .rows
-            .get(at)
-            .is_some_and(|row| row.entry.seq == entry.seq)
-        {
+        if self.index_of(entry.seq).is_some() {
             return;
         }
         let mut row = EntryRow {
@@ -442,8 +438,6 @@ impl Window {
         if let Some(key) = key {
             if let Some(&led) = self.leaders.get(key) {
                 if matches!(key, Key::Tasks(_)) && led > row.entry.seq {
-                    // The later list's row goes; it and its followers
-                    // follow this one.
                     if let Some(index) = self.index_of(led) {
                         let old = self.rows.remove(index);
                         ops.remove(index);

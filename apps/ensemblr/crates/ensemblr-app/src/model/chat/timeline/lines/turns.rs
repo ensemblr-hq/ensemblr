@@ -101,6 +101,8 @@ pub(super) fn waited(group: &[(usize, &EntryRow)]) -> i64 {
 /// The lines of one turn's rows, `group`, each with the row it goes in.
 /// Its Connector notices show only when it is `connectors_turn`, the
 /// first turn of the timeline with any.
+///
+/// `facts` are the display settings and `times` when each entry was recorded.
 pub(super) fn place(
     group: &[(usize, &EntryRow)],
     facts: &Facts<'_>,
@@ -133,20 +135,18 @@ pub(super) fn place(
             .flat_map(|(at, lines)| lines.into_iter().map(move |line| (at, line)))
             .collect();
     }
-    settled(&rows, group, facts, times)
+    settled(&rows, group, facts)
 }
 
 /// A settled turn: its prompt, its work line, the ledger when opened, what
 /// stays in view, and its diff summary. Returns each line with its row index.
-/// `rows` hold the drawn lines, `group` their timeline entries, `facts` the
-/// display settings, and `times` the entry times. Only rows that draw
-/// something participate in the fold, and the work time excludes waits
-/// for the user.
+/// `rows` hold the drawn lines, `group` their timeline entries and `facts` the
+/// display settings. Only rows that draw something participate in the fold,
+/// and the work time excludes waits for the user.
 fn settled(
     rows: &[(usize, Vec<Line>)],
     group: &[(usize, &EntryRow)],
     facts: &Facts<'_>,
-    times: &Times,
 ) -> Vec<(usize, Line)> {
     let Some(&(first_at, first)) = group.first() else {
         return Vec::new();
@@ -173,8 +173,7 @@ fn settled(
     if !folded.work.is_empty() {
         let open = facts.calls_open != facts.turns_flipped.contains(&turn);
         let at = body.first().map_or(first_at, |(at, _)| *at);
-        let worked =
-            ended(group).map(|end| millis(end - first.entry.at - waited(group)));
+        let worked = ended(group).map(|end| millis(end - first.entry.at - waited(group)));
         let failure = folded
             .failed_last
             .and_then(row_of)
@@ -308,18 +307,13 @@ fn changes(group: &[(usize, &EntryRow)], facts: &Facts<'_>, turn: u32) -> Option
             .then_with(|| left.1.cmp(&right.1))
     });
     (!files.is_empty()).then(|| {
-        let prompt = group
+        let restore = group
             .iter()
-            .find(|(_, row)| matches!(row.entry.kind, EntryKind::UserPrompt { .. }));
-        let restore = prompt.is_some_and(|(_, row)| {
-            matches!(
-                row.entry.kind,
-                EntryKind::UserPrompt {
-                    checkpoint: Some(_),
-                    ..
-                }
-            )
-        });
+            .find_map(|(_, row)| match row.entry.kind {
+                EntryKind::UserPrompt { ref checkpoint, .. } => Some(checkpoint.is_some()),
+                _ => None,
+            })
+            .unwrap_or(false);
         Line::new(
             Source::Turn(turn).id(format!("t{turn}")),
             Entry::Changes(Changes::Diff {

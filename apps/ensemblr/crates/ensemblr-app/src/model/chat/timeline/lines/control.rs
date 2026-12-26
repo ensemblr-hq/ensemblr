@@ -71,13 +71,15 @@ impl<'a> Known<'a> {
     }
 
     /// Records the requested model and the title of a launch whose result names a tab.
+    ///
+    /// Reads the launch at `seq` from its `input` and `result`.
     fn launch(&mut self, seq: TimelineSeq, input: &'a Value, result: Option<&Value>) {
-        if let Some(model) = text(input, "model") {
+        if let Some(model) = control::field(input, "/model") {
             self.launches.insert(seq, model);
         }
         if let (Some(id), Some(title)) = (
-            result.and_then(|result| text(result, "chatTabId")),
-            text(input, "title"),
+            result.and_then(|result| control::field(result, "/chatTabId")),
+            control::field(input, "/title"),
         ) {
             self.titles.insert(id.to_owned(), title);
         }
@@ -93,8 +95,8 @@ impl<'a> Known<'a> {
         };
         self.models.extend(models.iter().filter_map(|model| {
             Some((
-                text(model, "id")?.to_owned(),
-                text(model, "displayName")?.to_owned(),
+                control::field(model, "/id")?.to_owned(),
+                control::field(model, "/displayName")?.to_owned(),
             ))
         }));
     }
@@ -136,6 +138,8 @@ fn fill_tab(tab: &mut ChatTab, known: &Known<'_>, store: Option<&Store>) {
 }
 
 /// Replaces a launch's raw model id in `call` with its known display name.
+///
+/// `source` is the entry the call came from and `known` holds the names.
 fn fill_model(call: &mut ToolCall, source: Option<Source>, known: &Known<'_>) {
     let Some(Source::Entry(seq)) = source else {
         return;
@@ -149,24 +153,10 @@ fn fill_model(call: &mut ToolCall, source: Option<Source>, known: &Known<'_>) {
     let Some(target) = &call.target else { return };
     if target.as_ref() == *id {
         call.target = Some(name.clone().into());
-    } else if call_has_no_tab(call)
+    } else if matches!(call.kind, ToolKind::Control { tab: None, .. })
         && let Some((title, model)) = target.rsplit_once(" · ")
         && model == *id
     {
         call.target = Some(format!("{title} · {name}").into());
     }
-}
-
-/// Whether the given launch displays its title and model together as a plain target.
-fn call_has_no_tab(call: &ToolCall) -> bool {
-    matches!(call.kind, ToolKind::Control { tab: None, .. })
-}
-
-/// Reads a nonempty string at `key` in a result or input.
-fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
-    value
-        .get(key)?
-        .as_str()
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
 }

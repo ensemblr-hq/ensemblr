@@ -779,16 +779,17 @@ fn worked_for_leaves_out_the_time_spent_waiting_for_the_user() {
 /// A turn whose last row is a call lasts until that call's result.
 #[test]
 fn worked_for_runs_to_the_result_of_the_turns_last_call() {
-    let mut rows = [prompt(1, 1, false), call(2, 1, "Bash", json!({}), Some(false))];
-    if let Row::Entry(last) = &mut rows[1] {
-        let last = Arc::make_mut(last);
-        last.entry.at = last.entry.at.max(1);
-        last.followers[0].at = 600_000;
-    }
+    let mut rows = [
+        prompt(1, 1, false),
+        call(2, 1, "Bash", json!({}), Some(false)),
+    ];
     let Row::Entry(first) = &rows[0] else {
         unreachable!();
     };
-    let expected = 600_000 - first.entry.at;
+    let began = first.entry.at;
+    if let Row::Entry(last) = &mut rows[1] {
+        Arc::make_mut(last).followers[0].at = began + 600_000;
+    }
 
     let built = lines_of(&rows, None, &idle_detail(), &[]);
 
@@ -796,7 +797,7 @@ fn worked_for_runs_to_the_result_of_the_turns_last_call() {
         Entry::Work(work) => work.worked,
         _ => None,
     });
-    assert_eq!(worked, Some(super::turns::millis(expected)));
+    assert_eq!(worked, Some(super::turns::millis(600_000)));
 }
 
 /// `text` as a prompt with a file chip on its `notes.md`.
@@ -877,12 +878,29 @@ fn a_session_chip_on_a_sent_prompt_says_its_name_not_its_id() {
     assert_eq!(chip.label, Some("Review the diff".into()));
 }
 
+/// Checks the label and availability of the one tab linked from `built`: its
+/// `title`, and whether it is `open`.
+pub(super) fn assert_session_link(built: &Built, title: &str, open: bool) {
+    let tab = built
+        .lines
+        .iter()
+        .find_map(|line| match &line.entry {
+            Entry::Tool(call) => match &call.kind {
+                ensemblr_ui::timeline::ToolKind::Control { tab, .. } => tab.as_deref(),
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("the line refers to its target");
+    assert_eq!(tab.title.as_deref(), Some(title));
+    assert_eq!(tab.open, open);
+}
+
 /// Follow-ups resolve to the app's title and link only while their tab is open.
 #[test]
 fn a_follow_up_uses_the_tab_title_even_when_the_tab_closes() {
     use ensemblr_client::{SessionState, SessionSummary};
     use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
-    use ensemblr_ui::timeline::ToolKind;
 
     let id = SessionId::from_uuid(uuid::Uuid::from_u128(24));
     let workspace = WorkspaceId::from_uuid(uuid::Uuid::from_u128(25));
@@ -915,18 +933,6 @@ fn a_follow_up_uses_the_tab_title_even_when_the_tab_closes() {
                 ..facts(&detail, &ignored)
             },
         );
-        let tab = built
-            .lines
-            .iter()
-            .find_map(|line| match &line.entry {
-                Entry::Tool(call) => match &call.kind {
-                    ToolKind::Control { tab, .. } => tab.as_deref(),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .expect("the follow-up refers to its target");
-        assert_eq!(tab.title.as_deref(), Some("Find regressions"));
-        assert_eq!(tab.open, state == SessionState::Idle);
+        assert_session_link(&built, "Find regressions", state == SessionState::Idle);
     }
 }

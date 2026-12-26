@@ -205,6 +205,8 @@ pub(super) fn lines(
 
 /// Builds activity, notice, and plan rows or slots, using the entry's
 /// sequence for row ids and the timeline facts for expansion state.
+///
+/// `sent` holds the prompts already recorded.
 fn activity_lines(entry: &TimelineEntry, facts: &Facts<'_>, sent: Option<&str>) -> Vec<Line> {
     let seq = entry.seq;
     let key = seq.0.to_string();
@@ -239,7 +241,7 @@ fn activity_lines(entry: &TimelineEntry, facts: &Facts<'_>, sent: Option<&str>) 
         EntryKind::Notice { notice, .. } if words::goal_notice(notice).is_some() => {
             vec![Line::new(Source::Entry(seq).id(format!("goal-{key}")), Entry::Slot).as_compact()]
         }
-        EntryKind::Notice { notice, .. } => vec![Line::new(
+        EntryKind::Notice { notice, detail, .. } => vec![Line::new(
             Source::Entry(seq).id(key),
             Entry::Notice(Notice {
                 text: words::named_notice(notice)
@@ -247,7 +249,7 @@ fn activity_lines(entry: &TimelineEntry, facts: &Facts<'_>, sent: Option<&str>) 
                     .into(),
                 action: matches!(notice, SessionNotice::ConnectorDown { .. })
                     .then(|| words::recovery(failure::Recovery::OpenConnectors).into()),
-                detail: detail_of(entry, notice_detail(&entry.kind), facts),
+                detail: detail_of(entry, detail.as_ref(), facts),
             }),
         )],
         EntryKind::Plan { .. } | EntryKind::PlanDecided { .. } => vec![Line::new(
@@ -753,14 +755,6 @@ fn detail_of(
             .map(|status| crate::strings::chat::problems::http_status(status).into()),
         open: facts.open(entry.seq, false),
     })
-}
-
-/// The detail a notice entry carries, when it has one.
-const fn notice_detail(kind: &EntryKind) -> Option<&FailureDetail> {
-    match kind {
-        EntryKind::Notice { detail, .. } => detail.as_ref(),
-        _ => None,
-    }
 }
 
 /// A tool the daemon refused, and why. Details names the rule; the row
