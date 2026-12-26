@@ -1218,6 +1218,37 @@ async fn set_name_still_replaces_the_daemons_own_name_after_a_restart() {
 }
 
 #[tokio::test]
+async fn set_name_leaves_an_agents_name_the_user_chose_again_after_a_restart() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let named = world
+        .call(&world.origin(root), Op::SetName, json!({"title": "Parser"}))
+        .await
+        .unwrap();
+    assert_eq!(named["applied"], true, "{named}");
+    for name in ["Review", "Parser"] {
+        let request = Request::RenameSession {
+            session: root,
+            name: name.to_owned(),
+        };
+        ops::handle(&world.shared, request).await.unwrap();
+    }
+    let world = restarted(world);
+
+    let refused = world
+        .call(&world.origin(root), Op::SetName, json!({"title": "Theirs"}))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        (&refused["applied"], &refused["title"]),
+        (&json!(false), &json!("Parser"))
+    );
+    assert_eq!(world.record(root).name.as_deref(), Some("Parser"));
+    world.close();
+}
+
+#[tokio::test]
 async fn set_name_does_not_blame_the_user_when_it_cannot_read_who_named_the_tab() {
     let world = world().await;
     let root = world.root("fake/hello", None, Some("Fix the parser")).await;

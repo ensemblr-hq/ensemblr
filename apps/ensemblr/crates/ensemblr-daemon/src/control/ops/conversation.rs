@@ -306,9 +306,23 @@ pub(crate) fn rename_tab(
     })
 }
 
+/// Forgets in `sql` the name the daemon gave `session`'s tab, in the same
+/// transaction as the user's own name for it: even the same name is the user's
+/// from then on, and an agent's `set_name` leaves it.
+///
+/// # Errors
+///
+/// A failed write.
+pub(crate) fn forget_given_name(
+    sql: &rusqlite::Transaction<'_>,
+    session: SessionId,
+) -> Result<(), StoreError> {
+    crate::store::put_local_setting(sql, &given_name_key(session), None)
+}
+
 /// The name the daemon last gave `session`'s tab, from `shared`'s store: a tab
 /// called otherwise was named by the user, which outranks `set_name`. `None`
-/// for none.
+/// for none, or once the user named the tab.
 ///
 /// # Errors
 ///
