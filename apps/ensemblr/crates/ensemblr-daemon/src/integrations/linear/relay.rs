@@ -80,9 +80,9 @@ async fn wait(shared: &Arc<Shared>, id: CallbackId) -> Result<Response, Failure>
         return Err(failure(IntegrationsFailure::LinearSignInCanceled));
     };
     let came = unless_canceled(callback.code(), canceled).await;
-    shared.integrations.linear.callbacks.finish(id);
+    let active = shared.integrations.linear.callbacks.finish(id);
     match came {
-        Some(Ok(code)) => Ok(Response::Integrations(
+        Some(Ok(code)) if active => Ok(Response::Integrations(
             IntegrationsResponse::LinearCallbackCaught {
                 code: SecretValue::new(code),
             },
@@ -93,7 +93,7 @@ async fn wait(shared: &Arc<Shared>, id: CallbackId) -> Result<Response, Failure>
         Some(Err(CallbackError::Denied | CallbackError::PortsBusy)) => {
             Err(failure(IntegrationsFailure::LinearSignInDenied))
         }
-        None => Err(failure(IntegrationsFailure::LinearSignInCanceled)),
+        Some(Ok(_)) | None => Err(failure(IntegrationsFailure::LinearSignInCanceled)),
     }
 }
 

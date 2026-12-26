@@ -200,3 +200,133 @@ async fn a_callback_that_is_canceled_frees_its_wait() {
         Err(Failure::InvalidRequest { .. })
     ));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_canceled_relayed_sign_in_is_not_finished() {
+    let (_fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let relay = LinearRelay {
+        redirect_uri: format!(
+            "http://127.0.0.1:{}/callback",
+            shared
+                .config
+                .integrations
+                .linear
+                .as_ref()
+                .unwrap()
+                .callback_ports[0]
+        ),
+        state: "s".to_owned(),
+    };
+    let Ok(Response::Integrations(IntegrationsResponse::SignInStarted { attempt, .. })) =
+        handle(shared, R::LinearSignIn { relay: Some(relay) }).await
+    else {
+        panic!("no sign-in");
+    };
+    assert!(matches!(
+        handle(shared, R::CancelLinearSignIn { attempt }).await,
+        Ok(Response::Done)
+    ));
+
+    let finished = handle(
+        shared,
+        R::FinishLinearSignIn {
+            attempt,
+            code: ensemblr_protocol::SecretValue::new("code".to_owned()),
+            state: "s".to_owned(),
+        },
+    )
+    .await;
+
+    assert!(
+        matches!(
+            finished,
+            Err(Failure::Integrations(
+                IntegrationsFailure::UnknownSignIn { .. }
+            ))
+        ),
+        "{finished:?}"
+    );
+}
+
+/// Each round can pick either ready side before the fix, so several rounds
+/// make a fault that survives them all practically impossible.
+#[tokio::test]
+async fn a_canceled_sign_in_does_not_connect_with_a_ready_code() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    fake.sign_in_to("org-a");
+    for _ in 0..32 {
+        let Ok(Response::Integrations(IntegrationsResponse::SignInStarted { attempt, url })) =
+            handle(shared, R::LinearSignIn { relay: None }).await
+        else {
+            panic!("no sign-in");
+        };
+        let mut waiting = std::pin::pin!(handle(shared, R::AwaitLinearSignIn { attempt }));
+        assert!(poll_once(waiting.as_mut()).is_pending());
+        assert_eq!(fake.browse(&url).await, Ok(200));
+        assert!(matches!(
+            handle(shared, R::CancelLinearSignIn { attempt }).await,
+            Ok(Response::Done)
+        ));
+        let waited = waiting.await;
+        assert!(
+            matches!(
+                waited,
+                Err(Failure::Integrations(
+                    IntegrationsFailure::LinearSignInCanceled
+                ))
+            ),
+            "{waited:?}"
+        );
+    }
+}
+
+/// Each round can pick either ready side before the fix, as above.
+#[tokio::test]
+async fn a_canceled_callback_does_not_hand_over_a_ready_code() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    fake.sign_in_to("org-a");
+    for _ in 0..32 {
+        let Ok(Response::Integrations(IntegrationsResponse::LinearCallbackBound {
+            callback,
+            redirect_uri,
+            state,
+        })) = handle(shared, R::BindLinearCallback).await
+        else {
+            panic!("no callback");
+        };
+        let relay = LinearRelay {
+            redirect_uri,
+            state,
+        };
+        let Ok(Response::Integrations(IntegrationsResponse::SignInStarted { url, .. })) =
+            handle(shared, R::LinearSignIn { relay: Some(relay) }).await
+        else {
+            panic!("no sign-in");
+        };
+        let mut waiting = std::pin::pin!(handle(shared, R::AwaitLinearCallback { callback }));
+        assert!(poll_once(waiting.as_mut()).is_pending());
+        assert_eq!(fake.browse(&url).await, Ok(200));
+        assert!(matches!(
+            handle(shared, R::CancelLinearCallback { callback }).await,
+            Ok(Response::Done)
+        ));
+        let waited = waiting.await;
+        assert!(
+            matches!(
+                waited,
+                Err(Failure::Integrations(
+                    IntegrationsFailure::LinearSignInCanceled
+                ))
+            ),
+            "{waited:?}"
+        );
+    }
+}
+
+/// Polls `future` once, so it starts what it waits for.
+fn poll_once<F: Future>(future: std::pin::Pin<&mut F>) -> std::task::Poll<F::Output> {
+    future.poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+}

@@ -196,25 +196,31 @@ pub(super) async fn finish_relayed(
     finish(shared, code.expose(), &relayed.redirect_uri, &verifier).await
 }
 
-/// `CancelLinearSignIn` → `Done`; its wait fails with
-/// `linear_sign_in_canceled`.
+/// `CancelLinearSignIn` → `Done`: forgets `attempt` in `shared`, so a code
+/// that reaches its wait or `FinishLinearSignIn` afterwards connects nothing.
+/// Its wait fails with `linear_sign_in_canceled`.
+///
+/// # Errors
+///
+/// An unknown, or already canceled or finished, `attempt`.
 pub(super) fn cancel(shared: &Shared, attempt: SignInId) -> Result<Response, Failure> {
-    let mut sign_ins = lock(&shared.integrations.linear.sign_ins);
-    let Some(held) = sign_ins.get_mut(&attempt) else {
-        return Err(failure(IntegrationsFailure::UnknownSignIn { attempt }));
-    };
-    if let Some(cancel) = held.cancel.take() {
+    let held = lock(&shared.integrations.linear.sign_ins)
+        .remove(&attempt)
+        .ok_or(failure(IntegrationsFailure::UnknownSignIn { attempt }))?;
+    if let Some(cancel) = held.cancel {
         // The wait may have ended already; nothing waits for this then.
         let _gone = cancel.send(());
-    }
-    if held.callback.is_some() {
-        // Nobody waits on it yet: it ends here.
-        sign_ins.remove(&attempt);
     }
     Ok(Response::Done)
 }
 
-/// `AwaitLinearSignIn` → `LinearSignedIn { account }`.
+/// `AwaitLinearSignIn` → `LinearSignedIn { account }`: waits in `shared` for
+/// `attempt`'s browser code and signs in with it, unless the attempt was
+/// canceled by then.
+///
+/// # Errors
+///
+/// Returns typed sign-in, callback or service failures.
 pub(super) async fn wait(shared: &Arc<Shared>, attempt: SignInId) -> Result<Response, Failure> {
     let (callback, canceled, verifier) = {
         let mut sign_ins = lock(&shared.integrations.linear.sign_ins);
@@ -236,16 +242,18 @@ pub(super) async fn wait(shared: &Arc<Shared>, attempt: SignInId) -> Result<Resp
         code = callback.code() => Some(code),
         _ = canceled => None,
     };
-    lock(&shared.integrations.linear.sign_ins).remove(&attempt);
+    let active = lock(&shared.integrations.linear.sign_ins)
+        .remove(&attempt)
+        .is_some();
     let code = match came {
-        Some(Ok(code)) => code,
+        Some(Ok(code)) if active => code,
         Some(Err(CallbackError::TimedOut)) => {
             return Err(failure(IntegrationsFailure::LinearSignInTimedOut));
         }
         Some(Err(CallbackError::Denied | CallbackError::PortsBusy)) => {
             return Err(failure(IntegrationsFailure::LinearSignInDenied));
         }
-        None => return Err(failure(IntegrationsFailure::LinearSignInCanceled)),
+        Some(Ok(_)) | None => return Err(failure(IntegrationsFailure::LinearSignInCanceled)),
     };
     finish(shared, &code, &redirect_uri, &verifier).await
 }

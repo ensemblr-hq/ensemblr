@@ -106,8 +106,9 @@ impl Callbacks {
         lock(&self.0).remove(&id).is_some_and(|held| !held.stopped)
     }
 
-    /// Ends the wait on callback `id`, and forgets it at once when nobody
-    /// waits on it yet.
+    /// Ends the wait on callback `id`: forgets it at once when nobody waits on
+    /// it yet, and else marks it, so a code that arrived at the same moment is
+    /// refused.
     ///
     /// # Errors
     ///
@@ -120,6 +121,8 @@ impl Callbacks {
         }
         if held.callback.is_some() {
             callbacks.remove(&id);
+        } else {
+            held.stopped = true;
         }
         Ok(())
     }
