@@ -28,14 +28,14 @@ fn a_token_show_more_hides_is_not_inline() {
     assert!(marked.markdown.ends_with("[\\.claude](ensemblr-chip:0)"));
 }
 
+/// No shape of words turns a prompt into a code block, so none keeps a
+/// token's chip from showing.
 #[test]
 fn a_token_on_a_line_of_a_multi_line_prompt_is_a_chip_like_any_other() {
-    // No shape of words turns a prompt into a code block, so none keeps a
-    // token's chip from showing.
     let text = "at foo\n  in bar.rs\n  in baz";
     let marked = markdown(text, text, &one(12..18));
     assert_eq!(marked.inline, vec![0]);
-    assert!(!marked.markdown.contains(OPEN));
+    assert!(!marked.markdown.contains(|c| PRIVATE_USE.contains(&c)));
 }
 
 #[test]
@@ -54,6 +54,19 @@ fn private_use_characters_of_the_words_are_kept_beside_a_chip() {
         marked
             .markdown
             .contains("a \u{E000}b\u{E001} \u{E000} see ")
+    );
+    assert_eq!(marked.inline, [0]);
+}
+
+#[test]
+fn a_mark_typed_with_a_tokens_number_stays_beside_its_chip() {
+    let words = "a \u{E000}0\u{E001} \u{E000}0\u{E000} @x";
+    let start = words.find("@x").unwrap_or_default();
+    let marked = markdown(words, words, &one(start..words.len()));
+    assert!(
+        marked
+            .markdown
+            .starts_with("a \u{E000}0\u{E001} \u{E000}0\u{E000} [")
     );
     assert_eq!(marked.inline, [0]);
 }
