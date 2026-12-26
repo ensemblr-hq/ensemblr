@@ -70,25 +70,32 @@ pub fn entry(name: &str, program: &Path, args: &[&str]) -> Result<String, String
 }
 
 /// `argument` as `Exec` takes it: quoted when it holds a reserved
-/// character, then with the format's own escapes (a backslash doubled, a
-/// `%` doubled so it isn't a field code).
+/// character, else with a `%` doubled so it isn't a field code.
 fn exec_argument(argument: &str) -> String {
     const RESERVED: [char; 18] = [
         ' ', '\t', '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#', '(', ')', '`',
     ];
-    let quoted = if argument.contains(RESERVED) {
-        let mut quoted = String::from('"');
-        for character in argument.chars() {
-            if matches!(character, '"' | '`' | '$' | '\\') {
-                quoted.push('\\');
-            }
-            quoted.push(character);
-        }
-        quoted.push('"');
-        quoted
+    if argument.contains(RESERVED) {
+        quoted_exec_argument(argument)
     } else {
-        argument.to_owned()
-    };
+        argument.replace('%', "%%")
+    }
+}
+
+/// `argument` quoted as one argument of a desktop entry's `Exec`. The
+/// specification quotes first, then escapes the result as a string value, so
+/// a backslash in it ends up as four; a `%` is doubled so it isn't a field
+/// code.
+#[must_use]
+pub fn quoted_exec_argument(argument: &str) -> String {
+    let mut quoted = String::from('"');
+    for character in argument.chars() {
+        if matches!(character, '"' | '`' | '$' | '\\') {
+            quoted.push('\\');
+        }
+        quoted.push(character);
+    }
+    quoted.push('"');
     quoted.replace('\\', "\\\\").replace('%', "%%")
 }
 
