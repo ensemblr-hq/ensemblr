@@ -5,7 +5,7 @@ use std::iter::Peekable;
 use std::path::PathBuf;
 use std::str::Chars;
 
-use concierge_core::{Access, AccountChoice, Folder, Grant, Grants, Name, TaskId};
+use concierge_core::{Access, AccountChoice, Folder, Name, TaskId};
 use concierge_event::{Event, EventId, Hlc, NoticeRemedy, Recorded, TaskActivity, TaskEvent};
 use concierge_protocol::{
     Author, Entry, EntryId, EntryKind, Failure, FailureKind, HistoryCursor, HistoryPage,
@@ -300,17 +300,12 @@ pub(crate) fn page(
 }
 
 /// `text`, cut on a character boundary at [`FIELD_LIMIT`] bytes with a
-/// note of how much is missing.
+/// note of how much is missing. Returns it.
 fn capped(text: &str) -> String {
     if text.len() <= FIELD_LIMIT {
         return text.to_owned();
     }
-    let end = text
-        .char_indices()
-        .map(|(index, _)| index)
-        .take_while(|&index| index <= FIELD_LIMIT)
-        .last()
-        .unwrap_or(0);
+    let end = text.floor_char_boundary(FIELD_LIMIT);
     let kept = text.get(..end).unwrap_or_default();
     format!("{kept}\n[… {} more bytes]", text.len() - end)
 }
@@ -472,11 +467,6 @@ fn task_event_kind(event: &TaskEvent, before: Option<Access>) -> Option<EntryKin
     })
 }
 
-/// The Grants of a Task, as clients see them.
-pub(crate) fn grant_list(grants: Grants) -> Vec<Grant> {
-    grants.iter().collect()
-}
-
 /// The paths of `folders`, as clients see them.
 pub(crate) fn folder_paths(folders: &[Folder]) -> Vec<PathBuf> {
     folders
@@ -509,7 +499,7 @@ pub(crate) fn task_info(
         read_only: folder_paths(summary.task.read_only_marks()),
         places: Vec::new(),
         access: summary.task.access().level(),
-        grants: grant_list(summary.task.access().grants()),
+        grants: summary.task.access().grants().iter().collect(),
         approval_mode: summary.task.approval_mode(),
         model: summary.task.model().map(ToString::to_string),
         thinking_level: summary.task.thinking_level(),

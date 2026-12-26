@@ -70,8 +70,8 @@ impl Company {
     }
 
     /// The addresses of the people typing, each once, in the order they
-    /// started.
-    fn typing_now(&self) -> Vec<String> {
+    /// started, as clients see them. Returns them.
+    pub(super) fn typing_now(&self) -> Vec<String> {
         let mut emails: Vec<String> = Vec::new();
         for typist in &self.typing {
             if !emails.contains(&typist.email) {
@@ -156,20 +156,15 @@ impl Actor {
         self.shared.accounts.of(home).map(|account| account.me())
     }
 
-    /// The Collaborators in the Task now, as the store last said.
-    pub(super) fn company_collaborators(&self) -> Vec<AccountId> {
+    /// The Collaborators in the Task now, as the store last said. Returns
+    /// them.
+    pub(super) fn company_collaborators(&self) -> impl Iterator<Item = AccountId> + '_ {
         self.company
             .sharing
             .collaborators
             .iter()
             .filter(|shared| !shared.removed)
             .map(|shared| shared.account.account)
-            .collect()
-    }
-
-    /// Who types in the Task now, as clients see it.
-    pub(super) fn typing(&self) -> Vec<String> {
-        self.company.typing_now()
     }
 
     /// Takes `sharing` and `senders`, as the store has them now, and tells
@@ -331,18 +326,26 @@ impl Actor {
         });
     }
 
-    /// What the server said of the address an invitation names: records the
-    /// invitation, if the Task may still have it.
+    /// What the server said of the address an invitation names, `found`:
+    /// records the invitation, if the Task may still have it. That is checked
+    /// again, as the Task may have moved, or the Account may have been
+    /// invited, while the server was asked.
+    ///
+    /// # Errors
+    ///
+    /// A [`Failure`] when the server or the store does, or the Task may not
+    /// have the Account.
     pub(super) async fn found(
         &mut self,
         found: Result<AccountInfo, Failure>,
     ) -> Result<(), Failure> {
         let found = found?;
-        // Checked again: the Task may have moved, or the Account may have
-        // been invited, while the server was asked.
         let me = self.my_account();
         self.may_invite(me.as_ref(), found.email.as_str())?;
-        if self.is_collaborator(found.id) {
+        if self
+            .company_collaborators()
+            .any(|account| account == found.id)
+        {
             return Err(already_in(&found.email));
         }
         let sealed = self.invitation_keys(&found).await?;
@@ -560,15 +563,6 @@ impl Actor {
             )),
             None => Ok(()),
         }
-    }
-
-    /// Whether `account` is a Collaborator in the Task now.
-    fn is_collaborator(&self, account: AccountId) -> bool {
-        self.company
-            .sharing
-            .collaborators
-            .iter()
-            .any(|shared| !shared.removed && shared.account.account == account)
     }
 }
 

@@ -135,6 +135,13 @@ fn leaving_unforced(registry: &Registry, request: &Request) -> Option<concierge_
 
 /// Answers a request for what Tasks hold: a Task's history, its outputs,
 /// its directories, the files it could attach, and a search of every Task.
+///
+/// `answer` sends only those requests here. `registry` is the daemon and
+/// `request` what was asked. Returns the answer.
+///
+/// # Errors
+///
+/// A [`Failure`] when the request can't be answered.
 async fn answer_contents(registry: &Registry, request: Request) -> Result<Response, Failure> {
     Ok(match request {
         Request::History {
@@ -145,7 +152,7 @@ async fn answer_contents(registry: &Registry, request: Request) -> Result<Respon
             page: registry.history(task, before, limit).await?,
         },
         Request::Outputs { task } => Response::Outputs {
-            outputs: registry.outputs(task).await?,
+            outputs: registry.shared.outputs(task).await?,
         },
         Request::TaskDirectories { task } => Response::TaskDirectories {
             directories: registry.task_directories(task).await?,
@@ -156,7 +163,6 @@ async fn answer_contents(registry: &Registry, request: Request) -> Result<Respon
         Request::Search { query, limit } => Response::SearchResults {
             hits: registry.search(query, limit).await?,
         },
-        // `answer` sends only these requests here.
         other => return answer_automation(registry, other).await,
     })
 }

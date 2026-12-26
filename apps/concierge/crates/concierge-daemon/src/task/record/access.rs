@@ -10,8 +10,6 @@ use concierge_event::{Event, Recorded, TaskEvent};
 use concierge_protocol::EntryKind;
 use concierge_store::{Cursor, Reader, StoreError};
 
-use super::grant_list;
-
 /// Where each of `recorded` sits in the log when it changes the Task's
 /// Access, `None` for the rest: what [`accesses_before`] looks up.
 pub(crate) fn changes(recorded: &[Recorded]) -> Vec<Option<Cursor>> {
@@ -63,7 +61,7 @@ pub(crate) fn entry_kind(access: Access, before: Option<Access>) -> EntryKind {
         }
         _ => EntryKind::AccessChanged {
             access: access.level(),
-            grants: grant_list(access.grants()),
+            grants: access.grants().iter().collect(),
         },
     }
 }

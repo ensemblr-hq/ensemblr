@@ -41,7 +41,28 @@ impl Actor {
         self.take_recorded(recorded).await
     }
 
-    /// Folds what an append recorded into the actor and tells subscribers.
+    /// The Task's roots, read only when `recorded` holds an Output, else
+    /// none, as nothing else is judged by them. Returns them.
+    pub(super) async fn roots_of(&mut self, recorded: &[Recorded]) -> Roots {
+        let outputs = recorded.iter().any(|recorded| {
+            matches!(
+                recorded.event,
+                Event::Activity(TaskActivity::OutputRecorded { .. })
+            )
+        });
+        if outputs {
+            roots(Arc::clone(&self.shared), self.task.clone()).await
+        } else {
+            Roots::default()
+        }
+    }
+
+    /// Folds what an append recorded, `recorded`, into the actor and tells
+    /// subscribers.
+    ///
+    /// # Errors
+    ///
+    /// A [`Failure`] when the append failed.
     pub(super) async fn take_recorded(
         &mut self,
         recorded: Result<Vec<Recorded>, crate::store::StoreFailure>,
@@ -52,17 +73,7 @@ impl Actor {
                 format!("Couldn't save this Task's history. ({})", describe(&error)),
             )
         })?;
-        let outputs = recorded.iter().any(|recorded| {
-            matches!(
-                recorded.event,
-                Event::Activity(TaskActivity::OutputRecorded { .. })
-            )
-        });
-        let roots = if outputs {
-            roots(Arc::clone(&self.shared), self.task.clone()).await
-        } else {
-            Roots::default()
-        };
+        let roots = self.roots_of(&recorded).await;
         let accesses = accesses_before(&self.shared, self.task.id(), &recorded).await;
         self.fold_recorded(&recorded, &accesses, &roots, Origin::Here);
         Ok(())
@@ -400,6 +411,7 @@ impl Actor {
         !self.subscribers.is_empty()
     }
 
+    /// The Task as the Task list shows it. Returns it.
     pub(super) fn info(&self) -> TaskInfo {
         TaskInfo {
             id: self.task.id(),
@@ -412,7 +424,7 @@ impl Actor {
             read_only: record::folder_paths(self.task.read_only_marks()),
             places: files::task_places_now(&self.shared, &self.task),
             access: self.task.access().level(),
-            grants: record::grant_list(self.task.access().grants()),
+            grants: self.task.access().grants().iter().collect(),
             approval_mode: self.task.approval_mode(),
             model: self.task.model().map(ToString::to_string),
             thinking_level: self.task.thinking_level(),
@@ -428,6 +440,7 @@ impl Actor {
         }
     }
 
+    /// The Task as a subscriber is first told of it. Returns it.
     pub(super) fn state(&self) -> TaskState {
         TaskState {
             task: self.info(),
@@ -449,7 +462,7 @@ impl Actor {
             held: self.held_messages(),
             waiting: self.waiting(),
             sharing: self.sharing(),
-            typing: self.typing(),
+            typing: self.company.typing_now(),
         }
     }
 }

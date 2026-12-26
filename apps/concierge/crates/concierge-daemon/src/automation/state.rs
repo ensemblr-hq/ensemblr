@@ -5,7 +5,9 @@
 //! seen yet gets [`trigger_state`], what is known without it.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Mutex, OnceLock};
+
+use crate::registry::lock;
 use std::time::Duration;
 
 use chrono::{Local, Utc};
@@ -143,10 +145,6 @@ pub(super) fn unreadable_schedule(error: &str) -> TriggerState {
         problem: Some(format!("The schedule isn't a cron expression: {error}.")),
         next_run: None,
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]

@@ -223,8 +223,13 @@ impl Shared {
         })
     }
 
-    /// [`super::Registry::outputs`], for what holds only the shared state.
-    /// Drops locally deleted outputs and keeps outputs on other Machines.
+    /// The files `task` created or changed that are still there, by path,
+    /// each marked as an Output or a Work file (ADR 0057). Drops locally
+    /// deleted outputs and keeps outputs on other Machines. Returns them.
+    ///
+    /// # Errors
+    ///
+    /// A [`Failure`] when the store can't be read or the Task isn't known.
     pub(crate) async fn outputs(&self, task: TaskId) -> Result<Vec<OutputInfo>, Failure> {
         let layout = self.layout.clone();
         let this = self.store.stream_of(&Thing::Task(task));

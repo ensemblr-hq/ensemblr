@@ -331,7 +331,7 @@ pub(super) mod tests {
                     reason: "fixture".into(),
                 },
             ] {
-                let (folder, mut actor) = waiting_actor().await;
+                let (folder, mut actor, _, _) = waiting_actor_with_commands().await;
                 let attachment = folder.path().join("attachment");
                 if bridge {
                     actor.held_bridge.push_back("Bridge message".into());
@@ -367,16 +367,11 @@ pub(super) mod tests {
         }
     }
 
-    /// Opens a temporary Task with the same actor initializer as a live Task.
-    async fn waiting_actor() -> (tempfile::TempDir, super::Actor) {
-        let (folder, actor, _sender, _received) = waiting_actor_with_commands().await;
-        (folder, actor)
-    }
-
-    /// Opens a temporary Task like [`waiting_actor`] and hands back its
-    /// command channel, both ends: the actor holds only a weak sender, so
-    /// the strong one must outlive the test, and the receiver shows what
-    /// the actor asks itself to do.
+    /// Opens a temporary Task with the same actor initializer as a live Task,
+    /// and hands back its command channel, both ends: the actor holds only a
+    /// weak sender, so the strong one must outlive a test that sends, and the
+    /// receiver shows what the actor asks itself to do. Returns the folder
+    /// that holds the data, the actor and the two ends.
     pub(in crate::task) async fn waiting_actor_with_commands() -> (
         tempfile::TempDir,
         super::Actor,
@@ -388,21 +383,12 @@ pub(super) mod tests {
         let (store, _) =
             crate::store::StoreHandle::open(&directory.path().join("history.db")).unwrap();
         let path = directory.path().to_owned();
-        let shared = crate::registry::Shared::new(
+        let shared = crate::registry::Shared::for_tests(
             store,
-            None,
             crate::layout::Layout::new(path.clone(), path.clone()),
-            Arc::new(crate::notify::SilentNotifier),
-            crate::task::Sandboxing {
-                sandbox: Err(ensemblr_sandbox::Unavailable {
-                    reason: "fixture".into(),
-                    fix: String::new(),
-                }),
-                settings: None,
-                socket_directory: path,
-            },
+            path,
+            "fixture",
             0,
-            Arc::new(crate::automation::SystemClock),
         );
         let registry = crate::registry::Registry::new(shared);
         let task = registry

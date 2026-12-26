@@ -6,7 +6,7 @@ use std::future::{Future, ready};
 use std::mem;
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use concierge_core::{FolderMode, TaskId};
@@ -30,6 +30,7 @@ use crate::folder;
 use crate::options;
 use crate::peer;
 use crate::registry::Registry;
+use crate::registry::lock;
 use crate::remembered::{self, Choice};
 use crate::task::{Pending, Sent, TaskHandle, attachments, record};
 use order::Line;
@@ -658,10 +659,6 @@ fn misrouted(request: &Request) -> Failure {
         FailureKind::Internal,
         format!("Something went wrong. Try again. (misrouted {request:?})"),
     )
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
