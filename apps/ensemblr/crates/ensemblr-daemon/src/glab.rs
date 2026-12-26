@@ -24,6 +24,15 @@ const GLAB_WRITE_PATIENCE: Duration = Duration::from_mins(2);
 /// them.
 const GITLAB_TOKEN_VARIABLES: [&str; 3] = ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"];
 
+/// The variables that hold a GitHub token, which only `gh` for its own host
+/// may get (ADR 0240).
+pub(crate) const GITHUB_TOKEN_VARIABLES: [&str; 4] = [
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+];
+
 /// The host aliases glab documents across versions, in precedence order.
 const GITLAB_HOST_VARIABLES: [&str; 4] = ["GITLAB_HOST", "GITLAB_URI", "GITLAB_URL", "GL_HOST"];
 
@@ -95,8 +104,8 @@ pub(crate) async fn scope_api_tokens(
             .iter()
             .any(|name| spawn::forge_value(command, name).is_some())
     {
-        let api_host = api_setting(config, command, host, "api_host").await;
-        let protocol = api_setting(config, command, host, "api_protocol").await;
+        let api_host = api_setting(config, command, host, "api_host", host).await;
+        let protocol = api_setting(config, command, host, "api_protocol", "https").await;
         match (api_host, protocol) {
             (Some(api_host), Some(protocol)) => {
                 command
@@ -115,13 +124,14 @@ pub(crate) async fn scope_api_tokens(
 
 /// Reads per-`host` `key` with `config`'s glab, cloning only `snapshot`'s frozen
 /// overrides onto a fresh probe and withholding all forge credentials. Returns
-/// successful output with unset values defaulting to `host` or HTTPS, or no
-/// value on failure, malformed text or timeout.
+/// successful output, `fallback` for an unset value, or no value on failure,
+/// malformed text or timeout.
 async fn api_setting(
     config: &Config,
     snapshot: &tokio::process::Command,
     host: &str,
     key: &str,
+    fallback: &str,
 ) -> Option<String> {
     let mut probe = spawn::base_command(config, &config.glab);
     for (name, value) in snapshot.as_std().get_envs() {
@@ -130,12 +140,10 @@ async fn api_setting(
             None => probe.env_remove(name),
         };
     }
-    for token in GITLAB_TOKEN_VARIABLES.into_iter().chain([
-        "GH_TOKEN",
-        "GITHUB_TOKEN",
-        "GH_ENTERPRISE_TOKEN",
-        "GITHUB_ENTERPRISE_TOKEN",
-    ]) {
+    for token in GITLAB_TOKEN_VARIABLES
+        .into_iter()
+        .chain(GITHUB_TOKEN_VARIABLES)
+    {
         probe.env_remove(token);
     }
     probe.args(["config", "get", key, "--host", host]);
@@ -148,11 +156,7 @@ async fn api_setting(
     }
     let value = String::from_utf8(output.stdout).ok()?.trim().to_owned();
     Some(if value.is_empty() {
-        match key {
-            "api_host" => host.to_owned(),
-            "api_protocol" => "https".to_owned(),
-            _ => value,
-        }
+        fallback.to_owned()
     } else {
         value
     })
@@ -351,12 +355,7 @@ pub(crate) async fn repo_clone(
     ));
     let mut command = spawn::command(config, &config.glab);
     scope_api_tokens(config, &mut command, Some(&host)).await;
-    for token in [
-        "GH_TOKEN",
-        "GITHUB_TOKEN",
-        "GH_ENTERPRISE_TOKEN",
-        "GITHUB_ENTERPRISE_TOKEN",
-    ] {
+    for token in GITHUB_TOKEN_VARIABLES {
         command.env_remove(token);
     }
     crate::gh::clone_helper_environment(
@@ -454,23 +453,14 @@ fn environment_hosts(config: &Config) -> Vec<GlabHost> {
     if token.is_none() && !explicit {
         return Vec::new();
     }
-    host_from_environment(&host, token.copied())
-        .into_iter()
-        .collect()
-}
-
-/// Parses `value` as a normalized host and labels it with `token_variable`, if
-/// present. Returns no account for malformed authorities; never returns a token.
-fn host_from_environment(value: &str, token_variable: Option<&str>) -> Option<GlabHost> {
-    let host = spawn::forge_authority(value)?;
-    let source = token_variable.map_or(TokenSource::Stored, |variable| TokenSource::Environment {
-        variable: variable.to_owned(),
+    let source = token.map_or(TokenSource::Stored, |variable| TokenSource::Environment {
+        variable: (*variable).to_owned(),
     });
-    Some(GlabHost {
+    vec![GlabHost {
         host,
         user: None,
         source,
-    })
+    }]
 }
 
 /// Reads what `glab auth status --all --output json` printed, as far as it

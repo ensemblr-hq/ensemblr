@@ -6,9 +6,7 @@ use ensemblr_core::paths::Places;
 use ensemblr_core::setup::TokenSource;
 use ensemblr_protocol::{Failure, GlabCommand};
 
-use super::{
-    GlabHost, api, api_arguments, auth_status_hosts, host_from_environment, parse_auth_status,
-};
+use super::{GlabHost, api, api_arguments, auth_status_hosts, parse_auth_status};
 use crate::config::Config;
 
 /// The fake `glab` the daemon's tests share.
@@ -339,21 +337,20 @@ fn output_that_is_not_json_or_has_no_hosts_gives_an_empty_list() {
 
 #[test]
 fn gitlab_host_names_a_plain_host_with_or_without_a_scheme() {
-    let plain = host_from_environment("gl.corp", None).unwrap();
+    let hosts = |value: &str| {
+        let temp = tempfile::tempdir().unwrap();
+        super::environment_hosts(&fake_config(temp.path(), &[("GITLAB_HOST", value)]))
+    };
+    let plain = vec![GlabHost {
+        host: "gl.corp".into(),
+        user: None,
+        source: TokenSource::Stored,
+    }];
 
-    assert_eq!(plain.host, "gl.corp");
-    assert_eq!(plain.user, None);
-    assert_eq!(plain.source, TokenSource::Stored);
-    assert_eq!(
-        host_from_environment(" https://gl.corp/ ", Some("GITLAB_TOKEN"))
-            .unwrap()
-            .source,
-        TokenSource::Environment {
-            variable: "GITLAB_TOKEN".into()
-        }
-    );
-    assert_eq!(host_from_environment("", None), None);
-    assert_eq!(host_from_environment("https://", None), None);
+    assert_eq!(hosts("gl.corp"), plain);
+    assert_eq!(hosts(" https://gl.corp/ "), plain);
+    assert_eq!(hosts(""), []);
+    assert_eq!(hosts("https://"), []);
 }
 
 #[test]

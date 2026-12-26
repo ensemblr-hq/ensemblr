@@ -209,8 +209,13 @@ pub(crate) struct Issue {
     pub(crate) assignees: Option<Vec<serde_json::Value>>,
 }
 
-/// Runs `gh` with `args` in `dir`, with a deadline.
-async fn run<I, S>(config: &Config, dir: Option<&Path>, args: I) -> Result<Ran, Failure>
+/// Runs `gh` with `args`, in `dir` when given, as `config` says, with a
+/// deadline.
+///
+/// # Errors
+///
+/// `GhUnavailable` when `gh` couldn't be started.
+pub(crate) async fn run<I, S>(config: &Config, dir: Option<&Path>, args: I) -> Result<Ran, Failure>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,

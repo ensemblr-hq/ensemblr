@@ -177,18 +177,12 @@ pub(crate) async fn discover(config: &Config, path: &Path) -> Result<Option<Disc
     }))
 }
 
-/// The first line `git --version` prints.
+/// The first line `git --version` prints, run as `config` says; `None` when it
+/// can't be had.
 pub(crate) async fn version(config: &Config) -> Option<String> {
-    let mut command = git(config, Path::new("."), &[]);
-    command.arg("--version");
-    let ran = output(command, GitCommand::Read).await.ok()?;
-    (ran.status == Some(0))
-        .then(|| {
-            String::from_utf8_lossy(&ran.stdout)
-                .lines()
-                .next()
-                .map(str::to_owned)
-        })
+    read_line(config, Path::new("."), ["--version"])
+        .await
+        .ok()
         .flatten()
 }
 
@@ -612,18 +606,7 @@ pub(crate) async fn snapshot(
         tree = succeeded(output(indexed(step), what).await?, what)?;
     }
     let tree = String::from_utf8_lossy(&tree).trim().to_owned();
-    let mut commit = git(config, worktree, &IDENTITY);
-    commit.args([
-        "commit-tree",
-        "--no-gpg-sign",
-        "-p",
-        "HEAD",
-        "-m",
-        message,
-        &tree,
-    ]);
-    let commit = succeeded(output(commit, what).await?, what)?;
-    Ok(String::from_utf8_lossy(&commit).trim().to_owned())
+    commit_tree(config, worktree, &tree, &["HEAD"], message).await
 }
 
 /// Puts `revision`'s tree into `worktree`'s files, unstaged: changed
