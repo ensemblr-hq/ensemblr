@@ -15,10 +15,10 @@ use gpui::{App, Entity, Pixels};
 
 use crate::model::View;
 use crate::model::chat::TabKey;
-use crate::model::dock::DockTab;
 use crate::model::review::PanelTab;
 use crate::state::app::AppState;
 use crate::state::control::Focus;
+use crate::state::dock::show_terminal_tab;
 use crate::state::layout::Layout;
 use crate::state::review::{Preview, ReviewState};
 use crate::ui::main_window::MainWindow;
@@ -59,20 +59,7 @@ pub(super) fn bring(
             }
             cx.notify();
         }),
-        FocusTarget::DockTab { terminal } => layout.update(cx, |layout, cx| {
-            layout.update(
-                |saved| {
-                    saved.set_dock_open(workspace, true);
-                    saved.dock_tabs.insert(
-                        workspace,
-                        DockTab::Terminal {
-                            terminal: *terminal,
-                        },
-                    );
-                },
-                cx,
-            );
-        }),
+        FocusTarget::DockTab { terminal } => show_terminal_tab(layout, workspace, *terminal, cx),
         FocusTarget::Panel { .. } | FocusTarget::Workspace | FocusTarget::OpenView { .. } => {}
     }
     if !on_screen {

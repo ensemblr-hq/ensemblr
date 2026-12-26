@@ -24,9 +24,9 @@ use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
 use ensemblr_ui::markdown::{self, LinkTarget};
 use gpui::{AnyWindowHandle, App, ClickEvent, Entity, SharedString, Window};
 
-use crate::model::dock::DockTab;
 use crate::model::worktree_marks;
 use crate::state::app::AppState;
+use crate::state::dock::show_terminal_tab;
 use crate::state::review::{Preview, ReviewState};
 use crate::strings::chat::composer as words;
 use crate::ui::main_window::MainWindow;
@@ -191,8 +191,8 @@ pub(crate) fn is_remote(state: &AppState, workspace: WorkspaceId) -> bool {
 }
 
 /// Shows the terminal whose id is `id` in `workspace`'s Dock, opening it,
-/// in `window`'s Main window. One that has ended has no tab, and the Dock
-/// shows the one it would have shown.
+/// in `window`'s Main window, after `cx`'s current update. One that has ended
+/// has no tab, and the Dock shows the one it would have shown.
 fn show_terminal(workspace: WorkspaceId, id: &str, window: AnyWindowHandle, cx: &mut App) {
     let Ok(terminal) = id.parse::<TerminalId>() else {
         return;
@@ -203,17 +203,7 @@ fn show_terminal(workspace: WorkspaceId, id: &str, window: AnyWindowHandle, cx: 
             return;
         };
         let layout = main.read(cx).layout().clone();
-        layout.update(cx, |layout, cx| {
-            layout.update(
-                |saved| {
-                    saved.set_dock_open(workspace, true);
-                    saved
-                        .dock_tabs
-                        .insert(workspace, DockTab::Terminal { terminal });
-                },
-                cx,
-            );
-        });
+        show_terminal_tab(&layout, workspace, terminal, cx);
     });
 }
 
