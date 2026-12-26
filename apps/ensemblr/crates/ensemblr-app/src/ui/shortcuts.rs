@@ -38,11 +38,10 @@ fn nothing(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The reference, filtered by `filter`, as the ⌘/ dialog lists it: every
-/// line, a scope's heading too, one [`ROW`] tall, so a list cut to whole
-/// rows ends on a row's edge.
-pub(crate) fn table(filter: &str, window: &mut Window, cx: &mut App) -> AnyElement {
-    let _ = window;
+/// Returns the reference, filtered by `filter`, as the ⌘/ dialog lists it,
+/// drawn in `cx`'s theme: every line, a scope's heading too, one [`ROW`]
+/// tall, so a list cut to whole rows ends on a row's edge.
+pub(crate) fn table(filter: &str, cx: &App) -> AnyElement {
     let rows = shortcuts::reference(ensemblr_ui::keys::mac(cx));
     let groups = shortcuts::filtered(&rows, filter);
     let muted = cx.theme().muted_foreground;
@@ -126,25 +125,24 @@ fn row(shortcut: &Shortcut, cx: &App) -> impl IntoElement {
 /// The ⌘/ dialog: a filter over the reference, and its one line.
 pub(crate) struct ShortcutsDialog {
     filter: Entity<InputState>,
-    text: String,
     scroll: ScrollHandle,
     _changed: Subscription,
 }
 
 impl ShortcutsDialog {
+    /// Returns the dialog with an empty filter in `window`, redrawn through
+    /// `cx` as the filter's text changes.
     fn new(window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let filter = cx.new(|cx| {
             InputState::new(window, cx).placeholder_following(window, cx, || words::FILTER)
         });
-        let changed = cx.subscribe(&filter, |this, filter, event: &InputEvent, cx| {
+        let changed = cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                this.text = filter.read(cx).value().to_string();
                 cx.notify();
             }
         });
         Self {
             filter,
-            text: String::new(),
             scroll: ScrollHandle::new(),
             _changed: changed,
         }
@@ -152,8 +150,11 @@ impl ShortcutsDialog {
 }
 
 impl Render for ShortcutsDialog {
+    /// Returns the dialog's body in `window`, drawn with `cx`: its note, the
+    /// filter and the list it narrows.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let table = table(&self.text, window, cx);
+        let filter = self.filter.read(cx).value();
+        let table = table(&filter, cx);
         v_flex()
             .w_full()
             .gap_3()
@@ -197,7 +198,8 @@ fn whole_rows(room: gpui::Pixels) -> gpui::Pixels {
     px(rows * ROW)
 }
 
-/// Opens the reference; with `filter`, already filtered (the scenes').
+/// Opens the reference in `window` and returns its view; with `filter`,
+/// already filtered (the scenes'). `cx` makes the view.
 pub(crate) fn show(
     filter: Option<&str>,
     window: &mut Window,
@@ -209,7 +211,6 @@ pub(crate) fn show(
             dialog.filter.update(cx, |input, cx| {
                 input.set_value(filter.to_owned(), window, cx);
             });
-            filter.clone_into(&mut dialog.text);
         });
     }
     ensemblr_ui::dialog::open(ensemblr_ui::dialog::Size::Large, &dialog, window, cx);
