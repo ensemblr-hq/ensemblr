@@ -275,6 +275,8 @@ impl AppState {
         });
     }
 
+    /// Asks the own daemon to make the Fleet change `ask` with `cx` and takes
+    /// the view it answers; a refusal becomes the pane's notice.
     fn change_fleet<F, Fut>(&mut self, cx: &mut Context<'_, Self>, ask: F)
     where
         F: FnOnce(Client) -> Fut + Send + 'static,
