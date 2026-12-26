@@ -12,6 +12,7 @@
 
 use std::ffi::OsStr;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -222,7 +223,9 @@ pub(crate) async fn branch_delete(
 /// Deletes `branch` of the repository at `repo`, and its config section, only
 /// while its tip is still `tip`: the comparison and the delete are one ref
 /// transaction, so a commit made after the caller looked is never lost. A
-/// branch a worktree has checked out stays. `config` names the `git` to run.
+/// symbolic `branch` goes itself, never the branch it points at. A branch a
+/// worktree has checked out, rebases or bisects stays, as `git branch -D`
+/// keeps it. `config` names the `git` to run.
 ///
 /// # Errors
 ///
@@ -241,26 +244,88 @@ pub(crate) async fn branch_delete_at(
         GitCommand::Read,
     )
     .await?;
-    if !checked_out.trim_ascii().is_empty() {
-        tracing::warn!(%branch, "the branch is checked out; it stays");
+    let busy = discover(config, repo)
+        .await?
+        .is_some_and(|found| rebased_or_bisected(&found.common_dir, branch));
+    if busy || !checked_out.trim_ascii().is_empty() {
+        tracing::warn!(%branch, "a worktree uses the branch; it stays");
         return Ok(());
     }
     run(
         config,
         repo,
-        ["update-ref", "-d", &name, tip],
+        ["update-ref", "--no-deref", "-d", &name, tip],
         GitCommand::UpdateRef,
     )
     .await?;
-    let section = format!("branch.{branch}");
-    let _none = run(
+    remove_branch_config(config, repo, branch).await;
+    Ok(())
+}
+
+/// Whether a worktree of the repository whose git directory is `common` is
+/// rebasing or bisecting `branch`. Its HEAD is detached then, so only git's
+/// state files name the branch. A state file that can't be read counts as
+/// naming it, so the branch stays.
+fn rebased_or_bisected(common: &Path, branch: &BranchName) -> bool {
+    let linked = match fs::read_dir(common.join("worktrees")) {
+        Ok(entries) => entries
+            .map(|entry| entry.map(|entry| entry.path()))
+            .collect(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+    };
+    let Ok::<Vec<PathBuf>, _>(linked) = linked else {
+        return true;
+    };
+    let name = format!("refs/heads/{branch}");
+    linked
+        .iter()
+        .map(PathBuf::as_path)
+        .chain([common])
+        .any(|dir| {
+            [
+                "rebase-merge/head-name",
+                "rebase-merge/update-refs",
+                "rebase-apply/head-name",
+                "BISECT_START",
+            ]
+            .iter()
+            .any(|state| match fs::read_to_string(dir.join(state)) {
+                Ok(text) => text
+                    .lines()
+                    .any(|line| line == name || line == branch.as_str()),
+                Err(error) => error.kind() != io::ErrorKind::NotFound,
+            })
+        })
+}
+
+/// Drops the `branch.<name>` section of the config of the repository at
+/// `repo` for `branch`, when it has one; most child branches have none.
+/// `config` names the `git` to run, which logs its own failure: the branch is
+/// gone already, so there is nothing to answer.
+async fn remove_branch_config(config: &Config, repo: &Path, branch: &BranchName) {
+    let listed = run(
         config,
         repo,
-        ["config", "--remove-section", &section],
-        GitCommand::Branch,
+        ["config", "--local", "--name-only", "--list"],
+        GitCommand::Read,
     )
     .await;
-    Ok(())
+    let section = format!("branch.{branch}");
+    let has_section = listed.is_ok_and(|names| {
+        String::from_utf8_lossy(&names)
+            .lines()
+            .any(|name| name.rsplit_once('.').is_some_and(|(of, _)| of == section))
+    });
+    if has_section {
+        let _logged = run(
+            config,
+            repo,
+            ["config", "--remove-section", &section],
+            GitCommand::Branch,
+        )
+        .await;
+    }
 }
 
 /// Why a fetch didn't happen.
@@ -566,10 +631,7 @@ pub(crate) async fn ignored_matching(
 /// Runs `command` with `input` on its standard input and collects its
 /// output. A program that stops reading early is left to its exit status
 /// to explain, so the write's own error isn't looked at.
-pub(crate) async fn fed(
-    mut command: Command,
-    input: Vec<u8>,
-) -> std::io::Result<std::process::Output> {
+pub(crate) async fn fed(mut command: Command, input: Vec<u8>) -> io::Result<std::process::Output> {
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -623,7 +685,7 @@ pub(crate) async fn snapshot(
     message: &str,
 ) -> Result<String, Failure> {
     let what = GitCommand::Snapshot;
-    let failed = |error: std::io::Error| {
+    let failed = |error: io::Error| {
         tracing::warn!(%error, "couldn't prepare the snapshot's index");
         Failure::GitFailed {
             command: what,
@@ -640,7 +702,7 @@ pub(crate) async fn snapshot(
     };
     match fs::copy(git_dir.join("index"), index) {
         Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
             succeeded(output(indexed(&["read-tree", "HEAD"]), what).await?, what)?;
         }
         Err(error) => return Err(failed(error)),
@@ -680,6 +742,76 @@ mod tests {
     use crate::config::Config;
     use crate::git::read::tests::git;
 
+    /// The names of `repo`'s branches, one a line.
+    fn branches(repo: &std::path::Path) -> String {
+        git(
+            repo,
+            &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+        )
+    }
+
+    #[tokio::test]
+    async fn a_symbolic_branch_is_deleted_without_its_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        let config = Config::new(Places::under(repo));
+        git(repo, &["init", "--quiet", "--initial-branch", "main"]);
+        git(repo, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
+        let tip = git(repo, &["rev-parse", "HEAD"]);
+        git(repo, &["branch", "target"]);
+        git(
+            repo,
+            &["symbolic-ref", "refs/heads/alias", "refs/heads/target"],
+        );
+
+        branch_delete_at(&config, repo, &BranchName::new("alias").unwrap(), &tip)
+            .await
+            .unwrap();
+
+        assert_eq!(branches(repo), "main\ntarget");
+    }
+
+    #[tokio::test]
+    async fn a_branch_a_detached_worktree_rebases_or_bisects_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = &dir.path().join("repo");
+        std::fs::create_dir(repo).unwrap();
+        let config = Config::new(Places::under(dir.path()));
+        git(repo, &["init", "--quiet", "--initial-branch", "main"]);
+        git(repo, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
+        git(repo, &["commit", "--quiet", "--allow-empty", "-m", "two"]);
+        git(repo, &["commit", "--quiet", "--allow-empty", "-m", "three"]);
+        let tip = git(repo, &["rev-parse", "HEAD"]);
+        for name in ["rebased", "bisected"] {
+            let folder = dir.path().join(name);
+            let folder = folder.to_str().unwrap();
+            git(repo, &["worktree", "add", "--quiet", "-b", name, folder]);
+        }
+        git(
+            &dir.path().join("rebased"),
+            &[
+                "-c",
+                "sequence.editor=echo break >",
+                "rebase",
+                "-i",
+                "HEAD~1",
+            ],
+        );
+        git(
+            &dir.path().join("bisected"),
+            &["bisect", "start", "HEAD", "HEAD~2"],
+        );
+
+        for name in ["rebased", "bisected"] {
+            let branch = BranchName::new(name).unwrap();
+            branch_delete_at(&config, repo, &branch, &tip)
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(branches(repo), "bisected\nmain\nrebased");
+    }
+
     #[tokio::test]
     async fn a_branch_is_deleted_only_at_the_tip_it_was_seen_at_and_never_checked_out() {
         let dir = tempfile::tempdir().unwrap();
@@ -702,11 +834,7 @@ mod tests {
         assert!(moved.is_err(), "{moved:?}");
         checked_out.unwrap();
         held.unwrap();
-        let left = git(
-            repo,
-            &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
-        );
-        assert_eq!(left, "main\nmoved");
+        assert_eq!(branches(repo), "main\nmoved");
         assert!(!git(repo, &["config", "--list", "--local"]).contains("branch.held."));
     }
 }
