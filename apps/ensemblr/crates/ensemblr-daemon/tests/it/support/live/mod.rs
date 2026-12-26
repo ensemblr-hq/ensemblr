@@ -33,7 +33,6 @@ pub(crate) const APPROVAL_LIMIT: usize = 5;
 
 /// What one Harness's run needs: its word, whether it branches, the model.
 pub(crate) struct Harness {
-    /// Which.
     pub(crate) id: HarnessId,
     /// The model id the Session opens on, prefixed with the Harness's
     /// word; `None` for the one the catalogue marks as its default.
@@ -303,8 +302,8 @@ fn last_turn(entries: &[TimelineEntry]) -> &[TimelineEntry] {
     entries.get(first..).unwrap_or_default()
 }
 
-/// Everything the agent said.
-fn said(entries: &[TimelineEntry]) -> String {
+/// Everything the agent said in `entries`, a line per text.
+pub(crate) fn said(entries: &[TimelineEntry]) -> String {
     entries
         .iter()
         .filter_map(|entry| match &entry.kind {

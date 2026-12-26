@@ -15,7 +15,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::support::Fixture;
-use crate::support::live::workspace;
+use crate::support::live::{enabled, said, workspace};
+use crate::support::modes::refused;
 use ensemblr_client::{Client, NewSession, SessionChange, SessionEvent, SessionState};
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::SessionModes;
@@ -27,15 +28,6 @@ use tokio::time::timeout;
 
 /// How long a turn of a real model may take.
 const TURN: Duration = Duration::from_secs(300);
-
-/// Whether `variable` is `1`; says so when it isn't.
-fn enabled(variable: &str) -> bool {
-    let on = std::env::var_os(variable).is_some_and(|value| value == "1");
-    if !on {
-        eprintln!("skipped: set {variable}=1 to run it against the installed Harness");
-    }
-    on
-}
 
 /// A daemon that runs the user's Harnesses, on `fixture`, and a Workspace.
 async fn start(fixture: &Fixture) -> (Daemon, Client, ensemblr_core::WorkspaceId) {
@@ -105,29 +97,6 @@ async fn run(
         }
     }
     (summary.id, entries, state)
-}
-
-/// Lists refused tools and their refusal codes.
-fn refused(entries: &[TimelineEntry]) -> Vec<(&str, RefuseReason)> {
-    entries
-        .iter()
-        .filter_map(|entry| match &entry.kind {
-            EntryKind::ToolRefused { tool, reason, .. } => Some((tool.as_str(), *reason)),
-            _ => None,
-        })
-        .collect()
-}
-
-/// Collects the response text for assertions.
-fn said(entries: &[TimelineEntry]) -> String {
-    entries
-        .iter()
-        .filter_map(|entry| match &entry.kind {
-            EntryKind::Text { text, .. } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 /// Records ordered tool names and refusal codes, then checks the Workspace file.
