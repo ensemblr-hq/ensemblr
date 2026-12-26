@@ -5,10 +5,9 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use ensemblr_base::AccountId;
 use ensemblr_sync::wire::{ErrorKind, MAX_REMOVED_SCOPES, Push, ScopeRemovals};
-use uuid::Uuid;
 
 use super::extract::{Authenticated, JsonBody};
-use super::{ApiError, AppState};
+use super::{ApiError, AppState, task_id};
 use crate::rate::Rule;
 use crate::store::{Removal, ScopesRemoval};
 
@@ -17,9 +16,7 @@ pub(super) async fn remove_task(
     signed_in: Authenticated,
     Path(task): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    let task: Uuid = task
-        .parse()
-        .map_err(|_| ApiError::invalid("that isn't a Task id"))?;
+    let task = task_id(&task)?;
     let account = signed_in.owner.account.id;
     let now = state.now();
     // A move asks again from its first Task after a refusal, so a Task this
