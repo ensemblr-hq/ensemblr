@@ -73,6 +73,16 @@ codex exec	env -S 'codex -C' '/tmp/my repo' exec x	a word after the string keeps
 codex exec	env -S '-u X codex exec x'	env's own options lead the string
 codex exec	env --split-string='-u X codex exec x'	the same, attached
 codex exec	env -S '-u\_X\_codex\_exec' x	an escape in a string led by an option
+codex exec	env -S 'codex #' exec x	the comment ends with the string, not with the line
+codex exec	env -S'codex #' exec x	the same, attached
+codex exec	env --split-string='codex #' exec x	the same, attached to the long spelling
+codex exec	env -S '"codex"' exec x	env removes the string's quotes
+codex exec	env -S'"codex"' exec x	the same, attached
+codex exec	env --split-string='"codex"' exec x	the same, attached to the long spelling
+codex exec	env -S 'co"dex"\_exec' x	a name in pieces, with an escape
+codex exec	env -S 'flock #' /tmp/l codex exec x	a program after a string that can't be read
+codex exec	env -S 'b"ash" #' <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell named in pieces
+-	env -S '"echo" #' hi	a string that can't be read and names no Harness
 codex exec	flock /tmp/l -c 'true;codex exec x'	a list in flock's script
 codex exec	env -S '-u X bash' <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell behind env's own options
 -	env -S 'codex -C' '/tmp/my exec' login status	a value after the string isn't split

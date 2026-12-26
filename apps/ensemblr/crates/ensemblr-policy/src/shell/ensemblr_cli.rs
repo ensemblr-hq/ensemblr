@@ -77,6 +77,11 @@ mod tests {
             "env -S '-u X ensemblr status'",
             "env -S 'ensemblr status'",
             r"env -S 'ensemblr-cli\_status'",
+            "env -S 'ensemblr #' status",
+            r#"env -S '"ensemblr"' status"#,
+            r#"env -S'"ensemblr"' status"#,
+            r#"env --split-string='"ensemblr"' status"#,
+            r#"env -S 'ens"emblr" #' status"#,
             "bash -c 'ensemblr status'",
             "nix develop -c ensemblr status",
             "echo hi && ensemblr status",
@@ -97,6 +102,7 @@ mod tests {
             "ensemblr-daemon --help",
             "git log --grep ensemblr",
             r"env -S 'echo\_hi'",
+            r#"env -S '"echo" #' hi"#,
             "flock /tmp/l -c 'true;echo'",
         ] {
             assert!(!runs_ensemblr(command), "{command}");

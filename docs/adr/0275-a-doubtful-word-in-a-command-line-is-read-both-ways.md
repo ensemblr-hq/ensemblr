@@ -9,7 +9,7 @@ Several parts of both apps read a shell command line without running it. Each ha
 - **Ensemblr's policy** (AFK's list, the Harness launch, the `ensemblr` CLI, the compute queue) has no table of wrapper options. Behind a wrapper, the first word after an option is a possible program, and so is the next. The walk stops at the first word that can only be the program. A word with a blank in it is a script, read with the words after it, each kept whole. So is a value of `flock` that holds shell syntax, such as `flock -c 'true;git push'`. A string for `env` is read as more of `env`'s own arguments, since options may lead it. Past four scripts in one command, the command can't be read. The refresh after a pull request changes (ADR 0241) uses the same walk.
 - **Concierge's approval** (ADR 0084) keeps its tables, because it has to know what a delete touches. It reads a command again without an option it doesn't know and the word after it. It reads both a runner's script (`flock -c`) and the command the runner wraps. It keeps at most 64 readings of one command, and asks when there are more.
 
-**Nothing parses `env -S`'s own escapes.** Concierge always asks about `env -S`, and never offers to allow it for the rest of a Task. In Ensemblr, a string for `env` that holds a backslash can't be read. AFK refuses what can't be read, and the Harness and `ensemblr` checks refuse it when it names what they look for.
+**Nothing parses `env -S`'s own syntax.** Concierge always asks about `env -S`, and never offers to allow it for the rest of a Task. In Ensemblr, a string for `env` that holds a backslash can't be read. Neither can one behind an option that may be `-S` when it holds anything but letters, digits, blanks and ``- _ . / = : , + @ %``: a quote, a `#` and a `;` don't mean to `env` what they mean to a shell. The words after such a string can't be read either. AFK refuses what can't be read, and the Harness and `ensemblr` checks refuse it when it names what they look for.
 
 **The mask that hides secrets in a shown command works on whole shell arguments.** The first secret in an argument hides the rest of that argument. A secret's flag at the end of one argument hides the next one whole. After a construct the mask can't follow, such as `$(` or a here-document, the first secret hides the rest of the command.
 
@@ -18,6 +18,7 @@ Several parts of both apps read a shell command line without running it. Each ha
 These are not bugs:
 
 - The compute queue and the pull request refresh may miss a command. A missed build runs outside the queue, and the next periodic refresh shows the change.
+- AFK may refuse a harmless `env -S` with a quote in its string, and the Harness and `ensemblr` checks one that only mentions the name.
 - A here-document behind `env -S` may be refused needlessly: `env -S 'sh -c cat'` only prints its input, but it names a shell.
 - A word that is only an argument may count as the program after a wrapper's option. `sudo -E echo gh pr create` causes one needless refresh, and `sudo -E git rm notes.md` one needless prompt in Concierge.
 - The mask may hide the rest of a line that holds no other secret.
