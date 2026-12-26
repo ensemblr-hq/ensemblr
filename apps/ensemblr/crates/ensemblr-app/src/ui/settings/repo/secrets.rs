@@ -2,7 +2,10 @@
 
 use crate::model::View;
 use crate::model::settings::{Pane, Route};
-use ensemblr_client::integrations::{AccountMatch, LinkOrigin, SecretRow, SecretRowReach};
+use ensemblr_client::integrations::{
+    AccountMatch, InfisicalAccountInfo, InfisicalEnvironment, InfisicalProject, LinkOrigin,
+    SecretRow, SecretRowReach,
+};
 use ensemblr_core::integrations::InfisicalAccountId;
 use ensemblr_core::settings::Infisical;
 use ensemblr_ui::language::FollowsLanguage as _;
@@ -134,29 +137,40 @@ impl SecretsPane {
         })
     }
 
-    fn save(&mut self, cx: &mut Context<'_, Self>) {
-        let state = self.state.read(cx);
-        let Some(project_index) = self.project_index(state) else {
-            return;
-        };
-        let Some(project) = state.projects.get(project_index) else {
-            return;
-        };
-        let Some(environment_index) = self.environment_index(state, project_index) else {
-            return;
-        };
-        let Some(environment) = project.environments.get(environment_index) else {
-            return;
-        };
-        let Some(account) = state
+    /// Returns what the pickers of `state` hold: the chosen project, its
+    /// chosen environment and the account that reads it. `None` until all
+    /// three are there.
+    fn chosen<'a>(
+        &self,
+        state: &'a RepoSecrets,
+    ) -> Option<(
+        &'a InfisicalProject,
+        &'a InfisicalEnvironment,
+        &'a InfisicalAccountInfo,
+    )> {
+        let project_index = self.project_index(state)?;
+        let project = state.projects.get(project_index)?;
+        let environment = project
+            .environments
+            .get(self.environment_index(state, project_index)?)?;
+        let account = state
             .accounts
             .iter()
-            .find(|account| account.id == project.account)
-        else {
+            .find(|account| account.id == project.account)?;
+        Some((project, environment, account))
+    }
+
+    /// Saves what the pickers and the path field hold as the Workspace's
+    /// link, through `cx`.
+    ///
+    /// Untouched, the path field may not show the answer yet: the answer's
+    /// path is saved then, never a blank field's root. What is saved is the
+    /// pane's from then on, so the next answer may replace it.
+    fn save(&mut self, cx: &mut Context<'_, Self>) {
+        let state = self.state.read(cx);
+        let Some((project, environment, account)) = self.chosen(state) else {
             return;
         };
-        // Untouched, the field may not show the answer yet: the answer's
-        // path is saved, never a blank field's root.
         let raw_path = if self.path_untouched(cx) {
             let Some(loaded) = self.loaded_path(cx) else {
                 return;
@@ -179,7 +193,6 @@ impl SecretsPane {
             site_url: Some(account.site_url.clone()),
             project_name: Some(project.name.clone()),
         };
-        // What is saved is the pane's now: the next answer may replace it.
         self.path_shown = Some(self.path.read(cx).value().to_string());
         self.state.update(cx, |state, cx| state.save_link(link, cx));
     }
@@ -384,19 +397,12 @@ impl SecretsPane {
     /// a project, an environment and its account.
     fn link_section(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let state = self.state.read(cx);
-        let origin =
-            state
-                .link
-                .as_ref()
-                .and_then(|status| status.origin)
-                .map(|origin| match origin {
-                    LinkOrigin::Committed => words::COMMITTED,
-                    LinkOrigin::Detected => words::DETECTED,
-                });
-        let detected = matches!(
-            state.link.as_ref().and_then(|status| status.origin),
-            Some(LinkOrigin::Detected)
-        );
+        let origin = state.link.as_ref().and_then(|status| status.origin);
+        let detected = matches!(origin, Some(LinkOrigin::Detected));
+        let origin = origin.map(|origin| match origin {
+            LinkOrigin::Committed => words::COMMITTED,
+            LinkOrigin::Detected => words::DETECTED,
+        });
         let busy = state.busy;
         let no_link = state
             .link
@@ -443,7 +449,7 @@ impl SecretsPane {
             row(
                 words::LINK_PATH,
                 Some(words::LINK_PATH_LINE.into()),
-                field(Input::new(&self.path).dense()),
+                super::field(Input::new(&self.path).dense(), FIELD),
                 None,
                 cx,
             ),
@@ -549,8 +555,8 @@ impl SecretsPane {
                 .flex_wrap()
                 .gap_2()
                 .gap_y_2()
-                .child(field(Input::new(&self.name).dense()))
-                .child(field(Input::new(&self.value).dense()))
+                .child(super::field(Input::new(&self.name).dense(), FIELD))
+                .child(super::field(Input::new(&self.value).dense(), FIELD))
                 .child(
                     Button::new("secret-row-add")
                         .probe("secret-row-add")
@@ -793,14 +799,6 @@ impl Render for SecretsPane {
     }
 }
 
-fn field(input: impl IntoElement) -> AnyElement {
-    div()
-        .w(gpui::px(FIELD))
-        .max_w_full()
-        .child(input)
-        .into_any_element()
-}
-
 /// Returns the line that says there is no Workspace to write to.
 fn no_workspace() -> SharedString {
     crate::strings::repo_settings::NO_WORKSPACE_TITLE
@@ -836,20 +834,11 @@ fn scope_line(scope: RowScope) -> &'static str {
 }
 
 impl SecretsPane {
-    /// Whether Save link has a Workspace to write through, and a project, an
-    /// environment and its account to save.
+    /// Whether Save link has, in `cx`, a Workspace to write through, and a
+    /// project, an environment and its account to save.
     fn can_save(&self, cx: &App) -> bool {
         let state = self.state.read(cx);
-        let project = state.workspace.and(self.project_index(state));
-        project.is_some_and(|project| {
-            self.environment_index(state, project).is_some()
-                && state.projects.get(project).is_some_and(|chosen| {
-                    state
-                        .accounts
-                        .iter()
-                        .any(|account| account.id == chosen.account)
-                })
-        })
+        state.workspace.is_some() && self.chosen(state).is_some()
     }
 }
 
