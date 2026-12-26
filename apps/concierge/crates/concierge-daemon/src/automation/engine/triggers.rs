@@ -11,8 +11,8 @@ use concierge_store::Reader;
 use tokio::time::Instant;
 
 use super::{
-    CLOCK_KEY, Engine, LOGIN_KEY, Power, PowerEvent, SLACK, Scheduled, WAKE_GAP, checkpoint,
-    checkpoint_key, forget_checkpoint, power, taken_up_elsewhere, unfollowed,
+    CLOCK_KEY, Engine, LOGIN_KEY, Power, PowerEvent, Resumed, SLACK, Scheduled, WAKE_GAP,
+    checkpoint, checkpoint_key, forget_checkpoint, power, resumed, taken_up_elsewhere, unfollowed,
 };
 use crate::automation::clock::{from_millis, to_millis};
 use crate::automation::schedule::{self, Step};
@@ -48,7 +48,7 @@ impl Engine {
                     let checked =
                         if taken_up_elsewhere(known, &written, self.loaded, saved == Some(id)) {
                             self.write(vec![checkpoint(id, now)]).await;
-                            now
+                            Some(now)
                         } else {
                             self.checkpoint(id, now, saved == Some(id)).await
                         };
@@ -86,7 +86,8 @@ impl Engine {
 
     /// The checkpoint of `automation`'s schedule: the later of the one in
     /// memory, which a Run being started may not have written yet, and the
-    /// stored one. A schedule without one starts counting `now`.
+    /// stored one. A schedule without one starts counting `now`, and one the
+    /// store can't be read for, with nothing in memory, answers `None`.
     ///
     /// Just `saved`, the stored one wins: the schedule counts from the save
     /// (ADR 0021), even when the one in memory is later because the clock
@@ -100,12 +101,14 @@ impl Engine {
         automation: AutomationId,
         now: DateTime<Utc>,
         saved: bool,
-    ) -> DateTime<Utc> {
+    ) -> Option<DateTime<Utc>> {
         let store = &self.registry.shared.store;
         let stored = match store.meta(&checkpoint_key(automation)).await {
-            Ok(value) => value
-                .and_then(|value| value.parse::<u64>().ok())
-                .and_then(from_millis),
+            Ok(value) => Some(
+                value
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .and_then(from_millis),
+            ),
             Err(error) => {
                 tracing::warn!(%error, %automation, "couldn't read a schedule's checkpoint");
                 None
@@ -114,18 +117,37 @@ impl Engine {
         let remembered = self
             .schedules
             .get(&automation)
-            .map(|scheduled| scheduled.checked);
+            .and_then(|scheduled| scheduled.checked);
         let starting = self.firing.values().any(|firing| *firing == automation);
-        let checked = if saved && !starting {
-            stored.or(remembered)
-        } else {
-            stored.max(remembered)
-        };
-        if let Some(checked) = checked {
-            return checked;
+        match resumed(stored, remembered, saved && !starting) {
+            Resumed::At(checked) => Some(checked),
+            Resumed::New => {
+                self.write(vec![checkpoint(automation, now)]).await;
+                Some(now)
+            }
+            Resumed::Unread => None,
         }
-        self.write(vec![checkpoint(automation, now)]).await;
-        now
+    }
+
+    /// Reads again the checkpoint of every schedule whose last read failed.
+    async fn reread_checkpoints(&mut self) {
+        let unread: Vec<AutomationId> = self
+            .schedules
+            .iter()
+            .filter(|(_, scheduled)| scheduled.checked.is_none())
+            .map(|(automation, _)| *automation)
+            .collect();
+        if unread.is_empty() {
+            return;
+        }
+        let now = self.clock.now();
+        for automation in unread {
+            let checked = self.checkpoint(automation, now, false).await;
+            if let Some(scheduled) = self.schedules.get_mut(&automation) {
+                scheduled.checked = checked;
+            }
+        }
+        self.publish();
     }
 
     /// Fires every login-or-wake Automation if this is a new login.
@@ -204,6 +226,7 @@ impl Engine {
                 self.publish();
             }
         }
+        self.reread_checkpoints().await;
         self.evaluate(self.clock.now()).await;
     }
 
@@ -216,22 +239,24 @@ impl Engine {
         self.plan();
     }
 
+    /// Starts a Run for every schedule due at `now` and moves its checkpoint
+    /// there; one the clock went back before counts from `now` instead.
     async fn fire_due(&mut self, now: DateTime<Utc>) {
         let mut due = Vec::new();
         let mut rewound = Vec::new();
         for (automation, scheduled) in &mut self.schedules {
-            let Ok(cron) = &scheduled.cron else {
+            let (Ok(cron), Some(checked)) = (&scheduled.cron, scheduled.checked) else {
                 continue;
             };
-            match schedule::evaluate(cron, scheduled.checked, now, &Local) {
+            match schedule::evaluate(cron, checked, now, &Local) {
                 Step::Wait => {}
                 Step::Fire => {
-                    scheduled.checked = now;
+                    scheduled.checked = Some(now);
                     due.push(*automation);
                 }
                 Step::Rewind => {
                     tracing::info!(automation = %automation, "the clock went back; the schedule counts from now");
-                    scheduled.checked = now;
+                    scheduled.checked = Some(now);
                     rewound.push(checkpoint(*automation, now));
                 }
             }
@@ -302,7 +327,7 @@ impl Engine {
             .values()
             .filter_map(|scheduled| {
                 let cron = scheduled.cron.as_ref().ok()?;
-                schedule::next_after(cron, scheduled.checked, &Local)
+                schedule::next_after(cron, scheduled.checked?, &Local)
             })
             .min();
         self.evaluation = due.map_or(self.next_tick, |due| {
