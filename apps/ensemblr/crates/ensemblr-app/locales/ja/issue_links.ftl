@@ -71,9 +71,6 @@ issue-links-search-linear = Linear のチームとプロジェクトを検索
 # The dialog's search field for Kaneo.
 issue-links-search-kaneo = Kaneo のプロジェクトを検索
 
-# The dialog's list while the accounts are asked.
-issue-links-loading = 読み込み中…
-
 # The dialog's list when nothing matches the search.
 issue-links-nothing-typed = 検索に一致するものはありません。
 
@@ -92,7 +89,7 @@ issue-links-reconnect = 「{ settings-pane-integrations }」で再接続して�
 # Under the dialog's list when Linear gave as many projects as it gives at once.
 issue-links-cut-short = Linear のプロジェクトは最初の 250 件のみ表示しています。
 
-# A section whose saved choice is damaged on this Machine. Nothing in it can be changed.
+# A section whose saved choice is damaged on this Machine, beside the Use settings.toml button, the one thing that replaces it.
 issue-links-unreadable = このリポジトリ用に選んだ内容を読み取れないため、ここには課題が入りません。
 
 # Under a link that is a key several Kaneo projects have. The Add button is at the top of the section.
@@ -121,3 +118,12 @@ issue-links-choice = { $name }、{ $about }
 
 # The same for one that is linked already, which the row shows with a check.
 issue-links-choice-linked = { $name }、{ $about }、追加済み
+
+# Under a section's links that were picked before the repository had a git remote, beside the Share button.
+issue-links-this-clone = このリンクを使うのはこのクローンだけです。リポジトリにリモートができる前に選ばれました。
+
+# Button beside the line above: gives those links to every clone of the repository and to the whole Fleet.
+issue-links-share = 共有
+
+# What a screen reader calls the Share button. $tracker is Linear or Kaneo.
+issue-links-share-of = { $tracker } のリンクを共有

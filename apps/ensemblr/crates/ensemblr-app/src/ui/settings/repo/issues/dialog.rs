@@ -5,7 +5,8 @@
 
 use std::rc::Rc;
 
-use ensemblr_core::integrations::{LinkKind, LinkTracker};
+use ensemblr_client::integrations::{LinkChoice, TrackerLinksInfo};
+use ensemblr_core::integrations::{LinkChange, LinkKind, LinkTracker};
 use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::settings_parts::note;
@@ -24,9 +25,8 @@ use gpui_component::input::{Input, InputEvent, InputState, MoveDown, MoveUp};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::unread;
-use crate::model::settings::issue_links::{self as links, IssueChoice};
-use crate::state::issue_links::IssueLists;
-use crate::state::repo_settings::RepoSettings;
+use crate::model::settings::issue_links::search;
+use crate::state::issue_links::IssueLinks;
 use crate::strings::issue_links as words;
 use crate::ui::create_from::step_through;
 
@@ -40,50 +40,40 @@ const VISIBLE: usize = 8;
 /// organization never pushes the name out.
 const LINE_SHARE: f32 = 0.45;
 
-/// One row: something that can be linked, and whether it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Offered {
-    choice: IssueChoice,
-    linked: bool,
-}
-
 /// The dialog's view.
 pub(super) struct LinkPicker {
-    state: Entity<RepoSettings>,
-    lists: Entity<IssueLists>,
+    links: Entity<IssueLinks>,
     tracker: LinkTracker,
     search: Entity<InputState>,
     text: String,
-    rows: Rc<[Offered]>,
+    rows: Rc<[LinkChoice]>,
     /// The row Enter links; `None` with no row, or once the one selected went
     /// away, until another is chosen.
     selected: Option<usize>,
     /// The row that was selected went away.
     lost: bool,
     scroll: UniformListScrollHandle,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 2],
 }
 
-/// Opens the dialog over what `lists` offers for `tracker`, asking again for
-/// what couldn't be read. A pick is sent through `state`.
+/// Opens the dialog over what `links` offers for `tracker`, asking for them
+/// again. A pick is sent through `links`.
 pub(super) fn open(
-    state: &Entity<RepoSettings>,
-    lists: &Entity<IssueLists>,
+    links: &Entity<IssueLinks>,
     tracker: LinkTracker,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<LinkPicker> {
-    lists.update(cx, IssueLists::retry);
-    let view = cx.new(|cx| LinkPicker::new(state.clone(), lists.clone(), tracker, window, cx));
+    links.read(cx).nudge();
+    let view = cx.new(|cx| LinkPicker::new(links.clone(), tracker, window, cx));
     dialog::open(Size::Medium, &view, window, cx);
     view
 }
 
 impl LinkPicker {
-    /// The view over `state` and `lists`, for `tracker`, following both.
+    /// The view over `links`, for `tracker`, following them.
     fn new(
-        state: Entity<RepoSettings>,
-        lists: Entity<IssueLists>,
+        links: Entity<IssueLinks>,
         tracker: LinkTracker,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -100,12 +90,10 @@ impl LinkPicker {
         });
         let subscriptions = [
             typed,
-            cx.observe(&lists, |this, _, cx| this.refilter(false, cx)),
-            cx.observe(&state, |this, _, cx| this.refilter(false, cx)),
+            cx.observe(&links, |this, _, cx| this.refilter(false, cx)),
         ];
         let mut picker = Self {
-            state,
-            lists,
+            links,
             tracker,
             search,
             text: String::new(),
@@ -119,31 +107,23 @@ impl LinkPicker {
         picker
     }
 
+    /// The tracker's part of the links as last read through `cx`.
+    fn info<'a>(&self, cx: &'a App) -> Option<&'a TrackerLinksInfo> {
+        self.links.read(cx).info().map(|info| info.of(self.tracker))
+    }
+
     /// Works the rows out again through `cx`. `reset` selects the first;
     /// otherwise the selection stays on what it was on, scrolled into view,
-    /// while accounts answer. When that went away nothing is selected, so Enter
+    /// while the links change. When that went away nothing is selected, so Enter
     /// can't link another thing than the one chosen.
     fn refilter(&mut self, reset: bool, cx: &mut Context<'_, Self>) {
-        let held = self
-            .state
-            .read(cx)
-            .view()
-            .map(|view| view.issue_links.of(self.tracker).clone())
-            .unwrap_or_default();
-        let offers = self.lists.read(cx).offers(self.tracker);
-        let linked = links::linked(&held, offers);
-        let rows: Vec<Offered> = links::search(&offers.choices(), &self.text)
-            .into_iter()
-            .map(|choice| Offered {
-                linked: linked.contains(&(choice.kind, choice.id.clone())),
-                choice,
-            })
-            .collect();
+        let choices = self.info(cx).map_or(&[][..], |info| &info.choices);
+        let rows = search(choices, &self.text);
         let chosen = self.selected.filter(|_| !reset);
         let first = (!rows.is_empty()).then_some(0);
         self.selected = match chosen.and_then(|at| self.rows.get(at)) {
             Some(chosen) => rows.iter().position(|row| {
-                (row.choice.kind, &row.choice.id) == (chosen.choice.kind, &chosen.choice.id)
+                (row.link.kind, &row.link.id) == (chosen.link.kind, &chosen.link.id)
             }),
             None if self.lost && !reset => None,
             None => first,
@@ -197,24 +177,14 @@ impl LinkPicker {
         if picked.linked {
             return true;
         }
-        let list = {
-            let state = self.state.read(cx);
-            if state.pending() {
-                return false;
-            }
-            let Some(view) = state.view() else {
-                return false;
-            };
-            links::added(
-                view.issue_links.of(self.tracker),
-                &picked.choice,
-                self.lists.read(cx).offers(self.tracker),
-            )
+        if self.links.read(cx).pending() {
+            return false;
+        }
+        let change = LinkChange::Add {
+            link: picked.link.clone(),
         };
-        let tracker = self.tracker;
-        self.state.update(cx, |state, cx| {
-            state.set_issue_links(tracker, Some(list), cx);
-        });
+        self.links
+            .update(cx, |links, cx| links.change(self.tracker, change, cx));
         true
     }
 
@@ -232,13 +202,13 @@ impl LinkPicker {
         let list = uniform_list("issue-links-rows", count, move |range, _, cx| {
             range
                 .filter_map(|at| Some((at, rows.get(at)?)))
-                .map(|(at, offered)| {
+                .map(|(at, choice)| {
                     let look = Look {
                         marks,
                         selected: selected == Some(at),
                         count,
                     };
-                    row(at, offered, tracker, look, &this, cx)
+                    row(at, choice, tracker, look, &this, cx)
                 })
                 .collect()
         })
@@ -256,31 +226,26 @@ impl LinkPicker {
         )
     }
 
-    /// Why the list is empty: still loading, or nothing there or found; `None`
-    /// when no account could be read.
+    /// Why the list is empty: nothing there or found; `None` when no account
+    /// could be read, which its line says.
     fn status(&self, cx: &App) -> Option<SharedString> {
-        let lists = self.lists.read(cx);
-        let offers = lists.offers(self.tracker);
-        if !offers.choices().is_empty() {
+        let info = self.info(cx);
+        if info.is_some_and(|info| !info.choices.is_empty()) {
             return Some(words::nothing(self.tracker, true).into());
         }
-        if let Some(failure) = lists.failure() {
+        if let Some(failure) = self.links.read(cx).failure() {
             return Some(failure.clone());
         }
-        if offers.loading() {
-            return Some(words::LOADING.into());
-        }
-        unread(offers, cx)
-            .is_none()
+        info.is_none_or(|info| unread(&info.accounts, cx).is_none())
             .then(|| words::nothing(self.tracker, false).into())
     }
 
     /// What stands under the rows, or `alone` in their place: the accounts that
     /// couldn't be read, and that Linear's projects go on.
     fn foot(&self, alone: bool, cx: &App) -> Option<AnyElement> {
-        let offers = self.lists.read(cx).offers(self.tracker);
-        let unread = unread(offers, cx);
-        let cut = offers.cut_short(LinkKind::Project);
+        let info = self.info(cx)?;
+        let unread = unread(&info.accounts, cx);
+        let cut = info.more_projects;
         (unread.is_some() || cut).then(|| {
             v_flex()
                 .gap_1()
@@ -371,12 +336,12 @@ struct Look {
     count: usize,
 }
 
-/// Row `at` for `offered`, drawn as `look` says: its mark and name, what it is
+/// Row `at` for `choice`, drawn as `look` says: its mark and name, what it is
 /// and whose, and a check when it is linked. A click selects it in `this`; a
 /// double click links it, as Enter does.
 fn row(
     at: usize,
-    offered: &Offered,
+    choice: &LinkChoice,
     tracker: LinkTracker,
     look: Look,
     this: &WeakEntity<LinkPicker>,
@@ -384,7 +349,7 @@ fn row(
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let pick = this.clone();
-    let line = words::choice_line(&offered.choice, tracker);
+    let line = words::choice_line(choice, tracker);
     let Look {
         marks,
         selected,
@@ -394,7 +359,7 @@ fn row(
         .id(SharedString::from(format!("issue-links-{at}")))
         .debug_selector(move || format!("issue-links-row-{at}"))
         .role(gpui::Role::ListBoxOption)
-        .aria_label(words::choice(&offered.choice, tracker, offered.linked))
+        .aria_label(words::choice(choice, tracker))
         .aria_selected(selected)
         .aria_position_in_set(at + 1)
         .aria_size_of_set(count)
@@ -418,7 +383,7 @@ fn row(
         })
         .child(
             Icon::default()
-                .path(mark(offered.choice.kind, tracker))
+                .path(mark(choice.link.kind, tracker))
                 .size(px(16.))
                 .flex_none()
                 .text_color(muted),
@@ -430,8 +395,8 @@ fn row(
                 .min_w_0()
                 .truncate()
                 .text_body()
-                .child(SharedString::from(offered.choice.name.clone()))
-                .tip(SharedString::from(offered.choice.name.clone())),
+                .child(SharedString::from(choice.link.name.clone()))
+                .tip(SharedString::from(choice.link.name.clone())),
         )
         .children(line.map(|line| {
             div()
@@ -447,7 +412,7 @@ fn row(
                 div()
                     .flex_none()
                     .size(px(16.))
-                    .children(offered.linked.then(|| {
+                    .children(choice.linked.then(|| {
                         Icon::new(IconName::Check)
                             .size(px(16.))
                             .text_color(cx.theme().foreground)

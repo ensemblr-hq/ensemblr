@@ -146,6 +146,9 @@ fn creating_daemon(refuse: bool) -> crate::state::fake_daemon::FakeDaemon {
         Some("integrations") if request["integrations"] == "resolve_kaneo_link" => {
             json!({"ok":{"type":"integrations","integrations":"kaneo_issue_resolved","issue":"issue-30"}})
         }
+        Some("integrations") if request["integrations"] == "issue_takers" => {
+            json!({"ok":{"type":"integrations","integrations":"issue_takers","projects":[project_id(1)]}})
+        }
         Some("create_workspace") if refuse => json!({"err": {"code": "unsupported"}}),
         Some("create_workspace")
             if request["source"]["kind"] == "pull_request"
@@ -700,7 +703,7 @@ fn kaneo_detail_without_backlog_keeps_the_selected_issue(cx: &mut TestAppContext
     window.update(dialog::dismiss);
     window.run_until_parked();
     window.update(|window, cx| {
-        crate::ui::integrations::trackers::choose_issue(&app, &issue, None, window, cx);
+        crate::ui::integrations::trackers::choose_issue(&app, &issue, window, cx);
     });
     let row = format!("choose-repository-{}", project_id(1));
     let row: &'static str = Box::leak(row.into_boxed_str());
@@ -724,37 +727,6 @@ fn kaneo_detail_without_backlog_keeps_the_selected_issue(cx: &mut TestAppContext
             .unwrap()["link"],
         issue.url
     );
-}
-
-/// Offers only the repositories an Issues-view issue's detail names, and none when it names none.
-#[gpui::test]
-fn kaneo_detail_offers_only_the_repositories_that_take_the_issue(cx: &mut TestAppContext) {
-    use gpui_component::WindowExt as _;
-
-    let fake = creating_daemon(false);
-    let (app, _dialog, window, _runtime) = on_branches(&fake, cx);
-    let issue = crate::ui::snapshots::issues_view::kaneo_fixture(false).issues[0].clone();
-    window.update(dialog::dismiss);
-    window.run_until_parked();
-    let row = format!("choose-repository-{}", project_id(1));
-    let row: &'static str = Box::leak(row.into_boxed_str());
-
-    let toasts =
-        |window: &mut VisualTestContext| window.update(|window, cx| window.notifications(cx).len());
-    let before = toasts(window);
-
-    window.update(|window, cx| {
-        crate::ui::integrations::trackers::choose_issue(&app, &issue, Some(&[]), window, cx);
-    });
-    window.run_until_parked();
-    assert!(!window.update(gpui_component::WindowExt::has_active_dialog));
-    assert_eq!(toasts(window), before + 1, "it says that none takes it");
-
-    let takers = [project_id(1)];
-    window.update(|window, cx| {
-        crate::ui::integrations::trackers::choose_issue(&app, &issue, Some(&takers), window, cx);
-    });
-    crate::ui::chat::view::tests::settle(window, |cx| cx.debug_bounds(row).is_some());
 }
 
 /// Selects Kaneo on the Board, confirms its card, and creates through the issue picker.

@@ -4,7 +4,6 @@
 integrations-trackers-failure-no-linked-issue = Это рабочее пространство создано не из задачи.
 # What `failure` says. Case: issue-not-taken.
 integrations-trackers-failure-issue-not-taken = Эта задача не относится к этому репозиторию. Выберите другой репозиторий или добавьте команду или проект задачи в Настройки › { settings-rows-repository } › { settings-pane-issues }.
-integrations-trackers-failure-issue-links-changed = Этот список успел измениться, поэтому ваше изменение не сохранено. Проверьте список и повторите попытку.
 integrations-trackers-failure-issue-links-unreadable = Не удаётся прочитать, что выбрано для этого репозитория в Настройки › { settings-rows-repository } › { settings-pane-issues }. Он не принимает задачи, и изменить выбор в этой системе нельзя.
 # What `notice` says.
 integrations-trackers-notice-team-key-ambiguous = Ключ команды { $key } используется в { $organizations }. Выберите нужную команду в Настройки › { settings-rows-repository } › { settings-pane-issues }.

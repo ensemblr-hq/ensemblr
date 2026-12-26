@@ -63,12 +63,26 @@ impl FakeDaemon {
 
     /// Sends integrations `info` to every recorded integrations subscription.
     pub(crate) fn integrations_changed(&self, info: &Value) {
+        self.integrations_say(&json!({"integrations": "changed", "info": info}));
+    }
+
+    /// Tells every recorded integrations subscription that a tracker's cache
+    /// changed, and no account.
+    #[cfg(test)]
+    pub(crate) fn trackers_changed(&self) {
+        self.integrations_say(&json!({"integrations": "linear_changed", "written": []}));
+    }
+
+    /// Sends `change` to every recorded integrations subscription.
+    fn integrations_say(&self, change: &Value) {
+        let mut update = change.clone();
+        update["type"] = json!("integrations");
         for frame in self
             .frames()
             .iter()
             .filter(|frame| frame["request"]["integrations"] == "subscribe")
         {
-            self.send(&json!({"frame": "update", "subscription": frame["id"], "update": {"type": "integrations", "integrations": "changed", "info": info}}))
+            self.send(&json!({"frame": "update", "subscription": frame["id"], "update": update}))
                 .expect("the test feed accepts an update");
         }
     }

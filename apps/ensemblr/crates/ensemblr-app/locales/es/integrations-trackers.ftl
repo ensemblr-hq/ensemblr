@@ -4,7 +4,6 @@
 integrations-trackers-failure-no-linked-issue = Este espacio de trabajo no se creó a partir de una incidencia.
 # What `failure` says. Case: issue-not-taken.
 integrations-trackers-failure-issue-not-taken = Esta incidencia no pertenece a ese repositorio. Elige otro repositorio o añade su equipo o proyecto en Ajustes › { settings-rows-repository } › { settings-pane-issues }.
-integrations-trackers-failure-issue-links-changed = Esta lista ha cambiado mientras tanto, así que tu cambio no se ha guardado. Revisa la lista y vuelve a intentarlo.
 integrations-trackers-failure-issue-links-unreadable = No se puede leer lo que se eligió para este repositorio en Ajustes › { settings-rows-repository } › { settings-pane-issues }. No admite incidencias y no se puede cambiar en este equipo.
 # What `notice` says.
 integrations-trackers-notice-team-key-ambiguous = La clave de equipo { $key } se usa en { $organizations }. Elige el equipo correcto en Ajustes › { settings-rows-repository } › { settings-pane-issues }.

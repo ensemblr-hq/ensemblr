@@ -184,7 +184,6 @@ fn with_file(scripts: Scripts) -> FakeDaemon {
                     keys: Vec::new(),
                     scripts: file.clone(),
                     infisical: None,
-                    issue_links: ensemblr_client::settings::IssueLinksView::default(),
                     diagnostics: Vec::new(),
                     stranded: false,
                 }),

@@ -5,8 +5,11 @@
 
 mod dialog;
 
-use ensemblr_client::settings::{RepoFile, TrackerLinks};
-use ensemblr_core::integrations::LinkTracker;
+use ensemblr_client::integrations::{
+    IssueLinksInfo, LinkAccount, LinkReach, LinkRow, LinkSource, Listed, TrackerLinksInfo,
+};
+use ensemblr_client::settings::RepoFile;
+use ensemblr_core::integrations::{LinkChange, LinkTracker};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{group, note, note_with_code, row, section, section_with_action};
@@ -20,68 +23,71 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable
 
 use super::{column, empty, last_failure, loaded, refused, unparseable};
 use crate::model::View;
-use crate::model::settings::issue_links::{self as links, LinkRow, Listed, Offers};
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
-use crate::state::issue_links::IssueLists;
+use crate::state::issue_links::IssueLinks;
 use crate::state::repo_settings::RepoSettings;
+use crate::strings::failures;
 use crate::strings::integrations::linear::OPEN_INTEGRATIONS;
 use crate::strings::issue_links as words;
 
 /// The pane.
 pub(super) struct IssuesPane {
     state: Entity<RepoSettings>,
-    lists: Entity<IssueLists>,
+    links: Entity<IssueLinks>,
     _subscriptions: [Subscription; 2],
 }
 
 impl IssuesPane {
-    /// The pane over `state`. It reads the links again through `cx` whenever
-    /// the integrations feed of the Environment that holds the Project says
-    /// something, which is how a change made on another Machine shows.
+    /// The pane over `state`, following the links of its Project through `cx`.
     pub(super) fn new(state: Entity<RepoSettings>, cx: &mut Context<'_, Self>) -> Self {
         let (app, project) = {
             let settings = state.read(cx);
             (settings.app().clone(), settings.project())
         };
-        let lists = cx.new(|cx| IssueLists::new(app, project, cx));
-        let mut heard = lists.read(cx).heard();
-        let followed = cx.observe(&lists, move |pane, lists, cx| {
-            let now = lists.read(cx).heard();
-            if std::mem::replace(&mut heard, now) != now {
-                pane.state.update(cx, RepoSettings::load);
-            }
-            cx.notify();
-        });
-        let subscriptions = [super::follow(&state, cx), followed];
+        let links = cx.new(|cx| IssueLinks::new(app, project, cx));
+        let subscriptions = [
+            super::follow(&state, cx),
+            cx.observe(&links, |_, _, cx| cx.notify()),
+        ];
         Self {
             state,
-            lists,
+            links,
             _subscriptions: subscriptions,
         }
     }
 
-    /// The section of `tracker`, whose links are `held`. A pick that can't be
-    /// read says so alone: nothing here may be written over it.
+    /// The section of `tracker`, which stands as `info` says. A pick that can't
+    /// be read says so alone, beside the one thing that replaces it.
     fn section(
         &self,
         tracker: LinkTracker,
-        held: &TrackerLinks,
+        info: &TrackerLinksInfo,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        if held.unreadable {
-            let line = group(vec![warning_row(words::UNREADABLE, cx)], cx);
-            return section(words::tracker(tracker), None, line, cx).into_any_element();
+        let title = words::tracker(tracker);
+        let pending = self.links.read(cx).pending();
+        if info.source == LinkSource::Unreadable {
+            let line = h_flex()
+                .gap_4()
+                .px(px(ensemblr_ui::space::CARD))
+                .py_3()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(warning(words::UNREADABLE, cx)),
+                )
+                .child(div().flex_none().child(use_file(tracker, pending, cx)))
+                .into_any_element();
+            return section(title, None, group(vec![line], cx), cx).into_any_element();
         }
-        let offers = self.lists.read(cx).offers(tracker);
-        let unconnected = offers.unconnected();
-        let pending = self.state.read(cx).pending();
-        let shown = links::rows(held, offers);
-        let unread = unread(offers, cx);
-        let body = if shown.is_empty() {
+        let unconnected = info.accounts.is_empty();
+        let body = if info.rows.is_empty() {
             self.unlinked(tracker, unconnected, cx)
         } else {
-            let mut rows: Vec<AnyElement> = shown
+            let mut rows: Vec<AnyElement> = info
+                .rows
                 .iter()
                 .enumerate()
                 .map(|(index, link)| link_row(tracker, index, link, pending, cx))
@@ -92,9 +98,12 @@ impl IssuesPane {
         let body = v_flex()
             .gap_3()
             .child(body)
-            .children(unread)
-            .children(source_line(tracker, held, pending, cx));
-        let title = words::tracker(tracker);
+            .children(unread(&info.accounts, cx))
+            .children(source_line(tracker, info.source, pending, cx))
+            .children(info.this_clone.then(|| {
+                let line = note(words::THIS_CLONE, cx).into_any_element();
+                line_with(line, Some(share(tracker, pending, cx)))
+            }));
         if unconnected {
             return section(title, None, body, cx).into_any_element();
         }
@@ -106,7 +115,7 @@ impl IssuesPane {
             .accessibility_label(words::add_to(tracker))
             .disabled(pending)
             .on_click(cx.listener(move |pane, _, window, cx| {
-                dialog::open(&pane.state, &pane.lists, tracker, window, cx);
+                dialog::open(&pane.links, tracker, window, cx);
             }));
         section_with_action(title, None, add.into_any_element(), body, cx).into_any_element()
     }
@@ -143,70 +152,65 @@ impl IssuesPane {
         )
     }
 
-    /// Removes the link of `tracker` in effect at `index`.
-    fn remove(&self, tracker: LinkTracker, index: usize, cx: &mut Context<'_, Self>) {
-        let list = {
-            let Some(view) = self.state.read(cx).view() else {
-                return;
-            };
-            links::removed(
-                view.issue_links.of(tracker),
-                index,
-                self.lists.read(cx).offers(tracker),
-            )
-        };
-        self.state.update(cx, |state, cx| {
-            state.set_issue_links(tracker, Some(list), cx);
-        });
-    }
-
-    /// In a Fleet, whether the repository's links are shared with it; `None`
-    /// outside one.
-    fn reach(&self, cx: &App) -> Option<AnyElement> {
-        if !self.lists.read(cx).fleet() {
-            return None;
+    /// The links as last read, or what the pane shows in their place.
+    ///
+    /// # Errors
+    ///
+    /// The line that says they couldn't be read, or are still asked for.
+    fn info(&self, cx: &App) -> Result<IssueLinksInfo, AnyElement> {
+        let links = self.links.read(cx);
+        match (links.info(), links.failure()) {
+            (Some(info), _) => Ok(info.clone()),
+            (None, Some(failure)) => Err(refused(failure, cx)),
+            (None, None) => Err(empty(crate::strings::repo_settings::LOADING.get(), cx)),
         }
-        let view = self.state.read(cx).view()?;
-        let line = if view.issue_links.origin.is_some() {
-            words::SHARED
-        } else {
-            words::ONLY_HERE
-        };
-        Some(
-            div()
-                .px(px(ensemblr_ui::space::CARD))
-                .child(note(line, cx))
-                .into_any_element(),
-        )
     }
 }
 
 impl Render for IssuesPane {
-    /// Draws what the last change was refused for, a settings file that doesn't
-    /// parse, then a section for each tracker and how far the links go.
+    /// Draws what the last change was refused for and why the links couldn't be
+    /// read again, a settings file that doesn't parse, then a section for each
+    /// tracker and how far the links go.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let (held, file) = match loaded(self.state.read(cx), cx) {
-            Ok(view) => (view.issue_links.clone(), view.file),
+        let file = match loaded(self.state.read(cx), cx) {
+            Ok(view) => view.file,
             Err(empty) => return column(vec![empty]),
         };
+        let info = match self.info(cx) {
+            Ok(info) => info,
+            Err(empty) => return column(vec![empty]),
+        };
+        let links = self.links.read(cx);
         let mut sections: Vec<AnyElement> = last_failure(self.state.read(cx), cx)
             .into_iter()
-            .chain(
-                self.lists
-                    .read(cx)
-                    .failure()
-                    .map(|failure| refused(failure, cx)),
-            )
+            .chain(links.refused().map(|failure| refused(failure, cx)))
+            .chain(links.failure().map(|failure| refused(failure, cx)))
             .collect();
         if let RepoFile::Unparseable { line, column } = file {
             sections.push(unparseable(line, column, cx));
         }
         for tracker in LinkTracker::ALL {
-            sections.push(self.section(tracker, held.of(tracker), cx));
+            sections.push(self.section(tracker, info.of(tracker), cx));
         }
-        sections.extend(self.reach(cx));
+        sections.extend(reach(info.reach, cx));
         column(sections)
     }
+}
+
+/// How far the repository's links go, in a Fleet, as `reach` says; `None` where
+/// a section says it, or outside one.
+fn reach(reach: LinkReach, cx: &App) -> Option<AnyElement> {
+    let line = match reach {
+        LinkReach::Shared => words::SHARED,
+        LinkReach::NoRemote => words::ONLY_HERE,
+        LinkReach::ThisClone | LinkReach::OutsideFleet => return None,
+    };
+    Some(
+        div()
+            .px(px(ensemblr_ui::space::CARD))
+            .child(note(line, cx))
+            .into_any_element(),
+    )
 }
 
 /// The row of `link`, the one of `tracker` in effect at `index`, with its
@@ -218,6 +222,10 @@ fn link_row(
     pending: bool,
     cx: &mut Context<'_, IssuesPane>,
 ) -> AnyElement {
+    let change = LinkChange::Remove {
+        kind: link.kind,
+        id: link.id.clone(),
+    };
     let remove = Button::new(id("remove", tracker, index))
         .probe(format!("issue-links-remove-{}-{index}", tracker.as_str()))
         .ghost()
@@ -225,7 +233,7 @@ fn link_row(
         .label(words::REMOVE)
         .accessibility_label(words::remove(link, tracker))
         .disabled(pending)
-        .on_click(cx.listener(move |pane, _, _, cx| pane.remove(tracker, index, cx)));
+        .on_click(changes(tracker, change, cx));
     ensemblr_ui::settings_parts::named_row(
         id("name", tracker, index),
         words::name(link, tracker),
@@ -236,37 +244,68 @@ fn link_row(
     )
 }
 
-/// Where the links `held` for `tracker` come from, when that isn't plain,
-/// and the way back to the file; that is off while a change is `pending`.
+/// What a click does that makes `change` to the links of `tracker`.
+fn changes(
+    tracker: LinkTracker,
+    change: LinkChange,
+    cx: &mut Context<'_, IssuesPane>,
+) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
+    cx.listener(move |pane, _, _, cx| {
+        let change = change.clone();
+        pane.links
+            .update(cx, |links, cx| links.change(tracker, change, cx));
+    })
+}
+
+/// Where the links of `tracker` come from, when `source` isn't plain, and the
+/// way back to the file; that is off while a change is `pending`.
 fn source_line(
     tracker: LinkTracker,
-    held: &TrackerLinks,
+    source: LinkSource,
     pending: bool,
     cx: &mut Context<'_, IssuesPane>,
 ) -> Option<AnyElement> {
-    let source = links::source(held);
-    let line = words::source(source)?;
-    let use_file = (source == links::LinkSource::PickedOverFile).then(|| {
-        Button::new(id("use-file", tracker, 0))
-            .probe(format!("issue-links-use-file-{}", tracker.as_str()))
-            .ghost()
-            .dense()
-            .label(words::USE_FILE)
-            .accessibility_label(words::use_file(tracker))
-            .disabled(pending)
-            .on_click(cx.listener(move |pane, _, _, cx| {
-                pane.state
-                    .update(cx, |state, cx| state.set_issue_links(tracker, None, cx));
-            }))
-    });
-    Some(
-        h_flex()
-            .gap_4()
-            .px(px(ensemblr_ui::space::CARD))
-            .child(div().flex_1().min_w_0().child(note_with_code(line, cx)))
-            .children(use_file.map(|button| div().flex_none().child(button)))
-            .into_any_element(),
-    )
+    let line = note_with_code(words::source(source)?, cx).into_any_element();
+    let button = (source == LinkSource::PickedOverFile).then(|| use_file(tracker, pending, cx));
+    Some(line_with(line, button))
+}
+
+/// `line` on the cards' text column, with `button` at its end.
+fn line_with(line: AnyElement, button: Option<AnyElement>) -> AnyElement {
+    h_flex()
+        .gap_4()
+        .px(px(ensemblr_ui::space::CARD))
+        .child(div().flex_1().min_w_0().child(line))
+        .children(button.map(|button| div().flex_none().child(button)))
+        .into_any_element()
+}
+
+/// The button that has `tracker` follow the settings file, off while a change is
+/// `pending`.
+fn use_file(tracker: LinkTracker, pending: bool, cx: &mut Context<'_, IssuesPane>) -> AnyElement {
+    Button::new(id("use-file", tracker, 0))
+        .probe(format!("issue-links-use-file-{}", tracker.as_str()))
+        .ghost()
+        .dense()
+        .label(words::USE_FILE)
+        .accessibility_label(words::use_file(tracker))
+        .disabled(pending)
+        .on_click(changes(tracker, LinkChange::FollowFile, cx))
+        .into_any_element()
+}
+
+/// The button that gives the links of `tracker` to every clone, off while a
+/// change is `pending`.
+fn share(tracker: LinkTracker, pending: bool, cx: &mut Context<'_, IssuesPane>) -> AnyElement {
+    Button::new(id("share", tracker, 0))
+        .probe(format!("issue-links-share-{}", tracker.as_str()))
+        .ghost()
+        .dense()
+        .label(words::SHARE)
+        .accessibility_label(words::share(tracker))
+        .disabled(pending)
+        .on_click(changes(tracker, LinkChange::Share, cx))
+        .into_any_element()
 }
 
 /// The element id of the control `what` of `tracker`, at `index` where there
@@ -275,15 +314,18 @@ fn id(what: &str, tracker: LinkTracker, index: usize) -> SharedString {
     format!("issue-links-{what}-{}-{index}", tracker.as_str()).into()
 }
 
-/// The lines naming each account of `offers` that couldn't be read and why, on
-/// the cards' text column; `None` when all could or are still asked.
-pub(super) fn unread(offers: Offers<'_>, cx: &App) -> Option<AnyElement> {
-    let lines: Vec<AnyElement> = offers
-        .accounts()
+/// The lines naming each of `accounts` that couldn't be read and why, on the
+/// cards' text column; `None` when all could.
+pub(super) fn unread(accounts: &[LinkAccount], cx: &App) -> Option<AnyElement> {
+    let lines: Vec<AnyElement> = accounts
+        .iter()
         .filter_map(|account| match &account.listed {
-            Listed::Failed(reason) => Some(words::unread(&account.name, Some(reason))),
+            Listed::Failed { failure } => Some(words::unread(
+                &account.name,
+                Some(&failures::refused(failure)),
+            )),
             Listed::Reconnect => Some(words::unread(&account.name, None)),
-            Listed::Loading | Listed::Ready { .. } => None,
+            Listed::Listed => None,
         })
         .map(|line| warning(line, cx))
         .collect();
@@ -309,15 +351,6 @@ fn warning(text: impl Into<SharedString>, cx: &App) -> AnyElement {
             ),
         )
         .child(note(text, cx).flex_1().min_w_0())
-        .into_any_element()
-}
-
-/// A card's row that only says `text`, after a small warning sign.
-fn warning_row(text: impl Into<SharedString>, cx: &App) -> AnyElement {
-    div()
-        .px(px(ensemblr_ui::space::CARD))
-        .py_3()
-        .child(warning(text, cx))
         .into_any_element()
 }
 

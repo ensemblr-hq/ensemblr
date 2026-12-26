@@ -1,38 +1,71 @@
 use std::sync::{Arc, Mutex};
 
-use ensemblr_client::Client;
-use ensemblr_client::settings::{IssueLinksView, RepoSettingsView};
-use ensemblr_core::EnvironmentId;
-use ensemblr_core::integrations::{IssueLink, LinearAccountId, LinkKind, file_links};
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use ensemblr_client::integrations::{LinkState, Listed};
+use ensemblr_client::settings::RepoSettingsView;
+use ensemblr_core::integrations::{IssueLink, LinkKind};
+use ensemblr_ui::probe;
+use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::model::settings::issue_links::{AccountList, IssueChoice};
 use crate::model::workspaces::testing::{project, project_id};
 use crate::runtime::{self, Io};
 use crate::state::fake_daemon::{
     FakeDaemon, done, overview, subscribed, wait_closed, wait_until, wait_until_window,
 };
+use crate::ui::snapshots::issue_links::{account, choice, row as link, tracker};
 
-/// Returns `value` as the daemon writes it.
-fn to_json<T: serde::Serialize>(value: T) -> Value {
-    serde_json::to_value(value).expect("it serialises")
+/// What the fake daemon answers for the links, which a test changes.
+type Held = Arc<Mutex<IssueLinksInfo>>;
+
+/// The links of a repository with the team `OPS` from its settings file, over
+/// the choices Next, a project, and Engineering, a team.
+fn from_file() -> IssueLinksInfo {
+    let next = link(LinkKind::Project, "next", "", "Next", "Acme");
+    let team = link(LinkKind::Container, "team", "ENG", "Engineering", "Acme");
+    let ops = LinkRow {
+        organizations: Vec::new(),
+        state: LinkState::Missing,
+        ..link(LinkKind::Container, "OPS", "", "OPS", "")
+    };
+    let accounts = vec![account("Acme", Listed::Listed)];
+    IssueLinksInfo {
+        reach: LinkReach::OutsideFleet,
+        linear: tracker(
+            LinkSource::File,
+            vec![ops],
+            vec![choice(&next), choice(&team)],
+            accounts,
+        ),
+        kaneo: tracker(LinkSource::Nowhere, Vec::new(), Vec::new(), Vec::new()),
+    }
 }
 
-/// A daemon with one repository whose file names the team `OPS`, one Linear
-/// account with the project Next and the team Engineering, and `held`, the
-/// repository's Linear pick, which a request made from it changes.
-fn daemon(held: Arc<Mutex<Option<Vec<IssueLink>>>>) -> FakeDaemon {
+/// The links of a repository with none, over the Linear projects `names`.
+fn offering(names: &[&str]) -> IssueLinksInfo {
+    let choices = names
+        .iter()
+        .map(|name| choice(&link(LinkKind::Project, name, "", name, "Acme")))
+        .collect();
+    let accounts = vec![account("Acme", Listed::Listed)];
+    IssueLinksInfo {
+        linear: tracker(LinkSource::Picked, Vec::new(), choices, accounts),
+        ..from_file()
+    }
+}
+
+/// A daemon with one repository, whose links are what `held` says and whose
+/// changes it takes without making them, or refuses with `refusal`.
+fn daemon(held: &Held, refusal: Option<Value>) -> FakeDaemon {
+    let held = Arc::clone(held);
     FakeDaemon::start(move |request| {
-        let mut held = held.lock().expect("no test thread panicked holding it");
         match (request["type"].as_str(), request["integrations"].as_str()) {
             (Some("subscribe_workspaces"), _) => {
                 subscribed(&json!([project(1, "web")]), &json!([]))
             }
             (Some("read_repo_settings"), _) => json!({"ok": {
                 "type": "repo_settings",
-                "view": to_json(RepoSettingsView {
+                "view": RepoSettingsView {
                     project: project_id(1),
                     workspace: None,
                     path: "/code/web/.ensemblr/settings.toml".into(),
@@ -40,59 +73,45 @@ fn daemon(held: Arc<Mutex<Option<Vec<IssueLink>>>>) -> FakeDaemon {
                     keys: Vec::new(),
                     scripts: ensemblr_core::settings::Scripts::default(),
                     infisical: None,
-                    issue_links: IssueLinksView {
-                        origin: None,
-                        linear: TrackerLinks {
-                            picked: held.clone(),
-                            file: file_links(&["OPS".to_owned()]),
-                            unreadable: false,
-                        },
-                        kaneo: TrackerLinks::default(),
-                    },
                     diagnostics: Vec::new(),
                     stranded: false,
-                }),
-            }}),
-            (_, Some("overview" | "subscribe")) => overview(&[(1, "acme")], &[]),
-            (_, Some("linear_metadata")) => json!({"ok": {
-                "type": "integrations", "integrations": "linear_metadata", "metadata": {
-                    "account": request["account"],
-                    "viewer": {"id": "me", "name": "Me"},
-                    "teams": [{"id": "team", "key": "ENG", "name": "Engineering", "states": []}],
-                    "users": [],
-                    "projects": [{"id": "next", "name": "Next"}],
-                    "labels": [],
                 },
             }}),
-            (_, Some("set_issue_links"))
-                if request["seen"]["links"]["picked"] != to_json(&*held) =>
-            {
-                json!({"err": {"code": "integrations", "problem": "issue_links_changed"}})
+            (_, Some("overview" | "subscribe")) => overview(&[(1, "acme")], &[]),
+            (_, Some("issue_links")) => {
+                let held = held.lock().expect("no test thread panicked holding it");
+                json!({"ok": {
+                    "type": "integrations", "integrations": "issue_links", "info": *held,
+                }})
             }
-            (_, Some("set_issue_links")) => {
-                *held = serde_json::from_value(request["links"].clone()).expect("links");
-                done()
-            }
+            (_, Some("change_issue_links")) => refusal
+                .clone()
+                .map_or_else(done, |refusal| json!({"err": refusal})),
             _ => done(),
         }
     })
 }
 
-/// The lists `fake` was sent, in order.
-fn sent(fake: &FakeDaemon) -> Vec<Option<Vec<String>>> {
+/// The changes `fake` was sent, in order.
+fn sent(fake: &FakeDaemon) -> Vec<LinkChange> {
     fake.requests("integrations")
         .iter()
-        .filter(|request| request["integrations"] == "set_issue_links")
+        .filter(|request| request["integrations"] == "change_issue_links")
         .map(|request| {
-            let links: Option<Vec<IssueLink>> =
-                serde_json::from_value(request["links"].clone()).expect("links");
-            Some(links?.into_iter().map(|link| link.id).collect())
+            assert_eq!(request["tracker"], "linear");
+            serde_json::from_value(request["change"].clone()).expect("a change")
         })
         .collect()
 }
 
+/// Makes `info` what the daemon behind `held` and `fake` has, and has it say so.
+fn announce(fake: &FakeDaemon, held: &Held, info: IssueLinksInfo) {
+    *held.lock().expect("no test thread panicked holding it") = info;
+    fake.trackers_changed();
+}
+
 /// The pane for the repository of `fake`, in a window whose root shows dialogs,
-/// once both the links and the account's list are there.
+/// once its links are there, drawn.
 fn on_issues<'a>(
     fake: &FakeDaemon,
     cx: &'a mut TestAppContext,
@@ -109,59 +128,43 @@ fn on_issues<'a>(
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())
     });
-    let (pane, window) = pane_over(&app, project_id(1), cx);
-    (pane, window, runtime)
-}
-
-/// The pane for `project` of `app`, in a window whose root shows dialogs, once
-/// both the links and an account's list are there.
-fn pane_over<'a>(
-    app: &Entity<AppState>,
-    project: ensemblr_core::ProjectId,
-    cx: &'a mut TestAppContext,
-) -> (Entity<IssuesPane>, &'a mut VisualTestContext) {
     cx.update(gpui_component::init);
     cx.update(ensemblr_ui::theme::init);
-    let state = cx.new(|cx| RepoSettings::new(app.clone(), Some(project), cx));
+    let state = cx.new(|cx| RepoSettings::new(app.clone(), Some(project_id(1)), cx));
     let pane = cx.new(|cx| IssuesPane::new(state, cx));
     let body = pane.clone();
     let (_, window) = cx.add_window_view(|window, cx| gpui::base::Root::new(body, window, cx));
     wait_until_window(window, |cx| {
         pane.read_with(cx, |pane, cx| {
-            let offers = pane.lists.read(cx).offers(LinkTracker::Linear);
-            !pane.state.read(cx).pending()
-                && pane.state.read(cx).view().is_some()
-                && offers.choices().len() == 2
+            pane.links.read(cx).info().is_some() && pane.state.read(cx).view().is_some()
         })
     });
-    (pane, window)
+    draw(window);
+    (pane, window, runtime)
 }
 
-/// The ids of the Linear pick `pane` shows; `None` for no pick.
-fn shown(pane: &Entity<IssuesPane>, cx: &VisualTestContext) -> Option<Vec<String>> {
-    pane.read_with(cx, |pane, cx| {
-        let picked = pane
-            .state
-            .read(cx)
-            .view()?
-            .issue_links
-            .linear
-            .picked
-            .as_ref()?;
-        Some(picked.iter().map(|link| link.id.clone()).collect())
-    })
+/// Draws `window` once more.
+fn draw(window: &mut VisualTestContext) {
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
 }
 
-/// The Linear project `id`, as a pick keeps it.
-fn next(id: &str) -> IssueLink {
-    IssueLink {
-        kind: LinkKind::Project,
-        id: id.to_owned(),
-        name: id.to_owned(),
-    }
+/// Where `window`, drawn anew, has the control whose probe is `probe`; `None`
+/// when it has none.
+fn place(window: &mut VisualTestContext, probe: &str) -> Option<Bounds<Pixels>> {
+    probe::clear();
+    window.update(|window, _| window.refresh());
+    draw(window);
+    probe::bounds(probe)
 }
 
-/// Waits until `count` changes reached `fake` and `pane` shows the last.
+/// Clicks the control of `window` whose probe is `probe`.
+fn click(window: &mut VisualTestContext, probe: &str) {
+    let bounds = place(window, probe).expect("the control is drawn");
+    window.simulate_click(bounds.center(), gpui::Modifiers::default());
+}
+
+/// Waits until `fake` got `count` changes and `pane` has the answer to the last.
 fn landed(
     fake: &FakeDaemon,
     pane: &Entity<IssuesPane>,
@@ -169,189 +172,123 @@ fn landed(
     window: &mut VisualTestContext,
 ) {
     wait_until_window(window, |cx| {
-        sent(fake).len() == count && !pane.read_with(cx, |pane, cx| pane.state.read(cx).pending())
+        sent(fake).len() == count && !pane.read_with(cx, |pane, cx| pane.links.read(cx).pending())
     });
 }
 
-#[gpui::test]
-fn enter_in_the_dialog_adds_to_the_files_list_once_and_closes(cx: &mut TestAppContext) {
-    let fake = daemon(Arc::default());
-    let (pane, window, _runtime) = on_issues(&fake, cx);
-
+/// Opens the dialog for Linear over `pane`.
+fn open(pane: &Entity<IssuesPane>, window: &mut VisualTestContext) {
+    let links = pane.read_with(window, |pane, _| pane.links.clone());
     window.update(|window, cx| {
-        let (state, lists) = {
-            let pane = pane.read(cx);
-            (pane.state.clone(), pane.lists.clone())
-        };
-        dialog::open(&state, &lists, LinkTracker::Linear, window, cx);
+        dialog::open(&links, LinkTracker::Linear, window, cx);
     });
     window.run_until_parked();
+}
+
+/// The Linear project `name` as the dialog sends it.
+fn added(id: &str, name: &str) -> LinkChange {
+    LinkChange::Add {
+        link: IssueLink {
+            kind: LinkKind::Project,
+            id: id.to_owned(),
+            name: name.to_owned(),
+        },
+    }
+}
+
+#[gpui::test]
+fn enter_in_the_dialog_sends_the_one_thing_picked_and_closes(cx: &mut TestAppContext) {
+    let held = Arc::new(Mutex::new(from_file()));
+    let fake = daemon(&held, None);
+    let (pane, window, _runtime) = on_issues(&fake, cx);
+
+    open(&pane, window);
     window.simulate_input("nex");
     window.run_until_parked();
     window.simulate_keystrokes("enter");
 
     wait_closed(window);
     landed(&fake, &pane, 1, window);
-    assert_eq!(
-        sent(&fake),
-        [Some(vec!["OPS".to_owned(), "next".to_owned()])]
-    );
+    assert_eq!(sent(&fake), [added("next", "Next")]);
 }
 
 #[gpui::test]
 fn picking_what_is_linked_already_only_closes_the_dialog(cx: &mut TestAppContext) {
-    let next = IssueLink {
-        kind: LinkKind::Project,
-        id: "next".to_owned(),
-        name: "Next".to_owned(),
-    };
-    let fake = daemon(Arc::new(Mutex::new(Some(vec![next]))));
+    let mut info = from_file();
+    info.linear.choices[0].linked = true;
+    let fake = daemon(&Arc::new(Mutex::new(info)), None);
     let (pane, window, _runtime) = on_issues(&fake, cx);
 
-    window.update(|window, cx| {
-        let (state, lists) = {
-            let pane = pane.read(cx);
-            (pane.state.clone(), pane.lists.clone())
-        };
-        dialog::open(&state, &lists, LinkTracker::Linear, window, cx);
-    });
-    window.run_until_parked();
+    open(&pane, window);
     window.simulate_keystrokes("enter");
 
     wait_closed(window);
-    assert_eq!(sent(&fake), [] as [Option<Vec<String>>; 0]);
+    assert_eq!(sent(&fake), []);
 }
 
 #[gpui::test]
-fn removing_the_last_link_sends_an_empty_list_and_the_file_comes_back_on_request(
-    cx: &mut TestAppContext,
-) {
-    let fake = daemon(Arc::default());
+fn each_button_sends_what_it_says_and_nothing_else(cx: &mut TestAppContext) {
+    let mut info = from_file();
+    info.reach = LinkReach::ThisClone;
+    info.linear.source = LinkSource::PickedOverFile;
+    info.linear.this_clone = true;
+    let held = Arc::new(Mutex::new(info));
+    let fake = daemon(&held, None);
     let (pane, window, _runtime) = on_issues(&fake, cx);
-    let linear = |cx: &VisualTestContext| {
-        pane.read_with(cx, |pane, cx| {
-            pane.state
-                .read(cx)
-                .view()
-                .map(|view| view.issue_links.linear.clone())
-        })
-        .expect("the links are read")
+    let removed = LinkChange::Remove {
+        kind: LinkKind::Container,
+        id: "OPS".to_owned(),
     };
 
-    pane.update(window, |pane, cx| pane.remove(LinkTracker::Linear, 0, cx));
+    let clicks = [
+        ("issue-links-remove-linear-0", removed),
+        ("issue-links-use-file-linear", LinkChange::FollowFile),
+        ("issue-links-share-linear", LinkChange::Share),
+    ];
+    for (at, (probe, change)) in clicks.into_iter().enumerate() {
+        click(window, probe);
+        landed(&fake, &pane, at + 1, window);
+        assert_eq!(sent(&fake)[at], change);
+    }
+
+    assert!(place(window, "issue-links-add-linear").is_some());
+    let mut unreadable = from_file();
+    unreadable.linear.source = LinkSource::Unreadable;
+    unreadable.linear.rows.clear();
+    announce(&fake, &held, unreadable);
+    wait_until_window(window, |cx| {
+        source(&pane, cx) == Some(LinkSource::Unreadable)
+    });
+    assert_eq!(place(window, "issue-links-add-linear"), None);
+    click(window, "issue-links-use-file-linear");
+    landed(&fake, &pane, 4, window);
+    assert_eq!(sent(&fake)[3], LinkChange::FollowFile);
+}
+
+/// Where `pane` says Linear's links come from.
+fn source(pane: &Entity<IssuesPane>, cx: &VisualTestContext) -> Option<LinkSource> {
+    pane.read_with(cx, |pane, cx| {
+        Some(pane.links.read(cx).info()?.linear.source)
+    })
+}
+
+#[gpui::test]
+fn a_refused_change_is_said_and_outlives_what_the_feed_brings(cx: &mut TestAppContext) {
+    let held = Arc::new(Mutex::new(from_file()));
+    let refusal = json!({"code": "integrations", "problem": "issue_links_unreadable"});
+    let fake = daemon(&held, Some(refusal));
+    let (pane, window, _runtime) = on_issues(&fake, cx);
+    let refused = |cx: &VisualTestContext| {
+        pane.read_with(cx, |pane, cx| pane.links.read(cx).refused().cloned())
+    };
+
+    click(window, "issue-links-remove-linear-0");
     landed(&fake, &pane, 1, window);
-    assert_eq!(sent(&fake), [Some(Vec::new())]);
-    wait_until_window(window, |cx| linear(cx).picked == Some(Vec::new()));
+    let said = refused(window).expect("the refusal is said");
 
-    pane.update(window, |pane, cx| {
-        pane.state.update(cx, |state, cx| {
-            state.set_issue_links(LinkTracker::Linear, None, cx);
-        });
-    });
-    landed(&fake, &pane, 2, window);
-    wait_until_window(window, |cx| linear(cx).picked.is_none());
-}
-
-#[gpui::test]
-fn a_change_of_another_machine_shows_in_the_open_pane(cx: &mut TestAppContext) {
-    let held: Arc<Mutex<Option<Vec<IssueLink>>>> = Arc::default();
-    let fake = daemon(Arc::clone(&held));
-    let (pane, window, _runtime) = on_issues(&fake, cx);
-
-    *held.lock().expect("no test thread panicked holding it") = Some(Vec::new());
-    let info = overview(&[(1, "acme")], &[])["ok"]["info"].clone();
-    wait_until_window(window, |cx| {
-        fake.integrations_changed(&info);
-        pane.read_with(cx, |pane, cx| {
-            pane.state
-                .read(cx)
-                .view()
-                .is_some_and(|view| view.issue_links.linear.picked == Some(Vec::new()))
-        })
-    });
-}
-
-#[gpui::test]
-fn a_change_made_from_a_list_that_changed_meanwhile_says_so_and_shows_the_new_one(
-    cx: &mut TestAppContext,
-) {
-    let held = Arc::new(Mutex::new(Some(vec![next("x"), next("y")])));
-    let fake = daemon(Arc::clone(&held));
-    let (pane, window, _runtime) = on_issues(&fake, cx);
-    let failure = |cx: &VisualTestContext| {
-        pane.read_with(cx, |pane, cx| {
-            pane.state.read(cx).failure().map(str::to_owned)
-        })
-    };
-
-    *held.lock().expect("no test thread panicked holding it") = Some(vec![next("x")]);
-    pane.update(window, |pane, cx| pane.remove(LinkTracker::Linear, 1, cx));
-
-    let new = Some(vec!["x".to_owned()]);
-    wait_until_window(window, |cx| shown(&pane, cx) == new);
-    let said = failure(window).expect("the refusal is said");
-    assert!(said.contains("wasn't saved"), "{said}");
-    let reads = fake.requests("read_repo_settings").len();
-    fake.integrations_changed(&overview(&[(1, "acme")], &[])["ok"]["info"]);
-    wait_until_window(window, |cx| {
-        fake.requests("read_repo_settings").len() > reads
-            && !pane.read_with(cx, |pane, cx| pane.state.read(cx).pending())
-    });
-    assert_eq!(failure(window), Some(said), "the feed doesn't wipe it");
-}
-
-#[gpui::test]
-fn the_pane_of_another_machines_repository_follows_that_machine(cx: &mut TestAppContext) {
-    FakeDaemon::allow(cx);
-    let runtime = runtime::start().expect("the runtime starts");
-    let io = Io::new(runtime.handle().clone());
-    let client = |fake: &FakeDaemon| {
-        runtime
-            .block_on(Client::connect(fake.socket(), "issues pane tests"))
-            .expect("the fake answers")
-    };
-    let studio = EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
-    let held = Arc::new(Mutex::new(Some(vec![next("x")])));
-    let fake = daemon(Arc::clone(&held));
-    let first = client(&fake);
-    let app = cx.new(|_| {
-        AppState::two_environments()
-            .with_io(&io)
-            .with_environment_client(studio, first)
-    });
-    let (pane, window) = pane_over(&app, project_id(101), cx);
-
-    *held.lock().expect("no test thread panicked holding it") = Some(Vec::new());
-    fake.integrations_changed(&overview(&[(1, "acme")], &[])["ok"]["info"]);
-    wait_until_window(window, |cx| shown(&pane, cx) == Some(Vec::new()));
-
-    let restarted = daemon(Arc::new(Mutex::new(Some(vec![next("y")]))));
-    let again = client(&restarted);
-    app.update(window, |app, cx| {
-        app.set_environment_client(studio, again);
-        cx.notify();
-    });
-    wait_until_window(window, |cx| shown(&pane, cx) == Some(vec!["y".to_owned()]));
-}
-
-/// A Linear account that lists the projects `names`.
-fn account(names: &[&str]) -> Vec<AccountList> {
-    let choices = names.iter().map(|name| IssueChoice {
-        kind: LinkKind::Project,
-        id: (*name).to_owned(),
-        key: String::new(),
-        name: (*name).to_owned(),
-        organization: "Acme".to_owned(),
-    });
-    vec![AccountList {
-        account: LinearAccountId::from_uuid(uuid::Uuid::from_u128(1)).into(),
-        name: "Acme".to_owned(),
-        listed: Listed::Ready {
-            choices: choices.collect(),
-            more_projects: false,
-            more_teams: false,
-        },
-    }]
+    announce(&fake, &held, offering(&["next"]));
+    wait_until_window(window, |cx| source(&pane, cx) == Some(LinkSource::Picked));
+    assert_eq!(refused(window), Some(said));
 }
 
 #[gpui::test]
@@ -361,22 +298,21 @@ fn the_selected_row_stays_in_view_and_enter_never_links_another_in_its_place(
     const EARLIER: [&str; 11] = [
         "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "pear",
     ];
-    let fake = daemon(Arc::new(Mutex::new(Some(Vec::new()))));
+    let held = Arc::new(Mutex::new(offering(&["pear"])));
+    let fake = daemon(&held, None);
     let (pane, window, _runtime) = on_issues(&fake, cx);
-    let (state, lists) = pane.read_with(window, |pane, _| (pane.state.clone(), pane.lists.clone()));
     let show = |names: &[&str], window: &mut VisualTestContext| {
-        let accounts = account(names);
-        lists.update(window, |lists, cx| {
-            lists.show(accounts);
-            cx.notify();
+        announce(&fake, &held, offering(names));
+        wait_until_window(window, |cx| {
+            pane.read_with(cx, |pane, cx| {
+                let info = pane.links.read(cx).info();
+                info.is_some_and(|info| info.linear.choices.len() == names.len())
+            })
         });
-        window.run_until_parked();
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        draw(window);
     };
-    window.update(|window, cx| {
-        dialog::open(&state, &lists, LinkTracker::Linear, window, cx);
-    });
-    show(&["pear"], window);
+    open(&pane, window);
+    draw(window);
     window.simulate_keystrokes("down");
     assert!(window.debug_bounds("issue-links-row-0").is_some());
 
@@ -389,40 +325,145 @@ fn the_selected_row_stays_in_view_and_enter_never_links_another_in_its_place(
     show(&EARLIER[..10], window);
     window.simulate_keystrokes("enter");
     window.run_until_parked();
-    assert_eq!(sent(&fake), [] as [Option<Vec<String>>; 0]);
+    assert_eq!(sent(&fake), []);
 
     window.simulate_keystrokes("down enter");
     wait_closed(window);
     landed(&fake, &pane, 1, window);
-    assert_eq!(sent(&fake), [Some(vec!["a0".to_owned()])]);
+    assert_eq!(sent(&fake), [added("a0", "a0")]);
 }
 
+/// Set where [`the_accessibility_tree_names_every_control`] runs its body: GPUI
+/// reads the switch that has it build the tree once per process.
+const IN_CHILD: &str = "GPUI_A11Y_ACTIVE";
+
+/// Runs itself again in a process whose windows build their accessibility tree,
+/// and there checks the tree of the pane and of the dialog.
 #[test]
-fn controls_that_look_alike_have_names_of_their_own() {
-    let row = |name: &str, organization: &str| LinkRow {
-        kind: LinkKind::Container,
-        name: Some(name.to_owned()),
-        key: "WEB".to_owned(),
-        organizations: vec![organization.to_owned()],
-        missing: false,
-        ambiguous: false,
+fn the_accessibility_tree_names_every_control() {
+    if std::env::var_os(IN_CHILD).is_some() {
+        let mut cx = TestAppContext::single();
+        check_the_tree(&mut cx);
+        cx.quit();
+        return;
+    }
+    let test = std::thread::current();
+    let test = test.name().expect("a test's thread has its name");
+    let ran = std::process::Command::new(std::env::current_exe().expect("a test has a binary"))
+        .args([test, "--exact", "--nocapture"])
+        .env(IN_CHILD, "1")
+        .output()
+        .expect("the test runs again");
+    assert!(
+        ran.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&ran.stdout),
+        String::from_utf8_lossy(&ran.stderr)
+    );
+}
+
+/// Every node of `window`'s accessibility tree as last drawn, as JSON.
+fn nodes(window: &mut VisualTestContext) -> Vec<Value> {
+    draw(window);
+    let tree = window.update(|window, _| window.debug_a11y_tree_json());
+    let tree: Value = serde_json::from_str(&tree.expect("a tree was built")).expect("it is JSON");
+    let mut nodes = Vec::new();
+    let mut left = vec![tree];
+    while let Some(node) = left.pop() {
+        match &node {
+            Value::Array(items) => left.extend(items.iter().cloned()),
+            Value::Object(fields) => {
+                left.extend(fields.values().filter(|field| !field.is_string()).cloned());
+                nodes.push(node);
+            }
+            _ => {}
+        }
+    }
+    nodes
+}
+
+/// The names of the nodes among `nodes` whose role is `role`, sorted.
+fn names(nodes: &[Value], role: &str) -> Vec<String> {
+    let mut names: Vec<String> = nodes
+        .iter()
+        .filter(|node| node["role"] == role)
+        .filter_map(|node| node["label"].as_str().map(str::to_owned))
+        .collect();
+    names.sort();
+    names
+}
+
+/// Checks in `cx` that two links and two choices of one name are told apart by
+/// their organization, that both sections' buttons have names of their own, and
+/// that the dialog's rows say which is selected and which is linked.
+fn check_the_tree(cx: &mut TestAppContext) {
+    let twin = |id: &str, organization: &str| {
+        link(LinkKind::Container, id, "WEB", "Website", organization)
     };
-    let named: std::collections::HashSet<String> = [
-        words::remove(&row("Website", "Acme"), LinkTracker::Kaneo),
-        words::remove(&row("Website", "Globex"), LinkTracker::Kaneo),
-        words::remove(&row("Website", "Acme"), LinkTracker::Linear),
+    let twins = [twin("one", "Acme"), twin("two", "Globex")];
+    let part = |rows: &[LinkRow]| TrackerLinksInfo {
+        this_clone: true,
+        ..tracker(
+            LinkSource::PickedOverFile,
+            rows.to_vec(),
+            twins.iter().map(choice).collect(),
+            vec![account("Acme", Listed::Listed)],
+        )
+    };
+    let info = IssueLinksInfo {
+        reach: LinkReach::ThisClone,
+        linear: part(&twins[1..]),
+        kaneo: part(&twins),
+    };
+    let fake = daemon(&Arc::new(Mutex::new(info)), None);
+    let (pane, window, _runtime) = on_issues(&fake, cx);
+
+    let buttons = names(&nodes(window), "Button");
+    for expected in [
         words::add_to(LinkTracker::Linear).to_owned(),
         words::add_to(LinkTracker::Kaneo).to_owned(),
         words::use_file(LinkTracker::Linear).to_owned(),
         words::use_file(LinkTracker::Kaneo).to_owned(),
-    ]
-    .into();
-    assert_eq!(named.len(), 7);
-    let AccountList { listed, .. } = account(&["Next"]).remove(0);
-    let Listed::Ready { choices, .. } = listed else {
-        unreachable!("the account has answered");
+        words::share(LinkTracker::Linear),
+        words::share(LinkTracker::Kaneo),
+        words::remove(&twins[0], LinkTracker::Kaneo),
+        words::remove(&twins[1], LinkTracker::Kaneo),
+        words::remove(&twins[1], LinkTracker::Linear),
+    ] {
+        let named = buttons.iter().filter(|name| **name == expected).count();
+        assert_eq!(named, 1, "{expected}: {buttons:?}");
+    }
+
+    open(&pane, window);
+    window.simulate_keystrokes("down");
+    let nodes = nodes(window);
+    assert_eq!(
+        names(&nodes, "ListBox"),
+        [words::search(LinkTracker::Linear).get()]
+    );
+    let options = names(&nodes, "ListBoxOption");
+    assert_eq!(options.len(), 2);
+    assert!(options.iter().any(|name| name.contains("Acme")));
+    let globex = options.iter().find(|name| name.contains("Globex"));
+    let globex = globex.expect("the other organization's is told apart");
+    let unlinked = LinkRow {
+        organizations: vec!["Globex".to_owned()],
+        ..twins[0].clone()
     };
-    let choice = |linked| words::choice(&choices[0], LinkTracker::Linear, linked);
-    assert_ne!(choice(true), choice(false));
-    assert!(choice(false).contains("Next") && choice(false).contains("Acme"));
+    assert_ne!(
+        *globex,
+        words::choice(&choice(&unlinked), LinkTracker::Linear),
+        "it says that it is linked"
+    );
+    let selected: Vec<&str> = nodes
+        .iter()
+        .filter(|node| node["role"] == "ListBoxOption" && is_selected(node))
+        .filter_map(|node| node["label"].as_str())
+        .collect();
+    assert_eq!(selected, [globex.as_str()]);
+}
+
+/// Whether `node` of an accessibility tree is selected.
+fn is_selected(node: &Value) -> bool {
+    node["selected"] == true
 }

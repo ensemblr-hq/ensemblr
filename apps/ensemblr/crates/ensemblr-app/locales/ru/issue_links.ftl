@@ -71,9 +71,6 @@ issue-links-search-linear = Поиск команд и проектов Linear
 # The dialog's search field for Kaneo.
 issue-links-search-kaneo = Поиск проектов Kaneo
 
-# The dialog's list while the accounts are asked.
-issue-links-loading = Загрузка…
-
 # The dialog's list when nothing matches the search.
 issue-links-nothing-typed = Ничего не найдено.
 
@@ -92,7 +89,7 @@ issue-links-reconnect = Переподключите аккаунт в разд�
 # Under the dialog's list when Linear gave as many projects as it gives at once.
 issue-links-cut-short = Показаны только первые 250 проектов Linear.
 
-# A section whose saved choice is damaged on this Machine. Nothing in it can be changed.
+# A section whose saved choice is damaged on this Machine, beside the Use settings.toml button, the one thing that replaces it.
 issue-links-unreadable = Не удаётся прочитать, что выбрано для этого репозитория, поэтому задачи сюда не поступают.
 
 # Under a link that is a key several Kaneo projects have. The Add button is at the top of the section.
@@ -121,3 +118,12 @@ issue-links-choice = { $name }, { $about }
 
 # The same for one that is linked already, which the row shows with a check.
 issue-links-choice-linked = { $name }, { $about }, уже добавлено
+
+# Under a section's links that were picked before the repository had a git remote, beside the Share button.
+issue-links-this-clone = Эти привязки использует только этот клон. Их выбрали, пока репозиторий не был связан с удалённым.
+
+# Button beside the line above: gives those links to every clone of the repository and to the whole Fleet.
+issue-links-share = Поделиться
+
+# What a screen reader calls the Share button. $tracker is Linear or Kaneo.
+issue-links-share-of = Поделиться привязками { $tracker }

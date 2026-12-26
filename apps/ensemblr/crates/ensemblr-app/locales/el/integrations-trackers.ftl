@@ -4,7 +4,6 @@
 integrations-trackers-failure-no-linked-issue = Αυτός ο χώρος εργασίας δεν δημιουργήθηκε από ζήτημα.
 # What `failure` says. Case: issue-not-taken.
 integrations-trackers-failure-issue-not-taken = Αυτό το ζήτημα δεν ανήκει σε αυτό το αποθετήριο. Επιλέξτε άλλο αποθετήριο ή προσθέστε την ομάδα ή το έργο του ζητήματος στις Ρυθμίσεις › { settings-rows-repository } › { settings-pane-issues }.
-integrations-trackers-failure-issue-links-changed = Η λίστα άλλαξε στο μεταξύ, οπότε η αλλαγή σας δεν αποθηκεύτηκε. Ελέγξτε τη λίστα και δοκιμάστε ξανά.
 integrations-trackers-failure-issue-links-unreadable = Η επιλογή για αυτό το αποθετήριο στις Ρυθμίσεις › { settings-rows-repository } › { settings-pane-issues } δεν διαβάζεται. Δεν δέχεται ζητήματα και δεν μπορεί να αλλάξει σε αυτό το μηχάνημα.
 # What `notice` says.
 integrations-trackers-notice-team-key-ambiguous = Το κλειδί ομάδας { $key } χρησιμοποιείται σε { $organizations }. Επιλέξτε την ομάδα που εννοείτε στις Ρυθμίσεις › { settings-rows-repository } › { settings-pane-issues }.

@@ -31,9 +31,8 @@ pub(super) enum Target {
     Selected {
         /// It.
         issue: Box<ensemblr_core::integrations::TrackerIssue>,
-        /// The Projects that take it, as its detail says; `None` when that
-        /// isn't known, and any may be tried.
-        takers: Option<Vec<ProjectId>>,
+        /// The Projects that take it, as their daemons said.
+        takers: Vec<ProjectId>,
     },
     /// A Backlog issue, which the Projects in its `takers` take.
     Backlog(TrackerKey),
@@ -70,7 +69,7 @@ impl RepositoryChoice {
                 None => return Vec::new(),
             },
             Target::Linear { projects, .. } => Some(projects),
-            Target::Selected { takers, .. } => takers.as_deref(),
+            Target::Selected { takers, .. } => Some(takers),
         };
         super::repositories(app, takes)
     }

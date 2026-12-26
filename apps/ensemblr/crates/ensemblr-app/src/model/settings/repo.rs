@@ -380,7 +380,6 @@ mod tests {
         LayerValue { provenance, value }
     }
 
-    /// Returns a checkout's settings with `keys` and nothing else set.
     fn view(keys: Vec<RepoKeyView>) -> RepoSettingsView {
         RepoSettingsView {
             project: project_id(1),
@@ -390,7 +389,6 @@ mod tests {
             keys,
             scripts: Scripts::default(),
             infisical: None,
-            issue_links: ensemblr_client::settings::IssueLinksView::default(),
             diagnostics: Vec::new(),
             stranded: false,
         }

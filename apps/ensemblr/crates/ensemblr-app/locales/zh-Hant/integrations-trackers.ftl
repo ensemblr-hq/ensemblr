@@ -4,7 +4,6 @@
 integrations-trackers-failure-no-linked-issue = 此工作區並非從議題建立。
 # What `failure` says. Case: issue-not-taken.
 integrations-trackers-failure-issue-not-taken = 此議題不屬於該儲存庫。請選擇其他儲存庫，或在設定 › { settings-rows-repository } › { settings-pane-issues } 中新增此議題所屬的團隊或專案。
-integrations-trackers-failure-issue-links-changed = 此清單在這段期間已變更，因此你的變更未儲存。請檢查清單後重試。
 integrations-trackers-failure-issue-links-unreadable = 無法讀取在設定 › { settings-rows-repository } › { settings-pane-issues } 中為此儲存庫所做的選擇。它不會接收任何議題，也無法在此裝置上變更。
 # What `notice` says.
 integrations-trackers-notice-team-key-ambiguous = { $organizations } 都使用團隊代號 { $key }。請在設定 › { settings-rows-repository } › { settings-pane-issues } 中選擇你要的團隊。

@@ -20,7 +20,7 @@ mod fleet_share;
 mod forge_scenes;
 mod integrations_secrets;
 mod integrations_trackers;
-mod issue_links;
+pub(crate) mod issue_links;
 pub(crate) mod issues_view;
 mod kaneo;
 mod linear_script;

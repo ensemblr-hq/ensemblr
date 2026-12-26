@@ -137,7 +137,6 @@ impl IssuesView {
         let app = self.app.clone();
         let issue_key = detail.issue.key.clone();
         let exact_issue = detail.issue.clone();
-        let takers = detail.takers.clone();
         h_flex()
             .flex_wrap()
             .gap_2()
@@ -181,7 +180,6 @@ impl IssuesView {
                                 crate::ui::integrations::trackers::choose_issue(
                                     &app,
                                     &exact_issue,
-                                    takers.as_deref(),
                                     window,
                                     cx,
                                 );

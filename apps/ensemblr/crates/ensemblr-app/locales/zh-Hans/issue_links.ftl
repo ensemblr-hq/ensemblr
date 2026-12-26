@@ -71,9 +71,6 @@ issue-links-search-linear = 搜索 Linear 团队和项目
 # The dialog's search field for Kaneo.
 issue-links-search-kaneo = 搜索 Kaneo 项目
 
-# The dialog's list while the accounts are asked.
-issue-links-loading = 正在加载…
-
 # The dialog's list when nothing matches the search.
 issue-links-nothing-typed = 没有匹配的结果。
 
@@ -92,7 +89,7 @@ issue-links-reconnect = 请在“{ settings-pane-integrations }”中重新连�
 # Under the dialog's list when Linear gave as many projects as it gives at once.
 issue-links-cut-short = 仅列出前 250 个 Linear 项目。
 
-# A section whose saved choice is damaged on this Machine. Nothing in it can be changed.
+# A section whose saved choice is damaged on this Machine, beside the Use settings.toml button, the one thing that replaces it.
 issue-links-unreadable = 无法读取为此仓库所做的选择，因此这里不会接收任何事项。
 
 # Under a link that is a key several Kaneo projects have. The Add button is at the top of the section.
@@ -121,3 +118,12 @@ issue-links-choice = { $name }，{ $about }
 
 # The same for one that is linked already, which the row shows with a check.
 issue-links-choice-linked = { $name }，{ $about }，已添加
+
+# Under a section's links that were picked before the repository had a git remote, beside the Share button.
+issue-links-this-clone = 只有此克隆使用这些关联。它们是在仓库有远程仓库之前选择的。
+
+# Button beside the line above: gives those links to every clone of the repository and to the whole Fleet.
+issue-links-share = 共享
+
+# What a screen reader calls the Share button. $tracker is Linear or Kaneo.
+issue-links-share-of = 共享 { $tracker } 关联

@@ -1,342 +1,261 @@
-//! What a Project's repository can be linked to (ADR 0276): the Linear and
-//! Kaneo accounts of the Environment that holds it, as that Environment's
-//! integrations feed says they are, and each one's teams and projects, asked
-//! for apart so a slow account holds up nobody. The links themselves are in
-//! [`RepoSettings`](super::repo_settings::RepoSettings).
+//! What Repository › Issues shows (ADR 0276): the finished answer of the daemon
+//! that holds the Project, asked for again after each thing that may change it.
+//!
+//! One task per connection asks and listens in turn: the next question isn't
+//! sent before the last is answered, so no answer arrives out of order, and
+//! replacing the connection drops the task with whatever was still on its way.
 
-use std::collections::HashMap;
-
-use ensemblr_client::integrations::{IntegrationsEvent, IntegrationsInfo};
+use ensemblr_client::integrations::{IntegrationsEvent, IntegrationsFeed, IssueLinksInfo};
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::ProjectId;
-use ensemblr_core::integrations::{LinkTracker, TrackerAccountRef};
+use ensemblr_core::integrations::{LinkChange, LinkTracker};
 use gpui::{Context, Entity, SharedString, Subscription, Task};
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::model::settings::issue_links::{AccountList, Listed, Offers};
 use crate::state::app::AppState;
-use crate::state::ask::{ask_with, said};
+use crate::state::ask::said;
 
-/// What the pane shows in a snapshot or a view test, which ask no daemon.
+/// What the pane shows in a snapshot, which asks no daemon; `None` before it
+/// has answered.
 #[cfg(any(test, feature = "ui-snapshots"))]
 #[derive(Debug, Clone)]
-pub(crate) struct Fixture {
-    /// The accounts and their lists; `None` while they load.
-    pub(crate) accounts: Option<Vec<AccountList>>,
-    /// Whether the Environment is in a Fleet.
-    pub(crate) fleet: bool,
-}
+pub(crate) struct Fixture(pub(crate) Option<IssueLinksInfo>);
 
 #[cfg(any(test, feature = "ui-snapshots"))]
 impl gpui::Global for Fixture {}
 
-/// The accounts and their lists, while Repository › Issues shows.
+/// The connection the links are read over.
 #[derive(Debug)]
-pub(crate) struct IssueLists {
-    app: Entity<AppState>,
-    project: Option<ProjectId>,
-    /// `None` until the feed has named the accounts.
-    accounts: Option<Vec<AccountList>>,
-    /// Whether the Environment is in a Fleet, which a pick is shared with.
-    fleet: bool,
-    /// Why the accounts couldn't be read.
-    failure: Option<SharedString>,
-    /// The client of the Environment that holds the Project, and the task that
-    /// follows its feed.
-    feed: Option<(Client, Task<()>)>,
-    /// How many times the feed has said something.
-    heard: u64,
-    /// The number of the last request for each account's list: the answer to an
-    /// earlier one, or to one from before the account needed another sign-in,
-    /// is dropped.
-    asks: HashMap<TrackerAccountRef, u64>,
-    /// How many requests for a list there have been.
-    asked: u64,
-    _followed: Subscription,
+struct Followed {
+    client: Client,
+    /// Asks for the links again.
+    nudge: UnboundedSender<()>,
+    _task: Task<()>,
 }
 
-impl IssueLists {
-    /// The lists for `project` over `app`, asked for through `cx`; in snapshots
-    /// and view tests, the [`Fixture`] instead.
+/// A Project's Issue links, while Repository › Issues shows.
+#[derive(Debug)]
+pub(crate) struct IssueLinks {
+    app: Entity<AppState>,
+    project: Option<ProjectId>,
+    /// The last answer; `None` before the first.
+    info: Option<IssueLinksInfo>,
+    /// Why the links couldn't be read, until they are.
+    failure: Option<SharedString>,
+    /// Why the last change was refused, until the next one.
+    refused: Option<SharedString>,
+    /// A change is on its way.
+    pending: bool,
+    followed: Option<Followed>,
+    _app_changed: Subscription,
+}
+
+impl IssueLinks {
+    /// The links of `project` over `app`, asked for through `cx`; in snapshots,
+    /// the [`Fixture`] instead.
     pub(crate) fn new(
         app: Entity<AppState>,
         project: Option<ProjectId>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let mut lists = Self {
+        let mut links = Self {
             project,
-            accounts: None,
-            fleet: false,
+            info: None,
             failure: None,
-            feed: None,
-            heard: 0,
-            asks: HashMap::new(),
-            asked: 0,
-            _followed: cx.observe(&app, |lists, _, cx| lists.follow(cx)),
+            refused: None,
+            pending: false,
+            followed: None,
+            _app_changed: cx.observe(&app, |links, _, cx| links.follow(cx)),
             app,
         };
         #[cfg(any(test, feature = "ui-snapshots"))]
         if let Some(fixture) = cx.try_global::<Fixture>() {
-            lists.accounts.clone_from(&fixture.accounts);
-            lists.fleet = fixture.fleet;
-            return lists;
+            links.info.clone_from(&fixture.0);
+            return links;
         }
-        lists.follow(cx);
-        lists
+        links.follow(cx);
+        links
     }
 
-    /// What `tracker`'s accounts offer.
-    pub(crate) fn offers(&self, tracker: LinkTracker) -> Offers<'_> {
-        Offers::new(self.accounts.as_deref(), tracker)
+    /// The links as last read.
+    pub(crate) const fn info(&self) -> Option<&IssueLinksInfo> {
+        self.info.as_ref()
     }
 
-    /// Whether the Environment is in a Fleet.
-    pub(crate) const fn fleet(&self) -> bool {
-        self.fleet
-    }
-
-    /// Why the accounts couldn't be read, if they couldn't.
+    /// Why the links couldn't be read, if they couldn't.
     pub(crate) const fn failure(&self) -> Option<&SharedString> {
         self.failure.as_ref()
     }
 
-    /// How many times the feed has said that something changed, the links
-    /// included.
-    pub(crate) const fn heard(&self) -> u64 {
-        self.heard
+    /// Why the last change was refused, if it was.
+    pub(crate) const fn refused(&self) -> Option<&SharedString> {
+        self.refused.as_ref()
     }
 
-    /// Follows, through `cx`, the integrations feed of the Environment that
-    /// holds the Project, unless it already does. A connection made again has
-    /// another client, and its feed starts from how things stand by then. A
-    /// [`Fixture`] follows nothing.
+    /// Whether a change is on its way.
+    pub(crate) const fn pending(&self) -> bool {
+        self.pending
+    }
+
+    /// Asks for the links again, as the dialog opens and once a change is made:
+    /// a team may have been added in the tracker, and what couldn't be read may
+    /// be by now.
+    pub(crate) fn nudge(&self) {
+        if let Some(followed) = &self.followed {
+            let _ended = followed.nudge.send(());
+        }
+    }
+
+    /// Follows the links through `cx` over the connection to the Environment
+    /// that holds the Project, unless it already does. A connection made again
+    /// has another client. A [`Fixture`] follows nothing.
     fn follow(&mut self, cx: &mut Context<'_, Self>) {
         #[cfg(any(test, feature = "ui-snapshots"))]
         if cx.has_global::<Fixture>() {
             return;
         }
+        let Some(project) = self.project else {
+            return;
+        };
         let found = {
             let app = self.app.read(cx);
-            self.project
-                .and_then(|project| app.client_of_project(project).cloned())
+            app.client_of_project(project)
+                .cloned()
                 .zip(app.io().cloned())
         };
         let Some((client, io)) = found else {
-            self.feed = None;
-            if self.accounts.is_none() && self.failure.is_none() {
+            self.followed = None;
+            if self.info.is_none() && self.failure.is_none() {
                 self.failure = Some(crate::strings::repo_settings::NOT_CONNECTED.into());
                 cx.notify();
             }
             return;
         };
-        if self
-            .feed
-            .as_ref()
-            .is_some_and(|(held, _)| held.same(&client))
-        {
+        let held = self.followed.as_ref();
+        if held.is_some_and(|held| held.client.same(&client)) {
             return;
         }
-        let followed = client.clone();
-        let mut feed = io.forward(move |sender| pump(followed, sender));
-        let task = cx.spawn(async move |lists, cx| {
-            while let Some(said) = feed.recv().await {
-                if lists.update(cx, |lists, cx| lists.hear(said, cx)).is_err() {
+        let (nudge, nudged) = unbounded_channel();
+        let asking = client.clone();
+        let mut answers = io.forward(move |answers| pump(asking, project, nudged, answers));
+        let task = cx.spawn(async move |links, cx| {
+            while let Some(answer) = answers.recv().await {
+                if links
+                    .update(cx, |links, cx| links.take(answer, cx))
+                    .is_err()
+                {
                     return;
                 }
             }
         });
-        self.feed = Some((client, task));
+        self.followed = Some(Followed {
+            client,
+            nudge,
+            _task: task,
+        });
         self.failure = None;
         cx.notify();
     }
 
-    /// Takes in what the feed `said`: how things stand, asking through `cx` for
-    /// the lists that may have changed, or why it ended.
-    fn hear(&mut self, said: Result<IntegrationsInfo, ClientError>, cx: &mut Context<'_, Self>) {
-        match said {
+    /// Shows `answer` through `cx`. After a failure what was read before stays.
+    fn take(&mut self, answer: Result<IssueLinksInfo, ClientError>, cx: &mut Context<'_, Self>) {
+        match answer {
             Ok(info) => {
+                self.info = Some(info);
                 self.failure = None;
-                self.heard += 1;
-                self.take(&info, cx);
             }
-            Err(error) => self.failure = Some(self::said(&error)),
+            Err(error) => self.failure = Some(said(&error)),
         }
         cx.notify();
     }
 
-    /// Asks again, through `cx`, as the dialog opens: for the accounts when they
-    /// couldn't be read, else for every list, since one may have been changed in
-    /// the tracker. What an account listed stays until it answers. A
-    /// [`Fixture`]'s stay as they are.
-    pub(crate) fn retry(&mut self, cx: &mut Context<'_, Self>) {
-        #[cfg(any(test, feature = "ui-snapshots"))]
-        if cx.has_global::<Fixture>() {
-            return;
-        }
-        if self.failure.is_some() {
-            self.feed = None;
-            self.follow(cx);
-            return;
-        }
-        let again: Vec<TrackerAccountRef> = self
-            .accounts
-            .iter()
-            .flatten()
-            .filter(|account| matches!(account.listed, Listed::Failed(_) | Listed::Ready { .. }))
-            .map(|account| account.account)
-            .collect();
-        for account in again {
-            self.list(account, cx);
-        }
-    }
-
-    /// Keeps the accounts of `info`, each with the list it already has unless it
-    /// was reconnected or has to be, and asks through `cx` for those it doesn't
-    /// have and for those that may have changed.
-    ///
-    /// # Remarks
-    ///
-    /// One that failed isn't asked again, nor one that listed nothing: asking
-    /// may be what the feed speaks of, and it would go on for ever.
-    fn take(&mut self, info: &IntegrationsInfo, cx: &mut Context<'_, Self>) {
-        self.fleet = info.fleet.is_some();
-        let before = self.accounts.take().unwrap_or_default();
-        let mut asked = Vec::new();
-        let accounts: Vec<AccountList> = info
-            .linear
-            .iter()
-            .map(AccountList::linear)
-            .chain(info.kaneo.iter().map(AccountList::kaneo))
-            .map(|now| {
-                let held = before.iter().find(|held| held.account == now.account);
-                let kept = held.filter(|held| {
-                    now.listed == Listed::Loading && held.listed != Listed::Reconnect
-                });
-                let ask = match kept.map(|held| &held.listed) {
-                    None => now.listed == Listed::Loading,
-                    Some(Listed::Ready { choices, .. }) => !choices.is_empty(),
-                    Some(_) => false,
-                };
-                if ask {
-                    asked.push(now.account);
-                }
-                AccountList {
-                    listed: kept.map_or(now.listed, |held| held.listed.clone()),
-                    ..now
-                }
-            })
-            .collect();
-        self.asks.retain(|account, _| {
-            accounts
-                .iter()
-                .any(|now| now.account == *account && now.listed != Listed::Reconnect)
-        });
-        self.accounts = Some(accounts);
-        for account in asked {
-            self.list(account, cx);
-        }
-    }
-
-    /// Asks `account` for its teams and projects through `cx`. It shows as
-    /// loading unless it lists something already.
-    fn list(&mut self, account: TrackerAccountRef, cx: &mut Context<'_, Self>) {
-        self.asked += 1;
-        let ask = self.asked;
-        self.asks.insert(account, ask);
-        self.set(account, |held| match &held.listed {
-            Listed::Ready { .. } => held.listed.clone(),
-            _ => Listed::Loading,
-        });
-        self.ask(
-            move |client| async move { client.linear_metadata_with_refresh(account, false).await },
-            move |lists, answer| {
-                if lists.asks.get(&account) != Some(&ask) {
-                    return;
-                }
-                lists.set(account, |held| match answer {
-                    Ok(metadata) => held.offers(&metadata),
-                    Err(message) => Listed::Failed(message.to_string()),
-                });
-            },
-            cx,
-        );
-    }
-
-    /// Sets where the list of `account` stands to what `listed` makes of it.
-    fn set(&mut self, account: TrackerAccountRef, listed: impl FnOnce(&AccountList) -> Listed) {
-        if let Some(held) = self
-            .accounts
-            .iter_mut()
-            .flatten()
-            .find(|held| held.account == account)
-        {
-            held.listed = listed(held);
-        }
-    }
-
-    /// Runs `work` with the client of the Environment that holds the Project,
-    /// then `done` with its answer, or with why there is none.
-    fn ask<T, F>(
+    /// Has the daemon make `change` to the links of `tracker` through `cx`, then
+    /// asks for them again. One change is on its way at a time.
+    pub(crate) fn change(
         &mut self,
-        work: impl FnOnce(Client) -> F,
-        done: impl FnOnce(&mut Self, Result<T, SharedString>) + 'static,
+        tracker: LinkTracker,
+        change: LinkChange,
         cx: &mut Context<'_, Self>,
-    ) where
-        T: Send + 'static,
-        F: Future<Output = Result<T, ClientError>> + Send + 'static,
-    {
-        let Some(project) = self.project else {
+    ) {
+        if self.pending {
+            return;
+        }
+        self.refused = None;
+        cx.notify();
+        let client = self.followed.as_ref().map(|held| held.client.clone());
+        let io = self.app.read(cx).io().cloned();
+        let (Some(project), Some(client), Some(io)) = (self.project, client, io) else {
+            self.refused = Some(crate::strings::repo_settings::NOT_CONNECTED.into());
             return;
         };
-        let app = self.app.clone();
-        if app.read(cx).client_of_project(project).is_none() {
-            let gone = crate::strings::repo_settings::NOT_CONNECTED.into();
-            done(self, Err(gone));
-            cx.notify();
-            return;
-        }
-        let lists = cx.entity().downgrade();
-        ask_with(
-            &app,
-            |app| app.client_of_project(project),
-            work,
-            cx,
-            move |answer, cx| {
-                let _gone = lists.update(cx, |lists, cx| {
-                    done(lists, answer.map_err(|error| said(&error)));
-                    cx.notify();
-                });
-            },
-        );
-        cx.notify();
+        self.pending = true;
+        let made = io.run(async move { client.change_issue_links(project, tracker, change).await });
+        cx.spawn(async move |links, cx| {
+            let made = made.await.unwrap_or(Err(ClientError::Disconnected));
+            let _gone = links.update(cx, |links, cx| {
+                links.pending = false;
+                links.refused = made.err().map(|error| said(&error));
+                links.nudge();
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 
-/// Hands `sender` how the integrations of `client`'s daemon stand, now and at
-/// each change, then why the feed ended, unless nobody listens any more.
-async fn pump(client: Client, sender: UnboundedSender<Result<IntegrationsInfo, ClientError>>) {
+/// Hands `answers` the links of `project` over `client`: now, and again after
+/// each thing the daemon says may have changed them and each of `nudged`, until
+/// nobody listens or the feed ends, which it says.
+async fn pump(
+    client: Client,
+    project: ProjectId,
+    mut nudged: UnboundedReceiver<()>,
+    answers: UnboundedSender<Result<IssueLinksInfo, ClientError>>,
+) {
     let mut feed = match client.subscribe_integrations().await {
         Ok(feed) => feed,
         Err(error) => {
-            let _gone = sender.send(Err(error));
+            let _gone = answers.send(Err(error));
             return;
         }
     };
-    let mut said = Ok(feed.info().clone());
     loop {
-        let ended = said.is_err();
-        if sender.send(said).is_err() || ended {
+        if answers.send(client.issue_links(project).await).is_err() {
             return;
         }
-        said = loop {
-            match feed.next().await {
-                Ok(IntegrationsEvent::Changed(info) | IntegrationsEvent::Resubscribed(info)) => {
-                    break Ok(info);
-                }
-                Ok(_) => {}
-                Err(error) => break Err(error),
+        if let Err(error) = changed(&mut feed, &mut nudged).await {
+            let _gone = answers.send(Err(error));
+            return;
+        }
+    }
+}
+
+/// Waits until `feed` says something that may change the links, or for one of
+/// `nudged`, and takes what else has queued up by then, so that a burst is one
+/// question.
+///
+/// # Errors
+///
+/// Why the feed ended.
+async fn changed(
+    feed: &mut IntegrationsFeed,
+    nudged: &mut UnboundedReceiver<()>,
+) -> Result<(), ClientError> {
+    let mut heard = false;
+    loop {
+        tokio::select! {
+            biased;
+            event = feed.next() => {
+                heard |= matches!(
+                    event?,
+                    IntegrationsEvent::Changed(_)
+                        | IntegrationsEvent::LinearChanged(_)
+                        | IntegrationsEvent::Resubscribed(_)
+                );
             }
-        };
+            Some(()) = nudged.recv() => heard = true,
+            () = std::future::ready(()), if heard => return Ok(()),
+        }
     }
 }
 

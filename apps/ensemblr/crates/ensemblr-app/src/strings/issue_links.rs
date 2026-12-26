@@ -1,10 +1,10 @@
 //! Repository › Issues' words (ADR 0276): the links of each tracker, where
 //! they come from, and the dialog that adds one.
 
+use ensemblr_client::integrations::{LinkChoice, LinkRow, LinkSource, LinkState};
 use ensemblr_core::integrations::{LinkKind, LinkTracker};
 use ensemblr_lang::Msg;
 
-use crate::model::settings::issue_links::{IssueChoice, LinkRow, LinkSource};
 use crate::strings::{msg, tr, tr_with};
 
 /// Opens the dialog that adds a link.
@@ -19,8 +19,11 @@ pub(crate) const USE_FILE: Msg = msg("issue-links-use-file");
 pub(crate) const SHARED: Msg = msg("issue-links-shared");
 /// The same for a repository with no remote, whose links can't be shared.
 pub(crate) const ONLY_HERE: Msg = msg("issue-links-only-here");
-/// The dialog's list while an account is asked.
-pub(crate) const LOADING: Msg = msg("issue-links-loading");
+/// Under links picked before the repository had a remote, which no other clone
+/// has.
+pub(crate) const THIS_CLONE: Msg = msg("issue-links-this-clone");
+/// Gives those links to every clone.
+pub(crate) const SHARE: Msg = msg("issue-links-share");
 /// Under the list when Linear may have more projects than it gave.
 pub(crate) const CUT_SHORT: Msg = msg("issue-links-cut-short");
 /// Why an account that must be reconnected lists nothing.
@@ -50,6 +53,14 @@ pub(crate) fn use_file(tracker: LinkTracker) -> &'static str {
     }
 }
 
+/// What a screen reader calls [`SHARE`] in `tracker`'s section.
+pub(crate) fn share(tracker: LinkTracker) -> String {
+    tr_with(
+        "issue-links-share-of",
+        &[("tracker", self::tracker(tracker).into())],
+    )
+}
+
 /// What a screen reader calls [`REMOVE`] on the `row` of `tracker`: with the
 /// link's name, and what it is and whose, since two may share a name.
 pub(crate) fn remove(row: &LinkRow, tracker: LinkTracker) -> String {
@@ -64,16 +75,16 @@ pub(crate) fn remove(row: &LinkRow, tracker: LinkTracker) -> String {
 }
 
 /// What a screen reader calls the dialog's row of `choice` of `tracker`: its
-/// name, what it is and whose, and whether it is `linked` already.
-pub(crate) fn choice(choice: &IssueChoice, tracker: LinkTracker, linked: bool) -> String {
+/// name, what it is and whose, and whether it is linked already.
+pub(crate) fn choice(choice: &LinkChoice, tracker: LinkTracker) -> String {
     let named = [
-        ("name", choice.name.as_str().into()),
+        ("name", choice.link.name.as_str().into()),
         (
             "about",
             choice_line(choice, tracker).unwrap_or_default().into(),
         ),
     ];
-    if linked {
+    if choice.linked {
         tr_with("issue-links-choice-linked", &named)
     } else {
         tr_with("issue-links-choice", &named)
@@ -83,10 +94,10 @@ pub(crate) fn choice(choice: &IssueChoice, tracker: LinkTracker, linked: bool) -
 /// Under the link of `row` when it takes no issues: no connected account has
 /// it, or it is a key several Kaneo projects have.
 pub(crate) fn takes_nothing(row: &LinkRow) -> Option<&'static str> {
-    if row.ambiguous {
-        Some(tr("issue-links-ambiguous"))
-    } else {
-        row.missing.then(|| tr("issue-links-missing"))
+    match row.state {
+        LinkState::Ambiguous => Some(tr("issue-links-ambiguous")),
+        LinkState::Missing => Some(tr("issue-links-missing")),
+        LinkState::Found | LinkState::Unknown => None,
     }
 }
 
@@ -109,7 +120,7 @@ pub(crate) fn unconnected(tracker: LinkTracker) -> &'static str {
 /// Where the links come from, when that isn't plain.
 pub(crate) fn source(source: LinkSource) -> Option<&'static str> {
     match source {
-        LinkSource::Nowhere | LinkSource::Picked => None,
+        LinkSource::Nowhere | LinkSource::Picked | LinkSource::Unreadable => None,
         LinkSource::File => Some(tr("issue-links-from-file")),
         LinkSource::PickedOverFile => Some(tr("issue-links-over-file")),
     }
@@ -167,8 +178,8 @@ pub(crate) fn row_line(row: &LinkRow, tracker: LinkTracker) -> Option<String> {
 }
 
 /// What `choice` of `tracker` is and whose, at the right of its row.
-pub(crate) fn choice_line(choice: &IssueChoice, tracker: LinkTracker) -> Option<String> {
-    line(choice.kind, &choice.key, &choice.organization, tracker)
+pub(crate) fn choice_line(choice: &LinkChoice, tracker: LinkTracker) -> Option<String> {
+    line(choice.link.kind, &choice.key, &choice.organization, tracker)
 }
 
 /// What a link of `kind` with `key` is, and `whose`, where either is known.

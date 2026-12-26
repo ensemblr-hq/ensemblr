@@ -305,7 +305,6 @@ pub(super) mod harness {
                     keys,
                     scripts: scripts.clone(),
                     infisical: None,
-                    issue_links: ensemblr_client::settings::IssueLinksView::default(),
                     diagnostics: Vec::new(),
                     stranded: false,
                 }),

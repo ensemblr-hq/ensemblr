@@ -331,7 +331,6 @@ pub(super) fn checkout() -> RepoSettingsView {
             ..parsed.settings.scripts
         },
         infisical: parsed.settings.infisical,
-        issue_links: ensemblr_client::settings::IssueLinksView::default(),
         diagnostics: parsed.diagnostics,
         stranded: true,
     }
