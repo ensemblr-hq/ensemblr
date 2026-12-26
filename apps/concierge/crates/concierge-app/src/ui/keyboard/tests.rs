@@ -161,11 +161,10 @@ const _: () = assert!(DENSE_CONTROL >= 28.);
 
 /// What else takes a control's sizes: the nearest of these before a size
 /// means the size is the icon's, the tag's or the spinner's, not a control's.
-const NOT_CONTROLS: [&str; 6] = [
+const NOT_CONTROLS: [&str; 5] = [
     "Icon::new",
     "Tag::",
     "Spinner",
-    "harness_mark",
     ".icon(",
     "Kbd",
 ];

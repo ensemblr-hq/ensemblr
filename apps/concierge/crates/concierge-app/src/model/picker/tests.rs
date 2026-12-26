@@ -98,3 +98,16 @@ fn before_the_daemon_lists_harnesses_the_tasks_own_is_shown() {
         Some("The models show up once Claude has started.")
     );
 }
+
+#[test]
+fn every_harness_has_a_mark_the_app_bundles() {
+    use gpui::AssetSource as _;
+
+    for harness in concierge_core::Harness::ALL {
+        let path = mark(harness).path();
+        assert!(
+            crate::ui::assets::Assets.load(path).unwrap().is_some(),
+            "{path}"
+        );
+    }
+}

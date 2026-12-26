@@ -32,7 +32,7 @@ use crate::state::quick::{Asked, QuickPanelState};
 use crate::state::shortcuts::{self, send_key};
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::composer::account_menu::{CHIP_MAX_WIDTH, account_icon};
-use crate::ui::harness_mark::harness_mark;
+use crate::model::picker::mark;
 use crate::ui::keyboard::TabStops as _;
 use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
 use crate::ui::parts::{brand, brand_mark};
@@ -299,7 +299,7 @@ impl QuickPanel {
                 Button::new("quick-harness")
                     .dense()
                     .ghost()
-                    .icon(harness_mark(current))
+                    .icon(mark(current).icon())
                     .label(current.to_string())
                     .on_click(move |_, _, cx| {
                         panel.update(cx, |state, cx| state.pick_harness(next, cx));

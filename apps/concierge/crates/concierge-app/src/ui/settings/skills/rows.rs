@@ -26,7 +26,7 @@ use super::confirm::confirm_delete;
 use crate::model::placement::MovedKind;
 use crate::model::skills::{NO_OWN, counted, location};
 use crate::state::skills::SkillsModel;
-use crate::ui::harness_mark::harness_mark;
+use crate::model::picker::mark;
 use crate::ui::keyboard::Reach as _;
 use crate::ui::placement::open_move;
 use crate::ui::settings::parts::{group, note, note_with_code};
@@ -216,7 +216,7 @@ fn harness_header(
                 .xsmall()
                 .text_color(theme.muted_foreground),
         )
-        .child(harness_mark(harness).small())
+        .child(mark(harness).icon().small())
         .child(
             div()
                 .text_body()
