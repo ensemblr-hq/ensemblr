@@ -25,8 +25,8 @@ use gpui_component::input::InlineToken;
 
 use super::{ComposerEvent, ComposerState, TrayItem};
 use crate::model::agent::files::outside_folder;
-use crate::model::chat::TabKey;
 use crate::model::chat::composer::token_text;
+use crate::model::chat::{Storing, TabKey};
 use crate::state::agent::files::offer_link;
 use crate::state::agent::modes::composer_of;
 use crate::state::app::AppState;
@@ -230,7 +230,8 @@ impl ComposerState {
     /// Environment. When this composer is gone by then, what was stored,
     /// or why nothing was and the text pasted, goes on to the tab: the task is
     /// detached, as an attachment on its way outlives its composer (a tab switch
-    /// builds a new one). `cx` runs it.
+    /// builds a new one). Until the answer the tab counts it as unsent. `cx`
+    /// runs it.
     fn store_sourced(
         &mut self,
         id: SharedString,
@@ -253,6 +254,13 @@ impl ComposerState {
         }
         let (tab, unwanted) = (self.tab, Rc::clone(&self.unwanted));
         let asked = state.read(cx).chat().discards(tab);
+        let storing = Storing {
+            tab,
+            asked,
+            id: id.clone(),
+            unwanted: Rc::clone(&unwanted),
+        };
+        state.update(cx, |app, _| app.chat_mut().storing.push(storing));
         let stored = io.run(async move { send(&client, workspace, source).await });
         cx.spawn(async move |this, cx| {
             let stored = stored.await;
@@ -267,7 +275,12 @@ impl ComposerState {
             if settled.is_err() && !unwanted.borrow().contains(&id) {
                 cx.update(|cx| deliver(&state, (tab, asked), kept, pasted, cx));
             }
-            cx.update(|cx| state.update(cx, |app, cx| app.store_ended(workspace, cx)));
+            cx.update(|cx| {
+                state.update(cx, |app, cx| {
+                    app.chat_mut().store_answered(&id, &unwanted);
+                    app.store_ended(workspace, cx);
+                });
+            });
         })
         .detach();
     }

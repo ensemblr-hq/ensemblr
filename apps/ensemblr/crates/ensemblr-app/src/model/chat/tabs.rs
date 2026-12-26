@@ -14,6 +14,7 @@
 pub(crate) mod drag;
 
 use std::collections::HashSet;
+use std::rc::Rc;
 use unicode_width::UnicodeWidthStr;
 
 use ensemblr_client::{SessionState, SessionSummary};
@@ -21,11 +22,12 @@ use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::message::Message;
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{SessionId, WorkspaceId};
+use gpui::SharedString;
 
 use super::composer::appended;
 use super::draft::Draft;
 use super::sub_agent::{Kind, ancestors, in_trees, kind};
-use super::{ChatTabs, TabKey};
+use super::{ChatTabs, TabKey, Unwanted};
 use crate::model::activity_marks::Marks;
 use crate::model::workspaces::Store;
 
@@ -123,6 +125,23 @@ impl ChatTabs {
     /// that count.
     pub(crate) fn discards(&self, tab: TabKey) -> u32 {
         self.discards.get(&self.holder(tab)).copied().unwrap_or(0)
+    }
+
+    /// Whether an attachment asked for `tab`'s holder is still being stored:
+    /// one the user took out, or whose tab was discarded since, doesn't count.
+    pub(crate) fn is_storing(&self, tab: TabKey) -> bool {
+        self.storing.iter().any(|storing| {
+            self.holder(storing.tab) == tab
+                && storing.asked == self.discards(storing.tab)
+                && !storing.unwanted.borrow().contains(&storing.id)
+        })
+    }
+
+    /// The daemon answered for the attachment `id` of the composer that shares
+    /// `unwanted`: it is no longer on its way.
+    pub(crate) fn store_answered(&mut self, id: &SharedString, unwanted: &Unwanted) {
+        self.storing
+            .retain(|storing| storing.id != *id || !Rc::ptr_eq(&storing.unwanted, unwanted));
     }
 
     /// `workspace`'s draft tab `draft` is opening `session`.

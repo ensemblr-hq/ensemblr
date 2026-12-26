@@ -33,13 +33,16 @@ pub(crate) mod summaries;
 pub(crate) mod tabs;
 pub(crate) mod timeline;
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use ensemblr_client::SessionDetail;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::followup::FollowUp;
 use ensemblr_core::message::Message;
 use ensemblr_core::{SessionId, WorkspaceId};
+use gpui::SharedString;
 use serde_json::Value;
 
 use crate::model::workspaces::Store;
@@ -160,6 +163,23 @@ pub(crate) struct Notifications {
     pub(crate) sound: bool,
 }
 
+/// The tokens and tray items of one composer the user took out while they
+/// were being stored, by id. Their stores, which outlive the composer, share it.
+pub(crate) type Unwanted = Rc<RefCell<HashSet<SharedString>>>;
+
+/// An attachment on its way to the daemon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Storing {
+    /// The tab whose composer asked.
+    pub(crate) tab: TabKey,
+    /// How often the tab had been discarded then ([`ChatTabs::discards`]).
+    pub(crate) asked: u32,
+    /// The token's or tray item's id in that composer.
+    pub(crate) id: SharedString,
+    /// What that composer no longer wants.
+    pub(crate) unwanted: Unwanted,
+}
+
 /// Every Workspace's chat tabs, as the app keeps them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct ChatTabs {
@@ -182,6 +202,9 @@ pub(crate) struct ChatTabs {
     /// How often what each tab held unsent was discarded, so a store asked
     /// before then leaves nothing behind.
     pub(crate) discards: HashMap<TabKey, u32>,
+    /// Every attachment the daemon hasn't answered for yet, whichever composer
+    /// asked: closing a tab asks first while it has one.
+    pub(crate) storing: Vec<Storing>,
     /// Each tab's prompts sent and not yet recorded ([`echo`]).
     pub(crate) echoes: HashMap<TabKey, Vec<echo::Echo>>,
     /// The last echo's id.

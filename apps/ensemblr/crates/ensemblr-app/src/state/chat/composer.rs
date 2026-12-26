@@ -32,7 +32,6 @@ mod queue;
 mod send;
 mod summaries;
 
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
@@ -46,9 +45,9 @@ use ensemblr_core::{HarnessId, WorkspaceId};
 use gpui::{App, Context, Entity, EventEmitter, SharedString, Task};
 use gpui_component::input::{InlineToken, InputContent};
 
-use crate::model::chat::TabKey;
 use crate::model::chat::composer::message;
 use crate::model::chat::draft::Draft;
+use crate::model::chat::{TabKey, Unwanted};
 use crate::state::app::AppState;
 use crate::state::chat::timeline::SessionTimeline;
 
@@ -116,7 +115,7 @@ pub(crate) struct ComposerState {
     /// The tray items taken out while still being stored, shared with
     /// their stores, which outlive this composer: one of these is never
     /// handed to the tab's next composer.
-    unwanted: Rc<RefCell<HashSet<SharedString>>>,
+    unwanted: Unwanted,
     next: u32,
     popup: Option<Popup>,
     /// Where the word whose popup Escape closed starts.

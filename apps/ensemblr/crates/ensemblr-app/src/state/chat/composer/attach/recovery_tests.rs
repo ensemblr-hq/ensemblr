@@ -17,6 +17,7 @@ use crate::model::workspaces::testing::workspace_id;
 use crate::state::app::{AppState, Feed};
 use crate::state::fake_daemon::{FakeDaemon, gate, wait_until};
 use crate::state::review::ToChat;
+use crate::ui::chat::tabs::ask_to_close;
 use crate::ui::chat::view::ChatTabsView;
 use crate::ui::chat::view::tests::{
     connected, fake, field, run, session, session_id, settle, tabs, window,
@@ -197,6 +198,135 @@ fn a_paste_that_fails_in_the_open_tab_goes_into_its_field(cx: &mut TestAppContex
         let composer = composer.read(cx);
         assert!(composer.problem().is_some());
         assert_eq!(composer.tray(), []);
+    });
+}
+
+/// Asks to close `tab` of `chat`, as its × does, in `cx`. Returns whether a
+/// question came up first; without one the tab is closed.
+fn asks_before_closing(
+    chat: &Entity<ChatTabsView>,
+    tab: TabKey,
+    cx: &mut VisualTestContext,
+) -> bool {
+    let tabs = tabs(chat, cx);
+    cx.update(|window, cx| ask_to_close(&tabs, tab, window, cx));
+    cx.run_until_parked();
+    cx.update(gpui_component::WindowExt::has_active_dialog)
+}
+
+/// An app whose first tab, a draft, has a long paste on its way to the daemon
+/// and a second tab open in front. The store fails once its sender goes.
+struct Left {
+    _fake: FakeDaemon,
+    _runtime: tokio::runtime::Runtime,
+    app: Entity<AppState>,
+    chat: Entity<ChatTabsView>,
+    tab: TabKey,
+    /// The composer that asked for the store.
+    asked_by: gpui::WeakEntity<ComposerState>,
+    fail_store: Sender<()>,
+}
+
+/// Sets up [`Left`] in a window of `cx`; `before` runs on the composer after the
+/// paste and before the tab is left. Returns it and the window.
+fn left_after_a_paste(
+    before: impl FnOnce(&mut ComposerState, &mut gpui::Context<'_, ComposerState>),
+    cx: &mut TestAppContext,
+) -> (Left, &mut VisualTestContext) {
+    FakeDaemon::allow(cx);
+    let (fail_store, hold_store) = gate();
+    let fake = fake(Vec::new(), move |request| {
+        (request["chat_tab"] == "store_attachment").then(|| {
+            hold_store();
+            json!({"err": {"code": "unsupported"}})
+        })
+    });
+    let (app, runtime) = connected(&fake, 0, cx);
+    let (chat, cx) = window(&app, cx);
+    let tab = open_tab(&chat, cx).unwrap();
+    let composer = shown(&chat, cx);
+    paste(&composer, cx);
+    settle(cx, |_| stored(&fake).len() == 1);
+    cx.update(|_, cx| composer.update(cx, before));
+    let asked_by = composer.downgrade();
+    drop(composer);
+    run(&chat, ChatTabCommand::NewTab, cx);
+    let left = Left {
+        _fake: fake,
+        _runtime: runtime,
+        app,
+        chat,
+        tab,
+        asked_by,
+        fail_store,
+    };
+    (left, cx)
+}
+
+#[gpui::test]
+fn closing_a_left_tab_asks_while_its_paste_is_stored_and_cancelling_keeps_it(
+    cx: &mut TestAppContext,
+) {
+    let (left, cx) = left_after_a_paste(|_, _| {}, cx);
+    assert!(left.asked_by.upgrade().is_none());
+
+    assert!(asks_before_closing(&left.chat, left.tab, cx));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    drop(left.fail_store);
+    settle(cx, |cx| {
+        cx.update(|_, cx| left.app.read(cx).chat().storing.is_empty())
+    });
+    run(&left.chat, ChatTabCommand::GoToTab(1), cx);
+
+    assert_eq!(open_tab(&left.chat, cx), Some(left.tab));
+    assert_eq!(field(&left.chat, cx), "a long paste");
+    let composer = shown(&left.chat, cx);
+    assert!(cx.update(|_, cx| composer.read(cx).problem().is_some()));
+}
+
+#[gpui::test]
+fn closing_a_left_tab_whose_paste_was_taken_out_asks_nothing(cx: &mut TestAppContext) {
+    let take_out = |composer: &mut ComposerState, cx: &mut gpui::Context<'_, ComposerState>| {
+        let id = composer.tray()[0].id.clone();
+        composer.remove_tray(&id, cx);
+    };
+    let (left, cx) = left_after_a_paste(take_out, cx);
+
+    assert!(!asks_before_closing(&left.chat, left.tab, cx));
+
+    let tabs = tabs(&left.chat, cx);
+    cx.update(|_, cx| assert!(!tabs.read(cx).order().contains(&left.tab)));
+}
+
+#[gpui::test]
+fn closing_a_session_asks_while_a_paste_of_the_draft_it_was_is_stored(cx: &mut TestAppContext) {
+    let (left, cx) = left_after_a_paste(|_, _| {}, cx);
+    let TabKey::Draft(number) = left.tab else {
+        panic!("the first tab is a draft");
+    };
+    let held = TabKey::Session(session_id(9));
+    cx.update(|_, cx| {
+        left.app.update(cx, |app, cx| {
+            app.chat_mut()
+                .opening(workspace_id(1), number, session_id(9));
+            let summary = session(9, SessionState::Idle, 0);
+            app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary])));
+            cx.notify();
+        });
+    });
+    let tabs = tabs(&left.chat, cx);
+    settle(cx, |cx| {
+        cx.update(|_, cx| tabs.read(cx).order().contains(&held))
+    });
+
+    assert!(asks_before_closing(&left.chat, held, cx));
+
+    cx.update(|_, cx| {
+        left.app.update(cx, |app, _| {
+            app.chat_mut().discard(held);
+            assert!(!app.chat().is_storing(held));
+        });
     });
 }
 
