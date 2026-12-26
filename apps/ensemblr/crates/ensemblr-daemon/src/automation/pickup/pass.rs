@@ -130,7 +130,7 @@ async fn work(shared: &Arc<Shared>, pass: &Pass, done: &mut Done) -> Result<(), 
         _ => None,
     });
     if let Some(tracker) = unread {
-        done.fail(|| format!("couldn't read {}", tracker_name(tracker)));
+        done.fail(|| format!("couldn't read {}", tracker.name()));
     }
     done.report.notices = found.notices;
     let issues = free(shared, pass, found.issues, &mut done.report)?;
@@ -440,7 +440,7 @@ fn set_state(report: &mut PickupReport, session: SessionId, state: PickedUpState
 fn named(issue: &ReadyIssue) -> PickupIssue {
     let (source, url) = match &issue.source {
         Source::Issue { url, tracker, .. } => {
-            (issue_source(tracker), page(tracker, url).into_owned())
+            (issue_source(tracker), page(tracker, url).to_owned())
         }
         _ => (IssueSource::Github, String::new()),
     };
@@ -461,16 +461,6 @@ fn issue_source(tracker: &Tracker) -> IssueSource {
     }
 }
 
-/// How a run's reason names `tracker`.
-const fn tracker_name(tracker: IssueSource) -> &'static str {
-    match tracker {
-        IssueSource::Linear => "Linear",
-        IssueSource::Kaneo => "Kaneo",
-        IssueSource::Github => "GitHub",
-        IssueSource::Gitlab => "GitLab",
-    }
-}
-
 /// What names a Workspace of the issue and its branch provisionally, as any
 /// Workspace made from such an issue is named.
 fn name_from(tracker: &Tracker, identifier: &str, title: &str) -> String {
@@ -487,7 +477,7 @@ fn first_message(prompt: &str, tracker: &Tracker, url: &str) -> Message {
     let page = page(tracker, url);
     Message {
         text: format!("{} {page}", prompt.trim()),
-        tray: crate::integrations::trackers::link(tracker, &page)
+        tray: crate::integrations::trackers::link(tracker, page)
             .into_iter()
             .collect(),
         ..Message::default()

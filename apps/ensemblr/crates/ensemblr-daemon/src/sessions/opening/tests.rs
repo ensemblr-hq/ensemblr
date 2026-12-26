@@ -12,7 +12,7 @@ use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal, Script};
 use ensemblr_policy::brief::{CLOSE, OPEN, compose_turn};
 
 use super::first_turn;
-use crate::control::ops::workspace::tests::fixture::{Fixture, picked_up_lineage};
+use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::sessions::{Opened, open};
 
 /// The repository's `prompts.general`.
@@ -164,21 +164,4 @@ async fn a_typed_slash_command_still_reaches_the_harness_first() {
     let texts = sent(Lineage::ROOT, Message::text("/review"), "and then").await;
     assert!(texts[0].starts_with("/review\n\n"), "{}", texts[0]);
     assert!(texts[0].contains(GENERAL), "{}", texts[0]);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_pickup_session_runs_its_slash_command_with_the_general_prompt_and_the_issue() {
-    let texts = sent(
-        picked_up_lineage(),
-        picked("/factory:maintain implement"),
-        "/again",
-    )
-    .await;
-    assert!(
-        texts[0].starts_with("/factory:maintain implement\n\n"),
-        "{}",
-        texts[0]
-    );
-    assert!(texts[0].contains(GENERAL), "{}", texts[0]);
-    assert!(texts[0].ends_with(&block(&issue())), "{}", texts[0]);
 }

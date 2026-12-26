@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::{
-    EnvNameProblem, IssueState, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinearTeamId,
+    EnvNameProblem, IssueSource, IssueState, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinearTeamId,
     Person, SecretScope, TeamRef, TrackerIssue, TrackerKey, takers, team_claims, valid_env_name,
 };
 use crate::{ProjectId, Tracker};
@@ -190,7 +190,7 @@ fn kaneo_domain_variants_round_trip() {
         organization: KaneoOrganizationId::new("org"),
         key: "KAN-12".into(),
     });
-    round_trip(&super::IssueSource::Kaneo);
+    round_trip(&IssueSource::Kaneo);
     round_trip(&crate::attachment::AttachmentKind::KaneoIssue);
     round_trip(&crate::setup::CheckId::Kaneo);
     round_trip(&crate::setup::CheckProblem::KaneoNotConnected);
@@ -235,5 +235,19 @@ fn kaneo_claims_match_keys_case_insensitively_and_ids_exactly() {
     assert_eq!(
         takers([(project(1), Some(&claims[..])), (project(2), None)], &team),
         [project(1), project(2)]
+    );
+}
+
+#[test]
+fn every_tracker_goes_by_its_own_name() {
+    let sources = [
+        IssueSource::Kaneo,
+        IssueSource::Linear,
+        IssueSource::Github,
+        IssueSource::Gitlab,
+    ];
+    assert_eq!(
+        sources.map(IssueSource::name),
+        ["Kaneo", "Linear", "GitHub", "GitLab"]
     );
 }

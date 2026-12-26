@@ -62,7 +62,7 @@ impl Ready {
     }
 
     /// Adds what `other` found.
-    fn merge(&mut self, other: Self) {
+    pub(crate) fn merge(&mut self, other: Self) {
         self.issues.extend(other.issues);
         self.notices.extend(other.notices);
     }

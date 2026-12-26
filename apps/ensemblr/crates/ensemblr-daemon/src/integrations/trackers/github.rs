@@ -416,15 +416,18 @@ mod tests {
 
     #[derive(Clone)]
     struct Log(Arc<Mutex<Vec<u8>>>);
+    /// What was logged while a subscriber writes to it.
 
     impl Write for Log {
         fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
             self.0.lock().unwrap().extend_from_slice(bytes);
+        /// Keeps `bytes`, and says that all of them were written.
             Ok(bytes.len())
         }
 
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
+        /// Does nothing, since nothing is buffered.
         }
     }
 
