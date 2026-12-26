@@ -30,6 +30,7 @@ use crate::model::chat::echo::EchoState;
 use crate::model::chat::failure::{Recovery, start_recoveries};
 use crate::model::chat::timeline::Row;
 use crate::model::layout::TIMELINE_MAX;
+use crate::state::app::AppState;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::problems as words;
 use crate::strings::chat::timeline::recovery as recovery_label;
@@ -145,7 +146,7 @@ impl Render for StartProblem {
     /// Session has no start problem.
     ///
     /// Takes the window and the view's context; returns the element.
-    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let held = self.timeline.read(cx);
         let stored = || {
             crate::ui::chat::timeline::row::app(cx)
@@ -160,7 +161,7 @@ impl Render for StartProblem {
         let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
         let prompt = failed_send(held, cx);
         let answered = answered_line(held, now);
-        let card = self.card(&summary, &problem, answered, prompt.as_ref(), window, cx);
+        let card = self.card(&summary, &problem, answered, prompt.as_ref(), cx);
         v_flex()
             .id("start-problem")
             .debug_selector(|| "start-problem".to_owned())
@@ -183,14 +184,13 @@ impl StartProblem {
     /// The card of `problem` in the Session `summary` describes: mark and
     /// sentence, the lines under it (`answered` says when it was last
     /// answered), the disclosure and the buttons, which may send `prompt`
-    /// again. Draws through `window` and `cx` and returns it.
+    /// again. Draws through `cx` and returns it.
     fn card(
         &self,
         summary: &SessionSummary,
         problem: &SessionProblem,
         answered: String,
         prompt: Option<&(u64, Message)>,
-        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
@@ -256,7 +256,7 @@ impl StartProblem {
             .child(
                 div()
                     .pt(room_above_buttons)
-                    .child(self.buttons(summary, kind, prompt, window, cx)),
+                    .child(self.buttons(summary, kind, prompt, cx)),
             );
         let dark = theme.is_dark();
         ensemblr_ui::parts::attention_card(cx)
@@ -278,7 +278,6 @@ impl StartProblem {
         summary: &SessionSummary,
         kind: ProblemKind,
         prompt: Option<&(u64, Message)>,
-        _window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let starting = matches!(summary.state, SessionState::Starting);
@@ -379,25 +378,29 @@ fn acting(
                     send_recover(Some(&chat), recover, window, cx);
                 }
             }
-            Recovery::NewSession => new_session(&summary, prompt.as_ref(), cx),
+            Recovery::NewSession => {
+                if let Some(app) = crate::ui::chat::timeline::row::app(cx) {
+                    let prompt = prompt.as_ref().map(|(_, message)| message.clone());
+                    new_session(&app, &summary, prompt, cx);
+                }
+            }
             _ => {}
         }
     }
 }
 
-/// Opens a new Session's draft on `summary`'s model with the failed
-/// prompt in it.
-fn new_session(summary: &SessionSummary, prompt: Option<&(u64, Message)>, cx: &mut App) {
-    let Some(app) = crate::ui::chat::timeline::row::app(cx) else {
-        return;
-    };
-    let message = prompt
-        .map(|(_, message)| message.clone())
-        .unwrap_or_default();
+/// Opens a new Session's draft in `app`, through `cx`, on `summary`'s model
+/// and Thinking level with `prompt`, the failed one, in it.
+pub(super) fn new_session(
+    app: &Entity<AppState>,
+    summary: &SessionSummary,
+    prompt: Option<Message>,
+    cx: &mut App,
+) {
     let (workspace, pick) = (summary.workspace, (summary.model.clone(), summary.thinking));
     app.update(cx, |app, cx| {
         app.chat_mut()
-            .open_new_session_draft(workspace, message, pick);
+            .open_new_session_draft(workspace, prompt.unwrap_or_default(), pick);
         cx.notify();
     });
 }
