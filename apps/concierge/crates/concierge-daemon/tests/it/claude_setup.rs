@@ -8,6 +8,7 @@
 )]
 
 use crate::support::PATIENCE;
+use crate::support::until;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -137,22 +138,15 @@ impl Setup {
 
     /// Checks until `done` holds of the check.
     async fn check_until(&self, done: impl Fn(&ClaudeCheck) -> bool) -> ClaudeCheck {
-        timeout(PATIENCE, async {
-            loop {
-                let check = self.check().await;
-                if done(&check) {
-                    return check;
-                }
-                sleep(Duration::from_millis(50)).await;
-            }
+        until("Claude Code's setup check", || async {
+            Some(self.check().await).filter(&done)
         })
         .await
-        .unwrap()
     }
 }
 
 /// Waits until the process `pid` is gone.
-async fn gone(pid: &str) {
+pub(crate) async fn gone(pid: &str) {
     timeout(PATIENCE, async {
         while Command::new("kill")
             .args(["-0", pid])

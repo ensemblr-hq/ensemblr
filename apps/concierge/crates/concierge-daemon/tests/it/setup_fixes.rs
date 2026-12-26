@@ -13,12 +13,14 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+#[cfg(target_os = "macos")]
+use crate::claude_setup::gone;
+#[cfg(target_os = "macos")]
 use crate::support::PATIENCE;
+use crate::support::until;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-#[cfg(target_os = "macos")]
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]
@@ -154,18 +156,12 @@ impl Rig {
         self.client.check_setup().await.unwrap()
     }
 
+    /// Checks until `done` holds of the check, and returns that check.
     async fn check_until(&self, done: impl Fn(&SetupCheck) -> bool) -> SetupCheck {
-        timeout(PATIENCE, async {
-            loop {
-                let check = self.check().await;
-                if done(&check) {
-                    return check;
-                }
-                sleep(Duration::from_millis(50)).await;
-            }
+        until("the setup check", || async {
+            Some(self.check().await).filter(&done)
         })
         .await
-        .unwrap()
     }
 
     async fn fix(&self, harness: Harness, action: FixAction) {
@@ -457,26 +453,6 @@ async fn a_failed_install_keeps_the_last_lines_and_the_command_to_copy() {
     // Stopping forgets how it failed.
     rig.fix(Harness::ClaudeCode, FixAction::StopInstall).await;
     assert_eq!(rig.check().await.claude.fixes.install, None);
-}
-
-/// Waits until the process `pid` is gone: stopping killed it.
-#[cfg(target_os = "macos")]
-async fn gone(pid: &str) {
-    let alive = || {
-        Command::new("kill")
-            .args(["-0", pid])
-            .stderr(Stdio::null())
-            .status()
-            .unwrap()
-            .success()
-    };
-    timeout(PATIENCE, async {
-        while alive() {
-            sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap();
 }
 
 #[cfg(target_os = "macos")]
