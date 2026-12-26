@@ -117,17 +117,16 @@ pub(crate) fn stop_reason(tail: &[String]) -> Option<String> {
         .filter(|why| !why.is_empty())
 }
 
-/// The no-daemon screen as text: what it says, the log's path and end.
+/// The no-daemon screen as text: `words`, what it says, then `log`, the
+/// log's path, on a line of its own over `tail`, its last lines.
 pub(crate) fn diagnostics(
     words: &DownWords,
     log: Option<&std::path::Path>,
     tail: &[String],
 ) -> String {
     let log = log.map(|log| {
-        tr_with(
-            "shell-diagnostics",
-            &[("display", log.display().to_string().into())],
-        )
+        let path = [("display", log.display().to_string().into())];
+        format!("{}\n", tr_with("shell-diagnostics", &path))
     });
     let tail = tail.join("\n");
     format!(
@@ -380,6 +379,20 @@ mod tests {
             words.store.as_deref(),
             Some(std::path::Path::new("/home/me/store.sqlite3"))
         );
+    }
+
+    #[test]
+    fn the_copied_report_starts_the_logs_lines_under_its_path() {
+        let tail = ["2026-11-07T09:14:02.118Z  INFO ensemblr_daemon: starting".to_owned()];
+        let log = std::path::Path::new("/tmp/daemon.log");
+        let words = super::down(
+            &crate::model::daemon_down::DaemonDown::Stopped {
+                log: Some(log.into()),
+            },
+            &tail,
+        );
+        let report = super::diagnostics(&words, Some(log), &tail);
+        assert!(report.lines().any(|line| line == tail[0]), "{report}");
     }
 
     #[test]
