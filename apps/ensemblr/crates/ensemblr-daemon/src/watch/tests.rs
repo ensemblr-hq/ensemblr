@@ -14,6 +14,7 @@ use crate::stats::tests::repo;
 
 const QUIET_ENOUGH: Duration = Duration::from_millis(600);
 
+/// The id of the test Workspace number `n`, the same for the same `n`.
 fn workspace(n: u8) -> WorkspaceId {
     format!("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d{n:02x}")
         .parse()
@@ -25,6 +26,8 @@ struct Watching {
     _config: tempfile::TempDir,
 }
 
+/// A running [`Watch`] with an empty config folder, which lasts as long as
+/// the answer.
 fn watching() -> Watching {
     let config = tempfile::tempdir().unwrap();
     let config_dir = config.path().canonicalize().unwrap();
@@ -36,6 +39,8 @@ fn watching() -> Watching {
     }
 }
 
+/// Has `watch` watch the worktree of `git` as the Workspace `id`, and answers
+/// the receiver its batches come out of.
 fn open(watch: &Watch, id: WorkspaceId, git: &WorkspaceGit) -> mpsc::Receiver<Batch> {
     let (sender, batches) = mpsc::channel();
     watch
@@ -73,6 +78,7 @@ fn watching_another_workspace_has_the_open_ones_worked_out_again() {
     assert!(others.recv_timeout(QUIET_ENOUGH).is_err());
 }
 
+/// An edit names the file, and asks for neither the refs nor a rescan.
 #[test]
 fn editing_a_file_sends_its_path() {
     let repo = repo("bach");
@@ -85,6 +91,7 @@ fn editing_a_file_sends_its_path() {
     assert!(!batch.refs && !batch.rescan);
 }
 
+/// A file that wasn't there says that the folder's entries changed.
 #[test]
 fn a_new_file_moves_the_entries() {
     let repo = repo("bach");
@@ -96,6 +103,8 @@ fn a_new_file_moves_the_entries() {
     assert!(naming(&batches, "new.txt").entries);
 }
 
+/// A new folder git ignores changes the entries, and its path stays out of
+/// the batch.
 #[test]
 fn an_ignored_folder_appearing_moves_the_entries_but_names_nothing() {
     let repo = repo("bach");
@@ -111,6 +120,8 @@ fn an_ignored_folder_appearing_moves_the_entries_but_names_nothing() {
     assert!(batch.paths.is_empty(), "git ignores it: {:?}", batch.paths);
 }
 
+/// Writes below ignored folders, to git's objects and to its index lock send
+/// no batch.
 #[test]
 fn writes_in_ignored_trees_and_git_objects_send_nothing() {
     let repo = repo("bach");
@@ -139,6 +150,8 @@ fn until(batches: &mpsc::Receiver<Batch>, wanted: impl Fn(&Batch) -> bool) {
     ) {}
 }
 
+/// Editing a `.gitignore` asks for a rescan even when its own rules ignore
+/// it.
 #[test]
 fn a_gitignore_that_ignores_itself_still_asks_for_a_rescan() {
     let repo = repo("bach");
@@ -153,6 +166,8 @@ fn a_gitignore_that_ignores_itself_still_asks_for_a_rescan() {
     until(&batches, |batch| batch.rescan);
 }
 
+/// Once an edited `.gitignore` stops ignoring a folder, a `.gitignore`
+/// written in that folder asks for a rescan too.
 #[test]
 fn a_gitignore_in_a_folder_another_one_let_in_asks_for_a_rescan() {
     let repo = repo("bach");
@@ -169,6 +184,8 @@ fn a_gitignore_in_a_folder_another_one_let_in_asks_for_a_rescan() {
     assert!(naming(&batches, "target/.gitignore").rescan);
 }
 
+/// A file in an ignored folder sends its edits once `git add --force` has
+/// tracked it, though the Workspace was open before.
 #[test]
 fn a_file_force_added_after_opening_is_watched() {
     let repo = repo("bach");
@@ -185,6 +202,8 @@ fn a_file_force_added_after_opening_is_watched() {
     naming(&batches, "target/keep.txt");
 }
 
+/// The same holds after the file was untracked and its folder deleted and
+/// made again.
 #[test]
 fn a_file_force_added_in_a_recreated_folder_is_watched() {
     let repo = repo("bach");
@@ -208,6 +227,8 @@ fn a_file_force_added_in_a_recreated_folder_is_watched() {
     naming(&batches, "target/keep.txt");
 }
 
+/// Forgetting a folder drops the watches on it and below it, and keeps the
+/// Workspace's others.
 #[test]
 fn a_folder_that_went_takes_its_watches_out_of_the_holds() {
     let repo = repo("bach");
@@ -232,6 +253,7 @@ fn a_folder_that_went_takes_its_watches_out_of_the_holds() {
     assert!(!holds.is_empty());
 }
 
+/// A commit sends a batch that says the refs changed.
 #[test]
 fn a_commit_sends_a_ref_batch() {
     let repo = repo("bach");
@@ -251,6 +273,8 @@ fn a_commit_sends_a_ref_batch() {
     {}
 }
 
+/// A remote's first ref sends a ref batch though `refs/remotes` wasn't there
+/// when the Workspace opened.
 #[test]
 fn the_first_ref_of_a_remote_never_fetched_sends_a_ref_batch() {
     let repo = repo("bach");
@@ -270,6 +294,8 @@ fn the_first_ref_of_a_remote_never_fetched_sends_a_ref_batch() {
     {}
 }
 
+/// Two Workspaces of one Project hold one watch on its refs: it stays until
+/// both are closed, and a closed one gets no more batches.
 #[test]
 fn workspaces_of_one_project_share_its_git_directory() {
     let repo = repo("bach");

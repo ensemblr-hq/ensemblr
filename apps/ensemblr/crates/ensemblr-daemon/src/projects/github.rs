@@ -33,6 +33,9 @@ pub(super) fn github_repository_path(path: &str) -> Option<String> {
 mod tests {
     use super::github_repository;
 
+    /// Checks that scp-like addresses with any SSH user, `https` and `ssh`
+    /// URLs name their repository, with or without `.git` and a last slash,
+    /// and that a local path names none.
     #[test]
     fn a_github_url_names_its_repository() {
         for url in [
@@ -52,6 +55,8 @@ mod tests {
         assert_eq!(github_repository("/srv/git/hello.git"), None);
     }
 
+    /// Checks that a host that only starts or ends with `github.com` is
+    /// refused, and so is a GitHub URL with a query or a fragment.
     #[test]
     fn a_host_that_only_contains_githubs_name_is_not_github() {
         for url in [
