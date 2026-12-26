@@ -68,17 +68,40 @@ impl Streamed {
     /// still to print.
     ///
     /// One message can have several entries, so what was printed past `text`
-    /// is kept for the next one.
+    /// is kept for the next one. A block of only whitespace streams but gets
+    /// no entry, so what was printed may have some before `text`.
     fn finish<'a>(&mut self, text: &'a str) -> Option<&'a str> {
         let printed = std::mem::take(&mut self.0);
         if printed.is_empty() {
             return None;
         }
+        self.match_entry(&printed, text).or_else(|| {
+            let trimmed = printed.trim_start();
+            (!trimmed.is_empty())
+                .then(|| self.match_entry(trimmed, text))
+                .flatten()
+        })
+    }
+
+    /// Matches `printed`, what is on screen, against the entry `text`, keeping
+    /// what was printed past it. Returns the part of `text` still to print, or
+    /// `None` when the two don't match.
+    fn match_entry<'a>(&mut self, printed: &str, text: &'a str) -> Option<&'a str> {
         if let Some(later) = printed.strip_prefix(text) {
             later.clone_into(&mut self.0);
             return Some("");
         }
-        text.strip_prefix(printed.as_str())
+        if let Some(rest) = text.strip_prefix(printed) {
+            return Some(rest);
+        }
+        let (kept, omitted) = cut_entry(text)?;
+        match printed.strip_prefix(kept)?.get(omitted..) {
+            Some(later) => {
+                later.clone_into(&mut self.0);
+                Some("")
+            }
+            None => text.get(kept.len()..),
+        }
     }
 
     /// Forgets a message that will get no entry.
@@ -87,11 +110,35 @@ impl Streamed {
     }
 }
 
+/// Splits `text`, an entry the daemon cut at its field limit, into what it
+/// kept and how many bytes it left out. Returns `None` for a whole entry.
+///
+/// The note it reads is the one `capped` writes in `concierge-daemon`.
+fn cut_entry(text: &str) -> Option<(&str, usize)> {
+    let (kept, note) = text.rsplit_once("\n[… ")?;
+    let omitted = note.strip_suffix(" more bytes]")?.parse().ok()?;
+    Some((kept, omitted))
+}
+
+/// The entries of `history` after `seen`, or all of it without one.
+///
+/// `chat` prints nothing from before its own message, so a history read again
+/// after a reconnect starts where its subscription did. Returns that tail.
+fn entries_after(history: &[Entry], seen: Option<EntryId>) -> &[Entry] {
+    let start = history
+        .iter()
+        .position(|entry| Some(entry.id) == seen)
+        .map_or(0, |index| index + 1);
+    history.get(start..).unwrap_or_default()
+}
+
 /// A Task being followed.
 pub(crate) struct Follow<'a> {
     client: &'a Client,
     subscription: TaskSubscription,
     shown: HashSet<EntryId>,
+    /// The last entry the Task had when following began.
+    began_after: Option<EntryId>,
     /// What of Claude's current message is on screen.
     streamed: Streamed,
     /// The cursor isn't at the start of a line on stdout.
@@ -128,10 +175,12 @@ impl<'a> Follow<'a> {
     /// nothing printed yet. Returns the follower.
     pub(crate) fn new(client: &'a Client, subscription: TaskSubscription) -> Self {
         let terminal = io::stdin().is_terminal().then(read_terminal);
+        let began_after = subscription.state().last_entry;
         Self {
             client,
             subscription,
             shown: HashSet::new(),
+            began_after,
             streamed: Streamed::default(),
             mid_line: false,
             quote_user: true,
@@ -209,6 +258,9 @@ impl<'a> Follow<'a> {
     /// Handles `event`. Returns how to exit if following is over under
     /// `until`.
     ///
+    /// Under [`Until::TurnEnds`] a reconnect prints only the entries written
+    /// since following began.
+    ///
     /// # Errors
     ///
     /// The history can't be read after a resubscription.
@@ -234,7 +286,10 @@ impl<'a> Follow<'a> {
                 self.asking = None;
                 self.questions.clear();
                 self.dialog = None;
-                self.show_history(&history);
+                self.show_history(match until {
+                    Until::TurnEnds => entries_after(&history, self.began_after),
+                    Until::Idle | Until::Detached => &history,
+                });
                 self.show_state(&state);
                 if state.partial.is_none() {
                     self.end_line();

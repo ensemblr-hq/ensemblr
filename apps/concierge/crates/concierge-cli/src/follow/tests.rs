@@ -1,9 +1,28 @@
 //! What `follow` prints for a Task's history and its status.
 
-use concierge_client::{EntryKind, HeldMessage, TaskStatus};
-use concierge_core::{AccessLevel, Grant, Harness};
+use concierge_client::{Author, Entry, EntryId, EntryKind, HeldMessage, TaskStatus};
+use concierge_core::{AccessLevel, Grant, Harness, MachineId};
 
-use super::{Streamed, drop_typed, elsewhere_notes, folder_line, next_line, setting_line};
+use super::{
+    Streamed, drop_typed, elsewhere_notes, entries_after, folder_line, next_line, setting_line,
+};
+
+/// An answer of Claude's saying `text`, the entry numbered `sequence` of
+/// `machine`. Returns the entry.
+fn answer(machine: MachineId, sequence: u64, text: &str) -> Entry {
+    Entry {
+        id: EntryId { machine, sequence },
+        at: 0,
+        kind: EntryKind::Message {
+            author: Author::Claude,
+            text: text.to_owned(),
+            attachments: Vec::new(),
+            mentions: Vec::new(),
+            sender: None,
+        },
+        subagent: None,
+    }
+}
 
 fn held(text: &str, files: &[&str]) -> HeldMessage {
     HeldMessage {
@@ -187,4 +206,45 @@ fn an_answer_after_a_missed_cancellation_is_printed_whole() {
     streamed.push("Interrupted ha");
     assert_eq!(streamed.catch_up(None), "");
     assert_eq!(streamed.finish("Int"), None);
+}
+
+#[test]
+fn a_replay_after_a_reconnect_leaves_out_the_answers_from_before() {
+    let machine: MachineId = "00000000-0000-0000-0000-000000000001".parse().unwrap();
+    let history = [answer(machine, 1, "Old"), answer(machine, 2, "Hello")];
+    let mut streamed = Streamed::default();
+    streamed.push("Hel");
+
+    let replayed = entries_after(&history, Some(history[0].id));
+
+    assert_eq!(replayed, &history[1..]);
+    assert_eq!(streamed.finish("Hello"), Some("lo"));
+    assert_eq!(entries_after(&history, None), history);
+}
+
+#[test]
+fn a_blank_block_between_two_entries_prints_neither_twice() {
+    let mut streamed = Streamed::default();
+    streamed.push("Hello\nworld");
+
+    assert_eq!(streamed.finish("Hello"), Some(""));
+    assert_eq!(streamed.finish("world"), Some(""));
+    assert_eq!(streamed.finish("Next"), None);
+}
+
+#[test]
+fn an_answer_cut_at_the_field_limit_is_not_printed_again() {
+    let limit = 1024 * 1024;
+    let written = "a".repeat(limit + 1);
+    let kept = &written[..limit];
+    let entry = format!("{kept}\n[… 1 more bytes]");
+    let mut streamed = Streamed::default();
+
+    streamed.push(&written);
+    streamed.push("after");
+    assert_eq!(streamed.finish(&entry), Some(""));
+    assert_eq!(streamed.finish("after"), Some(""));
+
+    streamed.push(kept);
+    assert_eq!(streamed.finish(&entry), Some("\n[… 1 more bytes]"));
 }
