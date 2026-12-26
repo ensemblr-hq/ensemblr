@@ -144,9 +144,10 @@ fn argv_changes(words: &[&str], depth: u8) -> bool {
 }
 
 /// The options of the wrapper `program` whose value is the word after them.
+/// `env`'s list holds both BSD's (`-P`) and GNU's (`-a`, `--argv0`).
 fn valued_options(program: &str) -> &'static [&'static str] {
     match program {
-        "env" => &["-u", "-C", "--unset", "--chdir"],
+        "env" => &["-u", "-C", "-P", "-a", "--unset", "--chdir", "--argv0"],
         "nice" => &["-n", "--adjustment"],
         "sudo" => &[
             "-u",
@@ -300,6 +301,9 @@ mod tests {
             "sudo --prompt Password gh pr create",
             "sudo --host build.example gh pr merge 7",
             "env -u GH_HOST gh pr ready",
+            "env -P /opt/homebrew/bin gh pr create",
+            "env -a gh0 gh pr create",
+            "env --argv0 gh0 gh pr create",
             "bash -lc 'gh pr create --draft'",
             "nix develop -c gh pr merge 4",
             "gh api -X POST repos/o/r/pulls -f title=x",
