@@ -261,3 +261,51 @@ fn ids_and_keys(
         .iter()
         .map(|project| (project.id.as_str(), project.slug.as_str()))
 }
+
+/// How long a sync answers for what an account has, in ms, as Linear's tables do.
+const LATELY_MS: i64 = 5 * 60 * 1000;
+
+/// Whether account `id` last synced without a failure, and no longer ago than [`LATELY_MS`], so that
+/// its cache in `shared` says all there is.
+pub(super) fn synced_lately(shared: &Shared, id: KaneoAccountId) -> bool {
+    matches!(
+        cache::source(shared, id),
+        Ok((Some(at), None, _)) if super::trackers::now_ms() - at < LATELY_MS
+    )
+}
+
+/// Returns every project the accounts in `shared` have cached, each with its organization, or its
+/// account's name when that is unknown.
+pub(super) fn offered(shared: &Shared) -> super::links::view::Offered {
+    let mut choices = Vec::new();
+    for account in accounts::all(shared) {
+        let tables = match cache::tables(shared, account.id) {
+            Ok(tables) => tables,
+            Err(error) => {
+                tracing::warn!(%error, "couldn't read a Kaneo account's projects");
+                continue;
+            }
+        };
+        choices.extend(tables.projects.into_iter().map(|project| {
+            let organization = account
+                .organizations
+                .iter()
+                .find(|organization| organization.id == project.workspace_id)
+                .map_or_else(|| account.label(), |organization| organization.name.clone());
+            ensemblr_protocol::LinkChoice {
+                link: ensemblr_core::integrations::IssueLink {
+                    kind: ensemblr_core::integrations::LinkKind::Container,
+                    id: project.id,
+                    name: project.name,
+                },
+                key: project.slug,
+                organization,
+                linked: false,
+            }
+        }));
+    }
+    super::links::view::Offered {
+        choices,
+        ..Default::default()
+    }
+}

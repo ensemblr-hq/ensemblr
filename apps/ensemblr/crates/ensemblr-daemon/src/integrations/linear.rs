@@ -72,13 +72,14 @@ use std::time::Instant;
 
 use ensemblr_core::Tracker;
 use ensemblr_core::integrations::{
-    LinearAccountId, LinearIssueId, LinearIssueRef, SignInId, TeamRef, TrackerIssue,
+    IssueLink, LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinkKind,
+    SignInId, TeamRef, TrackerIssue,
 };
 use ensemblr_core::setup::{CheckProblem, CheckState};
 use ensemblr_protocol::{
     AccountFailure, Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse,
-    IssuePatch, IssueScope, LinearAccountInfo, Response, SourceFreshness, SourceProblem,
-    TrackerAccountState, TrackerProblem, TrackerSource,
+    IssuePatch, IssueScope, LinearAccountInfo, LinkChoice, Response, SourceFreshness,
+    SourceProblem, TrackerAccountState, TrackerProblem, TrackerSource,
 };
 use tokio::sync::{Mutex as AsyncMutex, RwLock, Semaphore, watch};
 
@@ -387,20 +388,62 @@ pub(crate) async fn issue_source(
     })
 }
 
-/// The Linear project of each cached issue, by organization and issue id
-/// ([`cache::project_ids`]).
-pub(crate) fn project_ids(shared: &Shared) -> HashMap<(String, String), String> {
-    cache::project_ids(shared)
+/// The Linear project the cached `issue` of `organization` is in
+/// ([`cache::project_of`]).
+pub(crate) fn project_of(
+    shared: &Shared,
+    organization: &LinearOrganizationId,
+    issue: &LinearIssueId,
+) -> Option<String> {
+    cache::project_of(shared, organization, issue)
+}
+
+/// Every team and project the accounts in `shared` have cached, each with its
+/// organization.
+pub(super) fn offered(shared: &Shared) -> super::links::view::Offered {
+    let mut offered = super::links::view::Offered::default();
+    for row in accounts::all(shared) {
+        let Some((metadata, _)) = cache::metadata(shared, row.id) else {
+            continue;
+        };
+        let choice = |kind, id: &str, name: &str, key: &str| LinkChoice {
+            link: IssueLink {
+                kind,
+                id: id.to_owned(),
+                name: name.to_owned(),
+            },
+            key: key.to_owned(),
+            organization: row.organization_name.clone(),
+            linked: false,
+        };
+        let (teams, projects) = (&metadata.teams, &metadata.projects);
+        offered.more_teams |= teams.has_next_page();
+        offered.more_projects |= projects.has_next_page();
+        offered.choices.extend(
+            teams
+                .nodes
+                .iter()
+                .map(|team| choice(LinkKind::Container, &team.id, &team.name, &team.key)),
+        );
+        offered.choices.extend(
+            projects
+                .nodes
+                .iter()
+                .map(|project| choice(LinkKind::Project, &project.id, &project.name, "")),
+        );
+    }
+    offered
 }
 
 /// The unstarted issues of every connected account, from the cache, each
-/// with its team and organization; `takers` empty, as C fills them.
-pub(crate) fn backlog(shared: &Shared) -> Vec<TrackerIssue> {
+/// with its team and organization and the id of its Linear project; `takers`
+/// empty, as C fills them.
+pub(crate) fn backlog(shared: &Shared) -> Vec<(TrackerIssue, Option<String>)> {
     let connected: Vec<accounts::Row> = accounts::all(shared)
         .into_iter()
         .filter(|row| !row.reconnect)
         .collect();
-    cache::rows(
+    cache::rows_in_projects(
         shared,
         &connected,
         crate::integrations::local::SCOPE_UNSTARTED,

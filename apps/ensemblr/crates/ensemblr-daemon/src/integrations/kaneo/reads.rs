@@ -277,7 +277,6 @@ pub(super) async fn detail(
         wire: Some(ensemblr_protocol::IssueDetail {
             due_date: task.due_date.clone(),
             state_name: row.state_name.clone(),
-            takers: Some(super::super::trackers::takers_of_kaneo(shared, &row)),
             issue: row,
             state_id: control.state_id.clone(),
             description: task.description.clone(),

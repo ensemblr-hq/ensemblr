@@ -32,10 +32,11 @@
 //!   the app or a Project's normalised `origin`; `only_here` marks a row
 //!   "Only on this Machine" (ADR 0259).
 //! - `fleet_items` (ADR 0259): each shared account's and row's name and
-//!   stamp, and each shared list of Issue links', a tombstone's too, with the
+//!   stamp, a tombstone's too, and each shared choice of Issue links', with the
 //!   account's id on this Machine.
 //! - `issue_links` (ADR 0276): the Linear teams and projects and the Kaneo
-//!   projects picked for a repository, one row per repository and tracker.
+//!   projects picked for a repository, or that it follows its settings file;
+//!   one row per repository and tracker.
 //! - `integrations_meta`: by key; `secret_store = weak` once the user
 //!   accepted the weaker file store (A).
 
@@ -277,7 +278,12 @@ ALTER TABLE linear_accounts ADD COLUMN client_id TEXT;
 /// ADR 0276: the Issue links picked for a repository, and the Linear project
 /// of each cached issue, which a link may name. `scope` is `origin`, with the
 /// normalised `origin` as `scope_id`, or `project`, with the id of a Project
-/// that has no usable one. `picked_at` is in milliseconds since the epoch.
+/// that had no usable one. `links` is null where the user chose to follow the
+/// settings file. `picked_at` is in milliseconds since the epoch.
+///
+/// A stamp at `revision` 0 is raised to 1: it is a copy received in an exchange
+/// that broke off, or an own account refreshed before it was shared, and none is
+/// stored at 0 any more (ADR 0259).
 ///
 /// This raises the schema version on purpose: an older daemon can't read the
 /// new kind of key in `fleet_items`, and would stop sharing accounts too.
@@ -286,12 +292,15 @@ CREATE TABLE issue_links (
     scope TEXT NOT NULL,
     scope_id TEXT NOT NULL,
     tracker TEXT NOT NULL,
-    links TEXT NOT NULL,
+    links TEXT,
     picked_at INTEGER NOT NULL,
     PRIMARY KEY (scope, scope_id, tracker)
 ) STRICT;
 
 ALTER TABLE linear_issues ADD COLUMN project_id TEXT;
+
+UPDATE fleet_items SET stamp = json_set(stamp, '$.revision', 1)
+    WHERE json_extract(stamp, '$.revision') = 0;
 ";
 
 #[cfg(test)]

@@ -252,7 +252,8 @@ pub(crate) fn recheck(
 }
 
 /// Publishes relevance for `shared`'s current Projects immediately and schedules
-/// GitLab checks only when their required hosts changed; returns nothing.
+/// GitLab checks only when their required hosts changed. The Kaneo check runs
+/// again, since the Projects' Issue links name what it looks for.
 pub(crate) fn projects_changed(shared: &Arc<Shared>) {
     let hosts = required_gitlab_hosts(shared);
     let recheck = {
@@ -264,6 +265,7 @@ pub(crate) fn projects_changed(shared: &Arc<Shared>) {
     if recheck {
         run(shared, Some(&[CheckId::GlabSignedIn]), false);
     }
+    kaneo_links_changed(shared);
 }
 
 /// Runs the Kaneo check of `shared` again, since the Issue links it looks for,

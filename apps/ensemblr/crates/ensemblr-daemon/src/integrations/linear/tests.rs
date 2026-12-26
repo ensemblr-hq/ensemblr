@@ -16,6 +16,7 @@ use ensemblr_control::{Op, Origin};
 use ensemblr_core::Tracker;
 use ensemblr_core::integrations::{
     LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinearTeamId,
+    TrackerIssue,
 };
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::review::merge::{IssueCloseOut, LinkedIssue};
@@ -34,8 +35,9 @@ use tokio::sync::mpsc;
 
 use std::collections::HashSet;
 
+use self::paging::backlog;
 use super::close_out::complete;
-use super::{accounts, backlog, directive, handle, sync, tokens};
+use super::{accounts, directive, handle, sync, tokens};
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::integrations::local::keys;
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
@@ -544,10 +546,7 @@ async fn replacing_a_viewer_forgets_the_previous_viewers_cache() {
     fake.seed(replacement);
     assert_eq!(sign_in(shared, &fake, "org-a").await, account);
 
-    assert_eq!(
-        backlog(shared),
-        [] as [ensemblr_core::integrations::TrackerIssue; 0]
-    );
+    assert_eq!(backlog(shared), [] as [TrackerIssue; 0]);
     assert_eq!(
         super::cache::found(shared, account, None).unwrap(),
         [] as [ensemblr_linear::model::Issue; 0]
@@ -599,7 +598,7 @@ async fn a_linear_row_names_its_accounts_viewer() {
         .await
         .unwrap();
 
-    let viewers = |rows: &[ensemblr_core::integrations::TrackerIssue]| {
+    let viewers = |rows: &[TrackerIssue]| {
         rows.iter()
             .map(|row| row.viewer.clone())
             .collect::<HashSet<_>>()

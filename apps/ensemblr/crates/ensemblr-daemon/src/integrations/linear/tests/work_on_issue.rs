@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_core::integrations::{IssueLink, LinkKind, LinkTracker};
+use ensemblr_core::integrations::{
+    IssueLink, LinearIssueId, LinearOrganizationId, LinkChange, LinkKind, LinkTracker,
+};
 use ensemblr_core::{ProjectId, Source, Tracker, WorkspaceId};
 use ensemblr_protocol::{
     ControlRequest, ControlResponse, ControlUpdate, Failure, IntegrationsFailure,
@@ -416,18 +418,24 @@ async fn script_requests_read_and_write_the_injected_home() {
     assert!(file.is_file());
 }
 
-/// Makes `links` the Linear pick of `project` through the request dispatcher.
-async fn pick(shared: &Arc<Shared>, project: ProjectId, links: Vec<IssueLink>) {
-    let request = Request::Integrations(IntegrationsRequest::SetIssueLinks {
-        project,
-        tracker: LinkTracker::Linear,
-        seen: crate::integrations::links::seen(shared, project, LinkTracker::Linear),
-        links: Some(links),
-    });
-    assert_eq!(
-        crate::ops::answer(shared, request).await,
-        Ok(Response::Done)
-    );
+/// Has `project` follow its settings file's teams no more, and take issues from
+/// `link` instead, through the request dispatcher.
+async fn pick(shared: &Arc<Shared>, project: ProjectId, team: &str, link: IssueLink) {
+    let team = LinkChange::Remove {
+        kind: LinkKind::Container,
+        id: team.to_owned(),
+    };
+    for change in [team, LinkChange::Add { link }] {
+        let request = Request::Integrations(IntegrationsRequest::ChangeIssueLinks {
+            project,
+            tracker: LinkTracker::Linear,
+            change,
+        });
+        assert_eq!(
+            crate::ops::answer(shared, request).await,
+            Ok(Response::Done)
+        );
+    }
 }
 
 /// Verifies that a picked link wins over the settings file, chooses the Project
@@ -449,14 +457,15 @@ async fn a_picked_link_chooses_the_project_and_refuses_other_issues() {
         id: "next".to_owned(),
         name: "Ensemblr Next".to_owned(),
     };
-    pick(shared, second, vec![next.clone()]).await;
+    pick(shared, second, "OTHER", next.clone()).await;
     pick(
         shared,
         first,
-        vec![IssueLink {
+        "ENG",
+        IssueLink {
             id: "elsewhere".to_owned(),
             ..next
-        }],
+        },
     )
     .await;
 
@@ -492,8 +501,8 @@ async fn a_cached_issue_without_its_projects_id_gets_it_from_the_next_sync() {
     };
     refresh().await.unwrap();
     let next = |issue: &str| {
-        let key = ("org-a".to_owned(), issue.to_owned());
-        super::super::project_ids(shared).remove(&key)
+        let organization = LinearOrganizationId::new("org-a");
+        super::super::project_of(shared, &organization, &LinearIssueId::new(issue))
     };
     shared
         .state

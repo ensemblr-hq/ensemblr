@@ -2,11 +2,11 @@
 //! `tracker_sources`: the cache every read merges from. A row's `scopes`
 //! is the mask of the syncs that saw it; one whose mask reaches 0 goes.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use ensemblr_core::integrations::{
-    IssueState, LinearAccountId, LinearIssueId, LinearTeamId, Person, TeamRef, TrackerIssue,
-    TrackerKey,
+    IssueState, LinearAccountId, LinearIssueId, LinearOrganizationId, LinearTeamId, Person,
+    TeamRef, TrackerIssue, TrackerKey,
 };
 use ensemblr_linear::model::{Issue, Metadata, ProjectRef};
 use rusqlite::{OptionalExtension as _, Row as SqlRow, Transaction, params};
@@ -180,19 +180,35 @@ pub(super) fn prune(
     Ok(changed)
 }
 
-/// The rows of `accounts` with `bit` (any scope for 0), of `team` if one,
-/// most recently updated first. Window is capped per account before filtering by team.
+/// The rows in `shared` of `accounts` with `bit` (any scope for 0), of `team` if
+/// one, most recently updated first. Window is capped per account before
+/// filtering by team.
 pub(super) fn rows(
     shared: &Shared,
     accounts: &[Account],
     bit: i64,
     team: Option<&LinearTeamId>,
 ) -> Vec<TrackerIssue> {
+    rows_in_projects(shared, accounts, bit, team)
+        .into_iter()
+        .map(|(issue, _)| issue)
+        .collect()
+}
+
+/// [`rows`] of `shared` for `accounts`, `bit` and `team`, each with the id of the
+/// Linear project it is in, for the Issue links that name one (ADR 0276); `None`
+/// for an issue in none, or cached before ids were kept.
+pub(super) fn rows_in_projects(
+    shared: &Shared,
+    accounts: &[Account],
+    bit: i64,
+    team: Option<&LinearTeamId>,
+) -> Vec<(TrackerIssue, Option<String>)> {
     let mask = if bit == 0 { -1 } else { bit };
     let read = shared.state.store().read(|db| {
         let mut statement = db.prepare(
             "SELECT id, identifier, team_id, team_key, title, state_type, priority, assignee_id, \
-             assignee_name, project_name, url, updated_at, state_name FROM ( \
+             assignee_name, project_name, url, updated_at, state_name, project_id FROM ( \
                  SELECT * FROM linear_issues WHERE account = ?1 AND scopes & ?2 != 0 \
                  ORDER BY updated_at DESC, id LIMIT ?4 \
              ) WHERE (?3 IS NULL OR team_id = ?3) ORDER BY updated_at DESC, id",
@@ -211,7 +227,7 @@ pub(super) fn rows(
                     team.map(LinearTeamId::as_str),
                     limit
                 ],
-                |row| tracker_issue(account, row),
+                |row| Ok((tracker_issue(account, row)?, row.get(13)?)),
             )?;
             for row in rows {
                 found.push(row?);
@@ -223,7 +239,7 @@ pub(super) fn rows(
         tracing::warn!(%error, "couldn't read the Linear cache");
         Vec::new()
     });
-    found.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    found.sort_by(|(a, _), (b, _)| b.updated_at.cmp(&a.updated_at));
     found
 }
 
@@ -398,21 +414,27 @@ fn project_ref(id: Option<String>, name: Option<String>) -> Option<ProjectRef> {
     (id.is_some() || name.is_some()).then_some(ProjectRef { id, name })
 }
 
-/// The Linear project of each cached issue that is in one, by the
-/// organization's id and the issue's, for the Issue links that name a project
-/// (ADR 0276). A row cached before ids were kept is absent until its next sync.
-pub(super) fn project_ids(shared: &Shared) -> HashMap<(String, String), String> {
+/// The id of the Linear project the cached `issue` of `organization` in `shared`
+/// is in; `None` when it is in none or isn't cached.
+pub(super) fn project_of(
+    shared: &Shared,
+    organization: &LinearOrganizationId,
+    issue: &LinearIssueId,
+) -> Option<String> {
     let read = shared.state.store().read(|db| {
-        let mut statement = db.prepare(
-            "SELECT a.organization_id, i.id, i.project_id FROM linear_issues i \
-             JOIN linear_accounts a ON a.id = i.account WHERE i.project_id IS NOT NULL",
-        )?;
-        let rows = statement.query_map([], |row| Ok(((row.get(0)?, row.get(1)?), row.get(2)?)))?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        Ok(db
+            .query_row(
+                "SELECT i.project_id FROM linear_issues i \
+                 JOIN linear_accounts a ON a.id = i.account \
+                 WHERE a.organization_id = ?1 AND i.id = ?2 AND i.project_id IS NOT NULL",
+                params![organization.as_str(), issue.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?)
     });
     read.unwrap_or_else(|error| {
-        tracing::warn!(%error, "couldn't read the projects of the Linear cache");
-        HashMap::new()
+        tracing::warn!(%error, "couldn't read an issue's project in the Linear cache");
+        None
     })
 }
 

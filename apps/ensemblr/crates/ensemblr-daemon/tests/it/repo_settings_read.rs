@@ -10,7 +10,7 @@
 use std::fs;
 
 use crate::support::{Fixture, add_project, create, new_workspace};
-use ensemblr_core::integrations::{IssueLink, LinkKind, LinkTracker, file_links};
+use ensemblr_core::integrations::{IssueLink, LinkChange, LinkKind, LinkTracker};
 use ensemblr_core::layers::prompts::PromptKey;
 use ensemblr_core::layers::{PersonalSetting, Provenance};
 use ensemblr_core::permission::PermissionMode;
@@ -20,7 +20,10 @@ use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::settings::{
     LayerValue, RepoFile, RepoKey, RepoKeyView, RepoSettingsView, SettingsRequest, SettingsResponse,
 };
-use ensemblr_protocol::{IntegrationsRequest, Request, Response, SourceRequest};
+use ensemblr_protocol::{
+    IntegrationsRequest, IntegrationsResponse, LinkSource, Request, Response, SourceRequest,
+    TrackerLinksInfo,
+};
 use serde_json::json;
 
 const CONCIERGE: &str =
@@ -158,14 +161,11 @@ async fn a_device_at_the_settings_path_reads_as_missing() {
 }
 
 #[tokio::test]
-async fn picked_issue_links_stand_beside_the_files_and_survive_a_restart() {
+async fn picked_issue_links_win_over_the_file_and_survive_a_restart() {
     let fixture = Fixture::new();
     fs::create_dir_all(fixture.root.join(".ensemblr")).unwrap();
-    fs::write(
-        fixture.root.join(FILE),
-        "[linear]\nteams = [\"ENG\"]\n\n[kaneo]\nprojects = [\"web\"]\n",
-    )
-    .unwrap();
+    let file = "[linear]\nteams = [\"ENG\"]\n\n[kaneo]\nprojects = [\"web\"]\n";
+    fs::write(fixture.root.join(FILE), file).unwrap();
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await.id;
     let next = IssueLink {
@@ -173,27 +173,34 @@ async fn picked_issue_links_stand_beside_the_files_and_survive_a_restart() {
         id: "next".to_owned(),
         name: "Ensemblr Next".to_owned(),
     };
-    let seen = view(&daemon, project, None)
-        .await
-        .issue_links
-        .seen(LinkTracker::Linear);
     let answer = daemon
-        .request(Request::Integrations(IntegrationsRequest::SetIssueLinks {
-            project,
-            tracker: LinkTracker::Linear,
-            seen,
-            links: Some(vec![next.clone()]),
-        }))
+        .request(Request::Integrations(
+            IntegrationsRequest::ChangeIssueLinks {
+                project,
+                tracker: LinkTracker::Linear,
+                change: LinkChange::Add { link: next },
+            },
+        ))
         .await;
     assert_eq!(answer, Ok(Response::Done));
     daemon.close();
 
     let daemon = fixture.open();
-    let shown = view(&daemon, project, None).await.issue_links;
+    let answer = daemon
+        .request(Request::Integrations(IntegrationsRequest::IssueLinks {
+            project,
+        }))
+        .await;
 
-    assert_eq!(shown.linear.picked, Some(vec![next]));
-    assert_eq!(shown.linear.file, file_links(&["ENG".to_owned()]));
-    assert_eq!(shown.kaneo.picked, None);
-    assert_eq!(shown.kaneo.file, file_links(&["web".to_owned()]));
+    let Ok(Response::Integrations(IntegrationsResponse::IssueLinks { info })) = answer else {
+        panic!("not the links: {answer:?}")
+    };
+    let ids = |part: &TrackerLinksInfo| -> Vec<String> {
+        part.rows.iter().map(|row| row.id.clone()).collect()
+    };
+    assert_eq!(info.linear.source, LinkSource::PickedOverFile);
+    assert_eq!(ids(&info.linear), ["ENG", "next"]);
+    assert_eq!(info.kaneo.source, LinkSource::File);
+    assert_eq!(ids(&info.kaneo), ["web"]);
     daemon.close();
 }

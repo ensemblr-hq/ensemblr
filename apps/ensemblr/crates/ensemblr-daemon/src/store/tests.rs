@@ -1,5 +1,6 @@
 use ensemblr_core::SessionId;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
+use serde_json::json;
 
 use super::{
     LOCAL_V10, LOCAL_V15, MIGRATIONS, Store, TimelineRow, drop_workspace, local_setting,
@@ -19,7 +20,7 @@ fn self_check_reports_the_fresh_store_schema_and_event_format() {
     let report: serde_json::Value = serde_json::from_slice(&report).unwrap();
     assert_eq!(
         report["store_formats"],
-        serde_json::json!({ "history_schema": schema, "events": crate::EVENT_FORMAT }),
+        json!({ "history_schema": schema, "events": crate::EVENT_FORMAT }),
     );
 }
 
@@ -308,9 +309,10 @@ fn the_issue_cache_of_an_earlier_release_gains_the_forge_id() {
 }
 
 /// Opens the schema before Issue links were kept, and checks the table and the
-/// issue cache's project column arrive with the cached issues still there.
+/// issue cache's project column arrive with the cached issues still there, and
+/// that a stamp left at revision 0 becomes 1 and changes in nothing else.
 #[test]
-fn issue_links_and_the_cached_project_are_added_to_a_store_without_them() {
+fn a_store_from_before_issue_links_gains_them_and_loses_its_stamps_at_zero() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("store.sqlite");
     let connection = rusqlite::Connection::open(&path).unwrap();
@@ -330,6 +332,15 @@ fn issue_links_and_the_cached_project_are_added_to_a_store_without_them() {
             [],
         )
         .unwrap();
+    let stamp = |revision: u64| json!({"revision": revision, "deleted": false, "renewal": 3, "fresh": i64::MAX, "by": "k"});
+    for revision in [0, 4] {
+        connection
+            .execute(
+                "INSERT INTO fleet_items (item, stamp, account) VALUES (?1, ?2, 'a')",
+                [revision.to_string(), stamp(revision).to_string()],
+            )
+            .unwrap();
+    }
     connection
         .pragma_update(None, "user_version", u32::try_from(before).unwrap())
         .unwrap();
@@ -339,6 +350,15 @@ fn issue_links_and_the_cached_project_are_added_to_a_store_without_them() {
 
     store
         .read(|db| {
+            for (item, revision) in [("0", 1), ("4", 4)] {
+                let read: String = db.query_row(
+                    "SELECT stamp FROM fleet_items WHERE item = ?1 AND account = 'a'",
+                    [item],
+                    |row| row.get(0),
+                )?;
+                let read: serde_json::Value = serde_json::from_str(&read).unwrap();
+                assert_eq!(read, stamp(revision), "none is stored at 0 any more");
+            }
             let project: Option<String> =
                 db.query_row("SELECT project_id FROM linear_issues", [], |row| row.get(0))?;
             assert_eq!(project, None);

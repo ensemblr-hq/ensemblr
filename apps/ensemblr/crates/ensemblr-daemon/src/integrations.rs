@@ -106,6 +106,8 @@ pub(crate) struct Integrations {
     pub(crate) secrets: secrets::Secrets,
     /// The Backlog, its refreshes and its subscribers (C).
     pub(crate) trackers: trackers::Trackers,
+    /// The `origin` each Project's Issue links were last read under.
+    pub(crate) links: links::Origins,
 }
 
 impl Integrations {
@@ -119,6 +121,7 @@ impl Integrations {
             infisical: infisical::Infisical::default(),
             secrets: secrets::Secrets::default(),
             trackers: trackers::Trackers::default(),
+            links: links::Origins::default(),
         }
     }
 }
@@ -181,13 +184,14 @@ pub(crate) async fn handle(
         request @ (R::RefreshTrackers { .. }
         | R::DismissTrackerIssue { .. }
         | R::RestoreTrackerIssue { .. }
+        | R::IssueTakers { .. }
         | R::IssueSeed { .. }) => trackers::handle(shared, request).await,
-        R::SetIssueLinks {
+        R::IssueLinks { project } => links::view::answer(shared, project).await,
+        R::ChangeIssueLinks {
             project,
             tracker,
-            seen,
-            links,
-        } => links::set(shared, project, tracker, seen, links).await,
+            change,
+        } => links::change(shared, project, tracker, &change).await,
     }
 }
 

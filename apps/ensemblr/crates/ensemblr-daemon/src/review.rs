@@ -319,8 +319,8 @@ pub(crate) fn stopping(shared: &Shared) {
 /// while it is watched): All files and Changes subscribers, relocation,
 /// the PR monitor's push trigger, the Checks feed and the sidebar's pull
 /// request hear of it, and with moved refs the child worktrees, which may be
-/// ahead of and behind the root by other counts, and the Issue links that wait
-/// for an `origin`.
+/// ahead of and behind the root by other counts, and the Issue links, which go
+/// by the `origin`.
 pub(crate) fn worktree_changed(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -338,7 +338,7 @@ pub(crate) fn worktree_changed(
     forge::observe(shared, workspace, batch);
     forge::worktree_changed(shared, workspace, batch.refs || batch.rescan);
     if batch.refs {
-        crate::integrations::links::origin_changed(shared);
+        crate::integrations::links::refs_moved(shared, workspace);
         workspaces::children::refresh_soon(shared, workspace);
     }
 }

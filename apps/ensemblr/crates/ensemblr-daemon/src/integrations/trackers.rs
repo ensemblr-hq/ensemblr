@@ -41,7 +41,6 @@ use ensemblr_protocol::{
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tokio::task::JoinSet;
 
-pub(crate) use backlog::takers_of_kaneo;
 pub(crate) use seed::{kaneo_source, linear_source};
 
 use crate::forge::api::ApiAnswer;
@@ -105,6 +104,12 @@ pub(super) async fn handle(
             changed(shared);
             Ok(Response::Done)
         }
+        IntegrationsRequest::IssueTakers { issue, container } => {
+            let projects = backlog::takers_of(shared, &issue, &container);
+            Ok(Response::Integrations(IntegrationsResponse::IssueTakers {
+                projects,
+            }))
+        }
         IntegrationsRequest::IssueSeed { workspace } => seed::seed(shared, workspace).await,
         _ => Err(Failure::Unsupported),
     }
@@ -166,8 +171,7 @@ pub(crate) fn marked(shared: &Shared) -> bool {
 }
 
 /// Starts the task that recomputes the Backlog of `shared` each time it is
-/// marked stale ([`changed`]), once the picks whose repositories got an
-/// `origin` have moved there. It stops with the daemon.
+/// marked stale ([`changed`]). It stops with the daemon.
 pub(crate) fn started(shared: &Arc<Shared>) {
     let stale = Arc::clone(&shared.integrations.trackers.stale);
     let daemon = Arc::downgrade(shared);
@@ -177,7 +181,6 @@ pub(crate) fn started(shared: &Arc<Shared>) {
             let Some(shared) = daemon.upgrade() else {
                 return;
             };
-            super::links::settle_known(&shared).await;
             if let Err(error) = tokio::task::spawn_blocking(move || recompute(&shared)).await {
                 tracing::error!(%error, "recomputing the Backlog panicked");
             }
@@ -186,11 +189,13 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     shared.state.keep_task(task.abort_handle());
 }
 
-/// Recomputes the Backlog, tells every subscriber what changed, within a
-/// frame, and says which team keys became ambiguous.
+/// Recomputes the Backlog of `shared`, tells every subscriber what changed,
+/// within a frame, and says which team keys became ambiguous. A repository
+/// found with another `origin` has Settings and Setup hear of its links too.
 fn recompute(shared: &Arc<Shared>) {
     swap(shared, None);
     backlog::say_ambiguous(shared);
+    super::links::tell_moved(shared);
 }
 
 /// Recomputes the Backlog, hands the followers its delta, then follows
