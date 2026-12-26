@@ -862,7 +862,7 @@ async fn review_scan_does_not_block_settings_or_decline() {
     let concurrent = async {
         signal.wait().await;
         let completed = timeout(PATIENCE, async {
-            let saved = daemon.request(language_patch()).await;
+            let saved = daemon.request(language_patch("fr")).await;
             let declined = daemon
                 .request(Request::Cutover(CutoverRequest::Decline))
                 .await;
@@ -909,7 +909,7 @@ async fn project_discovery_timeout_releases_settings() {
     );
     assert!(!receipt.exists());
     assert!(
-        timeout(PATIENCE, daemon.request(language_patch()))
+        timeout(PATIENCE, daemon.request(language_patch("fr")))
             .await
             .unwrap()
             .is_ok()
@@ -934,10 +934,10 @@ fn language_change(value: &str) -> Vec<ConfigChange> {
     }]
 }
 
-/// Builds a valid Settings write for the fixture.
-fn language_patch() -> Request {
+/// Builds a valid Settings write setting the fixture's language to `value`.
+fn language_patch(value: &str) -> Request {
     Request::Settings(ensemblr_protocol::settings::SettingsRequest::PatchConfig {
-        changes: language_change("fr"),
+        changes: language_change(value),
     })
 }
 
@@ -1004,9 +1004,12 @@ async fn apply_revalidates_a_path_swap_after_the_fingerprint_rescan() {
         signal.wait().await;
         assert!(installed_config.is_file());
         assert!(
-            timeout(Duration::from_millis(100), daemon.request(language_patch()))
-                .await
-                .is_err()
+            timeout(
+                Duration::from_millis(100),
+                daemon.request(language_patch("fr"))
+            )
+            .await
+            .is_err()
         );
         fs::rename(&source, &moved).unwrap();
         symlink(&replacement, &source).unwrap();
