@@ -30,8 +30,7 @@ pub(crate) const fn recovery(error: &DictationError) -> Recovery {
         DictationError::NothingHeard => Recovery::Notice,
         DictationError::AlreadyDownloading => Recovery::Wait,
         DictationError::DownloadCancelled => Recovery::Quiet,
-        DictationError::Unsupported
-        | DictationError::UnsupportedProcessor
+        DictationError::UnsupportedProcessor
         | DictationError::NoDataDirectory => Recovery::Hide,
         // Microphone, PipeWire, network, checksum, disk and whisper.cpp
         // failures can all pass; anything new is treated the same.
@@ -78,7 +77,6 @@ mod tests {
             Recovery::Quiet
         );
         for hidden in [
-            DictationError::Unsupported,
             DictationError::UnsupportedProcessor,
             DictationError::NoDataDirectory,
         ] {
