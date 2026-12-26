@@ -16,11 +16,10 @@ use ensemblr_client::{
 use ensemblr_core::integrations::TrackerIssue;
 use ensemblr_core::queue::JobOwner;
 use ensemblr_core::{EnvironmentId, Ownership, ProjectId, WorkspaceId};
-use gpui::{App, Context};
+use gpui::Context;
 
 use super::place::{Place, why};
 use super::{AppState, Ask, Feed};
-use crate::model::chat::TabKey;
 use crate::model::environment::At;
 use crate::model::environment_picker::{self, PickerFacts, Switching, environment_name, untouched};
 use crate::model::project;
@@ -63,10 +62,6 @@ impl Remake {
             .map(Some)
     }
 }
-
-/// Whether a composer still has an attachment on its way, or `None` once it
-/// can have none, so the probe can go.
-pub(crate) type StoringProbe = Box<dyn Fn(&App) -> Option<bool>>;
 
 impl AppState {
     /// The Machine `workspace` runs on, for its row and card, while the app
@@ -126,47 +121,14 @@ impl AppState {
         })
     }
 
-    /// Keeps `probe`, of a composer of `tab`, while it can still answer,
-    /// read through `cx`, and drops those that no longer can.
-    pub(crate) fn watch_storing(&mut self, tab: TabKey, probe: StoringProbe, cx: &App) {
-        self.storing.retain(|(_, probe)| probe(cx).is_some());
-        self.storing.push((tab, probe));
-    }
-
-    /// Whether a draft tab of `workspace` holds an attachment that is a
-    /// file, which stays in that Workspace's worktree when its tabs move, or
-    /// one still on its way there, read through `cx`. Links, Sessions and
-    /// terminals are no file.
-    fn drafts_hold_files(&self, workspace: WorkspaceId, cx: &App) -> bool {
-        self.chat
-            .workspaces
-            .get(&workspace)
-            .into_iter()
-            .flat_map(|tabs| &tabs.drafts)
-            .map(|draft| TabKey::Draft(*draft))
-            .any(|tab| {
-                self.storing
-                    .iter()
-                    .any(|(of, probe)| *of == tab && probe(cx) == Some(true))
-                    || self.chat.drafts.get(&tab).is_some_and(|draft| {
-                        !draft.message.tray.is_empty()
-                            || draft
-                                .message
-                                .tokens
-                                .iter()
-                                .any(|token| !token.attachment.kind.is_reference())
-                    })
-            })
-    }
-
     /// What the composer's Environment button shows for `workspace`: `None`
     /// unless the app has several Environments and the Workspace is
-    /// untouched. It is held while any draft tab holds a file or has one on
-    /// its way into the first Workspace, read through `cx`.
+    /// untouched. `held`: the draft holds attachments, which stay in the
+    /// first Workspace's store.
     pub(crate) fn environment_picker(
         &self,
         workspace: WorkspaceId,
-        cx: &App,
+        held: bool,
     ) -> Option<PickerFacts> {
         let summary = self.store().workspace(workspace)?;
         if !self.is_untouched(workspace) {
@@ -187,7 +149,7 @@ impl AppState {
             project,
             current,
             origin,
-            self.drafts_hold_files(workspace, cx),
+            held,
             self.switching.get(&workspace),
         )
     }
@@ -196,8 +158,7 @@ impl AppState {
     /// from the same request, the Project cloned first when it isn't there,
     /// and the empty one removed. The draft stays with the new Workspace.
     /// A failure leaves the first as it was and says why in the composer, as
-    /// does asking again while a cancelled switch's work still holds it. A
-    /// Workspace whose drafts hold a file, or have one on its way, stays too.
+    /// does asking again while a cancelled switch's work still holds it.
     pub(crate) fn switch_environment(
         &mut self,
         workspace: WorkspaceId,
@@ -221,7 +182,7 @@ impl AppState {
         let Some(summary) = self.store().workspace(workspace).cloned() else {
             return;
         };
-        if !self.is_untouched(workspace) || self.drafts_hold_files(workspace, cx) {
+        if !self.is_untouched(workspace) {
             return;
         }
         let machine = environment_name(&self.environments, to);

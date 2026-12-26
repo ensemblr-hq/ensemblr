@@ -221,10 +221,6 @@ pub(crate) struct AppState {
     /// The Workspaces the user confirmed an archive, a restore or a delete
     /// of, until the daemon answers (`model::work_state`).
     pending: Pending,
-    /// The composers built for a tab, each probed for attachments still on
-    /// their way, which one gone with its tab's switch may leave
-    /// (`app/switching`).
-    storing: Vec<(crate::model::chat::TabKey, StoringProbe)>,
 }
 
 impl fmt::Debug for AppState {
@@ -850,5 +846,3 @@ mod switching;
 pub(crate) mod tests;
 mod views;
 pub(crate) mod worktrees;
-
-pub(crate) use switching::StoringProbe;
