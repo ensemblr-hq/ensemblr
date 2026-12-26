@@ -342,7 +342,6 @@ impl TabStrip {
         // shortcut: preview tabs always show and never go in "N more"; give
         // them an overflow of their own if people keep many open.
         let previews: f32 = self.previews.iter().map(|facts| facts.width).sum();
-        // The new tab button's room, and the strip's padding.
         let closed = if self.closed.is_empty() {
             0.
         } else {
@@ -798,9 +797,6 @@ fn worktree_line(
 /// type, as `cx`'s theme gives it: body size at the medium weight, with an
 /// `unread` dot's room after it. The estimate stands in only where the font
 /// can't be found.
-///
-/// Shaping kerns and rounds past the sum of advances, so a word's room is
-/// added and the title never ends in an ellipsis it doesn't need.
 fn measured_width(label: &str, unread: bool, cx: &gpui::App) -> f32 {
     let font = gpui::Font {
         weight: gpui::FontWeight::MEDIUM,
