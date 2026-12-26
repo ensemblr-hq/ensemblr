@@ -135,6 +135,7 @@ pub(crate) mod testing {
             last_fired_at: None,
             next_due_at: None,
             latest: None,
+            pickup: None,
         }
     }
 
@@ -145,6 +146,7 @@ pub(crate) mod testing {
             automations,
             busy,
             fetch_error: None,
+            active_pickups: 0,
         }
     }
 }

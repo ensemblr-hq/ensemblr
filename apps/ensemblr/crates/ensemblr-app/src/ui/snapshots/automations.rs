@@ -94,6 +94,7 @@ fn run(
         ended_at: Some(ended),
         exit_code,
         reason: reason.map(str::to_owned),
+        pickup: None,
     }
 }
 
@@ -112,6 +113,7 @@ fn automation(name: &str, command: &str, every: &str, state: AutomationState) ->
         last_fired_at: None,
         next_due_at: None,
         latest: None,
+        pickup: None,
     }
 }
 
@@ -173,6 +175,7 @@ fn project_list(
         automations,
         busy,
         fetch_error: fetch_error.map(str::to_owned),
+        active_pickups: 0,
     }
 }
 

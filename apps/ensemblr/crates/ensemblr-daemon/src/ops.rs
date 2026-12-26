@@ -118,7 +118,8 @@ async fn route(shared: &Arc<Shared>, request: Request) -> Result<Response, Failu
         | Request::DeleteUntouchedWorkspace { .. }) => workspace_lifecycle(shared, request).await,
         request @ (Request::SetBase { .. }
         | Request::WriteScripts { .. }
-        | Request::WriteInfisical { .. }) => workspace_settings(shared, request).await,
+        | Request::WriteInfisical { .. }
+        | Request::WritePickup { .. }) => workspace_settings(shared, request).await,
         request @ (Request::StartSession(_)
         | Request::SendMessage { .. }
         | Request::InterruptSession { .. }

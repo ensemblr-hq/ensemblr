@@ -21,6 +21,7 @@ fn a_run(queued_at: i64, outcome: RunOutcome) -> AutomationRunView {
         ended_at: None,
         exit_code: None,
         reason: None,
+        pickup: None,
     }
 }
 

@@ -7,6 +7,7 @@
 use std::sync::{Arc, Mutex};
 
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
+use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::paths::Places;
 use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
 use gpui::{AppContext as _, ClipboardItem, Entity, TestAppContext, VisualTestContext};
@@ -210,6 +211,7 @@ fn with_file(scripts: Scripts) -> FakeDaemon {
                     infisical: None,
                     diagnostics: Vec::new(),
                     stranded: false,
+                    pickup: PickupSettings::default(),
                 }),
             }}),
             Some("write_scripts") => {

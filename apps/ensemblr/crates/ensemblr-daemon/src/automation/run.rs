@@ -127,6 +127,7 @@ pub(crate) async fn start(
         ended_at: None,
         exit_code: None,
         reason: None,
+        pickup: None,
     };
     record(shared, project, &run, now)?;
     queue(shared, project, &run, command, now)
@@ -368,6 +369,7 @@ pub(super) fn fetch_failed(
         ended_at: Some(now),
         exit_code: None,
         reason: Some(error.0.clone()),
+        pickup: None,
     };
     if let Err(refused) = record(shared, project, &run, now) {
         return refused;

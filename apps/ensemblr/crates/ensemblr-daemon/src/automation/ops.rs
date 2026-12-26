@@ -58,8 +58,9 @@ pub(crate) fn handle(
 /// A [`Failure`]: an unknown Project, or an [`AutomationFailure`] saying why
 /// the request was refused.
 async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
-    let project = project_of(&request);
-    ensure_project(shared, project)?;
+    if let Some(project) = project_of(&request) {
+        ensure_project(shared, project)?;
+    }
     let answer = match request {
         AutomationRequest::List { project } => list(shared, project).map_err(Denied::Refused),
         AutomationRequest::Refresh { project } => refresh(shared, project).await,
@@ -85,6 +86,12 @@ async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
             automation,
             run,
         } => logs(shared, project, automation, run).map_err(Denied::Refused),
+        AutomationRequest::Overview
+        | AutomationRequest::Host
+        | AutomationRequest::SetLimit { .. }
+        | AutomationRequest::SelectMachine { .. }
+        | AutomationRequest::GiveUpMachine { .. }
+        | AutomationRequest::ForgeLabels { .. } => return Err(Failure::Unsupported),
     };
     answer
         .map(Response::Automation)
@@ -109,15 +116,21 @@ impl From<AutomationFailure> for Denied {
     }
 }
 
-/// The Project `request` is about.
-const fn project_of(request: &AutomationRequest) -> ProjectId {
+/// The Project `request` is about, when it names one.
+const fn project_of(request: &AutomationRequest) -> Option<ProjectId> {
     match request {
         AutomationRequest::List { project }
         | AutomationRequest::Refresh { project }
         | AutomationRequest::Enable { project, .. }
         | AutomationRequest::Disable { project, .. }
         | AutomationRequest::RunNow { project, .. }
-        | AutomationRequest::Logs { project, .. } => *project,
+        | AutomationRequest::Logs { project, .. }
+        | AutomationRequest::ForgeLabels { project } => Some(*project),
+        AutomationRequest::Overview
+        | AutomationRequest::Host
+        | AutomationRequest::SetLimit { .. }
+        | AutomationRequest::SelectMachine { .. }
+        | AutomationRequest::GiveUpMachine { .. } => None,
     }
 }
 

@@ -5,7 +5,7 @@
 //! named; `backticked` parts are paths and commands, which the section sets
 //! in the code font.
 
-use ensemblr_client::{AutomationFailure, RunOutcome};
+use ensemblr_client::{AutomationFailure, Failure, RunOutcome};
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_lang::Msg;
 
@@ -194,5 +194,11 @@ pub(crate) fn failure(failure: &AutomationFailure) -> String {
         ),
         AutomationFailure::UnknownRun => tr("automations-failure-unknown-run").to_owned(),
         AutomationFailure::StoreFailed => tr("automations-failure-store-failed").to_owned(),
+        AutomationFailure::Updating => {
+            crate::strings::failures::refused(&Failure::UpdateInProgress)
+        }
+        AutomationFailure::Held { .. }
+        | AutomationFailure::SelectionChanged
+        | AutomationFailure::NotAMember => crate::strings::failures::refused(&Failure::Unsupported),
     }
 }

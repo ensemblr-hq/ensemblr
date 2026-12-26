@@ -11,6 +11,7 @@ use ensemblr_client::settings::{
     DiffLine, DiffLineKind, LayerValue, MergePreview, MergeToken, RepoFile, RepoKey, RepoKeyView,
     RepoSettingsView,
 };
+use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::layers::prompts::PromptKey;
 use ensemblr_core::settings::Scripts;
@@ -373,6 +374,7 @@ fn checkout() -> RepoSettingsView {
         infisical: parsed.settings.infisical,
         diagnostics: parsed.diagnostics,
         stranded: true,
+        pickup: PickupSettings::default(),
     }
 }
 

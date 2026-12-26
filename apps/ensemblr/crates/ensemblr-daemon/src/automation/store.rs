@@ -170,6 +170,7 @@ fn view_of(raw: RawRun) -> Result<AutomationRunView, StoreError> {
         ended_at: raw.ended_at,
         exit_code: raw.exit_code,
         reason: raw.reason,
+        pickup: None,
     })
 }
 
