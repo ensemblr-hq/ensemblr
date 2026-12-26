@@ -70,6 +70,32 @@ impl Store {
             .filter(move |session| session.workspace == workspace)
     }
 
+    /// `project`'s active pickups on this Environment, counted as its daemon
+    /// does: the Sessions a pickup of it started, in a live Workspace, that
+    /// are starting, running or waiting for the user. The number in an
+    /// [`AutomationList`] is right only as of when the list was built, so a
+    /// row counts from here.
+    pub(crate) fn active_pickups(&self, project: ProjectId) -> usize {
+        self.sessions
+            .values()
+            .filter(|session| {
+                session
+                    .started_by_automation
+                    .is_some_and(|by| by.pickup && by.project == project)
+            })
+            .filter(|session| {
+                !matches!(
+                    session.state,
+                    SessionState::Idle | SessionState::Failed { .. } | SessionState::Closed
+                )
+            })
+            .filter(|session| {
+                self.workspace(session.workspace)
+                    .is_some_and(|workspace| workspace.lifecycle == Lifecycle::Live)
+            })
+            .count()
+    }
+
     /// How many times the subscription started over.
     pub(crate) const fn resubscriptions(&self) -> u64 {
         self.resubscriptions
@@ -546,6 +572,39 @@ mod tests {
             harnesses: Vec::new(),
         });
         assert_eq!(store.automations(project_id(1)), None);
+    }
+
+    #[test]
+    fn active_pickups_are_the_pickup_sessions_still_at_work() {
+        use ensemblr_client::{SessionState, SessionSummary};
+        use ensemblr_core::{AutomationRef, HarnessId, SessionId};
+
+        let mut store = store();
+        let session = |n: u128, state: SessionState, pickup: bool| {
+            let mut summary = SessionSummary::new(
+                SessionId::from_uuid(uuid::Uuid::from_u128(n)),
+                workspace_id(1),
+                HarnessId::Fake,
+                None,
+                state,
+            );
+            summary.started_by_automation = Some(AutomationRef {
+                project: project_id(1),
+                automation: ensemblr_core::AutomationName::new("implement").unwrap(),
+                run: ensemblr_core::AutomationRunId::from_uuid(uuid::Uuid::from_u128(1)),
+                pickup,
+            });
+            summary
+        };
+        store.apply(WorkspacesEvent::SessionsChanged(vec![
+            session(1, SessionState::Running, true),
+            session(2, SessionState::AwaitingPlanReview, true),
+            session(3, SessionState::Idle, true),
+            session(4, SessionState::Running, false),
+        ]));
+
+        assert_eq!(store.active_pickups(project_id(1)), 2);
+        assert_eq!(store.active_pickups(project_id(2)), 0);
     }
 
     #[test]

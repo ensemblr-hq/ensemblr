@@ -47,6 +47,8 @@ pub(crate) struct Automations {
     /// The store's list as last adopted, so a later push is the only thing
     /// that replaces what a request's own answer put in `list`.
     adopted: Option<AutomationList>,
+    /// The shown Project's active pickups on its Environment.
+    at_work: usize,
     /// Requests on their way.
     pending: u32,
     /// What the last request was refused for, in words.
@@ -86,6 +88,7 @@ impl Automations {
         let store = cx.observe(&app, |this, _, cx| {
             this.follow_runner(cx);
             this.adopt_pushed(cx);
+            this.count_pickups(cx);
         });
         let mut automations = Self {
             app,
@@ -94,6 +97,7 @@ impl Automations {
             project,
             list: None,
             adopted: None,
+            at_work: 0,
             pending: 0,
             failure: None,
             changed: None,
@@ -106,6 +110,7 @@ impl Automations {
         automations.resubscriptions = automations.app.read(cx).store().resubscriptions();
         automations.aim(cx);
         automations.adopt_pushed(cx);
+        automations.count_pickups(cx);
         #[cfg(any(test, feature = "ui-snapshots"))]
         if let Some(fixture) = cx.try_global::<Fixture>() {
             automations.log.clone_from(&fixture.log);
@@ -192,6 +197,27 @@ impl Automations {
     /// The automations as last heard.
     pub(crate) const fn list(&self) -> Option<&AutomationList> {
         self.list.as_ref()
+    }
+
+    /// How many of the shown Project's picked-up Sessions are at work, the
+    /// count a pickup row shows.
+    #[expect(dead_code, reason = "the Issue pickup rows, built next, show it")]
+    pub(crate) const fn active_pickups(&self) -> usize {
+        self.at_work
+    }
+
+    /// Takes the count from the Environment's Sessions, which change without
+    /// a new list.
+    fn count_pickups(&mut self, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        let at_work = self.project.map_or(0, |project| {
+            app.store_for(app.project_key(project).env)
+                .map_or(0, |store| store.active_pickups(project))
+        });
+        if at_work != self.at_work {
+            self.at_work = at_work;
+            cx.notify();
+        }
     }
 
     /// A request is on its way.

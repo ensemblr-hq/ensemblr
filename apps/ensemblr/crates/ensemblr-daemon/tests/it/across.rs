@@ -305,6 +305,8 @@ async fn ensure_project_adopts_a_checkout_in_the_target_environment() {
 #[tokio::test]
 async fn copy_settings_carries_only_what_the_user_set() {
     let (first, second) = pair().await;
+    let limit = ensemblr_core::automation::pickup::PickupLimit::new(6);
+    first.client.set_automation_limit(limit).await.unwrap();
     let set = |id, value| ConfigChange {
         id,
         value: Some(value),
@@ -323,7 +325,8 @@ async fn copy_settings_carries_only_what_the_user_set() {
         .await
         .unwrap();
 
-    assert_eq!(copied.count, 1);
+    assert_eq!(copied.count, 2);
+    assert_eq!(second.client.automation_host().await.unwrap().limit, limit);
     let snapshot = second.client.subscribe_config().await.unwrap();
     assert_eq!(snapshot.start().revision, copied.revision);
     let value = |id| {
