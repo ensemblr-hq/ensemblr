@@ -292,21 +292,11 @@ fn output_item(
 }
 
 /// `known`'s Claude Code files: the entry of its Scratch, and its
-/// session's transcript and folder in the `shared` entries.
+/// session's transcript and folder in the `shared` entries, as `layout` places
+/// them. Returns those that are there.
 fn claude_items(known: &Known, layout: &Layout, shared: &[PathBuf]) -> Vec<StorageItem> {
     let deleted = known.deleted.is_some();
-    let item = |path: PathBuf| {
-        let metadata = fs::symlink_metadata(&path).ok()?;
-        Some(StorageItem {
-            size: size_of(&path),
-            directory: metadata.is_dir(),
-            path,
-            kind: StorageItemKind::ClaudeCode,
-            exists: true,
-            removable: deleted,
-            cleanup: deleted,
-        })
-    };
+    let item = |path: PathBuf| harness_item(path, StorageItemKind::ClaudeCode, deleted);
     let own = claude_projects_entry(layout.home(), &layout.scratch(known.task.id()));
     let session = known.task.session().to_string();
     let mut items: Vec<StorageItem> = item(own).into_iter().collect();
@@ -319,7 +309,8 @@ fn claude_items(known: &Known, layout: &Layout, shared: &[PathBuf]) -> Vec<Stora
 
 /// `known`'s Codex files, for a Codex Task: its state directory and its
 /// thread's rollout under Codex's `sessions`, each only when it is there
-/// (ADR 0087).
+/// (ADR 0087). `layout` places the state directory and `inventory` holds the
+/// rollouts. Returns those that are there.
 fn codex_items(known: &Known, layout: &Layout, inventory: &Inventory) -> Vec<StorageItem> {
     if known.task.harness() != Harness::Codex {
         return Vec::new();
@@ -331,35 +322,30 @@ fn codex_items(known: &Known, layout: &Layout, inventory: &Inventory) -> Vec<Sto
     [Some(layout.codex_state(known.task.id())), rollout]
         .into_iter()
         .flatten()
-        .filter_map(|path| {
-            let metadata = fs::symlink_metadata(&path).ok()?;
-            Some(StorageItem {
-                size: size_of(&path),
-                directory: metadata.is_dir(),
-                path,
-                kind: StorageItemKind::Codex,
-                exists: true,
-                removable: deleted,
-                cleanup: deleted,
-            })
-        })
+        .filter_map(|path| harness_item(path, StorageItemKind::Codex, deleted))
         .collect()
 }
 
 /// `known`'s Pi session directory, for a Pi Task, when it is there
-/// (ADR 0089).
+/// (ADR 0089). `pi_home` is where Pi keeps its sessions. Returns it.
 fn pi_item(known: &Known, pi_home: &Path) -> Option<StorageItem> {
     if known.task.harness() != Harness::Pi {
         return None;
     }
     let deleted = known.deleted.is_some();
     let path = ensemblr_pi::session_directory(pi_home, known.task.session());
+    harness_item(path, StorageItemKind::Pi, deleted)
+}
+
+/// What is at `path` of a Task's files of one Harness, of `kind`, when it is
+/// there: removable and due for cleanup once the Task is `deleted`.
+fn harness_item(path: PathBuf, kind: StorageItemKind, deleted: bool) -> Option<StorageItem> {
     let metadata = fs::symlink_metadata(&path).ok()?;
     Some(StorageItem {
         size: size_of(&path),
         directory: metadata.is_dir(),
         path,
-        kind: StorageItemKind::Pi,
+        kind,
         exists: true,
         removable: deleted,
         cleanup: deleted,
