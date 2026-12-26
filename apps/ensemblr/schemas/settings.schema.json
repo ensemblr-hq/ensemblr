@@ -378,7 +378,7 @@
 						"prompt": {
 							"type": "string",
 							"minLength": 1,
-							"description": "What the Session is told, before the issue's page. Changing it turns the automation off until you turn it on again. Required with `issues` — the block is ignored without it."
+							"description": "What the Session is told, before the issue's page. A `/goal` command is refused: only you may send one. Changing it turns the automation off until you turn it on again. Required with `issues` — the block is ignored without it."
 						},
 						"max_active": {
 							"type": "integer",
