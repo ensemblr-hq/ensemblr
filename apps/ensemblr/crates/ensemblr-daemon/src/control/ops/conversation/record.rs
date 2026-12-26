@@ -12,9 +12,9 @@ use ensemblr_control::args::conversation::{
     CloseTab, SUMMARY_MAX, SUMMARY_TITLE_MAX, SetBranchName, SetName, SetSummary,
 };
 use ensemblr_control::fit;
-use ensemblr_control::{Code, Envelope, Origin, Reply};
+use ensemblr_control::{Origin, Reply};
 use ensemblr_core::{SessionId, WorkspaceId};
-use ensemblr_protocol::Failure;
+use ensemblr_protocol::{Failure, Request};
 use serde_json::{Value, json};
 
 use super::Summary;
@@ -115,40 +115,33 @@ fn open_sub_agents(shared: &Shared, workspace: WorkspaceId, parent: SessionId) -
 
 /// `set_name`: titles the tab of `origin`'s Session with `args`' title, held
 /// in `shared`, unless the user named it. Answers whether it applied, and the
-/// title the tab has; `internal` when who named the tab can't be read or kept,
-/// and the tab's title stays.
-pub(super) fn set_name(shared: &Shared, origin: &Origin, args: &SetName) -> Reply {
+/// title the tab has.
+pub(super) async fn set_name(shared: &Arc<Shared>, origin: &Origin, args: &SetName) -> Reply {
     let session = scope::own(origin)?;
-    let (workspace, record) = scope::recorded(shared, origin, session)?;
-    let title = fit::head(args.title.trim(), TAB_TITLE_MAX)
-        .text
-        .trim_end()
-        .to_owned();
-    if let Some(current) = record.name {
-        let given = super::given_name(shared, session).map_err(|error| {
-            tracing::warn!(%session, %error, "couldn't read a tab's given name");
-            Envelope::new(
-                Code::Internal,
-                "Ensemblr couldn't check who named this tab, so its title stays. Retry once.",
-            )
-        })?;
-        if given.as_ref() != Some(&current) {
-            return Ok(json!({
-                "applied": false,
-                "title": current,
-                "message": "The user named this tab, and their title stays. Carry on.",
-            }));
-        }
+    let (_, record) = scope::recorded(shared, origin, session)?;
+    let title = fit::head(args.title.trim(), TAB_TITLE_MAX).text;
+    let given = lock(&shared.control.conversations.inner)
+        .names
+        .get(&session)
+        .cloned();
+    if let Some(current) = record
+        .name
+        .filter(|current| given.as_ref() != Some(current))
+    {
+        return Ok(json!({
+            "applied": false,
+            "title": current,
+            "message": "The user named this tab, and their title stays. Carry on.",
+        }));
     }
-    if title.is_empty() {
-        let field = "name".to_owned();
-        return Err(failed(origin, &Failure::InvalidRequest { field }));
-    }
-    if record.closed {
-        return Err(failed(origin, &Failure::SessionClosed { session }));
-    }
-    super::rename_tab(shared, workspace, session, &title)
+    let rename = Request::RenameSession {
+        session,
+        name: title.clone(),
+    };
+    sessions::handle(shared, rename)
+        .await
         .map_err(|failure| failed(origin, &failure))?;
+    super::named(shared, session, &title);
     Ok(json!({ "applied": true, "title": title, "message": "Your tab is named." }))
 }
 

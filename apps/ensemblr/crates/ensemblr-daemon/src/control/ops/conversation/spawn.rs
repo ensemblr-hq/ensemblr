@@ -19,7 +19,7 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::control::{Lineage, SpawnKind};
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
-use ensemblr_core::modes::{ModeChange, SessionModes};
+use ensemblr_core::modes::SessionModes;
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::worktree::WorktreeName;
 use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId, WorktreeId};
@@ -115,7 +115,6 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             workspace,
             picked: &picked,
             title: title.clone(),
-            modes,
         };
         let claim = started_by.map(|by| bridge::Claim { by, brief });
         into_tab(shared, origin, tab, into, prompt, claim).await?
@@ -631,7 +630,6 @@ struct Tab<'a> {
     workspace: WorkspaceId,
     picked: &'a Picked,
     title: Option<String>,
-    modes: SessionModes,
 }
 
 /// The changes that put an empty tab on what a spawn asked for: each of the
@@ -662,21 +660,9 @@ fn asked_changes(
     changes
 }
 
-/// The change that turns on the mode of `asked` that `now` doesn't have on;
-/// `None` for none. A mode the tab already has stays on.
-fn asked_mode(now: SessionModes, asked: SessionModes) -> Option<ModeChange> {
-    if asked.plan && !now.plan {
-        Some(ModeChange::Plan(true))
-    } else if asked.afk && !now.afk {
-        Some(ModeChange::Afk(true))
-    } else {
-        None
-    }
-}
-
 /// Starts a conversation in an empty tab the caller opened with
-/// `spawn_chat_tab`: on the model, level and modes asked for, named as asked.
-/// A Concierge Task's `claim` goes with the message, and a tab another Task
+/// `spawn_chat_tab`: on the model and level asked for, named as asked. A
+/// Concierge Task's `claim` goes with the message, and a tab another Task
 /// holds is refused before anything about it changes.
 ///
 /// `origin` is the caller, `into` what it asked of the tab and `prompt` the
@@ -713,11 +699,6 @@ async fn into_tab(
     let changes = asked_changes(tab, &record, into.picked, into.title);
     for change in changes {
         sessions::handle(shared, change)
-            .await
-            .map_err(|failure| failed(origin, &failure))?;
-    }
-    if let Some(change) = asked_mode(record.modes, into.modes) {
-        sessions::modes::set(shared, tab, change)
             .await
             .map_err(|failure| failed(origin, &failure))?;
     }
