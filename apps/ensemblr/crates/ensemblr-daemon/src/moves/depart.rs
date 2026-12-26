@@ -219,7 +219,7 @@ pub(crate) async fn prepare(
     match pack_up(shared, workspace, (mv, to), &source, (&facts, origin)).await {
         Ok(prepared) => Ok(prepared),
         Err(failure) => {
-            hold::lift(shared, workspace, None);
+            hold::lift(shared, workspace, mv, None);
             Err(failure)
         }
     }
@@ -251,7 +251,7 @@ async fn begin(
     hold::set_work(shared, workspace, source.work, WorkState::Moving);
     let busy = busy::of(shared, workspace).await;
     if !busy.is_empty() {
-        hold::lift(shared, workspace, None);
+        hold::lift(shared, workspace, mv, None);
         return Err(MoveFailure::Busy { busy });
     }
     Ok((source, origin))
@@ -266,7 +266,15 @@ pub(super) fn sweep_leftovers(shared: &Shared) {
     }
 }
 
-/// Writes the package of a held Workspace and answers its manifest.
+/// Writes the package of the Workspace `mv` holds and answers its manifest.
+/// `shared` is the daemon, `to` the target, `source` what is moving, and
+/// `facts` with the origin what the manifest says of this side.
+///
+/// The record in `state.json` tells the target which Base branch to fetch
+/// when its clone lacks what the bundle builds on, as when the branch was
+/// never pushed. The package's path is noted before it is written, so lifting
+/// the hold deletes a partial one. Writing can outlast the hold: the package
+/// is then deleted and the Move is `Expired`.
 async fn pack_up(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -292,8 +300,6 @@ async fn pack_up(
     })
     .await?
     .map_err(|error| disk(&error))?;
-    // The record tells the target which Base branch to fetch when its clone
-    // lacks what the bundle builds on, as when the branch was never pushed.
     let moved = state::MovedState {
         bundle: Some(bundle.record.clone()),
         ..state::export(shared, workspace)?
@@ -317,16 +323,18 @@ async fn pack_up(
         });
     }
     let path = package::path_of(shared, mv);
-    // Noted before it is written, so lifting the hold deletes a partial one.
-    hold::set_package(shared, workspace, path.clone());
-    let digest = blocking(move || package::write(&path, &parts))
+    if !hold::set_package(shared, mv, path.clone()) {
+        return Err(MoveFailure::Expired);
+    }
+    let written = path.clone();
+    let digest = blocking(move || package::write(&written, &parts))
         .await?
         .map_err(|error| {
             tracing::warn!(%error, %workspace, "a Move couldn't write its package");
             failed("couldn't write the package")
         })?;
-    // Writing can take longer than the hold lasts.
     if !hold::touch(shared, mv) {
+        hold::remove_package(&path);
         return Err(MoveFailure::Expired);
     }
     ledger::out_started(shared, mv, workspace, to)?;
@@ -423,7 +431,7 @@ pub(crate) async fn finish(shared: &Arc<Shared>, mv: MoveId) -> Result<(), MoveF
         };
     };
     if held.touched + HOLD_EXPIRES <= Instant::now() {
-        hold::lift(shared, workspace, Some(MoveState::Expired));
+        hold::lift(shared, workspace, mv, Some(MoveState::Expired));
         return Err(MoveFailure::Expired);
     }
     hold::touch(shared, mv);
@@ -468,13 +476,13 @@ fn mark_moved(shared: &Shared, workspace: WorkspaceId, held: &Held) -> Result<()
             ?failure, %mv, %workspace,
             "a Move archived its source copy but couldn't note it; the work is in the archive"
         );
-        hold::lift(shared, workspace, Some(MoveState::Abandoned));
+        hold::lift(shared, workspace, mv, Some(MoveState::Abandoned));
         return Err(failed(
             "the Workspace was archived but the Move couldn't be noted",
         ));
     }
     crate::plans::moved(shared, &sessions, &[]);
-    hold::lift(shared, workspace, None);
+    hold::lift(shared, workspace, mv, None);
     Ok(())
 }
 
@@ -494,7 +502,7 @@ fn mark_moved(shared: &Shared, workspace: WorkspaceId, held: &Held) -> Result<()
 )]
 pub(crate) async fn abandon(shared: &Arc<Shared>, mv: MoveId) -> Result<(), MoveFailure> {
     if let Some((workspace, _)) = hold::find(shared, mv) {
-        hold::lift(shared, workspace, Some(MoveState::Abandoned));
+        hold::lift(shared, workspace, mv, Some(MoveState::Abandoned));
         return Ok(());
     }
     match status(shared, mv) {

@@ -388,3 +388,26 @@ async fn a_status_the_ledger_cannot_read_leaves_the_arrival_to_be_asked_again() 
 
     assert_eq!(status(&fixture.shared, mv), MoveState::Prepared);
 }
+
+#[tokio::test]
+async fn a_hold_that_ran_out_while_packing_leaves_no_package() {
+    let fixture = Fixture::real();
+    let shared = &fixture.shared;
+    let mv = MoveId::from_uuid(uuid::Uuid::now_v7());
+    let source = super::source_of(shared, fixture.workspace).unwrap();
+    let origin = super::origin_of(shared, source.project).unwrap();
+    let facts = crate::environment::facts(shared);
+
+    let failure = super::pack_up(
+        shared,
+        fixture.workspace,
+        (mv, elsewhere()),
+        &source,
+        (&facts, origin),
+    )
+    .await
+    .unwrap_err();
+
+    assert_eq!(failure, MoveFailure::Expired);
+    assert!(!package::path_of(shared, mv).exists());
+}
