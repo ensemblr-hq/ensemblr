@@ -5,6 +5,7 @@
 
 use crate::support;
 use crate::support::PATIENCE;
+use crate::support::terminals::workspace;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -360,13 +361,7 @@ async fn only_a_cut_branch_is_renamed() {
 async fn the_first_prompt_names_a_cut_workspace_once() {
     let fixture = Fixture::new();
     let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
-    let (cut, _) = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::DefaultBranch),
-    )
-    .await
-    .unwrap();
+    let cut = workspace(&daemon, &fixture).await;
     let propose = |prompt: &str| Request::ProposeName {
         workspace: cut.id,
         prompt: prompt.to_owned(),
@@ -524,14 +519,7 @@ async fn a_new_worktree_gets_only_ignored_env_files_by_default() {
     )
     .unwrap();
     let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
-
-    let (summary, _) = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::DefaultBranch),
-    )
-    .await
-    .unwrap();
+    let summary = workspace(&daemon, &fixture).await;
 
     let worktree = fixture.worktree(&summary);
     assert_eq!(
@@ -888,14 +876,7 @@ async fn a_new_workspace_gets_its_port_from_the_configured_range() {
         ..fixture.config()
     })
     .unwrap();
-    let project = add_project(&daemon, &fixture.root).await;
-
-    let (summary, _) = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::DefaultBranch),
-    )
-    .await
-    .unwrap();
+    let summary = workspace(&daemon, &fixture).await;
 
     assert_eq!(setup_done(&daemon, summary.id).await, SetupState::Succeeded);
     let env = fs::read_to_string(&fixture.env_dump).unwrap();
@@ -916,14 +897,7 @@ async fn a_new_workspace_gets_its_port_from_the_configured_range() {
 async fn the_setup_script_gets_the_workspace_variables_and_no_inherited_ones() {
     let fixture = Fixture::new();
     let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
-
-    let (summary, _) = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::DefaultBranch),
-    )
-    .await
-    .unwrap();
+    let summary = workspace(&daemon, &fixture).await;
 
     assert_eq!(setup_done(&daemon, summary.id).await, SetupState::Succeeded);
     assert_eq!(fixture.setup_runs(), 1);

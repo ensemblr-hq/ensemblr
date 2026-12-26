@@ -5,6 +5,8 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
+use crate::support::terminals::workspace;
+
 use crate::support::{
     Fixture, add_project, archive, archive_folder, create, git_ok, git_out, list, new_workspace,
     setup_done,
@@ -77,13 +79,7 @@ async fn locked_archives_block_bulk_deletion() {
 async fn archiving_keeps_the_work_and_restoring_puts_it_back_unstaged() {
     let fixture = Fixture::new();
     let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
-    let (summary, _) = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::DefaultBranch),
-    )
-    .await
-    .unwrap();
+    let summary = workspace(&daemon, &fixture).await;
     assert_eq!(
         setup_done(&daemon, summary.id).await,
         ensemblr_protocol::SetupState::Succeeded
@@ -270,13 +266,7 @@ async fn deleting_the_branch_on_archive_keeps_its_work_and_spares_an_adopted_one
 async fn a_snapshot_that_cant_be_kept_leaves_the_worktree() {
     let fixture = Fixture::new();
     let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
-    let (summary, _) = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::DefaultBranch),
-    )
-    .await
-    .unwrap();
+    let summary = workspace(&daemon, &fixture).await;
     let worktree = fixture.worktree(&summary);
     fs::write(worktree.join("notes.txt"), "untracked\n").unwrap();
     let refs = fixture.root.join(".git/refs/ensemblr");
@@ -382,13 +372,7 @@ async fn deleting_removes_everything_but_an_adopted_branch() {
 async fn the_settings_writer_keeps_the_rest_of_the_file_and_refuses_a_broken_one() {
     let fixture = Fixture::new();
     let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
-    let (summary, _) = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::DefaultBranch),
-    )
-    .await
-    .unwrap();
+    let summary = workspace(&daemon, &fixture).await;
     let file = fixture.worktree(&summary).join(FILE);
     let before = fs::read_to_string(&file).unwrap();
     let scripts = Scripts {
@@ -430,13 +414,7 @@ async fn the_settings_writer_keeps_the_rest_of_the_file_and_refuses_a_broken_one
 async fn a_worktree_git_half_removed_is_missing_and_archives_with_the_snapshot_it_left() {
     let fixture = Fixture::new();
     let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
-    let (summary, _) = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::DefaultBranch),
-    )
-    .await
-    .unwrap();
+    let summary = workspace(&daemon, &fixture).await;
     let worktree = fixture.worktree(&summary);
     fs::write(worktree.join("notes.txt"), "untracked\n").unwrap();
     git_out(&worktree, &["add", "-A"]);
@@ -481,13 +459,7 @@ async fn a_worktree_git_half_removed_is_missing_and_archives_with_the_snapshot_i
 async fn a_live_workspace_whose_worktree_went_missing_comes_back_from_its_branch() {
     let fixture = Fixture::new();
     let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
-    let (summary, _) = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::DefaultBranch),
-    )
-    .await
-    .unwrap();
+    let summary = workspace(&daemon, &fixture).await;
     let worktree = fixture.worktree(&summary);
     daemon.close();
     fs::remove_dir_all(&worktree).unwrap();
@@ -514,13 +486,7 @@ async fn a_live_workspace_whose_worktree_went_missing_comes_back_from_its_branch
 async fn a_snapshot_restore_couldnt_apply_survives_the_next_archive_until_delete() {
     let fixture = Fixture::new();
     let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
-    let (summary, _) = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::DefaultBranch),
-    )
-    .await
-    .unwrap();
+    let summary = workspace(&daemon, &fixture).await;
     let worktree = fixture.worktree(&summary);
     fs::write(worktree.join("README.md"), "first archive\n").unwrap();
     archive(&daemon, summary.id).await.unwrap();
