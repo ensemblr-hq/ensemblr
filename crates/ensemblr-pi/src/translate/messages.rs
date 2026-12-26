@@ -3,7 +3,7 @@
 use ensemblr_harness::{ContentBlock, Delta, Event, Message, StreamEvent};
 use serde_json::{Map, Value, json};
 
-use super::{Open, Output, Translator, Turn, build, failures, text, tools};
+use super::{Output, Translator, Turn, build, failures, text, tools};
 
 impl Translator {
     pub(super) fn message_started(&mut self, record: &Value, out: &mut Vec<Output>) {
@@ -135,7 +135,7 @@ impl Translator {
         }
         for call in calls {
             if !self.is_open(&call) {
-                self.open.push(Open { call });
+                self.open.push(call);
             }
         }
         let usage = message.get("usage").and_then(build::usage);
