@@ -13,7 +13,6 @@ use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::message::Message;
 use ensemblr_core::terminal::{TerminalId, TerminalKind, TerminalState};
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
-use gpui_component::input::InlineToken;
 use serde_json::json;
 
 use crate::command::chat::ChatTabCommand;
@@ -356,9 +355,12 @@ fn backspace_removes_an_inline_attachment_whole(cx: &mut TestAppContext) {
     let view = composer(&chat, cx);
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
+            let token = view
+                .state()
+                .update(cx, |state, _| state.storing_token("lib.rs"));
             view.input().update(cx, |input, cx| {
                 input
-                    .replace_range_with_token(0..0, InlineToken::new("a9", "lib.rs"), window, cx)
+                    .replace_range_with_token(0..0, token, window, cx)
                     .unwrap();
                 input.insert(" ", window, cx);
             });

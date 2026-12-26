@@ -123,6 +123,12 @@ impl AppState {
         })
     }
 
+    /// Returns whether a switch's work on `workspace` still runs, cancelled or
+    /// not: its worktree may go at any moment, and every file in it.
+    pub(crate) fn switch_works(&self, workspace: WorkspaceId) -> bool {
+        self.switch_tasks.contains_key(&workspace)
+    }
+
     /// Takes in an attachment about to be stored in `workspace`'s worktree
     /// and tells `cx`. Returns whether it may be: not from a switch's start
     /// until its work ended, cancelled or not, as that work removes the
@@ -132,7 +138,7 @@ impl AppState {
         workspace: WorkspaceId,
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        if self.switch_tasks.contains_key(&workspace) {
+        if self.switch_works(workspace) {
             return false;
         }
         *self.storing.entry(workspace).or_default() += 1;
@@ -228,7 +234,7 @@ impl AppState {
         {
             return;
         }
-        if self.switch_tasks.contains_key(&workspace) {
+        if self.switch_works(workspace) {
             let machine = environment_name(&self.environments, to);
             self.fail(workspace, &machine, words::CANCEL_FINISHING.get(), cx);
             return;

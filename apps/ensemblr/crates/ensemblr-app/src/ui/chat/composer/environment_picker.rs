@@ -541,17 +541,112 @@ mod tests {
         switch_tabs_while_storing(cx, reply, false);
     }
 
-    #[gpui::test]
-    fn nothing_is_attached_from_a_switchs_start_until_its_work_ended(cx: &mut TestAppContext) {
-        FakeDaemon::allow(cx);
+    /// A daemon that stores every attachment as the same file, and holds the
+    /// answer to making a Workspace. Returns it and what lets that answer go.
+    fn remaking() -> (FakeDaemon, std::sync::mpsc::Sender<()>) {
         let (release, wait) = gate();
+        let stored = serde_json::to_value(attachment(AttachmentKind::File)).expect("it encodes");
         let fake = fake(Vec::new(), move |request| {
+            if request["chat_tab"] == "store_attachment" {
+                return Some(json!({"ok": {
+                    "type": "chat_tab", "chat_tab": "attached", "attachment": stored,
+                }}));
+            }
             (request["type"] == "create_workspace").then(|| {
                 wait();
                 json!({"ok": {"type": "workspace",
                     "summary": workspace(201, 101, "made"), "notices": []}})
             })
         });
+        (fake, release)
+    }
+
+    /// The names of the tokens in the field `chat` shows, read in `cx`.
+    fn chips(chat: &gpui::Entity<ChatTabsView>, cx: &mut VisualTestContext) -> Vec<String> {
+        let composer = shown(chat, cx);
+        cx.update(|_, cx| {
+            let input = composer.read(cx).input().read(cx);
+            let tokens = input.tokens().iter();
+            tokens.map(|span| span.token().text().to_string()).collect()
+        })
+    }
+
+    /// Undoes the last edit of the focused field in `cx`, or redoes the last
+    /// one undone when `redo`, as its key would.
+    fn replay(redo: bool, cx: &mut VisualTestContext) {
+        if redo {
+            cx.dispatch_action(gpui_component::input::Redo);
+        } else {
+            cx.dispatch_action(gpui_component::input::Undo);
+        }
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_deleted_file_an_undo_brings_back_never_moves_with_a_switch(cx: &mut TestAppContext) {
+        FakeDaemon::allow(cx);
+        let (fake, release) = remaking();
+        let (app, _runtime) = connected_to_two(&fake, cx);
+        let (chat, cx) = window(&app, cx);
+        let composer = shown(&chat, cx);
+        let state = cx.update(|_, cx| composer.read(cx).state().clone());
+        let tab = cx.update(|_, cx| state.read(cx).tab());
+        cx.simulate_input("see ");
+        cx.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                state.attach_paths(vec!["/nowhere/notes.txt".into()], cx);
+            });
+        });
+        settle(cx, |cx| {
+            cx.update(|_, cx| !app.read(cx).chat().drafts[&tab].message.tokens.is_empty())
+        });
+        cx.simulate_keystrokes("backspace backspace");
+        assert_eq!(field(&chat, cx), "see ");
+        replay(false, cx);
+        assert_eq!(chips(&chat, cx), ["notes.txt"], "no switch: undo works");
+        replay(true, cx);
+        assert_eq!(chips(&chat, cx), Vec::<String>::new());
+        settle(cx, |cx| !held(&chat, cx));
+
+        cx.update(|_, cx| {
+            app.update(cx, |app, cx| {
+                app.switch_environment(workspace_id(1), env(2), cx);
+            });
+        });
+        settle(cx, |_| fake.requests("create_workspace").len() == 1);
+        let stays_out = |cx: &mut VisualTestContext, when: &str| {
+            assert_eq!(chips(&chat, cx), Vec::<String>::new(), "{when}");
+            assert_eq!(field(&chat, cx), "see ", "{when}");
+            cx.update(|_, cx| {
+                let message = &app.read(cx).chat().drafts[&tab].message;
+                assert_eq!(*message, Message::text("see "), "{when}");
+            });
+        };
+        replay(false, cx);
+        stays_out(cx, "the switch works");
+        replay(true, cx);
+        stays_out(cx, "the switch works, redone");
+        let why = cx.update(|_, cx| state.read(cx).problem().map(ToString::to_string));
+        assert_eq!(why.as_deref(), Some(words::SWITCHING.get()));
+        cx.update(|_, cx| {
+            app.update(cx, |app, cx| app.cancel_switch(workspace_id(1), cx));
+        });
+        replay(false, cx);
+        stays_out(cx, "cancelled, its work runs on");
+
+        release.send(()).expect("the daemon waits");
+        settle(cx, |cx| {
+            cx.update(|_, cx| app.read(cx).successor(workspace_id(1)).is_some())
+        });
+        stays_out(cx, "moved");
+        replay(false, cx);
+        stays_out(cx, "moved, its first worktree gone");
+    }
+
+    #[gpui::test]
+    fn nothing_is_attached_from_a_switchs_start_until_its_work_ended(cx: &mut TestAppContext) {
+        FakeDaemon::allow(cx);
+        let (fake, release) = remaking();
         let (app, _runtime) = connected_to_two(&fake, cx);
         let (chat, cx) = window(&app, cx);
         let composer = shown(&chat, cx);
