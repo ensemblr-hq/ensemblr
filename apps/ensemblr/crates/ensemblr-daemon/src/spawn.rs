@@ -436,14 +436,9 @@ mod tests {
     fn a_script_and_a_queued_job_get_no_forge_variable_of_the_login_shell() {
         let config = login_config(&[("GITLAB_TOKEN", "glpat-secret-1"), ("GH_TOKEN", "ghp-2")]);
         let from_login = |command: &tokio::process::Command| {
-            command
-                .as_std()
-                .get_envs()
-                .any(|(name, value)| name == "GITLAB_TOKEN" && value.is_some())
-                || command
-                    .as_std()
-                    .get_envs()
-                    .any(|(name, value)| name == "GH_TOKEN" && value.is_some())
+            command.as_std().get_envs().any(|(name, value)| {
+                (name == "GITLAB_TOKEN" || name == "GH_TOKEN") && value.is_some()
+            })
         };
 
         assert!(from_login(&command(&config, "gh")));
