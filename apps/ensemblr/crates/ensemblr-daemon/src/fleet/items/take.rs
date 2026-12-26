@@ -1,7 +1,5 @@
-//! What a Machine takes from a received item, and what it makes the Fleet's
-//! once an exchange has completed (ADR 0259).
+//! What a Machine takes from a received item (ADR 0259).
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use ensemblr_core::fleet::MachineKey;
@@ -11,11 +9,12 @@ use ensemblr_kaneo::pacing::Pacer;
 use ensemblr_protocol::{
     Failure, FleetItem, ItemValue, KaneoAccountInfo, KaneoCredentialKind, SecretValue,
 };
-use ensemblr_secrets::{Key, Secret};
+use ensemblr_secrets::Secret;
 use rusqlite::{Transaction, params};
 use tokio::sync::OwnedMutexGuard;
 
 use super::defer::{Pending, defer};
+use super::share::{forget_value, share_own};
 use super::{
     Held, Place, accounts, commit, held, kaneo_family, publish, put, read, stamp_of, still_members,
     value_of,
@@ -53,7 +52,9 @@ impl TakenIn {
 /// Takes in the `items` that `sender` sent `shared`, whose key is `me`,
 /// comparing each against what is held at that moment. One that can't be
 /// stored keeps its old stamp, so the next exchange brings it again, and holds
-/// up no other. A change is passed on to the members.
+/// up no other. One at `revision` 0 is refused: only an item its sender hasn't
+/// shared is there, and it would read as this Machine's own. A change is passed
+/// on to the members.
 ///
 /// # Errors
 ///
@@ -65,6 +66,11 @@ pub(in crate::fleet) async fn take_in(
     items: Vec<FleetItem>,
 ) -> Result<TakenIn, String> {
     let mut taken = TakenIn::default();
+    let (items, unshared): (Vec<_>, Vec<_>) =
+        items.into_iter().partition(|item| item.stamp.revision > 0);
+    for item in unshared {
+        taken.note(item.key, Err("its sender hasn't shared it".to_owned()));
+    }
     let (queued, items): (Vec<_>, Vec<_>) = items
         .into_iter()
         .partition(|item| matches!(item.key, ItemKey::Linear { .. } | ItemKey::Kaneo { .. }));
@@ -84,7 +90,7 @@ pub(in crate::fleet) async fn take_in(
             let outcome = if item.key.is_row() {
                 take_row(shared, me, &item).await
             } else if matches!(item.key, ItemKey::IssueLinks { .. }) {
-                super::links::take_links(shared, me, &item).await
+                super::links::take_links(shared, me, &item)
             } else {
                 take_account(shared, me, &item, None).await
             };
@@ -98,7 +104,7 @@ pub(in crate::fleet) async fn take_in(
     Ok(taken)
 }
 
-/// What a received account or list of Issue links comes to here.
+/// What a received account comes to here.
 pub(super) enum Met {
     /// What is held here stays; whether it took a new stamp.
     Kept(bool),
@@ -106,9 +112,9 @@ pub(super) enum Met {
     Taken(Stamp),
 }
 
-/// Decides between the received account or Issue links `item` and what `shared` holds as
-/// `me`, and files the next stamp when ours is kept over the Fleet's. The
-/// caller holds the items lock.
+/// Decides between the received account `item` and what `shared` holds as `me`,
+/// and files the next stamp when ours is kept over the Fleet's. The caller
+/// holds the items lock.
 ///
 /// # Errors
 ///
@@ -116,7 +122,7 @@ pub(super) enum Met {
 pub(super) async fn meet(shared: &Shared, me: MachineKey, item: &FleetItem) -> Result<Met, String> {
     let mut held = held(shared, me).map_err(|_| "couldn't read what is held here")?;
     let Some(ours) = held.remove(&item.key) else {
-        return Ok(Met::Taken(received(item.stamp)));
+        return Ok(Met::Taken(item.stamp));
     };
     let value = if ours.stamp.deleted || item.stamp.deleted {
         None
@@ -126,38 +132,31 @@ pub(super) async fn meet(shared: &Shared, me: MachineKey, item: &FleetItem) -> R
     if let Some(stamp) = out_of_order(&ours, value.as_ref(), item) {
         return Ok(Met::Taken(stamp));
     }
-    let next = |stamp: Stamp| stamp.revision.saturating_add(1);
     match meet_account(Some(&ours.stamp), &item.stamp) {
-        Meet::Take => Ok(Met::Taken(received(item.stamp))),
+        Meet::Take => Ok(Met::Taken(item.stamp)),
         Meet::KeepNext => {
-            let stamp = Stamp {
-                revision: next(item.stamp),
-                ..ours.stamp
-            };
-            let account = ours.place.account();
-            commit(shared, |sql| {
-                put(sql, &item.key, &stamp, account.as_deref())
-            })?;
+            keep_next(shared, &ours, item)?;
             Ok(Met::Kept(true))
         }
-        Meet::Keep | Meet::Mark | Meet::MarkAndTake => Ok(Met::Kept(false)),
+        Meet::Keep | Meet::MarkAndTake => Ok(Met::Kept(false)),
     }
 }
 
-/// `stamp` as a taken account or list of Issue links is filed: at `revision` 1
-/// at least, as [`raise`] stamps its sender's.
+/// Files `ours`, what `shared` holds under the name of the received `item`, at
+/// the revision after it, so that it becomes the Fleet's.
 ///
-/// # Remarks
+/// # Errors
 ///
-/// Only what a Machine had before it shared anything is at 0, where it outlives
-/// the Fleet's removal of it. A copy left there by an exchange that broke off
-/// would read as this Machine's own and bring back what the sender has removed
-/// since.
-fn received(stamp: Stamp) -> Stamp {
-    Stamp {
-        revision: stamp.revision.max(1),
-        ..stamp
-    }
+/// When the store refuses.
+pub(super) fn keep_next(shared: &Shared, ours: &Held, item: &FleetItem) -> Result<(), String> {
+    let stamp = Stamp {
+        revision: item.stamp.revision.saturating_add(1),
+        ..ours.stamp
+    };
+    let account = ours.place.account();
+    commit(shared, |sql| {
+        put(sql, &item.key, &stamp, account.as_deref())
+    })
 }
 
 /// The stamp under which the received account `item` replaces `ours`, whose
@@ -168,39 +167,31 @@ fn received(stamp: Stamp) -> Stamp {
 /// another credential, whatever the revisions say: that is how signing in on
 /// a Machine that never got the refused one repairs the Fleet. With the same
 /// credential only the stamps decide, so two members that hold one refused
-/// pair don't raise each other's renewal. An account without its secret
-/// takes any other version that has one, ahead of its own where either was
-/// never shared. One that was refused before it was shared takes any shared
-/// version. A tombstone on either side is left to the stamps' order.
+/// pair don't raise each other's renewal. An account without its secret takes
+/// any version that has one. A tombstone on either side is left to the stamps'
+/// order.
 ///
 /// # Remarks
 ///
 /// A repair isn't an act of the user, so a received version that doesn't
-/// already win is stored at the held revision with the next renewal (1 where
-/// neither was shared). A higher revision would beat a disconnect that hadn't
-/// arrived yet (ADR 0259).
+/// already win is stored at the held revision with the next renewal. A higher
+/// revision would beat a disconnect that hadn't arrived yet (ADR 0259).
 fn out_of_order(ours: &Held, value: Option<&ItemValue>, item: &FleetItem) -> Option<Stamp> {
     if ours.stamp.deleted || item.stamp.deleted {
         return None;
     }
-    if !ours.usable && ours.stamp.revision == 0 && item.stamp.revision > 0 {
-        return Some(item.stamp);
+    if !ours.usable && value.and_then(credential) != item.value.as_ref().and_then(credential) {
+        return Some(if item.stamp > ours.stamp {
+            item.stamp
+        } else {
+            Stamp {
+                revision: ours.stamp.revision,
+                renewal: ours.stamp.renewal.max(item.stamp.renewal).saturating_add(1),
+                ..item.stamp
+            }
+        });
     }
-    let empty = value.is_none();
-    let unshared = ours.stamp.revision == 0 || item.stamp.revision == 0;
-    let repairs =
-        !ours.usable && value.and_then(credential) != item.value.as_ref().and_then(credential);
-    if !(repairs || (empty && unshared)) {
-        return empty.then_some(item.stamp);
-    }
-    if item.stamp.revision > 0 && item.stamp > ours.stamp {
-        return Some(item.stamp);
-    }
-    Some(Stamp {
-        revision: ours.stamp.revision.max(1),
-        renewal: ours.stamp.renewal.max(item.stamp.renewal).saturating_add(1),
-        ..item.stamp
-    })
+    value.is_none().then_some(item.stamp)
 }
 
 /// The secret of `value` that says which authorization it is: Linear's
@@ -439,7 +430,7 @@ async fn keep_row_next(
     stamp: &Stamp,
 ) -> Result<(), String> {
     match own {
-        Some(own) => share_own(shared, &own, to.0, to.1, key, stamp).await,
+        Some(own) => share_own(shared, &own, to, key, stamp).await,
         None => commit(shared, |sql| put(sql, key, stamp, None)),
     }
 }
@@ -525,7 +516,6 @@ async fn apply_row(
             };
             keep_row_next(shared, own, to, &item.key, &stamp).await?;
         }
-        Meet::Mark => keep_here(shared, shared_place, name, own.is_some()).await?,
         Meet::MarkAndTake => {
             keep_here(shared, shared_place, name, own.is_some()).await?;
             write_shared(shared, shared_place, name, received, item, None).await?;
@@ -593,52 +583,6 @@ async fn write_shared(
     Ok(())
 }
 
-/// Makes the Machine's own row `name` at `own` the shared one at `place`,
-/// filed under `key` with `stamp`.
-///
-/// # Errors
-///
-/// Why the keyring or the store refused.
-async fn share_own(
-    shared: &Shared,
-    own: &RowPlace,
-    place: &RowPlace,
-    name: &str,
-    key: &ItemKey,
-    stamp: &Stamp,
-) -> Result<(), String> {
-    let keyring = shared.integrations.keyring.quiet();
-    let value = keyring
-        .get(&own.key(name))
-        .await
-        .map_err(|failure| failure.to_string())?
-        .ok_or_else(|| "the row has no value".to_owned())?;
-    let updated_at = rows::updated_at(shared, own, name)
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "the row is gone".to_owned())?;
-    keyring
-        .set_and_commit(&place.key(name), &format!("Secret {name}"), &value, || {
-            commit(shared, |sql| {
-                rows::upsert(sql, place, name, rows::length(&value), &updated_at, false)?;
-                rows::remove(sql, own, name)?;
-                put(sql, key, stamp, None)?;
-                super::record_source(sql, key, &own.key(name))
-            })
-            .map_err(|_| Failure::Internal)
-        })
-        .await
-        .map_err(|failure| failure.to_string())?;
-    forget_value(&keyring, &own.key(name)).await;
-    Ok(())
-}
-
-/// Removes a value no row names any more, logging a failure.
-async fn forget_value(keyring: &Keyring, key: &Key) {
-    if let Err(error) = keyring.delete(key).await {
-        tracing::warn!(%error, "couldn't remove a moved row's old value");
-    }
-}
-
 /// Keeps the value this Machine typed as its own row, marked "Only on this
 /// Machine". `already_own` says the row already sits there and only takes the
 /// mark; otherwise it is copied out of the shared row at `place`, into each
@@ -690,68 +634,6 @@ async fn keep_here(
             .map_err(|failure| failure.to_string())?;
     }
     Ok(())
-}
-
-/// After an exchange of `shared` as `me`, makes the Fleet's what is left at
-/// `revision` 0: each such item is stamped 1, and an own row moves to where
-/// shared rows are. An item among `left_out`, one that still waits to be
-/// applied, one that no longer works and one without its value stay as they
-/// are: the Fleet's version may not have been heard, and it is met as a
-/// joining Machine's only from 0. The first one since the daemon started is
-/// told to the apps.
-pub(in crate::fleet) async fn raise(
-    shared: &Arc<Shared>,
-    me: MachineKey,
-    left_out: &BTreeSet<ItemKey>,
-) {
-    let lock = shared.fleet.items.lock().await;
-    if super::me(shared) != Some(me) {
-        return;
-    }
-    let held = match held(shared, me) {
-        Ok(held) => held,
-        Err(error) => {
-            tracing::warn!(%error, "couldn't read what this Machine shares");
-            return;
-        }
-    };
-    let mut raised = !shared
-        .fleet
-        .synced
-        .swap(true, std::sync::atomic::Ordering::Relaxed);
-    for (key, item) in held {
-        if item.stamp.revision != 0
-            || !item.usable
-            || left_out.contains(&key)
-            || crate::state::lock(&shared.fleet.pending_items).contains_key(&key)
-            || !matches!(value_of(shared, &key, &item.place).await, Ok(Some(_)))
-        {
-            continue;
-        }
-        let stamp = Stamp {
-            revision: 1,
-            ..item.stamp
-        };
-        let done = match &item.place {
-            Place::Row(own @ RowPlace::Own(_)) => match RowPlace::shared(&key) {
-                Some((place, name)) => share_own(shared, own, &place, &name, &key, &stamp).await,
-                None => continue,
-            },
-            place => commit(shared, |sql| {
-                put(sql, &key, &stamp, place.account().as_deref())
-            }),
-        };
-        match done {
-            Ok(()) => raised = true,
-            Err(reason) => {
-                tracing::warn!(kind = key.kind(), %reason, "couldn't share an item");
-            }
-        }
-    }
-    drop(lock);
-    if raised {
-        publish(shared);
-    }
 }
 
 /// Applies Kaneo `item` from the Fleet of `me` to `shared` in reconnect lock

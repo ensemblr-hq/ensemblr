@@ -387,7 +387,7 @@ async fn a_joining_account_beats_an_old_tombstone_while_credentials_are_read() {
         value: None,
     };
     apply(a.shared(), a.key(), vec![item.clone()]).await;
-    raise(a.shared(), a.key()).await;
+    share_all(a.shared(), a.key()).await;
     assert_eq!(
         super::super::version(a.shared(), &item.key)
             .unwrap()
@@ -496,7 +496,7 @@ async fn a_first_raise_during_refresh_does_not_discard_the_rotated_pair() {
     let shared = Arc::clone(a.shared());
     let refreshing = tokio::spawn(async move { tokens::access(&shared, id).await });
     arrived.notified().await;
-    raise(a.shared(), a.key()).await;
+    share_all(a.shared(), a.key()).await;
     release.notify_one();
     let used = refreshing.await.unwrap().unwrap();
     assert_ne!(token(&a, id, true).await, old);
@@ -526,7 +526,7 @@ async fn a_tombstone_repairs_an_interrupted_new_authorization() {
         .integrations
         .keyring
         .replace_for_tests(Store::memory());
-    raise(b.shared(), b.key()).await;
+    share_all(b.shared(), b.key()).await;
     apply(
         b.shared(),
         b.key(),

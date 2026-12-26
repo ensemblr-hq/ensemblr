@@ -21,14 +21,40 @@ use super::{HANDSHAKES_AT_ONCE, key};
 use crate::PATIENCE;
 use crate::config::Config;
 use crate::daemon::Daemon;
+use crate::git::read::tests::git;
 use crate::state::lock;
 
 /// A Machine: a daemon of its own and a client of its socket.
-pub(super) struct Node {
-    pub(super) daemon: Daemon,
-    pub(super) client: Client,
-    pub(super) places: Places,
+pub(crate) struct Node {
+    pub(crate) daemon: Daemon,
+    pub(crate) client: Client,
+    pub(crate) places: Places,
     pub(super) _top: TempDir,
+}
+
+impl Node {
+    /// Its daemon's state.
+    pub(crate) fn shared(&self) -> &std::sync::Arc<crate::shared::Shared> {
+        self.daemon.shared()
+    }
+
+    /// Opens a new checkout as a Project, with `origin` when given one.
+    pub(crate) async fn project(
+        &self,
+        origin: Option<&str>,
+    ) -> (ensemblr_core::ProjectId, std::path::PathBuf) {
+        let root = self.places.data_dir.join(uuid::Uuid::now_v7().to_string());
+        std::fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+        git(
+            &root,
+            &["commit", "--quiet", "--allow-empty", "-m", "start"],
+        );
+        if let Some(origin) = origin {
+            git(&root, &["remote", "add", "origin", origin]);
+        }
+        (self.client.add_project(&root).await.unwrap().id, root)
+    }
 }
 
 /// A daemon on a loopback port of its own, and a client of it.
@@ -37,11 +63,12 @@ async fn node() -> Node {
 }
 
 /// [`node`], its daemon's configuration as `tweak` leaves it.
-pub(super) async fn node_with(tweak: impl FnOnce(&mut Config)) -> Node {
+pub(crate) async fn node_with(tweak: impl FnOnce(&mut Config)) -> Node {
     let top = tempfile::tempdir().unwrap();
     let places = Places::under(&top.path().join("dirs"));
     let mut config = Config {
         harnesses: false,
+        issue_choices_wait: PATIENCE,
         ..Config::new(places.clone()).without_file_watching()
     };
     tweak(&mut config);
@@ -75,7 +102,7 @@ pub(super) async fn pair(a: &Node, b: &Node) {
 }
 
 /// Polls `check` until it holds, for [`PATIENCE`]; panics naming `what`.
-pub(super) async fn until<F, Fut>(what: &str, mut check: F)
+pub(crate) async fn until<F, Fut>(what: &str, mut check: F)
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = bool>,

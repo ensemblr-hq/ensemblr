@@ -20,9 +20,9 @@ use crate::store::StoreError;
 
 /// The first step of leaving, in one transaction: the list that removes this
 /// Machine is stored, and every shared account, its caches, every shared row
-/// and every shared pick of Issue links leave the tables. From then on nothing finds a shared token. The
-/// stamps of what has a value in the keyring stay, to name what
-/// [`leftovers`] deletes. Returns the lock on items, which the caller holds
+/// and every shared pick of Issue links leave the tables. From then on nothing
+/// finds a shared token. The stamps of what has a value in the keyring stay, to
+/// name what [`leftovers`] deletes. Returns the lock on items, which the caller holds
 /// until this Machine no longer reads as a member, so nothing is shared here
 /// again in between.
 ///
@@ -35,14 +35,13 @@ pub(in crate::fleet) async fn forget<'a>(
 ) -> Result<tokio::sync::MutexGuard<'a, ()>, StoreError> {
     let turn = shared.fleet.items.lock().await;
     let stamps = stamps(shared)?;
-    let me = super::me(shared);
     shared.state.store().local(|sql| {
         insert_list(sql, list)?;
         for (key, (stamp, account)) in &stamps {
-            if (!key.is_row() && stamp.deleted) || (stamp.revision == 0 && me == Some(stamp.by)) {
+            if !key.is_row() && stamp.deleted {
                 sql.execute("DELETE FROM fleet_items WHERE item = ?1", [key.to_text()])?;
             } else if matches!(key, ItemKey::IssueLinks { .. }) {
-                links::write_shared(sql, key, None, 0)?;
+                links::remove_shared(sql, key)?;
                 sql.execute("DELETE FROM fleet_items WHERE item = ?1", [key.to_text()])?;
             } else if let Some(account) = account {
                 forget_account(sql, key, account)?;
