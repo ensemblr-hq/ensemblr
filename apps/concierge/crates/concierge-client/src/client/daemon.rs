@@ -1,9 +1,8 @@
 //! The daemon itself, and what it keeps rather than one Task: its build,
 //! restarting it, its diagnostics, search and the state of `claude`.
 
-use concierge_core::Harness;
 use concierge_protocol::{
-    Diagnostics, FixAction, HarnessFix, Request, Response, SearchHit, SetupCheck, SignInMethod,
+    Diagnostics, HarnessFix, Request, Response, SearchHit, SetupCheck,
 };
 
 use super::Client;
@@ -132,33 +131,5 @@ impl Client {
     /// or the Machine installs nothing.
     pub async fn fix_harness(&self, fix: HarnessFix) -> Result<(), ClientError> {
         self.done(Request::FixHarness(fix)).await
-    }
-
-    /// Has the daemon start `claude auth login` for `method`, which opens
-    /// the browser for the user to sign in. [`Client::check_setup`] says
-    /// how it goes.
-    ///
-    /// # Errors
-    ///
-    /// As [`Client::fix_harness`].
-    pub async fn sign_in_claude(&self, method: SignInMethod) -> Result<(), ClientError> {
-        self.fix_harness(HarnessFix {
-            harness: Harness::ClaudeCode,
-            action: FixAction::SignIn { method },
-        })
-        .await
-    }
-
-    /// Stops the sign-in the daemon started for Claude Code, if one waits.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached.
-    pub async fn cancel_sign_in(&self) -> Result<(), ClientError> {
-        self.fix_harness(HarnessFix {
-            harness: Harness::ClaudeCode,
-            action: FixAction::StopSignIn,
-        })
-        .await
     }
 }
