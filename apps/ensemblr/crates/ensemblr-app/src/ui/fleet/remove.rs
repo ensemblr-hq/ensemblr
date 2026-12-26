@@ -153,7 +153,8 @@ fn lost_block(name: &str, rows: &[LostRow], cx: &App) -> Div {
 }
 
 /// What removing `key`, called `name`, does to the automations of the Fleet
-/// `card` shows: one paragraph on them, and one on who hears of it later.
+/// `card` shows: one paragraph on them, one on what it can still start, and
+/// one on who hears of it later.
 fn automations(card: &Card, key: MachineKey, name: &str) -> Vec<SharedString> {
     let selected_env = card.selected.as_ref().map(|(env, _)| *env);
     let selected = card
@@ -162,20 +163,21 @@ fn automations(card: &Card, key: MachineKey, name: &str) -> Vec<SharedString> {
         .any(|member| member.key == key && Some(member.env) == selected_env);
     let stopping = card.waiting.iter().any(|waited| waited.key == key);
     let about = if selected {
-        Some(automation_words::remove_selected(name))
+        Some(automation_words::REMOVE_SELECTED.get().to_owned())
     } else {
         let selected = card
             .selected
             .as_ref()
             .map(|(_, selected)| selected.as_str());
-        stopping.then(|| automation_words::give_up_body(selected, name))
+        stopping.then(|| automation_words::give_up_body(selected))
     };
     let Some(about) = about else {
         return Vec::new();
     };
     let unreached = card.unreached(key);
     let later = (!unreached.is_empty()).then(|| automation_words::unheard(&unreached));
-    std::iter::once(about)
+    [about, automation_words::still_on(name)]
+        .into_iter()
         .chain(later)
         .map(SharedString::from)
         .collect()
@@ -230,7 +232,11 @@ impl Render for Remove {
             .children(
                 self.automations
                     .iter()
-                    .map(|paragraph| div().text_body().child(paragraph.clone())),
+                    .enumerate()
+                    .map(|(at, paragraph)| match at {
+                        0 => div().text_body().child(paragraph.clone()),
+                        _ => note(paragraph.clone(), cx),
+                    }),
             )
             .children((!self.lost.is_empty()).then(|| lost_block(&self.name, &self.lost, cx)))
     }
@@ -277,6 +283,7 @@ mod tests {
     fn removing_the_selected_or_a_stopping_machine_says_what_the_automations_do() {
         use crate::model::automation_machines::card::card;
         use crate::model::automation_machines::testing::{all_say, fleet, key, named};
+        use crate::strings::automation_machines as words;
 
         let stopping = [named(3, "build-box")];
         let shown = card(&all_say(fleet(), Some(&named(2, "Studio")), &stopping));
@@ -287,26 +294,24 @@ mod tests {
 
         assert_eq!(
             selected,
-            [crate::strings::automation_machines::remove_selected(
-                "Studio"
-            )]
+            [
+                words::REMOVE_SELECTED.get().to_owned(),
+                words::still_on("Studio")
+            ]
         );
         assert_eq!(
             waited,
-            [crate::strings::automation_machines::give_up_body(
-                Some("Studio"),
-                "build-box"
-            )]
+            [
+                words::give_up_body(Some("Studio")),
+                words::still_on("build-box")
+            ]
         );
         assert_eq!(other.len(), 0);
 
         let none = card(&all_say(fleet(), None, &stopping));
         assert_eq!(
             super::automations(&none, key(3), "build-box"),
-            [crate::strings::automation_machines::give_up_body(
-                None,
-                "build-box"
-            )],
+            [words::give_up_body(None), words::still_on("build-box")],
             "a Machine still waited for is warned about with nothing selected"
         );
     }

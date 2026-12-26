@@ -9,7 +9,7 @@ use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::fleet::automations::Held;
 use ensemblr_core::integrations::IssueSource;
 
-use super::{Connection, Machine, Off, authority, find, joined, names};
+use super::{Connection, Machine, Off, authority, find, joined};
 
 /// The one state a row's pill says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,21 +41,16 @@ pub(crate) enum State {
     Off,
 }
 
-/// The sentence under a row's name.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The sentence under a row's name. A row that waits or stops has none: the
+/// line over the rows says who waits for whom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Line {
     /// It can still run what was turned on there.
     Older,
     /// Nothing runs until it is back.
     NothingRuns,
-    /// The selected Machine waits for it.
-    Waits(String),
     /// The repository isn't on it.
     NoRepository,
-    /// It starts nothing new, and then this Machine takes over.
-    Stopping(String),
-    /// The selected Machine waits for these.
-    Waiting(Vec<String>),
     /// It asks the Fleet first.
     Checking,
 }
@@ -169,17 +164,13 @@ fn state(
     role: Role,
     host: Option<&AutomationHost>,
 ) -> (Option<State>, Option<Line>) {
-    let selected = host
-        .and_then(|host| host.selected.as_ref())
-        .map(|machine| machine.name.clone());
-    let waiting = host.map(|host| names(&host.stopping)).unwrap_or_default();
+    let waiting = host.is_some_and(|host| !host.stopping.is_empty());
     match machine.contact {
         Connection::Incompatible => return (Some(State::NeedsUpdate), Some(Line::Older)),
         Connection::Unreachable => {
             let line = match role {
                 Role::Selected => Some(Line::NothingRuns),
-                Role::Stopping => selected.map(Line::Waits),
-                Role::Member | Role::Outside | Role::Alone => None,
+                Role::Stopping | Role::Member | Role::Outside | Role::Alone => None,
             };
             let stops = matches!(role, Role::Selected | Role::Stopping);
             return (Some(State::Unreachable { stops }), line);
@@ -189,13 +180,11 @@ fn state(
     }
     match role {
         Role::Member => (None, None),
-        Role::Stopping => (Some(State::Stopping), selected.map(Line::Stopping)),
+        Role::Stopping => (Some(State::Stopping), None),
         Role::Selected if machine.checkout.is_none() => {
             (Some(State::NoRepository), Some(Line::NoRepository))
         }
-        Role::Selected if !waiting.is_empty() => {
-            (Some(State::Waiting), Some(Line::Waiting(waiting)))
-        }
+        Role::Selected if waiting => (Some(State::Waiting), None),
         Role::Selected
             if machine
                 .host

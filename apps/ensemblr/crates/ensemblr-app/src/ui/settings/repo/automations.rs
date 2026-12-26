@@ -16,7 +16,7 @@ use ensemblr_ui::commands::{command_chip, output_box_tracking};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::pill::{Tone, pill};
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::{alert, group, note, section};
+use ensemblr_ui::settings_parts::{alert, group, marked_row, note, section};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
@@ -33,7 +33,6 @@ use crate::model::automations::{LogState, OpenLog, RunNow, compact_span, run_now
 use crate::state::automations::Automations;
 use crate::strings::automation_machines::off as off_words;
 use crate::strings::automations as words;
-use crate::ui::settings::row::{RowState, setting_row_over};
 
 #[cfg(test)]
 mod tests;
@@ -206,25 +205,21 @@ impl AutomationsSection {
                 command.command.to_owned(),
                 cx,
             ))
-            .child(facts(command, known, cx));
+            .child(note(facts(command, known, now), cx));
         if known && automation.state == AutomationState::Changed {
             extra = extra.child(note(words::CHANGED_REASON.get(), cx));
         }
         if known {
-            extra = extra
-                .children(runs(automation, now, cx))
-                .child(self.buttons(index, automation, cx));
+            extra = extra.child(self.buttons(index, automation, cx));
         }
-        let state = RowState {
-            pending: false,
-            ..RowState::default()
-        };
-        setting_row_over(
+        let chip = known.then(|| state_chip(automation.state, cx)).flatten();
+        marked_row(
             name.to_string(),
+            chip,
             None,
             switch,
-            &state,
             Some(extra.into_any_element()),
+            true,
             cx,
         )
     }
@@ -380,43 +375,41 @@ pub(super) fn held_off(runner: &Runner) -> Option<String> {
     runner.off.map(|off| off_words(off, &runner.name))
 }
 
-/// A command's state chip, while the runner's state is `known`, how often it
-/// fires and how long a run of it may take.
-fn facts(command: &CommandRow<'_>, known: bool, cx: &App) -> AnyElement {
+/// How often a command runs and how long a run may take, then, while the
+/// runner's state is `known`, when the next run is due and how the latest
+/// ended.
+fn facts(command: &CommandRow<'_>, known: bool, now: i64) -> String {
     let automation = command.view;
-    h_flex()
-        .flex_wrap()
-        .items_center()
-        .gap_2()
-        .children(known.then(|| pill(tone(automation.state), words::state(automation.state), cx)))
-        .child(note(words::every(&automation.every.to_string()), cx))
-        .child(note(words::timeout(&command.timeout.to_string()), cx))
-        .into_any_element()
+    let mut facts = vec![
+        words::every(&automation.every.to_string()),
+        words::timeout(&command.timeout.to_string()),
+    ];
+    if known {
+        facts.extend(next_run(automation, now));
+        facts.push(automation.latest.as_ref().map_or_else(
+            || words::NEVER_RAN.get().to_owned(),
+            |run| latest_line(run, now),
+        ));
+    }
+    facts.join(" · ")
 }
 
-/// The chip's tone for `state`.
-pub(super) const fn tone(state: AutomationState) -> Tone {
-    match state {
-        AutomationState::Off => Tone::Neutral,
-        AutomationState::On => Tone::Finished,
+/// When `automation` is next due, seen from `now`; none while it isn't.
+pub(super) fn next_run(automation: &AutomationView, now: i64) -> Option<String> {
+    automation
+        .next_due_at
+        .map(|due| words::next_due(&compact_span(due - now)))
+}
+
+/// The chip after a row's name for a state its switch can't show; on and off
+/// have none.
+pub(super) fn state_chip(state: AutomationState, cx: &App) -> Option<AnyElement> {
+    let tone = match state {
+        AutomationState::Off | AutomationState::On => return None,
         AutomationState::Changed => Tone::Needs,
         AutomationState::Failing => Tone::Failed,
-    }
-}
-
-/// When the next run is due and how the latest ended, each on a line of
-/// its own; the line of a run that never was says so.
-fn runs(automation: &AutomationView, now: i64, cx: &App) -> Vec<AnyElement> {
-    let next = automation
-        .next_due_at
-        .map(|due| note(words::next_due(&compact_span(due - now)), cx).into_any_element());
-    let latest = match &automation.latest {
-        Some(run) => note(latest_line(run, now), cx),
-        None => note(words::NEVER_RAN.get(), cx),
     };
-    next.into_iter()
-        .chain([latest.into_any_element()])
-        .collect()
+    Some(pill(tone, words::state(state), cx).into_any_element())
 }
 
 /// The latest run in one line: its outcome, how long ago, its exit code.

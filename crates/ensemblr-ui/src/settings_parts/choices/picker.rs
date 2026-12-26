@@ -188,6 +188,20 @@ pub fn grouped_picker(
         .min_w(px(crate::settings_parts::CONTROL_WIDTH))
         .max_w_full()
         .label(shown);
+    grouped_pick_button(button, blocked, groups, choose)
+}
+
+/// [`grouped_picker`]'s menu on `button`, whose label and width the caller
+/// sets: one beside the field it fills stays as narrow as its word.
+///
+/// `blocked` holds the button off, as does having no item and no `held` note
+/// to read. `choose` counts items across the groups.
+pub fn grouped_pick_button(
+    button: Button,
+    blocked: bool,
+    groups: Vec<PickGroup>,
+    choose: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     let count = groups
         .iter()
         .map(|group| group.picks.len() + usize::from(group.held.is_some()))

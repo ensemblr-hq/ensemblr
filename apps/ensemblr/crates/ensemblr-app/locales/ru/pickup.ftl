@@ -2,12 +2,8 @@
 
 # The section's title.
 pickup-title = Подхват задач
-# What the section is for, when nothing can be changed or is being read.
+# What the section is for.
 pickup-intro = Запускает агента для каждой готовой задачи.
-# Under the title when changes can be made. $workspace is the Workspace whose settings.toml gets them.
-pickup-intro-writes = Запускает агента для каждой готовой задачи. Изменения сохраняются в { $workspace } и применяются после merge его ветки.
-# Under the title when no live Workspace exists to write to.
-pickup-intro-no-workspace = Запускает агента для каждой готовой задачи. Создайте рабочее пространство выше, чтобы изменить настройки.
 pickup-empty = Этот проект не подхватывает задачи.
 pickup-loading = Чтение правил подхвата…
 # Button that opens the dialog for a new pickup.

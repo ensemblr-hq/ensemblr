@@ -2,12 +2,8 @@
 
 # The section's title.
 pickup-title = 이슈 자동 착수
-# What the section is for, when nothing can be changed or is being read.
+# What the section is for.
 pickup-intro = 준비된 이슈마다 에이전트를 시작합니다.
-# Under the title when changes can be made. $workspace is the Workspace whose settings.toml gets them.
-pickup-intro-writes = 준비된 이슈마다 에이전트를 시작합니다. 변경 사항은 { $workspace }에 저장되며 해당 브랜치를 병합하면 적용됩니다.
-# Under the title when no live Workspace exists to write to.
-pickup-intro-no-workspace = 준비된 이슈마다 에이전트를 시작합니다. 설정을 바꾸려면 위에서 워크스페이스를 만드세요.
 pickup-empty = 이 프로젝트는 이슈에 자동 착수하지 않습니다.
 pickup-loading = 자동 착수 설정을 읽는 중…
 # Button that opens the dialog for a new pickup.

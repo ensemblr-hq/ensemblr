@@ -24,6 +24,10 @@ use crate::strings::automations as automation_words;
 use crate::strings::failures;
 use crate::strings::pickup as words;
 
+/// The width a started issue's identifier takes at least, which holds a key
+/// such as `WEB-1402`, so the Workspaces after them line up.
+const IDENTIFIER_WIDTH: f32 = 72.;
+
 impl PickupSection {
     /// The open run's panel; `None` when none is open or its pickup is gone.
     pub(super) fn record(&self, page: &Page<'_>, cx: &Context<'_, Self>) -> Option<AnyElement> {
@@ -102,7 +106,11 @@ impl PickupSection {
             .flex_wrap()
             .items_center()
             .gap_x_3()
-            .child(identifier("pickup-started", at, &picked.issue))
+            .child(div().min_w(gpui::px(IDENTIFIER_WIDTH)).child(identifier(
+                "pickup-started",
+                at,
+                &picked.issue,
+            )))
             .child(self.workspace(at, picked.workspace, cx))
             .children(fared.map(|fared| note(fared, cx)))
             .into_any_element()
@@ -189,7 +197,7 @@ fn left_out(report: &PickupReport, cx: &App) -> Option<AnyElement> {
     let more = report.more_left_out;
     (!groups.is_empty() || more > 0).then(|| {
         v_flex()
-            .gap_1()
+            .gap_2()
             .child(subheading(words::LEFT_OUT.get()))
             .children(
                 groups
@@ -202,7 +210,7 @@ fn left_out(report: &PickupReport, cx: &App) -> Option<AnyElement> {
     })
 }
 
-/// A reason, then the identifiers it took.
+/// A reason over the identifiers it took, so every line starts at one edge.
 fn reason_line(group_at: usize, group: &LeftGroup<'_>, cx: &App) -> AnyElement {
     let reason = match &group.why {
         Why::Taken => words::TAKEN.get().to_owned(),
@@ -210,11 +218,10 @@ fn reason_line(group_at: usize, group: &LeftGroup<'_>, cx: &App) -> AnyElement {
         Why::NotCreated(failure) => words::not_created(&failures::refused(failure)),
         Why::Interrupted => words::INTERRUPTED.get().to_owned(),
     };
-    h_flex()
+    let issues = h_flex()
         .flex_wrap()
         .items_center()
         .gap_x_2()
-        .child(note(reason, cx))
         .children(
             group
                 .issues
@@ -222,6 +229,9 @@ fn reason_line(group_at: usize, group: &LeftGroup<'_>, cx: &App) -> AnyElement {
                 .enumerate()
                 .map(|(at, issue)| identifier("pickup-left-out", group_at * 1000 + at, issue)),
         )
-        .children((group.more > 0).then(|| note(words::more(group.more), cx)))
+        .children((group.more > 0).then(|| note(words::more(group.more), cx)));
+    v_flex()
+        .child(note(reason, cx))
+        .child(issues)
         .into_any_element()
 }

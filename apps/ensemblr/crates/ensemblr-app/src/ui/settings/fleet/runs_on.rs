@@ -57,13 +57,16 @@ struct GiveUp {
 impl GiveUp {
     /// The question the button asks.
     fn question(&self) -> Question {
-        let mut body = words::give_up_body(self.selected.as_deref(), &self.name);
+        let mut paragraphs = vec![
+            words::give_up_body(self.selected.as_deref()),
+            words::still_on(&self.name),
+        ];
         if !self.unheard.is_empty() {
-            body = format!("{body}\n\n{}", words::unheard(&self.unheard));
+            paragraphs.push(words::unheard(&self.unheard));
         }
         Question {
             title: words::give_up_title(&self.name).into(),
-            description: SharedString::from(body),
+            description: SharedString::from(paragraphs.join("\n\n")),
             ok: words::GIVE_UP_OK.get().into(),
             variant: ButtonVariant::Danger,
         }
@@ -210,10 +213,7 @@ impl FleetSection {
                     cx,
                 );
             }));
-        let body = v_flex()
-            .gap_2()
-            .child(text)
-            .child(h_flex().justify_end().child(give_up));
+        let body = v_flex().gap_2().child(text).child(h_flex().child(give_up));
         alert_of(IconName::TriangleAlert, cx.theme().warning, body, cx)
     }
 

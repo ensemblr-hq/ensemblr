@@ -48,17 +48,8 @@ automation-machines-note-older = 在更新之前，它仍可能运行在那里�
 # Under the selected Machine's row while it can't be reached.
 automation-machines-note-nothing-runs = 在它恢复连接之前，什么都不会运行。
 
-# Under an unreachable Machine that hasn't stopped. $machine is the selected one.
-automation-machines-note-waits = { $machine } 正在等待它。
-
 # Under the selected Machine's row when it lacks the repository.
 automation-machines-note-no-repository = 它上面没有这个仓库。在那里创建一个 Workspace 即可克隆。
-
-# Under a row that is stopping. $machine takes over.
-automation-machines-note-stopping = 它不再开始新工作。它的工作结束后，由 { $machine } 接手。
-
-# Under the selected Machine's row while it waits. $stopping are the names.
-automation-machines-note-waiting = 正在等待 { $stopping } 停止。
 
 # Under the selected Machine's row just after it started or woke.
 automation-machines-note-checking = 它会先询问设备群，然后开始。
@@ -76,7 +67,7 @@ automation-machines-outside-alone = { $machine } 不在你的设备群中，因�
 automation-machines-lacks-tracker = 那里未登录 { $tracker }。请在“设置”的“集成”中连接。
 
 # A Machine lacks a forge sign-in. $forge is GitHub or GitLab; the command follows.
-automation-machines-lacks-forge = 需要登录 { $forge } 才能领取 issue。
+automation-machines-lacks-forge = 需要登录 { $forge } 才能领取事项。
 
 # The label of a Machine's limit picker.
 automation-machines-limit-label = 同时
@@ -88,7 +79,7 @@ automation-machines-limit-as-set = 按设定
 automation-machines-limit-as-set-detail = 以各仓库的设定为准
 
 # Under the rows.
-automation-machines-limit-hint = 同时：一台计算机在一个仓库中同时处理的 issue 数量。适用于该计算机上的所有仓库，不会修改任何文件。
+automation-machines-limit-hint = 同时：一台计算机在一个仓库中同时处理的事项数量。适用于该计算机上的所有仓库，不会修改任何文件。
 
 # A switch's tooltip: the runner can't be reached. $machine is it.
 automation-machines-held-unreachable = 无法连接 { $machine }。
@@ -113,7 +104,7 @@ automation-machines-copy-note = 哪些自动化已开启、由哪台计算机运
 runs-on-title = 自动化运行于
 
 # Under it.
-runs-on-body = 只有这台计算机为所有仓库运行自动化并领取 issue。它关机时，什么都不会运行。
+runs-on-body = 只有这台计算机为所有仓库运行自动化并领取事项。它关机时，什么都不会运行。
 
 # The picker while nothing is chosen.
 runs-on-choose = 选择计算机
@@ -132,7 +123,7 @@ runs-on-waiting-older = 正在等待 { $machine } 停止，但它需要更新。
 runs-on-give-up = 它不会回来了
 
 # An alert about a member on another version. $machine is it.
-runs-on-older = { $machine } 运行的是另一个版本的 Ensemblr，仍可能运行在那里开启的内容。更新后此规则才对它生效。
+runs-on-older = { $machine } 运行的是另一个版本的 Ensemblr。更新之前，它仍可能运行在那里开启的内容。
 
 # Opens the four limits.
 runs-on-limits = 此选择的局限
@@ -144,7 +135,7 @@ runs-on-limit-removed = 你移除或放弃的计算机，在得知此事之前�
 runs-on-limit-apart = 尚未相遇的计算机各自运行，相遇时会把正在运行的做完。在彼此无法连接的计算机上做出的两次选择，在相遇之前可能同时运行。
 
 # A limit of the one-Machine rule.
-runs-on-limit-again = 切换之后，再次就绪的 issue，或你在旧计算机上继续的 Session，可能导致第二次启动。
+runs-on-limit-again = 切换之后，再次就绪的事项，或你在旧计算机上继续的 Session，可能导致第二次启动。
 
 # A limit of the one-Machine rule.
 runs-on-limit-backup = 从旧备份恢复的计算机，在连上设备群之前可能以为自己仍被选中。
@@ -152,9 +143,12 @@ runs-on-limit-backup = 从旧备份恢复的计算机，在连上设备群之前
 # The question's title. $machine is the one given up on.
 give-up-title = { $machine } 不会回来了？
 
-# Its body. $selected stops waiting for $machine.
-give-up-body = { $selected } 将不再等待它。如果 { $machine } 仍在某处开着，在重新连上设备群之前，它也可能启动自动化。它已经启动的工作会运行到结束。
-give-up-body-alone = 你的设备群将不再等待它。如果 { $machine } 仍在某处开着，在重新连上设备群之前，它也可能启动自动化。它已经启动的工作会运行到结束。
+# Its body. $selected stops waiting for it.
+give-up-body = { $selected } 将不再等待它。
+give-up-body-alone = 你的设备群将不再等待它。
+
+# After it, a paragraph of its own: what a Machine that is still on does. $machine is it.
+give-up-still-on = 如果 { $machine } 仍在某处开着，在重新连上设备群之前，它仍可能启动自动化。它已经启动的工作会运行到结束。
 
 # Its button.
 give-up-ok = 不再等待它
@@ -162,8 +156,8 @@ give-up-ok = 不再等待它
 # Members that can't be reached now. $machines are their names.
 give-up-unreachable = 现在无法连接 { $machines }，它稍后才会得知。在此期间请勿在那里选择其他计算机。
 
-# Added to the removal of the selected Machine. $machine is it.
-give-up-remove-selected = 自动化正在它上面运行，在你选择另一台计算机之前会停止。如果 { $machine } 仍在某处开着，在重新连上设备群之前，它可能继续启动自动化。它已经启动的工作会运行到结束。
+# Added to the removal of the selected Machine.
+give-up-remove-selected = 在你选择另一台计算机之前，自动化会停止。
 
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = 在 { $machine } 上运行自动化？
@@ -178,7 +172,7 @@ choose-machine-first = 此后，设备群中的其他计算机不再运行自动
 choose-machine-turn-on = 在那里开启
 
 # A pickup's ready marker. $marker is a status or label.
-choose-machine-marked = 标记为 { $marker } 的 issue
+choose-machine-marked = 标记为 { $marker } 的事项
 
 # Repositories the chosen Machine doesn't have. $machine is it, $repositories their names.
 choose-machine-missing = { $machine } 上没有：{ $repositories }

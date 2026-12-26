@@ -2,12 +2,8 @@
 
 # The section's title.
 pickup-title = 課題の自動着手
-# What the section is for, when nothing can be changed or is being read.
+# What the section is for.
 pickup-intro = 準備ができた課題ごとにエージェントを起動します。
-# Under the title when changes can be made. $workspace is the Workspace whose settings.toml gets them.
-pickup-intro-writes = 準備ができた課題ごとにエージェントを起動します。変更は { $workspace } に保存され、そのブランチがマージされると反映されます。
-# Under the title when no live Workspace exists to write to.
-pickup-intro-no-workspace = 準備ができた課題ごとにエージェントを起動します。設定を変更するには、上でワークスペースを作成してください。
 pickup-empty = このプロジェクトでは課題に自動着手しません。
 pickup-loading = 自動着手の設定を読み込み中…
 # Button that opens the dialog for a new pickup.

@@ -269,24 +269,12 @@ impl PickupSection {
         (!lines.is_empty()).then(|| v_flex().gap_2().px_4().children(lines).into_any_element())
     }
 
-    /// The section's body: the intro, the alerts, the scope, the rows and the
+    /// The section's body: the alerts, the scope, the rows and the
     /// open run.
     fn body(&self, page: &Page<'_>, cx: &Context<'_, Self>) -> AnyElement {
-        let settings = self.settings.read(cx);
-        let intro = match &page.writes {
-            Some(writes) => words::intro_writes(&writes.name),
-            None if live_targets(settings, cx).is_empty() => {
-                words::INTRO_NO_WORKSPACE.get().to_owned()
-            }
-            None => words::INTRO.get().to_owned(),
-        };
         let merged = merged_blocks(page.list);
         let rows = pickup::rows(&merged, page.edited());
-        let mut body = v_flex().gap_3().child(
-            div()
-                .px(gpui::px(ensemblr_ui::space::CARD))
-                .child(note(intro, cx)),
-        );
+        let mut body = v_flex().gap_3();
         body = body.children(self.alerts(page, cx));
         if rows.is_empty() {
             body = body.child(quiet_card(words::EMPTY.get(), cx));
@@ -343,7 +331,12 @@ impl Render for PickupSection {
         let Some(list) = list else {
             let body = quiet_card(words::LOADING.get(), cx);
             return div()
-                .child(section(words::TITLE.get(), None, body, cx))
+                .child(section(
+                    words::TITLE.get(),
+                    Some(words::INTRO.get()),
+                    body,
+                    cx,
+                ))
                 .probe("pickup-section");
         };
         let page = Page {
@@ -364,9 +357,10 @@ impl Render for PickupSection {
                 .label(words::ADD)
                 .disabled(page.pending)
                 .on_click(cx.listener(|this, _, window, cx| this.open_form(None, window, cx)));
-            section_with_action(words::TITLE.get(), None, add.into_any_element(), body, cx)
+            let intro = Some(words::INTRO.get().into());
+            section_with_action(words::TITLE.get(), intro, add.into_any_element(), body, cx)
         } else {
-            section(words::TITLE.get(), None, body, cx)
+            section(words::TITLE.get(), Some(words::INTRO.get()), body, cx)
         };
         div().child(section).probe("pickup-section")
     }

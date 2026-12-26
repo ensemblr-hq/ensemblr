@@ -2,12 +2,8 @@
 
 # The section's title.
 pickup-title = 議題自動接手
-# What the section is for, when nothing can be changed or is being read.
+# What the section is for.
 pickup-intro = 為每個已就緒的議題啟動代理程式。
-# Under the title when changes can be made. $workspace is the Workspace whose settings.toml gets them.
-pickup-intro-writes = 為每個已就緒的議題啟動代理程式。變更寫入 { $workspace }，待其分支合併後才會生效。
-# Under the title when no live Workspace exists to write to.
-pickup-intro-no-workspace = 為每個已就緒的議題啟動代理程式。請在上方建立工作區以修改設定。
 pickup-empty = 此專案不自動接手議題。
 pickup-loading = 正在讀取自動接手設定…
 # Button that opens the dialog for a new pickup.
