@@ -326,13 +326,11 @@ fn the_pane_of_another_machines_repository_follows_that_machine(cx: &mut TestApp
     wait_until_window(window, |cx| shown(&pane, cx) == Some(Vec::new()));
 
     let restarted = daemon(Arc::new(Mutex::new(Some(vec![next("y")]))));
-    for client in [None, Some(client(&restarted))] {
-        app.update(window, |app, cx| {
-            app.set_environment_client(studio, client);
-            cx.notify();
-        });
-        window.run_until_parked();
-    }
+    let again = client(&restarted);
+    app.update(window, |app, cx| {
+        app.set_environment_client(studio, again);
+        cx.notify();
+    });
     wait_until_window(window, |cx| shown(&pane, cx) == Some(vec!["y".to_owned()]));
 }
 

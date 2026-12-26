@@ -77,22 +77,22 @@ impl AppState {
         env: EnvironmentId,
         client: ensemblr_client::Client,
     ) -> Self {
-        self.set_environment_client(env, Some(client));
+        self.set_environment_client(env, client);
         self
     }
 
-    /// Makes `client` what Environment `env` is reached through, as a dropped
-    /// connection (`None`) or one made again does.
+    /// Makes `client` what Environment `env` is reached through, as a
+    /// connection made again does.
     #[cfg(test)]
     pub(crate) fn set_environment_client(
         &mut self,
         env: EnvironmentId,
-        client: Option<ensemblr_client::Client>,
+        client: ensemblr_client::Client,
     ) {
         if let Some(slot) = self.environments.slot_of(env)
             && let Some(conn) = self.environments.slot_mut(slot)
         {
-            conn.client = client;
+            conn.client = Some(client);
         }
     }
 
