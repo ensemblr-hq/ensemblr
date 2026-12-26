@@ -181,16 +181,15 @@ fn on_branches<'a>(
         ensemblr_ui::theme::init(cx);
         cx.set_reduce_motion(true);
     });
-    let dir = std::env::temp_dir().join("ensemblr-app-test-create-from");
-    let places = ensemblr_core::paths::Places {
-        root: dir.join("root"),
-        config_dir: dir.join("config"),
-        data_dir: dir.join("data"),
-        socket: fake.socket().to_path_buf(),
-    };
     let runtime = crate::runtime::start().expect("the runtime starts");
     let io = crate::runtime::Io::new(runtime.handle().clone());
-    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    let app = cx.new(|cx| {
+        AppState::connect(
+            &io,
+            crate::state::app::tests::places_in("ensemblr-app-test-create-from", fake.socket()),
+            cx,
+        )
+    });
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())
     });

@@ -2,10 +2,6 @@
 //! draft tab's Plan Mode reaching the Session it opens, the review bar
 //! following the plan, the queue's panel absent while the queue is empty.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
-
 use ensemblr_client::{
     JobState, JobView, SessionDetail, SessionState, SessionSummary, WorkspacesEvent,
 };
@@ -14,7 +10,7 @@ use ensemblr_core::paths::Places;
 use ensemblr_core::plan::{PlanRecord, PlanState};
 use ensemblr_core::queue::{JobId, JobOwner};
 use ensemblr_core::{HarnessId, SessionId};
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, TestAppContext};
 use serde_json::json;
 
 use super::{QueuePanel, open_file, plan_bar, run};
@@ -30,7 +26,7 @@ use crate::state::chat::timeline::SessionTimeline;
 use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
 use crate::state::layout::Layout;
 use crate::state::prefs::Prefs;
-use crate::ui::chat::view::ChatTabsView;
+use crate::ui::chat::view::tests::{settle, window};
 use crate::ui::main_window::MainWindow;
 
 /// A Session of Workspace 1 in `state`.
@@ -44,38 +40,6 @@ fn session(n: u128, state: SessionState) -> SessionSummary {
         None,
         state,
     )
-}
-
-/// The chat tabs of `app` in a window of their own.
-fn window<'a>(
-    app: &Entity<AppState>,
-    cx: &'a mut TestAppContext,
-) -> (Entity<ChatTabsView>, &'a mut VisualTestContext) {
-    let app = app.clone();
-    let made: Rc<RefCell<Option<Entity<ChatTabsView>>>> = Rc::default();
-    let kept = Rc::clone(&made);
-    let (_, cx) = cx.add_window_view(move |window, cx| {
-        let layout = cx.new(|_| Layout::in_memory());
-        let chat = cx.new(|cx| ChatTabsView::new(app, &layout, cx));
-        *kept.borrow_mut() = Some(chat.clone());
-        gpui::base::Root::new(chat, window, cx)
-    });
-    cx.run_until_parked();
-    let chat = made.borrow_mut().take().unwrap();
-    (chat, cx)
-}
-
-/// Runs the window until `done` holds, as the fake answers in real time.
-fn settle(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext) -> bool) {
-    let started = std::time::Instant::now();
-    while !done(cx) {
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "the window never got there"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-        cx.run_until_parked();
-    }
 }
 
 #[gpui::test]

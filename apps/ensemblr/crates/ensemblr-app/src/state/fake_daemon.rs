@@ -6,12 +6,15 @@
 pub(crate) mod activity;
 pub(crate) mod cloning;
 
+use std::io::{self, Read as _, Write as _};
 use std::ops::Deref;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::time::{Duration, Instant};
 
 use ensemblr_client::PROTOCOL_VERSION;
 use ensemblr_ui::fake_daemon::{Answering, FakeServer};
 pub(crate) use ensemblr_ui::fake_daemon::{PATIENCE, done, gate, wait_until};
-use gpui::TestAppContext;
+use gpui::{TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 
 /// A daemon that answers on its socket until dropped.
@@ -73,7 +76,7 @@ impl FakeDaemon {
 
 /// Waits until `window` has no dialog open, answers included.
 #[cfg(test)]
-pub(crate) fn wait_closed(window: &mut gpui::VisualTestContext) {
+pub(crate) fn wait_closed(window: &mut VisualTestContext) {
     use gpui::AppContext as _;
     use gpui_component::WindowExt as _;
 
@@ -120,4 +123,65 @@ pub(crate) fn subscribed(projects: &Value, workspaces: &Value) -> Value {
         "sessions": [],
         "harnesses": [],
     }})
+}
+
+/// Returns the next frame on `stream`, a 4-byte big-endian length and that
+/// much JSON; `None` once it ends or carries something else.
+pub(crate) fn read_frame(stream: &mut UnixStream) -> Option<Value> {
+    let mut length = [0; 4];
+    stream.read_exact(&mut length).ok()?;
+    let mut body = vec![0; usize::try_from(u32::from_be_bytes(length)).ok()?];
+    stream.read_exact(&mut body).ok()?;
+    serde_json::from_slice(&body).ok()
+}
+
+/// Writes `frame` to `stream`, its length ahead of it.
+///
+/// # Errors
+///
+/// What writing failed with, or a frame too long for its length.
+pub(crate) fn write_frame(stream: &mut UnixStream, frame: &Value) -> io::Result<()> {
+    let body = serde_json::to_vec(frame).map_err(io::Error::other)?;
+    let length = u32::try_from(body.len()).map_err(io::Error::other)?;
+    stream.write_all(&length.to_be_bytes())?;
+    stream.write_all(&body)
+}
+
+/// Accepts a client on `listener`, welcomes it and answers its first request,
+/// a Subscribe, with `outcome`. Returns the connection and that request's
+/// frame, or `None` when a step of the exchange fails.
+pub(crate) fn serve_subscribe(
+    listener: &UnixListener,
+    outcome: &Value,
+) -> Option<(UnixStream, Value)> {
+    let (mut stream, _addr) = listener.accept().ok()?;
+    read_frame(&mut stream)?;
+    let welcome = json!({"outcome": "welcome", "protocol": PROTOCOL_VERSION, "daemon": "fake"});
+    write_frame(&mut stream, &welcome).ok()?;
+    let request = read_frame(&mut stream)?;
+    let response = json!({"frame": "response", "id": request["id"], "outcome": outcome});
+    write_frame(&mut stream, &response).ok()?;
+    Some((stream, request))
+}
+
+/// Runs the window of `cx` until `done` holds, as the fake answers in real
+/// time: [`wait_until`] for a window's context.
+///
+/// # Panics
+///
+/// When `done` still doesn't hold after [`PATIENCE`].
+#[track_caller]
+pub(crate) fn wait_until_window(
+    cx: &mut VisualTestContext,
+    mut done: impl FnMut(&mut VisualTestContext) -> bool,
+) {
+    let started = Instant::now();
+    loop {
+        cx.run_until_parked();
+        if done(cx) {
+            return;
+        }
+        assert!(started.elapsed() < PATIENCE, "the window never got there");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

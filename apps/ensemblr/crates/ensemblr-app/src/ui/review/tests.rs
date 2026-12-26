@@ -61,17 +61,6 @@ fn diff_content() -> Content {
     super::fixtures::diff_content()
 }
 
-/// Where the app looks for the fake's socket.
-fn places(socket: &std::path::Path) -> ensemblr_core::paths::Places {
-    let dir = std::env::temp_dir().join("ensemblr-app-review-test-places");
-    ensemblr_core::paths::Places {
-        root: dir.join("root"),
-        config_dir: dir.join("config"),
-        data_dir: dir.join("data"),
-        socket: socket.to_path_buf(),
-    }
-}
-
 /// A preview of the worktree file at `path`.
 fn file_preview(path: &str) -> Preview {
     Preview::File {
@@ -587,7 +576,8 @@ pub(super) fn connected_with(
     });
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
-    let places = places(fake.socket());
+    let places =
+        crate::state::app::tests::places_in("ensemblr-app-review-test-places", fake.socket());
     let app = cx.new(|cx| AppState::connect(&io, places, cx));
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.store().workspaces().count() == 1)

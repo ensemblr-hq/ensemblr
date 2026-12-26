@@ -15,7 +15,6 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use ensemblr_core::paths::Places;
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
 use gpui_component::WindowExt as _;
 use serde_json::{Value, json};
@@ -23,7 +22,7 @@ use serde_json::{Value, json};
 use super::{OpenProjectDialog, QuickStartDialog, Source, show_open_project, show_quick_start};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
-use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until, wait_until_window};
 
 /// The Project the daemon answers with.
 const PROJECT: &str = "0196a000-0000-7000-8000-000000000001";
@@ -93,16 +92,15 @@ fn connected<'a>(
     tokio::runtime::Runtime,
 ) {
     FakeDaemon::allow(cx);
-    let dir = std::env::temp_dir().join("ensemblr-app-test-projects");
-    let places = Places {
-        root: dir.join("root"),
-        config_dir: dir.join("config"),
-        data_dir: dir.join("data"),
-        socket: fake.socket().to_path_buf(),
-    };
     let runtime = runtime::start().expect("the runtime starts");
     let io = Io::new(runtime.handle().clone());
-    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    let app = cx.new(|cx| {
+        AppState::connect(
+            &io,
+            crate::state::app::tests::places_in("ensemblr-app-test-projects", fake.socket()),
+            cx,
+        )
+    });
     wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
     cx.update(ensemblr_ui::theme::init);
     let (_, cx) = cx.add_window_view(|window, cx| {
@@ -129,22 +127,6 @@ fn held(started: &Receiver<()>) {
 fn workspace_asked_for(fake: &FakeDaemon, cx: &mut VisualTestContext) -> Value {
     wait_until_window(cx, |_| fake.requests("create_workspace").len() == 1);
     fake.requests("create_workspace").remove(0)
-}
-
-/// [`wait_until`] for a window's context.
-fn wait_until_window(
-    cx: &mut VisualTestContext,
-    mut done: impl FnMut(&mut VisualTestContext) -> bool,
-) {
-    let started = std::time::Instant::now();
-    loop {
-        cx.run_until_parked();
-        if done(cx) {
-            return;
-        }
-        assert!(started.elapsed() < PATIENCE, "the app never got there");
-        std::thread::sleep(Duration::from_millis(5));
-    }
 }
 
 /// Opens the Open repository dialog with its one repository selected and

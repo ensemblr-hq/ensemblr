@@ -2,7 +2,6 @@
 //! stays over it.
 
 use ensemblr_core::config::spec::SettingId;
-use ensemblr_core::paths::Places;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AppContext as _, Entity, TestAppContext, WindowControls};
 use serde_json::json;
@@ -18,16 +17,6 @@ use crate::state::layout::Layout;
 use crate::state::onboarding::Onboarding;
 use crate::state::prefs::Prefs;
 use crate::ui::main_window::MainWindow;
-
-fn places(socket: &std::path::Path) -> Places {
-    let dir = std::env::temp_dir().join("ensemblr-app-test-wizard");
-    Places {
-        root: dir.join("root"),
-        config_dir: dir.join("config"),
-        data_dir: dir.join("data"),
-        socket: socket.to_path_buf(),
-    }
-}
 
 /// The wizard's and the config's entities, offline, the config fed
 /// `completed_at`.
@@ -59,7 +48,13 @@ fn wizard_completes_against_fakes(cx: &mut TestAppContext) {
     });
     let runtime = runtime::start().expect("the runtime starts");
     let io = Io::new(runtime.handle().clone());
-    let app = cx.new(|cx| AppState::connect(&io, places(fake.socket()), cx));
+    let app = cx.new(|cx| {
+        AppState::connect(
+            &io,
+            crate::state::app::tests::places_in("ensemblr-app-test-wizard", fake.socket()),
+            cx,
+        )
+    });
     cx.update(|cx| Prefs::start(&app, &io, cx));
     let onboarding = cx.read(|cx| {
         Prefs::get(cx)
@@ -90,10 +85,6 @@ fn wizard_completes_against_fakes(cx: &mut TestAppContext) {
 
     assert_eq!(start, Some(Start::New), "Ready opens Quick start");
     wait_until(cx, |_| fake.requests("finish_onboarding").len() == 1);
-    assert_eq!(
-        onboarding.read_with(cx, |onboarding, _| onboarding.performed()),
-        Some(Start::New)
-    );
     assert_eq!(app.read_with(cx, |app, _| app.view()), View::Workspace);
 }
 

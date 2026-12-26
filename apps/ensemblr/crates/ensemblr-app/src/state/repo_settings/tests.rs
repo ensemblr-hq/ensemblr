@@ -4,7 +4,6 @@
 use std::path::PathBuf;
 
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
-use ensemblr_core::paths::Places;
 use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
@@ -51,7 +50,9 @@ fn view(scripts: Scripts) -> RepoSettingsView {
 }
 
 /// An app and a `RepoSettings` for Workspace 1 of Project 1 (showing
-/// `shown`), on a daemon whose file holds `on_disk`.
+/// `shown`), on a daemon whose file holds `on_disk`, in `cx`. A write answers
+/// with the Workspace as it is now, as the daemon's does. Returns the client's
+/// runtime, the daemon and the settings.
 fn connected(
     on_disk: Scripts,
     shown: Scripts,
@@ -67,7 +68,6 @@ fn connected(
         Some("read_repo_settings") => {
             json!({"ok": {"type": "repo_settings", "view": on_disk}})
         }
-        // A write answers with the Workspace as it is now, as the daemon's does.
         Some("write_scripts") => json!({"ok": {
             "type": "workspace",
             "summary": to_json(workspace(1, 1, "scripts")),
@@ -75,16 +75,15 @@ fn connected(
         }}),
         _ => done(),
     });
-    let dir = std::env::temp_dir().join("ensemblr-app-test-repo-settings");
-    let places = Places {
-        root: dir.join("root"),
-        config_dir: dir.join("config"),
-        data_dir: dir.join("data"),
-        socket: fake.socket().to_path_buf(),
-    };
     let runtime = runtime::start().expect("the runtime starts");
     let io = Io::new(runtime.handle().clone());
-    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    let app = cx.new(|cx| {
+        AppState::connect(
+            &io,
+            crate::state::app::tests::places_in("ensemblr-app-test-repo-settings", fake.socket()),
+            cx,
+        )
+    });
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())
     });

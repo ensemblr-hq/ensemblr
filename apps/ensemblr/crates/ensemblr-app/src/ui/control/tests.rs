@@ -10,7 +10,6 @@ use ensemblr_client::{
     SessionSummary,
 };
 use ensemblr_core::control::ConfirmationId;
-use ensemblr_core::paths::Places;
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_ui::title_bar::Chrome;
 use gpui::base::Root;
@@ -88,14 +87,8 @@ fn a_confirmation_shows_in_the_asking_tab_and_answers(cx: &mut TestAppContext) {
     cx.update(ensemblr_ui::theme::init);
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
-    let dir = std::env::temp_dir().join("ensemblr-app-test-control-places");
-    let places = Places {
-        root: dir.join("root"),
-        config_dir: dir.join("config"),
-        data_dir: dir.join("data"),
-        socket: fake.socket().to_path_buf(),
-    };
-    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    let app =
+        cx.new(|cx| AppState::connect(&io, crate::state::app::tests::places(fake.socket()), cx));
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.store().sessions.contains_key(&session))
     });

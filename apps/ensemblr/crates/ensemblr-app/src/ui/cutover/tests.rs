@@ -6,6 +6,7 @@ use gpui::{AppContext as _, TestAppContext, WindowControls};
 
 use crate::model::cutover::CutoverModel;
 use crate::state::app::AppState;
+use crate::state::fake_daemon::wait_until_window;
 use crate::state::layout::Layout;
 use crate::ui::main_window::MainWindow;
 
@@ -572,25 +573,20 @@ pub(crate) fn open_window(
         .1
 }
 
-/// Draws frames until the daemon or the view reaches the specified condition.
+/// Runs the window of `cx`, drawing a frame after each look, until the daemon
+/// or the view reaches the condition `done` tests.
 #[track_caller]
 pub(crate) fn settle(
     cx: &mut gpui::VisualTestContext,
     mut done: impl FnMut(&mut gpui::VisualTestContext) -> bool,
 ) {
-    let start = std::time::Instant::now();
-    loop {
-        cx.run_until_parked();
-        if done(cx) {
-            return;
+    wait_until_window(cx, |cx| {
+        let there = done(cx);
+        if !there {
+            cx.update(gpui::Window::simulate_next_frame);
         }
-        cx.update(gpui::Window::simulate_next_frame);
-        assert!(
-            start.elapsed() < std::time::Duration::from_secs(10),
-            "cutover did not settle"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+        there
+    });
 }
 
 /// Clicks the center of the visible control with the given debug selector.

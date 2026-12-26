@@ -7,7 +7,6 @@
 use std::sync::{Arc, Mutex};
 
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
-use ensemblr_core::paths::Places;
 use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
 use gpui::{AppContext as _, ClipboardItem, Entity, TestAppContext, VisualTestContext};
 use gpui_component::input::{Enter, TextareaState};
@@ -71,16 +70,10 @@ fn on_scripts<'a>(
     tokio::runtime::Runtime,
 ) {
     FakeDaemon::allow(cx);
-    let dir = std::env::temp_dir().join("ensemblr-app-test-scripts");
-    let places = Places {
-        root: dir.join("root"),
-        config_dir: dir.join("config"),
-        data_dir: dir.join("data"),
-        socket: fake.socket().to_path_buf(),
-    };
     let runtime = runtime::start().expect("the runtime starts");
     let io = Io::new(runtime.handle().clone());
-    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    let app =
+        cx.new(|cx| AppState::connect(&io, crate::state::app::tests::places(fake.socket()), cx));
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| {
             app.store().project(project_id(project)).is_some()
@@ -105,16 +98,8 @@ fn the_empty_state_writes_to_the_workspace_it_makes_and_stays(cx: &mut TestAppCo
 
     pane.update_in(cx, ScriptsPane::create_workspace);
     let target =
-        |cx: &mut VisualTestContext| pane.read_with(cx, |pane, cx| pane.state.read(cx).workspace());
-    let started = std::time::Instant::now();
-    while target(cx).is_none() {
-        assert!(
-            started.elapsed().as_secs() < 10,
-            "the pane never wrote to it"
-        );
-        cx.run_until_parked();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+        |cx: &TestAppContext| pane.read_with(cx, |pane, cx| pane.state.read(cx).workspace());
+    wait_until(cx, |cx| target(cx).is_some());
 
     assert_eq!(target(cx), Some(workspace_id(1)));
     app.read_with(cx, |app, _| {
@@ -124,33 +109,29 @@ fn the_empty_state_writes_to_the_workspace_it_makes_and_stays(cx: &mut TestAppCo
     pane.read_with(cx, |pane, _| assert_eq!(pane.create_failed, None));
 }
 
+/// The button is live again once the Project takes another, which it does
+/// after a spacing timer that only the test clock's advance fires.
 #[gpui::test]
 fn a_refused_create_is_said_under_the_button(cx: &mut TestAppContext) {
     let fake = daemon();
     let (app, pane, cx, _runtime) = on_scripts(&fake, REFUSED, cx);
 
     pane.update_in(cx, ScriptsPane::create_workspace);
-    let started = std::time::Instant::now();
-    while pane.read_with(cx, |pane, _| pane.create_failed.is_none()) {
-        assert!(started.elapsed().as_secs() < 10, "the refusal never came");
-        cx.run_until_parked();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    wait_until(cx, |cx| {
+        pane.read_with(cx, |pane, _| pane.create_failed.is_some())
+    });
 
     pane.read_with(cx, |pane, cx| {
         assert_eq!(pane.state.read(cx).workspace(), None);
     });
-    // The button is live again once the Project takes another.
-    let started = std::time::Instant::now();
-    while app.read_with(cx, |app, _| app.is_creating(project_id(REFUSED))) {
-        assert!(started.elapsed().as_secs() < 10, "the button stayed off");
-        // The Project takes another after a spacing timer, which only the
-        // test clock's advance fires.
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(100));
-        cx.run_until_parked();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    wait_until(cx, |cx| {
+        let taken = !app.read_with(cx, |app, _| app.is_creating(project_id(REFUSED)));
+        if !taken {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(100));
+        }
+        taken
+    });
 }
 
 #[gpui::test]
@@ -161,12 +142,7 @@ fn the_sidebars_new_workspace_still_opens_it(cx: &mut TestAppContext) {
     app.update(cx, |app, cx| {
         app.create_workspace(project_id(2), None, cx).detach();
     });
-    let started = std::time::Instant::now();
-    while app.read_with(cx, |app, _| app.target()).is_none() {
-        assert!(started.elapsed().as_secs() < 10, "it never opened");
-        cx.run_until_parked();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    wait_until(cx, |cx| app.read_with(cx, |app, _| app.target()).is_some());
 
     app.read_with(cx, |app, _| {
         assert_eq!(app.target(), Some(workspace_id(2)));

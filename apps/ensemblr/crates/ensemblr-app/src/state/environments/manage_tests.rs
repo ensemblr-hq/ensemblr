@@ -25,7 +25,9 @@ fn env(n: u128) -> EnvironmentId {
     EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
 }
 
-fn saved(n: u128, host: &str) -> SavedEnvironment {
+/// Returns the entry of Environment `n`, "box n", reached over SSH at `host`
+/// as `me`.
+pub(super) fn saved(n: u128, host: &str) -> SavedEnvironment {
     SavedEnvironment::over_ssh(
         env(n),
         format!("box {n}"),
@@ -344,13 +346,9 @@ fn startup_leaves_an_invalid_list_byte_for_byte(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
-fn an_adopted_environment_id_reaches_the_saved_list(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    let places = Places::under(dir.path());
-    let file = super::saved::file(&places);
-    let entry = bigtasty(3, true, 59);
-    super::saved::save(&file, std::slice::from_ref(&entry)).expect("saves");
+/// Builds an app on `places` with `entry` saved, then gives it the status of
+/// Environment 2 as the first saved Environment's feed would, in `cx`.
+fn deliver_status(places: Places, entry: &SavedEnvironment, cx: &mut TestAppContext) {
     let app = cx.new(|_| {
         let conn = EnvironmentConn::saved(entry.id, entry.name.clone(), entry.reach());
         let mut state = AppState::offline().with_environments(None, vec![conn]);
@@ -361,6 +359,16 @@ fn an_adopted_environment_id_reaches_the_saved_list(cx: &mut TestAppContext) {
     app.update(cx, |app, cx| {
         app.receive_from(Slot::Other(0), crate::state::app::Feed::Status(status), cx);
     });
+}
+
+#[gpui::test]
+fn an_adopted_environment_id_reaches_the_saved_list(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let places = Places::under(dir.path());
+    let file = super::saved::file(&places);
+    let entry = bigtasty(3, true, 59);
+    super::saved::save(&file, std::slice::from_ref(&entry)).expect("saves");
+    deliver_status(places, &entry, cx);
     let on_disk = super::saved::load(&file);
     assert_eq!(on_disk.len(), 1);
     assert_eq!(on_disk[0].id, env(2));
@@ -377,16 +385,7 @@ fn an_unchanged_environment_id_leaves_the_saved_file_untouched(cx: &mut TestAppC
     super::saved::save(&file, std::slice::from_ref(&entry)).expect("saves");
     let original = format!(" {}\n", std::fs::read_to_string(&file).expect("reads"));
     std::fs::write(&file, &original).expect("writes");
-    let app = cx.new(|_| {
-        let conn = EnvironmentConn::saved(entry.id, entry.name.clone(), entry.reach());
-        let mut state = AppState::offline().with_environments(None, vec![conn]);
-        state.places = Some(places);
-        state
-    });
-    let status = serde_json::from_value(status_of(env(2))).expect("a status");
-    app.update(cx, |app, cx| {
-        app.receive_from(Slot::Other(0), crate::state::app::Feed::Status(status), cx);
-    });
+    deliver_status(places, &entry, cx);
     assert_eq!(std::fs::read_to_string(&file).expect("reads"), original);
 }
 
