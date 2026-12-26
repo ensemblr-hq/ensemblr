@@ -262,6 +262,61 @@ async fn a_name_that_git_refuses_still_leaves_a_published_workspace() {
 }
 
 #[tokio::test]
+async fn a_name_that_cannot_be_recorded_leaves_the_branch_as_it_was() {
+    let temp = tempfile::tempdir().unwrap();
+    let top = temp.path();
+    let root = top.join("repo");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("README.md"), "# repo\n").unwrap();
+    let (shared, project) = open_project(top, &root).await;
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute_batch(
+                "CREATE TRIGGER refuse_name BEFORE INSERT ON events \
+                 WHEN EXISTS (SELECT 1 FROM events WHERE subject = NEW.subject) \
+                 BEGIN SELECT RAISE(ABORT, 'test write failure'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let created = ops::handle(
+        &shared,
+        Request::CreateWorkspace(NewWorkspace {
+            id: None,
+            project,
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: Some("Fix the login redirect".to_owned()),
+        }),
+    )
+    .await;
+
+    let Ok(Response::Workspace {
+        summary, notices, ..
+    }) = created
+    else {
+        panic!("{created:?}");
+    };
+    assert!(notices.contains(&Notice::NameKept), "{notices:?}");
+    let entry = shared.state.records().workspaces[&summary.id].clone();
+    let head = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&entry.place.path)
+        .args(["symbolic-ref", "--short", "HEAD"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&head.stdout).trim(),
+        entry.workspace.branch.as_str()
+    );
+    shared.close();
+}
+
+#[tokio::test]
 async fn a_restore_that_cannot_be_recorded_stops_showing_as_restoring() {
     let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
     let (shared, workspace) = (&fixture.shared, fixture.workspace);
