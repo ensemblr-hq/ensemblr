@@ -85,6 +85,8 @@ struct Face {
     environment: Option<String>,
 }
 
+/// Returns what card `id` shows, read from `app` in `cx`; `None` for a
+/// Workspace the store no longer holds.
 fn face(app: &Entity<AppState>, id: WorkspaceId, cx: &App) -> Option<Face> {
     let state = app.read(cx);
     let store = state.store();
@@ -96,6 +98,10 @@ fn face(app: &Entity<AppState>, id: WorkspaceId, cx: &App) -> Option<Face> {
         mark: crate::ui::status_mark::of_workspace(
             summary,
             crate::model::chat::tabs::failed_session(store.sessions_of(id)),
+            store
+                .project(summary.project)
+                .and_then(|project| project.forge.as_ref())
+                .map(|forge| forge.forge),
         ),
         busy: standing.busy(),
         unread: summary.activity.unread,
@@ -256,8 +262,6 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
         matches!(face.mark.0, WorkspaceMark::Agent(Mark::NeedsYou { .. })),
         cx,
     );
-    let bounds = view.cursor_bounds.clone();
-    let board = cx.entity().downgrade();
     let focus = view.focus.clone();
     let drag_focus = view.focus.clone();
     div()
@@ -278,19 +282,7 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
                     card.bg(Fill::Hover.on(rest, cx))
                         // Inside the card, so its neighbours can't clip it.
                         .shadow(selected_edge(cx))
-                        .child(
-                            canvas(
-                                move |area, _, cx| {
-                                    // A menu asked for from the keyboard waits for this.
-                                    if bounds.replace(Some(area)).is_none() {
-                                        let _gone = board.update(cx, |_, cx| cx.notify());
-                                    }
-                                },
-                                |_, (), _, _| {},
-                            )
-                            .absolute()
-                            .size_full(),
-                        )
+                        .child(measure(view, id, cx))
                 })
                 .on_click(
                     cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
@@ -315,6 +307,24 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
                 }),
         )
         .into_any_element()
+}
+
+/// Records where card `id`, the selected one, is laid out in `view`: a menu
+/// asked for from the keyboard opens beside it, and waits for this.
+fn measure(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView>) -> impl IntoElement {
+    let bounds = view.cursor_bounds.clone();
+    let board = cx.entity().downgrade();
+    canvas(
+        move |area, _, cx| {
+            let had = bounds.replace(Some((id, area)));
+            if had.is_none_or(|(had, _)| had != id) {
+                let _gone = board.update(cx, |_, cx| cx.notify());
+            }
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .size_full()
 }
 
 /// A compact card's pitch, in a collapsed well.
@@ -365,7 +375,10 @@ pub(super) fn compact(
                     row.hover(|style| style.bg(Fill::Hover.color(cx)))
                 })
                 .when(selected, |row| {
-                    row.bg(Fill::Selected.color(cx)).shadow(selected_edge(cx))
+                    row.relative()
+                        .bg(Fill::Selected.color(cx))
+                        .shadow(selected_edge(cx))
+                        .child(measure(view, id, cx))
                 })
                 .child(mark(&face, "list-mark", cx))
                 .child(div().flex_1().min_w_0().truncate().child(face.name.clone()))
@@ -498,8 +511,47 @@ fn ghost(app: &Entity<AppState>, id: WorkspaceId, width: f32, cx: &App) -> AnyEl
 mod tests {
     use ensemblr_ui::type_ramp::{BODY, SMALL};
 
-    use super::{LINE_GAP, PAD_Y};
+    use ensemblr_client::{ForgeInfo, WorkspacesEvent};
+    use ensemblr_core::forge::{Forge, ForgeCapabilities};
+    use ensemblr_core::review::pr::PrPill;
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::{LINE_GAP, PAD_Y, face};
     use crate::model::board::CARD_MIN_HEIGHT;
+    use crate::model::workspaces::testing::{project, workspace, workspace_id};
+    use crate::state::app::{AppState, Feed};
+
+    #[gpui::test]
+    fn a_gitlab_workspaces_card_says_merge_request(cx: &mut TestAppContext) {
+        cx.update(ensemblr_ui::theme::init);
+        let app = cx.new(|_| AppState::offline());
+        let mut gitlab = project(1, "ensemblr");
+        gitlab.forge = Some(ForgeInfo {
+            forge: Forge::Gitlab,
+            host: "gitlab.com".to_owned(),
+            path: "you/ensemblr".to_owned(),
+            web_url: "https://gitlab.com/you/ensemblr".to_owned(),
+            capabilities: ForgeCapabilities::default(),
+        });
+        let mut reviewed = workspace(1, 1, "Build");
+        reviewed.pr = Some(PrPill::Open);
+        reviewed.pr_number = Some(12);
+        app.update(cx, |app, cx| {
+            app.receive(
+                Feed::Event(WorkspacesEvent::Resubscribed {
+                    projects: vec![gitlab],
+                    workspaces: vec![reviewed],
+                    sessions: Vec::new(),
+                    harnesses: Vec::new(),
+                }),
+                cx,
+            );
+        });
+
+        let said = cx.read(|cx| face(&app, workspace_id(1), cx).map(|face| face.mark.1));
+
+        assert!(said.is_some_and(|said| said.contains("!12")));
+    }
 
     #[test]
     fn the_shortest_card_fits_its_minimum_with_nothing_to_spare() {

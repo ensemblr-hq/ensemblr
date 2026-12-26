@@ -580,7 +580,7 @@ fn workspace_row(
         .project(summary.project)
         .and_then(|project| project.forge.as_ref())
         .map(|forge| forge.forge);
-    let (mark, said) = crate::ui::status_mark::of_workspace_on(
+    let (mark, said) = crate::ui::status_mark::of_workspace(
         summary,
         crate::model::chat::tabs::failed_session(app.store().sessions_of(id)),
         forge,

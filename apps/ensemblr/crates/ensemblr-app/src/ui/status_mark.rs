@@ -99,19 +99,11 @@ pub(crate) fn status_mark(mark: Mark, cx: &App) -> impl IntoElement {
     ensemblr_ui::status_mark::mark(shape(&mark), tone(&mark), cx)
 }
 
-/// `summary`'s one mark (`model::workspace_mark`) and what it says.
-/// While the mark is a failure and `failed` names the Session that failed,
-/// the tooltip names it too.
+/// Returns `summary`'s one mark (`model::workspace_mark`) and what it says,
+/// for a Workspace whose Project is on `forge`: a merge request on GitLab, a
+/// pull request elsewhere. While the mark is a failure and `failed` names the
+/// Session that failed, what it says names it too.
 pub(crate) fn of_workspace(
-    summary: &WorkspaceSummary,
-    failed: Option<(String, &'static str)>,
-) -> (WorkspaceMark, SharedString) {
-    of_workspace_on(summary, failed, None)
-}
-
-/// [`of_workspace`] for a Workspace whose Project is on `forge`: a merge
-/// request on GitLab, a pull request elsewhere.
-pub(crate) fn of_workspace_on(
     summary: &WorkspaceSummary,
     failed: Option<(String, &'static str)>,
     forge: Option<ensemblr_core::forge::Forge>,

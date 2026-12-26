@@ -37,6 +37,9 @@ use crate::state::board::BoardState;
 use crate::state::layout::SavedLayout;
 use crate::ui::sidebar::menu::{OpenMenu, runner};
 
+/// The selected card's Workspace and where it was last laid out.
+type CursorBounds = Cell<Option<(WorkspaceId, Bounds<Pixels>)>>;
+
 /// The Board's view.
 pub(crate) struct BoardView {
     app: Entity<AppState>,
@@ -64,7 +67,7 @@ pub(crate) struct BoardView {
     menu: Option<OpenMenu>,
     menu_asked: bool,
     /// The selected card's bounds, for a menu opened from the keyboard.
-    cursor_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    cursor_bounds: Rc<CursorBounds>,
     window: Option<AnyWindowHandle>,
     /// A lifted card is drawn over its placeholder: snapshots only, where
     /// no pointer drags (a real drag's preview follows the pointer).
@@ -464,8 +467,9 @@ impl Render for BoardView {
         // A menu asked for from the keyboard opens under its card, once the
         // card has been laid out.
         if self.menu_asked
-            && let (Some(card), Some(bounds)) =
+            && let (Some(card), Some((measured, bounds))) =
                 (self.app.read(cx).cursor(), self.cursor_bounds.get())
+            && card == measured
         {
             self.menu_asked = false;
             // Beside its card, so the card stays in sight.

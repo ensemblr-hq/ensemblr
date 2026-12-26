@@ -251,6 +251,38 @@ fn a_selected_tracker_issue_turns_the_primary_button_into_create_workspace_from_
     );
 }
 
+#[gpui::test]
+fn the_keyboard_card_menu_opens_on_a_collapsed_wells_card(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
+    });
+    let app = cx.new(|_| AppState::offline());
+    let mut done = workspace(3, 1, "Shipped");
+    done.column = BoardColumn::Done;
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "ensemblr")],
+                workspaces: vec![done],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+    });
+    let shown = app.clone();
+    let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
+    cx.simulate_resize(gpui::size(gpui::px(1020.), gpui::px(800.)));
+    app.update(cx, |app, cx| app.set_cursor(Some(workspace_id(3)), cx));
+    cx.run_until_parked();
+
+    app.update(cx, |_, cx| cx.emit(Ask::CardMenu));
+    cx.run_until_parked();
+
+    assert!(board.read_with(cx, |board, _| board.menu.is_some()));
+}
+
 /// "Me" is each row's own viewer, so the Board never waits for this Machine's
 /// accounts.
 #[gpui::test]
@@ -313,4 +345,26 @@ fn the_board_shows_mine_before_any_account_has_arrived(cx: &mut TestAppContext) 
             .count()
     });
     assert_eq!(cards, 1);
+}
+
+#[gpui::test]
+fn a_backlog_emptied_by_the_assignee_filter_says_no_card_matches(cx: &mut TestAppContext) {
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| AppState::offline());
+    let board = cx.new(|cx| BoardView::new(app.clone(), cx));
+    board.update(cx, |board, cx| {
+        board.set_issue_filters(
+            Filters {
+                assignee: crate::model::trackers::AssigneeFilter::Me,
+                ..Filters::default()
+            },
+            cx,
+        );
+    });
+
+    let says = board.read_with(cx, |board, cx| {
+        super::column::says_empty(board, BoardColumn::Backlog, cx)
+    });
+
+    assert_eq!(says, crate::strings::board::NO_MATCHES.get());
 }
