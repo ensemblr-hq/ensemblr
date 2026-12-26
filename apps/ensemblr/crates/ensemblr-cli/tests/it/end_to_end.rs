@@ -39,7 +39,7 @@ const FAKE_GH: &str =
     "#!/bin/sh\ncase \"$1 $2\" in\n  \"api user\") echo tester ;;\n  *) exit 2 ;;\nesac\n";
 
 /// `git -C <directory> <arguments>`'s standard output.
-fn git(directory: &Path, arguments: &[&str]) -> String {
+pub(crate) fn git(directory: &Path, arguments: &[&str]) -> String {
     let mut command = StdCommand::new("git");
     for (name, _) in std::env::vars_os() {
         if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
@@ -105,14 +105,20 @@ fn clone_this_repository(destination: &Path) {
     git(destination, &["update-ref", &tracking, "HEAD"]);
 }
 
-/// A daemon in this process on places under `directory`, with the fake
-/// `gh` and git's test variables.
+/// A daemon in this process on [`config`]'s places under `directory`.
 async fn daemon(directory: &Path) -> Daemon {
+    Daemon::start(config(directory)).await.unwrap()
+}
+
+/// Writes the fake `gh` under `directory` and returns the daemon [`Config`]
+/// that uses it, git's test variables and places under `directory`, with no
+/// Harness.
+pub(crate) fn config(directory: &Path) -> Config {
     let bin = directory.join("bin");
     fs::create_dir(&bin).unwrap();
     fs::write(bin.join("gh"), FAKE_GH).unwrap();
     fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).unwrap();
-    let config = Config {
+    Config {
         gh: bin.join("gh"),
         git_env: GIT_ENV
             .iter()
@@ -120,8 +126,7 @@ async fn daemon(directory: &Path) -> Daemon {
             .collect(),
         harnesses: false,
         ..Config::new(Places::under(&directory.join("next")))
-    };
-    Daemon::start(config).await.unwrap()
+    }
 }
 
 /// Runs `ensemblr --socket <socket> <arguments>` and checks how it exits.

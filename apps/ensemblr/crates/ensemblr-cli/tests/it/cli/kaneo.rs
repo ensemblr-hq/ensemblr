@@ -135,7 +135,7 @@ fn overview(account: ensemblr_core::integrations::KaneoAccountId) -> Response {
 }
 
 /// Serves `responses` on one CLI connection, returning every request in order.
-async fn sequence(listener: UnixListener, responses: Vec<Outcome>) -> Vec<Request> {
+pub(super) async fn sequence(listener: UnixListener, responses: Vec<Outcome>) -> Vec<Request> {
     let (mut stream, _) = listener.accept().await.unwrap();
     let _: Hello = read_message(&mut stream).await.unwrap().unwrap();
     write_message(

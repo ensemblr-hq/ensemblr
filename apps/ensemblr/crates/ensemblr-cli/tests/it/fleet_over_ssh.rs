@@ -8,198 +8,25 @@
 //! "Add to my Fleet" runs over. Once both have joined, the same app reaches B
 //! by the Fleet's own connection, and an app on B reaches A.
 //!
-//! The `sshd` harness is `pipe_over_ssh.rs`'s (phase 19 part B3), cut down to
-//! what this test uses: the host and user keys come from `ssh-keygen`, the
-//! client reads `-F <its own config>` and a known-hosts file of its own, with
-//! no agent, so nothing reads `~/.ssh`, `/etc/ssh` or the real Ensemblr
-//! folders. Without `sshd` and `ssh-keygen` the test skips, unless
-//! `ENSEMBLR_REQUIRE_SSHD` is set, as `just signoff` sets it.
+//! The `sshd` harness is `support`'s, shared with `pipe_over_ssh`.
 #![expect(
     clippy::unwrap_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use std::env;
-use std::fs;
 use std::net::Ipv4Addr;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
-use std::time::Duration;
 
-use ensemblr_client::{Client, FleetDial, Listen, ListenSetting, SshDial, SshTarget, fleet};
+use ensemblr_client::{Client, FleetDial, Listen, ListenSetting, fleet};
 use ensemblr_core::paths::Places;
 use ensemblr_daemon::{Config, Daemon};
-use tempfile::TempDir;
-use tokio::net::TcpStream;
-use tokio::time::{sleep, timeout};
+use tokio::time::timeout;
 
-const PATIENCE: Duration = Duration::from_secs(60);
+use crate::support::{PATIENCE, World};
 
-/// A program named `name` on `PATH` or in the system's `sbin` folders.
-fn find(name: &str) -> Option<PathBuf> {
-    let path = env::var_os("PATH").unwrap_or_default();
-    env::split_paths(&path)
-        .chain([PathBuf::from("/usr/sbin"), PathBuf::from("/usr/bin")])
-        .map(|dir| dir.join(name))
-        .find(|candidate| candidate.is_file())
-}
-
-fn keygen(directory: &Path, name: &str) -> PathBuf {
-    let key = directory.join(name);
-    let status = Command::new(find("ssh-keygen").unwrap())
-        .args(["-q", "-t", "ed25519", "-N", "", "-C", name, "-f"])
-        .arg(&key)
-        .status()
-        .unwrap();
-    assert!(status.success(), "ssh-keygen {name}");
-    key
-}
-
-/// One `sshd`, its keys and the client's files, all in `directory`.
-struct Sshd {
-    /// Short, so the daemons' sockets fit macOS's 104 bytes.
-    directory: TempDir,
-    child: Child,
-    port: u16,
-    user: String,
-    key: PathBuf,
-}
-
-impl Drop for Sshd {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-impl Sshd {
-    /// The `sshd`, or `None` when this machine has none and nothing
-    /// requires one.
-    async fn start() -> Option<Self> {
-        let (Some(sshd), Some(_)) = (find("sshd"), find("ssh-keygen")) else {
-            assert!(
-                env::var_os("ENSEMBLR_REQUIRE_SSHD").is_none(),
-                "ENSEMBLR_REQUIRE_SSHD is set but sshd or ssh-keygen isn't on PATH"
-            );
-            eprintln!("skipping: no sshd and ssh-keygen on PATH");
-            return None;
-        };
-        let directory = tempfile::Builder::new()
-            .prefix("ens-fleet-")
-            .tempdir_in("/tmp")
-            .unwrap();
-        let dir = directory.path();
-        let host_key = keygen(dir, "host_key");
-        let key = keygen(dir, "user_key");
-        fs::write(
-            dir.join("authorized_keys"),
-            fs::read_to_string(dir.join("user_key.pub")).unwrap(),
-        )
-        .unwrap();
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        fs::write(
-            dir.join("sshd_config"),
-            format!(
-                "Port {port}\nListenAddress 127.0.0.1\nHostKey {}\nAuthorizedKeysFile {}\n\
-                 PidFile {}\nUsePAM no\nStrictModes no\nPasswordAuthentication no\n\
-                 KbdInteractiveAuthentication no\nPubkeyAuthentication yes\n",
-                host_key.display(),
-                dir.join("authorized_keys").display(),
-                dir.join("sshd.pid").display(),
-            ),
-        )
-        .unwrap();
-        fs::write(
-            dir.join("ssh_config"),
-            "Host *\n  StrictHostKeyChecking accept-new\n  GlobalKnownHostsFile /dev/null\n",
-        )
-        .unwrap();
-        let child = Command::new(sshd)
-            .args(["-D", "-e", "-f"])
-            .arg(dir.join("sshd_config"))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let user = String::from_utf8(Command::new("id").arg("-un").output().unwrap().stdout)
-            .unwrap()
-            .trim()
-            .to_owned();
-        let world = Self {
-            directory,
-            child,
-            port,
-            user,
-            key,
-        };
-        for _ in 0..200 {
-            if TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
-                return Some(world);
-            }
-            sleep(Duration::from_millis(50)).await;
-        }
-        panic!("sshd never listened on {port}");
-    }
-
-    fn dir(&self) -> &Path {
-        self.directory.path()
-    }
-
-    /// B's places: `ensemblr daemon pipe` is run with these, and so is B's
-    /// daemon.
-    fn far(&self) -> Places {
-        Places::under(&self.dir().join("far"))
-    }
-
-    /// A's places: the app's own Machine.
-    fn near(&self) -> Places {
-        Places::under(&self.dir().join("near"))
-    }
-
-    /// The app's client of B, through `ssh` and `ensemblr daemon pipe`.
-    async fn over_ssh(&self) -> Client {
-        let command = format!(
-            "env ENSEMBLR_DIRS={} {} daemon pipe",
-            self.dir().join("far").display(),
-            env!("CARGO_BIN_EXE_ensemblr")
-        );
-        let dial = SshDial {
-            target: SshTarget {
-                host: "127.0.0.1".to_owned(),
-                user: Some(self.user.clone()),
-                port: Some(self.port),
-                identity: Some(self.key.clone()),
-            },
-            command: Some(command),
-            askpass: None,
-            config_file: Some(self.dir().join("ssh_config")),
-            options: [
-                format!(
-                    "UserKnownHostsFile={}",
-                    self.dir().join("known_hosts").display()
-                ),
-                "IdentitiesOnly=yes".to_owned(),
-                "IdentityAgent=none".to_owned(),
-                "ControlMaster=no".to_owned(),
-                "ControlPersist=no".to_owned(),
-            ]
-            .to_vec(),
-            control_dir: ensemblr_client::ssh_control_dir(&self.dir().join("ssh")),
-        };
-        timeout(
-            PATIENCE,
-            Client::dial(Arc::new(dial), "fleet over ssh test"),
-        )
-        .await
-        .unwrap()
-        .unwrap()
-    }
+/// Returns A's places: the app's own Machine.
+fn near_places(world: &World) -> Places {
+    Places::under(&world.dir().join("near"))
 }
 
 /// A daemon in this process on `places`, with its key in memory.
@@ -224,15 +51,15 @@ async fn listen_on_loopback(client: &Client) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn two_machines_join_through_ssh_and_the_app_reaches_both_over_the_fleet() {
-    let Some(sshd) = Sshd::start().await else {
+    let Some(world) = World::new().await else {
         return;
     };
-    let near = daemon(sshd.near()).await;
-    let far = daemon(sshd.far()).await;
+    let near = daemon(near_places(&world)).await;
+    let far = daemon(world.far()).await;
     let app = Client::connect(near.socket(), "fleet over ssh test")
         .await
         .unwrap();
-    let over_ssh = sshd.over_ssh().await;
+    let over_ssh = world.connect(&world.pipe_command()).await.unwrap();
     assert!(
         over_ssh.route().starts_with("ssh://"),
         "B is reached over SSH: {}",
@@ -263,7 +90,7 @@ async fn two_machines_join_through_ssh_and_the_app_reaches_both_over_the_fleet()
     // The app now reaches B by the Fleet's connection, not by SSH: through
     // its own daemon's tunnel socket.
     let by_fleet = FleetDial {
-        tunnel: sshd.near().fleet_tunnel_socket(),
+        tunnel: near_places(&world).fleet_tunnel_socket(),
         member: b_entry.clone(),
     };
     let to_b = timeout(PATIENCE, Client::dial(Arc::new(by_fleet), "fleet test"))
@@ -279,7 +106,7 @@ async fn two_machines_join_through_ssh_and_the_app_reaches_both_over_the_fleet()
     // An app on B's Machine reaches A the same way.
     let to_a = Client::dial(
         Arc::new(FleetDial {
-            tunnel: sshd.far().fleet_tunnel_socket(),
+            tunnel: world.far().fleet_tunnel_socket(),
             member: a_entry.clone(),
         }),
         "fleet test",

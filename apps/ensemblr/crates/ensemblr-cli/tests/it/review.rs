@@ -11,14 +11,14 @@ use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Output, Stdio};
+use std::process::Output;
 use std::time::Duration;
 
 use ensemblr_client::{Client, NewWorkspace, SourceRequest};
 use ensemblr_core::paths::Places;
 use ensemblr_daemon::{Config, Daemon};
-use tokio::process::Command;
-use tokio::time::timeout;
+
+use crate::cli::ensemblr_within;
 
 /// Long enough for a slow machine, short enough that a hang fails the test.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -128,22 +128,10 @@ fn carry_parent(root: &Path, seed: &Path, branch: &ensemblr_core::BranchName) ->
     head
 }
 
-/// Runs the CLI with `arguments` against `socket`; returns its process output.
+/// Runs the CLI with `arguments` against `socket`, waiting up to
+/// [`PATIENCE`]; returns its process output.
 async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ensemblr"));
-    std::env::vars_os()
-        .map(|(name, _)| name)
-        .filter(|name| name.as_encoded_bytes().starts_with(b"ENSEMBLR_"))
-        .for_each(|name| {
-            command.env_remove(name);
-        });
-    command
-        .arg("--socket")
-        .arg(socket)
-        .args(arguments)
-        .stdin(Stdio::null())
-        .kill_on_drop(true);
-    timeout(PATIENCE, command.output()).await.unwrap().unwrap()
+    ensemblr_within(PATIENCE, socket, arguments).await
 }
 
 /// Gives `branch` in `root` parent history from `seed`, updates the fake in

@@ -29,11 +29,22 @@ use tokio::process::Command;
 use tokio::time::timeout;
 
 /// Long enough for a slow machine, short enough that a hang fails the test.
-const PATIENCE: Duration = Duration::from_secs(20);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Runs `ensemblr --socket <socket> <arguments>` as [`ensemblr_within`] does,
+/// waiting up to [`PATIENCE`], and returns its output.
+pub(crate) async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
+    ensemblr_within(PATIENCE, socket, arguments).await
+}
 
 /// Runs `ensemblr --socket <socket> <arguments>`, stdin closed, without the
-/// `ENSEMBLR_*` variables this process inherited.
-async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
+/// `ENSEMBLR_*` variables this process inherited, and returns its output.
+/// Fails the test when it runs longer than `patience`.
+pub(crate) async fn ensemblr_within(
+    patience: Duration,
+    socket: &Path,
+    arguments: &[&str],
+) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ensemblr"));
     for (name, _) in std::env::vars_os() {
         if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
@@ -46,7 +57,7 @@ async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
         .args(arguments)
         .stdin(Stdio::null())
         .kill_on_drop(true);
-    timeout(PATIENCE, command.output()).await.unwrap().unwrap()
+    timeout(patience, command.output()).await.unwrap().unwrap()
 }
 
 /// Runs the CLI at `socket` with `arguments` and sends `input` to its confirmation prompt.
@@ -68,7 +79,8 @@ async fn ensemblr_with_input(socket: &Path, arguments: &[&str], input: &[u8]) ->
         .unwrap()
 }
 
-fn stderr(output: &Output) -> String {
+/// Returns what `output` printed on standard error, lossily decoded.
+pub(crate) fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
@@ -300,29 +312,7 @@ async fn a_developer_cli_refuses_the_installed_socket() {
 
 /// Answers one request on `listener` with `outcome` and returns the request sent by the CLI.
 async fn linear_request(listener: UnixListener, outcome: Outcome) -> Request {
-    let (mut stream, _) = listener.accept().await.unwrap();
-    let _: Hello = read_message(&mut stream).await.unwrap().unwrap();
-    write_message(
-        &mut stream,
-        &HelloReply::Welcome {
-            protocol: PROTOCOL_VERSION,
-            daemon: "test".to_owned(),
-            cutover_review_pending: false,
-        },
-    )
-    .await
-    .unwrap();
-    let frame: ClientFrame = read_message(&mut stream).await.unwrap().unwrap();
-    write_message(
-        &mut stream,
-        &ServerFrame::Response {
-            id: frame.id,
-            outcome,
-        },
-    )
-    .await
-    .unwrap();
-    frame.request
+    kaneo::sequence(listener, vec![outcome]).await.remove(0)
 }
 
 /// Checks which inputs the CLI sends and how it reports success or refusal.

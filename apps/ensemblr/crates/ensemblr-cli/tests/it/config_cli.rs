@@ -6,44 +6,16 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use std::path::Path;
-use std::process::{Output, Stdio};
-use std::time::Duration;
+use std::process::Output;
 
 use ensemblr_core::paths::Places;
 use ensemblr_daemon::{Config, Daemon};
-use tokio::process::Command;
-use tokio::time::timeout;
 
-/// Long enough for a slow machine, short enough that a hang fails the test.
-const PATIENCE: Duration = Duration::from_secs(20);
+use crate::cli::{ensemblr, stderr};
 
-/// Runs `ensemblr --socket <socket> <arguments>` without the `ENSEMBLR_*`
-/// variables this process inherited.
-async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ensemblr"));
-    let inherited: Vec<_> = std::env::vars_os()
-        .map(|(name, _)| name)
-        .filter(|name| name.as_encoded_bytes().starts_with(b"ENSEMBLR_"))
-        .collect();
-    for name in inherited {
-        command.env_remove(name);
-    }
-    command
-        .arg("--socket")
-        .arg(socket)
-        .args(arguments)
-        .stdin(Stdio::null())
-        .kill_on_drop(true);
-    timeout(PATIENCE, command.output()).await.unwrap().unwrap()
-}
-
-fn stdout(output: &Output) -> String {
+/// Returns what `output` printed on standard output, lossily decoded.
+pub(crate) fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 #[tokio::test(flavor = "multi_thread")]
