@@ -147,7 +147,7 @@ Every Machine in the Fleet has the same:
 
 A change on one Machine reaches the others when they next connect. If two Machines changed the same thing while apart, one version wins on both; two lists of issues are not combined.
 
-A repository is the same one on two Machines when its git remote is the same. A repository with no remote keeps its choice on its own Machine, and the **Issues** pane says so. A Machine without the account a choice needs keeps the choice and uses it once the account is there.
+A repository is the same one on two Machines when its git remote is the same. A repository with no remote keeps its choice on its own Machine, and the **Issues** pane says so. When it gets a remote later, choose **Share** in that pane to give the choice to the Fleet. A Machine without the account a choice needs keeps the choice and uses it once the account is there.
 
 A Machine that leaves the Fleet forgets all of this and keeps only what was never shared.
 

@@ -73,7 +73,11 @@ An issue belongs to the repository when its Linear project or its team is in the
 
 What you pick works at once and writes no file. In a Fleet, every Machine uses the same list for the same repository. See [What the Fleet shares](environments.md#what-the-fleet-shares).
 
-If the list changed on another Machine, or the repository's `origin` did, while you had the pane open, your change isn't saved. The pane says so and shows the list as it is now.
+An open pane follows changes from your other Machines. **Add** and **Remove** change only the entry you chose, so they never undo a change made elsewhere.
+
+If you choose issues before the repository has a git remote, only that clone uses the list, and the pane says so once there is a remote. Choose **Share** to use it for every clone and, in a Fleet, on every Machine. Any other change to the list shares it too. Removing the Project before that loses the list.
+
+If the pane says that what was chosen can't be read, the repository takes no issues from that tracker on this computer. **Use settings.toml** clears the choice, and you can pick again.
 
 #### A default for the team
 
@@ -86,7 +90,7 @@ teams = ["ENG", "design-team-id"]
 
 Each entry is a team key (matched case-insensitively) or a team id. When two connected organizations use the same key, name the team by its id; Ensemblr says so when a key is ambiguous. [Terminals](terminals.md) has the full `settings.toml` reference.
 
-The **Issues** pane shows the file's list until you change it. From then on your own list is used instead, and the two are never combined. **Use settings.toml** drops yours and goes back to the file's.
+The **Issues** pane shows the file's list until you change it. From then on your own list is used instead, and the two are never combined. **Use settings.toml** drops yours and goes back to the file's, on every Machine in your Fleet.
 
 ### Work on issue from Linear
 
