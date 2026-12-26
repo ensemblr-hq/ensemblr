@@ -3,7 +3,9 @@ use crate::ThinkingLevel;
 use crate::catalogue::{Catalogue, ModelEntry};
 use crate::session::HarnessId;
 
-fn entry(id: &str, harness: HarnessId, provider: &str, name: &str) -> ModelEntry {
+/// Returns a bare [`ModelEntry`] of `harness` and `provider` under `id`,
+/// shown as `name`.
+pub(crate) fn entry(id: &str, harness: HarnessId, provider: &str, name: &str) -> ModelEntry {
     ModelEntry {
         id: id.to_owned(),
         harness,

@@ -111,4 +111,4 @@ pub fn cut(text: &str, max: usize) -> &str {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

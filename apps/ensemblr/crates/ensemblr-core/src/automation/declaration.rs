@@ -1,7 +1,5 @@
 //! The declaration of one `[automations.<name>]` block (ADR 0250).
 
-use std::fmt::Write as _;
-
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -35,22 +33,13 @@ pub fn command_fingerprint(command: &str) -> [u8; 32] {
     Sha256::digest(command.as_bytes()).into()
 }
 
-/// `fingerprint` as 64 lowercase hex digits.
-#[must_use]
-pub fn fingerprint_hex(fingerprint: [u8; 32]) -> String {
-    fingerprint
-        .iter()
-        .fold(String::with_capacity(64), |mut hex, byte| {
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const ECHO_HI: &str = "56a79f3b115448072387c2480044bfa2cf8f90e4f5fddd8c943b4e051b81f80b";
+    const ECHO_HI: [u8; 32] = [
+        0x56, 0xa7, 0x9f, 0x3b, 0x11, 0x54, 0x48, 0x07, 0x23, 0x87, 0xc2, 0x48, 0x00, 0x44, 0xbf, 0xa2, 0xcf, 0x8f, 0x90, 0xe4, 0xf5, 0xfd, 0xdd, 0x8c, 0x94, 0x3b, 0x4e, 0x05, 0x1b, 0x81, 0xf8, 0x0b,
+    ];
 
     /// An [`Automation`] from `every`, `command` and `timeout` as text; panics
     /// on a span that does not parse.
@@ -64,7 +53,7 @@ mod tests {
 
     #[test]
     fn the_fingerprint_is_the_plain_sha256_of_the_command() {
-        assert_eq!(fingerprint_hex(command_fingerprint("echo hi")), ECHO_HI);
+        assert_eq!(command_fingerprint("echo hi"), ECHO_HI);
     }
 
     #[test]
