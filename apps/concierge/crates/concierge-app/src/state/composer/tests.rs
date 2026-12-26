@@ -22,6 +22,7 @@ use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{
     FakeDaemon, done, files, gate, refused, refusing_when_released, wait_until,
 };
+use crate::state::placement::tests::{HOME, entry};
 use crate::state::task::{TaskFeed, TaskModel};
 
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
@@ -353,6 +354,29 @@ fn a_message_with_only_attachments_goes_out_and_they_leave_the_composer_with_it(
             "without_unmapped": false,
         })]
     );
+}
+
+#[gpui::test]
+fn a_warning_about_other_files_goes_when_the_daemon_cant_be_asked(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|_| refused("unsupported", "not in this test"));
+    let (composer, _runtime) = connected(&fake, cx);
+    let app = composer.read_with(cx, |composer, cx| composer.task().read(cx).app().clone());
+    app.update(cx, |app, cx| {
+        app.take_in_accounts(&[entry(HOME, "ada@home.example", Vec::new())], cx);
+    });
+    composer.update(cx, |composer, cx| {
+        composer.show_reach("From Work: a.txt", cx)
+    });
+    let directory = tempfile::tempdir().unwrap();
+    let report = directory.path().join("report.pdf");
+    std::fs::write(&report, "pdf").unwrap();
+
+    composer.update(cx, |composer, cx| composer.add_attachments([report], cx));
+
+    wait_until(cx, |cx| {
+        !fake.requests("account_reach").is_empty()
+            && composer.read_with(cx, |composer, _| composer.reach().is_none())
+    });
 }
 
 #[gpui::test]
