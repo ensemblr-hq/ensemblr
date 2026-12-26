@@ -49,6 +49,7 @@ pub(crate) mod live_forge;
 pub(crate) mod modes;
 pub(crate) mod review;
 pub(crate) mod sessions;
+pub(crate) mod setup;
 pub(crate) mod terminals;
 pub(crate) mod timeline;
 
