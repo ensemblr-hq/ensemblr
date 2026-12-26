@@ -1,5 +1,7 @@
 //! Root protection survives a stopped Ensemblr and changes during a turn.
+use super::links::BEGIN;
 use super::*;
+use crate::support::OBEYS_THE_INTERRUPT;
 use concierge_client::{NoticeRemedy, TurnOutcome};
 
 #[tokio::test(flavor = "multi_thread")]
@@ -13,7 +15,7 @@ async fn a_stopped_ensemblr_keeps_its_custom_root_after_concierge_restarts() {
     std::fs::create_dir(&data).unwrap();
     let mut harness = installable(&ensemblr, &data, &default);
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     harness.stop().await;
     ensemblr.remove_file();
     harness.restart();
@@ -42,6 +44,8 @@ async fn moving_ensemblrs_root_stops_a_running_task_even_with_the_connector_off(
     root_change_stops_a_running_task(true).await;
 }
 
+/// Installs Ensemblr, or moves its root when `moving`, while a Task works, and
+/// checks that the Task stops.
 async fn root_change_stops_a_running_task(moving: bool) {
     let ensemblr = FakeEnsemblr::start().await;
     if !moving {
@@ -52,16 +56,7 @@ async fn root_change_stops_a_running_task(moving: bool) {
     if moving {
         std::fs::create_dir(&data).unwrap();
     }
-    let scenario = format!(
-        "{HANDSHAKE}<\n{}{}",
-        r#"> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
-> {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
-"#,
-        r#"<
-> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
-> {"type":"result","subtype":"error_during_execution","is_error":true}
-"#
-    );
+    let scenario = format!("{HANDSHAKE}<\n{BEGIN}{OBEYS_THE_INTERRUPT}");
     let harness = Harness::with(&Fake {
         scenario: &scenario,
         sandbox: true,

@@ -8,21 +8,16 @@ use concierge_client::{Client, EntryKind, FailureKind, NoticeRemedy, TurnOutcome
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 use concierge_protocol::EnsemblrState;
 
-use super::{ClientError, bridge_state, connector_on, enable, linked, message_from, running, say};
+use super::{ClientError, bridge_state, connector_on, enable, linked, message_from, say};
 use crate::support::ensemblr::{FakeEnsemblr, PROJECT};
 use crate::support::{
-    Fake, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until,
+    Fake, HANDSHAKE, Harness, OBEYS_THE_INTERRUPT, PATIENCE, REPLY, eventually, turn_finished,
+    updates_until,
 };
 
 /// What starts a turn: Claude Code's `init`, then the first of the answer.
-const BEGIN: &str = r#"> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+pub(super) const BEGIN: &str = r#"> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
 > {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
-"#;
-
-/// After [`BEGIN`], waits for an interrupt and obeys it.
-const OBEYS_THE_INTERRUPT: &str = r#"<
-> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
-> {"type":"result","subtype":"error_during_execution","is_error":true}
 "#;
 
 /// A daemon reaching `ensemblr`, whose `claude` answers `replies` messages
@@ -45,7 +40,7 @@ async fn a_task_mints_with_its_projects_links_first_then_its_own() {
     ensemblr.set_projects(&[PROJECT, ("p-2", "Docs")]);
     let harness = harness(&ensemblr, 1);
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     let project = client.create_project("Shop", Vec::new()).await.unwrap();
     client
         .set_project_ensemblr_projects(project.id, vec![linked("p-2", "Docs")])
@@ -74,7 +69,7 @@ async fn a_task_that_links_none_ensemblr_knows_gets_no_server() {
     let ensemblr = FakeEnsemblr::start().await;
     let harness = harness(&ensemblr, 1);
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     let unlinked = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     connector_on(&client, unlinked).await;
     let unknown = client.create_task(ApprovalMode::Auto).await.unwrap().id;
@@ -97,7 +92,7 @@ async fn a_link_change_reaches_the_task_before_its_next_message() {
     ensemblr.set_projects(&[PROJECT, ("p-2", "Docs")]);
     let harness = harness(&ensemblr, 1);
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     enable(&client, task).await;
     say(&client, task, "hello").await;
@@ -125,7 +120,7 @@ async fn ensemblrs_projects_are_listed_while_it_runs_and_refused_otherwise() {
     let ensemblr = FakeEnsemblr::start().await;
     let harness = harness(&ensemblr, 0);
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
 
     let listed = client.ensemblr_projects().await.unwrap();
     ensemblr.remove_file();
@@ -145,7 +140,7 @@ async fn an_agents_message_goes_to_the_task_whose_orchestrator_wrote_it() {
     let ensemblr = FakeEnsemblr::start().await;
     let harness = harness(&ensemblr, 2);
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     let bridge = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     let origin = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     client.set_ensemblr_task(Some(bridge)).await.unwrap();
@@ -171,7 +166,7 @@ async fn an_orchestrators_report_reaches_its_task_with_no_bridge_task_picked() {
     let ensemblr = FakeEnsemblr::start().await;
     let harness = harness(&ensemblr, 1);
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     let origin = client.create_task(ApprovalMode::Auto).await.unwrap().id;
 
     ensemblr.push(message_from("m1", "Done", Some(origin.to_string())));
@@ -214,7 +209,7 @@ async fn a_project_link_taken_away_stops_its_working_tasks_and_says_why() {
         ..Fake::default()
     });
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     let project = client.create_project("Shop", Vec::new()).await.unwrap();
     client
         .set_project_ensemblr_projects(project.id, vec![linked(PROJECT.0, PROJECT.1)])
@@ -266,17 +261,19 @@ async fn a_project_link_taken_away_stops_its_working_tasks_and_says_why() {
     assert_eq!(ensemblr.mint_scopes(), [scope(&["p-1"])]);
 }
 
+/// The origin's turn never ends, so what Ensemblr sends it is held.
+///
+/// A busy Task holds 100 messages from Ensemblr; the 101st is refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_report_its_full_task_refuses_is_not_delivered_and_goes_to_no_other_task() {
     let ensemblr = FakeEnsemblr::start().await;
-    // The origin's turn never ends, so what Ensemblr sends it is held.
     let harness = Harness::with(&Fake {
         scenario: &format!("{HANDSHAKE}<\n{BEGIN}<\n"),
         ensemblr: Some(ensemblr.file()),
         ..Fake::default()
     });
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     let bridge = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     let origin = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     client.set_ensemblr_task(Some(bridge)).await.unwrap();
@@ -290,7 +287,6 @@ async fn a_report_its_full_task_refuses_is_not_delivered_and_goes_to_no_other_ta
     })
     .await;
 
-    // A busy Task holds 100 messages from Ensemblr; the 101st is refused.
     for n in 0..=100 {
         ensemblr.push(message_from(
             &format!("m{n}"),
@@ -318,7 +314,7 @@ async fn a_remote_link_mints_the_local_clone() {
     ensemblr.set_origin("github.com/owner/repo");
     let harness = harness(&ensemblr, 1);
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     connector_on(&client, task).await;
     let link = concierge_client::EnsemblrProjectInfo {

@@ -22,7 +22,7 @@ use crate::support::{
 };
 use concierge_client::{
     Author, Client, ClientError, ConnectorChangeSpec, ConnectorScope, EntryKind, FailureKind,
-    PermissionAnswer, TaskStatus, Update,
+    PermissionAnswer, TaskStatus, TaskSubscription, Update,
 };
 use concierge_core::AccessLevel;
 use concierge_core::{ApprovalMode, ConnectorSetting, Harness as HarnessKind};
@@ -30,33 +30,16 @@ use concierge_protocol::EnsemblrState;
 use ensemblr_bridge::{ConciergeMessage, Sender};
 use tokio::time::{sleep, timeout};
 
-const INIT: &str =
+pub(crate) const INIT: &str =
     "> {\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{session_id}}\"}\n";
-const ANSWER: &str = "> {\"type\":\"assistant\",\"message\":{\"id\":\"m1\",\"content\":[{\"type\":\"text\",\"text\":\"Hello\"}]},\"session_id\":\"{{session_id}}\",\"parent_tool_use_id\":null}\n";
-const RESULT: &str = "> {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Hello\",\"session_id\":\"{{session_id}}\"}\n";
+pub(crate) const ANSWER: &str = "> {\"type\":\"assistant\",\"message\":{\"id\":\"m1\",\"content\":[{\"type\":\"text\",\"text\":\"Hello\"}]},\"session_id\":\"{{session_id}}\",\"parent_tool_use_id\":null}\n";
+pub(crate) const RESULT: &str = "> {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Hello\",\"session_id\":\"{{session_id}}\"}\n";
 
 fn change(connector: Option<&str>, setting: ConnectorSetting) -> ConnectorChangeSpec {
     ConnectorChangeSpec {
         connector: connector.map(str::to_owned),
         setting: Some(setting),
     }
-}
-
-async fn running(client: &Client) {
-    timeout(PATIENCE, async {
-        loop {
-            let report = client.connectors(ConnectorScope::Defaults).await.unwrap();
-            if report
-                .ensemblr
-                .is_some_and(|bridge| bridge.state == EnsemblrState::Running)
-            {
-                return;
-            }
-            sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap();
 }
 
 /// Turns the Ensemblr Connector on for `task` and links it to the fake's
@@ -69,7 +52,8 @@ async fn enable(client: &Client, task: concierge_core::TaskId) {
         .unwrap();
 }
 
-async fn connector_on(client: &Client, task: concierge_core::TaskId) {
+/// Turns the Ensemblr Connector on for `task`.
+pub(crate) async fn connector_on(client: &Client, task: concierge_core::TaskId) {
     client
         .set_connectors(
             ConnectorScope::Task { task },
@@ -80,7 +64,12 @@ async fn connector_on(client: &Client, task: concierge_core::TaskId) {
         .unwrap();
 }
 
-async fn bridge_state(client: &Client, wanted: EnsemblrState) {
+/// Waits until Concierge's Bridge to Ensemblr is in the state `wanted`.
+///
+/// # Panics
+///
+/// After [`PATIENCE`], naming the state it was left in.
+pub(crate) async fn bridge_state(client: &Client, wanted: EnsemblrState) {
     let result = timeout(PATIENCE, async {
         loop {
             let state = client
@@ -118,7 +107,7 @@ async fn ensemblr_is_off_until_a_layer_names_it_even_when_others_are_allowed() {
         ..Fake::default()
     });
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
 
     let first = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     say(&client, first, "hello").await;
@@ -153,7 +142,7 @@ async fn an_allowed_task_gets_a_token_only_in_its_environment_and_releases_it() 
         ..Fake::default()
     });
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     enable(&client, task).await;
 
@@ -187,7 +176,7 @@ async fn a_task_token_retries_renewal_and_an_expired_one_restarts_before_the_nex
         ..Fake::default()
     });
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     enable(&client, task).await;
 
@@ -226,7 +215,7 @@ async fn a_running_task_restarts_when_ensemblr_appears_and_rotates() {
 
     say(&client, task, "hello").await;
     assert_eq!(harness.ensemblr_tokens(), ["unset"]);
-    ensemblr.restore_file();
+    ensemblr.write_version(VERSION);
     bridge_state(&client, EnsemblrState::Running).await;
     say(&client, task, "hello").await;
     let first = harness.ensemblr_tokens().last().unwrap().clone();
@@ -284,7 +273,7 @@ async fn ensemblr_is_not_installed_until_its_data_directory_appears() {
 
     std::fs::create_dir(&data).unwrap();
     bridge_state(&client, EnsemblrState::NotRunning).await;
-    ensemblr.restore_file();
+    ensemblr.write_version(VERSION);
     bridge_state(&client, EnsemblrState::Running).await;
     let report = client.connectors(ConnectorScope::Defaults).await.unwrap();
     assert!(report.connectors.iter().any(|info| info.name == "ensemblr"));
@@ -328,7 +317,7 @@ async fn a_full_access_task_with_the_bridge_runs_sandboxed_and_only_reads_ensemb
         ..Fake::default()
     });
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     let task = client
         .create_task_at(
             AccessLevel::FullAccess,
@@ -448,7 +437,7 @@ async fn folder_access_forwards_the_control_port_and_hides_the_control_directory
         ..Fake::default()
     });
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     let task = client
         .create_task_at(
             AccessLevel::FolderAccess,
@@ -489,7 +478,7 @@ async fn codex_and_pi_keep_the_task_token_off_their_arguments() {
         ..Fake::default()
     });
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
 
     let codex = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     client.set_harness(codex, HarnessKind::Codex).await.unwrap();
@@ -521,10 +510,18 @@ async fn codex_and_pi_keep_the_task_token_off_their_arguments() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn the_settings_tool_always_asks_in_auto() {
-    let input = serde_json::json!({"general": {"language": "en"}});
-    let ensemblr = FakeEnsemblr::start().await;
+/// Starts a Task in Auto whose `claude` asks to change Ensemblr's settings, and
+/// waits for the prompt: the daemon, its client, the Task, its subscription and
+/// the updates up to the prompt.
+async fn asked_to_change_settings(
+    ensemblr: &FakeEnsemblr,
+) -> (
+    Harness,
+    Client,
+    concierge_core::TaskId,
+    TaskSubscription,
+    Vec<Update>,
+) {
     let asks = r#"<
 > {"type":"system","subtype":"init","session_id":"{{session_id}}"}
 > {"type":"control_request","request_id":"perm-1","request":{"subtype":"can_use_tool","tool_name":"mcp__ensemblr__ensemblr_update_app_settings","input":{"general":{"language":"en"}},"tool_use_id":"call-1"}}
@@ -537,20 +534,28 @@ async fn the_settings_tool_always_asks_in_auto() {
         ..Fake::default()
     });
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     enable(&client, task).await;
     let mut subscription = client.subscribe_task(task).await.unwrap();
-
     client
         .send_message(task, "change it", Vec::new())
         .await
         .unwrap();
-
     let updates = updates_until(&mut subscription, |update| {
         matches!(update, Update::PermissionRequested { .. })
     })
     .await;
+    (harness, client, task, subscription, updates)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_settings_tool_always_asks_in_auto() {
+    let input = serde_json::json!({"general": {"language": "en"}});
+    let ensemblr = FakeEnsemblr::start().await;
+    let (harness, client, task, mut subscription, updates) =
+        asked_to_change_settings(&ensemblr).await;
+
     let Some(Update::PermissionRequested { prompt }) = updates.last() else {
         panic!("{updates:?}");
     };
@@ -576,33 +581,12 @@ async fn the_settings_tool_always_asks_in_auto() {
     assert_eq!(answer["response"]["response"]["behavior"], "allow");
 }
 
+/// The prompt remains available for a safe answer after the failed allow.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_settings_allow_fails_closed_when_ensemblr_cannot_make_the_permit() {
     let ensemblr = FakeEnsemblr::start().await;
-    let asks = r#"<
-> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
-> {"type":"control_request","request_id":"perm-1","request":{"subtype":"can_use_tool","tool_name":"mcp__ensemblr__ensemblr_update_app_settings","input":{"general":{"language":"en"}},"tool_use_id":"call-1"}}
-<
-> {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}
-"#;
-    let harness = Harness::with(&Fake {
-        scenario: &format!("{HANDSHAKE}{asks}"),
-        ensemblr: Some(ensemblr.file()),
-        ..Fake::default()
-    });
-    let client = harness.client().await;
-    running(&client).await;
-    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
-    enable(&client, task).await;
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client
-        .send_message(task, "change it", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::PermissionRequested { .. })
-    })
-    .await;
+    let (harness, client, task, mut subscription, _updates) =
+        asked_to_change_settings(&ensemblr).await;
     let token = harness.ensemblr_tokens().last().unwrap().clone();
     ensemblr.expire(&token);
 
@@ -623,7 +607,6 @@ async fn a_settings_allow_fails_closed_when_ensemblr_cannot_make_the_permit() {
     );
     assert_eq!(ensemblr.approvals(), Vec::new());
 
-    // The prompt remains available for a safe answer after the failed allow.
     client
         .answer_permission(
             task,
@@ -648,7 +631,7 @@ async fn the_bridge_task_polls_holds_while_busy_and_releases_one_message() {
         ..Fake::default()
     });
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     client.set_ensemblr_task(Some(task)).await.unwrap();
     assert!(
@@ -724,7 +707,7 @@ async fn stopping_concierge_hangs_up_its_open_message_poll() {
         ..Fake::default()
     });
     let client = harness.client().await;
-    running(&client).await;
+    bridge_state(&client, EnsemblrState::Running).await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     client.set_ensemblr_task(Some(task)).await.unwrap();
     eventually(|| ensemblr.open_polls() > 0).await;
