@@ -147,8 +147,6 @@ fn the_presets_differ_only_where_the_spec_says() {
     assert_eq!(ensemblr.changes, ChangesShown::Diff);
     assert_eq!(concierge.durations, Durations::Hover);
     assert_eq!(ensemblr.durations, Durations::Always);
-    assert_eq!(concierge.sub_agents, SubAgents::Folded);
-    assert_eq!(ensemblr.sub_agents, SubAgents::OpenWhileRunning);
     assert_eq!(concierge.sending, Sending::WorkingRow);
     assert_eq!(ensemblr.sending, Sending::Under);
     // Rich answers (ADR 0132): Ensemblr has no link cards.

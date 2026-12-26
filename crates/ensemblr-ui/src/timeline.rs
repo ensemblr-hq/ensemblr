@@ -33,7 +33,7 @@ pub use self::draw::{
 };
 pub use self::model::*;
 pub use self::preset::{
-    ChangesShown, Durations, InputShown, Preset, RichResults, Sending, SubAgents, Target, ToolLine,
+    ChangesShown, Durations, InputShown, Preset, RichResults, Sending, Target, ToolLine,
 };
 pub use self::read_pictures::ReadPictures;
 pub use self::settle::{Folded, Part, fold};
