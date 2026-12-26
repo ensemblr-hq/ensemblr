@@ -10,16 +10,16 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use ensemblr_client::{Client, NewWorkspace, SessionSummary, SourceRequest};
 use ensemblr_core::{EnvironmentId, ProjectId, SessionId, WorkspaceId};
 use ensemblr_daemon::{Config, Daemon, Homes};
-use ensemblr_fake_harness::{FakeConfig, FakeJournal, Script};
+use ensemblr_fake_harness::{FakeConfig, FakeJournal};
 use ensemblr_protocol::{SetupState, WorkState, WorkspaceSummary};
 
 use crate::support::link::Link;
-use crate::support::sessions::{Follow, fake};
+use crate::support::modes::fake_with;
+use crate::support::sessions::{Follow, eventually};
 use crate::support::{Fixture, git, git_out};
 
 /// The address both Projects say they came from, as two clones of one
@@ -92,19 +92,13 @@ impl Env {
 
     /// `workspace`'s summary once nothing runs in it: ready, its setup over.
     pub(crate) async fn ready(&self, workspace: WorkspaceId) -> WorkspaceSummary {
-        let mut waited = 0;
-        loop {
-            let found = self.find(workspace, false).await;
-            if let Some(summary) = found.filter(|summary| {
+        eventually(async || {
+            self.find(workspace, false).await.filter(|summary| {
                 summary.state == WorkState::Ready
                     && !matches!(summary.setup, SetupState::NotRun | SetupState::Running)
-            }) {
-                return summary;
-            }
-            waited += 1;
-            assert!(waited < 1500, "waited too long for {workspace} to be ready");
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+            })
+        })
+        .await
     }
 
     /// `workspace` as this Environment lists it, live or archived.
@@ -174,10 +168,7 @@ impl Pair {
         let fake = fake_config(&journal);
 
         let one = Fixture::new();
-        one.write_settings("");
-        let settings = one.seed.join(".ensemblr/settings.toml");
-        let text = fs::read_to_string(&settings).unwrap();
-        fs::write(&settings, format!("{text}\n{run_scripts}")).unwrap();
+        one.write_settings(run_scripts);
         one.push_main("run scripts");
         git(&one.root, &["pull", "--quiet", "origin", "main"]);
         let origin = one.origin.clone();
@@ -254,25 +245,20 @@ impl Pair {
 /// The fake: the bench's scripts and the Move's turn, running its Bash
 /// calls, with `journal`.
 fn fake_config(journal: &FakeJournal) -> FakeConfig {
-    let base = fake(50.0);
-    let mut scripts = (*base.scripts).clone();
     let step = serde_json::json!({
         "step": "tool", "name": "Bash", "input": { "command": WORK }, "result": "ok"
     });
-    scripts.insert(
-        "move-work".to_owned(),
-        Script::parse(Path::new("move-work.jsonl"), &step.to_string()).unwrap(),
-    );
     let said = serde_json::json!({ "step": "text", "literal": "Nothing to change yet." });
-    scripts.insert(
-        "move-talk".to_owned(),
-        Script::parse(Path::new("move-talk.jsonl"), &said.to_string()).unwrap(),
-    );
     FakeConfig {
-        scripts: Arc::new(scripts),
         exec_bash: true,
         journal: Some(journal.clone()),
-        ..base
+        ..fake_with(
+            50.0,
+            &[
+                ("move-work", step.to_string()),
+                ("move-talk", said.to_string()),
+            ],
+        )
     }
 }
 
