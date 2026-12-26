@@ -33,10 +33,9 @@ pub(crate) mod row;
 mod text;
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use ensemblr_core::timeline::TimelineSeq;
-use ensemblr_ui::clock::{self, Clock};
+use ensemblr_ui::clock;
 use ensemblr_ui::timeline::rail::{Place, Rail, Step};
 use ensemblr_ui::timeline::{Column, Entry};
 use ensemblr_ui::tooltip::Tipped as _;
@@ -63,10 +62,6 @@ use crate::ui::chat::view::ChatTabsView as ChatTabs;
 
 /// How far above the timeline's bottom Jump to latest sits.
 const JUMP_INSET: f32 = ensemblr_ui::space::STACK;
-
-/// How often what shows the time draws again: a Subagent at work, the
-/// working row, a rate limit's countdown.
-const TICK: Duration = Duration::from_secs(1);
 
 /// What draws a row in a test that needs rows of a known height.
 #[cfg(test)]
@@ -282,29 +277,18 @@ impl TimelineView {
         });
     }
 
-    /// Draws again in a second while something on screen shows the time
-    /// and the clock runs.
+    /// Draws again in a second while something on screen shows the time:
+    /// a line that says it, a turn under way, or a rate limit that hasn't
+    /// reset. `cx` is the timeline's context.
     fn keep_time(&mut self, cx: &mut Context<'_, Self>) {
-        let frozen = matches!(cx.try_global::<Clock>(), Some(Clock::Frozen(_)));
         let now = clock::now_ms(cx);
         let timeline = self.timeline.read(cx);
-        let working =
-            row::state(timeline, cx).is_some_and(|state| state.in_turn());
+        let working = row::state(timeline, cx).is_some_and(|state| state.in_turn());
         let counting = self.built.lines.iter().any(|line| {
             matches!(&line.entry, Entry::Failure(failure) if failure.resets_at.is_some_and(|at| at > now))
         });
-        let ticks = !frozen && (self.built.timed || working || counting);
-        if !ticks {
-            self.tick = None;
-        } else if self.tick.is_none() {
-            self.tick = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(TICK).await;
-                let _gone = this.update(cx, |this, cx| {
-                    this.tick = None;
-                    cx.notify();
-                });
-            }));
-        }
+        let timed = self.built.timed || working || counting;
+        clock::every_second(self, |view| &mut view.tick, timed, cx);
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<'_, Self>) {

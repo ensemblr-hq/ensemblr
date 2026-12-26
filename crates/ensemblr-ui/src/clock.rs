@@ -9,7 +9,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gpui::{App, AppContext as _, Entity, Global};
+use gpui::{App, AppContext as _, Context, Entity, Global, Task};
 
 mod dates;
 
@@ -37,6 +37,33 @@ struct Ticks;
 struct Ticker(Entity<Ticks>);
 
 impl Global for Ticker {}
+
+/// Draws `view` again in a second while `counting` says something on it
+/// counts and the clock isn't frozen, and lets go of the timer otherwise.
+/// `slot` is where `view` keeps the timer, so that one runs at a time; `cx`
+/// is the view's context.
+pub fn every_second<V: 'static>(
+    view: &mut V,
+    slot: fn(&mut V) -> &mut Option<Task<()>>,
+    counting: bool,
+    cx: &mut Context<'_, V>,
+) {
+    let frozen = matches!(cx.try_global::<Clock>(), Some(Clock::Frozen(_)));
+    let tick = slot(view);
+    if !counting || frozen {
+        *tick = None;
+    } else if tick.is_none() {
+        *tick = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(1))
+                .await;
+            let _gone = this.update(cx, |this, cx| {
+                *slot(this) = None;
+                cx.notify();
+            });
+        }));
+    }
+}
 
 /// The time, in milliseconds since the Unix epoch, as the app's [`Clock`]
 /// says: the system's unless something froze it. A view that calls it is

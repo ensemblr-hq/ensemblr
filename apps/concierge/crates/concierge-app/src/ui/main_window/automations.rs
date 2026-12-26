@@ -11,7 +11,7 @@ use concierge_client::{AccountThing, AutomationInfo};
 use concierge_core::{AccountChoice, AutomationId, ProjectId};
 use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, drag_chip};
 use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
@@ -27,7 +27,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable
 
 use super::confirm::confirm_delete;
 use super::sidebar_row::{SidebarRow, hover_fill, rename_box};
-use super::task_rows::{MenuProjects, drag_preview};
+use super::task_rows::{MenuProjects};
 use super::{MainWindow, callout, placeholder, section};
 use crate::model::automations::{DELETION_NOTE, TriggerKind, deletion_question, summary};
 use crate::model::grants::HELD_BACK;
@@ -56,7 +56,7 @@ pub(super) struct DraggedAutomation {
 
 impl Render for DraggedAutomation {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        drag_preview(self.name.clone(), cx)
+        drag_chip(self.name.clone(), cx)
     }
 }
 

@@ -8,7 +8,7 @@
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::nested::Inner;
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, drag_chip};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::timeline::words::preview_line;
@@ -276,7 +276,7 @@ struct DraggedProject {
 
 impl Render for DraggedProject {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        preview(self.name.clone(), cx)
+        drag_chip(self.name.clone(), cx)
     }
 }
 
@@ -310,25 +310,8 @@ pub(crate) fn landing(style: StyleRefinement, from: usize, at: usize, cx: &App) 
 
 impl Render for DraggedRow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        preview(self.name.clone(), cx)
+        drag_chip(self.name.clone(), cx)
     }
-}
-
-/// What follows the pointer while a row is dragged: its name.
-pub(crate) fn preview(name: SharedString, cx: &App) -> impl IntoElement {
-    div()
-        .max_w(px(220.))
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .truncate()
-        .text_body()
-        .bg(cx.theme().popover)
-        .text_color(cx.theme().popover_foreground)
-        .border_1()
-        .border_color(cx.theme().border)
-        .shadow_md()
-        .child(name)
 }
 
 /// A Project header's slot: its GitHub owner's avatar, else its own mark

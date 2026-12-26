@@ -7,7 +7,7 @@ use std::path::Path;
 use crate::words::msg;
 
 use gpui::{
-    App, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement as _,
+    App, Div, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement as _,
     SharedString, Styled, div, px,
 };
 use gpui_component::{
@@ -278,6 +278,24 @@ pub fn position_of(text: &str, at: usize) -> (u32, u32) {
         u32::try_from(line).unwrap_or(u32::MAX),
         u32::try_from(column).unwrap_or(u32::MAX),
     )
+}
+
+/// What follows the pointer while a row or a tab is dragged: `label` on a
+/// chip, in `cx`'s theme. Returns the chip.
+pub fn drag_chip(label: SharedString, cx: &App) -> Div {
+    div()
+        .max_w(px(220.))
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .truncate()
+        .text_body()
+        .bg(cx.theme().popover)
+        .text_color(cx.theme().popover_foreground)
+        .border_1()
+        .border_color(cx.theme().border)
+        .shadow_md()
+        .child(label)
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ use concierge_core::{AccountChoice, FolderMode, Name, ProjectId, TaskId};
 use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, drag_chip};
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::assets::IconName as Lucide;
@@ -25,7 +25,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable
 
 use super::confirm::confirm_delete;
 use super::sidebar_row::{SidebarRow, hover_fill, rename_box};
-use super::task_rows::{DraggedTask, MenuProjects, RowPlace, drag_preview};
+use super::task_rows::{DraggedTask, MenuProjects, RowPlace};
 use super::{MainWindow, placeholder, section};
 use crate::model::grants::HELD_BACK;
 use crate::model::placement::{MovedKind, next_account};
@@ -55,7 +55,7 @@ pub(super) struct DraggedProject {
 
 impl Render for DraggedProject {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        drag_preview(self.name.clone(), cx)
+        drag_chip(self.name.clone(), cx)
     }
 }
 
