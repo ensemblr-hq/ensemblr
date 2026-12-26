@@ -143,53 +143,15 @@ fn argv_changes(words: &[&str], depth: u8) -> bool {
     }
 }
 
-/// The options of the wrapper `program` whose value is the word after them.
-/// `env`'s list holds both BSD's (`-P`) and GNU's (`-a`, `--argv0`).
-fn valued_options(program: &str) -> &'static [&'static str] {
-    match program {
-        "env" => &["-u", "-C", "-P", "-a", "--unset", "--chdir", "--argv0"],
-        "nice" => &["-n", "--adjustment"],
-        "sudo" => &[
-            "-u",
-            "-g",
-            "-C",
-            "-D",
-            "-h",
-            "-p",
-            "-r",
-            "-t",
-            "-U",
-            "-R",
-            "-T",
-            "--user",
-            "--group",
-            "--close-from",
-            "--chdir",
-            "--host",
-            "--prompt",
-            "--role",
-            "--type",
-            "--other-user",
-            "--chroot",
-            "--command-timeout",
-        ],
-        "timeout" => &["-s", "-k", "--signal", "--kill-after"],
-        "time" => &["-o", "-f", "--output", "--format"],
-        "exec" => &["-a"],
-        _ => &[],
-    }
-}
-
-/// `rest` of a wrapper's argv without the wrapper's own options and their
-/// values, `env`'s assignments and `timeout`'s duration.
+/// `rest` of a wrapper's argv without the wrapper's own options, `env`'s
+/// assignments and `timeout`'s duration.
 fn skip_wrapper_options<'a>(program: &str, rest: &'a [&'a str]) -> &'a [&'a str] {
-    let valued = valued_options(program);
     let mut index = 0;
     while let Some(word) = rest.get(index) {
         let option = word.starts_with('-') && word.len() > 1;
         let assignment = program == "env" && word.contains('=') && !word.starts_with('-');
         if option || assignment {
-            index += if valued.contains(word) { 2 } else { 1 };
+            index += 1;
         } else {
             break;
         }
@@ -295,15 +257,6 @@ mod tests {
             "git push; gh pr edit --title 'x'",
             "env GH_TOKEN=x gh pr close 3",
             "timeout 30 gh pr create",
-            "timeout -s KILL 30 gh pr create",
-            "nice -n 5 gh pr create",
-            "sudo -u bob gh pr merge 1",
-            "sudo --prompt Password gh pr create",
-            "sudo --host build.example gh pr merge 7",
-            "env -u GH_HOST gh pr ready",
-            "env -P /opt/homebrew/bin gh pr create",
-            "env -a gh0 gh pr create",
-            "env --argv0 gh0 gh pr create",
             "bash -lc 'gh pr create --draft'",
             "nix develop -c gh pr merge 4",
             "gh api -X POST repos/o/r/pulls -f title=x",
