@@ -143,15 +143,32 @@ fn argv_changes(words: &[&str], depth: u8) -> bool {
     }
 }
 
-/// `rest` of a wrapper's argv without the wrapper's own options, `env`'s
-/// assignments and `timeout`'s duration.
+/// The options of the wrapper `program` whose value is the word after them.
+fn valued_options(program: &str) -> &'static [&'static str] {
+    match program {
+        "env" => &["-u", "-C", "--unset", "--chdir"],
+        "nice" => &["-n", "--adjustment"],
+        "sudo" => &[
+            "-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "-R", "-T", "--user", "--group",
+            "--chdir",
+        ],
+        "timeout" => &["-s", "-k", "--signal", "--kill-after"],
+        "time" => &["-o", "-f", "--output", "--format"],
+        "exec" => &["-a"],
+        _ => &[],
+    }
+}
+
+/// `rest` of a wrapper's argv without the wrapper's own options and their
+/// values, `env`'s assignments and `timeout`'s duration.
 fn skip_wrapper_options<'a>(program: &str, rest: &'a [&'a str]) -> &'a [&'a str] {
+    let valued = valued_options(program);
     let mut index = 0;
     while let Some(word) = rest.get(index) {
         let option = word.starts_with('-') && word.len() > 1;
         let assignment = program == "env" && word.contains('=') && !word.starts_with('-');
         if option || assignment {
-            index += 1;
+            index += if valued.contains(word) { 2 } else { 1 };
         } else {
             break;
         }
@@ -257,6 +274,10 @@ mod tests {
             "git push; gh pr edit --title 'x'",
             "env GH_TOKEN=x gh pr close 3",
             "timeout 30 gh pr create",
+            "timeout -s KILL 30 gh pr create",
+            "nice -n 5 gh pr create",
+            "sudo -u bob gh pr merge 1",
+            "env -u GH_HOST gh pr ready",
             "bash -lc 'gh pr create --draft'",
             "nix develop -c gh pr merge 4",
             "gh api -X POST repos/o/r/pulls -f title=x",
