@@ -4,6 +4,7 @@ use concierge_client::{
     StorageItem, StorageItemKind, StorageReport, StorageTotals, TaskStorage, TrashOutcome,
 };
 use concierge_core::{OutputChange, ProjectId, TaskId};
+use ensemblr_lang::Language;
 
 use super::{
     Batch, IN_USE, Listing, OUTSIDE, ProjectFilter, Shown, Sort, TrashButton, fraction,
@@ -321,6 +322,7 @@ fn a_kept_item_says_why_it_stays_and_a_missing_one_has_no_button() {
 
 #[test]
 fn the_hidden_line_shows_only_where_the_list_would_show_those_deleted_tasks() {
+    let _serial = ensemblr_lang::serial();
     let every = Listing::default();
     let deleted = Listing {
         shown: Shown::Deleted,
@@ -343,6 +345,22 @@ fn the_hidden_line_shows_only_where_the_list_would_show_those_deleted_tasks() {
         ..every
     };
     assert_eq!(hidden_line(&report(41), &in_project), None);
+}
+
+#[test]
+fn the_hidden_line_is_worded_in_the_language_on_screen() {
+    let _serial = ensemblr_lang::serial();
+    ensemblr_lang::set(Language::German);
+    let every = Listing::default();
+
+    assert_eq!(
+        hidden_line(&report(1), &every).as_deref(),
+        Some("1 gelöschte Aufgabe ohne Dateien auf der Festplatte ist ausgeblendet.")
+    );
+    assert_eq!(
+        hidden_line(&report(41), &every).as_deref(),
+        Some("41 gelöschte Aufgaben ohne Dateien auf der Festplatte sind ausgeblendet.")
+    );
 }
 
 #[test]
