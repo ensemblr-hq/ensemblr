@@ -3,7 +3,7 @@
 fleet-section-title = Flotte
 
 # The note under the Fleet section's title.
-fleet-section-note = Les machines de votre flotte accèdent aux environnements des autres sans identifiants et partagent leurs comptes Linear, Kaneo et Infisical et leurs secrets. Chaque machine garde sa propre clé.
+fleet-section-note = Les machines de votre flotte accèdent aux environnements des autres sans identifiants et partagent leurs comptes Linear, Kaneo et Infisical, leurs secrets et les liens de tickets de chaque dépôt. Chaque machine garde sa propre clé.
 
 # Heading of the card describing this computer.
 fleet-this-title = Cette machine
@@ -211,4 +211,4 @@ fleet-remove-lost-rows-step = { $count ->
        *[other] Remplacez leurs valeurs à la source.
     }
 
-fleet-shared-notice = Votre flotte partage désormais les comptes Linear, Kaneo et Infisical et les secrets. Ceux qui différaient d’une machine à l’autre restent sur chacune, marqués « Uniquement sur cette machine ».
+fleet-shared-notice = Votre flotte partage désormais les comptes Linear, Kaneo et Infisical, les secrets et les liens de tickets de chaque dépôt. Les secrets qui différaient d’une machine à l’autre restent sur chacune, marqués « Uniquement sur cette machine ».

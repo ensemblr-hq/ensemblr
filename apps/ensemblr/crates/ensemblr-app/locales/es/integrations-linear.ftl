@@ -93,7 +93,7 @@ integrations-linear-priority = Prioridad
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Organizaciones conectadas. Configura [linear] teams en { settings-rows-repository } › { settings-pane-settings-file } para asignar incidencias a un proyecto.
+integrations-linear-accounts-line = Organizaciones conectadas. Elige en { settings-rows-repository } › { settings-pane-issues } qué incidencias pertenecen a cada repositorio.
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = No hay ninguna cuenta de Linear conectada
 # All organizations.
@@ -210,7 +210,7 @@ integrations-linear-script-refused-not-found = Ninguna organización de Linear c
 # A toast: the issue is in more than one connected organization.
 integrations-linear-script-refused-ambiguous = Más de una organización de Linear conectada tiene { $identifier }. En la vista de Incidencias, elige la organización de la incidencia y pulsa «{ integrations-linear-new-workspace }».
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = Ningún proyecto encaja con { $identifier }. Elige en Linear una carpeta de un proyecto que admita la incidencia o añade su equipo a [linear] teams en el archivo de ajustes del proyecto.
+integrations-linear-script-refused-no-project = Ningún proyecto encaja con { $identifier }. Elige en Linear una carpeta de un proyecto que admita la incidencia o añade su equipo o proyecto en Ajustes › { settings-rows-repository } › { settings-pane-issues }.
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = { $identifier } encaja con varios proyectos: { $projects }. Elige en Linear una carpeta de uno de ellos.
 # A toast: several Projects fit the issue.
@@ -229,7 +229,7 @@ integrations-linear-open-in-view = Abrir en la vista de Incidencias
 integrations-linear-open-in-browser = Abrir en el navegador
 integrations-linear-another-organization = Otra organización
 integrations-linear-waiting-for-organization = Selecciona { $organization } en el navegador para volver a conectarla.
-integrations-issues-view-refused-project = Selecciona un espacio de trabajo de un proyecto que admita { $identifier } y vuelve a intentarlo aquí. Puedes asignar incidencias con [linear] teams en el archivo de ajustes del proyecto.
+integrations-issues-view-refused-project = Selecciona un espacio de trabajo de un proyecto que admita { $identifier } y vuelve a intentarlo aquí. En Ajustes › { settings-rows-repository } › { settings-pane-issues } eliges qué incidencias admite un proyecto.
 integrations-issues-view-refused-several-projects = { $identifier } encaja con varios proyectos: { $projects }. Selecciona un espacio de trabajo de uno de ellos y vuelve a intentarlo aquí.
 
 integrations-linear-waiting = Esperando a la flota

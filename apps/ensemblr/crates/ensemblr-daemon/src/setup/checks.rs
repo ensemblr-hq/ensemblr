@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::config;
+use ensemblr_core::integrations::IssueLink;
 use ensemblr_core::root::{RootProblem, RootVerdict};
 use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, Fact, Fix};
 use ensemblr_core::worktree::supports_merge_tree;
@@ -21,6 +22,7 @@ use tokio::sync::mpsc;
 use super::accounts;
 use super::fixes::{self, Offer};
 use crate::config::Config;
+use crate::integrations::kaneo::{claim_problems, repository_claims};
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::shared::Shared;
 use crate::{sessions, spawn};
@@ -164,7 +166,7 @@ impl Group {
             Self::Glab => glab(shared, offer(config).await, probe).await,
             Self::Harnesses => harnesses(shared, ids, probe, offer(config).await).await,
             Self::Linear => vec![(CheckId::Linear, linear(shared))],
-            Self::Kaneo => vec![(CheckId::Kaneo, kaneo(shared))],
+            Self::Kaneo => vec![(CheckId::Kaneo, kaneo(shared, repository_claims(shared)))],
         }
     }
 }
@@ -677,22 +679,14 @@ async fn glab_signed_in(shared: &Shared, probe: bool) -> Outcome {
     }
 }
 
-/// Returns the advisory Kaneo Setup outcome for `shared`, opening Integrations for repairs.
-fn kaneo(shared: &Shared) -> Outcome {
-    let configured = shared.state.records().projects.values().any(|entry| {
-        !crate::settings::read(&entry.place.path)
-            .settings
-            .kaneo_projects
-            .is_empty()
-    });
-    if !configured {
+/// Returns the advisory Kaneo Setup outcome for `shared`, whose Issue links name
+/// the Kaneo projects `claims`, opening Integrations for repairs. It reads caches
+/// only.
+pub(super) fn kaneo(shared: &Shared, claims: Vec<IssueLink>) -> Outcome {
+    if claims.is_empty() {
         return Outcome::passed(Vec::new());
     }
-    let problem = crate::integrations::tracker::TrackerRegistry::implementations()[1]
-        .check(shared)
-        .into_iter()
-        .next();
-    tracker_outcome(problem)
+    tracker_outcome(claim_problems(shared, claims).into_iter().next())
 }
 
 #[cfg(test)]

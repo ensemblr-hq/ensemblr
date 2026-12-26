@@ -21,6 +21,7 @@ use gpui_component::{Icon, IconName};
 
 use crate::command::settings::{CloseSettings, OpenSettingsPane};
 use crate::model::View;
+use crate::model::chat::composer::ISSUE_MARK;
 use crate::model::project;
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
@@ -51,6 +52,7 @@ pub(super) fn icon(pane: Pane) -> Icon {
         Pane::Shortcuts => lucide(icons::KEYBOARD),
         Pane::Experimental => lucide(icons::FLASK),
         Pane::RepoSecrets => lucide(icons::KEY),
+        Pane::RepoIssues => Icon::default().path(ISSUE_MARK),
         Pane::RepoScripts => Icon::new(IconName::SquareTerminal),
         Pane::RepoSettingsFile => lucide(icons::FILE_COG),
         Pane::RepoActions => lucide(icons::WORKFLOW),

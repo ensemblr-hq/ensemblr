@@ -28,7 +28,12 @@ const AVATAR: f32 = 16.;
 #[derive(Debug, Clone)]
 pub(super) enum Target {
     /// An exact Issues view row, including when it is absent from the Backlog.
-    Selected(Box<ensemblr_core::integrations::TrackerIssue>),
+    Selected {
+        /// It.
+        issue: Box<ensemblr_core::integrations::TrackerIssue>,
+        /// The Projects that take it, as their daemons said.
+        takers: Vec<ProjectId>,
+    },
     /// A Backlog issue, which the Projects in its `takers` take.
     Backlog(TrackerKey),
     /// A Linear issue the Issues view asked a Workspace for, which several
@@ -64,9 +69,7 @@ impl RepositoryChoice {
                 None => return Vec::new(),
             },
             Target::Linear { projects, .. } => Some(projects),
-            Target::Selected(issue) => {
-                Some(issue.takers.as_slice()).filter(|takers| !takers.is_empty())
-            }
+            Target::Selected { takers, .. } => Some(takers),
         };
         super::repositories(app, takes)
     }
@@ -79,7 +82,7 @@ impl RepositoryChoice {
         };
         let handle = window.window_handle();
         match &self.target {
-            Target::Selected(issue) => {
+            Target::Selected { issue, .. } => {
                 crate::state::trackers::create(&self.app, issue, project, Some(handle), cx);
             }
             Target::Backlog(key) => {
@@ -166,7 +169,7 @@ pub(super) fn show(
         };
         choice.chosen = match &choice.target {
             Target::Backlog(key) => super::default_repository(app.read(cx), Some(key)),
-            Target::Linear { .. } | Target::Selected(_) => {
+            Target::Linear { .. } | Target::Selected { .. } => {
                 choice.takers(cx).first().map(|(id, _)| *id)
             }
         };

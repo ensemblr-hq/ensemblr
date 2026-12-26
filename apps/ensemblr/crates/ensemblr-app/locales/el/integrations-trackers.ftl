@@ -3,9 +3,10 @@
 # What `failure` says. Case: no-linked-issue.
 integrations-trackers-failure-no-linked-issue = Αυτός ο χώρος εργασίας δεν δημιουργήθηκε από ζήτημα.
 # What `failure` says. Case: issue-not-taken.
-integrations-trackers-failure-issue-not-taken = Οι ομάδες [linear] αυτού του αποθετηρίου δεν περιλαμβάνουν την ομάδα του ζητήματος. Επιλέξτε άλλο αποθετήριο ή προσθέστε την ομάδα στο .ensemblr/settings.toml.
+integrations-trackers-failure-issue-not-taken = Αυτό το ζήτημα δεν ανήκει σε αυτό το αποθετήριο. Επιλέξτε άλλο αποθετήριο ή προσθέστε την ομάδα ή το έργο του ζητήματος στις Ρυθμίσεις › { settings-rows-repository } › { settings-pane-issues }.
+integrations-trackers-failure-issue-links-unreadable = Η επιλογή για αυτό το αποθετήριο στις Ρυθμίσεις › { settings-rows-repository } › { settings-pane-issues } δεν διαβάζεται. Δεν δέχεται ζητήματα και δεν μπορεί να αλλάξει σε αυτό το μηχάνημα.
 # What `notice` says.
-integrations-trackers-notice-team-key-ambiguous = Το κλειδί ομάδας { $key } χρησιμοποιείται σε { $organizations }. Ονομάστε την ομάδα με το id της στο [linear] teams.
+integrations-trackers-notice-team-key-ambiguous = Το κλειδί ομάδας { $key } χρησιμοποιείται σε { $organizations }. Επιλέξτε την ομάδα που εννοείτε στις Ρυθμίσεις › { settings-rows-repository } › { settings-pane-issues }.
 # The toast after a dismissal.
 integrations-trackers-dismissed = Το ζήτημα αποκρύφθηκε από το Backlog αυτού του υπολογιστή.
 # The source facet's choices. Case: all.

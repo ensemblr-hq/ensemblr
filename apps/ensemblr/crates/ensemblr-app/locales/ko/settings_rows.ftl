@@ -39,6 +39,9 @@ settings-rows-pane-repo-environment = 이 프로젝트의 공유 변수와 개�
 # What a Project's Secrets pane is for, under its title.
 settings-rows-pane-repo-secrets = 이 프로젝트의 에이전트에 전달할 시크릿이에요.
 
+# What the Repository pane Issues is for, under its title. New Workspace is the command's name.
+settings-rows-pane-repo-issues = 이 저장소에 속하는 Linear와 Kaneo 이슈를 고르세요. 보드의 백로그와 ‘새 워크스페이스’에는 그 이슈만 표시돼요.
+
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = 이 프로젝트의 워크스페이스에서 브랜치를 만들고 푸시하고 병합하는 방식을 설정해요.
 

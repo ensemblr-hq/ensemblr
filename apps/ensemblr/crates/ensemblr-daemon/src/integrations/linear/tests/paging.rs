@@ -2,12 +2,23 @@
 //! page, and metadata that says when a table goes on.
 
 use ensemblr_control::Op;
+use ensemblr_core::integrations::TrackerIssue;
 use ensemblr_core::modes::SessionModes;
 use serde_json::json;
 
 use ensemblr_protocol::{IntegrationsResponse, Response};
 
 use super::{R, handle, run, sign_in, world};
+use crate::integrations::linear;
+use crate::shared::Shared;
+
+/// The issues [`linear::backlog`] of `shared` lists.
+pub(super) fn backlog(shared: &Shared) -> Vec<TrackerIssue> {
+    linear::backlog(shared)
+        .into_iter()
+        .map(|(issue, _)| issue)
+        .collect()
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_issues_comments_past_its_detail_page_are_read_too() {
@@ -72,7 +83,7 @@ async fn metadata_says_truncated_when_a_table_goes_on_past_its_page() {
 /// The detail of `ENG-1` as the Issues view reads it: whether more comments
 /// follow the ones read.
 async fn comments_incomplete(
-    shared: &std::sync::Arc<crate::shared::Shared>,
+    shared: &std::sync::Arc<Shared>,
     account: ensemblr_core::integrations::LinearAccountId,
 ) -> bool {
     let Response::Integrations(IntegrationsResponse::Issue { detail }) = handle(

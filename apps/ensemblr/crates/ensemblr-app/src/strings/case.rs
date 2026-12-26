@@ -193,10 +193,14 @@ const TERMS: [&str; 12] = [
 
 /// Phrases where one of [`TERMS`] names another product's thing and stays
 /// lower case.
-const OTHERS: [&str; 4] = [
+const OTHERS: [&str; 8] = [
     "Infisical project",
     "Linear project",
+    "Linear teams and projects",
+    "Linear teams or projects",
     "Kaneo project",
+    "Unknown project",
+    "team or project",
     "login session",
 ];
 

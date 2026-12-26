@@ -2,6 +2,8 @@
 
 Amends [ADR 0191](0191-an-environment-signs-in-for-itself-and-the-user-can-copy-an-integrations-sign-in-to-another.md) for Kaneo accounts and [ADR 0107](0107-ensemblr-0-2s-files-on-disk-keep-working.md) for the `[kaneo]` block.
 
+Amended by [ADR 0276](0276-a-repositorys-issue-links-are-picked-in-the-app-and-shared-with-the-fleet.md): Kaneo projects can be picked in the app, and a pick wins over `[kaneo] projects`.
+
 Kaneo (`usekaneo/kaneo`, MIT) is an open-source project manager. It runs as Kaneo's cloud at `cloud.kaneo.app` or as an instance someone hosts. Every instance serves a REST API under `<address>/api`, with no version in its paths, and publishes its own OpenAPI spec. There is no OAuth-app registration for third parties: no client id and secret, no scopes, no refresh tokens. ADR 0253 makes Kaneo a Tracker account. This ADR says how Ensemblr reaches it.
 
 ## Decision

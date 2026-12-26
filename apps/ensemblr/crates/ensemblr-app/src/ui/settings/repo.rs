@@ -10,6 +10,7 @@ pub(super) mod actions;
 mod automations;
 mod environment;
 pub(crate) mod git;
+mod issues;
 mod scripts;
 mod secrets;
 mod security;
@@ -50,6 +51,11 @@ pub(super) fn pane(
         return secrets::pane(context, window, cx);
     }
     let (app, project) = (context.app.clone(), context.project);
+    if pane == Pane::RepoIssues {
+        return cx
+            .new(|cx| issues::IssuesPane::new(app, project, cx))
+            .into();
+    }
     let state = cx.new(|cx| RepoSettings::new(app, project, cx));
     view(pane, state, window, cx)
 }
@@ -167,30 +173,34 @@ fn refused(text: &str, cx: &App) -> AnyElement {
     alert(IconName::CircleX, cx.theme().danger, text.to_owned(), cx)
 }
 
-/// The line over a pane: which file its values come from, and the file's
-/// state when it isn't plain.
+/// The line over a pane, on the cards' text column: which of `view`'s files its
+/// values come from, or, with no file, where they come from instead, and the
+/// file's state when it isn't plain. `branch` is the Workspace's it is read on.
 fn source(view: &RepoSettingsView, branch: Option<&str>, cx: &App) -> AnyElement {
-    // With no file, its own line says where the values come from instead.
     let line = match view.file {
         RepoFile::Missing => note_with_code(words::NO_FILE.get(), cx),
         _ => note_with_code(&words::reading(branch), cx),
     };
     let file = match view.file {
         RepoFile::Parsed | RepoFile::Missing => None,
-        RepoFile::Unparseable { line, column } => Some(alert_of(
-            IconName::TriangleAlert,
-            cx.theme().warning,
-            with_code(&words::unparseable(line, column), cx.theme().foreground, cx),
-            cx,
-        )),
+        RepoFile::Unparseable { line, column } => Some(unparseable(line, column, cx)),
     };
-    // On the cards' text column, under the pane's title.
     v_flex()
         .px(gpui::px(ensemblr_ui::space::CARD))
         .gap_2()
         .child(line)
         .children(file)
         .into_any_element()
+}
+
+/// That the settings file doesn't parse at `line` and `column`.
+fn unparseable(line: u32, column: u32, cx: &App) -> AnyElement {
+    alert_of(
+        IconName::TriangleAlert,
+        cx.theme().warning,
+        with_code(&words::unparseable(line, column), cx.theme().foreground, cx),
+        cx,
+    )
 }
 
 /// The refusal of the last write, if there was one, over the rows.

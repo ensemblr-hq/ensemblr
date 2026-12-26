@@ -3,7 +3,6 @@
 //! hand. Here rather than in the app, it is tested against two real daemons
 //! without GPUI, and the CLI can reach it later.
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::copy::copyable;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::resolve::Source;
@@ -12,6 +11,7 @@ use ensemblr_core::integrations::{
     TrackerIssue, TrackerKey,
 };
 use ensemblr_core::workspace::Lifecycle;
+use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_protocol::settings::CloneLine;
 use ensemblr_protocol::{
     IntegrationsInfo, KaneoAccountState, LinearAccountInfo, LinearRelay, NewWorkspace, ProjectInfo,
@@ -143,6 +143,38 @@ pub async fn issue_source(
     })
 }
 
+/// Returns the Projects of `to` that a Workspace can be made in from `issue`:
+/// those that take it, or none when `to` isn't signed in to its account, since
+/// [`issue_source`] would then have nothing to make it from.
+///
+/// # Errors
+///
+/// As every request.
+pub async fn issue_takers(
+    to: &Client,
+    issue: &TrackerIssue,
+) -> Result<Vec<ProjectId>, ClientError> {
+    let Some(container) = issue.container.clone() else {
+        return Ok(Vec::new());
+    };
+    if !can_read(&to.integrations_overview().await?, issue) {
+        return Ok(Vec::new());
+    }
+    to.issue_takers(issue.key.clone(), container).await
+}
+
+/// Whether an account of `info` reads `issue`, by the choice [`issue_source`]
+/// makes. A GitHub or GitLab issue needs none.
+fn can_read(info: &IntegrationsInfo, issue: &TrackerIssue) -> bool {
+    match &issue.key {
+        TrackerKey::Github { .. } | TrackerKey::Gitlab { .. } => true,
+        TrackerKey::Linear { organization, .. } => linear_account(info, organization).is_some(),
+        TrackerKey::Kaneo { organization, .. } => {
+            kaneo_account(info, organization, issue.viewer.as_deref()).is_some()
+        }
+    }
+}
+
 /// Returns the account of `info` that reads `organization`'s Linear issues and
 /// hasn't been refused, if any.
 fn linear_account(
@@ -158,8 +190,14 @@ fn linear_account(
         .map(|account| account.id)
 }
 
-/// Returns the account of `info` that reads `organization`'s Kaneo issues and
-/// hasn't been refused: the one signed in as `viewer` when there is one.
+/// Returns the account of `info` that reads `organization`'s Kaneo issues: the
+/// one signed in as `viewer` when there is one.
+///
+/// # Remarks
+///
+/// Usable means what it means to the daemon: one that must be connected again,
+/// or whose instance lacks what Ensemblr needs, has every read refused. One
+/// whose instance can't be reached may answer by the time it is asked.
 fn kaneo_account(
     info: &IntegrationsInfo,
     organization: &KaneoOrganizationId,
@@ -167,11 +205,13 @@ fn kaneo_account(
 ) -> Option<KaneoAccountId> {
     let usable = || {
         info.kaneo.iter().filter(|account| {
-            account.state != KaneoAccountState::ReconnectRequired
-                && account
-                    .organizations
-                    .iter()
-                    .any(|held| held.id == organization.as_str())
+            matches!(
+                account.state,
+                KaneoAccountState::Connected | KaneoAccountState::Unreachable
+            ) && account
+                .organizations
+                .iter()
+                .any(|held| held.id == organization.as_str())
         })
     };
     usable()
@@ -400,6 +440,19 @@ mod tests {
             kaneo_account(&held, &KaneoOrganizationId::new("other"), Some("u-2")),
             None
         );
+    }
+
+    #[test]
+    fn a_kaneo_account_whose_instance_is_refused_gives_way_to_a_usable_one() {
+        let org = KaneoOrganizationId::new("org");
+        let refused = kaneo(1, "u-1", "spec_refused");
+        let alone = info(&json!([]), &json!([refused]));
+        assert_eq!(kaneo_account(&alone, &org, Some("u-1")), None);
+        let beside = info(
+            &json!([]),
+            &json!([refused, kaneo(2, "u-2", "unreachable")]),
+        );
+        assert_eq!(kaneo_account(&beside, &org, Some("u-1")), Some(id(2)));
     }
 
     #[test]

@@ -15,7 +15,8 @@ use rustix::fs::{AtFlags, Mode, OFlags};
 use ensemblr_core::config::UserConfig;
 use ensemblr_core::layers::{Layers, PersonalSettings};
 use ensemblr_core::settings::{self, EditRefused, Infisical, Parsed, RepoSettings, Scripts};
-use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
+use ensemblr_core::{DiagnosticCode, Lifecycle, ProjectId, WorkspaceId};
+use ensemblr_protocol::settings::RepoFile;
 use ensemblr_protocol::{Failure, Response, WorkState};
 
 use crate::files;
@@ -25,8 +26,26 @@ use crate::workspaces;
 /// The settings file of the worktree at `worktree`: defaults when it has
 /// none, or when it can't be read, isn't a regular file or is too big.
 pub(crate) fn read(worktree: &Path) -> Parsed {
-    files::read_small_text(&worktree.join(settings::FILE), files::SMALL_FILE_MAX)
-        .map_or_else(Parsed::default, |text| settings::parse(&text))
+    read_with_state(worktree).0
+}
+
+/// [`read`] of the worktree at `worktree`, and where its settings file stands.
+pub(crate) fn read_with_state(worktree: &Path) -> (Parsed, RepoFile) {
+    let Some(text) = files::read_small_text(&worktree.join(settings::FILE), files::SMALL_FILE_MAX)
+    else {
+        return (Parsed::default(), RepoFile::Missing);
+    };
+    let parsed = settings::parse(&text);
+    let unparseable = parsed
+        .diagnostics
+        .iter()
+        .find_map(|diagnostic| match diagnostic.code {
+            DiagnosticCode::Unparseable { line, column } => {
+                Some(RepoFile::Unparseable { line, column })
+            }
+            _ => None,
+        });
+    (parsed, unparseable.unwrap_or(RepoFile::Parsed))
 }
 
 /// What the layers of one Project's worktree are built from, owned, so the

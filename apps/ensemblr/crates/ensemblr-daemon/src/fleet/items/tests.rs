@@ -4,13 +4,15 @@
 //! folders or network.
 
 mod linear;
+mod links;
+mod lost_replies;
 mod whole_fleet;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::io;
 use std::net::Ipv4Addr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -30,7 +32,7 @@ use ensemblr_protocol::{
 use ensemblr_secrets::{Store, StoreError};
 use tokio::net::UnixStream;
 
-use super::{forget, held, leftovers, me};
+use super::{Offer, forget, held, leftovers, me};
 use crate::PATIENCE;
 use crate::daemon::Daemon;
 use crate::fleet::tests::{Node, node_with, pair, quiet as fleet_quiet, until};
@@ -60,11 +62,6 @@ impl Node {
             .fleet_set_listen(ListenSetting { mode, port })
             .await
             .unwrap();
-    }
-
-    /// Its daemon's state.
-    fn shared(&self) -> &Arc<Shared> {
-        self.daemon.shared()
     }
 
     /// Its Fleet key.
@@ -108,21 +105,6 @@ impl Node {
             .await
             .ok()??;
         value.as_str().map(str::to_owned)
-    }
-
-    /// Opens a new checkout as a Project, with `origin` when given one.
-    async fn project(&self, origin: Option<&str>) -> (ProjectId, PathBuf) {
-        let root = self.places.data_dir.join(uuid::Uuid::now_v7().to_string());
-        std::fs::create_dir_all(&root).unwrap();
-        git(&root, &["init", "--quiet", "--initial-branch", "main"]);
-        git(
-            &root,
-            &["commit", "--quiet", "--allow-empty", "-m", "start"],
-        );
-        if let Some(origin) = origin {
-            git(&root, &["remote", "add", "origin", origin]);
-        }
-        (self.client.add_project(&root).await.unwrap().id, root)
     }
 
     /// Connects the fake Infisical's Machine Identity.
@@ -190,15 +172,17 @@ async fn apply(
     super::take_in(shared, me, None, items).await.unwrap()
 }
 
-/// Raises on `shared`, as `me`, everything an exchange that left nothing out
-/// would.
-async fn raise(shared: &Arc<Shared>, me: MachineKey) {
-    super::raise(shared, me, &BTreeSet::new()).await;
+/// Makes the Fleet's everything `shared` holds as `me`, as an exchange does
+/// whose answer reaches nobody.
+async fn share_all(shared: &Arc<Shared>, me: MachineKey) {
+    super::answer(shared, me, None, Offer::default())
+        .await
+        .unwrap();
 }
 
 /// Everything `node` answers a member that holds nothing.
 async fn everything(node: &Node) -> Vec<FleetItem> {
-    let answer = super::answer(node.shared(), node.key(), None, vec![]).await;
+    let answer = super::answer(node.shared(), node.key(), None, Offer::default()).await;
     answer.unwrap().items
 }
 
@@ -422,43 +406,60 @@ async fn a_project_without_an_origin_and_a_workspace_share_no_row() {
     assert_eq!(a.shared().fleet.values_sent(), 0);
 }
 
-/// Forces both offers before A is marked, then finishes B's delayed Give.
+/// Both call at once: each has offered its own row before it hears the other's.
 #[tokio::test]
-async fn concurrent_first_sync_keeps_both_differing_rows_marked() {
+async fn concurrent_first_sync_shares_one_of_two_differing_rows_and_marks_the_other() {
     let (a, b) = (Node::start().await, Node::start().await);
+    stop(&a);
+    stop(&b);
     a.set(SecretScope::App, "RACE", "a").await;
     b.set(SecretScope::App, "RACE", "b").await;
     pair(&a, &b).await;
-    let (a_stamps, a_pending) = super::offer(a.shared(), a.key()).await.unwrap();
-    let (b_stamps, b_pending) = super::offer(b.shared(), b.key()).await.unwrap();
-    let from_b = super::answer(b.shared(), b.key(), None, a_stamps)
+    let of_a = super::offer(a.shared(), a.key()).await.unwrap();
+    let of_b = super::offer(b.shared(), b.key()).await.unwrap();
+    let from_b = super::answer(b.shared(), b.key(), None, of_a)
         .await
         .unwrap();
-    let from_a = super::answer(a.shared(), a.key(), None, b_stamps)
+    let from_a = super::answer(a.shared(), a.key(), None, of_b)
         .await
         .unwrap();
+    let give_a = super::give(a.shared(), a.key(), None, &from_b.want)
+        .await
+        .unwrap();
+    let give_b = super::give(b.shared(), b.key(), None, &from_a.want)
+        .await
+        .unwrap();
+    apply(b.shared(), b.key(), give_a).await;
     apply(a.shared(), a.key(), from_b.items).await;
-    let give_a = super::give(a.shared(), a.key(), None, &from_b.want, a_pending)
-        .await
-        .unwrap();
-    apply(b.shared(), b.key(), give_a.items).await;
-    raise(b.shared(), b.key()).await;
-    let give_b = super::give(b.shared(), b.key(), None, &from_a.want, b_pending)
-        .await
-        .unwrap();
-    apply(a.shared(), a.key(), give_b.items).await;
+    apply(a.shared(), a.key(), give_b).await;
     apply(b.shared(), b.key(), from_a.items).await;
-    raise(a.shared(), a.key()).await;
-    for node in [&a, &b] {
-        assert!(matches!(
-            node.rows(SecretScope::App).await["RACE"].reach,
-            SecretRowReach::OnlyHere { .. }
-        ));
+    one_shared_and_one_marked([(&a, "a"), (&b, "b")], "RACE").await;
+}
+
+/// Checks that of the two `typed` values of the row `name`, each on its Machine,
+/// one is the Fleet's and the other Machine still uses its own, marked "Only on
+/// this Machine".
+async fn one_shared_and_one_marked(typed: [(&Node, &str); 2], name: &str) {
+    let mut marked = 0;
+    for (node, value) in typed {
+        assert_eq!(node.value(None, name).await.as_deref(), Some(value));
+        let reach = node.rows(SecretScope::App).await[name].reach;
+        marked += match reach {
+            SecretRowReach::OnlyHere { covers_shared } => {
+                assert!(covers_shared);
+                1
+            }
+            reach => {
+                assert_eq!(reach, SecretRowReach::Shared);
+                0
+            }
+        };
     }
+    assert_eq!(marked, 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn different_rows_from_before_the_first_sync_stay_and_are_marked() {
+async fn of_two_different_rows_from_before_the_first_sync_one_is_shared_and_none_lost() {
     let (a, b) = (Node::start().await, Node::start().await);
     a.set(SecretScope::App, "DIFFERENT", "of-a").await;
     b.set(SecretScope::App, "DIFFERENT", "of-b").await;
@@ -468,15 +469,12 @@ async fn different_rows_from_before_the_first_sync_stay_and_are_marked() {
     pair(&a, &b).await;
     quiet(&[&a, &b]).await;
 
-    for (node, value) in [(&a, "of-a"), (&b, "of-b")] {
-        let rows = node.rows(SecretScope::App).await;
-        assert!(
-            matches!(rows["DIFFERENT"].reach, SecretRowReach::OnlyHere { .. }),
-            "{:?}",
-            rows["DIFFERENT"]
+    one_shared_and_one_marked([(&a, "of-a"), (&b, "of-b")], "DIFFERENT").await;
+    for node in [&a, &b] {
+        assert_eq!(
+            node.rows(SecretScope::App).await["SAME"].reach,
+            SecretRowReach::Shared
         );
-        assert_eq!(rows["SAME"].reach, SecretRowReach::Shared);
-        assert_eq!(node.value(None, "DIFFERENT").await.as_deref(), Some(value));
         assert_eq!(node.value(None, "SAME").await.as_deref(), Some("one"));
     }
 }
@@ -777,6 +775,7 @@ async fn a_locked_keyring_refuses_the_exchange_and_shows_no_prompt() {
 #[tokio::test(flavor = "multi_thread")]
 async fn members_in_step_send_no_value() {
     let (a, b, _fake) = sharing().await;
+    links::share_a_pick(&a, &b).await;
     let sent = (
         a.shared().fleet.values_sent(),
         b.shared().fleet.values_sent(),
@@ -811,11 +810,11 @@ async fn the_local_socket_is_refused_an_exchange() {
     assert!(matches!(reply, Some(HelloReply::Welcome { .. })));
 
     let requests = [
-        FleetRequest::Exchange { stamps: Vec::new() },
-        FleetRequest::Give {
-            items: Vec::new(),
+        FleetRequest::Exchange {
+            stamps: Vec::new(),
             left_out: Vec::new(),
         },
+        FleetRequest::Give { items: Vec::new() },
     ];
     for (id, request) in (1..).zip(requests) {
         let frame = ClientFrame {
@@ -912,8 +911,7 @@ async fn no_secret_is_in_the_store_the_log_or_debug_output() {
         item,
         item.value,
         FleetRequest::Give {
-            items: vec![item.clone()],
-            left_out: Vec::new(),
+            items: vec![item.clone()]
         }
     );
     let holding = held(b.shared(), b.key()).unwrap();
@@ -1127,7 +1125,7 @@ async fn upkeep_removes_a_moved_rows_source_after_a_crash() {
     a.set(SecretScope::App, "MOVED", "value").await;
     a.client.fleet_join().await.unwrap();
     lock(&a.shared().fleet.tasks)[0].abort();
-    raise(a.shared(), a.key()).await;
+    share_all(a.shared(), a.key()).await;
     let source = keys::secret_row(SecretScope::App, "MOVED");
     a.shared()
         .integrations
@@ -1230,10 +1228,7 @@ async fn a_give_waiting_on_items_cannot_apply_after_its_sender_is_removed() {
     let give = requests::from_member(
         a.shared(),
         b.key(),
-        FleetRequest::Give {
-            items: vec![item],
-            left_out: Vec::new(),
-        },
+        FleetRequest::Give { items: vec![item] },
     );
     tokio::pin!(give);
     std::future::poll_fn(|cx| {
@@ -1262,7 +1257,7 @@ async fn changing_or_disconnecting_an_unraised_account_takes_revision_two() {
         } else {
             a.add_infisical(&fake).await;
         }
-        let (stamps, _) = super::offer(a.shared(), a.key()).await.unwrap();
+        let stamps = super::offer(a.shared(), a.key()).await.unwrap().stamps;
         assert_eq!(stamps.len(), 1);
         assert_eq!(stamps[0].1.revision, 2);
         assert_eq!(stamps[0].1.deleted, deleted);

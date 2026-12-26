@@ -1,0 +1,604 @@
+//! Issue links picked in the app: which Linear teams and projects and which
+//! Kaneo projects a repository takes issues from (ADR 0276).
+//!
+//! A pick is a row, filed under the checkout's normalised `origin` as it is
+//! when the user picks, so two clones share it, or under the Project's id when
+//! it has no usable one. It never moves. Reading takes the `origin`'s row, else
+//! the Project's own, else what the checkout's `settings.toml` names, which
+//! nothing here writes. Following that file is a pick too, with no list in it,
+//! so an older one can't come back behind it.
+//!
+//! In a Fleet a pick under an `origin` is a shared item, one per tracker,
+//! ordered as an account is; a list is never merged with another. A pick that
+//! can't be read isn't taken for no pick: its repository takes no issue of that
+//! tracker until the user follows the file.
+//!
+//! `Fleet::items` is held over every write, as over any shared item's.
+
+pub(crate) mod view;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use ensemblr_core::fleet::MachineKey;
+use ensemblr_core::fleet::sync::ItemKey;
+use ensemblr_core::integrations::{IssueLink, LinkChange, LinkTracker, file_links};
+use ensemblr_core::settings::RepoSettings;
+use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_protocol::{Failure, IntegrationsFailure, ItemValue, Response};
+use rusqlite::{Connection, OptionalExtension as _, Row, Transaction, params};
+
+use crate::fleet::items::{self, Change};
+use crate::integrations::{feed, trackers};
+use crate::settings;
+use crate::shared::Shared;
+use crate::state::lock;
+use crate::store::StoreError;
+
+/// Where a pick is filed.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Place {
+    /// Under a repository's normalised `origin`.
+    Origin(String),
+    /// Under a Project's id: its checkout had no usable `origin`.
+    Project(ProjectId),
+}
+
+impl Place {
+    /// The place as `issue_links` keeps it: its `scope` and `scope_id`.
+    fn columns(&self) -> (&'static str, String) {
+        match self {
+            Self::Origin(origin) => ("origin", origin.clone()),
+            Self::Project(project) => ("project", project.to_string()),
+        }
+    }
+
+    /// What the Fleet calls the pick for `tracker` here; `None` under a
+    /// Project's id, which is never shared.
+    fn item(&self, tracker: LinkTracker) -> Option<ItemKey> {
+        match self {
+            Self::Origin(origin) => Some(ItemKey::IssueLinks {
+                origin: origin.clone(),
+                tracker,
+            }),
+            Self::Project(_) => None,
+        }
+    }
+}
+
+/// What the user picked for one tracker of a repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Pick {
+    /// To follow the settings file.
+    FollowFile,
+    /// This list; an empty one takes every issue.
+    Links(Vec<IssueLink>),
+    /// Something that can't be read.
+    Unreadable,
+}
+
+impl Pick {
+    /// The pick in the `links` column of `row`, which is column `at`.
+    fn of(row: &Row<'_>, at: usize) -> Self {
+        match row.get::<_, Option<String>>(at) {
+            Ok(None) => Self::FollowFile,
+            Ok(Some(text)) => serde_json::from_str(&text).map_or(Self::Unreadable, Self::Links),
+            Err(_) => Self::Unreadable,
+        }
+    }
+
+    /// Its list; `None` for one that follows the file or can't be read.
+    fn links(&self) -> Option<&[IssueLink]> {
+        match self {
+            Self::Links(links) => Some(links),
+            Self::FollowFile | Self::Unreadable => None,
+        }
+    }
+}
+
+/// The pick in effect for one tracker of a Project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Found {
+    /// It; `None` with no pick, when the settings file is in effect.
+    pick: Option<Pick>,
+    /// It is a list from before the repository had its `origin`, which no other
+    /// clone has.
+    this_clone: bool,
+}
+
+impl Found {
+    /// The links in effect over the settings file's `file`; `None` when the pick
+    /// can't be read.
+    fn over(self, file: Vec<IssueLink>) -> Option<Vec<IssueLink>> {
+        match self.pick {
+            None | Some(Pick::FollowFile) => Some(file),
+            Some(Pick::Links(links)) => Some(links),
+            Some(Pick::Unreadable) => None,
+        }
+    }
+}
+
+/// Every pick on this Machine, by where it is filed and its tracker; `None`
+/// when the table can't be read, and then no pick is known.
+#[derive(Debug)]
+struct Picks(Option<HashMap<(Place, LinkTracker), Pick>>);
+
+impl Picks {
+    /// Reads the picks of `shared`. A row that can't be read is logged and hides
+    /// no other.
+    fn read(shared: &Shared) -> Self {
+        let read = shared.state.store().read(|sql| {
+            let mut statement =
+                sql.prepare("SELECT scope, scope_id, tracker, links FROM issue_links")?;
+            let rows = statement.query_map([], |row| Ok((filed(row), Pick::of(row, 3))))?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        });
+        let rows = match read {
+            Ok(rows) => rows,
+            Err(error) => {
+                tracing::warn!(%error, "the picked Issue links couldn't be read");
+                return Self(None);
+            }
+        };
+        let mut picks = HashMap::new();
+        for (filed, pick) in rows {
+            let Some(filed) = filed else {
+                tracing::warn!("a row of picked Issue links names no repository or tracker");
+                continue;
+            };
+            if pick == Pick::Unreadable {
+                tracing::warn!(?filed, "a pick of Issue links couldn't be read");
+            }
+            picks.insert(filed, pick);
+        }
+        Self(Some(picks))
+    }
+
+    /// The pick in effect for `tracker` of `project`, whose repository's `origin`
+    /// is `origin`: that `origin`'s, else the Project's own.
+    fn find(&self, project: ProjectId, origin: Option<&str>, tracker: LinkTracker) -> Found {
+        let Some(picks) = &self.0 else {
+            return Found {
+                pick: Some(Pick::Unreadable),
+                this_clone: false,
+            };
+        };
+        let shared = origin.and_then(|origin| {
+            picks
+                .get(&(Place::Origin(origin.to_owned()), tracker))
+                .cloned()
+        });
+        let own = || picks.get(&(Place::Project(project), tracker)).cloned();
+        let its_own = shared.is_none();
+        let pick = shared.or_else(own);
+        Found {
+            this_clone: origin.is_some() && its_own && matches!(pick, Some(Pick::Links(_))),
+            pick,
+        }
+    }
+}
+
+/// Where `row`, whose first columns are `scope`, `scope_id` and `tracker`,
+/// files its pick, and for which tracker; `None` when they name neither.
+fn filed(row: &Row<'_>) -> Option<(Place, LinkTracker)> {
+    let text = |at: usize| row.get::<_, String>(at).ok();
+    let (scope, id, tracker) = (text(0)?, text(1)?, text(2)?);
+    let place = match scope.as_str() {
+        "origin" => Place::Origin(id),
+        "project" => Place::Project(id.parse().ok()?),
+        _ => return None,
+    };
+    let tracker = LinkTracker::ALL
+        .into_iter()
+        .find(|known| known.as_str() == tracker)?;
+    Some((place, tracker))
+}
+
+/// The `origin` each Project's checkout had when it was last read, so that a
+/// change of one is noticed whoever reads it next.
+#[derive(Debug, Default)]
+pub(crate) struct Origins {
+    /// By Project; `None` for a checkout with no usable one.
+    read: Mutex<HashMap<ProjectId, Option<String>>>,
+    /// One differed from the last time, and the apps haven't been told.
+    moved: AtomicBool,
+}
+
+/// The normalised `origin` the checkout of `project` at `root` has now. When it
+/// had another the last time `shared` read it, the Backlog is worked out again,
+/// and with it whatever else shows links ([`tell_moved`]).
+fn origin(shared: &Shared, project: ProjectId, root: &Path) -> Option<String> {
+    let now = crate::projects::origin_key_of(root);
+    let origins = &shared.integrations.links;
+    let before = lock(&origins.read).insert(project, now.clone());
+    if before.is_some_and(|before| before != now) {
+        origins.moved.store(true, Ordering::Release);
+        trackers::changed(shared);
+    }
+    now
+}
+
+/// Reads the `origin` of `workspace`'s repository again, since its refs moved
+/// and its git configuration may have.
+pub(crate) fn refs_moved(shared: &Shared, workspace: WorkspaceId) {
+    let found = {
+        let records = shared.state.records();
+        records
+            .workspaces
+            .get(&workspace)
+            .and_then(|entry| records.projects.get(&entry.workspace.project))
+            .map(|entry| (entry.project.id, entry.place.path.clone()))
+    };
+    if let Some((project, root)) = found {
+        origin(shared, project, &root);
+    }
+}
+
+/// Tells Settings of `shared` that the links in effect may have changed, if an
+/// `origin` was found to have since this last did.
+pub(crate) fn tell_moved(shared: &Shared) {
+    if shared
+        .integrations
+        .links
+        .moved
+        .swap(false, Ordering::AcqRel)
+    {
+        feed::changed(shared);
+    }
+}
+
+/// One repository's links in effect; `None` for a tracker whose pick can't be
+/// read, of which it then takes no issue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Links {
+    /// Linear's teams and projects.
+    pub(crate) linear: Option<Vec<IssueLink>>,
+    /// Kaneo's projects.
+    pub(crate) kaneo: Option<Vec<IssueLink>>,
+}
+
+/// The links for `tracker` the committed settings `committed` name.
+fn named_by(committed: &RepoSettings, tracker: LinkTracker) -> Vec<IssueLink> {
+    match tracker {
+        LinkTracker::Linear => file_links(committed.linear_teams.as_deref().unwrap_or_default()),
+        LinkTracker::Kaneo => file_links(&committed.kaneo_projects),
+    }
+}
+
+/// The links for `tracker` in effect for `project` of `shared`, whose checkout
+/// is at `root`.
+///
+/// # Errors
+///
+/// `issue_links_unreadable` when there is a pick that can't be read.
+pub(crate) fn in_effect(
+    shared: &Shared,
+    project: ProjectId,
+    root: &Path,
+    tracker: LinkTracker,
+) -> Result<Vec<IssueLink>, Failure> {
+    let origin = origin(shared, project, root);
+    Picks::read(shared)
+        .find(project, origin.as_deref(), tracker)
+        .over(named_by(&settings::read(root).settings, tracker))
+        .ok_or(UNREADABLE)
+}
+
+/// The refusal of what needs a pick that can't be read.
+const UNREADABLE: Failure = Failure::Integrations(IntegrationsFailure::IssueLinksUnreadable);
+
+/// The links in effect for every Project of `shared`, each settings file read
+/// once and outside the records' lock.
+pub(crate) fn all(shared: &Shared) -> Vec<(ProjectId, Links)> {
+    let roots: Vec<_> = shared
+        .state
+        .records()
+        .projects
+        .values()
+        .map(|entry| (entry.project.id, entry.place.path.clone()))
+        .collect();
+    let picks = Picks::read(shared);
+    roots
+        .into_iter()
+        .map(|(project, root)| {
+            let origin = origin(shared, project, &root);
+            let committed = settings::read(&root).settings;
+            let links = |tracker| {
+                picks
+                    .find(project, origin.as_deref(), tracker)
+                    .over(named_by(&committed, tracker))
+            };
+            let links = Links {
+                linear: links(LinkTracker::Linear),
+                kaneo: links(LinkTracker::Kaneo),
+            };
+            (project, links)
+        })
+        .collect()
+}
+
+/// Files `links`, or with `None` that the settings file is followed, picked at
+/// `picked_at` for `tracker` at `place`.
+///
+/// # Errors
+///
+/// When the table can't be written.
+fn upsert(
+    sql: &Transaction<'_>,
+    place: &Place,
+    tracker: LinkTracker,
+    links: Option<&[IssueLink]>,
+    picked_at: i64,
+) -> Result<(), StoreError> {
+    let (scope, id) = place.columns();
+    let links = links
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|error| StoreError::Encode(error.to_string()))?;
+    sql.execute(
+        "INSERT INTO issue_links (scope, scope_id, tracker, links, picked_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (scope, scope_id, tracker) \
+         DO UPDATE SET links = excluded.links, picked_at = excluded.picked_at",
+        params![scope, id, tracker.as_str(), links, picked_at],
+    )?;
+    Ok(())
+}
+
+/// Removes the pick for `tracker` at `place`, and answers whether there was one.
+///
+/// # Errors
+///
+/// When the table can't be written.
+fn remove(sql: &Transaction<'_>, place: &Place, tracker: LinkTracker) -> Result<bool, StoreError> {
+    let (scope, id) = place.columns();
+    let removed = sql.execute(
+        "DELETE FROM issue_links WHERE scope = ?1 AND scope_id = ?2 AND tracker = ?3",
+        params![scope, id, tracker.as_str()],
+    )?;
+    Ok(removed > 0)
+}
+
+/// Removes in `sql` what was picked for `project` under its own id, as
+/// forgetting the Project does. A pick under an `origin` stays for the next
+/// clone.
+///
+/// # Errors
+///
+/// When the table can't be written.
+pub(crate) fn drop_project(sql: &Transaction<'_>, project: ProjectId) -> Result<(), StoreError> {
+    LinkTracker::ALL
+        .into_iter()
+        .try_for_each(|tracker| remove(sql, &Place::Project(project), tracker).map(drop))
+}
+
+/// The pick the shared item `key` names, read from `sql`, as it is sent; `None`
+/// when there is none, or `key` names another kind of item.
+///
+/// # Errors
+///
+/// When the table or the pick can't be read.
+pub(crate) fn shared_pick(
+    sql: &Connection,
+    key: &ItemKey,
+) -> Result<Option<ItemValue>, StoreError> {
+    let ItemKey::IssueLinks { origin, tracker } = key else {
+        return Ok(None);
+    };
+    let found = sql
+        .query_row(
+            "SELECT links FROM issue_links \
+             WHERE scope = 'origin' AND scope_id = ?1 AND tracker = ?2",
+            params![origin, tracker.as_str()],
+            |row| Ok(Pick::of(row, 0)),
+        )
+        .optional()?;
+    let links = match found {
+        None => return Ok(None),
+        Some(Pick::FollowFile) => None,
+        Some(Pick::Links(links)) => Some(links),
+        Some(Pick::Unreadable) => {
+            return Err(StoreError::Encode("unreadable Issue links".into()));
+        }
+    };
+    Ok(Some(ItemValue::IssueLinks { links }))
+}
+
+/// Writes in `sql` what the shared item `key` holds, picked at `picked_at`:
+/// `links`, or with `None` that the settings file is followed. Any other kind of
+/// item writes nothing.
+///
+/// # Errors
+///
+/// When the table can't be written.
+pub(crate) fn write_shared(
+    sql: &Transaction<'_>,
+    key: &ItemKey,
+    links: Option<&[IssueLink]>,
+    picked_at: i64,
+) -> Result<(), StoreError> {
+    match key {
+        ItemKey::IssueLinks { origin, tracker } => upsert(
+            sql,
+            &Place::Origin(origin.clone()),
+            *tracker,
+            links,
+            picked_at,
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// Forgets in `sql` the pick the shared item `key` names, as leaving the Fleet
+/// does. Any other kind of item removes nothing.
+///
+/// # Errors
+///
+/// When the table can't be written.
+pub(crate) fn remove_shared(sql: &Transaction<'_>, key: &ItemKey) -> Result<(), StoreError> {
+    match key {
+        ItemKey::IssueLinks { origin, tracker } => {
+            remove(sql, &Place::Origin(origin.clone()), *tracker).map(drop)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Every pick of `shared` filed under an `origin`, as the Fleet names it, and
+/// when it was made. A row that names no tracker is left out.
+///
+/// # Errors
+///
+/// When the table can't be read.
+pub(crate) fn shareable(shared: &Shared) -> Result<Vec<(ItemKey, i64)>, StoreError> {
+    shared.state.store().read(|sql| {
+        let mut statement = sql.prepare(
+            "SELECT scope, scope_id, tracker, picked_at FROM issue_links WHERE scope = 'origin'",
+        )?;
+        let rows = statement.query_map([], |row| Ok((filed(row), row.get(3)?)))?;
+        let rows = rows.collect::<Result<Vec<_>, _>>()?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(filed, at)| {
+                let (place, tracker) = filed?;
+                Some((place.item(tracker)?, at))
+            })
+            .collect())
+    })
+}
+
+/// Tells Settings of `shared` that the links in effect may have changed, and the
+/// Backlog, which Setup's Kaneo check follows.
+pub(crate) fn changed(shared: &Shared) {
+    trackers::changed(shared);
+    feed::changed(shared);
+}
+
+/// Where the checkout of `project` in `shared` is.
+///
+/// # Errors
+///
+/// `unknown_project`.
+fn root_of(shared: &Shared, project: ProjectId) -> Result<PathBuf, Failure> {
+    shared
+        .state
+        .records()
+        .projects
+        .get(&project)
+        .map(|entry| entry.place.path.clone())
+        .ok_or(Failure::UnknownProject { project })
+}
+
+/// Makes the user's `change` to what `project` of `shared` takes issues of
+/// `tracker` from, and tells the Fleet and the apps.
+///
+/// # Remarks
+///
+/// It is applied to what is in effect at this moment, whatever the app showed,
+/// and filed where picks of the repository belong now. A pick of the Project's
+/// own goes in the same transaction once there is one under its `origin`.
+///
+/// # Errors
+///
+/// `unknown_project`, `invalid_request` for a list `tracker` can't keep
+/// ([`LinkTracker::accepts`]), `issue_links_unreadable` for anything but
+/// following the file over a pick that can't be read, or `internal`.
+pub(crate) async fn change(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    tracker: LinkTracker,
+    change: &LinkChange,
+) -> Result<Response, Failure> {
+    let root = root_of(shared, project)?;
+    let turn = shared.fleet.items.lock().await;
+    let origin = origin(shared, project, &root);
+    let found = Picks::read(shared).find(project, origin.as_deref(), tracker);
+    let file = named_by(&settings::read(&root).settings, tracker);
+    let Some(next) = made(change, &found, file)? else {
+        return Ok(Response::Done);
+    };
+    if next.links().is_some_and(|links| !tracker.accepts(links)) {
+        return Err(Failure::InvalidRequest {
+            field: "change".to_owned(),
+        });
+    }
+    let place = origin.map_or(Place::Project(project), Place::Origin);
+    let (me, picked_at) = (items::me(shared), trackers::now_ms());
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            if matches!(place, Place::Origin(_)) {
+                remove(sql, &Place::Project(project), tracker)?;
+            }
+            keep(sql, &place, tracker, next.links(), me, picked_at)
+        })
+        .map_err(|error| {
+            tracing::warn!(%error, "the picked Issue links couldn't be written");
+            Failure::Internal
+        })?;
+    drop(turn);
+    crate::fleet::share_soon(shared);
+    changed(shared);
+    Ok(Response::Done)
+}
+
+/// The pick `change` makes of the one `found` in effect over the settings
+/// file's `file`; `None` when it changes nothing.
+///
+/// # Errors
+///
+/// `issue_links_unreadable` for anything but following the file over a pick that
+/// can't be read.
+fn made(change: &LinkChange, found: &Found, file: Vec<IssueLink>) -> Result<Option<Pick>, Failure> {
+    if *change == LinkChange::Share && !found.this_clone {
+        return Ok(None);
+    }
+    let follows = matches!(found.pick, None | Some(Pick::FollowFile));
+    let next = match found.clone().over(file) {
+        Some(in_effect) => {
+            let next = change.apply(&in_effect);
+            let same = next.as_ref().map_or(follows, |next| *next == in_effect);
+            if same && !found.this_clone {
+                return Ok(None);
+            }
+            next
+        }
+        None if *change == LinkChange::FollowFile => None,
+        None => return Err(UNREADABLE),
+    };
+    Ok(Some(next.map_or(Pick::FollowFile, Pick::Links)))
+}
+
+/// Files `links`, or that the file is followed, for `tracker` at `place` in
+/// `sql`, and stamps the change as `me` at `picked_at` where it is shared.
+///
+/// # Errors
+///
+/// When the tables can't be read or written.
+fn keep(
+    sql: &Transaction<'_>,
+    place: &Place,
+    tracker: LinkTracker,
+    links: Option<&[IssueLink]>,
+    me: Option<MachineKey>,
+    picked_at: i64,
+) -> Result<(), StoreError> {
+    let existing = remove(sql, place, tracker)?;
+    upsert(sql, place, tracker, links, picked_at)?;
+    let Some(key) = place.item(tracker) else {
+        return Ok(());
+    };
+    Change {
+        key,
+        me,
+        deleted: false,
+        fresh: picked_at,
+        existing,
+    }
+    .record(sql, None)
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

@@ -97,6 +97,8 @@ gpui = { workspace = true, features = ["test-support"] }
 # B: fixed ids for the fixtures.
 # A: the layout file's tests write under a temporary directory (ADR 0106).
 tempfile.workspace = true
+# The takers' limit is tested on a paused clock.
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

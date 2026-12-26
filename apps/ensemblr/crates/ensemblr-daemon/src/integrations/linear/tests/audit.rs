@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use ensemblr_core::integrations::LinearAccountId;
+use ensemblr_core::integrations::{LinearAccountId, TrackerIssue};
 use ensemblr_linear::fake::{Failure as FakeFailure, FakeLinear, Issue, Recorded};
 use ensemblr_protocol::{IntegrationsResponse, IssueScope, Response, TrackerFilter};
 use serde_json::json;
@@ -220,10 +220,7 @@ async fn a_delta_after_a_long_idle_spell_starts_at_the_watermark() {
     let sent = deltas(fake.requests());
     let since = (watermark - Duration::from_secs(60)).to_rfc3339_opts(SecondsFormat::Millis, true);
     assert_eq!(sent[0].variables["since"], since);
-    assert_eq!(
-        backlog(shared),
-        [] as [ensemblr_core::integrations::TrackerIssue; 0]
-    );
+    assert_eq!(backlog(shared), [] as [TrackerIssue; 0]);
 }
 
 /// A failed page with partial data discards the whole attempt and keeps its since value.
@@ -657,10 +654,7 @@ async fn a_detail_read_cannot_restore_an_issue_removed_by_the_archive_delta() {
     fake.archive("org-a", "a-1");
 
     linear::refresh(shared, false).await;
-    assert_eq!(
-        backlog(shared),
-        [] as [ensemblr_core::integrations::TrackerIssue; 0]
-    );
+    assert_eq!(backlog(shared), [] as [TrackerIssue; 0]);
     assert!(
         handle(
             shared,
@@ -674,10 +668,7 @@ async fn a_detail_read_cannot_restore_an_issue_removed_by_the_archive_delta() {
         .await
         .is_ok()
     );
-    assert_eq!(
-        backlog(shared),
-        [] as [ensemblr_core::integrations::TrackerIssue; 0]
-    );
+    assert_eq!(backlog(shared), [] as [TrackerIssue; 0]);
 }
 
 /// Waits until a new account's background warm-up has sent its request for
@@ -805,7 +796,7 @@ async fn the_window_prunes_displaced_rows_and_limits_both_lists_before_the_team_
     .unwrap() else {
         panic!("expected cached issues");
     };
-    assert_eq!(issues, [] as [ensemblr_core::integrations::TrackerIssue; 0]);
+    assert_eq!(issues, [] as [TrackerIssue; 0]);
 }
 
 /// Verifies a top-level account selector narrows cached reads; takes no input.

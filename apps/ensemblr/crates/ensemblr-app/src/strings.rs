@@ -31,6 +31,7 @@ pub(crate) mod fleet;
 pub(crate) mod folders;
 pub(crate) mod forge;
 pub(crate) mod integrations;
+pub(crate) mod issue_links;
 pub(crate) mod moving;
 pub(crate) mod notices;
 pub(crate) mod notifications;
@@ -94,6 +95,7 @@ ensemblr_lang::catalogue!(
         "integrations-kaneo",
         "integrations-secrets",
         "integrations-trackers",
+        "issue_links",
         "moving",
         "notices",
         "notifications",

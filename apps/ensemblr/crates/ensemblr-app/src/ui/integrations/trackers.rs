@@ -3,13 +3,15 @@
 mod picker;
 mod repository;
 
+use ensemblr_client::{ClientError, across};
 use ensemblr_core::ProjectId;
-use ensemblr_core::integrations::{LinearAccountId, TrackerKey};
+use ensemblr_core::integrations::{LinearAccountId, TrackerIssue, TrackerKey};
 use gpui::{AnyWindowHandle, App, ClickEvent, Entity, KeyboardButton, SharedString, Window};
 
 use crate::command::integrations::IntegrationsCommand;
 use crate::model::project;
 use crate::state::app::AppState;
+use crate::strings::failures;
 
 /// Refreshes the Backlog, opens the Issues tab, or acts on the selected Tracker issue.
 pub(crate) fn run(
@@ -229,23 +231,114 @@ fn connected<'a>(
     (app, runtime, window)
 }
 
-/// Opens the existing Workspace or a repository chooser retaining the exact `issue` from `app` in `window`.
+/// Opens the existing Workspace for `issue`, or once every connected Environment
+/// of `app` has said which of its Projects take it, a chooser of their
+/// repositories in `window`. When none takes it, or none could say, it says so
+/// instead.
 pub(crate) fn choose_issue(
     app: &Entity<AppState>,
-    issue: &ensemblr_core::integrations::TrackerIssue,
+    issue: &TrackerIssue,
     window: &mut Window,
     cx: &mut App,
 ) {
     if app.update(cx, |app, cx| app.show_live_kaneo_issue(issue, cx)) {
         return;
     }
-    repository::show(
-        app,
-        repository::Target::Selected(Box::new(issue.clone())),
-        window,
-        cx,
-    );
+    let asked = takers(app.read(cx), issue);
+    let (app, issue, window) = (app.clone(), issue.clone(), window.window_handle());
+    cx.spawn(async move |cx| {
+        let takers = asked.await;
+        let _closed = window.update(cx, |_, window, cx| match takers {
+            Ok(takers) => offer(&app, issue, takers, window, cx),
+            Err(error) => {
+                crate::state::toast::error(window.window_handle(), failures::of(&error), cx);
+            }
+        });
+    })
+    .detach();
 }
+
+/// Asks every connected Environment of `app` at once in which of its Projects a
+/// Workspace can be made from `issue`. Answers those of the ones that said, each
+/// within `Limits::issue_takers`; none when the issue names no container a
+/// repository could be linked to. One that took longer counts as disconnected.
+///
+/// # Errors
+///
+/// The first Environment's failure, when none could say.
+fn takers(
+    app: &AppState,
+    issue: &TrackerIssue,
+) -> impl Future<Output = Result<Vec<ProjectId>, ClientError>> + use<> {
+    let limit = app.limits.issue_takers;
+    let asked: Vec<_> = app
+        .io()
+        .filter(|_| issue.container.is_some())
+        .into_iter()
+        .flat_map(|io| {
+            app.ready_clients().into_iter().map(move |(_, client)| {
+                let issue = issue.clone();
+                io.run(async move {
+                    tokio::time::timeout(limit, across::issue_takers(&client, &issue))
+                        .await
+                        .unwrap_or(Err(ClientError::Disconnected))
+                })
+            })
+        })
+        .collect();
+    let mut said = issue.container.is_none();
+    async move {
+        let mut takers = Vec::new();
+        let mut failed = None;
+        for asked in asked {
+            match asked.await.unwrap_or(Err(ClientError::Disconnected)) {
+                Ok(projects) => {
+                    said = true;
+                    takers.extend(projects);
+                }
+                Err(error) => failed = failed.or(Some(error)),
+            }
+        }
+        if said {
+            Ok(takers)
+        } else {
+            Err(failed.unwrap_or(ClientError::Disconnected))
+        }
+    }
+}
+
+/// Shows in `window` the repositories of `app` with a clone among `takers`, for
+/// `issue`, unless a dialog was opened meanwhile. With none, says that no
+/// repository takes it.
+fn offer(
+    app: &Entity<AppState>,
+    issue: TrackerIssue,
+    takers: Vec<ProjectId>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    use gpui_component::WindowExt as _;
+
+    if window.has_active_dialog(cx) {
+        return;
+    }
+    if repositories(app.read(cx), Some(&takers)).is_empty() {
+        let refusal = crate::strings::integrations::linear::workspace_project_refusal(
+            &issue.identifier,
+            None,
+        );
+        crate::state::toast::error(window.window_handle(), refusal, cx);
+        return;
+    }
+    let target = repository::Target::Selected {
+        issue: Box::new(issue),
+        takers,
+    };
+    repository::show(app, target, window, cx);
+}
+
+#[cfg(test)]
+mod takers_tests;
 
 #[cfg(test)]
 mod tests {

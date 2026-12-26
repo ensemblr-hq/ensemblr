@@ -4694,3 +4694,12 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** if the install is then refused, that run stays cancelled.
 - **How to undo:** `spawn_unless_cancelled` in `ensemblr-daemon/src/compute_queue/launch.rs`.
 - **ADR:** 0268.
+
+### 2026-12-26 · A repository's Issue links are picked in Settings and shared with the Fleet
+
+- **Decision:** chosen without the user: a pick wins over `settings.toml` and is never merged with it, a Linear project can be linked as well as a team, and in a Fleet the pick is always shared, with no "Only on this Machine" mark. The pane shows **Use settings.toml** whenever both a pick and a list in the file exist, even when they name the same things.
+- **Why:** the user asked to associate a Linear or Kaneo project with a repository, and wants every Machine to show the same issues. Telling equal lists apart needs every account's answer, so the button would come and go as they load.
+- **Also decided without the user:** a pick made before the repository had an `origin` stays with that clone until **Share** or another change, and goes with the Project if that is removed first. Of two different Secret rows from before a first sync, one becomes the Fleet's and the other is marked "Only on this Machine"; both were marked before. A pick that can't be read is never replaced by another Machine's version, only by **Use settings.toml** on that Machine.
+- **Known limits:** when two Machines changed a list while apart, one of the two lists is lost. An unlinked repository still takes every issue, also those another repository links. A Machine that leaves the Fleet right after an exchange broke off can forget an account or a row that no other member got.
+- **How to undo:** the picks are one table, `issue_links`, read only by `ensemblr-daemon/src/integrations/links.rs`. Without a row, or with one that has no list, the file counts, as before.
+- **ADR:** 0276.

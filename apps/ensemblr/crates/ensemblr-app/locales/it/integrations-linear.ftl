@@ -93,7 +93,7 @@ integrations-linear-priority = Priorità
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Organizzazioni connesse. Configura [linear] teams in { settings-rows-repository } › { settings-pane-settings-file } per assegnare le segnalazioni a un progetto.
+integrations-linear-accounts-line = Organizzazioni connesse. Scegli in { settings-rows-repository } › { settings-pane-issues } quali issue appartengono a un repository.
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = Nessun account Linear connesso
 # All organizations.
@@ -213,7 +213,7 @@ integrations-linear-script-refused-not-found = Nessuna organizzazione Linear con
 # A toast: the issue is in more than one connected organization.
 integrations-linear-script-refused-ambiguous = Più di un'organizzazione Linear connessa ha { $identifier }. Nella vista Issue, scegli l’organizzazione della issue, poi «{ integrations-linear-new-workspace }».
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = Nessun progetto corrisponde a { $identifier }. Scegli in Linear una cartella di un progetto che accetta la issue, oppure aggiungi il suo team a [linear] teams nel file delle impostazioni del progetto.
+integrations-linear-script-refused-no-project = Nessun progetto corrisponde a { $identifier }. Scegli in Linear una cartella di un progetto che accetta la issue, oppure aggiungi il suo team o progetto in Impostazioni › { settings-rows-repository } › { settings-pane-issues }.
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = { $identifier } corrisponde a più progetti: { $projects }. Scegli in Linear una cartella di uno di essi.
 # A toast: several Projects fit the issue.
@@ -232,7 +232,7 @@ integrations-linear-open-in-view = Apri nella vista Issue
 integrations-linear-open-in-browser = Apri nel browser
 integrations-linear-another-organization = Un’altra organizzazione
 integrations-linear-waiting-for-organization = Seleziona { $organization } nel browser per riconnetterla.
-integrations-issues-view-refused-project = Seleziona uno spazio di lavoro in un progetto che accetta { $identifier }, poi riprova qui. Puoi smistare le issue con [linear] teams nel file delle impostazioni del progetto.
+integrations-issues-view-refused-project = Seleziona uno spazio di lavoro in un progetto che accetta { $identifier }, poi riprova qui. In Impostazioni › { settings-rows-repository } › { settings-pane-issues } scegli quali issue accetta un progetto.
 integrations-issues-view-refused-several-projects = { $identifier } corrisponde a più progetti: { $projects }. Seleziona uno spazio di lavoro in uno di essi, poi riprova qui.
 
 integrations-linear-waiting = In attesa della flotta

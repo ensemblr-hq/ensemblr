@@ -15,14 +15,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::settings::{self, Parsed};
-use ensemblr_core::{DiagnosticCode, Lifecycle, ProjectId, WorkspaceId};
+use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
 use ensemblr_protocol::settings::{
     MergePreview, MergeToken, RepoFile, RepoSettingsView, SettingsFailure, SettingsResponse,
 };
 use ensemblr_protocol::{Failure, Response, WorkState};
 
 use crate::shared::Shared;
-use crate::{files, settings as layer, user_config, workspaces};
+use crate::{settings as layer, user_config, workspaces};
 use merge::{Inputs, Merged};
 
 /// `project`'s settings in every layer → `RepoSettings`.
@@ -77,21 +77,7 @@ pub(crate) async fn read(
 /// `root`.
 fn read_file(dir: &Path, root: &Path) -> (Parsed, RepoFile, Option<String>) {
     let include = workspaces::worktree_include(dir, root);
-    let Some(text) = files::read_small_text(&dir.join(settings::FILE), files::SMALL_FILE_MAX)
-    else {
-        return (Parsed::default(), RepoFile::Missing, include);
-    };
-    let parsed = settings::parse(&text);
-    let file = parsed
-        .diagnostics
-        .iter()
-        .find_map(|diagnostic| match diagnostic.code {
-            DiagnosticCode::Unparseable { line, column } => {
-                Some(RepoFile::Unparseable { line, column })
-            }
-            _ => None,
-        })
-        .unwrap_or(RepoFile::Parsed);
+    let (parsed, file) = layer::read_with_state(dir);
     (parsed, file, include)
 }
 

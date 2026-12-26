@@ -3,9 +3,10 @@
 # What `failure` says. Case: no-linked-issue.
 integrations-trackers-failure-no-linked-issue = 此工作區並非從議題建立。
 # What `failure` says. Case: issue-not-taken.
-integrations-trackers-failure-issue-not-taken = 該儲存庫的 [linear] teams 未包含此議題所屬的團隊。請選擇其他儲存庫，或在 .ensemblr/settings.toml 新增此團隊。
+integrations-trackers-failure-issue-not-taken = 此議題不屬於該儲存庫。請選擇其他儲存庫，或在設定 › { settings-rows-repository } › { settings-pane-issues } 中新增此議題所屬的團隊或專案。
+integrations-trackers-failure-issue-links-unreadable = 無法讀取在設定 › { settings-rows-repository } › { settings-pane-issues } 中為此儲存庫所做的選擇。它不會接收任何議題，也無法在此裝置上變更。
 # What `notice` says.
-integrations-trackers-notice-team-key-ambiguous = { $organizations } 都使用團隊代號 { $key }。請在 [linear] teams 中以 ID 指定團隊。
+integrations-trackers-notice-team-key-ambiguous = { $organizations } 都使用團隊代號 { $key }。請在設定 › { settings-rows-repository } › { settings-pane-issues } 中選擇你要的團隊。
 # The toast after a dismissal.
 integrations-trackers-dismissed = 已從此電腦的待處理欄隱藏議題。
 # The source facet's choices. Case: all.
