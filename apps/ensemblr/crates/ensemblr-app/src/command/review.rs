@@ -655,7 +655,9 @@ const fn pull_request(command: ReviewCommand, pr: Option<PrPill>) -> Option<Revi
         )
     );
     match (command, pr) {
-        (ReviewCommand::CreateDraftPr | ReviewCommand::CreatePrManually, _) if open => {
+        (ReviewCommand::CreateDraftPr | ReviewCommand::CreatePrManually, _)
+            if open || matches!(pr, Some(PrPill::Draft)) =>
+        {
             Some(ReviewReason::PullRequestOpen)
         }
         (ReviewCommand::CreateDraftPr | ReviewCommand::CreatePrManually, _)
