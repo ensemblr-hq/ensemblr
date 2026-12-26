@@ -440,6 +440,9 @@ fn escape_closes_autocomplete_first(cx: &mut TestAppContext) {
     assert_eq!(field(&chat, cx), "see @li");
     cx.simulate_input("b");
     assert!(!popup(cx), "the popup came back for the word Escape closed");
+    cx.simulate_input("r");
+    assert!(!popup(cx), "a second letter reopened the dismissed word");
+    cx.simulate_keystrokes("backspace");
     // With nothing open, Escape leaves the draft alone.
     cx.simulate_keystrokes("escape");
     assert_eq!(field(&chat, cx), "see @lib");
@@ -879,4 +882,22 @@ fn a_summary_clicked_twice_before_it_is_stored_is_attached_once(cx: &mut TestApp
         .count();
     assert_eq!(tokens, 1, "one token in the field");
     assert_eq!(stored, 1, "one store asked for");
+}
+
+#[gpui::test]
+fn a_late_file_answer_leaves_another_sigils_rows(cx: &mut TestAppContext) {
+    let app = offline(Vec::new(), cx);
+    let (chat, cx) = window(&app, cx);
+    let view = composer(&chat, cx);
+    cx.simulate_input("see #");
+    let state = cx.update(|_, cx| view.read(cx).state().clone());
+    let rows = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| state.read(cx).popup().map(|popup| popup.items.clone()))
+    };
+    let issues = rows(cx);
+    assert!(issues.is_some(), "# opened no popup");
+
+    cx.update(|_, cx| state.update(cx, |state, cx| state.files_searched(None, cx)));
+
+    assert_eq!(rows(cx), issues);
 }

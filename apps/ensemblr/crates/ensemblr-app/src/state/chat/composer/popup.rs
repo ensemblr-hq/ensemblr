@@ -9,7 +9,9 @@
 use std::ops::Range;
 use std::time::Duration;
 
-use ensemblr_client::{FileMatch, FileMatches, IndexState, SEARCH_MAX, SlashCommandInfo};
+use ensemblr_client::{
+    ClientError, FileMatch, FileMatches, IndexState, SEARCH_MAX, SlashCommandInfo,
+};
 use ensemblr_core::HarnessId;
 use ensemblr_lang::Msg;
 use gpui::{Context, SharedString};
@@ -71,12 +73,17 @@ impl ComposerState {
         tokens: &[Range<usize>],
         cx: &mut Context<'_, Self>,
     ) {
-        let trigger = composer::trigger_at(text, cursor, tokens, self.tray.is_empty())
-            .filter(|trigger| self.dismissed_at() != Some(trigger.at));
-        let Some(trigger) = trigger else {
+        let Some(trigger) = composer::trigger_at(text, cursor, tokens, self.tray.is_empty()) else {
             self.close_popup(cx);
             return;
         };
+        if self.dismissed_at() == Some(trigger.at) {
+            self.search = None;
+            if self.popup.take().is_some() {
+                cx.notify();
+            }
+            return;
+        }
         if self
             .popup
             .as_ref()
@@ -343,32 +350,50 @@ impl ComposerState {
                 .run(async move { client.search_files(workspace, query, SEARCH_MAX).await })
                 .await;
             let _closed = this.update(cx, |this, cx| {
-                if this.searches != generation {
-                    return;
+                if this.searches == generation {
+                    this.files_searched(found, cx);
                 }
-                let Some(query) = this.popup.as_ref().map(|popup| popup.trigger.query.clone())
-                else {
-                    return;
-                };
-                let chats = this.chat_rows(&query, cx);
-                let Some(popup) = this.popup.as_mut() else {
-                    return;
-                };
-                let (files, index) = match found {
-                    Some(Ok(found)) => files_found(found),
-                    Some(Err(error)) => {
-                        tracing::warn!(%error, "couldn't search the Workspace's files");
-                        (vec![PopupItem::Note(words::SEARCH_FAILED)], popup.index)
-                    }
-                    None => (vec![PopupItem::Note(words::SEARCH_FAILED)], popup.index),
-                };
-                popup.items = with_chats(chats, files);
-                popup.index = index;
-                popup.selected = 0;
-                cx.notify();
             });
         }));
         true
+    }
+
+    /// The file index answered the latest `@` search with `found` (`None`:
+    /// it couldn't be asked): an open `@` popup shows it, telling `cx`.
+    ///
+    /// # Remarks
+    ///
+    /// The sigil is checked because moving the caret into a `#` or `/` word
+    /// starts no new `@` search, so the old one is still the latest.
+    pub(crate) fn files_searched(
+        &mut self,
+        found: Option<Result<FileMatches, ClientError>>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(query) = self
+            .popup
+            .as_ref()
+            .filter(|popup| popup.trigger.sigil == Sigil::Files)
+            .map(|popup| popup.trigger.query.clone())
+        else {
+            return;
+        };
+        let chats = self.chat_rows(&query, cx);
+        let Some(popup) = self.popup.as_mut() else {
+            return;
+        };
+        let (files, index) = match found {
+            Some(Ok(found)) => files_found(found),
+            Some(Err(error)) => {
+                tracing::warn!(%error, "couldn't search the Workspace's files");
+                (vec![PopupItem::Note(words::SEARCH_FAILED)], popup.index)
+            }
+            None => (vec![PopupItem::Note(words::SEARCH_FAILED)], popup.index),
+        };
+        popup.items = with_chats(chats, files);
+        popup.index = index;
+        popup.selected = 0;
+        cx.notify();
     }
 
     /// The Workspace's other Sessions `@` lists for `query`: all but the
