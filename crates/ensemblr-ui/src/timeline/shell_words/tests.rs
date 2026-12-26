@@ -296,3 +296,28 @@ fn every_accepted_verb_is_spelt_right_in_both_tenses() {
         assert_eq!(tensed(false), format!("{done} it"));
     }
 }
+
+#[test]
+fn a_quote_opened_before_the_equals_sign_holds_the_whole_value() {
+    assert_eq!(
+        mask("tool '--password=alpha bravo' x"),
+        "tool '--password=•••' x"
+    );
+    assert_eq!(
+        mask("env 'API_KEY=alpha bravo' run"),
+        "env 'API_KEY=•••' run"
+    );
+    assert_eq!(
+        mask("curl -H 'Authorization: Bearer abc' https://x.dev"),
+        "curl -H 'Authorization: Bearer •••' https://x.dev"
+    );
+}
+
+#[test]
+fn a_quoted_argument_that_begins_with_a_scheme_hides_its_token() {
+    assert_eq!(
+        mask("printf 'Authorization: %s\\n' 'Bearer abc' | curl -H @- x"),
+        "printf 'Authorization: %s\\n' 'Bearer •••' | curl -H @- x"
+    );
+    assert_eq!(mask("echo 'the bearer' app"), "echo 'the bearer' app");
+}

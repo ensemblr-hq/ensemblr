@@ -184,15 +184,7 @@ pub fn mask(command: &str) -> String {
         masked.push_str(lead);
         masked.push_str(&hidden);
         masked.push_str(trail);
-        in_secret = value_at
-            .and_then(|at| Some((command.get(..start + at)?, piece.get(at..)?)))
-            .filter(|(prefix, value)| {
-                value.starts_with(QUOTES) || escapes_its_blank(value) || !inside_quotes(prefix)
-            })
-            .and_then(|(_, value)| {
-                let mut quoting = Quoting::default();
-                quoting.end(value).is_none().then_some(quoting)
-            });
+        in_secret = value_at.and_then(|at| open_value(command.get(..start)?, piece, at));
         if in_secret.is_none() {
             masked.push_str(space);
         }
@@ -201,9 +193,23 @@ pub fn mask(command: &str) -> String {
     masked
 }
 
-/// Whether `text`, a command from its start, ends inside a quote. A value
-/// there is followed by the quote that closes around it, not one it opens.
-/// Returns it.
+/// How the secret value at byte `at` of `piece` stands when it runs past the
+/// piece; `head` is the command before the piece. A quote the piece opens
+/// before the value holds the value too. Where an earlier word opened one, a
+/// plain value there ends with its word. Returns that quoting, or `None` when
+/// the value ends in the piece.
+fn open_value(head: &str, piece: &str, at: usize) -> Option<Quoting> {
+    let value = piece.get(at..)?;
+    let mut quoting = Quoting::default();
+    if !inside_quotes(head) {
+        quoting.end(piece.get(..at)?);
+    } else if !value.starts_with(QUOTES) && !escapes_its_blank(value) {
+        return None;
+    }
+    quoting.end(value).is_none().then_some(quoting)
+}
+
+/// Whether `text`, a command from its start, ends inside a quote. Returns it.
 fn inside_quotes(text: &str) -> bool {
     let mut quoting = Quoting::default();
     let mut rest = text;
@@ -384,13 +390,18 @@ pub(crate) fn is_path(token: &str) -> bool {
 /// Whether `before`, the word before `value`, says `value` is a secret: a
 /// secret's flag, or an authorization scheme. "Bearer" and "Basic" are also
 /// plain words, so they count only where `earlier`, the word before them, is
-/// a header field (it ends in a colon) or speaks of auth, or before a `value`
-/// that isn't a plain word. Returns it.
+/// a header field (it ends in a colon) or speaks of auth, where a quoted
+/// argument begins with them, or before a `value` that isn't a plain word.
+/// Returns it.
 fn follows_secret_flag(earlier: &str, before: &str, value: &str) -> bool {
-    let before = before.trim_matches(['\'', '"']).to_ascii_lowercase();
+    let opens_argument = before.starts_with(QUOTES) && !before.ends_with(QUOTES);
+    let before = before.trim_matches(QUOTES).to_ascii_lowercase();
     if before == "bearer" || before == "basic" {
         let earlier = earlier.trim_matches(QUOTES).to_ascii_lowercase();
-        return earlier.ends_with(':') || earlier.contains("auth") || !is_plain_word(value);
+        return opens_argument
+            || earlier.ends_with(':')
+            || earlier.contains("auth")
+            || !is_plain_word(value);
     }
     before.starts_with('-') && SECRET_FLAGS.contains(&before.trim_start_matches('-'))
 }
