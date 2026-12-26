@@ -475,7 +475,7 @@ async fn cached_duplicates_do_not_refuse_a_unique_live_issue() {
         .await
         .unwrap();
     fake.seed(org("org-b", "Bolt", "team-b", Vec::new()));
-    assert!(super::reads::issue(shared, None, "ENG-1").await.is_ok());
+    assert!(super::reads::resolve(shared, None, "ENG-1").await.is_ok());
 }
 
 /// The agent's Window list excludes cache entries obtained only through search.
@@ -837,10 +837,7 @@ async fn a_linear_workspace_gets_the_directive_by_role_and_its_linked_issue() {
 #[tokio::test]
 async fn unnamed_linear_lookup_preserves_not_connected() {
     use super::accounts::{self as linear_accounts, Row};
-    use crate::control::ops::workspace::tests::fixture::Fixture;
     use crate::integrations::tracker::{ReadDepth, TrackerAccounts as _, TrackerRegistry};
-    use ensemblr_core::integrations::{LinearAccountId, LinearOrganizationId};
-    use ensemblr_protocol::IntegrationsFailure;
     let fixture = Fixture::with_config(|_| {}).await;
     let shared = &fixture.shared;
     let id = LinearAccountId::from_uuid(uuid::Uuid::now_v7());

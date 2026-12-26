@@ -326,17 +326,6 @@ pub(super) async fn resolve(
     }
 }
 
-/// `LinearIssue`.
-#[cfg(test)]
-pub(super) async fn issue(
-    shared: &Arc<Shared>,
-    account: Option<LinearAccountId>,
-    issue: &str,
-) -> Result<IssueDetail, Failure> {
-    let (row, found) = resolve(shared, account, issue).await?;
-    Ok(detail(shared, &row, &found))
-}
-
 /// `found` as the Issues view's detail shows it: every image address
 /// without its signature, comments oldest first.
 pub(super) fn detail(shared: &Shared, row: &Row, found: &Issue) -> IssueDetail {

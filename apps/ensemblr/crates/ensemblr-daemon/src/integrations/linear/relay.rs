@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use ensemblr_core::CallbackId;
-use ensemblr_linear::callback::{Callback, CallbackError};
+use ensemblr_linear::callback::Callback;
 use ensemblr_protocol::{
     Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse, Response, SecretValue,
 };
@@ -81,20 +81,12 @@ async fn wait(shared: &Arc<Shared>, id: CallbackId) -> Result<Response, Failure>
     };
     let came = unless_canceled(callback.code(), canceled).await;
     let active = shared.integrations.linear.callbacks.finish(id);
-    match came {
-        Some(Ok(code)) if active => Ok(Response::Integrations(
-            IntegrationsResponse::LinearCallbackCaught {
-                code: SecretValue::new(code),
-            },
-        )),
-        Some(Err(CallbackError::TimedOut)) => {
-            Err(failure(IntegrationsFailure::LinearSignInTimedOut))
-        }
-        Some(Err(CallbackError::Denied | CallbackError::PortsBusy)) => {
-            Err(failure(IntegrationsFailure::LinearSignInDenied))
-        }
-        Some(Ok(_)) | None => Err(failure(IntegrationsFailure::LinearSignInCanceled)),
-    }
+    let code = sign_in::caught(came, active)?;
+    Ok(Response::Integrations(
+        IntegrationsResponse::LinearCallbackCaught {
+            code: SecretValue::new(code),
+        },
+    ))
 }
 
 /// `CancelLinearCallback` → `Done`: frees the port of callback `id`; a wait

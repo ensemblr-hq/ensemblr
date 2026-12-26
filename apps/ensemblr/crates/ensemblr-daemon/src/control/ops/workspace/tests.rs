@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ensemblr_control::args;
-use ensemblr_control::{Envelope, LeaseId, Op, OpArgs, Origin, OriginKind, Reply};
+use ensemblr_control::{LeaseId, Op, OpArgs, Origin, OriginKind, Reply};
 use ensemblr_core::control::Lineage;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::paths::Places;
@@ -25,7 +25,7 @@ use crate::shared::Shared;
 
 /// Runs `op` with `arguments` for `origin`, past the dispatcher.
 pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: Value) -> Reply {
-    let parsed = args::parse(op, arguments).map_err(|envelope: Envelope| envelope)?;
+    let parsed = args::parse(op, arguments)?;
     let OpArgs::Workspace(parsed) = parsed else {
         panic!("{op:?} isn't a Workspace op");
     };
@@ -320,7 +320,6 @@ async fn an_issue_whose_comments_overflow_the_payload_keeps_its_newest() {
         author: None,
         created_at: format!("2026-11-0{n}T09:00:00Z"),
     };
-    // Old comments past the whole payload, then a short newest one.
     acme.issues[0].comments = (1..=4)
         .map(|n| comment(n, "x".repeat(10_000)))
         .chain([comment(5, "latest".to_owned())])

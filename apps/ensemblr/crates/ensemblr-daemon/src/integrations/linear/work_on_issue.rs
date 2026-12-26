@@ -14,7 +14,9 @@ use ensemblr_protocol::{
 };
 
 use super::accounts;
-use crate::control::ops::workspace::trackers::{Backend, IssueLookupFailure, Trouble, lookup_issue};
+use crate::control::ops::workspace::trackers::{
+    Backend, IssueLookupFailure, Trouble, lookup_issue,
+};
 use crate::shared::Shared;
 use crate::{control, settings, workspaces};
 
