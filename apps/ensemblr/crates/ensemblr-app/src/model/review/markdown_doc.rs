@@ -3,10 +3,13 @@
 //! metadata band, anything else stays verbatim; a link's destination
 //! resolves against the document's own folder.
 
-use std::fmt::Write as _;
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
 use ensemblr_core::RepoPath;
+use markdown::mdast::Node;
+
+use crate::model::issues::pictures::nodes;
 
 /// The most entries a metadata band holds.
 const MOST_ENTRIES: usize = 64;
@@ -116,74 +119,91 @@ pub(crate) fn resolve(document: &RepoPath, destination: &str) -> Target {
     RepoPath::parse(&parts.join("/")).map_or(Target::Plain, Target::Workspace)
 }
 
-/// `body` with each inline image's destination (`![alt](dest)`) made one
-/// the preview can draw: a file in the worktree as its absolute path under
-/// `root`, the web as it is; anything else becomes its alt text, as the
+/// An inline image of a document.
+struct Image {
+    /// Where in the body it is written.
+    at: Range<usize>,
+    /// Its destination, without angle brackets or title.
+    url: String,
+    /// Its alt text, without markup.
+    alt: String,
+}
+
+/// `body`'s inline images, in order, as Markdown reads it: none in code.
+/// A body with no `![`, as most are, isn't parsed.
+fn images(body: &str) -> Vec<Image> {
+    if !body.contains("![") {
+        return Vec::new();
+    }
+    let tree = match markdown::to_mdast(body, &markdown::ParseOptions::gfm()) {
+        Ok(tree) => tree,
+        Err(error) => {
+            tracing::warn!(%error, "a Markdown preview's images could not be read");
+            return Vec::new();
+        }
+    };
+    nodes(&tree)
+        .into_iter()
+        .filter_map(|node| match node {
+            Node::Image(image) => image.position.as_ref().map(|position| Image {
+                at: position.start.offset..position.end.offset,
+                url: image.url.clone(),
+                alt: image.alt.clone(),
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `text` as Markdown that shows it as written.
+fn escaped(text: &str) -> String {
+    text.chars()
+        .flat_map(|character| {
+            let escape = character.is_ascii_punctuation().then_some('\\');
+            escape.into_iter().chain([character])
+        })
+        .collect()
+}
+
+/// `body` with each inline image made one the preview can draw: a file in
+/// the worktree, resolved against `document`, as its absolute path under
+/// `root`, the web as written; anything else becomes its alt text, as the
 /// preview refuses images outside the worktree. Code, fenced or inline,
 /// stays as written.
 pub(crate) fn rewrite_images(body: &str, document: &RepoPath, root: Option<&Path>) -> String {
     let mut out = String::with_capacity(body.len());
-    for (piece, code) in pieces(body) {
-        if code {
-            out.push_str(piece);
-        } else {
-            rewrite_prose(piece, document, root, &mut out);
-        }
+    let mut kept = 0;
+    for image in images(body) {
+        let shown = match (resolve(document, &image.url), root) {
+            (Target::Web(_), _) => continue,
+            (Target::Workspace(path), Some(root)) => format!(
+                "![{}](<{}>)",
+                escaped(&image.alt),
+                root.join(path.as_str()).display()
+            ),
+            _ => format!("*{}*", escaped(&image.alt)),
+        };
+        out.push_str(&body[kept..image.at.start]);
+        out.push_str(&shown);
+        kept = image.at.end;
     }
+    out.push_str(&body[kept..]);
     out
 }
 
-/// [`rewrite_images`] over `prose`, which holds no code, into `out`.
-fn rewrite_prose(prose: &str, document: &RepoPath, root: Option<&Path>, out: &mut String) {
-    let mut rest = prose;
-    while let Some((before, after)) = rest.split_once("![") {
-        let Some((alt, tail)) = after.split_once("](") else {
-            break;
-        };
-        let Some((inner, next)) = tail.split_once(')') else {
-            break;
-        };
-        out.push_str(before);
-        let destination = inner.split_whitespace().next().unwrap_or_default();
-        match (resolve(document, destination), root) {
-            (Target::Web(url), _) => {
-                let _ = write!(out, "![{alt}]({url})");
-            }
-            (Target::Workspace(path), Some(root)) => {
-                let _ = write!(out, "![{alt}](<{}>)", root.join(path.as_str()).display());
-            }
-            _ => {
-                let _ = write!(out, "*{alt}*");
-            }
-        }
-        rest = next;
-    }
-    out.push_str(rest);
-}
-
-/// The files of the worktree `body`'s inline images name, each once and at
-/// most [`MOST_IMAGES`]: what a preview on another Machine has to fetch
-/// before it can draw them.
+/// The files of the worktree `body`'s inline images name, resolved against
+/// `document`, each once and at most [`MOST_IMAGES`]: what a preview on
+/// another Machine has to fetch before it can draw them.
 pub(crate) fn images_of(body: &str, document: &RepoPath) -> Vec<RepoPath> {
     let mut found: Vec<RepoPath> = Vec::new();
-    for (mut rest, _) in pieces(body).into_iter().filter(|(_, code)| !code) {
-        while let Some((_, after)) = rest.split_once("![") {
-            let Some((_, tail)) = after.split_once("](") else {
+    for image in images(body) {
+        if let Target::Workspace(path) = resolve(document, &image.url)
+            && !found.contains(&path)
+        {
+            found.push(path);
+            if found.len() == MOST_IMAGES {
                 break;
-            };
-            let Some((inner, next)) = tail.split_once(')') else {
-                break;
-            };
-            let destination = inner.split_whitespace().next().unwrap_or_default();
-            if let Target::Workspace(path) = resolve(document, destination)
-                && !found.contains(&path)
-            {
-                found.push(path);
-                if found.len() == MOST_IMAGES {
-                    return found;
-                }
             }
-            rest = next;
         }
     }
     found
@@ -196,68 +216,6 @@ pub(crate) fn local_image(uri: &str, root: Option<&Path>) -> Option<PathBuf> {
     let inside = root.is_some_and(|root| path.starts_with(root))
         && !path.components().any(|part| part == Component::ParentDir);
     (path.is_absolute() && inside).then(|| path.to_path_buf())
-}
-
-/// `body` cut into pieces, each saying whether it is code: a fenced block,
-/// from its fence of three or more backticks or tildes to the first fence
-/// of the same mark at least as long, which closes it, or an inline span.
-fn pieces(body: &str) -> Vec<(&str, bool)> {
-    let mut pieces = Vec::new();
-    let mut open: Option<(u8, usize)> = None;
-    for line in body.split_inclusive('\n') {
-        let fence = fence_of(line.trim_start());
-        if let Some((mark, length)) = open {
-            pieces.push((line, true));
-            // A closing fence holds nothing after its mark but spaces.
-            if fence.is_some_and(|(close, run)| {
-                close == mark
-                    && run >= length
-                    && line
-                        .trim_start()
-                        .get(run..)
-                        .is_some_and(|after| after.trim().is_empty())
-            }) {
-                open = None;
-            }
-        } else if fence.is_some() {
-            open = fence;
-            pieces.push((line, true));
-        } else {
-            spans(line, &mut pieces);
-        }
-    }
-    pieces
-}
-
-/// The fence `line` starts with: its mark and how many of it, three or more.
-fn fence_of(line: &str) -> Option<(u8, usize)> {
-    let mark = *line.as_bytes().first()?;
-    let run = line.bytes().take_while(|byte| *byte == mark).count();
-    (matches!(mark, b'`' | b'~') && run >= 3).then_some((mark, run))
-}
-
-/// `line`'s inline code spans, and the prose around them.
-fn spans<'a>(line: &'a str, pieces: &mut Vec<(&'a str, bool)>) {
-    let mut rest = line;
-    while let Some(open) = rest.find('`') {
-        let Some((before, code)) = rest.split_at_checked(open) else {
-            break;
-        };
-        let ticks = code.bytes().take_while(|byte| *byte == b'`').count();
-        let Some((run, after)) = code.split_at_checked(ticks) else {
-            break;
-        };
-        let Some(close) = after.find(run) else {
-            break;
-        };
-        let Some((span, tail)) = code.split_at_checked(ticks + close + ticks) else {
-            break;
-        };
-        pieces.push((before, false));
-        pieces.push((span, true));
-        rest = tail;
-    }
-    pieces.push((rest, false));
 }
 
 #[cfg(test)]
@@ -415,5 +373,38 @@ mod tests {
             Target::Outside("~/notes/todo.md".to_owned())
         );
         assert_eq!(resolve(&doc, "ftp://host/file"), Target::Plain);
+    }
+
+    #[test]
+    fn an_image_whose_alt_holds_code_is_drawn() {
+        let doc = RepoPath::parse("README.md").unwrap();
+        let root = std::path::Path::new("/work/tree");
+        let body = "é ![the `x` flag](a.png)";
+        assert_eq!(
+            rewrite_images(body, &doc, Some(root)),
+            "é ![the x flag](</work/tree/a.png>)"
+        );
+        assert_eq!(images_of(body, &doc).len(), 1);
+    }
+
+    #[test]
+    fn an_angle_bracketed_destination_names_the_file_inside_them() {
+        let doc = RepoPath::parse("README.md").unwrap();
+        let body = "![a](<my shot.png>) ![b](<b.png> \"B\")";
+        let found: Vec<String> = images_of(body, &doc)
+            .iter()
+            .map(|path| path.as_str().to_owned())
+            .collect();
+        assert_eq!(found, ["my shot.png", "b.png"]);
+    }
+
+    #[test]
+    fn a_destination_keeps_its_balanced_parentheses() {
+        let doc = RepoPath::parse("README.md").unwrap();
+        let root = std::path::Path::new("/work/tree");
+        assert_eq!(
+            rewrite_images("![a](shot(1).png) after", &doc, Some(root)),
+            "![a](</work/tree/shot(1).png>) after"
+        );
     }
 }

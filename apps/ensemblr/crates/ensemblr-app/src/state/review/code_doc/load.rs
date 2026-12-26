@@ -217,8 +217,11 @@ impl CodeDoc {
         }));
     }
 
-    /// Shows `content`: its colours start, its rows lay out.
+    /// Shows `content`: its colours start, its rows lay out. The last
+    /// content's colourings are dropped, as they would style this text with
+    /// its runs, and the rows lay out again whatever else held still.
     pub(crate) fn receive(&mut self, content: Content, cx: &mut Context<'_, Self>) {
+        self.preview_body.take();
         if let Content::Diff {
             markers: Some(hash),
             ..
@@ -237,12 +240,10 @@ impl CodeDoc {
         });
         self.widest = self.widest_side[0].max(self.widest_side[1]);
         self.colours = [None, None];
-        // The last content's colourings would style this text with its runs.
         self.colouring = [None, None];
         self.words = [HashMap::new(), HashMap::new()];
         self.asked.clear();
         self.colour(cx);
-        // New content lays its rows out again, whatever else held still.
         self.laid = None;
         self.relayout(cx);
         cx.notify();
