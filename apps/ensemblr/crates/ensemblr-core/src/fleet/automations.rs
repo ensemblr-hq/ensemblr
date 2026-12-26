@@ -273,6 +273,19 @@ mod tests {
     }
 
     #[test]
+    fn a_list_reads_back_whole_and_one_without_duties_is_refused() {
+        let list = select(&joined(&fleet(), key(1)), key(2), key(1));
+        let mut wire = serde_json::to_value(&list).unwrap();
+        assert_eq!(
+            serde_json::from_value::<FleetList>(wire.clone()).unwrap(),
+            list
+        );
+
+        wire.as_object_mut().unwrap().remove("automations");
+        assert!(serde_json::from_value::<FleetList>(wire).is_err());
+    }
+
+    #[test]
     fn outside_a_fleet_an_environment_may_always_run() {
         assert_eq!(may_fire(&FleetList::default(), None, false), Ok(()));
     }

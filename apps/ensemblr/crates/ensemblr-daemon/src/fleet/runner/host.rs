@@ -10,8 +10,8 @@ use ensemblr_protocol::{
     AutomationFailure, AutomationHost, AutomationRequest, Failure, MachineRef, Stopping,
 };
 
-use super::{allowed, changed, hear, settle};
-use crate::automation::{limit, store};
+use super::{allowed, changed, hear, moved_on, settle, still};
+use crate::automation::{limit, store, view};
 use crate::fleet::requests;
 use crate::shared::Shared;
 use crate::store::StoreError;
@@ -88,6 +88,29 @@ pub(crate) fn refusal(shared: &Shared, held: Held) -> AutomationFailure {
     }
 }
 
+/// Why `held` cancelled a run that had no process yet, as the run's record says
+/// it: English, with the Machines' names.
+pub(crate) fn reason(shared: &Shared, held: &Held) -> String {
+    let list = shared.fleet.list();
+    let name = |key: &MachineKey| {
+        machine_of(&list, *key).map_or_else(|| "another Machine".to_owned(), |known| known.name)
+    };
+    match held {
+        Held::Elsewhere { machine } => {
+            format!("automations run on {} now", name(machine))
+        }
+        Held::WaitingFor { machines } => {
+            let names: Vec<String> = machines.iter().map(name).collect();
+            format!("this Machine is waiting for {} to stop", names.join(", "))
+        }
+        Held::Unasked => {
+            "this Machine is waiting to hear from its Fleet since it started or woke".to_owned()
+        }
+        Held::NoSelection => "no Machine is chosen to run automations".to_owned(),
+        Held::Leaving => "this Machine is leaving its Fleet".to_owned(),
+    }
+}
+
 /// Answers `Host`, `SetLimit`, `SelectMachine` and `GiveUpMachine`.
 ///
 /// # Errors
@@ -103,6 +126,7 @@ pub(crate) async fn answer(
         AutomationRequest::SetLimit { limit } => {
             limit::set_limit(&mut shared.state.store(), limit).map_err(store_failed)?;
             changed(shared);
+            view::push_all(shared);
         }
         AutomationRequest::SelectMachine { key } => select_machine(shared, key).await?,
         AutomationRequest::GiveUpMachine { key, pick } => give_up(shared, key, pick).await?,
@@ -122,15 +146,18 @@ fn own_key(shared: &Shared) -> Result<MachineKey, Failure> {
 }
 
 /// Selects the member `key`. The Fleet is asked first, so the new pick is above
-/// every one the members in reach know.
+/// every one the members in reach know. The choice holds only for the Fleet it
+/// was made in.
 ///
 /// # Errors
 ///
-/// `fleet.not_joined`, [`AutomationFailure::NotAMember`], or the store's.
+/// `fleet.not_joined`, [`moved_on`] when this Machine changed Fleets meanwhile,
+/// [`AutomationFailure::NotAMember`], or the store's.
 async fn select_machine(shared: &Arc<Shared>, key: MachineKey) -> Result<(), Failure> {
-    own_key(shared)?;
-    hear(shared).await;
-    let _turn = shared.fleet.change.lock().await;
+    let asked = hear(shared).await?;
+    let _turn = still(shared, asked)
+        .await
+        .ok_or_else(|| Failure::Automation(moved_on(shared)))?;
     let me = own_key(shared)?;
     let list = shared.fleet.list();
     if !list.members.contains_key(&key) {

@@ -11,11 +11,12 @@ use ensemblr_harness::leftovers::{Graces, Probe};
 use ensemblr_protocol::{AutomationRunView, RunOutcome};
 use rustix::process::Signal;
 
-use super::{automations_left, ledger, record_run, retry_with};
+use super::{automations_left, ledger, record_run, retry_with, unknown_left};
 use crate::automation::store;
 use crate::config::Config;
 use crate::shared::Shared;
 
+/// The open state of a daemon in `top`, as its start leaves it.
 fn open(top: &Path) -> Arc<Shared> {
     Shared::open(Config {
         harnesses: false,
@@ -23,6 +24,13 @@ fn open(top: &Path) -> Arc<Shared> {
     })
     .unwrap()
 }
+
+/// A system that says nothing about any process.
+const UNREADABLE: Probe = Probe {
+    start_time: |_| None,
+    is_gone: |_| false,
+    ..Probe::SYSTEM
+};
 
 fn rows(shared: &Shared) -> i64 {
     shared
@@ -110,13 +118,7 @@ async fn a_run_whose_group_nobody_can_judge_stays_open_until_a_later_try_settles
         .unwrap();
     let run = stale_run(&shared, project);
     std::mem::forget(record_run(&shared, child.id(), run).unwrap());
-    let unreadable = Probe {
-        start_time: |_| None,
-        is_gone: |_| false,
-        ..Probe::SYSTEM
-    };
-
-    assert!(retry_with(&shared, Graces::SWEEP, &unreadable));
+    assert!(retry_with(&shared, Graces::SWEEP, &UNREADABLE));
 
     assert!(automations_left(&shared));
     let holding = store::active(&shared.state.store(), project).unwrap();
@@ -128,5 +130,56 @@ async fn a_run_whose_group_nobody_can_judge_stays_open_until_a_later_try_settles
 
     assert_eq!(ended.join().unwrap().signal(), Some(Signal::TERM.as_raw()));
     assert_eq!(store::active(&shared.state.store(), project).unwrap(), None);
+    shared.close();
+}
+
+/// A process in a group of its own that runs until it is stopped.
+fn sleeper() -> std::process::Child {
+    Command::new("sleep")
+        .arg("600")
+        .process_group(0)
+        .spawn()
+        .unwrap()
+}
+
+/// The child isn't reaped until the end, so its group is still there after the
+/// sweep's `SIGKILL`.
+#[tokio::test]
+async fn a_group_the_release_before_left_counts_as_a_run_over_restarts_until_it_is_settled() {
+    let top = tempfile::tempdir().unwrap();
+    let mut left = sleeper();
+    let first = open(top.path());
+    std::mem::forget(ledger(&first).started(left.id()));
+    assert!(
+        !automations_left(&first),
+        "its own jobs are nobody's leftovers"
+    );
+    first.close();
+    drop(first);
+    for _ in 0..2 {
+        let next = open(top.path());
+        assert_eq!(rows(&next), 1);
+        assert!(automations_left(&next));
+        assert!(unknown_left(&next));
+        next.close();
+    }
+
+    let shared = open(top.path());
+    let mut job = sleeper();
+    let entry = ledger(&shared).started(job.id());
+    assert!(retry_with(&shared, Graces::SWEEP, &UNREADABLE));
+    left.wait().unwrap();
+    assert!(!retry_with(&shared, Graces::SWEEP, &Probe::SYSTEM));
+
+    assert!(!unknown_left(&shared));
+    assert_eq!(rows(&shared), 1);
+    assert_eq!(
+        job.try_wait().unwrap(),
+        None,
+        "a job of this daemon goes on"
+    );
+    drop(entry);
+    job.kill().unwrap();
+    job.wait().unwrap();
     shared.close();
 }

@@ -343,6 +343,8 @@ async fn start_prepared(
             "its process couldn't be recorded, so its command never ran".to_owned(),
         ));
     };
+    #[cfg(test)]
+    shared.automations.launch_point().await;
     watch_exit(
         shared,
         spec.job,

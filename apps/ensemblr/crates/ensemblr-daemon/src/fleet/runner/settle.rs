@@ -6,8 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_core::fleet::MachineKey;
-use ensemblr_core::fleet::automations::{Pick, stopped, stopping};
+use ensemblr_core::fleet::automations::{Held, Pick, stopped, stopping};
 
+use super::{allowed, ask};
 use crate::automation::pickup::holds_an_issue;
 use crate::automation::store;
 use crate::fleet::requests;
@@ -18,15 +19,18 @@ use crate::{compute_queue, leftovers};
 /// issue that moves on tell nobody.
 const POLL: Duration = Duration::from_secs(30);
 
-/// Settles what is owed each time something changed, and every [`POLL`] while
-/// something still is, until aborted.
+/// Asks the Fleet if this Machine has to and settles what is owed, each time
+/// something changed and every [`POLL`] while either is left, until aborted. So
+/// a selected Machine asks though nothing is on there.
 pub(in crate::fleet) async fn run(shared: Arc<Shared>) {
     loop {
+        ask(&shared).await;
         let left = leftovers_remain(&shared).await;
         let owed = settle(&shared).await;
+        let unasked = allowed(&shared) == Err(Held::Unasked);
         tokio::select! {
             () = shared.fleet.runner.settle.notified() => {}
-            () = tokio::time::sleep(POLL), if left || owed => {}
+            () = tokio::time::sleep(POLL), if left || owed || unasked => {}
         }
     }
 }

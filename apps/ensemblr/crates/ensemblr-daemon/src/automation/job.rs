@@ -24,6 +24,7 @@ use ensemblr_protocol::{Failure, JobView};
 use tokio::sync::watch;
 
 use super::permit::permit;
+use super::run::Refused;
 use crate::compute_queue::{self, Deferred, Prepared, Progress, Unstarted};
 use crate::control::{launch, server};
 use crate::fleet::runner;
@@ -156,23 +157,22 @@ async fn prepare(
     let (env, redactor) = environment(&shared, &pending, &cancelling).await?;
     runner::ask(&shared).await;
     let gate = shared.automations.gate(pending.project).lock_owned().await;
-    let elsewhere = |held| {
-        Unstarted::Cancelled(format!(
-            "this Machine stopped running automations before it started: {held:?}"
-        ))
+    let refused = |refused| {
+        Unstarted::Cancelled(match refused {
+            Refused::Held(held) => runner::reason(&shared, &held),
+            _ => "turned off, or its command changed, before it started".to_owned(),
+        })
     };
-    let turn = runner::turn(&shared).await.map_err(elsewhere)?;
-    let allowed = permit(
+    let turn = runner::turn(&shared)
+        .await
+        .map_err(|held| refused(Refused::Held(held)))?;
+    permit(
         &shared,
         pending.project,
         pending.automation,
         Some(pending.command),
-    );
-    if allowed.is_err() {
-        return Err(Unstarted::Cancelled(
-            "turned off, or its command changed, before it started".to_owned(),
-        ));
-    }
+    )
+    .map_err(refused)?;
     Ok(Prepared {
         env,
         redactor,

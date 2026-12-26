@@ -343,7 +343,9 @@ fn in_turn(
 /// consume: a Run now, a turn-off or a turn-on since the tick read the store
 /// leaves it alone. The decision is made again against the clock as it reads
 /// under the gate, not the tick's: a last-fired time newer than the tick's
-/// clock may only be an enable that landed while the tick waited.
+/// clock may only be an enable that landed while the tick waited. The Fleet's
+/// lock is held through the write, so a Machine that starts nothing any more
+/// uses nothing up.
 ///
 /// # Arguments
 ///
@@ -353,6 +355,9 @@ fn in_turn(
 async fn consume(shared: &Shared, project: ProjectId, automation: AutomationName) {
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
+    let Ok(_turn) = runner::turn(shared).await else {
+        return;
+    };
     let now = shared.automations.now();
     let Some(facts) = facts(shared, project) else {
         return;
@@ -438,10 +443,10 @@ fn needs_recovery(shared: &Shared, project: ProjectId, facts: &Facts) -> bool {
 /// Tries to fetch the checkout of a Project that [`needs_recovery`], under the
 /// Project's gate and no more often than [`RECOVERY_RETRY`] after the last
 /// attempt, by the daemon's monotonic clock. Everything the tick read is read
-/// again under the gate: the Project may have been removed, its automations
-/// turned off, a run started or new settings verified since. A failed attempt
-/// writes nothing to the store, no run and no state row; the fetch keeps its
-/// error in memory, which the list shows.
+/// again under the gate: since then another Machine may have been selected, the
+/// Project removed, its automations turned off, a run started or new settings
+/// verified. A failed attempt writes nothing to the store, no run and no state
+/// row; the fetch keeps its error in memory, which the list shows.
 ///
 /// # Arguments
 ///
@@ -450,6 +455,9 @@ fn needs_recovery(shared: &Shared, project: ProjectId, facts: &Facts) -> bool {
 async fn recover(shared: &Arc<Shared>, project: ProjectId) {
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
+    if runner::allowed(shared).is_err() {
+        return;
+    }
     if !shared.state.records().projects.contains_key(&project) {
         return;
     }

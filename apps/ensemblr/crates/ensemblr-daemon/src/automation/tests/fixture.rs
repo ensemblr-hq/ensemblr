@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 
+use ensemblr_client::Client;
 use ensemblr_core::automation::declaration::{Action, Shown};
 use ensemblr_core::paths::Places;
 use ensemblr_core::{AutomationName, ProjectId};
@@ -55,6 +56,17 @@ pub(super) struct Fixture {
     pub(super) shared: Arc<Shared>,
     pub(super) project: ProjectId,
     pub(super) clock: Arc<AtomicI64>,
+}
+
+/// The daemons of `a` and `b` join a Fleet and each takes the other's list, as
+/// an app does.
+pub(super) async fn pair(a: &Client, b: &Client) {
+    a.fleet_join().await.unwrap();
+    b.fleet_join().await.unwrap();
+    let from_a = a.fleet_view().await.unwrap().list;
+    let from_b = b.fleet_view().await.unwrap().list;
+    a.fleet_merge(from_b).await.unwrap();
+    b.fleet_merge(from_a).await.unwrap();
 }
 
 /// Runs `git args` in `dir` and returns its trimmed output.
@@ -230,6 +242,32 @@ impl Fixture {
             &self.temp.path().join(format!("repo{tag}")),
             &["remote", "set-url", "origin", &url],
         );
+    }
+
+    /// Points the user's clone at a remote that makes the file `fetching` in
+    /// the test's folder, waits for the file `fail` there and then fails.
+    ///
+    /// # Returns
+    ///
+    /// The two files.
+    pub(super) fn block_remote(&self) -> (PathBuf, PathBuf) {
+        let top = self.temp.path();
+        let (script, fetching, fail) =
+            (top.join("block.sh"), top.join("fetching"), top.join("fail"));
+        let text = format!(
+            "#!/bin/sh\ntouch {}\nwhile [ ! -e {} ]; do sleep 0.05; done\nexit 1\n",
+            fetching.display(),
+            fail.display()
+        );
+        std::fs::write(&script, text).unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let url = format!("ext::{}", script.display());
+        git(
+            &self.users_checkout(),
+            &["remote", "set-url", "origin", &url],
+        );
+        (fetching, fail)
     }
 
     /// The fake remote.

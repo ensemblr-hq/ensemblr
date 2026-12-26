@@ -7,8 +7,14 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 use ensemblr_client::Client;
-use ensemblr_core::fleet::{Listen, ListenSetting, MachineKey};
+use ensemblr_core::EnvironmentId;
+use ensemblr_core::fleet::automations;
+use ensemblr_core::fleet::{FleetList, FleetMember, Listen, ListenSetting, MachineKey, Removal};
 use ensemblr_core::paths::Places;
+use ensemblr_fleet::MachineSecret;
+use ensemblr_protocol::frame::{read_message, write_message};
+use ensemblr_protocol::handshake::{Hello, HelloReply};
+use ensemblr_protocol::{ClientFrame, FleetRequest, Request, RequestId};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -356,7 +362,7 @@ async fn a_member_that_never_answers_doesnt_keep_a_stopped_daemons_locks() {
     let a = node().await;
     let mut member = a.client.fleet_join().await.unwrap();
     let silent = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-    member.key = ensemblr_fleet::MachineSecret::generate().unwrap().public();
+    member.key = MachineSecret::generate().unwrap().public();
     member.port = silent.local_addr().unwrap().port();
     let mut list = a.client.fleet_view().await.unwrap().list;
     list.members.insert(member.key, member);
@@ -401,6 +407,84 @@ async fn a_subscriber_hears_of_a_change_gossip_made_to_its_daemons_list() {
         heard.is_ok(),
         "B's subscriber never heard the Fleet changed"
     );
+}
+
+/// Sends `node` one `Merge` of `list` as the member with `secret`, and hangs up
+/// without reading the answer.
+async fn merge_and_hang_up(node: &Node, secret: &MachineSecret, list: &FleetList) {
+    let theirs = node.client.fleet_view().await.unwrap().me.unwrap().key;
+    let tcp = TcpStream::connect(address(node).await).await.unwrap();
+    let channel = node.daemon.shared().config.product.channel;
+    let stream = ensemblr_fleet::connect(tcp, secret, &theirs, channel)
+        .await
+        .unwrap();
+    let (mut reader, mut writer) = stream.into_split();
+    write_message(&mut writer, &Hello::new("fleet-test"))
+        .await
+        .unwrap();
+    let welcome: Option<HelloReply> = read_message(&mut reader).await.unwrap();
+    assert!(matches!(welcome, Some(HelloReply::Welcome { .. })));
+    let frame = ClientFrame {
+        id: RequestId(1),
+        request: Request::Fleet(FleetRequest::Merge { list: list.clone() }),
+    };
+    write_message(&mut writer, &frame).await.unwrap();
+}
+
+/// The move is stored though its sender never heard so, and the same message
+/// again, older than what this Machine wrote since, takes nothing back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_whose_sender_hung_up_is_taken_in_once() {
+    let node = node().await;
+    let me = node.client.fleet_join().await.unwrap();
+    let secret = MachineSecret::generate().unwrap();
+    let sender = secret.public();
+    let mut list = node.client.fleet_view().await.unwrap().list;
+    let entry = FleetMember {
+        key: sender,
+        environment: EnvironmentId::from_uuid(uuid::Uuid::now_v7()),
+        addresses: Vec::new(),
+        ..me.clone()
+    };
+    list.members.insert(sender, entry);
+    let list = node.client.fleet_merge(list).await.unwrap().list;
+    let moved = automations::select(&list, sender, sender);
+
+    merge_and_hang_up(&node, &secret, &moved).await;
+    let stopped = |list: &FleetList| {
+        let duty = list.automations.get(me.key);
+        duty.is_some_and(|duty| duty.stopped == Some(duty.picked))
+    };
+    until("it never took the move in and stopped", || async {
+        let list = node.client.fleet_view().await.unwrap().list;
+        automations::selected(&list) == Some(sender) && stopped(&list)
+    })
+    .await;
+    let settled = node.client.fleet_view().await.unwrap().list;
+    merge_and_hang_up(&node, &secret, &moved).await;
+    let mut newer = moved.clone();
+    let mark = MachineKey([7; 32]);
+    newer.removed.insert(
+        mark,
+        Removal {
+            key: mark,
+            removed_by: sender,
+        },
+    );
+    merge_and_hang_up(&node, &secret, &newer).await;
+    until("it never took the last list in", || async {
+        let list = node.client.fleet_view().await.unwrap().list;
+        list.removed.contains_key(&mark)
+    })
+    .await;
+
+    let list = node.client.fleet_view().await.unwrap().list;
+    assert_eq!(list.automations, settled.automations);
+    assert_eq!(
+        node.client.automation_host().await.unwrap().held,
+        Some(automations::Held::Elsewhere { machine: sender })
+    );
+    node.daemon.shutdown().await;
 }
 
 /// Where `node` listens.

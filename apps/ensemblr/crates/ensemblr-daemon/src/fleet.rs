@@ -53,6 +53,8 @@ use crate::state::{State, lock};
 use crate::store::StoreError;
 
 pub(crate) use gossip::Heard;
+#[cfg(test)]
+pub(crate) use key::{held as held_key, restore as restore_key};
 pub(crate) use store::MIGRATION;
 
 /// How many connections may be in their handshake at once; a caller past it
