@@ -96,7 +96,6 @@ Test-first, against the existing fakes. Each row is proved by at least one test,
 
 What those tests don't prove yet:
 
-- Row 2: that the Workspace records the tracker's own identity for the issue.
 - Row 9: that an unmerged `linear.projects` changes no issue.
 - Row 10: every menu, edit and removal through the rendered form.
 - Row 13: a connection cut under a real transport, with launches in between.
