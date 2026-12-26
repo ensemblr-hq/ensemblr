@@ -592,7 +592,7 @@ Requires the owning `organization`. Searches that organization's issues by `quer
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `accountId` | string | no | The Kaneo account, when more than one is connected. |
-| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `organization` | string | yes | Organization owning the ticket ids, by its id or by the slug its issues' URLs carry; required for issue operations. |
 | `query` | string | no | Words to search for. |
 | `refresh` | boolean | no | Read Kaneo again rather than the cache. |
 | `teamId` | string | no | One numbering project's issues. |
@@ -607,7 +607,7 @@ Requires the owning `organization`. Reads one Kaneo issue by `issueId` (a ticket
 | --- | --- | --- | --- |
 | `accountId` | string | no | The Kaneo account, when more than one is connected. |
 | `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
-| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `organization` | string | yes | Organization owning the ticket ids, by its id or by the slug its issues' URLs carry; required for issue operations. |
 | `refresh` | boolean | no | Read Kaneo again rather than the cache. |
 
 ### `ensemblr_kaneo_get_metadata`
@@ -619,7 +619,7 @@ Requires the owning `organization`. Reads the ids a Kaneo update takes: `{status
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `accountId` | string | no | The Kaneo account, when more than one is connected. |
-| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `organization` | string | yes | Organization owning the ticket ids, by its id or by the slug its issues' URLs carry; required for issue operations. |
 | `refresh` | boolean | no | Read Kaneo again rather than the cache. |
 
 ### `ensemblr_kaneo_create_comment`
@@ -633,7 +633,7 @@ Requires the owning `organization`. Comments on a Kaneo issue (`issueId`) with `
 | `accountId` | string | no | The Kaneo account, when more than one is connected. |
 | `commentBody` | string | yes | The comment, at most 8000 characters. |
 | `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
-| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `organization` | string | yes | Organization owning the ticket ids, by its id or by the slug its issues' URLs carry; required for issue operations. |
 
 ### `ensemblr_kaneo_create_issue`
 
@@ -647,7 +647,7 @@ Requires the owning `organization`. Files a Kaneo issue in numbering project `te
 | `assigneeId` | string | no | Who it goes to. |
 | `description` | string | no | The issue's text, at most 32000 characters. |
 | `labelIds` | string[] | no | At most 10 labels. |
-| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `organization` | string | yes | Organization owning the ticket ids, by its id or by the slug its issues' URLs carry; required for issue operations. |
 | `priority` | number | no | 0 (none) to 4 (low). |
 | `stateId` | string | no | A backlog, triage or unstarted state. |
 | `teamId` | string | yes | The numbering project, from `kaneo_get_metadata`. |
@@ -665,7 +665,7 @@ Requires the owning `organization`. Changes a Kaneo issue (`issueId`): its `stat
 | `assigneeId` | string | no | Who it goes to. |
 | `description` | string | no | The issue's text, at most 32000 characters. |
 | `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
-| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `organization` | string | yes | Organization owning the ticket ids, by its id or by the slug its issues' URLs carry; required for issue operations. |
 | `priority` | number | no | 0 (none) to 4 (low). |
 | `stateId` | string | no | A state that isn't completed or canceled. |
 | `title` | string | no | The title, at most 255 characters. |

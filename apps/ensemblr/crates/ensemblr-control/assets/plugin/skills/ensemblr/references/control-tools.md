@@ -75,4 +75,4 @@ A delegation tree goes two levels below its root: an Orchestrator, its Managers,
 - `ensemblr_kaneo_create_issue`
 - `ensemblr_kaneo_update_issue`
 
-Name `organization` on every call; issue operations take the ticket `issueId`. `teamId` names the numbering project. List before creating; never move issues to final or archived columns.
+Name `organization` on every call, by its id or the slug in an issue's URL; issue operations take the ticket `issueId`. `teamId` names the numbering project. List before creating; never move issues to final or archived columns.
