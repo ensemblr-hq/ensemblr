@@ -311,24 +311,13 @@ impl SessionStart {
 }
 
 /// Claude Code's permission modes, which decide what a tool call may do
-/// without asking.
+/// without asking. Only the one the daemons start with is listed.
 ///
-/// This is the CLI's own setting, not the Glossary's Approval mode; the
-/// daemon picks a permission mode for each Approval mode and Access level.
+/// This is the CLI's own setting, not the Glossary's Approval mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PermissionMode {
     /// Ask before anything the user's rules don't already allow.
     Default,
-    /// Accept file edits without asking.
-    AcceptEdits,
-    /// Plan only; run no tools that change anything.
-    Plan,
-    /// Deny anything that isn't allowed up front instead of asking.
-    DontAsk,
-    /// Let Claude Code's classifier approve or deny instead of asking.
-    Auto,
-    /// Skip every permission check.
-    BypassPermissions,
 }
 
 impl PermissionMode {
@@ -339,11 +328,6 @@ impl PermissionMode {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Default => "default",
-            Self::AcceptEdits => "acceptEdits",
-            Self::Plan => "plan",
-            Self::DontAsk => "dontAsk",
-            Self::Auto => "auto",
-            Self::BypassPermissions => "bypassPermissions",
         }
     }
 }

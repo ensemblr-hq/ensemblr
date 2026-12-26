@@ -242,7 +242,7 @@ mod tests {
             append_system_prompt: Some("You are Concierge.".to_owned()),
             settings: Some(r#"{"permissions":{"deny":["Bash"]}}"#.to_owned()),
             additional_directories: vec!["/home/user/a".into(), "/home/user/b".into()],
-            permission_mode: Some(PermissionMode::AcceptEdits),
+            permission_mode: Some(PermissionMode::Default),
             model: Some("opus".to_owned()),
             effort: Some(ThinkingLevel::Xhigh),
             thinking_text: true,
@@ -353,7 +353,7 @@ mod tests {
         assert_eq!(
             strings(&built)[14..],
             [
-                "--permission-mode=acceptEdits",
+                "--permission-mode=default",
                 "--model=opus",
                 "--effort=xhigh",
                 "--thinking-display=summarized",
