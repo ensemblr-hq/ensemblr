@@ -10,6 +10,8 @@
 //! - `tunnel`: `fleet.sock`, where the app asks for a member.
 //! - `gossip`: passing a changed list on to the other members.
 //! - `requests`: one function for each `FleetRequest`.
+//! - `runner`: whether this Machine is the one that runs automations
+//!   (ADR 0276).
 //! - `items`: the accounts and Secret rows the members share (ADR 0259).
 //!
 //! A Machine listens only once it has joined, and it has joined exactly when
@@ -23,6 +25,7 @@ pub(crate) mod items;
 mod key;
 mod listen;
 pub(crate) mod requests;
+pub(crate) mod runner;
 mod sources;
 mod store;
 mod tunnel;
@@ -73,8 +76,10 @@ pub(crate) struct Fleet {
     secret: Mutex<Option<Arc<MachineSecret>>>,
     /// Where it listens, kept in `local_settings`.
     setting: Mutex<ListenSetting>,
-    /// Serializes joining, merging, removing and the settings.
-    change: tokio::sync::Mutex<()>,
+    /// Serializes joining, merging, removing and the settings, and the start of
+    /// an automation run with each of them (ADR 0276). Whoever holds it waits
+    /// for no Project's gate.
+    change: Arc<tokio::sync::Mutex<()>>,
     /// What listens now, and why something doesn't.
     listeners: Mutex<listen::Listeners>,
     /// The live connections of Fleet members, by id.
@@ -83,6 +88,8 @@ pub(crate) struct Fleet {
     handshakes: Arc<Semaphore>,
     /// The same, counted for each source address.
     sources: sources::Sources,
+    /// What this Machine knows beside the list of its turn at automations.
+    runner: runner::Runner,
     /// The list's changes waiting to be passed on.
     gossip: gossip::Gossip,
     /// Held over a shared item's keyring write and its transaction, and
@@ -115,11 +122,12 @@ impl Fleet {
             list: Mutex::new(list),
             secret: Mutex::new(None),
             setting: Mutex::new(setting),
-            change: tokio::sync::Mutex::new(()),
+            change: Arc::default(),
             listeners: Mutex::default(),
             connections: Mutex::default(),
             handshakes: Arc::new(Semaphore::new(HANDSHAKES_AT_ONCE)),
             sources: sources::Sources::default(),
+            runner: runner::Runner::default(),
             gossip: gossip::Gossip::default(),
             items: tokio::sync::Mutex::default(),
             pending_items: Mutex::default(),
@@ -200,7 +208,7 @@ pub(crate) async fn handle(
 }
 
 /// Starts what the Fleet runs beside the requests: the tunnel socket, the
-/// passing on, the upkeep, and, for a Machine that joined before, its
+/// passing on, the upkeep, what settles an owed stop, and, for a Machine that joined before, its
 /// listener. `server` is what every Fleet connection is served with.
 pub(crate) async fn start(shared: &Arc<Shared>, server: Server) {
     let fleet = &shared.fleet;
@@ -222,6 +230,7 @@ pub(crate) async fn start(shared: &Arc<Shared>, server: Server) {
     let mut tasks = lock(&fleet.tasks);
     tasks.push(tokio::spawn(gossip::run(Arc::clone(shared))));
     tasks.push(tokio::spawn(listen::maintain(Arc::clone(shared))));
+    tasks.push(tokio::spawn(runner::run(Arc::clone(shared))));
     match tunnel::bind(shared) {
         Ok(listener) => tasks.push(tokio::spawn(tunnel::run(Arc::clone(shared), listener))),
         Err(error) => tracing::error!(
