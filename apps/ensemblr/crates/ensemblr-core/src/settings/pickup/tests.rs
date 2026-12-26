@@ -6,7 +6,7 @@ use crate::automation::pickup::{PickupLimit, PickupSettings};
 
 /// A file with what the writer must leave alone: comments, a command, a
 /// block with a problem and keys nothing models.
-const FILE: &str = r##"#:schema https://www.ensemblr.dev/schemas/settings.schema.json
+const FILE: &str = r#"#:schema https://www.ensemblr.dev/schemas/settings.schema.json
 # The team's settings.
 
 [linear]
@@ -30,7 +30,7 @@ every = "5m"
 
 [scripts]
 setup = "just setup"
-"##;
+"#;
 
 /// The name `text`.
 fn name(text: &str) -> AutomationName {
@@ -103,7 +103,11 @@ fn check(original: &str, next: &PickupSettings, removed: &[&str], added: &[&str]
     let written = edit_pickup(Some(original), next).unwrap();
     assert_eq!(&read(&written), next, "{written}");
     let (gone, came) = changed(original, &written);
-    assert_eq!((gone, came), (strings(removed), strings(added)), "{written}");
+    assert_eq!(
+        (gone, came),
+        (strings(removed), strings(added)),
+        "{written}"
+    );
     written
 }
 
@@ -120,7 +124,8 @@ fn what_was_read_writes_back_the_same_bytes() {
 #[test]
 fn every_key_of_a_block_is_set_changed_and_cleared_alone() {
     let was = read(FILE);
-    let block = |issues, prompt, every, max| with(&was, "implement", pickup(issues, prompt, every, max));
+    let block =
+        |issues, prompt, every, max| with(&was, "implement", pickup(issues, prompt, every, max));
 
     check(
         FILE,

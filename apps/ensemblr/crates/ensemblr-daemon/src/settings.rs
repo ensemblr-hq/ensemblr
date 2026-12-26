@@ -12,9 +12,9 @@ use std::sync::Arc;
 
 use rustix::fs::{AtFlags, Mode, OFlags};
 
+use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::config::UserConfig;
 use ensemblr_core::layers::{Layers, PersonalSettings};
-use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::settings::{self, EditRefused, Infisical, Parsed, RepoSettings, Scripts};
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
 use ensemblr_protocol::{Failure, Response, WorkState};
