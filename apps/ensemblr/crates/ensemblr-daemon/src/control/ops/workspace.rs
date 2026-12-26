@@ -12,9 +12,9 @@
 
 mod board;
 mod focus;
-pub(crate) mod trackers;
 mod review;
 mod settings;
+pub(crate) mod trackers;
 
 pub(crate) use settings::validate_update_app_settings;
 
