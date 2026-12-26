@@ -17,7 +17,7 @@ use gpui::{
 };
 
 use super::palette::{hsla, resolve};
-use crate::model::terminal::{Cells, Screen, grid_size};
+use crate::model::terminal::{Cells, Screen, glyph_at, grid_size};
 
 /// The pane's padding around the grid: its left edge is the dock's.
 pub(super) const PAD_X: f32 = crate::ui::dock::EDGE;
@@ -335,7 +335,9 @@ fn cursor(prepared: &mut Prepared, screen: &Screen, look: &Look, window: &mut Wi
     prepared.cursor.push(quad);
 }
 
-/// The glyph a block cursor covers, again, in the ground's colour.
+/// Draws again, in the ground's colour of `look`, the glyph that a block
+/// cursor covers: the one at (`line`, `col`) of `screen`, into `prepared`,
+/// shaped through `window`.
 fn under_cursor(
     prepared: &mut Prepared,
     screen: &Screen,
@@ -351,20 +353,16 @@ fn under_cursor(
         return;
     };
     let glyph = if cells.wide {
-        Some(cells.text.to_string())
+        Some(cells.text.as_ref())
     } else {
-        cells
-            .text
-            .chars()
-            .nth(usize::from(col - cells.col))
-            .map(String::from)
+        glyph_at(&cells.text, usize::from(col - cells.col))
     };
     let Some(glyph) = glyph.filter(|glyph| !glyph.trim().is_empty()) else {
         return;
     };
     let geometry = prepared.geometry;
     let advance = geometry.cell.width * if cells.wide { 2. } else { 1. };
-    let text = SharedString::from(glyph);
+    let text = SharedString::from(glyph.to_owned());
     let ground = hsla(look.palette.bg, 1.);
     let shaped = shape(&text, &cells.style, ground, advance, &look.face, window);
     let at = if cells.wide { cells.col } else { col };
