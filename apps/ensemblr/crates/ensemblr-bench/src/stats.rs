@@ -13,7 +13,7 @@ pub(crate) const fn float(value: u64) -> f64 {
 
 /// The nearest-rank percentile of `sorted`, `sorted[⌈p·n⌉ − 1]`, with `p`
 /// in thousandths. `None` when it is empty.
-pub(crate) fn percentile<T: Copy>(sorted: &[T], per_mille: usize) -> Option<T> {
+pub fn percentile<T: Copy>(sorted: &[T], per_mille: usize) -> Option<T> {
     let rank = (per_mille * sorted.len()).div_ceil(1000);
     sorted.get(rank.max(1) - 1).copied()
 }

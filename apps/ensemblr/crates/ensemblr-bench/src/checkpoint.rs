@@ -13,12 +13,13 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::io::Write as _;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 use clap::Parser;
-use ensemblr_bench::Budget;
+use ensemblr_bench::{Budget, percentile};
 use ensemblr_core::env::GIT_ELSEWHERE;
 
 /// Times a checkpoint of a dirty clone of a checkout.
@@ -29,8 +30,8 @@ struct Args {
     #[arg(long, default_value = ".")]
     repo: PathBuf,
     /// How many checkpoints to take.
-    #[arg(long, default_value_t = 200)]
-    captures: usize,
+    #[arg(long, default_value = "200")]
+    captures: NonZeroUsize,
     /// Where the temporary clone goes (default `/var/tmp`).
     #[arg(long)]
     root: Option<PathBuf>,
@@ -83,8 +84,8 @@ fn run(args: &Args) -> Result<Vec<Duration>, String> {
     // worktree in use isn't, so wait the second out before timing.
     std::thread::sleep(RACY);
     let git_dir = clone.join(".git");
-    let mut times = Vec::with_capacity(args.captures);
-    for n in 0..args.captures {
+    let mut times = Vec::with_capacity(args.captures.get());
+    for n in 0..args.captures.get() {
         let started = Instant::now();
         capture(&clone, &git_dir, n)?;
         times.push(started.elapsed());
@@ -231,11 +232,8 @@ fn report(times: &[Duration]) -> ExitCode {
         .map(|time| time.as_secs_f64() * 1000.0)
         .collect();
     ms.sort_by(f64::total_cmp);
-    let at = |per_cent: usize| {
-        let place = (ms.len() * per_cent).div_ceil(100).saturating_sub(1);
-        ms.get(place).copied().unwrap_or(f64::NAN)
-    };
-    let (p50, p99, max) = (at(50), at(99), ms.last().copied().unwrap_or(f64::NAN));
+    let at = |per_mille: usize| percentile(&ms, per_mille).unwrap_or(f64::NAN);
+    let (p50, p99, max) = (at(500), at(990), at(1000));
     let budget = Budget::CheckpointP99;
     println!(
         "| measure | value | budget |\n|---|---|---|\n| {} | {p99:.1} {unit} | ≤ {} {unit} |\n| checkpoint_p50 | {p50:.1} {unit} | |\n| checkpoint_max | {max:.1} {unit} | |\n\n{} captures",
@@ -254,5 +252,15 @@ fn report(times: &[Duration]) -> ExitCode {
             budget.limit()
         );
         ExitCode::FAILURE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn taking_no_checkpoints_is_refused() {
+        assert!(Args::try_parse_from(["checkpoint", "--captures", "0"]).is_err());
     }
 }

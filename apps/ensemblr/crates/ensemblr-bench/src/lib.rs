@@ -54,6 +54,7 @@ use serde::Serialize;
 
 pub use app::{AppInfo, AppPhase, AppReport, AppStats, AppWindow};
 pub use printer::print_lines;
+pub use stats::percentile;
 pub use report::{ConciergeInfo, Info, Machine, ScenarioInfo, Screen};
 
 /// What to run, and where.
