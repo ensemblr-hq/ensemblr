@@ -163,8 +163,9 @@ fn within(command: &str, settings: &QueueSettings, depth: u8) -> Option<HeavyMat
 /// What the command `words` start matches under `settings`, past its
 /// wrappers, and inside the shell it opens unless `depth` is at the limit.
 ///
-/// A pnpm or Yarn command is matched as typed too, but for its directory, so
-/// a user's pattern such as `pnpm dev` still holds or frees it.
+/// An npm, pnpm or Yarn command is matched as typed too, but for its
+/// directory, so a user's pattern such as `pnpm dev` or
+/// `npm --prefix web run dev` still holds or frees it.
 fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch> {
     let words = unwrap(words);
     if depth < MAX_DEPTH {
@@ -178,7 +179,7 @@ fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch
     let normalised = normalise(words);
     let typed = words.split_first().and_then(|(&head, rest)| {
         let head = basename(head);
-        matches!(head, "pnpm" | "yarn").then(|| {
+        matches!(head, "npm" | "pnpm" | "yarn").then(|| {
             std::iter::once(head)
                 .chain(rest.iter().copied())
                 .collect::<Vec<_>>()
@@ -405,6 +406,19 @@ mod tests {
         ] {
             assert_eq!(label(command).as_deref(), Some("run build"), "{command}");
         }
+
+        let typed = QueueSettings {
+            extra_patterns: vec!["npm --prefix web run dev".to_owned()],
+            exempt_patterns: vec!["npm --prefix web run build".to_owned()],
+            ..QueueSettings::default()
+        };
+        let label = |command: &str| heavy(command, &typed).map(|found| found.label);
+
+        assert_eq!(
+            label("npm --prefix web run dev").as_deref(),
+            Some("npm --prefix web run dev")
+        );
+        assert_eq!(label("npm --prefix web run build"), None);
     }
 
     #[test]
