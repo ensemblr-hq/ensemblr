@@ -45,7 +45,7 @@ async fn an_agent_resolves_one_way_and_what_it_cant_resolve_is_one_bucket() {
     )
     .await
     .unwrap()[0];
-    resolve(shared, workspace, vec![ids[1]], CommentAuthor::User, false)
+    resolve(shared, workspace, vec![ids[1]], CommentAuthor::User)
         .await
         .unwrap();
     ops::answer(
@@ -64,7 +64,6 @@ async fn an_agent_resolves_one_way_and_what_it_cant_resolve_is_one_bucket() {
         workspace,
         vec![ids[0], ids[1], ids[2], foreign, unknown],
         agent.clone(),
-        true,
     )
     .await
     .unwrap();
