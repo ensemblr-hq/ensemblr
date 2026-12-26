@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use super::super::lex::Word;
-use super::{is_assignment, program};
+use super::{env_line, is_assignment, program};
 
 /// Programs known not to run their arguments: printers, searchers, and
 /// programs whose arguments run elsewhere. A deleting word among their
@@ -102,12 +102,7 @@ const PREFIXES: [Prefix; 20] = [
     prefix(&["pkexec"], &["--user"], 0, &[]),
     Prefix {
         dash: true,
-        ..prefix(
-            &["env"],
-            &["-u", "-C", "-S", "--unset", "--chdir", "--split-string"],
-            0,
-            &[],
-        )
+        ..prefix(&["env"], &["-u", "-C", "--unset", "--chdir"], 0, &[])
     },
     prefix(
         &["xargs"],
@@ -206,7 +201,12 @@ const PREFIXES: [Prefix; 20] = [
         subcommands: &["exec", "x"],
         scripts: &["-c", "--call"],
         packages: true,
-        ..prefix(&["npm"], &["-p", "--package", "-w", "--workspace"], 0, &[])
+        ..prefix(
+            &["npm"],
+            &["-p", "--package", "-w", "--workspace", "-C", "--prefix"],
+            0,
+            &[],
+        )
     },
 ];
 
@@ -321,11 +321,37 @@ pub(super) struct Prefixed {
     pub(super) at: usize,
     /// Whether it takes more arguments from its input, as after `xargs`.
     pub(super) from_input: bool,
+    /// Whether an `env -S` line among them can't be read, so what runs isn't
+    /// known.
+    pub(super) unread: bool,
+}
+
+impl Prefixed {
+    /// A command read up to its program at `at`, which takes more arguments
+    /// from its input when `from_input`.
+    fn new(at: usize, from_input: bool) -> Self {
+        Self {
+            at,
+            from_input,
+            unread: false,
+        }
+    }
 }
 
 /// Skips the prefixes `words` start with, expanding a brace list where a
-/// command starts on the way. `None` when no command runs, as with
-/// `command -v`. A prefix that changes directory makes `here` unknown.
+/// command starts and the line `env -S` splits on the way.
+///
+/// `words` are the command's words; both rewrites happen in them. `here` is
+/// where the command runs, made unknown by a prefix that changes directory.
+/// Returns where the program starts, or `None` when no command runs, as with
+/// `command -v`. An `env -S` line that can't be read is marked there as
+/// unread.
+///
+/// A runner's script option, such as `flock -c`, anywhere after its name
+/// makes the runner the program, even when it is the wrapped command's own.
+///
+/// A program the reader can't name is read for its bare deleting words, where
+/// it is dispatched.
 pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<Prefixed> {
     let mut at = 0;
     let mut from_input = false;
@@ -334,30 +360,44 @@ pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<
         expand_brace_list(words, at);
         let word = words.get(at)?;
         let name = program(&word.text);
+        let (env, xargs) = (name == "env", name == "xargs");
         let prefix = PREFIXES.iter().find(|prefix| prefix.names.contains(&name));
-        // A program the reader can't name is read for its bare deleting
-        // words, where it is dispatched.
         let Some(prefix) = prefix.filter(|_| !word.dynamic) else {
             if package {
                 drop_version(words, at);
             }
-            return Some(Prefixed { at, from_input });
+            return Some(Prefixed::new(at, from_input));
         };
-        let first = match after_name(words, at, prefix) {
+        let after = after_name(words, at, prefix);
+        if let After::Options(end) | After::Program(end) = after
+            && words
+                .get(at + 1..end)
+                .is_some_and(|options| changes_directory(options, prefix.with_value))
+        {
+            *here = None;
+        }
+        let first = match after {
             After::Options(first) => first,
             After::Program(program) => {
                 package = true;
                 at = program;
                 continue;
             }
-            After::Nothing => return Some(Prefixed { at, from_input }),
+            After::Nothing => {
+                return Some(Prefixed::new(at, from_input));
+            }
         };
-        let rest = words.get(at + 1..).unwrap_or_default();
-        let runs_script = rest
-            .iter()
-            .any(|word| prefix.scripts.contains(&word.text.as_str()));
-        if runs_script {
-            return Some(Prefixed { at, from_input });
+        if env {
+            match split_string(words, first, prefix.with_value) {
+                Some(true) => continue,
+                Some(false) => {}
+                None => {
+                    return Some(Prefixed {
+                        unread: true,
+                        ..Prefixed::new(at, from_input)
+                    });
+                }
+            }
         }
         package |= prefix.packages;
         let next = skip_options(words, first, prefix.with_value, prefix.dash);
@@ -368,10 +408,18 @@ pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<
         {
             return None;
         }
-        if options.iter().any(changes_directory) {
+        if changes_directory(options, prefix.with_value) {
             *here = None;
         }
-        from_input |= name == "xargs";
+        if words
+            .get(at + 1..)
+            .unwrap_or_default()
+            .iter()
+            .any(|word| prefix.scripts.contains(&word.text.as_str()))
+        {
+            return Some(Prefixed::new(at, from_input));
+        }
+        from_input |= xargs;
         at = next + prefix.operands;
     }
 }
@@ -388,7 +436,81 @@ fn drop_version(words: &mut [Word], at: usize) {
     }
 }
 
-/// Where the command after a prefix's options and assignments starts.
+/// Replaces the `-S` (`--split-string`) option among `env`'s, and its value,
+/// with the words the value splits into. The words after it, which `env`
+/// appends to them, stay whole.
+///
+/// `words` are the command's words, `from` is where `env`'s options start and
+/// `with_value` are those that take the next word. Returns whether there was
+/// such an option, or `None` when its value can't be read.
+fn split_string(words: &mut Vec<Word>, from: usize, with_value: &[&str]) -> Option<bool> {
+    let mut at = from;
+    while let Some(word) = words.get(at) {
+        let text = word.text.as_str();
+        if text == "--" || !(text.starts_with('-') || is_assignment(text)) {
+            return Some(false);
+        }
+        if let Some((value, taken)) = split_value(words, at, with_value) {
+            words.splice(at..at + taken, env_line::split(&value)?);
+            return Some(true);
+        }
+        at += if takes_next(text, with_value) { 2 } else { 1 };
+    }
+    Some(false)
+}
+
+/// The value of the split-string option at `at` among `env`'s, whose options
+/// in `with_value` take one, and how many words the two cover. `None` when
+/// that word is no such option or its value is missing.
+fn split_value(words: &[Word], at: usize, with_value: &[&str]) -> Option<(Word, usize)> {
+    let word = words.get(at)?;
+    let text = word.text.as_str();
+    let next = || words.get(at + 1).map(|value| (value.clone(), 2));
+    let attached = |value: &str| {
+        let value = Word {
+            text: value.to_owned(),
+            ..word.clone()
+        };
+        Some((value, 1))
+    };
+    if text == "--split-string" {
+        return next();
+    }
+    if let Some(value) = text.strip_prefix("--split-string=") {
+        return attached(value);
+    }
+    let cluster = text.strip_prefix('-').filter(|_| !text.starts_with("--"))?;
+    let split = cluster.find(|letter| letter == 'S' || is_valued(letter, with_value))?;
+    match cluster.get(split..)?.strip_prefix('S')? {
+        "" => next(),
+        value => attached(value),
+    }
+}
+
+/// Whether `letter` is a short option among `with_value`.
+fn is_valued(letter: char, with_value: &[&str]) -> bool {
+    with_value
+        .iter()
+        .any(|flag| flag.len() == 2 && flag.ends_with(letter))
+}
+
+/// Whether `option`, a word starting with `-`, takes the word after it as its
+/// value: it is one of `with_value`, or a cluster of short options whose first
+/// valued letter is its last. A value written onto the letter is part of the
+/// word.
+fn takes_next(option: &str, with_value: &[&str]) -> bool {
+    if option.starts_with("--") {
+        return with_value.contains(&option);
+    }
+    let mut letters = option.chars().skip(1);
+    letters.any(|letter| is_valued(letter, with_value)) && letters.next().is_none()
+}
+
+/// Where the command after a prefix's options and assignments starts: in
+/// `words` from `from`. `with_value` are the options that take the next word,
+/// and `dash` says whether a lone `-` is an option too.
+///
+/// The prefix, not the shell, reads `NAME=value`, quoted or not.
 pub(super) fn skip_options(words: &[Word], from: usize, with_value: &[&str], dash: bool) -> usize {
     let mut at = from;
     while let Some(word) = words.get(at) {
@@ -396,7 +518,6 @@ pub(super) fn skip_options(words: &[Word], from: usize, with_value: &[&str], das
         if text == "--" {
             return at + 1;
         }
-        // The prefix, not the shell, reads `NAME=value`, quoted or not.
         if is_assignment(text) {
             at += 1;
             continue;
@@ -404,14 +525,44 @@ pub(super) fn skip_options(words: &[Word], from: usize, with_value: &[&str], das
         if !text.starts_with('-') || (text == "-" && !dash) {
             break;
         }
-        at += if with_value.contains(&text) { 2 } else { 1 };
+        at += if takes_next(text, with_value) { 2 } else { 1 };
     }
     at
 }
 
-fn changes_directory(option: &Word) -> bool {
-    let text = option.text.as_str();
-    text.starts_with("-C") || text.starts_with("-D") || text.starts_with("--chdir")
+/// Whether one of `options`, a prefix's, moves where the command after it
+/// runs: `-C` or `-D`, alone or in a cluster, or `--chdir`, `--dir`, `--cwd`
+/// or `--prefix`. A cluster is read up to its first letter in `with_value`,
+/// whose value is the rest of the word, and a value in the next word is
+/// skipped. An option that only looks like one makes the delete ask.
+fn changes_directory(options: &[Word], with_value: &[&str]) -> bool {
+    let mut at = 0;
+    while let Some(word) = options.get(at) {
+        let text = word.text.as_str();
+        let moves = if let Some(long) = text.strip_prefix("--") {
+            matches!(
+                long.split('=').next(),
+                Some("chdir" | "dir" | "cwd" | "prefix")
+            )
+        } else {
+            text.strip_prefix('-')
+                .and_then(|cluster| {
+                    cluster.chars().find(|&letter| {
+                        matches!(letter, 'C' | 'D') || is_valued(letter, with_value)
+                    })
+                })
+                .is_some_and(|letter| matches!(letter, 'C' | 'D'))
+        };
+        if moves {
+            return true;
+        }
+        at += if text.starts_with('-') && takes_next(text, with_value) {
+            2
+        } else {
+            1
+        };
+    }
+    false
 }
 
 /// Expands the word at `at` when it is a brace list, such as

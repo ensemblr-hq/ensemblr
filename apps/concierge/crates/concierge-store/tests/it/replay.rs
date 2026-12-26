@@ -12,6 +12,7 @@
 use std::path::PathBuf;
 
 use crate::common::{Rng, TestClock, folder, folder_mode, name, project_id, task_id};
+use crate::common::{automation_id, history};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, Grant, MachineId, Model, Output,
     OutputChange, Project, ProjectId, Run, RunCause, RunId, RunMachines, RunOutcome, SessionId,
@@ -32,10 +33,6 @@ const WORDS: [&str; 6] = ["invoice", "garden", "report", "café", "budget", "dra
 
 fn id(rng: &mut Rng) -> u128 {
     u128::try_from(rng.below(IDS)).unwrap()
-}
-
-fn automation_id(n: u128) -> AutomationId {
-    AutomationId::from_uuid(Uuid::from_u128(0x300 + n))
 }
 
 fn label(rng: &mut Rng) -> &'static str {
@@ -327,26 +324,15 @@ struct Snapshot {
     deleted_tasks: Vec<DeletedTask>,
     automations: Vec<Automation>,
     automation_ranks: Vec<(AutomationId, Option<i64>)>,
-    runs: Vec<Vec<Run>>,
     run_histories: Vec<Vec<RunSummary>>,
     outputs: Vec<Vec<Output>>,
     histories: Vec<Vec<Recorded>>,
     searches: Vec<Vec<SearchHit>>,
 }
 
-fn history(reader: &Reader, n: u128) -> Vec<Recorded> {
-    let mut all = Vec::new();
-    let mut before = None;
-    loop {
-        let page = reader.history(task_id(n), before, 7).unwrap();
-        all.extend(page.entries);
-        before = page.older;
-        if before.is_none() {
-            break all;
-        }
-    }
-}
-
+/// The projections `reader` shows: every list, and per id the run history,
+/// outputs and history, and per word the search hits. The hits are sorted by
+/// event, since equal search scores may come back in any order.
 fn snapshot(reader: &Reader) -> Snapshot {
     let ids = 0..u128::try_from(IDS).unwrap();
     Snapshot {
@@ -357,10 +343,6 @@ fn snapshot(reader: &Reader) -> Snapshot {
         deleted_tasks: reader.deleted_tasks().unwrap(),
         automations: reader.automations().unwrap(),
         automation_ranks: reader.automation_ranks().unwrap(),
-        runs: ids
-            .clone()
-            .map(|n| reader.runs(automation_id(n)).unwrap())
-            .collect(),
         run_histories: ids
             .clone()
             .map(|n| reader.run_history(automation_id(n), 500).unwrap())
@@ -374,7 +356,6 @@ fn snapshot(reader: &Reader) -> Snapshot {
             .iter()
             .map(|word| {
                 let mut hits = reader.search(word, 500).unwrap();
-                // Equal scores may come back in any order.
                 hits.sort_by_key(|hit| hit.event);
                 hits
             })
@@ -481,7 +462,7 @@ fn missing_projection(seen: &Snapshot) -> Option<&'static str> {
                 Event::Activity(TaskActivity::Message { attachments, .. }) if !attachments.is_empty()
             )),
         ),
-        ("run", seen.runs.iter().any(|runs| !runs.is_empty())),
+        ("run", seen.run_histories.iter().any(|runs| !runs.is_empty())),
         (
             "run outcome",
             seen.run_histories

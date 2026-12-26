@@ -18,6 +18,7 @@
 //! it, and no Task runs there.
 
 use concierge_protocol::{Failure, FailureKind};
+use platform::read_stat;
 
 /// The most parents followed before giving up on a process.
 const MAX_DEPTH: usize = 1024;
@@ -105,11 +106,6 @@ pub(crate) fn verdict(
         current = parent;
     }
     Verdict::Unknown
-}
-
-/// `pid`'s parent and session, or `None` when it can't be read.
-fn read_stat(pid: i32) -> Option<Stat> {
-    platform::read_stat(pid)
 }
 
 /// The parent and session from a `/proc/<pid>/stat` line. The command name

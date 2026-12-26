@@ -2,20 +2,24 @@
 //! `concierge defaults` (ADR 0040), driven through `concierge-client` with
 //! the fake `claude` from phase 2. Nothing here starts a `claude` below
 //! Full access, so the sandbox is a stand-in that never runs.
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
 
+use crate::support::refused_as;
+use crate::support::started_run;
 use crate::support::{Fake, HANDSHAKE, Harness, REPLY};
-use concierge_client::{AutomationSpec, ClientError, FailureKind, NewTaskDefaults, TriggerSpec};
+use concierge_client::{AutomationSpec, Client, FailureKind, NewTaskDefaults, TriggerSpec};
 use concierge_core::{AccessLevel, ApprovalMode, Grant};
 
 /// A daemon with a sandbox, so every level can be chosen.
 fn harness() -> Harness {
-    Harness::with(&Fake {
-        scenario: HANDSHAKE,
-        sandbox: true,
-        ..Fake::default()
-    })
+    Harness::sandboxed(HANDSHAKE)
 }
 
+/// The defaults a test sets: the four arguments, with This Machine only and no
+/// model, thinking level or Harness.
 fn defaults(
     access: AccessLevel,
     approval_mode: ApprovalMode,
@@ -34,8 +38,18 @@ fn defaults(
     }
 }
 
-fn refused_as(error: &ClientError, kind: FailureKind) -> bool {
-    matches!(error, ClientError::Daemon(failure) if failure.kind == kind)
+/// Sets `client`'s defaults to Full access in Ask with `grants`, following the
+/// last choice.
+async fn follow_full_access(client: &Client, grants: &[Grant]) {
+    client
+        .set_new_task_defaults(defaults(
+            AccessLevel::FullAccess,
+            ApprovalMode::Ask,
+            grants,
+            true,
+        ))
+        .await
+        .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -130,15 +144,7 @@ async fn a_new_task_starts_with_the_defaults_including_their_grants() {
 async fn default_grants_the_requested_level_does_not_permit_are_left_off() {
     let harness = harness();
     let client = harness.client().await;
-    client
-        .set_new_task_defaults(defaults(
-            AccessLevel::FullAccess,
-            ApprovalMode::Ask,
-            &[Grant::BrowserControl, Grant::ComputerUse],
-            true,
-        ))
-        .await
-        .unwrap();
+    follow_full_access(&client, &[Grant::BrowserControl, Grant::ComputerUse]).await;
 
     let home = client
         .create_task_holding(Some(AccessLevel::HomeAccess), None, None, Vec::new(), None)
@@ -157,15 +163,7 @@ async fn default_grants_the_requested_level_does_not_permit_are_left_off() {
 async fn a_request_that_names_no_grants_starts_with_none_whatever_the_defaults_hold() {
     let harness = harness();
     let client = harness.client().await;
-    client
-        .set_new_task_defaults(defaults(
-            AccessLevel::FullAccess,
-            ApprovalMode::Ask,
-            &[Grant::BrowserControl],
-            true,
-        ))
-        .await
-        .unwrap();
+    follow_full_access(&client, &[Grant::BrowserControl]).await;
 
     let at = client
         .create_task_at(AccessLevel::FullAccess, ApprovalMode::Ask, None, Vec::new())
@@ -185,15 +183,7 @@ async fn a_request_that_names_no_grants_starts_with_none_whatever_the_defaults_h
 async fn a_request_that_names_grants_gets_exactly_those() {
     let harness = harness();
     let client = harness.client().await;
-    client
-        .set_new_task_defaults(defaults(
-            AccessLevel::FullAccess,
-            ApprovalMode::Ask,
-            &[Grant::BrowserControl],
-            true,
-        ))
-        .await
-        .unwrap();
+    follow_full_access(&client, &[Grant::BrowserControl]).await;
 
     let task = client
         .create_task_holding(None, None, None, Vec::new(), Some(vec![Grant::ComputerUse]))
@@ -217,19 +207,12 @@ async fn a_request_that_names_grants_gets_exactly_those() {
     );
 }
 
+/// The level and mode follow; the Grants stay where Settings put them.
 #[tokio::test(flavor = "multi_thread")]
 async fn switching_a_task_changes_the_defaults_while_they_follow_the_last_choice() {
     let harness = harness();
     let client = harness.client().await;
-    client
-        .set_new_task_defaults(defaults(
-            AccessLevel::FullAccess,
-            ApprovalMode::Ask,
-            &[Grant::BrowserControl],
-            true,
-        ))
-        .await
-        .unwrap();
+    follow_full_access(&client, &[Grant::BrowserControl]).await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
 
     client
@@ -241,7 +224,6 @@ async fn switching_a_task_changes_the_defaults_while_they_follow_the_last_choice
         .await
         .unwrap();
 
-    // The level and mode follow; the Grants stay where Settings put them.
     assert_eq!(
         client.new_task_defaults().await.unwrap().defaults,
         defaults(
@@ -288,15 +270,7 @@ async fn switching_a_task_changes_nothing_once_following_is_off() {
 async fn a_level_lowered_by_following_leaves_grants_it_cannot_hold_off_new_tasks() {
     let harness = harness();
     let client = harness.client().await;
-    client
-        .set_new_task_defaults(defaults(
-            AccessLevel::FullAccess,
-            ApprovalMode::Ask,
-            &[Grant::BrowserControl, Grant::ComputerUse],
-            true,
-        ))
-        .await
-        .unwrap();
+    follow_full_access(&client, &[Grant::BrowserControl, Grant::ComputerUse]).await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     client
         .set_access_level(task.id, AccessLevel::FolderAccess)
@@ -319,15 +293,7 @@ async fn a_level_lowered_by_following_leaves_grants_it_cannot_hold_off_new_tasks
 async fn grants_a_lowered_level_could_not_hold_stay_off_when_a_later_switch_raises_it_again() {
     let harness = harness();
     let client = harness.client().await;
-    client
-        .set_new_task_defaults(defaults(
-            AccessLevel::FullAccess,
-            ApprovalMode::Ask,
-            &[Grant::BrowserControl, Grant::ComputerUse],
-            true,
-        ))
-        .await
-        .unwrap();
+    follow_full_access(&client, &[Grant::BrowserControl, Grant::ComputerUse]).await;
     let lowered = client.create_task(ApprovalMode::Ask).await.unwrap();
     client
         .set_access_level(lowered.id, AccessLevel::Sandboxed)
@@ -441,12 +407,7 @@ async fn an_automations_run_keeps_its_own_settings_whatever_the_defaults() {
         .await
         .unwrap();
 
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
 
     let tasks = client.list_tasks(false).await.unwrap();
     let task = tasks.iter().find(|task| task.id == run.task).unwrap();

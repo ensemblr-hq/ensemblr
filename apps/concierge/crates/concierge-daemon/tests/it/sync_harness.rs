@@ -1,19 +1,10 @@
 //! Two Machines of one Account agree on the Harness a Task ended up on
 //! (ADR 0088): a change made on one before the first message reaches the
 //! other with the first message, which fixes it on both (ADR 0097).
-#![expect(
-    clippy::unwrap_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
-)]
-
-use std::future::Future;
-use std::time::Duration;
-
 use crate::support::server::{Server, open};
-use crate::support::{Fake, HANDSHAKE, Harness, PATIENCE, turn_finished, updates_until};
-use concierge_client::{Client, TaskInfo, TurnOutcome, Update};
-use concierge_core::{ApprovalMode, Harness as TaskHarness, TaskId};
-use tokio::time::{sleep, timeout};
+use crate::support::{Fake, HANDSHAKE, Harness, listed_with, turn_finished, updates_until};
+use concierge_client::{TurnOutcome, Update};
+use concierge_core::{ApprovalMode, Harness as TaskHarness};
 
 const ADA: &str = "ada@example.com";
 
@@ -23,37 +14,6 @@ fn with_codex() -> Harness {
         codex: true,
         ..Fake::default()
     })
-}
-
-/// Calls `check` until it answers, failing the test if it doesn't in time.
-async fn until<T, F, Fut>(what: &str, mut check: F) -> T
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Option<T>>,
-{
-    timeout(PATIENCE, async {
-        loop {
-            if let Some(found) = check().await {
-                return found;
-            }
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
-}
-
-/// Waits until `client` lists `task` and `check` likes it.
-async fn listed_with(client: &Client, task: TaskId, check: impl Fn(&TaskInfo) -> bool) -> TaskInfo {
-    until("the Task in the Task list", || async {
-        client
-            .list_tasks(false)
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|info| info.id == task && check(info))
-    })
-    .await
 }
 
 #[tokio::test(flavor = "multi_thread")]

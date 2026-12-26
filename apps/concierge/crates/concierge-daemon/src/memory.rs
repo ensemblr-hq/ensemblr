@@ -7,7 +7,6 @@
 use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read as _};
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -18,7 +17,9 @@ use concierge_protocol::{Failure, FailureKind, MemoryFile, ProjectMemory};
 use rustix::fs::{Mode, OFlags};
 
 use crate::layout::Layout;
-use crate::registry::{OUTPUTS_PATIENCE, Registry, Shared};
+use crate::projects::blocking as on_disk;
+use crate::registry::{Registry, Shared};
+use ensemblr_host::files::private_directory;
 use ensemblr_host::replace::write_replacing_from;
 
 /// How many files a listing carries.
@@ -172,13 +173,31 @@ fn unlink_impostor(directory: &Path) -> io::Result<()> {
 /// into the daemon's Memory directory, when that isn't there yet. The
 /// files go to a staging directory that is renamed into place, so a sync
 /// pass sees all of them or none. Claude Code's directory is left as it
-/// was, and nothing is made when it has no Memory.
+/// was, and nothing is made when it has no Memory. A rename that fails
+/// because another import made the directory meanwhile is no failure.
+///
+/// # Errors
+///
+/// Claude Code's Memory can't be looked at or copied, so the import is
+/// tried again later rather than noted as done.
 fn import(layout: &Layout, project: &Project) -> io::Result<()> {
     let directory = layout.memory_directory(project.id());
     let old = layout.claude_memory_directory(&layout.project_directory(project));
-    let has_old = fs::metadata(&old).is_ok_and(|metadata| metadata.is_dir());
-    if !has_old || fs::symlink_metadata(&directory).is_ok() {
+    if fs::symlink_metadata(&directory).is_ok() {
         return Ok(());
+    }
+    match fs::metadata(&old) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Ok(_) => return Ok(()),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(());
+        }
+        Err(error) => return Err(error),
     }
     let parent = layout.memories();
     private_directory(&parent)?;
@@ -186,11 +205,9 @@ fn import(layout: &Layout, project: &Project) -> io::Result<()> {
     private_directory(&staging)?;
     let staged = copy_files(&old, &staging).and_then(|()| fs::rename(&staging, &directory));
     if staged.is_err() {
-        // Nothing to do if it is already gone.
         let _ = fs::remove_dir_all(&staging);
     }
     match staged {
-        // Another look made it meanwhile.
         Err(_) if fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) => Ok(()),
         other => other,
     }
@@ -199,24 +216,31 @@ fn import(layout: &Layout, project: &Project) -> io::Result<()> {
 /// Copies the plain files at the top of `from` into `to`. A `from` that
 /// isn't there, or isn't a directory, has nothing to copy; links and
 /// directories in it are left behind.
+///
+/// # Errors
+///
+/// A `from` that can't be listed, so the import is tried again later rather
+/// than noted as done with nothing copied, and a file that can't be copied.
 fn copy_files(from: &Path, to: &Path) -> io::Result<()> {
-    let Ok(entries) = fs::read_dir(from) else {
-        return Ok(());
+    let entries = match fs::read_dir(from) {
+        Ok(entries) => entries,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(());
+        }
+        Err(error) => return Err(error),
     };
-    for entry in entries.flatten() {
-        if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
             fs::copy(entry.path(), to.join(entry.file_name()))?;
         }
     }
     Ok(())
-}
-
-/// Makes `directory`, private to the user, if it isn't there.
-fn private_directory(directory: &Path) -> io::Result<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(directory)
 }
 
 /// What the file `name` in `directory` holds, as UTF-8 with anything else
@@ -255,7 +279,9 @@ fn write_file(directory: &Path, name: &MemoryFileName, text: &str) -> io::Result
 }
 
 /// Deletes the file `name` in `directory`, and the lines of the index that
-/// link to it. A link there is removed itself, never what it points at.
+/// link to it. A link there is removed itself, never what it points at. An
+/// index that can't be tidied is left as it is and logged: the file is
+/// gone, so the delete didn't fail.
 fn delete_file(directory: &Path, name: &MemoryFileName) -> io::Result<()> {
     let path = directory.join(name.as_str());
     let metadata = fs::symlink_metadata(&path)?;
@@ -267,12 +293,28 @@ fn delete_file(directory: &Path, name: &MemoryFileName) -> io::Result<()> {
         return Ok(());
     }
     let index = MemoryFileName::new(MEMORY_INDEX).map_err(io::Error::other)?;
-    match read_file(directory, &index) {
+    if let Err(error) = drop_from_index(directory, &index, name) {
+        tracing::warn!(%error, "couldn't drop a deleted Memory file from the index");
+    }
+    Ok(())
+}
+
+/// Removes the lines of the file `index` in `directory` that link to
+/// `name`. No index is nothing to tidy.
+///
+/// # Errors
+///
+/// An index that can't be read or written back.
+fn drop_from_index(
+    directory: &Path,
+    index: &MemoryFileName,
+    name: &MemoryFileName,
+) -> io::Result<()> {
+    match read_file(directory, index) {
         Ok(text) => match index_without(&text, name) {
-            Some(kept) => write_file(directory, &index, &kept),
+            Some(kept) => write_file(directory, index, &kept),
             None => Ok(()),
         },
-        // No index to tidy.
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     }
@@ -345,7 +387,7 @@ impl Registry {
     ) -> Result<ProjectMemory, Failure> {
         let directory = self.memory_directory(project, false).await?;
         on_disk("The Project's Memory didn't answer in time.", move || {
-            Ok(read(&directory))
+            read(&directory)
         })
         .await
     }
@@ -361,7 +403,7 @@ impl Registry {
         on_disk("The Memory file didn't answer in time.", move || {
             read_file(&directory, &name).map_err(|error| failed("read", &name, &error))
         })
-        .await
+        .await?
     }
 
     /// Writes the file `name` of `project`'s Memory, and returns the
@@ -379,7 +421,7 @@ impl Registry {
             write_file(&directory, &name, &text).map_err(|error| failed("write", &name, &error))?;
             Ok(read(&directory))
         })
-        .await
+        .await?
     }
 
     /// Deletes the file `name` of `project`'s Memory, and the index lines
@@ -395,7 +437,7 @@ impl Registry {
             delete_file(&directory, &name).map_err(|error| failed("delete", &name, &error))?;
             Ok(read(&directory))
         })
-        .await
+        .await?
     }
 
     /// `project`'s Memory directory, with Claude Code's earlier Memory
@@ -431,25 +473,44 @@ fn failed(done: &str, name: &MemoryFileName, error: &io::Error) -> Failure {
     )
 }
 
-/// Runs `work` off the async threads, failing with `late` when the disk
-/// doesn't answer in time.
-async fn on_disk<T: Send + 'static>(
-    late: &'static str,
-    work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
-) -> Result<T, Failure> {
-    match tokio::time::timeout(OUTPUTS_PATIENCE, tokio::task::spawn_blocking(work)).await {
-        Ok(Ok(done)) => done,
-        Ok(Err(error)) => Err(Failure::new(FailureKind::Internal, error.to_string())),
-        Err(_) => Err(Failure::new(FailureKind::Internal, late)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn name(name: &str) -> MemoryFileName {
         MemoryFileName::new(name).unwrap()
+    }
+
+    /// Root lists it all the same.
+    #[test]
+    fn an_old_memory_that_cant_be_listed_fails_the_import() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = tempfile::tempdir().unwrap();
+        let (old, new) = (root.path().join("old"), root.path().join("new"));
+        fs::create_dir(&old).unwrap();
+        fs::create_dir(&new).unwrap();
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o000)).unwrap();
+        let listable = fs::read_dir(&old).is_ok();
+
+        let copied = copy_files(&old, &new);
+
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(copied.is_err(), !listable);
+    }
+
+    #[test]
+    fn a_file_is_deleted_when_the_index_cant_be_tidied() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("note.md"), "x").unwrap();
+        fs::write(
+            directory.path().join(MEMORY_INDEX),
+            "x".repeat(MAX_TEXT + 1),
+        )
+        .unwrap();
+
+        delete_file(directory.path(), &name("note.md")).unwrap();
+
+        assert!(!directory.path().join("note.md").exists());
     }
 
     #[test]

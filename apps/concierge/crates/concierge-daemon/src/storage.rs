@@ -132,12 +132,28 @@ pub(crate) async fn trash(
     Ok(outcome)
 }
 
+/// Removes the pictures fetched for `task`'s answers, as `registry` lays
+/// them out. One that can't be removed is logged, under the registry's target,
+/// which a log filter may name.
+async fn remove_media_cache(registry: &Registry, task: TaskId) {
+    let cache = registry.shared.layout.media_cache(task);
+    if let Err(error) = tokio::fs::remove_dir_all(&cache).await
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(target: "concierge_daemon::registry", %error, path = %cache.display(), "couldn't remove a deleted Task's picture cache");
+    }
+}
+
 /// Moves what goes with the deleted Task `task` to the trash: its Scratch
 /// and its Claude Code, Codex or Pi files, and those of `outputs` that are
 /// files it created outside the Scratch. A file it only changed was the user's
 /// before, so it never goes this way. What can't be moved stays, listed in
-/// Storage.
+/// Storage. The pictures its answers named, fetched for it and fetched
+/// again if ever needed, are a cache and are removed outright.
+///
+/// `registry` owns the Task's places.
 pub(crate) async fn trash_deleted_task(registry: &Registry, task: TaskId, outputs: Vec<PathBuf>) {
+    remove_media_cache(registry, task).await;
     let _one_at_a_time = registry.shared.storage.lock().await;
     let inventory = match inventory(registry, Some(task)).await {
         Ok(inventory) => inventory,

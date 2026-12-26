@@ -15,9 +15,9 @@ use ensemblr_sync::wire::{MAX_BATCH_BLOBS, WireEvent};
 
 use super::envelope::Keyring;
 use super::hub::Lane;
-use super::inbound::{self, Keys};
+use super::inbound;
 use super::{ServerSession, account_key, apply, files, fingerprints, removal};
-use crate::account::{Account, LOCKED, explain};
+use crate::account::{Account, AccountKeys, LOCKED, explain};
 use crate::registry::Registry;
 use crate::store::StoreFailure;
 
@@ -80,12 +80,17 @@ struct Round<'a> {
     account: AccountId,
     stream: MachineId,
     /// The Account's keys (ADR 0098).
-    keys: Keys,
+    keys: Arc<AccountKeys>,
 }
 
 /// Runs a round for `account`: pull until nothing is left, then push the
 /// Account's stream from where the server stands. What arrives reaches the
-/// UIs as it is taken in.
+/// UIs as it is taken in. A locked Account syncs nothing until its Recovery
+/// key opens its key. Once the log is level, Instructions and Memory are
+/// compared with it, and merged, in the background, as other Accounts'
+/// servers don't delay this round; reading every Project's files isn't done
+/// at each round. `registry` is the daemon's and `lane` the Account's.
+/// Returns how the round came out.
 pub(super) async fn run(registry: &Arc<Registry>, account: &Account, lane: &Lane) -> Outcome {
     let shared = &registry.shared;
     if !account.is_signed_in() {
@@ -94,7 +99,6 @@ pub(super) async fn run(registry: &Arc<Registry>, account: &Account, lane: &Lane
             trouble: None,
         };
     }
-    // A locked Account syncs nothing until its Recovery key opens its key.
     let Some(keys) = account.keys() else {
         return Outcome {
             held: None,
@@ -115,27 +119,29 @@ pub(super) async fn run(registry: &Arc<Registry>, account: &Account, lane: &Lane
     let mut held = None;
     let trouble = match pull_then_push(&round, &mut held).await {
         Ok(()) => {
-            // Once the log is level: Instructions and Memory are compared
-            // with it, and merged, in the background: other Accounts'
-            // servers don't delay this round. Reading every Project's files
-            // isn't done at each round.
             if shared.sync.files_pass_due(Instant::now()) {
                 files::round(shared);
             }
             None
         }
-        Err(trouble) => Some(trouble.into()),
+        Err(trouble) => Some(trouble),
     };
     Outcome { held, trouble }
 }
 
-async fn pull_then_push(round: &Round<'_>, held: &mut Option<u64>) -> Result<(), Failed> {
+/// The steps of a round: pulls, then pushes, noting in `held` how far the
+/// server holds the Account's stream. Events the server holds under the
+/// stream's numbers that this Machine doesn't have mean it was restored from
+/// an old backup, and what it writes next would reuse them, so nothing is
+/// sent.
+///
+/// # Errors
+///
+/// The [`Trouble`] that stopped it.
+async fn pull_then_push(round: &Round<'_>, held: &mut Option<u64>) -> Result<(), Trouble> {
     let registry = round.registry;
     let yours = pull(round).await?;
     *held = Some(yours);
-    // Events the server holds under the stream's numbers that this Machine
-    // doesn't have: it was restored from an old backup, and what it writes
-    // next would reuse them.
     let diverged = registry
         .shared
         .store
@@ -154,7 +160,7 @@ async fn pull_then_push(round: &Round<'_>, held: &mut Option<u64>) -> Result<(),
         if !diverged {
             mark_diverged(registry, round.account).await;
         }
-        return Err(Failed::Problem(EVENT_CONFLICT.to_owned()));
+        return Err(Trouble::Problem(EVENT_CONFLICT.to_owned()));
     }
     *held = Some(push(round, yours).await?);
     Ok(())
@@ -198,26 +204,20 @@ const fn restored_from_a_backup(yours: u64, last: u64) -> bool {
     yours > last
 }
 
-/// What went wrong.
-enum Failed {
-    SignedOut,
-    Problem(String),
-}
-
-impl From<Failed> for Trouble {
-    fn from(failed: Failed) -> Self {
-        match failed {
-            Failed::SignedOut => Self::SignedOut,
-            Failed::Problem(problem) => Self::Problem(problem),
-        }
-    }
-}
-
 /// Pulls until the server has nothing more for this Machine and returns how
 /// far it holds this Machine's own events. Events another Account shares
 /// with this one come with the Account's own, and go in after them; each
-/// pull tells the server how far the last one's were stored.
-async fn pull(round: &Round<'_>) -> Result<u64, Failed> {
+/// pull tells the server how far the last one's were stored. A server that
+/// wouldn't move its cursor on would send the same events round after round,
+/// so it stops the pull. Removals are applied after the events, so a Task
+/// removed from the server is dropped with whatever of it just arrived, and
+/// ones that couldn't be applied are listed again by the next pull, which
+/// this round would only repeat.
+///
+/// # Errors
+///
+/// The [`Trouble`] that stopped it.
+async fn pull(round: &Round<'_>) -> Result<u64, Trouble> {
     let registry = round.registry;
     let shared = &registry.shared;
     let account = round.account;
@@ -241,9 +241,7 @@ async fn pull(round: &Round<'_>) -> Result<u64, Failed> {
             request.shared_applied,
             pulled.shared_through,
         ) {
-            // The next pull would bring the same events again, round after
-            // round.
-            return Err(Failed::Problem(NO_SHARED_CURSOR.to_owned()));
+            return Err(Trouble::Problem(NO_SHARED_CURSOR.to_owned()));
         }
         if !pulled.events.is_empty() || !pulled.shared.is_empty() {
             open_and_take_in(round, pulled.events, pulled.shared).await?;
@@ -253,8 +251,6 @@ async fn pull(round: &Round<'_>) -> Result<u64, Failed> {
                 .lane
                 .set_standing(|standing| standing.shared_applied = Some(through));
         }
-        // After the events: a Task removed from the server is dropped with
-        // whatever of it just arrived.
         let mut applied = true;
         if !pulled.removed.is_empty() {
             let removals = removal::listed(pulled.removals, &pulled.removed);
@@ -267,8 +263,6 @@ async fn pull(round: &Round<'_>) -> Result<u64, Failed> {
             .await
             .map_err(local_failure)?;
         }
-        // Removals that couldn't be applied are listed again by the next
-        // pull, which this round would only repeat.
         if nothing || !applied {
             return Ok(pulled.yours);
         }
@@ -278,12 +272,17 @@ async fn pull(round: &Round<'_>) -> Result<u64, Failed> {
 /// Opens a page of events (ADR 0098) and takes in what opened: the Task
 /// keys sealed to this Account first, so this Machine writes in those Tasks
 /// with them, then the Account's own events and other Accounts'. What
-/// doesn't open waits in the store for its key.
+/// doesn't open waits in the store for its key. `round` is the one running,
+/// and `own` and `shared` are the page.
+///
+/// # Errors
+///
+/// The [`Trouble`] that stopped it.
 async fn open_and_take_in(
     round: &Round<'_>,
     own: Vec<WireEvent>,
     shared: Vec<WireShared>,
-) -> Result<(), Failed> {
+) -> Result<(), Trouble> {
     let (registry, account) = (round.registry, round.account);
     let store = &registry.shared.store;
     let keys = Arc::clone(&round.keys);
@@ -325,8 +324,13 @@ async fn open_and_take_in(
 
 /// What this Machine holds of the Account's Machines, its own stream
 /// among them, and of no others (ADR 0097). Events waiting for their keys
-/// count as held, so the server sends what follows them (ADR 0098).
-async fn holds(round: &Round<'_>) -> Result<Vec<Held>, Failed> {
+/// count as held, so the server sends what follows them (ADR 0098). `round`
+/// is the one running. Returns what is held.
+///
+/// # Errors
+///
+/// The [`Trouble`] of a store that can't be read.
+async fn holds(round: &Round<'_>) -> Result<Vec<Held>, Trouble> {
     let (account, stream) = (round.account, round.stream);
     round
         .registry
@@ -372,9 +376,9 @@ const fn shared_cursor_stalls(shared: usize, asked: Option<u64>, through: Option
     }
 }
 
-/// What the server sent as bad.
-fn bad_event(error: impl std::fmt::Display) -> Failed {
-    Failed::Problem(format!(
+/// What the server sent as bad, `error` saying how. Returns the trouble.
+fn bad_event(error: impl std::fmt::Display) -> Trouble {
+    Trouble::Problem(format!(
         "Couldn't sync one change. Concierge tries again. ({error})"
     ))
 }
@@ -390,16 +394,21 @@ enum Batch {
 /// Has the store take in `events` from other Machines and tells the UIs what
 /// they changed. Once the store has them, nothing cuts it short: a round
 /// that is abandoned, as when this Machine signs out, would otherwise leave
-/// events in the store that no UI ever heard of.
+/// events in the store that no UI ever heard of. What the Projects said
+/// before is read first, for the Folders whose mode the batch changes (ADR
+/// 0093), which only events outside a Task do. `registry` is the daemon's and
+/// `account` the one the events came through.
+///
+/// # Errors
+///
+/// The [`Trouble`] of a store that fails.
 async fn take_in(
     registry: &Arc<Registry>,
     account: AccountId,
     events: Batch,
-) -> Result<(), Failed> {
+) -> Result<(), Trouble> {
     let registry = Arc::clone(registry);
     let taken = registry.shared.tasks.clone().spawn(async move {
-        // What the Projects said before, for the Folders whose mode the
-        // batch changes (ADR 0093). Only events outside a Task change one.
         let changes_projects =
             matches!(&events, Batch::Own(events) if events.iter().any(|event| event.task.is_none()));
         let before = if changes_projects {
@@ -433,7 +442,7 @@ async fn take_in(
         ended => {
             let error = ended.err();
             tracing::error!(?error, "taking in events from other Machines failed");
-            Err(Failed::Problem(
+            Err(Trouble::Problem(
                 "Taking in the events from the other Machines failed. This Machine tries again \
                  shortly."
                     .to_owned(),
@@ -443,13 +452,17 @@ async fn take_in(
 }
 
 /// Pushes the Account's stream past `held`, a batch at a time, and returns
-/// how far the server holds it then.
-async fn push(round: &Round<'_>, mut held: u64) -> Result<u64, Failed> {
+/// how far the server holds it then. After the server says a batch is too
+/// large, fewer events go at once, so a stream is never stuck behind one it
+/// can't take. `round` is the one running.
+///
+/// # Errors
+///
+/// The [`Trouble`] that stopped it.
+async fn push(round: &Round<'_>, mut held: u64) -> Result<u64, Trouble> {
     let shared = &round.registry.shared;
     let (stream, account) = (round.stream, round.account);
     let (client, token, server) = (&round.client, &round.token, &round.server);
-    // Fewer events at once after the server says a batch is too large, so a
-    // stream is never stuck behind one it can't take.
     let mut at_most = PUSH_EVENTS;
     loop {
         let after = held;
@@ -483,7 +496,7 @@ async fn push(round: &Round<'_>, mut held: u64) -> Result<u64, Failed> {
             Err(error) => return Err(failed(&error, server)),
         };
         if stored.held <= held {
-            return Err(Failed::Problem(
+            return Err(Trouble::Problem(
                 "The Sync server took none of this Machine's events. It tries again shortly."
                     .to_owned(),
             ));
@@ -507,22 +520,23 @@ fn within_blob_cap(mut events: Vec<WireEvent>) -> Vec<WireEvent> {
     events
 }
 
-/// `error` as what stops a round.
-fn failed(error: &SyncError, server: &ServerAddress) -> Failed {
+/// `error`, of the server at `server`, as what stops a round. Returns it.
+fn failed(error: &SyncError, server: &ServerAddress) -> Trouble {
     if error.is_signed_out() {
-        return Failed::SignedOut;
+        return Trouble::SignedOut;
     }
-    Failed::Problem(match error.kind() {
+    Trouble::Problem(match error.kind() {
         Some(ErrorKind::ClockAhead) => CLOCK_AHEAD.to_owned(),
         Some(ErrorKind::EventConflict) => EVENT_CONFLICT.to_owned(),
         _ => explain(error, server),
     })
 }
 
-/// A failure of this Machine's own history store.
-fn local_failure(error: StoreFailure) -> Failed {
+/// A failure of this Machine's own history store, `error`. Returns the
+/// trouble.
+fn local_failure(error: StoreFailure) -> Trouble {
     tracing::error!(%error, "the history store failed during a sync round");
-    Failed::Problem(match error {
+    Trouble::Problem(match error {
         StoreFailure::Store(StoreError::ConflictingEvent { id }) => format!(
             "An event from another Machine, number {} of {}, differs from the one this Machine \
              holds under the same number. Syncing stops until that is sorted out.",
@@ -540,7 +554,7 @@ mod tests {
     use ensemblr_sync::client::{ServerAddress, SyncError};
     use ensemblr_sync::wire::{ErrorBody, ErrorKind, MAX_BATCH_BLOBS, WireEvent};
 
-    use super::{Failed, failed, restored_from_a_backup, shared_cursor_stalls, within_blob_cap};
+    use super::{Trouble, failed, restored_from_a_backup, shared_cursor_stalls, within_blob_cap};
 
     fn refused(kind: ErrorKind) -> SyncError {
         SyncError::Refused(ErrorBody {
@@ -554,13 +568,13 @@ mod tests {
         ServerAddress::parse("https://sync.example.com").unwrap()
     }
 
+    /// Fixing the clock doesn't change the time the refused changes carry.
     #[test]
     fn a_clock_ahead_says_changes_keep_their_time_until_the_real_time_passes_it() {
-        let Failed::Problem(problem) = failed(&refused(ErrorKind::ClockAhead), &server()) else {
+        let Trouble::Problem(problem) = failed(&refused(ErrorKind::ClockAhead), &server()) else {
             panic!("a refusal isn't a sign-out");
         };
 
-        // Fixing the clock doesn't change the time the refused changes carry.
         assert!(!problem.contains("Fix the clock"), "{problem}");
         assert!(problem.contains("keep that time"), "{problem}");
         assert!(
@@ -571,7 +585,8 @@ mod tests {
 
     #[test]
     fn a_conflict_says_to_sign_in_again() {
-        let Failed::Problem(problem) = failed(&refused(ErrorKind::EventConflict), &server()) else {
+        let Trouble::Problem(problem) = failed(&refused(ErrorKind::EventConflict), &server())
+        else {
             panic!("a refusal isn't a sign-out");
         };
 
@@ -645,7 +660,7 @@ mod tests {
     fn a_signed_out_answer_signs_this_machine_out() {
         assert!(matches!(
             failed(&refused(ErrorKind::SignedOut), &server()),
-            Failed::SignedOut
+            Trouble::SignedOut
         ));
     }
 
@@ -655,7 +670,7 @@ mod tests {
             reason: "connection refused".to_owned(),
         };
 
-        let Failed::Problem(problem) = failed(&error, &server()) else {
+        let Trouble::Problem(problem) = failed(&error, &server()) else {
             panic!("unreachable isn't a sign-out");
         };
 

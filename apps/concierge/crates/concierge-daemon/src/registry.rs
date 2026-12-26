@@ -386,6 +386,16 @@ impl Registry {
 
     /// [`Registry::start_task`] for a Task whose `claude` already runs:
     /// its actor takes `warm` instead of starting one.
+    ///
+    /// The Project is checked again where no deletion can slip in. The Task
+    /// goes, with its first message, to its Automation's Account for a Run, the
+    /// one picked, or the Default Account, and is told as being where that put
+    /// it (ADR 0097). `request` says what Task to start and `warm` holds the
+    /// running `claude`. Returns the Task.
+    ///
+    /// # Errors
+    ///
+    /// A [`Failure`] when the Task can't be made.
     async fn start_task_with(
         &self,
         task: Task,
@@ -395,14 +405,11 @@ impl Registry {
         let id = task.id();
         let mut events: Vec<Event> = vec![TaskEvent::Created(task.clone()).into()];
         events.extend(beginning.events);
-        // Its Project, checked again where no deletion can slip in.
         let _alive = self.shared.project_deletions.read().await;
         if let Some(project) = task.project() {
             self.project(project).await?;
         }
         let mut tasks = self.tasks.lock().await;
-        // Where it goes with its first message: its Automation's Account
-        // for a Run, the one picked, or the Default Account (ADR 0097).
         let account = match beginning.account {
             Some(account) => account,
             None => remembered::account::default_account(&self.shared).await?,
@@ -417,7 +424,6 @@ impl Registry {
             .first()
             .ok_or_else(|| Failure::new(FailureKind::Internal, "The new Task wasn't saved."))?;
         let at = created.at.wall_millis();
-        // The first message, when the Task starts with one, places it.
         let place = recorded
             .iter()
             .filter_map(|recorded| recorded.event.place(recorded.at))
@@ -437,14 +443,13 @@ impl Registry {
             read_only: record::folder_paths(task.read_only_marks()),
             places: files::task_places_now(&self.shared, &task),
             access: task.access().level(),
-            grants: record::grant_list(task.access().grants()),
+            grants: task.access().grants().iter().collect(),
             approval_mode: task.approval_mode(),
             model: task.model().map(ToString::to_string),
             thinking_level: task.thinking_level(),
             harness: task.harness(),
             harness_missing: self.shared.lacks_harness(task.harness()),
             can_change_harness: record::can_change_harness(conversation_started, false),
-            // Where `append_in` put it, or where its first message takes it.
             account,
             can_change_account: record::account::can_change_account(
                 record::can_change_harness(conversation_started, false),
@@ -510,6 +515,13 @@ impl Registry {
     /// deletion, then ends. Its Scratch, with the files Claude made there,
     /// and its Claude Code session go to the trash, and so do those of
     /// `trash` that are its Outputs outside the Scratch (ADR 0051).
+    ///
+    /// A pass over the Scratch finishes first, and none that starts after finds
+    /// the Task, so none makes the Scratch again once it is in the trash.
+    ///
+    /// # Errors
+    ///
+    /// A [`Failure`] when the Task can't be found or deleted.
     pub(crate) async fn delete_task(
         &self,
         task: TaskId,
@@ -518,20 +530,9 @@ impl Registry {
         let handle = self.task(task).await?;
         handle.delete().reply().await?;
         self.tasks.lock().await.remove(&task);
-        // Files half of phase 19: a pass over the Scratch finishes first, and
-        // none that starts after finds the Task, so none makes the Scratch
-        // again once it is in the trash.
         let _files = self.shared.files.lock_task(task).await;
         storage::trash_deleted_task(self, task, trash).await;
         files::forget_task(&self.shared, task).await;
-        // Its answers' pictures, fetched for it and fetched again if ever
-        // needed: a cache, removed outright rather than to the trash.
-        let cache = self.shared.layout.media_cache(task);
-        if let Err(error) = tokio::fs::remove_dir_all(&cache).await
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(%error, path = %cache.display(), "couldn't remove a deleted Task's picture cache");
-        }
         Ok(())
     }
 
@@ -539,12 +540,6 @@ impl Registry {
     /// took one is recorded.
     pub(crate) fn reserved_tasks(&self) -> Vec<TaskId> {
         self.reserve.reserved()
-    }
-
-    /// The files `task` created or changed that are still there, by path,
-    /// each marked as an Output or a Work file (ADR 0057).
-    pub(crate) async fn outputs(&self, task: TaskId) -> Result<Vec<OutputInfo>, Failure> {
-        self.shared.outputs(task).await
     }
 
     /// The actor of `task` if it runs now. Unlike [`Registry::task`], it
@@ -712,7 +707,9 @@ pub(crate) fn internal(error: &StoreFailure) -> Failure {
     )
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+/// Locks `mutex`, taking what it holds as it is when a panic poisoned it.
+/// Returns the guard.
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

@@ -8,7 +8,7 @@
 use concierge_core::{Harness, Model, ThinkingLevel};
 use concierge_protocol::{Failure, ModelOption};
 
-use super::recall;
+use super::{Chosen, recall};
 use crate::options::Offered;
 use crate::store::StoreHandle;
 
@@ -112,11 +112,6 @@ pub(crate) fn fit_level(
 ) -> Option<ThinkingLevel> {
     ModelOption::fit_level(shown, model.map(Model::as_str), level)
 }
-
-/// A stored choice that is readable: `None` inside for Claude Code's
-/// default, which an empty value stores.
-#[derive(Debug, PartialEq, Eq)]
-struct Chosen<T>(Option<T>);
 
 /// A stored model, or `None` for a value that can't be a model.
 fn parse_model(word: &str) -> Option<Chosen<Model>> {

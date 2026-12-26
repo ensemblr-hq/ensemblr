@@ -91,16 +91,6 @@ enum CodexSignIn {
     Failed { message: String, lines: Vec<String> },
 }
 
-/// How an Install stands after the daemon took in its end.
-enum Settled {
-    /// It still runs, or none was started.
-    Open,
-    /// It ended and installed the program.
-    Installed,
-    /// It ended without.
-    Failed,
-}
-
 impl SetupFixes {
     /// Fixes run as `setting` says.
     pub(crate) fn new(setting: InstallSetting) -> Self {
@@ -275,33 +265,30 @@ const fn run_way(way: InstallWay) -> RunWay {
 
 /// Takes in how the Install of `harness` ended, if it has. One that worked
 /// makes the daemon look for the program again at once and restart once no
-/// Task is busy.
-async fn settle(shared: &Shared, harness: Harness) -> Settled {
-    let settled = {
+/// Task is busy. Returns whether it still runs: `false` when none was
+/// started or it has ended.
+async fn settle(shared: &Shared, harness: Harness) -> bool {
+    {
         let mut installs = shared.setup_fixes.installs.lock().await;
         match installs.remove(&harness) {
             Some(InstallState::Running { way, run, .. }) if run.is_finished() => {
-                match install_ended(harness, way, run.end().await) {
-                    None => Settled::Installed,
-                    Some(failed) => {
-                        tracing::warn!(%harness, "the install failed");
-                        installs.insert(harness, failed);
-                        Settled::Failed
-                    }
+                if let Some(failed) = install_ended(harness, way, run.end().await) {
+                    tracing::warn!(%harness, "the install failed");
+                    installs.insert(harness, failed);
+                    return false;
                 }
             }
             Some(other) => {
+                let running = matches!(other, InstallState::Running { .. });
                 installs.insert(harness, other);
-                Settled::Open
+                return running;
             }
-            None => Settled::Open,
+            None => return false,
         }
-    };
-    if matches!(settled, Settled::Installed) {
-        tracing::info!(%harness, "installed; looking for it");
-        took_in(shared, harness).await;
     }
-    settled
+    tracing::info!(%harness, "installed; looking for it");
+    took_in(shared, harness).await;
+    false
 }
 
 /// Looks for the program an Install put on this Machine, at once, and has
@@ -339,14 +326,7 @@ fn watch(shared: &Arc<Shared>, harness: Harness) {
             let Some(shared) = shared.upgrade() else {
                 return;
             };
-            if !matches!(settle(&shared, harness).await, Settled::Open) {
-                return;
-            }
-            let running = matches!(
-                shared.setup_fixes.installs.lock().await.get(&harness),
-                Some(InstallState::Running { .. })
-            );
-            if !running {
+            if !settle(&shared, harness).await {
                 return;
             }
         }

@@ -164,11 +164,12 @@ async fn start_either<B: Backend>(
                 .start(settings, fallback)
                 .await
                 .map(|session| Box::new(session) as Box<dyn Session>)
-                .map_err(|error| {
-                    Failed::Other(format!(
+                .map_err(|error| match error {
+                    StartError::NotLoggedIn => Failed::NotLoggedIn,
+                    error => Failed::Other(format!(
                         "{first}. Starting it the other way failed too: {}",
                         describe(&error)
-                    ))
+                    )),
                 })
         }
         Err(StartError::NotLoggedIn) => Err(Failed::NotLoggedIn),

@@ -7,7 +7,7 @@ use super::{ConnectionId, misrouted};
 use crate::automation::RunNow;
 use crate::registry::Registry;
 use crate::remembered;
-use crate::restart::PendingRestart;
+use crate::restart::Plan;
 use crate::{account, connectors, diagnostics, files, network, peer, published, storage, sync};
 use concierge_protocol::{ConnectorChanges, Failure, Request, Response, SharedTask};
 use std::sync::Arc;
@@ -135,6 +135,13 @@ fn leaving_unforced(registry: &Registry, request: &Request) -> Option<concierge_
 
 /// Answers a request for what Tasks hold: a Task's history, its outputs,
 /// its directories, the files it could attach, and a search of every Task.
+///
+/// `answer` sends only those requests here. `registry` is the daemon and
+/// `request` what was asked. Returns the answer.
+///
+/// # Errors
+///
+/// A [`Failure`] when the request can't be answered.
 async fn answer_contents(registry: &Registry, request: Request) -> Result<Response, Failure> {
     Ok(match request {
         Request::History {
@@ -145,7 +152,7 @@ async fn answer_contents(registry: &Registry, request: Request) -> Result<Respon
             page: registry.history(task, before, limit).await?,
         },
         Request::Outputs { task } => Response::Outputs {
-            outputs: registry.outputs(task).await?,
+            outputs: registry.shared.outputs(task).await?,
         },
         Request::TaskDirectories { task } => Response::TaskDirectories {
             directories: registry.task_directories(task).await?,
@@ -156,7 +163,6 @@ async fn answer_contents(registry: &Registry, request: Request) -> Result<Respon
         Request::Search { query, limit } => Response::SearchResults {
             hits: registry.search(query, limit).await?,
         },
-        // `answer` sends only these requests here.
         other => return answer_automation(registry, other).await,
     })
 }
@@ -319,7 +325,8 @@ async fn answer_storage(registry: &Registry, request: Request) -> Result<Respons
     })
 }
 
-/// Answers a request about restarting the daemon (ADR 0025).
+/// Answers `request` about restarting the daemon whose Tasks `registry`
+/// holds (ADR 0025): a restart, its cancelling, or `RestartStatus`.
 fn answer_restart(registry: &Registry, request: &Request) -> Response {
     let shared = &registry.shared;
     let busy = || u32::try_from(shared.busy_tasks()).unwrap_or(u32::MAX);
@@ -334,11 +341,10 @@ fn answer_restart(registry: &Registry, request: &Request) -> Response {
             shared.restart.cancel();
             Response::Done
         }
-        // `RestartStatus`, the one request about restarting left.
         _ => match shared.restart.pending() {
-            PendingRestart::None => Response::Done,
-            PendingRestart::Now => Response::Restarting { waiting: 0 },
-            PendingRestart::WhenIdle => Response::Restarting { waiting: busy() },
+            Plan::Stay => Response::Done,
+            Plan::Now => Response::Restarting { waiting: 0 },
+            Plan::WhenIdle => Response::Restarting { waiting: busy() },
         },
     }
 }

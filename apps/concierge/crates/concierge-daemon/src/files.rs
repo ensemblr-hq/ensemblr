@@ -42,23 +42,14 @@ pub(crate) async fn find(
     let reached = Reached::of(&registry.shared, task).await?;
     let query = query.to_owned();
     let limit = usize::try_from(limit.min(MAX_MATCHES)).unwrap_or(0);
-    tokio::task::spawn_blocking(move || {
-        search_in(
-            reached.level,
-            &reached.places,
-            &reached.config,
-            &reached.outputs,
-            &query,
-            limit,
-        )
-    })
-    .await
-    .map_err(|error| {
-        Failure::new(
-            FailureKind::Internal,
-            format!("The search for files stopped: {error}"),
-        )
-    })
+    tokio::task::spawn_blocking(move || search_in(&reached, &query, limit))
+        .await
+        .map_err(|error| {
+            Failure::new(
+                FailureKind::Internal,
+                format!("The search for files stopped: {error}"),
+            )
+        })
 }
 
 /// How long telling the files a message mentions may take. The Task's
@@ -109,6 +100,27 @@ struct Reached {
 }
 
 impl Reached {
+    /// The Outputs that are there, without links. Blocks.
+    fn canonical_outputs(&self) -> Vec<PathBuf> {
+        self.outputs
+            .iter()
+            .filter_map(|output| fs::canonicalize(output).ok())
+            .collect()
+    }
+
+    /// The working directory without links, or as it is when that can't be
+    /// told. Blocks.
+    fn canonical_working_directory(&self) -> PathBuf {
+        fs::canonicalize(&self.places.working_directory)
+            .unwrap_or_else(|_| self.places.working_directory.clone())
+    }
+
+    /// What `task` reaches now.
+    ///
+    /// # Errors
+    ///
+    /// A Task the store doesn't know or can't read, places the sandbox
+    /// can't have, and Outputs that can't be listed.
     async fn of(shared: &Shared, task: TaskId) -> Result<Self, Failure> {
         let (summary, project) = shared
             .store
@@ -166,34 +178,22 @@ fn mentioned_in(reached: &Reached, text: &str) -> Vec<PathBuf> {
         .into_iter()
         .filter_map(|root| fs::canonicalize(&root.path).ok())
         .collect();
-    let outputs: Vec<PathBuf> = reached
-        .outputs
-        .iter()
-        .filter_map(|output| fs::canonicalize(output).ok())
-        .collect();
+    let outputs = reached.canonical_outputs();
     let offered = |path: &Path| {
         listing.shows(path)
             && (outputs.iter().any(|output| output == path)
                 || roots.iter().any(|root| path.starts_with(root)))
     };
-    let working_directory = fs::canonicalize(&reached.places.working_directory)
-        .unwrap_or_else(|_| reached.places.working_directory.clone());
-    mentions::resolve(text, &working_directory, offered)
+    mentions::resolve(text, &reached.canonical_working_directory(), offered)
 }
 
-/// Searches what a Task at `level` with `places` reaches. Blocks.
-fn search_in(
-    level: AccessLevel,
-    places: &Places,
-    config: &Config,
-    outputs: &[PathBuf],
-    query: &str,
-    limit: usize,
-) -> Vec<FileMatch> {
-    let reach = Reach::for_listing(level, places, config);
+/// The files matching `query` in what a Task which reached what `reached`
+/// says could be offered, at most `limit`, best first. Blocks.
+fn search_in(reached: &Reached, query: &str, limit: usize) -> Vec<FileMatch> {
+    let reach = Reach::for_listing(reached.level, &reached.places, &reached.config);
     let shows = |path: &Path| reach.shows(path);
     let search = Search {
-        roots: Reach::roots(level, places)
+        roots: Reach::roots(reached.level, &reached.places)
             .into_iter()
             .filter_map(|root| {
                 Some(Root {
@@ -202,12 +202,8 @@ fn search_in(
                 })
             })
             .collect(),
-        outputs: outputs
-            .iter()
-            .filter_map(|output| fs::canonicalize(output).ok())
-            .collect(),
-        working_directory: fs::canonicalize(&places.working_directory)
-            .unwrap_or_else(|_| places.working_directory.clone()),
+        outputs: reached.canonical_outputs(),
+        working_directory: reached.canonical_working_directory(),
         shows: &shows,
         budget: BUDGET,
     };

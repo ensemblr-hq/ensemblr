@@ -75,16 +75,10 @@ impl RemoteTurns {
     /// `machine` ended its turn in `task`. A turn another Machine has taken
     /// since stays. Returns whether that changes what is known.
     pub(super) fn ended(&mut self, task: TaskId, machine: MachineId) -> bool {
-        if self
-            .turns
+        self.turns
             .get(&task)
             .is_some_and(|holder| holder.machine == machine)
-        {
-            self.turns.remove(&task);
-            true
-        } else {
-            false
-        }
+            && self.forget(task)
     }
 
     /// Replaces what is known with `turns`, the ones the server says run

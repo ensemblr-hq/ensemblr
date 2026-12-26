@@ -6,63 +6,21 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::{has, quick, refusal_message as refusal};
 use std::fs;
-use std::future::Future;
 use std::time::Duration;
 
 use crate::support::server::{Server, open};
-use crate::support::{HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
+use crate::support::{Harness, say, until};
 use concierge_client::{Client, ClientError, NewTask, NewTaskDefaults, ReachPlace};
-use concierge_core::{AccountChoice, AccountId, ApprovalMode, TaskId};
-use tokio::time::{sleep, timeout};
+use concierge_core::{AccountChoice, AccountId, ApprovalMode};
+use tokio::time::sleep;
 
 const ADA: &str = "ada@example.com";
 
 /// Long enough for a few sync rounds, so a server that was going to get
 /// something has got it.
 const ROUNDS: Duration = Duration::from_secs(3);
-
-/// Calls `check` until it answers, failing the test if it doesn't in time.
-async fn until<T, F, Fut>(what: &str, mut check: F) -> T
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Option<T>>,
-{
-    timeout(PATIENCE, async {
-        loop {
-            if let Some(found) = check().await {
-                return found;
-            }
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
-}
-
-fn quick() -> String {
-    format!("{HANDSHAKE}{REPLY}")
-}
-
-/// Whether `client`'s daemon lists `task`, archived or not.
-async fn has(client: &Client, task: TaskId) -> bool {
-    let tasks = client.list_tasks(true).await.unwrap();
-    tasks.iter().any(|info| info.id == task)
-}
-
-/// Sends `text` in `task` and waits for the turn to end.
-async fn say(client: &Client, task: TaskId, text: &str) {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, turn_finished).await;
-}
-
-fn refusal(error: ClientError) -> String {
-    match error {
-        ClientError::Daemon(failure) => failure.message,
-        other => panic!("not a refusal: {other:?}"),
-    }
-}
 
 /// The Default Account `client`'s daemon answers with.
 async fn default_account(client: &Client) -> AccountChoice {

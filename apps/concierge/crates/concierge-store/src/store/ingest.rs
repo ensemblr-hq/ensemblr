@@ -5,7 +5,7 @@ use concierge_event::{Event, EventId, Hlc, Recorded, Replicated, subject};
 use ensemblr_log::{Continuity, Rebuilds, Rebuilt};
 use rusqlite::{Transaction, params};
 
-use super::Store;
+use super::{Store, route};
 use crate::error::StoreError;
 use crate::projection::{self, key};
 use crate::replication::TABLE;
@@ -203,14 +203,17 @@ impl Store {
         self.take_in(Some(account), shared(events), Source::Shared)
     }
 
+    /// Fails unless this Machine has a stream of `account`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unwritable`] when it has none.
     fn signed_in(&self, account: AccountId) -> Result<(), StoreError> {
         let account = AccountChoice::Account(account);
-        match self.streams.of(account) {
-            Some(_) => Ok(()),
-            None => Err(StoreError::Unwritable {
-                reason: format!("this Machine isn't signed in to the Account {account}"),
-            }),
-        }
+        self.streams
+            .of(account)
+            .map(|_| ())
+            .ok_or_else(|| route::not_signed_in(account))
     }
 
     fn take_in(

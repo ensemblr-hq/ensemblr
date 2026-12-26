@@ -258,3 +258,55 @@ fn a_package_version_after_npx_is_not_part_of_the_program() {
         ActionKind::ShellCommand
     );
 }
+
+#[test]
+fn a_prefixs_options_do_not_hide_what_it_runs() {
+    let task = Task::new();
+    for command in [
+        "env -S 'rm ~/x'",
+        "env -S 'rm -rf ~/x'",
+        "env --split-string 'rm -rf ~/x'",
+        "env --split-string='rm -rf ~/x'",
+        "env -iS 'sh -c' 'rm -rf ~/x'",
+        r"env -S 'rm\_/folder/x'",
+        r#"env -S 'sh -c "rm\_/folder/x"'"#,
+        "flock -xw 5 /tmp/l sh -c 'rm -rf ~/x'",
+        "sudo -Eu me sh -c 'rm -rf ~/x'",
+    ] {
+        assert_eq!(task.sort(command), ActionKind::PermanentDelete, "{command}");
+    }
+}
+
+#[test]
+fn an_env_split_string_is_read_with_envs_escapes() {
+    let task = Task::new();
+    for command in [
+        r"env -S 'rm\cignored' /folder/x",
+        r#"env -S 'sh -c "rm\t/folder/x"'"#,
+        r#"env -S 'sh -c "true\n rm /folder/x"'"#,
+        r"env -S 'echo \q'",
+    ] {
+        assert_eq!(task.sort(command), ActionKind::PermanentDelete, "{command}");
+    }
+}
+
+#[test]
+fn a_prefix_that_changes_directory_makes_a_relative_delete_ask() {
+    let task = Task::new();
+    for command in [
+        "pnpm -C /elsewhere exec rimraf dist",
+        "pnpm --dir /elsewhere exec rimraf dist",
+        "yarn --cwd /elsewhere rimraf dist",
+        "npm --prefix /elsewhere exec rimraf dist",
+        "npm exec --prefix=/elsewhere -c 'rm dist/a'",
+        "env -C /elsewhere sh -c 'rm dist/a'",
+        "env -iC /elsewhere rm -rf dist",
+        "env -iC /elsewhere rm dist",
+        "sudo -D /elsewhere sh -c 'rm dist/a'",
+    ] {
+        assert_eq!(task.sort(command), ActionKind::PermanentDelete, "{command}");
+    }
+    for command in ["env -uCOLOR rm dist", "env -u -C rm dist"] {
+        assert_eq!(task.sort(command), ActionKind::ShellCommand, "{command}");
+    }
+}

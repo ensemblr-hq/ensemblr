@@ -9,11 +9,11 @@ use std::path::PathBuf;
 
 use concierge_core::{Harness, SessionId, Task};
 use concierge_event::BlobHash;
-use concierge_store::{Reader, SessionParts};
+use concierge_store::SessionParts;
 
 use uuid::{NoContext, Timestamp, Uuid};
 
-use super::support::{Machine, Server, chat, write};
+use super::support::{Machine, Server, chat, sequence, write};
 use crate::sync::files::transcript::{prepare, transcript_path, upload, upload_resending};
 
 fn path(machine: &Machine, task: &Task) -> PathBuf {
@@ -81,21 +81,11 @@ async fn a_transcript_that_didnt_grow_sends_nothing() {
     laptop.make(&task, None).await;
     write(&path(&laptop, &task), "one\n");
     upload(&laptop.shared, &laptop.server, &task).await.unwrap();
-    let before = laptop
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap();
+    let before = sequence(&laptop).await;
 
     upload(&laptop.shared, &laptop.server, &task).await.unwrap();
 
-    let after = laptop
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap();
+    let after = sequence(&laptop).await;
     assert_eq!(before, after);
 }
 

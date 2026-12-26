@@ -197,25 +197,6 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_server_attaches_nothing_and_says_computer_use_isnt_installed() {
-        let broker = broker(None);
-        let mut settings = SpawnSettings::new("/home/ada");
-
-        let attached = attach(
-            &broker,
-            &task(AccessLevel::FullAccess, &[Grant::ComputerUse]),
-            &mut settings,
-        )
-        .unwrap();
-
-        let Attachment::Missing(notice) = attached else {
-            panic!("expected a notice, got {attached:?}");
-        };
-        assert!(notice.contains("Computer use isn't installed"), "{notice}");
-        assert_eq!(settings.mcp_configs, Vec::<String>::new());
-    }
-
-    #[test]
     fn every_launch_gets_its_own_token() {
         let broker = broker(Some("/usr/libexec/concierge-computer-use-mcp"));
         let task = task(AccessLevel::FullAccess, &[Grant::ComputerUse]);

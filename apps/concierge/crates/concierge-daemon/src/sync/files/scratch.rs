@@ -19,12 +19,12 @@ use concierge_event::{BlobHash, BlobRef, Event, FileContent, FilesEvent, Scratch
 use concierge_store::{KnownHash, ScratchEntry};
 
 use super::blobs::{self, Outgoing, Sealed};
-use super::case::Placed;
 use super::disk::{self, Stamp};
 use super::error::FilesError;
 use crate::registry::Shared;
 use crate::sync::ServerSession;
 use crate::task::outputs::scan_for_sync;
+use ensemblr_sync::files::case::Placed;
 
 /// How many files one `ScratchStored` event lists at most.
 const EVENT_FILES: usize = 500;
@@ -77,6 +77,9 @@ struct Scan {
     /// under a directory that couldn't be listed isn't one, nor is one that
     /// is still there, however it was spelled.
     removed: Vec<PathBuf>,
+    /// Files and directories that are there and couldn't be read, absolute,
+    /// so nothing is known of what is in them.
+    unread: Vec<PathBuf>,
 }
 
 /// Whether nothing is at `path` any more. A file that can't be looked for,
@@ -102,6 +105,7 @@ fn scan(scratch: &Path, cache: Vec<KnownHash>) -> Scan {
         .collect();
     let present: HashSet<&Path> = found.files.iter().map(|file| file.path.as_path()).collect();
     let mut files = Vec::new();
+    let mut unread = found.unreadable.clone();
     for file in &found.files {
         let Ok(relative) = file.path.strip_prefix(scratch) else {
             continue;
@@ -119,6 +123,7 @@ fn scan(scratch: &Path, cache: Vec<KnownHash>) -> Scan {
                 Ok(hash) => hash,
                 Err(error) => {
                     tracing::warn!(path = %file.path.display(), %error, "couldn't read a Scratch file to sync it");
+                    unread.push(file.path.clone());
                     continue;
                 }
             },
@@ -148,7 +153,11 @@ fn scan(scratch: &Path, cache: Vec<KnownHash>) -> Scan {
     } else {
         Vec::new()
     };
-    Scan { files, removed }
+    Scan {
+        files,
+        removed,
+        unread,
+    }
 }
 
 /// What the log is missing of the Scratch.
@@ -225,8 +234,9 @@ async fn read_state(
 /// # Errors
 ///
 /// A [`FilesError`]. When `apply_log` is off, only what couldn't be sent;
-/// when it is on, only what couldn't be fetched, since what couldn't be
-/// sent is left where it is.
+/// when it is on, only what couldn't be fetched and a store that fails, since
+/// what couldn't be sent is left where it is. A removal the store didn't take
+/// stops the pass, or the file would be fetched back.
 pub(super) async fn sync(
     shared: &Shared,
     server: &ServerSession,
@@ -242,8 +252,8 @@ pub(super) async fn sync(
 /// `apply_log`, the log's files that didn't come down for a failure of this
 /// computer ([`FilesError::is_local`]): a move that removes the server's copy
 /// next waits for them. Without, this Machine's files the server didn't take
-/// for now, the Account being full or locked: a move from This Machine only
-/// waits for them. A file the log names by a blob in `stale` goes again: a
+/// for now ([`Sealed::Left`]), the Account being full or locked: a move from
+/// This Machine only waits for them. A file the log names by a blob in `stale` goes again: a
 /// move's, which the Account it came back to never held.
 pub(super) async fn sync_counting(
     shared: &Shared,
@@ -263,7 +273,7 @@ pub(super) async fn sync_counting(
     let plan = plan(&found, &manifest, stale);
     let sent = match send_changes(shared, server, task, &found, &plan).await {
         Ok(sent) => sent,
-        Err(error) if apply_log => {
+        Err(error) if apply_log && !matches!(error, FilesError::Store(_)) => {
             tracing::warn!(%task, %error, "couldn't send a Scratch's changes before taking the others'");
             HashSet::new()
         }
@@ -273,13 +283,21 @@ pub(super) async fn sync_counting(
     if apply_log {
         return bring_down(shared, server, task, &scratch, &found, &sent).await;
     }
-    // The files the server didn't take for now (`Sealed::Left`).
     Ok(plan.send.len().saturating_sub(sent.len()))
 }
 
 /// Sends the blobs of `plan` and records what they and the removals say, in
-/// one event for every `EVENT_FILES` files. Returns the indexes of the
-/// files that are in the log now.
+/// one event for every `EVENT_FILES` files. The removals are recorded even
+/// when the upload fails: a removal the log didn't hear of would be fetched
+/// back.
+///
+/// `shared` and `server` are the daemon and the session, `task` owns the
+/// Scratch that `found` scanned. Returns the indexes of the files that are
+/// in the log now.
+///
+/// # Errors
+///
+/// A [`FilesError`] when the upload or the store fails.
 async fn send_changes(
     shared: &Shared,
     server: &ServerSession,
@@ -301,14 +319,14 @@ async fn send_changes(
         })
         .collect();
     let sent = if outgoing.is_empty() {
-        Vec::new()
+        Ok(Vec::new())
     } else {
         let limit = shared.files.file_limit(server).await;
-        blobs::send_sealed(server, limit, shared.layout.data(), &outgoing).await?
+        blobs::send_sealed(server, limit, shared.layout.data(), &outgoing).await
     };
     let mut files = Vec::new();
     let mut recorded = HashSet::new();
-    for ((index, local), result) in sending.iter().zip(&sent) {
+    for ((index, local), result) in sending.iter().zip(sent.as_deref().unwrap_or_default()) {
         let content = match result {
             Sealed::Stored(seal) => FileContent::Stored(BlobRef {
                 hash: local.hash,
@@ -339,7 +357,7 @@ async fn send_changes(
             })])
             .await?;
     }
-    Ok(recorded)
+    sent.map(|_| recorded)
 }
 
 /// Remembers the files of `found` this Machine and the log now agree on, or
@@ -370,8 +388,18 @@ async fn remember(
 /// file changed here that isn't in the log yet stays as it is. A file that
 /// can't be put here, such as one whose path climbs out of the Scratch or
 /// lands on a link, is left out and the rest come down; only a server or
-/// store that fails stops the pass. Answers how many were left out for a
-/// failure of this computer.
+/// store that fails stops the pass. A file the scan didn't list is never
+/// written over: the scan may have had no way to read it, or stopped at its
+/// caps. Answers how many were left out for a failure of this computer, those
+/// unlisted files among them unless they hold the log's bytes already.
+///
+/// The names on this computer are kept, to tell a file the file system would
+/// take for another of a different case (ADR 0074). `found` is the scan and
+/// `recorded` the files that are in the log now.
+///
+/// # Errors
+///
+/// A [`FilesError`] when the server or the store fails.
 async fn bring_down(
     shared: &Shared,
     server: &ServerSession,
@@ -389,11 +417,18 @@ async fn bring_down(
         .collect();
     let mut entries: Vec<&ScratchEntry> = manifest.values().collect();
     entries.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.path.cmp(&b.path)));
-    // Names on this computer, to tell a file the file system would take for
-    // another of a different case (ADR 0074).
     let mut placed = Placed::default();
-    for local in &found.files {
-        placed.add(&local.relative);
+    let unread = found
+        .unread
+        .iter()
+        .filter_map(|path| path.strip_prefix(scratch).ok());
+    for relative in found
+        .files
+        .iter()
+        .map(|local| local.relative.as_path())
+        .chain(unread)
+    {
+        placed.add(relative);
     }
     let mut fetched: Vec<KnownHash> = Vec::new();
     let mut outcome = Ok(());
@@ -416,7 +451,22 @@ async fn bring_down(
                     tracing::info!(path = %entry.path.display(), "left a Scratch file out: another file here has the same name in other letters");
                     continue;
                 }
-                match fetch_file(server, task, scratch, &entry.path, &blob).await {
+                let looked = if here.is_none() {
+                    held(scratch.to_owned(), entry.path.clone(), blob.hash).await
+                } else {
+                    Ok(None)
+                };
+                let brought = match looked {
+                    Ok(Some(true)) => continue,
+                    Ok(Some(false)) => {
+                        tracing::warn!(path = %entry.path.display(), "kept a Scratch file the scan didn't read");
+                        left += 1;
+                        continue;
+                    }
+                    Ok(None) => fetch_file(server, task, scratch, &entry.path, &blob).await,
+                    Err(error) => Err(error),
+                };
+                match brought {
                     Ok(known) => {
                         placed.add(&entry.path);
                         fetched.push(known);
@@ -441,6 +491,30 @@ async fn bring_down(
     }
     shared.store.remember_hashes(fetched).await?;
     outcome.map(|()| left)
+}
+
+/// Whether what is already at `relative` under `scratch` is a regular file
+/// holding the bytes `hash` names; `None` when nothing is there. A directory
+/// and a file that can't be read don't hold them. The path is checked first,
+/// so nothing is read through a link or outside the Scratch.
+///
+/// # Errors
+///
+/// A [`FilesError`] when no file may be put at that path, or the daemon is
+/// stopping.
+async fn held(
+    scratch: PathBuf,
+    relative: PathBuf,
+    hash: BlobHash,
+) -> Result<Option<bool>, FilesError> {
+    disk::blocking(move || {
+        let path = disk::place_inside(&scratch, &relative)?;
+        Ok((!gone(&path)).then(|| {
+            fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file())
+                && disk::hash_file(&path).is_ok_and(|held| held == hash)
+        }))
+    })
+    .await?
 }
 
 /// Fetches `blob` into the Scratch at `relative`, and reads what it made.
@@ -537,10 +611,13 @@ mod tests {
         }
     }
 
+    /// A scan that read every file, holding `files` and saying `removed` are
+    /// gone. Returns it.
     fn scan_of(files: Vec<Local>, removed: &[&str]) -> Scan {
         Scan {
             files,
             removed: removed.iter().map(PathBuf::from).collect(),
+            unread: Vec::new(),
         }
     }
 

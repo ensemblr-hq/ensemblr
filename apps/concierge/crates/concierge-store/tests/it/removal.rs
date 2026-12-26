@@ -7,48 +7,19 @@
 )]
 
 use crate::common::own_after;
+use crate::common::{automation, message};
 use crate::common::{deliver, name, store, store_at, task, task_id};
-use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Automation, AutomationId, Output, OutputChange, Run,
-    RunCause, RunId, RunMachines, TaskDefinition, Trigger, TriggerKind,
-};
-use concierge_event::{Author, AutomationEvent, Event, TaskActivity, TaskEvent, tombstone};
+use concierge_core::{Output, OutputChange, Run, RunCause, RunId, TriggerKind};
+use concierge_event::{AutomationEvent, Event, TaskActivity, TaskEvent, tombstone};
 use concierge_store::Store;
 use rusqlite::Connection;
 use uuid::Uuid;
-
-fn message(n: u128, text: &str) -> Event {
-    Event::Activity(TaskActivity::Message {
-        task: task_id(n),
-        author: Author::User,
-        text: text.to_owned(),
-        attachments: Vec::new(),
-        mentions: Vec::new(),
-        subagent: None,
-    })
-}
 
 fn output(n: u128, path: &str) -> Event {
     Event::Activity(TaskActivity::OutputRecorded {
         task: task_id(n),
         output: Output::new(path, OutputChange::Created).unwrap(),
     })
-}
-
-fn automation(store: &Store) -> Automation {
-    let definition = TaskDefinition::new(
-        "Summarise my inbox",
-        Access::new(AccessLevel::Sandboxed),
-        ApprovalMode::Auto,
-    )
-    .unwrap();
-    Automation::new(
-        AutomationId::from_uuid(Uuid::from_u128(0x300)),
-        name("Inbox digest"),
-        definition,
-        Trigger::LoginOrWake,
-        RunMachines::one(store.machine()),
-    )
 }
 
 /// Two Tasks with messages and Outputs, and Task 1 started by an Automation's
@@ -61,13 +32,13 @@ fn two_tasks(store: &mut Store) -> Run {
 fn two_tasks_with(store: &mut Store, deleted: bool) -> Run {
     let run = Run::new(
         RunId::from_uuid(Uuid::from_u128(0x400)),
-        automation(store).id(),
+        automation(store.machine()).id(),
         task_id(1),
         RunCause::Trigger(TriggerKind::LoginOrWake),
     );
     store
         .append_all([
-            Event::Automation(AutomationEvent::Saved(automation(store))),
+            Event::Automation(AutomationEvent::Saved(automation(store.machine()))),
             Event::Automation(AutomationEvent::RunStarted(run)),
             Event::Task(TaskEvent::Created(task(1))),
             Event::Task(TaskEvent::Renamed {
@@ -144,7 +115,7 @@ fn a_removed_task_is_gone_from_every_projection_and_search() {
     assert_eq!(reader.outputs(task_id(1)).unwrap(), []);
     assert_eq!(reader.search("Basel", 10).unwrap(), []);
     assert!(reader.run_of_task(task_id(1)).unwrap().is_none());
-    assert_eq!(reader.runs(run.automation()).unwrap(), []);
+    assert_eq!(reader.run_history(run.automation(), 500).unwrap(), []);
     assert_eq!(reader.history(task_id(1), None, 50).unwrap().entries, []);
 }
 
@@ -188,14 +159,21 @@ fn rebuilding_the_projections_after_a_removal_changes_nothing() {
     let reader = store.reader().unwrap();
     let tasks = reader.tasks().unwrap();
     let deleted = reader.deleted_tasks().unwrap();
-    let runs = reader.runs(automation(&store).id()).unwrap();
+    let runs = reader
+        .run_history(automation(store.machine()).id(), 500)
+        .unwrap();
 
     store.rebuild_projections().unwrap();
 
     let reader = store.reader().unwrap();
     assert_eq!(reader.tasks().unwrap(), tasks);
     assert_eq!(reader.deleted_tasks().unwrap(), deleted);
-    assert_eq!(reader.runs(automation(&store).id()).unwrap(), runs);
+    assert_eq!(
+        reader
+            .run_history(automation(store.machine()).id(), 500)
+            .unwrap(),
+        runs
+    );
     assert_eq!(reader.outputs(task_id(1)).unwrap(), []);
     assert_eq!(reader.search("Basel", 10).unwrap(), []);
 }

@@ -93,16 +93,8 @@ const NO_OTHER_WORK: &str = "Computer use is running, so no work can start or ch
 const NO_UNCLASSIFIED: &str = "Computer use is running, so this can't be done until it stops. \
     Stop Computer use first.";
 
-/// What `request` is refused for while the session of `running` runs, or
+/// What `request` is refused with while the session of `running` runs, or
 /// `None` when it is not refused.
-fn refusal(request: &Request, running: TaskId) -> Option<&'static str> {
-    reaches_the_web(request)
-        .then_some(NO_WEB_PICTURES)
-        .or_else(|| work_refusal(request, running))
-}
-
-/// [`refusal`] for every request but those about pictures from the web: what
-/// `request` is refused with while the session of `running` runs, or `None`.
 ///
 /// The session's own Task takes messages as before. A message could start a
 /// turn in a Task that runs in Auto or Never ask, and a Run, or a saved or
@@ -110,8 +102,9 @@ fn refusal(request: &Request, running: TaskId) -> Option<&'static str> {
 /// off the screen or replace the one the user wrote down (ADR 0098), share a
 /// Task with another Account, or put a Task where anyone with the address
 /// reads it or take one off the server for good (ADR 0095).
-fn work_refusal(request: &Request, running: TaskId) -> Option<&'static str> {
+fn refusal(request: &Request, running: TaskId) -> Option<&'static str> {
     Some(match request {
+        _ if reaches_the_web(request) => NO_WEB_PICTURES,
         Request::SendMessage { task, .. } if *task == running => return None,
         Request::SendMessage { .. }
         | Request::CreateTask { .. }

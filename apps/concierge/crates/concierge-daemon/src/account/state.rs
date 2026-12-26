@@ -173,9 +173,7 @@ impl Account {
     /// What `accounts.json` keeps of the Account now.
     pub(super) fn saved_now(&self) -> Saved {
         Saved {
-            key: self
-                .keys()
-                .map(|keys| SecretText(keys::to_text(keys.key()))),
+            key: self.keys().map(|keys| SecretText(keys.key().to_base64())),
             wrapped_key: self.wrapped_key(),
             alias: self.alias(),
             ..self.saved.clone()

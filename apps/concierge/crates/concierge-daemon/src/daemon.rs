@@ -72,7 +72,6 @@ pub enum StartError {
 /// Tasks.
 #[derive(Debug)]
 pub struct Daemon {
-    socket: PathBuf,
     /// Serves the Computer use socket.
     computer_use: JoinHandle<()>,
     registry: Arc<Registry>,
@@ -208,7 +207,6 @@ impl Daemon {
         let acceptor = tokio::spawn(accept(listener, Arc::clone(&registry), stopping));
         tracing::info!(socket = %config.socket.display(), "listening");
         Ok(Self {
-            socket: config.socket,
             computer_use,
             registry,
             shutdown,
@@ -221,12 +219,6 @@ impl Daemon {
             store: store_thread,
             locks: [socket_lock, computer_use_lock],
         })
-    }
-
-    /// The socket clients connect to.
-    #[must_use]
-    pub fn socket(&self) -> &Path {
-        &self.socket
     }
 
     /// Where the webhook server listens, or `None` when it doesn't.

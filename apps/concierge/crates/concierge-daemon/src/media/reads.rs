@@ -66,10 +66,7 @@ pub(crate) async fn resolve(
                 .await
                 .map_or(0, |metadata| metadata.len());
             if size > MAX_PICTURE {
-                let name = file.file_name().map_or_else(
-                    || file.display().to_string(),
-                    |name| name.to_string_lossy().into_owned(),
-                );
+                let name = ensemblr_media::local::name(&file);
                 Media::Blocked {
                     name,
                     reason: BlockReason::Failed(MediaProblem::TooLarge),

@@ -9,7 +9,7 @@ use concierge_core::{
     SkillName, TaskId,
 };
 use concierge_event::Replicated;
-use rusqlite::{Connection, OpenFlags, OptionalExtension as _, params};
+use rusqlite::{Connection, OpenFlags};
 
 use crate::catalog::{self, CatalogEntry};
 use crate::error::StoreError;
@@ -22,7 +22,7 @@ use crate::query::{
 };
 use crate::replication;
 use crate::sharing::{self, SharingAccount, TaskSharing};
-use crate::store::RESERVED_META;
+use crate::store::read_meta;
 
 mod files;
 mod streams;
@@ -57,17 +57,7 @@ impl Reader {
     ///
     /// [`StoreError::Database`] when SQLite fails.
     pub fn meta(&self, key: &str) -> Result<Option<String>, StoreError> {
-        if RESERVED_META.contains(&key) {
-            return Ok(None);
-        }
-        Ok(self
-            .connection
-            .query_row(
-                "SELECT value FROM meta WHERE key = ?1",
-                params![key],
-                |row| row.get(0),
-            )
-            .optional()?)
+        read_meta(&self.connection, key)
     }
 
     /// Runs `read` on one state of the log: no commit of the store lands
@@ -278,16 +268,6 @@ impl Reader {
     /// [`StoreError::Database`] or [`StoreError::Corrupt`].
     pub fn automation_ranks(&self) -> Result<Vec<(AutomationId, Option<i64>)>, StoreError> {
         query::automation_ranks(&self.connection)
-    }
-
-    /// The Runs of `automation`, newest first. They stay after the
-    /// Automation is deleted.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn runs(&self, automation: AutomationId) -> Result<Vec<Run>, StoreError> {
-        query::runs(&self.connection, automation)
     }
 
     /// The latest `limit` Runs of `automation` (at most

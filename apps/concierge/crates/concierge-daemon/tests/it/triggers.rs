@@ -6,17 +6,18 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::automations::ended;
 use crate::support;
+use crate::support::automation as spec;
+use crate::support::started_run;
 use std::fs;
 use std::net::SocketAddr;
 use std::time::Duration;
 
 use crate::support::{Fake, HANDSHAKE, Harness, PATIENCE, REPLY, START};
 use chrono::{DateTime, TimeDelta};
-use concierge_client::{
-    AutomationInfo, AutomationSpec, Client, RunCause, RunInfo, RunOutcome, TriggerSpec,
-};
-use concierge_core::{AccessLevel, ApprovalMode, AutomationId};
+use concierge_client::{AutomationInfo, AutomationSpec, Client, RunCause, RunInfo, TriggerSpec};
+use concierge_core::{ApprovalMode, AutomationId};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
 use tokio::time::{sleep, timeout};
@@ -34,21 +35,6 @@ const SETTLE: Duration = Duration::from_millis(400);
 
 /// Longer than a watched Folder's quiet spell.
 const QUIET: Duration = Duration::from_millis(2600);
-
-fn spec(name: &str, trigger: TriggerSpec) -> AutomationSpec {
-    AutomationSpec {
-        name: name.to_owned(),
-        prompt: "Sort the new receipts".to_owned(),
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FullAccess,
-        grants: Vec::new(),
-        approval_mode: ApprovalMode::Auto,
-        trigger,
-        machines: None,
-    }
-}
 
 fn every_minute() -> TriggerSpec {
     TriggerSpec::Schedule {
@@ -78,25 +64,6 @@ async fn exactly(client: &Client, automation: AutomationId, count: usize) -> Vec
     let found = runs(client, automation).await;
     assert_eq!(found.len(), count, "{found:?}");
     found
-}
-
-/// Waits until `run` has an outcome.
-async fn ended(client: &Client, automation: AutomationId, run: &RunInfo) -> RunOutcome {
-    timeout(PATIENCE, async {
-        loop {
-            if let Some(outcome) = runs(client, automation)
-                .await
-                .iter()
-                .find(|listed| listed.id == run.id)
-                .and_then(|listed| listed.outcome)
-            {
-                return outcome;
-            }
-            sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("the Run to end in time"))
 }
 
 async fn listed(client: &Client, automation: AutomationId) -> AutomationInfo {
@@ -498,6 +465,7 @@ async fn claude_codes_own_writes_under_a_watched_home_start_nothing() {
     assert_eq!(started[0].cause, RunCause::WatchedFolder);
 }
 
+/// The Run writes its results into the Folder it watches.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_started_by_hand_owns_the_changes_in_its_watched_folder() {
     let harness = replying();
@@ -513,13 +481,7 @@ async fn a_run_started_by_hand_owns_the_changes_in_its_watched_folder() {
         .await
         .unwrap();
 
-    let by_hand = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
-    // The Run writes its results into the Folder it watches.
+    let by_hand = started_run(&client, automation.id).await;
     fs::write(inbox.join("summary.md"), "# Receipts").unwrap();
     sleep(QUIET).await;
 
@@ -527,8 +489,9 @@ async fn a_run_started_by_hand_owns_the_changes_in_its_watched_folder() {
     assert_eq!(found[0].id, by_hand.id);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_call_past_the_connection_cap_is_refused_at_once() {
+/// A daemon whose `claude` replies at once and which serves webhooks, a
+/// client of it and an Automation a webhook call starts.
+async fn hooked() -> (Harness, Client, AutomationInfo) {
     let harness = Harness::with(&Fake {
         scenario: &format!("{HANDSHAKE}{REPLY}"),
         webhook: true,
@@ -539,8 +502,14 @@ async fn a_call_past_the_connection_cap_is_refused_at_once() {
         .create_automation(spec("Hook", TriggerSpec::LocalWebhook))
         .await
         .unwrap();
+    (harness, client, info)
+}
+
+/// As many calls as are served at once, none finishing its request.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_past_the_connection_cap_is_refused_at_once() {
+    let (harness, _client, info) = hooked().await;
     let address = harness.webhook_address();
-    // As many calls as are served at once, none finishing its request.
     let mut idle = Vec::new();
     for _ in 0..32 {
         idle.push(TcpStream::connect(address).await.unwrap());
@@ -586,16 +555,7 @@ async fn a_webhook_call_with_the_secret_starts_a_run_and_one_while_it_works_is_r
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_webhook_call_without_the_secret_or_from_a_browser_is_refused() {
-    let harness = Harness::with(&Fake {
-        scenario: &format!("{HANDSHAKE}{REPLY}"),
-        webhook: true,
-        ..Fake::default()
-    });
-    let client = harness.client().await;
-    let info = client
-        .create_automation(spec("Hook", TriggerSpec::LocalWebhook))
-        .await
-        .unwrap();
+    let (harness, client, info) = hooked().await;
     let other = client
         .create_automation(spec("Typed", TriggerSpec::TerminalCommand))
         .await
@@ -640,16 +600,7 @@ async fn a_webhook_call_without_the_secret_or_from_a_browser_is_refused() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_webhook_call_to_an_automation_turned_off_is_refused_like_a_wrong_secret() {
-    let harness = Harness::with(&Fake {
-        scenario: &format!("{HANDSHAKE}{REPLY}"),
-        webhook: true,
-        ..Fake::default()
-    });
-    let client = harness.client().await;
-    let info = client
-        .create_automation(spec("Hook", TriggerSpec::LocalWebhook))
-        .await
-        .unwrap();
+    let (harness, client, info) = hooked().await;
     let address = harness.webhook_address();
     let secret = bearer(&info);
     client.set_automation_enabled(info.id, false).await.unwrap();

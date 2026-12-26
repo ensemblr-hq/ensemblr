@@ -348,25 +348,6 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-mod platform {
-    use std::future::{Ready, ready};
-
-    use tokio::sync::broadcast;
-
-    use super::PowerEvent;
-
-    pub(super) fn login_token() -> Ready<Option<String>> {
-        ready(None)
-    }
-
-    pub(super) fn watch(_events: broadcast::Sender<PowerEvent>) -> Ready<Result<(), String>> {
-        ready(Err(
-            "Concierge can't hear the machine wake on this system yet.".to_owned(),
-        ))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::same_login;

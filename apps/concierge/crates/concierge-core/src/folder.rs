@@ -117,32 +117,6 @@ pub(crate) fn mode_in(marks: &[Folder], folder: &Folder) -> FolderMode {
     FolderMode::read_only_if(marks.contains(folder))
 }
 
-/// The private directory every Task gets for the files it makes.
-///
-/// It isn't a Folder, because the user never granted it. Keeping it a
-/// separate type means a Scratch can't be passed where a Folder is expected.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Scratch {
-    path: PathBuf,
-}
-
-impl Scratch {
-    /// The Scratch at `path`.
-    ///
-    /// # Errors
-    ///
-    /// [`RelativePath`] when `path` isn't absolute.
-    pub fn new(path: impl Into<PathBuf>) -> Result<Self, RelativePath> {
-        absolute(path.into()).map(|path| Self { path })
-    }
-
-    /// Where the Scratch is on disk.
-    #[must_use]
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
 /// A path that had to be absolute and wasn't.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelativePath {
@@ -178,7 +152,7 @@ pub(crate) fn absolute(path: PathBuf) -> Result<PathBuf, RelativePath> {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{Folder, FolderMode, Scratch, marked, marked_paths, mode_in};
+    use super::{Folder, FolderMode, marked, marked_paths, mode_in};
 
     #[test]
     fn marking_a_path_adds_it_once_and_unmarking_takes_it_out() {
@@ -224,11 +198,5 @@ mod tests {
         let error = Folder::new("Documents/Taxes").unwrap_err();
 
         assert_eq!(error.path(), Path::new("Documents/Taxes"));
-    }
-
-    #[test]
-    fn a_scratch_needs_an_absolute_path() {
-        assert!(Scratch::new("/var/lib/concierge/scratch/1").is_ok());
-        assert!(Scratch::new("scratch/1").is_err());
     }
 }

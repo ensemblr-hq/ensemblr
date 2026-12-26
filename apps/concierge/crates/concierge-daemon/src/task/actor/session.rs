@@ -7,7 +7,7 @@ use std::time::Duration;
 use concierge_core::{Harness, Model, SessionId};
 use concierge_event::TaskEvent;
 use concierge_protocol::{TaskStatus, TurnOutcome};
-use ensemblr_harness::{Event as ClaudeEvent, Exit, SessionStart, exit_summary};
+use ensemblr_harness::{Event as ClaudeEvent, Exit, SessionStart, exit_summary, plain_text};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
 
@@ -15,7 +15,6 @@ use super::{
     Actor, Conversation, McpStatus, Slot, Stale, Started, Starting, Titling, Turn, describe,
 };
 use crate::task::launch::{self, Launch};
-use crate::task::record;
 
 /// How long a turn gets to take an interrupt, and then to end, before its
 /// `claude` is stopped anyway.
@@ -390,14 +389,7 @@ impl Actor {
         if self.turn.is_running() {
             self.wind_down().await;
         }
-        match mem::replace(&mut self.session, Slot::Stopped) {
-            Slot::Running(mut session) => {
-                if let Err(error) = session.stop().await {
-                    tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't stop claude cleanly");
-                }
-            }
-            Slot::Starting(_) | Slot::Stopped => {}
-        }
+        self.stop_running().await;
         self.session_stopped().await;
     }
 
@@ -518,6 +510,6 @@ impl Actor {
 /// What a Task says when `agent`'s process ended by itself, as `exit` reports
 /// it.
 fn describe_exit(exit: &Exit, agent: &str) -> String {
-    let detail = record::sanitize(&exit_summary(exit.code, &exit.stderr));
+    let detail = plain_text(&exit_summary(exit.code, &exit.stderr));
     format!("{agent} stopped. Send a message to start it again. ({detail})")
 }

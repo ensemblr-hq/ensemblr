@@ -7,6 +7,7 @@ use concierge_protocol::{QuestionResolution, Resolution, TurnOutcome, Update};
 use ensemblr_harness::{
     AssistantMessage, Background, ContentBlock, Delta, Event as ClaudeEvent, PartialMessage,
     PermissionRequest, QuestionRequest, ResultSubtype, StreamEvent, TurnResult, UserMessage,
+    plain_text,
 };
 use tokio::time::Instant;
 
@@ -320,10 +321,10 @@ fn text_of(message: &UserMessage) -> String {
 /// Why `agent`'s turn failed, as its result says.
 fn describe_result(result: &TurnResult, agent: &str) -> String {
     if !result.errors.is_empty() {
-        return record::sanitize(&result.errors.join("; "));
+        return plain_text(&result.errors.join("; "));
     }
     match (result.result.as_deref(), &result.subtype) {
-        (Some(text), _) if !text.trim().is_empty() => record::sanitize(text),
+        (Some(text), _) if !text.trim().is_empty() => plain_text(text),
         (_, ResultSubtype::ErrorMaxTurns) => format!("{agent} took as many steps as it may."),
         (_, ResultSubtype::ErrorMaxBudgetUsd) => format!("{agent} reached its spending limit."),
         _ => format!("{agent} stopped with an error. Send a message to try again."),

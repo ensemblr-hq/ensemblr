@@ -21,14 +21,11 @@ pub(crate) async fn read(shared: &Shared) -> NetworkSettings {
     match &shared.sandboxing.settings {
         Some(path) => settings_of(SettingsFile::read(path, home).await),
         None => NetworkSettings {
-            file: None,
-            link: None,
             read_only: Some(
                 "Tasks get the built-in hosts only. Concierge has no settings file to add yours \
                  to."
                 .to_owned(),
             ),
-            problem: None,
             ..built_in(&Config::default())
         },
     }

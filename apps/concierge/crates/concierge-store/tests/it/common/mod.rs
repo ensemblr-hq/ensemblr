@@ -5,15 +5,20 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
+pub(crate) mod accounts;
+pub(crate) mod sharing;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Folder, FolderMode, MachineId, Name, Project, ProjectId,
-    SessionId, Task, TaskId,
+    Access, AccessLevel, ApprovalMode, Automation, AutomationId, Folder, FolderMode, MachineId,
+    Name, Project, ProjectId, Run, RunCause, RunId, RunMachines, SessionId, Task, TaskDefinition,
+    TaskId, Trigger, TriggerKind,
 };
-use concierge_event::{Clock, Replicated};
-use concierge_store::{Store, StoreError};
+use concierge_event::{Author, Clock, Event, Recorded, Replicated, TaskActivity};
+use concierge_store::{Reader, Store, StoreError};
+use rusqlite::Connection;
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -72,11 +77,7 @@ impl Rng {
 /// A store in a fresh temporary directory. Keep the directory alive as long
 /// as the store.
 pub(crate) fn store() -> (TempDir, Store, TestClock) {
-    let directory = tempfile::tempdir().unwrap();
-    let clock = TestClock::at(1_700_000_000_000);
-    let store =
-        Store::open_with_clock(directory.path().join("concierge.db"), clock.clone()).unwrap();
-    (directory, store, clock)
+    store_at(1_700_000_000_000)
 }
 
 /// A store in a fresh temporary directory whose clock reads `millis`: one
@@ -165,4 +166,121 @@ pub(crate) fn stream_after(
         .into_iter()
         .map(|outgoing| outgoing.event)
         .collect())
+}
+
+/// The user's message `text` in the `n`th Task.
+pub(crate) fn message(n: u128, text: &str) -> Event {
+    Event::Activity(TaskActivity::Message {
+        task: task_id(n),
+        author: Author::User,
+        text: text.to_owned(),
+        attachments: Vec::new(),
+        mentions: Vec::new(),
+        subagent: None,
+    })
+}
+
+/// The id of the `n`th Automation.
+pub(crate) fn automation_id(n: u128) -> AutomationId {
+    AutomationId::from_uuid(Uuid::from_u128(0x300 + n))
+}
+
+/// The first Automation, started at login or wake on the Machine `home`.
+pub(crate) fn automation(home: MachineId) -> Automation {
+    let definition = TaskDefinition::new(
+        "Summarise my inbox",
+        Access::new(AccessLevel::Sandboxed),
+        ApprovalMode::Auto,
+    )
+    .unwrap();
+    Automation::new(
+        automation_id(0),
+        name("Inbox digest"),
+        definition,
+        Trigger::LoginOrWake,
+        RunMachines::one(home),
+    )
+}
+
+/// The Run of the first [`automation`] that is the first Task.
+pub(crate) fn run() -> Run {
+    Run::new(
+        RunId::from_uuid(Uuid::from_u128(0x400)),
+        automation_id(0),
+        task_id(1),
+        RunCause::Trigger(TriggerKind::LoginOrWake),
+    )
+}
+
+/// The first Project as `store` has it.
+pub(crate) fn project_of(store: &Store) -> Project {
+    store
+        .reader()
+        .unwrap()
+        .project(project_id(1))
+        .unwrap()
+        .unwrap()
+}
+
+/// The first Task as `store` has it.
+pub(crate) fn task_of(store: &Store) -> Task {
+    store
+        .reader()
+        .unwrap()
+        .task(task_id(1))
+        .unwrap()
+        .unwrap()
+        .task
+}
+
+/// The whole history of the `n`th Task as `reader` pages it, newest page
+/// first.
+pub(crate) fn history(reader: &Reader, n: u128) -> Vec<Recorded> {
+    let mut all = Vec::new();
+    let mut before = None;
+    loop {
+        let page = reader.history(task_id(n), before, 7).unwrap();
+        all.extend(page.entries);
+        before = page.older;
+        if before.is_none() {
+            break all;
+        }
+    }
+}
+
+/// Takes what schemas 10 to 12 added back out of the database `connection`
+/// has open.
+pub(crate) fn drop_schemas_10_to_12(connection: &Connection) {
+    connection
+        .execute_batch(
+            "ALTER TABLE events DROP COLUMN seal;
+             ALTER TABLE tasks DROP COLUMN epoch;
+             DROP TABLE sealed_keys;
+             DROP TABLE task_keys;
+             DROP TABLE pending_events;
+             ALTER TABLE outputs DROP COLUMN machine;
+             DROP TABLE event_scopes;
+             DROP TABLE folders;
+             DROP TABLE folder_places;
+             DROP TABLE scratch_files;
+             DROP TABLE session_parts;
+             DROP TABLE project_files;
+             DROP TABLE project_blobs;
+             DROP TABLE file_hashes;
+             DROP TABLE machine_accounts;
+             DROP TABLE collaborators;
+             ALTER TABLE tasks DROP COLUMN owner;
+             ALTER TABLE tasks DROP COLUMN owner_email;
+             ALTER TABLE deleted_tasks DROP COLUMN owner;
+             ALTER TABLE tasks DROP COLUMN conversation_started;
+             DROP TABLE skills;
+             DROP TABLE streams;
+             DROP TABLE sources;
+             DROP TABLE homes;
+             DROP TABLE home_arrivals;
+             DROP TABLE picks;
+             DROP TABLE removals;
+             DROP TABLE forgetting;",
+        )
+        .unwrap();
 }

@@ -1,23 +1,12 @@
 //! What a Task's `claude` is told about Concierge and the Task (ADR 0036),
 //! read from the arguments the fake `claude` from phase 2 writes down.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
-)]
-
+use crate::support::started_run;
 use crate::support::{
-    Fake, HANDSHAKE, Harness, REPLY, TERMINAL_CLIENT, turn_finished, updates_until,
+    Fake, HANDSHAKE, Harness, REPLY, TERMINAL_CLIENT, say, turn_finished, updates_until,
 };
-use concierge_client::{AutomationSpec, Client, TaskStatus, TriggerSpec, Update};
-use concierge_core::{AccessLevel, ApprovalMode, TaskId};
-
-/// Sends `text` to `task` and waits for the turn to end.
-async fn turn(client: &Client, task: TaskId, text: &str) -> Vec<Update> {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, turn_finished).await
-}
+use concierge_client::{AutomationSpec, TaskStatus, TriggerSpec};
+use concierge_core::{AccessLevel, ApprovalMode};
 
 /// Whether the last `claude` resumed a session rather than starting one.
 fn resumed(harness: &Harness) -> bool {
@@ -33,7 +22,7 @@ async fn a_chat_at_full_access_is_told_it_runs_in_concierge_and_how_to_drive_it(
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
 
-    turn(&client, task.id, "hi").await;
+    say(&client, task.id, "hi").await;
 
     let prompt = harness.system_prompt();
     assert!(prompt.contains("in Concierge"), "{prompt}");
@@ -73,7 +62,7 @@ async fn a_task_below_full_access_is_not_offered_the_terminal_client() {
         .await
         .unwrap();
 
-    turn(&client, task.id, "hi").await;
+    say(&client, task.id, "hi").await;
 
     let prompt = harness.system_prompt();
     assert!(!prompt.contains("automation create"), "{prompt}");
@@ -86,14 +75,14 @@ async fn changing_the_approval_mode_starts_claude_again_with_the_new_mode() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}{REPLY}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    turn(&client, task.id, "first").await;
+    say(&client, task.id, "first").await;
     assert!(harness.system_prompt().contains("- Approval mode: Ask."));
 
     client
         .set_approval_mode(task.id, ApprovalMode::Auto)
         .await
         .unwrap();
-    turn(&client, task.id, "second").await;
+    say(&client, task.id, "second").await;
 
     let prompt = harness.system_prompt();
     assert!(prompt.contains("- Approval mode: Auto."), "{prompt}");
@@ -106,15 +95,10 @@ async fn renaming_a_project_starts_its_tasks_claude_again_with_the_new_name() {
     let client = harness.client().await;
     let project = client.create_project("Taxes", Vec::new()).await.unwrap();
     let task = client
-        .create_task_at(
-            AccessLevel::FullAccess,
-            ApprovalMode::Auto,
-            Some(project.id),
-            Vec::new(),
-        )
+        .create_task_with(ApprovalMode::Auto, Some(project.id), Vec::new())
         .await
         .unwrap();
-    turn(&client, task.id, "first").await;
+    say(&client, task.id, "first").await;
     let named = format!("- Project: \"Taxes\" (id {})", project.id);
     assert!(harness.system_prompt().contains(&named));
 
@@ -122,7 +106,7 @@ async fn renaming_a_project_starts_its_tasks_claude_again_with_the_new_name() {
         .rename_project(project.id, "Taxes 2026")
         .await
         .unwrap();
-    turn(&client, task.id, "second").await;
+    say(&client, task.id, "second").await;
 
     let prompt = harness.system_prompt();
     assert!(
@@ -154,12 +138,7 @@ async fn a_run_is_told_its_automation_and_what_started_it() {
         .await
         .unwrap();
 
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
     let (_, mut subscription) = client.attach(run.task).await.unwrap();
     if subscription.state().task.status == TaskStatus::Working {
         updates_until(&mut subscription, turn_finished).await;

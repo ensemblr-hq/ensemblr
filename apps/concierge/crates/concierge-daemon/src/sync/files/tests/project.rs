@@ -6,10 +6,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use concierge_core::Project;
-use concierge_event::{Event, FileContent, ProjectEvent};
-use concierge_store::Reader;
+use concierge_event::{BlobHash, Event, FileContent, ProjectEvent};
+use concierge_protocol::RequestId;
+use ensemblr_socket::server::{ConnectionId, Outbox};
 
-use super::support::{Machine, Server, project, write};
+use super::support::{Machine, Server, project, sequence, write};
+use crate::connection::Subscriber;
 use crate::sync::files::project::{Memo, pass_remembering};
 use crate::sync::files::{conflicts, project as pass_module};
 use crate::sync::machine_name;
@@ -122,21 +124,11 @@ async fn a_pass_with_nothing_changed_records_nothing() {
     let (_server, laptop, _studio, project) = two_machines(11).await;
     write(&directory(&laptop, &project).join("CLAUDE.md"), "rules\n");
     pass(&laptop, &project).await;
-    let before = laptop
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap();
+    let before = sequence(&laptop).await;
 
     pass(&laptop, &project).await;
 
-    let after = laptop
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap();
+    let after = sequence(&laptop).await;
     assert_eq!(before, after);
 }
 
@@ -331,20 +323,17 @@ async fn a_file_removed_on_one_machine_is_removed_on_the_other() {
     assert!(!file(&studio).exists());
 }
 
-/// Both Machines have `text` agreed on in `CLAUDE.md`.
-async fn agreed(laptop: &Machine, studio: &Machine, project: &Project, text: &str) {
-    write(&directory(laptop, project).join("CLAUDE.md"), text);
+/// Makes both `laptop` and `studio` agree that `project`'s `CLAUDE.md` holds
+/// `content`.
+async fn agreed(laptop: &Machine, studio: &Machine, project: &Project, content: &str) {
+    write(&directory(laptop, project).join("CLAUDE.md"), content);
     pass(laptop, project).await;
     studio.take_from(laptop).await;
     pass(studio, project).await;
     assert_eq!(
-        text_of(&directory(studio, project).join("CLAUDE.md")).as_deref(),
-        Some(text)
+        text(&directory(studio, project).join("CLAUDE.md")).as_deref(),
+        Some(content)
     );
-}
-
-fn text_of(path: &Path) -> Option<String> {
-    text(path)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -420,13 +409,102 @@ async fn a_removal_sent_late_doesnt_take_a_change_the_other_machine_made_before_
     assert_eq!(text(&file(&laptop)).as_deref(), Some("a, changed\n"));
 }
 
-async fn sequence(machine: &Machine) -> u64 {
-    machine
+/// The Studio's file is made newer than the log's, so its version wins.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conflict_copy_made_before_the_upload_failed_still_shows() {
+    let (server, laptop, studio, project) = two_machines(30).await;
+    let file = |machine: &Machine| directory(machine, &project).join("CLAUDE.md");
+    agreed(&laptop, &studio, &project, "1\n2\n3\n").await;
+    write(&file(&laptop), "1\nlaptop\n3\n");
+    pass(&laptop, &project).await;
+    write(&file(&studio), "1\nstudio\n3\n");
+    set_modified(&file(&studio), SystemTime::now() + Duration::from_secs(60));
+    studio.take_from(&laptop).await;
+    let failing = server
+        .through_fault(&studio.server, |line| line.starts_with("PUT "))
+        .await;
+    let (frames, mut heard) = tokio::sync::mpsc::channel(64);
+    studio.registry.subscribe_list(Subscriber::new(
+        RequestId(1),
+        Outbox::new(ConnectionId(1), frames),
+    ));
+
+    let outcome = pass_module::pass(&studio.shared, &failing, &project).await;
+
+    assert!(outcome.is_err(), "{outcome:?}");
+    assert_eq!(conflicts(&studio.shared, &project).await.len(), 1);
+    let told: Vec<String> = std::iter::from_fn(|| heard.try_recv().ok())
+        .map(|frame| format!("{frame:?}"))
+        .collect();
+    assert!(
+        told.iter().any(|frame| frame.contains("ProjectsChanged")),
+        "{told:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_base_that_cant_be_fetched_now_is_merged_on_a_later_pass() {
+    let (server, laptop, studio, project) = two_machines(31).await;
+    let file = |machine: &Machine| directory(machine, &project).join("CLAUDE.md");
+    agreed(&laptop, &studio, &project, "1\n2\n3\n4\n").await;
+    write(&file(&laptop), "ONE\n2\n3\n4\n");
+    pass(&laptop, &project).await;
+    write(&file(&studio), "1\n2\n3\nFOUR\n");
+    studio.take_from(&laptop).await;
+    let (id, base) = (project.id(), BlobHash::of(b"1\n2\n3\n4\n"));
+    let name = studio
         .shared
         .store
-        .read(Reader::last_own_sequence)
+        .read(move |reader| reader.project_blob(id, &base))
         .await
         .unwrap()
+        .unwrap()
+        .seal
+        .unwrap()
+        .name
+        .to_string();
+    let failing = server
+        .through_fault(&studio.server, move |line| {
+            line.starts_with("GET ") && line.contains(&name)
+        })
+        .await;
+
+    let outcome = pass_module::pass(&studio.shared, &failing, &project).await;
+
+    assert!(outcome.is_err(), "{outcome:?}");
+    assert_eq!(
+        conflicts(&studio.shared, &project).await,
+        Vec::<PathBuf>::new()
+    );
+    assert_eq!(text(&file(&studio)).as_deref(), Some("1\n2\n3\nFOUR\n"));
+    pass(&studio, &project).await;
+    assert_eq!(text(&file(&studio)).as_deref(), Some("ONE\n2\n3\nFOUR\n"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_only_touched_is_remembered_with_its_new_time() {
+    let (_server, laptop, _studio, project) = two_machines(32).await;
+    let file = directory(&laptop, &project).join("CLAUDE.md");
+    write(&file, "rules\n");
+    pass(&laptop, &project).await;
+    set_modified(&file, UNIX_EPOCH + Duration::from_secs(1000));
+
+    pass(&laptop, &project).await;
+
+    let root = directory(&laptop, &project);
+    let remembered = laptop
+        .shared
+        .store
+        .read(move |reader| reader.known_hashes_under(&root))
+        .await
+        .unwrap();
+    assert_eq!(
+        remembered
+            .iter()
+            .find(|known| known.path == file)
+            .map(|known| known.mtime_nanos),
+        Some(1_000_000_000_000)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

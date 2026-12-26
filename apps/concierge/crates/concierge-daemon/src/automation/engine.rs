@@ -100,7 +100,9 @@ pub(crate) fn checkpoint(automation: AutomationId, at: DateTime<Utc>) -> (String
 struct Scheduled {
     cron: Result<ParsedSchedule, String>,
     /// When the schedule was last checked: it fires for what matched after.
-    checked: DateTime<Utc>,
+    /// `None` while the store can't be read for it: it fires nothing until a
+    /// tick reads it.
+    checked: Option<DateTime<Utc>>,
     /// The cron expression as the Automation writes it.
     written: String,
 }
@@ -317,24 +319,23 @@ impl Engine {
         tracing::debug!("the trigger engine stopped");
     }
 
+    /// Carries out `command`, from a client's change to the Automations or a
+    /// Run that started. The Runs that finished starting have written their
+    /// checkpoints, so they are taken out before a reload waits on them. A
+    /// reload is answered once the Folders are watched, so what the editor
+    /// shows as armed is armed; the saver may have given up waiting.
     async fn command(&mut self, command: Command) {
         match command {
             Command::Reload { saved, answer } => {
-                // Runs that finished starting have written their
-                // checkpoints: they aren't still being started for the
-                // reload to wait on.
                 while let Some(joined) = self.fires.try_join_next_with_id() {
                     self.fired(joined);
                 }
-                // A save resets the latest time seen to now (ADR 0021).
-                self.trust = Trust::new(self.read_seen().await);
+                let seen = self.read_seen().await;
+                self.trust.reloaded(saved.is_some(), seen);
                 let settling = self.reload(saved).await;
                 if settling.is_empty() {
-                    // The saver may have given up waiting.
                     let _gone = answer.send(());
                 } else {
-                    // Answered once the Folders are watched, so what the
-                    // editor shows as armed is armed.
                     self.waiting.push(Waiting {
                         answer,
                         folders: settling,
@@ -401,6 +402,10 @@ impl Engine {
         self.registry.shared.triggers.publish(states);
     }
 
+    /// What the board says about the `kind` Trigger of `automation`: whether
+    /// it is armed, what is wrong with it, and when a schedule runs next.
+    ///
+    /// Login still fires when wake can't be heard.
     fn state(&self, automation: AutomationId, kind: TriggerKind) -> TriggerState {
         let armed = |problem: Option<String>| TriggerState {
             armed: problem.is_none(),
@@ -420,7 +425,9 @@ impl Engine {
                          right again."
                             .to_owned()
                     }),
-                    next_run: schedule::next_after(cron, *checked, &Local).map(to_millis),
+                    next_run: checked
+                        .and_then(|checked| schedule::next_after(cron, checked, &Local))
+                        .map(to_millis),
                 },
                 Some(Scheduled {
                     cron: Err(error), ..
@@ -429,7 +436,6 @@ impl Engine {
             },
             TriggerKind::WatchedFolder => armed(self.watching.problem(automation)),
             TriggerKind::LocalWebhook => armed(self.webhook_problem.clone()),
-            // Login still fires when wake can't be heard.
             TriggerKind::LoginOrWake => TriggerState {
                 armed: true,
                 problem: self.wake_problem.clone(),
@@ -597,6 +603,38 @@ fn unfollowed(
         .collect()
 }
 
+/// Where a schedule's checkpoint counts from.
+#[derive(Debug, PartialEq, Eq)]
+enum Resumed {
+    /// From a time it was checked before.
+    At(DateTime<Utc>),
+    /// It was never checked: it starts counting now.
+    New,
+    /// The store couldn't be read and memory holds nothing: it waits, so
+    /// that nothing overwrites the stored checkpoint.
+    Unread,
+}
+
+/// Picks a schedule's checkpoint from the `stored` one, an error when the
+/// store couldn't be read, and the `remembered` one. The later wins, unless
+/// `prefer_stored` says the stored one does.
+fn resumed(
+    stored: Result<Option<DateTime<Utc>>, ()>,
+    remembered: Option<DateTime<Utc>>,
+    prefer_stored: bool,
+) -> Resumed {
+    let checked = match stored {
+        Ok(stored) if prefer_stored => stored.or(remembered),
+        Ok(stored) => stored.max(remembered),
+        Err(()) => remembered,
+    };
+    match checked {
+        Some(checked) => Resumed::At(checked),
+        None if stored.is_ok() => Resumed::New,
+        None => Resumed::Unread,
+    }
+}
+
 /// Whether another Machine's change just gave this one a schedule, as
 /// `written`, to follow: turned it on, picked this Machine for it, or
 /// rewrote it. `known` is how this Machine followed it until now. Like a
@@ -627,24 +665,23 @@ mod tests {
         assert!(!is_newer_checkpoint(&key, "200", Some("200")));
     }
 
+    /// Turned on, or this Machine picked, elsewhere. Rewritten elsewhere.
+    /// Unchanged, saved here, or read as the daemon starts.
     #[test]
     fn a_schedule_another_machine_hands_this_one_counts_from_now() {
         let followed = Scheduled {
             cron: Err(String::new()),
-            checked: Utc::now(),
+            checked: Some(Utc::now()),
             written: "0 9 * * *".to_owned(),
         };
 
-        // Turned on, or this Machine picked, elsewhere.
         assert!(taken_up_elsewhere(None, "0 9 * * *", true, false));
-        // Rewritten elsewhere.
         assert!(taken_up_elsewhere(
             Some(&followed),
             "0 10 * * *",
             true,
             false
         ));
-        // Unchanged, saved here, or read as the daemon starts.
         assert!(!taken_up_elsewhere(
             Some(&followed),
             "0 9 * * *",
@@ -656,10 +693,20 @@ mod tests {
     }
 
     #[test]
+    fn a_schedule_whose_checkpoint_cannot_be_read_waits_instead_of_starting_over() {
+        let now = Utc::now();
+
+        assert_eq!(resumed(Err(()), None, false), Resumed::Unread);
+        assert_eq!(resumed(Err(()), Some(now), true), Resumed::At(now));
+        assert_eq!(resumed(Ok(None), None, false), Resumed::New);
+        assert_eq!(resumed(Ok(Some(now)), None, false), Resumed::At(now));
+    }
+
+    #[test]
     fn a_schedule_no_longer_followed_forgets_its_checkpoint() {
         let scheduled = || Scheduled {
             cron: Err(String::new()),
-            checked: Utc::now(),
+            checked: Some(Utc::now()),
             written: "0 9 * * *".to_owned(),
         };
         let (kept, dropped) = (
