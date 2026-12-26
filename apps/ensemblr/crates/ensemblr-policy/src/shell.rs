@@ -24,6 +24,9 @@
 //! - [`runs_ensemblr`]: the `ensemblr` CLI on a line typed into a Dock
 //!   shell, which `write_terminal` refuses (ADR 0237). The same kind of
 //!   guard.
+//! - [`dispatch`] reads what one segment's [`words()`] may run, behind
+//!   wrappers such as `env` and `sudo` and inside shells, for the tolerant
+//!   readers here and the daemon's pull request refresh (ADR 0275).
 //!
 //! The tests read `tests/fixtures/plan-bash.tsv`, `plan-zsh.tsv`,
 //! `afk-bash.tsv`, `heavy.tsv` and `harness.tsv`:
@@ -45,6 +48,7 @@ pub use harness::{HarnessLaunch, harness_launch};
 pub use heavy::{HeavyMatch, heavy};
 pub use lex::{LexMode, Redirect, RedirectOp, Segment, Violation, Word, lex};
 pub use read_only::read_only;
+pub use words::{dispatch, words};
 
 /// Why a command line is refused: the sentence the model reads, which
 /// names the cause ("`sort -o` writes a file.").

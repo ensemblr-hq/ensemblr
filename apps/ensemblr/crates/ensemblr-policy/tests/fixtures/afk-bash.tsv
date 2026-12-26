@@ -195,3 +195,19 @@ allow	glab api --met=get projects/1/merge_requests/7 -f state_event=close	GET fi
 allow	glab api -X GET --method=get projects/1/merge_requests/7 -f state_event=close	GET fields are query parameters
 deny	gh api repos/o/r/pulls/7 --jq -XGET -f state=closed	a jq value cannot impersonate a method
 deny	gh api repos/o/r/pulls/7 -t -XGET -f state=closed	a template value cannot impersonate a method
+deny	env -S 'git push -f'	a string env splits
+deny	env --split-string='git push -f'	the long spelling, attached
+deny	env -S 'git push' -f	the words after the string are its arguments
+deny	env -S 'A=1 git push -f'	an assignment inside the string
+deny	env -Sgit push -f	a program written onto the option
+deny	env -S 'git\_push' -f	an escape of env's own can't be read
+deny	env - git push -f	a lone - is env's option
+deny	flock /tmp/l git push -f	behind flock's lock file
+deny	flock /tmp/l -c 'git push -f'	flock's script
+deny	env FOO='a b' git push -f	an assignment with a blank
+deny	sudo -p Password= git push -f	an option's value that looks like an assignment
+deny	sudo --prompt Password git push -f	an option no table lists
+deny	env -S 'sh -c' 'git push -f'	a script after the string
+allow	env -uX grep 'a\|b' f	a backslash in the program's own argument
+allow	time rg 'git push -f' docs	a word past the program isn't read
+allow	sudo git commit -m "don't gh pr merge"	a message past the program isn't read

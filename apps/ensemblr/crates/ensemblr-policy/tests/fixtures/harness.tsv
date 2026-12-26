@@ -64,3 +64,15 @@ claude -p	cat <<EOF{NL}a `claude -p hi` b{NL}EOF	an unquoted heredoc's backtick 
 -	cat <<'EOF'{NL}$(codex exec x){NL}EOF	a single-quoted heredoc expands nothing
 -	cat <<"EOF"{NL}$(codex exec x){NL}EOF	a double-quoted delimiter expands nothing
 -	cat <<'EOF' | bash{NL}codex exec x{NL}EOF	deliberate pass: only the heredoc's opener is checked, no pipeline tracking
+codex exec	flock /tmp/l -c 'codex exec x'	flock's script
+codex exec	env -vS'codex exec x'	a string attached to a cluster
+codex exec	env -S 'env -S "codex exec x"'	one split string inside another
+codex exec	env -S 'codex\_exec' x	an escape of env's own, in a string that names codex
+codex exec	env -S'codex\_exec x'	the same, attached
+-	env -S 'echo\_hi'	an escape in a string that names no Harness
+codex exec	env -S 'env -S bash' <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell inside two split strings
+codex exec	env -S'bash -s' <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell in an attached string
+codex exec	env -S 'A=1\_bash' <<'EOF'{NL}codex exec x{NL}EOF	a heredoc behind a string that names a shell
+codex exec	env -S 'sh -c cat' <<'EOF'{NL}codex exec x{NL}EOF	a false refusal on purpose: any shell named behind env -S counts (ADR 0275)
+-	env -S 'cat -n' <<'EOF'{NL}codex exec x{NL}EOF	a split string that names no shell
+-	timeout 5 bash -c cat <<'EOF'{NL}codex exec x{NL}EOF	a -c script behind a wrapper reads no heredoc as commands

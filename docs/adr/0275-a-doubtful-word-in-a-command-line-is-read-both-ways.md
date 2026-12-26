@@ -1,0 +1,35 @@
+# A doubtful word in a command line is read both ways
+
+Several parts of both apps read a shell command line without running it. Each had to know where the command behind `sudo`, `env` or `flock` starts, and kept a table of the options that take a value. When an option was missing from a table, the reader took the option's value for the program and missed the command after it. Every review found another missing option, and each fix added a row. `env -S`, which splits a string by rules of its own, needed a parser that kept growing too.
+
+## Decision
+
+**When a word could be an option's value or the program, read it both ways and let either reading count.** A missing option can then add a match but never hide one.
+
+- **Ensemblr's policy** (AFK's list, the Harness launch, the `ensemblr` CLI, the compute queue) has no table of wrapper options. Behind a wrapper, the first word after an option is a possible program, and so is the next. The walk stops at the first word that can only be the program. A word with a blank in it is a script. The refresh after a pull request changes (ADR 0241) uses the same walk.
+- **Concierge's approval** (ADR 0084) keeps its tables, because it has to know what a delete touches. It reads a command again without an option it doesn't know and the word after it. It reads both a runner's script (`flock -c`) and the command the runner wraps. After 64 readings of one command it asks.
+
+**Nothing parses `env -S`'s own escapes.** Concierge always asks about `env -S`, and never offers to allow it for the rest of a Task. In Ensemblr, a string for `env` that holds a backslash can't be read: AFK refuses it, and the Harness and `ensemblr` checks refuse it when it names what they look for.
+
+**The mask that hides secrets in a shown command works on whole shell arguments.** The first secret in an argument hides the rest of that argument. A secret's flag at the end of one argument hides the next one whole. After a construct the mask can't follow, such as `$(` or a here-document, the first secret hides the rest of the command.
+
+## What this accepts
+
+These are not bugs:
+
+- The compute queue and the pull request refresh may miss a command. A missed build runs outside the queue, and the next periodic refresh shows the change.
+- A here-document behind `env -S` may be refused needlessly: `env -S 'sh -c cat'` only prints its input, but it names a shell.
+- A word that is only an argument may count as the program after a wrapper's option. `sudo -E echo gh pr create` causes one needless refresh, and `sudo -E git rm notes.md` one needless prompt in Concierge.
+- The mask may hide the rest of a line that holds no other secret.
+- `python -c`, script files, aliases and `$CMD` stay unread, as ADR 0084 and ADR 0121 say.
+
+## Considered options
+
+- **Complete the tables.** Options differ between GNU, BSD and each version of a tool, and a gap stays invisible until someone finds it.
+- **One shared lexer for every reader.** The lexers caused none of these faults. Concierge needs spans and globs, the policy needs segments and redirections, and merging them would change two gates at once.
+- **Parse `env -S` in full.** Almost nobody writes it outside a `#!` line, so a prompt costs less than the parser.
+
+## Consequences
+
+- To add a wrapper to the policy, add its name to one list.
+- Concierge's tables only make it more precise. A missing row can cost a prompt.

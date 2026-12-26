@@ -1,14 +1,15 @@
-//! What the tolerant readers (AFK's deny list and the heavy classifier)
-//! share: a segment's words past its assignments and keywords, the
-//! wrappers that run another command, and the shells that run a script.
+//! What the tolerant readers (AFK's deny list, the Harness launch, the heavy
+//! classifier and the daemon's pull request refresh) share: a segment's words
+//! past its assignments and keywords, the wrappers that run another command,
+//! and the shells that run a script.
+
+use std::collections::{BTreeSet, VecDeque};
 
 use super::lex::Segment;
 
-/// How deep `bash -c` and `nix develop -c` are followed.
-pub(super) const MAX_DEPTH: u8 = 4;
-
-/// `flock`'s options whose value is the next word.
-const FLOCK_VALUED: &[&str] = &["-w", "-E", "--timeout", "--conflict-exit-code"];
+/// How deep `bash -c` scripts, and the scripts a wrapper is given, are
+/// followed.
+const MAX_DEPTH: u8 = 4;
 
 /// Words that come before a segment's command without being it.
 const KEYWORDS: &[&str] = &[
@@ -16,7 +17,8 @@ const KEYWORDS: &[&str] = &[
 ];
 
 /// The words `segment` runs: past its assignments and shell keywords.
-pub(super) fn words(segment: &Segment) -> Vec<&str> {
+#[must_use]
+pub fn words(segment: &Segment) -> Vec<&str> {
     let mut head = true;
     segment
         .words
@@ -34,38 +36,152 @@ pub(super) fn basename(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
 }
 
-/// `words` past the wrappers that run the command after them: `env`,
-/// `time`, `nice`, `sudo`, `doas`, `timeout`, `nohup`, `exec`, `command`,
-/// `builtin`, with their options, and `flock` with its lock file.
-pub(super) fn unwrap<'a, 'b>(mut words: &'b [&'a str]) -> &'b [&'a str] {
-    while let Some((&head, rest)) = words.split_first() {
-        words = match basename(head) {
-            "env" => {
-                let rest = options(rest, &["-u", "-C", "--unset", "--chdir"]);
-                let assignments = rest
-                    .iter()
-                    .take_while(|word| {
-                        word.split_once('=')
-                            .is_some_and(|(name, _)| !name.is_empty())
-                    })
-                    .count();
-                rest.get(assignments..).unwrap_or_default()
+/// Whether the program `name` runs the command after its own options: a
+/// wrapper.
+fn is_wrapper(name: &str) -> bool {
+    matches!(
+        name,
+        "env"
+            | "nice"
+            | "sudo"
+            | "doas"
+            | "timeout"
+            | "flock"
+            | "time"
+            | "nohup"
+            | "exec"
+            | "command"
+            | "builtin"
+    )
+}
+
+/// Whether the program `name` is a shell.
+fn is_shell(name: &str) -> bool {
+    matches!(name, "bash" | "sh" | "zsh" | "dash" | "ksh" | "fish")
+}
+
+/// A place in a segment where a program may start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Start<'a> {
+    /// Which word it is; its arguments are the words after.
+    at: usize,
+    /// The program: that word, or the value written onto it when it is a
+    /// wrapper's option (`env -Sgit push`).
+    head: &'a str,
+}
+
+/// Everything a segment may run behind its wrappers.
+///
+/// No table says which of a wrapper's options take a value. The first word
+/// after an option is read both as that option's value and as the program,
+/// so an unknown option can add a reading but never hide one (ADR 0275).
+#[derive(Debug, Default)]
+struct Walk<'a> {
+    /// Where a program may start, each place once, in reading order.
+    starts: Vec<Start<'a>>,
+    /// The scripts the wrappers are given: a word with a blank in it, with
+    /// the words after it.
+    scripts: Vec<String>,
+    /// What `env` is given with a backslash in it: it splits such a string by
+    /// rules of its own.
+    unreadable: Vec<&'a str>,
+}
+
+impl<'a> Walk<'a> {
+    /// Walks one segment's `words` through every wrapper and dev shell
+    /// (`nix develop -c`) they start. Returns what they may run.
+    fn of(words: &[&'a str]) -> Self {
+        let mut walk = Self::default();
+        let mut seen = BTreeSet::new();
+        let mut pending: VecDeque<Start<'a>> = start_at(words, 0).into_iter().collect();
+        while let Some(start) = pending.pop_front() {
+            if !seen.insert(start) {
+                continue;
             }
-            "nice" => options(rest, &["-n", "--adjustment"]),
-            "sudo" | "doas" => options(
-                rest,
-                &["-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U"],
-            ),
-            "timeout" => {
-                let rest = options(rest, &["-s", "-k", "--signal", "--kill-after"]);
-                rest.get(1..).unwrap_or_default()
+            let name = basename(start.head);
+            if is_wrapper(name) {
+                pending.extend(walk.behind(words, name, start.at + 1));
+            } else if let Some(command) = dev_shell_command(words, start) {
+                pending.extend(start_at(words, command));
+            } else {
+                walk.starts.push(start);
             }
-            "flock" => options(rest, FLOCK_VALUED).get(1..).unwrap_or_default(),
-            "time" | "nohup" | "exec" | "command" | "builtin" => options(rest, &[]),
-            _ => return words,
-        };
+        }
+        walk
     }
-    words
+
+    /// Reads the `words` from `first` on, which the wrapper `name` is given,
+    /// up to the first that can only be the program. Keeps the scripts and
+    /// unreadable words it meets, and returns where a program may start.
+    fn behind(&mut self, words: &[&'a str], name: &str, first: usize) -> Vec<Start<'a>> {
+        let mut starts = Vec::new();
+        let mut operands = usize::from(matches!(name, "timeout" | "flock"));
+        let mut after_option = false;
+        for (at, &word) in words.iter().enumerate().skip(first) {
+            if word == "--" {
+                after_option = false;
+                continue;
+            }
+            let option = word.starts_with('-');
+            if !option && !after_option && is_assignment(word) {
+                continue;
+            }
+            let text = if option { attached(word) } else { word };
+            if name == "env" && (option || after_option) && word.contains('\\') {
+                self.unreadable.push(text);
+            } else if text.contains(char::is_whitespace) {
+                let rest = words.get(at + 1..).unwrap_or_default();
+                self.scripts.push(format!("{text} {}", rest.join(" ")));
+            } else if !text.is_empty() {
+                starts.push(Start { at, head: text });
+            }
+            if !option && !after_option {
+                if operands == 0 {
+                    break;
+                }
+                operands -= 1;
+            }
+            after_option = option;
+        }
+        starts
+    }
+}
+
+/// The start of a program at the word `at` of `words`, if there is one.
+fn start_at<'a>(words: &[&'a str], at: usize) -> Option<Start<'a>> {
+    words.get(at).map(|&head| Start { at, head })
+}
+
+/// Where the command starts that a dev shell started at `start` of `words`
+/// runs (`nix develop … -c <command…>`, `nix shell … --command <command…>`),
+/// or `None` when it is no dev shell or is given no command.
+fn dev_shell_command(words: &[&str], start: Start<'_>) -> Option<usize> {
+    let args = words.get(start.at + 1..)?;
+    if basename(start.head) != "nix" || !matches!(args.first(), Some(&("develop" | "shell"))) {
+        return None;
+    }
+    let option = args
+        .iter()
+        .position(|word| matches!(*word, "-c" | "--command"))?;
+    Some(start.at + option + 2)
+}
+
+/// Whether `word` is a `NAME=value` a wrapper sets rather than runs.
+fn is_assignment(word: &str) -> bool {
+    word.split_once('=')
+        .is_some_and(|(name, _)| !name.is_empty())
+}
+
+/// The value written onto `option`, a word starting with `-`: what follows
+/// `=` in a long one, or the first `S` (`env -S`) or `c` (`flock -c`) in a
+/// cluster of short ones. Empty when it holds none.
+fn attached(option: &str) -> &str {
+    let value = if option.starts_with("--") {
+        option.split_once('=')
+    } else {
+        option.split_once(['S', 'c'])
+    };
+    value.map_or("", |(_, value)| value)
 }
 
 /// `words` past their leading options, `valued` ones with the word after.
@@ -103,90 +219,93 @@ fn takes_next(option: &str, valued: &[&str]) -> bool {
     found && letters.next().is_none()
 }
 
-/// What a shell or a dev shell runs instead of itself.
-pub(super) enum Inner<'a, 'b> {
-    /// `bash -c '<script>'`, or the `-c '<script>'` `flock` runs.
-    Script(&'a str),
-    /// `nix develop … -c <command…>`.
-    Words(&'b [&'a str]),
-}
-
-/// What `words` runs inside a shell (`bash -c`, `sh -c`, `zsh -c`, …), a
-/// dev shell (`nix develop -c`, `nix shell --command`) or as `flock`'s `-c`
-/// script, which is what [`unwrap`] leaves of it, if they do.
-pub(super) fn inner<'a, 'b>(words: &'b [&'a str]) -> Option<Inner<'a, 'b>> {
-    let (&head, rest) = words.split_first()?;
-    match basename(head) {
-        "bash" | "sh" | "zsh" | "dash" | "ksh" => {
-            let mut rest = rest.iter();
-            while let Some(&word) = rest.next() {
-                if word.starts_with("--") {
-                    continue;
-                }
-                let letters = word.strip_prefix('-')?;
-                if letters.contains('c') {
-                    return rest.next().map(|script| Inner::Script(script));
-                }
-                if letters.contains('o') {
-                    rest.next();
-                }
-            }
-            None
-        }
-        "-c" | "--command" => rest.first().map(|&script| Inner::Script(script)),
-        "nix" if matches!(rest.first(), Some(&("develop" | "shell"))) => {
-            let at = rest
-                .iter()
-                .position(|word| matches!(*word, "-c" | "--command"))?;
-            Some(Inner::Words(rest.get(at + 1..).unwrap_or_default()))
-        }
-        _ => None,
+/// The `-c` script the shell `name` is given in `args`, or `None` when it is
+/// no shell or is given none.
+fn shell_script<'a>(name: &str, args: &[&'a str]) -> Option<&'a str> {
+    if !is_shell(name) {
+        return None;
     }
+    let mut args = args.iter();
+    while let Some(&word) = args.next() {
+        if word.starts_with("--") {
+            continue;
+        }
+        let letters = word.strip_prefix('-')?;
+        if letters.contains('c') {
+            return args.next().copied();
+        }
+        if letters.contains('o') {
+            args.next();
+        }
+    }
+    None
 }
 
-/// What one segment's `words` run: the shell script or dev-shell command
-/// they hold, read by `nested` or `run` one level deeper, or else the
-/// program they start, read by `program`.
+/// The first thing found in what one segment's `words` may run: at each
+/// place a program may start, then in each script a wrapper is given, then
+/// in what `env` splits by rules of its own.
 ///
 /// # Arguments
 ///
 /// * `words` - One segment's words, past its assignments and keywords.
 /// * `depth` - How deep the shell nesting already is.
-/// * `nested` - Reads a `-c` script one level deeper.
+/// * `nested` - Reads a script one level deeper.
 /// * `program` - Reads a program's basename and its arguments.
+/// * `unreadable` - Reads a string `env -S` splits that holds a backslash.
 ///
 /// # Returns
 ///
-/// What `nested` or `program` found, or `None` when `words` are empty.
-pub(super) fn dispatch<T>(
+/// What `nested`, `program` or `unreadable` found first, or `None`.
+#[must_use]
+pub fn dispatch<T>(
     words: &[&str],
     depth: u8,
-    nested: fn(&str, u8) -> Option<T>,
-    program: fn(&str, &[&str]) -> Option<T>,
+    nested: impl Fn(&str, u8) -> Option<T>,
+    program: impl Fn(&str, &[&str]) -> Option<T>,
+    unreadable: impl Fn(&str) -> Option<T>,
 ) -> Option<T> {
-    let words = unwrap(words);
-    if depth < MAX_DEPTH {
-        match inner(words) {
-            Some(Inner::Script(script)) => return nested(script, depth + 1),
-            Some(Inner::Words(words)) => return dispatch(words, depth + 1, nested, program),
-            None => {}
+    let walk = Walk::of(words);
+    let followed = depth < MAX_DEPTH;
+    let started = walk.starts.iter().find_map(|start| {
+        let name = basename(start.head);
+        let args = words.get(start.at + 1..).unwrap_or_default();
+        match shell_script(name, args).filter(|_| followed) {
+            Some(script) => nested(script, depth + 1),
+            None => program(name, args),
         }
-    }
-    let (&head, rest) = words.split_first()?;
-    program(basename(head), rest)
+    });
+    let mut scripts = walk.scripts.iter().filter(|_| followed);
+    started
+        .or_else(|| scripts.find_map(|script| nested(script, depth + 1)))
+        .or_else(|| walk.unreadable.iter().find_map(|word| unreadable(word)))
 }
 
 /// Whether a heredoc opened by `words` is read as commands: they run a
-/// shell with no `-c` script, directly or inside a wrapper or dev shell.
+/// shell with no `-c` script, directly or behind a wrapper or dev shell.
+///
+/// Behind a script or a string that can't be read, any piece that names a
+/// shell counts, so `env -S 'sh -c cat'` does too, needlessly (ADR 0275).
 fn feeds_shell(words: &[&str]) -> bool {
-    let words = unwrap(words);
-    match inner(words) {
-        Some(Inner::Script(_)) => false,
-        Some(Inner::Words(words)) => feeds_shell(words),
-        None => words
-            .first()
-            .is_some_and(|&head| matches!(basename(head), "bash" | "sh" | "zsh" | "dash" | "ksh")),
-    }
+    let walk = Walk::of(words);
+    let started = walk.starts.iter().any(|start| {
+        let args = words.get(start.at + 1..).unwrap_or_default();
+        let name = basename(start.head);
+        is_shell(name) && shell_script(name, args).is_none()
+    });
+    let hidden = walk.scripts.iter().map(String::as_str);
+    let mut hidden = hidden.chain(walk.unreadable.iter().copied()).peekable();
+    started
+        || (hidden.peek().is_some()
+            && hidden
+                .chain(words.iter().copied())
+                .flat_map(|text| text.split(ends_piece))
+                .any(|piece| is_shell(basename(piece))))
+}
+
+/// Whether `character` ends a piece of a string `env -S` splits: a blank, a
+/// quote, or a part of its escape `\_`.
+fn ends_piece(character: char) -> bool {
+    character.is_whitespace() || matches!(character, '\\' | '_' | '\'' | '"')
 }
 
 /// Whether `segment` is a line of a heredoc's body that no shell reads: text
@@ -212,23 +331,67 @@ pub(super) fn long_match<'f>(flags: &[&'f str], name: &str) -> Option<&'f str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Inner, inner, long_match, unwrap};
+    use super::{Walk, basename, dispatch, long_match};
+
+    /// The programs that may start in `words`, in reading order.
+    fn programs(words: &[&str]) -> Vec<String> {
+        let walk = Walk::of(words);
+        let names = walk.starts.iter().map(|start| basename(start.head));
+        names.map(str::to_owned).collect()
+    }
 
     #[test]
-    fn wrappers_come_off_and_shells_open() {
-        let words = [
-            "sudo", "-u", "me", "env", "A=1", "nice", "-n", "5", "timeout", "10", "cargo", "test",
+    fn the_word_after_an_option_is_read_as_its_value_and_as_the_program() {
+        let cases: &[(&[&str], &[&str])] = &[
+            (
+                &[
+                    "sudo", "-u", "me", "env", "A=1", "nice", "-n", "5", "cargo", "test",
+                ],
+                &["me", "5", "cargo"],
+            ),
+            (&["sudo", "git", "push"], &["git"]),
+            (
+                &["timeout", "-s", "KILL", "10", "/bin/git", "push"],
+                &["KILL", "10", "git"],
+            ),
+            (&["env", "-Sgit", "push"], &["git", "push"]),
+            (&["env", "-", "git", "push"], &["git", "push"]),
+            (
+                &["nix", "develop", ".#x", "-c", "sudo", "git", "push"],
+                &["git"],
+            ),
+            (&["env"], &[]),
         ];
-        assert_eq!(unwrap(&words), ["cargo", "test"]);
-        assert!(matches!(
-            inner(&["bash", "-lc", "git rebase"]),
-            Some(Inner::Script("git rebase"))
-        ));
-        assert!(matches!(
-            inner(&["nix", "develop", ".#x", "-c", "cargo", "test"]),
-            Some(Inner::Words(["cargo", "test"]))
-        ));
-        assert!(inner(&["bash", "script.sh"]).is_none());
+        for (words, expected) in cases {
+            assert_eq!(programs(words), *expected, "{words:?}");
+        }
+    }
+
+    #[test]
+    fn each_place_is_judged_once_however_many_wrappers_lead_to_it() {
+        let words: Vec<&str> = ["sudo", "-a"].repeat(200);
+
+        assert_eq!(programs(&words), Vec::<String>::new());
+        assert_eq!(programs(&[words, vec!["git"]].concat()), ["git"]);
+    }
+
+    #[test]
+    fn a_shells_script_is_read_one_level_deeper() {
+        let script = |words: &[&str]| {
+            dispatch(
+                words,
+                0,
+                |script, depth| Some((script.to_owned(), depth)),
+                |_, _| None,
+                |_| None,
+            )
+        };
+
+        assert_eq!(
+            script(&["bash", "-lc", "git rebase"]),
+            Some(("git rebase".to_owned(), 1))
+        );
+        assert_eq!(script(&["bash", "script.sh"]), None);
     }
 
     #[test]
