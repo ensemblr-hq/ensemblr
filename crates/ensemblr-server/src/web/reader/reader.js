@@ -312,8 +312,9 @@
 
   /**
    * Fetches the copy, decrypts it with the key in the address and shows it,
-   * or says why not. It also runs when the fragment changes, since a full
-   * address pasted into the same tab changes only that.
+   * or says why not. A change of fragment, all that a full address pasted
+   * into the same tab changes, reloads the page, so an attempt still running
+   * can't reach the next one's key or screen.
    *
    * @returns {Promise<void>} Settles once the page shows the outcome.
    */
@@ -327,6 +328,6 @@
     }
   }
 
-  addEventListener('hashchange', open)
+  addEventListener('hashchange', () => location.reload())
   open()
 })()
