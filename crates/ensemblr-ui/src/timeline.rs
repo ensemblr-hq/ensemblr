@@ -24,6 +24,10 @@ pub mod shell_words;
 pub mod spacing;
 pub mod words;
 
+/// Lucide's branch (ISC licence, `crates/ensemblr-ui/assets/icons/LICENSE-LUCIDE`),
+/// which the timeline and the app's text menu draw.
+pub const GIT_BRANCH: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>"##;
+
 pub use self::actions::{Actions, FileAction, FilePlace, FilesPress, OpenTab, TabShown, TextPart};
 pub use self::draw::work_breath as breath;
 pub use self::draw::{
