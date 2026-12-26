@@ -272,12 +272,7 @@ mod weak {
     async fn a_weak_file_without_its_key_is_corrupt_and_kept() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path().join("secrets");
-        let store = Store::open_weak(&dir).await.unwrap();
-        store
-            .set(&Key::new("k"), "k", &Secret::from("value".to_owned()))
-            .await
-            .unwrap();
-        drop(store);
+        drop(store_with_value(&dir).await);
         std::fs::remove_file(dir.join(KEY_FILE)).unwrap();
 
         assert_eq!(
