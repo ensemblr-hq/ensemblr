@@ -20,7 +20,7 @@ use ensemblr_core::terminal::Redactor;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_policy::Role;
-use ensemblr_protocol::{ContextUsage, Request, Response, SessionState, TimelinePage};
+use ensemblr_protocol::{ContextUsage, Request, Response, TimelinePage};
 use serde_json::{Value, json};
 
 use super::scope::{self, Caller, not_found, tool};
@@ -35,20 +35,6 @@ const PAGE_ENTRIES: u32 = 100;
 const TURN_PAGES: usize = 8;
 /// A context window this full gets a note, in percent.
 const PRESSURE_PERCENT: u64 = 50;
-
-/// `state` as a wait or a status names it.
-pub(super) const fn status_word(state: &SessionState) -> &'static str {
-    match state {
-        SessionState::Starting => "starting",
-        SessionState::Running => "running",
-        SessionState::AwaitingApproval => "awaiting-approval",
-        SessionState::AwaitingAnswer => "awaiting-answer",
-        SessionState::AwaitingPlanReview => "awaiting-plan-review",
-        SessionState::Idle => "idle",
-        SessionState::Failed { .. } => "failed",
-        SessionState::Closed => "closed",
-    }
-}
 
 /// A context window's reading as the model reads it.
 pub(super) fn usage(context: ContextUsage) -> Value {
@@ -346,8 +332,8 @@ async fn tab_row(
     Ok(row)
 }
 
-/// The word for what `session` is doing: `closed` for a closed tab, else its
-/// live state, `idle` when the daemon holds none.
+/// Returns the word for what `session` is doing: `closed` for a `closed`
+/// tab, else its live state in `shared`, `idle` when the daemon holds none.
 fn tab_status(shared: &Shared, session: SessionId, closed: bool) -> &'static str {
     if closed {
         return "closed";
@@ -356,7 +342,7 @@ fn tab_status(shared: &Shared, session: SessionId, closed: bool) -> &'static str
         .live
         .hub
         .session(session)
-        .map_or("idle", |feed| status_word(&feed.summary().state))
+        .map_or("idle", |feed| feed.summary().state.word())
 }
 
 /// `session`'s first top-level user message, whole, found by reading its
@@ -406,8 +392,9 @@ async fn first_user_prompt(
     }
 }
 
-/// `get_conversation_status`: a conversation's state and how full its
-/// window is, the caller's own when it names none.
+/// `get_conversation_status`: returns the state of the conversation `args`
+/// names, and how full its window is, as `shared` holds it; the one of
+/// `origin`, the caller, when `args` names none.
 pub(super) async fn status(
     shared: &Arc<Shared>,
     origin: &Origin,
@@ -427,7 +414,7 @@ pub(super) async fn status(
     let final_message = !last_turn(shared, target).await.trim().is_empty();
     let mut answer = json!({
         "agentSessionId": scope::id(target),
-        "status": status_word(&summary.state),
+        "status": summary.state.word(),
         "hasFinalMessage": final_message,
         "contextUsage": summary.context.map(usage),
     });

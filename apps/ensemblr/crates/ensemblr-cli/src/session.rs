@@ -557,14 +557,14 @@ fn disposition_text(disposition: Disposition) -> &'static str {
     }
 }
 
-/// One Session's line: id, Harness, model, state, name.
+/// Returns the line of `session`: id, Harness, model, state, name.
 fn session_line(session: &SessionSummary) -> String {
     format!(
         "{}  {}  {}  {}  {}\n",
         session.id,
         session.harness.word(),
         visible(session.model.as_deref().unwrap_or("default")),
-        state_word(session.state),
+        session.state.word(),
         visible(session.name.as_deref().unwrap_or_default()),
     )
 }
@@ -574,19 +574,6 @@ fn session_table(sessions: &[SessionSummary]) -> String {
         return "No Sessions yet. Open one with `ensemblr session open <WORKSPACE>`.\n".to_owned();
     }
     sessions.iter().map(session_line).collect()
-}
-
-const fn state_word(state: SessionState) -> &'static str {
-    match state {
-        SessionState::Starting => "starting",
-        SessionState::Running => "running",
-        SessionState::AwaitingApproval => "awaiting-approval",
-        SessionState::AwaitingAnswer => "awaiting-answer",
-        SessionState::AwaitingPlanReview => "awaiting-plan-review",
-        SessionState::Idle => "idle",
-        SessionState::Failed { .. } => "failed",
-        SessionState::Closed => "closed",
-    }
 }
 
 /// One entry's line: its place, its turn, and what it says, cut short.

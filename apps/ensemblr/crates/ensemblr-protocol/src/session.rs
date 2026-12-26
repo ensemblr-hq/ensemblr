@@ -233,6 +233,22 @@ impl SessionState {
             Self::Starting | Self::Running | Self::AwaitingApproval | Self::AwaitingAnswer
         )
     }
+
+    /// Returns the word for this state that the CLI prints and a control
+    /// tool's wait or status answers with.
+    #[must_use]
+    pub const fn word(&self) -> &'static str {
+        match self {
+            Self::Starting => "starting",
+            Self::Running => "running",
+            Self::AwaitingApproval => "awaiting-approval",
+            Self::AwaitingAnswer => "awaiting-answer",
+            Self::AwaitingPlanReview => "awaiting-plan-review",
+            Self::Idle => "idle",
+            Self::Failed { .. } => "failed",
+            Self::Closed => "closed",
+        }
+    }
 }
 
 /// One change to a Session, for its subscribers. A frame carries a list
