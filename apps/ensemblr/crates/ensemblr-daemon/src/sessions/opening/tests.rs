@@ -15,6 +15,9 @@ use super::first_turn;
 use crate::control::ops::workspace::tests::fixture::{Fixture, picked_up_lineage};
 use crate::sessions::{Opened, open};
 
+/// The repository's `prompts.general`.
+const GENERAL: &str = "Answer briefly.";
+
 /// The issue a pickup's first message attaches.
 fn issue() -> Attachment {
     Attachment {
@@ -38,26 +41,33 @@ fn picked(prompt: &str) -> Message {
 fn a_slash_command_goes_first_and_the_rest_of_the_preamble_follows_it() {
     let prompt = "/factory:maintain implement https://linear.app/acme/issue/WEB-1";
     assert_eq!(
-        first_turn(&picked(prompt), Some("AFK is on.")),
+        first_turn(&picked(prompt), Some("AFK is on."), Some("Rule.\n")),
         format!(
-            "{prompt}\n\n{OPEN}\n\nAFK is on.\n{CLOSE}\n\n{}",
+            "{prompt}\n\n{OPEN}\n\nAFK is on.\n{CLOSE}\n\nRule.\n\n{}",
             block(&issue())
         )
     );
-    assert_eq!(first_turn(&Message::text("/go"), None), "/go");
+    assert_eq!(first_turn(&Message::text("/go"), None, None), "/go");
 }
 
 #[test]
-fn a_plain_prompt_follows_the_preamble_as_on_every_turn() {
+fn a_plain_message_follows_the_preamble_and_the_general_prompt() {
     let message = picked("Fix it.");
     assert_eq!(
-        first_turn(&message, Some("AFK is on.")),
+        first_turn(&message, Some("AFK is on."), Some("Rule.")),
+        compose_turn(
+            Some("AFK is on."),
+            &format!("Rule.\n\n{}", message.compose())
+        )
+    );
+    assert_eq!(
+        first_turn(&message, Some("AFK is on."), None),
         compose_turn(Some("AFK is on."), &message.compose())
     );
 }
 
 /// The texts the fake Harness got once `first` and then `second` were sent to
-/// a Session of `lineage`.
+/// a Session of `lineage` in a repository that sets `prompts.general`.
 async fn sent(lineage: Lineage, first: Message, second: &str) -> Vec<String> {
     let journal = FakeJournal::default();
     let fixture = Fixture::with_config(|config| {
@@ -73,6 +83,16 @@ async fn sent(lineage: Lineage, first: Message, second: &str) -> Vec<String> {
     })
     .await;
     let shared = &fixture.shared;
+    shared
+        .state
+        .records_mut()
+        .workspaces
+        .get_mut(&fixture.workspace)
+        .unwrap()
+        .settings
+        .settings
+        .prompts
+        .general = Some(GENERAL.to_owned());
     let feed = open(
         shared,
         Opened {
@@ -123,7 +143,31 @@ async fn sent(lineage: Lineage, first: Message, second: &str) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_pickup_session_runs_its_slash_command_with_the_issue() {
+async fn only_the_first_message_of_a_chat_carries_the_general_prompt() {
+    let child = Lineage {
+        depth: 1,
+        ..Lineage::ROOT
+    };
+    for lineage in [Lineage::ROOT, child] {
+        let texts = sent(lineage, Message::text("Fix it."), "and then").await;
+        assert!(
+            texts[0].ends_with(&format!("{GENERAL}\n\nFix it.")),
+            "{}",
+            texts[0]
+        );
+        assert!(!texts[1].contains(GENERAL), "{}", texts[1]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_typed_slash_command_still_reaches_the_harness_first() {
+    let texts = sent(Lineage::ROOT, Message::text("/review"), "and then").await;
+    assert!(texts[0].starts_with("/review\n\n"), "{}", texts[0]);
+    assert!(texts[0].contains(GENERAL), "{}", texts[0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pickup_session_runs_its_slash_command_with_the_general_prompt_and_the_issue() {
     let texts = sent(
         picked_up_lineage(),
         picked("/factory:maintain implement"),
@@ -131,16 +175,10 @@ async fn a_pickup_session_runs_its_slash_command_with_the_issue() {
     )
     .await;
     assert!(
-        texts[0].starts_with("/factory:maintain implement"),
+        texts[0].starts_with("/factory:maintain implement\n\n"),
         "{}",
         texts[0]
     );
+    assert!(texts[0].contains(GENERAL), "{}", texts[0]);
     assert!(texts[0].ends_with(&block(&issue())), "{}", texts[0]);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_session_no_pickup_started_is_sent_what_it_always_was() {
-    let message = picked("/factory:maintain implement");
-    let texts = sent(Lineage::ROOT, message.clone(), "and then").await;
-    assert!(texts[0].ends_with(&message.compose()), "{}", texts[0]);
 }

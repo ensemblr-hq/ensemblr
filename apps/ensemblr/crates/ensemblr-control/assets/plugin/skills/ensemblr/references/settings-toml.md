@@ -131,7 +131,7 @@ Instructions the team shares for Ensemblr's action buttons. A user's own text in
 
 | Key | What it does |
 | --- | --- |
-| `prompts.general` | Put before the first message of every new chat tab in the repository. |
+| `prompts.general` | Put before the first message of every new chat tab in the repository. A first message that is a slash command goes ahead of it. |
 | `prompts.code_review` | Steers the Review button. |
 | `prompts.create_pr` | Steers the Create PR button. |
 | `prompts.fix_errors` | Steers the Fix errors button. |

@@ -306,7 +306,7 @@ impl Actor {
         };
         let prompt = message.compose();
         let slash = self.slash_message(&message);
-        let opening = opening::of(&shared, id, turn_number, &message);
+        let opening = opening::of(&shared, workspace, id, turn_number, &message);
         let pending = self
             .prepare_turn_prompt(message, started, turn_number, check_plan)
             .await?;

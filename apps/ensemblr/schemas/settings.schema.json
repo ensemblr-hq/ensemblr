@@ -273,7 +273,7 @@
 				},
 				"general": {
 					"type": "string",
-					"description": "Instructions for every new chat in this repository. Ensemblr loads this text and shows it in settings, but doesn't send it to agents yet."
+					"description": "Instructions put before the first message of every new chat in this repository. A first message that is a slash command goes ahead of them."
 				}
 			}
 		},
