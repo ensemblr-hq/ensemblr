@@ -59,8 +59,6 @@ pub(crate) struct AgentRow {
     /// What its row's worktree mark says, when it runs in a child the
     /// Workspace lists; set by [`worktrees::rows`], `None` here.
     pub(crate) child: Option<worktrees::Child>,
-    /// Its parent Session, when it is a sub-agent.
-    pub(crate) parent: Option<SessionId>,
     /// What its live work says (phase 22).
     pub(crate) activity: Option<crate::model::activity_marks::Marks>,
 }
@@ -68,6 +66,8 @@ pub(crate) struct AgentRow {
 /// `workspace`'s rows: its open Sessions and, with `show_closed`, those it
 /// closed lately ([`recently_closed`]), in their delegation trees' order.
 /// A row's hue is the same either way.
+///
+/// `store` holds the Sessions and `tabs` which one is open.
 pub(crate) fn rows(
     store: &Store,
     tabs: &ChatTabs,
@@ -109,7 +109,6 @@ pub(crate) fn rows(
                 hue: hues.get(&summary.id).copied(),
                 worktree: summary.worktree,
                 child: None,
-                parent: summary.parent,
                 activity: crate::model::activity_marks::Marks::of(&summary.activity),
             }
         })

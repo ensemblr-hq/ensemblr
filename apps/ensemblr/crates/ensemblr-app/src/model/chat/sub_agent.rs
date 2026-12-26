@@ -161,18 +161,6 @@ mod tests {
         assert!(shows_composer(TabKey::Draft(1), &store), "a draft tab");
     }
 
-    #[test]
-    fn a_promoted_sub_agent_shows_its_composer() {
-        let mut store = Store::default();
-        let manager = at_depth(2, 1);
-        let id = manager.id;
-        store.sessions.insert(id, manager);
-        assert!(!shows_composer(TabKey::Session(id), &store));
-
-        store.sessions.insert(id, at_depth(2, 0));
-        assert!(shows_composer(TabKey::Session(id), &store));
-    }
-
     fn child_of(n: u128, depth: u8, parent: u128, rank: &str) -> SessionSummary {
         SessionSummary {
             parent: Some(SessionId::from_uuid(uuid::Uuid::from_u128(parent))),

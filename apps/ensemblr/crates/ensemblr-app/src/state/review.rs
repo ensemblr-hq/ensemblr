@@ -708,7 +708,9 @@ impl ReviewState {
                 review_revision: self.shown.review_revision + 1,
                 ..Shown::default()
             };
-            seed_tree(&mut self.views, workspace);
+            if let Some(workspace) = workspace {
+                self.views.entry(workspace).or_default();
+            }
             let store = self.app.read(cx).store();
             let kept = |gone: &WorkspaceId| still_kept(store, workspace, *gone);
             self.chats.retain(|id, _| kept(id));
@@ -796,8 +798,6 @@ impl ReviewState {
     }
 }
 
-/// A Workspace shown for the first time has no tree yet: nothing to seed
-/// but its entry.
 /// Whether what is kept for `workspace` stays as the shown Workspace
 /// changes to `shown`: it is shown, or still live. An archived or removed
 /// one never shows again under its id, so its chat, panel and draft go.
@@ -806,12 +806,6 @@ fn still_kept(store: &Store, shown: Option<WorkspaceId>, workspace: WorkspaceId)
         || store
             .workspace(workspace)
             .is_some_and(|summary| summary.lifecycle == Lifecycle::Live)
-}
-
-fn seed_tree(views: &mut HashMap<WorkspaceId, PanelView>, workspace: Option<WorkspaceId>) {
-    if let Some(workspace) = workspace {
-        views.entry(workspace).or_default();
-    }
 }
 
 #[cfg(test)]

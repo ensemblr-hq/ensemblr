@@ -273,12 +273,6 @@ pub(crate) fn drop_index(y: f32, middles: &[f32]) -> usize {
     middles.iter().take_while(|middle| **middle < y).count()
 }
 
-/// The card a drop at `index` goes before, in a column whose cards are
-/// `cards` with the dragged one already left out; `None` is the end.
-pub(crate) fn before(cards: &[WorkspaceId], index: usize) -> Option<WorkspaceId> {
-    cards.get(index).copied()
-}
-
 /// `before`, as the daemon of the moving card can place it: the first
 /// card from `before` on in `order` that `same_daemon` holds, or `None`
 /// (last) when none does. Another Environment's card means nothing to it.
@@ -393,7 +387,7 @@ mod tests {
     use ensemblr_core::BoardColumn;
 
     use super::{
-        CardRef, Column, Direction, before, before_on_its_daemon, columns, drop_index, expanded,
+        CardRef, Column, Direction, before_on_its_daemon, columns, drop_index, expanded,
         expanded_width, is_expanded, keyboard_move, step,
     };
     use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
@@ -551,16 +545,13 @@ mod tests {
         );
     }
 
+    /// Cards of different heights: the gaps fall between their middles.
     #[test]
     fn a_drop_lands_at_the_nearest_gap() {
-        // Cards of different heights: the gaps fall between their middles.
         let middles = [f32::NEG_INFINITY, 40., 140., 300.];
         for (position, expected) in [(-10., 1), (39., 1), (41., 2), (299., 3), (10_000., 4)] {
             assert_eq!(drop_index(position, &middles), expected, "{position}");
         }
-        let cards = [workspace_id(1), workspace_id(2)];
-        assert_eq!(before(&cards, 1), Some(workspace_id(2)));
-        assert_eq!(before(&cards, 2), None);
     }
 
     fn board() -> [Column; 5] {
