@@ -37,7 +37,6 @@ use crate::strings::chat::tabs::label;
 use crate::strings::chat::timeline::position;
 use crate::strings::control::{self as words, Asker};
 use crate::ui::chat::approval::header;
-use crate::ui::chat::timeline::row;
 
 /// Opens the app's control subscription and brings forward what agents
 /// ask for, for as long as the app runs.

@@ -73,9 +73,9 @@ fn tally(line: &str) -> (usize, usize) {
 const JEST_CONSOLE: &str = "Console";
 
 /// The test `line` says failed, if it says one did: its name. Cargo writes
-/// "test path::name ... FAILED", nextest "FAIL [   0.004s] crate path::name",
-/// pytest "FAILED tests/test_a.py::test_b - AssertionError" and jest
-/// "● Suite › name".
+/// `test path::name ... FAILED`, nextest `FAIL [   0.004s] crate path::name`,
+/// pytest `FAILED tests/test_a.py::test_b - AssertionError` and jest
+/// `● Suite › name`.
 fn failure(line: &str) -> Option<String> {
     let line = line.trim();
     if let Some(name) = line

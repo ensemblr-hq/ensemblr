@@ -452,12 +452,15 @@ impl ChatTabsView {
                 }
             });
         }
-        if let Some(shown) = self.shown.as_mut() {
-            shown.timeline = timeline;
-            shown.composer = composer;
-            shown.slot = slot;
-            shown.picked = picked;
-            shown._views = views;
+        if let Some(previous) = self.shown.take() {
+            self.shown = Some(Shown {
+                timeline,
+                composer,
+                slot,
+                picked,
+                _views: views,
+                ..previous
+            });
         }
         if focus {
             cx.defer_in(window, |this, window, cx| this.focus_composer(window, cx));

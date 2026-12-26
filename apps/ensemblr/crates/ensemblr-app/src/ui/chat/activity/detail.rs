@@ -496,9 +496,9 @@ mod tests {
         }
     }
 
-    /// Twenty lines of output, more than the box shows.
-    fn long(name: &str) -> Option<String> {
-        Some((0..20).map(|n| format!("{name} {n}\n")).collect())
+    /// Twenty lines of output starting `name`, more than the box shows.
+    fn long(name: &str) -> String {
+        [name; 20].join("\n")
     }
 
     #[gpui::test]
@@ -517,9 +517,10 @@ mod tests {
                 scrolled: std::rc::Rc::default(),
                 top: std::rc::Rc::default(),
             },
-            text: long("first"),
+            text: Some(long("first")),
         });
-        for text in [long("first"), None, long("second"), long("second")] {
+        let second = Some(long("second"));
+        for text in [Some(long("first")), None, second.clone(), second] {
             tail.update(cx, |tail, cx| {
                 tail.text = text;
                 cx.notify();

@@ -655,7 +655,7 @@ fn child_write(
         })),
         cx,
     );
-    let (mut cx, view) = open_view(shown, fixed, cx);
+    let (cx, view) = open_view(shown, fixed, cx);
     (fake, runtime, view, cx)
 }
 
