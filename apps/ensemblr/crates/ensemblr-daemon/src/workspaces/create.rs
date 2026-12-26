@@ -167,17 +167,7 @@ pub(crate) fn allocate(
     if path.exists() {
         return Err(Failure::DestinationExists { path });
     }
-    let ports = shared
-        .state
-        .records()
-        .workspaces
-        .values()
-        .map(|entry| entry.place.port)
-        .collect();
-    let port = port::allocate(workspace, &shared.config.ports, &ports).ok_or_else(|| {
-        tracing::error!("every Workspace port is taken");
-        Failure::Internal
-    })?;
+    let port = free_port(shared, workspace, None)?;
     Ok(Allocated { path, slug, port })
 }
 
@@ -207,9 +197,7 @@ pub(crate) async fn arrived(shared: &Arc<Shared>, workspace: WorkspaceId) {
             Err(failure) => tracing::warn!(?failure, "couldn't read the layers for an arrival"),
         }
     }
-    if let Ok(git) = workspaces::git(shared, workspace) {
-        shared.live.worktree_changed(workspace, Some(&git));
-    }
+    names::branch_moved(shared, workspace);
     setup::start(shared, workspace);
 }
 
@@ -436,9 +424,7 @@ async fn finish(
             }
         }
     }
-    if let Ok(git) = workspaces::git(shared, id) {
-        shared.live.worktree_changed(id, Some(&git));
-    }
+    names::branch_moved(shared, id);
     workspaces::publish(shared, id);
     setup::start(shared, id);
     workspaces::answer(shared, id, notices)
@@ -555,17 +541,7 @@ fn insert(
     worktree_settings: ensemblr_core::settings::Parsed,
 ) -> Result<(), Failure> {
     let _choosing = crate::state::lock(&PORT_CHOICE);
-    let ports = shared
-        .state
-        .records()
-        .workspaces
-        .values()
-        .map(|entry| entry.place.port)
-        .collect();
-    let port = port::allocate(id, &shared.config.ports, &ports).ok_or_else(|| {
-        tracing::error!("every Workspace port is taken");
-        Failure::Internal
-    })?;
+    let port = free_port(shared, id, None)?;
     let place = WorkspacePlace {
         path: made.path.clone(),
         slug: made.slug.clone(),
@@ -619,19 +595,33 @@ pub(crate) fn choosing_port(
     workspace: WorkspaceId,
 ) -> Result<(MutexGuard<'static, ()>, u16), Failure> {
     let choosing = crate::state::lock(&PORT_CHOICE);
+    let port = free_port(shared, workspace, Some(workspace))?;
+    Ok((choosing, port))
+}
+
+/// Returns a port block for `workspace` that no Workspace of `shared`'s
+/// records holds, the record of `excluding` not counted.
+///
+/// # Errors
+///
+/// [`Failure::Internal`] when every port is taken.
+fn free_port(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    excluding: Option<WorkspaceId>,
+) -> Result<u16, Failure> {
     let ports = shared
         .state
         .records()
         .workspaces
         .iter()
-        .filter(|(id, _)| **id != workspace)
+        .filter(|(id, _)| Some(**id) != excluding)
         .map(|(_, entry)| entry.place.port)
         .collect();
-    let port = port::allocate(workspace, &shared.config.ports, &ports).ok_or_else(|| {
+    port::allocate(workspace, &shared.config.ports, &ports).ok_or_else(|| {
         tracing::error!("every Workspace port is taken");
         Failure::Internal
-    })?;
-    Ok((choosing, port))
+    })
 }
 
 /// Held while a new Workspace's port is chosen and recorded: the store

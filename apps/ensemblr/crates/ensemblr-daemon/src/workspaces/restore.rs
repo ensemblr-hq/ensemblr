@@ -78,9 +78,7 @@ pub(crate) async fn restore(
     }
     workspaces::set_work(shared, workspace, WorkState::Ready);
     workspaces::reread_settings(shared, workspace);
-    if let Ok(git) = workspaces::git(shared, workspace) {
-        shared.live.worktree_changed(workspace, Some(&git));
-    }
+    super::names::branch_moved(shared, workspace);
     setup::start(shared, workspace);
     workspaces::answer(shared, workspace, notices)
 }
