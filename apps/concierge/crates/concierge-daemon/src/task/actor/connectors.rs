@@ -170,7 +170,8 @@ impl Actor {
     }
 
     /// Tells the user, below Full access, about the Connectors in `failed`
-    /// that the running `claude` hasn't told them about yet.
+    /// that the running `claude` hasn't told them about yet, with the hosts
+    /// its sandbox's proxy refused so far.
     async fn report_failed(&mut self, failed: Vec<Failed>) {
         let level = self.task.access().level();
         if level == AccessLevel::FullAccess {
@@ -188,7 +189,7 @@ impl Actor {
         let refused = self
             .sandbox
             .as_ref()
-            .map(Sandboxed::refused_hosts)
+            .map(|sandboxed: &Sandboxed| sandboxed.prepared.refused_hosts())
             .unwrap_or_default();
         let (text, remedy) = connectors::servers_failed(
             &self.shared.sandboxing.settings_file(),
