@@ -10,7 +10,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::support::sessions::{World, ended, fake};
+use crate::support::sessions::{World, ended, fake, worktree};
 use ensemblr_client::{AgentFailure, ClientError, Failure, NewSession, SessionView};
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::links::{LinkProblem, MAX_LINKS};
@@ -18,18 +18,6 @@ use ensemblr_core::message::Message;
 use ensemblr_core::permission::RefuseReason;
 use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
-
-/// The world's Workspace's worktree.
-async fn worktree(world: &World) -> PathBuf {
-    let summaries = world.client.subscribe_workspaces().await.unwrap();
-    let summary = summaries
-        .workspaces()
-        .iter()
-        .find(|summary| summary.id == world.workspace)
-        .unwrap()
-        .clone();
-    world.fixture.worktree(&summary)
-}
 
 /// A directory outside the Workspace, made.
 fn outside(world: &World, name: &str) -> PathBuf {

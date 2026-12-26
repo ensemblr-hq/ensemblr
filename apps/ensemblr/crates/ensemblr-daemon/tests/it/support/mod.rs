@@ -24,6 +24,7 @@ use ensemblr_protocol::{
     Failure, NewWorkspace, Notice, ProjectInfo, Request, Response, SetupState, SourceRequest,
     WorkspaceSummary,
 };
+use rustix::process::{Pid, Signal, kill_process};
 use tempfile::TempDir;
 
 // Phase 6: each part's own helpers, so their patches don't touch the same
@@ -35,6 +36,7 @@ pub(crate) mod fleet;
 pub(crate) mod gitlab;
 pub(crate) mod gitlab_review;
 pub(crate) mod integrations;
+pub(crate) mod link;
 pub(crate) mod live;
 pub(crate) mod live_control;
 pub(crate) mod modes;
@@ -211,37 +213,9 @@ impl Fixture {
         fs::set_permissions(&glab, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    /// The files that make the fake `gh` or `glab` answer `method` `path`
-    /// with `status`, an optional `ETag` and `body` (`api/<METHOD>/<path>`
-    /// with `/` as `_`, and without a query string).
-    pub(crate) fn api_files(
-        &self,
-        forge: ensemblr_core::forge::Forge,
-        method: &str,
-        path: &str,
-        status: u16,
-        etag: Option<&str>,
-        body: &str,
-    ) -> Vec<(PathBuf, String)> {
-        let state = match forge {
-            ensemblr_core::forge::Forge::Github => &self.gh,
-            ensemblr_core::forge::Forge::Gitlab => &self.glab,
-        };
-        let name = path.split('?').next().unwrap_or_default().replace('/', "_");
-        let directory = state.join("api").join(method);
-        let file = |extension: &str| {
-            directory.join(format!("{}.{extension}", name.trim_start_matches('_')))
-        };
-        let mut files = vec![
-            (file("json"), body.to_owned()),
-            (file("status"), status.to_string()),
-        ];
-        files.extend(etag.map(|etag| (file("etag"), etag.to_owned())));
-        files
-    }
-
-    /// Makes the fake `gh` or `glab` answer `method` `path` as
-    /// [`Self::api_files`] says.
+    /// Makes the fake `gh` or `glab` answer `method` `path` with `status`, an
+    /// optional `ETag` and `body` (`api/<METHOD>/<path>` with `/` as `_`, and
+    /// without a query string).
     pub(crate) fn write_api(
         &self,
         forge: ensemblr_core::forge::Forge,
@@ -251,9 +225,21 @@ impl Fixture {
         etag: Option<&str>,
         body: &str,
     ) {
-        for (file, contents) in self.api_files(forge, method, path, status, etag, body) {
-            fs::create_dir_all(file.parent().unwrap()).unwrap();
-            fs::write(file, contents).unwrap();
+        let state = match forge {
+            ensemblr_core::forge::Forge::Github => &self.gh,
+            ensemblr_core::forge::Forge::Gitlab => &self.glab,
+        };
+        let name = path.split('?').next().unwrap_or_default().replace('/', "_");
+        let directory = state.join("api").join(method);
+        fs::create_dir_all(&directory).unwrap();
+        let write = |extension: &str, contents: &str| {
+            let file = format!("{}.{extension}", name.trim_start_matches('_'));
+            fs::write(directory.join(file), contents).unwrap();
+        };
+        write("json", body);
+        write("status", &status.to_string());
+        if let Some(etag) = etag {
+            write("etag", etag);
         }
     }
 
@@ -408,6 +394,19 @@ impl Fixture {
     }
 }
 
+/// Ends a daemon the test started, should the test fail before it stops
+/// it: the daemon has a session of its own and would outlive the test.
+pub(crate) struct Running(pub(crate) Option<Pid>);
+
+impl Drop for Running {
+    /// Asks the daemon, if one is still noted, to stop.
+    fn drop(&mut self) {
+        if let Some(pid) = self.0 {
+            let _gone = kill_process(pid, Signal::TERM);
+        }
+    }
+}
+
 /// `path` as text, for an argument.
 pub(crate) fn path(path: &Path) -> &str {
     path.to_str().unwrap()
@@ -424,14 +423,20 @@ fn git_command(dir: &Path, args: &[&str]) -> Command {
     command
 }
 
-/// Runs `git args` in `dir`, which must succeed.
-pub(crate) fn git(dir: &Path, args: &[&str]) {
+/// What `git args` in `dir` writes to its standard output; it must succeed.
+fn git_stdout(dir: &Path, args: &[&str]) -> Vec<u8> {
     let output = git_command(dir, args).output().unwrap();
     assert!(
         output.status.success(),
         "git {args:?} failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+    output.stdout
+}
+
+/// Runs `git args` in `dir`, which must succeed.
+pub(crate) fn git(dir: &Path, args: &[&str]) {
+    git_stdout(dir, args);
 }
 
 /// Runs `git args` in `dir` with `date` as the committer date, which must
@@ -450,13 +455,10 @@ pub(crate) fn git_dated(dir: &Path, date: &str, args: &[&str]) {
 
 /// What `git args` in `dir` prints, trimmed; it must succeed.
 pub(crate) fn git_out(dir: &Path, args: &[&str]) -> String {
-    let output = git_command(dir, args).output().unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?} failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    String::from_utf8(git_stdout(dir, args))
+        .unwrap()
+        .trim()
+        .to_owned()
 }
 
 /// Whether `git args` in `dir` succeeds.

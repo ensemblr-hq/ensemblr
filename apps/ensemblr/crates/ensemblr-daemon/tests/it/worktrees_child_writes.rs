@@ -7,10 +7,10 @@
 )]
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
-use crate::support::sessions::{World, fake};
+use crate::support::sessions::{World, fake, worktree as root};
 use ensemblr_client::{ClientError, Failure, NewSession, SessionView};
 use ensemblr_core::WorktreeId;
 use ensemblr_core::message::Message;
@@ -28,18 +28,6 @@ fn writes(path: &str) -> ensemblr_fake_harness::Script {
         "permission": { "wait_ms": 30_000_000, "on_timeout": "deny" },
     });
     ensemblr_fake_harness::Script::parse(Path::new("write-child.jsonl"), &step.to_string()).unwrap()
-}
-
-/// The world's Workspace's root worktree.
-async fn root(world: &World) -> PathBuf {
-    let summaries = world.client.subscribe_workspaces().await.unwrap();
-    let summary = summaries
-        .workspaces()
-        .iter()
-        .find(|summary| summary.id == world.workspace)
-        .unwrap()
-        .clone();
-    world.fixture.worktree(&summary)
 }
 
 /// Why the first refused call in `view` was refused.

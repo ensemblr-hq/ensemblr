@@ -8,22 +8,17 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_client::{
-    Client, Dial, DialError, Dialing, NewWorkspace, Reader, SessionSummary, SourceRequest, Writer,
-};
+use ensemblr_client::{Client, NewWorkspace, SessionSummary, SourceRequest};
 use ensemblr_core::{EnvironmentId, ProjectId, SessionId, WorkspaceId};
 use ensemblr_daemon::{Config, Daemon, Homes};
 use ensemblr_fake_harness::{FakeConfig, FakeJournal, Script};
 use ensemblr_protocol::{SetupState, WorkState, WorkspaceSummary};
-use tokio::net::UnixStream;
-use tokio::task::AbortHandle;
 
+use crate::support::link::Link;
 use crate::support::sessions::{Follow, fake};
 use crate::support::{Fixture, git, git_out};
 
@@ -38,77 +33,6 @@ const WORK: &str = "printf 'one\\n' > committed.txt && git add committed.txt && 
 git -c user.name=Test -c user.email=test@example.com commit -q -m 'An unpushed commit' && \
 printf 'edited\\n' > Cargo.lock && printf 'untracked\\n' > notes.txt && \
 mkdir -p .context && printf 'a note\\n' > .context/notes.md";
-
-/// A route to a daemon's socket that a test can cut: bytes go through an
-/// in-memory pipe, the open connections end, and while it is down every
-/// dial fails.
-pub(crate) struct Link {
-    socket: PathBuf,
-    down: AtomicBool,
-    taps: Mutex<Vec<AbortHandle>>,
-}
-
-impl Link {
-    fn new(socket: &Path) -> Self {
-        Self {
-            socket: socket.to_owned(),
-            down: AtomicBool::new(false),
-            taps: Mutex::default(),
-        }
-    }
-
-    /// Ends every open connection and refuses new ones.
-    pub(crate) fn cut(&self) {
-        self.down.store(true, Ordering::SeqCst);
-        for tap in self
-            .taps
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .drain(..)
-        {
-            tap.abort();
-        }
-    }
-
-    /// Lets the client dial again.
-    pub(crate) fn heal(&self) {
-        self.down.store(false, Ordering::SeqCst);
-    }
-}
-
-impl Dial for Link {
-    fn dial(&self) -> Dialing<'_> {
-        Box::pin(async move {
-            let refused = |source| DialError::Socket {
-                socket: self.socket.clone(),
-                source,
-            };
-            if self.down.load(Ordering::SeqCst) {
-                return Err(refused(io::ErrorKind::ConnectionRefused.into()));
-            }
-            let stream = UnixStream::connect(&self.socket).await.map_err(refused)?;
-            let (mut socket_in, mut socket_out) = stream.into_split();
-            let (near, far) = tokio::io::duplex(64 * 1024);
-            let (mut far_in, mut far_out) = tokio::io::split(far);
-            let up = tokio::spawn(async move {
-                let _copied = tokio::io::copy(&mut far_in, &mut socket_out).await;
-            });
-            let down = tokio::spawn(async move {
-                let _copied = tokio::io::copy(&mut socket_in, &mut far_out).await;
-            });
-            self.taps
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .extend([up.abort_handle(), down.abort_handle()]);
-            let (reader, writer) = tokio::io::split(near);
-            Ok((Box::new(reader) as Reader, Box::new(writer) as Writer))
-        })
-    }
-
-    fn describe(&self) -> String {
-        format!("test route to {}", self.socket.display())
-    }
-}
 
 /// One Environment: a daemon on the fake, its places, a client through a
 /// cuttable route, and its clone of the Project.

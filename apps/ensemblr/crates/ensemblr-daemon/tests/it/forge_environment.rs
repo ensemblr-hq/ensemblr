@@ -8,9 +8,8 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::io;
-use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::support::integrations::capture;
 use crate::support::{Fixture, add_project, create, new_workspace};
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::settings::{AppFacts, SettingsRequest, SettingsResponse};
@@ -41,40 +40,6 @@ const FORGE_VARIABLES: [&str; 15] = [
     "GLAB_CONFIG_DIR",
 ];
 
-/// What this binary's daemons log, at every level.
-fn log() -> Arc<Mutex<Vec<u8>>> {
-    static LOG: OnceLock<Arc<Mutex<Vec<u8>>>> = OnceLock::new();
-    Arc::clone(LOG.get_or_init(|| {
-        let log = Arc::new(Mutex::new(Vec::new()));
-        let writer = Arc::clone(&log);
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::TRACE)
-            .with_writer(move || Capture(Arc::clone(&writer)))
-            .finish();
-        tracing::subscriber::set_global_default(subscriber).unwrap();
-        log
-    }))
-}
-
-/// A log writer that keeps what it is given.
-struct Capture(Arc<Mutex<Vec<u8>>>);
-
-impl io::Write for Capture {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-/// Everything logged so far.
-fn logged() -> String {
-    String::from_utf8_lossy(&log().lock().unwrap()).into_owned()
-}
-
 /// The environment of a login shell that sets two tokens and a host.
 fn login_shell() -> Vec<(OsString, OsString)> {
     [
@@ -89,7 +54,7 @@ fn login_shell() -> Vec<(OsString, OsString)> {
 
 /// A daemon on `fixture` whose login shell is [`login_shell`].
 fn open(fixture: &Fixture) -> InProcess {
-    let _log = log();
+    let _logs = capture();
     InProcess::open(fixture.config().with_login_environment(login_shell())).unwrap()
 }
 
@@ -141,7 +106,7 @@ async fn a_gh_child_gets_the_login_shells_tokens_and_no_log_line_holds_them() {
             .any(|line| line == format!("GH_TOKEN={GITHUB_SECRET}")),
         "the child didn't get GH_TOKEN"
     );
-    let log = logged();
+    let log = capture().text();
     for secret in [GITLAB_SECRET, GITHUB_SECRET] {
         assert!(!log.contains(secret), "{secret} is in the log");
     }

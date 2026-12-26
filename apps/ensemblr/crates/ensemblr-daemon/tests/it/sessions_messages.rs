@@ -7,10 +7,8 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use crate::support::sessions::{World, fake, follow_up};
-use ensemblr_client::{
-    AttachmentSource, ClientError, Failure, NewSession, QueuedMessage, SessionState,
-};
+use crate::support::sessions::{World, fake, follow_up, long_paste};
+use ensemblr_client::{ClientError, Failure, NewSession, QueuedMessage, SessionState};
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, Token};
@@ -24,18 +22,7 @@ async fn message(world: &World) -> Message {
         .attach_path(world.workspace, "README.md")
         .await
         .unwrap();
-    let paste = world
-        .client
-        .store_attachment(
-            world.workspace,
-            AttachmentSource::Text {
-                text: "a long paste\nof two lines\n".to_owned(),
-                kind: AttachmentKind::Text,
-                name: "paste".to_owned(),
-            },
-        )
-        .await
-        .unwrap();
+    let paste = long_paste(world).await;
     Message {
         text: "Read README.md please".to_owned(),
         tokens: vec![Token {

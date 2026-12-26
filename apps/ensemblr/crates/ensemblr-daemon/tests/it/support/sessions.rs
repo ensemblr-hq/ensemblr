@@ -2,13 +2,14 @@
 //! journal, opening and following a Session (phase 6, Builder B).
 
 use super::PATIENCE;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ensemblr_client::{
-    Client, LiveBlock, NewWorkspace, SessionChange, SessionEvent, SessionState,
+    AttachmentSource, Client, LiveBlock, NewWorkspace, SessionChange, SessionEvent, SessionState,
     SessionSubscription, SessionSummary, SessionView, SourceRequest,
 };
+use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_daemon::{Config, Daemon};
@@ -291,6 +292,33 @@ pub(crate) fn fold(view: &mut SessionView, change: SessionChange) {
         SessionChange::Detail { detail } => view.detail = *detail,
         SessionChange::Activity(_) => {}
     }
+}
+
+/// The worktree of `world`'s Workspace.
+pub(crate) async fn worktree(world: &World) -> PathBuf {
+    let summaries = world.client.subscribe_workspaces().await.unwrap();
+    let summary = summaries
+        .workspaces()
+        .iter()
+        .find(|summary| summary.id == world.workspace)
+        .unwrap()
+        .clone();
+    world.fixture.worktree(&summary)
+}
+
+/// Stores a two-line paste named `paste` in `world`'s Workspace, as the
+/// composer's tray holds it, and returns it.
+pub(crate) async fn long_paste(world: &World) -> Attachment {
+    let source = AttachmentSource::Text {
+        text: "a long paste\nof two lines\n".to_owned(),
+        kind: AttachmentKind::Text,
+        name: "paste".to_owned(),
+    };
+    world
+        .client
+        .store_attachment(world.workspace, source)
+        .await
+        .unwrap()
 }
 
 /// config.json with `app.general.followUpBehavior` set to `behaviour`.

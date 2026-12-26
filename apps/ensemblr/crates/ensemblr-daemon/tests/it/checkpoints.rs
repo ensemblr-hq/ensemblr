@@ -11,7 +11,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
-use crate::support::sessions::{Follow, World, ended, eventually, fake};
+use crate::support::sessions::{Follow, World, ended, eventually, fake, worktree};
 use crate::support::{Fixture, git, git_ok, git_out, new_workspace};
 use ensemblr_client::{
     AgentFailure, Client, ClientError, Failure, FileStatus, NewSession, SessionView, SourceRequest,
@@ -23,18 +23,6 @@ use ensemblr_core::message::Message;
 use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_daemon::Daemon;
 use ensemblr_fake_harness::FakeConfig;
-
-/// The world's Workspace's worktree.
-async fn worktree(world: &World) -> PathBuf {
-    let summaries = world.client.subscribe_workspaces().await.unwrap();
-    let summary = summaries
-        .workspaces()
-        .iter()
-        .find(|summary| summary.id == world.workspace)
-        .unwrap()
-        .clone();
-    world.fixture.worktree(&summary)
-}
 
 /// How many answers the fake has given.
 fn answers(view: &SessionView) -> usize {

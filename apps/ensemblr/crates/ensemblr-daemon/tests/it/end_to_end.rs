@@ -9,7 +9,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use crate::support::PATIENCE;
+use crate::support::{PATIENCE, Running, git};
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -25,7 +25,7 @@ use ensemblr_client::{
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::paths::Places;
 use ensemblr_daemon::{Config, Daemon};
-use rustix::process::{Pid, Signal, kill_process};
+use rustix::process::Pid;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 /// The test's directory, for the client it runs in a process of its own.
@@ -49,35 +49,6 @@ case "$1 $2" in
   *) exit 2 ;;
 esac
 "#;
-
-/// Ends a daemon the test started, should the test fail before it stops
-/// it: the daemon has a session of its own and would outlive the test.
-struct Running(Option<Pid>);
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        if let Some(pid) = self.0 {
-            let _gone = kill_process(pid, Signal::TERM);
-        }
-    }
-}
-
-fn git(directory: &Path, arguments: &[&str]) {
-    let mut command = Command::new("git");
-    for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
-            command.env_remove(name);
-        }
-    }
-    let status = command
-        .arg("-C")
-        .arg(directory)
-        .args(arguments)
-        .envs(GIT_ENV)
-        .status()
-        .unwrap();
-    assert!(status.success(), "git {arguments:?}");
-}
 
 /// A bare origin and a clone of it whose settings dump the setup script's
 /// environment to `$SETUP_ENV`; the clone's path.

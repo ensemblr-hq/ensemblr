@@ -5,28 +5,17 @@
     clippy::unwrap_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
+use crate::control_conversations::control as step;
 use crate::support::control;
 use std::path::Path;
 use std::sync::Arc;
 
 use ensemblr_fake_harness::Script;
 use ensemblr_protocol::StartTerminal;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::support::control::{control_fake, endpoint, ok};
 use crate::support::sessions::{World, eventually};
-
-/// A tool step calling the control tool `op` with `input`.
-fn step(op: &str, input: &Value) -> String {
-    json!({
-        "step": "tool",
-        "name": format!("mcp__ensemblr__ensemblr_{op}"),
-        "input": input,
-        "result": "scripted",
-        "permission": {"wait_ms": 30_000_000, "on_timeout": "deny"},
-    })
-    .to_string()
-}
 
 /// The control fake with a root that starts a manager that starts a leaf
 /// that starts a shell.
