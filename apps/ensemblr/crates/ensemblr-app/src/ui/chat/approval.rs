@@ -189,32 +189,7 @@ impl ApprovalCard {
             .role(gpui::Role::Dialog)
             .aria_label(SharedString::from(title.clone()))
             .w_full()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(status_mark(
-                        ensemblr_core::activity::Mark::NeedsYou {
-                            why: NeedsYou::Approval,
-                        },
-                        cx,
-                    ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_body()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .child(
-                        row::tabular(div())
-                            .flex_none()
-                            .text_small()
-                            .text_color(theme.muted_foreground)
-                            .child(words::position(index, of)),
-                    ),
-            )
+            .child(header(title, Some(words::position(index, of)), cx))
             .child(
                 div()
                     .text_body()
@@ -290,6 +265,36 @@ impl ApprovalCard {
             },
         ))
     }
+}
+
+/// An attention card's first line: the Needs you diamond, `title` cut to the
+/// room, and `position` of those waiting when there is one to say; `cx` is the
+/// theme.
+pub(crate) fn header(title: String, position: Option<String>, cx: &App) -> gpui::Div {
+    h_flex()
+        .gap_2()
+        .child(status_mark(
+            ensemblr_core::activity::Mark::NeedsYou {
+                why: NeedsYou::Approval,
+            },
+            cx,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_body()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .children(position.map(|position| {
+            row::tabular(div())
+                .flex_none()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(position)
+        }))
 }
 
 impl Focusable for ApprovalCard {
