@@ -199,12 +199,27 @@ fn import(layout: &Layout, project: &Project) -> io::Result<()> {
 /// Copies the plain files at the top of `from` into `to`. A `from` that
 /// isn't there, or isn't a directory, has nothing to copy; links and
 /// directories in it are left behind.
+///
+/// # Errors
+///
+/// A `from` that can't be listed, so the import is tried again later rather
+/// than noted as done with nothing copied, and a file that can't be copied.
 fn copy_files(from: &Path, to: &Path) -> io::Result<()> {
-    let Ok(entries) = fs::read_dir(from) else {
-        return Ok(());
+    let entries = match fs::read_dir(from) {
+        Ok(entries) => entries,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(());
+        }
+        Err(error) => return Err(error),
     };
-    for entry in entries.flatten() {
-        if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
             fs::copy(entry.path(), to.join(entry.file_name()))?;
         }
     }
@@ -255,7 +270,9 @@ fn write_file(directory: &Path, name: &MemoryFileName, text: &str) -> io::Result
 }
 
 /// Deletes the file `name` in `directory`, and the lines of the index that
-/// link to it. A link there is removed itself, never what it points at.
+/// link to it. A link there is removed itself, never what it points at. An
+/// index that can't be tidied is left as it is and logged: the file is
+/// gone, so the delete didn't fail.
 fn delete_file(directory: &Path, name: &MemoryFileName) -> io::Result<()> {
     let path = directory.join(name.as_str());
     let metadata = fs::symlink_metadata(&path)?;
@@ -267,12 +284,28 @@ fn delete_file(directory: &Path, name: &MemoryFileName) -> io::Result<()> {
         return Ok(());
     }
     let index = MemoryFileName::new(MEMORY_INDEX).map_err(io::Error::other)?;
-    match read_file(directory, &index) {
+    if let Err(error) = drop_from_index(directory, &index, name) {
+        tracing::warn!(%error, "couldn't drop a deleted Memory file from the index");
+    }
+    Ok(())
+}
+
+/// Removes the lines of the file `index` in `directory` that link to
+/// `name`. No index is nothing to tidy.
+///
+/// # Errors
+///
+/// An index that can't be read or written back.
+fn drop_from_index(
+    directory: &Path,
+    index: &MemoryFileName,
+    name: &MemoryFileName,
+) -> io::Result<()> {
+    match read_file(directory, index) {
         Ok(text) => match index_without(&text, name) {
-            Some(kept) => write_file(directory, &index, &kept),
+            Some(kept) => write_file(directory, index, &kept),
             None => Ok(()),
         },
-        // No index to tidy.
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     }
@@ -450,6 +483,38 @@ mod tests {
 
     fn name(name: &str) -> MemoryFileName {
         MemoryFileName::new(name).unwrap()
+    }
+
+    #[test]
+    fn an_old_memory_that_cant_be_listed_fails_the_import() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = tempfile::tempdir().unwrap();
+        let (old, new) = (root.path().join("old"), root.path().join("new"));
+        fs::create_dir(&old).unwrap();
+        fs::create_dir(&new).unwrap();
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o000)).unwrap();
+        // Root lists it all the same.
+        let listable = fs::read_dir(&old).is_ok();
+
+        let copied = copy_files(&old, &new);
+
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(copied.is_err(), !listable);
+    }
+
+    #[test]
+    fn a_file_is_deleted_when_the_index_cant_be_tidied() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("note.md"), "x").unwrap();
+        fs::write(
+            directory.path().join(MEMORY_INDEX),
+            "x".repeat(MAX_TEXT + 1),
+        )
+        .unwrap();
+
+        delete_file(directory.path(), &name("note.md")).unwrap();
+
+        assert!(!directory.path().join("note.md").exists());
     }
 
     #[test]
