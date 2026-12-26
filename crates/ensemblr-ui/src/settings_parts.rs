@@ -680,7 +680,8 @@ pub fn chord_text(caps: &[String]) -> String {
 
 /// The caps of a global shortcut's keys as the desktop describes them,
 /// such as "Ctrl+Alt+Space", or as macOS writes them, its modifier symbols
-/// run together: "⌃⌥Space". Any other description is one cap.
+/// run together: "⌃⌥Space". Any other description is one cap. A `+` that is
+/// the key itself, as in "Meta++", is a cap of its own. Returns the caps.
 pub fn caps_of_trigger(keys: &str) -> Vec<String> {
     if !keys.contains('+') {
         let key = keys.trim_start_matches(MAC_MODIFIERS);
@@ -692,9 +693,14 @@ pub fn caps_of_trigger(keys: &str) -> Vec<String> {
             .chain((!key.trim().is_empty()).then(|| key.trim().to_owned()))
             .collect();
     }
-    keys.split('+')
+    let plus = keys
+        .strip_suffix('+')
+        .filter(|held| held.is_empty() || held.trim_end().ends_with('+'));
+    plus.unwrap_or(keys)
+        .split('+')
         .map(str::trim)
         .filter(|cap| !cap.is_empty())
+        .chain(plus.map(|_| "+"))
         .map(str::to_owned)
         .collect()
 }
@@ -704,7 +710,7 @@ const MAC_MODIFIERS: [char; 4] = ['⌃', '⌥', '⇧', '⌘'];
 
 #[cfg(test)]
 mod tests {
-    use super::chord_text;
+    use super::{caps_of_trigger, chord_text};
 
     #[test]
     fn a_chord_reads_as_its_platform_writes_it_in_one_cap() {
@@ -713,5 +719,13 @@ mod tests {
         assert_eq!(chord_text(&caps(&["⌥", "⌘", "↓"])), "⌥⌘↓");
         assert_eq!(chord_text(&caps(&["Ctrl", ","])), "Ctrl+,");
         assert_eq!(chord_text(&caps(&["Esc"])), "Esc");
+    }
+
+    #[test]
+    fn a_plus_key_keeps_a_cap_of_its_own() {
+        assert_eq!(caps_of_trigger("Meta++"), ["Meta", "+"]);
+        assert_eq!(caps_of_trigger("Meta + +"), ["Meta", "+"]);
+        assert_eq!(caps_of_trigger("+"), ["+"]);
+        assert_eq!(caps_of_trigger("Ctrl+Alt+Space"), ["Ctrl", "Alt", "Space"]);
     }
 }
