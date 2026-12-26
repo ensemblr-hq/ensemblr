@@ -65,7 +65,6 @@ pub enum Request {
         repository: String,
         /// The folder the clone goes in, instead of `<root>/repos/` (phase
         /// 15: the wizard's Location).
-        #[serde(default)]
         destination: Option<PathBuf>,
     },
     /// Clones a repository path on an explicit forge host through its signed-in
@@ -98,11 +97,9 @@ pub enum Request {
         /// The Project.
         project: ProjectId,
         /// Merged and closed ones too, as the composer's `#` lists them.
-        #[serde(default)]
         every_state: bool,
         /// GitHub's search words (a number finds that pull request), empty
         /// for every one.
-        #[serde(default)]
         search: String,
     },
     /// A Project's GitHub issues, open and closed, assigned or not, from
@@ -112,7 +109,6 @@ pub enum Request {
         /// The Project.
         project: ProjectId,
         /// GitHub's search words, empty for every issue.
-        #[serde(default)]
         search: String,
     },
     /// Workspaces, of one Project or all → `Workspaces`.
@@ -152,7 +148,6 @@ pub enum Request {
         /// The column.
         column: BoardColumn,
         /// The card it goes before; `None` puts it last.
-        #[serde(default)]
         before: Option<WorkspaceId>,
     },
     /// Pin or unpin a Workspace → `Workspace`.
@@ -243,7 +238,6 @@ pub enum Request {
         /// The message, with its attachments (phase 8).
         message: Message,
         /// What it does while a turn runs.
-        #[serde(default)]
         how: SendHow,
         /// The id the client picked for it, which its recorded
         /// `UserPrompt` carries back, so the copy the client shows while
@@ -319,7 +313,6 @@ pub enum Request {
         /// The id the branch takes, which no Session has; `None` lets the
         /// daemon pick. The app names it, so its tab for the branch knows
         /// the summary when it lands before the answer.
-        #[serde(default)]
         id: Option<SessionId>,
     },
     /// Move a Session to another model of its Harness → `Session`.
@@ -416,7 +409,6 @@ pub enum Request {
         /// Entries before this one; `None` for the latest.
         before: Option<TimelineSeq>,
         /// Entries after this one.
-        #[serde(default)]
         after: Option<TimelineSeq>,
         /// The most entries, at most 500.
         limit: u32,
