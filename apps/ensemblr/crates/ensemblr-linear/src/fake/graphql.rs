@@ -1,8 +1,6 @@
 //! The fake's GraphQL: each operation of [`crate::queries`] by name, over
 //! the organization whose token the request carries.
 
-use std::time::Duration;
-
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -203,10 +201,6 @@ pub(super) async fn answer(State(fake): State<Fake>, headers: HeaderMap, body: B
                 axum::Json(body),
             )
                 .into_response();
-        }
-        Some(Failure::Stall) => {
-            tokio::time::sleep(Duration::from_secs(60)).await;
-            return StatusCode::GATEWAY_TIMEOUT.into_response();
         }
         Some(Failure::InvalidDeltaCursor)
             if operation == "IssuesDelta"
