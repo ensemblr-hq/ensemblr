@@ -19,7 +19,7 @@ use rustix::fs::{Mode, OFlags};
 
 use crate::layout::Layout;
 use crate::registry::{OUTPUTS_PATIENCE, Registry, Shared};
-use crate::replace::write_replacing_from;
+use ensemblr_host::replace::write_replacing_from;
 
 /// How many files a listing carries.
 const MAX_FILES: usize = 200;

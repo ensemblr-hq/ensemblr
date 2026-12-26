@@ -41,7 +41,6 @@ mod thinking;
 mod widening;
 
 use std::collections::{BTreeSet, HashSet, VecDeque};
-use std::future::pending;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -56,12 +55,12 @@ use concierge_protocol::{
 use concierge_store::TaskSharing;
 use ensemblr_claude::CliSession;
 use ensemblr_harness::{
-    Event as ClaudeEvent, PermissionRequestId, QuestionRequest, Session, StopHold,
+    Event as ClaudeEvent, PermissionRequestId, QuestionRequest, Session, StopHold, wait_until,
 };
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
-use tokio::time::{Instant, sleep_until};
+use tokio::time::Instant;
 
 use super::outputs::Outputs;
 use super::{Command, Gone, TaskHandle, stopped};
@@ -644,16 +643,16 @@ impl Actor {
                     }
                     None => break,
                 },
-                () = alarm(self.held_retry) => self.retry_held().await,
+                () = wait_until(self.held_retry) => self.retry_held().await,
                 Ok(()) = updates.changed(), if self.held_delivery == HeldDelivery::WaitingForUpdate => {
                     self.retry_after_update().await;
                 }
-                () = alarm(self.company.typing_expires()) => self.typing_expired(),
+                () = wait_until(self.company.typing_expires()) => self.typing_expired(),
                 prepared = next_prepared(&mut self.preparing) => self.prepared(prepared).await,
-                () = alarm(self.unused_until) => self.release_unused().await,
-                () = alarm(self.turn.stop_by) => self.stop_overdue().await,
-                () = alarm(self.subagents.stop_by) => self.subagents_overdue().await,
-                () = alarm(self.subagents.reports_by) => self.reports_overdue().await,
+                () = wait_until(self.unused_until) => self.release_unused().await,
+                () = wait_until(self.turn.stop_by) => self.stop_overdue().await,
+                () = wait_until(self.subagents.stop_by) => self.subagents_overdue().await,
+                () = wait_until(self.subagents.reports_by) => self.reports_overdue().await,
                 title = next_title(&mut self.titling) => self.titled(title).await,
                 status = next_mcp_status(&mut self.mcp_status) => {
                     self.mcp_status_answered(status).await;
@@ -918,13 +917,6 @@ impl Actor {
     }
 }
 
-/// Resolves at `deadline`, never without one. Cancel safe.
-async fn alarm(deadline: Option<Instant>) {
-    match deadline {
-        Some(deadline) => sleep_until(deadline).await,
-        None => pending().await,
-    }
-}
 
 /// What the session says next. Cancel safe, so the actor can wait on it
 /// beside its commands.

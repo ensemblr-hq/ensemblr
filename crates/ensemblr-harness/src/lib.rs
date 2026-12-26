@@ -43,6 +43,7 @@ mod brew;
 pub mod build;
 mod child_run;
 mod context_window;
+mod deadline;
 mod discovery;
 mod error;
 mod event;
@@ -68,6 +69,7 @@ pub use backend::{
 pub use brew::{BREW_DIRECTORIES, find_brew, find_brew_in};
 pub use child_run::{ChildEnd, ChildRun, DEFAULT_KEPT_LINES, EndKind, LineSink, RunOptions};
 pub use context_window::{Compaction, context_window};
+pub use deadline::wait_until;
 pub use discovery::{
     DiscoveryBudget, DiscoveryError, DiscoveryItem, DiscoveryLimits, DiscoveryOverflow,
     bounded_directories, directory_entries, discover_for_cwd, first_json_record, index_directory,

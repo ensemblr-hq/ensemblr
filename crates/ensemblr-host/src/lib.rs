@@ -6,6 +6,7 @@
 //!   files a crash leaves behind.
 //! - [`logging`]: the log each process sets up, and the log file it is told
 //!   to write.
+//! - [`replace`]: replacing a file in one step that lasts through a crash.
 //! - `notify` (Linux): the freedesktop notification server's transport.
 //! - `test_bus` (Linux, feature `test-support`): a private session bus for
 //!   D-Bus tests.
@@ -14,5 +15,6 @@ pub mod files;
 pub mod logging;
 #[cfg(target_os = "linux")]
 pub mod notify;
+pub mod replace;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 pub mod test_bus;

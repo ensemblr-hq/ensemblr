@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use ensemblr_harness::{Event, Lines, Outbox, Output};
+use ensemblr_harness::{Event, Lines, Outbox, Output, wait_until};
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
@@ -128,7 +128,7 @@ impl CodexSession {
                 self.finish_received_before_grace().await
             } else {
                 tokio::select! {
-                    () = activity::wait_until(start_deadline) => continue,
+                    () = wait_until(start_deadline) => continue,
                     event = activity::gate_event(&mut self.gate) => {
                         if let Some(deadline) = expired_start() {
                             self.settle_turn_start(deadline, None).await;
@@ -154,8 +154,8 @@ impl CodexSession {
                             outputs
                         }
                     }
-                    () = activity::wait_until(deadline) => continue,
-                    () = activity::wait_until(self.activity.deadline()) => {
+                    () = wait_until(deadline) => continue,
+                    () = wait_until(self.activity.deadline()) => {
                         self.refresh_due();
                         continue;
                     }

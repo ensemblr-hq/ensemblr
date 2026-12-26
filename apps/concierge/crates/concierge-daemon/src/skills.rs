@@ -23,7 +23,7 @@ use tokio::sync::Mutex;
 
 use crate::registry::{Registry, Shared, internal};
 use crate::remembered;
-use crate::replace::write_replacing;
+use ensemblr_host::replace::write_replacing;
 
 /// The plugin's manifest, which names it `concierge`, so Claude Code shows
 /// its Skills as `concierge:<name>`.

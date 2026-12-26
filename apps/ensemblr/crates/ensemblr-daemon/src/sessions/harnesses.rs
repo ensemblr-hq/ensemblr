@@ -17,7 +17,6 @@ mod readiness;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -517,7 +516,7 @@ impl Harnesses {
             )),
             Program::Pi(pi) => {
                 let directory = shared.config.places.data_dir.join(PI_DIRECTORY);
-                match pi_extension(&directory).await {
+                match ensemblr_pi::install_extension(&directory).await {
                     Ok(extension) => Some(HarnessBackend::Pi(
                         PiBackend::new(pi.clone(), extension, pi.home_directory(home))
                             .with_ledger(ledger),
@@ -695,34 +694,6 @@ pub(super) fn without_inherited_ensemblr() -> Vec<(OsString, Option<OsString>)> 
         .filter(|name| is_scrubbed(name))
         .map(|name| (name, None))
         .collect()
-}
-
-/// Writes the Pi extension into `directory` unless it holds exactly that
-/// already, and returns its path. It is the approval gate of every Pi
-/// session, so one that changed is replaced; the new content is renamed
-/// into place, so a Pi starting meanwhile never reads half of it.
-async fn pi_extension(directory: &Path) -> io::Result<PathBuf> {
-    let path = directory.join(ensemblr_pi::EXTENSION_FILE);
-    let wanted = ensemblr_pi::EXTENSION.as_bytes();
-    let is_file = tokio::fs::symlink_metadata(&path)
-        .await
-        .is_ok_and(|metadata| metadata.is_file());
-    if is_file
-        && tokio::fs::read(&path)
-            .await
-            .is_ok_and(|held| held == wanted)
-    {
-        return Ok(path);
-    }
-    tokio::fs::create_dir_all(directory).await?;
-    let temporary = directory.join(format!(
-        ".{}.{}",
-        ensemblr_pi::EXTENSION_FILE,
-        uuid::Uuid::now_v7()
-    ));
-    tokio::fs::write(&temporary, wanted).await?;
-    tokio::fs::rename(&temporary, &path).await?;
-    Ok(path)
 }
 
 #[cfg(test)]

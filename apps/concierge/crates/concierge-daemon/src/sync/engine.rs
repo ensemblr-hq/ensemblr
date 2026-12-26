@@ -20,10 +20,11 @@ use std::time::Duration;
 
 use concierge_core::{AccountChoice, AccountId, TaskId};
 use concierge_protocol::SyncStatus;
+use ensemblr_harness::wait_until;
 use ensemblr_sync::wire::Push;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinError, JoinHandle, JoinSet};
-use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep_until};
+use tokio::time::{Instant, MissedTickBehavior, interval_at};
 
 use super::backoff::Backoff;
 use super::hub::{Lane, Request, Standing};
@@ -272,11 +273,11 @@ impl Engine {
                 Ok(()) = self.written.changed() => {
                     self.debounce_at.get_or_insert_with(|| Instant::now() + DEBOUNCE);
                 }
-                () = alarm(self.debounce_at) => {
+                () = wait_until(self.debounce_at) => {
                     self.debounce_at = None;
                     self.wanted = self.unsent() > 0;
                 }
-                () = alarm(self.retry_at) => {
+                () = wait_until(self.retry_at) => {
                     self.retry_at = None;
                     self.wanted = true;
                 }
@@ -578,14 +579,6 @@ fn job_ended(job: Result<(), JoinError>) {
 async fn finished(round: &mut Option<Running>) -> Result<Outcome, JoinError> {
     match round {
         Some(running) => (&mut running.task).await,
-        None => pending().await,
-    }
-}
-
-/// Resolves at `deadline`, never without one. Cancel safe.
-async fn alarm(deadline: Option<Instant>) {
-    match deadline {
-        Some(deadline) => sleep_until(deadline).await,
         None => pending().await,
     }
 }

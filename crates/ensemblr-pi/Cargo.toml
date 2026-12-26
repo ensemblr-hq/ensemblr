@@ -12,6 +12,7 @@ license = "Apache-2.0"
 async-trait.workspace = true
 ensemblr-base.workspace = true
 ensemblr-harness.workspace = true
+ensemblr-host.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["fs", "macros", "process", "rt", "sync", "time"] }
 tracing.workspace = true

@@ -14,6 +14,7 @@ test-support = []
 
 [dependencies]
 tracing-subscriber.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 serde.workspace = true

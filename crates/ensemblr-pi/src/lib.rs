@@ -41,6 +41,12 @@ mod session;
 mod translate;
 mod wire;
 
+use std::io;
+use std::path::{Path, PathBuf};
+
+use ensemblr_host::files::private_directory;
+use ensemblr_host::replace::write_replacing;
+
 pub use config::{session_directory, session_file};
 pub use pi::{OLDEST_SUPPORTED, Pi, TESTED_VERSIONS};
 pub use placement::{DiscoveredSession, find_session_file, session_file_name, sessions_by_cwd};
@@ -55,3 +61,32 @@ pub const EXTENSION: &str = include_str!("../extension/concierge.ts");
 /// The name [`EXTENSION`] is written under. Pi loads a `.ts` file as
 /// TypeScript.
 pub const EXTENSION_FILE: &str = "concierge.ts";
+
+/// Writes [`EXTENSION`] as [`EXTENSION_FILE`] in `directory`, made the user's
+/// alone, unless the file holds exactly that already, and returns its path.
+/// The extension is the approval gate of every Pi session, so one that changed
+/// is replaced before each Pi starts. The new content is renamed into place,
+/// so a Pi starting meanwhile never reads half of it.
+///
+/// # Errors
+///
+/// What making the directory or writing the file failed with.
+pub async fn install_extension(directory: &Path) -> io::Result<PathBuf> {
+    let directory = directory.to_owned();
+    tokio::task::spawn_blocking(move || write_extension(&directory))
+        .await
+        .map_err(io::Error::other)?
+}
+
+/// [`install_extension`] of `directory`, on a thread that may block. Returns
+/// the file's path. A link at the path is replaced, never followed.
+fn write_extension(directory: &Path) -> io::Result<PathBuf> {
+    private_directory(directory)?;
+    let path = directory.join(EXTENSION_FILE);
+    let wanted = EXTENSION.as_bytes();
+    let is_file = std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file());
+    if !is_file || !std::fs::read(&path).is_ok_and(|held| held == wanted) {
+        write_replacing(&path, wanted, 0o600)?;
+    }
+    Ok(path)
+}

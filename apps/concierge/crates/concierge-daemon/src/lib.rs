@@ -109,7 +109,6 @@ mod projects;
 mod published;
 mod registry;
 mod remembered;
-mod replace;
 mod restart;
 mod setup_fixes;
 mod skills;
@@ -142,17 +141,4 @@ pub const STORE_FORMATS: ensemblr_update::daemon::StoreFormats =
         ("events", EVENT_FORMAT),
     ]);
 
-/// Replaces the daemon using `relaunch`. Failed exec recovery takes the
-/// original socket lock first and then the data lock, without waiting.
-///
-/// # Errors
-///
-/// The daemon could not replace itself or safely recover the update.
-pub fn relaunch_update(relaunch: ensemblr_update::daemon::Relaunch) -> std::io::Result<()> {
-    relaunch.run(|socket, data| {
-        let socket =
-            ensemblr_socket::local::SocketLock::take(socket).map_err(std::io::Error::other)?;
-        let data = ensemblr_socket::local::DataLock::take(data).map_err(std::io::Error::other)?;
-        Ok((socket, data))
-    })
-}
+pub use ensemblr_update::daemon::relaunch_update;

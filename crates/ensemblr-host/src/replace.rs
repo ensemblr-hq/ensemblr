@@ -12,13 +12,22 @@ use std::path::Path;
 /// beside it. A reader meanwhile sees the old file or the new one, never
 /// half of it. A link at `path` is replaced, never followed. Blocks; run it
 /// off the async threads.
-pub(crate) fn write_replacing(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+///
+/// # Errors
+///
+/// What writing, syncing or renaming the new file, or syncing the directory,
+/// failed with. No staged file is left behind.
+pub fn write_replacing(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     write_replacing_from(directory_of(path), path, bytes, mode)
 }
 
-/// [`write_replacing`] with the new file staged in `staging`, which must
-/// be on the same file system as `path`.
-pub(crate) fn write_replacing_from(
+/// [`write_replacing`] of `bytes` to `path` with `mode`, with the new file
+/// staged in `staging`, which must be on the same file system as `path`.
+///
+/// # Errors
+///
+/// As [`write_replacing`].
+pub fn write_replacing_from(
     staging: &Path,
     path: &Path,
     bytes: &[u8],
@@ -48,6 +57,7 @@ pub(crate) fn write_replacing_from(
     Ok(())
 }
 
+/// The directory `path` is in, `.` for a bare name. Returns it.
 fn directory_of(path: &Path) -> &Path {
     match path.parent() {
         Some(directory) if !directory.as_os_str().is_empty() => directory,
@@ -61,6 +71,7 @@ mod tests {
 
     use super::*;
 
+    /// The names of the entries of `directory`, sorted.
     fn names(directory: &Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(directory)
             .unwrap()

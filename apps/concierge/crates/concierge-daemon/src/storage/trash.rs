@@ -146,6 +146,8 @@ mod platform {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
     use std::path::{Component, Path, PathBuf};
 
+    use ensemblr_update::preflight::device_of_nearest;
+
     use super::Trash;
 
     /// The sticky bit a shared `$topdir/.Trash` must have.
@@ -164,7 +166,7 @@ mod platform {
             top: None,
         };
         let device = metadata.dev();
-        if device_of(home_trash) == Some(device) {
+        if device_of_nearest(home_trash) == Some(device) {
             return Ok(home);
         }
         let parent = path
@@ -186,13 +188,6 @@ mod platform {
             }
         }
         Ok(trash)
-    }
-
-    /// The device of `path`, or of its nearest ancestor that exists.
-    fn device_of(path: &Path) -> Option<u64> {
-        path.ancestors()
-            .find_map(|ancestor| fs::metadata(ancestor).ok())
-            .map(|metadata| metadata.dev())
     }
 
     /// The highest folder above `directory` still on `device`: its file

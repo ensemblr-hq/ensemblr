@@ -30,7 +30,7 @@ use concierge_core::{
 use ensemblr_sandbox::claude_projects_entry;
 use tokio::fs::{DirBuilder, OpenOptions};
 
-use crate::replace::write_replacing;
+use ensemblr_host::replace::write_replacing;
 
 /// The history database's file name.
 const DATABASE: &str = "concierge.db";
@@ -327,33 +327,10 @@ impl Layout {
         self.data.join(PI).join(ensemblr_pi::EXTENSION_FILE)
     }
 
-    /// Writes Concierge's Pi extension at [`Layout::pi_extension`] unless
-    /// it holds exactly that already, and returns its path. It is the
-    /// approval gate of every Pi Task, so one that changed is replaced
-    /// before each Pi starts. The new content goes to a file of its own that
-    /// is renamed into place, so a Pi starting meanwhile never reads half
-    /// of it.
+    /// Writes Concierge's Pi extension at [`Layout::pi_extension`], as
+    /// [`ensemblr_pi::install_extension`] does, and returns its path.
     pub(crate) async fn prepare_pi_extension(&self) -> io::Result<PathBuf> {
-        let path = self.pi_extension();
-        let directory = self.data.join(PI);
-        private_directory(&directory).await?;
-        let wanted = ensemblr_pi::EXTENSION.as_bytes();
-        // A link there is replaced, never followed.
-        let is_file = tokio::fs::symlink_metadata(&path)
-            .await
-            .is_ok_and(|metadata| metadata.is_file());
-        if is_file
-            && tokio::fs::read(&path)
-                .await
-                .is_ok_and(|held| held == wanted)
-        {
-            return Ok(path);
-        }
-        let target = path.clone();
-        tokio::task::spawn_blocking(move || write_replacing(&target, wanted, 0o600))
-            .await
-            .map_err(io::Error::other)??;
-        Ok(path)
+        ensemblr_pi::install_extension(&self.data.join(PI)).await
     }
 
     /// The directory every Project's directory is in.
