@@ -375,6 +375,11 @@ settings-m-network-already-in-list = `{ $host }` уже есть в этом с�
 # Refusal under the host field when a listed pattern covers the typed host.
 settings-m-network-list-covers = `{ $listed }` в этом списке уже охватывает `{ $host }`.
 
+settings-m-network-invalid = `{ $host }` не является именем хоста, шаблоном `*.` или IP-адресом.
+settings-m-network-apex = Это охватывает поддомены { $apex }, но не сам { $apex }. Добавьте { $apex } отдельно, если он тоже нужен.
+settings-m-network-shared-service = { $service } размещает сайты кого угодно, поэтому *.{ $service } открывает Tasks доступ ко всем из них, включая чужие. Укажите точный хост.
+settings-m-network-top-level = *.{ $domain } охватывает все сайты в .{ $domain }. Вместо этого перечислите нужные хосты.
+
 # Refusal under the host field when a built-in host is reached at every access level.
 settings-m-network-reached-every-level = Каждый уровень уже обращается к `{ $host }`.
 

@@ -340,6 +340,11 @@ settings-m-network-already-in-list = `{ $host }` 호스트가 이미 이 목록�
 # Refusal under the host field when a listed pattern covers the typed host.
 settings-m-network-list-covers = 목록의 `{ $listed }` 항목에 `{ $host }` 호스트가 이미 포함돼요.
 
+settings-m-network-invalid = `{ $host }`은(는) 호스트 이름, `*.` 와일드카드, IP 주소가 아닙니다.
+settings-m-network-apex = 이 항목은 { $apex }의 하위 도메인만 포함하고 { $apex } 자체는 포함하지 않습니다. 필요하면 { $apex }도 따로 추가하세요.
+settings-m-network-shared-service = { $service }은(는) 누구의 사이트든 호스팅하므로 *.{ $service }을(를) 쓰면 Task가 낯선 사람의 것까지 모두 접속할 수 있습니다. 정확한 호스트를 지정하세요.
+settings-m-network-top-level = *.{ $domain }은(는) .{ $domain } 아래의 모든 사이트를 포함합니다. 필요한 호스트를 지정하세요.
+
 # Refusal under the host field when a built-in host is reached at every access level.
 settings-m-network-reached-every-level = 모든 수준에서 이미 `{ $host }` 호스트에 접근할 수 있어요.
 
