@@ -89,7 +89,7 @@ impl Client {
         }
         // The app caches by this hash: bytes that don't match it, from a file
         // rewritten the daemon's hash memory didn't notice, must not land there.
-        if crate::upload::hash_of(&bytes) != stat.hash {
+        if BlobHash::of(&bytes) != stat.hash {
             return Err(ClientError::Unexpected);
         }
         Ok((stat, bytes))

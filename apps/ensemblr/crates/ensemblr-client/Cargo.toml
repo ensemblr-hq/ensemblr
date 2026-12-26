@@ -15,7 +15,6 @@ ensemblr-socket.workspace = true
 # `getuid`, for the private folder of `ssh`'s control sockets.
 rustix.workspace = true
 serde.workspace = true
-sha2.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 # `process` starts the daemon when no socket answers.

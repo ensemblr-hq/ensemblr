@@ -1,11 +1,8 @@
 //! [`Client`]'s upload of a file from the app's disk to an Environment on
 //! another Machine (ADR 0193).
 
-use std::fmt::Write;
-
 use ensemblr_core::{UploadId, WorkspaceId};
 use ensemblr_protocol::{BLOB_CHUNK_MAX, BlobChunk, BlobHash, Request, Response, UploadRequest};
-use sha2::{Digest, Sha256};
 
 use crate::client::Client;
 use crate::error::ClientError;
@@ -65,30 +62,20 @@ impl Client {
         }
         let finish = UploadRequest::Finish {
             upload,
-            hash: hash_of(bytes),
+            hash: BlobHash::of(bytes),
         };
         self.done(Request::Upload(finish)).await
     }
 }
 
-/// The SHA-256 of `bytes`, in lowercase hex.
-pub(crate) fn hash_of(bytes: &[u8]) -> BlobHash {
-    let digest = Sha256::digest(bytes);
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        let _written = write!(hex, "{byte:02x}");
-    }
-    BlobHash(hex)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::hash_of;
+    use ensemblr_protocol::BlobHash;
 
     #[test]
     fn the_hash_is_sha256_in_lowercase_hex() {
         assert_eq!(
-            hash_of(b"test").0,
+            BlobHash::of(b"test").0,
             "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
         );
     }
