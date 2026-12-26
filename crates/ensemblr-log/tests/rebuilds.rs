@@ -97,7 +97,7 @@ fn open() -> (TempDir, Log) {
 
 fn own(log: &mut Log, registers: &mut Registers, payload: &str) {
     log.write(|write| {
-        let (_, entry) = write.append(None, payload, None)?;
+        let (_, entry) = write.append(None, payload)?;
         let event = registers.read(payload).unwrap();
         fold_local(write.sql(), registers, entry, &event)
     })
