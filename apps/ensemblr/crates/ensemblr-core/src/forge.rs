@@ -88,13 +88,6 @@ impl ForgeRepo {
             Forge::Github | Forge::Gitlab => &self.web_url,
         }
     }
-
-    /// The path the way `gh` names a repository, `owner/name`; the whole
-    /// path on GitLab.
-    #[must_use]
-    pub fn slug(&self) -> &str {
-        &self.path
-    }
 }
 
 /// The `git.forge` setting: which forge a Project is on, when the host
@@ -269,14 +262,6 @@ pub struct ForgeLink {
     pub path: String,
     /// The number: GitHub's, or GitLab's project-scoped `iid`.
     pub number: u64,
-}
-
-impl ForgeLink {
-    /// The repository the page belongs to.
-    #[must_use]
-    pub fn repo(&self) -> ForgeRepo {
-        ForgeRepo::new(self.forge, &self.host, &self.path)
-    }
 }
 
 /// One issue on a forge, however its repository is reached or named now

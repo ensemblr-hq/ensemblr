@@ -159,7 +159,10 @@ fn a_change_page_parses_on_both_forges() {
     assert!(merge, "a trailing path is no change page");
     let merge = parse_change_url("https://GitLab.com/g/s/p/-/merge_requests/9?x=1#note_2").unwrap();
     assert_eq!(merge.forge, Forge::Gitlab);
-    assert_eq!(merge.repo().web_url, "https://gitlab.com/g/s/p");
+    assert_eq!(
+        (merge.host.as_str(), merge.path.as_str()),
+        ("gitlab.com", "g/s/p")
+    );
     assert_eq!(merge.number, 9);
 
     assert!(parse_change_url("https://github.com/o/r/pull/0").is_none());
