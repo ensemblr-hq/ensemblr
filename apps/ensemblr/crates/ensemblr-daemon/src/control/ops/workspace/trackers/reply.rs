@@ -22,7 +22,7 @@ pub(super) fn metadata_answer(all: &Metadata, viewer: &[Value]) -> Value {
     };
     let rows = |rows: &[Named]| rows.iter().map(|row| json!(row)).collect::<Vec<_>>();
     let states = take(all.states.iter().map(|row| json!(row)).collect());
-    let teams = take(rows(&all.teams));
+    let teams = take(all.teams.iter().map(|row| json!(row)).collect());
     let users = take(rows(&all.users));
     let projects = take(rows(&all.projects));
     let labels = take(rows(&all.labels));

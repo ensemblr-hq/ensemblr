@@ -56,6 +56,7 @@ mod naming;
 mod normalize;
 mod notes;
 mod open;
+mod opening;
 mod prompts;
 pub(crate) mod tabs;
 mod timeline;
@@ -580,6 +581,15 @@ pub(crate) fn timeline_end(shared: &Shared, session: SessionId) -> Position {
             Position::default()
         }
     }
+}
+
+/// Whether an issue pickup started the tree `session` sits in (ADR 0275):
+/// its root's lineage says so, for the root and the sub-agents under it.
+pub(crate) fn picked_up(records: &Records, session: SessionId) -> bool {
+    let lineage = |id| records.session(id).map(|(_, record)| record.lineage);
+    lineage(session)
+        .and_then(|own| lineage(own.tree_root(session)))
+        .is_some_and(|root| root.automation.is_some_and(|by| by.pickup))
 }
 
 /// The sub-agents `parent` spawned (phase 12): the Sessions whose

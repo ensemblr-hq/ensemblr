@@ -93,6 +93,9 @@ const PHASE_30: [Op; 6] = [
     Op::KaneoUpdateIssue,
 ];
 
+/// 0.2's `/invoke` ops that became tools.
+const PROMOTED: [Op; 1] = [Op::GetLinkedIssue];
+
 /// The arguments Ensemblr 0.2's reference gives `row`'s tool, with whether
 /// each is required, adjusted for the additions and relaxations since.
 fn expected(row: &Row) -> BTreeMap<String, bool> {
@@ -125,7 +128,12 @@ fn every_tool_and_argument_matches_ensemblr_0_2() {
     for row in &fixture.invoke {
         let op =
             Op::from_name(&row.name).unwrap_or_else(|| panic!("{} isn't in the table", row.name));
-        assert_eq!(op.tool(), None, "{} is served only over /invoke", row.name);
+        assert_eq!(
+            op.tool().is_some(),
+            PROMOTED.contains(&op),
+            "{} is served only over /invoke",
+            row.name
+        );
         assert_eq!(arguments(op), expected(row), "{}", row.name);
         seen.push(op);
     }

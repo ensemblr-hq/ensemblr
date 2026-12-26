@@ -16,6 +16,7 @@ use ensemblr_update::daemon::Admitted;
 
 use super::super::modes;
 use super::{Actor, Publisher, Started, conversation, followup};
+use crate::sessions::opening;
 use crate::store::TimelineRow;
 
 impl Actor {
@@ -305,6 +306,7 @@ impl Actor {
         };
         let prompt = message.compose();
         let slash = self.slash_message(&message);
+        let opening = opening::of(&shared, workspace, id, turn_number, &message);
         let pending = self
             .prepare_turn_prompt(message, started, turn_number, check_plan)
             .await?;
@@ -320,7 +322,7 @@ impl Actor {
         let text = if slash.is_some() {
             prompt
         } else {
-            ensemblr_policy::brief::compose_turn(preamble.text.as_deref(), &prompt)
+            opening::turn_text(opening.as_ref(), preamble.text.as_deref(), &prompt)
         };
         let sent = self.session.send_user_message(&text).await;
         if sent.is_ok() {

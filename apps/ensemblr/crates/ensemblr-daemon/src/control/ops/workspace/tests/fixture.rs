@@ -14,7 +14,10 @@ use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::paths::Places;
 use ensemblr_core::worktree::{WorktreeEvent, WorktreeName};
-use ensemblr_core::{BranchName, HarnessId, PermissionMode, SessionId, WorkspaceId, WorktreeId};
+use ensemblr_core::{
+    AutomationName, AutomationRef, AutomationRunId, BranchName, HarnessId, PermissionMode,
+    ProjectId, SessionId, WorkspaceId, WorktreeId,
+};
 use ensemblr_policy::Spelling;
 use ensemblr_protocol::{
     NewWorkspace, Request, RequestId, Response, ServerFrame, SourceRequest, Update,
@@ -247,4 +250,17 @@ pub(crate) fn updates(
         }
     }
     found
+}
+
+/// The lineage of the root Session an issue pickup started.
+pub(crate) fn picked_up_lineage() -> Lineage {
+    Lineage {
+        automation: Some(AutomationRef {
+            project: ProjectId::from_uuid(uuid::Uuid::now_v7()),
+            automation: AutomationName::new("triage").unwrap(),
+            run: AutomationRunId::from_uuid(uuid::Uuid::now_v7()),
+            pickup: true,
+        }),
+        ..Lineage::ROOT
+    }
 }

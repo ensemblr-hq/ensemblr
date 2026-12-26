@@ -229,6 +229,7 @@ mod tests {
             project: crate::model::workspaces::testing::project_id(1),
             automation: ensemblr_core::AutomationName::new("factory-dispatch").unwrap(),
             run: ensemblr_core::AutomationRunId::from_uuid(uuid::Uuid::from_u128(1)),
+            pickup: false,
         });
 
         assert_eq!(

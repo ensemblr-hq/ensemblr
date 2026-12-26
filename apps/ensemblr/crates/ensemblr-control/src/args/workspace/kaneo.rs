@@ -11,7 +11,8 @@ use serde::Deserialize;
 #[derive(Debug, Clone, PartialEq, Eq, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct KaneoRequest<T> {
-    /// Organization owning the ticket ids; required for issue operations.
+    /// Organization owning the ticket ids, by its id or by the slug its issues'
+    /// URLs carry; required for issue operations.
     pub organization: String,
     /// Shared request fields and limits.
     #[schemars(flatten)]

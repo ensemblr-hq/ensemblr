@@ -57,6 +57,7 @@ pub(super) fn run_of(project: ProjectId) -> Origin {
                 project,
                 automation,
                 run,
+                pickup: false,
             }),
             ..Lineage::ROOT
         },

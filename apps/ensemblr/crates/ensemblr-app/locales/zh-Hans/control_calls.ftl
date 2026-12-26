@@ -174,6 +174,9 @@ control-calls-get-workspace-status-pending = 正在读取工作区状态
 control-calls-get-workspace-status-done = 已读取工作区状态
 # ensemblr_get_workspace_status as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
 control-calls-get-workspace-status-attempt = 读取工作区状态
+control-calls-get-linked-issue-pending = 正在读取关联事项
+control-calls-get-linked-issue-done = 已读取关联事项
+control-calls-get-linked-issue-attempt = 读取关联事项
 
 # The timeline line while ensemblr_list_projects runs.
 control-calls-list-projects-pending = 正在列出项目

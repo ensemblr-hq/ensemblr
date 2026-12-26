@@ -561,6 +561,7 @@ fn session_summary_round_trips_started_by_automation() {
             project: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d72".parse().unwrap(),
             automation: ensemblr_core::AutomationName::new("nightly").unwrap(),
             run: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d73".parse().unwrap(),
+            pickup: false,
         }),
         ..summary
     };

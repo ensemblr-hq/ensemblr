@@ -149,11 +149,35 @@ pub struct AutomationRef {
     pub automation: AutomationName,
     /// The run that started the Session.
     pub run: AutomationRunId,
+    /// An issue pickup started it (ADR 0275). Left out when not, so a
+    /// Session a command automation started writes what it always wrote.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pickup: bool,
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AutomationName, AutomationNameProblem, NAME_MAX};
+    use super::{AutomationName, AutomationNameProblem, AutomationRef, NAME_MAX};
+
+    #[test]
+    fn only_a_pickup_writes_that_it_is_one() -> Result<(), serde_json::Error> {
+        let old = concat!(
+            r#"{"project":"00000000-0000-0000-0000-000000000001","#,
+            r#""automation":"triage","#,
+            r#""run":"00000000-0000-0000-0000-000000000002"}"#,
+        );
+        let read: AutomationRef = serde_json::from_str(old)?;
+        assert!(!read.pickup);
+        assert_eq!(serde_json::to_string(&read)?, old);
+        let picked = AutomationRef {
+            pickup: true,
+            ..read
+        };
+        let written = serde_json::to_string(&picked)?;
+        assert!(written.ends_with(r#","pickup":true}"#), "{written}");
+        assert_eq!(serde_json::from_str::<AutomationRef>(&written)?, picked);
+        Ok(())
+    }
 
     #[test]
     fn a_name_is_letters_digits_and_hyphens() {

@@ -40,6 +40,7 @@ fn automation(project: ProjectId) -> Origin {
                 project,
                 automation: name,
                 run: run(),
+                pickup: false,
             }),
             ..Lineage::ROOT
         },
