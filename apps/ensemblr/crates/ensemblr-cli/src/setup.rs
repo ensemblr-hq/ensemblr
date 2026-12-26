@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 use std::time::Duration;
 
-use ensemblr_client::settings::{AppFacts, Followed, launch_env};
+use ensemblr_client::settings::{AppFacts, Followed, display_server, launch_env};
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, SetupReport};
 use serde_json::Value;
@@ -223,20 +223,15 @@ const fn program_key(harness: ensemblr_core::HarnessId) -> &'static str {
     }
 }
 
-/// Prints the diagnostics bundle, or with `save` where it was saved.
+/// Prints `client`'s diagnostics bundle, or with `save` where it was saved.
+///
+/// # Errors
+///
+/// The daemon's refusal or a lost connection, or output that can't be written.
 pub(crate) async fn diagnostics(client: &Client, save: bool) -> Result<(), CliError> {
-    let display = if cfg!(target_os = "macos") {
-        Some("macos")
-    } else if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-        Some("wayland")
-    } else if std::env::var_os("DISPLAY").is_some() {
-        Some("x11")
-    } else {
-        None
-    };
     let app = AppFacts {
         version: concat!("ensemblr-cli ", env!("CARGO_PKG_VERSION")).to_owned(),
-        display: display.map(str::to_owned),
+        display: display_server(),
         chrome: "cli".to_owned(),
         scale_percent: 100,
         window_width: 0,

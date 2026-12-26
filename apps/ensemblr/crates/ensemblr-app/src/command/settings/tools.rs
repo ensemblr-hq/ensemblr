@@ -5,7 +5,7 @@
 //! `CopyWorkspacePath`, `OpenHostedProject` and `QuickStartProject`. Each
 //! is attached only where `availability` calls it live.
 
-use ensemblr_client::settings::AppFacts;
+use ensemblr_client::settings::{AppFacts, display_server};
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::title_bar::Chrome;
@@ -202,17 +202,9 @@ fn connected(app: &Entity<AppState>, cx: &App) -> Option<(Client, Io)> {
     Some((app.client()?.clone(), app.io()?.clone()))
 }
 
-/// What the app says of itself in the bundle: no names, no paths.
+/// What the app says of itself in the bundle, from `window` and `cx`: no
+/// names, no paths. Returns the facts.
 fn facts(window: &Window, cx: &App) -> AppFacts {
-    let display = if cfg!(target_os = "macos") {
-        Some("macos")
-    } else if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-        Some("wayland")
-    } else if std::env::var_os("DISPLAY").is_some() {
-        Some("x11")
-    } else {
-        None
-    };
     let chrome = match Chrome::of(window) {
         Chrome::Linux {
             decorated: true, ..
@@ -226,7 +218,7 @@ fn facts(window: &Window, cx: &App) -> AppFacts {
     let scale = window.scale_factor();
     AppFacts {
         version: concat!("ensemblr-app ", env!("CARGO_PKG_VERSION")).to_owned(),
-        display: display.map(str::to_owned),
+        display: display_server(),
         chrome: chrome.to_owned(),
         scale_percent: u16::try_from(whole(scale * 100.)).unwrap_or(u16::MAX),
         window_width: whole(size.width.as_f32() * scale),

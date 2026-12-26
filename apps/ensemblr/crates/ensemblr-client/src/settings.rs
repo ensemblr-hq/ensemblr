@@ -39,6 +39,22 @@ pub fn launch_env() -> LaunchEnv {
     }
 }
 
+/// The display server this process draws on, as [`AppFacts::display`] names
+/// it: `macos`, `wayland`, `x11`, or `None` without one.
+#[must_use]
+pub fn display_server() -> Option<String> {
+    let display = if cfg!(target_os = "macos") {
+        "macos"
+    } else if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        "wayland"
+    } else if std::env::var_os("DISPLAY").is_some() {
+        "x11"
+    } else {
+        return None;
+    };
+    Some(display.to_owned())
+}
+
 /// The root after a change, with what went differently.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RootChanged {
