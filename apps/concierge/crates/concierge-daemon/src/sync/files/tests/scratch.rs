@@ -5,7 +5,7 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 
-use concierge_event::{Event, FileContent, FilesEvent, ScratchFile};
+use concierge_event::{Event, FileContent, FilesEvent, ScratchFile, TaskEvent};
 use concierge_protocol::TaskStatus;
 use concierge_store::Reader;
 
@@ -307,6 +307,32 @@ async fn a_removal_is_recorded_though_another_files_upload_fails() {
         matches!(held.as_slice(), [(path, FileContent::Removed)] if path.ends_with("gone.md")),
         "{held:?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_another_machine_deleted_loses_its_picture_cache_here() {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = chat(16);
+    laptop.make(&task, None).await;
+    studio.take_from(&laptop).await;
+    let cache = studio.shared.layout.media_cache(task.id());
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("cat.png"), "png").unwrap();
+    laptop
+        .append(vec![Event::Task(TaskEvent::Deleted { task: task.id() })])
+        .await;
+    let recorded = studio.take_from(&laptop).await;
+
+    studio
+        .registry
+        .remote_events(task.id(), recorded, false)
+        .await;
+
+    assert!(!cache.exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
