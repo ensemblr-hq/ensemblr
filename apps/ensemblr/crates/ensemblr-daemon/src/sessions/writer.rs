@@ -25,6 +25,7 @@ use ensemblr_log::LogError;
 use rusqlite::ErrorCode;
 use tokio::sync::{Notify, Semaphore};
 
+use crate::daemon::STORE_GRACE;
 use crate::metrics::add;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -36,9 +37,9 @@ pub(crate) const TICK: Duration = Duration::from_millis(50);
 /// again.
 const RETRY: Duration = Duration::from_millis(500);
 /// How long a stopping daemon's flush asks a store again. It outlasts the
-/// daemon's grace for the flush (6 s), so a daemon that gives up first still
+/// daemon's grace for the flush, so a daemon that gives up first still
 /// counts the rows left as lost.
-const STOP_WAIT: Duration = Duration::from_secs(7);
+const STOP_WAIT: Duration = Duration::from_secs(STORE_GRACE.as_secs() + 1);
 /// The most rows one transaction writes.
 const BATCH: usize = 1024;
 /// The most rows that may wait.

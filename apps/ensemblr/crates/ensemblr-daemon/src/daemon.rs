@@ -36,7 +36,7 @@ const CLOSE_GRACE: Duration = Duration::from_secs(10);
 /// closing work (10 s), this flush (6 s), store release (1 s), and runtime
 /// exit (1 s) are budgeted for 22 s of the service manager's 30 s. A store
 /// held longer than this loses the rows still waiting.
-const STORE_GRACE: Duration = Duration::from_secs(6);
+pub(crate) const STORE_GRACE: Duration = Duration::from_secs(6);
 
 /// A forbidden place by its written name or by the existing filesystem
 /// objects that name resolves through.
