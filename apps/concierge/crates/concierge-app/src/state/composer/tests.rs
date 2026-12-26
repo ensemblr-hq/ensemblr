@@ -73,6 +73,7 @@ fn composer_on(app: Entity<AppState>, cx: &mut TestAppContext) -> Entity<Compose
                 state: Box::new(TaskState {
                     task: info(TaskStatus::Idle),
                     last_entry: None,
+                    answers: Vec::new(),
                     partial: None,
                     prompts: Vec::new(),
                     questions: Vec::new(),

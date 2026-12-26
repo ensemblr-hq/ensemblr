@@ -470,6 +470,7 @@ impl Timeline {
             Update::TurnFinished { outcome } => self.finish_turn(outcome),
             Update::TaskDeleted { .. }
             | Update::OptionsChanged { .. }
+            | Update::AnswerStarted { .. }
             | Update::ContextWindowChanged { .. }
             | Update::WaitingChanged { .. }
             | Update::ComputerUseConsent { .. }

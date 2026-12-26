@@ -156,11 +156,13 @@ fn task_info(title: &str) -> TaskInfo {
     }
 }
 
+/// The state of an idle Task called `title`, with no history. Returns it.
 fn task_state(title: &str) -> TaskState {
     TaskState {
         task: task_info(title),
         last_entry: None,
         partial: None,
+        answers: Vec::new(),
         prompts: Vec::new(),
         questions: Vec::new(),
         options: ClaudeOptions::default(),
