@@ -19,12 +19,12 @@ use concierge_event::{BlobHash, BlobRef, Event, FileContent, FilesEvent, Scratch
 use concierge_store::{KnownHash, ScratchEntry};
 
 use super::blobs::{self, Outgoing, Sealed};
-use super::case::Placed;
 use super::disk::{self, Stamp};
 use super::error::FilesError;
 use crate::registry::Shared;
 use crate::sync::ServerSession;
 use crate::task::outputs::scan_for_sync;
+use ensemblr_sync::files::case::Placed;
 
 /// How many files one `ScratchStored` event lists at most.
 const EVENT_FILES: usize = 500;
@@ -398,6 +398,14 @@ async fn remember(
 /// lands on a link, is left out and the rest come down; only a server or
 /// store that fails stops the pass. Answers how many were left out for a
 /// failure of this computer.
+///
+/// The names on this computer are kept, to tell a file the file system would
+/// take for another of a different case (ADR 0074). `found` is the scan and
+/// `recorded` the files that are in the log now.
+///
+/// # Errors
+///
+/// A [`FilesError`] when the server or the store fails.
 async fn bring_down(
     shared: &Shared,
     server: &ServerSession,
@@ -415,8 +423,6 @@ async fn bring_down(
         .collect();
     let mut entries: Vec<&ScratchEntry> = manifest.values().collect();
     entries.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.path.cmp(&b.path)));
-    // Names on this computer, to tell a file the file system would take for
-    // another of a different case (ADR 0074).
     let mut placed = Placed::default();
     let unread = found
         .unread
@@ -577,10 +583,13 @@ mod tests {
         }
     }
 
+    /// A scan that read every file, holding `files` and saying `removed` are
+    /// gone. Returns it.
     fn scan_of(files: Vec<Local>, removed: &[&str]) -> Scan {
         Scan {
             files,
             removed: removed.iter().map(PathBuf::from).collect(),
+            unread: Vec::new(),
         }
     }
 

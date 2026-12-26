@@ -29,10 +29,8 @@ use concierge_store::SessionParts;
 use ensemblr_codex::rollout_path;
 pub(crate) use ensemblr_codex::sessions_directory as codex_sessions;
 use ensemblr_pi::{find_session_file as find_pi_session, session_file_name as pi_file_name};
-#[cfg(test)]
-use ensemblr_sync::files::parts::Inspected;
 use ensemblr_sync::files::parts::{
-    self, Held, Staged, ToFill, ToSend, Written, inspect, pieces, refuse_links, what_to_fill,
+    self, Held, Inspected, Staged, ToFill, ToSend, Written, inspect, pieces, refuse_links, what_to_fill,
     what_to_send,
 };
 
@@ -166,6 +164,13 @@ pub(super) async fn upload(
 /// [`upload`], sending the whole transcript again when a part the log names
 /// is a blob in `stale`, which the server lacks: a move's, back to an
 /// Account that never held it.
+///
+/// With no part held here, what goes is the whole file, as part 0. Returns as
+/// [`upload`] does.
+///
+/// # Errors
+///
+/// As [`upload`].
 pub(super) async fn upload_resending(
     shared: &Shared,
     server: &ServerSession,
@@ -186,7 +191,6 @@ pub(super) async fn upload_resending(
         .store
         .read(move |reader| reader.session_parts(id))
         .await?;
-    // With no part held here, what goes is the whole file, as part 0.
     let lacking = log.as_ref().is_some_and(|log| {
         log.parts
             .iter()
@@ -197,18 +201,7 @@ pub(super) async fn upload_resending(
         .as_ref()
         .map(|log| hashes_of(&log.parts))
         .unwrap_or_default();
-    let asked = held.as_ref().map(|held| (held.bytes, held.hash.clone()));
-    let inspected = {
-        let target = path.clone();
-        disk::blocking(move || {
-            inspect(
-                &target,
-                asked.as_ref().map(|(bytes, hash)| (*bytes, hash.as_str())),
-            )
-        })
-        .await?
-        .map_err(|error| FilesError::disk("read", &path, error))?
-    };
+    let inspected = inspect_held(&path, held.as_ref()).await?;
     let Some(inspected) = inspected else {
         return Ok(true);
     };
@@ -323,6 +316,29 @@ async fn send_parts(
     Ok(Parts::Done(sent))
 }
 
+/// Reads the transcript at `path` against `held`, what this Machine sent of
+/// it, off the async threads. Returns what it found, or `None` when there is
+/// no file.
+///
+/// # Errors
+///
+/// A [`FilesError`] when the file can't be read or the pass is stopping.
+async fn inspect_held(
+    path: &Path,
+    held: Option<&Held>,
+) -> Result<Option<Inspected>, FilesError> {
+    let asked = held.map(|held| (held.bytes, held.hash.clone()));
+    let target = path.to_owned();
+    disk::blocking(move || {
+        inspect(
+            &target,
+            asked.as_ref().map(|(bytes, hash)| (*bytes, hash.as_str())),
+        )
+    })
+    .await?
+    .map_err(|error| FilesError::disk("read", path, error))
+}
+
 /// Puts the log's transcript of `task` where this Machine's `claude` looks
 /// for it, when the file there isn't it. Nothing for a Task whose
 /// transcript was never sent.
@@ -352,18 +368,7 @@ pub(super) async fn prepare(
     let Place { path, root } = locate(shared, task).await?;
     let log_hashes = hashes_of(&log.parts);
     let held = read_held(shared, id).await?;
-    let asked = held.as_ref().map(|held| (held.bytes, held.hash.clone()));
-    let inspected = {
-        let target = path.clone();
-        disk::blocking(move || {
-            inspect(
-                &target,
-                asked.as_ref().map(|(bytes, hash)| (*bytes, hash.as_str())),
-            )
-        })
-        .await?
-        .map_err(|error| FilesError::disk("read", &path, error))?
-    };
+    let inspected = inspect_held(&path, held.as_ref()).await?;
     let fill = what_to_fill(
         held.as_ref(),
         &session,

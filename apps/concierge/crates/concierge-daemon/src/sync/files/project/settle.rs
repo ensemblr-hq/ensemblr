@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use concierge_core::ProjectId;
-use concierge_event::{BlobHash, BlobRef, Event, FileContent, FilesEvent, ProjectFileRoot};
+use concierge_event::{BlobHash, BlobRef, Event, FileContent, FilesEvent};
 use concierge_store::KnownHash;
 
 use super::scan::{Found, Key, Places};
@@ -185,16 +185,16 @@ impl<'a> Pass<'a> {
         }
     }
 
-    /// What the server says its limit on one file is.
-    async fn limit(&self) -> Option<u64> {
-        self.shared.files.file_limit(self.server).await
-    }
-
-    /// Sends `outgoing` encrypted, and says what the log records of it, or
-    /// `None` when it is left for the next pass.
+    /// Sends `outgoing` encrypted, within the server's limit on one file.
+    /// Returns what the log records of it, or `None` when it is left for the
+    /// next pass.
+    ///
+    /// # Errors
+    ///
+    /// A [`FilesError`] when the server can't be used.
     async fn send_file(&self, outgoing: Outgoing) -> Result<Option<FileContent>, FilesError> {
         let (hash, size) = (outgoing.hash, outgoing.size);
-        let limit = self.limit().await;
+        let limit = self.shared.files.file_limit(self.server).await;
         let data = self.shared.layout.data();
         Ok(
             match blobs::send_sealed_one(self.server, limit, data, outgoing).await? {
@@ -227,8 +227,13 @@ impl<'a> Pass<'a> {
         Ok(unchanged)
     }
 
-    /// Writes the log's version here, or removes the file when the log has
-    /// none.
+    /// Writes the version of `key` the log has, `log`, here, or removes the
+    /// file when the log has none. `state` is what the pass read.
+    ///
+    /// # Errors
+    ///
+    /// A [`FilesError`] when the version can't be fetched or the file can't
+    /// be written or removed.
     async fn take_log(&mut self, state: &State, key: &Key, log: Log) -> Result<(), FilesError> {
         let Log::Stored { hash, .. } = log else {
             if !self.unchanged(state, key).await? {
@@ -262,12 +267,7 @@ impl<'a> Pass<'a> {
             Ok::<_, FilesError>((destination, Stamp::of(&metadata)))
         })
         .await??;
-        self.changes.remember.push(KnownHash {
-            path: destination,
-            size: stamp.size,
-            mtime_nanos: stamp.mtime_nanos,
-            hash,
-        });
+        self.remember(destination, stamp, hash);
         self.wrote(key);
         self.agree(key, Some(hash), false);
         Ok(())
@@ -276,12 +276,18 @@ impl<'a> Pass<'a> {
     /// Notes that the file at `key` was written or removed here.
     fn wrote(&mut self, key: &Key) {
         self.changes.wrote_files = true;
-        let root = if key.memory {
-            ProjectFileRoot::Memory
-        } else {
-            ProjectFileRoot::Directory
-        };
-        self.changes.copies_changed |= merge::is_conflict_copy(root, &key.path);
+        self.changes.copies_changed |= merge::is_conflict_copy(key.root(), &key.path);
+    }
+
+    /// Keeps that the file at `path`, as `stamp` says it is now, holds
+    /// `hash`, so it isn't read again.
+    fn remember(&mut self, path: PathBuf, stamp: Stamp, hash: BlobHash) {
+        self.changes.remember.push(KnownHash {
+            path,
+            size: stamp.size,
+            mtime_nanos: stamp.mtime_nanos,
+            hash,
+        });
     }
 
     /// Sends the file here, or its removal, made from the base.
@@ -368,6 +374,8 @@ impl<'a> Pass<'a> {
     ///
     /// A [`FilesError`] when a version can't be fetched or the files can't be
     /// read or written.
+    ///
+    /// An unreadable base is one no key opens, now or later.
     async fn merge(
         &mut self,
         state: &State,
@@ -389,7 +397,6 @@ impl<'a> Pass<'a> {
         let base_file = match versions.base {
             Some(base) => match self.stage(&base).await {
                 Ok(path) => Some(path),
-                // No key opens it, now or later: the two are a conflict.
                 Err(FilesError::Unreadable(_)) => None,
                 Err(error) => return Err(error),
             },
@@ -413,7 +420,14 @@ impl<'a> Pass<'a> {
         }
     }
 
-    /// The merged text is written; sends it unless it is what the log has.
+    /// Writes the merged `text` to the file at `path`, which is `key`'s, and
+    /// sends it unless it is what the log has, `logged`; what is sent is made
+    /// from that version, which it supersedes.
+    ///
+    /// # Errors
+    ///
+    /// A [`FilesError`] when the file can't be written or the server can't be
+    /// used.
     async fn after_merge(
         &mut self,
         key: &Key,
@@ -434,12 +448,7 @@ impl<'a> Pass<'a> {
             .await??
         };
         self.wrote(key);
-        self.changes.remember.push(KnownHash {
-            path: path.to_owned(),
-            size: stamp.size,
-            mtime_nanos: stamp.mtime_nanos,
-            hash,
-        });
+        self.remember(path.to_owned(), stamp, hash);
         if hash == logged {
             self.agree(key, Some(hash), false);
             return Ok(());
@@ -453,7 +462,6 @@ impl<'a> Pass<'a> {
             self.changes.left_unsent = true;
             return Ok(());
         };
-        // Made from the log's version, which it supersedes.
         self.record(key, content, Some(logged));
         self.agree(key, Some(hash), true);
         Ok(())
@@ -462,7 +470,15 @@ impl<'a> Pass<'a> {
     /// The same lines differ. The newer version becomes the file and the
     /// other is kept beside it, named for the Machine that wrote it. When
     /// there is no room for the copy, nothing changes: a version is never
-    /// given up without one.
+    /// given up without one. What goes up is made from the log's version,
+    /// which it supersedes. `key` is the file, `here` this Machine's version
+    /// of it, `logged` and `at_millis` the log's version and when it was
+    /// said, `log_file` that version staged, and `state` what the pass read.
+    ///
+    /// # Errors
+    ///
+    /// A [`FilesError`] when a copy or the file can't be written or the
+    /// server can't be used.
     async fn conflict(
         &mut self,
         state: &State,
@@ -492,12 +508,7 @@ impl<'a> Pass<'a> {
                 })
                 .await??;
                 self.wrote(key);
-                self.changes.remember.push(KnownHash {
-                    path,
-                    size: stamp.size,
-                    mtime_nanos: stamp.mtime_nanos,
-                    hash: logged,
-                });
+                self.remember(path, stamp, logged);
                 self.agree(key, Some(logged), false);
             }
             Winner::Here => {
@@ -518,7 +529,6 @@ impl<'a> Pass<'a> {
                     self.changes.left_unsent = true;
                     return Ok(());
                 };
-                // Made from the log's version, which it supersedes.
                 self.record(key, content, Some(logged));
                 self.agree(key, Some(here.hash), true);
                 let known = self.known(key, found);
