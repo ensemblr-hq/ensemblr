@@ -221,6 +221,25 @@ pub(crate) struct AppState {
     /// The Workspaces the user confirmed an archive, a restore or a delete
     /// of, until the daemon answers (`model::work_state`).
     pending: Pending,
+    /// How long the app waits for what may never come.
+    pub(crate) limits: Limits,
+}
+
+/// How long the app waits for what may never come. The tests raise each, since
+/// a busy machine can run into it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limits {
+    /// For an Environment to say which of its Projects take an issue.
+    pub(crate) issue_takers: std::time::Duration,
+}
+
+impl Default for Limits {
+    /// The limits the app ships with.
+    fn default() -> Self {
+        Self {
+            issue_takers: std::time::Duration::from_secs(3),
+        }
+    }
 }
 
 impl fmt::Debug for AppState {

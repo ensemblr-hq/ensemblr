@@ -192,6 +192,7 @@ fn on_branches<'a>(
             crate::state::app::tests::places_in("ensemblr-app-test-create-from", fake.socket()),
             cx,
         )
+        .patient()
     });
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())

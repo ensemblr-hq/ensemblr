@@ -3,9 +3,7 @@
 mod picker;
 mod repository;
 
-use std::time::Duration;
-
-use ensemblr_client::ClientError;
+use ensemblr_client::{ClientError, across};
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{LinearAccountId, TrackerIssue, TrackerKey};
 use gpui::{AnyWindowHandle, App, ClickEvent, Entity, KeyboardButton, SharedString, Window};
@@ -233,9 +231,6 @@ fn connected<'a>(
     (app, runtime, window)
 }
 
-/// How long an Environment gets to say which of its Projects take an issue.
-const TAKERS_WAIT: Duration = Duration::from_secs(3);
-
 /// Opens the existing Workspace for `issue`, or once every connected Environment
 /// of `app` has said which of its Projects take it, a chooser of their
 /// repositories in `window`. When none takes it, or none could say, it says so
@@ -263,9 +258,10 @@ pub(crate) fn choose_issue(
     .detach();
 }
 
-/// Asks every connected Environment of `app` at once which of its Projects take
-/// `issue`. Answers those of the ones that said, each within [`TAKERS_WAIT`];
-/// none when the issue names no container a repository could be linked to.
+/// Asks every connected Environment of `app` at once in which of its Projects a
+/// Workspace can be made from `issue`. Answers those of the ones that said, each
+/// within `Limits::issue_takers`; none when the issue names no container a
+/// repository could be linked to. One that took longer counts as disconnected.
 ///
 /// # Errors
 ///
@@ -274,15 +270,18 @@ fn takers(
     app: &AppState,
     issue: &TrackerIssue,
 ) -> impl Future<Output = Result<Vec<ProjectId>, ClientError>> + use<> {
+    let limit = app.limits.issue_takers;
     let asked: Vec<_> = app
         .io()
-        .zip(issue.container.as_ref())
+        .filter(|_| issue.container.is_some())
         .into_iter()
-        .flat_map(|(io, container)| {
+        .flat_map(|io| {
             app.ready_clients().into_iter().map(move |(_, client)| {
-                let (key, container) = (issue.key.clone(), container.clone());
+                let issue = issue.clone();
                 io.run(async move {
-                    tokio::time::timeout(TAKERS_WAIT, client.issue_takers(key, container)).await
+                    tokio::time::timeout(limit, across::issue_takers(&client, &issue))
+                        .await
+                        .unwrap_or(Err(ClientError::Disconnected))
                 })
             })
         })
@@ -292,13 +291,12 @@ fn takers(
         let mut takers = Vec::new();
         let mut failed = None;
         for asked in asked {
-            match asked.await {
-                Some(Ok(Ok(projects))) => {
+            match asked.await.unwrap_or(Err(ClientError::Disconnected)) {
+                Ok(projects) => {
                     said = true;
                     takers.extend(projects);
                 }
-                Some(Ok(Err(error))) => failed = failed.or(Some(error)),
-                Some(Err(_)) | None => failed = failed.or(Some(ClientError::Disconnected)),
+                Err(error) => failed = failed.or(Some(error)),
             }
         }
         if said {

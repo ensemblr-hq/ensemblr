@@ -3,7 +3,6 @@
 //! hand. Here rather than in the app, it is tested against two real daemons
 //! without GPUI, and the CLI can reach it later.
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::copy::copyable;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::resolve::Source;
@@ -12,6 +11,7 @@ use ensemblr_core::integrations::{
     TrackerIssue, TrackerKey,
 };
 use ensemblr_core::workspace::Lifecycle;
+use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_protocol::settings::CloneLine;
 use ensemblr_protocol::{
     IntegrationsInfo, KaneoAccountState, LinearAccountInfo, LinearRelay, NewWorkspace, ProjectInfo,
@@ -141,6 +141,38 @@ pub async fn issue_source(
             })
         }
     })
+}
+
+/// Returns the Projects of `to` that a Workspace can be made in from `issue`:
+/// those that take it, or none when `to` isn't signed in to its account, since
+/// [`issue_source`] would then have nothing to make it from.
+///
+/// # Errors
+///
+/// As every request.
+pub async fn issue_takers(
+    to: &Client,
+    issue: &TrackerIssue,
+) -> Result<Vec<ProjectId>, ClientError> {
+    let Some(container) = issue.container.clone() else {
+        return Ok(Vec::new());
+    };
+    if !can_read(&to.integrations_overview().await?, issue) {
+        return Ok(Vec::new());
+    }
+    to.issue_takers(issue.key.clone(), container).await
+}
+
+/// Whether an account of `info` reads `issue`, by the choice [`issue_source`]
+/// makes. A GitHub or GitLab issue needs none.
+fn can_read(info: &IntegrationsInfo, issue: &TrackerIssue) -> bool {
+    match &issue.key {
+        TrackerKey::Github { .. } | TrackerKey::Gitlab { .. } => true,
+        TrackerKey::Linear { organization, .. } => linear_account(info, organization).is_some(),
+        TrackerKey::Kaneo { organization, .. } => {
+            kaneo_account(info, organization, issue.viewer.as_deref()).is_some()
+        }
+    }
 }
 
 /// Returns the account of `info` that reads `organization`'s Linear issues and
