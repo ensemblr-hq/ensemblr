@@ -54,6 +54,21 @@ enum CommandField {
     Run(String),
 }
 
+impl CommandField {
+    /// The command `scripts` holds for this field, if any.
+    fn of<'a>(&self, scripts: &'a Scripts) -> Option<&'a str> {
+        match self {
+            Self::Setup => scripts.setup.as_deref(),
+            Self::Archive => scripts.archive.as_deref(),
+            Self::Run(name) => scripts
+                .run
+                .iter()
+                .find(|script| script.name == *name)
+                .map(|script| script.command.as_str()),
+        }
+    }
+}
+
 /// The pane.
 pub(in super::super) struct ScriptsPane {
     state: Entity<RepoSettings>,
@@ -180,7 +195,9 @@ impl ScriptsPane {
     /// Puts the file's commands in the fields of `window` that hold no
     /// unsaved edit and that the user isn't typing in, gives each run script
     /// a field, which it keeps while it is in the file, and empties the new
-    /// script's once it is there.
+    /// script's once it is there. After an edit that wasn't written because
+    /// the file had changed, a field whose command changed there shows the
+    /// file's: its edit would undo a change the user hasn't seen.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(scripts) = self.scripts(cx) else {
             return;
@@ -194,6 +211,10 @@ impl ScriptsPane {
         }
         self.clear_added(&scripts, window, cx);
         let pending = self.state.read(cx).pending();
+        if !pending && let Some(base) = self.state.update(cx, |state, _| state.take_stale()) {
+            self.drafts
+                .retain(|field| field.of(&base) == field.of(&scripts));
+        }
         for (field, key, value) in [
             (&self.setup, CommandField::Setup, &scripts.setup),
             (&self.archive, CommandField::Archive, &scripts.archive),
@@ -325,7 +346,8 @@ impl ScriptsPane {
     }
 
     /// Writes what was typed in the field of the run script `name`, when it
-    /// differs from the file.
+    /// differs from the file. A run script needs a command, so a blank field
+    /// is no edit: it shows the file's again once the user leaves it.
     fn commit_command(&mut self, name: &str, cx: &mut Context<'_, Self>) {
         let (Some(scripts), Some((_, field))) = (
             self.scripts(cx),
@@ -344,9 +366,10 @@ impl ScriptsPane {
         let typed = field.read(cx).value().to_string();
         let same = typed.trim() == script.command.trim();
         let landed = same && !self.state.read(cx).pending();
+        let blank = text_value(&typed).is_none();
         if !self
             .drafts
-            .unsaved(&CommandField::Run(name.to_owned()), landed)
+            .unsaved(&CommandField::Run(name.to_owned()), landed || blank)
         {
             return;
         }
@@ -587,8 +610,10 @@ fn set_unless_typing(
 }
 
 /// Runs `commit` when the user presses Enter in `field` or leaves it, and
-/// marks the draft at `key` as they type in it, in `window` through `cx`.
-/// Returns the subscription that does both.
+/// marks the draft at `key` as they type in it, in `window` through `cx`. A
+/// field left without an edit shows the file's command again, which a read
+/// that landed as the user was in it didn't put there. Returns the
+/// subscription that does this.
 fn commit_on_leave(
     field: &Entity<TextareaState>,
     key: CommandField,
@@ -599,9 +624,13 @@ fn commit_on_leave(
     cx.subscribe_in(
         field,
         window,
-        move |this, _, event: &InputEvent, _, cx| match event {
+        move |this, _, event: &InputEvent, window, cx| match event {
             InputEvent::Change => this.drafts.typed(key.clone()),
-            InputEvent::PressEnter { shift: false, .. } | InputEvent::Blur => commit(this, cx),
+            InputEvent::PressEnter { shift: false, .. } => commit(this, cx),
+            InputEvent::Blur => {
+                commit(this, cx);
+                this.sync(window, cx);
+            }
             _ => {}
         },
     )

@@ -58,6 +58,12 @@ impl<K: Ord> Drafts<K> {
         self.0.contains(key)
     }
 
+    /// Keeps the drafts of the fields whose key `keep` says yes to, and drops
+    /// the others.
+    pub(super) fn retain(&mut self, keep: impl FnMut(&K) -> bool) {
+        self.0.retain(keep);
+    }
+
     /// Drops every draft, for fields that now show another file.
     pub(super) fn clear(&mut self) {
         self.0.clear();

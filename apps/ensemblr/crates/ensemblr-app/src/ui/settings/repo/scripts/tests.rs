@@ -4,18 +4,22 @@
 //! one it makes. A command field writes only what the user changed, on Enter
 //! or on leaving it, and keeps a script's lines.
 
+use std::sync::{Arc, Mutex};
+
 use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
 use gpui::{AppContext as _, ClipboardItem, Entity, TestAppContext, VisualTestContext};
 use gpui_component::input::{Enter, TextareaState};
 use serde_json::json;
 
-use super::super::actions::harness::{file_daemon, focus, on_settings, settings_daemon, to_json};
+use super::super::actions::harness::{
+    file_daemon, focus, on_settings, read_answer, settings_daemon, to_json,
+};
 use super::ScriptsPane;
 use crate::model::View;
 use crate::model::settings::Pane;
 use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
 use crate::state::app::AppState;
-use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+use crate::state::fake_daemon::{FakeDaemon, done, gate, subscribed, wait_until};
 use crate::state::repo_settings::RepoSettings;
 
 /// The Project whose create the daemon refuses.
@@ -354,4 +358,126 @@ fn a_refused_write_keeps_what_was_typed(cx: &mut TestAppContext) {
     focus(&name, cx);
     answered(&fake, &pane, 2, cx);
     setup.read_with(cx, |setup, _| assert_eq!(setup.value(), "just setup"));
+}
+
+/// Selects all the focused field of `cx` holds, for the next key to replace.
+fn select_all(cx: &mut VisualTestContext) {
+    press(
+        if cfg!(target_os = "macos") {
+            "cmd-a"
+        } else {
+            "ctrl-a"
+        },
+        cx,
+    );
+}
+
+/// Types `just b` over the setup command `just a` in `cx` and leaves the
+/// field, after an agent made the file say `changed`: nothing is written.
+/// While that edit is on its way the field takes no typing. Returns what the
+/// setup and archive fields hold once the pane has read the file again.
+fn edit_a_changed_file(changed: &Scripts, cx: &mut TestAppContext) -> (String, String) {
+    let first = Scripts {
+        setup: Some("just a".to_owned()),
+        ..Scripts::default()
+    };
+    let file = Arc::new(Mutex::new(first.clone()));
+    let (release, hold) = gate();
+    let fake = FakeDaemon::start({
+        let file = Arc::clone(&file);
+        move |request| {
+            let now = file.lock().expect("no thread panicked holding it").clone();
+            if request["type"] == "read_repo_settings" && now != first {
+                hold();
+            }
+            read_answer(request, Vec::new(), &now).unwrap_or_else(done)
+        }
+    });
+    let (pane, cx, _runtime) = pane(&fake, cx);
+    let (setup, archive, name) = pane.read_with(cx, |pane, _| {
+        (
+            pane.setup.clone(),
+            pane.archive.clone(),
+            pane.new_name.clone(),
+        )
+    });
+
+    focus(&setup, cx);
+    select_all(cx);
+    cx.simulate_input("just b");
+    *file.lock().expect("no thread panicked holding it") = changed.clone();
+    focus(&name, cx);
+    focus(&setup, cx);
+    cx.simulate_input("!");
+    assert_eq!(text(&setup, cx), "just b", "the write is on its way");
+    focus(&name, cx);
+    drop(release);
+    wait_until(cx, |cx| {
+        pane.read_with(cx, |pane, cx| {
+            let state = pane.state.read(cx);
+            !state.pending() && state.failure().is_some()
+        })
+    });
+    cx.run_until_parked();
+
+    assert_eq!(fake.requests("write_scripts").len(), 0);
+    (text(&setup, cx), text(&archive, cx))
+}
+
+#[gpui::test]
+fn an_edit_of_a_command_that_changed_meanwhile_gives_way_to_the_files(cx: &mut TestAppContext) {
+    let changed = Scripts {
+        setup: Some("just c".to_owned()),
+        ..Scripts::default()
+    };
+
+    assert_eq!(
+        edit_a_changed_file(&changed, cx),
+        ("just c".to_owned(), String::new())
+    );
+}
+
+#[gpui::test]
+fn an_edit_stays_when_another_command_changed_meanwhile(cx: &mut TestAppContext) {
+    let changed = Scripts {
+        setup: Some("just a".to_owned()),
+        archive: Some("just z".to_owned()),
+        ..Scripts::default()
+    };
+
+    assert_eq!(
+        edit_a_changed_file(&changed, cx),
+        ("just b".to_owned(), "just z".to_owned())
+    );
+}
+
+#[gpui::test]
+fn a_run_scripts_cleared_command_comes_back_when_the_field_is_left(cx: &mut TestAppContext) {
+    let dev = RunScript {
+        name: "dev".to_owned(),
+        command: "just dev".to_owned(),
+        icon: RunIcon::default(),
+        default: false,
+        available_in: None,
+    };
+    let fake = file_daemon(
+        Scripts {
+            run: vec![dev],
+            ..Scripts::default()
+        },
+        true,
+    );
+    let (pane, cx, _runtime) = pane(&fake, cx);
+    let (command, name) = pane.read_with(cx, |pane, _| {
+        (pane.commands[0].1.clone(), pane.new_name.clone())
+    });
+
+    focus(&command, cx);
+    select_all(cx);
+    press("backspace", cx);
+    assert_eq!(text(&command, cx), "");
+    focus(&name, cx);
+
+    assert_eq!(text(&command, cx), "just dev");
+    assert_eq!(fake.requests("write_scripts").len(), 0);
 }
