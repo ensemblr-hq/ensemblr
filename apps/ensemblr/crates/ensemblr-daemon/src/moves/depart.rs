@@ -345,8 +345,9 @@ async fn pack_up(
 /// expired, and its package deleted.
 fn gone(shared: &Shared, mv: MoveId) -> MoveFailure {
     match status(shared, mv) {
-        MoveState::Expired => MoveFailure::Expired,
-        _ => MoveFailure::Unknown,
+        Ok(MoveState::Expired) => MoveFailure::Expired,
+        Ok(_) => MoveFailure::Unknown,
+        Err(failure) => failure,
     }
 }
 
@@ -407,7 +408,7 @@ pub(crate) async fn read(
 /// work is in the archive, which restores).
 pub(crate) async fn finish(shared: &Arc<Shared>, mv: MoveId) -> Result<(), MoveFailure> {
     let Some((workspace, held)) = hold::find(shared, mv) else {
-        return match status(shared, mv) {
+        return match status(shared, mv)? {
             MoveState::Finished => Ok(()),
             MoveState::Expired => Err(MoveFailure::Expired),
             _ => Err(MoveFailure::Unknown),
@@ -487,7 +488,7 @@ pub(crate) async fn abandon(shared: &Arc<Shared>, mv: MoveId) -> Result<(), Move
         hold::lift(shared, workspace, mv, Some(MoveState::Abandoned));
         return Ok(());
     }
-    match status(shared, mv) {
+    match status(shared, mv)? {
         MoveState::Abandoned | MoveState::Expired => Ok(()),
         MoveState::Finished | MoveState::Reclaimed => Err(failed("the Move already finished")),
         MoveState::Prepared | MoveState::Unknown => Err(MoveFailure::Unknown),
@@ -498,25 +499,22 @@ pub(crate) async fn abandon(shared: &Arc<Shared>, mv: MoveId) -> Result<(), Move
 /// hold is `Prepared` and its hold is renewed; one the ledger has `Prepared`
 /// and no hold keeps lost it to a restart, and is `Expired`.
 ///
-/// A ledger that can't be read answers `Prepared` too, which a target leaves
-/// alone and asks about again: it discards its arrival on any other guess.
-pub(crate) fn status(shared: &Shared, mv: MoveId) -> MoveState {
+/// # Errors
+///
+/// `MoveFailure::Failed` when the ledger can't be read. A target discards its
+/// arrival on `Unknown`, and `Prepared` promises a live hold, so a failed read
+/// answers neither.
+pub(crate) fn status(shared: &Shared, mv: MoveId) -> Result<MoveState, MoveFailure> {
     if hold::touch(shared, mv) {
-        return MoveState::Prepared;
+        return Ok(MoveState::Prepared);
     }
-    match ledger::out_state(shared, mv) {
-        Ok(MoveState::Prepared) => {
+    let kept = ledger::out_state(shared, mv).map_err(|error| ledger::store_failed(&error))?;
+    Ok(match kept {
+        MoveState::Prepared => {
             hold::note(shared, mv, MoveState::Expired);
             hold::remove_package(&package::path_of(shared, mv));
             MoveState::Expired
         }
-        Ok(other) => other,
-        Err(error) => {
-            tracing::error!(
-                target: "ensemblr_daemon::moves::ledger",
-                %error, %mv, "couldn't read the Move ledger"
-            );
-            MoveState::Prepared
-        }
-    }
+        other => other,
+    })
 }
