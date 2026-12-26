@@ -502,21 +502,6 @@ settings-rows-models-no-models = 아직 모델을 제공하는 하네스가 없�
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = '{ $filter }'에 일치하는 모델이 없어요.
 
-# A thinking level's name.
-settings-rows-models-level-low = 낮음
-
-# A thinking level's name.
-settings-rows-models-level-medium = 보통
-
-# A thinking level's name.
-settings-rows-models-level-high = 높음
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = 매우 높음
-
-# A thinking level's name.
-settings-rows-models-level-max = 최대
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = 알 수 없음
 

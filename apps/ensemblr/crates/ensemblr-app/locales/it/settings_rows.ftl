@@ -517,22 +517,6 @@ settings-rows-models-no-models = Nessun harness offre ancora un modello.
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = Nessun modello corrisponde a «{ $filter }».
 
-# A thinking level's name.
-settings-rows-models-level-low = Basso
-
-# A thinking level's name.
-settings-rows-models-level-medium = Medio
-
-# A thinking level's name.
-settings-rows-models-level-high = Alto
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = Molto alto
-
-# A thinking level's name.
-# Same as English.
-settings-rows-models-level-max = Max
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = Sconosciuto
 

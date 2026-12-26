@@ -523,21 +523,6 @@ settings-rows-models-no-models = Пока ни у одного харнесса 
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = Нет моделей по запросу «{ $filter }».
 
-# A thinking level's name.
-settings-rows-models-level-low = Низкий
-
-# A thinking level's name.
-settings-rows-models-level-medium = Средний
-
-# A thinking level's name.
-settings-rows-models-level-high = Высокий
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = Очень высокий
-
-# A thinking level's name.
-settings-rows-models-level-max = Максимальный
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = Неизвестно
 

@@ -513,21 +513,6 @@ settings-rows-models-no-models = No Harness offers a model yet.
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = No model matches “{ $filter }”.
 
-# A thinking level's name.
-settings-rows-models-level-low = Low
-
-# A thinking level's name.
-settings-rows-models-level-medium = Medium
-
-# A thinking level's name.
-settings-rows-models-level-high = High
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = Extra high
-
-# A thinking level's name.
-settings-rows-models-level-max = Max
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = Unknown
 

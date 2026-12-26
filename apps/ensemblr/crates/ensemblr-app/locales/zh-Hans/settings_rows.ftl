@@ -501,21 +501,6 @@ settings-rows-models-no-models = 智能体程序尚未提供任何模型。
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = 没有匹配「{ $filter }」的模型。
 
-# A thinking level's name.
-settings-rows-models-level-low = 低
-
-# A thinking level's name.
-settings-rows-models-level-medium = 中
-
-# A thinking level's name.
-settings-rows-models-level-high = 高
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = 极高
-
-# A thinking level's name.
-settings-rows-models-level-max = 最高
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = 未知
 

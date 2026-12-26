@@ -516,21 +516,6 @@ settings-rows-models-no-models = Ningún ejecutor ofrece modelos todavía.
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = Ningún modelo coincide con «{ $filter }».
 
-# A thinking level's name.
-settings-rows-models-level-low = Bajo
-
-# A thinking level's name.
-settings-rows-models-level-medium = Medio
-
-# A thinking level's name.
-settings-rows-models-level-high = Alto
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = Muy alto
-
-# A thinking level's name.
-settings-rows-models-level-max = Máximo
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = Desconocido
 

@@ -526,22 +526,6 @@ settings-rows-models-no-models = Aucun harnais ne propose encore de modèle.
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = Aucun modèle ne correspond à « { $filter } ».
 
-# A thinking level's name.
-settings-rows-models-level-low = Faible
-
-# A thinking level's name.
-settings-rows-models-level-medium = Moyen
-
-# A thinking level's name.
-settings-rows-models-level-high = Élevé
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = Très élevé
-
-# A thinking level's name.
-# Same as English.
-settings-rows-models-level-max = Max
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = Inconnu
 

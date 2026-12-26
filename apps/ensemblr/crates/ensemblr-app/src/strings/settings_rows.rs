@@ -490,18 +490,10 @@ pub(crate) mod models {
         }
     }
 
-    /// A thinking level's name.
-    pub(crate) fn level(level: ThinkingLevel) -> &'static str {
-        match level {
-            ThinkingLevel::Low => tr("settings-rows-models-level-low"),
-            ThinkingLevel::Medium => tr("settings-rows-models-level-medium"),
-            ThinkingLevel::High => tr("settings-rows-models-level-high"),
-            ThinkingLevel::Xhigh => tr("settings-rows-models-level-extra-high"),
-            ThinkingLevel::Max => tr("settings-rows-models-level-max"),
-        }
-    }
+    pub(crate) use ensemblr_ui::labels::thinking_level as level;
 
-    /// A stored level's name, as `config.json` writes it.
+    /// Returns the name of the level `config.json` writes as `word`, or says
+    /// it is unknown.
     pub(crate) fn level_of(word: &str) -> &'static str {
         ThinkingLevel::ALL
             .into_iter()

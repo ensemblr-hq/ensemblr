@@ -502,21 +502,6 @@ settings-rows-models-no-models = 尚無代理程式執行工具提供模型。
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = 沒有符合「{ $filter }」的模型。
 
-# A thinking level's name.
-settings-rows-models-level-low = 低
-
-# A thinking level's name.
-settings-rows-models-level-medium = 中
-
-# A thinking level's name.
-settings-rows-models-level-high = 高
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = 極高
-
-# A thinking level's name.
-settings-rows-models-level-max = 最高
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = 未知
 
