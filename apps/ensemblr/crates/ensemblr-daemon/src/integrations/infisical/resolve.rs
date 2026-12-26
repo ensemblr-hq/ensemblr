@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tokio::sync::watch;
 
-use super::{RESOLVE_DEADLINE, Trouble, account, blocking, link};
+use super::{RESOLVE_DEADLINE, Trouble, account, link};
 use crate::integrations::{feed, local::keys};
 use crate::shared::Shared;
 use crate::state::lock;
@@ -250,44 +250,30 @@ async fn run(shared: &Shared, account: InfisicalAccountId, scope: &Scope) -> Res
     }
 }
 
-/// The scope's values, logging in again once when Infisical refuses the
-/// token.
+/// `account`'s values in `scope`, logging in again once when Infisical refuses
+/// the token. Hidden secrets are skipped and named in the log.
+///
+/// # Errors
+///
+/// Returns the account's, the keyring's or Infisical's failure.
 async fn fetch(
     shared: &Shared,
     account: InfisicalAccountId,
     scope: &Scope,
 ) -> Result<Vec<(String, Secret)>, Trouble> {
     let row = account::row(shared, account).map_err(|_| ensemblr_infisical::Error::Unauthorized)?;
-    let client = shared
-        .integrations
-        .infisical
-        .client(&row.site_url, RESOLVE_DEADLINE)
-        .map_err(|_| ensemblr_infisical::Error::InsecureUrl)?;
-    for attempt in 0..2 {
-        let token = account::token(shared, &row, RESOLVE_DEADLINE).await?;
-        let asked = scope.clone();
-        let answer = blocking(Arc::clone(&client), move |client| {
-            client.secrets(&token, &asked)
-        })
-        .await
-        .map_err(Trouble::from);
-        match answer {
-            Err(trouble) if trouble.refused() && attempt == 0 => {
-                account::forget_token(shared, account);
-            }
-            Ok(secrets) => {
-                for name in &secrets.hidden {
-                    tracing::debug!(
-                        name = name.as_str(),
-                        "Infisical hides this secret's value: skipped"
-                    );
-                }
-                return Ok(secrets.values);
-            }
-            Err(error) => return Err(error),
-        }
+    let asked = scope.clone();
+    let secrets = account::asked(shared, &row, RESOLVE_DEADLINE, move |client, token| {
+        client.secrets(token, &asked)
+    })
+    .await?;
+    for name in &secrets.hidden {
+        tracing::debug!(
+            name = name.as_str(),
+            "Infisical hides this secret's value: skipped"
+        );
     }
-    Err(ensemblr_infisical::Error::Unauthorized.into())
+    Ok(secrets.values)
 }
 
 /// The fallback's key for `scope` of `account`.
@@ -521,8 +507,8 @@ mod tests {
 
         let values = resolve_found(&shared, found(), Some(workspace)).await;
 
-        assert!(values.is_empty());
-        assert!(shared.integrations.infisical.names(workspace).is_empty());
+        assert_eq!(values.len(), 0);
+        assert_eq!(shared.integrations.infisical.names(workspace).len(), 0);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
