@@ -33,17 +33,6 @@ pub(crate) fn mode_in(marks: &[PathBuf], folder: &Path) -> FolderMode {
     FolderMode::read_only_if(marks.iter().any(|marked| marked == folder))
 }
 
-/// `marks` with `folder` marked read only, or no longer marked, as `mode`
-/// says. The order of the others stays.
-pub(crate) fn marked(marks: &[PathBuf], folder: &Path, mode: FolderMode) -> Vec<PathBuf> {
-    let others = marks.iter().filter(|marked| *marked != folder).cloned();
-    if mode.is_read_only() {
-        others.chain([folder.to_path_buf()]).collect()
-    } else {
-        others.collect()
-    }
-}
-
 /// A Folder's setting as a Task, or an Automation's Runs, have it: their
 /// own, and what their Project gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,7 +140,7 @@ mod tests {
     use concierge_core::ProjectId;
 
     use super::{
-        FolderModes, PROJECT_KEEPS_READ_ONLY, READ_ONLY_DETAIL, attach_choices, marked, mode_in,
+        FolderModes, PROJECT_KEEPS_READ_ONLY, READ_ONLY_DETAIL, attach_choices, mode_in,
     };
     use crate::model::grants::HELD_BACK;
 
@@ -211,22 +200,6 @@ mod tests {
         assert!(!writable.enabled && !writable.checked);
         assert!(read_only.checked);
         assert_eq!(FolderModes::in_task(folder, &[], None).mode(), ReadAndWrite);
-    }
-
-    #[test]
-    fn marking_a_folder_adds_it_once_and_unmarking_takes_it_out() {
-        let marks = paths(&["/a", "/b"]);
-
-        assert_eq!(
-            marked(&marks, "/c".as_ref(), ReadOnly),
-            paths(&["/a", "/b", "/c"])
-        );
-        assert_eq!(
-            marked(&marks, "/a".as_ref(), ReadOnly),
-            paths(&["/b", "/a"])
-        );
-        assert_eq!(marked(&marks, "/a".as_ref(), ReadAndWrite), paths(&["/b"]));
-        assert_eq!(marked(&marks, "/c".as_ref(), ReadAndWrite), marks);
     }
 
     #[test]

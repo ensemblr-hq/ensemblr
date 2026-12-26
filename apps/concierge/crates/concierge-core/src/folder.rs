@@ -99,6 +99,18 @@ pub(crate) fn marked(mut marks: Vec<Folder>, folder: Folder, mode: FolderMode) -
     marks
 }
 
+/// `marks`, a list of read-only Folders' paths, with `folder` marked read
+/// only, or no longer marked, as `mode` says. Each path is marked once, at
+/// the end; the order of the others stays.
+pub fn marked_paths(marks: &[PathBuf], folder: &Path, mode: FolderMode) -> Vec<PathBuf> {
+    let others = marks.iter().filter(|marked| *marked != folder).cloned();
+    if mode.is_read_only() {
+        others.chain([folder.to_path_buf()]).collect()
+    } else {
+        others.collect()
+    }
+}
+
 /// The mode `marks` give `folder`.
 pub(crate) fn mode_in(marks: &[Folder], folder: &Folder) -> FolderMode {
     FolderMode::read_only_if(marks.contains(folder))
@@ -163,6 +175,24 @@ pub(crate) fn absolute(path: PathBuf) -> Result<PathBuf, RelativePath> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn marking_a_path_adds_it_once_and_unmarking_takes_it_out() {
+        let paths = |paths: &[&str]| paths.iter().map(PathBuf::from).collect::<Vec<_>>();
+        let marks = paths(&["/a", "/b"]);
+        let mark = |folder: &str, mode| super::marked_paths(&marks, folder.as_ref(), mode);
+
+        assert_eq!(
+            mark("/c", super::FolderMode::ReadOnly),
+            paths(&["/a", "/b", "/c"])
+        );
+        assert_eq!(
+            mark("/a", super::FolderMode::ReadOnly),
+            paths(&["/b", "/a"])
+        );
+        assert_eq!(mark("/a", super::FolderMode::ReadAndWrite), paths(&["/b"]));
+        assert_eq!(mark("/c", super::FolderMode::ReadAndWrite), marks);
+    }
+
     use std::path::Path;
 
     use super::{Folder, FolderMode, Scratch, marked, mode_in};
