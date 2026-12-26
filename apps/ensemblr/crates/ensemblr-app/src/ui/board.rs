@@ -383,18 +383,11 @@ impl BoardView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(pinned) = self
-            .app
-            .read(cx)
-            .store()
-            .workspace(workspace)
-            .map(|w| w.pinned)
-        else {
+        let Some(build) = workspace_menu(&self.app, &SavedLayout::default(), workspace, cx) else {
             return;
         };
         self.app
             .update(cx, |app, cx| app.set_cursor(Some(workspace), cx));
-        let build = workspace_menu(&self.app, &SavedLayout::default(), workspace, pinned, cx);
         self.menu = Some(OpenMenu::open(
             at,
             window,

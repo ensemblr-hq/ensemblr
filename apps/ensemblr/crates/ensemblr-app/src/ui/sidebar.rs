@@ -297,22 +297,11 @@ impl Sidebar {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(pinned) = self
-            .app
-            .read(cx)
-            .store()
-            .workspace(workspace)
-            .map(|summary| summary.pinned)
+        let Some(build) =
+            menu::workspace_menu(&self.app, self.layout.read(cx).saved(), workspace, cx)
         else {
             return;
         };
-        let build = menu::workspace_menu(
-            &self.app,
-            self.layout.read(cx).saved(),
-            workspace,
-            pinned,
-            cx,
-        );
         self.menu = Some(OpenMenu::open(
             self.beside_row(at),
             window,

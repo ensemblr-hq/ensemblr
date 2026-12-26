@@ -16,21 +16,25 @@ use crate::command::{CommandId, Ctx};
 use crate::state::app::AppState;
 use crate::state::layout::SavedLayout;
 
-/// Returns what builds the card or row menu of `workspace`, `pinned` or not,
-/// from what `app` holds in `cx` under the view state `saved`.
+/// Returns what builds the card or row menu of `workspace`, or `None` when
+/// the store `app` holds in `cx` no longer has it. The menu's commands are
+/// read when it is built, under the view state `saved`, so a cursor the
+/// caller moves first counts.
 pub(crate) fn workspace_menu(
     app: &Entity<AppState>,
     saved: &SavedLayout,
     workspace: WorkspaceId,
-    pinned: bool,
     cx: &App,
-) -> impl FnOnce(PopupMenu, &mut Window, &mut Context<'_, PopupMenu>) -> PopupMenu + use<> {
-    let ctx = Ctx::of(app.read(cx), saved, true, cx);
-    let app = app.clone();
-    move |menu, window, cx| {
-        let run = runner(app.clone());
-        workspace_items(menu, &ctx, workspace, pinned, &run, window, cx)
-    }
+) -> Option<impl FnOnce(PopupMenu, &mut Window, &mut Context<'_, PopupMenu>) -> PopupMenu + use<>> {
+    let pinned = app.read(cx).store().workspace(workspace)?.pinned;
+    let (app, saved) = (app.clone(), saved.clone());
+    Some(
+        move |menu, window: &mut Window, cx: &mut Context<'_, PopupMenu>| {
+            let ctx = Ctx::of(app.read(cx), &saved, true, cx);
+            let run = runner(app.clone());
+            workspace_items(menu, &ctx, workspace, pinned, &run, window, cx)
+        },
+    )
 }
 
 /// An open menu.
