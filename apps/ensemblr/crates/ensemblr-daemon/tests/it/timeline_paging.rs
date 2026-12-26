@@ -3,8 +3,13 @@
 //! the writer still held included, and the requests it refuses. Then
 //! `ReadPrompts`: every prompt, however far back, with its answer's start.
 
-use crate::support::timeline::{ended, until, world};
-use ensemblr_client::{ClientError, Failure, TimelinePage};
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
+
+use crate::support::timeline::{World, ended, until, world};
+use ensemblr_client::{ClientError, Failure, TimelinePage, WorkspacesSubscription};
 use ensemblr_core::SessionId;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 
@@ -28,19 +33,27 @@ fn seqs(page: &TimelinePage) -> Vec<u64> {
     page.entries.iter().map(|entry| entry.seq.0).collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_session_streams_into_the_timeline_and_reads_back_paged() {
+/// A daemon whose `e2e` Session has run to its end: the daemon's world, the
+/// subscription that watched the run, held through the reads, and the Session.
+pub(crate) async fn ran_e2e() -> (World, WorkspacesSubscription, SessionId) {
     let world = world(50.0, &[]).await;
-    let client = &world.client;
-    let mut summaries = client.subscribe_workspaces().await.unwrap();
-    let session = client
+    let mut summaries = world.client.subscribe_workspaces().await.unwrap();
+    let session = world
+        .client
         .start_session(world.workspace, "fake/e2e", "go")
         .await
         .unwrap()
         .id;
     until(&mut summaries, session, |summary| ended(summary.state)).await;
+    (world, summaries, session)
+}
 
-    // Read at once: the writer may still hold the last entries.
+/// Reads at once: the writer may still hold the last entries.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_streams_into_the_timeline_and_reads_back_paged() {
+    let (world, summaries, session) = ran_e2e().await;
+    let client = &world.client;
+
     let latest = client.read_timeline(session, None, 5).await.unwrap();
     let middle = client
         .read_timeline(session, Some(TimelineSeq(9)), 5)
@@ -71,25 +84,18 @@ async fn a_session_streams_into_the_timeline_and_reads_back_paged() {
     world.daemon.shutdown().await;
 }
 
+/// Reads at once: the writer may still hold the last entries. E2E's first
+/// text is the answer.
 #[tokio::test(flavor = "multi_thread")]
 async fn every_prompt_reads_back_with_the_start_of_its_answer() {
-    let world = world(50.0, &[]).await;
+    let (world, summaries, session) = ran_e2e().await;
     let client = &world.client;
-    let mut summaries = client.subscribe_workspaces().await.unwrap();
-    let session = client
-        .start_session(world.workspace, "fake/e2e", "go")
-        .await
-        .unwrap()
-        .id;
-    until(&mut summaries, session, |summary| ended(summary.state)).await;
 
-    // Read at once: the writer may still hold the last entries.
     let prompts = client.read_prompts(session).await.unwrap();
     let whole = client.read_timeline(session, None, 500).await.unwrap();
     let nobody: SessionId = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5dff".parse().unwrap();
     let unknown = client.read_prompts(nobody).await;
 
-    // E2E's first text is the answer.
     let text = whole
         .entries
         .iter()
