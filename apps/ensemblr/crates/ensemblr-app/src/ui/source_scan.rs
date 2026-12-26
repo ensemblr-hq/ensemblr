@@ -44,6 +44,25 @@ const HAND_WRITTEN_DATES: [&str; 5] = [
 ];
 
 #[test]
+fn a_view_is_read_past_a_gated_item_and_not_into_its_tests() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("view.rs"),
+        "#[cfg(test)]\nconst SEEN: u8 = 0;\nfn view() { div().text_xs(); }\n\
+         #[cfg(test)]\nmod tests {\n    fn hidden() { div().text_sm(); }\n}\n",
+    )
+    .unwrap();
+
+    let found: Vec<String> = code_under(dir.path().to_str().unwrap())
+        .into_iter()
+        .flat_map(|(file, code)| calls_in(&file, &code, &OFF_THE_RAMP))
+        .collect();
+
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].ends_with("view.rs:3: .text_xs()"), "{found:?}");
+}
+
+#[test]
 fn every_date_comes_from_the_clock() {
     let found: Vec<String> = code_under("src")
         .into_iter()

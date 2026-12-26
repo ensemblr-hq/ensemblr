@@ -69,6 +69,32 @@ const RAMP_EXEMPT: [&str; 5] = [
 ];
 
 #[test]
+fn a_view_is_read_past_a_gated_item_and_not_into_its_tests() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("concierge-app");
+    std::fs::create_dir(&app).unwrap();
+    std::fs::write(
+        app.join("view.rs"),
+        "#[cfg(test)]\nmod drag_tests;\n\
+         fn view() { div().text_xs().child(Icon::new(IconName::Plus)); Row::new(\"Shown\"); }\n\
+         #[cfg(test)]\nmod tests {\n    fn hidden() { div().text_sm().child(Icon::new(IconName::Minus)); \
+         Row::new(\"Hidden\"); }\n}\n",
+    )
+    .unwrap();
+
+    let views = read(sources(dir.path()));
+
+    let off_the_ramp = misses(&views, &OFF_THE_RAMP, &[]);
+    assert_eq!(off_the_ramp.len(), 1, "{off_the_ramp:?}");
+    assert_eq!(unsized_icons(&views).len(), 1);
+    let labels: Vec<String> = row_labels(&views)
+        .into_iter()
+        .map(|(_, label)| label)
+        .collect();
+    assert_eq!(labels, ["Shown"]);
+}
+
+#[test]
 fn every_text_is_set_on_the_type_ramp() {
     let misses = misses(&views(), &OFF_THE_RAMP, &RAMP_EXEMPT);
     assert!(

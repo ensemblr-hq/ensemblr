@@ -294,6 +294,24 @@ fn literals(dirs: &[&str]) -> Vec<(String, String)> {
 }
 
 #[test]
+fn a_label_after_a_gated_item_is_read_and_one_in_a_files_tests_is_not() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("words.rs"),
+        "#[cfg(test)]\nconst SEEN: u8 = 0;\nconst SHOWN: &str = \"Open workspace\";\n\
+         #[cfg(test)]\nmod tests {\n    const HIDDEN: &str = \"Close workspace\";\n}\n",
+    )
+    .unwrap();
+
+    let read: Vec<String> = literals(&[dir.path().to_str().unwrap()])
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+
+    assert_eq!(read, ["Open workspace"]);
+}
+
+#[test]
 fn every_string_keeps_the_glossarys_capitals() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../GLOSSARY.md");
     let glossary = std::fs::read_to_string(root).unwrap();
