@@ -619,11 +619,9 @@ impl Router {
         let generation = registration.generation;
         let (kept, entries, rules, directories) = {
             let repo = self.repo(workspace, generation, &worktree);
-            let mut ignores = repo.and_then(|repo| Ignores::new(repo).ok());
+            let mut git = repo.and_then(|repo| Ignores::new(repo).ok());
             let mut ignored = |path: &Path, is_dir: bool| {
-                ignores
-                    .as_mut()
-                    .is_some_and(|ignores| ignores.ignores(path, is_dir))
+                git.as_mut().is_some_and(|git| git.ignores(path, is_dir))
             };
             let mut kept = Vec::new();
             let mut entries = false;

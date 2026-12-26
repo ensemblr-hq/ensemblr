@@ -333,6 +333,8 @@ async fn finish_refuses_what_started_since_prepare_and_keeps_the_hold() {
     assert!(fixture.worktree.exists());
 }
 
+/// The clock is paused only after Prepare, which waits on threads: a paused
+/// one would run ahead while it does.
 #[tokio::test]
 async fn a_hold_that_ran_out_is_expired_for_read_finish_and_status_and_the_source_is_live() {
     let fixture = Fixture::real();
@@ -341,8 +343,6 @@ async fn a_hold_that_ran_out_is_expired_for_read_finish_and_status_and_the_sourc
         .unwrap();
     let mv = prepared.manifest.mv;
 
-    // Paused only now: Prepare waits on threads, and a paused clock would
-    // run ahead while it does.
     tokio::time::pause();
     tokio::time::advance(HOLD_EXPIRES + Duration::from_secs(1)).await;
     tokio::task::yield_now().await;

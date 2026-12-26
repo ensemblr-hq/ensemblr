@@ -56,6 +56,11 @@ pub(crate) async fn handle(
         .map_err(Failure::Move)
 }
 
+/// Carries out `request` on `shared` and answers what came of it.
+///
+/// # Errors
+///
+/// Why the Move's operation was refused.
 async fn dispatch(shared: &Arc<Shared>, request: MoveRequest) -> Result<MoveResponse, MoveFailure> {
     match request {
         MoveRequest::Check { workspace } => depart::check(shared, workspace)
