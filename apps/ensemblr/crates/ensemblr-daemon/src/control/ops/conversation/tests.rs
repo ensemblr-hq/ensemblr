@@ -1063,6 +1063,119 @@ async fn the_reads_redact_every_workspaces_tokens_and_secrets() {
     world.close();
 }
 
+/// A terminal of `world`'s Workspace, whose tabs are roots, and a Concierge
+/// Task, which may start a conversation in one.
+fn tab_origins(world: &World) -> (Origin, Origin) {
+    let terminal = Origin {
+        kind: OriginKind::Terminal {
+            tree: format!("ws:{}:test", world.workspace),
+        },
+        workspace: Some(world.workspace),
+        lineage: Lineage::ROOT,
+        has_chat_tab: false,
+        spelling: Spelling::Mcp,
+    };
+    let concierge = Origin {
+        kind: OriginKind::Concierge {
+            task: "task-1".to_owned(),
+            title: "Plan".to_owned(),
+            lease: ensemblr_control::LeaseId::from_bytes([1; 16]),
+            projects: Vec::new(),
+        },
+        workspace: None,
+        ..terminal.clone()
+    };
+    (terminal, concierge)
+}
+
+#[tokio::test]
+async fn a_tab_whose_harness_failed_to_start_in_plan_mode_takes_the_conversation_again() {
+    let world = world().await;
+    let (terminal, concierge) = tab_origins(&world);
+    let tab = world
+        .call(&terminal, Op::SpawnChatTab, json!({}))
+        .await
+        .unwrap();
+    let tab = id(&tab["chatTabId"]);
+    let workspace = world.workspace;
+    let start = |model: &str| {
+        json!({
+            "prompt": "Work.",
+            "model": model,
+            "workspaceId": workspace.to_string(),
+            "chatTabId": tab.to_string(),
+            "planMode": true,
+        })
+    };
+
+    let failed = world
+        .call(&concierge, Op::StartConversation, start("fake/broken"))
+        .await;
+    assert!(failed.is_err(), "{failed:?}");
+    world
+        .until("the mode notice is stored", |shared| {
+            sessions::timeline_end(shared, tab).seq == 1
+        })
+        .await;
+    world
+        .call(&concierge, Op::StartConversation, start("fake/hello"))
+        .await
+        .unwrap();
+
+    assert!(world.record(tab).modes.plan);
+    world.settled(tab).await;
+    let world = restarted(world);
+    let used = world
+        .call(&concierge, Op::StartConversation, start("fake/hello"))
+        .await;
+    assert_eq!(code(&used), Some(Code::DeniedScope), "{used:?}");
+    world.close();
+}
+
+#[tokio::test]
+async fn a_conversation_started_in_an_empty_tab_takes_the_modes_the_concierge_asks_for() {
+    let world = world().await;
+    let (terminal, concierge) = tab_origins(&world);
+
+    for (asked, modes) in [
+        (
+            "planMode",
+            SessionModes {
+                plan: true,
+                afk: false,
+            },
+        ),
+        (
+            "afkMode",
+            SessionModes {
+                plan: false,
+                afk: true,
+            },
+        ),
+    ] {
+        let tab = world
+            .call(&terminal, Op::SpawnChatTab, json!({}))
+            .await
+            .unwrap();
+        let tab = id(&tab["chatTabId"]);
+        let mut args = json!({
+            "prompt": "Work.",
+            "model": "fake/hello",
+            "workspaceId": world.workspace.to_string(),
+            "chatTabId": tab.to_string(),
+        });
+        args[asked] = json!(true);
+
+        world
+            .call(&concierge, Op::StartConversation, args)
+            .await
+            .unwrap();
+
+        assert_eq!(world.record(tab).modes, modes, "{asked}");
+    }
+    world.close();
+}
+
 #[tokio::test]
 async fn a_peer_is_refused_the_callers_own_empty_tab() {
     let world = world().await;

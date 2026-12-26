@@ -19,7 +19,7 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::control::{Lineage, SpawnKind};
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
-use ensemblr_core::modes::SessionModes;
+use ensemblr_core::modes::{ModeChange, SessionModes};
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::worktree::WorktreeName;
 use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId, WorktreeId};
@@ -112,6 +112,7 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             workspace,
             picked: &picked,
             title,
+            modes,
         };
         let claim = started_by.map(|by| bridge::Claim { by, brief });
         into_tab(shared, origin, tab, into, prompt, claim).await?
@@ -626,6 +627,7 @@ struct Tab<'a> {
     workspace: WorkspaceId,
     picked: &'a Picked,
     title: Option<String>,
+    modes: SessionModes,
 }
 
 /// The changes that put an empty tab on what a spawn asked for: each of the
@@ -648,8 +650,21 @@ fn asked_changes(tab: SessionId, record: &SessionRecord, picked: &Picked) -> Vec
     changes
 }
 
+/// The change that turns on the mode of `asked` that `now` doesn't have on;
+/// `None` for none. A mode the tab already has stays on unless the other,
+/// which excludes it, is asked for.
+fn asked_mode(now: SessionModes, asked: SessionModes) -> Option<ModeChange> {
+    if asked.plan && !now.plan {
+        Some(ModeChange::Plan(true))
+    } else if asked.afk && !now.afk {
+        Some(ModeChange::Afk(true))
+    } else {
+        None
+    }
+}
+
 /// Starts a conversation in an empty tab the caller opened with
-/// `spawn_chat_tab`: on the model and level asked for, named as asked.
+/// `spawn_chat_tab`: on the model, level and modes asked for, named as asked.
 /// A Concierge Task's `claim` goes with the message, and a tab another Task
 /// holds is refused before anything about it changes. All of it holds before
 /// the Harness starts, so a start that fails leaves a tab to try again in.
@@ -670,8 +685,10 @@ async fn into_tab(
         Some(caller) => record.lineage.is_child_of(caller),
         None => record.lineage.parent.is_none() && record.lineage.spawn == Some(SpawnKind::Peer),
     };
-    let fresh =
-        shared.sessions.commands(tab).is_none() && sessions::timeline_end(shared, tab).seq == 0;
+    let fresh = shared.sessions.commands(tab).is_none()
+        && sessions::unused(shared, tab)
+            .await
+            .map_err(|failure| failed(origin, &failure))?;
     if workspace != into.workspace || record.closed || !ours || !fresh {
         return Err(denied(format!(
             "`{tab}` isn't an empty tab you opened with {}. Leave out `chatTabId` to open a new one.",
@@ -693,6 +710,11 @@ async fn into_tab(
     }
     if let Some(title) = &into.title {
         super::rename_tab(shared, workspace, tab, title)
+            .map_err(|failure| failed(origin, &failure))?;
+    }
+    if let Some(change) = asked_mode(record.modes, into.modes) {
+        sessions::modes::set(shared, tab, change)
+            .await
             .map_err(|failure| failed(origin, &failure))?;
     }
     sessions::send_agent(shared, tab, Message::text(prompt), SendHow::Auto, claim)

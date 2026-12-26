@@ -40,6 +40,13 @@ const ANY_AFTER: &str = "SELECT EXISTS (SELECT 1 FROM timeline WHERE session = ?
 /// Whether an entry precedes a point.
 const ANY_BEFORE: &str = "SELECT EXISTS (SELECT 1 FROM timeline WHERE session = ?1 AND seq < ?2)";
 
+/// Whether a Session's (`?1`) timeline holds more than what setting it up
+/// leaves there before its first message: a change of its modes, or of its
+/// linked directories.
+const USED: &str = "SELECT EXISTS (SELECT 1 FROM timeline WHERE session = ?1
+     AND (kind <> 'notice' OR COALESCE(json_extract(body, '$.kind.notice.code'), '')
+          NOT IN ('modes_changed', 'linked_directories_applied')))";
+
 /// Which page `ReadTimeline` asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
@@ -108,6 +115,38 @@ pub(crate) async fn read(
         }
         Err(error) => {
             tracing::error!(%session, %error, "reading a timeline panicked");
+            Err(Failure::Internal)
+        }
+    }
+}
+
+/// Whether nothing has been said in `session` of `shared` yet, its waiting
+/// entries written first: its timeline is empty but for what setting it up
+/// notes.
+///
+/// # Errors
+///
+/// `internal` when the timeline can't be read.
+pub(crate) async fn unused(shared: &Arc<Shared>, session: SessionId) -> Result<bool, Failure> {
+    let reading = Arc::clone(shared);
+    let answer = tokio::task::spawn_blocking(move || {
+        super::flush_timeline(&reading);
+        reading.state.store().read(|sql| {
+            let used: bool = sql
+                .prepare_cached(USED)?
+                .query_row([session.to_string()], |row| row.get(0))?;
+            Ok(!used)
+        })
+    })
+    .await;
+    match answer {
+        Ok(Ok(unused)) => Ok(unused),
+        Ok(Err(error)) => {
+            tracing::error!(%session, %error, "couldn't read whether a chat was used");
+            Err(Failure::Internal)
+        }
+        Err(error) => {
+            tracing::error!(%session, %error, "reading whether a chat was used panicked");
             Err(Failure::Internal)
         }
     }
