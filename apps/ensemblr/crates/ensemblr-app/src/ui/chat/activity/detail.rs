@@ -190,7 +190,13 @@ fn at_bottom(scroll: &ScrollHandle) -> bool {
     scroll.offset().y + scroll.max_offset().y <= px(AT_BOTTOM)
 }
 
-/// What the output area shows.
+/// What the output area shows: `output` as `plan` sizes it, `show_call` the
+/// call a sub-agent's sentence scrolls to, `handles` the popover's, `cx` the
+/// theme.
+///
+/// Anything but a tail parks the scroll at the end it last had: the handle
+/// keeps that length until it is laid out again, so the next tail is taken to
+/// be followed rather than scrolled up.
 fn output_area(
     handles: &Handles,
     output: OutputView,
@@ -206,7 +212,8 @@ fn output_area(
         })
     };
     if !matches!(output, OutputView::Text { .. }) {
-        handles.output_scroll.set_offset(point(px(0.), px(0.)));
+        let end = handles.output_scroll.max_offset().y;
+        handles.output_scroll.set_offset(point(px(0.), -end));
     }
     match output {
         OutputView::NoOutput(reason) => match show_call {
@@ -446,7 +453,10 @@ fn footer(
 
 #[cfg(test)]
 mod tests {
+    use gpui::{Context, Render, TestAppContext, Window};
+
     use super::*;
+    use crate::state::chat::timeline::tests::timeline;
 
     #[test]
     fn stop_says_its_reason_in_words_except_lost_contact() {
@@ -460,5 +470,68 @@ mod tests {
         );
         assert_eq!(visible_reason(StopControl::Available), None);
         assert_eq!(visible_reason(StopControl::Stopping), None);
+    }
+
+    /// The output area alone in a window, showing `text` or, with none, the
+    /// first read on its way.
+    struct Tail {
+        handles: Handles,
+        text: Option<String>,
+    }
+
+    impl Render for Tail {
+        /// The output area as the detail draws it for `self.text`, `cx` the
+        /// theme.
+        fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+            let output = self
+                .text
+                .clone()
+                .map_or(OutputView::Loading, |text| OutputView::Text {
+                    text,
+                    note: None,
+                });
+            let plan = Plan {
+                list: 0.,
+                lines: 4,
+                tight: false,
+                reserved: false,
+            };
+            output_area(&self.handles, output, plan, None, cx)
+        }
+    }
+
+    /// Twenty lines of output, more than the box shows.
+    fn long(name: &str) -> Option<String> {
+        Some((0..20).map(|n| format!("{name} {n}\n")).collect())
+    }
+
+    #[gpui::test]
+    fn another_tasks_tail_is_followed_after_the_loading_frame(cx: &mut TestAppContext) {
+        cx.update(ensemblr_ui::theme::init);
+        let timeline = timeline(cx);
+        let scroll = ScrollHandle::new();
+        let kept = scroll.clone();
+        let (tail, cx) = cx.add_window_view(move |_, cx| Tail {
+            handles: Handles {
+                timeline,
+                list_focus: cx.focus_handle(),
+                list_scroll: ScrollHandle::new(),
+                output_scroll: kept,
+                last: std::rc::Rc::default(),
+                scrolled: std::rc::Rc::default(),
+                top: std::rc::Rc::default(),
+            },
+            text: long("first"),
+        });
+        for text in [long("first"), None, long("second"), long("second")] {
+            tail.update(cx, |tail, cx| {
+                tail.text = text;
+                cx.notify();
+            });
+            cx.run_until_parked();
+        }
+
+        assert!(scroll.offset().y < px(0.), "the box shows the tail's top");
+        assert!(scroll.offset().y + scroll.max_offset().y <= px(AT_BOTTOM));
     }
 }
