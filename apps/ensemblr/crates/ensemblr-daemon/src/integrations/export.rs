@@ -42,7 +42,6 @@ pub(super) async fn handle(
             Ok(Response::Integrations(
                 IntegrationsResponse::SignInExported(SignInExport::Gh {
                     token: SecretValue::new(token),
-                    from_environment: false,
                 }),
             ))
         }
@@ -50,13 +49,11 @@ pub(super) async fn handle(
             what: SignInRef::Glab { host },
         } => {
             validate_host(&host)?;
-            let (token, from_environment, oauth) = glab_token(&shared.config, &host).await?;
+            let token = glab_token(&shared.config, &host).await?;
             Ok(Response::Integrations(
                 IntegrationsResponse::SignInExported(SignInExport::Glab {
                     host,
                     token: SecretValue::new(token),
-                    from_environment,
-                    oauth,
                 }),
             ))
         }
@@ -207,32 +204,24 @@ async fn glab_secret(
     Ok(result.trim().to_owned())
 }
 
-/// Exports `host`'s token from `config`'s effective environment, then glab's store, entirely in memory.
-async fn glab_token(
-    config: &crate::config::Config,
-    host: &str,
-) -> Result<(String, bool, bool), Failure> {
+/// Exports `host`'s token from `config`'s effective environment, then glab's
+/// store, entirely in memory. Returns the token, or
+/// [`Failure::GlabFailed`] when glab has none it will show.
+async fn glab_token(config: &crate::config::Config, host: &str) -> Result<String, Failure> {
     let mut snapshot = crate::spawn::command(config, &config.glab);
     crate::glab::scope_api_tokens(config, &mut snapshot, Some(host)).await;
     for name in ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"] {
         if let Some(token) =
             crate::spawn::forge_value(&snapshot, name).filter(|token| !token.trim().is_empty())
         {
-            return Ok((token, true, name == "OAUTH_TOKEN"));
+            return Ok(token);
         }
     }
     if let Ok(token) = glab_secret(config, &["config", "get", "token", "--host", host], None).await
         && !token.is_empty()
         && !token.contains(['\n', '\r'])
     {
-        let oauth = glab_secret(
-            config,
-            &["config", "get", "is_oauth2", "--host", host],
-            None,
-        )
-        .await
-        .is_ok_and(|value| value == "true");
-        return Ok((token, false, oauth));
+        return Ok(token);
     }
     let status = glab_secret(
         config,
@@ -252,14 +241,7 @@ async fn glab_token(
             command: ensemblr_protocol::GlabCommand::Api,
             status: None,
         })?;
-    let oauth = glab_secret(
-        config,
-        &["config", "get", "is_oauth2", "--host", host],
-        None,
-    )
-    .await
-    .is_ok_and(|value| value == "true");
-    Ok((token.to_owned(), false, oauth))
+    Ok(token.to_owned())
 }
 
 #[cfg(test)]

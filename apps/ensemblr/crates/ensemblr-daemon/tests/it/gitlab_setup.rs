@@ -25,15 +25,12 @@ async fn gitlab_exports_a_host_token_without_printing_it_in_the_command_log() {
     let Response::Integrations(IntegrationsResponse::SignInExported(SignInExport::Glab {
         host,
         token,
-        from_environment,
-        ..
     })) = response
     else {
         panic!("expected a GitLab sign-in export")
     };
     assert_eq!(host, "git.example.test");
     assert_eq!(token.expose(), "glpat-fixture-secret");
-    assert!(!from_environment);
     let log = std::fs::read_to_string(fixture.glab.join("log")).unwrap();
     assert!(log.contains("config get token --host git.example.test"));
     assert!(!log.contains("glpat-fixture-secret"));

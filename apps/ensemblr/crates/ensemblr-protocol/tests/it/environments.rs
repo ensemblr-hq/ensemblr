@@ -439,20 +439,13 @@ fn copying_a_sign_in_exports_it_then_imports_it() {
     assert_eq!(json["client_secret"], "secret");
     let gh = IntegrationsResponse::SignInExported(SignInExport::Gh {
         token: SecretValue::new("gho_x".to_owned()),
-        from_environment: false,
     });
     let json = round_trip(&Response::Integrations(gh));
     assert_eq!(json["token"], "gho_x");
-    assert!(json.get("from_environment").is_none(), "{json}");
     let glab = IntegrationsResponse::SignInExported(SignInExport::Glab {
         host: "gitlab.com".to_owned(),
         token: SecretValue::new("glpat-x".to_owned()),
-        from_environment: true,
-        oauth: true,
     });
     let json = round_trip(&Response::Integrations(glab));
-    assert_eq!(
-        (json["provider"].as_str(), json["oauth"].as_bool()),
-        (Some("glab"), Some(true))
-    );
+    assert_eq!(json["provider"].as_str(), Some("glab"));
 }
