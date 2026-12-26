@@ -162,6 +162,9 @@ fn within(command: &str, settings: &QueueSettings, depth: u8) -> Option<HeavyMat
 
 /// What the command `words` start matches under `settings`, past its
 /// wrappers, and inside the shell it opens unless `depth` is at the limit.
+///
+/// A pnpm or Yarn command is matched as typed too, so a user's pattern such
+/// as `pnpm dev` still holds or frees it.
 fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch> {
     let words = unwrap(words);
     if depth < MAX_DEPTH {
@@ -172,12 +175,19 @@ fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch
             None => {}
         }
     }
-    let words = normalise(words);
-    if words.is_empty()
+    let normalised = normalise(words);
+    let typed = words
+        .first()
+        .is_some_and(|&head| matches!(basename(head), "pnpm" | "yarn"))
+        .then_some(words);
+    let found = |pattern: &str| {
+        matches(pattern, &normalised).or_else(|| typed.and_then(|words| matches(pattern, words)))
+    };
+    if normalised.is_empty()
         || settings
             .exempt_patterns
             .iter()
-            .any(|pattern| matches(pattern, &words).is_some())
+            .any(|pattern| found(pattern).is_some())
     {
         return None;
     }
@@ -185,7 +195,7 @@ fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch
         .iter()
         .copied()
         .chain(settings.extra_patterns.iter().map(String::as_str))
-        .find_map(|pattern| matches(pattern, &words))
+        .find_map(found)
         .map(|label| HeavyMatch { label })
 }
 
@@ -322,6 +332,16 @@ mod tests {
         assert_eq!(label("yarn lint").as_deref(), Some("run lint"));
         assert_eq!(label("pnpm install").as_deref(), Some("pnpm install"));
         assert_eq!(label("yarn why left-pad"), None);
+
+        let typed = QueueSettings {
+            extra_patterns: vec!["pnpm dev".to_owned()],
+            exempt_patterns: vec!["yarn lint".to_owned()],
+            ..QueueSettings::default()
+        };
+        let label = |command: &str| heavy(command, &typed).map(|found| found.label);
+
+        assert_eq!(label("pnpm dev").as_deref(), Some("pnpm dev"));
+        assert_eq!(label("yarn lint"), None);
     }
 
     #[test]
