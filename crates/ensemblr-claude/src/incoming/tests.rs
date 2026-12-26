@@ -32,7 +32,7 @@ fn incoming(fixture: &str) -> Vec<Incoming> {
         .collect()
 }
 
-fn events(fixture: &str) -> Vec<Event> {
+pub(super) fn events(fixture: &str) -> Vec<Event> {
     incoming(fixture)
         .into_iter()
         .filter_map(|incoming| match incoming {
@@ -42,7 +42,7 @@ fn events(fixture: &str) -> Vec<Event> {
         .collect()
 }
 
-fn parse_event(value: &Value) -> Event {
+pub(super) fn parse_event(value: &Value) -> Event {
     match parse_line(&value.to_string()).unwrap() {
         Incoming::Event(event) => *event,
         other => panic!("not an event: {other:?}"),

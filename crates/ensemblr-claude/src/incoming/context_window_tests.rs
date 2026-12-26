@@ -6,29 +6,12 @@ use ensemblr_harness::{
 };
 use serde_json::{Value, json};
 
-use super::{Incoming, parse_line};
+use super::tests::{events, parse_event as event};
 
 const SESSION: &str = include_str!("../../tests/fixtures/session.jsonl");
 
 /// What Claude Code 2.1.292 wrote when `/compact` ran on a short session.
 const COMPACT_BOUNDARY: &str = r#"{"type":"system","subtype":"compact_boundary","session_id":"0dff0dbb-5db4-45b8-820f-f2e85a08ace1","uuid":"7d2c1f8e-3a42-4f0e-9a7b-2b0c5d6e8f90","compact_metadata":{"trigger":"manual","pre_tokens":48396,"post_tokens":19848,"cumulative_dropped_tokens":28548,"duration_ms":17994},"logical_parent_uuid":"c33b9b19-31b8-4619-8e4d-799645b6dda3"}"#;
-
-fn events(fixture: &str) -> Vec<Event> {
-    fixture
-        .lines()
-        .filter_map(|line| match parse_line(line).unwrap() {
-            Incoming::Event(event) => Some(*event),
-            _ => None,
-        })
-        .collect()
-}
-
-fn event(value: &Value) -> Event {
-    match parse_line(&value.to_string()).unwrap() {
-        Incoming::Event(event) => *event,
-        other => panic!("not an event: {other:?}"),
-    }
-}
 
 fn assistant_messages(fixture: &str) -> Vec<AssistantMessage> {
     events(fixture)

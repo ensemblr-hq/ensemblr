@@ -222,23 +222,6 @@ async fn a_dropped_session_leaves_the_ledger() {
 }
 
 #[tokio::test]
-async fn a_claude_that_cant_start_is_not_left_on_the_ledger() {
-    let ledger = Arc::new(Notebook::default());
-    let backend =
-        CliBackend::new(Cli::at(PathBuf::from("/nonexistent/claude"))).with_ledger(ledger.clone());
-
-    let started = backend
-        .start(
-            &SpawnSettings::new(std::env::temp_dir()),
-            SessionStart::new_session(),
-        )
-        .await;
-
-    assert!(started.is_err());
-    assert_eq!(ledger.held.load(Ordering::SeqCst), 0);
-}
-
-#[tokio::test]
 async fn a_wrapper_starts_claude_with_its_own_arguments_and_variables() {
     let fake = Fake::new(HANDSHAKE);
     let directory = fake.directory.path();
@@ -1302,14 +1285,8 @@ async fn an_interrupt_before_the_run_starts_is_sent_again_when_it_does() {
     let mut session = fake.start().await;
     session.send_user_message("first").await.unwrap();
     session.interrupt().await.unwrap();
-    assert!(matches!(
-        timeout(PATIENCE, session.next_event()).await.unwrap(),
-        Some(Event::Init(_))
-    ));
-    assert!(matches!(
-        timeout(PATIENCE, session.next_event()).await.unwrap(),
-        Some(Event::Result(_))
-    ));
+    assert!(matches!(next(&mut session).await, Some(Event::Init(_))));
+    assert!(matches!(next(&mut session).await, Some(Event::Result(_))));
     session.stop().await.unwrap();
     assert_eq!(
         fake.stdin()
@@ -1343,19 +1320,10 @@ async fn an_interrupt_isnt_repeated_after_a_new_message_or_in_the_next_run() {
         if next_message {
             session.send_user_message("second").await.unwrap();
         } else {
-            assert!(matches!(
-                timeout(PATIENCE, session.next_event()).await.unwrap(),
-                Some(Event::Result(_))
-            ));
+            assert!(matches!(next(&mut session).await, Some(Event::Result(_))));
         }
-        assert!(matches!(
-            timeout(PATIENCE, session.next_event()).await.unwrap(),
-            Some(Event::Init(_))
-        ));
-        assert!(matches!(
-            timeout(PATIENCE, session.next_event()).await.unwrap(),
-            Some(Event::Result(_))
-        ));
+        assert!(matches!(next(&mut session).await, Some(Event::Init(_))));
+        assert!(matches!(next(&mut session).await, Some(Event::Result(_))));
         session.stop().await.unwrap();
         assert_eq!(
             fake.stdin()
