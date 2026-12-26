@@ -194,7 +194,10 @@ async fn rename_in_git(
             branch: new.clone(),
         });
     }
-    cli::branch_rename(&shared.config, root, &workspace.branch, new).await
+    cli::branch_rename(&shared.config, root, &workspace.branch, new).await?;
+    #[cfg(test)]
+    workspaces::pause::pause_for_test(shared, workspaces::pause::PauseAt::BranchRenamed).await;
+    Ok(())
 }
 
 /// Tells the watcher the Workspace's branch moved.
