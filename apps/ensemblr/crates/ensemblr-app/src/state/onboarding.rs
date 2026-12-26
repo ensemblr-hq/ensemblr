@@ -201,9 +201,9 @@ impl Onboarding {
         cx.notify();
     }
 
-    /// Picks how to start, on Welcome; `None` decides later.
+    /// Picks how to start, on Welcome; `None` decides later. Tells `cx`.
     pub(crate) fn pick(&mut self, start: Option<Start>, cx: &mut Context<'_, Self>) {
-        self.wizard.pick(start);
+        self.wizard.start = start;
         cx.notify();
     }
 

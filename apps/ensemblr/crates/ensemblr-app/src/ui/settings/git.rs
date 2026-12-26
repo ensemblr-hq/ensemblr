@@ -52,7 +52,7 @@ impl Render for GitPane {
         let own = !self.form.config().read(cx).is_elsewhere();
         let mut sections = Vec::new();
         if own {
-            sections.push(forges(own, cx));
+            sections.push(forges(cx));
         }
         sections.extend(self.form.groups(&[], window, cx));
         stack(sections)
