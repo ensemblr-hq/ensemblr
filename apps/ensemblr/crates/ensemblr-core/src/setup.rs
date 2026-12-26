@@ -401,8 +401,6 @@ pub enum Fact {
     Path(PathBuf),
     /// A size.
     Bytes(u64),
-    /// A count.
-    Count(u32),
     /// Who a program is signed in as: an account's email or login. The app
     /// shows it; the diagnostics bundle leaves it out (ADR 0050).
     Account(String),

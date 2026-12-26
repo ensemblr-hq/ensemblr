@@ -137,8 +137,6 @@ pub enum CutoverResource {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "problem", rename_all = "snake_case")]
 pub enum CutoverApplyProblem {
-    /// A destination could not be prepared.
-    Destination,
     /// Config could not be installed atomically.
     Config,
     /// A Project could not be adopted.

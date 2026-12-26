@@ -884,7 +884,7 @@ fn every_review_failure_reads_back_as_it_was_written() {
                 retry_after_s: None,
             },
             ReviewFailure::GlabFailed {
-                command: ReviewGlab::Merge,
+                command: ReviewGlab::Project,
                 status: Some(405),
             },
             ReviewFailure::NoPullRequest,

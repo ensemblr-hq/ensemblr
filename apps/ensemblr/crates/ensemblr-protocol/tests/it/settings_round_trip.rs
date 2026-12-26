@@ -132,7 +132,7 @@ fn report() -> SetupReport {
                 role: Role::Needed,
                 relevant: true,
                 fixes: vec![Fix::ChooseRoot],
-                facts: vec![Fact::Bytes(10), Fact::Count(2), Fact::Path(path())],
+                facts: vec![Fact::Bytes(10), Fact::Path(path())],
                 checked_at_ms: None,
             },
         ],

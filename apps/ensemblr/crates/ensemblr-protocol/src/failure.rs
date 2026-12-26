@@ -58,12 +58,8 @@ pub enum GlabCommand {
     RepoClone,
     /// `glab api`, reading a merge request or its list.
     MergeRequests,
-    /// `glab api`, reading an issue.
-    IssueView,
     /// `glab api`, listing issues.
     IssueList,
-    /// `glab api user`.
-    ApiUser,
     /// Any other `glab api` call.
     Api,
 }

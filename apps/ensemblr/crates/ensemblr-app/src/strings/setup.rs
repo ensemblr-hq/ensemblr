@@ -378,7 +378,6 @@ pub(crate) fn fact(fact: &Fact) -> String {
             &[("protocol", protocol.to_uppercase().into())],
         ),
         Fact::Bytes(size) => bytes(*size),
-        Fact::Count(count) => count.to_string(),
         Fact::Accounts(accounts) => accounts
             .iter()
             .map(host_account)
