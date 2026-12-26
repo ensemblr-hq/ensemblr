@@ -39,7 +39,7 @@ pub fn normalize(site: &str) -> Result<String, Error> {
     }
     // `Url` lowercases the scheme and the host, and drops a default port.
     let mut text = url.as_str().trim_end_matches('/').to_owned();
-    if text.ends_with("/api") {
+    if url.path().trim_end_matches('/').ends_with("/api") {
         text.truncate(text.len() - "/api".len());
     }
     Ok(text)
@@ -68,6 +68,8 @@ mod tests {
             "http://127.0.0.1:8080"
         );
         assert_eq!(normalize("http://[::1]:9/").unwrap(), "http://[::1]:9");
+        assert_eq!(normalize("https://api/").unwrap(), "https://api");
+        assert_eq!(normalize("https://api/api").unwrap(), "https://api");
         assert_eq!(
             normalize("http://LOCALHOST:3000").unwrap(),
             "http://localhost:3000"
