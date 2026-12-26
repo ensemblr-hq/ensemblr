@@ -68,6 +68,8 @@ pub(crate) struct SignOutModel {
     target: AccountChoice,
     /// How many have moved, while the moves run.
     moved: Option<usize>,
+    /// What this dialog already moved, so a retry passes over it.
+    gone: Vec<AccountThing>,
 
     /// Whether the Skills couldn't be read, so what leaves can't be counted:
     /// signing out then could delete Skills nobody was offered to move.
@@ -133,6 +135,7 @@ impl SignOutModel {
             move_first: false,
             target,
             moved: None,
+            gone: Vec::new(),
             unreadable: false,
             reading: None,
             phase: SignOutPhase::Ready,
@@ -280,13 +283,14 @@ impl SignOutModel {
         answered
     }
 
-    /// Counts one thing's move, or stops the count when the daemon `refused`
+    /// Counts `thing`'s move, or stops the count when the daemon `refused`
     /// it. `cx` redraws the progress.
-    fn count_move(&mut self, refused: bool, cx: &mut Context<'_, Self>) {
+    fn count_move(&mut self, thing: AccountThing, refused: bool, cx: &mut Context<'_, Self>) {
         if refused {
             self.phase = SignOutPhase::Refused;
             self.moved = None;
         } else {
+            self.gone.push(thing);
             self.moved = self.moved.map(|moved| moved + 1);
         }
         cx.notify();
@@ -323,12 +327,17 @@ impl SignOutModel {
             return Task::ready(Err(BUSY.to_string().into()));
         }
         let moves: Vec<AccountThing> = if self.move_first {
-            self.things.iter().flatten().map(thing_of).collect()
+            self.things
+                .iter()
+                .flatten()
+                .map(thing_of)
+                .filter(|thing| !self.gone.contains(thing))
+                .collect()
         } else {
             Vec::new()
         };
         let (target, account) = (self.target, self.account);
-        self.moved = (!moves.is_empty()).then_some(0);
+        self.moved = (!moves.is_empty()).then_some(self.gone.len());
         self.phase = SignOutPhase::Running;
         cx.notify();
         let retained = cx.entity();
@@ -337,10 +346,10 @@ impl SignOutModel {
             for thing in moves {
                 let moving = this.update(cx, |this, cx| {
                     this.app
-                        .update(cx, |app, cx| app.move_to_account(thing, target, cx))
+                        .update(cx, |app, cx| app.move_to_account(thing.clone(), target, cx))
                 });
                 let refusal = moving.await;
-                this.update(cx, |this, cx| this.count_move(refusal.is_some(), cx));
+                this.update(cx, |this, cx| this.count_move(thing, refusal.is_some(), cx));
                 if let Some(why) = refusal {
                     return Err(why.into());
                 }

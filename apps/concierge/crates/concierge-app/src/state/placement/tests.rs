@@ -190,6 +190,46 @@ fn a_refused_move_stops_there_and_signs_nothing_out(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_retry_after_a_refused_move_passes_over_what_already_moved(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request: &Value| match request["type"].as_str() {
+        Some("list_skills") => json!({"ok": {"type": "skills", "skills": {
+            "concierge": [
+                {"name": "taxes", "description": "Taxes", "enabled": true, "account": HOME},
+                {"name": "zines", "description": "Zines", "enabled": true, "account": HOME},
+            ],
+            "directory": "/data/skills",
+            "harnesses": [],
+        }}}),
+        Some("move_to_account") if request["thing"]["id"] == "zines" => {
+            refused("invalid_request", "Computer use is running in this Task.")
+        }
+        Some("move_to_account") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (app, accounts, _runtime) = connected(&fake, cx);
+    let last = entry(HOME, "ada@home.example", vec![this_machine()]);
+    let model = cx.new(|cx| SignOutModel::new(app, accounts, &last, cx));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.leaving().is_some())
+    });
+
+    for tries in [2, 3] {
+        model.update(cx, SignOutModel::confirm).detach();
+        wait_until(cx, |cx| {
+            fake.requests("move_to_account").len() == tries
+                && model.read_with(cx, |model, _| !model.is_running())
+        });
+    }
+
+    let moved: Vec<Value> = fake
+        .requests("move_to_account")
+        .iter()
+        .map(|request| request["thing"]["id"].clone())
+        .collect();
+    assert_eq!(moved, [json!("taxes"), json!("zines"), json!("zines")]);
+}
+
+#[gpui::test]
 fn signing_out_without_moving_sends_no_move(cx: &mut TestAppContext) {
     let fake = daemon(None);
     let (app, accounts, _runtime) = connected(&fake, cx);
