@@ -14,6 +14,7 @@ use serde_json::json;
 use crate::model::onboarding::testing::none_ready;
 use crate::model::settings::{Pane, Route};
 use crate::model::setup::{GIT_POLL, RECHECK_LIMIT};
+use crate::model::workspaces::testing::workspace_id;
 use crate::model::{Connection, View};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
@@ -283,4 +284,16 @@ fn a_repeat_poll_of_a_tracked_check_tracks_nothing_new(cx: &mut TestAppContext) 
         assert_eq!(setup.rechecks.len(), 1);
         assert_eq!(setup.rechecks[&CheckId::Git].token, first);
     });
+}
+
+#[gpui::test]
+fn a_sign_in_is_not_run_in_another_environments_workspace(cx: &mut TestAppContext) {
+    let remote = crate::state::app::tests::remote(cx);
+    let setup = cx.new(|cx| Setup::new(remote.app.clone(), None, cx));
+    let target = |cx: &mut TestAppContext, workspace| {
+        remote.app.update(cx, |app, cx| app.select(workspace, cx));
+        setup.read_with(cx, Setup::terminal_workspace)
+    };
+    assert_eq!(target(cx, workspace_id(2)), None);
+    assert_eq!(target(cx, workspace_id(1)), Some(workspace_id(1)));
 }

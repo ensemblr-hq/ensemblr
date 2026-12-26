@@ -74,4 +74,4 @@ fixes-sign-in-host = Войти в { $host }
 # The tooltip of Run in a terminal on a GitLab host's sign-in: glab asks how to sign in there, so Ensemblr never sees the token.
 fixes-says-sign-in-terminal = Открывает терминал с введённой командой входа glab. Браузер, код или токен вы выбираете там.
 # Under a GitLab sign-in command while no Workspace is open to run it in.
-fixes-terminal-needs-workspace = Скопируйте команду и выполните её в своём терминале или откройте рабочее пространство, чтобы выполнить её здесь.
+fixes-terminal-needs-workspace = Скопируйте команду и выполните её в своём терминале или откройте рабочее пространство на этом компьютере, чтобы выполнить её здесь.
