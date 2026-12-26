@@ -35,7 +35,7 @@ enum Answer {
     /// The keys alone, after a request about them.
     Keys(Vec<AccountKeyStatus>),
     /// The Default Account the daemon saved.
-    DefaultAccount(AccountChoice),
+    DefaultAccount(Option<AccountChoice>),
 }
 
 /// What the daemon answers each request with.
