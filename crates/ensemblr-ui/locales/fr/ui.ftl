@@ -438,8 +438,13 @@ ui-trade-mark-label = Marque
 ui-trade-mark-notice = Ensemblr est une marque de l’Union européenne (n° { $number }) enregistrée au nom de { $owner }.
 
 # Why signing in to Claude Code failed. `claude auth login` is a command: keep it as it is.
-# It couldn't be started. $detail is the system's own message.
-ui-claude-sign-in-not-started = Impossible de lancer la connexion à Claude Code : { $detail }
+# Its program, $program, is in none of the $directories directories searched.
+ui-claude-sign-in-not-found = { $directories ->
+    [one] { $program } est introuvable dans { $directories } répertoire.
+   *[other] { $program } est introuvable dans { $directories } répertoires.
+}
+# Its program, the file $program, couldn't be started. $detail is the system's own message.
+ui-claude-sign-in-not-launched = Impossible d'exécuter { $program } : { $detail }
 # It ended with an exit code, having printed $said last.
 ui-claude-sign-in-exited-saying = La connexion n'a pas abouti. Réessayez. (claude auth login, code de sortie { $code } : { $said })
 # It ended with an exit code and printed nothing.

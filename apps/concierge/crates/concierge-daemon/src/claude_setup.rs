@@ -411,7 +411,13 @@ impl Registry {
     }
 
     /// Starts `claude auth login` for `method`, stopping one already
-    /// waiting. [`Registry::check_claude`] says how it goes.
+    /// waiting. [`Registry::check_claude`] says how it goes. The one waiting
+    /// stops before the next starts, as both would want the browser.
+    ///
+    /// # Errors
+    ///
+    /// A [`Failure`] when the daemon has no `claude` to run or is stopping, or,
+    /// with why as data, when `claude` can't be run.
     pub(crate) async fn sign_in_claude(&self, method: SignInMethod) -> Result<(), Failure> {
         let Some(backend) = &self.shared.backend else {
             let found = self.shared.claude_setup.found.lock().await.cli.is_some();
@@ -424,17 +430,13 @@ impl Registry {
         };
         let admitted = self.shared.admit()?;
         let mut state = self.shared.claude_setup.sign_in.lock().await;
-        // The one waiting stops before the next starts: both would want the
-        // browser.
         if let SignInState::Waiting { sign_in, .. } = std::mem::take(&mut *state) {
             sign_in.stop().await;
         }
-        let sign_in = backend.cli().sign_in(cli_method(method)).map_err(|error| {
-            Failure::new(
-                FailureKind::Internal,
-                format!("Couldn't start claude auth login. ({})", explain(&error)),
-            )
-        })?;
+        let sign_in = backend
+            .cli()
+            .sign_in(cli_method(method))
+            .map_err(Failure::claude_sign_in)?;
         tracing::info!(?method, "started claude auth login");
         *state = SignInState::Waiting {
             method,

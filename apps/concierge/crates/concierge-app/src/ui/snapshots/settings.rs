@@ -570,6 +570,7 @@ fn show_connectors(scene: Scene, model: &Entity<ConnectorsModel>, cx: &mut gpui:
     model.update(cx, |model, cx| {
         if matches!(scene, Scene::ConnectorsUnsupported) {
             let refused = ClientError::Daemon(Failure {
+                sign_in: None,
                 kind: FailureKind::Unsupported,
                 message: "this daemon doesn't know the request \"connectors\"".to_owned(),
             });

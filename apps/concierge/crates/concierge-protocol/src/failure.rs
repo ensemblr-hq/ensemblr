@@ -1,5 +1,6 @@
 //! Why a request failed.
 
+use ensemblr_base::ClaudeSignInFailure;
 use serde::{Deserialize, Serialize};
 
 /// Why a request failed.
@@ -10,15 +11,31 @@ pub struct Failure {
     pub kind: FailureKind,
     /// What went wrong, in words a person can act on.
     pub message: String,
+    /// Why a sign-in to Claude Code couldn't start, as data for the app to
+    /// word; the message says it in English.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<ClaudeSignInFailure>,
 }
 
 impl Failure {
-    /// A failure of `kind`.
+    /// A failure of `kind` that `message` explains. Returns it.
     #[must_use]
     pub fn new(kind: FailureKind, message: impl Into<String>) -> Self {
         Self {
             kind,
             message: message.into(),
+            sign_in: None,
+        }
+    }
+
+    /// A sign-in to Claude Code that couldn't start for `why`. Returns the
+    /// failure.
+    #[must_use]
+    pub fn claude_sign_in(why: ClaudeSignInFailure) -> Self {
+        Self {
+            kind: FailureKind::Internal,
+            message: why.to_string(),
+            sign_in: Some(why),
         }
     }
 }

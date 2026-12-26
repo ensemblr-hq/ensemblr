@@ -428,8 +428,10 @@ ui-trade-mark-label = 상표
 ui-trade-mark-notice = Ensemblr는 { $owner }의 유럽연합 등록 상표입니다(등록번호 { $number }).
 
 # Why signing in to Claude Code failed. `claude auth login` is a command: keep it as it is.
-# It couldn't be started. $detail is the system's own message.
-ui-claude-sign-in-not-started = Claude Code 로그인을 시작하지 못했어요: { $detail }
+# Its program, $program, is in none of the $directories directories searched.
+ui-claude-sign-in-not-found = 디렉터리 { $directories }개에서 { $program } 프로그램을 찾지 못했어요.
+# Its program, the file $program, couldn't be started. $detail is the system's own message.
+ui-claude-sign-in-not-launched = { $program } 프로그램을 실행하지 못했어요: { $detail }
 # It ended with an exit code, having printed $said last.
 ui-claude-sign-in-exited-saying = 로그인이 완료되지 않았어요. 다시 시도하세요. (claude auth login, 종료 코드 { $code }: { $said })
 # It ended with an exit code and printed nothing.

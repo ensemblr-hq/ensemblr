@@ -8,6 +8,7 @@ use std::process::Output;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::SystemTime;
 
+use ensemblr_base::ClaudeSignInFailure;
 use ensemblr_harness::{
     ChildRun, CliError, CliVersion, LineSink, LocateError, Located, LoginStatus, Wrapper,
     apply_environment, find_quickly, locate_program, probe, wrapped_command,
@@ -236,8 +237,8 @@ impl Cli {
     ///
     /// # Errors
     ///
-    /// [`CliError::Run`] when the binary can't be started.
-    pub fn sign_in(&self, method: SignInMethod) -> Result<SignIn, CliError> {
+    /// [`ClaudeSignInFailure::NotLaunched`] when the binary can't be started.
+    pub fn sign_in(&self, method: SignInMethod) -> Result<SignIn, ClaudeSignInFailure> {
         self.sign_in_run_for(method, SIGN_IN_TIMEOUT, None)
             .map(SignIn::new)
     }
@@ -250,17 +251,19 @@ impl Cli {
     ///
     /// # Errors
     ///
-    /// [`CliError::Run`] when the binary can't be started.
+    /// [`ClaudeSignInFailure::NotLaunched`] when the binary can't be started.
     pub fn sign_in_run_for(
         &self,
         method: SignInMethod,
         limit: std::time::Duration,
         on_line: Option<LineSink>,
-    ) -> Result<ChildRun, CliError> {
+    ) -> Result<ChildRun, ClaudeSignInFailure> {
         let mut command = self.sign_in_command(method);
-        SignIn::start(&mut command, limit, on_line).map_err(|source| CliError::Run {
-            program: self.program.clone(),
-            source,
+        SignIn::start(&mut command, limit, on_line).map_err(|error| {
+            ClaudeSignInFailure::NotLaunched {
+                program: self.program.display().to_string(),
+                detail: error.to_string(),
+            }
         })
     }
 

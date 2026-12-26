@@ -8,8 +8,17 @@ use std::fmt;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "why", rename_all = "snake_case"))]
 pub enum ClaudeSignInFailure {
-    /// It couldn't be started.
-    NotStarted {
+    /// Its program is nowhere the search looked.
+    NotFound {
+        /// The program's name, such as `claude`.
+        program: String,
+        /// How many directories were searched.
+        directories: usize,
+    },
+    /// Its program couldn't be run.
+    NotLaunched {
+        /// The program's file.
+        program: String,
         /// What went wrong, in the system's words.
         detail: String,
     },
@@ -37,8 +46,19 @@ impl fmt::Display for ClaudeSignInFailure {
     /// Writes the failure to `f` as one or two sentences.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotStarted { detail } => {
-                write!(f, "Couldn't start signing in to Claude Code: {detail}")
+            Self::NotFound {
+                program,
+                directories,
+            } => {
+                let noun = if *directories == 1 {
+                    "directory"
+                } else {
+                    "directories"
+                };
+                write!(f, "Couldn't find {program} in {directories} {noun}.")
+            }
+            Self::NotLaunched { program, detail } => {
+                write!(f, "Couldn't run {program}: {detail}")
             }
             Self::Ended { code, said } => {
                 f.write_str("Sign-in didn't finish. Try again. (claude auth login")?;

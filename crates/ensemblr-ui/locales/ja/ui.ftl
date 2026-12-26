@@ -434,8 +434,10 @@ ui-trade-mark-label = 商標
 ui-trade-mark-notice = Ensemblr は { $owner } の欧州連合登録商標です（登録番号 { $number }）。
 
 # Why signing in to Claude Code failed. `claude auth login` is a command: keep it as it is.
-# It couldn't be started. $detail is the system's own message.
-ui-claude-sign-in-not-started = Claude Code へのサインインを開始できませんでした: { $detail }
+# Its program, $program, is in none of the $directories directories searched.
+ui-claude-sign-in-not-found = { $directories } 個のディレクトリを探しましたが、{ $program } が見つかりませんでした。
+# Its program, the file $program, couldn't be started. $detail is the system's own message.
+ui-claude-sign-in-not-launched = { $program } を実行できませんでした: { $detail }
 # It ended with an exit code, having printed $said last.
 ui-claude-sign-in-exited-saying = サインインが完了しませんでした。もう一度お試しください。 (claude auth login、終了コード { $code }: { $said })
 # It ended with an exit code and printed nothing.

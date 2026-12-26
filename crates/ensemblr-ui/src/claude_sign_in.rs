@@ -15,9 +15,22 @@ pub fn said(message: &str, why: Option<&ClaudeSignInFailure>) -> String {
 /// program or the system said stays as it was.
 fn failure(failure: &ClaudeSignInFailure) -> String {
     match failure {
-        ClaudeSignInFailure::NotStarted { detail } => tr_with(
-            "ui-claude-sign-in-not-started",
-            &[("detail", detail.clone().into())],
+        ClaudeSignInFailure::NotFound {
+            program,
+            directories,
+        } => tr_with(
+            "ui-claude-sign-in-not-found",
+            &[
+                ("program", program.clone().into()),
+                ("directories", (*directories).into()),
+            ],
+        ),
+        ClaudeSignInFailure::NotLaunched { program, detail } => tr_with(
+            "ui-claude-sign-in-not-launched",
+            &[
+                ("program", program.clone().into()),
+                ("detail", detail.clone().into()),
+            ],
         ),
         ClaudeSignInFailure::Ended { code, said } => ended(*code, said),
         ClaudeSignInFailure::TimedOut { minutes } => tr_with(
@@ -52,14 +65,48 @@ fn ended(code: Option<i32>, said: &str) -> String {
 #[cfg(test)]
 mod tests {
     use ensemblr_base::ClaudeSignInFailure;
+    use ensemblr_lang::Language;
 
     use super::{failure, said};
+
+    /// A sign-in whose `claude` is in none of the `directories` searched.
+    /// Returns that failure.
+    fn not_found(directories: usize) -> ClaudeSignInFailure {
+        ClaudeSignInFailure::NotFound {
+            program: "claude".to_owned(),
+            directories,
+        }
+    }
+
+    #[test]
+    fn a_sign_in_that_never_started_is_said_in_the_users_language() {
+        let not_launched = ClaudeSignInFailure::NotLaunched {
+            program: "/opt/claude".to_owned(),
+            detail: "No such file or directory (os error 2)".to_owned(),
+        };
+        ensemblr_lang::set(Language::German);
+        let said = [failure(&not_found(12)), failure(&not_launched)];
+        ensemblr_lang::set(Language::English);
+
+        assert_eq!(
+            said,
+            [
+                "claude wurde in 12 Verzeichnissen nicht gefunden.",
+                "/opt/claude konnte nicht ausgeführt werden: No such file or directory (os error 2)",
+            ]
+        );
+    }
 
     #[test]
     fn every_failure_reads_in_english_as_the_cli_says_it() {
         let detail = || "no such file".to_owned();
         for why in [
-            ClaudeSignInFailure::NotStarted { detail: detail() },
+            not_found(1),
+            not_found(12),
+            ClaudeSignInFailure::NotLaunched {
+                program: "/opt/claude".to_owned(),
+                detail: detail(),
+            },
             ClaudeSignInFailure::Ended {
                 code: Some(1),
                 said: "OAuth error".to_owned(),

@@ -16,8 +16,8 @@ use ensemblr_codex::Codex;
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{FixKind, Program, RunState, Way};
 use ensemblr_harness::{
-    ChildEnd, ChildRun, INSTALL_TIMEOUT, InstallContext, InstallWay, LineSink, RunOptions,
-    find_brew_in, without_inherited_ensemblr,
+    ChildEnd, ChildRun, INSTALL_TIMEOUT, InstallContext, InstallWay, LineSink, LocateError,
+    RunOptions, find_brew_in, without_inherited_ensemblr,
 };
 use tokio::process::Command;
 use tokio::sync::oneshot;
@@ -68,10 +68,15 @@ impl Ended {
         }
     }
 
-    /// A sign-in to Claude Code that couldn't start for `error`.
-    fn claude_not_started(error: &impl ToString) -> Self {
-        let detail = error.to_string();
-        Self::claude_sign_in(ClaudeSignInFailure::NotStarted { detail }, Vec::new())
+    /// A sign-in to Claude Code whose program no search found, as `error`
+    /// says.
+    fn claude_not_found(error: LocateError) -> Self {
+        let LocateError::NotFound { program, searched } = error;
+        let why = ClaudeSignInFailure::NotFound {
+            program,
+            directories: searched.len(),
+        };
+        Self::claude_sign_in(why, Vec::new())
     }
 }
 
@@ -458,13 +463,13 @@ async fn claude_sign_in(
         Some(program) => Cli::at(program),
         None => match Cli::locate().await {
             Ok(cli) => cli,
-            Err(error) => return Ended::claude_not_started(&error),
+            Err(error) => return Ended::claude_not_found(error),
         },
     };
     let limit = shared.config.installs.sign_in_limit;
     let run = match cli.sign_in_run_for(method, limit, Some(sink)) {
         Ok(run) => run,
-        Err(error) => return Ended::claude_not_started(&error),
+        Err(why) => return Ended::claude_sign_in(why, Vec::new()),
     };
     let Some(end) = wait(run, stop).await else {
         return Ended::Stopped;

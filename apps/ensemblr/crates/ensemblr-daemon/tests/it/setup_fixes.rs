@@ -544,6 +544,39 @@ async fn claude_and_codex_sign_in_by_the_fixes_alone_and_the_bundle_keeps_the_em
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_claude_that_cannot_be_run_says_which_program_and_the_systems_reason() {
+    let world = World::new();
+    let gone = nothing(&world);
+    let daemon = world
+        .daemon([&gone, &gone, &gone], NO_HARNESSES, |config| {
+            config.installs.harness_programs = vec![(HarnessId::ClaudeCode, gone.clone())];
+        })
+        .await;
+    let (client, mut subscription) = follow(&daemon).await;
+    let claude = Program::Harness(HarnessId::ClaudeCode);
+
+    client
+        .start_fix(claude, FixKind::SignIn, Way::Vendor)
+        .await
+        .unwrap();
+    let report = until(&mut subscription, |report| {
+        run_of(report, claude).is_some_and(|run| matches!(run.state, RunState::Failed { .. }))
+    })
+    .await;
+
+    let RunState::Failed { why, .. } = &run_of(&report, claude).unwrap().state else {
+        unreachable!("waited for the failure");
+    };
+    assert_eq!(
+        *why,
+        Some(ClaudeSignInFailure::NotLaunched {
+            program: gone.display().to_string(),
+            detail: std::io::Error::from_raw_os_error(2).to_string(),
+        })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn claude_and_codex_sign_ins_end_as_failures_at_the_daemons_limit() {
     let world = World::new();
     let claude = program(

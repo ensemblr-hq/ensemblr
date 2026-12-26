@@ -315,6 +315,28 @@ async fn cancelling_a_sign_in_stops_claude_auth_login() {
     assert_eq!(check.status, ClaudeStatus::LoggedOut);
 }
 
+/// `claude` can go between the daemon's start and the sign-in, as an uninstall
+/// takes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_gone_since_the_daemon_started_says_why_the_sign_in_did_not_start() {
+    let setup = Setup::with_claude("2.1.296", "exit 0").await;
+    let program = setup.path("claude");
+    fs::remove_file(&program).unwrap();
+
+    let refused = setup.sign_in(SignInMethod::Subscription).await;
+
+    let Err(ClientError::Daemon(failure)) = refused else {
+        panic!("a sign-in that can't start is refused: {refused:?}");
+    };
+    let program = program.display().to_string();
+    let detail = std::io::Error::from_raw_os_error(2).to_string();
+    assert_eq!(failure.message, format!("Couldn't run {program}: {detail}"));
+    assert_eq!(
+        failure.sign_in,
+        Some(ClaudeSignInFailure::NotLaunched { program, detail })
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn signing_in_without_a_claude_is_refused() {
     let setup = Setup::start(tempfile::tempdir().unwrap(), None, ClaudeSearch::Off).await;

@@ -440,8 +440,15 @@ ui-trade-mark-label = Товарный знак
 ui-trade-mark-notice = Товарный знак Ensemblr зарегистрирован в Европейском союзе (№ { $number }). Правообладатель: { $owner }.
 
 # Why signing in to Claude Code failed. `claude auth login` is a command: keep it as it is.
-# It couldn't be started. $detail is the system's own message.
-ui-claude-sign-in-not-started = Не удалось начать вход в Claude Code: { $detail }
+# Its program, $program, is in none of the $directories directories searched.
+ui-claude-sign-in-not-found = { $directories ->
+    [one] Не удалось найти { $program } в { $directories } каталоге.
+    [few] Не удалось найти { $program } в { $directories } каталогах.
+    [many] Не удалось найти { $program } в { $directories } каталогах.
+   *[other] Не удалось найти { $program } в { $directories } каталога.
+}
+# Its program, the file $program, couldn't be started. $detail is the system's own message.
+ui-claude-sign-in-not-launched = Не удалось запустить { $program }: { $detail }
 # It ended with an exit code, having printed $said last.
 ui-claude-sign-in-exited-saying = Вход не завершён. Попробуйте снова. (claude auth login, код выхода { $code }: { $said })
 # It ended with an exit code and printed nothing.
