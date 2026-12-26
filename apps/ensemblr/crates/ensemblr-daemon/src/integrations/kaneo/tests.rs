@@ -7,7 +7,6 @@ mod regressions;
 mod sign_in;
 mod sign_out;
 use super::*;
-use crate::control::ops::workspace::linear::Trouble;
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::integrations::tracker::{IssueFilter, ReadDepth, TrackerAccounts as _, TrackerRegistry};
 use ensemblr_core::{
@@ -330,14 +329,6 @@ async fn paced_sync_resumes_without_losing_cached_rows() {
             .len(),
         1
     );
-    let control =
-        crate::control::ops::workspace::linear::Backend(Arc::new(Implementation), true, None);
-    let local = control.accounts(shared);
-    let listed = control
-        .issues(shared, &local[0], None, None, false)
-        .await
-        .unwrap();
-    assert_eq!(listed.len(), 1, "a paced account keeps its cached rows");
     tokio::time::advance(std::time::Duration::from_secs(60)).await;
     fake.advance(std::time::Duration::from_secs(60));
     sync::refresh(shared, account, false).await.unwrap();
@@ -366,100 +357,6 @@ async fn paced_sync_resumes_without_losing_cached_rows() {
     );
     assert_eq!(Implementation.freshness(shared)[0].failure, None);
     assert!(Implementation.freshness(shared)[0].fetched_at.is_some());
-}
-/// Verifies a paced account answers one organization's control list from its
-/// cached rows and refuses another that has none.
-#[tokio::test(start_paused = true)]
-async fn paced_control_list_refuses_an_organization_without_cached_rows() {
-    let fake = fake().await;
-    fake.without_rate_headers();
-    fake.seed(ensemblr_kaneo::model::Organization {
-        id: "other".into(),
-        name: "Other".into(),
-        slug: "other".into(),
-        logo: None,
-        description: None,
-        created_at: "2026-01-01".into(),
-        role: None,
-    });
-    let fixture = Fixture::with_config(|_| {}).await;
-    let shared = &fixture.shared;
-    let account = connect(shared, &fake).await;
-    sync::refresh(shared, account, true).await.unwrap();
-    call::lane(shared, account)
-        .lock()
-        .await
-        .observe(tokio::time::Instant::now(), left(0), None);
-    let listed = async |organization: &str| {
-        let control = crate::control::ops::workspace::linear::Backend(
-            Arc::new(Implementation),
-            true,
-            Some(organization.into()),
-        );
-        let local = control.accounts(shared);
-        control
-            .issues(shared, &local[0], None, None, true)
-            .await
-            .map(|rows| rows.len())
-    };
-    assert!(matches!(listed("org").await, Ok(1)));
-    assert!(matches!(
-        listed("other").await,
-        Err(Trouble::RateLimited { .. })
-    ));
-}
-/// Verifies a refused list with no cached rows tells the agent how long the
-/// instance asked it to wait.
-#[tokio::test(start_paused = true)]
-async fn refused_control_list_without_cached_rows_gives_the_retry_interval() {
-    let fake = fake().await;
-    fake.without_rate_headers();
-    let fixture = Fixture::with_config(|_| {}).await;
-    let shared = &fixture.shared;
-    connect(shared, &fake).await;
-    fake.fail(ensemblr_kaneo::fake::Failure::RateLimited);
-    let control =
-        crate::control::ops::workspace::linear::Backend(Arc::new(Implementation), true, None);
-    let local = control.accounts(shared);
-    let refused = control.issues(shared, &local[0], None, None, true).await;
-    assert!(
-        matches!(
-            refused,
-            Err(Trouble::RateLimited {
-                retry_after_s: Some(30..=61)
-            })
-        ),
-        "{:?}",
-        refused.map(|rows| rows.len())
-    );
-}
-/// Verifies a list refused during a backoff already running, with no cached
-/// rows, tells the agent what is left of it.
-#[tokio::test(start_paused = true)]
-async fn control_list_during_a_backoff_gives_the_time_left() {
-    let fake = fake().await;
-    let fixture = Fixture::with_config(|_| {}).await;
-    let shared = &fixture.shared;
-    let account = connect(shared, &fake).await;
-    call::lane(shared, account).lock().await.refused(
-        tokio::time::Instant::now(),
-        Some(std::time::Duration::from_mins(3)),
-    );
-    tokio::time::advance(std::time::Duration::from_secs(10)).await;
-    let control =
-        crate::control::ops::workspace::linear::Backend(Arc::new(Implementation), true, None);
-    let local = control.accounts(shared);
-    let refused = control.issues(shared, &local[0], None, None, true).await;
-    assert!(
-        matches!(
-            refused,
-            Err(Trouble::RateLimited {
-                retry_after_s: Some(170)
-            })
-        ),
-        "{:?}",
-        refused.map(|rows| rows.len())
-    );
 }
 /// Verifies a cached row names the user its account signed in as.
 #[tokio::test]

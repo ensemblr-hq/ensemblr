@@ -96,7 +96,9 @@ impl Pacer {
         {
             self.count = 0;
         }
-        if let Some(wait) = self.backoff(now) {
+        if let Some(wait) = self.retry.map(|retry| retry.left(now))
+            && !wait.is_zero()
+        {
             return Decision::Wait(wait);
         }
         self.window = self.window.filter(|w| !w.span.left(now).is_zero());
@@ -115,26 +117,6 @@ impl Pacer {
         self.count = self.count.saturating_add(1);
         self.last = Some(now);
         Decision::Ready
-    }
-
-    /// Returns what is left at `now` of a server-directed backoff.
-    fn backoff(&self, now: Instant) -> Option<Duration> {
-        self.retry
-            .map(|retry| retry.left(now))
-            .filter(|wait| !wait.is_zero())
-    }
-
-    /// Returns how long a sync must still wait at `now`, spending nothing:
-    /// the backoff, else the rest of a window spent down to the user's share.
-    /// `None` when no deadline is known.
-    #[must_use]
-    pub fn wait(&self, now: Instant) -> Option<Duration> {
-        self.backoff(now).or_else(|| {
-            self.window
-                .filter(|window| window.remaining <= window.kept)
-                .map(|window| window.span.left(now))
-                .filter(|wait| !wait.is_zero())
-        })
     }
 
     /// Takes the instance's word at `now`: `quota` replaces what was held,
