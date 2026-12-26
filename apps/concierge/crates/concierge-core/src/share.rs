@@ -304,12 +304,13 @@ fn stands_in(text: &str, line: &str) -> bool {
 
 /// `word` without the sentence's punctuation, quotes and unopened brackets
 /// at its end ([`trim_link`]).
-fn without_closing_marks(word: &str) -> &str {
-    let shorter = trim_link(word.trim_end_matches(['>', '"']));
-    if shorter.len() == word.len() {
-        word
-    } else {
-        without_closing_marks(shorter)
+fn without_closing_marks(mut word: &str) -> &str {
+    loop {
+        let shorter = trim_link(word.trim_end_matches(['>', '"']));
+        if shorter.len() == word.len() {
+            return word;
+        }
+        word = shorter;
     }
 }
 
