@@ -22,7 +22,8 @@ struct Known<'a> {
     launches: HashMap<TimelineSeq, &'a str>,
 }
 
-/// Fills the tab and model names on `lines` from `rows` and the `store`, returning the tab IDs.
+/// Fills the tab, model and Child worktree names on `lines` from `rows` and the `store`, returning
+/// the tab IDs.
 pub(super) fn complete(
     lines: &mut [Line],
     rows: &[Row],
@@ -31,6 +32,12 @@ pub(super) fn complete(
     let known = Known::of(rows);
     let mut tabs = BTreeSet::new();
     for line in lines {
+        if let Entry::Tool(call) = &mut line.entry
+            && matches!(call.kind, ToolKind::Control { .. })
+            && let Some(store) = store
+        {
+            name_worktrees(call, store);
+        }
         if let Entry::Tool(call) = &mut line.entry
             && let ToolKind::Control { tab, .. } = &mut call.kind
         {
@@ -42,6 +49,22 @@ pub(super) fn complete(
         }
     }
     tabs
+}
+
+/// Writes the name `store` has for each Child worktree where `call`'s
+/// sentence has its id: a merge or discard is asked for by id, and a running or
+/// refused one's result names none.
+fn name_worktrees(call: &mut ToolCall, store: &Store) {
+    for child in store
+        .workspaces
+        .values()
+        .flat_map(|workspace| &workspace.children)
+    {
+        let id = child.id.to_string();
+        if call.verb.contains(&id) {
+            call.verb = call.verb.replace(&id, child.name.as_str()).into();
+        }
+    }
 }
 
 impl<'a> Known<'a> {
