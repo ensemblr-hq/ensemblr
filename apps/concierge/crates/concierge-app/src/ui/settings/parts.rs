@@ -22,10 +22,10 @@ use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::diagnostics::status::{Status, Tone};
+use crate::model::picker::mark;
 use crate::model::status::Connection;
 use crate::state::app::NOT_CONNECTED;
 use crate::state::loading::Loading;
-use crate::model::picker::mark;
 use crate::ui::parts::muted;
 use crate::words::{msg, tr_with};
 use ensemblr_lang::Msg;

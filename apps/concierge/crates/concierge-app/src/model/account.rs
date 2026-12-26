@@ -7,8 +7,8 @@ use concierge_client::{AccountEntry, AccountMachine, ClientError, FailureKind, P
 use concierge_core::{AccountId, EmailAddress, MachineId, SignInCode};
 use ensemblr_lang::Msg;
 
-use crate::model::diagnostics::status::sentence;
 use crate::model::automations::relative;
+use crate::model::diagnostics::status::sentence;
 use crate::words::{msg, tr, tr_with};
 
 /// What the pane says while this Machine isn't signed in.

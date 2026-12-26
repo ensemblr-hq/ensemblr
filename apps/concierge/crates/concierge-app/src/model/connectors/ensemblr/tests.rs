@@ -1,11 +1,8 @@
 use concierge_client::{
     ConnectorInfo, ConnectorStatus, ConnectorsReport, EnsemblrBridge, EnsemblrState,
-    NamedConnectorSetting, ProjectInfo, TaskInfo, TaskStatus,
+    NamedConnectorSetting, ProjectInfo, TaskInfo,
 };
-use concierge_core::{
-    AccessLevel, ApprovalMode, ConnectorKind, ConnectorSetting, ENSEMBLR_CONNECTOR, ProjectId,
-    TaskId,
-};
+use concierge_core::{ConnectorKind, ConnectorSetting, ENSEMBLR_CONNECTOR, ProjectId, TaskId};
 
 use super::{
     BridgeChoice, NONE, bridge_choices, bridge_shown, info_status, is_hidden, state_status,

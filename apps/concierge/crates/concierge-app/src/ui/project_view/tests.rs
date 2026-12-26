@@ -382,7 +382,7 @@ fn escape_in_the_name_puts_the_projects_name_back_and_renames_nothing(cx: &mut T
 }
 
 /// Returns the daemon's answer listing the Memory files named in `kept`.
-fn memory_listing(kept: &[&str]) -> serde_json::Value {
+fn memory_listing(kept: &[&str]) -> Value {
     json!({"ok": {"type": "memory", "memory": {
         "directory": "/data/projects/p/memory",
         "files": kept.iter().map(|name| json!({
@@ -530,23 +530,21 @@ fn slow_memory_daemon(
         "feedback_tests.md",
         "user_prefers_german.md",
     ]));
-    FakeDaemon::start_concurrent(move |request| {
-        match request["type"].as_str() {
-            Some("project_memory") => {
-                let seen = memory_listing(&kept.lock().unwrap_or_else(PoisonError::into_inner));
-                if slow.load(Ordering::SeqCst) {
-                    hold();
-                }
-                seen
+    FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
+        Some("project_memory") => {
+            let seen = memory_listing(&kept.lock().unwrap_or_else(PoisonError::into_inner));
+            if slow.load(Ordering::SeqCst) {
+                hold();
             }
-            Some("delete_memory_file") => {
-                let name = request["name"].as_str().unwrap_or_default().to_owned();
-                let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
-                kept.retain(|kept| *kept != name);
-                memory_listing(&kept)
-            }
-            _ => answer(request),
+            seen
         }
+        Some("delete_memory_file") => {
+            let name = request["name"].as_str().unwrap_or_default().to_owned();
+            let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+            kept.retain(|kept| *kept != name);
+            memory_listing(&kept)
+        }
+        _ => answer(request),
     })
 }
 

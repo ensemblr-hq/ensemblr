@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use concierge_core::{AccessLevel, ApprovalMode, StarredModels};
+use concierge_core::{ApprovalMode, StarredModels};
 use ensemblr_ui::model_picker::{FooterMenu, FooterOption, ModelPicker, OnPick, Pick};
 use ensemblr_ui::model_trigger::model_trigger;
 use ensemblr_ui::tooltip::Tipped as _;

@@ -181,7 +181,7 @@ fn a_download_elsewhere_that_ends_without_the_model_is_offered_again(cx: &mut Te
         cx,
     );
 
-    let going = dictation.update(cx, |dictation, cx| dictation.on_tick(cx));
+    let going = dictation.update(cx, DictationModel::on_tick);
 
     assert!(!going);
     assert!(is_confirming(&dictation, cx));

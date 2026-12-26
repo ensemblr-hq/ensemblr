@@ -7,11 +7,11 @@ use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
 use super::QuickPanelState;
-use crate::state::app::tests::connected;
 use crate::model::draft::DraftFor;
 use crate::model::grants::HELD_BACK;
 use crate::model::quick::Phase;
 use crate::runtime::{self, Io};
+use crate::state::app::tests::connected;
 use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 

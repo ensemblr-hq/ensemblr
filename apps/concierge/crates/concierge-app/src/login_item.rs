@@ -183,7 +183,7 @@ mod tests {
     use ensemblr_desktop::launchd::Refusal;
 
     use crate::app_service::{Registration, Status};
-    use crate::model::open_at_login::{DecidedBy, OFF, ON, OpenAtLogin};
+    use crate::model::open_at_login::{DecidedBy, OFF, ON};
     use crate::saved_file::SavedFile;
 
     /// No calls at all.

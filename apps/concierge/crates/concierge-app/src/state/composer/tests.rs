@@ -365,7 +365,7 @@ fn a_warning_about_other_files_goes_when_the_daemon_cant_be_asked(cx: &mut TestA
         app.take_in_accounts(&[entry(HOME, "ada@home.example", Vec::new())], cx);
     });
     composer.update(cx, |composer, cx| {
-        composer.show_reach("From Work: a.txt", cx)
+        composer.show_reach("From Work: a.txt", cx);
     });
     let directory = tempfile::tempdir().unwrap();
     let report = directory.path().join("report.pdf");

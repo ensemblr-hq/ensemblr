@@ -16,8 +16,8 @@ use concierge_core::{OutputChange, ProjectId};
 use ensemblr_lang::Msg;
 
 use crate::model::automations::relative;
-use concierge_client::readable_size as size;
 use crate::words::{msg, tr, tr_with};
+use concierge_client::readable_size as size;
 
 /// The line at the top of the pane.
 pub(crate) const INTRO: Msg = msg("settings-m-storage-intro");

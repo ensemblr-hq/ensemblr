@@ -1,7 +1,7 @@
 use std::io;
 use std::path::PathBuf;
 
-use concierge_client::{ClaudeCheck, ClaudeStatus, ClientError, PROTOCOL_VERSION, SocketPathError};
+use concierge_client::{ClaudeStatus, ClientError, PROTOCOL_VERSION, SocketPathError};
 
 use super::{
     Connection, Hotkey, Remedy, Severity, Tray, Trigger, can_return, dock_icon, hotkey_notice,

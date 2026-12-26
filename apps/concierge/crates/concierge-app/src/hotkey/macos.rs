@@ -13,7 +13,7 @@ use std::env;
 
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use gpui::{App, AppContext as _, Global};
+use gpui::{App, Global};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use super::symbols::mac_keys;

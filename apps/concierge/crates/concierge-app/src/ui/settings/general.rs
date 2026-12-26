@@ -95,8 +95,7 @@ impl GeneralPane {
         } else {
             OPEN_AT_LOGIN
         };
-        let elsewhere = elsewhere(shown)
-            .map(|text| note_with_code(&text, cx).into_any_element());
+        let elsewhere = elsewhere(shown).map(|text| note_with_code(&text, cx).into_any_element());
         group(
             vec![dimmable_row(
                 msg("settings-general-open-at-login"),

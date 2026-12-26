@@ -107,7 +107,7 @@ pub(crate) enum HotkeyEvent {
     /// its portal back end lacks `ConfigureShortcuts`; the reason is for
     /// Settings.
     #[cfg_attr(
-        all(target_os = "macos", not(test)),
+        target_os = "macos",
         expect(dead_code, reason = "only the Linux portal is asked to change keys")
     )]
     ConfigureFailed(String),

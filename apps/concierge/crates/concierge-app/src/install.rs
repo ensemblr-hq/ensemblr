@@ -32,8 +32,8 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use autostart::Autostart;
 use crate::saved_file::xdg_base;
+use autostart::Autostart;
 #[cfg(test)]
 use render::MARKER;
 use render::{APP, ENTRIES, ICON_NAME, Target, UNIT_NAME, UnknownProgram};
@@ -117,9 +117,8 @@ impl Dirs {
         config: Option<OsString>,
         data: Option<OsString>,
     ) -> Result<Self, InstallError> {
-        let base = |xdg, fallback| {
-            xdg_base(home.clone(), xdg, fallback).ok_or(InstallError::NoHome)
-        };
+        let base =
+            |xdg, fallback| xdg_base(home.clone(), xdg, fallback).ok_or(InstallError::NoHome);
         Ok(Self {
             config: base(config, ".config")?,
             data: base(data, ".local/share")?,

@@ -51,7 +51,7 @@ pub(crate) fn start(cx: &mut App) {
 
 /// Sets up dictation with its model in `directory`, for the snapshots.
 #[cfg(any(test, feature = "ui-snapshots"))]
-pub(crate) fn install(directory: &std::path::Path, cx: &mut App) -> Entity<DictationModel> {
+pub(crate) fn install(directory: &Path, cx: &mut App) -> Entity<DictationModel> {
     let model = cx.new(|_| DictationModel::new(Dictation::new(directory)));
     cx.set_global(DictationGlobal(model.clone()));
     model

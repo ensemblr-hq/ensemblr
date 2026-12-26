@@ -38,41 +38,41 @@ impl MainWindow {
         let held_back = app.new_work_held_back();
         pane(
             welcome_question(app.new_task_harness().chosen()),
-            "main-window-welcome-hint",
+            tr("main-window-welcome-hint"),
             cx,
         )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        Button::new("welcome-new-chat")
-                            .primary_action(!blocked, cx)
-                            .icon(IconName::Plus)
-                            .label(tr("main-window-welcome-new-chat"))
-                            .loading(app.is_creating())
-                            .when(held_back, |button| button.tip(HELD_BACK))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.app.update(cx, AppState::new_chat);
-                            })),
-                    )
-                    .child(
-                        Button::new("welcome-new-cowork-task")
-                            .outline()
-                            .icon(IconName::FolderOpen)
-                            .label(tr("main-window-welcome-new-cowork"))
-                            .disabled(blocked)
-                            .when(held_back, |button| button.tip(HELD_BACK))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.app.update(cx, AppState::new_cowork_task);
-                            })),
-                    ),
-            )
-            .into_any_element()
+        .child(
+            h_flex()
+                .gap_2()
+                .child(
+                    Button::new("welcome-new-chat")
+                        .primary_action(!blocked, cx)
+                        .icon(IconName::Plus)
+                        .label(tr("main-window-welcome-new-chat"))
+                        .loading(app.is_creating())
+                        .when(held_back, |button| button.tip(HELD_BACK))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.app.update(cx, AppState::new_chat);
+                        })),
+                )
+                .child(
+                    Button::new("welcome-new-cowork-task")
+                        .outline()
+                        .icon(IconName::FolderOpen)
+                        .label(tr("main-window-welcome-new-cowork"))
+                        .disabled(blocked)
+                        .when(held_back, |button| button.tip(HELD_BACK))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.app.update(cx, AppState::new_cowork_task);
+                        })),
+                ),
+        )
+        .into_any_element()
     }
 }
 
 /// Returns the centred column both panes start from: the brand mark, `title`,
-/// and the muted line the catalogue holds under `detail`. `cx` colours it.
+/// and the muted `detail` line. `cx` colours it.
 fn pane(title: impl IntoElement, detail: &'static str, cx: &Context<'_, MainWindow>) -> Div {
     v_flex()
         .size_full()
@@ -90,7 +90,7 @@ fn pane(title: impl IntoElement, detail: &'static str, cx: &Context<'_, MainWind
                     div()
                         .max_w(px(WELCOME_TEXT_WIDTH))
                         .text_center()
-                        .child(muted(tr(detail), cx)),
+                        .child(muted(detail, cx)),
                 ),
         )
 }
@@ -100,15 +100,15 @@ fn pane(title: impl IntoElement, detail: &'static str, cx: &Context<'_, MainWind
 fn offline(cx: &Context<'_, MainWindow>) -> AnyElement {
     pane(
         tr("main-window-offline-title"),
-        "main-window-offline-detail",
+        tr("main-window-offline-detail"),
         cx,
     )
-        .child(
-            // This pane gives way to the connecting one as the click lands,
-            // so its arrows have nothing to wait for here.
-            Refresh::new("welcome-reconnect", false)
-                .map(|button| button.primary().label(tr("main-window-offline-try-again")))
-                .on_click(cx.listener(|this, _, _, cx| this.app.update(cx, AppState::connect))),
-        )
-        .into_any_element()
+    .child(
+        // This pane gives way to the connecting one as the click lands,
+        // so its arrows have nothing to wait for here.
+        Refresh::new("welcome-reconnect", false)
+            .map(|button| button.primary().label(tr("main-window-offline-try-again")))
+            .on_click(cx.listener(|this, _, _, cx| this.app.update(cx, AppState::connect))),
+    )
+    .into_any_element()
 }

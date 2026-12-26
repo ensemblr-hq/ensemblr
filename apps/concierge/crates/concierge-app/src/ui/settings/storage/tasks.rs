@@ -22,7 +22,6 @@ use super::super::choices::{Pick, picker};
 use super::super::parts::{group, note, section};
 use super::items::{ItemRow, NESTED_INDENT, item_row};
 use super::selection::{CHECKBOX_ROOM, selection_row, task_checkbox};
-use concierge_client::readable_size as size;
 use crate::model::storage::{
     ProjectFilter, Shown, Sort, TASKS_LINE, hidden_line, offers_removal, project_label,
     remove_from_server_question, task_facts, title,
@@ -32,6 +31,7 @@ use crate::ui::keyboard::Reach as _;
 use crate::ui::main_window::confirm::{Question, confirm};
 use crate::ui::parts::{no_text_selection, now_ms};
 use crate::words::msg;
+use concierge_client::readable_size as size;
 
 /// The Tasks' section.
 pub(super) fn tasks(

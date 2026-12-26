@@ -26,13 +26,13 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 use ensemblr_ui::grow::{GrowCap, grow_rows};
 
 use crate::model::harness::{ask_anything, next_harness};
+use crate::model::picker::mark;
 use crate::model::placement::next_account;
 use crate::state::app::AppState;
 use crate::state::quick::{Asked, QuickPanelState};
 use crate::state::shortcuts::{self, send_key};
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::composer::account_menu::{CHIP_MAX_WIDTH, account_icon};
-use crate::model::picker::mark;
 use crate::ui::keyboard::TabStops as _;
 use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
 use crate::ui::parts::{brand, brand_mark};

@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use concierge_client::{StorageItem, StorageItemKind, TaskStorage};
 use concierge_core::OutputChange;
 
-use concierge_client::readable_size as size;
 use crate::words::{tr, tr_with};
+use concierge_client::readable_size as size;
 
 /// What goes when the Task goes, as its storage says.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

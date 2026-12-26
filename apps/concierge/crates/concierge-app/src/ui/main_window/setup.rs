@@ -16,10 +16,10 @@ use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::MainWindow;
 use crate::model::fix::{Fix, PI_DOCS};
+use crate::model::picker;
 use crate::model::setup::{Card, Mark, Setup};
 use crate::state::app::AppState;
 use crate::ui::fix::{Look, fix_view};
-use crate::model::picker::mark;
 use crate::ui::parts::{brand_mark, muted};
 use crate::words::{tr, tr_with};
 
@@ -121,7 +121,7 @@ impl MainWindow {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(mark(harness).icon().size(px(HARNESS_MARK_SIZE)))
+                    .child(picker::mark(harness).icon().size(px(HARNESS_MARK_SIZE)))
                     .child(div().text_section().child(harness.to_string())),
             )
             .child(status(card, cx))

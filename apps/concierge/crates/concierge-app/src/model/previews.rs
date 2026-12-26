@@ -218,7 +218,7 @@ mod tests {
 
     use super::{
         Found, MARKDOWN_LINES, PreviewKind, copies_as_image, file_line, is_markdown,
-        markdown_start, size, snippet, thumbnail_crop, thumbnail_size,
+        markdown_start, snippet, thumbnail_crop, thumbnail_size,
     };
 
     #[test]
