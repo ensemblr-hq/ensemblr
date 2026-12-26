@@ -367,9 +367,18 @@ impl RepoSettings {
         );
     }
 
-    /// Runs `work` on the client on the I/O runtime; on its answer, `done`,
-    /// then, with `reread`, a fresh read. A refusal is kept, in words, for
-    /// the pane to say. Nothing runs while disconnected, and the pane says so.
+    /// Runs `work` on the client on the I/O runtime; on its answer, with
+    /// `reread`, starts a fresh read, then calls `done`: the read comes first
+    /// because starting one clears the failure and `done` may set one. A
+    /// refusal is kept, in words, for the pane to say. Nothing runs while
+    /// disconnected, and the pane says so.
+    ///
+    /// # Arguments
+    ///
+    /// * `work` - Builds the request from the client.
+    /// * `done` - Folds the answer into the entity.
+    /// * `reread` - Whether an answer is followed by a fresh read.
+    /// * `cx` - The entity's context.
     fn run<T, F>(
         &mut self,
         work: impl FnOnce(Client) -> F,
@@ -400,8 +409,6 @@ impl RepoSettings {
                 this.pending = this.pending.saturating_sub(1);
                 match outcome {
                     Ok(answer) => {
-                        // Read first: starting a read clears the failure,
-                        // and `done` may set one.
                         if reread {
                             this.load(cx);
                         }
