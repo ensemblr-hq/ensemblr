@@ -532,7 +532,10 @@ fn a_command_inside_arithmetic_is_read() {
             "{command}"
         );
     }
-    assert_eq!(refused(&root, "echo $((1<<2))\ncodex exec x"), Some(RefuseReason::HarnessLaunch));
+    assert_eq!(
+        refused(&root, "echo $((1<<2))\ncodex exec x"),
+        Some(RefuseReason::HarnessLaunch)
+    );
     assert_eq!(refused(&root, "echo $((1 + 2))"), None);
 }
 
@@ -592,7 +595,10 @@ fn a_command_env_splits_out_of_a_string_is_read() {
             "{command}"
         );
     }
-    assert_eq!(refused(&root, "env -S bash <<EOF\ncodex exec x\nEOF"), Some(RefuseReason::HarnessLaunch));
+    assert_eq!(
+        refused(&root, "env -S bash <<EOF\ncodex exec x\nEOF"),
+        Some(RefuseReason::HarnessLaunch)
+    );
 }
 
 #[test]

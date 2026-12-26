@@ -621,7 +621,10 @@ mod tests {
 
         process.stop().await.unwrap();
 
-        assert!(ends(left).await, "the sleep that ignores SIGTERM still runs");
+        assert!(
+            ends(left).await,
+            "the sleep that ignores SIGTERM still runs"
+        );
     }
 
     /// Holds every registration until the sender drops; says it was asked.

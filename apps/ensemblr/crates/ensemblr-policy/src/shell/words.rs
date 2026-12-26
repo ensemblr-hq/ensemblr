@@ -103,9 +103,9 @@ fn split_string<'a, 'b>(args: &'b [&'a str]) -> Option<(&'a str, &'b [&'a str])>
         }
         let attached = match word.strip_prefix("--") {
             Some(long) => {
-                let (name, value) = long.split_once('=').map_or((long, None), |(name, value)| {
-                    (name, Some(value))
-                });
+                let (name, value) = long
+                    .split_once('=')
+                    .map_or((long, None), |(name, value)| (name, Some(value)));
                 long_match(&["--split-string"], name).map(|_| value.unwrap_or_default())
             }
             None => word
@@ -161,7 +161,10 @@ pub(super) fn inner<'a, 'b>(words: &'b [&'a str]) -> Option<Inner<'a, 'b>> {
             None
         }
         "env" => split_string(rest).map(|(line, after)| {
-            let words: Vec<&str> = ["env", line].into_iter().chain(after.iter().copied()).collect();
+            let words: Vec<&str> = ["env", line]
+                .into_iter()
+                .chain(after.iter().copied())
+                .collect();
             Inner::Split(words.join(" "))
         }),
         "-c" | "--command" => rest.first().map(|&script| Inner::Script(script)),
