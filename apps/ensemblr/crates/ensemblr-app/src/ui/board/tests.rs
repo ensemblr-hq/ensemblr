@@ -8,23 +8,36 @@ use crate::model::trackers::{Filters, SourceFacet};
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::state::app::{AppState, Ask, Feed};
 
-#[gpui::test]
-fn the_keys_move_the_selection_across_columns(cx: &mut TestAppContext) {
-    cx.update(ensemblr_ui::theme::init);
+/// Returns an offline app whose one Project holds `workspaces`, the theme
+/// set up in `cx`.
+fn board_of(
+    workspaces: Vec<ensemblr_client::WorkspaceSummary>,
+    cx: &mut TestAppContext,
+) -> gpui::Entity<AppState> {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
+    });
     let app = cx.new(|_| AppState::offline());
-    let mut review = workspace(2, 1, "Review me");
-    review.column = BoardColumn::InReview;
     app.update(cx, |app, cx| {
         app.receive(
             Feed::Event(WorkspacesEvent::Resubscribed {
                 projects: vec![project(1, "ensemblr")],
-                workspaces: vec![workspace(1, 1, "Build"), review],
+                workspaces,
                 sessions: Vec::new(),
                 harnesses: Vec::new(),
             }),
             cx,
         );
     });
+    app
+}
+
+#[gpui::test]
+fn the_keys_move_the_selection_across_columns(cx: &mut TestAppContext) {
+    let mut review = workspace(2, 1, "Review me");
+    review.column = BoardColumn::InReview;
+    let app = board_of(vec![workspace(1, 1, "Build"), review], cx);
     let _board = cx.new(|cx| BoardView::new(app.clone(), cx));
 
     app.update(cx, |_, cx| cx.emit(Ask::Select(Direction::Down)));
@@ -41,23 +54,9 @@ fn the_keys_move_the_selection_across_columns(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_collapsed_column_lists_its_cards(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
-    });
-    let app = cx.new(|_| AppState::offline());
     let mut done = workspace(3, 1, "Shipped");
     done.column = BoardColumn::Done;
-    app.update(cx, |app, cx| {
-        app.receive(
-            Feed::Event(WorkspacesEvent::Resubscribed {
-                projects: vec![project(1, "ensemblr")],
-                workspaces: vec![workspace(1, 1, "Build"), done],
-                sessions: Vec::new(),
-                harnesses: Vec::new(),
-            }),
-            cx,
-        );
-    });
+    let app = board_of(vec![workspace(1, 1, "Build"), done], cx);
     let shown = app.clone();
     let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
     // 1280×800's panel: Done and Canceled collapse.
@@ -82,21 +81,7 @@ fn a_collapsed_column_lists_its_cards(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_column_navigator_pages_to_every_well_on_the_narrowest_board(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
-    });
-    let app = cx.new(|_| AppState::offline());
-    app.update(cx, |app, cx| {
-        app.receive(
-            Feed::Event(WorkspacesEvent::Resubscribed {
-                projects: vec![project(1, "ensemblr")],
-                workspaces: vec![workspace(1, 1, "Build")],
-                sessions: Vec::new(),
-                harnesses: Vec::new(),
-            }),
-            cx,
-        );
-    });
+    let app = board_of(vec![workspace(1, 1, "Build")], cx);
     let shown = app.clone();
     let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
     // 960×600's panel.
@@ -253,24 +238,9 @@ fn a_selected_tracker_issue_turns_the_primary_button_into_create_workspace_from_
 
 #[gpui::test]
 fn the_keyboard_card_menu_opens_on_a_collapsed_wells_card(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        gpui_component::init(cx);
-        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
-    });
-    let app = cx.new(|_| AppState::offline());
     let mut done = workspace(3, 1, "Shipped");
     done.column = BoardColumn::Done;
-    app.update(cx, |app, cx| {
-        app.receive(
-            Feed::Event(WorkspacesEvent::Resubscribed {
-                projects: vec![project(1, "ensemblr")],
-                workspaces: vec![done],
-                sessions: Vec::new(),
-                harnesses: Vec::new(),
-            }),
-            cx,
-        );
-    });
+    let app = board_of(vec![done], cx);
     let shown = app.clone();
     let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
     cx.simulate_resize(gpui::size(gpui::px(1020.), gpui::px(800.)));

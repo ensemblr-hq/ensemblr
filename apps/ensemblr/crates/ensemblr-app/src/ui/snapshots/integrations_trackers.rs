@@ -20,6 +20,7 @@ use crate::model::View;
 use crate::model::workspaces::testing::{project, project_id};
 use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
+use crate::ui::create_from::testing::github_issue;
 use crate::ui::main_window::MainWindow;
 
 pub(super) fn scenes() -> Vec<Scene> {
@@ -68,30 +69,23 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
-/// Builds a scene row from `number`, `title` and `priority`; returns the issue.
+/// Returns the scene's GitHub issue `number` called `title` at `priority`,
+/// which Project 1 takes; Sam has the even ones.
 fn issue(number: u64, title: &str, priority: u8) -> TrackerIssue {
     TrackerIssue {
         key: TrackerKey::Github {
             repo: "ensemblr-hq/ensemblr".to_owned(),
             number,
         },
-        identifier: format!("#{number}"),
         title: title.to_owned(),
         url: format!("https://github.com/ensemblr-hq/ensemblr/issues/{number}"),
-        container: None,
-        project_name: None,
         priority,
-        state: IssueState::Open,
-        state_name: String::new(),
         assignee: number.is_multiple_of(2).then(|| Person {
             id: "sam".to_owned(),
             name: "Sam Rivera".to_owned(),
         }),
-        viewer: None,
-        owner: None,
-        account: None,
-        takers: vec![project_id(1)],
         updated_at: format!("2026-10-{:02}T09:30:00Z", 20 + number.min(7)),
+        ..github_issue(number, project_id(1))
     }
 }
 
