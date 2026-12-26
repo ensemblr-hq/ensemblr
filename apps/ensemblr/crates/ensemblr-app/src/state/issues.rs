@@ -658,7 +658,8 @@ impl AppState {
     }
 
     /// Linear's answer to edit `request`, made on `previous`. A later edit,
-    /// or another issue, has moved on and it is dropped. The Save it
+    /// or another issue, has moved on and it is dropped, though a Save it
+    /// carried still counts as answered. The Save it
     /// carried closes the editor only if the draft is still the one it
     /// sent: what was typed meanwhile stays in the fields, now set against
     /// the saved issue, for the next Save.
@@ -669,6 +670,10 @@ impl AppState {
         answer: Result<IssueDetail, ClientError>,
         cx: &mut Context<'_, Self>,
     ) {
+        let saving = self
+            .issues
+            .saving
+            .take_if(|saving| saving.request == request);
         if self.issues.edit_request != request
             || self
                 .issues
@@ -677,13 +682,6 @@ impl AppState {
                 .is_none_or(|detail| detail.issue.key != previous.issue.key)
         {
             return;
-        }
-        let saving = self
-            .issues
-            .saving
-            .filter(|saving| saving.request == request);
-        if saving.is_some() {
-            self.issues.saving = None;
         }
         match answer {
             Ok(detail) => {

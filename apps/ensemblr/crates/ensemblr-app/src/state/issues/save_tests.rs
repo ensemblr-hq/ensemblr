@@ -93,3 +93,11 @@ fn a_save_of_an_unchanged_draft_closes_the_editor(cx: &mut TestAppContext) {
         assert_eq!(app.issues.saving, None);
     });
 }
+
+#[gpui::test]
+fn a_save_overtaken_by_another_edit_is_still_answered(cx: &mut TestAppContext) {
+    let app = saving(cx);
+    app.update(cx, |app, _| app.issues.edit_request = 2);
+    answer(&app, cx);
+    app.read_with(cx, |app, _| assert_eq!(app.issues.saving, None));
+}
