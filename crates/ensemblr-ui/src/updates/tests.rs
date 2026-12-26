@@ -585,7 +585,6 @@ fn open_settings<'a>(
 /// Switching the preference saves it through the daemon and removes the ready notice.
 #[gpui::test]
 fn the_settings_switch_waits_for_the_daemons_saved_value(cx: &mut gpui::TestAppContext) {
-    use gpui::AppContext as _;
     let (model, seen, _runtime, _endpoint) = connected(false, cx);
     let window = open_settings(cx, &model);
     window.run_until_parked();
@@ -602,7 +601,6 @@ fn the_settings_switch_waits_for_the_daemons_saved_value(cx: &mut gpui::TestAppC
 /// The toast's close button dismisses the notice in the model, so it stays closed.
 #[gpui::test]
 fn closing_the_toast_dismisses_its_notice(cx: &mut gpui::TestAppContext) {
-    use gpui::AppContext as _;
     let (model, _seen, _runtime, _endpoint) = connected(false, cx);
     let window = open_settings(cx, &model);
     window.run_until_parked();
@@ -616,7 +614,6 @@ fn closing_the_toast_dismisses_its_notice(cx: &mut gpui::TestAppContext) {
 /// A restart begun at its real notice sends the version once and waits for a deliberate answer.
 #[gpui::test]
 fn the_notice_only_forces_restart_from_its_confirmation(cx: &mut gpui::TestAppContext) {
-    use gpui::AppContext as _;
     let (model, seen, _runtime, _endpoint) = connected(false, cx);
     let window = open_settings(cx, &model);
     window.run_until_parked();
@@ -653,7 +650,6 @@ fn the_notice_only_forces_restart_from_its_confirmation(cx: &mut gpui::TestAppCo
 /// Losing the daemon while a counted question is open removes that question.
 #[gpui::test]
 fn disconnect_closes_the_counted_question(cx: &mut gpui::TestAppContext) {
-    use gpui::AppContext as _;
     use gpui_component::WindowExt;
     let (model, seen, _runtime, _endpoint) = connected(false, cx);
     let window = open_settings(cx, &model);
@@ -727,7 +723,6 @@ fn approve_with_keyboard(window: &mut gpui::VisualTestContext) {
 /// The app asks again when the count grows and sends only the last count clicked.
 #[gpui::test]
 fn more_work_requires_a_new_explicit_approval(cx: &mut gpui::TestAppContext) {
-    use gpui::AppContext as _;
     let (model, calls, _runtime, endpoint) = connected(false, cx);
     let window = open_settings(cx, &model);
     ask_to_install(window, &calls, "4.0");
@@ -737,9 +732,7 @@ fn more_work_requires_a_new_explicit_approval(cx: &mut gpui::TestAppContext) {
         .store(5, std::sync::atomic::Ordering::Relaxed);
     approve_with_keyboard(window);
     assert_eq!(
-        calls
-            .recv_timeout(PATIENCE)
-            .unwrap(),
+        calls.recv_timeout(PATIENCE).unwrap(),
         Call::Install("4.0".into(), 3)
     );
     wait(window, |cx| {
@@ -755,9 +748,7 @@ fn more_work_requires_a_new_explicit_approval(cx: &mut gpui::TestAppContext) {
     );
     approve(window, "updates-restart-question-5");
     assert_eq!(
-        calls
-            .recv_timeout(PATIENCE)
-            .unwrap(),
+        calls.recv_timeout(PATIENCE).unwrap(),
         Call::Install("4.0".into(), 5)
     );
     wait(window, |cx| cx.read(|cx| cx.global::<ExitCount>().0 == 1));
@@ -766,7 +757,6 @@ fn more_work_requires_a_new_explicit_approval(cx: &mut gpui::TestAppContext) {
 /// A new release invalidates the visible question before either a click or a redial can reuse it.
 #[gpui::test]
 fn a_new_snapshot_closes_the_old_release_question(cx: &mut gpui::TestAppContext) {
-    use gpui::AppContext as _;
     use gpui_component::WindowExt;
     let (model, calls, _runtime, endpoint) = connected(false, cx);
     let window = open_settings(cx, &model);
@@ -785,7 +775,6 @@ fn a_new_snapshot_closes_the_old_release_question(cx: &mut gpui::TestAppContext)
 /// Neither a daemon refusal nor a failed install on its live connection releases this app.
 #[gpui::test]
 fn refused_or_failed_installs_keep_the_app_open(cx: &mut gpui::TestAppContext) {
-    use gpui::AppContext as _;
     for refused in [
         UpdateRestart::Unavailable,
         UpdateRestart::Failed {

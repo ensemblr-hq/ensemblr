@@ -1,7 +1,6 @@
 //! Update feedback while the daemon's current state is being refreshed.
 
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
 
 use tokio::sync::Semaphore;
 
@@ -163,10 +162,7 @@ fn a_save_error_lasts_until_the_preference_changes_or_the_link_drops(
             controls.read_with(cx, |c, _| c.available_restart().is_some())
         });
         controls.update(cx, |c, cx| c.set_automatic(false, cx));
-        assert_eq!(
-            calls.recv_timeout(PATIENCE).unwrap(),
-            Call::Mode(false)
-        );
+        assert_eq!(calls.recv_timeout(PATIENCE).unwrap(), Call::Mode(false));
         wait(cx, |cx| controls.read_with(cx, |c, _| !c.model().busy()));
         if lost_reply {
             assert!(controls.read_with(cx, |c, _| c.model().preference_feedback().is_none()));

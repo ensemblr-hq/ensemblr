@@ -50,6 +50,10 @@ fn private_use_characters_of_the_words_are_kept_beside_a_chip() {
     let words = "a \u{E000}b\u{E001} \u{E000} see @x";
     let start = words.find("@x").unwrap_or_default();
     let marked = markdown(words, words, &one(start..words.len()));
-    assert!(marked.markdown.contains("a \u{E000}b\u{E001} \u{E000} see "));
+    assert!(
+        marked
+            .markdown
+            .contains("a \u{E000}b\u{E001} \u{E000} see ")
+    );
     assert_eq!(marked.inline, [0]);
 }

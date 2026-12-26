@@ -69,7 +69,11 @@ pub(super) fn preview(
     };
     let pane = v_flex()
         .id("question-preview")
-        .max_h(px(if framed { height - 2. * FRAME_PADDING } else { height }))
+        .max_h(px(if framed {
+            height - 2. * FRAME_PADDING
+        } else {
+            height
+        }))
         .gap_2()
         .overflow_y_scrollbar()
         .child(
@@ -81,7 +85,7 @@ pub(super) fn preview(
                 .child(heading),
         )
         .child(content);
-        Some(if framed {
+    Some(if framed {
         div()
             .p(px(FRAME_PADDING))
             .rounded_lg()

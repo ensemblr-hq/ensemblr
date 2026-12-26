@@ -9,10 +9,10 @@ use std::path::Path;
 use crate::tooltip::{Tip, Tipped as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Div, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
+    AnyElement, App, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, img, px,
 };
-use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, v_flex};
 
 use super::{Column, READING_WIDTH, frame, tool_detail};
 use crate::focus::Reach as _;
@@ -73,17 +73,19 @@ pub(super) fn detail(
                 .mt_1()
                 .gap_1()
                 .child(shown)
-                .child(div().flex().debug_selector(move || selector.clone()).child(
-                    disclosure(
-                        frame::element_id("read-details", id),
-                        image.details_open,
-                        words::DETAILS.get(),
-                        cx,
-                    )
-                    .when_some(details, |toggle, details| {
-                        toggle.on_click(move |_, window, cx| details(&line_id, window, cx))
-                    }),
-                )),
+                .child(
+                    div().flex().debug_selector(move || selector.clone()).child(
+                        disclosure(
+                            frame::element_id("read-details", id),
+                            image.details_open,
+                            words::DETAILS.get(),
+                            cx,
+                        )
+                        .when_some(details, |toggle, details| {
+                            toggle.on_click(move |_, window, cx| details(&line_id, window, cx))
+                        }),
+                    ),
+                ),
         )
         .when(image.details_open, |detail| {
             detail.child(tool_detail::detail(column, id, call, cx))

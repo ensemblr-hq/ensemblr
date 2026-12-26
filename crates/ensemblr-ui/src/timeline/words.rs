@@ -355,8 +355,7 @@ fn inline_plain(text: &str) -> String {
             (_, Some(Code::Delimiter)) => {}
             (_, Some(Code::Body)) => out.push(c),
             ('*', _) if emphasis.contains(&at) => {}
-            ('_', _)
-                if out.is_empty() || out.ends_with(' ') || next.is_none_or(|n| *n == ' ') => {}
+            ('_', _) if out.is_empty() || out.ends_with(' ') || next.is_none_or(|n| *n == ' ') => {}
             ('!', _) if next == Some(&'[') && opens_link(&chars, at + 1) => {}
             ('[', _) if opens_link(&chars, at) => links += 1,
             (']', _) if links > 0 && next == Some(&'(') => {
@@ -430,7 +429,7 @@ fn emphasis_marks(chars: &[char], code: &[Code]) -> std::collections::HashSet<us
     let is_star = |at: usize| chars.get(at) == Some(&'*') && code.get(at) == Some(&Code::Prose);
     let mut at = 0;
     while at < chars.len() {
-        let len = (at..).take_while(|&i| is_star(i)).count();
+        let len = (at..chars.len()).take_while(|&i| is_star(i)).count();
         if len == 0 {
             at += 1;
             continue;

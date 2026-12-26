@@ -293,15 +293,10 @@ pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &mut App)
                         .clone()
                         .map(|next| div().text_color(cx.theme().muted_foreground).child(next)),
                 )
-                .children(
-                    failure
-                        .command
-                        .clone()
-                        .map(|command| {
-                            let id = frame::element_id("failure-copy", id);
-                            crate::parts::command_chip(id, command, cx)
-                        }),
-                )
+                .children(failure.command.clone().map(|command| {
+                    let id = frame::element_id("failure-copy", id);
+                    crate::parts::command_chip(id, command, cx)
+                }))
                 .children(
                     failure
                         .detail
