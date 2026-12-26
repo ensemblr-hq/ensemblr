@@ -1,9 +1,9 @@
 //! How the timeline's turns ended, for the ones that didn't end the usual
 //! way.
 
-use concierge_client::Author;
+use crate::model::rows::is_users;
 
-use super::{Item, Timeline, TurnEnd};
+use super::{Timeline, TurnEnd};
 
 impl Timeline {
     /// How the turn that begins at `turn` ended, when it didn't end the

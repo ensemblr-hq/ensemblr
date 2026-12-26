@@ -417,9 +417,8 @@ fn turn_rows(
         .answer
         .and_then(|at| visible.get(at).copied())
         .filter(|_| finished);
-    let row = |index: usize, step: bool| {
-        item_row(items, index, open, step, answer == Some(index), step)
-    };
+    let row =
+        |index: usize, step: bool| item_row(items, index, open, step, answer == Some(index), step);
     let head = opener.then_some(Row::Item {
         item: turn.start,
         step: false,

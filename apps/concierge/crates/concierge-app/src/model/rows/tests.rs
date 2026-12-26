@@ -1,7 +1,7 @@
 //! The fold of a timeline into the Task view's rows: what folds, what stays
 //! in view, where Outputs go, and what the working row says.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use concierge_client::{Author, Entry, EntryId, EntryKind, PermissionPrompt, TurnOutcome, Update};
@@ -44,7 +44,26 @@ fn finish(timeline: &mut Timeline) {
     });
 }
 
-fn says(author: Author, text: &str) -> EntryKind {
+/// Supplies neutral file and view facts for `timeline`, borrowing `gone` and `elsewhere`.
+pub(super) fn facts<'a>(
+    timeline: &'a Timeline,
+    gone: &'a HashSet<PathBuf>,
+    elsewhere: &'a HashMap<PathBuf, String>,
+) -> Facts<'a> {
+    Facts {
+        timeline,
+        gone,
+        elsewhere,
+        files_revision: 0,
+        shared: false,
+        live: false,
+        working: false,
+        language: 0,
+    }
+}
+
+/// A message by `author` saying `text`.
+pub(crate) fn says(author: Author, text: &str) -> EntryKind {
     EntryKind::Message {
         author,
         text: text.to_owned(),
@@ -54,7 +73,8 @@ fn says(author: Author, text: &str) -> EntryKind {
     }
 }
 
-fn calls(call: &str, tool: &str) -> EntryKind {
+/// The call `call` of the tool `tool`, without input.
+pub(crate) fn calls(call: &str, tool: &str) -> EntryKind {
     EntryKind::ToolCall {
         call: call.to_owned(),
         tool: tool.to_owned(),
@@ -88,7 +108,6 @@ fn works(path: &str) -> EntryKind {
     }
 }
 
-/// A turn: the user asks, Claude says it'll look, runs two tools, the
 /// Lays out `timeline` with the given live state and opened folds, returning its rows.
 pub(crate) fn rows_of(
     timeline: &Timeline,
@@ -97,16 +116,11 @@ pub(crate) fn rows_of(
     open: &[Fold<'static>],
 ) -> Vec<Row> {
     let gone = HashSet::new();
-    let elsewhere = std::collections::HashMap::new();
+    let elsewhere = HashMap::new();
     let now = Facts {
-        timeline,
-        gone: &gone,
-        elsewhere: &elsewhere,
-        files_revision: 0,
-        shared: false,
         live,
         working,
-        language: 0,
+        ..facts(timeline, &gone, &elsewhere)
     };
     let mut history = History::default();
     history.follow(&now);
@@ -415,17 +429,8 @@ fn an_output_that_is_gone_keeps_its_chip_marked_gone() {
         writes("/s/notes.md", OutputChange::Created),
     ]);
     let gone = HashSet::from([PathBuf::from("/s/chart.png")]);
-    let elsewhere = std::collections::HashMap::new();
-    let now = Facts {
-        timeline: &timeline,
-        gone: &gone,
-        elsewhere: &elsewhere,
-        files_revision: 0,
-        shared: false,
-        live: false,
-        working: false,
-        language: 0,
-    };
+    let elsewhere = HashMap::new();
+    let now = facts(&timeline, &gone, &elsewhere);
     let mut history = History::default();
     history.follow(&now);
     let Row::Outputs { files, .. } = history.rows().last().unwrap() else {
@@ -712,13 +717,8 @@ fn finished_turn() -> Vec<EntryKind> {
 /// Follows `timeline` in `history` with `live` and pending messages controlling the working row.
 fn follow(history: &mut History, timeline: &Timeline, live: bool) -> super::Change {
     history.follow(&Facts {
-        timeline,
-        gone: &HashSet::new(),
-        elsewhere: &std::collections::HashMap::new(),
-        files_revision: 0,
-        shared: false,
         live,
         working: live || timeline.awaits_claude(),
-        language: 0,
+        ..facts(timeline, &HashSet::new(), &HashMap::new())
     })
 }

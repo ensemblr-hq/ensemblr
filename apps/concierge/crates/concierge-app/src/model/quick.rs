@@ -2,6 +2,7 @@
 //! Claude's answer to the last question, folded from the Chat's timeline.
 //! Plain data; `state::quick` keeps it current.
 
+use crate::model::rows::is_users;
 use concierge_client::Author;
 
 use crate::model::timeline::{Item, NoticeText, Timeline};
@@ -134,81 +135,23 @@ fn question_index(items: &[Item], question: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use concierge_client::{
-        Author, Entry, EntryId, EntryKind, PermissionPrompt, TaskInfo, TaskState, TaskStatus,
-        Update,
+        Author, Entry, EntryKind, PermissionPrompt, TaskInfo, TaskState, TaskStatus, Update,
     };
-    use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
 
     use super::{Answer, Phase};
+    use crate::model::timeline::tests::{entry, message};
     use crate::model::timeline::{NoticeText, Timeline};
 
-    const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
-
-    fn entry(sequence: u64, kind: EntryKind) -> Entry {
-        Entry {
-            id: EntryId {
-                machine: MACHINE.parse::<MachineId>().unwrap(),
-                sequence,
-            },
-            at: sequence,
-            kind,
-            subagent: None,
-        }
-    }
-
-    fn message(sequence: u64, author: Author, text: &str) -> Entry {
-        entry(
-            sequence,
-            EntryKind::Message {
-                author,
-                text: text.to_owned(),
-                attachments: Vec::new(),
-                mentions: Vec::new(),
-                sender: None,
-            },
-        )
-    }
-
+    /// The timeline tests' Task state with `partial` as its streaming answer
+    /// and `prompts` waiting, while Claude works.
     fn state(partial: Option<&str>, prompts: Vec<PermissionPrompt>) -> TaskState {
+        let base = crate::model::timeline::tests::state(partial, prompts);
         TaskState {
             task: TaskInfo {
-                id: "0190f0e2-6c1e-7b1a-9f00-000000000001"
-                    .parse::<TaskId>()
-                    .unwrap(),
-                title: None,
-                archived: false,
-                pinned: None,
-                project: None,
-                folders: Vec::new(),
-                read_only: Vec::new(),
-                access: AccessLevel::FullAccess,
-                grants: Vec::new(),
-                approval_mode: ApprovalMode::Ask,
-                model: None,
-                thinking_level: None,
-                harness: concierge_core::Harness::ClaudeCode,
-                harness_missing: false,
-                can_change_harness: false,
                 status: TaskStatus::Working,
-                created: 0,
-                last_activity: 0,
-                place: 0,
-                places: Vec::new(),
-                account: concierge_core::AccountChoice::ThisMachineOnly,
-                can_change_account: false,
-                ensemblr_projects: Vec::new(),
+                ..base.task
             },
-            partial: partial.map(str::to_owned),
-            prompts,
-            questions: Vec::new(),
-            last_entry: None,
-            options: concierge_client::ClaudeOptions::default(),
-            context_window: None,
-            subagents: Vec::new(),
-            held: Vec::new(),
-            waiting: Vec::new(),
-            sharing: concierge_client::Sharing::default(),
-            typing: Vec::new(),
+            ..base
         }
     }
 

@@ -12,7 +12,9 @@ use super::{AnsweredQuestions, Item, NoticeText, Timeline, ToolCall, ToolResult,
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 
-fn entry(sequence: u64, kind: EntryKind) -> Entry {
+/// The `sequence`th entry of the fixture Machine, of `kind`, written at
+/// `sequence`.
+pub(crate) fn entry(sequence: u64, kind: EntryKind) -> Entry {
     Entry {
         id: EntryId {
             machine: MACHINE.parse::<MachineId>().unwrap(),
@@ -24,7 +26,8 @@ fn entry(sequence: u64, kind: EntryKind) -> Entry {
     }
 }
 
-fn message(sequence: u64, author: Author, text: &str) -> Entry {
+/// The message `text` by `author`, as the `sequence`th entry.
+pub(crate) fn message(sequence: u64, author: Author, text: &str) -> Entry {
     entry(
         sequence,
         EntryKind::Message {
@@ -480,16 +483,8 @@ fn a_grant_switched_on_says_so_and_a_new_level_says_the_level() {
         &state(None, vec![]),
     );
 
-    let notices: Vec<String> = timeline
-        .items()
-        .iter()
-        .filter_map(|item| match item {
-            Item::Notice { text, .. } => Some(text.text().into_owned()),
-            _ => None,
-        })
-        .collect();
     assert_eq!(
-        notices,
+        notices(&timeline),
         [
             "Computer use switched on.",
             "Access level changed to Home access."
@@ -526,16 +521,8 @@ fn a_folder_attached_or_switched_read_only_says_so() {
         &state(None, vec![]),
     );
 
-    let notices: Vec<String> = timeline
-        .items()
-        .iter()
-        .filter_map(|item| match item {
-            Item::Notice { text, .. } => Some(text.text().into_owned()),
-            _ => None,
-        })
-        .collect();
     assert_eq!(
-        notices,
+        notices(&timeline),
         [
             "Attached the Folder /home/ada/Photos, read only.",
             "Made the Folder /home/ada/Photos read and write.",
