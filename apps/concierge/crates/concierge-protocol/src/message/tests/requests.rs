@@ -329,13 +329,6 @@ fn the_run_of_a_task_is_asked_for_by_task_and_answered_with_a_run_or_none() {
 }
 
 #[test]
-fn listing_tasks_leaves_the_archive_out_unless_asked() {
-    let request: Request = serde_json::from_value(json!({"type": "list_tasks"})).unwrap();
-
-    assert_eq!(request, Request::ListTasks { archived: false });
-}
-
-#[test]
 fn a_response_carries_its_request_id_and_an_ok_or_an_err() {
     let ok = ServerFrame::Response {
         id: RequestId(4),

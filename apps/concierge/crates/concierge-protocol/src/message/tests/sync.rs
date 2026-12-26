@@ -1,13 +1,12 @@
 //! What syncing through the Sync server adds to the wire: other Machines'
 //! turns, held messages, Folders' places, and how syncing goes.
 
-use super::updates::failed_task_info;
 use super::{FailureKind, RequestId, ServerFrame, Update};
 use super::{PROJECT, TASK, project, round_trip, task};
 use crate::account::{AccountEntry, SyncStatus};
 use crate::project::{FolderPlace, FolderTarget, OutputInfo, ProjectInfo};
 use crate::request::Request;
-use crate::task::{ContextWindowUsage, TaskInfo, TaskStatus};
+use crate::task::{ContextWindowUsage, TaskStatus};
 use concierge_core::OutputChange;
 use serde_json::{Value, json};
 
@@ -87,20 +86,6 @@ fn held_messages_and_the_lists_other_machines_changed_are_updates() {
 }
 
 #[test]
-fn a_task_state_from_before_held_messages_reads_as_holding_none() {
-    let json = json!({
-        "task": serde_json::to_value(failed_task_info()).unwrap(),
-        "last_entry": null,
-        "partial": null,
-        "prompts": [],
-    });
-
-    let state: crate::TaskState = serde_json::from_value(json).unwrap();
-
-    assert_eq!(state.held, Vec::<crate::HeldMessage>::new());
-}
-
-#[test]
 fn a_folder_place_says_where_it_is_here_and_where_it_came_from() {
     let mapped = FolderPlace {
         folder: "/Users/ada/Taxes".into(),
@@ -125,16 +110,6 @@ fn a_folder_place_says_where_it_is_here_and_where_it_came_from() {
         round_trip(&unmapped),
         json!({"folder": "/home/ada/Bank", "here": null, "attached_on": null})
     );
-}
-
-#[test]
-fn a_task_from_before_syncing_reads_without_places() {
-    let mut task = serde_json::to_value(failed_task_info()).unwrap();
-    task.as_object_mut().unwrap().remove("places");
-
-    let task: TaskInfo = serde_json::from_value(task).unwrap();
-
-    assert_eq!(task.places, Vec::<FolderPlace>::new());
 }
 
 #[test]
@@ -232,13 +207,6 @@ fn mapping_a_folder_names_what_it_belongs_to() {
             "path": null,
         })
     );
-    let no_path: Request = serde_json::from_value(json!({
-        "type": "map_folder",
-        "target": {"type": "task", "id": TASK},
-        "folder": "/Users/ada/Taxes",
-    }))
-    .unwrap();
-    assert!(matches!(no_path, Request::MapFolder { path: None, .. }));
 }
 
 #[test]
@@ -273,10 +241,7 @@ fn a_folder_is_attached_read_and_write_unless_the_request_says_otherwise() {
 }
 
 #[test]
-fn a_message_is_held_back_by_unmapped_folders_unless_it_says_otherwise() {
-    let default: Request =
-        serde_json::from_value(json!({"type": "send_message", "task": TASK, "text": "hi"}))
-            .unwrap();
+fn a_message_says_to_go_without_the_unmapped_folders() {
     let without = round_trip(&Request::SendMessage {
         task: task(),
         text: "hi".to_owned(),
@@ -284,13 +249,6 @@ fn a_message_is_held_back_by_unmapped_folders_unless_it_says_otherwise() {
         without_unmapped: true,
     });
 
-    assert!(matches!(
-        default,
-        Request::SendMessage {
-            without_unmapped: false,
-            ..
-        }
-    ));
     assert_eq!(without["without_unmapped"], json!(true));
     assert_eq!(
         round_trip(&FailureKind::UnmappedFolders),

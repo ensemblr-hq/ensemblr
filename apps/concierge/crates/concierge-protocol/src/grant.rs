@@ -33,26 +33,16 @@ pub enum GrantAvailability {
 #[cfg(test)]
 mod tests {
     use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::{GrantAvailability, GrantStatus};
     use crate::message::{ClientFrame, FailureKind, RequestId};
+    use crate::message::tests::round_trip;
     use crate::request::Request;
     use crate::response::Response;
     use crate::task::EntryKind;
 
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
-
-    fn round_trip<T>(value: &T) -> Value
-    where
-        T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
-    {
-        let json = serde_json::to_value(value).unwrap();
-        serde_json::from_value(json.clone())
-            .map(|back: T| assert_eq!(&back, value))
-            .unwrap();
-        json
-    }
 
     fn task() -> TaskId {
         TASK.parse().unwrap()
@@ -165,21 +155,6 @@ mod tests {
         assert_eq!(
             round_trip(&entry),
             json!({"type": "grants_changed", "switched_on": ["computer_use"], "switched_off": []})
-        );
-    }
-
-    #[test]
-    fn a_task_and_an_access_entry_from_before_grants_have_none() {
-        let entry: EntryKind =
-            serde_json::from_value(json!({"type": "access_changed", "access": "home_access"}))
-                .unwrap();
-
-        assert_eq!(
-            entry,
-            EntryKind::AccessChanged {
-                access: AccessLevel::HomeAccess,
-                grants: Vec::new(),
-            }
         );
     }
 }

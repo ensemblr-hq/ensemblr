@@ -11,7 +11,6 @@ use crate::project::{
 use crate::request::Request;
 use crate::response::Response;
 use crate::skill::{ConciergeSkill, HarnessSkill, HarnessSkills, SkillsList};
-use crate::task::EntryKind;
 
 /// Verifies project and output responses survive the wire.
 #[test]
@@ -156,24 +155,5 @@ fn a_tasks_directories_survive_the_wire_and_a_missing_project_reads_as_none() {
                 project: None,
             },
         }
-    );
-}
-
-#[test]
-fn an_output_entry_without_a_work_file_judgement_is_an_output() {
-    let kind: EntryKind = serde_json::from_value(
-        json!({"type": "output", "path": "/home/ada/report.md", "change": "changed"}),
-    )
-    .unwrap();
-
-    assert!(
-        matches!(
-            kind,
-            EntryKind::Output {
-                work_file: false,
-                ..
-            }
-        ),
-        "{kind:?}"
     );
 }

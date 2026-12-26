@@ -117,16 +117,10 @@ mod tests {
         parse_account_choice,
     };
     use crate::{NewTask, Request, Response};
+    use crate::message::tests::round_trip;
 
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
     const ACCOUNT: &str = "0190f0e2-6c1e-7b1a-9f00-000000000007";
-
-    fn round_trip(request: &Request) -> serde_json::Value {
-        let value = serde_json::to_value(request).unwrap();
-        let back: Request = serde_json::from_value(value.clone()).unwrap();
-        assert_eq!(&back, request);
-        value
-    }
 
     #[test]
     fn an_account_choice_is_this_machine_or_the_accounts_id() {
