@@ -85,6 +85,13 @@ impl AppState {
         self
     }
 
+    /// Takes this Machine's own client away, as before its daemon first
+    /// answers.
+    #[cfg(test)]
+    pub(crate) fn drop_own_client(&mut self) {
+        self.environments.own.client = None;
+    }
+
     /// Puts this Machine's own connection at `connection`.
     #[cfg(test)]
     pub(crate) fn set_own_connection(&mut self, connection: Connection) {

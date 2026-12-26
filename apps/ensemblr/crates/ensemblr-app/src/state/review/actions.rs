@@ -492,6 +492,10 @@ impl ReviewState {
 
     /// Tells the daemon which Workspace the window shows and whether the
     /// window is active, unless it was told that already.
+    ///
+    /// The Environment left behind is told it shows none even while the new
+    /// holder has no client, and the report is then forgotten, so that coming
+    /// back sends it again. `cx` reads the app's state.
     pub(crate) fn report_visibility(&mut self, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let workspace = self.shown.workspace;
@@ -499,8 +503,7 @@ impl ReviewState {
         if self.visibility_sent == Some((workspace, active)) {
             return;
         }
-        let client = workspace.map_or_else(|| app.client(), |at| app.client_of_workspace(at));
-        let (Some(client), Some(io)) = (client.cloned(), app.io()) else {
+        let Some(io) = app.io() else {
             return;
         };
         let env_of = |at: Option<WorkspaceId>| {
@@ -512,11 +515,15 @@ impl ReviewState {
             .map(|shown| env_of(Some(shown)))
             .filter(|left| *left != env_of(workspace))
             .and_then(|left| app.client_for(left).cloned());
-        self.visibility_sent = Some((workspace, active));
         if let Some(left) = left {
+            self.visibility_sent = None;
             tell_visibility(io, left, None, active);
         }
-        tell_visibility(io, client, workspace, active);
+        let client = workspace.map_or_else(|| app.client(), |at| app.client_of_workspace(at));
+        if let Some(client) = client.cloned() {
+            self.visibility_sent = Some((workspace, active));
+            tell_visibility(io, client, workspace, active);
+        }
     }
 }
 

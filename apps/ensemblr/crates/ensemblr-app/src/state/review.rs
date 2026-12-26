@@ -817,8 +817,10 @@ mod tests {
     use gpui::{AppContext as _, TestAppContext};
 
     use super::{MergeFailure, Preview, ReviewState, still_kept};
+    use crate::model::View;
     use crate::model::workspaces::Store;
     use crate::model::workspaces::testing::{workspace, workspace_id};
+    use crate::state::fake_daemon::wait_until;
 
     /// Checks that leaving a preview discards its reveal before a document can consume it.
     #[gpui::test]
@@ -861,6 +863,40 @@ mod tests {
             dialog.read_with(cx, |dialog, _| format!("{:?}", dialog.step())),
             step if step.starts_with("Failed")
         ));
+    }
+
+    /// Checks that switching to the Board before this Machine's daemon has a
+    /// client still tells the Environment left behind, and that coming back
+    /// tells it again.
+    #[gpui::test]
+    fn an_environment_left_behind_is_told_without_an_own_client(cx: &mut TestAppContext) {
+        let remote = crate::state::app::tests::remote(cx);
+        let _review = cx.new(|cx| ReviewState::new(remote.app.clone(), cx));
+        let told = |none: bool| {
+            remote
+                .other
+                .requests("review")
+                .iter()
+                .map(ToString::to_string)
+                .filter(|request| request.contains("app_visibility"))
+                .filter(|request| request.contains("\"workspace\":null") == none)
+                .count()
+        };
+        remote
+            .app
+            .update(cx, |app, cx| app.select(workspace_id(2), cx));
+        wait_until(cx, |_| told(false) == 1);
+
+        remote.app.update(cx, |app, cx| {
+            app.drop_own_client();
+            app.show(View::Board, cx);
+        });
+        wait_until(cx, |_| told(true) == 1);
+
+        remote
+            .app
+            .update(cx, |app, cx| app.show(View::Workspace, cx));
+        wait_until(cx, |_| told(false) == 2);
     }
 
     #[test]
