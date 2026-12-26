@@ -49,7 +49,8 @@ fn daemon(started: Sender<()>, release: Receiver<()>) -> FakeDaemon {
 }
 
 /// [`daemon`], whose held `clone_project` and `create_project` end in a
-/// failure when `fails`.
+/// failure when `fails`. `started` hears of each held request and `release`
+/// lets it answer. Returns the fake.
 fn daemon_answering(started: Sender<()>, release: Receiver<()>, fails: bool) -> FakeDaemon {
     let started = Mutex::new(started);
     let release = Mutex::new(release);
@@ -65,15 +66,6 @@ fn daemon_answering(started: Sender<()>, release: Receiver<()>, fails: bool) -> 
     };
     FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
-        Some("list_gh_repositories") => json!({"ok": {
-            "type": "gh_repositories",
-            "repositories": [{
-                "name_with_owner": "octocat/hello-world",
-                "description": null,
-                "private": false,
-                "updated_at": null,
-            }],
-        }}),
         Some("clone_project" | "clone_hosted_project" | "create_project") if fails => {
             hold();
             json!({"err": {"code": "unsupported"}})

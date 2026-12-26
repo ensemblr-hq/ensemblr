@@ -52,8 +52,6 @@ async fn every_settings_request_is_answered() {
             target: "none.desktop".to_owned(),
             launch: LaunchEnv::default(),
         },
-        SettingsRequest::ListGhOwners,
-        SettingsRequest::ListGhRepositories { owner: None },
         SettingsRequest::CreateProject {
             name: "notes".to_owned(),
             parent: Some(path),

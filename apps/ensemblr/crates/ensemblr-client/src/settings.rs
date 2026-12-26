@@ -75,15 +75,6 @@ pub struct OpenTargets {
     pub primary: Option<String>,
 }
 
-/// The owners a repository can be created under, and the last one used.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GhOwners {
-    /// The user, then their organizations.
-    pub owners: Vec<GhOwner>,
-    /// The owner used last.
-    pub last: Option<String>,
-}
-
 /// The owners a project can be created under on a forge, and the last one
 /// used.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -316,16 +307,6 @@ impl Client {
         self.done(Request::Settings(request)).await
     }
 
-    /// The owners a new repository can go under.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn list_gh_owners(&self) -> Result<GhOwners, ClientError> {
-        let response = self.settings(SettingsRequest::ListGhOwners).await?;
-        expect_settings!(response, SettingsResponse::GhOwners { owners, last } => GhOwners { owners, last })
-    }
-
     /// The namespaces a project can be created under on `host`.
     ///
     /// # Errors
@@ -375,21 +356,6 @@ impl Client {
             .settings(SettingsRequest::ForgeAvatar { forge, host, owner })
             .await?;
         expect_settings!(response, SettingsResponse::GhAvatar { path } => path)
-    }
-
-    /// Repositories to open, the user's or `owner`'s.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn list_gh_repositories(
-        &self,
-        owner: Option<String>,
-    ) -> Result<Vec<GhRepo>, ClientError> {
-        let response = self
-            .settings(SettingsRequest::ListGhRepositories { owner })
-            .await?;
-        expect_settings!(response, SettingsResponse::GhRepositories { repositories } => repositories)
     }
 
     /// Quick start: a new Project, published privately under `owner` on

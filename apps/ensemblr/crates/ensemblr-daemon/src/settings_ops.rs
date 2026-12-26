@@ -192,11 +192,6 @@ async fn project_requests(
     request: SettingsRequest,
 ) -> Result<Response, Failure> {
     match request {
-        // shortcut: ListGhOwners, ListGhRepositories and GhAvatar stay until the app opens projects through ListForge*, then delete them with their responses and client methods
-        SettingsRequest::ListGhOwners => quick_start::owners(shared).await,
-        SettingsRequest::ListGhRepositories { owner } => {
-            quick_start::repositories(shared, owner).await
-        }
         SettingsRequest::CreateProject {
             name,
             parent,
@@ -227,6 +222,7 @@ async fn project_requests(
         SettingsRequest::ForgeProjectAvatar { forge, host, path } => {
             avatars::forge_project_avatar(shared, forge, host, path).await
         }
+        // shortcut: GhAvatar stays until the app draws every owner's avatar through ForgeAvatar, then delete it with its response and client method
         SettingsRequest::GhAvatar { owner } => avatars::avatar(shared, owner).await,
         _ => Err(Failure::Unsupported),
     }
