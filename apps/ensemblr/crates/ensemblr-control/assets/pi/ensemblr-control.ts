@@ -105,6 +105,13 @@ function toolsFile(path: string | undefined): Tool[] {
   }
 }
 
+/**
+ * Registers the Session's Ensemblr tools with Pi and reports its tool
+ * inventory. Takes the control variables out of the environment, and adds
+ * nothing when they name no server on 127.0.0.1.
+ *
+ * @param pi - The API Pi hands the extension as it loads it.
+ */
 export default function ensemblrControl(pi: ExtensionAPI) {
   const address = process.env.ENSEMBLR_CONTROL_URL;
   const token = process.env.ENSEMBLR_CONTROL_TOKEN;
@@ -129,6 +136,15 @@ export default function ensemblrControl(pi: ExtensionAPI) {
       label: tool.name.replace(/^ensemblr_/, "").replaceAll("_", " "),
       description: tool.description,
       parameters: Type.Unsafe(tool.inputSchema as object),
+      /**
+       * Runs the tool through Ensemblr's control server.
+       *
+       * @param _toolCallId - Pi's id of the call, which the server doesn't need.
+       * @param params - The call's arguments, sent as they are.
+       * @param signal - Pi's abort signal, which ends the request.
+       * @returns The server's result as JSON text.
+       * @throws Error when the server can't be reached or refuses the call.
+       */
       async execute(_toolCallId, params, signal) {
         let answer: Answer;
         try {
