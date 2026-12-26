@@ -89,6 +89,7 @@ impl Render for Pickers {
     }
 }
 
+/// Screenshots both menus into `path`, in the theme `mode` picks.
 /// `during_session`: as they show while Claude uses the computer.
 fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
     let (mut cx, _app, _runtime) = headless_app();

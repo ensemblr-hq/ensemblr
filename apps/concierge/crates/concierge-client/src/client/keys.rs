@@ -16,6 +16,9 @@ impl Client {
     /// its Recovery key. A key that doesn't open the Account key still
     /// signs the Machine in, locked: [`Client::account_keys`] says so.
     ///
+    /// `code` is the six digits the server mailed. Returns the Accounts as
+    /// they then stand.
+    ///
     /// # Errors
     ///
     /// As [`Client::sign_in_account`].

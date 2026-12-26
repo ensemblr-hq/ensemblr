@@ -100,6 +100,16 @@ pub(crate) async fn start() -> Result<PortalSession, BackendError> {
 ///
 /// The pointer drawn into the picture, where the portal can, so Claude sees
 /// where it is.
+///
+/// Asks `remote` for the keyboard and pointer and `cast` for one monitor, both
+/// on `session`. Returns the stream's PipeWire node, its size in the desktop's
+/// logical units where the portal says, and the capture reading it.
+///
+/// # Errors
+///
+/// The portal refuses or the user declines, its dialog goes unanswered, it
+/// withholds the keyboard or pointer or shares no screen, or the capture can't
+/// start.
 async fn negotiate(
     remote: &RemoteDesktop,
     cast: &Screencast,

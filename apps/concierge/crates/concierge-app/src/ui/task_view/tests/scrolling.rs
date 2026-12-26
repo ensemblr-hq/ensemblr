@@ -66,7 +66,8 @@ fn working(
     (view, model, cx, kept)
 }
 
-/// Claude's message `sequence` arrives.
+/// Claude's message `sequence` arrives: `model` receives it, and `cx` redraws
+/// the view.
 fn says(model: &Entity<TaskModel>, sequence: u64, cx: &mut VisualTestContext) {
     let says = said(
         sequence,

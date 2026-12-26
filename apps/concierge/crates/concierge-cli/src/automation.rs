@@ -405,7 +405,9 @@ async fn create(
 }
 
 /// Changes the Automation `automation` names as `fields` and `trigger` say,
-/// and drops what `removals` names. Returns once the daemon stored it.
+/// and drops what `removals` names, resolving the names and storing the result
+/// through `client`. Returns once the daemon stored it, or without a change
+/// when the user declines Never ask.
 ///
 /// # Errors
 ///

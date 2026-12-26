@@ -29,7 +29,8 @@ pub(super) fn connect(
     fake.connect(&app, &kept.runtime, cx);
 }
 
-/// The daemon's copy of the user's message `text`, written now.
+/// The daemon's copy of the user's message `text`, written now. Returns the
+/// feed update carrying it as the entry numbered `sequence`.
 fn copy(sequence: u64, text: &str) -> TaskFeed {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     TaskFeed::Update(Update::Entry {

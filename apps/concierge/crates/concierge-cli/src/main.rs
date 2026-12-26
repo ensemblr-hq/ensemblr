@@ -524,7 +524,8 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
 /// code.
 ///
 /// A message to an existing Task leaves its mode alone, so there is nothing to
-/// confirm.
+/// confirm. `client` is the daemon that runs `command`; `account` is the
+/// Account a new Chat or an `automation` command is for.
 async fn followed(
     client: &Client,
     command: Command,
@@ -734,7 +735,8 @@ async fn switch_grant(
 }
 
 /// Shows the history of `task`, then follows it until it's idle, or until
-/// Ctrl-C with `follow`. Returns how the CLI exits.
+/// Ctrl-C with `follow`, asking the daemon through `client`. Returns how the
+/// CLI exits.
 ///
 /// # Errors
 ///

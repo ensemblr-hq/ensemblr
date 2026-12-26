@@ -200,7 +200,8 @@ fn model_line(model: Option<&str>, models: &[ModelOption]) -> String {
     }
 }
 
-/// The defaults, one per line.
+/// The defaults, one per line, the default model shown by the name `models`
+/// has for it.
 ///
 /// Writing to a String can't fail.
 fn table(defaults: &NewTaskDefaults, models: &[ModelOption]) -> String {

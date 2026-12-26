@@ -154,7 +154,13 @@ struct Picked {
     known: bool,
 }
 
-/// Lists the Connectors, or changes one and shows what it now is.
+/// Lists the Connectors, or changes one and shows what it now is. `args` picks
+/// the scope and the operation, which `client` asks the daemon to carry out.
+///
+/// # Errors
+///
+/// The scope or a name can't be resolved, a setting isn't one, or the daemon
+/// can't be asked or refuses.
 pub(crate) async fn connectors(client: &Client, args: ConnectorsArgs) -> Result<(), CliError> {
     match args.command {
         None => {

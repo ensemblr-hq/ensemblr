@@ -92,7 +92,12 @@ fn picked<'a>(report: &'a StorageReport, clean: &Clean) -> Vec<&'a StorageItem> 
     picked
 }
 
-/// Asks on the terminal whether to go ahead.
+/// Asks on the terminal whether to move the `picked` items to the trash.
+/// Returns `true` for `y`, `Y` or `yes`, and `false` for anything else.
+///
+/// # Errors
+///
+/// Stdin isn't a terminal, or the answer can't be read.
 fn confirmed(picked: &[&StorageItem]) -> Result<bool, CliError> {
     if !io::stdin().is_terminal() {
         return Err(CliError::Usage(

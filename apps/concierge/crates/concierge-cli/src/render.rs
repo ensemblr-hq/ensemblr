@@ -39,7 +39,8 @@ pub(crate) fn now_millis() -> u64 {
 }
 
 /// The Task list as a table: id, status, Access level, mode, when it was
-/// last active and its title.
+/// last active and its title. How long ago each of `tasks` was active is
+/// counted back from `now`.
 ///
 /// Writing to a String can't fail.
 pub(crate) fn task_table(tasks: &[TaskInfo], now: u64) -> String {
