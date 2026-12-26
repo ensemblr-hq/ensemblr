@@ -246,7 +246,8 @@ impl Harnesses {
     /// model" for a Session that recorded none. The fake, which has no
     /// default, takes its first script. A default is never of the frontier
     /// tier (phase 12's §3.8): when the Harness's own default is, its first
-    /// standard model is named instead.
+    /// standard model is named instead. `thinking` moves to the closest level
+    /// the model that runs offers.
     ///
     /// # Errors
     ///
@@ -261,14 +262,13 @@ impl Harnesses {
         }
         let models = self.models(harness);
         let frontier = |entry: &ModelEntry| is_frontier(&entry.id, Some(&entry.display_name));
-        let model = match models.iter().find(|entry| entry.is_default) {
-            Some(entry) if frontier(entry) => models
-                .iter()
-                .find(|entry| !frontier(entry))
-                .map(|entry| entry.id.clone()),
-            Some(entry) if harness == HarnessId::Fake => Some(entry.id.clone()),
-            _ => None,
-        };
+        let default = models.iter().find(|entry| entry.is_default);
+        let instead = default
+            .filter(|entry| frontier(entry))
+            .and_then(|_| models.iter().find(|entry| !frontier(entry)));
+        let thinking = closest_of(instead.or(default), thinking);
+        let fake = default.filter(|entry| harness == HarnessId::Fake && !frontier(entry));
+        let model = instead.or(fake).map(|entry| entry.id.clone());
         let harness_model = model.as_deref().map(|model| {
             resolve(model).map_or_else(|| model.to_owned(), |(_, rest)| rest.to_owned())
         });
@@ -288,16 +288,8 @@ impl Harnesses {
         model: &str,
         thinking: Option<ThinkingLevel>,
     ) -> Option<ThinkingLevel> {
-        let levels = self
-            .models(harness)
-            .into_iter()
-            .find(|entry| entry.id == model)
-            .map(|entry| entry.levels)
-            .filter(|levels| !levels.is_empty());
-        match (thinking, levels) {
-            (Some(level), Some(levels)) => level.closest_supported(&levels),
-            (thinking, _) => thinking,
-        }
+        let models = self.models(harness);
+        closest_of(models.iter().find(|entry| entry.id == model), thinking)
     }
 
     /// Every Harness and whether it runs, in [`HarnessId::ALL`]'s order.
@@ -330,16 +322,14 @@ impl Harnesses {
             .collect()
     }
 
-    /// Every model the Ready Harnesses offer, and the kept ones of those
-    /// not probed yet.
+    /// Every model the Harnesses that run offer ([`can_run`]), and the kept
+    /// ones of those not probed yet.
     pub(crate) fn catalogue(&self) -> Catalogue {
         let found = lock(&self.found);
         let offered = |harness: &HarnessId| {
             found.get(harness).is_none_or(|found| {
-                matches!(
-                    found.readiness,
-                    Readiness::Ready { .. } | Readiness::Unprobed
-                )
+                matches!(found.readiness, Readiness::Unprobed)
+                    || can_run(*harness, &found.readiness)
             })
         };
         let models = lock(&self.models);
@@ -558,8 +548,7 @@ impl Harnesses {
             }
             outcome => model_list_failure(harness, outcome),
         };
-        let runs = readiness.is_ready()
-            || matches!(readiness, Readiness::ModelsUnreadable) && harness != HarnessId::Pi;
+        let runs = can_run(harness, &readiness);
         self.put(
             harness,
             Found { readiness, ..found },
@@ -581,6 +570,26 @@ impl Harnesses {
         }
         lock(&self.found).insert(harness, found);
         self.changed.send_replace(());
+    }
+}
+
+/// Whether `harness`, probed and found `readiness`, can run a Session: a
+/// Ready one, and Claude Code or Codex when only its model list can't be
+/// read, since they still open a known model. Pi needs an eligible model.
+fn can_run(harness: HarnessId, readiness: &Readiness) -> bool {
+    readiness.is_ready()
+        || matches!(readiness, Readiness::ModelsUnreadable) && harness != HarnessId::Pi
+}
+
+/// `thinking`, moved to the closest level `model` offers when it lists its
+/// levels.
+fn closest_of(
+    model: Option<&ModelEntry>,
+    thinking: Option<ThinkingLevel>,
+) -> Option<ThinkingLevel> {
+    match (thinking, model.filter(|entry| !entry.levels.is_empty())) {
+        (Some(level), Some(entry)) => level.closest_supported(&entry.levels),
+        (thinking, _) => thinking,
     }
 }
 
