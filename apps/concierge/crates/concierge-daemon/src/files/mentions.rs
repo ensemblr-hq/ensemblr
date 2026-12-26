@@ -4,8 +4,9 @@
 //! The composer inserts a file's path after "@" at the start of the text or
 //! after whitespace: relative to the Task's working directory when inside
 //! it, absolute otherwise, in double quotes when it has whitespace
-//! (`search::mention`), where `\"` is a quote the name holds. Reading one
-//! back takes the quoted text whole, or
+//! or starts with one (`search::mention`), where `\\` is a backslash and
+//! `\"` a quote the name holds. Reading one back takes the quoted text
+//! whole, or
 //! the word up to the next whitespace; a word that names no file is tried
 //! again without the punctuation that ends it, so "@notes.md," finds
 //! `notes.md`. An "@" inside a word, as in an email address, mentions
@@ -29,12 +30,12 @@ pub(crate) struct Written<'a> {
 }
 
 impl<'a> Written<'a> {
-    /// The paths it may mean, most likely first: the text, with `\"` read
-    /// as a quote in one that was quoted, then, for one not in quotes, the
+    /// The paths it may mean, most likely first: the text, [`unescaped`] in
+    /// one that was quoted, then, for one not in quotes, the
     /// text without the punctuation that ends it.
     fn candidates(self) -> impl Iterator<Item = Cow<'a, str>> {
-        let text = if self.quoted && self.text.contains("\\\"") {
-            Cow::Owned(self.text.replace("\\\"", "\""))
+        let text = if self.quoted {
+            unescaped(self.text)
         } else {
             Cow::Borrowed(self.text)
         };
@@ -45,13 +46,30 @@ impl<'a> Written<'a> {
     }
 }
 
-/// Where the quote that closes `quoted` is: the first `"` with no `\`
-/// before it, or `None` when there is none.
+/// `text` from inside quotes with `\\` read as a backslash and `\"` as a
+/// quote; a `\` before anything else stays.
+fn unescaped(text: &str) -> Cow<'_, str> {
+    if !text.contains('\\') {
+        return Cow::Borrowed(text);
+    }
+    let mut read = String::with_capacity(text.len());
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        let escaped = (character == '\\')
+            .then(|| characters.next_if(|next| matches!(next, '\\' | '"')))
+            .flatten();
+        read.push(escaped.unwrap_or(character));
+    }
+    Cow::Owned(read)
+}
+
+/// Where the quote that closes `quoted` is: the first `"` with an even run
+/// of `\` before it, or `None` when there is none.
 fn closing_quote(quoted: &str) -> Option<usize> {
-    quoted
-        .match_indices('"')
-        .map(|(at, _)| at)
-        .find(|&at| !quoted.get(..at).unwrap_or_default().ends_with('\\'))
+    quoted.match_indices('"').map(|(at, _)| at).find(|&at| {
+        let before = quoted.get(..at).unwrap_or_default();
+        (before.len() - before.trim_end_matches('\\').len()).is_multiple_of(2)
+    })
 }
 
 /// The mentions in `text`, in order.
@@ -201,6 +219,10 @@ mod tests {
             elsewhere.join("receipt 2026.pdf"),
             elsewhere.join("plain.csv"),
             working.join("my \"final\" notes.md"),
+            working.join("my notes\\"),
+            working.join("a \\\"b\\\\ c"),
+            working.join("\"draft\".md"),
+            working.join("plain\\"),
         ];
         for file in &files {
             fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -215,6 +237,12 @@ mod tests {
                 "{text}"
             );
         }
+        let all = files
+            .iter()
+            .map(|file| format!("@{}", mention(file, &working)))
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(resolve(&all, &working, everything), files, "{all}");
     }
 
     #[test]
