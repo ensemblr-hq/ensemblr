@@ -3,9 +3,9 @@
 //! The session polls translated events and stream deadlines here too.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
-use ensemblr_harness::{Event, Lines, Outbox, Output, wait_until};
+use ensemblr_harness::{Event, Lines, Outbox, Output, lock, wait_until};
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
@@ -94,10 +94,6 @@ pub(super) async fn read_stdout(
 /// request.
 pub(super) fn close(waiting: &Mutex<Waiting>) {
     lock(waiting).take();
-}
-
-pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl CodexSession {

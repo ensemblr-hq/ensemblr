@@ -14,15 +14,15 @@ use std::time::Duration;
 
 use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
-    Backend, Event, Exit, GroupLedger, HarnessProcess, Outbox, PendingMcpStatus, PendingTitle,
-    PermissionDecision, PermissionRequestId, Session, SessionError, SessionOptions, SessionStart,
-    SpawnSettings, StartError, Turns, apply_environment, check_working_directory,
+    Backend, Event, Exit, Forget, GroupLedger, HarnessProcess, Outbox, PendingMcpStatus,
+    PendingTitle, PermissionDecision, PermissionRequestId, Session, SessionError, SessionOptions,
+    SessionStart, SpawnSettings, StartError, Turns, apply_environment, await_reply,
+    check_working_directory,
 };
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
-use tokio::time;
 
 use crate::config::{self, Opening};
 use crate::options;
@@ -437,8 +437,8 @@ impl PiSession {
         }
     }
 
-    /// Sends a command and returns the wait for its answer, up to
-    /// `timeout`. The wait doesn't borrow the session.
+    /// Sends `message`, the command `id`, and returns the wait for its answer,
+    /// up to `timeout`. The wait doesn't borrow the session.
     fn request(
         &mut self,
         kind: &str,
@@ -462,19 +462,13 @@ impl PiSession {
             .as_mut()
             .ok_or(SessionError::Exited)?
             .insert(id.clone(), sender);
-        let forget = Forget {
-            waiting: Arc::clone(&self.waiting),
-            id,
-        };
+        let forget = Forget::new(Arc::clone(&self.waiting), id);
         self.send_value(message)?;
         Ok(async move {
             let _forget = forget;
-            match time::timeout(timeout, answer).await {
-                Ok(Ok(Ok(result))) => Ok(result),
-                Ok(Ok(Err(message))) => Err(SessionError::Refused(message)),
-                Ok(Err(_)) => Err(SessionError::Exited),
-                Err(_) => Err(SessionError::Timeout(timeout)),
-            }
+            await_reply(answer, timeout)
+                .await?
+                .map_err(SessionError::Refused)
         })
     }
 
@@ -673,20 +667,6 @@ impl Drop for PiSession {
         // The process itself goes with `process`.
         self.stdout_reader.abort();
         pipes::close(&self.waiting);
-    }
-}
-
-/// A command the session waits on, forgotten when the wait ends.
-struct Forget {
-    waiting: Arc<Mutex<Waiting>>,
-    id: String,
-}
-
-impl Drop for Forget {
-    fn drop(&mut self) {
-        if let Some(answers) = lock(&self.waiting).as_mut() {
-            answers.remove(&self.id);
-        }
     }
 }
 

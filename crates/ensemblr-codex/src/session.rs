@@ -17,16 +17,16 @@ use std::time::Duration;
 
 use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
-    Backend, BranchPoint, Event, Exit, GoalChange, GroupLedger, HarnessProcess, McpServerStatus,
-    Outbox, PendingBackgroundOutput, PendingMcpStatus, PendingTitle, PermissionDecision,
-    PermissionRequestId, Session, SessionCapabilities, SessionError, SessionOptions, SessionStart,
-    SpawnSettings, StartError, Turns, apply_environment, check_working_directory,
+    Backend, BranchPoint, Event, Exit, Forget, GoalChange, GroupLedger, HarnessProcess,
+    McpServerStatus, Outbox, PendingBackgroundOutput, PendingMcpStatus, PendingTitle,
+    PermissionDecision, PermissionRequestId, Session, SessionCapabilities, SessionError,
+    SessionOptions, SessionStart, SpawnSettings, StartError, Turns, apply_environment, await_reply,
+    check_working_directory, lock,
 };
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
-use tokio::time;
 
 use crate::codex::Codex;
 use crate::gate::{self, Relay};
@@ -34,7 +34,7 @@ use crate::translate::Translator;
 use crate::wire::{self, Incoming};
 use crate::{config, options};
 use activity::Activity;
-use pipes::{Waiter, Waiting, lock};
+use pipes::{Waiter, Waiting};
 
 /// How long a new process gets to answer `initialize`.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -637,8 +637,8 @@ impl CodexSession {
         }
     }
 
-    /// Sends a request and returns the wait for its answer, up to
-    /// `timeout`. The wait doesn't borrow the session.
+    /// Sends `message`, the request `id`, and returns the wait for its answer,
+    /// up to `timeout`. The wait doesn't borrow the session.
     fn request(
         &mut self,
         method: &str,
@@ -686,19 +686,14 @@ impl CodexSession {
                     goal_thread,
                 },
             );
-        let forget = Forget {
-            waiting: Arc::clone(&self.waiting),
-            id,
-        };
+        let forget = Forget::new(Arc::clone(&self.waiting), id);
         self.send_value(message)?;
         Ok(async move {
             let _forget = forget;
-            match time::timeout(timeout, answer).await {
-                Ok(Ok(Ok(result))) => Ok(result),
-                Ok(Ok(Err(error))) => Err(CallError::Rpc(error)),
-                Ok(Err(_)) => Err(CallError::Session(SessionError::Exited)),
-                Err(_) => Err(CallError::Session(SessionError::Timeout(timeout))),
-            }
+            await_reply(answer, timeout)
+                .await
+                .map_err(CallError::Session)?
+                .map_err(CallError::Rpc)
         })
     }
 
@@ -932,20 +927,6 @@ impl Drop for CodexSession {
         // The process itself goes with `process`.
         self.stdout_reader.abort();
         pipes::close(&self.waiting);
-    }
-}
-
-/// A request the session waits on, forgotten when the wait ends.
-struct Forget {
-    waiting: Arc<Mutex<Waiting>>,
-    id: u64,
-}
-
-impl Drop for Forget {
-    fn drop(&mut self) {
-        if let Some(answers) = lock(&self.waiting).as_mut() {
-            answers.remove(&self.id);
-        }
     }
 }
 

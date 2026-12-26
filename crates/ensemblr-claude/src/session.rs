@@ -15,13 +15,12 @@ use ensemblr_harness::{
     Backend, BackgroundStop, BranchPoint, Event, Exit, GoalCapability, GroupLedger, HarnessProcess,
     LoginStatus, PendingBackgroundOutput, PendingMcpStatus, PendingTitle, PermissionDecision,
     PermissionRequestId, Session, SessionCapabilities, SessionError, SessionOptions, SessionStart,
-    SpawnSettings, StartError, apply_environment, check_working_directory,
+    SpawnSettings, StartError, apply_environment, await_reply, check_working_directory,
 };
 use serde_json::Value;
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
-use tokio::time;
 
 use crate::cli::{Cli, OptionalFlags};
 use crate::command::{self, Opening};
@@ -383,8 +382,10 @@ impl CliSession {
         }
     }
 
-    /// Sends a control request and returns the wait for its answer, up to
-    /// `timeout`. The wait doesn't borrow the session.
+    /// Sends the control `request` and returns the wait for its answer, up to
+    /// `timeout`. The wait doesn't borrow the session, and the request is
+    /// forgotten however it ends, even when the caller gives up before
+    /// `timeout` does.
     fn send_control(
         &mut self,
         request: Request,
@@ -401,8 +402,6 @@ impl CliSession {
             }
             pending.controls.insert(id.clone(), sender);
         }
-        // Forgets the request however this ends, even when the caller gives
-        // up waiting before `timeout` does.
         let forget = Forget {
             pending: Arc::clone(&self.pending),
             id: id.clone(),
@@ -410,13 +409,9 @@ impl CliSession {
         self.send(outgoing::control_request(&id, request))?;
         Ok(async move {
             let _forget = forget;
-            match time::timeout(timeout, answer).await {
-                Ok(Ok(Ok(payload))) => Ok(payload),
-                Ok(Ok(Err(message))) => Err(SessionError::Refused(message)),
-                // The stdout reader dropped the sender: the process is gone.
-                Ok(Err(_)) => Err(SessionError::Exited),
-                Err(_) => Err(SessionError::Timeout(timeout)),
-            }
+            await_reply(answer, timeout)
+                .await?
+                .map_err(SessionError::Refused)
         })
     }
 
