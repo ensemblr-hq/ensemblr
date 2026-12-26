@@ -165,7 +165,8 @@ fn within(command: &str, settings: &QueueSettings, depth: u8) -> Option<HeavyMat
 ///
 /// An npm, pnpm or Yarn command is matched as typed too, but for its
 /// directory, so a user's pattern such as `pnpm dev` or
-/// `npm --prefix web run dev` still holds or frees it.
+/// `npm --prefix web run dev` still holds or frees it. One that may run a
+/// package's binary is matched as that binary too ([`binary`]).
 fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch> {
     let words = unwrap(words);
     if depth < MAX_DEPTH {
@@ -176,6 +177,7 @@ fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch
         }
     }
     let normalised = normalise(words);
+    let binary = binary(words);
     let typed = words.split_first().and_then(|(&head, rest)| {
         let head = basename(head);
         matches!(head, "npm" | "pnpm" | "yarn").then(|| {
@@ -187,6 +189,7 @@ fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch
     let found = |pattern: &str| {
         matches(pattern, &normalised)
             .or_else(|| typed.as_deref().and_then(|words| matches(pattern, words)))
+            .or_else(|| binary.as_deref().and_then(|words| matches(pattern, words)))
     };
     if normalised.is_empty()
         || settings
@@ -239,6 +242,28 @@ fn manager_valued(head: &str) -> &'static [&'static str] {
     }
 }
 
+/// Whether `first`, the word after the package manager `head`, is none of its
+/// own commands: it then runs the package script of that name, or the binary
+/// when no script has it.
+fn is_implicit(head: &str, first: &str) -> bool {
+    !first.is_empty()
+        && !first.starts_with('-')
+        && match head {
+            "pnpm" | "yarn" => !MANAGER_COMMANDS.contains(&first),
+            "bun" => !first.contains(['/', '.']) && !BUN_COMMANDS.contains(&first),
+            _ => false,
+        }
+}
+
+/// What `words` run when they name a package's binary without `exec`, such
+/// as `pnpm vitest`, as the patterns read it. `None` for any other command.
+fn binary<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
+    let (&head, rest) = words.split_first()?;
+    let head = basename(head);
+    let rest = options(rest, manager_valued(head));
+    is_implicit(head, rest.first()?).then(|| normalise(rest))
+}
+
 /// `words` as the patterns read them: the head without its directory,
 /// runners unwrapped, package scripts as `run <script>` past the manager's
 /// leading options, cargo without its toolchain and options before the
@@ -265,21 +290,7 @@ fn normalise<'a>(words: &[&'a str]) -> Vec<&'a str> {
         "npm" if matches!(first, "run" | "run-script") => script(tail),
         "pnpm" | "yarn" | "bun" if first == "run" => script(tail),
         "npm" | "pnpm" | "yarn" if matches!(first, "test" | "t") => script(&["test"]),
-        "bun"
-            if !first.is_empty()
-                && !first.starts_with('-')
-                && !first.contains(['/', '.'])
-                && !BUN_COMMANDS.contains(&first) =>
-        {
-            script(rest)
-        }
-        "pnpm" | "yarn"
-            if !first.is_empty()
-                && !first.starts_with('-')
-                && !MANAGER_COMMANDS.contains(&first) =>
-        {
-            script(rest)
-        }
+        _ if is_implicit(head, first) => script(rest),
         "cargo" => std::iter::once(head)
             .chain(past_cargo_options(rest).iter().copied())
             .collect(),
@@ -393,6 +404,25 @@ mod tests {
         assert_eq!(label("/opt/bin/pnpm dev").as_deref(), Some("pnpm dev"));
         assert_eq!(label("yarn lint"), None);
         assert_eq!(label("/opt/bin/yarn lint"), None);
+    }
+
+    #[test]
+    fn a_binary_a_manager_runs_without_exec_is_held() {
+        let settings = QueueSettings::default();
+        let label = |command: &str| heavy(command, &settings).map(|found| found.label);
+
+        assert_eq!(label("pnpm vitest").as_deref(), Some("vitest"));
+        assert_eq!(label("yarn jest --watch").as_deref(), Some("jest"));
+        assert_eq!(label("yarn --cwd web tsc").as_deref(), Some("tsc"));
+        assert_eq!(label("bun vite build").as_deref(), Some("vite build"));
+        assert_eq!(label("pnpm prettier ."), None);
+        assert_eq!(label("pnpm add vitest"), None);
+
+        let exempt = QueueSettings {
+            exempt_patterns: vec!["vitest related".to_owned()],
+            ..QueueSettings::default()
+        };
+        assert_eq!(heavy("pnpm vitest related a.ts", &exempt), None);
     }
 
     #[test]
