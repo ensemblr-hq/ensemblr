@@ -138,7 +138,8 @@ impl MergeDialog {
 
     /// The forge the dialog merges on: a GitLab project's policy in the
     /// summary says so, else the Workspace's, as
-    /// [`ReviewState::forge_on`] reads it with `cx`.
+    /// [`ReviewState::forge_on`] reads it with `cx`. Returns `None` while
+    /// neither says.
     fn forge(&self, cx: &App) -> Option<Forge> {
         match &self.step {
             MergeStep::Summary(preview) if preview.merge_policy.is_some() => Some(Forge::Gitlab),

@@ -554,7 +554,9 @@ fn connected(
     connected_with(cx, workspace(1, 1, "Review the diff"), review)
 }
 
-/// [`connected`] with `summary` as Workspace 1.
+/// [`connected`] in `cx`, the GPUI test context, with `summary` as
+/// Workspace 1 and `review` answering the review requests. Returns the fake
+/// daemon, the runtime to keep alive and the review side.
 pub(super) fn connected_with(
     cx: &mut TestAppContext,
     summary: ensemblr_client::WorkspaceSummary,
