@@ -83,13 +83,11 @@ impl TrackerAccounts for Implementation {
                     name: a.label(),
                     id: a.address.clone(),
                 },
-                viewer: a.user,
                 state: if usable(&a.state) {
                     TrackerAccountState::Connected
                 } else {
                     TrackerAccountState::ReconnectRequired
                 },
-                capabilities: capabilities(),
             })
             .collect()
     }

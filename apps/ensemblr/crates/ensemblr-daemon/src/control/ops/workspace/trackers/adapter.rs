@@ -1,6 +1,6 @@
 //! Adapts the account seam to the control operations' stable reply shapes.
 use super::{Change, Issue, Metadata, NewIssue, Trouble};
-use crate::integrations::tracker::{IssueFilter, TrackerAccounts};
+use crate::integrations::tracker::{IssueFilter, ReadDepth, TrackerAccounts};
 use crate::shared::Shared;
 use ensemblr_core::integrations::TrackerAccountRef;
 use ensemblr_core::{Tracker, integrations::LinearIssueRef};
@@ -125,52 +125,17 @@ impl Backend {
             })
             .map_err(|failure| trouble(&failure))
     }
-    /// Reads `id` through `account` in `shared`; missing issues return None.
-    ///
-    /// # Errors
-    /// Returns the account or implementation\'s typed refusal.
-    pub(crate) async fn issue(
-        &self,
-        shared: &Arc<Shared>,
-        account: &str,
-        id: &str,
-    ) -> Result<Option<Issue>, Trouble> {
-        self.read(
-            shared,
-            account,
-            id,
-            crate::integrations::tracker::ReadDepth::Detail,
-        )
-        .await
-    }
-    /// Resolves `id` through `account` in `shared` without fetching comments.
+    /// Reads `id` through `account` in `shared` at `depth`, retaining control
+    /// fields; a missing issue is `None`.
     ///
     /// # Errors
     /// Returns the account or implementation's typed refusal.
-    pub(crate) async fn lookup(
+    pub(crate) async fn read(
         &self,
         shared: &Arc<Shared>,
         account: &str,
         id: &str,
-    ) -> Result<Option<Issue>, Trouble> {
-        self.read(
-            shared,
-            account,
-            id,
-            crate::integrations::tracker::ReadDepth::Lookup,
-        )
-        .await
-    }
-    /// Reads `id` through `account` in `shared` at `depth`, retaining control fields.
-    ///
-    /// # Errors
-    /// Returns the account or implementation's typed refusal.
-    async fn read(
-        &self,
-        shared: &Arc<Shared>,
-        account: &str,
-        id: &str,
-        depth: crate::integrations::tracker::ReadDepth,
+        depth: ReadDepth,
     ) -> Result<Option<Issue>, Trouble> {
         let scoped = self.projects(shared, account)?.is_some();
         let selected = self.account(shared, account)?;
@@ -217,33 +182,9 @@ impl Backend {
             .metadata(shared, self.account(shared, account)?, false)
             .await
             .and_then(|m| {
-                let Some(ids) = self
-                    .projects(shared, account)
-                    .map_err(|_| Failure::Unsupported)?
-                else {
-                    return Ok(m.control);
-                };
-                Ok(Metadata {
-                    states: m
-                        .control
-                        .states
-                        .into_iter()
-                        .filter(|s| ids.contains(&s.team_id))
-                        .collect(),
-                    teams: m
-                        .control
-                        .teams
-                        .into_iter()
-                        .filter(|t| ids.contains(&t.id))
-                        .collect(),
-                    projects: m
-                        .control
-                        .projects
-                        .into_iter()
-                        .filter(|p| ids.contains(&p.id))
-                        .collect(),
-                    ..m.control
-                })
+                self.projects(shared, account)
+                    .map_err(|_| Failure::Unsupported)?;
+                Ok(m.control)
             })
             .map_err(|failure| trouble(&failure))
     }
@@ -321,6 +262,16 @@ impl Backend {
     }
 }
 
+/// The whole seconds from now until `reset_at_ms` (ms since the epoch),
+/// rounded up past it; `None` when the clock can't be read.
+fn seconds_until(reset_at_ms: i64) -> Option<u64> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    let now = i64::try_from(now.as_millis()).ok()?;
+    u64::try_from(reset_at_ms.saturating_sub(now).max(0) / 1000 + 1).ok()
+}
+
 /// Converts a seam read `failure` to the stable control refusal classification.
 fn trouble(failure: &Failure) -> Trouble {
     match failure {
@@ -337,13 +288,7 @@ fn trouble(failure: &Failure) -> Trouble {
         Failure::Integrations(IntegrationsFailure::LinearInvalid { .. }) => Trouble::InvalidRequest,
         Failure::Integrations(IntegrationsFailure::LinearRateLimited { reset_at_ms }) => {
             Trouble::RateLimited {
-                retry_after_s: reset_at_ms.and_then(|reset| {
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .ok()?;
-                    let now = i64::try_from(now.as_millis()).ok()?;
-                    u64::try_from((reset - now).max(0) / 1000 + 1).ok()
-                }),
+                retry_after_s: reset_at_ms.and_then(seconds_until),
             }
         }
         Failure::Integrations(IntegrationsFailure::Tracker { tracker }) => match tracker {
@@ -356,13 +301,7 @@ fn trouble(failure: &Failure) -> Trouble {
             },
             ensemblr_protocol::TrackerProblem::RateLimited { reset_at_ms } => {
                 Trouble::RateLimited {
-                    retry_after_s: reset_at_ms.and_then(|reset| {
-                        let now = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .ok()?;
-                        let now = i64::try_from(now.as_millis()).ok()?;
-                        u64::try_from(reset.saturating_sub(now).max(0) / 1000 + 1).ok()
-                    }),
+                    retry_after_s: reset_at_ms.and_then(seconds_until),
                 }
             }
             _ => Trouble::Network,

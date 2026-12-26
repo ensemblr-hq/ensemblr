@@ -13,12 +13,8 @@ use crate::control::ops::workspace::linear::{Change, Issue, NewIssue, Trouble};
 use crate::review::merge::Closing;
 use crate::shared::Shared;
 
-/// A local Tracker account and the controls its implementation supports.
+/// A local Tracker account.
 #[derive(Debug, Clone)]
-#[expect(
-    dead_code,
-    reason = "the following phase-29 consumer slice reads the neutral account fields"
-)]
 pub(crate) struct AccountInfo {
     /// Its local reference.
     pub(crate) account: TrackerAccountRef,
@@ -26,12 +22,8 @@ pub(crate) struct AccountInfo {
     pub(crate) local_id: String,
     /// Its organization.
     pub(crate) owner: ensemblr_core::integrations::IssueOwner,
-    /// The signed-in person.
-    pub(crate) viewer: ensemblr_core::integrations::Person,
     /// Whether this account requires reconnection.
     pub(crate) state: ensemblr_protocol::TrackerAccountState,
-    /// Its supported operations and controls.
-    pub(crate) capabilities: IssueCapabilities,
 }
 
 /// The account, numbering container and cached scope a merged read selects.
@@ -202,6 +194,13 @@ pub(crate) trait TrackerAccounts: Send + Sync + std::fmt::Debug {
     /// Returns advisory Setup problems from `shared`; never blocks Setup.
     fn check(&self, shared: &Shared) -> Vec<CheckProblem>;
     /// Returns the implementation's supported operations and controls.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "part of the seam's contract (phase 29); only tests read it yet"
+        )
+    )]
     fn capabilities(&self) -> IssueCapabilities;
 }
 

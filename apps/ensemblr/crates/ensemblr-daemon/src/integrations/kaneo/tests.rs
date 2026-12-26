@@ -329,11 +329,8 @@ async fn paced_sync_resumes_without_losing_cached_rows() {
             .len(),
         1
     );
-    let control = crate::control::ops::workspace::linear::Backend(
-        std::sync::Arc::new(Implementation),
-        true,
-        None,
-    );
+    let control =
+        crate::control::ops::workspace::linear::Backend(Arc::new(Implementation), true, None);
     let local = control.accounts(shared);
     let listed = control
         .issues(shared, &local[0], None, None, false)

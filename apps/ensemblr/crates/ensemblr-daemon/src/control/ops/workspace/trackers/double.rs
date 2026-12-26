@@ -4,7 +4,7 @@
 use std::future::ready;
 use std::sync::{Arc, Mutex};
 
-use super::{Answer, Change, Issue, Metadata, Named, NewIssue, Trouble, WorkflowState};
+use super::{Change, Issue, Metadata, Named, NewIssue, Trouble, WorkflowState};
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -91,21 +91,15 @@ impl Double {
 }
 
 impl Double {
-    /// Returns issues for `account` matching optional `query` and `team`.
+    /// Returns `account`'s issues, only those of `team` when one is named.
     /// # Errors
     /// Returns `NotConnected` for an unknown account.
-    fn issues_of(
-        &self,
-        account: &str,
-        query: Option<&str>,
-        team: Option<&str>,
-    ) -> Result<Vec<Issue>, Trouble> {
+    fn issues_of(&self, account: &str, team: Option<&str>) -> Result<Vec<Issue>, Trouble> {
         Ok(self
             .of(account)?
             .issues
             .iter()
             .filter(|issue| team.is_none_or(|team| issue.team_id == team))
-            .filter(|issue| query.is_none_or(|query| issue.title.contains(query)))
             .cloned()
             .collect())
     }
@@ -135,53 +129,10 @@ impl Double {
     }
 }
 
-impl Double {
-    /// Records a comment with `_body` on `issue` for `account` in `_shared`; returns its id.
-    fn control_comment<'a>(
-        &'a self,
-        _shared: &'a Arc<Shared>,
-        account: &'a str,
-        issue: &'a str,
-        _body: &'a str,
-    ) -> Answer<'a, String> {
-        self.wrote("comment", account, issue);
-        Box::pin(ready(Ok(format!("comment-on-{issue}"))))
-    }
-
-    /// Records `new` for `account` in `_shared`; returns the created issue.
-    fn control_create<'a>(
-        &'a self,
-        _shared: &'a Arc<Shared>,
-        account: &'a str,
-        new: &'a NewIssue,
-    ) -> Answer<'a, Issue> {
-        self.wrote("create", account, &new.team_id);
-        Box::pin(ready(Ok(Issue {
-            id: "new".to_owned(),
-            identifier: "NEW-1".to_owned(),
-            title: new.title.clone(),
-            team_id: new.team_id.clone(),
-            account_id: account.to_owned(),
-            ..Issue::default()
-        })))
-    }
-
-    /// Applies `change` to `issue` for `account` in `_shared`; returns the updated issue or trouble.
-    fn control_update<'a>(
-        &'a self,
-        _shared: &'a Arc<Shared>,
-        account: &'a str,
-        issue: &'a str,
-        change: &'a Change,
-    ) -> Answer<'a, Issue> {
-        Box::pin(ready(self.updated(account, issue, change)))
-    }
-}
-
 use crate::integrations::tracker::{
     self, AccountInfo, IssueDetail, IssueFilter, IssueMetadata, Merged, TrackerAccounts,
 };
-use ensemblr_core::integrations::{IssueOwner, Person, TrackerAccountRef};
+use ensemblr_core::integrations::{IssueOwner, TrackerAccountRef};
 use ensemblr_core::{SessionId, Tracker};
 use ensemblr_policy::brief::BriefFacts;
 use ensemblr_protocol::{
@@ -232,12 +183,7 @@ impl TrackerAccounts for Double {
                     id: a.id.clone(),
                     name: a.id.clone(),
                 },
-                viewer: Person {
-                    id: a.metadata.viewer.clone().unwrap_or_default(),
-                    name: String::new(),
-                },
                 state: TrackerAccountState::Connected,
-                capabilities: tracker::TrackerRegistry.capabilities(),
             })
             .collect()
     }
@@ -280,7 +226,7 @@ impl TrackerAccounts for Double {
                 .filter(|a| filter.account.is_none_or(|id| id == a.account))
             {
                 rows.extend(
-                    self.issues_of(&a.local_id, None, filter.container.as_deref())
+                    self.issues_of(&a.local_id, filter.container.as_deref())
                         .map_err(|_| Failure::Internal)?,
                 );
             }
@@ -404,40 +350,48 @@ impl TrackerAccounts for Double {
     ) -> tracker::Answer<'a, Result<std::path::PathBuf, Failure>> {
         Box::pin(ready(Err(Failure::Unsupported)))
     }
-    /// Posts `body` to `id` through `account` in `shared`, recording the write.
+    /// Posts `_body` to `id` through `account` in `_shared`, recording the write.
     fn comment<'a>(
         &'a self,
-        shared: &'a Arc<Shared>,
+        _shared: &'a Arc<Shared>,
         account: TrackerAccountRef,
         id: &'a str,
-        body: &'a str,
+        _body: &'a str,
     ) -> tracker::Answer<'a, Result<String, Trouble>> {
         Box::pin(async move {
-            self.control_comment(shared, self.local(account)?, id, body)
-                .await
+            self.wrote("comment", self.local(account)?, id);
+            Ok(format!("comment-on-{id}"))
         })
     }
-    /// Creates `new` through `account` in `shared`, recording the write.
+    /// Creates `new` through `account` in `_shared`, recording the write.
     fn create<'a>(
         &'a self,
-        shared: &'a Arc<Shared>,
+        _shared: &'a Arc<Shared>,
         account: TrackerAccountRef,
         new: &'a NewIssue,
     ) -> tracker::Answer<'a, Result<Issue, Trouble>> {
-        Box::pin(async move { self.control_create(shared, self.local(account)?, new).await })
+        Box::pin(async move {
+            let account = self.local(account)?;
+            self.wrote("create", account, &new.team_id);
+            Ok(Issue {
+                id: "new".to_owned(),
+                identifier: "NEW-1".to_owned(),
+                title: new.title.clone(),
+                team_id: new.team_id.clone(),
+                account_id: account.to_owned(),
+                ..Issue::default()
+            })
+        })
     }
-    /// Applies `change` to `id` through `account` in `shared`, recording the write.
+    /// Applies `change` to `id` through `account` in `_shared`, recording the write.
     fn update<'a>(
         &'a self,
-        shared: &'a Arc<Shared>,
+        _shared: &'a Arc<Shared>,
         account: TrackerAccountRef,
         id: &'a str,
         change: &'a Change,
     ) -> tracker::Answer<'a, Result<Issue, Trouble>> {
-        Box::pin(async move {
-            self.control_update(shared, self.local(account)?, id, change)
-                .await
-        })
+        Box::pin(async move { self.updated(self.local(account)?, id, change) })
     }
     /// Returns a no-op close outcome for `_issue` in `_shared`.
     fn close_out<'a>(

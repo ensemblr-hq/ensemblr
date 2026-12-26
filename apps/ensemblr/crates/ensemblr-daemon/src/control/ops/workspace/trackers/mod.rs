@@ -31,6 +31,7 @@ use ensemblr_core::workspace::{Source, Tracker};
 use serde_json::{Value, json};
 
 use super::board::fit_list;
+use crate::integrations::tracker::ReadDepth;
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -111,11 +112,6 @@ impl Port {
     #[cfg(test)]
     pub(crate) fn connect(&self, backend: Arc<dyn crate::integrations::tracker::TrackerAccounts>) {
         *lock(&self.backend) = backend;
-    }
-
-    /// Returns the current account seam as a control adapter.
-    fn backend(&self) -> Arc<Backend> {
-        Arc::new(Backend(Arc::clone(&lock(&self.backend)), false, None))
     }
 
     /// Returns the account adapter scoped to Kaneo `organization`, or to Linear when absent.
@@ -256,7 +252,10 @@ pub(crate) async fn lookup_issue(
     }
     let mut found = Vec::new();
     for account in accounts {
-        match backend.lookup(shared, &account, issue).await {
+        match backend
+            .read(shared, &account, issue, ReadDepth::Lookup)
+            .await
+        {
             Ok(Some(issue)) => found.push((account, issue)),
             Ok(None) | Err(Trouble::NotFound) => {}
             Err(problem) => return Err(IssueLookupFailure::Backend(problem)),
@@ -396,7 +395,10 @@ pub(super) async fn get_issue(
             Err(why) => return lookup_refusal(why, &args.issue_id, origin),
         }
     };
-    let mut issue = match backend.issue(shared, &account, &issue_id).await {
+    let mut issue = match backend
+        .read(shared, &account, &issue_id, ReadDepth::Detail)
+        .await
+    {
         Ok(Some(issue)) => issue,
         Ok(None) => return trouble(Trouble::NotFound, origin),
         Err(problem) => return trouble(problem, origin),
@@ -747,13 +749,18 @@ pub(super) async fn linked_issue(shared: &Arc<Shared>, origin: &Origin) -> Value
     let Some((url, reference)) = linked else {
         return json!({ "issue": null });
     };
-    let backend = port(shared).backend();
+    let backend = port(shared).backend_for(None);
     let accounts = backend
         .account_for(shared, reference.organization.as_str())
         .map_or_else(|| backend.accounts(shared), |account| vec![account]);
     for account in accounts {
         if let Ok(Some(issue)) = backend
-            .issue(shared, &account, reference.issue.as_str())
+            .read(
+                shared,
+                &account,
+                reference.issue.as_str(),
+                ReadDepth::Detail,
+            )
             .await
         {
             return json!({
