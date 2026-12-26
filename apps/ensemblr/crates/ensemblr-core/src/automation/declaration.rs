@@ -129,9 +129,23 @@ pub fn ready_marker(text: &str) -> Result<String, DiagnosticCode> {
 ///
 /// # Errors
 ///
-/// [`DiagnosticCode::EmptyValue`] when nothing is left of `text`.
+/// [`DiagnosticCode::EmptyValue`] when nothing is left of `text`, and
+/// [`DiagnosticCode::InvalidValue`] for a goal command, which only the user
+/// may send.
 pub fn prompt(text: &str) -> Result<String, DiagnosticCode> {
-    filled(text)
+    let prompt = filled(text)?;
+    if goal_args(&prompt).is_some() {
+        return Err(DiagnosticCode::InvalidValue);
+    }
+    Ok(prompt)
+}
+
+/// What follows `/goal` when `text` is a goal command: the exact slash word,
+/// alone or before white space.
+#[must_use]
+pub fn goal_args(text: &str) -> Option<&str> {
+    let args = text.strip_prefix("/goal")?;
+    (args.is_empty() || args.starts_with(char::is_whitespace)).then(|| args.trim())
 }
 
 /// `text` trimmed, or [`DiagnosticCode::EmptyValue`] when that leaves nothing.
