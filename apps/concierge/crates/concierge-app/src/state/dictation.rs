@@ -8,12 +8,15 @@
 //! words through [`Dictated`], and only it can finish or cancel it; when it
 //! goes, [`DictationModel::release`] stops what it started.
 
+use std::fs::File;
+use std::io;
 use std::ops::ControlFlow;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use ensemblr_dictation::{Dictation, DictationError, ModelState, Recording};
+use ensemblr_dictation::{Dictation, DictationError, ModelState, Recording, partial_path};
 use ensemblr_ui::dictation::{Hold, Stage};
 use gpui::{App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global};
 
@@ -517,6 +520,12 @@ impl DictationModel {
                     self.downloaded(Ok(()), cx);
                     false
                 }
+                left if download_abandoned(self.dictation.model_path()) => {
+                    tracing::info!(?left, "another download ended without the model");
+                    self.hold.phase = Phase::Confirming;
+                    cx.notify();
+                    false
+                }
                 ModelState::Partial { downloaded, total } => {
                     progress.set(downloaded, total);
                     cx.notify();
@@ -534,6 +543,15 @@ impl DictationModel {
             | Phase::Transcribing
             | Phase::Failed { .. } => false,
         }
+    }
+}
+
+/// Returns whether no download is writing the model at `model` any more: its
+/// partial file is gone or nothing holds its lock.
+fn download_abandoned(model: &Path) -> bool {
+    match File::open(partial_path(model)) {
+        Ok(partial) => partial.try_lock_shared().is_ok(),
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
     }
 }
 

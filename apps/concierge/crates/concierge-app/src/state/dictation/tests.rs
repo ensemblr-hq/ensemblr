@@ -168,6 +168,26 @@ fn a_microphone_that_answers_after_it_was_stopped_is_dropped(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_download_elsewhere_that_ends_without_the_model_is_offered_again(cx: &mut TestAppContext) {
+    let (dictation, _models) = missing_model(cx);
+    let owner = composer(cx);
+    stage(
+        &dictation,
+        Phase::Downloading {
+            progress: Arc::default(),
+            ours: false,
+        },
+        owner,
+        cx,
+    );
+
+    let going = dictation.update(cx, |dictation, cx| dictation.on_tick(cx));
+
+    assert!(!going);
+    assert!(is_confirming(&dictation, cx));
+}
+
+#[gpui::test]
 fn releasing_the_owner_stops_what_it_started(cx: &mut TestAppContext) {
     let (dictation, _models) = missing_model(cx);
     let owner = composer(cx);
