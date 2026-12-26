@@ -275,8 +275,8 @@ impl RepoSettings {
 
     /// Writes the pickup blocks and scope lists `next` onto the Workspace
     /// read from, then reads again. The daemon refuses when the file no longer
-    /// holds `was`; the pane and the returned task say so, and the fresh read
-    /// lets the change be made again.
+    /// holds `was`; the returned task says so, for the pickup rows or the
+    /// dialog alone, and the fresh read lets the change be made again.
     pub(crate) fn write_pickup(
         &mut self,
         was: PickupSettings,
@@ -289,8 +289,6 @@ impl RepoSettings {
         let app = self.app.read(cx);
         let (Some(client), Some(io)) = (self.client(app), app.io().cloned()) else {
             let failure = crate::strings::repo_settings::NOT_CONNECTED.get();
-            self.failure = Some(failure.to_owned());
-            cx.notify();
             return Task::ready(Err(failure.into()));
         };
         let running = io.run(async move { client.write_pickup(workspace, was, next).await });
@@ -310,9 +308,7 @@ impl RepoSettings {
             });
             let _gone = this.update(cx, |this, cx| {
                 this.pending = this.pending.saturating_sub(1);
-                // Read first: starting a read clears the failure.
                 this.load(cx);
-                this.failure = written.clone().err();
                 cx.notify();
             });
             written.map_err(SharedString::from)

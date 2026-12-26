@@ -94,6 +94,18 @@ fn listed() -> Value {
 impl<'a> Rig<'a> {
     /// The rig, once the list and the Workspace's file arrived.
     fn new(cx: &'a mut TestAppContext) -> Self {
+        Self::answering(
+            json!({"ok": {
+                "type": "workspace",
+                "summary": to_json(workspace(1, 1, "warm-otter")),
+                "notices": [],
+            }}),
+            cx,
+        )
+    }
+
+    /// The rig on a daemon that answers a pickup write with `written`.
+    fn answering(written: Value, cx: &'a mut TestAppContext) -> Self {
         FakeDaemon::allow(cx);
         cx.update(gpui_component::init);
         cx.update(ensemblr_ui::theme::init);
@@ -108,11 +120,7 @@ impl<'a> Rig<'a> {
             Some("read_repo_settings") => {
                 json!({"ok": {"type": "repo_settings", "view": read}})
             }
-            Some("write_pickup") => json!({"ok": {
-                "type": "workspace",
-                "summary": to_json(workspace(1, 1, "warm-otter")),
-                "notices": [],
-            }}),
+            Some("write_pickup") => written.clone(),
             Some("automation") => answer.clone(),
             _ => done(),
         });
@@ -297,6 +305,29 @@ fn picking_a_team_adds_it_to_the_scope(cx: &mut TestAppContext) {
     let next = rig.written();
     assert_eq!(next.scope.linear_teams, ["WEB", "API"]);
     assert_eq!(next.pickups, held().pickups);
+}
+
+#[gpui::test]
+fn a_refused_write_is_said_over_the_rows_only(cx: &mut TestAppContext) {
+    let rig = Rig::answering(json!({"err": {"code": "settings_changed"}}), cx);
+    let section = rig.section.clone();
+
+    section.update(rig.window, |section, cx| {
+        section.change_scope(List::LinearTeams, cx, |entries| {
+            entries.push("API".to_owned());
+        });
+    });
+    wait_until(rig.window, |cx| {
+        section.read_with(cx, |section, _| section.refused.is_some())
+    });
+
+    section.read_with(rig.window, |section, cx| {
+        assert_eq!(
+            section.refused.as_deref(),
+            Some(crate::strings::pickup::FILE_CHANGED.get())
+        );
+        assert_eq!(section.settings.read(cx).failure(), None);
+    });
 }
 
 #[gpui::test]
