@@ -216,13 +216,23 @@ impl Reader {
         }
     }
 
-    /// Reads `script` as a subshell: where it changes directory stays in it.
+    /// Reads `script` as a subshell of this shell: where it changes
+    /// directory stays in it.
     fn nested(&mut self, script: &str) {
+        self.nested_in(script, self.cwd.clone());
+    }
+
+    /// Reads `script` as a subshell that starts in `cwd`, `None` when where
+    /// isn't known.
+    fn nested_in(&mut self, script: &str, cwd: Option<PathBuf>) {
         if self.depth >= MAX_DEPTH {
             self.unreadable(script);
             return;
         }
-        let mut inner = self.child();
+        let mut inner = Self {
+            cwd,
+            ..self.child()
+        };
         inner.read(script);
         self.found.append(&mut inner.found);
     }
@@ -351,7 +361,8 @@ impl Reader {
             name if prefixes::EXEMPT.contains(&name) => return None,
             name => match scripts::script_of(name, args) {
                 Some(script) => {
-                    self.nested_judged(&script.text, script.dynamic || call.from_input);
+                    let unsure = script.dynamic || call.from_input;
+                    self.nested_judged(&script.text, unsure, call.here);
                     return None;
                 }
                 None => bare_deleters(args),
@@ -377,10 +388,13 @@ impl Reader {
     fn shell(&mut self, args: &[Word], call: &Call<'_>) {
         match scripts::shell_script(args) {
             scripts::ShellScript::Command(script) => {
-                self.nested_judged(&script.text, script.dynamic || call.from_input);
+                let unsure = script.dynamic || call.from_input;
+                self.nested_judged(&script.text, unsure, call.here);
             }
             scripts::ShellScript::Input => match call.input {
-                Input::Script(script) => self.nested_judged(script, call.from_input),
+                Input::Script(script) => {
+                    self.nested_judged(script, call.from_input, call.here);
+                }
                 Input::Unknown => self.any_word(call),
                 Input::Terminal => {}
             },
@@ -388,12 +402,13 @@ impl Reader {
         }
     }
 
-    /// Reads `script` as a subshell. When `unsure`, it holds something the
-    /// outer shell fills in, such as `{}` from `find` or `xargs`, so every
-    /// delete in it also touches something unknown.
-    fn nested_judged(&mut self, script: &str, unsure: bool) {
+    /// Reads `script` as a subshell that runs in `here`, where the program
+    /// given it runs. When `unsure`, it holds something the outer shell fills
+    /// in, such as `{}` from `find` or `xargs`, so every delete in it also
+    /// touches something unknown.
+    fn nested_judged(&mut self, script: &str, unsure: bool, here: Option<&Path>) {
         let before = self.found.len();
-        self.nested(script);
+        self.nested_in(script, here.map(Path::to_path_buf));
         if unsure {
             for delete in self.found.iter_mut().skip(before) {
                 delete.targets.push(None);
