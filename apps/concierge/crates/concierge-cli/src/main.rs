@@ -522,6 +522,9 @@ async fn run(arguments: Arguments) -> Result<ExitCode, CliError> {
 
 /// Carries out a command that can follow a Task, and so decides the exit
 /// code.
+///
+/// A message to an existing Task leaves its mode alone, so there is nothing to
+/// confirm.
 async fn followed(
     client: &Client,
     command: Command,
@@ -544,8 +547,6 @@ async fn followed(
             message,
         } => {
             let approval_mode = flagged_mode(auto, ask, never_ask);
-            // A message to an existing Task leaves its mode alone, so
-            // there is nothing to confirm.
             if task.is_none() && !never_ask::confirm(approval_mode, yes)? {
                 return Ok(ExitCode::SUCCESS);
             }
@@ -690,7 +691,6 @@ async fn act(client: &Client, command: Command) -> Result<(), CliError> {
                 level
             );
         }
-        command
         Command::Archive { task } => client.archive(task.resolve(client).await?).await?,
         Command::Unarchive { task } => client.unarchive(task.resolve(client).await?).await?,
         Command::Delete { task } => client.delete_task(task.resolve(client).await?).await?,

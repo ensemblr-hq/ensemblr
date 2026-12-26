@@ -10,7 +10,7 @@ use concierge_core::OutputChange;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use image::{Rgba, RgbaImage};
 
-use super::{attach, draw, entry, shown, task_view, said};
+use super::{attach, draw, entry, said, shown, task_view};
 use crate::model::rows::Row;
 use crate::state::task::TaskFeed;
 use crate::ui::task_view::TaskView;

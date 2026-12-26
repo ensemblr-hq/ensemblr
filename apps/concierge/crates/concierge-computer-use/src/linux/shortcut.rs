@@ -29,6 +29,11 @@ const DESCRIPTION: &str = "Stop Computer use";
 pub(crate) const PREFERRED_TRIGGER: &str = "CTRL+ALT+SHIFT+Escape";
 
 /// Binds the kill switch and returns it armed.
+///
+/// Listen before binding, so no press is lost in between. Without the signal
+/// the binding can't be watched, so it counts as lost.
+///
+/// Dropping the returned [`Armed`] closes the portal session.
 pub(crate) async fn arm() -> Result<Armed, KillSwitchError> {
     let refuse = |why: String| KillSwitchError(format!("The kill switch couldn't be bound: {why}"));
     let connection = connection().await.map_err(refuse)?;
@@ -46,7 +51,6 @@ pub(crate) async fn arm() -> Result<Armed, KillSwitchError> {
     let shortcut =
         [NewShortcut::new(SHORTCUT_ID, DESCRIPTION).preferred_trigger(PREFERRED_TRIGGER)];
     let bind = async {
-        // Listen before binding, so no press is lost in between.
         let presses = portal.receive_activated().await?;
         let bound = portal
             .bind_shortcuts(&session, &shortcut, None, BindShortcutsOptions::default())
@@ -90,8 +94,6 @@ pub(crate) async fn arm() -> Result<Armed, KillSwitchError> {
                 Ok(mut closed) => {
                     closed.next().await;
                 }
-                // Without the signal the binding can't be watched, so it
-                // counts as lost.
                 Err(error) => {
                     tracing::warn!(%error, "can't watch the kill switch's portal session");
                 }

@@ -213,7 +213,8 @@ mod tests {
     use crate::backend::Backend;
     use crate::driver::Driver;
     use crate::fake::{FakeBackend, FakeCall};
-        use crate::tool::Button;
+    use crate::mcp::ToolHandler;
+    use crate::tool::Button;
 
     async fn server(backend: &FakeBackend) -> McpServer<Driver> {
         McpServer::new(Driver::new(backend.start_session().await.unwrap()))

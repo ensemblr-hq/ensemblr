@@ -149,7 +149,10 @@ impl Client {
     /// # Errors
     ///
     /// The daemon can't be reached, refuses, or answers something else.
-    pub(super) async fn account_request(&self, request: Request) -> Result<AccountsStatus, ClientError> {
+    pub(super) async fn account_request(
+        &self,
+        request: Request,
+    ) -> Result<AccountsStatus, ClientError> {
         match self.request(request).await? {
             Response::Accounts { status } => Ok(*status),
             _ => Err(ClientError::Unexpected),

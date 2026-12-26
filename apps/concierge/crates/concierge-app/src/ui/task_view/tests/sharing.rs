@@ -3,14 +3,14 @@
 //! Collaborators panel.
 
 use concierge_client::{
-    Author, ClaudeOptions, Collaborator, CollaboratorKey, Entry, EntryKind, ProjectInfo, Sharing,
-    TaskInfo, TaskState, TaskStatus, Update,
+    Author, ClaudeOptions, Collaborator, CollaboratorKey, Entry, ProjectInfo, Sharing, TaskInfo,
+    TaskState, TaskStatus, Update,
 };
 use concierge_core::{AccountId, ProjectId};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use gpui_component::WindowExt;
 
-use super::{attach, draw, entry, info, said, task_view};
+use super::{attach, draw, info, said, task_view};
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::task_view::{TaskView, elsewhere_label};
 

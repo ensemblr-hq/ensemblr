@@ -8,9 +8,9 @@ use std::time::Duration;
 use ensemblr_ui::timeline::{
     Answer, Answered, Approval, ApprovalCard, ApprovalOutcome, Asked, Attachment, CallInput,
     CallState, Changes, Choice, ChoiceStyle, DiffLine, DiffSide, Entry, Failure, FileDiff,
-    FileLines, Id, Line, Notice, Picture, Printed, Prompt, PromptState, Questions,
-    Recovery, RichResult, Stored, SubAgent, SubAgentResult, TaskItem, TaskList, TaskState, TestRun,
-    Thinking, TileKind, ToolCall, ToolKind, Why, WhyTone, WorkLine, Working,
+    FileLines, Id, Line, Notice, Picture, Printed, Prompt, PromptState, Questions, Recovery,
+    RichResult, Stored, SubAgent, SubAgentResult, TaskItem, TaskList, TaskState, TestRun, Thinking,
+    TileKind, ToolCall, ToolKind, Why, WhyTone, WorkLine, Working,
 };
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};

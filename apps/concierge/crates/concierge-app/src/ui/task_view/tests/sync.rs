@@ -3,7 +3,9 @@
 //! mapped, Outputs it doesn't have, and a Project's Conflict copies
 //! (ADR 0075 to 0077).
 
-use concierge_client::{ClaudeOptions, FolderPlace, HeldMessage, ProjectInfo, TaskInfo, TaskState, TaskStatus, Update};
+use concierge_client::{
+    ClaudeOptions, FolderPlace, HeldMessage, ProjectInfo, TaskInfo, TaskState, TaskStatus, Update,
+};
 use concierge_core::ProjectId;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;

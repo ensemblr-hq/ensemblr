@@ -53,6 +53,9 @@ const SHORTCUT_MODIFIERS: CGEventFlags = HELD.union(CGEventFlags::MaskCommand);
 const POLL: f64 = 0.25;
 
 /// Binds the kill switch and returns it armed.
+///
+/// The thread holds the tap for as long as `fired` lives in the `Armed`, so
+/// nothing else has to keep it bound.
 pub(crate) async fn arm() -> Result<Armed, KillSwitchError> {
     permission::require().map_err(KillSwitchError)?;
     let (fire, fired) = oneshot::channel();
@@ -66,8 +69,6 @@ pub(crate) async fn arm() -> Result<Armed, KillSwitchError> {
             ))
         })?;
     match is_ready.await {
-        // The thread holds the tap for as long as `fired` lives in the
-        // `Armed`, so nothing else has to keep it bound.
         Ok(Ok(())) => Ok(Armed::new(fired, ()).with_trigger(TRIGGER)),
         Ok(Err(why)) => Err(KillSwitchError(format!(
             "The kill switch couldn't be bound: {why}"

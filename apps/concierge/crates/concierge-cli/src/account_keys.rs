@@ -182,7 +182,10 @@ pub(crate) async fn unlock(
 ) -> Result<(), CliError> {
     let all = client.account_keys().await?;
     if status_of(&all, account.account).is_some_and(|keys| !keys.locked) {
-        out(&format!("{} isn't locked on this Machine.\n", account.email));
+        out(&format!(
+            "{} isn't locked on this Machine.\n",
+            account.email
+        ));
         return Ok(());
     }
     let recovery_key = match given {

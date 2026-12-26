@@ -5,7 +5,7 @@ use concierge_client::{Author, Entry, TaskStatus};
 use ensemblr_ui::timeline::rail::Step;
 use gpui::{TestAppContext, VisualTestContext, px, size};
 
-use super::{attach, draw, task_view, said};
+use super::{attach, draw, said, task_view};
 use crate::ui::task_view::TaskView;
 
 /// `turns` turns, each a prompt and an answer long enough to fill a
@@ -18,7 +18,12 @@ pub(super) fn turns(turns: u64) -> Vec<Entry> {
                 .collect::<Vec<_>>()
                 .join("\n\n");
             [
-                said(2 * turn + 1, Author::User, &format!("Question {turn}"), None),
+                said(
+                    2 * turn + 1,
+                    Author::User,
+                    &format!("Question {turn}"),
+                    None,
+                ),
                 said(2 * turn + 2, Author::Claude, &answer, None),
             ]
         })

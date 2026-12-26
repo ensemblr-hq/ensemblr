@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use concierge_client::{Author, Entry, EntryKind, NoticeRemedy, TaskStatus, Update};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 
-use super::{Kept, attach, draw, entry, history, shown, task_view, said};
+use super::{Kept, attach, draw, entry, history, said, shown, task_view};
 use crate::model::rows::{Activity, Row, activity};
 use crate::state::app::NOT_CONNECTED;
 use crate::state::fake_daemon::{FakeDaemon, done, refused};
@@ -19,7 +19,12 @@ use crate::state::task::{Refused, TaskFeed, TaskModel};
 const WINDOW_HEIGHT: f32 = 400.;
 
 /// Connects the app `model` belongs to to `fake`, on `kept`'s runtime.
-pub(super) fn connect(model: &Entity<TaskModel>, fake: &FakeDaemon, kept: &Kept, cx: &mut VisualTestContext) {
+pub(super) fn connect(
+    model: &Entity<TaskModel>,
+    fake: &FakeDaemon,
+    kept: &Kept,
+    cx: &mut VisualTestContext,
+) {
     let app = model.read_with(cx, |model, _| model.app().clone());
     fake.connect(&app, &kept.runtime, cx);
 }

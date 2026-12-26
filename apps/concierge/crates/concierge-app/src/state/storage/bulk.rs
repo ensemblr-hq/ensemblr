@@ -100,6 +100,8 @@ impl StorageModel {
     /// Deletes what `bulk` names, exactly as the question listed it.
     /// Shares the trash's one-at-a-time slot, so the pane locks while it
     /// runs. Whether it went out.
+    ///
+    /// `None`: the runtime stopped, as it does when the app quits.
     pub(crate) fn delete_tasks(&mut self, bulk: BulkDeletion, cx: &mut Context<'_, Self>) -> bool {
         if bulk.is_empty() {
             return false;
@@ -115,7 +117,6 @@ impl StorageModel {
             let ran = ran.await;
             let _gone = this.update(cx, |this, cx| {
                 this.trashing = None;
-                // `None`: the runtime stopped, as it does when the app quits.
                 if let Some(outcome) = ran {
                     this.bulk_deleted(outcome, cx);
                 }

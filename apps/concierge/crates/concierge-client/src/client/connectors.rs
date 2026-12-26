@@ -49,7 +49,7 @@ impl Client {
             replace,
             changes,
         }))
-            .await
+        .await
     }
 
     /// Makes `task` the Bridge Task, which receives the messages
@@ -104,6 +104,12 @@ impl Client {
         self.set_ensemblr_projects(owner, projects).await
     }
 
+    /// Links `owner`, a Task or a Project, to the Ensemblr `projects`, in
+    /// place of its earlier links.
+    ///
+    /// # Errors
+    ///
+    /// The daemon can't be reached or refuses.
     async fn set_ensemblr_projects(
         &self,
         owner: EnsemblrLinkOwner,

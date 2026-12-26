@@ -8,7 +8,7 @@ use concierge_client::{Client, ModelOption, NewTaskDefaults};
 use concierge_core::{ApprovalMode, Grant, ThinkingLevel};
 
 use crate::automation::GrantName;
-use crate::{CliError, Level, Switch, never_ask, out, render};
+use crate::{CliError, Level, Switch, never_ask, out};
 
 /// What to do with the defaults. Without a command, show them.
 #[derive(Debug, Subcommand)]
@@ -201,6 +201,8 @@ fn model_line(model: Option<&str>, models: &[ModelOption]) -> String {
 }
 
 /// The defaults, one per line.
+///
+/// Writing to a String can't fail.
 fn table(defaults: &NewTaskDefaults, models: &[ModelOption]) -> String {
     let grants = if defaults.grants.is_empty() {
         "none".to_owned()
@@ -223,14 +225,13 @@ fn table(defaults: &NewTaskDefaults, models: &[ModelOption]) -> String {
         .map_or_else(|| CLAUDE_CODE_DEFAULT.to_owned(), |level| level.to_string());
     let mut table = String::new();
     for (label, value) in [
-        ("Access level", &defaults.access.to_string()),
+        ("Access level", defaults.access.to_string().as_str()),
         ("Approval mode", &defaults.approval_mode.to_string()),
         ("Grants", &grants),
         ("Model", &model),
         ("Thinking level", &thinking),
         ("Follows your last choice", follows),
     ] {
-        // Writing to a String can't fail.
         let _infallible = writeln!(table, "{label:<26}{value}");
     }
     table

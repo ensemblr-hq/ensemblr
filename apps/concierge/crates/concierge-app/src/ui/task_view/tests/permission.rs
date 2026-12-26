@@ -4,9 +4,9 @@
 
 use concierge_client::{Author, EntryKind, PermissionPrompt, Resolution, TaskStatus};
 use concierge_core::AskReason;
-use gpui::{Modifiers, TestAppContext, VisualTestContext, px, size};
+use gpui::{Modifiers, TestAppContext, px, size};
 
-use super::{attach, attach_asking, draw, entry, history, task_view, said};
+use super::{attach, attach_asking, draw, entry, history, said, task_view};
 use crate::model::timeline::Item;
 use crate::state::app::NOT_CONNECTED;
 use crate::state::task::TaskModel;
@@ -43,7 +43,6 @@ fn a_prompt_says_why_it_asks_and_quotes_what_made_it_ask(cx: &mut TestAppContext
     let why = cx.debug_bounds("permission-why").unwrap();
     let trigger = cx.debug_bounds("permission-trigger").unwrap();
 
-    // The reason comes under the heading, then the quote.
     assert!(why.top() >= heading.bottom(), "{heading:?} {why:?}");
     assert!(trigger.top() >= why.bottom(), "{why:?} {trigger:?}");
 }
@@ -94,8 +93,6 @@ fn the_third_answer_stays_inside_a_narrow_card_and_answers_on_a_click(cx: &mut T
         "{card:?} {button:?}"
     );
 
-    // No daemon is here, so the answer is refused at once, which shows the
-    // click reached the model.
     cx.simulate_click(button.center(), Modifiers::none());
     draw(cx);
     model.read_with(cx, |model, _| {

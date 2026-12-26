@@ -12,8 +12,8 @@ use concierge_client::{
 };
 use concierge_core::OutputChange;
 
-use crate::sign_out::counted;
 use crate::render::{ago, now_millis, one_line, visible};
+use crate::sign_out::counted;
 use crate::{CliError, out};
 
 /// What to do with the files. Without a command, show them.

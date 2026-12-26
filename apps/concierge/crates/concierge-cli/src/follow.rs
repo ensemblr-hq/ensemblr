@@ -106,6 +106,8 @@ pub(crate) struct Follow<'a> {
 }
 
 impl<'a> Follow<'a> {
+    /// Follows the Task of `subscription`, asking `client` for history, with
+    /// nothing printed yet. Returns the follower.
     pub(crate) fn new(client: &'a Client, subscription: TaskSubscription) -> Self {
         let terminal = io::stdin().is_terminal().then(read_terminal);
         Self {
@@ -313,6 +315,9 @@ impl<'a> Follow<'a> {
     /// A completed one ends following once the Task is idle: Subagents go
     /// on after Claude's turn, and Claude Code starts more turns to hand
     /// Claude their answers.
+    ///
+    /// The daemon records why in a notice just before; one that didn't is said
+    /// here.
     fn turn_finished(&mut self, outcome: TurnOutcome, until: Until) -> Option<ExitCode> {
         self.streamed.clear();
         self.end_line();
@@ -328,8 +333,6 @@ impl<'a> Follow<'a> {
                 eprintln!("Interrupted.");
                 ExitCode::FAILURE
             }
-            // The daemon records why in a notice just before; one that
-            // didn't is said here.
             TurnOutcome::Failed { message } => {
                 if self.last_notice.as_deref() != Some(turn_failed_notice(&message).as_str()) {
                     eprintln!(
@@ -410,12 +413,11 @@ impl<'a> Follow<'a> {
     /// Prints `text`, a finished message of Claude's, or what of it its deltas
     /// didn't.
     fn show_claude_message(&mut self, text: &str) {
-        match self.streamed.finish(text) {
-            Some(rest) => self.print_answer(rest),
-            None => {
-                self.end_line();
-                self.print_answer(text);
-            }
+        if let Some(rest) = self.streamed.finish(text) {
+            self.print_answer(rest);
+        } else {
+            self.end_line();
+            self.print_answer(text);
         }
         self.end_line();
     }

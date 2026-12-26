@@ -15,7 +15,7 @@ use gpui::{
 };
 use gpui_component::menu::PopupMenuItem;
 
-use super::{attach, draw, history, task_view, said};
+use super::{attach, draw, history, said, task_view};
 use crate::ui::task_view::menu::copy_item;
 
 /// What the user typed: Markdown would make a heading and emphasis of it.

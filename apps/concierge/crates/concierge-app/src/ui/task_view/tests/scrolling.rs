@@ -11,7 +11,7 @@ use gpui::{
 use gpui_component::message_scroller::MessageScrollerState;
 
 use super::rail::turns;
-use super::{Kept, attach, draw, entry, shown, task_view, said};
+use super::{Kept, attach, draw, said, shown, task_view};
 use crate::model::rows::Row;
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::task_view::TaskView;

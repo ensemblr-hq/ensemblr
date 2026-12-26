@@ -2,7 +2,6 @@
 //! in-process daemon running the fake `claude` from phase 2.
 //! Its stdin is never a terminal here, so it never asks anything.
 
-
 use crate::support::{HANDSHAKE, Harness, REPLY, new_task, text};
 use concierge_client::NewTaskDefaults;
 use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId, ThinkingLevel};

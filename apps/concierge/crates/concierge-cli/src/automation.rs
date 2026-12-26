@@ -404,6 +404,12 @@ async fn create(
     Ok(())
 }
 
+/// Changes the Automation `automation` names as `fields` and `trigger` say,
+/// and drops what `removals` names. Returns once the daemon stored it.
+///
+/// # Errors
+///
+/// Nothing matches, a word can't be resolved, or the daemon refuses.
 async fn edit(
     client: &Client,
     automation: &AutomationRef,
@@ -428,7 +434,6 @@ async fn edit(
         machines: machines.or(spec.machines),
         ..spec
     };
-    // What it says about Connectors changes in the same write as the rest.
     let changes = match &names {
         Some(names) => Some(limit_to(names)),
         None => removals.all_connectors.then(Vec::new),

@@ -287,7 +287,7 @@ fn pick_name(catalog: &ConnectorsReport, typed: &str, unseen: bool) -> Result<Pi
     let tests: [&dyn Fn(&str) -> bool; 3] = [
         &|name| name == typed,
         &|name| same_name(name, typed),
-        &|name| same_name(&ConnectorName::title_of(name), typed),
+        &|name| same_name(ConnectorName::title_of(name), typed),
     ];
     for test in tests {
         let matching: Vec<&str> = catalog

@@ -60,10 +60,11 @@ pub(crate) struct MacSession {
 
 /// Starts a session on the main display, once the daemon holds both
 /// permissions. macOS shows no dialog of its own here.
+///
+/// `CoreGraphics` connects to the window server on its first display call, which
+/// `ScreenCaptureKit` counts on in a process without AppKit.
 pub(crate) fn start() -> Result<MacSession, BackendError> {
     permission::require().map_err(BackendError::Unavailable)?;
-    // CoreGraphics connects to the window server on its first display
-    // call, which ScreenCaptureKit counts on in a process without AppKit.
     let display = CGMainDisplayID();
     Ok(MacSession {
         display,
@@ -102,6 +103,8 @@ pub(super) fn whole(edge: f64) -> u32 {
 }
 
 impl BackendSession for MacSession {
+    /// Takes a screenshot of the display, after the settle time since the
+    /// last input. Returns it.
     fn capture(&mut self) -> BoxFuture<'_, Result<Screenshot, BackendError>> {
         Box::pin(async move {
             if let Some(last_input) = self.last_input {

@@ -22,7 +22,9 @@ use concierge_client::{
 use concierge_core::{AccessLevel, ApprovalMode, MachineId, TaskId};
 use concierge_protocol::frame::{read_message, write_message};
 use concierge_protocol::handshake::{Hello, HelloReply};
-use concierge_protocol::{ClientFrame, Failure, Outcome, Request, RequestId, Response, ServerFrame};
+use concierge_protocol::{
+    ClientFrame, Failure, Outcome, Request, RequestId, Response, ServerFrame,
+};
 use tempfile::TempDir;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::time::timeout;

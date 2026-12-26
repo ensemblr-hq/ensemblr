@@ -11,7 +11,9 @@ mod bulk;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use concierge_client::{Client, ClientError, StorageReport, TaskStorage, TrashOutcome, TrashRefusal};
+use concierge_client::{
+    Client, ClientError, StorageReport, TaskStorage, TrashOutcome, TrashRefusal,
+};
 use concierge_core::TaskId;
 use gpui::{Context, Entity, Subscription, Task};
 
@@ -169,6 +171,9 @@ impl StorageModel {
     /// Removes the deleted Task `task` from the Sync server for good, then
     /// measures again. Shares the trash's one-at-a-time slot, so the pane
     /// locks while it runs. Whether the request went out.
+    ///
+    /// The Task is gone either way; a failed measure only leaves the old report
+    /// until the pane asks again.
     pub(crate) fn remove_from_server(&mut self, task: TaskId, cx: &mut Context<'_, Self>) -> bool {
         let Some(client) = self.take_trash_slot(cx) else {
             return false;
@@ -176,8 +181,6 @@ impl StorageModel {
         let app = self.app.read(cx);
         let removed = app.io().run(async move {
             client.remove_from_server(task).await?;
-            // The Task is gone either way; a failed measure only leaves the
-            // old report until the pane asks again.
             Ok::<_, ClientError>(client.storage().await.ok())
         });
         self.trashing = Some(cx.spawn(async move |this, cx| {

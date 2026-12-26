@@ -223,7 +223,11 @@ impl State {
             return;
         };
         self.dirty = false;
-        let mut copy = self.latest.take().map(|last| last.bytes).unwrap_or_default();
+        let mut copy = self
+            .latest
+            .take()
+            .map(|last| last.bytes)
+            .unwrap_or_default();
         copy.clear();
         copy.extend_from_slice(bytes);
         let frame = RawFrame {

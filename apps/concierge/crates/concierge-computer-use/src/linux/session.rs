@@ -97,6 +97,9 @@ pub(crate) async fn start() -> Result<PortalSession, BackendError> {
 }
 
 /// Picks the devices and the screen, starts the session and the capture.
+///
+/// The pointer drawn into the picture, where the portal can, so Claude sees
+/// where it is.
 async fn negotiate(
     remote: &RemoteDesktop,
     cast: &Screencast,
@@ -113,8 +116,6 @@ async fn negotiate(
         .await
         .and_then(|request| request.response())
         .map_err(|error| failed(&error))?;
-    // The pointer drawn into the picture, where the portal can, so Claude
-    // sees where it is.
     let cursor = cast
         .available_cursor_modes()
         .await
