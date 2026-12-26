@@ -527,3 +527,38 @@ fn a_cold_daemons_unsettled_report_keeps_quick_start_loading(cx: &mut TestAppCon
     });
     assert!(dialog.read_with(cx, |dialog, _| dialog.hosts() == ["git.corp.example"]));
 }
+
+#[gpui::test]
+fn dialogs_opened_before_the_first_report_follow_the_sign_ins(cx: &mut TestAppContext) {
+    let (started, _seen) = channel();
+    let (_release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+
+    cx.update(|window, cx| {
+        show_open_project(&app, window, cx);
+    });
+    wait_until_window(cx, |_| fake.requests("subscribe_setup").len() == 1);
+    cx.update(|window, cx| {
+        show_quick_start(&app, window, cx);
+    });
+    wait_until_window(cx, |_| fake.requests("subscribe_setup").len() == 2);
+}
+
+#[gpui::test]
+fn a_setup_feed_failing_before_any_group_is_said_in_quick_start(cx: &mut TestAppContext) {
+    let (started, _seen) = channel();
+    let (_release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+    let dialog = cx.update(|window, cx| show_quick_start(&app, window, cx));
+    cx.run_until_parked();
+    let env = cx.update(|_, cx| crate::state::folders::own(&app, cx));
+
+    dialog.update(cx, |dialog, cx| {
+        dialog.discovered(env, Ok(super::signed_in::pending_glab_report(&[])), cx);
+        dialog.discovered(env, Err(ensemblr_client::ClientError::Disconnected), cx);
+    });
+
+    assert!(dialog.read_with(cx, |dialog, _| dialog.failure().is_some()));
+}

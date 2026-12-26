@@ -60,6 +60,24 @@ enum Entry {
     },
 }
 
+impl Entry {
+    /// Returns whether `other` is the same row: the typed address, or the
+    /// same repository of the same host.
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Address, Self::Address) => true,
+            (
+                Self::Listed { source, repository },
+                Self::Listed {
+                    source: there,
+                    repository: listed,
+                },
+            ) => source == there && repository.path == listed.path,
+            _ => false,
+        }
+    }
+}
+
 /// What the dialog keeps.
 pub(crate) struct OpenProjectDialog {
     app: Entity<AppState>,
@@ -86,6 +104,11 @@ pub(crate) struct OpenProjectDialog {
     /// The sign-in checks of the Environment haven't settled: no host is
     /// known to be signed out yet.
     discovering: bool,
+    /// Why the Environment's sign-ins couldn't be followed.
+    failed: Option<String>,
+    /// The user moved the selection since typing last: an answer keeps it
+    /// on the same repository.
+    picked: bool,
     _changed: Subscription,
 }
 
@@ -106,13 +129,14 @@ impl OpenProjectDialog {
         let changed = cx.subscribe(&filter, |this, filter, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 filter.read(cx).value().trim().clone_into(&mut this.text);
+                this.picked = false;
                 this.refilter(cx);
             }
         });
         let env = crate::state::folders::own(&app, cx);
         let report = crate::state::prefs::Prefs::get(cx)
             .and_then(|prefs| prefs.setup.read(cx).report().cloned());
-        let cold = report.as_ref().is_some_and(|report| !settled(report));
+        let cold = report.as_ref().is_none_or(|report| !settled(report));
         let found = sources(report.as_ref());
         let mut dialog = Self {
             app,
@@ -130,6 +154,8 @@ impl OpenProjectDialog {
             scene_online: false,
             follow: None,
             discovering: false,
+            failed: None,
+            picked: false,
             _changed: changed,
         };
         dialog.load(cx);
@@ -253,10 +279,12 @@ impl OpenProjectDialog {
         self.filter
             .update(cx, |input, cx| input.set_value(text.to_owned(), window, cx));
         text.trim().clone_into(&mut self.text);
+        self.picked = false;
         self.refilter(cx);
     }
 
-    /// The repository the typed text names.
+    /// The repository the typed text names. A path without a host names
+    /// none while the sign-ins that decide its host are still being checked.
     fn typed(&self) -> Option<Typed> {
         let gitlab_hosts: Vec<String> = self
             .listings
@@ -268,11 +296,16 @@ impl OpenProjectDialog {
             .listings
             .iter()
             .any(|listing| listing.source.forge == Forge::Github);
-        parse(&self.text, &gitlab_hosts, github)
+        parse(&self.text, &gitlab_hosts, github).filter(|typed| typed.explicit || !self.discovering)
     }
 
-    /// Works the shown rows out again.
+    /// Works the shown rows out again, the selection staying on the
+    /// repository the user moved it to, else on the first.
     fn refilter(&mut self, cx: &mut Context<'_, Self>) {
+        let kept = self
+            .picked
+            .then(|| self.shown.get(self.selected).cloned())
+            .flatten();
         let needle = self.text.to_lowercase();
         let typed = self.typed();
         let listed: Vec<Entry> = self
@@ -300,9 +333,12 @@ impl OpenProjectDialog {
             shown.push(Entry::Address);
         }
         shown.extend(listed);
+        self.selected = kept
+            .and_then(|kept| shown.iter().position(|entry| entry.same(&kept)))
+            .unwrap_or(0);
         self.shown = Rc::from(shown);
-        self.selected = 0;
-        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.scroll
+            .scroll_to_item(self.selected, ScrollStrategy::Top);
         cx.notify();
     }
 
@@ -336,6 +372,7 @@ impl OpenProjectDialog {
             by,
             &self.scroll,
         ) {
+            self.picked = true;
             cx.notify();
         }
     }

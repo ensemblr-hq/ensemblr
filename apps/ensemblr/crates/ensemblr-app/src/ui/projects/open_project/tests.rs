@@ -384,3 +384,61 @@ fn an_unsettled_report_keeps_open_loading_not_signed_out(cx: &mut TestAppContext
     });
     assert!(!window.update(|_, cx| dialog.read(cx).discovering));
 }
+
+/// Returns the operand of the row selected in `dialog`, read through
+/// `window`.
+fn selected(
+    window: &mut gpui::VisualTestContext,
+    dialog: &gpui::Entity<OpenProjectDialog>,
+) -> Option<Operand> {
+    window.update(|_, cx| {
+        let dialog = dialog.read(cx);
+        dialog.target(dialog.selected)
+    })
+}
+
+#[gpui::test]
+fn a_later_answer_keeps_the_repository_picked(cx: &mut TestAppContext) {
+    let (mut window, dialog) = both(cx);
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| dialog.pick(1, 1, window, cx));
+    });
+    let chosen = selected(&mut window, &dialog);
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.fail(&Source::gitlab("git.corp.example"), "no".to_owned(), cx);
+        });
+    });
+    assert_eq!(selected(&mut window, &dialog), chosen);
+}
+
+#[gpui::test]
+fn a_setup_feed_failing_with_no_host_is_said(cx: &mut TestAppContext) {
+    let (mut window, dialog) = both(cx);
+    let env = window.update(|_, cx| dialog.read(cx).env);
+    window.update(|_, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.listings.clear();
+            dialog.discovered(env, Err(ensemblr_client::ClientError::Disconnected), cx);
+        });
+    });
+    assert!(window.update(|_, cx| dialog.read(cx).failed.is_some()));
+}
+
+#[gpui::test]
+fn a_switched_environment_never_gets_the_old_hosts(cx: &mut TestAppContext) {
+    let (mut window, dialog) = open(cx, vec![Source::gitlab("git.corp.example")]);
+    let other = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(9));
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.type_text("team/app", window, cx);
+            dialog.switch_env(other, cx);
+            dialog.discovered(
+                other,
+                Ok(super::super::signed_in::pending_glab_report(&[])),
+                cx,
+            );
+        });
+    });
+    assert_eq!(selected(&mut window, &dialog), None);
+}

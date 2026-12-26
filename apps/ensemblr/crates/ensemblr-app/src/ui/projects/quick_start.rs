@@ -138,6 +138,8 @@ pub(crate) struct QuickStartDialog {
     /// The sign-in checks of the Environment haven't settled: the owners
     /// can't be asked for yet, and Create waits.
     discovering: bool,
+    /// Why the Environment's sign-ins couldn't be followed.
+    failed: Option<String>,
     /// Counts each replacement of `groups`; an owner answer carries the one
     /// it was asked under and is dropped when it is older.
     generation: u64,
@@ -145,6 +147,10 @@ pub(crate) struct QuickStartDialog {
 }
 
 impl QuickStartDialog {
+    /// Builds the dialog for `app`: its name field, and the owners of every
+    /// forge the Setup report says is signed in, following the sign-ins
+    /// until they settle. Create is held back only by a report that says they
+    /// haven't: before the first one, GitHub alone is offered.
     pub(super) fn new(
         app: Entity<AppState>,
         window: &mut Window,
@@ -181,12 +187,14 @@ impl QuickStartDialog {
             scene_online: false,
             follow: None,
             discovering: false,
+            failed: None,
             generation: 0,
             _changed: changed,
         };
         dialog.load(cx);
-        if report.as_ref().is_some_and(|report| !settled(report)) {
+        if report.as_ref().is_none_or(|report| !settled(report)) {
             dialog.discover(cx);
+            dialog.discovering = report.is_some();
         }
         dialog
     }
@@ -599,11 +607,14 @@ impl QuickStartDialog {
             .map(|group| group.target.forge)
     }
 
-    /// Why no owner came, when every group failed to give one.
-    fn failure(&self) -> Option<&str> {
-        self.groups.iter().find_map(|group| match &group.owners {
-            Loaded::Failed(why) => Some(why.as_str()),
-            Loaded::Loading | Loaded::Ready(_) => None,
+    /// Why no owner came: the sign-ins couldn't be followed, or every group
+    /// failed to give one.
+    pub(super) fn failure(&self) -> Option<&str> {
+        self.failed.as_deref().or_else(|| {
+            self.groups.iter().find_map(|group| match &group.owners {
+                Loaded::Failed(why) => Some(why.as_str()),
+                Loaded::Loading | Loaded::Ready(_) => None,
+            })
         })
     }
 
@@ -631,6 +642,7 @@ impl QuickStartDialog {
         self.parent = None;
         self.chosen = None;
         self.manual = false;
+        self.failed = None;
         for group in &mut self.groups {
             group.owners = Loaded::Loading;
         }
@@ -684,6 +696,7 @@ impl QuickStartDialog {
             }
             Ok(report) => {
                 self.discovering = false;
+                self.failed = None;
                 self.generation += 1;
                 self.groups = targets(Some(&report))
                     .into_iter()
@@ -702,6 +715,7 @@ impl QuickStartDialog {
                 for group in &mut self.groups {
                     group.owners = Loaded::Failed(why.clone());
                 }
+                self.failed = Some(why);
             }
         }
         cx.notify();
@@ -771,7 +785,7 @@ impl QuickStartDialog {
         {
             return Some(field(label, owners_loading(forge, cx)).into_any_element());
         }
-        if self.groups.is_empty() {
+        if self.groups.is_empty() && self.failed.is_none() {
             return Some(this_computer_only(cx));
         }
         match self.choice() {
