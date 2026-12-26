@@ -166,7 +166,9 @@ pub(super) fn status(
                     &sign_in,
                     Some(PickupNotice::Unread { tracker: current, .. }) if current == tracker
                 ),
-                PickupNotice::Ambiguous { .. } | PickupNotice::Truncated { .. } => true,
+                PickupNotice::ForgeUnknown
+                | PickupNotice::Ambiguous { .. }
+                | PickupNotice::Truncated { .. } => true,
             })
             .cloned(),
     );

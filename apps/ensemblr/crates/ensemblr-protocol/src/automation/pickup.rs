@@ -140,6 +140,9 @@ pub enum PickupNotice {
         /// The key.
         key: String,
     },
+    /// `git.forge` is `auto` and nothing told which forge the repository's
+    /// remote is on, so its issues weren't read.
+    ForgeUnknown,
     /// It couldn't be read.
     Unread {
         /// The tracker.

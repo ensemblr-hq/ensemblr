@@ -48,7 +48,7 @@ A Project may declare several pickup blocks, usually one for each status.
 
 ### The scope is required for Linear and Kaneo
 
-GitHub and GitLab issues belong to the Project whose repository holds them. That is the repository of the remote the Project uses. With `git.show_upstream_issues` it is that repository's upstream instead, or the repository itself when it has none, and Settings lists the same repository's labels. When the repository can't be named, the run fails and says so. `git.forge = "none"` stops the asking. A Linear or Kaneo issue names no repository, and the Backlog shows one to every Project that names no team. That suits a list a person reads. Pickup would start an agent in each of those repositories on the same issue.
+GitHub and GitLab issues belong to the Project whose repository holds them. That is the repository of the remote the Project uses. With `git.show_upstream_issues` another repository can stand in for it. On GitHub that is the one the `upstream` remote names, else the one `gh repo set-default` chose, else the repository itself. On GitLab it is the project the repository was forked from, when there is one. Settings lists the labels of the same repository. When the repository can't be named, the run fails and says so. When `git.forge` is `auto` and nothing tells which forge the remote's host is, the notice names no forge, and Linear and Kaneo issues still start. `git.forge = "none"` stops the asking. A Linear or Kaneo issue names no repository, and the Backlog shows one to every Project that names no team. That suits a list a person reads. Pickup would start an agent in each of those repositories on the same issue.
 
 - A Linear issue is picked up only when `linear.teams` names its team and `linear.projects`, when set, names its project.
 - A Kaneo issue is picked up only when `kaneo.projects` names its project.
@@ -85,7 +85,7 @@ The scope comes from the same verified settings as the declaration (ADR 0250, ru
 
 **An Environment has one limit, 1 to 10, or none.** It replaces `max_active` for every Project there, and each Project is still counted by itself. A server can work on six issues of a repository while a laptop works on one. The limit describes a computer, so it is not kept for each repository, and it never goes into the repository's file.
 
-Settings writes the repository's keys to the file in a live Workspace the user picks. The daemon checks under the write's lock that the file still says what the user saw, and saves nothing that the parser would read differently. It refuses a change it can't make without losing something written there, such as a list the parser didn't read.
+Settings writes the repository's keys to the file in a live Workspace the user picks. The daemon checks under the write's lock that the file still says what the user saw, and saves nothing that the parser would read differently. It refuses a change it can't make without losing something written there, such as a list the parser didn't read. Clearing a list is the exception: it removes the key together with the comments attached to it. The array stays, empty, only when it holds notes that belong to no entry.
 
 An editor doesn't take that lock. The daemon therefore compares the file again right before it replaces it, and refuses the write when it has changed. A save that lands between that comparison and the rename is still lost, because no file system here replaces a file only if it is unchanged.
 
@@ -147,7 +147,7 @@ Kaneo's API gives no update time for the tasks of a board. Its issues are ordere
 ## Consequences
 
 - `Automation` now means both actions, and every place that showed a command shows an action.
-- A repository on GitHub that picks up Linear issues only still asks GitHub. On a headless Machine without a `gh` sign-in, its runs are recorded as failed until the user signs in. The notice names the sign-in. So are the runs for a repository on a host that no forge is known for, since only `gh` can tell whether it is GitHub.
+- A repository on GitHub that picks up Linear issues only still asks GitHub. On a headless Machine without a `gh` sign-in, its runs are recorded as failed until the user signs in. The notice names the sign-in. So are the runs for a repository on a host that no forge is known for, since only `gh` can tell whether it is GitHub. Their notice names no sign-in and points to `git.forge = "none"`.
 - An empty run is recorded as well, so at `15m` the 50 kept runs cover half a day.
 - A slash command typed as the first message now runs in Plan Mode, with AFK on and in a Workspace made from an issue. The added context used to hide it.
 - Concierge needs no counterpart. Its Automations run prompts already, and it has no repositories to pick issues for.

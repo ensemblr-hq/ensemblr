@@ -157,6 +157,62 @@ mod tests {
         }
     }
 
+    /// The Concierge, as it calls through the Ensemblr Bridge.
+    fn concierge() -> Origin {
+        Origin {
+            kind: OriginKind::Concierge {
+                task: "task".to_owned(),
+                title: "Title".to_owned(),
+                lease: ensemblr_control::LeaseId::from_bytes([1; 16]),
+                projects: Vec::new(),
+            },
+            workspace: None,
+            lineage: Lineage::ROOT,
+            has_chat_tab: false,
+            spelling: ensemblr_policy::Spelling::Mcp,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_catalogue_that_marks_no_default_starts_only_a_standard_model_of_its_harness() {
+        let (pro, plain) = (("gpt-6-pro", "GPT-6 Pro"), ("gpt-6", "GPT-6"));
+        for (codex, standard) in [(vec![pro], None), (vec![pro, plain], Some("gpt-6"))] {
+            let fixture = Fixture::new().await;
+            let shared = &fixture.shared;
+            shared.sessions.harnesses.pretend(&[
+                (HarnessId::ClaudeCode, &[("sonnet", "Sonnet 5.6")]),
+                (HarnessId::Codex, &codex),
+            ]);
+            shared.sessions.harnesses.unmark(HarnessId::Codex);
+            shared
+                .state
+                .set_user_config(ensemblr_core::config::UserConfig {
+                    default_model: Some("gpt-6-pro".to_owned()),
+                    ..shared.state.user_config()
+                });
+            let origin = concierge();
+            let caller = Caller::of(shared, &origin).unwrap();
+
+            let listed = crate::control::ops::conversation::read::models(shared, &origin).unwrap();
+            let pickup = unattended_model(shared).await;
+            let spawn = pick(shared, &origin, &caller, None, None);
+
+            assert_eq!(listed["defaultModelId"], serde_json::json!(standard));
+            let Some(standard) = standard else {
+                assert_eq!(
+                    pickup.err(),
+                    Some("codex offers only frontier models".to_owned())
+                );
+                assert!(spawn.is_err());
+                continue;
+            };
+            for picked in [pickup.unwrap(), spawn.unwrap()] {
+                assert_eq!(picked.harness, HarnessId::Codex);
+                assert_eq!(picked.model.as_deref(), Some(standard));
+            }
+        }
+    }
+
     #[tokio::test]
     async fn a_pickup_and_a_concierge_spawn_keep_the_harness_of_a_frontier_default() {
         let fixture = Fixture::new().await;
@@ -174,18 +230,7 @@ mod tests {
                 default_model: Some("gpt-6-pro".to_owned()),
                 ..shared.state.user_config()
             });
-        let origin = Origin {
-            kind: OriginKind::Concierge {
-                task: "task".to_owned(),
-                title: "Title".to_owned(),
-                lease: ensemblr_control::LeaseId::from_bytes([1; 16]),
-                projects: Vec::new(),
-            },
-            workspace: None,
-            lineage: Lineage::ROOT,
-            has_chat_tab: false,
-            spelling: ensemblr_policy::Spelling::Mcp,
-        };
+        let origin = concierge();
         let caller = Caller::of(shared, &origin).unwrap();
 
         let pickup = unattended_model(shared).await.unwrap();

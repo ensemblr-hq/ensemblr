@@ -133,11 +133,12 @@ async fn work(shared: &Arc<Shared>, pass: &Pass, done: &mut Done) -> Result<(), 
     )
     .await;
     let unread = found.notices.iter().find_map(|notice| match notice {
-        PickupNotice::Unread { tracker, .. } => Some(*tracker),
+        PickupNotice::Unread { tracker, .. } => Some(format!("couldn't read {}", tracker.name())),
+        PickupNotice::ForgeUnknown => Some("couldn't identify the repository's forge".to_owned()),
         _ => None,
     });
-    if let Some(tracker) = unread {
-        done.fail(|| format!("couldn't read {}", tracker.name()));
+    if let Some(reason) = unread {
+        done.fail(|| reason);
     }
     done.report.notices = found.notices;
     let issues = free(shared, pass, found.issues, &mut done.report)?;

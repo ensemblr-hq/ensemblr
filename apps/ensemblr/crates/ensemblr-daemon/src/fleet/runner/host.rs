@@ -122,7 +122,11 @@ pub(crate) async fn answer(
     request: AutomationRequest,
 ) -> Result<AutomationHost, Failure> {
     match request {
-        AutomationRequest::Host => {}
+        AutomationRequest::Host => {
+            if allowed(shared) == Err(Held::Unasked) {
+                super::ended(shared);
+            }
+        }
         AutomationRequest::SetLimit { limit } => {
             limit::set_limit(&mut shared.state.store(), limit).map_err(store_failed)?;
             changed(shared);

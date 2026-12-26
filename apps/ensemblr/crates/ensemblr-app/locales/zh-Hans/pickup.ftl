@@ -70,6 +70,7 @@ pickup-skip-kaneo = 不自动接手 Kaneo 事项：请至少指定一个项目�
 pickup-skip-team-ambiguous = { $key } 在多个 Linear 组织中代表团队，因此已跳过。请从列表中选择正确的团队。
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = { $key } 在多个 Kaneo 组织中代表项目，因此已跳过。请从列表中选择正确的项目。
+pickup-forge-unknown = 无法识别该仓库的代码托管平台。如果只使用 Linear 或 Kaneo，请设置 git.forge = "none"。
 
 pickup-form-add-title = 添加事项自动接手
 # $name is the pickup.

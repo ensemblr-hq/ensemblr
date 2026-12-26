@@ -159,9 +159,10 @@ fn roles_of(assignments: &Value, entry: &ModelEntry) -> Value {
 }
 
 /// The model a spawn that names none opens on: the caller's own, else the
-/// config's default, else the first standard default among `entries`, on the
-/// Harness of the config's default when that is one of them. A default never
-/// lands on the frontier tier (phase 12's §3.8).
+/// config's default, else the first standard default among `entries`, or
+/// their first standard model, on the Harness of the config's default when
+/// that is one of them; `None` when that Harness has no standard model. A
+/// default never lands on the frontier tier (phase 12's §3.8).
 fn default_model(shared: &Shared, caller: &Caller, entries: &[&ModelEntry]) -> Option<String> {
     if caller.model.is_some() {
         return caller.model.clone();
@@ -183,7 +184,6 @@ fn default_model(shared: &Shared, caller: &Caller, entries: &[&ModelEntry]) -> O
                 .filter(standard)
                 .find(|entry| entry.is_default && at_home(entry))
                 .or_else(|| entries.iter().filter(standard).find(at_home))
-                .or_else(|| entries.iter().find(standard))
                 .map(|entry| entry.id.clone())
         })
 }

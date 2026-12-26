@@ -144,7 +144,7 @@ async fn forge(
     let asked = match source(shared, project, root, committed).await {
         Ok(Some(asked)) => asked,
         Ok(None) => return Ready::default(),
-        Err(unnamed) => return answered(unnamed.tracker, Err(unnamed.problem())),
+        Err(unnamed) => return Ready::unasked(Some(unnamed.notice())),
     };
     match asked.repo.forge {
         Forge::Gitlab => answered(

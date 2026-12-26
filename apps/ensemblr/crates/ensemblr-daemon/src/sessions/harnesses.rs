@@ -115,6 +115,24 @@ pub(crate) struct Choice {
     pub(crate) thinking: Option<ThinkingLevel>,
 }
 
+/// A Session on `harness` that opens on `model`, a catalogue id, or on the
+/// Harness's own default with none.
+fn opening_on(
+    harness: HarnessId,
+    model: Option<String>,
+    thinking: Option<ThinkingLevel>,
+) -> Choice {
+    let harness_model = model
+        .as_deref()
+        .map(|model| resolve(model).map_or_else(|| model.to_owned(), |(_, rest)| rest.to_owned()));
+    Choice {
+        harness,
+        model,
+        harness_model,
+        thinking,
+    }
+}
+
 impl Harnesses {
     /// The fake if `config` turns it on; else, unless `config.harnesses` is
     /// off, the others once [`Harnesses::probe`] finds them.
@@ -250,35 +268,39 @@ impl Harnesses {
 
     /// What a start that names no model opens on: `config`'s default, unless
     /// that is of the frontier tier. Then the Harness that would have run it
-    /// opens on its standard default ([`Self::own_default`]), so the user's
-    /// choice of Harness, and with it the account, holds (ADR 0124).
+    /// opens on its standard default ([`Self::own_default`]), or on its first
+    /// standard model when it marks none, so the user's choice of Harness,
+    /// and with it the account, holds (ADR 0124).
     ///
     /// # Errors
     ///
-    /// [`Unpicked`] when no Harness runs, or the one chosen is known to have
-    /// no default outside the frontier tier.
+    /// [`Unpicked`] when no Harness runs, or the one chosen lists only
+    /// frontier models and no model is named.
     pub(crate) fn implicit(&self, config: &UserConfig) -> Result<Choice, Unpicked> {
         let chosen = self
             .choose(None, None, config)
             .map_err(Unpicked::Unavailable)?;
         let harness = chosen.harness;
         let models = self.models(harness);
-        let frontier = chosen.model.as_deref().is_some_and(|model| {
+        let frontier = |entry: &ModelEntry| is_frontier(&entry.id, Some(&entry.display_name));
+        let replaced = chosen.model.as_deref().is_some_and(|model| {
             let entry = models.iter().find(|entry| {
                 entry.id == model || Some(&entry.id) == chosen.harness_model.as_ref()
             });
             is_frontier(model, entry.map(|entry| entry.display_name.as_str()))
         });
-        let choice = if frontier {
+        let choice = if !replaced {
+            chosen
+        } else if models.iter().any(|entry| entry.is_default) {
             self.own_default(harness, config.default_thinking)
                 .map_err(Unpicked::Unavailable)?
         } else {
-            chosen
+            let standard = models.iter().find(|entry| !frontier(entry));
+            let standard = standard.map(|entry| entry.id.clone());
+            opening_on(harness, standard, config.default_thinking)
         };
-        let opens_on_frontier = models
-            .iter()
-            .any(|entry| entry.is_default && is_frontier(&entry.id, Some(&entry.display_name)));
-        if choice.model.is_none() && opens_on_frontier {
+        let only_frontier = !models.is_empty() && models.iter().all(frontier);
+        if choice.model.is_none() && only_frontier {
             return Err(Unpicked::FrontierOnly(harness));
         }
         Ok(choice)
@@ -312,15 +334,7 @@ impl Harnesses {
             Some(entry) if harness == HarnessId::Fake => Some(entry.id.clone()),
             _ => None,
         };
-        let harness_model = model.as_deref().map(|model| {
-            resolve(model).map_or_else(|| model.to_owned(), |(_, rest)| rest.to_owned())
-        });
-        Ok(Choice {
-            harness,
-            model,
-            harness_model,
-            thinking,
-        })
+        Ok(opening_on(harness, model, thinking))
     }
 
     /// `thinking`, moved to the closest level `harness`'s `model` offers
