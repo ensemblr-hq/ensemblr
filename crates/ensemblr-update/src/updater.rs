@@ -88,7 +88,12 @@ impl Updater {
         }
     }
 
-    /// Checks the feed without touching staging or rollback history.
+    /// Checks the feed without touching staging or rollback history. `etag` is
+    /// the one the last complete check got. Returns what the feed offers.
+    ///
+    /// # Errors
+    ///
+    /// The feed couldn't be fetched or read.
     pub(crate) fn check_feed(&self, etag: Option<&str>) -> Result<CheckOutcome, UpdateError> {
         let (body, etag) = match self.client.releases(&self.config.source, etag)? {
             Conditional::NotModified => return Ok(CheckOutcome::NotModified),

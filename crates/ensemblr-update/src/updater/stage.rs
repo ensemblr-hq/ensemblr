@@ -177,7 +177,9 @@ impl Updater {
 
     /// Turns a verified artifact into what the daemon swaps in:
     /// the unpacked and checked bundle on macOS, the executable AppImage with
-    /// its signature beside it on Linux.
+    /// its signature beside it on Linux. `artifact` is the verified download,
+    /// `signature` its signature and `version` the release. Returns where the
+    /// staged copy is.
     pub(super) fn unpack(
         &self,
         artifact: &Path,
@@ -380,7 +382,8 @@ impl Updater {
 
     /// Checks the staged copy again before it goes in. On Linux the AppImage
     /// against the signature kept beside it, under its asset name; on macOS
-    /// the bundle against the requirement and the release.
+    /// the bundle against the requirement and the release. `staged` is that
+    /// copy. Returns nothing when it passes.
     pub(super) fn verify_staged(&self, staged: &Staged) -> Result<(), UpdateError> {
         match self.config.target.platform() {
             Platform::Linux => {

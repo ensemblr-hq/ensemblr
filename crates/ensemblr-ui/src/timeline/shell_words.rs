@@ -136,7 +136,6 @@ pub fn mask(command: &str) -> String {
     let mut masked = String::with_capacity(command.len());
     let mut before = "";
     let mut earlier = "";
-    // A masked value's quoting, while its argument runs on: `--password "a b"`.
     let mut in_secret: Option<Quoting> = None;
     for piece in command.split_inclusive(char::is_whitespace) {
         if let Some(mut quoting) = in_secret {
@@ -164,7 +163,6 @@ pub fn mask(command: &str) -> String {
         let lead = word.strip_suffix(after_lead).unwrap_or_default();
         let core = after_lead.trim_end_matches(QUOTES);
         let trail = after_lead.strip_prefix(core).unwrap_or_default();
-        // Where in `piece` a masked value starts, as a flag's or a setting's.
         let (hidden, value_at) = if follows_secret_flag(earlier, before, core) {
             (MASKED.to_owned(), Some(0))
         } else if let Some((name, _)) = core

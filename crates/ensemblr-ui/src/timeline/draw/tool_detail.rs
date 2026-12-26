@@ -28,14 +28,15 @@ const SHOWN_LINES: usize = 40;
 
 /// What `call`, on the line `id` of `column`, opens to. Returns the sunken
 /// step; output past [`SHOWN_LINES`] lines, or cut before it got here, is
-/// named hidden under it.
+/// named hidden under it. An image read's Details are its own disclosure, so
+/// its input isn't labelled Details again under it; a block's Copy takes the
+/// input as written or the output's start, a diff or a test run having none;
+/// and an edit whose result is its diff shows the diff once.
 pub(super) fn detail(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> AnyElement {
     let rich = call
         .rich
         .as_ref()
         .filter(|_| column.preset.rich_results == RichResults::DiffsAndTests);
-    // An image read's Details are its own disclosure, so its input isn't
-    // labelled Details again under it.
     let input_label = match column.preset.input_shown {
         InputShown::BehindDetails if call.image.is_none() => words::DETAILS,
         InputShown::BehindDetails | InputShown::UpFront => words::INPUT,
@@ -46,8 +47,6 @@ pub(super) fn detail(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Any
         } => Some(reason.clone()),
         _ => None,
     };
-    // The text a block's Copy takes: the input as written, the output's
-    // start; a diff or a test run has none.
     let input_text = match &call.input {
         CallInput::Command(text) | CallInput::Url(text) | CallInput::Json(text) => {
             Some(text.clone())
@@ -74,21 +73,28 @@ pub(super) fn detail(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Any
                 .text_color(marks::tone_color(Tone::Failed, cx))
                 .child(reason)
         }))
-        // An edit whose result is its diff shows the diff once.
         .children(
             input(id, &call.input, cx)
                 .filter(|_| !matches!(rich, Some(RichResult::Diff(_))))
                 .map(|input| {
-            v_flex()
-                .gap_1()
-                .child(heading(input_label, copy(id, "copy-input", input_text.clone()), cx))
-                .child(input)
+                    v_flex()
+                        .gap_1()
+                        .child(heading(
+                            input_label,
+                            copy(id, "copy-input", input_text.clone()),
+                            cx,
+                        ))
+                        .child(input)
                 }),
         )
         .children(output.map(|output| {
             v_flex()
                 .gap_1()
-                .child(heading(words::OUTPUT, copy(id, "copy-output", output_text.clone()), cx))
+                .child(heading(
+                    words::OUTPUT,
+                    copy(id, "copy-output", output_text.clone()),
+                    cx,
+                ))
                 .child(output)
                 .when(output_hidden, |part| {
                     part.child(

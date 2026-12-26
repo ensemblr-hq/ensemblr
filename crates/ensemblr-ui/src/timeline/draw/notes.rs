@@ -248,7 +248,8 @@ fn ruled(middle: Div, cx: &App) -> AnyElement {
 
 /// A failure: the triangle, one sentence in body at the medium weight, a
 /// second line on what happens next, and only the recoveries it earns. A
-/// rate limit counts down. Announced as an alert.
+/// rate limit counts down. Announced as an alert. `column` draws the line
+/// `id` of `failure`, and `cx` gives the clock and theme. Returns it.
 pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &mut App) -> AnyElement {
     let now = crate::clock::now_ms(cx);
     let countdown = failure

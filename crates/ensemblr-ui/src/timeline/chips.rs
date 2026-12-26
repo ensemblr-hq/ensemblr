@@ -97,7 +97,8 @@ pub fn markdown(full: &str, shown: &str, tokens: &[Range<usize>]) -> Marked {
 /// `markdown` with each token's mark a link to it, or in a code block its
 /// text again. `shown` are the words and `tokens` their token ranges. An
 /// [`OPEN`] or [`CLOSE`] that is no mark of a token is the words' own and
-/// stays. Returns the result.
+/// stays. `verbatim` escapes every backtick in a paragraph, so a line of
+/// backticks alone opens or closes one of its fences. Returns the result.
 fn swap_marks(markdown: &str, shown: &str, tokens: &[Range<usize>]) -> Marked {
     let mut out = String::with_capacity(markdown.len());
     let mut inline = Vec::new();
@@ -106,8 +107,6 @@ fn swap_marks(markdown: &str, shown: &str, tokens: &[Range<usize>]) -> Marked {
         if number > 0 {
             out.push('\n');
         }
-        // `verbatim` escapes every backtick in a paragraph, so a line of
-        // backticks alone opens or closes one of its fences.
         let ticks = line.len();
         if ticks >= 3 && line.bytes().all(|byte| byte == b'`') {
             fence = match fence {
