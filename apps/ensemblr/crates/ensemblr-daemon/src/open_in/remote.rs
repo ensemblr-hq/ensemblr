@@ -128,10 +128,14 @@ pub(super) fn words(editor: Editor, address: String) -> Vec<String> {
 }
 
 /// The argv that opens `address` in `editor`, started as the desktop entry
-/// `entry` at `file` says: its whole `Exec` line, the address's words where
-/// its file code stood, or after it; `None` when the line names no program.
-/// The line stays whole because a launcher such as `flatpak run` needs its
-/// options and app id before the address.
+/// `entry` at `file` says: its whole `Exec` line, the address where its file
+/// code stood, or after it; `None` when the line names no program. The line
+/// stays whole because a launcher such as `flatpak run` needs its options and
+/// app id before the address.
+///
+/// Zed takes the address inside the code's own word, so a `--uri=%u` stays
+/// one argument. The VS Code family takes `--folder-uri` and the address as
+/// their own words, and only the address when the line already has the flag.
 #[cfg(any(target_os = "linux", test))]
 pub(super) fn entry_argv(
     editor: Editor,
@@ -145,7 +149,20 @@ pub(super) fn entry_argv(
         .iter()
         .position(|word| word.contains(slot))
         .filter(|&at| at > 0)?;
-    argv.splice(at..=at, words(editor, address));
+    if editor == Editor::Zed {
+        return Some(
+            argv.iter()
+                .map(|word| word.replace(slot, &address))
+                .collect(),
+        );
+    }
+    let flagged = argv[at - 1] == "--folder-uri";
+    argv.splice(
+        at..=at,
+        words(editor, address)
+            .into_iter()
+            .skip(usize::from(flagged)),
+    );
     Some(argv)
 }
 
@@ -170,6 +187,8 @@ mod tests {
 
     use super::{Editor, Refused, address, editor, entry_argv, words};
 
+    /// A folder `path` on the host `build.example`, reached as `user` on
+    /// `port` when they are given.
     fn remote(user: Option<&str>, port: Option<u16>, path: &str) -> RemoteFolder {
         RemoteFolder {
             host: "build.example".to_owned(),
@@ -279,5 +298,34 @@ mod tests {
         assert_eq!(argv("zeditor %U").unwrap(), ["zeditor", "ssh://host/srv"]);
         assert_eq!(argv("zeditor").unwrap(), ["zeditor", "ssh://host/srv"]);
         assert_eq!(argv("%U"), None);
+        assert_eq!(
+            argv("wrapper --uri=%u").unwrap(),
+            ["wrapper", "--uri=ssh://host/srv"]
+        );
+    }
+
+    #[test]
+    fn a_folder_uri_flag_the_exec_line_already_has_is_not_doubled() {
+        let entry = DesktopEntry {
+            name: "Code".to_owned(),
+            exec: "code --folder-uri %U".to_owned(),
+            ..DesktopEntry::default()
+        };
+
+        let argv = entry_argv(
+            Editor::Code,
+            &entry,
+            Path::new("code.desktop"),
+            "vscode-remote://ssh-remote+host/srv".to_owned(),
+        );
+
+        assert_eq!(
+            argv.unwrap(),
+            [
+                "code",
+                "--folder-uri",
+                "vscode-remote://ssh-remote+host/srv"
+            ]
+        );
     }
 }
