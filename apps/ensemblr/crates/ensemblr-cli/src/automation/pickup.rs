@@ -9,7 +9,6 @@ use ensemblr_client::{
 };
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::automation::pickup::PickupScope;
-use ensemblr_core::integrations::IssueSource;
 
 use crate::render::visible;
 
@@ -102,11 +101,5 @@ fn skipped(notice: &PickupNotice) -> String {
         PickupNotice::Unread { tracker, .. } => (tracker, "couldn't be read".to_owned()),
         PickupNotice::Truncated { tracker } => (tracker, "the list was cut".to_owned()),
     };
-    let tracker = match tracker {
-        IssueSource::Kaneo => "Kaneo",
-        IssueSource::Linear => "Linear",
-        IssueSource::Github => "GitHub",
-        IssueSource::Gitlab => "GitLab",
-    };
-    format!("{tracker:<7}{why}")
+    format!("{:<7}{why}", tracker.name())
 }

@@ -131,7 +131,10 @@ pub(crate) fn adopt(
         branch,
         cut: false,
     };
-    insert(shared, id, &event, &made, settings::read(path), &|_| None).map_err(Unmade::failure)?;
+    insert(shared, id, &event, &made, settings::read(path), &|_| {
+        Ok(None)
+    })
+    .map_err(Unmade::failure)?;
     workspaces::publish(shared, id);
     Ok(id)
 }
@@ -237,7 +240,7 @@ pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Re
         &root,
         plan,
         made,
-        (&|_| None, async { Ok(()) }),
+        (&|_| Ok(None), async { Ok(()) }),
     )
     .await
     .map_err(Unmade::failure)
@@ -281,7 +284,7 @@ async fn plan(shared: &Arc<Shared>, root: &Path, new: NewWorkspace) -> Result<Cr
 ///
 /// * `shared` - the daemon's state.
 /// * `root` - the Project's clone.
-/// * `layers` - its layers, with the checkout's settings.
+/// * `layers` - its layers, with the committed settings the caller goes by.
 /// * `remote` - its remote.
 /// * `explicit` - the name asked for.
 /// * `(base, prompt)` - the Base branch and naming prompt asked for.
@@ -416,7 +419,8 @@ async fn make(
 /// # Errors
 ///
 /// [`Unmade`] when the Workspace can't be named or recorded, its Project is
-/// gone or `holder` names another; the worktree is rolled back then.
+/// gone, or `holder` names another or can't tell; the worktree is rolled back
+/// then.
 async fn finish<G>(
     shared: &Arc<Shared>,
     (id, project): (WorkspaceId, ProjectId),
@@ -567,8 +571,8 @@ fn name_for(
 }
 
 /// Which Workspace holds a source already, asked as a Workspace of it is about
-/// to be made.
-type Holder<'a> = &'a (dyn Fn(&Shared) -> Option<WorkspaceId> + Send + Sync);
+/// to be made; [`Unmade::Unsure`] when that can't be told.
+type Holder<'a> = &'a (dyn Fn(&Shared) -> Result<Option<WorkspaceId>, Unmade> + Send + Sync);
 
 /// Records the new Workspace with its place and port, and adds it to the
 /// records.
@@ -588,7 +592,7 @@ type Holder<'a> = &'a (dyn Fn(&Shared) -> Option<WorkspaceId> + Send + Sync);
 ///
 /// # Errors
 ///
-/// [`Unmade::Taken`] when `holder` names a Workspace;
+/// [`Unmade::Taken`] when `holder` names a Workspace, and what it fails with;
 /// [`Failure::UnknownProject`] when the Project is no longer in the records,
 /// [`Failure::Internal`] when every port is taken or the event doesn't fold,
 /// and a storage failure. Nothing is recorded then.
@@ -601,7 +605,7 @@ fn insert(
     holder: Holder<'_>,
 ) -> Result<(), Unmade> {
     let _choosing = crate::state::lock(&PORT_CHOICE);
-    if let Some(held) = holder(shared) {
+    if let Some(held) = holder(shared)? {
         return Err(Unmade::Taken(held));
     }
     let ports = shared

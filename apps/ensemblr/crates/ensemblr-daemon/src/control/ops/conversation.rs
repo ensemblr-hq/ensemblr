@@ -261,6 +261,12 @@ pub(crate) fn turn(shared: &Shared, session: SessionId, open: bool) {
     }
 }
 
+/// Whether `session`'s actor has a turn open: from before the Harness is sent
+/// its prompt until the turn's end, whatever state the Session shows.
+pub(crate) fn turn_open(shared: &Shared, session: SessionId) -> bool {
+    lock(&shared.control.conversations.inner).open(session)
+}
+
 /// The user steered `session`: the blocking ops it waits in end, or, with
 /// none, its next one returns at once.
 pub(crate) fn steered(shared: &Shared, session: SessionId) {

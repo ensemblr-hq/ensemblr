@@ -2,6 +2,7 @@
 //! the ready issues and starts a Workspace and an AFK Session for each.
 
 mod rig;
+mod scopes;
 
 use ensemblr_client::{SessionState, SourceRequest};
 use ensemblr_core::integrations::{IssueSource, TrackerKey};
@@ -63,15 +64,21 @@ fn first_prompt(view: &SessionView) -> Option<&str> {
     })
 }
 
-/// Checks that `report` started one Workspace and one AFK root Session named
-/// `tab`, whose first message is the prompt and `url`, with the issue
-/// attached.
-async fn assert_one_pickup(rig: &Rig, report: &PickupReport, tab: &str, url: &str) {
+/// Checks that `report` started one Workspace, recorded as made from
+/// `tracker`'s issue, and one AFK root Session named `tab`, whose first message
+/// is the prompt and `url`, with that page attached.
+async fn assert_one_pickup(
+    rig: &Rig,
+    report: &PickupReport,
+    (tab, url): (&str, &str),
+    tracker: &Value,
+) {
     let picked = only(report);
     assert_eq!(picked.issue.identifier, tab);
     let workspaces = rig.workspaces(rig.project).await;
     assert_eq!(workspaces.len(), 1, "{workspaces:#?}");
     assert_eq!(workspaces[0].id, picked.workspace);
+    assert_eq!(rig.made_from(picked.workspace).await, *tracker);
     let view = rig.finished(picked).await;
     let summary = &view.summary;
     assert_eq!(summary.workspace, picked.workspace);
@@ -87,7 +94,10 @@ async fn assert_one_pickup(rig: &Rig, report: &PickupReport, tab: &str, url: &st
     assert!(shown.starts_with(&message), "{shown}");
     let sent = rig.sent(picked.session);
     assert!(sent.contains(&message), "{sent}");
-    assert!(sent.contains("<attached_link"), "{sent}");
+    assert!(
+        sent.contains(&format!("<attached_link url=\"{url}\"")),
+        "{sent}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -101,8 +111,8 @@ async fn a_labelled_github_issue_is_picked_up() {
     assert_one_pickup(
         &rig,
         &report,
-        "#42",
-        "https://github.com/octocat/demo/issues/42",
+        ("#42", "https://github.com/octocat/demo/issues/42"),
+        &json!({"kind": "github", "number": 42, "id": "I_42"}),
     )
     .await;
     rig.shutdown().await;
@@ -120,24 +130,93 @@ async fn a_labelled_gitlab_work_item_is_picked_up_once() {
     rig.fixture.gitlab_get("user", r#"{"username":"bob"}"#);
     let project = r#"{"id":5,"issues_enabled":true,"path_with_namespace":"group/repo"}"#;
     rig.fixture.gitlab_get("projects/group%2Frepo", project);
-    rig.fixture.gitlab_get("projects/5", project);
     rig.fixture
         .gitlab_get("projects/5/labels", r#"[{"name":"ready"}]"#);
     rig.fixture
         .gitlab_get("projects/5/issues", &json!([issue]).to_string());
-    rig.fixture
-        .gitlab_get("projects/group%2Frepo/issues/3", &issue.to_string());
-    rig.fixture
-        .gitlab_get("projects/5/issues/3", &issue.to_string());
     rig.enable(rig.project, "work").await;
 
     let report = rig.pick("work").await;
-    assert_one_pickup(&rig, &report, "#3", url).await;
+    let tracker = json!({"kind": "gitlab", "iid": 3, "id": "9001"});
+    assert_one_pickup(&rig, &report, ("#3", url), &tracker).await;
 
     let again = rig.pick("work").await;
     assert!(again.started.is_empty(), "{again:#?}");
     assert_taken(&again, only(&report));
     rig.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gitlab_label_past_the_first_page_and_only_its_issues_are_found() {
+    let rig = Rig::gitlab("pickup-done", &block("work", "ready", PROMPT)).await;
+    let project = json!({"id": 5, "issues_enabled": true, "path_with_namespace": "group/repo"});
+    rig.fixture
+        .gitlab_get("projects/group%2Frepo", &project.to_string());
+    let holding: Vec<Value> = (0..100)
+        .map(|at| json!({ "name": format!("ready-{at}") }))
+        .collect();
+    rig.fixture
+        .gitlab_get("projects/5/labels", &Value::from(holding).to_string());
+    rig.fixture
+        .gitlab_get("projects/5/labels.page2", r#"[{"name":"Ready"}]"#);
+    let issue = |iid: u64, label: &str| {
+        json!({
+            "id": 9000 + iid, "iid": iid, "title": "Fix it", "labels": [label],
+            "web_url": format!("https://gitlab.com/group/repo/-/issues/{iid}"),
+            "updated_at": "2026-12-01T00:00:00Z",
+        })
+    };
+    let issues = json!([issue(1, "Ready"), issue(2, "other")]);
+    rig.fixture
+        .gitlab_get("projects/5/issues", &issues.to_string());
+    rig.enable(rig.project, "work").await;
+
+    let report = rig.pick("work").await;
+
+    assert_eq!(only(&report).issue.identifier, "#1", "{report:#?}");
+    assert_eq!(report.left_out, []);
+    rig.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gitlab_forks_issues_and_labels_come_from_one_project() {
+    for (upstream, id, marker) in [(false, 5, "fork"), (true, 7, "parent")] {
+        let settings =
+            block("work", marker, PROMPT) + &format!("[git]\nshow_upstream_issues = {upstream}\n");
+        let rig = Rig::gitlab("pickup-done", &settings).await;
+        let fork = json!({"id": 5, "issues_enabled": true, "path_with_namespace": "group/repo",
+            "forked_from_project": {"id": 7}});
+        let parent = json!({"id": 7, "issues_enabled": true, "path_with_namespace": "main/repo"});
+        rig.fixture
+            .gitlab_get("projects/group%2Frepo", &fork.to_string());
+        rig.fixture.gitlab_get("projects/7", &parent.to_string());
+        for (key, name) in [("5", "fork"), ("group%2Frepo", "fork"), ("7", "parent")] {
+            let labels = json!([{ "name": name }]).to_string();
+            rig.fixture
+                .gitlab_get(&format!("projects/{key}/labels"), &labels);
+        }
+        let issue = json!({
+            "id": 9001, "iid": 3, "title": "Fix it", "labels": [marker],
+            "web_url": "https://gitlab.com/any/repo/-/issues/3",
+            "updated_at": "2026-12-01T00:00:00Z",
+        });
+        rig.fixture.gitlab_get(
+            &format!("projects/{id}/issues"),
+            &json!([issue]).to_string(),
+        );
+        rig.enable(rig.project, "work").await;
+
+        let report = rig.pick("work").await;
+
+        assert_eq!(only(&report).issue.identifier, "#3", "{report:#?}");
+        let labels = rig
+            .client
+            .automation_forge_labels(rig.project)
+            .await
+            .unwrap_or_else(|error| panic!("no labels: {error}"));
+        assert_eq!(labels.names, [marker]);
+        rig.shutdown().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -155,7 +234,9 @@ async fn a_linear_issue_in_the_ready_status_is_picked_up() {
         .split_once("/issue/ENG-1")
         .map(|(start, _)| format!("{start}/issue/ENG-1"))
         .unwrap_or_default();
-    assert_one_pickup(&rig, &report, "ENG-1", &cut).await;
+    let tracker = json!({"kind": "linear", "organization": "org-a", "issue": "a-1",
+        "identifier": "ENG-1", "team": "team-a"});
+    assert_one_pickup(&rig, &report, ("ENG-1", &cut), &tracker).await;
     let sent = rig.sent(only(&report).session);
     assert!(!sent.contains(&format!("{cut}/")), "{sent}");
     rig.shutdown().await;
@@ -210,7 +291,7 @@ async fn kaneo() -> FakeKaneo {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_kaneo_task_in_the_ready_column_is_picked_up() {
-    let settings = block("work", "Ready", PROMPT) + "[kaneo]\nprojects = [\"KAN\"]\n";
+    let settings = block("work", "Ready", PROMPT) + "[kaneo]\nprojects = [\"project\"]\n";
     let rig = Rig::new("pickup-done", &settings).await;
     let fake = kaneo().await;
     rig.client
@@ -227,7 +308,23 @@ async fn a_kaneo_task_in_the_ready_column_is_picked_up() {
 
     assert!(report.notices.is_empty(), "{report:#?}");
     let url = only(&report).issue.url.clone();
-    assert_one_pickup(&rig, &report, "KAN-1", &url).await;
+    let tracker = json!({"kind": "kaneo", "organization": "org", "issue": "issue",
+        "key": "KAN-1", "project": "project"});
+    assert_one_pickup(&rig, &report, ("KAN-1", &url), &tracker).await;
+
+    fake.set(
+        "/project",
+        json!([{"id":"project","workspaceId":"org","slug":"NEW","name":"Project",
+            "createdAt":"2026-01-01","position":0,"lastTaskNumber":1}]),
+    );
+    let renamed = rig.pick("work").await;
+    assert_eq!(renamed.started, [], "{renamed:#?}");
+    assert_eq!(renamed.left_out[0].issue.identifier, "NEW-1");
+    let workspace = only(&report).workspace;
+    assert_eq!(
+        renamed.left_out[0].reason,
+        LeftOutReason::Taken { workspace }
+    );
     rig.shutdown().await;
 }
 

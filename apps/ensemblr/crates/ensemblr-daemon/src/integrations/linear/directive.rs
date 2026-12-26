@@ -15,6 +15,7 @@
 use std::fmt::Write as _;
 
 use ensemblr_core::SessionId;
+use ensemblr_core::automation::pickup::without_slug;
 use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_core::workspace::{Source, Tracker};
 use ensemblr_policy::Role;
@@ -99,7 +100,7 @@ fn block(shared: &Shared, session: SessionId, facts: &BriefFacts<'_>) -> Option<
         .as_ref()
         .map_or("Linear", |row| row.organization_name.as_str());
     let (named, url) = if pickup {
-        (String::new(), without_slug(&url))
+        (String::new(), without_slug(&url).to_owned())
     } else {
         (format!(" \"{}\"", title.replace('"', "'")), url)
     };
@@ -127,18 +128,6 @@ fn block(shared: &Shared, session: SessionId, facts: &BriefFacts<'_>) -> Option<
     text.push('\n');
     text.push_str(steps);
     Some(render(&text, facts.spelling))
-}
-
-/// `url`, a Linear issue's page, without the slug of its title that Linear
-/// writes after the identifier.
-fn without_slug(url: &str) -> String {
-    match url.split_once("/issue/") {
-        Some((workspace, issue)) => {
-            let identifier = issue.split(['/', '?', '#']).next().unwrap_or_default();
-            format!("{workspace}/issue/{identifier}")
-        }
-        None => url.to_owned(),
-    }
 }
 
 /// The cached issue's state type and assignee's name.

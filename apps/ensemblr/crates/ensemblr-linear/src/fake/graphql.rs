@@ -1,6 +1,7 @@
 //! The fake's GraphQL: each operation of [`crate::queries`] by name, over
 //! the organization whose token the request carries.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -266,6 +267,8 @@ fn dispatch(
             )
         }
         "IssuesPage" | "IssuesDelta" => data(&page(org, variables)),
+        "ReadyTeams" => data(&ready_teams(org, variables)),
+        "ReadyProjects" => data(&ready_projects(org, variables)),
         "ReadyIssues" => data(&ready(org, variables)),
         "SearchIssues" => data(&search(org, variables)),
         "IssueDetail" | "IssueLookup" => one_issue(org, operation, variables),
@@ -441,16 +444,59 @@ fn page(org: &Org, variables: &Value) -> Value {
     }}})
 }
 
-/// `org`'s answer to `ReadyIssues`: the teams `teams` names, and a page of
-/// the unarchived issues `filter` keeps, oldest update first.
-fn ready(org: &Org, variables: &Value) -> Value {
-    let filter = variables.get("filter").unwrap_or(&Value::Null);
-    let teams: Vec<&Team> = org
+/// `org`'s answer to `ReadyTeams`: a page of the teams `filter` names.
+fn ready_teams(org: &Org, variables: &Value) -> Value {
+    let named = org
         .data
         .teams
         .iter()
-        .filter(|team| any_of(variables.get("teams"), &team.id, "key", &team.key))
+        .filter(|team| any_of(variables.get("filter"), &team.id, "key", &team.key))
+        .map(|team| json!({"id": team.id, "key": team.key}))
         .collect();
+    json!({"teams": listed(named, variables, 50)})
+}
+
+/// `org`'s answer to `ReadyProjects`: a page of the projects `filter` names,
+/// of those its issues are in.
+fn ready_projects(org: &Org, variables: &Value) -> Value {
+    let projects: BTreeMap<&String, &String> = org
+        .issues
+        .iter()
+        .filter_map(|held| held.data.project.as_ref())
+        .map(|(id, name)| (id, name))
+        .collect();
+    let named = projects
+        .into_iter()
+        .filter(|(id, name)| any_of(variables.get("filter"), id, "name", name))
+        .map(|(id, name)| json!({"id": id, "name": name}))
+        .collect();
+    json!({"projects": listed(named, variables, 50)})
+}
+
+/// The page of `nodes` after the cursor of `variables`, `first` long.
+fn listed(nodes: Vec<Value>, variables: &Value, first: usize) -> Value {
+    let after = variables
+        .get("after")
+        .and_then(Value::as_str)
+        .and_then(|cursor| cursor.parse::<usize>().ok())
+        .unwrap_or(0);
+    let (end, all) = (after + first, nodes.len());
+    let page: Vec<Value> = nodes.into_iter().skip(after).take(first).collect();
+    json!({"nodes": page, "pageInfo": {
+        "hasNextPage": end < all,
+        "endCursor": end.min(all).to_string(),
+    }})
+}
+
+/// `org`'s answer to `ReadyIssues`: a page of the unarchived issues `filter`
+/// keeps, oldest update first.
+fn ready(org: &Org, variables: &Value) -> Value {
+    let filter = variables.get("filter").unwrap_or(&Value::Null);
+    let has_id = |container: &str, id: &str| {
+        let ids = filter.pointer(&format!("/{container}/id/in"));
+        ids.and_then(Value::as_array)
+            .is_some_and(|ids| ids.iter().any(|named| named.as_str() == Some(id)))
+    };
     let marker = filter
         .pointer("/state/name/eqIgnoreCase")
         .and_then(Value::as_str)
@@ -471,37 +517,15 @@ fn ready(org: &Org, variables: &Value) -> Value {
                 .and_then(Value::as_str)
                 .is_some_and(|name| name.to_lowercase() == marker)
         })
-        .filter(|held| teams.iter().any(|team| team.id == held.data.team_id))
+        .filter(|held| has_id("team", &held.data.team_id))
         .filter(|held| {
-            filter.get("project").is_none_or(|wanted| {
-                held.data
-                    .project
-                    .as_ref()
-                    .is_some_and(|(id, name)| any_of(Some(wanted), id, "name", name))
-            })
+            let project = held.data.project.as_ref();
+            filter.get("project").is_none() || project.is_some_and(|(id, _)| has_id("project", id))
         })
         .collect();
     matching.sort_by(|a, b| a.data.updated_at.cmp(&b.data.updated_at));
-    let after = variables
-        .get("after")
-        .and_then(Value::as_str)
-        .and_then(|cursor| cursor.parse::<usize>().ok())
-        .unwrap_or(0);
-    let end = (after + 100).min(matching.len());
-    let nodes: Vec<Value> = matching
-        .get(after..end)
-        .unwrap_or_default()
-        .iter()
-        .map(|held| org.row(held))
-        .collect();
-    let teams: Vec<Value> = teams
-        .iter()
-        .map(|team| json!({"id": team.id, "key": team.key}))
-        .collect();
-    json!({"teams": {"nodes": teams}, "issues": {"nodes": nodes, "pageInfo": {
-        "hasNextPage": end < matching.len(),
-        "endCursor": end.to_string(),
-    }}})
+    let rows = matching.into_iter().map(|held| org.row(held)).collect();
+    json!({"issues": listed(rows, variables, 100)})
 }
 
 /// Whether the `or` of `filter` keeps something of `id` whose `field` reads

@@ -55,11 +55,16 @@ pub(super) fn write_gh(top: &Path) {
 }
 
 /// A fake Harness whose Sessions answer and end their turn.
-pub(super) fn fake() -> FakeConfig {
-    let script = Script::parse(Path::new("done.jsonl"), DONE).unwrap();
+fn fake() -> FakeConfig {
+    playing(DONE)
+}
+
+/// A fake Harness whose Sessions all play `script`.
+pub(super) fn playing(script: &str) -> FakeConfig {
+    let script = Script::parse(Path::new("work.jsonl"), script).unwrap();
     FakeConfig {
         rate: 50.0,
-        ..FakeConfig::new(BTreeMap::from([("done".to_owned(), script)]))
+        ..FakeConfig::new(BTreeMap::from([("work".to_owned(), script)]))
     }
 }
 
@@ -76,14 +81,19 @@ pub(super) fn on_github(fixture: &Fixture, tag: &str) {
 
 /// A Project on GitHub whose Base branch holds `settings`, on a daemon that
 /// can start Sessions.
-async fn picking(settings: &str) -> Fixture {
+pub(super) async fn picking(settings: &str) -> Fixture {
+    picking_with(settings, |config| config).await
+}
+
+/// [`picking`] on a daemon configured as `adjust` leaves it.
+pub(super) async fn picking_with(settings: &str, adjust: impl FnOnce(Config) -> Config) -> Fixture {
     let fixture = Fixture::configured(settings, false, |top, config| {
         write_gh(top);
-        Config {
+        adjust(Config {
             gh: top.join("bin/gh"),
             fake: Some(fake()),
             ..config
-        }
+        })
     })
     .await;
     on_github(&fixture, "");
@@ -113,14 +123,14 @@ pub(super) fn ready(fixture: &Fixture, issues: &[(u64, &str)]) {
 }
 
 /// Turns `build` on and runs it now, to its end.
-async fn run(fixture: &Fixture) -> (AutomationRunView, PickupReport) {
+pub(super) async fn run(fixture: &Fixture) -> (AutomationRunView, PickupReport) {
     fixture.enable_declared("build").await;
     fixture.run_now("build").await.unwrap();
     ended(fixture).await
 }
 
 /// The newest run of `build` once it is over, with its report.
-async fn ended(fixture: &Fixture) -> (AutomationRunView, PickupReport) {
+pub(super) async fn ended(fixture: &Fixture) -> (AutomationRunView, PickupReport) {
     fixture.wait_ended("build").await;
     let run = fixture.view("build").await.latest.unwrap();
     let report = run.pickup.clone().unwrap();
@@ -142,8 +152,13 @@ pub(super) fn from_issues(fixture: &Fixture) -> Vec<WorkspaceId> {
 
 /// Holds the next Workspace creation once git has made its worktree.
 fn pause(fixture: &Fixture) -> Pause {
+    pause_at(fixture, PauseAt::AfterMake)
+}
+
+/// Holds the next start that comes to `at`.
+pub(super) fn pause_at(fixture: &Fixture, at: PauseAt) -> Pause {
     let pause = Pause {
-        at: PauseAt::AfterMake,
+        at,
         ..Pause::default()
     };
     *fixture.shared.creation_pause.lock().unwrap() = Some(pause.clone());
@@ -152,7 +167,26 @@ fn pause(fixture: &Fixture) -> Pause {
 
 /// What was logged while the guard lives.
 #[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
+pub(super) struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Log {
+    /// Everything logged so far.
+    pub(super) fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+/// Keeps what this thread logs, down to debug, until the guard is dropped.
+pub(super) fn logging() -> (Log, tracing::subscriber::DefaultGuard) {
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::DEBUG)
+        .with_writer(move || writer.clone())
+        .finish();
+    (log, tracing::subscriber::set_default(subscriber))
+}
 
 impl Write for Log {
     /// Keeps `bytes`.
@@ -169,14 +203,7 @@ impl Write for Log {
 
 #[tokio::test]
 async fn a_ready_issue_starts_once_and_its_title_reaches_no_log_or_record() {
-    let log = Log::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_max_level(tracing::Level::DEBUG)
-        .with_writer(move || writer.clone())
-        .finish();
-    let _logging = tracing::subscriber::set_default(subscriber);
+    let (log, _logging) = logging();
     let fixture = picking(PICKUP).await;
     ready(&fixture, &[(7, TITLE)]);
 
@@ -210,8 +237,9 @@ async fn a_ready_issue_starts_once_and_its_title_reaches_no_log_or_record() {
             workspace: from_issues(&fixture)[0]
         }
     );
-    let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    let logged = log.text();
     assert!(!logged.contains(TITLE), "{logged}");
+    assert!(!logged.to_lowercase().contains("leaked"), "{logged}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -275,7 +303,7 @@ async fn a_stopped_daemons_starts_are_settled_from_what_exists() {
 }
 
 /// Waits until `session` has been sent its first message.
-async fn wait_until_sent(fixture: &Fixture, session: SessionId) {
+pub(super) async fn wait_until_sent(fixture: &Fixture, session: SessionId) {
     let deadline = Instant::now() + PATIENCE;
     while sessions::timeline_end(&fixture.shared, session).seq == 0 {
         assert!(Instant::now() < deadline, "the Session was never sent");
@@ -425,7 +453,7 @@ async fn two_projects_that_claim_one_issue_at_once_make_one_workspace() {
 }
 
 /// Turns `build` of `project` on with what its checkout declares.
-async fn enable_in(fixture: &Fixture, project: ProjectId) {
+pub(super) async fn enable_in(fixture: &Fixture, project: ProjectId) {
     fixture
         .request(AutomationRequest::Refresh { project })
         .await
@@ -440,7 +468,7 @@ async fn enable_in(fixture: &Fixture, project: ProjectId) {
 }
 
 /// Waits until the newest run of `build` of `project` is over.
-async fn wait_ended_in(fixture: &Fixture, project: ProjectId) {
+pub(super) async fn wait_ended_in(fixture: &Fixture, project: ProjectId) {
     let deadline = Instant::now() + PATIENCE;
     loop {
         let latest = store::latest(&fixture.shared.state.store(), project)

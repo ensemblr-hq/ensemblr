@@ -2,7 +2,6 @@
 //! when a label or status is the ready marker, which page a Session is sent,
 //! the order issues are started in, and what Settings edits of a file.
 
-use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
@@ -123,17 +122,25 @@ pub fn marks(marker: &str, name: &str) -> bool {
 /// The page a picked-up Session is sent: `url`, but a Linear issue's cut
 /// after its identifier, so the title's slug stays out of the message.
 #[must_use]
-pub fn page<'a>(tracker: &Tracker, url: &'a str) -> Cow<'a, str> {
-    if !matches!(tracker, Tracker::Linear(_)) {
-        return Cow::Borrowed(url);
+pub fn page<'a>(tracker: &Tracker, url: &'a str) -> &'a str {
+    if matches!(tracker, Tracker::Linear(_)) {
+        without_slug(url)
+    } else {
+        url
     }
+}
+
+/// `url`, a Linear issue's page, without the slug of its title that Linear
+/// writes after the identifier.
+#[must_use]
+pub fn without_slug(url: &str) -> &str {
     let end = url.find("/issue/").and_then(|at| {
         let identifier = at + "/issue/".len();
         url.get(identifier..)?
             .find(['/', '?', '#'])
             .map(|end| identifier + end)
     });
-    Cow::Borrowed(end.and_then(|end| url.get(..end)).unwrap_or(url))
+    end.and_then(|end| url.get(..end)).unwrap_or(url)
 }
 
 /// The order pickup starts two issues in, each a priority and an update time:
@@ -154,7 +161,6 @@ pub fn order(a: (u8, &str), b: (u8, &str)) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::automation::interval::Span;
 
     #[test]
     fn a_limit_is_from_one_to_ten() {
@@ -218,39 +224,5 @@ mod tests {
                 (0, early),
             ]
         );
-    }
-
-    #[test]
-    fn the_pane_edits_only_the_pickups_and_the_scope() {
-        let name = |text| AutomationName::new(text).unwrap_or_else(|error| panic!("{error}"));
-        let automation = |action| Automation {
-            every: Span::DEFAULT_TIMEOUT,
-            action,
-        };
-        let pickup = automation(Action::Pickup {
-            issues: "Ready".to_owned(),
-            prompt: "go".to_owned(),
-            max_active: PickupLimit::DEFAULT,
-        });
-        let settings = RepoSettings {
-            linear_teams: Some(vec!["WEB".to_owned()]),
-            automations: BTreeMap::from([
-                (name("build"), pickup.clone()),
-                (
-                    name("audit"),
-                    automation(Action::Command {
-                        command: "true".to_owned(),
-                        timeout: Span::DEFAULT_TIMEOUT,
-                    }),
-                ),
-            ]),
-            ..RepoSettings::default()
-        };
-
-        let edited = PickupSettings::of(&settings);
-
-        assert_eq!(edited.pickups, BTreeMap::from([(name("build"), pickup)]));
-        assert_eq!(edited.scope.linear_teams, ["WEB"]);
-        assert_eq!(edited.scope.linear_projects, Vec::<String>::new());
     }
 }

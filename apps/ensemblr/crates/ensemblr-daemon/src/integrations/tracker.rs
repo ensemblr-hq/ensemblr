@@ -562,9 +562,7 @@ impl TrackerAccounts for TrackerRegistry {
         Box::pin(async move {
             let mut joined = Ready::default();
             for implementation in Self::implementations() {
-                let found = implementation.ready(shared, ask).await;
-                joined.issues.extend(found.issues);
-                joined.notices.extend(found.notices);
+                joined.merge(implementation.ready(shared, ask).await);
             }
             joined
         })

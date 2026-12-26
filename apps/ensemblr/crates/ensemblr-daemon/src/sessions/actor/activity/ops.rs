@@ -78,13 +78,13 @@ const fn checks_mode(change: &GoalChange) -> bool {
     matches!(change, GoalChange::Set { .. } | GoalChange::Resume)
 }
 
-/// A plain composer goal command, if the message names the exact slash word.
+/// What follows `/goal` when `message` is a plain composer goal command: one
+/// with no token and no attachment.
 pub(in crate::sessions) fn goal_args(message: &Message) -> Option<&str> {
     if !message.tokens.is_empty() || !message.tray.is_empty() {
         return None;
     }
-    let args = message.text.strip_prefix("/goal")?;
-    (args.is_empty() || args.starts_with(char::is_whitespace)).then(|| args.trim())
+    ensemblr_core::automation::declaration::goal_args(&message.text)
 }
 
 /// Whether `message` is a user activity action exempt from the send mode

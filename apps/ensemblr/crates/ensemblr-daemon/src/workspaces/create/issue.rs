@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{ProjectId, Source, WorkspaceId, layers};
 use ensemblr_protocol::Failure;
 
@@ -20,8 +21,12 @@ pub(crate) struct IssueWorkspace<'a> {
     pub(crate) project: ProjectId,
     /// The `Source::Issue` it records.
     pub(crate) source: Source,
-    /// What names it and its branch provisionally: `ENG-1 <title>`.
+    /// What names it and its branch provisionally. Git quotes a branch it
+    /// can't rename to, which is logged, so this holds nothing of the title.
     pub(crate) name_from: String,
+    /// The committed settings that name its remote and its Base branch: the
+    /// verified ones, never the checkout's.
+    pub(crate) committed: &'a RepoSettings,
     /// The Workspace that holds the issue already, if one does.
     pub(crate) holder: Holder<'a>,
 }
@@ -35,6 +40,8 @@ pub(crate) enum Unmade {
     Failed(Failure),
     /// The caller's admission turned it away as it was to be recorded.
     Refused,
+    /// Whether a Workspace holds the issue couldn't be told.
+    Unsure,
 }
 
 impl Unmade {
@@ -42,7 +49,7 @@ impl Unmade {
     pub(super) fn failure(self) -> Failure {
         match self {
             Self::Failed(failure) => failure,
-            Self::Taken(_) | Self::Refused => Failure::Internal,
+            Self::Taken(_) | Self::Refused | Self::Unsure => Failure::Internal,
         }
     }
 }
@@ -66,8 +73,9 @@ impl From<Failure> for Unmade {
 ///
 /// # Errors
 ///
-/// [`Unmade::Taken`] when a Workspace holds the issue, [`Unmade::Failed`] when
-/// the creation fails, else `admit`'s; nothing is left of it then.
+/// [`Unmade::Taken`] when a Workspace holds the issue, [`Unmade::Unsure`] when
+/// `holder` can't tell, [`Unmade::Failed`] when the creation fails, else
+/// `admit`'s; nothing is left of it then.
 pub(crate) async fn create_for_issue<G>(
     shared: &Arc<Shared>,
     new: IssueWorkspace<'_>,
@@ -78,10 +86,11 @@ pub(crate) async fn create_for_issue<G>(
         project,
         source,
         name_from,
+        committed,
         holder,
     } = new;
     let (root, slug) = project_place(shared, project)?;
-    let layers = settings::layer_data(shared, project, settings::read(&root).settings)?;
+    let layers = settings::layer_data(shared, project, committed.clone())?;
     let configured = layers::remote(&layers.layers());
     let remote = base::remote(&shared.config, &root, configured).await?;
     let resolved = resolve::found(source, name_from);
@@ -90,7 +99,7 @@ pub(crate) async fn create_for_issue<G>(
         let git_lock = shared.state.project_lock(project);
         let _held = git_lock.lock().await;
         project_place(shared, project)?;
-        if let Some(held) = holder(shared) {
+        if let Some(held) = holder(shared)? {
             return Err(Unmade::Taken(held));
         }
         make(shared, (id, project), &root, &slug, &mut plan).await?
@@ -99,5 +108,11 @@ pub(crate) async fn create_for_issue<G>(
     crate::workspaces::pause::pause_for_test(shared, crate::workspaces::pause::PauseAt::AfterMake)
         .await;
     finish(shared, (id, project), &root, plan, made, (holder, admit)).await?;
+    #[cfg(test)]
+    crate::workspaces::pause::pause_for_test(
+        shared,
+        crate::workspaces::pause::PauseAt::AfterRecord,
+    )
+    .await;
     Ok(())
 }

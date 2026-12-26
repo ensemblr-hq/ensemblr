@@ -94,6 +94,15 @@ struct Found {
     program: Option<PathBuf>,
 }
 
+/// Why no model could be picked for a start that names none.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Unpicked {
+    /// No Harness can run.
+    Unavailable(Failure),
+    /// This Harness offers nothing outside the frontier tier.
+    FrontierOnly(HarnessId),
+}
+
 /// Which Harness a Session opens on, and what it is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Choice {
@@ -240,6 +249,42 @@ impl Harnesses {
                 harness: HarnessId::ClaudeCode,
             })?;
         self.own_default(harness, thinking)
+    }
+
+    /// What a start that names no model opens on: `config`'s default, unless
+    /// that is of the frontier tier. Then the Harness that would have run it
+    /// opens on its standard default ([`Self::own_default`]), so the user's
+    /// choice of Harness, and with it the account, holds (ADR 0124).
+    ///
+    /// # Errors
+    ///
+    /// [`Unpicked`] when no Harness runs, or the one chosen is known to have
+    /// no default outside the frontier tier.
+    pub(crate) fn implicit(&self, config: &UserConfig) -> Result<Choice, Unpicked> {
+        let chosen = self
+            .choose(None, None, config)
+            .map_err(Unpicked::Unavailable)?;
+        let harness = chosen.harness;
+        let models = self.models(harness);
+        let frontier = chosen.model.as_deref().is_some_and(|model| {
+            let entry = models.iter().find(|entry| {
+                entry.id == model || Some(&entry.id) == chosen.harness_model.as_ref()
+            });
+            is_frontier(model, entry.map(|entry| entry.display_name.as_str()))
+        });
+        let choice = if frontier {
+            self.own_default(harness, config.default_thinking)
+                .map_err(Unpicked::Unavailable)?
+        } else {
+            chosen
+        };
+        let opens_on_frontier = models
+            .iter()
+            .any(|entry| entry.is_default && is_frontier(&entry.id, Some(&entry.display_name)));
+        if choice.model.is_none() && opens_on_frontier {
+            return Err(Unpicked::FrontierOnly(harness));
+        }
+        Ok(choice)
     }
 
     /// `harness` on its own default model, whatever the app's default is:

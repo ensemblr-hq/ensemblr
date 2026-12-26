@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ensemblr_core::automation::pickup::PickupScope;
-use ensemblr_core::forge::{Forge, ForgeRepo};
+use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueSource, TrackerAccountRef};
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{ProjectId, Source, Tracker};
@@ -16,11 +16,12 @@ use ensemblr_protocol::{PickupNotice, SourceProblem};
 
 use super::github::{self, GhIssue};
 use super::gitlab;
+use super::source::source;
 use crate::integrations::tracker::{TrackerAccounts as _, TrackerRegistry};
-use crate::settings;
 use crate::shared::Shared;
 
-/// The most issues one finder reads before it says the list was cut.
+/// The most issues one tracker is read for, over all its accounts, projects
+/// and labels, before its list is said to be cut.
 pub(crate) const MOST: usize = 1000;
 
 /// What pickup asks a tracker.
@@ -62,7 +63,7 @@ impl Ready {
     }
 
     /// Adds what `other` found.
-    fn merge(&mut self, other: Self) {
+    pub(crate) fn merge(&mut self, other: Self) {
         self.issues.extend(other.issues);
         self.notices.extend(other.notices);
     }
@@ -131,8 +132,8 @@ pub(crate) async fn find(
     found
 }
 
-/// The forge's part of [`find`]: nothing for a Project on neither GitHub nor
-/// GitLab.
+/// The forge's part of [`find`]: nothing for a Project whose forge is off or
+/// that is on none, and a notice when that can't be told.
 async fn forge(
     shared: &Shared,
     project: ProjectId,
@@ -140,48 +141,33 @@ async fn forge(
     committed: &RepoSettings,
     marker: &str,
 ) -> Ready {
-    let target = github::remote_forge(shared, project, root, committed).await;
-    if let Some(target) = target
-        .as_ref()
-        .filter(|target| target.forge == Forge::Gitlab)
-    {
-        return gitlab_issues(shared, project, committed, target, marker).await;
-    }
-    let Some(repo) = github::repository(shared, project, root, committed).await else {
-        return Ready::default();
+    let asked = match source(shared, project, root, committed).await {
+        Ok(Some(asked)) => asked,
+        Ok(None) => return Ready::default(),
+        Err(unnamed) => return answered(unnamed.tracker, Err(unnamed.problem())),
     };
-    answered(
-        IssueSource::Github,
-        github::ready(shared, root, &repo, marker).await,
-    )
+    match asked.repo.forge {
+        Forge::Gitlab => answered(
+            IssueSource::Gitlab,
+            gitlab::ready(shared, &asked.repo, asked.upstream, marker).await,
+        ),
+        Forge::Github => answered(
+            IssueSource::Github,
+            github::ready(shared, root, asked.repo.prompt_argument(), marker).await,
+        ),
+    }
 }
 
-/// GitLab's ready issues of `target`, or of the project it was forked from
-/// when the settings say so.
-async fn gitlab_issues(
-    shared: &Shared,
-    project: ProjectId,
-    committed: &RepoSettings,
-    target: &ForgeRepo,
-    marker: &str,
-) -> Ready {
-    let upstream = settings::layer_data(shared, project, committed.clone())
-        .is_ok_and(|data| github::show_upstream(&data.layers()));
-    answered(
-        IssueSource::Gitlab,
-        gitlab::ready(shared, target, upstream, marker).await,
-    )
-}
-
-/// What a forge's list of `tracker` answered, as ready issues.
-fn answered(tracker: IssueSource, read: Result<Vec<GhIssue>, SourceProblem>) -> Ready {
-    let rows = match read {
-        Ok(rows) => rows,
+/// What a forge's list of `tracker` answered, as ready issues: its rows and
+/// whether it was cut.
+fn answered(tracker: IssueSource, read: Result<(Vec<GhIssue>, bool), SourceProblem>) -> Ready {
+    let (rows, cut) = match read {
+        Ok(read) => read,
         Err(problem) => {
             return Ready::unasked(Some(PickupNotice::Unread { tracker, problem }));
         }
     };
-    let cut = (rows.len() >= MOST).then_some(PickupNotice::Truncated { tracker });
+    let cut = cut.then_some(PickupNotice::Truncated { tracker });
     Ready {
         issues: rows
             .into_iter()

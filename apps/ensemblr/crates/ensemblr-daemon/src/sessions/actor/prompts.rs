@@ -276,7 +276,9 @@ impl Actor {
     /// linked directories and a restore make goes before the prompt.
     ///
     /// A Concierge claim held for `prompt_id` briefs `message` here and is
-    /// committed once the Harness takes it (ADR 0256).
+    /// committed once the Harness takes it (ADR 0256). The Continue at reset
+    /// switch goes only once the turn is open, so a Session that continues by
+    /// itself is at work throughout.
     async fn start_admitted_turn(
         &mut self,
         message: Message,
@@ -284,7 +286,6 @@ impl Actor {
         continued_by: Option<ContinueBy>,
         check_plan: bool,
     ) -> Result<(), Failure> {
-        self.out.disarm_reset();
         let turn_number = self.out.turn + 1;
         let turn = TurnId::from_uuid(uuid::Uuid::now_v7());
         let (shared, workspace, id) = (
@@ -313,6 +314,7 @@ impl Actor {
         self.out.turn = turn_number;
         self.out.turn_open = true;
         conversation::turn(&shared, id, true);
+        self.out.disarm_reset();
         let preamble = if slash.is_some() {
             let _ = modes::starting_turn(&shared, id);
             modes::Preamble::default()

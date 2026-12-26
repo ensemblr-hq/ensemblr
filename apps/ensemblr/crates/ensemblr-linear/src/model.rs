@@ -236,27 +236,25 @@ pub struct Page {
     pub page_info: PageInfo,
 }
 
-/// `IssuesPage`'s answer.
+/// `IssuesPage`'s and `ReadyIssues`' answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct IssuesPage {
     /// The page.
     pub issues: Page,
 }
 
-/// `ReadyIssues`' answer.
+/// `ReadyTeams`' answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ReadyIssues {
-    /// The claimed teams this account sees.
-    pub teams: Teams,
-    /// A page of the ready issues.
-    pub issues: Page,
+pub struct ReadyTeams {
+    /// A page of the claimed teams this account sees.
+    pub teams: Nodes<TeamKey>,
 }
 
-/// The teams of a [`ReadyIssues`] answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Teams {
-    /// Them.
-    pub nodes: Vec<TeamKey>,
+/// `ReadyProjects`' answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadyProjects {
+    /// A page of the claimed projects this account sees.
+    pub projects: Nodes<Named>,
 }
 
 /// `SearchIssues`' answer.

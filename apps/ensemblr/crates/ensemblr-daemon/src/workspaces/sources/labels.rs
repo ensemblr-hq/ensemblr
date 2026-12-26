@@ -2,10 +2,12 @@
 //! issue pickup (ADR 0275).
 
 use ensemblr_core::ProjectId;
-use ensemblr_core::forge::{Forge, ForgeRepo};
-use ensemblr_protocol::{AutomationResponse, Failure, Response};
+use ensemblr_core::forge::Forge;
+use ensemblr_protocol::{AutomationResponse, Failure, Response, ReviewFailure};
 
-use super::{gitlab_body, gitlab_key, own_repository};
+use super::{gitlab_body, gitlab_key};
+use crate::integrations::trackers::{ForgeSource, source};
+use crate::settings;
 use crate::shared::Shared;
 use crate::workspaces::create;
 use crate::{gh, glab};
@@ -16,8 +18,11 @@ const LABELS_MAX: usize = 250;
 /// How many labels one GitLab page holds.
 const PAGE: usize = 100;
 
-/// `ForgeLabels`: the names of `project`'s labels on its forge, the first
-/// [`LABELS_MAX`], and whether there are more.
+/// `ForgeLabels`: the names of the labels, the first [`LABELS_MAX`], of the
+/// repository a pickup of `project` reads, and whether there are more. The
+/// verified settings name it, as they do for a run; the checkout's do while
+/// none were verified. An earlier lookup of it that named nothing is made
+/// again, as for any read the user asks for.
 ///
 /// # Errors
 ///
@@ -25,11 +30,21 @@ const PAGE: usize = 100;
 /// verified.
 pub(crate) async fn forge_labels(shared: &Shared, project: ProjectId) -> Result<Response, Failure> {
     let (root, _) = create::project_place(shared, project)?;
-    let repo = own_repository(shared, &root, project).await?;
-    let mut names = match repo.forge {
-        Forge::Gitlab => gitlab_labels(shared, &repo).await?,
+    let verified = shared.automations.cached(shared, project).settings;
+    let committed = verified.map_or_else(
+        || settings::read(&root).settings,
+        |settings| settings.as_ref().clone(),
+    );
+    shared.review.hosts.lookups.retry(&root);
+    let source = source(shared, project, &root, &committed)
+        .await
+        .map_err(|unnamed| unnamed.failure)?
+        .ok_or(Failure::Review(ReviewFailure::NotGithub))?;
+    let mut names = match source.repo.forge {
+        Forge::Gitlab => gitlab_labels(shared, &source).await?,
         Forge::Github => {
-            gh::label_list(&shared.config, &root, &repo.host_path(), LABELS_MAX + 1).await?
+            let repo = source.repo.host_path();
+            gh::label_list(&shared.config, &root, &repo, LABELS_MAX + 1).await?
         }
     };
     let truncated = names.len() > LABELS_MAX;
@@ -40,19 +55,24 @@ pub(crate) async fn forge_labels(shared: &Shared, project: ProjectId) -> Result<
     }))
 }
 
-/// The label names of `repo`, its groups' included, read through `glab api`
-/// until there is one more than [`LABELS_MAX`] or no more.
-async fn gitlab_labels(shared: &Shared, repo: &ForgeRepo) -> Result<Vec<String>, Failure> {
+/// The label names of the project `source` names, its groups' included, read
+/// through `glab api` until there is one more than [`LABELS_MAX`] or no more.
+async fn gitlab_labels(shared: &Shared, source: &ForgeSource) -> Result<Vec<String>, Failure> {
     #[derive(serde::Deserialize)]
     struct Label {
         name: String,
     }
-    let key = gitlab_key(repo);
+    let host = &source.repo.host;
+    let key = if source.upstream {
+        source.gitlab_id(shared).await?
+    } else {
+        gitlab_key(&source.repo)
+    };
     let mut names = Vec::new();
     for page in 1..=LABELS_MAX / PAGE + 1 {
         let path = format!("projects/{key}/labels?per_page={PAGE}&page={page}");
-        let answer = glab::api(&shared.config, &repo.host, "GET", &path, &[], None).await?;
-        let batch: Vec<Label> = gitlab_body(&answer, &repo.host)?;
+        let answer = glab::api(&shared.config, host, "GET", &path, &[], None).await?;
+        let batch: Vec<Label> = gitlab_body(&answer, host)?;
         let last = batch.len() < PAGE;
         names.extend(batch.into_iter().map(|label| label.name));
         if last {
