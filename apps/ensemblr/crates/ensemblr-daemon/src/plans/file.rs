@@ -74,7 +74,7 @@ pub(super) fn write(worktree: &Path, saved: &Saved<'_>) -> io::Result<(String, u
     let file = directory.join(&name);
     let updated = now.to_rfc3339();
     let created = read_small_text(&file, FILE_MAX)
-        .and_then(|text| created_at(&text))
+        .and_then(|text| frontmatter(&text, CREATED).map(str::to_owned))
         .unwrap_or_else(|| updated.clone());
     let text = format!(
         "{FENCE}\ntitle: {title}\nagentSessionId: {session}\nworkspaceId: {workspace}\n\
@@ -129,11 +129,6 @@ fn body(text: &str) -> &str {
         .and_then(|rest| rest.split_once(&format!("\n{FENCE}\n")))
         .map_or(text, |(_, body)| body.trim_start_matches('\n'))
         .trim_end_matches('\n')
-}
-
-/// The `createdAt` a plan's file holds.
-fn created_at(text: &str) -> Option<String> {
-    frontmatter(text, CREATED).map(str::to_owned)
 }
 
 /// The value after `key` (`revision: `, say) in `text`'s frontmatter.
