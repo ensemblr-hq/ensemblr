@@ -66,6 +66,7 @@ pickup-skip-kaneo = Δεν αναλαμβάνονται ζητήματα Kaneo: 
 pickup-skip-team-ambiguous = Το { $key } ορίζει ομάδα σε περισσότερους από έναν οργανισμούς Linear, οπότε παραλείπεται. Επιλέξτε τη σωστή ομάδα από τη λίστα.
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = Το { $key } ορίζει έργο σε περισσότερους από έναν οργανισμούς Kaneo, οπότε παραλείπεται. Επιλέξτε το σωστό έργο από τη λίστα.
+pickup-forge-unknown = Δεν ήταν δυνατό να αναγνωριστεί το forge του αποθετηρίου. Αν χρησιμοποιείτε μόνο Linear ή Kaneo, ορίστε git.forge = "none".
 
 pickup-form-add-title = Προσθήκη ανάληψης ζητημάτων
 # $name is the pickup.

@@ -118,11 +118,14 @@ fn sources_of(shared: &Shared, workspaces: &HashSet<WorkspaceId>) -> HashSet<Lis
 
 /// Where the issues `notice` is about are listed.
 const fn about(notice: &PickupNotice) -> Listed {
-    let (PickupNotice::NoScope { tracker }
-    | PickupNotice::NotConnected { tracker }
-    | PickupNotice::Ambiguous { tracker, .. }
-    | PickupNotice::Unread { tracker, .. }
-    | PickupNotice::Truncated { tracker }) = notice;
+    let tracker = match notice {
+        PickupNotice::ForgeUnknown => return Listed::Forge,
+        PickupNotice::NoScope { tracker }
+        | PickupNotice::NotConnected { tracker }
+        | PickupNotice::Ambiguous { tracker, .. }
+        | PickupNotice::Unread { tracker, .. }
+        | PickupNotice::Truncated { tracker } => tracker,
+    };
     match tracker {
         IssueSource::Linear => Listed::Linear,
         IssueSource::Kaneo => Listed::Kaneo,

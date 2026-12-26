@@ -71,9 +71,14 @@ pub(super) fn playing(script: &str) -> FakeConfig {
 /// Makes the clone `tag` names read as `github.com/o/r`, still fetching from
 /// its own fake remote.
 pub(super) fn on_github(fixture: &Fixture, tag: &str) {
+    origin_at(fixture, tag, "https://github.com/o/r.git");
+}
+
+/// Makes the clone `tag` names have `url` as its `origin`, still fetching from
+/// its own fake remote.
+pub(super) fn origin_at(fixture: &Fixture, tag: &str, url: &str) {
     let clone = fixture.temp.path().join(format!("repo{tag}"));
     let remote = fixture.temp.path().join(format!("remote{tag}.git"));
-    let url = "https://github.com/o/r.git";
     let key = format!("url.{}.insteadOf", remote.display());
     git(&clone, &["config", &key, url]);
     git(&clone, &["remote", "set-url", "origin", url]);
@@ -99,6 +104,19 @@ pub(super) async fn picking_with(settings: &str, adjust: impl FnOnce(Config) -> 
     on_github(&fixture, "");
     fixture
 }
+
+/// Makes the fake `gh` answer what it was never told, `repo view` included,
+/// with `body`, a shell script.
+pub(super) fn gh_answers(fixture: &Fixture, body: &str) {
+    let path = fixture.temp.path().join("gh/more");
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// What `gh` says of a checkout none of whose remotes it knows.
+pub(super) const NO_GITHUB_HOST: &str = "echo 'none of the git remotes configured for this \
+     repository point to a known GitHub host. To tell gh about a new GitHub host, please use \
+     `gh auth login`' >&2; exit 1";
 
 /// Lists `issues`, each a number and a title, as `o/r`'s ready issues.
 pub(super) fn ready(fixture: &Fixture, issues: &[(u64, &str)]) {

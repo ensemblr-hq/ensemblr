@@ -66,6 +66,7 @@ pickup-skip-kaneo = Kaneo-Issues werden nicht übernommen: Geben Sie mindestens 
 pickup-skip-team-ambiguous = { $key } bezeichnet ein Team in mehreren Linear-Organisationen und wird übersprungen. Wählen Sie das richtige Team aus der Liste.
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = { $key } bezeichnet ein Projekt in mehreren Kaneo-Organisationen und wird übersprungen. Wählen Sie das richtige Projekt aus der Liste.
+pickup-forge-unknown = Die Forge des Repositorys ließ sich nicht bestimmen. Wenn Sie nur Linear oder Kaneo nutzen, setzen Sie git.forge = "none".
 
 pickup-form-add-title = Issue-Übernahme hinzufügen
 # $name is the pickup.

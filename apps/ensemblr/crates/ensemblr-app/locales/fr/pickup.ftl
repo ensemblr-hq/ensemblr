@@ -66,6 +66,7 @@ pickup-skip-kaneo = Les tickets Kaneo ne sont pas pris en charge : indiquez au m
 pickup-skip-team-ambiguous = { $key } désigne une équipe dans plusieurs organisations Linear et est donc ignoré. Choisissez l'équipe dans la liste pour désigner la bonne.
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = { $key } désigne un projet dans plusieurs organisations Kaneo et est donc ignoré. Choisissez le projet dans la liste pour désigner le bon.
+pickup-forge-unknown = Impossible d’identifier la forge du dépôt. Si vous n’utilisez que Linear ou Kaneo, définissez git.forge = "none".
 
 pickup-form-add-title = Ajouter une prise en charge de tickets
 # $name is the pickup.

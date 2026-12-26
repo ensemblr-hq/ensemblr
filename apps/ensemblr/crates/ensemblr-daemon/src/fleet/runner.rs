@@ -190,7 +190,8 @@ pub(crate) async fn turn(shared: &Shared) -> Result<Turn, Held> {
 /// starting automations: it is selected, and hasn't asked since the daemon
 /// started or the Machine woke. While no member answers it tries again, until
 /// [`REACHING`] after the start or the wake. Call it before the Project's gate,
-/// never holding [`turn`].
+/// never holding [`turn`]. A deferred job that asks after a wake holds its
+/// queue slot meanwhile.
 pub(crate) async fn ask(shared: &Arc<Shared>) {
     if allowed(shared) != Err(Held::Unasked) {
         return;
@@ -307,7 +308,8 @@ pub(crate) async fn still(shared: &Shared, asked: Membership) -> Option<Turn> {
     (membership(shared) == asked).then_some(turn)
 }
 
-/// Notes that a run or a pickup ended, which an owed stop may wait for.
+/// Wakes [`settle::run`]: a run or a pickup ended, which an owed stop may wait
+/// for, or someone read that this Environment hasn't asked its Fleet.
 pub(crate) fn ended(shared: &Shared) {
     shared.fleet.runner.settle.notify_one();
 }

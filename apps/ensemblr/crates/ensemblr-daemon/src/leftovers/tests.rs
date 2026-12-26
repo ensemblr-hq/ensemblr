@@ -43,11 +43,7 @@ fn rows(shared: &Shared) -> i64 {
 #[tokio::test]
 async fn a_group_a_dead_daemon_left_is_stopped_at_the_next_start_and_its_row_goes() {
     let top = tempfile::tempdir().unwrap();
-    let mut child = Command::new("sleep")
-        .arg("600")
-        .process_group(0)
-        .spawn()
-        .unwrap();
+    let mut child = sleeper();
     let group = child.id();
     let first = open(top.path());
     // A daemon that dies never drops its entries.
@@ -68,11 +64,7 @@ async fn a_group_a_dead_daemon_left_is_stopped_at_the_next_start_and_its_row_goe
 #[tokio::test]
 async fn a_groups_row_goes_when_its_entry_does() {
     let top = tempfile::tempdir().unwrap();
-    let mut child = Command::new("sleep")
-        .arg("600")
-        .process_group(0)
-        .spawn()
-        .unwrap();
+    let mut child = sleeper();
     let shared = open(top.path());
 
     let entry = ledger(&shared).started(child.id());
@@ -111,11 +103,7 @@ async fn a_run_whose_group_nobody_can_judge_stays_open_until_a_later_try_settles
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
     let project = ProjectId::from_uuid(uuid::Uuid::from_u128(4));
-    let mut child = Command::new("sleep")
-        .arg("600")
-        .process_group(0)
-        .spawn()
-        .unwrap();
+    let mut child = sleeper();
     let run = stale_run(&shared, project);
     std::mem::forget(record_run(&shared, child.id(), run).unwrap());
     assert!(retry_with(&shared, Graces::SWEEP, &UNREADABLE));

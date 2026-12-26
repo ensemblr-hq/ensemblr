@@ -73,9 +73,8 @@ impl Store {
     /// `project`'s active pickups on this Environment, counted as its daemon
     /// does: the Sessions a pickup of it started, in a live Workspace, that
     /// are starting, running or waiting for the user or for a Continue at
-    /// reset. The number in an
-    /// [`AutomationList`] is right only as of when the list was built, so a
-    /// row counts from here.
+    /// reset. The number in an [`AutomationList`] is right only as of when the
+    /// list was built, so a row counts from here.
     pub(crate) fn active_pickups(&self, project: ProjectId) -> usize {
         self.sessions
             .values()

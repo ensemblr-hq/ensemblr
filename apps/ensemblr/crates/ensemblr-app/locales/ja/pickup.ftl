@@ -66,6 +66,7 @@ pickup-skip-kaneo = Kaneo の課題には自動着手しません。プロジェ
 pickup-skip-team-ambiguous = { $key } は複数の Linear 組織でチームを指すため、スキップされます。一覧から正しいチームを選んでください。
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = { $key } は複数の Kaneo 組織でプロジェクトを指すため、スキップされます。一覧から正しいプロジェクトを選んでください。
+pickup-forge-unknown = リポジトリのフォージを特定できませんでした。Linear または Kaneo だけを使う場合は、git.forge = "none" を設定してください。
 
 pickup-form-add-title = 課題の自動着手を追加
 # $name is the pickup.

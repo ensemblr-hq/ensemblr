@@ -28,7 +28,7 @@ use super::PROTOCOL_VERSION;
 /// Version 90 drops the rebased flag of the Update pull request action, a core
 /// type.
 /// Version 91 adds issue pickup and the automations Machine (ADR 0275, 0276).
-const RECORDED: (u32, u64) = (91, 0xe236_0541_06cf_0e41);
+const RECORDED: (u32, u64) = (91, 0x6e44_7ef3_7b6c_e628);
 
 /// This file, which the fingerprint leaves out.
 const ITSELF: &str = "handshake/fingerprint.rs";

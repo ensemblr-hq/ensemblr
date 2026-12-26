@@ -211,6 +211,7 @@ fn a_machine_says_what_it_lacks_once_per_kind() {
                 PickupNotice::NotConnected {
                     tracker: IssueSource::Github,
                 },
+                PickupNotice::ForgeUnknown,
             ],
         });
     }

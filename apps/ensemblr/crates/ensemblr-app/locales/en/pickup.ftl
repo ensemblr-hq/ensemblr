@@ -66,6 +66,7 @@ pickup-skip-kaneo = Kaneo issues aren't picked up: name at least one Kaneo proje
 pickup-skip-team-ambiguous = { $key } is a team in more than one Linear organization, so it is skipped. Pick the team from the list to name the right one.
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = More than one Kaneo organization has a Kaneo project { $key }, so it is skipped. Pick the Kaneo project from the list to name the right one.
+pickup-forge-unknown = Couldn’t identify the repository’s forge. If you only use Linear or Kaneo, set git.forge = "none".
 
 pickup-form-add-title = Add an issue pickup
 # $name is the pickup.

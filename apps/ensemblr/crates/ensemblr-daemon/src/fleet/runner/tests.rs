@@ -437,6 +437,21 @@ async fn a_selected_machine_with_nothing_on_asks_once_by_itself() {
         })
         .collect();
     assert_eq!(told, [None], "it is told of the one ask");
+
+    sleep(&shared, Duration::from_secs(3600));
+    assert_eq!(allowed(&shared), Err(Held::Unasked));
+    answer(&shared, AutomationRequest::Host).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(3600)).await;
+
+    assert_eq!(allowed(&shared), Ok(()), "a read after a wake has it ask");
+    let told: Vec<Option<Held>> = updates(&mut received)
+        .into_iter()
+        .filter_map(|update| match update {
+            Update::Automation(AutomationUpdate::Host(host)) => Some(host.held),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told, [None], "it is told of the one fresh ask");
     settling.abort();
     shared.close();
 }

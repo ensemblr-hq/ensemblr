@@ -435,7 +435,7 @@ pub(crate) const NEEDS_COMMAND: Msg = msg("repo-settings-needs-command");
 pub(crate) const NAME_TAKEN: Msg = msg("repo-settings-name-taken");
 /// A request made while the computer that holds the Project isn't connected.
 pub(crate) const NOT_CONNECTED: Msg = msg("repo-settings-not-connected");
-/// A scripts edit made from a read the file no longer matches.
+/// An edit made from a read the settings file no longer matches.
 pub(crate) const SCRIPTS_CHANGED: Msg = msg("repo-settings-scripts-changed");
 /// The line under the question before removing a run script.
 pub(crate) const REMOVE_SCRIPT_LINE: Msg = msg("repo-settings-remove-script-line");

@@ -13,7 +13,9 @@ use ensemblr_fake_harness::{FakeConfig, Script};
 use ensemblr_protocol::{AutomationFailure, PickedUpState, RunOutcome};
 
 use super::fixture::{Fixture, MINUTE, T0, pair};
-use super::pickup::{DONE, PICKUP, from_issues, on_github, ready, write_gh};
+use super::pickup::{
+    DONE, NO_GITHUB_HOST, PICKUP, from_issues, gh_answers, on_github, origin_at, ready, write_gh,
+};
 use crate::PATIENCE;
 use crate::automation::pickup::{active, holds_an_issue};
 use crate::config::Config;
@@ -170,12 +172,25 @@ async fn a_move_waits_until_the_old_machines_session_lets_its_issue_go() {
     ready(&a.fixture, &[]);
     std::fs::write(&unreadable, "HTTP 502").unwrap();
     assert!(holds_an_issue(a.daemon.shared()).await);
-    assert_eq!(b.held().await, Some(waiting));
+    assert_eq!(b.held().await, Some(waiting.clone()));
 
     std::fs::remove_file(&unreadable).unwrap();
+    origin_at(&a.fixture, "", "https://git.example.org/o/r.git");
+    gh_answers(&a.fixture, NO_GITHUB_HOST);
+    assert!(holds_an_issue(a.daemon.shared()).await);
+    assert_eq!(b.held().await, Some(waiting));
+
+    on_github(&a.fixture, "");
     assert!(!holds_an_issue(a.daemon.shared()).await);
     runner::ended(a.daemon.shared());
     b.may_start().await;
+    b.fixture.tick(T0 + 60 * MINUTE).await;
+    assert_eq!(b.runs().await, 1);
+    let run = b.fixture.view("build").await.latest.unwrap();
+    let started = run.pickup.unwrap().started;
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0].state, PickedUpState::Started);
+    assert_eq!(from_issues(&b.fixture), [started[0].workspace]);
     a.fixture.tick(T0 + 60 * MINUTE).await;
     assert_eq!(a.runs().await, 1);
 }
