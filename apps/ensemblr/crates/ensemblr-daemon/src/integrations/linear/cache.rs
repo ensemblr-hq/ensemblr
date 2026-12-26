@@ -399,9 +399,17 @@ fn state_ref(row: &SqlRow<'_>) -> rusqlite::Result<ensemblr_linear::model::State
 /// `account`'s cached rows, of `team` if one, as Linear's own rows: the
 /// control port's list. Applies the Window cap before filtering by team.
 /// A row cached before names were kept has its type for its name.
-pub(super) fn found(shared: &Shared, account: LinearAccountId, team: Option<&str>) -> Vec<Issue> {
+///
+/// # Errors
+///
+/// The store or a row couldn't be read.
+pub(super) fn found(
+    shared: &Shared,
+    account: LinearAccountId,
+    team: Option<&str>,
+) -> Result<Vec<Issue>, StoreError> {
     use ensemblr_linear::model::{NameOnly, TeamKey, User};
-    let read = shared.state.store().read(|db| {
+    shared.state.store().read(|db| {
         let mut statement = db.prepare(
             "SELECT id, identifier, team_id, team_key, title, state_id, state_type, priority, \
              assignee_id, assignee_name, project_name, url, branch_name, updated_at, \
@@ -454,6 +462,5 @@ pub(super) fn found(shared: &Shared, account: LinearAccountId, team: Option<&str
             },
         )?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
-    });
-    read.unwrap_or_default()
+    })
 }

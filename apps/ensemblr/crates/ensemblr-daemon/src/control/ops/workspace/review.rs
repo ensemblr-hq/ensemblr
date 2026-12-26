@@ -365,7 +365,7 @@ pub(super) async fn resolve_comments(
     let resolved = if ids.is_empty() {
         comments::Resolved::default()
     } else {
-        comments::resolve(shared, workspace, ids, by, true)
+        comments::resolve(shared, workspace, ids, by)
             .await
             .map_err(|failure| failed("Resolving the comments", &failure))?
     };

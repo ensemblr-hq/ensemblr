@@ -37,13 +37,7 @@ fn rule() -> Vec<u8> {
 
 /// Where `terminal`'s scrollback is saved in `worktree`.
 pub(super) fn log_path(worktree: &Path, terminal: TerminalId) -> PathBuf {
-    let name = terminal.to_string();
-    // An id spells a file name and nothing else.
-    debug_assert!(
-        name.bytes()
-            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
-    );
-    worktree.join(LOG_DIR).join(format!("{name}.log"))
+    worktree.join(LOG_DIR).join(format!("{terminal}.log"))
 }
 
 /// Saves `terminal`'s scrollback in `worktree`, best effort.

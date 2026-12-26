@@ -94,6 +94,8 @@ pub(crate) use self::actor::{
 };
 use self::harnesses::Harnesses;
 use self::writer::EntryWriter;
+#[cfg(test)]
+pub(crate) use self::writer::tests::{row as timeline_row, session as timeline_session};
 use crate::config::Config;
 use crate::hub::sessions::SessionFeed;
 use crate::shared::Shared;
@@ -655,6 +657,7 @@ pub(crate) fn timeline_waiting(shared: &Shared) -> usize {
 /// Runs as the daemon stops: ends every Session's actor, then writes the
 /// entries still waiting.
 pub(crate) fn stopping(shared: &Shared) {
+    shared.sessions.writer.stop();
     lock(&shared.sessions.resets).clear();
     let running = std::mem::take(&mut *lock(&shared.sessions.running));
     let count = running.len() as u64;

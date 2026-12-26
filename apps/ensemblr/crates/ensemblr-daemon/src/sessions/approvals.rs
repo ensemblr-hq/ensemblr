@@ -26,7 +26,7 @@
 //! the call goes away.
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::permission::{
@@ -42,7 +42,7 @@ use ensemblr_harness::{
 use ensemblr_policy::{Gate as Verdict, Refusal, reason};
 use ensemblr_protocol::{
     Failure, PendingApproval, PendingQuestion, QuestionAnswer, QuestionReply, ReplyProblem,
-    SessionState,
+    SessionState, places,
 };
 use rusqlite::params;
 use tokio::sync::oneshot;
@@ -521,6 +521,22 @@ impl Actor {
         self.publish_gate();
     }
 
+    /// Puts `request`'s Questions on the timeline, and returns them as the
+    /// gate shows them.
+    async fn record_question(&mut self, request: &QuestionRequest) -> PendingQuestion {
+        let shown = PendingQuestion {
+            request: request.id.as_str().to_owned(),
+            questions: request.questions.iter().map(item).collect(),
+            parent_call: None,
+        };
+        let kind = EntryKind::QuestionAsked {
+            request: shown.request.clone(),
+            questions: without_previews(&shown.questions),
+        };
+        self.out.record(kind, None).await;
+        shown
+    }
+
     /// Publishes `request` for the user, or sends the model the AFK refusal
     /// when the user is away (D10).
     pub(super) async fn question(&mut self, request: QuestionRequest) {
@@ -541,17 +557,7 @@ impl Actor {
             self.tell_model(Some(QUESTIONS), reason::AFK_QUESTION).await;
             return;
         }
-        let questions: Vec<QuestionItem> = request.questions.iter().map(item).collect();
-        let shown = PendingQuestion {
-            request: request.id.as_str().to_owned(),
-            questions,
-            parent_call: None,
-        };
-        let kind = EntryKind::QuestionAsked {
-            request: shown.request.clone(),
-            questions: without_previews(&shown.questions),
-        };
-        self.out.record(kind, None).await;
+        let shown = self.record_question(&request).await;
         self.gate.pending.push(Pending::Question { request, shown });
         self.publish_gate();
     }
@@ -877,8 +883,6 @@ fn problem(error: &ReplyError) -> Failure {
 /// where the walk has got to, so a link out of the worktree counts as
 /// outside it wherever it sits, also after a `..` past a missing directory.
 pub(super) fn resolve(path: &Path, cwd: &Path) -> PathBuf {
-    /// The kernel's own limit; past it the call fails with `ELOOP`.
-    const MAX_LINKS: usize = 40;
     let path = match (path.strip_prefix("~"), std::env::var_os("HOME")) {
         (Ok(rest), Some(home)) => PathBuf::from(home).join(rest),
         _ => path.to_owned(),
@@ -886,37 +890,7 @@ pub(super) fn resolve(path: &Path, cwd: &Path) -> PathBuf {
     if path.starts_with("~") {
         return path;
     }
-    // Still to walk, last part first.
-    let reversed = |path: &Path| -> Vec<PathBuf> {
-        path.components()
-            .rev()
-            .map(|part| PathBuf::from(part.as_os_str()))
-            .collect()
-    };
-    let mut pending = reversed(&cwd.join(path));
-    let mut walked = PathBuf::new();
-    let mut links = 0;
-    while let Some(part) = pending.pop() {
-        match part.components().next() {
-            Some(Component::ParentDir) => {
-                walked.pop();
-            }
-            Some(Component::CurDir) | None => {}
-            Some(_) => {
-                let next = walked.join(&part);
-                match std::fs::read_link(&next) {
-                    // A relative target is under the link's directory, which
-                    // `walked` still is; an absolute one starts at the root.
-                    Ok(target) if links < MAX_LINKS => {
-                        links += 1;
-                        pending.extend(reversed(&target));
-                    }
-                    _ => walked = next,
-                }
-            }
-        }
-    }
-    walked
+    places::physical(&cwd.join(path))
 }
 
 #[cfg(test)]

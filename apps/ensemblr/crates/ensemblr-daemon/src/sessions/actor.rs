@@ -574,6 +574,8 @@ impl Actor {
     }
 
     /// Applies a normalized Harness `change` to the Session feed or timeline.
+    /// A main thread's tool result marks a Steer delivered, since the Harness
+    /// hands it to the model with one (phase 12's §3.10).
     async fn apply(&mut self, change: Change) {
         let hub = &self.out.shared.live.hub;
         match change {
@@ -588,12 +590,10 @@ impl Actor {
                 parent_call,
                 completes,
             } => {
-                // The Harness hands a Steer to the model with a main
-                // thread's tool result (phase 12's §3.10).
                 if parent_call.is_none() && matches!(kind, EntryKind::ToolResult { .. }) {
                     conversation::delivered(&self.out.shared, self.out.id);
                 }
-                self.out.entry(kind, parent_call, completes).await;
+                self.out.add(kind, parent_call, completes).await;
             }
             Change::Kept { branch_point } => self.out.kept(branch_point),
             Change::Tail { point } => self.out.tail(&point),
@@ -729,24 +729,15 @@ impl Publisher {
             .unwrap_or_default()
     }
 
-    /// An entry of the turn that runs, ending live block `completes`.
-    async fn entry(
-        &mut self,
-        kind: EntryKind,
-        parent_call: Option<String>,
-        completes: Option<u32>,
-    ) {
-        self.add(kind, parent_call, completes).await;
-    }
-
     /// An entry of the turn that runs, ending no live block.
     pub(super) async fn record(&mut self, kind: EntryKind, parent_call: Option<String>) {
         self.add(kind, parent_call, None).await;
     }
 
-    /// Adds an entry: encoded once, queued for the store, published, and
-    /// counted unread unless it is the user's own prompt; nothing when the
-    /// Session doesn't record `kind` (`sessions::records`).
+    /// Adds an entry of the turn that runs, `kind` under `parent_call`,
+    /// ending live block `completes`: encoded once, queued for the store,
+    /// published, and counted unread unless it is the user's own prompt;
+    /// nothing when the Session doesn't record `kind` (`sessions::records`).
     async fn add(&mut self, kind: EntryKind, parent_call: Option<String>, completes: Option<u32>) {
         if !super::records(&self.shared, self.id, &self.feed, &kind) {
             return;

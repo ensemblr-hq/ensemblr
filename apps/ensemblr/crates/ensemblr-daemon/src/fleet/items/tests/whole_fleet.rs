@@ -44,7 +44,7 @@ fn batch(node: &Node, sql: &str) {
 }
 
 /// Makes every write to `table` of `node`'s store fail until `allow`.
-fn refuse(node: &Node, write: &str, table: &str) {
+pub(super) fn refuse(node: &Node, write: &str, table: &str) {
     let trigger = format!(
         "CREATE TEMP TRIGGER refused BEFORE {write} ON {table} \
          BEGIN SELECT RAISE(FAIL, 'injected'); END"

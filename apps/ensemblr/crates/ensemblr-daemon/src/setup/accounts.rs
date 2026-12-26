@@ -33,14 +33,10 @@ pub(super) fn gh_account(text: &str) -> Option<Fact> {
     }]))
 }
 
-/// [`claude_account`] for the program a probe found, if it found one.
+/// The email, else the organization, the Claude Code at `program` says it is
+/// signed in as; `None` when a probe found no program.
 pub(super) async fn claude_account_of(program: Option<&Path>) -> Option<Fact> {
-    claude_account(program?).await
-}
-
-/// The email, else the organization, Claude Code says it is signed in as.
-async fn claude_account(program: &Path) -> Option<Fact> {
-    let status = tokio::time::timeout(LIMIT, Cli::at(program).auth_status())
+    let status = tokio::time::timeout(LIMIT, Cli::at(program?).auth_status())
         .await
         .ok()?
         .ok()?;

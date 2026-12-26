@@ -42,19 +42,18 @@ pub(super) async fn resolve(
     (project, teams): (ProjectId, Option<Vec<String>>),
     request: SourceRequest,
 ) -> Result<Resolved, Failure> {
-    let resolved = unresolved_source;
     Ok(match request {
         SourceRequest::KaneoIssue { account, issue } => {
             resolve_kaneo(shared, project, root, account, &issue).await?
         }
-        SourceRequest::DefaultBranch => resolved(Source::DefaultBranch),
+        SourceRequest::DefaultBranch => unresolved_source(Source::DefaultBranch),
         SourceRequest::Branch { name, duplicate } => {
             let branch = BranchName::new(name.clone())
                 .map_err(|_| Failure::InvalidBranchName { branch: name })?;
             Resolved {
                 base: duplicate.then(|| branch.to_string()),
                 label: branch.as_str().rsplit('/').next().map(str::to_owned),
-                ..resolved(Source::Branch {
+                ..unresolved_source(Source::Branch {
                     name: branch,
                     duplicate,
                 })
@@ -75,7 +74,7 @@ pub(super) async fn resolve(
                 base: Some(pull.base),
                 label: Some(pull.title.clone()),
                 prompt: from.is_some().then(|| pull.title.clone()),
-                ..resolved(Source::PullRequest {
+                ..unresolved_source(Source::PullRequest {
                     number: pull.number,
                     url: pull.url,
                     title: pull.title,
@@ -88,7 +87,7 @@ pub(super) async fn resolve(
             let issue = sources::issue(shared, root, project, repo.as_deref(), number).await?;
             Resolved {
                 prompt: Some(issue.title.clone()),
-                ..resolved(Source::Issue {
+                ..unresolved_source(Source::Issue {
                     title: issue.title,
                     url: issue.url,
                     tracker: issue.tracker,
@@ -106,7 +105,7 @@ pub(super) async fn resolve(
             .await?;
             Resolved {
                 prompt: Some(linked.prompt),
-                ..resolved(linked.source)
+                ..unresolved_source(linked.source)
             }
         }
     })
@@ -127,11 +126,8 @@ async fn resolve_kaneo(
         crate::integrations::trackers::kaneo_source(shared, project, &claims, account, issue)
             .await?;
     Ok(Resolved {
-        request_forge: None,
-        source: linked.source,
-        base: None,
-        label: None,
         prompt: Some(linked.prompt),
+        ..unresolved_source(linked.source)
     })
 }
 

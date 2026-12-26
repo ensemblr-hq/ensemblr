@@ -11,7 +11,7 @@ mod stop_holds;
 use crate::support::PATIENCE;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::support::{Fixture, add_project, create, new_workspace};
@@ -210,6 +210,21 @@ async fn start(
         panic!("{response:?}")
     };
     summary
+}
+
+/// A `claude` running `script` with the `markers` files beside it: the
+/// fixture, its daemon, the program's folder and a Session whose first turn
+/// runs.
+async fn running(script: &str, markers: &[&str]) -> (Fixture, InProcess, PathBuf, SessionId) {
+    let (fixture, daemon, workspace) = world("claude", script).await;
+    let bin = fixture.temp.path().join("bin");
+    for marker in markers {
+        fs::write(bin.join(marker), "").unwrap();
+    }
+    let session = start(&daemon, workspace, "claude-code/opus", "work")
+        .await
+        .id;
+    (fixture, daemon, bin, session)
 }
 
 /// Waits for the fixture's request marker at `path`.
@@ -477,11 +492,7 @@ async fn claude_clear_waits_for_result_or_harness_exit() {
 /// A stalled output RPC leaves the actor free to process Stop and coalesces duplicate reads.
 #[tokio::test]
 async fn claude_output_does_not_block_a_stop() {
-    let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
-    let bin = fixture.temp.path().join("bin");
-    let session = start(&daemon, workspace, "claude-code/opus", "work")
-        .await
-        .id;
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &[]).await;
     let run = shell_run(&daemon, session, "Shell").await;
     let read = || {
         daemon.request(Request::ReadBackgroundOutput {
@@ -522,11 +533,7 @@ async fn claude_output_does_not_block_a_stop() {
 /// A missed stop reply requests fresh membership and never retries the stop itself.
 #[tokio::test]
 async fn claude_refreshes_membership_after_an_uncertain_stop() {
-    let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
-    let bin = fixture.temp.path().join("bin");
-    let session = start(&daemon, workspace, "claude-code/opus", "work")
-        .await
-        .id;
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &[]).await;
     let run = shell_run(&daemon, session, "Shell").await;
     fs::write(bin.join("timeout-stop"), "").unwrap();
     let stop = || {
@@ -545,12 +552,7 @@ async fn claude_refreshes_membership_after_an_uncertain_stop() {
 /// A replaced run accepts neither a stale Stop nor a stale output request.
 #[tokio::test]
 async fn an_old_click_cannot_reach_a_replacement_run() {
-    let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
-    let bin = fixture.temp.path().join("bin");
-    fs::write(bin.join("activity-test"), "").unwrap();
-    let session = start(&daemon, workspace, "claude-code/opus", "work")
-        .await
-        .id;
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &["activity-test"]).await;
     let old = shell_run(&daemon, session, "Shell").await;
     fs::write(bin.join("activity-staged"), r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"shell","run_id":"2","task_type":"local_bash","description":"Replacement"}]}"#).unwrap();
     fs::rename(bin.join("activity-staged"), bin.join("activity-events")).unwrap();
@@ -614,12 +616,7 @@ async fn an_old_click_cannot_reach_a_replacement_run() {
 /// An undecodable replacement closes the old run's timeline when its Stop arrives.
 #[tokio::test]
 async fn stop_retires_the_old_run_after_an_undecodable_replacement() {
-    let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
-    let bin = fixture.temp.path().join("bin");
-    fs::write(bin.join("activity-test"), "").unwrap();
-    let session = start(&daemon, workspace, "claude-code/opus", "work")
-        .await
-        .id;
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &["activity-test"]).await;
     let run = shell_run(&daemon, session, "Shell").await;
     let frames = concat!(
         r#"{"type":"system","subtype":"task_started","task_id":"shell","run_id":"2","task_type":"local_bash","description":[],"is_backgrounded":true}"#,
@@ -687,12 +684,7 @@ async fn stop_retires_the_old_run_after_an_undecodable_replacement() {
 /// Foreground-only shells leave no background history, while moved shells keep their name.
 #[tokio::test]
 async fn background_history_starts_when_work_joins_background_membership() {
-    let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
-    let bin = fixture.temp.path().join("bin");
-    fs::write(bin.join("activity-test"), "").unwrap();
-    let session = start(&daemon, workspace, "claude-code/opus", "work")
-        .await
-        .id;
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &["activity-test"]).await;
     fs::write(bin.join("activity-staged"), concat!(
         r#"{"type":"system","subtype":"task_started","task_id":"fg","task_type":"local_bash","description":"Foreground","is_backgrounded":false}"#, "\n",
         r#"{"type":"system","subtype":"task_notification","task_id":"fg","status":"completed"}"#, "\n",
@@ -739,11 +731,7 @@ async fn background_history_starts_when_work_joins_background_membership() {
 /// An acknowledged interrupt without a Result eventually fails all waiting Clears.
 #[tokio::test]
 async fn claude_clear_expires_without_a_result() {
-    let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
-    let bin = fixture.temp.path().join("bin");
-    let session = start(&daemon, workspace, "claude-code/opus", "work")
-        .await
-        .id;
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &[]).await;
     let started = tokio::time::Instant::now();
     let waiters =
         async { tokio::join!(clear_goal(&daemon, session), clear_goal(&daemon, session)) };

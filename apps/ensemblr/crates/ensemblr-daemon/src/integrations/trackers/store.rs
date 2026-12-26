@@ -37,9 +37,10 @@ pub(super) struct SourceRow {
     pub(super) failure_since: Option<i64>,
 }
 
-/// `tracker_sources`' key for `project`'s GitHub source.
-fn source_key(shared: &Shared, project: ProjectId) -> String {
-    let forge = if crate::state::lock(&shared.integrations.trackers.forges)
+/// The forge `project`'s remote is on, as `shared` last saw it, GitHub when
+/// it saw none, as the store writes it.
+fn forge_word(shared: &Shared, project: ProjectId) -> &'static str {
+    if crate::state::lock(&shared.integrations.trackers.forges)
         .get(&project)
         .copied()
         == Some(ensemblr_core::forge::Forge::Gitlab)
@@ -47,8 +48,12 @@ fn source_key(shared: &Shared, project: ProjectId) -> String {
         "gitlab"
     } else {
         "github"
-    };
-    format!("{forge}:{project}")
+    }
+}
+
+/// `tracker_sources`' key for `project`'s GitHub source.
+fn source_key(shared: &Shared, project: ProjectId) -> String {
+    format!("{}:{project}", forge_word(shared, project))
 }
 
 /// `tracker_dismissals`' `(source, key)` for `key`.
@@ -67,7 +72,7 @@ pub(super) fn dismissal(key: &TrackerKey) -> (String, String) {
 /// Every cached GitHub issue.
 pub(super) fn github_rows(connection: &Connection) -> Result<Vec<GithubRow>, StoreError> {
     let mut rows = connection.prepare(
-        "SELECT project, repo, number, title, url, labels_json, author, updated_at, forge, forge_id
+        "SELECT project, repo, number, title, url, updated_at, forge, forge_id
          FROM github_issues",
     )?;
     let rows = rows
@@ -75,15 +80,13 @@ pub(super) fn github_rows(connection: &Connection) -> Result<Vec<GithubRow>, Sto
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
-                row.get::<_, String>(8)? == "gitlab",
+                row.get::<_, String>(6)? == "gitlab",
                 GhIssue {
                     number: u64::try_from(row.get::<_, i64>(2)?).unwrap_or_default(),
-                    id: row.get(9)?,
+                    id: row.get(7)?,
                     title: row.get(3)?,
                     url: row.get(4)?,
-                    labels: serde_json::from_str(&row.get::<_, String>(5)?).unwrap_or_default(),
-                    author: row.get(6)?,
-                    updated_at: row.get(7)?,
+                    updated_at: row.get(5)?,
                 },
             ))
         })?
@@ -179,29 +182,17 @@ pub(super) fn put_issues(
         let mut insert = sql.prepare(
             "INSERT OR REPLACE INTO github_issues
              (project, repo, number, title, url, labels_json, author, updated_at, forge, forge_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             VALUES (?1, ?2, ?3, ?4, ?5, '[]', NULL, ?6, ?7, ?8)",
         )?;
         for issue in issues {
-            let labels = serde_json::to_string(&issue.labels)
-                .map_err(|error| StoreError::Encode(error.to_string()))?;
             insert.execute(params![
                 id,
                 repo,
                 i64::try_from(issue.number).unwrap_or(i64::MAX),
                 issue.title,
                 issue.url,
-                labels,
-                issue.author,
                 issue.updated_at,
-                if crate::state::lock(&shared.integrations.trackers.forges)
-                    .get(&project)
-                    .copied()
-                    == Some(ensemblr_core::forge::Forge::Gitlab)
-                {
-                    "gitlab"
-                } else {
-                    "github"
-                },
+                forge_word(shared, project),
                 issue.id,
             ])?;
         }
@@ -240,7 +231,8 @@ pub(super) fn put_failure(shared: &Shared, project: ProjectId, problem: &SourceP
     }
 }
 
-/// `project` has no GitHub repository: its rows and its source go.
+/// `project` has no GitHub or GitLab repository: its rows and its source go,
+/// under either forge's key, since a restart forgets which one it had.
 pub(super) fn forget(shared: &Shared, project: ProjectId) {
     let written = shared.state.store().local(|sql| {
         sql.execute(
@@ -248,8 +240,8 @@ pub(super) fn forget(shared: &Shared, project: ProjectId) {
             params![project.to_string()],
         )?;
         sql.execute(
-            "DELETE FROM tracker_sources WHERE source = ?1",
-            params![source_key(shared, project)],
+            "DELETE FROM tracker_sources WHERE source IN (?1, ?2)",
+            params![format!("github:{project}"), format!("gitlab:{project}")],
         )?;
         Ok(())
     });

@@ -178,22 +178,27 @@ async fn offer(config: &Config) -> Offer {
     Offer { brew }
 }
 
-/// A Linear account is connected (phase 14): a warning, never a block.
+/// A Linear account is connected (phase 14): a warning, never a block, for
+/// the daemon in `shared`.
 fn linear(shared: &Shared) -> Outcome {
-    let state = crate::integrations::tracker::TrackerRegistry::implementations()[0]
+    let problem = crate::integrations::tracker::TrackerRegistry::implementations()[0]
         .check(shared)
         .into_iter()
-        .next()
-        .map_or(CheckState::Passed, CheckState::Warning);
-    let fixes = match state {
-        CheckState::Passed => Vec::new(),
-        _ => vec![Fix::OpenPane {
-            pane: ensemblr_core::setup::SettingsPane::Integrations,
-        }],
+        .next();
+    tracker_outcome(problem)
+}
+
+/// A tracker's Setup outcome from `problem`, the first its check found: passed
+/// with none, else a warning with a fix that opens Integrations.
+fn tracker_outcome(problem: Option<CheckProblem>) -> Outcome {
+    let Some(problem) = problem else {
+        return Outcome::passed(Vec::new());
     };
     Outcome {
-        state,
-        fixes,
+        state: CheckState::Warning(problem),
+        fixes: vec![Fix::OpenPane {
+            pane: ensemblr_core::setup::SettingsPane::Integrations,
+        }],
         facts: Vec::new(),
         output: None,
     }
@@ -544,11 +549,9 @@ where
 
 /// `text`, at most [`OUTPUT_MAX`] bytes of it, cut at a character.
 fn trimmed(text: &str) -> String {
-    let mut end = text.len().min(OUTPUT_MAX);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text.get(..end).unwrap_or_default().to_owned()
+    text.get(..text.floor_char_boundary(OUTPUT_MAX))
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// The version a `--version` line names: its first word that starts with
@@ -689,17 +692,7 @@ fn kaneo(shared: &Shared) -> Outcome {
         .check(shared)
         .into_iter()
         .next();
-    match problem {
-        None => Outcome::passed(Vec::new()),
-        Some(problem) => Outcome {
-            state: CheckState::Warning(problem),
-            fixes: vec![Fix::OpenPane {
-                pane: ensemblr_core::setup::SettingsPane::Integrations,
-            }],
-            facts: Vec::new(),
-            output: None,
-        },
-    }
+    tracker_outcome(problem)
 }
 
 #[cfg(test)]

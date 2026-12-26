@@ -110,6 +110,5 @@ if [ "$1 $2" = "repo clone" ]; then
     exec git -C "$4" remote set-url origin "https://$GITLAB_HOST/$repository"
 fi
 if [ -x "$state/more" ]; then exec "$state/more" "$@"; fi
-printf '%s\n' "$*" >> "$state/more"
 echo "fake glab: unknown command: $*" >&2
 exit 2

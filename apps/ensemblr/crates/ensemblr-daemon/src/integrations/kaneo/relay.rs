@@ -1,50 +1,15 @@
 //! Loopback relay that carries a code, never the PKCE verifier.
 use std::sync::Arc;
-use std::time::Duration;
-use tokio::time::Instant;
 
 use ensemblr_core::CallbackId;
-use ensemblr_kaneo::callback::{Callback, CallbackError};
+use ensemblr_kaneo::callback::CallbackError;
 use ensemblr_protocol::{
     Failure, IntegrationsRequest, IntegrationsResponse, Response, SecretValue,
 };
-use tokio::sync::oneshot;
 
+use super::super::trackers::relay::unless_canceled;
 use super::sign_in::{self, refused};
 use crate::shared::Shared;
-use crate::state::lock;
-
-/// How long a callback waits for the browser.
-const TIMEOUT: Duration = Duration::from_mins(5);
-
-/// A callback bound for another Environment's sign-in.
-#[derive(Debug)]
-pub(super) struct Bound {
-    /// Taken by the one wait.
-    callback: Option<Callback>,
-    cancel: Option<oneshot::Sender<()>>,
-    canceled: Option<oneshot::Receiver<()>>,
-    started: Instant,
-    stopped: bool,
-}
-
-impl Bound {
-    /// Stops this callback: wakes its wait and frees its port.
-    fn stop(&mut self) {
-        if let Some(cancel) = self.cancel.take() {
-            let _gone = cancel.send(());
-        }
-        self.stopped = true;
-        self.callback.take();
-    }
-}
-
-/// Returns the refusal for an unknown callback.
-fn unknown() -> Failure {
-    Failure::InvalidRequest {
-        field: "callback".to_owned(),
-    }
-}
 
 /// Handles relayed sign-in `request` against `shared`, returning its callback or account response.
 /// # Errors
@@ -73,7 +38,7 @@ pub(super) async fn handle(
 /// Returns callback, cancellation or sign-in failures.
 fn bind(shared: &Arc<Shared>) -> Result<Response, Failure> {
     let state = ensemblr_kaneo::pkce::random(24).map_err(|_| Failure::Internal)?;
-    lock(&shared.integrations.kaneo.callbacks).retain(|_, bound| bound.started.elapsed() < TIMEOUT);
+    shared.integrations.kaneo.callbacks.prune();
     let callback = sign_in::bind(shared, state.clone()).map_err(|_| {
         refused(
             shared,
@@ -81,18 +46,7 @@ fn bind(shared: &Arc<Shared>) -> Result<Response, Failure> {
         )
     })?;
     let redirect_uri = callback.redirect_uri();
-    let id = CallbackId::from_uuid(uuid::Uuid::now_v7());
-    let (cancel, canceled) = oneshot::channel();
-    lock(&shared.integrations.kaneo.callbacks).insert(
-        id,
-        Bound {
-            callback: Some(callback),
-            cancel: Some(cancel),
-            canceled: Some(canceled),
-            started: Instant::now(),
-            stopped: false,
-        },
-    );
+    let id = shared.integrations.kaneo.callbacks.hold(callback);
     Ok(Response::Integrations(
         IntegrationsResponse::KaneoCallbackBound {
             callback: id,
@@ -107,36 +61,18 @@ fn bind(shared: &Arc<Shared>) -> Result<Response, Failure> {
 /// # Errors
 /// Returns callback, cancellation or sign-in failures.
 async fn wait(shared: &Arc<Shared>, id: CallbackId) -> Result<Response, Failure> {
-    let (callback, canceled) = {
-        let mut callbacks = lock(&shared.integrations.kaneo.callbacks);
-        if callbacks.get(&id).is_some_and(|held| held.stopped) {
-            callbacks.remove(&id);
-            return Err(refused(
-                shared,
-                ensemblr_protocol::IntegrationsNotice::KaneoSignInCanceled,
-            ));
-        }
-        let held = callbacks
-            .get_mut(&id)
-            .filter(|held| held.callback.is_some())
-            .ok_or_else(unknown)?;
-        match (held.callback.take(), held.canceled.take()) {
-            (Some(callback), Some(canceled)) => (callback, canceled),
-            _ => return Err(unknown()),
-        }
-    };
-    let came = tokio::select! {
-        code = callback.code() => Some(code),
-        _ = canceled => None,
-    };
-    let active = lock(&shared.integrations.kaneo.callbacks)
-        .remove(&id)
-        .is_some_and(|held| !held.stopped);
-    if !active {
-        return Err(refused(
+    let canceled_notice = || {
+        refused(
             shared,
             ensemblr_protocol::IntegrationsNotice::KaneoSignInCanceled,
-        ));
+        )
+    };
+    let Some((callback, canceled)) = shared.integrations.kaneo.callbacks.claim(id)? else {
+        return Err(canceled_notice());
+    };
+    let came = unless_canceled(callback.code(), canceled).await;
+    if !shared.integrations.kaneo.callbacks.finish(id) {
+        return Err(canceled_notice());
     }
     match came {
         Some(Ok(code)) => Ok(Response::Integrations(
@@ -152,10 +88,7 @@ async fn wait(shared: &Arc<Shared>, id: CallbackId) -> Result<Response, Failure>
             shared,
             ensemblr_protocol::IntegrationsNotice::KaneoSignInDenied,
         )),
-        None => Err(refused(
-            shared,
-            ensemblr_protocol::IntegrationsNotice::KaneoSignInCanceled,
-        )),
+        None => Err(canceled_notice()),
     }
 }
 
@@ -163,8 +96,6 @@ async fn wait(shared: &Arc<Shared>, id: CallbackId) -> Result<Response, Failure>
 /// # Errors
 /// Returns callback, cancellation or sign-in failures.
 fn cancel(shared: &Shared, id: CallbackId) -> Result<Response, Failure> {
-    let mut callbacks = lock(&shared.integrations.kaneo.callbacks);
-    let held = callbacks.get_mut(&id).ok_or_else(unknown)?;
-    held.stop();
+    shared.integrations.kaneo.callbacks.stop(id)?;
     Ok(Response::Done)
 }

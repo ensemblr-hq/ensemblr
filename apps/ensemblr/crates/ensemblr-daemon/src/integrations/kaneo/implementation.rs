@@ -7,7 +7,7 @@ use super::{
     Arc, Failure, Shared, accounts, assets, cache, close_out, comments, directive, port, problem,
     reads, sync,
 };
-use crate::control::ops::workspace::linear::{Change, Issue, NewIssue, Trouble};
+use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
 use ensemblr_core::{
     SessionId, Tracker,
     integrations::{IssueCapabilities, IssueOwner, IssueState, KaneoAccountId, TrackerAccountRef},
@@ -83,13 +83,11 @@ impl TrackerAccounts for Implementation {
                     name: a.label(),
                     id: a.address.clone(),
                 },
-                viewer: a.user,
                 state: if usable(&a.state) {
                     TrackerAccountState::Connected
                 } else {
                     TrackerAccountState::ReconnectRequired
                 },
-                capabilities: capabilities(),
             })
             .collect()
     }

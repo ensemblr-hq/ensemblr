@@ -121,6 +121,8 @@ struct Facts {
 }
 
 impl Facts {
+    /// The Workspace's summary with its live fields, or `None` before its
+    /// lifecycle is known.
     fn summary(&self) -> Option<WorkspaceSummary> {
         let mut summary = self.lifecycle.as_ref()?.summary.clone();
         summary.changes = self.changes;
@@ -131,15 +133,13 @@ impl Facts {
         Some(summary)
     }
 
+    /// The Workspace's detail with its live fields, or `None` before its
+    /// lifecycle is known. At most [`MOST_DETAIL_FILES`] files are listed;
+    /// the summary's `changes.files` still counts them all, so a client tells
+    /// a cut list from a whole one by comparing the two.
     fn detail(&self) -> Option<WorkspaceDetail> {
         let mut detail = self.lifecycle.clone()?;
-        detail.summary.changes = self.changes;
-        detail.summary.activity.clone_from(&self.activity);
-        detail.summary.pr = self.pr;
-        detail.summary.pr_number = self.pr_number;
-        detail.summary.running = terminals::running(&self.dock);
-        // The summary's `changes.files` still counts them all, so a client
-        // tells a cut list from a whole one by comparing the two.
+        detail.summary = self.summary()?;
         detail.files = self.files.iter().take(MOST_DETAIL_FILES).cloned().collect();
         detail.watch = self.watch;
         detail.dock.clone_from(&self.dock);

@@ -45,8 +45,8 @@ pub(crate) async fn read(
     };
     let path = dir.join(settings::FILE);
     let (parsed, file, include) = {
-        let dir = dir.clone();
-        tokio::task::spawn_blocking(move || read_file(&dir))
+        let (dir, root) = (dir.clone(), root.clone());
+        tokio::task::spawn_blocking(move || read_file(&dir, &root))
             .await
             .map_err(|_| Failure::Internal)?
     };
@@ -75,9 +75,13 @@ pub(crate) async fn read(
     }))
 }
 
-/// The settings file in `dir`, where it stands, and its `.worktreeinclude`.
-fn read_file(dir: &Path) -> (Parsed, RepoFile, Option<String>) {
-    let include = files::read_small_text(&dir.join(WORKTREE_INCLUDE), files::SMALL_FILE_MAX);
+/// The settings file in `dir`, where it stands, and the `.worktreeinclude`
+/// file copying would use for it: that of `dir`, else that of the checkout at
+/// `root`.
+fn read_file(dir: &Path, root: &Path) -> (Parsed, RepoFile, Option<String>) {
+    let include = [dir, root]
+        .into_iter()
+        .find_map(|dir| files::read_small_text(&dir.join(WORKTREE_INCLUDE), files::SMALL_FILE_MAX));
     let Some(text) = files::read_small_text(&dir.join(settings::FILE), files::SMALL_FILE_MAX)
     else {
         return (Parsed::default(), RepoFile::Missing, include);
@@ -239,4 +243,22 @@ fn worktree(
 /// Where a merge's three inputs wait while `git merge-file` reads them.
 fn scratch(shared: &Shared) -> PathBuf {
     shared.config.places.data_dir.join("settings-snapshots")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::{WORKTREE_INCLUDE, read_file};
+
+    #[test]
+    fn a_worktree_without_a_worktreeinclude_shows_the_checkouts() {
+        let checkout = tempfile::tempdir().unwrap();
+        let worktree = tempfile::tempdir().unwrap();
+        fs::write(checkout.path().join(WORKTREE_INCLUDE), "local.env\n").unwrap();
+
+        let (_, _, include) = read_file(worktree.path(), checkout.path());
+
+        assert_eq!(include.as_deref(), Some("local.env\n"));
+    }
 }

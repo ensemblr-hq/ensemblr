@@ -9,16 +9,12 @@ use ensemblr_core::{SessionId, Tracker};
 use ensemblr_policy::brief::BriefFacts;
 use ensemblr_protocol::{Failure, IssueComment, IssueScope, SourceFreshness, TrackerFilter};
 
-use crate::control::ops::workspace::linear::{Change, Issue, NewIssue, Trouble};
+use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
 use crate::review::merge::Closing;
 use crate::shared::Shared;
 
-/// A local Tracker account and the controls its implementation supports.
+/// A local Tracker account.
 #[derive(Debug, Clone)]
-#[expect(
-    dead_code,
-    reason = "the following phase-29 consumer slice reads the neutral account fields"
-)]
 pub(crate) struct AccountInfo {
     /// Its local reference.
     pub(crate) account: TrackerAccountRef,
@@ -26,12 +22,8 @@ pub(crate) struct AccountInfo {
     pub(crate) local_id: String,
     /// Its organization.
     pub(crate) owner: ensemblr_core::integrations::IssueOwner,
-    /// The signed-in person.
-    pub(crate) viewer: ensemblr_core::integrations::Person,
     /// Whether this account requires reconnection.
     pub(crate) state: ensemblr_protocol::TrackerAccountState,
-    /// Its supported operations and controls.
-    pub(crate) capabilities: IssueCapabilities,
 }
 
 /// The account, numbering container and cached scope a merged read selects.
@@ -94,7 +86,7 @@ pub(crate) struct IssueDetail {
 #[derive(Debug)]
 pub(crate) struct IssueMetadata {
     pub(crate) wire: Option<ensemblr_protocol::IssueMetadata>,
-    pub(crate) control: crate::control::ops::workspace::linear::Metadata,
+    pub(crate) control: crate::control::ops::workspace::trackers::Metadata,
 }
 
 /// An asynchronous Tracker operation, borrowing its inputs until completion.
@@ -202,6 +194,13 @@ pub(crate) trait TrackerAccounts: Send + Sync + std::fmt::Debug {
     /// Returns advisory Setup problems from `shared`; never blocks Setup.
     fn check(&self, shared: &Shared) -> Vec<CheckProblem>;
     /// Returns the implementation's supported operations and controls.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "part of the seam's contract (phase 29); only tests read it yet"
+        )
+    )]
     fn capabilities(&self) -> IssueCapabilities;
 }
 
@@ -235,10 +234,7 @@ pub(crate) struct AccountCloser;
 impl crate::review::merge::LinkedIssueCloser for AccountCloser {
     /// Completes `issue` using `shared`; unregistered trackers preserve the former failure outcome without I/O.
     fn complete<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a> {
-        match TrackerRegistry::tracker(&issue.tracker) {
-            Some(implementation) => implementation.close_out(shared, issue),
-            None => Box::pin(async { ensemblr_core::review::merge::IssueCloseOut::Failed }),
-        }
+        TrackerRegistry.close_out(shared, issue)
     }
 }
 
@@ -257,9 +253,7 @@ impl TrackerRegistry {
             Tracker::Other => Arc::new(AccountCloser),
         }
     }
-}
 
-impl TrackerRegistry {
     /// Returns every registered account implementation; takes no input.
     pub(crate) fn implementations() -> [&'static dyn TrackerAccounts; 2] {
         [
@@ -287,9 +281,7 @@ impl TrackerRegistry {
     ) -> Result<super::linear::LinearIssueSource, Failure> {
         super::linear::issue_source(shared, account, issue).await
     }
-}
 
-impl TrackerRegistry {
     /// Returns the attachment kind and chip name for `tracker`, or no chip for Other.
     pub(crate) fn link(
         tracker: &Tracker,
@@ -400,25 +392,13 @@ impl TrackerAccounts for TrackerRegistry {
         id: &'a str,
         depth: ReadDepth,
     ) -> Answer<'a, Result<IssueDetail, Failure>> {
-        if let Some(account) = account {
-            Self::account(account).issue(shared, Some(account), id, depth)
-        } else {
-            let accounts = self.accounts(shared);
-            if let [account] = accounts.as_slice() {
-                match account.account {
-                    TrackerAccountRef::Kaneo(_) => Self::account(account.account).issue(
-                        shared,
-                        Some(account.account),
-                        id,
-                        depth,
-                    ),
-                    TrackerAccountRef::Linear(_) => {
-                        super::linear::Implementation.issue(shared, None, id, depth)
-                    }
-                }
-            } else {
-                super::linear::Implementation.issue(shared, None, id, depth)
-            }
+        let account = account.or_else(|| match self.accounts(shared).as_slice() {
+            [sole] if matches!(sole.account, TrackerAccountRef::Kaneo(_)) => Some(sole.account),
+            _ => None,
+        });
+        match account {
+            Some(account) => Self::account(account).issue(shared, Some(account), id, depth),
+            None => super::linear::Implementation.issue(shared, None, id, depth),
         }
     }
     /// Searches `term` using `filter` in `shared`; returns merged rows and notices or a failure.
@@ -560,137 +540,5 @@ impl TrackerAccounts for TrackerRegistry {
     /// Returns the implementation's supported operations and controls.
     fn capabilities(&self) -> IssueCapabilities {
         super::linear::Implementation.capabilities()
-    }
-}
-
-#[cfg(test)]
-impl TrackerAccounts for &'static dyn TrackerAccounts {
-    /// Lists the local accounts in `shared`.
-    fn accounts(&self, shared: &Shared) -> Vec<AccountInfo> {
-        (**self).accounts(shared)
-    }
-    /// Resolves `issue` in `shared`, refusing ambiguous or unavailable accounts.
-    fn account_for(&self, shared: &Shared, issue: &Tracker) -> Option<TrackerAccountRef> {
-        (**self).account_for(shared, issue)
-    }
-    /// Refreshes `scope` in `shared`, honoring `force`; returns source freshness.
-    fn refresh<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        scope: IssueScope,
-        force: bool,
-    ) -> Answer<'a, Vec<SourceFreshness>> {
-        (**self).refresh(shared, scope, force)
-    }
-    /// Returns source freshness for `shared` without network access.
-    fn freshness(&self, shared: &Shared) -> Vec<SourceFreshness> {
-        (**self).freshness(shared)
-    }
-    /// Reads `filter` in `shared`, optionally refreshing and suppressing notices with `quiet`.
-    fn issues<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        filter: &'a IssueFilter,
-        refresh: Option<bool>,
-        quiet: bool,
-    ) -> Answer<'a, Result<Merged, Failure>> {
-        (**self).issues(shared, filter, refresh, quiet)
-    }
-    /// Reads `id` through `account` in `shared` at `depth`; returns the issue or a typed failure.
-    fn issue<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: Option<TrackerAccountRef>,
-        id: &'a str,
-        depth: ReadDepth,
-    ) -> Answer<'a, Result<IssueDetail, Failure>> {
-        (**self).issue(shared, account, id, depth)
-    }
-    /// Searches `term` using `filter` in `shared`; returns merged rows and notices or a failure.
-    fn search<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        term: &'a str,
-        filter: &'a IssueFilter,
-    ) -> Answer<'a, Result<Merged, Failure>> {
-        (**self).search(shared, term, filter)
-    }
-    /// Reads metadata for `account` in `shared`, honoring `force`; returns tables or a failure.
-    fn metadata<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: TrackerAccountRef,
-        force: bool,
-    ) -> Answer<'a, Result<IssueMetadata, Failure>> {
-        (**self).metadata(shared, account, force)
-    }
-    /// Delegates the supplied inputs to the registered account implementation.
-    fn comments<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: TrackerAccountRef,
-        id: &'a str,
-    ) -> Answer<'a, Result<Vec<IssueComment>, Failure>> {
-        (**self).comments(shared, account, id)
-    }
-    /// Fetches `url` through `account` in `shared`; returns a local asset or a failure.
-    fn asset<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: TrackerAccountRef,
-        url: &'a str,
-    ) -> Answer<'a, Result<std::path::PathBuf, Failure>> {
-        (**self).asset(shared, account, url)
-    }
-    /// Posts `body` to `id` through `account` in `shared`; returns its id or a typed refusal.
-    fn comment<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: TrackerAccountRef,
-        id: &'a str,
-        body: &'a str,
-    ) -> Answer<'a, Result<String, Trouble>> {
-        (**self).comment(shared, account, id, body)
-    }
-    /// Creates `new` through `account` in `shared`; returns the issue or a typed refusal.
-    fn create<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: TrackerAccountRef,
-        new: &'a NewIssue,
-    ) -> Answer<'a, Result<Issue, Trouble>> {
-        (**self).create(shared, account, new)
-    }
-    /// Applies `change` to `id` through `account` in `shared`; returns the issue or a typed refusal.
-    fn update<'a>(
-        &'a self,
-        shared: &'a Arc<Shared>,
-        account: TrackerAccountRef,
-        id: &'a str,
-        change: &'a Change,
-    ) -> Answer<'a, Result<Issue, Trouble>> {
-        (**self).update(shared, account, id, change)
-    }
-    /// Completes `issue` in `shared`, leaving completed and canceled issues alone.
-    fn close_out<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a> {
-        (**self).close_out(shared, issue)
-    }
-    /// Builds the directive from `shared`'s cache for `session` and `facts`, appending to `preamble`.
-    fn directive(
-        &self,
-        shared: &Shared,
-        session: SessionId,
-        facts: &BriefFacts<'_>,
-        preamble: Option<String>,
-    ) -> Option<String> {
-        (**self).directive(shared, session, facts, preamble)
-    }
-    /// Returns advisory Setup problems from `shared`; never blocks Setup.
-    fn check(&self, shared: &Shared) -> Vec<CheckProblem> {
-        (**self).check(shared)
-    }
-    /// Returns the implementation's supported operations and controls.
-    fn capabilities(&self) -> IssueCapabilities {
-        (**self).capabilities()
     }
 }

@@ -182,13 +182,13 @@ async fn writes_contract(case: Case) {
         .policy
         .workspace
         .linear
-        .connect(Arc::new(implementation));
+        .connect(Arc::clone(&implementation));
     shared
         .control
         .policy
         .workspace
         .kaneo
-        .connect(Arc::new(implementation));
+        .connect(implementation);
     let origin = fixture.root(SessionModes::OFF);
     let new = json!({"teamId":"team-a", "title":"A new thing", "stateId":"team-a-backlog"});
     assert_eq!(

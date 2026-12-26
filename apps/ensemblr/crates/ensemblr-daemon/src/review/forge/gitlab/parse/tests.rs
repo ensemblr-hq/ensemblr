@@ -19,7 +19,7 @@ fn mr(status: &str) -> Value {
 
 /// Parses the supplied REST `value`, requiring a valid MR snapshot.
 fn snapshot(value: &Value) -> ensemblr_core::review::pr::PrSnapshot {
-    pull_request(&serde_json::to_vec(value).unwrap()).unwrap()
+    pull_request(value).unwrap()
 }
 
 #[test]
@@ -82,8 +82,8 @@ fn old_server_fallback_and_invalid_identity_do_not_invent_facts() {
     assert_eq!(parsed.merge_state, MergeStateStatus::Clean);
     assert_eq!(parsed.body, "");
     raw["sha"] = json!("invalid");
-    assert!(pull_request(&serde_json::to_vec(&raw).unwrap()).is_none());
-    assert!(pull_request(b"{}").is_none());
+    assert!(pull_request(&raw).is_none());
+    assert!(pull_request(&json!({})).is_none());
     assert_eq!(approvals(br#"{"approvals_left":2}"#).unwrap().left, Some(2));
     assert!(!approvals(br#"{"approvals_left":2}"#).unwrap().approved);
     assert!(approvals(br#"{"approved":true}"#).unwrap().approved);

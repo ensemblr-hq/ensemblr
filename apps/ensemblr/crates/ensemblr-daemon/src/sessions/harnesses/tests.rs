@@ -288,6 +288,42 @@ fn a_harnesss_own_default_opens_on_that_harness_with_no_model_named() {
 }
 
 #[test]
+fn a_harness_that_cant_list_its_models_still_offers_the_ones_kept() {
+    let harnesses = with_codex();
+    let unreadable = Found {
+        readiness: Readiness::ModelsUnreadable,
+        program: Some("/bin/codex".into()),
+    };
+    let codex = HarnessBackend::Codex(CodexBackend::new(Codex::at("/bin/codex")));
+    harnesses.put(HarnessId::Codex, unreadable, Some(codex));
+
+    let chosen = harnesses.choose(Some("gpt-6"), None, &UserConfig::default());
+
+    assert_eq!(chosen.map(|choice| choice.harness), Ok(HarnessId::Codex));
+}
+
+#[test]
+fn the_configured_thinking_level_moves_to_one_the_own_default_model_offers() {
+    let harnesses = with_codex();
+    let mut models = super::lock(&harnesses.models);
+    for model in models.entry(HarnessId::Codex).or_default() {
+        model.is_default = true;
+    }
+    drop(models);
+    let defaults = UserConfig {
+        default_thinking: Some(ThinkingLevel::Max),
+        ..UserConfig::default()
+    };
+
+    let chosen = harnesses.choose(None, None, &defaults);
+
+    assert_eq!(
+        chosen.map(|choice| choice.thinking),
+        Ok(Some(ThinkingLevel::High))
+    );
+}
+
+#[test]
 fn a_default_never_picks_a_frontier_model() {
     let harnesses = with_codex();
     let mut models = super::lock(&harnesses.models);

@@ -8,40 +8,20 @@
 //! without the PKCE verifier, which never leaves the Environment signing in.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use ensemblr_core::CallbackId;
-use ensemblr_linear::callback::{Callback, CallbackError};
+use ensemblr_linear::callback::Callback;
 use ensemblr_protocol::{
     Failure, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse, Response, SecretValue,
 };
-use tokio::sync::oneshot;
 
+use super::super::trackers::relay::{TIMEOUT, unless_canceled};
 use super::{call, sign_in};
 use crate::shared::Shared;
-use crate::state::lock;
 
-/// How long a callback waits for the browser.
-const TIMEOUT: Duration = Duration::from_mins(5);
-
-/// A callback bound for another Environment's sign-in.
-#[derive(Debug)]
-pub(super) struct Bound {
-    /// Taken by the one wait.
-    callback: Option<Callback>,
-    cancel: Option<oneshot::Sender<()>>,
-    canceled: Option<oneshot::Receiver<()>>,
-    started: Instant,
-}
-
+/// Wraps Linear's `failure` as the request's refusal.
 fn failure(failure: IntegrationsFailure) -> Failure {
     Failure::Integrations(failure)
-}
-
-fn unknown() -> Failure {
-    Failure::InvalidRequest {
-        field: "callback".to_owned(),
-    }
 }
 
 /// The answer to a relayed sign-in's requests.
@@ -68,26 +48,19 @@ pub(super) async fn handle(
 /// `BindLinearCallback` → `LinearCallbackBound`: binds Linear's loopback
 /// callback exactly as this Environment's own sign-in does, and keeps it
 /// until it is awaited, canceled or five minutes old.
+///
+/// # Errors
+///
+/// No client id, or every callback port busy.
 fn bind(shared: &Arc<Shared>) -> Result<Response, Failure> {
     let endpoints =
         call::endpoints(shared).map_err(|_| failure(IntegrationsFailure::LinearClientIdMissing))?;
     let state = ensemblr_linear::pkce::random(24).map_err(|_| Failure::Internal)?;
-    lock(&shared.integrations.linear.callbacks)
-        .retain(|_, bound| bound.started.elapsed() < TIMEOUT);
+    shared.integrations.linear.callbacks.prune();
     let callback = Callback::bind(&endpoints.callback_ports, state.clone(), TIMEOUT)
         .map_err(|_| failure(IntegrationsFailure::LinearSignInPortsBusy))?;
     let redirect_uri = callback.redirect_uri();
-    let id = CallbackId::from_uuid(uuid::Uuid::now_v7());
-    let (cancel, canceled) = oneshot::channel();
-    lock(&shared.integrations.linear.callbacks).insert(
-        id,
-        Bound {
-            callback: Some(callback),
-            cancel: Some(cancel),
-            canceled: Some(canceled),
-            started: Instant::now(),
-        },
-    );
+    let id = shared.integrations.linear.callbacks.hold(callback);
     Ok(Response::Integrations(
         IntegrationsResponse::LinearCallbackBound {
             callback: id,
@@ -97,52 +70,32 @@ fn bind(shared: &Arc<Shared>) -> Result<Response, Failure> {
     ))
 }
 
-/// `AwaitLinearCallback` → `LinearCallbackCaught`.
+/// `AwaitLinearCallback` → `LinearCallbackCaught`: waits for callback `id`.
+///
+/// # Errors
+///
+/// An unknown callback, or a sign-in that timed out, was denied or canceled.
 async fn wait(shared: &Arc<Shared>, id: CallbackId) -> Result<Response, Failure> {
-    let (callback, canceled) = {
-        let mut callbacks = lock(&shared.integrations.linear.callbacks);
-        let held = callbacks
-            .get_mut(&id)
-            .filter(|held| held.callback.is_some())
-            .ok_or_else(unknown)?;
-        match (held.callback.take(), held.canceled.take()) {
-            (Some(callback), Some(canceled)) => (callback, canceled),
-            _ => return Err(unknown()),
-        }
+    let Some((callback, canceled)) = shared.integrations.linear.callbacks.claim(id)? else {
+        return Err(failure(IntegrationsFailure::LinearSignInCanceled));
     };
-    let came = tokio::select! {
-        code = callback.code() => Some(code),
-        _ = canceled => None,
-    };
-    lock(&shared.integrations.linear.callbacks).remove(&id);
-    match came {
-        Some(Ok(code)) => Ok(Response::Integrations(
-            IntegrationsResponse::LinearCallbackCaught {
-                code: SecretValue::new(code),
-            },
-        )),
-        Some(Err(CallbackError::TimedOut)) => {
-            Err(failure(IntegrationsFailure::LinearSignInTimedOut))
-        }
-        Some(Err(CallbackError::Denied | CallbackError::PortsBusy)) => {
-            Err(failure(IntegrationsFailure::LinearSignInDenied))
-        }
-        None => Err(failure(IntegrationsFailure::LinearSignInCanceled)),
-    }
+    let came = unless_canceled(callback.code(), canceled).await;
+    let active = shared.integrations.linear.callbacks.finish(id);
+    let code = sign_in::caught(came, active)?;
+    Ok(Response::Integrations(
+        IntegrationsResponse::LinearCallbackCaught {
+            code: SecretValue::new(code),
+        },
+    ))
 }
 
-/// `CancelLinearCallback` → `Done`: frees the port; a wait fails with
-/// `linear_sign_in_canceled`.
+/// `CancelLinearCallback` → `Done`: frees the port of callback `id`; a wait
+/// fails with `linear_sign_in_canceled`.
+///
+/// # Errors
+///
+/// An unknown callback.
 fn cancel(shared: &Shared, id: CallbackId) -> Result<Response, Failure> {
-    let mut callbacks = lock(&shared.integrations.linear.callbacks);
-    let held = callbacks.get_mut(&id).ok_or_else(unknown)?;
-    if let Some(cancel) = held.cancel.take() {
-        // The wait may have ended already; nothing waits for this then.
-        let _gone = cancel.send(());
-    }
-    if held.callback.is_some() {
-        // Nobody waits on it yet: it ends here.
-        callbacks.remove(&id);
-    }
+    shared.integrations.linear.callbacks.cancel(id)?;
     Ok(Response::Done)
 }

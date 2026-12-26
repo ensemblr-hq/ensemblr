@@ -31,6 +31,7 @@ use ensemblr_core::workspace::{Source, Tracker};
 use serde_json::{Value, json};
 
 use super::board::fit_list;
+use crate::integrations::tracker::ReadDepth;
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -104,8 +105,6 @@ struct Cache {
     /// The accounts each team was seen in: the user's identities may share
     /// one (ADR 0111 refuses to guess between them).
     teams: HashMap<String, BTreeSet<String>>,
-    /// Each state seen, by id.
-    states: HashMap<(String, String), WorkflowState>,
 }
 
 impl Port {
@@ -113,11 +112,6 @@ impl Port {
     #[cfg(test)]
     pub(crate) fn connect(&self, backend: Arc<dyn crate::integrations::tracker::TrackerAccounts>) {
         *lock(&self.backend) = backend;
-    }
-
-    /// Returns the current account seam as a control adapter.
-    fn backend(&self) -> Arc<Backend> {
-        Arc::new(Backend(Arc::clone(&lock(&self.backend)), false, None))
     }
 
     /// Returns the account adapter scoped to Kaneo `organization`, or to Linear when absent.
@@ -141,15 +135,9 @@ impl Port {
         }
     }
 
-    /// Records `account`'s `metadata` for container selection and workflow-state guards.
+    /// Records the containers in `account`'s `metadata` for container selection.
     fn seen_metadata(&self, account: &str, metadata: &Metadata) {
         self.seen_teams(account, metadata.teams.iter().map(|team| team.id.clone()));
-        let mut cache = lock(&self.cache);
-        for state in &metadata.states {
-            cache
-                .states
-                .insert((account.to_owned(), state.id.clone()), state.clone());
-        }
     }
 }
 
@@ -264,7 +252,10 @@ pub(crate) async fn lookup_issue(
     }
     let mut found = Vec::new();
     for account in accounts {
-        match backend.lookup(shared, &account, issue).await {
+        match backend
+            .read(shared, &account, issue, ReadDepth::Lookup)
+            .await
+        {
             Ok(Some(issue)) => found.push((account, issue)),
             Ok(None) | Err(Trouble::NotFound) => {}
             Err(problem) => return Err(IssueLookupFailure::Backend(problem)),
@@ -404,7 +395,10 @@ pub(super) async fn get_issue(
             Err(why) => return lookup_refusal(why, &args.issue_id, origin),
         }
     };
-    let mut issue = match backend.issue(shared, &account, &issue_id).await {
+    let mut issue = match backend
+        .read(shared, &account, &issue_id, ReadDepth::Detail)
+        .await
+    {
         Ok(Some(issue)) => issue,
         Ok(None) => return trouble(Trouble::NotFound, origin),
         Err(problem) => return trouble(problem, origin),
@@ -653,9 +647,23 @@ pub(super) async fn update_issue(
     }
 }
 
-/// Returns a refusal when `state` cannot be `issue`'s next state for `account`.
-/// Uses `shared` and `backend` to populate `port`'s cache; `origin` supplies tool spellings.
-/// Returns None when the state is known, belongs to the account and container, and remains open.
+/// Judges `state` as `issue`'s next state against metadata read now, so a
+/// state deleted in the tracker is neither accepted nor suggested.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `port` - records the containers the metadata names.
+/// * `backend` - reads `account`'s metadata.
+/// * `account` - the account's local id.
+/// * `issue` - the issue to move.
+/// * `state` - the wanted state's id.
+/// * `origin` - supplies the tool spellings.
+///
+/// # Returns
+///
+/// The refusal, or `None` when the state is known, belongs to the issue's
+/// container and stays open.
 async fn state_refusal(
     shared: &Arc<Shared>,
     port: &Port,
@@ -665,18 +673,12 @@ async fn state_refusal(
     state: &str,
     origin: &Origin,
 ) -> Option<Value> {
-    let known = match backend.metadata(shared, account).await {
-        Ok(metadata) => {
-            let known = metadata
-                .states
-                .iter()
-                .find(|known| known.id == state)
-                .cloned();
-            port.seen_metadata(account, &metadata);
-            known
-        }
+    let fetched = match backend.metadata(shared, account).await {
+        Ok(metadata) => metadata,
         Err(problem) => return Some(trouble(problem, origin)),
     };
+    port.seen_metadata(account, &fetched);
+    let known = fetched.states.iter().find(|known| known.id == state);
     let metadata = origin.spelling.tool("linear_get_metadata");
     let Some(known) = known.filter(|known| {
         known.team_id == issue.team_id
@@ -700,18 +702,17 @@ async fn state_refusal(
     if !terminal {
         return None;
     }
-    let open: Vec<Value> = lock(&port.cache)
+    let open: Vec<Value> = fetched
         .states
         .iter()
-        .filter(|((owner, _), other)| {
-            owner.as_str() == account
-                && other.team_id == issue.team_id
+        .filter(|other| {
+            other.team_id == issue.team_id
                 && other
                     .kind
                     .as_deref()
                     .is_some_and(|kind| OPEN_TYPES.contains(&kind) || kind == "started")
         })
-        .map(|(_, other)| json!({"id": other.id, "name": other.name}))
+        .map(|other| json!({"id": other.id, "name": other.name}))
         .collect();
     Some(json!({
         "status": "refused",
@@ -748,13 +749,18 @@ pub(super) async fn linked_issue(shared: &Arc<Shared>, origin: &Origin) -> Value
     let Some((url, reference)) = linked else {
         return json!({ "issue": null });
     };
-    let backend = port(shared).backend();
+    let backend = port(shared).backend_for(None);
     let accounts = backend
         .account_for(shared, reference.organization.as_str())
         .map_or_else(|| backend.accounts(shared), |account| vec![account]);
     for account in accounts {
         if let Ok(Some(issue)) = backend
-            .issue(shared, &account, reference.issue.as_str())
+            .read(
+                shared,
+                &account,
+                reference.issue.as_str(),
+                ReadDepth::Detail,
+            )
             .await
         {
             return json!({

@@ -27,12 +27,9 @@ fn root(shared: &Shared) -> PathBuf {
     shared.config.places.data_dir.join("control")
 }
 
-/// The staged `ensemblr` plugin, for `SpawnSettings::skills`; `None` while
-/// it has no files, or when it can't be written.
+/// The staged `ensemblr` plugin, for `SpawnSettings::skills`; `None` when it
+/// can't be written.
 pub(super) fn plugin(shared: &Shared) -> Option<PathBuf> {
-    if plugin::FILES.is_empty() {
-        return None;
-    }
     logged(stage(&root(shared).join("plugin"), plugin::FILES), "plugin")
 }
 

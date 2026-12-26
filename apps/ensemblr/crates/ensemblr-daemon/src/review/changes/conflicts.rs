@@ -35,6 +35,10 @@ pub(super) fn heads(
 }
 
 /// The files merging `head` with `tip` would leave conflicted.
+///
+/// git is asked for `-z`: without it a name outside ASCII comes quoted and
+/// escaped, which no path reads. Its output on a conflict is the tree's id,
+/// then each name, each ended by a NUL.
 pub(super) async fn against_base(
     config: &Config,
     git: &WorkspaceGit,
@@ -46,19 +50,19 @@ pub(super) async fn against_base(
         "--write-tree",
         "--name-only",
         "--no-messages",
+        "-z",
         &head,
         &tip,
     ];
     let ran = run::git(config, &git.worktree, args, ReviewGit::MergeTree).await?;
     match ran.status {
         Some(0) => Ok(Vec::new()),
-        // Conflicts: the tree's id, then one name a line.
         Some(1) => Ok(ran
             .stdout
-            .lines()
+            .split_str(b"\0")
             .skip(1)
-            .take_while(|line| !line.is_empty())
-            .filter_map(|line| RepoPath::parse(line.to_str().ok()?).ok())
+            .take_while(|name| !name.is_empty())
+            .filter_map(|name| RepoPath::parse(name.to_str().ok()?).ok())
             .collect()),
         status => {
             tracing::warn!(error = ran.first_error_line(), "git merge-tree failed");
@@ -126,4 +130,53 @@ fn stages(repo: &Repository, path: &RepoPath) -> gix::Result<[Option<ObjectId>; 
         }
     }
     Ok(stages)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use ensemblr_core::RepoPath;
+    use ensemblr_core::paths::Places;
+    use gix::ObjectId;
+
+    use super::against_base;
+    use crate::config::Config;
+    use crate::git::WorkspaceGit;
+    use crate::review::forge::fixture::git;
+
+    /// Commits `café.txt` holding `text` in the repository at `tree`, with
+    /// `text` as the message. Returns the commit's id.
+    fn commit(tree: &Path, text: &str) -> ObjectId {
+        fs::write(tree.join("café.txt"), text).unwrap();
+        git(tree, &["add", "--all"]);
+        git(tree, &["commit", "--quiet", "--message", text]);
+        ObjectId::from_hex(git(tree, &["rev-parse", "HEAD"]).as_bytes()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_conflicting_file_with_a_name_outside_ascii_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let tree = dir.path();
+        git(tree, &["init", "--quiet", "--initial-branch", "main"]);
+        commit(tree, "base");
+        git(tree, &["switch", "--quiet", "--create", "theirs"]);
+        let tip = commit(tree, "theirs");
+        git(tree, &["switch", "--quiet", "main"]);
+        let head = commit(tree, "ours");
+        let place = WorkspaceGit {
+            worktree: tree.to_owned(),
+            git_dir: tree.join(".git"),
+            common_dir: tree.join(".git"),
+            remote: "origin".to_owned(),
+            base: None,
+            request: None,
+        };
+        let config = Config::new(Places::under(tree)).without_file_watching();
+
+        let conflicts = against_base(&config, &place, (head, tip)).await.unwrap();
+
+        assert_eq!(conflicts, [RepoPath::parse("café.txt").unwrap()]);
+    }
 }

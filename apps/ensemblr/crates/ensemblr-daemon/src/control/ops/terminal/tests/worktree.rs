@@ -1,23 +1,15 @@
 //! What a Session in a Child worktree starts runs in that child's folder
 //! (ADR 0205): its queued jobs, and the environment its terminals get.
 
-use std::ffi::OsString;
-
 use ensemblr_control::args::terminal::RunQueued;
 use ensemblr_core::control::Lineage;
 use ensemblr_core::env::{ROOT_WORKTREE, WORKSPACE_PATH};
 use ensemblr_core::modes::SessionModes;
 
+use crate::control::launch::tests::variable;
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::terminals;
 use crate::workspaces::children;
-
-fn var(env: &[(OsString, Option<OsString>)], name: &str) -> Option<OsString> {
-    env.iter()
-        .rev()
-        .find(|(key, _)| key == name)
-        .and_then(|(_, value)| value.clone())
-}
 
 #[tokio::test]
 async fn a_terminal_in_a_child_gets_the_childs_folder_and_names_the_root() {
@@ -35,20 +27,20 @@ async fn a_terminal_in_a_child_gets_the_childs_folder_and_names_the_root() {
 
     assert_eq!(cwd, folder);
     assert_eq!(
-        var(&child_env, WORKSPACE_PATH),
-        Some(folder.into_os_string())
+        variable(&child_env, WORKSPACE_PATH),
+        Some(folder.as_os_str())
     );
     assert_eq!(
-        var(&child_env, ROOT_WORKTREE),
-        Some(fixture.worktree.clone().into_os_string())
+        variable(&child_env, ROOT_WORKTREE),
+        Some(fixture.worktree.as_os_str())
     );
     assert_eq!(root_cwd, fixture.worktree);
     assert_eq!(
-        var(&root_env, WORKSPACE_PATH),
-        Some(fixture.worktree.clone().into_os_string())
+        variable(&root_env, WORKSPACE_PATH),
+        Some(fixture.worktree.as_os_str())
     );
     assert_eq!(
-        var(&root_env, ROOT_WORKTREE),
+        variable(&root_env, ROOT_WORKTREE),
         None,
         "the root names no other root"
     );

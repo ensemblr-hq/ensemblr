@@ -5,7 +5,7 @@ use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_linear::LinearError;
 use ensemblr_protocol::{Failure, IntegrationsFailure, TrackerProblem};
 
-use crate::control::ops::workspace::linear::Trouble;
+use crate::control::ops::workspace::trackers::Trouble;
 
 /// Why an account couldn't answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

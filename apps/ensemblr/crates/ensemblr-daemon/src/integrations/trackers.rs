@@ -24,6 +24,7 @@ mod backlog;
 mod feed;
 mod github;
 mod gitlab;
+pub(super) mod relay;
 mod seed;
 mod store;
 
@@ -342,7 +343,7 @@ fn is_stale(source: &SourceFreshness, now: i64) -> bool {
 }
 
 /// Now, in ms since the epoch.
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
@@ -375,6 +376,30 @@ mod tests {
     use ensemblr_protocol::{SourceFreshness, TrackerSource};
 
     use super::{Flight, STALE_MS, is_stale, single_flight};
+    use crate::control::ops::workspace::tests::open_harnessless;
+
+    #[tokio::test]
+    async fn forgetting_a_project_drops_the_source_a_gitlab_remote_left() {
+        let temp = tempfile::tempdir().unwrap();
+        let shared = open_harnessless(temp.path());
+        let project = ProjectId::from_uuid(uuid::Uuid::from_u128(1));
+        shared
+            .state
+            .store()
+            .local(|sql| {
+                sql.execute(
+                    "INSERT INTO tracker_sources (source, fetched_at) VALUES (?1, 1)",
+                    [format!("gitlab:{project}")],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        super::store::forget(&shared, project);
+
+        let left = shared.state.store().read(super::store::sources).unwrap();
+        assert!(left.is_empty());
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_refresh_asked_during_a_run_joins_it() {

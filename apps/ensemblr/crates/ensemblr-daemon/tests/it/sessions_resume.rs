@@ -8,6 +8,7 @@ use crate::support;
 use crate::support::sessions::{World, fake, prompts};
 use ensemblr_client::{ClientError, Failure, ResumeProblem, SessionState};
 use ensemblr_core::followup::Disposition;
+use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{HarnessId, SessionId};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
 use ensemblr_harness::SessionStart;
@@ -15,6 +16,26 @@ use ensemblr_harness::SessionStart;
 /// The Harness's id for `session`'s conversation when the daemon picks it.
 fn own(session: SessionId) -> ensemblr_base::SessionId {
     ensemblr_base::SessionId::from_uuid(session.uuid())
+}
+
+/// Asserts that the Harness starts `journal` recorded are `session`'s own id
+/// started new, then resumed.
+fn assert_started_new_then_resumed(journal: &FakeJournal, session: SessionId) {
+    let starts: Vec<_> = journal
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            FakeCall::Start(start) => Some(start),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        starts,
+        [
+            SessionStart::New(own(session)),
+            SessionStart::Resume(own(session))
+        ]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -66,21 +87,7 @@ async fn a_session_resumes_the_same_conversation_after_a_restart() {
         .until(|view| !view.entries.is_empty())
         .await;
 
-    let starts: Vec<_> = journal
-        .calls()
-        .into_iter()
-        .filter_map(|call| match call {
-            FakeCall::Start(start) => Some(start),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        starts,
-        [
-            SessionStart::New(own(session)),
-            SessionStart::Resume(own(session))
-        ]
-    );
+    assert_started_new_then_resumed(&journal, session);
     world.shutdown().await;
 }
 
@@ -118,21 +125,7 @@ async fn archiving_stops_a_sessions_harness_and_restoring_resumes_it() {
         matches!(refused, Err(ClientError::Daemon(Failure::NoLiveWorkspace))),
         "{refused:?}"
     );
-    let starts: Vec<_> = journal
-        .calls()
-        .into_iter()
-        .filter_map(|call| match call {
-            FakeCall::Start(start) => Some(start),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        starts,
-        [
-            SessionStart::New(own(session)),
-            SessionStart::Resume(own(session))
-        ]
-    );
+    assert_started_new_then_resumed(&journal, session);
     world.shutdown().await;
 }
 
@@ -210,6 +203,77 @@ async fn a_harness_picked_id_is_recorded_before_the_first_message() {
         "{:?}",
         journal.calls()
     );
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reopen_that_cant_record_the_picked_id_does_not_stay_starting() {
+    let mut world = World::new(fake(50.0), None).await;
+    let session = world.open("hello", "go").await.id;
+    world.follow(session).await.until_idle().await;
+    let journal = FakeJournal::default();
+    let config = FakeConfig {
+        picks_id: true,
+        journal: Some(journal.clone()),
+        ..fake(50.0)
+    };
+    world.restart(Some(config)).await;
+    rusqlite::Connection::open(world.fixture.config().places.database())
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse BEFORE INSERT ON events
+             BEGIN SELECT RAISE(ABORT, 'test'); END;",
+        )
+        .unwrap();
+
+    let refused = world.client.send_message(session, "again").await;
+    let summaries = world.client.subscribe_workspaces().await.unwrap();
+
+    assert!(refused.is_err(), "{refused:?}");
+    assert!(
+        matches!(journal.calls().first(), Some(FakeCall::Start(_))),
+        "{:?}",
+        journal.calls()
+    );
+    let state =
+        support::sessions::session_in(summaries.sessions(), session).map(|summary| summary.state);
+    assert_eq!(state, Some(SessionState::Idle));
+    drop(summaries);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_branch_that_cant_record_its_id_or_its_close_does_not_stay_starting() {
+    let config = FakeConfig {
+        branches: true,
+        picks_id: true,
+        ..fake(50.0)
+    };
+    let world = World::new(config, None).await;
+    let parent = world.open("hello", "go").await.id;
+    world.follow(parent).await.until_idle().await;
+    rusqlite::Connection::open(world.fixture.config().places.database())
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse BEFORE INSERT ON events
+             WHEN NEW.payload LIKE '%session_harness_started%'
+                 OR NEW.payload LIKE '%session_closed%'
+             BEGIN SELECT RAISE(ABORT, 'test'); END;",
+        )
+        .unwrap();
+
+    let refused = world.client.branch_session(parent, TimelineSeq(1)).await;
+    let summaries = world.client.subscribe_workspaces().await.unwrap();
+
+    assert!(refused.is_err(), "{refused:?}");
+    let states: Vec<_> = summaries
+        .sessions()
+        .iter()
+        .filter(|summary| summary.id != parent)
+        .map(|summary| summary.state)
+        .collect();
+    assert_eq!(states, [SessionState::Idle]);
+    drop(summaries);
     world.shutdown().await;
 }
 

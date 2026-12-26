@@ -243,6 +243,8 @@ async fn a_branch_only_the_remote_has_is_duplicated_or_adopted_tracking_it() {
     daemon.close();
 }
 
+/// `SetBase` of `workspace` to `base`: the Workspace's Base branch after it,
+/// or the daemon's refusal.
 async fn set_base(
     daemon: &InProcess,
     workspace: ensemblr_core::WorkspaceId,

@@ -1,5 +1,6 @@
 //! Round-one behavior regressions through the account and client seams.
 use super::*;
+use crate::control::ops::workspace::tests::run;
 
 /// Returns the REST project record for `id` and its issue-numbering prefix.
 fn project(id: &str) -> serde_json::Value {
@@ -10,6 +11,40 @@ fn seed_project(fake: &FakeKaneo, id: &str) {
     fake.set(&format!("/column/{id}"),json!([{"id":format!("{id}-todo"),"projectId":id,"name":"To do","slug":"to-do","position":0,"isFinal":false,"createdAt":"x","updatedAt":"x"}]));
     fake.set(&format!("/task/{id}-issue"),json!({"id":format!("{id}-issue"),"projectId":id,"number":1,"title":id,"status":"to-do","priority":"high","createdAt":"x"}));
     fake.set(&format!("/revision/{id}"), json!("1"));
+}
+/// Lists `account`'s issues in `scope` as the Issues view does, without
+/// showing a failure.
+async fn listed(
+    fixture: &Fixture,
+    account: KaneoAccountId,
+    scope: ensemblr_protocol::IssueScope,
+) -> crate::integrations::tracker::Merged {
+    Implementation
+        .issues(
+            &fixture.shared,
+            &IssueFilter {
+                account: Some(account.into()),
+                scope,
+                ..IssueFilter::default()
+            },
+            None,
+            true,
+        )
+        .await
+        .unwrap()
+}
+/// Reads the seeded issue's detail through `account` at `depth`.
+async fn cached_issue(
+    fixture: &Fixture,
+    account: KaneoAccountId,
+    depth: ReadDepth,
+) -> ensemblr_protocol::IssueDetail {
+    Implementation
+        .issue(&fixture.shared, Some(account.into()), "issue", depth)
+        .await
+        .unwrap()
+        .wire
+        .unwrap()
 }
 /// Verifies all three scopes distinguish backlog, active and terminal rows.
 #[tokio::test]
@@ -30,19 +65,7 @@ async fn scopes_have_distinct_state_membership() {
         (ensemblr_protocol::IssueScope::Started, 1),
         (ensemblr_protocol::IssueScope::Window, 4),
     ] {
-        let result = Implementation
-            .issues(
-                &fixture.shared,
-                &IssueFilter {
-                    account: Some(account.into()),
-                    scope,
-                    ..IssueFilter::default()
-                },
-                None,
-                true,
-            )
-            .await
-            .unwrap();
+        let result = listed(&fixture, account, scope).await;
         assert_eq!(result.rows.len(), count);
     }
 }
@@ -57,31 +80,22 @@ async fn issue_label_associations_are_retained_and_returned() {
     let account = connect(&fixture.shared, &fake).await;
     sync::refresh(&fixture.shared, account, true).await.unwrap();
     fake.set("/label/task/issue", json!([]));
-    let cached = Implementation
-        .issue(
-            &fixture.shared,
-            Some(account.into()),
-            "issue",
-            ReadDepth::Lookup,
-        )
-        .await
-        .unwrap()
-        .wire
-        .unwrap();
+    let cached = cached_issue(&fixture, account, ReadDepth::Lookup).await;
     assert_eq!(cached.labels[0].id, "bug");
     assert_eq!(cached.labels[0].name, "Bug");
-    let current = Implementation
-        .issue(
-            &fixture.shared,
-            Some(account.into()),
-            "issue",
-            ReadDepth::Detail,
-        )
-        .await
-        .unwrap()
-        .wire
-        .unwrap();
+    let current = cached_issue(&fixture, account, ReadDepth::Detail).await;
     assert_eq!(current.labels.len(), 0);
+}
+/// Verifies a task in a status no column has names that status, as its row does.
+#[tokio::test]
+async fn a_task_outside_every_column_names_its_status() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let account = connect(&fixture.shared, &fake).await;
+    sync::refresh(&fixture.shared, account, true).await.unwrap();
+    fake.set("/task/issue", json!({"id":"issue","projectId":"project","number":1,"title":"Fix the bug","status":"planned","priority":"high","createdAt":"x"}));
+    let detail = cached_issue(&fixture, account, ReadDepth::Detail).await;
+    assert_eq!(detail.state_name, "planned");
 }
 /// Verifies authenticated deltas avoid label requests and prune removed projects with metadata.
 #[tokio::test(start_paused = true)]
@@ -109,18 +123,8 @@ async fn delta_refresh_selects_changed_projects_and_prunes_removed_projects() {
     assert_eq!(count("two"), two);
     fake.set("/project", json!([project("one")]));
     sync::refresh(&fixture.shared, account, true).await.unwrap();
-    let rows = Implementation
-        .issues(
-            &fixture.shared,
-            &IssueFilter {
-                account: Some(account.into()),
-                ..IssueFilter::default()
-            },
-            None,
-            true,
-        )
+    let rows = listed(&fixture, account, ensemblr_protocol::IssueScope::default())
         .await
-        .unwrap()
         .rows;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].title, "one");
@@ -129,18 +133,8 @@ async fn delta_refresh_selects_changed_projects_and_prunes_removed_projects() {
     sync::refresh(&fixture.shared, account, false)
         .await
         .unwrap();
-    let restored = Implementation
-        .issues(
-            &fixture.shared,
-            &IssueFilter {
-                account: Some(account.into()),
-                ..IssueFilter::default()
-            },
-            None,
-            true,
-        )
+    let restored = listed(&fixture, account, ensemblr_protocol::IssueScope::default())
         .await
-        .unwrap()
         .rows;
     assert_eq!(restored.len(), 2);
     assert!(restored.iter().any(|row| row.title == "two"));
@@ -156,8 +150,7 @@ async fn forced_spec_check_survives_a_pending_delta() {
     for n in 2..130 {
         fake.set(&format!("/task/issue-{n}"),json!({"id":format!("issue-{n}"),"projectId":"project","number":n,"title":"Issue","status":"to-do","priority":"high","createdAt":"x"}));
     }
-    tokio::time::advance(std::time::Duration::from_secs(31)).await;
-    fake.advance(std::time::Duration::from_secs(31));
+    pass(&fake, 31).await;
     call::lane(&fixture.shared, account).lock().await.observe(
         tokio::time::Instant::now(),
         left(1),
@@ -170,8 +163,7 @@ async fn forced_spec_check_survives_a_pending_delta() {
     );
     fake.drop_operation("GET", "/task/{id}");
     assert!(sync::refresh(&fixture.shared, account, true).await.is_err());
-    tokio::time::advance(std::time::Duration::from_secs(60)).await;
-    fake.advance(std::time::Duration::from_secs(60));
+    pass(&fake, 60).await;
     assert_eq!(
         sync::refresh(&fixture.shared, account, false)
             .await
@@ -207,52 +199,22 @@ async fn removed_issue_rows_discard_label_associations() {
     fake.set("/label/task/issue", json!([label]));
     let account = connect(&fixture.shared, &fake).await;
     sync::refresh(&fixture.shared, account, true).await.unwrap();
-    let cached = Implementation
-        .issue(
-            &fixture.shared,
-            Some(account.into()),
-            "issue",
-            ReadDepth::Lookup,
-        )
-        .await
-        .unwrap()
-        .wire
-        .unwrap();
+    let cached = cached_issue(&fixture, account, ReadDepth::Lookup).await;
     assert_eq!(cached.labels[0].id, "bug");
     fake.set("/task/issue",json!({"id":"issue","projectId":"project","number":1,"title":"Issue no longer on the board","status":"removed-from-board","priority":"high","createdAt":"x"}));
     sync::refresh(&fixture.shared, account, true).await.unwrap();
-    let rows = Implementation
-        .issues(
-            &fixture.shared,
-            &IssueFilter {
-                account: Some(account.into()),
-                ..IssueFilter::default()
-            },
-            None,
-            true,
-        )
+    let rows = listed(&fixture, account, ensemblr_protocol::IssueScope::default())
         .await
-        .unwrap()
         .rows;
     assert_eq!(rows.len(), 0);
-    let uncached = Implementation
-        .issue(
-            &fixture.shared,
-            Some(account.into()),
-            "issue",
-            ReadDepth::Lookup,
-        )
-        .await
-        .unwrap()
-        .wire
-        .unwrap();
+    let uncached = cached_issue(&fixture, account, ReadDepth::Lookup).await;
     assert_eq!(uncached.labels.len(), 0);
 }
 
 /// Verifies shared control guards reject actual final flags even on otherwise open slugs.
 #[tokio::test]
 async fn control_writes_refuse_final_and_archived_columns() {
-    use ensemblr_control::{Op, OpArgs, args};
+    use ensemblr_control::Op;
     use ensemblr_core::modes::SessionModes;
     for (slug, final_column) in [("in-review", true), ("planned", true), ("archived", false)] {
         let fake = fake().await;
@@ -261,12 +223,7 @@ async fn control_writes_refuse_final_and_archived_columns() {
         let shared = &fixture.shared;
         connect(shared, &fake).await;
         let origin = fixture.root(SessionModes::OFF);
-        let call = |op, input| {
-            let OpArgs::Workspace(parsed) = args::parse(op, input).unwrap() else {
-                panic!("workspace operation");
-            };
-            crate::control::ops::workspace::run(shared, &origin, parsed)
-        };
+        let call = |op, input| run(shared, &origin, op, input);
         assert_eq!(
             call(Op::KaneoGetMetadata, json!({"organization":"org"}))
                 .await
@@ -304,18 +261,10 @@ async fn control_writes_refuse_final_and_archived_columns() {
 /// Verifies an organization argument confines reads and creates within a multi-organization account.
 #[tokio::test]
 async fn control_organization_prevents_cross_organization_reads_and_creates() {
-    use ensemblr_control::{Op, OpArgs, args};
+    use ensemblr_control::Op;
     use ensemblr_core::modes::SessionModes;
     let fake = fake().await;
-    fake.seed(ensemblr_kaneo::model::Organization {
-        id: "other".into(),
-        name: "Other".into(),
-        slug: "other".into(),
-        logo: None,
-        description: None,
-        created_at: "x".into(),
-        role: None,
-    });
+    seed_organization(&fake, "other", "Other");
     fake.set("/project", json!([
         {"id":"project","workspaceId":"org","slug":"KAN","name":"Project","createdAt":"x","position":0,"lastTaskNumber":1},
         {"id":"foreign","workspaceId":"other","slug":"OTHER","name":"Foreign","createdAt":"x","position":1,"lastTaskNumber":1}
@@ -336,12 +285,7 @@ async fn control_organization_prevents_cross_organization_reads_and_creates() {
     let shared = &fixture.shared;
     connect(shared, &fake).await;
     let origin = fixture.root(SessionModes::OFF);
-    let call = |op, input| {
-        let OpArgs::Workspace(parsed) = args::parse(op, input).unwrap() else {
-            panic!("workspace operation");
-        };
-        crate::control::ops::workspace::run(shared, &origin, parsed)
-    };
+    let call = |op, input| run(shared, &origin, op, input);
     assert_eq!(
         call(Op::KaneoListIssues, json!({"organization":"org"}))
             .await
@@ -423,19 +367,14 @@ async fn control_cold_issue_read_resolves_its_organization() {
 /// Verifies a state cached as open cannot be written after metadata marks it final.
 #[tokio::test]
 async fn control_cached_open_state_is_revalidated_after_sync() {
-    use ensemblr_control::{Op, OpArgs, args};
+    use ensemblr_control::Op;
     use ensemblr_core::modes::SessionModes;
     let fake = fake().await;
     let fixture = Fixture::with_config(|_| {}).await;
     let shared = &fixture.shared;
     let account = connect(shared, &fake).await;
     let origin = fixture.root(SessionModes::OFF);
-    let call = |op, input| {
-        let OpArgs::Workspace(parsed) = args::parse(op, input).unwrap() else {
-            panic!("workspace operation");
-        };
-        crate::control::ops::workspace::run(shared, &origin, parsed)
-    };
+    let call = |op, input| run(shared, &origin, op, input);
     assert_eq!(
         call(Op::KaneoGetMetadata, json!({"organization":"org"}))
             .await
@@ -473,19 +412,14 @@ async fn control_cached_open_state_is_revalidated_after_sync() {
 /// Verifies a failed list never grants permission to create in its organization.
 #[tokio::test]
 async fn control_failed_list_does_not_authorize_creation() {
-    use ensemblr_control::{Op, OpArgs, args};
+    use ensemblr_control::Op;
     use ensemblr_core::modes::SessionModes;
     let fake = fake().await;
     let fixture = Fixture::with_config(|_| {}).await;
     let shared = &fixture.shared;
     connect(shared, &fake).await;
     let origin = fixture.root(SessionModes::OFF);
-    let call = |op, input| {
-        let OpArgs::Workspace(parsed) = args::parse(op, input).unwrap() else {
-            panic!("workspace operation");
-        };
-        crate::control::ops::workspace::run(shared, &origin, parsed)
-    };
+    let call = |op, input| run(shared, &origin, op, input);
     assert_eq!(
         call(Op::KaneoGetMetadata, json!({"organization":"org"}))
             .await
@@ -523,15 +457,7 @@ async fn control_failed_list_does_not_authorize_creation() {
 #[tokio::test]
 async fn linked_issue_resolution_preserves_organization_with_duplicate_keys() {
     let fake = fake().await;
-    fake.seed(ensemblr_kaneo::model::Organization {
-        id: "beta".into(),
-        name: "Beta".into(),
-        slug: "beta".into(),
-        logo: None,
-        description: None,
-        created_at: "x".into(),
-        role: None,
-    });
+    seed_organization(&fake, "beta", "Beta");
     fake.set("/project", json!([
         {"id":"project","workspaceId":"org","slug":"ENG","name":"Acme","createdAt":"x","position":0,"lastTaskNumber":12},
         {"id":"beta-project","workspaceId":"beta","slug":"ENG","name":"Beta","createdAt":"x","position":1,"lastTaskNumber":12}
@@ -576,18 +502,7 @@ async fn sync_refreshes_organization_membership() {
     let row = accounts::get(&fixture.shared, account).unwrap();
     assert_eq!(row.organizations.len(), 1);
     assert_eq!(row.organizations[0].id, "new");
-    let listed = Implementation
-        .issues(
-            &fixture.shared,
-            &IssueFilter {
-                account: Some(account.into()),
-                ..IssueFilter::default()
-            },
-            None,
-            true,
-        )
-        .await
-        .unwrap();
+    let listed = listed(&fixture, account, ensemblr_protocol::IssueScope::default()).await;
     assert_eq!(listed.rows.len(), 1);
     fake.set("/project", json!([]));
     fake.set("/workspace", json!([]));
@@ -656,25 +571,19 @@ async fn transient_health_preserves_account_resolution() {
 /// Verifies a formerly connected instance's refused spec blocks Setup and agent writes despite cached projects.
 #[tokio::test]
 async fn spec_refusal_blocks_cached_project_health_and_tools() {
-    use ensemblr_control::{Op, OpArgs, args};
+    use ensemblr_control::Op;
     use ensemblr_core::{modes::SessionModes, setup::CheckProblem};
     let fake = fake().await;
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
     let account = connect(shared, &fake).await;
     sync::refresh(shared, account, true).await.unwrap();
-    let project = shared.state.records().workspaces[&fixture.workspace]
-        .workspace
-        .project;
-    let root = shared.state.records().projects[&project].place.path.clone();
-    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
-    std::fs::write(
-        root.join(".ensemblr/settings.toml"),
+    write_settings(
+        &fixture,
         "[kaneo]
 projects=['project']
 ",
-    )
-    .unwrap();
+    );
     assert_eq!(Implementation.check(shared), []);
     fake.drop_operation("GET", "/task/{id}");
     assert!(sync::refresh(shared, account, true).await.is_err());
@@ -686,18 +595,15 @@ projects=['project']
         Implementation.accounts(shared)[0].state,
         ensemblr_protocol::TrackerAccountState::ReconnectRequired
     );
-    let OpArgs::Workspace(parsed) = args::parse(
+    let before = fake.requests().len();
+    let reply = run(
+        shared,
+        &fixture.root(SessionModes::OFF),
         Op::KaneoUpdateIssue,
         json!({"organization":"org","issueId":"issue","title":"must not write"}),
     )
-    .unwrap() else {
-        panic!("workspace operation");
-    };
-    let before = fake.requests().len();
-    let reply =
-        crate::control::ops::workspace::run(shared, &fixture.root(SessionModes::OFF), parsed)
-            .await
-            .unwrap();
+    .await
+    .unwrap();
     assert_eq!(reply["status"], "not-connected");
     assert_eq!(fake.requests().len(), before);
 }
@@ -733,20 +639,13 @@ async fn paused_full_sync_recovers_after_departure() {
                 .iter()
                 .any(|r| r == "GET /project?workspaceId=org")
         );
-        tokio::time::advance(std::time::Duration::from_secs(61)).await;
-        fake.advance(std::time::Duration::from_secs(61));
+        pass(&fake, 61).await;
         if invalidated {
             fake.fail(ensemblr_kaneo::fake::Failure::Unreachable);
             assert!(sync::refresh(shared, account, false).await.is_err());
             fake.heal();
             sync::refresh(shared, account, false).await.unwrap();
-            assert_eq!(
-                fake.requests()
-                    .iter()
-                    .filter(|r| *r == "GET /project?workspaceId=org")
-                    .count(),
-                2
-            );
+            assert_eq!(count(&fake, "GET /project?workspaceId=org"), 2);
         }
         let before = fake.requests().len();
         fake.set("/workspace", json!([]));

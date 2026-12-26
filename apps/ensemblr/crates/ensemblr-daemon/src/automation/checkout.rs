@@ -60,13 +60,6 @@ const FALLBACK_BRANCHES: [&str; 2] = ["main", "master"];
 #[error("{0}")]
 pub(crate) struct CheckoutError(pub(crate) String);
 
-/// Where a refresh left the checkout.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Refreshed {
-    /// The Base branch's remote tip the checkout is at.
-    pub(crate) revision: String,
-}
-
 /// Whether the Project's automation checkout exists.
 ///
 /// # Arguments
@@ -265,15 +258,16 @@ async fn settings_at(
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
 ///
+/// # Returns
+///
+/// The Base branch's remote tip the checkout is at.
+///
 /// # Errors
 ///
 /// A [`CheckoutError`] naming what failed: the Project is unknown, no Base
 /// branch is known, the fetch failed or timed out, or git couldn't place the
 /// checkout.
-pub(crate) async fn refresh(
-    shared: &Shared,
-    project: ProjectId,
-) -> Result<Refreshed, CheckoutError> {
+pub(crate) async fn refresh(shared: &Shared, project: ProjectId) -> Result<String, CheckoutError> {
     let clone = {
         let records = shared.state.records();
         records
@@ -299,7 +293,7 @@ pub(crate) async fn refresh(
         .ok_or_else(|| CheckoutError(format!("couldn't read the branch {branch}")))?
         .ok_or_else(|| CheckoutError(format!("the remote has no branch {branch}")))?;
     place(&shared.config, &clone, &checkout, &revision).await?;
-    Ok(Refreshed { revision })
+    Ok(revision)
 }
 
 /// The arguments of the fetch of `branch` from `remote` into its

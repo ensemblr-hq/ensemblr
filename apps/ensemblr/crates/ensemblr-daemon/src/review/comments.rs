@@ -26,6 +26,7 @@ use ensemblr_protocol::{
 use tokio::sync::Mutex as AsyncMutex;
 
 use self::positions::{Position, Positions};
+use super::forge::facts;
 use crate::outbox::Subscriber;
 use crate::review::feeds::Topic;
 use crate::review::{forge, records};
@@ -79,7 +80,7 @@ pub(crate) async fn handle(
             resolved,
         } => {
             let Resolved { changed, not_found } = if resolved {
-                resolve(shared, workspace, comments, CommentAuthor::User, false).await?
+                resolve(shared, workspace, comments, CommentAuthor::User).await?
             } else {
                 reopen(shared, workspace, comments).await?
             };
@@ -178,11 +179,6 @@ pub(super) fn write(
     records::record(shared, workspace, event, |_| Ok(()))
 }
 
-/// Milliseconds since the Unix epoch, now.
-pub(super) fn now() -> i64 {
-    chrono::Utc::now().timestamp_millis()
-}
-
 /// Writes `comments` by `author`: 1 to 50, each body 1 to 4,000
 /// characters, each line in its file. Their ids, in order.
 pub(crate) async fn add(
@@ -211,7 +207,7 @@ pub(crate) async fn add(
         planned.push((CommentId::from_uuid(uuid::Uuid::now_v7()), comment, anchor));
     }
     positions::load(shared, workspace).await;
-    let at = now();
+    let at = facts::now();
     let mut ids = Vec::with_capacity(planned.len());
     for (id, comment, anchor) in planned {
         let position = Position::written(anchor.content, comment.line);
@@ -282,7 +278,7 @@ async fn reply(
         reply,
         body,
         author,
-        at: now(),
+        at: facts::now(),
     };
     write(shared, workspace, event)?;
     put(shared, workspace).await;
@@ -303,20 +299,21 @@ fn exists(shared: &Shared, workspace: WorkspaceId, comment: CommentId) -> Result
     }
 }
 
-/// Resolves `comments` as `by`. `one_way` (an agent) only resolves: an id
-/// already resolved lands in `not_found` with the unknown ones. Without it
-/// (the user), `resolved: false` reopens; that is
-/// `ReviewRequest::SetResolved`'s path.
+/// Resolves `comments` of `workspace` as `by`. It never reopens one: an id
+/// already resolved lands in `not_found` with the unknown ones.
+///
+/// # Errors
+///
+/// A [`Failure`] for an unknown Workspace or a write that fails.
 pub(crate) async fn resolve(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     comments: Vec<CommentId>,
     by: CommentAuthor,
-    one_way: bool,
 ) -> Result<Resolved, Failure> {
     known(shared, workspace)?;
-    tracing::debug!(%workspace, one_way, count = comments.len(), "resolving comments");
-    let at = now();
+    tracing::debug!(%workspace, ?by, count = comments.len(), "resolving comments");
+    let at = facts::now();
     change(shared, workspace, comments, |comment, resolved| {
         (!resolved).then(|| ReviewEvent::CommentResolved {
             comment,

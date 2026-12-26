@@ -3,6 +3,11 @@
 //! blockers, the override, the head guard, Mark ready, a merge queue, the
 //! compare page, GitHub's threads as documents, and a remote off GitHub.
 
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
+
 use crate::support::gitlab_review;
 use std::str::FromStr as _;
 
@@ -16,10 +21,30 @@ use ensemblr_core::review::merge::{Blocker, MergeMethod, MergeOutcome};
 use ensemblr_core::review::pr::{PrPill, PrState};
 use ensemblr_protocol::{
     DocumentSelection, Failure, PushRejection, Request, Response, ReviewFailure, ReviewGh,
-    ReviewRequest, ReviewResponse, SourceRequest,
+    ReviewRequest, ReviewResponse, SourceRequest, WorkspaceSummary,
 };
 
 const NUMBER: u64 = 7;
+
+/// Cuts a Workspace from `source`, commits `login.rs` in it and pushes it.
+/// Returns the Workspace and the commit's id.
+async fn pushed(
+    fixture: &Fixture,
+    daemon: &ensemblr_daemon::testing::InProcess,
+    source: SourceRequest,
+) -> (WorkspaceSummary, String) {
+    let (created, worktree) = workspace(daemon, fixture, source).await;
+    let head = commit(&worktree, "login.rs");
+    review(
+        daemon,
+        ReviewRequest::Push {
+            workspace: created.id,
+        },
+    )
+    .await
+    .unwrap();
+    (created, head)
+}
 
 /// A Workspace with one commit, pushed, and pull request 7 open on it.
 async fn opened(
@@ -404,7 +429,8 @@ async fn an_unreadable_repository_refuses_refreshes_without_a_default_lookup() {
     );
 }
 
-/// `SetBase`'s answer: the Workspace's Base branch after it.
+/// `SetBase` of `workspace` to `base`: the Workspace's Base branch after it,
+/// or the daemon's refusal.
 async fn set_base(
     daemon: &ensemblr_daemon::testing::InProcess,
     workspace: ensemblr_core::WorkspaceId,
@@ -475,16 +501,7 @@ async fn both_forges_link_once_and_reject_a_stale_merge_head() {
     for case in CASES {
         let fixture = Fixture::new();
         let daemon = case.open(&fixture);
-        let (created, worktree) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
-        let head = commit(&worktree, "login.rs");
-        review(
-            &daemon,
-            ReviewRequest::Push {
-                workspace: created.id,
-            },
-        )
-        .await
-        .unwrap();
+        let (created, head) = pushed(&fixture, &daemon, SourceRequest::DefaultBranch).await;
         case.request(&fixture, created.branch.as_str(), &head, false, false);
         for _ in 0..2 {
             ask(
@@ -527,16 +544,7 @@ async fn both_forges_keep_drafts_unmergeable_and_retarget_by_bare_branch() {
     for case in CASES {
         let fixture = Fixture::new();
         let daemon = case.open(&fixture);
-        let (created, worktree) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
-        let head = commit(&worktree, "login.rs");
-        review(
-            &daemon,
-            ReviewRequest::Push {
-                workspace: created.id,
-            },
-        )
-        .await
-        .unwrap();
+        let (created, head) = pushed(&fixture, &daemon, SourceRequest::DefaultBranch).await;
         case.request(&fixture, created.branch.as_str(), &head, true, false);
         let workspace = created.id;
         let Ok(ReviewResponse::MergePreview { preview }) =
@@ -587,16 +595,7 @@ async fn gitlab_jobs_and_unresolved_discussions_reach_the_review() {
     for case in [Case::Gitlab, Case::SelfManaged, Case::OldServer] {
         let fixture = Fixture::new();
         let daemon = case.open(&fixture);
-        let (created, worktree) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
-        let head = commit(&worktree, "login.rs");
-        review(
-            &daemon,
-            ReviewRequest::Push {
-                workspace: created.id,
-            },
-        )
-        .await
-        .unwrap();
+        let (created, head) = pushed(&fixture, &daemon, SourceRequest::DefaultBranch).await;
         case.request(&fixture, created.branch.as_str(), &head, false, false);
         case.api(&fixture, "GET", "projects/42/merge_requests/7/discussions", &json!([
             {"id":"unresolved","notes":[{"id":11,"system":false,"resolvable":true,"resolved":false,"body":"Rename this.","author":{"username":"reviewer"},"created_at":"2026-10-20T09:12:44Z","position":{"new_path":"login.rs","new_line":1,"head_sha":head}}]},
@@ -649,16 +648,7 @@ async fn gitlab_merge_trains_report_queued_and_pin_the_previewed_head() {
     for path in ["projects/a%2Fb%2Fc", "projects/42"] {
         case.api(&fixture, "GET", path, &project);
     }
-    let (created, worktree) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
-    let head = commit(&worktree, "login.rs");
-    review(
-        &daemon,
-        ReviewRequest::Push {
-            workspace: created.id,
-        },
-    )
-    .await
-    .unwrap();
+    let (created, head) = pushed(&fixture, &daemon, SourceRequest::DefaultBranch).await;
     case.request(&fixture, created.branch.as_str(), &head, false, false);
     case.api(
         &fixture,
@@ -703,16 +693,7 @@ async fn gitlab_commit_statuses_are_deduplicated_and_follow_pipeline_policy() {
     let case = Case::SelfManaged;
     let fixture = Fixture::new();
     let daemon = case.open(&fixture);
-    let (created, worktree) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
-    let head = commit(&worktree, "login.rs");
-    review(
-        &daemon,
-        ReviewRequest::Push {
-            workspace: created.id,
-        },
-    )
-    .await
-    .unwrap();
+    let (created, head) = pushed(&fixture, &daemon, SourceRequest::DefaultBranch).await;
     case.request(&fixture, created.branch.as_str(), &head, false, false);
     let job = json!({"id":1,"name":"unit","status":"failed","allow_failure":false});
     case.api(

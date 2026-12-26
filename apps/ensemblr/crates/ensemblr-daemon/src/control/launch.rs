@@ -127,7 +127,8 @@ fn decorate_with_token(
     wire(shared, &endpoint, caller, audience, token, settings)
 }
 
-/// `settings` with the Harness's share of the control layer.
+/// `settings` with the Harness's share of the control layer. Its variables go
+/// last, over every layer, so nothing a user or repository sets wins.
 fn wire(
     shared: &Shared,
     endpoint: &Endpoint,
@@ -143,9 +144,7 @@ fn wire(
     if matches!(caller.harness, HarnessId::ClaudeCode | HarnessId::Fake) {
         settings.native_plan_mode = !policy::listed(&audience, Op::ExitPlanMode);
     }
-    if settings.skills.is_none() {
-        settings.skills = stage::plugin(shared);
-    }
+    settings.skills = stage::plugin(shared);
     let mut tools_file = None;
     match caller.harness {
         HarnessId::ClaudeCode | HarnessId::Fake => {
@@ -161,7 +160,6 @@ fn wire(
             }
         }
     }
-    // Last, over every layer, so nothing a user or repository sets wins.
     settings
         .environment
         .extend(variables(&endpoint.url, token, &caller.lineage));
@@ -302,4 +300,4 @@ async fn connected_within(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

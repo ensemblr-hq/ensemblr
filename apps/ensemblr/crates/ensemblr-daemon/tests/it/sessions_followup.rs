@@ -4,8 +4,9 @@
 //! restart, held, and a stop holds it.
 
 use crate::support;
-use crate::support::sessions::{World, fake, follow_up, prompts};
+use crate::support::sessions::{Follow, World, fake, follow_up, prompts};
 use ensemblr_client::{ClientError, Failure, QueuedMessage, SessionState};
+use ensemblr_core::SessionId;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::{EntryKind, SessionNotice, TurnFailure};
@@ -33,14 +34,21 @@ fn plain(queue: &[QueuedMessage]) -> Vec<(Message, bool)> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_steer_goes_into_the_turn_that_runs() {
-    let world = World::new(fake(RATE), None).await;
-    let session = world.open("long", "go").await.id;
+/// Opens a Session on the fake script `script` and follows it until its turn
+/// runs. Returns the Session and the subscription, which has seen every event.
+async fn running(world: &World, script: &str) -> (SessionId, Follow) {
+    let session = world.open(script, "go").await.id;
     let mut follow = world.follow(session).await;
     follow
         .until(|view| view.summary.state == SessionState::Running)
         .await;
+    (session, follow)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steer_goes_into_the_turn_that_runs() {
+    let world = World::new(fake(RATE), None).await;
+    let (session, mut follow) = running(&world, "long").await;
 
     let sent = world
         .client
@@ -60,11 +68,7 @@ async fn a_steer_goes_into_the_turn_that_runs() {
 #[tokio::test(flavor = "multi_thread")]
 async fn queued_messages_wait_and_go_one_per_turn() {
     let world = World::new(fake(RATE), Some(&follow_up("queue"))).await;
-    let session = world.open("slow", "go").await.id;
-    let mut follow = world.follow(session).await;
-    follow
-        .until(|view| view.summary.state == SessionState::Running)
-        .await;
+    let (session, mut follow) = running(&world, "slow").await;
 
     let second = world.client.send_message(session, "second").await.unwrap();
     let third = world.client.send_message(session, "third").await.unwrap();
@@ -91,11 +95,7 @@ async fn queued_messages_wait_and_go_one_per_turn() {
 #[tokio::test(flavor = "multi_thread")]
 async fn block_refuses_a_message_while_a_turn_runs_but_a_steer_goes_in() {
     let world = World::new(fake(RATE), Some(&follow_up("block"))).await;
-    let session = world.open("long", "go").await.id;
-    let mut follow = world.follow(session).await;
-    follow
-        .until(|view| view.summary.state == SessionState::Running)
-        .await;
+    let (session, _follow) = running(&world, "long").await;
 
     let refused = world.client.send_message(session, "not now").await;
     let steered = world
@@ -115,11 +115,7 @@ async fn block_refuses_a_message_while_a_turn_runs_but_a_steer_goes_in() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_queue_outlives_a_restart_held_and_goes_once_resumed() {
     let mut world = World::new(fake(RATE), Some(&follow_up("queue"))).await;
-    let session = world.open("long", "go").await.id;
-    let mut follow = world.follow(session).await;
-    follow
-        .until(|view| view.summary.state == SessionState::Running)
-        .await;
+    let (session, follow) = running(&world, "long").await;
     world.client.send_message(session, "later").await.unwrap();
     drop(follow);
 
@@ -142,11 +138,7 @@ async fn a_queue_outlives_a_restart_held_and_goes_once_resumed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_holds_the_queue() {
     let world = World::new(fake(RATE), Some(&follow_up("queue"))).await;
-    let session = world.open("long", "go").await.id;
-    let mut follow = world.follow(session).await;
-    follow
-        .until(|view| view.summary.state == SessionState::Running)
-        .await;
+    let (session, mut follow) = running(&world, "long").await;
     world.client.send_message(session, "later").await.unwrap();
 
     world.client.interrupt_session(session).await.unwrap();
@@ -202,11 +194,7 @@ async fn a_steer_the_harness_cant_take_goes_into_the_queue() {
         None,
     )
     .await;
-    let session = world.open("slow", "go").await.id;
-    let mut follow = world.follow(session).await;
-    follow
-        .until(|view| view.summary.state == SessionState::Running)
-        .await;
+    let (session, mut follow) = running(&world, "slow").await;
 
     let sent = world
         .client
@@ -232,14 +220,11 @@ async fn a_steer_the_harness_cant_take_goes_into_the_queue() {
     world.shutdown().await;
 }
 
+/// The opener's prompt goes without an id; the queued one keeps its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_prompt_sent_under_an_id_is_recorded_with_it_through_the_queue() {
     let world = World::new(fake(RATE), Some(&follow_up("queue"))).await;
-    let session = world.open("slow", "go").await.id;
-    let mut follow = world.follow(session).await;
-    follow
-        .until(|view| view.summary.state == SessionState::Running)
-        .await;
+    let (session, mut follow) = running(&world, "slow").await;
     let id = PromptId::from_uuid(uuid::Uuid::from_u128(7));
 
     let sent = world
@@ -267,19 +252,16 @@ async fn a_prompt_sent_under_an_id_is_recorded_with_it_through_the_queue() {
             _ => None,
         })
         .collect();
-    // The opener's prompt went without an id; the queued one keeps its own.
     assert_eq!(recorded, [("go", None), ("second", Some(id))]);
     world.shutdown().await;
 }
 
+/// The client saw only `a` when it edits it, so `b`, queued since, stays. The
+/// second send of `b` finds it gone from the queue and sends nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn send_now_sends_a_queued_message_once_and_an_edit_keeps_one_queued_since() {
     let world = World::new(fake(RATE), Some(&follow_up("queue"))).await;
-    let session = world.open("long", "go").await.id;
-    let mut follow = world.follow(session).await;
-    follow
-        .until(|view| view.summary.state == SessionState::Running)
-        .await;
+    let (session, mut follow) = running(&world, "long").await;
     let (a, b) = (
         PromptId::from_uuid(uuid::Uuid::from_u128(1)),
         PromptId::from_uuid(uuid::Uuid::from_u128(2)),
@@ -292,7 +274,6 @@ async fn send_now_sends_a_queued_message_once_and_an_edit_keeps_one_queued_since
             .unwrap();
     }
 
-    // This client saw only `a` and edits it: `b`, queued since, stays.
     world
         .client
         .edit_queue_from(session, vec![Message::text("a2")], vec![Some(a)], vec![a])
@@ -317,7 +298,6 @@ async fn send_now_sends_a_queued_message_once_and_an_edit_keeps_one_queued_since
     let again = world.client.send_queued(session, b).await.unwrap();
 
     assert_eq!(sent, Some(Disposition::Steer));
-    // It had left the queue already: nothing is sent twice.
     assert_eq!(again, None);
     follow
         .until(|view| view.detail.queue.len() == 1 && prompts(&view.entries).len() == 2)
@@ -329,6 +309,7 @@ async fn send_now_sends_a_queued_message_once_and_an_edit_keeps_one_queued_since
     world.shutdown().await;
 }
 
+/// The message stays second, not sent to the back behind `c`.
 #[tokio::test(flavor = "multi_thread")]
 async fn send_now_a_harness_cant_steer_keeps_the_message_in_its_place() {
     let world = World::new(
@@ -339,11 +320,7 @@ async fn send_now_a_harness_cant_steer_keeps_the_message_in_its_place() {
         Some(&follow_up("queue")),
     )
     .await;
-    let session = world.open("long", "go").await.id;
-    let mut follow = world.follow(session).await;
-    follow
-        .until(|view| view.summary.state == SessionState::Running)
-        .await;
+    let (session, mut follow) = running(&world, "long").await;
     let ids: Vec<_> = (1..=3)
         .map(|n| PromptId::from_uuid(uuid::Uuid::from_u128(n)))
         .collect();
@@ -358,7 +335,6 @@ async fn send_now_a_harness_cant_steer_keeps_the_message_in_its_place() {
     let sent = world.client.send_queued(session, ids[1]).await.unwrap();
 
     assert_eq!(sent, Some(Disposition::Queue));
-    // Still second, not sent to the back behind `c`.
     let in_place: Vec<_> = ids.iter().copied().map(Some).collect();
     follow
         .until(|view| {

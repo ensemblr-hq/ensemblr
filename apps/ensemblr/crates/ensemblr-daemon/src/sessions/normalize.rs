@@ -484,15 +484,24 @@ fn user(message: UserMessage, out: &mut Vec<Change>) {
     }
 }
 
-/// A tool result's text, cut to [`TOOL_OUTPUT_MAX`] bytes on a character
-/// boundary, and whether it was cut.
+/// A tool result's text, an image block read as its note ("[an image,
+/// image/png]"), cut to [`TOOL_OUTPUT_MAX`] bytes on a character boundary,
+/// and whether it was cut.
 fn output(content: Value) -> (String, bool) {
     let mut text = match content {
         Value::String(text) => text,
         Value::Null => String::new(),
         Value::Array(blocks) => blocks
             .iter()
-            .filter_map(|block| block.get("text").and_then(Value::as_str))
+            .filter_map(|block| match block.get("type").and_then(Value::as_str) {
+                Some("image") => Some(ensemblr_harness::image_note(
+                    block
+                        .pointer("/source/media_type")
+                        .and_then(Value::as_str)
+                        .unwrap_or("image"),
+                )),
+                _ => block.get("text").and_then(Value::as_str).map(str::to_owned),
+            })
             .collect::<Vec<_>>()
             .join("\n"),
         other => other.to_string(),
@@ -520,17 +529,13 @@ fn cut_input(input: &mut Value) {
     }
 }
 
-/// Cuts `text` to at most `max` bytes on a character boundary; whether it
-/// cut anything.
+/// Cuts `text` to at most `max` bytes on a character boundary. Returns
+/// whether it cut anything.
 fn cut_text(text: &mut String, max: usize) -> bool {
     if text.len() <= max {
         return false;
     }
-    let end = (0..=max)
-        .rev()
-        .find(|&end| text.is_char_boundary(end))
-        .unwrap_or(0);
-    text.truncate(end);
+    text.truncate(text.floor_char_boundary(max));
     true
 }
 

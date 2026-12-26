@@ -100,14 +100,10 @@ pub(crate) fn list(shared: &Shared) -> Response {
     Response::Projects { projects }
 }
 
-/// Tells the hub every Project, as the daemon starts.
+/// Tells the hub every Project of `shared`, as the daemon starts.
 pub(crate) fn publish_all(shared: &Shared) {
-    let projects: Vec<_> = entries(shared)
-        .iter()
-        .map(|entry| info(shared, entry))
-        .collect();
-    for project in projects {
-        shared.live.hub.put_project(project);
+    for entry in entries(shared) {
+        shared.live.hub.put_project(info(shared, &entry));
     }
 }
 

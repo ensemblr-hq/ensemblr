@@ -135,8 +135,8 @@ impl Job {
     ) -> Ended {
         match self {
             Self::GitInstall => git_install(shared, sink, stop).await,
-            Self::GhBrew => gh_brew(shared, sink, stop).await,
-            Self::GlabBrew => glab_brew(shared, sink, stop).await,
+            Self::GhBrew => brew_install(shared, "gh", sink, stop).await,
+            Self::GlabBrew => brew_install(shared, "glab", sink, stop).await,
             Self::GhArchive => gh_archive(shared, sink, stop).await,
             Self::HarnessInstall(harness, way) => {
                 harness_install(shared, harness, way, sink, stop).await
@@ -301,16 +301,6 @@ async fn brew_install(
     }
 }
 
-/// Installs gh for `shared`, sends output to `sink`, and returns its end or `stop`.
-async fn gh_brew(shared: &Arc<Shared>, sink: LineSink, stop: oneshot::Receiver<()>) -> Ended {
-    brew_install(shared, "gh", sink, stop).await
-}
-
-/// Installs glab for `shared`, sends output to `sink`, and returns its end or `stop`.
-async fn glab_brew(shared: &Arc<Shared>, sink: LineSink, stop: oneshot::Receiver<()>) -> Ended {
-    brew_install(shared, "glab", sink, stop).await
-}
-
 async fn gh_archive(
     shared: &Arc<Shared>,
     sink: LineSink,
@@ -403,12 +393,9 @@ async fn gh_sign_in(
         && let Err(problem) = git_identity::after_sign_in(config).await
     {
         tracing::warn!(%problem, "signed in to GitHub, but git isn't set up to use it");
-        return Ended::Failed {
-            message: format!(
-                "Signed in, but git isn't set up to use it: {problem}. Run `gh auth setup-git` yourself."
-            ),
-            lines: Vec::new(),
-        };
+        return Ended::failed(format!(
+            "Signed in, but git isn't set up to use it: {problem}. Run `gh auth setup-git` yourself."
+        ));
     }
     ended
 }

@@ -99,12 +99,7 @@ exit 3
 
 #[tokio::test]
 async fn a_repository_with_a_leading_dash_is_never_handed_to_gh() {
-    let dir = tempfile::tempdir().unwrap();
-    let gh = dir.path().join("gh");
-    std::fs::write(&gh, FAILING_GH).unwrap();
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut config = Config::new(Places::under(dir.path())).without_file_watching();
-    config.gh = gh;
+    let (dir, config) = fake_gh(FAILING_GH);
     let lines = Mutex::new(Vec::new());
 
     let cloned = repo_clone(
@@ -127,18 +122,11 @@ async fn a_repository_with_a_leading_dash_is_never_handed_to_gh() {
 /// Verifies a URL clone passes its path and host to gh for protocol selection.
 #[tokio::test]
 async fn a_url_clone_uses_its_path_and_host() {
-    let dir = tempfile::tempdir().unwrap();
-    let gh = dir.path().join("gh");
     let script = FAILING_GH.replace(
         "printf 'args:",
         "printf 'host: %s\\n' \"$GH_HOST\"\nprintf 'args:",
     );
-    std::fs::write(&gh, script).unwrap();
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let config = Config {
-        gh,
-        ..Config::new(Places::under(dir.path())).without_file_watching()
-    };
+    let (dir, config) = fake_gh(&script);
     let destination = dir.path().join("demo");
     let lines = Mutex::new(Vec::new());
     let _result = repo_clone(
@@ -165,12 +153,7 @@ async fn a_url_clone_uses_its_path_and_host() {
 
 #[tokio::test]
 async fn a_clone_hands_over_its_log_line_by_line() {
-    let dir = tempfile::tempdir().unwrap();
-    let gh = dir.path().join("gh");
-    std::fs::write(&gh, FAILING_GH).unwrap();
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut config = Config::new(Places::under(dir.path())).without_file_watching();
-    config.gh = gh;
+    let (dir, config) = fake_gh(FAILING_GH);
     let destination = dir.path().join("demo");
     let lines = Mutex::new(Vec::new());
 
@@ -228,6 +211,7 @@ printf '[]'
 "#;
 
 /// A folder holding `script` as `gh`, and a config that runs it.
+/// Returns both: the folder lives as long as the first is held.
 fn fake_gh(script: &str) -> (tempfile::TempDir, Config) {
     let dir = tempfile::tempdir().unwrap();
     let gh = dir.path().join("gh");
@@ -414,12 +398,7 @@ async fn an_api_call_reads_the_status_of_a_failing_gh_and_sends_the_etag() {
 
 #[tokio::test]
 async fn an_api_call_with_no_status_line_fails_with_the_exit_status() {
-    let dir = tempfile::tempdir().unwrap();
-    let gh = dir.path().join("gh");
-    std::fs::write(&gh, "#!/bin/sh\necho 'not logged in' >&2\nexit 4\n").unwrap();
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut config = Config::new(Places::under(dir.path())).without_file_watching();
-    config.gh = gh;
+    let (dir, mut config) = fake_gh("#!/bin/sh\necho 'not logged in' >&2\nexit 4\n");
 
     let answer = api(&config, None, "GET", "user", None).await;
     config.gh = dir.path().join("missing");

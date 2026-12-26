@@ -97,9 +97,7 @@ async fn a_refreshed_pair_reaches_the_other_members_at_once() {
         token(&a, a_id, true).await == token(&b, b_id, true).await
     })
     .await;
-    let key = ItemKey::Linear {
-        organization: "org".into(),
-    };
+    let key = organization();
     let stamp = super::super::version(a.shared(), &key).unwrap().unwrap();
     assert_eq!((stamp.revision, stamp.renewal), (1, 1));
 }
@@ -158,9 +156,13 @@ async fn a_refresh_uses_the_client_id_the_account_was_connected_with() {
     );
 }
 
-#[tokio::test]
-async fn a_refused_refresh_waits_while_a_member_is_off_and_asks_linear_nothing_more() {
-    let (fake, a, b, a_id, _b_id) = world().await;
+/// [`world`] with `b` off and `a`'s refused refresh waiting for it.
+///
+/// # Returns
+///
+/// The fake, both members and their local account ids.
+async fn waiting_world() -> (FakeLinear, Node, Node, LinearAccountId, LinearAccountId) {
+    let (fake, a, b, a_id, b_id) = world().await;
     b.listen(Listen::Off).await;
     fake.fail("org", LinearFailure::Auth);
     expire(&a, a_id);
@@ -168,6 +170,12 @@ async fn a_refused_refresh_waits_while_a_member_is_off_and_asks_linear_nothing_m
         tokens::access(a.shared(), a_id).await,
         Err(Problem::WaitingForFleet)
     );
+    (fake, a, b, a_id, b_id)
+}
+
+#[tokio::test]
+async fn a_refused_refresh_waits_while_a_member_is_off_and_asks_linear_nothing_more() {
+    let (fake, a, _b, a_id, _b_id) = waiting_world().await;
     let requests = fake.requests().len();
     assert_eq!(
         tokens::access(a.shared(), a_id).await,
@@ -179,14 +187,7 @@ async fn a_refused_refresh_waits_while_a_member_is_off_and_asks_linear_nothing_m
 
 #[tokio::test]
 async fn a_waiting_account_works_again_when_a_newer_pair_arrives() {
-    let (fake, a, b, a_id, b_id) = world().await;
-    b.listen(Listen::Off).await;
-    fake.fail("org", LinearFailure::Auth);
-    expire(&a, a_id);
-    assert_eq!(
-        tokens::access(a.shared(), a_id).await,
-        Err(Problem::WaitingForFleet)
-    );
+    let (fake, a, b, a_id, b_id) = waiting_world().await;
     fake.heal("org");
     expire(&b, b_id);
     let used = tokens::access(b.shared(), b_id).await.unwrap();
@@ -199,14 +200,7 @@ async fn a_waiting_account_works_again_when_a_newer_pair_arrives() {
 
 #[tokio::test]
 async fn a_waiting_account_needs_reconnecting_once_every_member_was_asked() {
-    let (fake, a, b, a_id, _b_id) = world().await;
-    b.listen(Listen::Off).await;
-    fake.fail("org", LinearFailure::Auth);
-    expire(&a, a_id);
-    assert_eq!(
-        tokens::access(a.shared(), a_id).await,
-        Err(Problem::WaitingForFleet)
-    );
+    let (fake, a, b, a_id, _b_id) = waiting_world().await;
     let requests = fake.requests().len();
     b.listen(Listen::Addresses(vec![Ipv4Addr::LOCALHOST.into()]))
         .await;
@@ -382,9 +376,7 @@ async fn a_joining_account_beats_an_old_tombstone_while_credentials_are_read() {
     stop(&a);
     let reader = accounts::credentials(a.shared(), id).read_owned().await;
     let item = FleetItem {
-        key: ItemKey::Linear {
-            organization: "org".into(),
-        },
+        key: organization(),
         stamp: Stamp {
             revision: 2,
             deleted: true,
@@ -427,10 +419,7 @@ async fn failed_authorization_metadata_restores_both_tokens() {
         *access_token = SecretValue::new("replacement-access".into());
         *refresh_token = SecretValue::new("replacement-refresh".into());
     }
-    b.shared().state.store().local(|sql| {
-        sql.execute_batch("CREATE TEMP TRIGGER fail_account BEFORE INSERT ON linear_accounts BEGIN SELECT RAISE(FAIL, 'injected'); END")?;
-        Ok(())
-    }).unwrap();
+    whole_fleet::refuse(&b, "INSERT", "linear_accounts");
     apply(b.shared(), b.key(), items).await;
     assert_eq!(token(&b, b_id, false).await, old_access);
     assert_eq!(token(&b, b_id, true).await, old_refresh);
@@ -470,9 +459,7 @@ async fn a_revision_raise_during_refresh_does_not_discard_the_rotated_pair() {
     let shared = Arc::clone(a.shared());
     let refreshing = tokio::spawn(async move { tokens::access(&shared, a_id).await });
     arrived.notified().await;
-    let key = ItemKey::Linear {
-        organization: "org".into(),
-    };
+    let key = organization();
     let stamp = super::super::version(a.shared(), &key).unwrap().unwrap();
     a.shared()
         .state

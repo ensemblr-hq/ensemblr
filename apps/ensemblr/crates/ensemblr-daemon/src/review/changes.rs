@@ -14,7 +14,7 @@
 //! only with its `parallel` feature, which the workspace leaves off.
 #![expect(
     dead_code,
-    reason = "step 0: Builder B and phase 12 call these; the last to merge deletes this"
+    reason = "`Child.worktree` in changes/child.rs is never read; delete this with that field"
 )]
 
 mod blobs;
@@ -644,11 +644,6 @@ fn held(caches: &Caches, side: &Side) -> Option<Text> {
         hash: side.hash,
         text: known.text.clone()?,
     })
-}
-
-/// The text with content `hash`, if the cache still holds it.
-pub(crate) fn cached_text(shared: &Shared, hash: ContentHash) -> Option<Arc<str>> {
-    shared.review.changes.caches.text(hash)?.text.clone()
 }
 
 /// The map from the text `old` to the text `new`, if both are known: what

@@ -168,9 +168,9 @@ pub(crate) fn read_tail(path: &Path, window: u64) -> io::Result<(Vec<u8>, u64)> 
 }
 
 /// The regular file at `path`, opened to read without following a link.
+/// `O_NONBLOCK` keeps the open of a planted pipe from waiting for a writer.
 pub(crate) fn open_plain(path: &Path) -> io::Result<File> {
-    // `O_NONBLOCK` keeps the open of a planted pipe from waiting for a writer.
-    let flags = nofollow() | OFlags::NONBLOCK.bits().cast_signed();
+    let flags = (OFlags::NOFOLLOW | OFlags::NONBLOCK).bits().cast_signed();
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(flags)
@@ -179,10 +179,6 @@ pub(crate) fn open_plain(path: &Path) -> io::Result<File> {
         return Err(refused(path));
     }
     Ok(file)
-}
-
-fn nofollow() -> i32 {
-    OFlags::NOFOLLOW.bits().cast_signed()
 }
 
 fn refused(path: &Path) -> io::Error {
