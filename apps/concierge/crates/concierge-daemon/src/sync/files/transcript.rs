@@ -30,8 +30,8 @@ use ensemblr_codex::rollout_path;
 pub(crate) use ensemblr_codex::sessions_directory as codex_sessions;
 use ensemblr_pi::{find_session_file as find_pi_session, session_file_name as pi_file_name};
 use ensemblr_sync::files::parts::{
-    self, Held, Inspected, Staged, ToFill, ToSend, Written, inspect, pieces, refuse_links, what_to_fill,
-    what_to_send,
+    self, Held, Inspected, Staged, ToFill, ToSend, Written, inspect, pieces, refuse_links,
+    what_to_fill, what_to_send,
 };
 
 use super::blobs::{self, Outgoing, Sealed};
@@ -323,10 +323,7 @@ async fn send_parts(
 /// # Errors
 ///
 /// A [`FilesError`] when the file can't be read or the pass is stopping.
-async fn inspect_held(
-    path: &Path,
-    held: Option<&Held>,
-) -> Result<Option<Inspected>, FilesError> {
+async fn inspect_held(path: &Path, held: Option<&Held>) -> Result<Option<Inspected>, FilesError> {
     let asked = held.map(|held| (held.bytes, held.hash.clone()));
     let target = path.to_owned();
     disk::blocking(move || {
