@@ -1166,6 +1166,33 @@ async fn set_name_still_replaces_the_daemons_own_name_after_a_restart() {
 }
 
 #[tokio::test]
+async fn set_name_does_not_blame_the_user_when_it_cannot_read_who_named_the_tab() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, Some("Fix the parser")).await;
+    world.settled(root).await;
+    world
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute("DROP TABLE local_settings", [])?;
+            Ok(())
+        })
+        .unwrap();
+
+    let refused = world
+        .call(
+            &world.origin(root),
+            Op::SetName,
+            json!({"title": "Parser fix"}),
+        )
+        .await;
+
+    assert_eq!(code(&refused), Some(Code::Internal), "{refused:?}");
+    world.close();
+}
+
+#[tokio::test]
 async fn a_timeline_that_cannot_be_read_is_a_failure_not_an_empty_report() {
     let world = world().await;
     let root = world.root("fake/hello", None, None).await;

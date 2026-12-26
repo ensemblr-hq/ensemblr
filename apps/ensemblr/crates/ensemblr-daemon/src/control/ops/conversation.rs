@@ -40,6 +40,7 @@ use tokio::sync::watch;
 
 use crate::shared::Shared;
 use crate::state::lock;
+use crate::store::StoreError;
 
 /// What the conversation ops keep while the daemon runs: each Session's
 /// turns, the signals sub-agents raised, the user's steers, and the
@@ -295,17 +296,18 @@ pub(crate) fn named(shared: &Shared, session: SessionId, name: &str) {
 
 /// The name `named` last kept for `session` in `shared`'s store: a tab called
 /// otherwise was named by the user, which outranks `set_name`. `None` for
-/// none, or when it can't be read, which is logged.
-fn given_name(shared: &Shared, session: SessionId) -> Option<String> {
+/// none.
+///
+/// # Errors
+///
+/// What reading the store failed with. `None` says the user named the tab, so
+/// a read that failed must never answer it.
+fn given_name(shared: &Shared, session: SessionId) -> Result<Option<String>, StoreError> {
     let key = given_name_key(session);
     shared
         .state
         .store()
         .read(|sql| crate::store::local_setting(sql, &key))
-        .unwrap_or_else(|error| {
-            tracing::warn!(%session, %error, "couldn't read a tab's given name");
-            None
-        })
 }
 
 /// `session`'s key in `local_settings` for the name the daemon gave its tab.
