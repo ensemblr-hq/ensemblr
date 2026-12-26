@@ -27,7 +27,8 @@ use crate::strings::{failures, setup as words};
 use crate::ui::{open_in, palette, projects};
 
 /// Returns `root` with B's Window- and Workspace-scope handlers: those live
-/// in `ctx`, acting on `app`, the palette over `layout`.
+/// in `ctx`, acting on `app`, the palette over `layout`. Every target of the
+/// Open in menu shares one action and one handler.
 pub(super) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Entity<Layout>) -> Div {
     let (palette_app, palette_layout) = (app.clone(), layout.clone());
     let root = on(
@@ -63,7 +64,6 @@ pub(super) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Enti
     let target = ctx.selected;
     let root = on_selected::<OpenInPrimary>(root, ctx, SettingsCommand::OpenInPrimary, app);
     let root = on_selected::<OpenInMenu>(root, ctx, SettingsCommand::OpenInMenu, app);
-    // Every target of the menu shares one action and one handler.
     let picked = app.clone();
     let root = on(
         root,

@@ -203,7 +203,8 @@ fn regions(root: Div, ctx: &Ctx, layout: &Entity<Layout>, app: &Entity<AppState>
 }
 
 /// Returns `root` with what acts on the target Workspace of `app`, as live
-/// in `ctx`: open, pin, rename, copy, move, archive.
+/// in `ctx`: open, pin, rename, copy, move, archive. The five columns of Move
+/// share one action and one handler.
 fn workspace(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
     let target = |app: &Entity<AppState>, cx: &App| app.read(cx).target();
     let a = app.clone();
@@ -223,7 +224,6 @@ fn workspace(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
     let root = on_target::<ArchiveWorkspace>(root, ctx, CommandId::ArchiveWorkspace, app);
     let root = on_target::<CopyBranchName>(root, ctx, CommandId::CopyBranchName, app);
     let a = app.clone();
-    // Its five columns share one action and one handler.
     let id = CommandId::MoveToColumn(ensemblr_core::BoardColumn::Backlog);
     on(root, id, ctx, move |action: &MoveToColumn, window, cx| {
         if let Some(workspace) = action.workspace.or_else(|| target(&a, cx)) {

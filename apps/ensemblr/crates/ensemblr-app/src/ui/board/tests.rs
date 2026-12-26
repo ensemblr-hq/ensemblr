@@ -59,11 +59,9 @@ fn a_collapsed_column_lists_its_cards(cx: &mut TestAppContext) {
     let app = board_of(vec![workspace(1, 1, "Build"), done], cx);
     let shown = app.clone();
     let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
-    // 1280×800's panel: Done and Canceled collapse.
     cx.simulate_resize(gpui::size(gpui::px(1020.), gpui::px(800.)));
     cx.run_until_parked();
 
-    // The compact list draws what `shown` holds for a collapsed well.
     board.read_with(cx, |board, _| {
         let widths = super::column::widths(board);
         let done = crate::model::board::COLUMNS
@@ -84,10 +82,8 @@ fn the_column_navigator_pages_to_every_well_on_the_narrowest_board(cx: &mut Test
     let app = board_of(vec![workspace(1, 1, "Build")], cx);
     let shown = app.clone();
     let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
-    // 960×600's panel.
     cx.simulate_resize(gpui::size(gpui::px(660.), gpui::px(600.)));
     cx.run_until_parked();
-    // Every column the navigator picks comes into a page of whole wells.
     for column in crate::model::board::COLUMNS {
         board.update(cx, |board, cx| board.reveal_column(column, cx));
         cx.run_until_parked();
@@ -99,7 +95,6 @@ fn the_column_navigator_pages_to_every_well_on_the_narrowest_board(cx: &mut Test
             );
         });
     }
-    // Back at the start, showing Done leaves columns past both edges.
     board.update(cx, |board, cx| {
         board.show_page(0, cx);
         board.reveal_column(BoardColumn::Done, cx);

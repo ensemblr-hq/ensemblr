@@ -443,7 +443,6 @@ fn escape_closes_autocomplete_first(cx: &mut TestAppContext) {
     cx.simulate_input("r");
     assert!(!popup(cx), "a second letter reopened the dismissed word");
     cx.simulate_keystrokes("backspace");
-    // With nothing open, Escape leaves the draft alone.
     cx.simulate_keystrokes("escape");
     assert_eq!(field(&chat, cx), "see @lib");
 }

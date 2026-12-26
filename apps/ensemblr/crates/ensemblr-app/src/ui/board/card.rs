@@ -140,10 +140,18 @@ fn mark(face: &Face, id: &str, cx: &App) -> AnyElement {
     }
 }
 
-/// A card's surface, `width` wide: the name on up to two lines, the agent's
-/// last line on one, and the Project's line right under it, so a card holds
-/// no blank band. The name starts at the same inset on every card; the
-/// lines under it start there too unless the card is narrow.
+/// Returns `face`'s card surface, `width` wide, drawn through `cx`: the name on
+/// one or two lines from the top, the agent's last line on one, and the
+/// Project's line right under it, so a card holds no blank band. The name
+/// starts at the same inset on every card; the lines under it start there too
+/// unless the card is narrow.
+///
+/// A card that needs the user takes the attention edge and a faint tint,
+/// apart from the selection, a neutral inset edge. The mark sits on the first
+/// line's centre, as does the accent's unread dot, so titles keep one weight.
+/// The Machine gets a line of its own so the Project's name keeps its room.
+/// The Project and the stats share one line at every width: the stats keep
+/// their own column on the right, the Project truncates.
 fn surface(face: Face, width: f32, cx: &App) -> Div {
     let needs = matches!(face.mark.0, WorkspaceMark::Agent(Mark::NeedsYou { .. }));
     let under_name = px(indent(width));
@@ -154,8 +162,6 @@ fn surface(face: Face, width: f32, cx: &App) -> Div {
         .py(px(PAD_Y))
         .rounded_lg()
         .border_1()
-        // Needs you: the attention card's edge and a faint tint of the
-        // accent, apart from the selection, which is a neutral inset edge.
         .border_color(if needs {
             color(Tone::Needs, cx).opacity(ensemblr_ui::timeline::NEEDS_YOU_EDGE)
         } else {
@@ -163,13 +169,11 @@ fn surface(face: Face, width: f32, cx: &App) -> Div {
         })
         .bg(card_fill(needs, cx))
         .text_color(cx.theme().foreground)
-        // The name takes one line or two, from the top.
         .child(
             h_flex()
                 .flex_none()
                 .items_start()
                 .gap_2()
-                // The mark sits on the first line's centre.
                 .child(div().pt(px(4.)).child(mark(&face, "card-mark", cx)))
                 .child(
                     div()
@@ -181,27 +185,24 @@ fn surface(face: Face, width: f32, cx: &App) -> Div {
                         .font_weight(FontWeight::MEDIUM)
                         .child(face.name.clone()),
                 )
-                // One weight for every title: unread is the accent's dot,
-                // as on a chat tab, on the first line's centre.
                 .when(face.unread, |row| {
-                    row.child(div().pt(px(7.)).child(ensemblr_ui::tab_strip::unread_dot(cx)))
+                    row.child(
+                        div()
+                            .pt(px(7.))
+                            .child(ensemblr_ui::tab_strip::unread_dot(cx)),
+                    )
                 }),
         )
-        // One line of status: the name leads, and the card stays compact.
         .child(face.second.pl(under_name))
-        // The Machine it runs on, on a line of its own so the Project's
-        // name keeps its room.
         .children(face.environment.as_ref().map(|name| {
-            h_flex().pl(under_name).child(
-                crate::ui::sidebar::environments::chip(
+            h_flex()
+                .pl(under_name)
+                .child(crate::ui::sidebar::environments::chip(
                     SharedString::from(format!("card-environment-{}", face.id)).into(),
                     name,
                     cx,
-                ),
-            )
+                ))
         }))
-        // The Project and the stats share one line at every width: the
-        // stats keep their own column on the right, the Project truncates.
         .child(
             h_flex()
                 .justify_between()
@@ -292,8 +293,11 @@ fn wired(
     })
 }
 
-/// Returns card `id` of `view` in its list, read through `cx`: a click selects it, a double click opens it, a
-/// right click opens its menu, and it drags to another place.
+/// Returns card `id` of `view` in its list, read through `cx`: a click selects
+/// it, a double click opens it, a right click opens its menu, and it drags to
+/// another place. The selected card takes the light hover fill, not the
+/// sidebar's selected one, since its edge carries the selection; the edge sits
+/// inside the card so its neighbours can't clip it.
 pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView>) -> AnyElement {
     let Some(face) = face(&view.app, id, cx) else {
         return div().h(px(CARD_MIN_HEIGHT)).into_any_element();
@@ -318,10 +322,7 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
                     })
                 })
                 .when(selected, |card| {
-                    // The light hover fill, not the sidebar's selected one:
-                    // the edge carries the selection.
                     card.bg(Fill::Hover.on(rest, cx))
-                        // Inside the card, so its neighbours can't clip it.
                         .shadow(selected_edge(cx))
                         .child(measure(view, id, cx))
                 })

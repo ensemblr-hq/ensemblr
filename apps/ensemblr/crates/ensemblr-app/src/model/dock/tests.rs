@@ -72,7 +72,6 @@ fn shells_follow_setup_and_run_named_for_what_runs_in_front_and_close() {
             &Label::Command("vim".to_owned()),
         ]
     );
-    // The title its program set reads in the tooltip.
     assert_eq!(all[3].tip.as_deref(), Some("vim pricing.tsx"));
     let closes: Vec<bool> = all.iter().map(|tab| tab.closes).collect();
     assert_eq!(closes, [false, false, true, true]);
@@ -81,7 +80,6 @@ fn shells_follow_setup_and_run_named_for_what_runs_in_front_and_close() {
         icons,
         [TabIcon::Setup, TabIcon::Run, TabIcon::Shell, TabIcon::Shell,]
     );
-    // Setup or a run script that runs works; a shell that runs is idle.
     assert_eq!(all[0].mark, Mark::Working);
     assert_eq!(all[1].mark, Mark::Working);
     assert_eq!(all[2].mark, Mark::Idle);
@@ -247,7 +245,6 @@ fn the_run_pane_runs_the_default_and_stops_the_one_running() {
             port: Some(6006)
         }
     );
-    // The Run tab follows the script that ran last.
     let ended = facts(workspace_id(1), vec![exited(run(2, "storybook"), 0)]);
     assert_eq!(tabs(&ended)[1].mark, Mark::Finished);
 }

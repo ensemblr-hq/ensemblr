@@ -131,7 +131,9 @@ impl DockView {
     }
 }
 
-/// The field, over the top of the pane.
+/// Returns `field` drawn through `cx` over the top of the terminal, on a strip
+/// of the terminal's own ground so no row peeks above it. Esc clears what was
+/// typed and lets go of the keyboard: nothing is sent.
 pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoElement {
     let theme = cx.theme();
     let needs = Mark::NeedsYou {
@@ -142,7 +144,6 @@ pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoEleme
         .dense()
         .label(words::SEND)
         .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)));
-    // On a strip of the terminal's own ground, so no row peeks above it.
     let ground = hsla(palette(theme.is_dark(), ColourSet::default()).bg, 1.);
     div()
         .absolute()
@@ -176,8 +177,6 @@ pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoEleme
                                 .child(field.prompt.clone()),
                         )
                         .child({
-                            // Esc clears what was typed and lets go of the
-                            // keyboard: nothing is sent.
                             let input = field.input.clone();
                             div()
                                 .w(px(200.))

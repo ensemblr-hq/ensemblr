@@ -64,8 +64,13 @@ impl Popup {
 }
 
 impl ComposerState {
-    /// Opens, moves or closes the popup for the word at `cursor` of
-    /// `text`, outside the attachments' `tokens`, telling `cx`.
+    /// Opens, moves or closes the popup for the word at `cursor` of `text`,
+    /// outside the attachments' `tokens`, telling `cx`.
+    ///
+    /// The `@` rows the last query found stay until the next answer, and with no
+    /// daemon to ask it says so rather than draw nothing. `/` lists commands again
+    /// when the picked Harness changed since the last answer, as when the catalogue
+    /// lands or the user picks another model.
     pub(super) fn follow_caret(
         &mut self,
         text: &str,
@@ -92,7 +97,6 @@ impl ComposerState {
             return;
         }
         let (items, index) = match trigger.sigil {
-            // The rows the last query found stay until the next answer.
             Sigil::Files => {
                 let kept = self
                     .popup
@@ -104,7 +108,6 @@ impl ComposerState {
                     let (files, index) = kept.unwrap_or_default();
                     (with_chats(chats, files), index)
                 } else {
-                    // No daemon to ask: say so rather than draw nothing.
                     let failed = vec![PopupItem::Note(words::SEARCH_FAILED)];
                     (with_chats(chats, failed), None)
                 }
@@ -114,8 +117,6 @@ impl ComposerState {
                     .popup
                     .as_ref()
                     .is_none_or(|popup| popup.trigger.sigil != Sigil::Commands);
-                // The picked Harness changed since the last answer, as when
-                // the catalogue lands or the user picks another model.
                 let harness = self.commands_harness(cx);
                 let other = self
                     .offered_commands

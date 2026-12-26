@@ -163,7 +163,8 @@ pub(crate) fn afk_mark(mark: Mark, modes: SessionModes, cx: &App) -> Option<AnyE
 }
 
 /// Runs `id`, one of Builder A's commands, on the tab of `app` open in
-/// `window`; a refusal is said there.
+/// `window`; a refusal is said there. Hand Off keeps the model; the menu of
+/// the plan's bar picks another.
 pub(crate) fn run(id: AgentCommand, app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
     let handle = window.window_handle();
     if id == AgentCommand::ShowComputeQueue {
@@ -197,7 +198,6 @@ pub(crate) fn run(id: AgentCommand, app: &Entity<AppState>, window: &mut Window,
         (AgentCommand::RefinePlan, Some(session)) => {
             state::answer(app, session, PlanAnswer::Refine, handle, cx);
         }
-        // The menu's Hand Off keeps the model; the bar's menu picks one.
         (AgentCommand::HandOffPlan, Some(session)) => {
             state::answer(
                 app,

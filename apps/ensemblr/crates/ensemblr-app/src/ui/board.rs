@@ -454,18 +454,18 @@ impl BoardView {
 }
 
 impl Render for BoardView {
+    /// Returns the Board drawn through `cx` in `window`. A menu asked for from the
+    /// keyboard opens beside its card once the card has been laid out, so the card
+    /// stays in sight.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.window = Some(window.window_handle());
         let filter = self.filter_field(window, cx);
-        // A menu asked for from the keyboard opens under its card, once the
-        // card has been laid out.
         if self.menu_asked
             && let (Some(card), Some((measured, bounds))) =
                 (self.app.read(cx).cursor(), self.cursor_bounds.get())
             && card == measured
         {
             self.menu_asked = false;
-            // Beside its card, so the card stays in sight.
             self.open_menu(
                 card,
                 bounds.top_right() + gpui::point(px(4.), px(0.)),
@@ -504,8 +504,6 @@ impl Render for BoardView {
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.cancel_drag(window, cx)),
             )
-            // Escape puts a drag back before it closes anything else (the
-            // design language, §4.3).
             .when(self.state.over.is_some(), |board| {
                 board.capture_action(cx.listener(|this, _: &Dismiss, window, cx| {
                     this.cancel_drag(window, cx);
