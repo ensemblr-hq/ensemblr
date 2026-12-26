@@ -400,3 +400,22 @@ async fn without_a_spare_no_claude_starts_before_the_first_message() {
     assert_eq!(harness.started(), Vec::<u32>::new());
     assert_eq!(harness.scratches(), Vec::<String>::new());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spare_is_stopped_when_a_chats_connectors_cant_be_read() {
+    let harness = harness(WarmSpareSetup {
+        check_every: HOUR,
+        ..spare()
+    });
+    ready(&harness, 1).await;
+    let spare_pid = harness.started()[0];
+    let client = harness.client().await;
+    rusqlite::Connection::open(harness.data().join("concierge.db"))
+        .unwrap()
+        .execute_batch("DROP TABLE connectors")
+        .unwrap();
+
+    client.create_task(ApprovalMode::Ask).await.unwrap();
+
+    eventually(|| !alive(spare_pid)).await;
+}
