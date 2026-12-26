@@ -2,7 +2,7 @@
 //! thumbnail from the host's oEmbed data or the page's Open Graph tags,
 //! fetched under the same rules as a picture.
 
-use concierge_protocol::Media;
+use concierge_protocol::{Media, MediaProblem};
 use serde_json::Value;
 use url::Url;
 
@@ -90,8 +90,9 @@ async fn cached(web: &Web<'_>, key: &str) -> Option<Card> {
         .flatten()
 }
 
-/// Fetches the card of `url` and caches it, or `Ok(None)` while another
-/// request does.
+/// Fetches the card of `url`, or `Ok(None)` while another request fetches
+/// it or its thumbnail. The card is cached unless its thumbnail couldn't be
+/// reached, so a later look tries again.
 async fn fetch(
     web: &Web<'_>,
     url: &Url,
@@ -108,16 +109,24 @@ async fn fetch(
         tokio::task::spawn_blocking(move || card_data(fetcher, &page, &host, https_only))
             .await
             .map_err(|_| ())??;
+    let mut unreached = false;
     let thumbnail = match thumbnail.and_then(|address| url.join(&address).ok()) {
         Some(address) if remote::allowed(&address, asked).is_ok() => {
             match remote::picture(web, &address, asked).await {
                 Ok(Media::File { path }) => Some(path),
-                _ => None,
+                Ok(Media::Pending) => return Ok(None),
+                got => {
+                    unreached = got == Err(MediaProblem::Unreachable);
+                    None
+                }
             }
         }
         _ => None,
     };
     let card = Card { title, thumbnail };
+    if unreached {
+        return Ok(Some(card));
+    }
     let (directory, key, kept) = (web.cache.clone(), key.to_owned(), card.clone());
     let stored =
         tokio::task::spawn_blocking(move || cache::store_card(&directory, &key, &kept)).await;
