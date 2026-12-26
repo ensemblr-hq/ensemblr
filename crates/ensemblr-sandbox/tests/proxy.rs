@@ -90,9 +90,13 @@ fn connect_request(host: &str, port: u16) -> Vec<u8> {
     format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n").into_bytes()
 }
 
-async fn assert_echo_through_tunnel(proxy: &Proxy, host: &str) {
+/// Asks over `client`, a connection to a proxy, for a tunnel to an echo
+/// server at `host`, and checks that what it sends comes back.
+async fn assert_echo_through_tunnel(
+    mut client: impl AsyncReadExt + AsyncWriteExt + Unpin,
+    host: &str,
+) {
     let port = echo_server().await;
-    let mut client = UnixStream::connect(proxy.socket().unwrap()).await.unwrap();
     client
         .write_all(&connect_request(host, port))
         .await
@@ -155,9 +159,12 @@ async fn allowlist_refuses_every_port_but_80_and_443() {
         );
     }
     for port in [80, 443] {
-        // Past the policy, the name doesn't resolve.
         let response = exchange(&proxy, &connect_request("nothing.invalid", port)).await;
         assert!(response.starts_with("HTTP/1.1 502"), "{port}: {response}");
+        assert!(
+            response.contains(&format!("couldn't reach nothing.invalid:{port}")),
+            "{port}: {response}"
+        );
     }
 }
 
@@ -189,12 +196,13 @@ async fn the_proxy_remembers_each_host_it_refused_once_in_order() {
     assert_eq!(proxy.refused_hosts(), ["mcp.linear.app", "example.org"]);
 }
 
+/// The echo server listens on a port the kernel picks, never 80 or 443.
 #[tokio::test]
 async fn open_policy_allows_any_port() {
     let dir = TempDir::new().unwrap();
     let proxy = start(&dir, NetworkPolicy::Open).await;
-    // `echo_server` listens on a port the kernel picks, never 80 or 443.
-    assert_echo_through_tunnel(&proxy, "localhost").await;
+    let client = UnixStream::connect(proxy.socket().unwrap()).await.unwrap();
+    assert_echo_through_tunnel(client, "localhost").await;
 }
 
 #[tokio::test]
@@ -229,13 +237,6 @@ async fn wildcard_entry_does_not_open_the_apex() {
     let response = exchange(&proxy, &connect_request("example.com", 443)).await;
 
     assert!(response.starts_with("HTTP/1.1 403"), "{response}");
-}
-
-#[tokio::test]
-async fn open_policy_allows_any_host() {
-    let dir = TempDir::new().unwrap();
-    let proxy = start(&dir, NetworkPolicy::Open).await;
-    assert_echo_through_tunnel(&proxy, "127.0.0.1").await;
 }
 
 #[tokio::test]
@@ -604,20 +605,6 @@ async fn absolute_form_request_to_a_name_resolving_only_to_loopback_is_refused()
 }
 
 #[tokio::test]
-async fn name_that_does_not_resolve_gets_a_502() {
-    let dir = TempDir::new().unwrap();
-    let proxy = start(&dir, allow(&["*.invalid"])).await;
-
-    let response = exchange(&proxy, &connect_request("nothing.invalid", 443)).await;
-
-    assert!(response.starts_with("HTTP/1.1 502"), "{response}");
-    assert!(
-        response.contains("couldn't reach nothing.invalid:443"),
-        "{response}"
-    );
-}
-
-#[tokio::test]
 async fn a_proxy_on_loopback_tunnels_like_one_on_a_socket() {
     let proxy = Proxy::start_on_loopback(NetworkPolicy::Open, &[], &[], REFUSAL)
         .await
@@ -627,22 +614,9 @@ async fn a_proxy_on_loopback_tunnels_like_one_on_a_socket() {
     };
     assert!(address.ip().is_loopback(), "{address}");
     assert_eq!(proxy.socket(), None);
-    let port = echo_server().await;
 
-    let mut client = TcpStream::connect(address).await.unwrap();
-    client
-        .write_all(&connect_request("127.0.0.1", port))
-        .await
-        .unwrap();
-    let head = String::from_utf8(read_head(&mut client).await).unwrap();
-    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
-    client.write_all(b"ping").await.unwrap();
-    let mut echoed = [0_u8; 4];
-    timeout(WAIT, client.read_exact(&mut echoed))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(&echoed, b"ping");
+    let client = TcpStream::connect(address).await.unwrap();
+    assert_echo_through_tunnel(client, "127.0.0.1").await;
 }
 
 #[tokio::test]

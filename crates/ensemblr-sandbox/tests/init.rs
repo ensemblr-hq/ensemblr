@@ -385,13 +385,10 @@ fn connect_when_ready(port: u16) -> TcpStream {
     }
 }
 
-/// Starts init around `cat` with a piped stdin, so the program ends when the
-/// test drops the pipe after killing init.
-fn spawn_bridge(socket: &Path, port: u16) -> Child {
-    spawn_init(socket, &port.to_string())
-}
-
-/// [`spawn_bridge`] with `ports` as init's ports argument.
+/// Starts init with `ports` as its ports argument around `cat` with a piped
+/// stdin, so the program ends when the test drops the pipe after killing init.
+///
+/// `socket` is the proxy's, and the child is init.
 fn spawn_init(socket: &Path, ports: &str) -> Child {
     init()
         .arg(socket)
@@ -502,7 +499,7 @@ fn tcp_connections_are_bridged_to_the_proxy_socket() {
     let socket = dir.path().join("proxy.sock");
     echo_socket(&socket);
     let port = free_port();
-    let child = spawn_bridge(&socket, port);
+    let child = spawn_init(&socket, &port.to_string());
 
     let mut stream = connect_when_ready(port);
     stream.set_read_timeout(Some(WAIT)).unwrap();
@@ -526,7 +523,7 @@ fn connections_are_bridged_independently() {
     let socket = dir.path().join("proxy.sock");
     echo_socket(&socket);
     let port = free_port();
-    let child = spawn_bridge(&socket, port);
+    let child = spawn_init(&socket, &port.to_string());
 
     let mut first = connect_when_ready(port);
     let mut second = connect_when_ready(port);
@@ -625,7 +622,7 @@ fn a_forwarded_port_that_is_taken_is_a_warning_and_the_program_still_runs() {
 #[test]
 fn unreachable_proxy_socket_drops_the_connection() {
     let port = free_port();
-    let child = spawn_bridge(Path::new("/nonexistent/proxy.sock"), port);
+    let child = spawn_init(Path::new("/nonexistent/proxy.sock"), &port.to_string());
 
     let mut stream = connect_when_ready(port);
     stream.set_read_timeout(Some(WAIT)).unwrap();
