@@ -28,15 +28,15 @@ pub(super) async fn linked_issue(shared: &Arc<Shared>, origin: &Origin) -> Value
     let Some((title, url, tracker)) = linked else {
         return json!({ "issue": null });
     };
-    let named = |tracker: &str, identifier: String| {
+    let named = |tracker: &str, identifier: String, account: Value, organization: Value| {
         json!({
             "tracker": tracker,
             "identifier": identifier,
             "title": title,
             "description": null,
             "url": url,
-            "accountId": null,
-            "organization": null,
+            "accountId": account,
+            "organization": organization,
         })
     };
     let issue = match tracker {
@@ -68,15 +68,14 @@ pub(super) async fn linked_issue(shared: &Arc<Shared>, origin: &Origin) -> Value
         Tracker::Kaneo(reference) => {
             let organization = reference.organization.as_str();
             let port = &shared.control.policy.workspace.kaneo;
-            let mut issue = named("kaneo", reference.key.clone());
-            issue["organization"] = json!(organization);
-            if let Ok((account, _)) = kaneo::kaneo_account(shared, port, organization, None) {
-                issue["accountId"] = json!(account);
-            }
-            issue
+            let account = kaneo::kaneo_account(shared, port, organization, None)
+                .map_or(Value::Null, |(account, _)| json!(account));
+            named("kaneo", reference.key.clone(), account, json!(organization))
         }
-        Tracker::Github { number, .. } => named("github", format!("#{number}")),
-        Tracker::Gitlab { iid, .. } => named("gitlab", format!("#{iid}")),
+        Tracker::Github { number, .. } => {
+            named("github", format!("#{number}"), Value::Null, Value::Null)
+        }
+        Tracker::Gitlab { iid, .. } => named("gitlab", format!("#{iid}"), Value::Null, Value::Null),
         Tracker::Other => Value::Null,
     };
     json!({ "issue": issue })

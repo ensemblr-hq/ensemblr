@@ -57,6 +57,7 @@ pub mod integrations;
 mod media;
 pub mod move_workspace;
 mod moves;
+mod repo_settings;
 mod review;
 mod session;
 pub mod settings;
