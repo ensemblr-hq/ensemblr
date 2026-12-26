@@ -90,7 +90,8 @@ impl TextGeneration {
                 InputEvent::Blur => {
                     let text = field.read(cx).value().to_string();
                     let current = current_text(&config, SettingId::TitleInstructions, cx);
-                    match blur_action(&text, &shown.borrow(), &current) {
+                    let action = blur_action(&text, &shown.borrow(), &current);
+                    match action {
                         BlurAction::Commit => {
                             if text != current {
                                 let value = (!text.trim().is_empty()).then(|| json!(text));
@@ -464,6 +465,8 @@ mod tests {
             gpui::base::Root::new(pane, window, cx)
         });
         let pane = made.borrow().clone().expect("the pane was made");
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
         (config, pane, cx)
     }
 
@@ -521,13 +524,47 @@ mod tests {
         });
         cx.run_until_parked();
 
+        let written = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| {
+                config
+                    .read(cx)
+                    .pending(SettingId::TitleInstructions)
+                    .and_then(|pending| pending.value)
+            })
+        };
         edit(&pane, Some("New."), cx);
+        assert_eq!(written(cx), Some(json!("New.")));
         edit(&pane, Some("Old."), cx);
+        assert_eq!(written(cx), Some(json!("Old.")));
+    }
 
-        assert_eq!(
-            cx.update(|_, cx| config.read(cx).value(SettingId::TitleInstructions)),
-            Some(json!("Old."))
-        );
+    #[gpui::test]
+    fn newer_instructions_show_after_a_field_focused_but_not_edited(cx: &mut TestAppContext) {
+        let (config, pane, cx) = pane(cx);
+        cx.update(|_, cx| {
+            config.update(cx, |config, cx| config.receive(instructed("Old."), cx));
+        });
+        cx.run_until_parked();
+
+        let field = cx.update(|_, cx| pane.read(cx).text_generation.instructions.clone());
+        cx.update(|window, cx| field.read(cx).focus_handle(cx).focus(window, cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            config.update(cx, |config, cx| config.receive(instructed("Newer."), cx));
+        });
+        cx.run_until_parked();
+        cx.update(Window::blur);
+        cx.run_until_parked();
+
+        cx.update(|_, cx| {
+            assert_eq!(field.read(cx).value().as_ref(), "Newer.");
+            assert!(
+                config
+                    .read(cx)
+                    .pending(SettingId::TitleInstructions)
+                    .is_none()
+            );
+        });
     }
 
     #[test]
