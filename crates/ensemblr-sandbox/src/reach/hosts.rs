@@ -22,7 +22,8 @@ pub const CLAUDE_HOSTS: [&str; 6] = [
 /// `auth.openai.com`). Its own analytics go to `chatgpt.com` too, which it
 /// can't do without, so unlike [`CLAUDE_TELEMETRY_HOSTS`] there is
 /// no list of hosts to refuse quietly.
-pub const CODEX_HOSTS: [&str; 4] = ["openai.com", "*.openai.com", "chatgpt.com", "*.chatgpt.com"];
+pub(crate) const CODEX_HOSTS: [&str; 4] =
+    ["openai.com", "*.openai.com", "chatgpt.com", "*.chatgpt.com"];
 
 /// Hosts Pi itself needs at every level: the API hosts of the providers
 /// Pi 1.3.0 has built in (the `baseUrl`s of its model catalog), and where
@@ -34,7 +35,7 @@ pub const CODEX_HOSTS: [&str; 4] = ["openai.com", "*.openai.com", "chatgpt.com",
 /// Cloudflare's own API. A provider elsewhere, such as a local model or an
 /// endpoint in Pi's `models.json`, needs Home access, or its host under
 /// Settings → Network at Folder access (ADR 0089).
-pub const PI_HOSTS: [&str; 38] = [
+pub(crate) const PI_HOSTS: [&str; 38] = [
     "openrouter.ai",
     "ai-gateway.vercel.sh",
     "opencode.ai",
@@ -78,11 +79,11 @@ pub const PI_HOSTS: [&str; 38] = [
 /// Hosts Claude Code sends its own telemetry to. Every level below Home
 /// access refuses them and Claude Code carries on without (ADR 0017), so a
 /// Task isn't told about them as hosts its sandbox refused.
-pub const CLAUDE_TELEMETRY_HOSTS: [&str; 1] = ["*.datadoghq.com"];
+pub(crate) const CLAUDE_TELEMETRY_HOSTS: [&str; 1] = ["*.datadoghq.com"];
 
 /// What Browser control reaches on top of the level's own hosts: the bridge
 /// Claude in Chrome talks to (ADR 0022).
-pub const BROWSER_CONTROL_HOSTS: [&str; 1] = ["bridge.claudeusercontent.com"];
+pub(crate) const BROWSER_CONTROL_HOSTS: [&str; 1] = ["bridge.claudeusercontent.com"];
 
 /// What Folder access may reach on top of the harness's hosts
 /// ([`CLAUDE_HOSTS`], [`CODEX_HOSTS`] or [`PI_HOSTS`]): package
