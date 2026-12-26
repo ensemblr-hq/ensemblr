@@ -178,6 +178,9 @@ pub(crate) fn set_mode(
 /// second click while one is on its way sends nothing. The draft settles in
 /// the tab's composer as it is when the answer comes, since a tab switch
 /// meanwhile builds another.
+///
+/// Asks `app`'s daemon from `window`, through `cx`; `tab` and `answer` say
+/// which tab decides and what.
 pub(crate) fn answer(
     app: &Entity<AppState>,
     session: SessionId,
@@ -219,9 +222,9 @@ pub(crate) fn answer(
         return;
     }
     let target = app.clone();
-    request_settled(
+    request_to(
         app,
-        Some(session),
+        At::Session(Some(session)),
         window,
         cx,
         move |client| async move {
@@ -317,6 +320,8 @@ pub(crate) fn start_job_now(
 /// Runs `work` through the client of the Environment that holds
 /// `session`'s Workspace (the own for `None`) on `app`'s runtime, then
 /// `done` with the answer; a refusal or a lost daemon is said in `window`.
+///
+/// Runs in `cx`.
 pub(crate) fn request<T, W, F>(
     app: &Entity<AppState>,
     session: Option<SessionId>,
@@ -329,7 +334,7 @@ pub(crate) fn request<T, W, F>(
     F: Future<Output = Result<T, ClientError>> + Send + 'static,
     T: Send + 'static,
 {
-    request_settled(app, session, window, cx, work, done, |_| {});
+    request_to(app, At::Session(session), window, cx, work, done, |_| {});
 }
 
 /// Whose client a request goes to.
@@ -342,24 +347,9 @@ enum At {
     Owner(JobOwner),
 }
 
-/// [`request`], then `settled` however it ended.
-fn request_settled<T, W, F>(
-    app: &Entity<AppState>,
-    session: Option<SessionId>,
-    window: AnyWindowHandle,
-    cx: &mut App,
-    work: W,
-    done: impl FnOnce(T, &mut App) + 'static,
-    settled: impl FnOnce(&mut App) + 'static,
-) where
-    W: FnOnce(Client) -> F,
-    F: Future<Output = Result<T, ClientError>> + Send + 'static,
-    T: Send + 'static,
-{
-    request_to(app, At::Session(session), window, cx, work, done, settled);
-}
-
-/// [`request_settled`] on the client `at` names.
+/// [`request`] on the client `at` names, then `settled` however it ended.
+///
+/// `app`, `window`, `cx`, `work` and `done` are as there.
 fn request_to<T, W, F>(
     app: &Entity<AppState>,
     at: At,
@@ -381,7 +371,7 @@ fn request_to<T, W, F>(
             At::Owner(owner) => app.client_of_owner(&owner),
         };
         let (Some(client), Some(io)) = (client, app.io()) else {
-            failed(window, failures::of(&ClientError::Disconnected), cx);
+            crate::state::toast::error(window, failures::of(&ClientError::Disconnected), cx);
             settled(cx);
             return;
         };
@@ -395,17 +385,12 @@ fn request_to<T, W, F>(
                 Ok(answer) => done(answer, cx),
                 Err(error) => {
                     tracing::warn!(%error, "the daemon refused");
-                    failed(window, failures::of(&error), cx);
+                    crate::state::toast::error(window, failures::of(&error), cx);
                 }
             }
         });
     })
     .detach();
-}
-
-/// Says in `window`, as a failure, why a request didn't go.
-fn failed(window: AnyWindowHandle, text: String, cx: &mut App) {
-    crate::state::toast::error(window, text, cx);
 }
 
 /// The Sessions whose plan decision is on its way: the card's buttons wait.
