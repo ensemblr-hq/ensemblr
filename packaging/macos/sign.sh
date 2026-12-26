@@ -18,6 +18,9 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 app="$root/target/macos/Concierge.app"
 identity=${APPLE_SIGNING_IDENTITY:--}
 
+# shellcheck source=packaging/macos/signing.sh
+source "$root/packaging/macos/signing.sh"
+
 fail() {
     echo "sign: $*" >&2
     exit 1
@@ -33,18 +36,6 @@ identifier() {
     concierge) echo dev.ensemblr.concierge.cli ;;
     *) fail "no identifier for $1" ;;
     esac
-}
-
-# Refuses a signature from any team but APPLE_TEAM_ID, when that is set: a
-# Developer ID from another account would sign and notarize just as well.
-check_team() {
-    [ -n "${APPLE_TEAM_ID:-}" ] || return 0
-    local program team
-    for program in "$app" "$app"/Contents/MacOS/*; do
-        team=$(codesign --display --verbose=2 "$program" 2>&1 | sed -n 's/^TeamIdentifier=//p')
-        [ "$team" = "$APPLE_TEAM_ID" ] ||
-            fail "$(basename "$program") is signed by team ${team:-none}, not $APPLE_TEAM_ID"
-    done
 }
 
 main() {
@@ -81,7 +72,7 @@ main() {
     if [ "$identity" = - ]; then
         echo "sign: signed $app ad hoc"
     else
-        check_team
+        check_team "$app"
         echo "sign: signed $app; notarize it next"
     fi
 }

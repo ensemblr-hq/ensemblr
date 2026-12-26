@@ -17,7 +17,6 @@ ensemblr_packaging_identity() {
         ENSEMBLR_APP_NAME=Ensemblr
         ENSEMBLR_APP_ID=dev.ensemblr.app
         ENSEMBLR_ARTIFACT_NAME=Ensemblr
-        ENSEMBLR_LOG_VARIABLE=ENSEMBLR_LOG_FILE
         ;;
     *) ensemblr_packaging_fail "unknown ENSEMBLR_BUILD_CHANNEL $ENSEMBLR_BUILD_CHANNEL" ;;
     esac

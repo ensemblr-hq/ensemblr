@@ -30,6 +30,7 @@ make_dmg() {
     rm -f "$dmg"
     hdiutil create -volname "$volume" -srcfolder "$staging" -fs HFS+ -format UDZO "$dmg"
 
+    # shellcheck disable=SC2154 # the caller sets identity
     if [ "$identity" != - ]; then
         local options=(--sign "$identity" --timestamp)
         if [ -n "$keychain" ]; then

@@ -63,8 +63,6 @@ make_agent() {
     local plist=$1
     sed \
         -e "s|@agent_label@|$ENSEMBLR_AGENT_LABEL|g" \
-        -e "s|@log_variable@|$ENSEMBLR_LOG_VARIABLE|g" \
-        -e "s|@app_name@|$ENSEMBLR_APP_NAME|g" \
         "$here/ensemblr/daemon.plist.in" >"$plist"
     plutil -lint -s "$plist"
 }
