@@ -100,6 +100,29 @@ impl Streamed {
         }
     }
 
+    /// Takes `entry` of a history read again before it is printed. A prompt of
+    /// the user's starts another answer, so what was printed before it is
+    /// forgotten. Returns whether anything was.
+    ///
+    /// An interrupted answer gets no entry and leaves no mark in the history,
+    /// so its text on screen could pass for the start of the next one. A
+    /// message sent while an answer was written reads the same way, and that
+    /// answer is then printed whole: a repeated start beats a lost answer.
+    fn replay(&mut self, entry: &Entry) -> bool {
+        let prompt = matches!(
+            entry.kind,
+            EntryKind::Message {
+                author: Author::User,
+                ..
+            }
+        );
+        let forgets = prompt && entry.subagent.is_none() && !self.0.is_empty();
+        if forgets {
+            self.clear();
+        }
+        forgets
+    }
+
     /// Forgets a message that will get no entry.
     fn clear(&mut self) {
         self.0.clear();
@@ -214,6 +237,9 @@ impl<'a> Follow<'a> {
     /// `history` holds them oldest first; those already printed are skipped.
     pub(crate) fn show_history(&mut self, history: &[Entry]) {
         for entry in history {
+            if !self.shown.contains(&entry.id) && self.streamed.replay(entry) {
+                self.end_line();
+            }
             self.show_entry(entry);
         }
     }

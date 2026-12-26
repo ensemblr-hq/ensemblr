@@ -208,6 +208,69 @@ fn an_answer_after_a_missed_cancellation_is_printed_whole() {
     assert_eq!(streamed.finish("Int"), None);
 }
 
+/// A prompt of the user's saying `text`, the entry numbered `sequence` of
+/// `machine`. Returns the entry.
+fn prompt(machine: MachineId, sequence: u64, text: &str) -> Entry {
+    let mut entry = answer(machine, sequence, text);
+    if let EntryKind::Message { author, .. } = &mut entry.kind {
+        *author = Author::User;
+    }
+    entry
+}
+
+/// Replays `history` on what `streamed` has on screen. Returns what each of
+/// Claude's answers in it still prints, `None` for one printed whole.
+fn replayed(streamed: &mut Streamed, history: &[Entry]) -> Vec<Option<String>> {
+    history
+        .iter()
+        .filter_map(|entry| {
+            streamed.replay(entry);
+            match &entry.kind {
+                EntryKind::Message {
+                    author: Author::Claude,
+                    text,
+                    ..
+                } => Some(streamed.finish(text).map(str::to_owned)),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn an_answer_like_the_interrupted_one_before_it_is_printed_whole() {
+    let machine: MachineId = "00000000-0000-0000-0000-000000000001".parse().unwrap();
+    let next = prompt(machine, 1, "And now?");
+
+    let mut finished = Streamed::default();
+    finished.push("Yes");
+    let history = [next.clone(), answer(machine, 2, "Yes")];
+    assert_eq!(replayed(&mut finished, &history), [None]);
+
+    let mut partial = Streamed::default();
+    partial.push("Yes");
+    assert_eq!(replayed(&mut partial, &[next]), []);
+    assert_eq!(partial.catch_up(Some("Yes, and")), "Yes, and");
+    assert_eq!(partial.finish("Yes, and more"), Some(" more"));
+}
+
+#[test]
+fn a_replayed_prompt_leaves_the_answer_finished_before_it_printed_once() {
+    let machine: MachineId = "00000000-0000-0000-0000-000000000001".parse().unwrap();
+    let mut streamed = Streamed::default();
+    streamed.push("Hel");
+    let history = [
+        answer(machine, 1, "Hello"),
+        prompt(machine, 2, "Again"),
+        answer(machine, 3, "Hello"),
+    ];
+
+    assert_eq!(
+        replayed(&mut streamed, &history),
+        [Some("lo".to_owned()), None]
+    );
+}
+
 #[test]
 fn a_replay_after_a_reconnect_leaves_out_the_answers_from_before() {
     let machine: MachineId = "00000000-0000-0000-0000-000000000001".parse().unwrap();
