@@ -69,12 +69,8 @@ pub(crate) enum Loaded<T> {
     Failed(String),
 }
 
-/// Opens the Open repository dialog.
-pub(crate) fn open_project(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
-    show_open_project(app, window, cx);
-}
-
-/// Opens it and answers its view, for the scenes to feed.
+/// Opens the Open repository dialog of `app` in `window`, and answers its
+/// view, for the scenes to feed.
 pub(crate) fn show_open_project(
     app: &Entity<AppState>,
     window: &mut Window,
@@ -83,12 +79,8 @@ pub(crate) fn show_open_project(
     show(app, window, cx, OpenProjectDialog::new)
 }
 
-/// Opens the Quick start dialog.
-pub(crate) fn quick_start(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
-    show_quick_start(app, window, cx);
-}
-
-/// Opens it and answers its view, for the scenes to feed.
+/// Opens the Quick start dialog of `app` in `window`, and answers its view,
+/// for the scenes to feed.
 pub(crate) fn show_quick_start(
     app: &Entity<AppState>,
     window: &mut Window,

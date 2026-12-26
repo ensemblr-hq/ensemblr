@@ -202,8 +202,8 @@ fn regions(root: Div, ctx: &Ctx, layout: &Entity<Layout>, app: &Entity<AppState>
     )
 }
 
-/// What acts on the target Workspace: open, pin, rename, copy, move,
-/// archive.
+/// Returns `root` with what acts on the target Workspace of `app`, as live
+/// in `ctx`: open, pin, rename, copy, move, archive.
 fn workspace(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
     let target = |app: &Entity<AppState>, cx: &App| app.read(cx).target();
     let a = app.clone();
@@ -217,61 +217,11 @@ fn workspace(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
             }
         },
     );
-    let a = app.clone();
-    let root = on(
-        root,
-        CommandId::PinWorkspace,
-        ctx,
-        move |_: &PinWorkspace, window, cx| {
-            if let Some(workspace) = target(&a, cx) {
-                run(CommandId::PinWorkspace, &a, workspace, window, cx);
-            }
-        },
-    );
-    let a = app.clone();
-    let root = on(
-        root,
-        CommandId::RenameWorkspace,
-        ctx,
-        move |_: &RenameWorkspace, window, cx| {
-            if let Some(workspace) = target(&a, cx) {
-                run(CommandId::RenameWorkspace, &a, workspace, window, cx);
-            }
-        },
-    );
-    let a = app.clone();
-    let root = on(
-        root,
-        CommandId::ChangeBaseBranch,
-        ctx,
-        move |_: &ChangeBaseBranch, window, cx| {
-            if let Some(workspace) = target(&a, cx) {
-                run(CommandId::ChangeBaseBranch, &a, workspace, window, cx);
-            }
-        },
-    );
-    let a = app.clone();
-    let root = on(
-        root,
-        CommandId::ArchiveWorkspace,
-        ctx,
-        move |_: &ArchiveWorkspace, window, cx| {
-            if let Some(workspace) = target(&a, cx) {
-                run(CommandId::ArchiveWorkspace, &a, workspace, window, cx);
-            }
-        },
-    );
-    let a = app.clone();
-    let root = on(
-        root,
-        CommandId::CopyBranchName,
-        ctx,
-        move |_: &CopyBranchName, window, cx| {
-            if let Some(workspace) = target(&a, cx) {
-                run(CommandId::CopyBranchName, &a, workspace, window, cx);
-            }
-        },
-    );
+    let root = on_target::<PinWorkspace>(root, ctx, CommandId::PinWorkspace, app);
+    let root = on_target::<RenameWorkspace>(root, ctx, CommandId::RenameWorkspace, app);
+    let root = on_target::<ChangeBaseBranch>(root, ctx, CommandId::ChangeBaseBranch, app);
+    let root = on_target::<ArchiveWorkspace>(root, ctx, CommandId::ArchiveWorkspace, app);
+    let root = on_target::<CopyBranchName>(root, ctx, CommandId::CopyBranchName, app);
     let a = app.clone();
     // Its five columns share one action and one handler.
     let id = CommandId::MoveToColumn(ensemblr_core::BoardColumn::Backlog);
@@ -288,34 +238,15 @@ fn workspace(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
     })
 }
 
-/// What acts on an archived Workspace: restore, delete, lock. History's rows
+/// Returns `root` with what acts on an archived Workspace of `app`, as live
+/// in `ctx`: restore, delete, lock. History's rows
 /// run them on their own Workspace; Restore's and Delete's actions take the
 /// target, as every Workspace command's action does. The target is always a
 /// live Workspace, so Lock's takes the rows ticked in History: none of them
 /// is locked, so it locks each.
 fn archived(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
-    let a = app.clone();
-    let root = on(
-        root,
-        CommandId::RestoreWorkspace,
-        ctx,
-        move |_: &RestoreWorkspace, window, cx| {
-            if let Some(workspace) = a.read(cx).target() {
-                run(CommandId::RestoreWorkspace, &a, workspace, window, cx);
-            }
-        },
-    );
-    let a = app.clone();
-    let root = on(
-        root,
-        CommandId::DeleteWorkspace,
-        ctx,
-        move |_: &DeleteWorkspace, window, cx| {
-            if let Some(workspace) = a.read(cx).target() {
-                run(CommandId::DeleteWorkspace, &a, workspace, window, cx);
-            }
-        },
-    );
+    let root = on_target::<RestoreWorkspace>(root, ctx, CommandId::RestoreWorkspace, app);
+    let root = on_target::<DeleteWorkspace>(root, ctx, CommandId::DeleteWorkspace, app);
     let a = app.clone();
     on(
         root,
@@ -327,6 +258,17 @@ fn archived(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
             }
         },
     )
+}
+
+/// Returns `root` with command `id`, whose action is `A`, run through `app`
+/// on the Workspace it targets when pressed, where it is live in `ctx`.
+fn on_target<A: Action>(root: Div, ctx: &Ctx, id: CommandId, app: &Entity<AppState>) -> Div {
+    let app = app.clone();
+    on(root, id, ctx, move |_: &A, window, cx| {
+        if let Some(workspace) = app.read(cx).target() {
+            run(id, &app, workspace, window, cx);
+        }
+    })
 }
 
 /// Runs a Workspace command on `workspace`: the menus' items, History's
@@ -562,34 +504,14 @@ fn create_workspace_from(app: &Entity<AppState>, cx: &mut App) {
     });
 }
 
-/// Asks for a checkout and opens it as a Project, on the own Environment or,
-/// when the folder browser's choice says so, another.
+/// Asks for a checkout and opens it as a Project of `app`, in the window in
+/// front; nothing with none.
 fn open_project(app: &Entity<AppState>, cx: &mut App) {
     let Some(active) = cx.active_window() else {
         return;
     };
     let app = app.clone();
     let _gone = active.update(cx, |_, window, cx| {
-        let handle = window.window_handle();
-        let own = crate::state::folders::own(&app, cx);
-        let picked = crate::state::folders::pick(
-            &app,
-            own,
-            crate::state::folders::Pick::folder(words::OPEN_PROJECT_PROMPT.get()),
-            window,
-            cx,
-        );
-        cx.spawn(async move |cx| {
-            let Some(picked) = picked.await else {
-                return;
-            };
-            let Some(path) = picked.paths.into_iter().next() else {
-                return;
-            };
-            cx.update(|cx| {
-                crate::state::folders::add_project_at(&app, picked.env, path, Some(handle), cx);
-            });
-        })
-        .detach();
+        crate::state::folders::pick_project(&app, words::OPEN_PROJECT_PROMPT.get(), window, cx);
     });
 }

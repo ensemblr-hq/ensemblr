@@ -5,11 +5,11 @@
 //! `CopyWorkspacePath`, `OpenHostedProject` and `QuickStartProject`. Each
 //! is attached only where `availability` calls it live.
 
+use ensemblr_client::ClientError;
 use ensemblr_client::settings::{AppFacts, display_server};
-use ensemblr_client::{Client, ClientError};
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::title_bar::Chrome;
-use gpui::{App, ClipboardItem, Div, Entity, Window};
+use gpui::{Action, App, ClipboardItem, Div, Entity, Window};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::notification::Notification;
 use gpui_component::{Sizable as _, WindowExt as _};
@@ -20,14 +20,14 @@ use super::{
 };
 use crate::command::handlers::on;
 use crate::command::{Ctx, ShowMainWindow};
-use crate::runtime::Io;
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
 use crate::state::prefs::Prefs;
 use crate::strings::{failures, setup as words};
 use crate::ui::{open_in, palette, projects};
 
-/// `root` with B's Window- and Workspace-scope handlers.
+/// Returns `root` with B's Window- and Workspace-scope handlers: those live
+/// in `ctx`, acting on `app`, the palette over `layout`.
 pub(super) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Entity<Layout>) -> Div {
     let (palette_app, palette_layout) = (app.clone(), layout.clone());
     let root = on(
@@ -61,34 +61,8 @@ pub(super) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Enti
         move |_: &OpenConfigFile, window, cx| open_config(&config, window, cx),
     );
     let target = ctx.selected;
-    let primary = app.clone();
-    let root = on(
-        root,
-        id(SettingsCommand::OpenInPrimary),
-        ctx,
-        move |_: &OpenInPrimary, window, cx| {
-            if let Some(workspace) = target {
-                run(
-                    SettingsCommand::OpenInPrimary,
-                    &primary,
-                    workspace,
-                    window,
-                    cx,
-                );
-            }
-        },
-    );
-    let menu = app.clone();
-    let root = on(
-        root,
-        id(SettingsCommand::OpenInMenu),
-        ctx,
-        move |_: &OpenInMenu, window, cx| {
-            if let Some(workspace) = target {
-                run(SettingsCommand::OpenInMenu, &menu, workspace, window, cx);
-            }
-        },
-    );
+    let root = on_selected::<OpenInPrimary>(root, ctx, SettingsCommand::OpenInPrimary, app);
+    let root = on_selected::<OpenInMenu>(root, ctx, SettingsCommand::OpenInMenu, app);
     // Every target of the menu shares one action and one handler.
     let picked = app.clone();
     let root = on(
@@ -107,23 +81,23 @@ pub(super) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Enti
             }
         },
     );
-    let copy = app.clone();
-    on(
-        root,
-        id(SettingsCommand::CopyWorkspacePath),
-        ctx,
-        move |_: &CopyWorkspacePath, window, cx| {
-            if let Some(workspace) = target {
-                run(
-                    SettingsCommand::CopyWorkspacePath,
-                    &copy,
-                    workspace,
-                    window,
-                    cx,
-                );
-            }
-        },
-    )
+    on_selected::<CopyWorkspacePath>(root, ctx, SettingsCommand::CopyWorkspacePath, app)
+}
+
+/// Returns `root` with `command`, whose action is `A`, run through `app` on
+/// the Workspace `ctx` has selected, where it is live there.
+fn on_selected<A: Action>(
+    root: Div,
+    ctx: &Ctx,
+    command: SettingsCommand,
+    app: &Entity<AppState>,
+) -> Div {
+    let (app, target) = (app.clone(), ctx.selected);
+    on(root, id(command), ctx, move |_: &A, window, cx| {
+        if let Some(workspace) = target {
+            run(command, &app, workspace, window, cx);
+        }
+    })
 }
 
 /// Registers B's App-scope handlers, each run in `cx.defer`, and binds the
@@ -134,7 +108,7 @@ pub(super) fn app_actions(app: &Entity<AppState>, cx: &mut App) {
         let app = hosted.clone();
         cx.defer(move |cx| {
             in_window(cx, move |window, cx| {
-                projects::open_project(&app, window, cx);
+                projects::show_open_project(&app, window, cx);
             });
         });
     });
@@ -143,7 +117,7 @@ pub(super) fn app_actions(app: &Entity<AppState>, cx: &mut App) {
         let app = quick.clone();
         cx.defer(move |cx| {
             in_window(cx, move |window, cx| {
-                projects::quick_start(&app, window, cx);
+                projects::show_quick_start(&app, window, cx);
             });
         });
     });
@@ -196,12 +170,6 @@ pub(super) fn run(
     }
 }
 
-/// The client and the runtime, while connected.
-fn connected(app: &Entity<AppState>, cx: &App) -> Option<(Client, Io)> {
-    let app = app.read(cx);
-    Some((app.client()?.clone(), app.io()?.clone()))
-}
-
 /// What the app says of itself in the bundle, from `window` and `cx`: no
 /// names, no paths. Returns the facts.
 fn facts(window: &Window, cx: &App) -> AppFacts {
@@ -249,26 +217,21 @@ fn whole(value: f32) -> u32 {
     }
 }
 
-/// Builds and saves the bundle, copies it, and says where it went.
+/// Builds `app`'s diagnostics bundle from what `window` says, copies it, and
+/// says in `window` where this Machine's daemon saved it. Nothing while not
+/// connected; a failure is said instead.
 fn copy_bundle(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
-    let Some((client, io)) = connected(app, cx) else {
+    let Some((client, io)) = crate::state::trackers::connected(app, cx) else {
         return;
     };
     let facts = facts(window, cx);
-    // Another Machine's daemon saves the bundle on its own disk, where this
-    // one's file manager can't show it: the text is kept here instead.
-    let remote = client.socket().is_none();
     let built = io.run(async move { client.diagnostics_bundle(facts).await });
     let handle = window.window_handle();
     cx.spawn(async move |cx| {
         let answer = built.await.unwrap_or(Err(ClientError::Disconnected));
         let _closed = handle.update(cx, |_, window, cx| match answer {
             Ok(bundle) => {
-                let saved = if remote {
-                    keep_here(&bundle.text).unwrap_or(bundle.saved)
-                } else {
-                    bundle.saved
-                };
+                let saved = bundle.saved;
                 cx.write_to_clipboard(ClipboardItem::new_string(bundle.text));
                 let said = words::bundle_copied(&saved);
                 window.push_notification(
@@ -289,29 +252,10 @@ fn copy_bundle(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
     .detach();
 }
 
-/// Writes the bundle's `text` to a new file only this user can read, in the
-/// temporary folder of this Machine; where it went.
-fn keep_here(text: &str) -> Option<std::path::PathBuf> {
-    use std::io::Write as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_nanos();
-    let path = std::env::temp_dir().join(format!("ensemblr-diagnostics-{nanos}.txt"));
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&path)
-        .ok()?;
-    file.write_all(text.as_bytes()).ok()?;
-    Some(path)
-}
-
-/// Opens `config.json` in the system's editor: the daemon says where it is.
+/// Opens `config.json` in the system's editor: `app`'s daemon says where it
+/// is, and a failure is said in `window`. Nothing while not connected.
 fn open_config(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
-    let Some((client, io)) = connected(app, cx) else {
+    let Some((client, io)) = crate::state::trackers::connected(app, cx) else {
         return;
     };
     let asked = io.run(async move { client.status().await });
@@ -324,17 +268,4 @@ fn open_config(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
         });
     })
     .detach();
-}
-
-#[cfg(test)]
-mod keep_tests {
-    #[test]
-    fn a_bundle_from_another_machine_is_kept_here_for_its_user_alone() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let path = super::keep_here("bundle text").unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "bundle text");
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600);
-        std::fs::remove_file(path).unwrap();
-    }
 }

@@ -384,8 +384,9 @@ fn connected_in(app: &Entity<AppState>, env: EnvironmentId, cx: &App) -> Option<
     Some((app.client_for(env)?.clone(), app.io()?.clone()))
 }
 
-/// The client and the runtime, while connected.
-fn connected(app: &Entity<AppState>, cx: &App) -> Option<(Client, Io)> {
+/// Returns the own Environment's client and the runtime of `app`, read in
+/// `cx`, while connected.
+pub(crate) fn connected(app: &Entity<AppState>, cx: &App) -> Option<(Client, Io)> {
     let app = app.read(cx);
     Some((app.client()?.clone(), app.io()?.clone()))
 }
