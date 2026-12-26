@@ -66,6 +66,7 @@ async fn metadata_says_truncated_when_a_table_goes_on_past_its_page() {
 
     assert_eq!(whole["status"], "ok", "{whole}");
     assert_eq!(whole["truncated"], false, "{whole}");
+    assert_eq!(whole["teams"][0]["key"], "ENG", "{whole}");
     assert_eq!(cut["truncated"], true, "{cut}");
 }
 

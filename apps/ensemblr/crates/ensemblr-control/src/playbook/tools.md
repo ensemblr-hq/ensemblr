@@ -139,7 +139,7 @@ Searches Linear's issues across every connected account, or `accountId`'s, by `q
 Reads one Linear issue by `issueId` (a uuid, or a key such as `ENG-123`), with its comments: `{status, message, issue, omittedComments}`. Check `status` first: `not-connected` isn't an empty answer.
 
 ## linearGetMetadata
-Reads the ids a Linear update takes: `{status, message, states, teams, users, projects, labels, viewer}`, where `viewer` is the user the account is connected as. Check `status` first: `not-connected` isn't an empty answer.
+Reads the ids a Linear update takes: `{status, message, states, teams, users, projects, labels, viewer}`, where each team carries its `key` (what `[linear] teams` names) and `viewer` is the user the account is connected as. Check `status` first: `not-connected` isn't an empty answer.
 
 ## linearCreateComment
 Comments on a Linear issue (`issueId`) with `commentBody`, at most 8000 characters. Answers `{status, message, commentId?}`. Comment for the whole of the work, not for each part of it.

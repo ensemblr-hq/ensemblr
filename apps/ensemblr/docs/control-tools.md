@@ -530,7 +530,7 @@ Reads one Linear issue by `issueId` (a uuid, or a key such as `ENG-123`), with i
 
 Op `linearGetMetadata`. Gate: read. Withheld from nobody.
 
-Reads the ids a Linear update takes: `{status, message, states, teams, users, projects, labels, viewer}`, where `viewer` is the user the account is connected as. Check `status` first: `not-connected` isn't an empty answer.
+Reads the ids a Linear update takes: `{status, message, states, teams, users, projects, labels, viewer}`, where each team carries its `key` (what `[linear] teams` names) and `viewer` is the user the account is connected as. Check `status` first: `not-connected` isn't an empty answer.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |

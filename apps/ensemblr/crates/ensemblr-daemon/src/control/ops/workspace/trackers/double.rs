@@ -4,7 +4,7 @@
 use std::future::ready;
 use std::sync::{Arc, Mutex};
 
-use super::{Answer, Change, Issue, Metadata, Named, NewIssue, Trouble, WorkflowState};
+use super::{Answer, Change, Issue, Metadata, NewIssue, Team, Trouble, WorkflowState};
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -50,8 +50,9 @@ impl Double {
                     state("Canceled", Some("canceled")),
                     state("Mystery", None),
                 ],
-                teams: vec![Named {
+                teams: vec![Team {
                     id: team.to_owned(),
+                    key: None,
                     name: team.to_uppercase(),
                 }],
                 viewer: Some(format!("{id}-me")),
