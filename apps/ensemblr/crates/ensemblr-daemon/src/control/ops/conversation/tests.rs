@@ -44,8 +44,12 @@ const PATIENCE: Duration = Duration::from_secs(30);
 /// minute.
 const RATE: f64 = 10.0;
 
-const SCRIPTS: [(&str, &str); 3] = [
+const SCRIPTS: [(&str, &str); 4] = [
     ("hello", r#"{"step":"text","literal":"Hello."}"#),
+    (
+        "broken",
+        "{\"step\":\"script\",\"name\":\"broken\",\"version\":1,\"start_failure\":{\"cause\":\"unready\",\"exit\":9,\"stderr\":\"No start\"}}\n{\"step\":\"text\",\"literal\":\"Never.\"}",
+    ),
     (
         "long",
         "{\"step\":\"text\",\"literal\":\"Working.\"}\n{\"step\":\"pause\",\"ms\":600000}\n{\"step\":\"text\",\"literal\":\"Done.\"}",
@@ -1081,6 +1085,53 @@ async fn a_peer_is_refused_the_callers_own_empty_tab() {
 }
 
 #[tokio::test]
+async fn set_name_still_replaces_the_daemons_own_name_after_a_restart() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, Some("Fix the parser")).await;
+    world.settled(root).await;
+    let world = restarted(world);
+
+    let named = world
+        .call(
+            &world.origin(root),
+            Op::SetName,
+            json!({"title": "Parser fix"}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(named["applied"], true, "{named}");
+    world.close();
+}
+
+#[tokio::test]
+async fn set_name_does_not_blame_the_user_when_it_cannot_read_who_named_the_tab() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, Some("Fix the parser")).await;
+    world.settled(root).await;
+    world
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute("DROP TABLE local_settings", [])?;
+            Ok(())
+        })
+        .unwrap();
+
+    let refused = world
+        .call(
+            &world.origin(root),
+            Op::SetName,
+            json!({"title": "Parser fix"}),
+        )
+        .await;
+
+    assert_eq!(code(&refused), Some(Code::Internal), "{refused:?}");
+    world.close();
+}
+
+#[tokio::test]
 async fn a_timeline_that_cannot_be_read_is_a_failure_not_an_empty_report() {
     let world = world().await;
     let root = world.root("fake/hello", None, None).await;
@@ -1121,5 +1172,133 @@ async fn a_timeline_that_cannot_be_read_is_a_failure_not_an_empty_report() {
         waited["completed"][0].get("lastMessage").is_none(),
         "{waited}"
     );
+    world.close();
+}
+
+/// Makes `world`'s store refuse to keep who named a tab, or lets it again
+/// when `refuse` is false.
+fn refuse_given_names(world: &World, refuse: bool) {
+    let statement = if refuse {
+        "CREATE TRIGGER no_given_names BEFORE INSERT ON local_settings \
+         WHEN NEW.key LIKE 'tab_name/%' BEGIN SELECT RAISE(ABORT, 'no'); END"
+    } else {
+        "DROP TRIGGER no_given_names"
+    };
+    world
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(statement, [])?;
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[tokio::test]
+async fn set_name_renames_nothing_when_it_cannot_keep_who_named_the_tab() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let me = world.origin(root);
+    let title = json!({"title": "Parser fix"});
+    refuse_given_names(&world, true);
+
+    let refused = world.call(&me, Op::SetName, title.clone()).await;
+
+    assert_eq!(code(&refused), Some(Code::Internal), "{refused:?}");
+    assert_eq!(world.record(root).name, None);
+    refuse_given_names(&world, false);
+    let retried = world.call(&me, Op::SetName, title).await.unwrap();
+    assert_eq!(retried["applied"], true, "{retried}");
+    world.close();
+}
+
+#[tokio::test]
+async fn a_first_message_names_no_tab_when_it_cannot_keep_who_named_it() {
+    let world = world().await;
+    refuse_given_names(&world, true);
+    let root = world.root("fake/hello", None, Some("Fix the parser")).await;
+    world.settled(root).await;
+    assert_eq!(world.record(root).name, None);
+    refuse_given_names(&world, false);
+
+    let named = world
+        .call(
+            &world.origin(root),
+            Op::SetName,
+            json!({"title": "Parser fix"}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(named["applied"], true, "{named}");
+    world.close();
+}
+
+#[tokio::test]
+async fn set_name_replaces_the_title_of_a_tab_whose_harness_first_failed_to_start() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let me = world.origin(root);
+    let tab = world.call(&me, Op::SpawnChatTab, json!({})).await.unwrap();
+    let tab = id(&tab["chatTabId"]);
+    let failed = world
+        .call(
+            &me,
+            Op::StartConversation,
+            json!({
+                "prompt": "Work.",
+                "title": "Parser",
+                "model": "fake/broken",
+                "chatTabId": tab.to_string(),
+            }),
+        )
+        .await;
+    assert!(failed.is_err(), "{failed:?}");
+    assert_eq!(world.record(tab).name.as_deref(), Some("Parser"));
+    world
+        .call(
+            &me,
+            Op::StartConversation,
+            json!({"prompt": "Work.", "model": "fake/hello", "chatTabId": tab.to_string()}),
+        )
+        .await
+        .unwrap();
+    let world = restarted(world);
+
+    let named = world
+        .call(
+            &world.origin(tab),
+            Op::SetName,
+            json!({"title": "Parser fix"}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(named["applied"], true, "{named}");
+    world.close();
+}
+
+#[tokio::test]
+async fn set_name_replaces_the_title_a_tab_was_opened_with_after_a_restart() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let tab = world
+        .call(
+            &world.origin(root),
+            Op::SpawnChatTab,
+            json!({"title": "Later"}),
+        )
+        .await
+        .unwrap();
+    let tab = id(&tab["chatTabId"]);
+    let world = restarted(world);
+
+    let named = world
+        .call(&world.origin(tab), Op::SetName, json!({"title": "Now"}))
+        .await
+        .unwrap();
+
+    assert_eq!(named["applied"], true, "{named}");
     world.close();
 }

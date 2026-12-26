@@ -63,7 +63,8 @@ pub(crate) struct Opened {
     pub(crate) worktree: Option<WorktreeId>,
     /// Where it sits in its delegation tree; [`open`] pins its delegation.
     pub(crate) lineage: Lineage,
-    /// Its tab's name, if it has one before its first message.
+    /// Its tab's name, if it has one before its first message: an agent's
+    /// choice, never the user's, so `set_name` may replace it.
     pub(crate) name: Option<String>,
     /// Its first message.
     pub(crate) prompt: Option<Message>,
@@ -265,6 +266,14 @@ pub(super) fn taken(shared: &Shared, id: SessionId) -> bool {
 /// its feed in the hub: `Starting` when its Harness starts now, else idle.
 /// The Concierge Task that starts it is recorded in `Started` first, so no
 /// one who finds its tab can steer it before its starter is known.
+///
+/// `opened` is what was asked for and `id` the Session's; `choice` is the
+/// Harness and model it opens on, `lineage` its pinned lineage, and `picks`
+/// whether its Harness picks its own conversation id. Returns the feed.
+///
+/// # Errors
+///
+/// What recording the Session or its name fails with.
 fn record_opened(
     shared: &Shared,
     opened: &Opened,
@@ -288,11 +297,7 @@ fn record_opened(
     }
     super::tabs::record_opened(shared, opened.workspace, id, &record, |_| Ok(()))?;
     if let Some(name) = &opened.name {
-        let named = WorkspaceEvent::SessionRenamed {
-            session: id,
-            name: name.clone(),
-        };
-        workspaces::record(shared, opened.workspace, &named, |_| Ok(()))?;
+        crate::control::ops::conversation::rename_tab(shared, opened.workspace, id, name)?;
     }
     let state = if opened.start {
         SessionState::Starting

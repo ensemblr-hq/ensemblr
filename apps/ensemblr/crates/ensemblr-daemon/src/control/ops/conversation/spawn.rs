@@ -56,7 +56,7 @@ pub(super) async fn chat_tab(shared: &Arc<Shared>, origin: &Origin, args: SpawnC
         linked: Vec::new(),
         worktree: caller.worktree,
         lineage: caller.spawns(workspace, SpawnKind::Child),
-        name: name.clone(),
+        name,
         prompt: None,
         prompt_id: None,
         start: false,
@@ -66,9 +66,6 @@ pub(super) async fn chat_tab(shared: &Arc<Shared>, origin: &Origin, args: SpawnC
     let feed = sessions::open(shared, opened)
         .await
         .map_err(|failure| failed(origin, &failure))?;
-    if let Some(name) = &name {
-        super::named(shared, feed.id(), name);
-    }
     Ok(json!({ "chatTabId": feed.id().to_string() }))
 }
 
@@ -114,7 +111,7 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             caller: &caller,
             workspace,
             picked: &picked,
-            title: title.clone(),
+            title,
         };
         let claim = started_by.map(|by| bridge::Claim { by, brief });
         into_tab(shared, origin, tab, into, prompt, claim).await?
@@ -134,7 +131,7 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             linked: Vec::new(),
             worktree: placed.worktree,
             lineage: caller.spawns(workspace, kind),
-            name: title.clone(),
+            name: title,
             prompt: Some(Message::text(prompt)),
             prompt_id: None,
             start: true,
@@ -149,9 +146,6 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             }
         }
     };
-    if let Some(title) = &title {
-        super::named(shared, session, title);
-    }
     let mut answer = json!({
         "chatTabId": session.to_string(),
         "agentSessionId": session.to_string(),
@@ -273,6 +267,9 @@ pub(super) async fn place(
 /// action's prompt (phase 10). One per caller: a second call hands back
 /// the first while it is open; a review may not open one (its spawn kind
 /// is in the log, so a restart doesn't forget it).
+///
+/// `shared` holds the daemon, `origin` is the caller and `args` what it
+/// asked for → the review's ids, and what to do next.
 pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartReview) -> Reply {
     let caller = Caller::of(shared, origin)?;
     let workspace = scope::home(origin, args.workspace_id.as_deref())?;
@@ -299,7 +296,7 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
         linked: Vec::new(),
         worktree: caller.worktree,
         lineage: review_lineage(&caller, workspace),
-        name: Some(name.clone()),
+        name: Some(name),
         prompt: None,
         prompt_id: None,
         start: true,
@@ -310,7 +307,6 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
         .await
         .map_err(|failure| failed(origin, &failure))?;
     let review = feed.id();
-    super::named(shared, review, &name);
     let send = Request::Review(ReviewRequest::SendAction {
         workspace,
         session: Some(review),
@@ -633,14 +629,9 @@ struct Tab<'a> {
 }
 
 /// The changes that put an empty tab on what a spawn asked for: each of the
-/// model and thinking level in `picked` that differs from `record`'s, and
-/// the name in `title`, as requests on `tab`.
-fn asked_changes(
-    tab: SessionId,
-    record: &SessionRecord,
-    picked: &Picked,
-    title: Option<String>,
-) -> Vec<Request> {
+/// model and thinking level in `picked` that differs from `record`'s, as
+/// requests on `tab`.
+fn asked_changes(tab: SessionId, record: &SessionRecord, picked: &Picked) -> Vec<Request> {
     let mut changes = Vec::new();
     if picked.model.is_some() && picked.model != record.model {
         changes.push(Request::SetSessionModel {
@@ -654,16 +645,14 @@ fn asked_changes(
             thinking: picked.thinking,
         });
     }
-    if let Some(name) = title {
-        changes.push(Request::RenameSession { session: tab, name });
-    }
     changes
 }
 
 /// Starts a conversation in an empty tab the caller opened with
-/// `spawn_chat_tab`: on the model and level asked for, named as asked. A
-/// Concierge Task's `claim` goes with the message, and a tab another Task
-/// holds is refused before anything about it changes.
+/// `spawn_chat_tab`: on the model and level asked for, named as asked.
+/// A Concierge Task's `claim` goes with the message, and a tab another Task
+/// holds is refused before anything about it changes. All of it holds before
+/// the Harness starts, so a start that fails leaves a tab to try again in.
 ///
 /// `origin` is the caller, `into` what it asked of the tab and `prompt` the
 /// first message. Returns the tab's Session.
@@ -696,10 +685,14 @@ async fn into_tab(
             "`{tab}` belongs to another Concierge Task. Leave out `chatTabId` to open a new one."
         )));
     }
-    let changes = asked_changes(tab, &record, into.picked, into.title);
+    let changes = asked_changes(tab, &record, into.picked);
     for change in changes {
         sessions::handle(shared, change)
             .await
+            .map_err(|failure| failed(origin, &failure))?;
+    }
+    if let Some(title) = &into.title {
+        super::rename_tab(shared, workspace, tab, title)
             .map_err(|failure| failed(origin, &failure))?;
     }
     sessions::send_agent(shared, tab, Message::text(prompt), SendHow::Auto, claim)
