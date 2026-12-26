@@ -31,6 +31,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+use crate::control;
 use crate::stats::{float, percentile};
 use crate::{BenchError, ConciergeInfo, Scenario};
 
@@ -72,9 +73,7 @@ pub(crate) async fn alongside(
     let early = Arc::new(AtomicU64::new(0));
     let poller = tokio::spawn(poll(file.clone(), Arc::clone(&early)));
     let tools_list_p99_ms = tools_list(&file).await?;
-    let count =
-        scenario.projects * scenario.workspaces_per_project * scenario.sessions_per_workspace;
-    let agents = start(client, workspaces, usize::try_from(count).unwrap_or(0)).await?;
+    let agents = control::open(client, workspaces, scenario, SCRIPT).await?;
     tokio::time::sleep(scenario.load.saturating_sub(started.elapsed())).await;
     for agent in &agents {
         // The window is over; an agent that already stopped is fine.
@@ -180,23 +179,6 @@ async fn tools_list(file: &ControlFile) -> Result<Option<f64>, BenchError> {
     }
     took.sort_unstable();
     Ok(percentile(&took, 990).map(|took| took.as_secs_f64() * 1e3))
-}
-
-/// Opens `count` agents, round-robin over `workspaces`.
-async fn start(
-    client: &Client,
-    workspaces: &[WorkspaceId],
-    count: usize,
-) -> Result<Vec<SessionId>, BenchError> {
-    let mut agents = Vec::with_capacity(count);
-    for workspace in workspaces.iter().cycle().take(count) {
-        let summary = client
-            .start_session(*workspace, SCRIPT, "go")
-            .await
-            .map_err(|error| BenchError::Setup(format!("starting a Concierge agent: {error}")))?;
-        agents.push(summary.id);
-    }
-    Ok(agents)
 }
 
 /// Each `message_concierge` call `agent` made that was answered, refusals

@@ -14,10 +14,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ensemblr_client::{Client, ClientError, StartTerminal, TerminalEvent, TerminalOp};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::terminal::{CellPx, Frame, GridSize, TerminalId};
-use ensemblr_fake_harness::{monotonic_nanos, stamps};
+use ensemblr_fake_harness::monotonic_nanos;
 use tokio::task::JoinHandle;
 
 use crate::BenchError;
+use crate::latency::sample_stamps;
 
 /// The run script's name.
 pub(crate) const PRINTER: &str = "printer";
@@ -93,19 +94,14 @@ impl Seen {
         }
         for row in &frame.rows {
             let text: String = row.runs.iter().map(|run| run.text.as_str()).collect();
-            for stamp in stamps(&text) {
-                if stamp <= self.newest {
-                    continue;
-                }
-                self.newest = stamp;
-                if !measuring {
-                    continue;
-                }
-                match arrival.checked_sub(stamp) {
-                    Some(latency) => self.samples.push(latency),
-                    None => self.negative += 1,
-                }
-            }
+            sample_stamps(
+                &text,
+                arrival,
+                measuring,
+                &mut self.newest,
+                &mut self.samples,
+                &mut self.negative,
+            );
         }
     }
 }

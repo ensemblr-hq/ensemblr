@@ -88,20 +88,43 @@ impl Latency {
         }
     }
 
+    /// Takes the stamps of `text` of `session`, read at `arrival`, as
+    /// [`sample_stamps`] does.
     fn stamps(&mut self, session: SessionId, text: &str, arrival: u64, measuring: bool) {
-        let newest = self.newest.entry(session).or_default();
-        for stamp in stamps(text) {
-            if stamp <= *newest {
-                continue;
-            }
-            *newest = stamp;
-            if !measuring {
-                continue;
-            }
-            match arrival.checked_sub(stamp) {
-                Some(latency) => self.samples.push(latency),
-                None => self.negative += 1,
-            }
+        sample_stamps(
+            text,
+            arrival,
+            measuring,
+            self.newest.entry(session).or_default(),
+            &mut self.samples,
+            &mut self.negative,
+        );
+    }
+}
+
+/// Takes each stamp of `text` newer than `newest`, and moves `newest` on to
+/// it. While `measuring`, the time from the stamp to `arrival` goes into
+/// `samples`, or a stamp that arrived before its time is counted in
+/// `negative`.
+pub(crate) fn sample_stamps(
+    text: &str,
+    arrival: u64,
+    measuring: bool,
+    newest: &mut u64,
+    samples: &mut Vec<u64>,
+    negative: &mut u64,
+) {
+    for stamp in stamps(text) {
+        if stamp <= *newest {
+            continue;
+        }
+        *newest = stamp;
+        if !measuring {
+            continue;
+        }
+        match arrival.checked_sub(stamp) {
+            Some(latency) => samples.push(latency),
+            None => *negative += 1,
         }
     }
 }

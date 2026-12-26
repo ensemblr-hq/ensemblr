@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use ensemblr_core::product::Product;
 use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_fake_harness::monotonic_nanos;
 use serde::{Deserialize, Serialize};
 use tokio::process::Child;
 use tokio::time::sleep;
@@ -478,7 +479,7 @@ pub(crate) async fn start(
         .ok_or_else(|| BenchError::Setup("no Workspace".to_owned()))?;
     let mut cold_starts_ms = Vec::new();
     for run in 0..COLD_STARTS {
-        let started = monotonic_ns();
+        let started = monotonic_nanos();
         let scenario = AppScenario {
             environments,
             ..cold(visible, refresh_hz)
@@ -723,16 +724,9 @@ async fn wait_for(
     }
 }
 
-/// `CLOCK_MONOTONIC` now, in nanoseconds: what the app's report times are
-/// on.
-fn monotonic_ns() -> u64 {
-    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
-    u64::try_from(now.tv_sec).unwrap_or(0) * 1_000_000_000 + u64::try_from(now.tv_nsec).unwrap_or(0)
-}
-
 /// The `Instant` of `ns` on `CLOCK_MONOTONIC`.
 fn instant_of(ns: u64) -> Instant {
-    let (now, clock) = (Instant::now(), monotonic_ns());
+    let (now, clock) = (Instant::now(), monotonic_nanos());
     if ns <= clock {
         now.checked_sub(Duration::from_nanos(clock - ns))
             .unwrap_or(now)
@@ -824,7 +818,7 @@ mod tests {
     #[test]
     fn report_times_come_back_as_instants() {
         let now = Instant::now();
-        let back = instant_of(monotonic_ns());
+        let back = instant_of(monotonic_nanos());
 
         assert!(back.saturating_duration_since(now) < Duration::from_secs(1));
     }

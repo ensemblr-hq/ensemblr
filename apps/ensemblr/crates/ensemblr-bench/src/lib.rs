@@ -27,7 +27,6 @@
 
 mod app;
 mod bench;
-// Phase 12, A: the control layer's budget, its agents beside the load.
 mod concierge;
 mod control;
 mod diff;
@@ -54,8 +53,8 @@ use serde::Serialize;
 
 pub use app::{AppInfo, AppPhase, AppReport, AppStats, AppWindow};
 pub use printer::print_lines;
-pub use stats::percentile;
 pub use report::{ConciergeInfo, Info, Machine, ScenarioInfo, Screen};
+pub use stats::percentile;
 
 /// What to run, and where.
 #[derive(Debug, Clone)]
