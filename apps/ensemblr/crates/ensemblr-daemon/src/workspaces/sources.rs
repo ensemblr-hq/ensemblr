@@ -393,8 +393,8 @@ fn require_untaken<T>(
     }
 }
 
-/// What the `open` and `every` lists hold together. One that `gh`
-/// couldn't read is logged and left out, so the other still lists; the
+/// What the `open` and `every` lists hold together. One that the forge's
+/// CLI couldn't read is logged and left out, so the other still lists; the
 /// open one's failure is the answer when neither could be read.
 async fn either<T>(
     open: impl Future<Output = Result<Vec<T>, Failure>>,
@@ -406,7 +406,7 @@ async fn either<T>(
             .into_iter()
             .filter_map(|listed| {
                 listed
-                    .inspect_err(|failure| tracing::warn!(?failure, "`gh` couldn't list"))
+                    .inspect_err(|failure| tracing::warn!(?failure, "couldn't list"))
                     .ok()
             })
             .flatten()
@@ -415,8 +415,8 @@ async fn either<T>(
 }
 
 /// `rows` the most recently updated first, each page once as its copy
-/// updated last; `key` gives a row's page and time. GitHub gives every
-/// time in UTC as `…Z`, so the text sorts as time does.
+/// updated last; `key` gives a row's page and time. A forge writes its
+/// times alike (GitHub in UTC as `…Z`), so the text sorts as time does.
 fn newest_first<T>(mut rows: Vec<T>, key: impl Fn(&T) -> (&String, &String)) -> Vec<T> {
     rows.sort_by(|a, b| key(b).1.cmp(key(a).1));
     let mut seen = HashSet::new();
@@ -558,7 +558,8 @@ async fn gitlab_row(
 }
 
 /// Lists `repo`'s merge requests when `pulls` is true, otherwise issues; applies `every`
-/// and `search` and returns the matching protocol response.
+/// and `search` and returns the matching protocol response. Every state with no search
+/// lists the open ones on their own as well, as [`pull_requests`] does on GitHub.
 async fn gitlab_list(
     shared: &Shared,
     repo: &ForgeRepo,
@@ -567,15 +568,14 @@ async fn gitlab_list(
     pulls: bool,
 ) -> Result<Response, Failure> {
     use ensemblr_protocol::{IssueInfo, PullRequestInfo, PullRequestState};
-    let rows = gitlab_rows(
-        shared,
-        repo,
-        if pulls { "merge_requests" } else { "issues" },
-        None,
-        every,
-        search,
-    )
-    .await?;
+    let resource = if pulls { "merge_requests" } else { "issues" };
+    let list = |every| gitlab_rows(shared, repo, resource, None, every, search);
+    let rows = if every && search.trim().is_empty() {
+        let both = either(list(false), list(true)).await?;
+        newest_first(both, |row| (&row.web_url, &row.updated_at))
+    } else {
+        list(every).await?
+    };
     let forge = Some(Forge::Gitlab);
     Ok(if pulls {
         Response::PullRequests {
@@ -621,9 +621,16 @@ async fn gitlab_list(
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_protocol::{Failure, GhCommand};
+    use std::os::unix::fs::PermissionsExt as _;
 
-    use super::{BranchTip, either, listed, newest_first};
+    use ensemblr_core::forge::{Forge, ForgeRepo};
+    use ensemblr_core::paths::Places;
+    use ensemblr_protocol::{Failure, GhCommand, Response};
+
+    use crate::config::Config;
+    use crate::shared::Shared;
+
+    use super::{BranchTip, either, gitlab_list, listed, newest_first};
 
     #[test]
     fn a_page_listed_twice_keeps_its_copy_updated_last_newest_first() {
@@ -709,6 +716,55 @@ mod tests {
                 ("b", false, true, false, false, 200),
                 ("feature/x", false, true, false, false, 200),
             ]
+        );
+    }
+
+    /// A `glab` whose list of every state holds only a newer closed row,
+    /// and whose list of the open ones an older one.
+    const CROWDED_GLAB: &str = r#"#!/bin/sh
+for last; do :; done
+case "$last" in
+*"state=opened"*)
+    printf 'HTTP/2.0 200 OK\r\n\r\n[{"iid":1,"title":"old","web_url":"https://gitlab.example.test/g/p/1","state":"opened","updated_at":"2026-01-01T00:00:00.000Z"}]' ;;
+*"state=all"*)
+    printf 'HTTP/2.0 200 OK\r\n\r\n[{"iid":2,"title":"new","web_url":"https://gitlab.example.test/g/p/2","state":"closed","updated_at":"2026-02-01T00:00:00.000Z"}]' ;;
+*) exit 1 ;;
+esac
+"#;
+
+    #[tokio::test]
+    async fn gitlabs_open_issues_and_merge_requests_are_listed_past_the_newest_closed_ones() {
+        let temp = tempfile::tempdir().unwrap();
+        let glab = temp.path().join("glab");
+        std::fs::write(&glab, CROWDED_GLAB).unwrap();
+        std::fs::set_permissions(&glab, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let shared = Shared::open(Config {
+            glab,
+            harnesses: false,
+            ..Config::new(Places::under(&temp.path().join("dirs"))).without_file_watching()
+        })
+        .unwrap();
+        let repo = ForgeRepo::new(Forge::Gitlab, "gitlab.example.test", "g/p");
+
+        let issues = gitlab_list(&shared, &repo, true, "", false).await;
+        let pulls = gitlab_list(&shared, &repo, true, "", true).await;
+
+        let Ok(Response::Issues { issues }) = issues else {
+            panic!("{issues:?}");
+        };
+        assert_eq!(
+            issues.iter().map(|issue| issue.number).collect::<Vec<_>>(),
+            [2, 1]
+        );
+        let Ok(Response::PullRequests { pull_requests }) = pulls else {
+            panic!("{pulls:?}");
+        };
+        assert_eq!(
+            pull_requests
+                .iter()
+                .map(|pull| pull.number)
+                .collect::<Vec<_>>(),
+            [2, 1]
         );
     }
 }
