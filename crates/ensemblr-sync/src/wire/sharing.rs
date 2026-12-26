@@ -57,7 +57,6 @@ pub fn typing_path(task: Uuid) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FindAccount {
     /// The address.
-    #[serde(with = "super::email")]
     pub email: EmailAddress,
 }
 

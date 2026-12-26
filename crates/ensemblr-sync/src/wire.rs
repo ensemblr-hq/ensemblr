@@ -233,7 +233,6 @@ const fn is_false(flag: &bool) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CodeRequest {
     /// Where the code goes.
-    #[serde(with = "email")]
     pub email: EmailAddress,
 }
 
@@ -251,7 +250,6 @@ pub struct CodeSent {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignInRequest {
     /// The address the code went to.
-    #[serde(with = "email")]
     pub email: EmailAddress,
     /// The code.
     #[serde(with = "code")]
@@ -308,7 +306,6 @@ pub struct AccountInfo {
     #[serde(with = "id")]
     pub id: AccountId,
     /// The address it is known by.
-    #[serde(with = "email")]
     pub email: EmailAddress,
     /// Its public key for Collaborators, in standard base64, in the answer
     /// to [`FIND_ACCOUNT_PATH`] when it has one. The Account that invites
@@ -396,7 +393,6 @@ pub enum Push {
         #[serde(with = "id")]
         task: Uuid,
         /// The Account of the person typing.
-        #[serde(with = "email")]
         email: EmailAddress,
         /// The Machine they type on.
         #[serde(with = "id")]
@@ -528,53 +524,6 @@ impl MachineToken {
 impl fmt::Debug for MachineToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("MachineToken(..)")
-    }
-}
-
-/// An [`EmailAddress`] as its text, checked when it is read.
-mod email {
-    use ensemblr_base::EmailAddress;
-    use serde::{Deserialize, Deserializer, Serializer, de};
-
-    pub(super) fn serialize<S: Serializer>(
-        address: &EmailAddress,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(address.as_str())
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<EmailAddress, D::Error> {
-        EmailAddress::parse(&String::deserialize(deserializer)?).map_err(de::Error::custom)
-    }
-}
-
-/// An optional [`EmailAddress`] as its text, or absent.
-mod opt_email {
-    use ensemblr_base::EmailAddress;
-    use serde::{Deserialize, Deserializer, Serializer, de};
-
-    #[expect(
-        clippy::ref_option,
-        reason = "serde's `with` hands the value over by reference"
-    )]
-    pub(super) fn serialize<S: Serializer>(
-        address: &Option<EmailAddress>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        match address {
-            Some(address) => serializer.serialize_str(address.as_str()),
-            None => serializer.serialize_none(),
-        }
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Option<EmailAddress>, D::Error> {
-        Option::<String>::deserialize(deserializer)?
-            .map(|address| EmailAddress::parse(&address).map_err(de::Error::custom))
-            .transpose()
     }
 }
 
