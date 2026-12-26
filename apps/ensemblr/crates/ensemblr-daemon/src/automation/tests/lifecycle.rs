@@ -9,7 +9,7 @@ use ensemblr_protocol::{
     AutomationRequest, AutomationResponse, AutomationUpdate, Request, Response, RunOutcome, Update,
 };
 
-use super::fixture::{Fixture, MINUTE, T0, git, name, one, settings};
+use super::fixture::{Fixture, MINUTE, T0, git, name, one};
 use crate::automation::{engine, places, store};
 use crate::hub::tests::{subscriber, updates};
 use crate::ops;

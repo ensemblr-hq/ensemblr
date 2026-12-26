@@ -29,7 +29,6 @@ use crate::control::bridge::{self, StartedBy};
 use crate::control::dispatch::spend;
 use crate::control::ledger::{self, Ask};
 use crate::sessions::Command;
-use crate::shared::Shared;
 use crate::{ops, sessions};
 
 /// The origin of a Concierge Task token for `task`.

@@ -681,14 +681,7 @@ async fn a_review_is_one_per_caller_and_stays_a_review_after_a_restart() {
     let review = id(&opened["agentSessionId"]);
     assert_eq!(world.record(review).lineage.spawn, Some(SpawnKind::Review));
     assert_eq!(world.record(review).lineage.depth, 0);
-    let workspace = world.workspace;
-    let temp = world.close();
-    let shared = Shared::open(config(temp.path())).unwrap();
-    let world = World {
-        temp,
-        shared,
-        workspace,
-    };
+    let world = restarted(world);
     assert_eq!(
         world.record(review).lineage.spawn,
         Some(SpawnKind::Review),

@@ -12,7 +12,7 @@ use ensemblr_core::paths::Places;
 use ensemblr_core::{AutomationName, ProjectId};
 use ensemblr_protocol::{
     AutomationFailure, AutomationList, AutomationRequest, AutomationResponse, AutomationRunView,
-    AutomationView, Failure, Request, Response,
+    AutomationView, Failure, Request, Response, RunOutcome,
 };
 use tempfile::TempDir;
 

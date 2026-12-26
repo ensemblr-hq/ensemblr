@@ -9,7 +9,7 @@ use ensemblr_protocol::{
 };
 use ensemblr_update::daemon::InstallAction;
 
-use super::fixture::{Fixture, MINUTE, T0, git, name, one, settings, settle};
+use super::fixture::{Fixture, MINUTE, T0, git, name, one, settle};
 use crate::automation::{handle, places};
 use crate::hub::tests::{subscriber, updates};
 
