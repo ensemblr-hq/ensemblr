@@ -84,7 +84,7 @@ pub(crate) fn password_key(env: EnvironmentId) -> Key {
     Key::new(format!("ssh:{env}:password"))
 }
 
-/// The keyring key of the passphrase of the key at `file`: the digest of
+/// The keyring key of `env`'s passphrase of the key at `file`: the digest of
 /// its path, so a path never sits in a key name.
 pub(crate) fn passphrase_key(env: EnvironmentId, file: &str) -> Key {
     use sha2::{Digest as _, Sha256};
@@ -293,8 +293,17 @@ fn accept(
     }
 }
 
-/// One question: read it, check its token, hand it to the app, and write
-/// back what the app says.
+/// One question on `stream`: read it, check its token against `tokens`, hand
+/// it to the app through `sender`, and write back what the app says.
+/// `declined` holds the Environments the user refused, whose questions are no
+/// longer asked.
+///
+/// The wait for the app has no limit of its own: the user may take a while,
+/// and `ssh` has its own. An app that went away refused nothing.
+///
+/// # Errors
+///
+/// When the question can't be read or the answer written.
 fn serve(
     stream: &UnixStream,
     tokens: &Tokens,
@@ -337,12 +346,10 @@ fn serve(
                 if sender.send(incoming).is_err() {
                     None
                 } else {
-                    // The user may take a while; `ssh` has its own limit.
                     let said = waiting.recv();
                     let refused = match &said {
                         Ok(None) => true,
                         Ok(Some(answer)) => refusal == Some(answer.as_str()),
-                        // The app went away: nobody refused anything.
                         Err(_) => false,
                     };
                     if let (true, Some(env), Ok(mut declined)) = (refused, env, declined.lock()) {
@@ -584,6 +591,11 @@ mod tests {
             .1
             .to_owned();
         assert!(broker.is_live(&token));
+        let last = if token.ends_with('0') { '1' } else { '0' };
+        let changed = format!("{}{last}", &token[..token.len() - 1]);
+        assert!(!broker.is_live(&changed));
+        assert!(!broker.is_live(&format!("{token}0")));
+        assert!(!broker.is_live(""));
         broker.revoke(&askpass);
         assert!(!broker.is_live(&token));
     }
