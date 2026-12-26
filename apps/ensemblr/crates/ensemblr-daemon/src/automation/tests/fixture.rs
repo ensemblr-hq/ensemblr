@@ -47,6 +47,17 @@ pub(super) struct Fixture {
     pub(super) clock: Arc<AtomicI64>,
 }
 
+/// A settings file with one automation, `job`, every minute, running
+/// `command`.
+pub(super) fn one(command: &str) -> String {
+    settings(&[("job", "1m", command, "30s")])
+}
+
+/// Lets a spawned task run until it waits for something.
+pub(super) async fn settle() {
+    tokio::time::sleep(Duration::from_millis(300)).await;
+}
+
 /// A settings file declaring `blocks`, each `(name, every, command, timeout)`.
 pub(super) fn settings(blocks: &[(&str, &str, &str, &str)]) -> String {
     blocks
@@ -363,6 +374,26 @@ impl Fixture {
                 return run;
             }
             assert!(Instant::now() < deadline, "{automation}'s run never ended");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Waits until `automation`'s newest run is running.
+    ///
+    /// # Panics
+    ///
+    /// When it isn't after 40 seconds.
+    pub(super) async fn wait_running(&self, automation: &str) {
+        let deadline = Instant::now() + Duration::from_secs(40);
+        while !matches!(
+            self.latest(automation).map(|run| run.outcome),
+            Some(RunOutcome::Running)
+        ) {
+            assert!(
+                Instant::now() < deadline,
+                "the run never started: {:?}",
+                self.latest(automation)
+            );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }

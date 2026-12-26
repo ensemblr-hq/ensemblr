@@ -9,16 +9,11 @@ use ensemblr_protocol::{
     AutomationRequest, AutomationResponse, AutomationUpdate, Request, Response, RunOutcome, Update,
 };
 
-use super::fixture::{Fixture, MINUTE, T0, git, name, settings};
+use super::fixture::{Fixture, MINUTE, T0, git, name, one, settings};
 use crate::automation::{engine, places, store};
 use crate::hub::tests::{subscriber, updates};
 use crate::ops;
 use crate::workspaces::pause::{Pause, PauseAt};
-
-/// A settings file with one automation, `job`, every minute.
-fn one(command: &str) -> String {
-    settings(&[("job", "1m", command, "30s")])
-}
 
 /// Turns `job` on in `project`, showing the command its checkout declares.
 async fn enable_in(fixture: &Fixture, project: ProjectId) {
@@ -169,18 +164,7 @@ async fn removing_a_project_ends_its_running_job_before_deleting_the_checkout() 
     let fixture = Fixture::new(&one("sleep 30")).await;
     fixture.enable_declared("job").await;
     fixture.tick(T0 + MINUTE + 1_000).await;
-    let deadline = Instant::now() + Duration::from_secs(40);
-    while !matches!(
-        fixture.latest("job").map(|run| run.outcome),
-        Some(RunOutcome::Running)
-    ) {
-        assert!(
-            Instant::now() < deadline,
-            "the run never started: {:?}",
-            fixture.latest("job")
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    fixture.wait_running("job").await;
     let run = fixture.latest("job").unwrap().id;
     let job = fixture.shared.automations.job_of(run).unwrap();
     let folder = places::project_dir(&fixture.shared.config.places, fixture.project);
@@ -259,18 +243,7 @@ async fn a_workspace_created_while_the_removal_waits_is_seen_by_its_checks() {
     });
     tokio::time::sleep(Duration::from_millis(300)).await;
 
-    let created = ops::handle(
-        &fixture.shared,
-        Request::CreateWorkspace(ensemblr_protocol::NewWorkspace {
-            id: None,
-            project: fixture.project,
-            source: ensemblr_protocol::SourceRequest::DefaultBranch,
-            base: None,
-            name: Some("late".to_owned()),
-            prompt: None,
-        }),
-    )
-    .await;
+    let created = ops::handle(&fixture.shared, create_request(fixture.project, "late")).await;
     assert!(
         matches!(created, Ok(Response::Workspace { .. })),
         "{created:?}"
@@ -300,6 +273,19 @@ async fn a_workspace_created_while_the_removal_waits_is_seen_by_its_checks() {
     );
 }
 
+/// The request that creates a Workspace called `name` in `project`, from its
+/// default branch.
+fn create_request(project: ProjectId, name: &str) -> Request {
+    Request::CreateWorkspace(ensemblr_protocol::NewWorkspace {
+        id: None,
+        project,
+        source: ensemblr_protocol::SourceRequest::DefaultBranch,
+        base: None,
+        name: Some(name.to_owned()),
+        prompt: None,
+    })
+}
+
 /// Asks the daemon, in a task, to create a Workspace called `late` in
 /// `project`.
 ///
@@ -316,20 +302,7 @@ fn create_late(
     project: ProjectId,
 ) -> tokio::task::JoinHandle<Result<Response, ensemblr_protocol::Failure>> {
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
-        ops::handle(
-            &shared,
-            Request::CreateWorkspace(ensemblr_protocol::NewWorkspace {
-                id: None,
-                project,
-                source: ensemblr_protocol::SourceRequest::DefaultBranch,
-                base: None,
-                name: Some("late".to_owned()),
-                prompt: None,
-            }),
-        )
-        .await
-    })
+    tokio::spawn(async move { ops::handle(&shared, create_request(project, "late")).await })
 }
 
 /// Sets a [`Pause`] at `at` in the next creation and returns it.
@@ -480,26 +453,8 @@ async fn a_removal_refused_for_a_live_workspace_leaves_the_automations_run_runni
     let fixture = Fixture::new(&one("sleep 30")).await;
     fixture.enable_declared("job").await;
     fixture.tick(T0 + MINUTE + 1_000).await;
-    let deadline = Instant::now() + Duration::from_secs(40);
-    while !matches!(
-        fixture.latest("job").map(|run| run.outcome),
-        Some(RunOutcome::Running)
-    ) {
-        assert!(Instant::now() < deadline, "the run never started");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let created = ops::handle(
-        &fixture.shared,
-        Request::CreateWorkspace(ensemblr_protocol::NewWorkspace {
-            id: None,
-            project: fixture.project,
-            source: ensemblr_protocol::SourceRequest::DefaultBranch,
-            base: None,
-            name: Some("live".to_owned()),
-            prompt: None,
-        }),
-    )
-    .await;
+    fixture.wait_running("job").await;
+    let created = ops::handle(&fixture.shared, create_request(fixture.project, "live")).await;
     assert!(
         matches!(created, Ok(Response::Workspace { .. })),
         "{created:?}"
@@ -534,14 +489,7 @@ async fn a_removal_whose_run_does_not_end_in_time_is_refused() {
     let fixture = Fixture::new(&one(IGNORES_TERM)).await;
     fixture.enable_declared("job").await;
     fixture.tick(T0 + MINUTE + 1_000).await;
-    let deadline = Instant::now() + Duration::from_secs(40);
-    while !matches!(
-        fixture.latest("job").map(|run| run.outcome),
-        Some(RunOutcome::Running)
-    ) {
-        assert!(Instant::now() < deadline, "the run never started");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    fixture.wait_running("job").await;
 
     wait_for_ready(&fixture).await;
     let refused = crate::automation::removing_within(
