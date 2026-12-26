@@ -281,6 +281,24 @@ async fn a_codex_task_that_codex_isnt_signed_in_for_says_how_to_sign_in() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_that_exits_and_then_is_signed_out_says_how_to_sign_in() {
+    let harness = with_codex();
+    let client = harness.client().await;
+    let task = codex_task(&client).await;
+    fs::write(harness.directory.path().join("codex-signs-out"), "").unwrap();
+
+    let outcome = turn(&client, task.id, "hello").await;
+
+    assert_eq!(
+        outcome,
+        TurnOutcome::Failed {
+            message: "Codex isn't signed in. Run `codex login`, then send your message again."
+                .to_owned()
+        }
+    );
+}
+
 /// Keeps the user's prompt in Task history and sends no turn when Codex would review itself.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_codex_task_with_a_refused_reviewer_keeps_the_unsent_prompt() {
