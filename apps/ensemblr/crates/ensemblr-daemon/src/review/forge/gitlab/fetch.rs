@@ -26,10 +26,6 @@ use crate::state::lock;
 const PAGE_SIZE: usize = 100;
 /// Stops a broken server or a fixture that repeats pages from looping forever.
 const MAX_PAGES: usize = 100;
-/// How many pages of successful deployments, newest first, are searched for
-/// a head's: GitLab can't filter them by commit, and a project's whole
-/// history is far too much to read on every refresh.
-const DEPLOYMENT_PAGES: usize = 10;
 /// Version facts expire daily and hold no credential or account data.
 type HostKey = (PathBuf, String);
 static VERSIONS: OnceLock<Mutex<HashMap<HostKey, (Instant, Capability)>>> = OnceLock::new();
@@ -155,6 +151,23 @@ async fn pages(
     path: &str,
     command: ReviewGlab,
 ) -> Result<Vec<Value>, Failure> {
+    pages_until(config, repo, path, command, |_| false).await
+}
+
+/// Reads the array pages at `path` on `repo` for `command`, stopping after the
+/// first one holding an item `enough` accepts, else at the last. Returns the
+/// items read.
+///
+/// # Errors
+///
+/// Returns typed HTTP or parse failures; repeated or excessive pages fail.
+async fn pages_until(
+    config: &Config,
+    repo: &Repo,
+    path: &str,
+    command: ReviewGlab,
+    enough: impl Fn(&Value) -> bool,
+) -> Result<Vec<Value>, Failure> {
     let separator = if path.contains('?') { '&' } else { '?' };
     let mut result = Vec::new();
     let mut previous = Vec::new();
@@ -166,7 +179,7 @@ async fn pages(
             return Err(failure(command, None));
         }
         result.extend(items.iter().cloned());
-        if items.len() < PAGE_SIZE {
+        if items.len() < PAGE_SIZE || items.iter().any(&enough) {
             return Ok(result);
         }
         previous = items.clone();
@@ -464,36 +477,6 @@ pub(in crate::review) async fn threads(
         .collect())
 }
 
-/// The newest successful deployment of `head` in `repo`, read page by page
-/// and no further than the page holding it, or [`DEPLOYMENT_PAGES`].
-///
-/// # Errors
-///
-/// Returns typed HTTP or parse failures.
-async fn newest_deployment(
-    config: &Config,
-    repo: &Repo,
-    head: CommitId,
-) -> Result<Option<Value>, Failure> {
-    let head = head.to_string();
-    let command = ReviewGlab::Deployments;
-    for page in 1..=DEPLOYMENT_PAGES {
-        let path = format!(
-            "{}/deployments?order_by=id&sort=desc&status=success&per_page={PAGE_SIZE}&page={page}",
-            project_path(repo)
-        );
-        let value = get(config, repo, &path, command).await?;
-        let items = value.as_array().ok_or_else(|| failure(command, None))?;
-        let found = items
-            .iter()
-            .find(|raw| parse::text(raw, "sha") == head && parse::text(raw, "status") == "success");
-        if found.is_some() || items.len() < PAGE_SIZE {
-            return Ok(found.cloned());
-        }
-    }
-    Ok(None)
-}
-
 /// Reads the newest successful deployment at `head` in `repo` using `config`.
 /// Returns its environment URL.
 ///
@@ -505,8 +488,15 @@ pub(in crate::review) async fn deployment(
     repo: &Repo,
     head: CommitId,
 ) -> Result<Option<String>, Failure> {
-    let found = newest_deployment(config, repo, head).await;
-    match &found {
+    let path = format!(
+        "{}/deployments?order_by=id&sort=desc&status=success",
+        project_path(repo)
+    );
+    let head = head.to_string();
+    let of_head =
+        |raw: &Value| parse::text(raw, "sha") == head && parse::text(raw, "status") == "success";
+    let deployments = pages_until(config, repo, &path, ReviewGlab::Deployments, of_head).await;
+    match &deployments {
         Ok(_) => observe(config, repo, 200, |caps| &mut caps.deployments),
         Err(Failure::Review(ReviewFailure::GlabFailed {
             status: Some(status),
@@ -522,7 +512,8 @@ pub(in crate::review) async fn deployment(
         }
         _ => {}
     }
-    let Some(found) = found? else {
+    let deployments = deployments?;
+    let Some(found) = deployments.iter().find(|raw| of_head(raw)) else {
         return Ok(None);
     };
     let env = found
@@ -681,10 +672,13 @@ pub(in crate::review) async fn pr_edit_base(
 mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
 
     use ensemblr_core::forge::{Forge, ForgeCapabilities, ForgeRepo};
     use ensemblr_core::paths::Places;
     use ensemblr_core::review::CommitId;
+    use ensemblr_protocol::Failure;
+    use serde_json::json;
 
     use super::deployment;
     use crate::config::Config;
@@ -704,43 +698,48 @@ mod tests {
         }
     }
 
-    /// A `glab` that has one full page of deployments and fails on any page after
-    /// it, so reading past the page holding the head's shows.
-    const ONE_PAGE_GLAB: &str = r#"#!/bin/sh
+    /// A `glab` that answers deployment page N with `page-N.json` beside it
+    /// and fails on a page it has no file for.
+    const PAGED_GLAB: &str = r#"#!/bin/sh
 for last; do :; done
 case "$last" in
-*"/deployments?"*"&page=1")
+*"/deployments?"*"&page="*)
+    page="$(dirname "$0")/page-${last##*&page=}.json"
+    [ -f "$page" ] || exit 1
     printf 'HTTP/2.0 200 OK\r\n\r\n'
-    cat "$(dirname "$0")/page.json" ;;
+    cat "$page" ;;
 *"/environments/5")
     printf 'HTTP/2.0 200 OK\r\n\r\n{"external_url":"https://preview.example.test"}' ;;
 *) exit 1 ;;
 esac
 "#;
 
-    #[tokio::test]
-    async fn a_deployment_on_the_first_page_is_found_without_reading_the_history() {
-        let dir = tempfile::tempdir().unwrap();
-        let glab = dir.path().join("glab");
-        fs::write(&glab, ONE_PAGE_GLAB).unwrap();
-        fs::set_permissions(&glab, fs::Permissions::from_mode(0o755)).unwrap();
-        let head = "1111111111111111111111111111111111111111";
-        let page: Vec<_> = (0..100)
-            .map(|index| {
-                let sha = if index == 3 {
-                    head
+    /// The commit the deployments under test are searched for.
+    const HEAD: &str = "1111111111111111111111111111111111111111";
+
+    /// Writes `dir`'s deployment page `number`: a full one of deployments
+    /// numbered from `first`, with [`HEAD`]'s fourth among them if `of_head`.
+    fn deployment_page(dir: &Path, number: usize, first: usize, of_head: bool) {
+        let page: Vec<_> = (first..first + super::PAGE_SIZE)
+            .map(|id| {
+                let sha = if of_head && id == first + 3 {
+                    HEAD
                 } else {
                     "0000000000000000000000000000000000000000"
                 };
-                serde_json::json!({"sha": sha, "status": "success", "environment": {"id": 5}})
+                json!({"id": id, "sha": sha, "status": "success", "environment": {"id": 5}})
             })
             .collect();
-        fs::write(
-            dir.path().join("page.json"),
-            serde_json::to_vec(&page).unwrap(),
-        )
-        .unwrap();
-        let mut config = Config::new(Places::under(dir.path())).without_file_watching();
+        let bytes = serde_json::to_vec(&page).unwrap();
+        fs::write(dir.join(format!("page-{number}.json")), bytes).unwrap();
+    }
+
+    /// The preview URL [`PAGED_GLAB`] in `dir` leads to for [`HEAD`].
+    async fn preview(dir: &Path) -> Result<Option<String>, Failure> {
+        let glab = dir.join("glab");
+        fs::write(&glab, PAGED_GLAB).unwrap();
+        fs::set_permissions(&glab, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = Config::new(Places::under(dir)).without_file_watching();
         config.glab = glab;
         let repo = Repo {
             forge: ForgeRepo::new(Forge::Gitlab, "gitlab.example.test", "group/project"),
@@ -749,9 +748,39 @@ esac
             merge_policy: None,
             capabilities: ForgeCapabilities::default(),
         };
+        deployment(&config, &repo, HEAD.parse::<CommitId>().unwrap()).await
+    }
 
-        let url = deployment(&config, &repo, head.parse::<CommitId>().unwrap()).await;
+    #[tokio::test]
+    async fn a_deployment_on_the_first_page_is_found_without_reading_the_history() {
+        let dir = tempfile::tempdir().unwrap();
+        deployment_page(dir.path(), 1, 0, true);
+
+        let url = preview(dir.path()).await;
 
         assert_eq!(url, Ok(Some("https://preview.example.test".to_owned())));
+    }
+
+    #[tokio::test]
+    async fn a_deployment_on_the_eleventh_page_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        for number in 1..=11 {
+            deployment_page(dir.path(), number, number * super::PAGE_SIZE, number == 11);
+        }
+
+        let url = preview(dir.path()).await;
+
+        assert_eq!(url, Ok(Some("https://preview.example.test".to_owned())));
+    }
+
+    #[tokio::test]
+    async fn a_repeated_deployment_page_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        deployment_page(dir.path(), 1, 0, false);
+        deployment_page(dir.path(), 2, 0, false);
+
+        let url = preview(dir.path()).await;
+
+        assert!(url.is_err(), "{url:?}");
     }
 }
