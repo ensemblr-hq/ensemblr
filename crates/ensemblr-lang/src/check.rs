@@ -349,7 +349,7 @@ mod tests {
 
         let problems = catalogue("/nonexistent/crate", &languages, &[]);
 
-        assert!(!problems.is_empty());
+        assert_ne!(problems, Vec::<String>::new());
     }
 
     #[test]

@@ -5,8 +5,9 @@
 mod common;
 
 use common::moment;
+use ensemblr_core::HarnessId;
 use ensemblr_core::connector::{ConnectorRule, ConnectorSetting};
-use ensemblr_core::permission::RefuseReason;
+use ensemblr_core::permission::{PermissionMode, RefuseReason};
 use ensemblr_policy::{Call, Gate, Moment, gate};
 use serde_json::{Value, json};
 

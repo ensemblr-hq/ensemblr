@@ -14,7 +14,7 @@ static QUEUE: LazyLock<QueueSettings> = LazyLock::new(QueueSettings::default);
 
 /// A moment of a root Claude Code Session with the Connector rules `rules`
 /// and no mode on.
-pub fn moment(rules: &[ConnectorRule]) -> Moment<'_> {
+pub(crate) fn moment(rules: &[ConnectorRule]) -> Moment<'_> {
     Moment {
         stopped: false,
         plan: false,
