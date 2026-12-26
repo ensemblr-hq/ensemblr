@@ -8,7 +8,6 @@ use crate::integrations::{
 use ensemblr_protocol::{
     IntegrationsNotice, IntegrationsUpdate, IssueScope, ServerFrame, TrackerProblem, Update,
 };
-use std::time::Duration;
 use tokio::sync::mpsc;
 
 /// Returns a fake whose organization holds `count` projects, `p0` onwards.
@@ -26,12 +25,6 @@ fn seed_projects(fake: &FakeKaneo, numbers: std::ops::Range<u32>) {
     fake.set("/project", json!(projects));
 }
 
-/// Moves both the daemon's clock and `fake`'s on by `seconds`.
-async fn pass(fake: &FakeKaneo, seconds: u64) {
-    tokio::time::advance(Duration::from_secs(seconds)).await;
-    fake.advance(Duration::from_secs(seconds));
-}
-
 /// Returns the requests `fake` got after its first `before`.
 fn since(fake: &FakeKaneo, before: usize) -> Vec<String> {
     fake.requests().split_off(before)
@@ -43,14 +36,6 @@ fn full_syncs(fake: &FakeKaneo) -> usize {
         .iter()
         .filter(|r| *r == "GET /openapi")
         .count()
-}
-
-/// Reads the seeded issue through `account`'s lane in `shared`, as a user's
-/// read does; returns its failure.
-async fn read_issue(shared: &Arc<Shared>, account: KaneoAccountId) -> Result<(), Failure> {
-    call::request::<serde_json::Value>(shared, account, "GET", "/task/issue", None)
-        .await
-        .map(|_| ())
 }
 
 /// Flushes `shared`'s Integrations feed, then returns how many times `received`

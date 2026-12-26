@@ -13,7 +13,6 @@ async fn repository_consumers_require_claims_and_seed_kaneo_links() {
     let project = shared.state.records().workspaces[&fixture.workspace]
         .workspace
         .project;
-    let root = shared.state.records().projects[&project].place.path.clone();
     let create = || {
         Request::CreateWorkspace(NewWorkspace {
             id: None,
@@ -28,12 +27,7 @@ async fn repository_consumers_require_claims_and_seed_kaneo_links() {
         })
     };
     assert_eq!(consumer_backlog(shared).len(), 1);
-    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
-    std::fs::write(
-        root.join(".ensemblr/settings.toml"),
-        "[kaneo]\nprojects=['other']\n",
-    )
-    .unwrap();
+    write_settings(&fixture, "[kaneo]\nprojects=['other']\n");
     assert!(matches!(
         crate::ops::handle(shared, create()).await,
         Err(Failure::Integrations(
@@ -41,12 +35,7 @@ async fn repository_consumers_require_claims_and_seed_kaneo_links() {
         ))
     ));
     assert_eq!(consumer_backlog(shared), []);
-    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
-    std::fs::write(
-        root.join(".ensemblr/settings.toml"),
-        "[kaneo]\nprojects=['kan']\n",
-    )
-    .unwrap();
+    write_settings(&fixture, "[kaneo]\nprojects=['kan']\n");
     assert_eq!(consumer_backlog(shared).len(), 1);
     let response = crate::ops::handle(shared, create()).await.unwrap();
     let Response::Workspace { summary, .. } = response else {
@@ -104,16 +93,7 @@ async fn repository_claims_refuse_duplicate_keys_and_final_rows() {
     let shared = &fixture.shared;
     let account = connect(shared, &fake).await;
     sync::refresh(shared, account, true).await.unwrap();
-    let project = shared.state.records().workspaces[&fixture.workspace]
-        .workspace
-        .project;
-    let root = shared.state.records().projects[&project].place.path.clone();
-    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
-    std::fs::write(
-        root.join(".ensemblr/settings.toml"),
-        "[kaneo]\nprojects=['kan']\n",
-    )
-    .unwrap();
+    write_settings(&fixture, "[kaneo]\nprojects=['kan']\n");
     let mut notices = crate::integrations::linear::tests::follow(shared);
     assert_eq!(consumer_backlog(shared), []);
     assert!(
@@ -124,11 +104,7 @@ async fn repository_claims_refuse_duplicate_keys_and_final_rows() {
                 ensemblr_protocol::IntegrationsNotice::KaneoProjectKeyAmbiguous { .. }
             ))
     );
-    std::fs::write(
-        root.join(".ensemblr/settings.toml"),
-        "[kaneo]\nprojects=['project']\n",
-    )
-    .unwrap();
+    write_settings(&fixture, "[kaneo]\nprojects=['project']\n");
     assert_eq!(consumer_backlog(shared).len(), 1);
     let linked = LinkedIssue {
         url: "http://example.test/issue".into(),
@@ -172,16 +148,7 @@ async fn repository_setup_reports_kaneo_health() {
     let shared = &fixture.shared;
     let account = connect(shared, &fake).await;
     sync::refresh(shared, account, true).await.unwrap();
-    let project = shared.state.records().workspaces[&fixture.workspace]
-        .workspace
-        .project;
-    let root = shared.state.records().projects[&project].place.path.clone();
-    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
-    std::fs::write(
-        root.join(".ensemblr/settings.toml"),
-        "[kaneo]\nprojects=['missing']\n",
-    )
-    .unwrap();
+    write_settings(&fixture, "[kaneo]\nprojects=['missing']\n");
     assert_eq!(
         Implementation.check(shared),
         vec![CheckProblem::KaneoUnreachable {
@@ -278,16 +245,7 @@ async fn backlog_uses_actual_column_flags() {
         let shared = &fixture.shared;
         let account = connect(shared, &fake).await;
         sync::refresh(shared, account, true).await.unwrap();
-        let project = shared.state.records().workspaces[&fixture.workspace]
-            .workspace
-            .project;
-        let root = shared.state.records().projects[&project].place.path.clone();
-        std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
-        std::fs::write(
-            root.join(".ensemblr/settings.toml"),
-            "[kaneo]\nprojects=['project']\n",
-        )
-        .unwrap();
+        write_settings(&fixture, "[kaneo]\nprojects=['project']\n");
         assert_eq!(consumer_backlog(shared).len(), expected, "{slug}");
     }
 }

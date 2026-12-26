@@ -45,44 +45,91 @@ async fn fake() -> FakeKaneo {
     fake.set("/task/issue",json!({"id":"issue","projectId":"project","number":1,"title":"Fix the bug","status":"to-do","priority":"high","description":"Description","createdAt":"2026-01-01"}));
     fake
 }
-/// Connects `fake` through the public integration request on `shared`, returning the local identity.
-async fn connect(shared: &Arc<Shared>, fake: &FakeKaneo) -> KaneoAccountId {
-    let response = handle(
+/// Asks `shared` to connect `fake` with a credential of `kind`, a browser
+/// session's expiring in an hour; returns the request's answer.
+async fn ask_to_connect(
+    shared: &Arc<Shared>,
+    fake: &FakeKaneo,
+    kind: KaneoCredentialKind,
+) -> Result<Response, Failure> {
+    let (key, expires_at) = match kind {
+        KaneoCredentialKind::Session => (
+            "fake-session",
+            Some(chrono::Utc::now().timestamp_millis() + 3_600_000),
+        ),
+        KaneoCredentialKind::ApiKey => ("fixture-value", None),
+    };
+    handle(
         shared,
         R::KaneoConnect {
             address: fake.endpoints.web.clone(),
             api_address: None,
-            key: SecretValue::new("fixture-value".into()),
-            kind: KaneoCredentialKind::ApiKey,
-            expires_at: None,
+            key: SecretValue::new(key.into()),
+            kind,
+            expires_at,
         },
     )
     .await
-    .unwrap();
-    match response {
+}
+/// Connects `fake` on `shared` as [`ask_to_connect`] does, returning the local
+/// identity.
+async fn connect_as(
+    shared: &Arc<Shared>,
+    fake: &FakeKaneo,
+    kind: KaneoCredentialKind,
+) -> KaneoAccountId {
+    match ask_to_connect(shared, fake, kind).await.unwrap() {
         Response::Integrations(IntegrationsResponse::KaneoSignedIn { account }) => account.id,
         _ => panic!("unexpected response"),
     }
 }
+/// Connects `fake` through the public integration request on `shared`, returning the local identity.
+async fn connect(shared: &Arc<Shared>, fake: &FakeKaneo) -> KaneoAccountId {
+    connect_as(shared, fake, KaneoCredentialKind::ApiKey).await
+}
 /// Connects `fake` on `shared` with a browser session token that expires in an
 /// hour, returning the local identity.
 async fn connect_session(shared: &Arc<Shared>, fake: &FakeKaneo) -> KaneoAccountId {
-    let response = handle(
-        shared,
-        R::KaneoConnect {
-            address: fake.endpoints.web.clone(),
-            api_address: None,
-            key: SecretValue::new("fake-session".into()),
-            kind: KaneoCredentialKind::Session,
-            expires_at: Some(chrono::Utc::now().timestamp_millis() + 3_600_000),
-        },
-    )
-    .await
-    .unwrap();
-    match response {
-        Response::Integrations(IntegrationsResponse::KaneoSignedIn { account }) => account.id,
-        _ => panic!("unexpected response"),
-    }
+    connect_as(shared, fake, KaneoCredentialKind::Session).await
+}
+/// Returns how many of `fake`'s requests are `request`.
+fn count(fake: &FakeKaneo, request: &str) -> usize {
+    fake.requests().iter().filter(|r| *r == request).count()
+}
+/// Moves both the daemon's clock and `fake`'s on by `seconds`.
+async fn pass(fake: &FakeKaneo, seconds: u64) {
+    tokio::time::advance(std::time::Duration::from_secs(seconds)).await;
+    fake.advance(std::time::Duration::from_secs(seconds));
+}
+/// Reads the seeded issue through `account`'s lane in `shared`, as a user's
+/// read does; returns its failure.
+async fn read_issue(shared: &Arc<Shared>, account: KaneoAccountId) -> Result<(), Failure> {
+    call::request::<serde_json::Value>(shared, account, "GET", "/task/issue", None)
+        .await
+        .map(|_| ())
+}
+/// Writes `text` as the `.ensemblr/settings.toml` of the checkout of
+/// `fixture`'s Project.
+fn write_settings(fixture: &Fixture, text: &str) {
+    let shared = &fixture.shared;
+    let project = shared.state.records().workspaces[&fixture.workspace]
+        .workspace
+        .project;
+    let root = shared.state.records().projects[&project].place.path.clone();
+    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
+    std::fs::write(root.join(".ensemblr/settings.toml"), text).unwrap();
+}
+/// Adds the organization `id`, named `name`, to `fake`'s.
+fn seed_organization(fake: &FakeKaneo, id: &str, name: &str) {
+    fake.seed(ensemblr_kaneo::model::Organization {
+        id: id.into(),
+        name: name.into(),
+        slug: id.into(),
+        logo: None,
+        description: None,
+        created_at: "x".into(),
+        role: None,
+    });
 }
 /// Returns what an instance that names no limit and no reset says when it has
 /// `remaining` calls left.
@@ -211,17 +258,7 @@ async fn spec_is_checked_on_connect_and_full_sync() {
     ));
     assert!(crate::integrations::linear::tests::notices(&mut received).iter().any(|notice|matches!(notice,ensemblr_protocol::IntegrationsNotice::KaneoSpecRefused {missing,floor} if floor=="v2.29.3" && missing.iter().any(|operation|operation=="GET /task/{id}"))));
     let other = Fixture::with_config(|_| {}).await;
-    let response = handle(
-        &other.shared,
-        R::KaneoConnect {
-            address: fake.endpoints.web.clone(),
-            api_address: None,
-            key: SecretValue::new("fixture-value".into()),
-            kind: KaneoCredentialKind::ApiKey,
-            expires_at: None,
-        },
-    )
-    .await;
+    let response = ask_to_connect(&other.shared, &fake, KaneoCredentialKind::ApiKey).await;
     assert_eq!(
         response.unwrap_err(),
         problem::shared_failure(ensemblr_protocol::TrackerProblem::SpecRefused)
@@ -329,8 +366,7 @@ async fn paced_sync_resumes_without_losing_cached_rows() {
             .len(),
         1
     );
-    tokio::time::advance(std::time::Duration::from_secs(60)).await;
-    fake.advance(std::time::Duration::from_secs(60));
+    pass(&fake, 60).await;
     sync::refresh(shared, account, false).await.unwrap();
     assert_eq!(
         Implementation
@@ -410,17 +446,7 @@ async fn unreachable_connect_installs_nothing() {
     let fake = fake().await;
     fake.fail(ensemblr_kaneo::fake::Failure::Unreachable);
     let fixture = Fixture::with_config(|_| {}).await;
-    let result = handle(
-        &fixture.shared,
-        R::KaneoConnect {
-            address: fake.endpoints.web.clone(),
-            api_address: None,
-            key: SecretValue::new("fixture-value".into()),
-            kind: KaneoCredentialKind::ApiKey,
-            expires_at: None,
-        },
-    )
-    .await;
+    let result = ask_to_connect(&fixture.shared, &fake, KaneoCredentialKind::ApiKey).await;
     assert!(result.is_err());
     assert_eq!(accounts::all(&fixture.shared).len(), 0);
 }
@@ -436,26 +462,14 @@ async fn short_rate_limit_is_retried_once() {
             .await
             .unwrap();
     assert_eq!(task.id, "issue");
-    assert_eq!(
-        fake.requests()
-            .iter()
-            .filter(|r| *r == "GET /task/issue")
-            .count(),
-        2
-    );
+    assert_eq!(count(&fake, "GET /task/issue"), 2);
     fake.fail(ensemblr_kaneo::fake::Failure::RateLimited);
     assert!(
         call::request::<serde_json::Value>(&fixture.shared, account, "GET", "/task/issue", None)
             .await
             .is_err()
     );
-    assert_eq!(
-        fake.requests()
-            .iter()
-            .filter(|r| *r == "GET /task/issue")
-            .count(),
-        3
-    );
+    assert_eq!(count(&fake, "GET /task/issue"), 3);
 }
 
 /// Verifies directives use cached column targets and absent-account close-out emits its own notice.
@@ -578,15 +592,9 @@ async fn full_sync_staleness_is_five_minutes() {
     let fixture = Fixture::with_config(|_| {}).await;
     let account = connect(&fixture.shared, &fake).await;
     sync::refresh(&fixture.shared, account, true).await.unwrap();
-    let count = || {
-        fake.requests()
-            .iter()
-            .filter(|r| *r == "GET /openapi")
-            .count()
-    };
+    let count = || count(&fake, "GET /openapi");
     let before = count();
-    tokio::time::advance(std::time::Duration::from_secs(299)).await;
-    fake.advance(std::time::Duration::from_secs(299));
+    pass(&fake, 299).await;
     sync::refresh(&fixture.shared, account, false)
         .await
         .unwrap();

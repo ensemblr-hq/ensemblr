@@ -47,9 +47,8 @@ pub(super) async fn metadata_scoped(
         states: containers
             .iter()
             .flat_map(|p| {
-                p.states
-                    .iter()
-                    .map(|s| crate::control::ops::workspace::trackers::WorkflowState {
+                p.states.iter().map(
+                    |s| crate::control::ops::workspace::trackers::WorkflowState {
                         id: s.id.clone(),
                         name: s.name.clone(),
                         kind: s
@@ -57,7 +56,8 @@ pub(super) async fn metadata_scoped(
                             .and_then(|s| serde_json::to_value(s).ok())
                             .and_then(|v| v.as_str().map(str::to_owned)),
                         team_id: p.id.clone(),
-                    })
+                    },
+                )
             })
             .collect(),
         teams: containers
