@@ -83,6 +83,27 @@ async fn issue_label_associations_are_retained_and_returned() {
         .unwrap();
     assert_eq!(current.labels.len(), 0);
 }
+/// Verifies a task in a status no column has names that status, as its row does.
+#[tokio::test]
+async fn a_task_outside_every_column_names_its_status() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let account = connect(&fixture.shared, &fake).await;
+    sync::refresh(&fixture.shared, account, true).await.unwrap();
+    fake.set("/task/issue", json!({"id":"issue","projectId":"project","number":1,"title":"Fix the bug","status":"planned","priority":"high","createdAt":"x"}));
+    let detail = Implementation
+        .issue(
+            &fixture.shared,
+            Some(account.into()),
+            "issue",
+            ReadDepth::Detail,
+        )
+        .await
+        .unwrap()
+        .wire
+        .unwrap();
+    assert_eq!(detail.state_name, "planned");
+}
 /// Verifies authenticated deltas avoid label requests and prune removed projects with metadata.
 #[tokio::test(start_paused = true)]
 async fn delta_refresh_selects_changed_projects_and_prunes_removed_projects() {

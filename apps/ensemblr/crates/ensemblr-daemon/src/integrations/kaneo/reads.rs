@@ -262,13 +262,9 @@ pub(super) async fn detail(
     Ok(super::super::tracker::IssueDetail {
         wire: Some(ensemblr_protocol::IssueDetail {
             due_date: task.due_date.clone(),
+            state_name: row.state_name.clone(),
             issue: row,
             state_id: control.state_id.clone(),
-            state_name: tables
-                .columns
-                .iter()
-                .find(|c| c.id == control.state_id)
-                .map_or_else(String::new, |c| c.name.clone()),
             description: task.description.clone(),
             comments,
             labels: if depth == super::super::tracker::ReadDepth::Detail {
