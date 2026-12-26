@@ -7,19 +7,15 @@
 use std::path::PathBuf;
 
 use ensemblr_client::{FileMatch, IndexState};
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
+use super::super::LEDGER_SHOWN;
 use super::super::chat::composer::filled;
 use super::super::surface::Surface;
 use super::surface;
 use crate::model::chat::composer::{Sigil, Trigger};
 use crate::state::chat::composer::{Popup, PopupItem};
-
-/// The sizes at which the ledger's opened tool line shows: not the
-/// smallest, where it sits above the fold.
-const LEDGER_SHOWN: [(&str, f32, f32); 4] = [SIZES[1], SIZES[2], SIZES[3], SIZES[4]];
 
 /// Every chat surface.
 pub(super) fn scenes() -> Vec<Surface> {
