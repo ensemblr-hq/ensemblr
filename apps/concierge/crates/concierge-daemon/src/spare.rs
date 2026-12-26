@@ -298,7 +298,10 @@ impl Inner {
         )
         .with_model(request.model().cloned())
         .with_thinking_level(request.thinking_level());
-        let connectors = connectors::for_plain_chat(&self.shared).await?;
+        let Some(connectors) = connectors::for_plain_chat(&self.shared).await else {
+            self.discard_spare().await;
+            return None;
+        };
         let skills = crate::skills::prepared(&self.shared).await;
         let planned = launch::plain_chat_settings(
             &task,
