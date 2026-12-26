@@ -1,0 +1,214 @@
+//! Attachments the daemon answers for: what each is stored as, and where it
+//! goes once the composer that asked is gone.
+
+use std::path::PathBuf;
+use std::sync::mpsc::Sender;
+
+use ensemblr_client::{SessionState, WorkspacesEvent};
+use ensemblr_core::attachment::{Attachment, AttachmentKind};
+use ensemblr_core::review::comment::Document;
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use serde_json::{Value, json};
+
+use super::{ComposerState, hand_over};
+use crate::command::chat::ChatTabCommand;
+use crate::model::chat::TabKey;
+use crate::model::workspaces::testing::workspace_id;
+use crate::state::app::{AppState, Feed};
+use crate::state::fake_daemon::{FakeDaemon, gate, wait_until};
+use crate::state::review::ToChat;
+use crate::ui::chat::view::ChatTabsView;
+use crate::ui::chat::view::tests::{
+    connected, fake, field, run, session, session_id, settle, tabs, window,
+};
+
+/// The composer showing in `chat`, read in `cx`.
+fn shown(chat: &Entity<ChatTabsView>, cx: &mut VisualTestContext) -> Entity<ComposerState> {
+    cx.update(|_, cx| chat.read(cx).composer().unwrap().read(cx).state().clone())
+}
+
+/// The tab open in `chat`, read in `cx`.
+fn open_tab(chat: &Entity<ChatTabsView>, cx: &mut VisualTestContext) -> Option<TabKey> {
+    let tabs = tabs(chat, cx);
+    cx.update(|_, cx| tabs.read(cx).active())
+}
+
+/// A draft tab, `TabKey`, whose first prompt is on its way while the store of
+/// a paste, asked by the composer it had before a tab switch, is still to
+/// fail. Both answers wait for their sender.
+struct Sending {
+    _fake: FakeDaemon,
+    _runtime: tokio::runtime::Runtime,
+    app: Entity<AppState>,
+    chat: Entity<ChatTabsView>,
+    tab: TabKey,
+    fail_store: Sender<()>,
+    _answer_send: Sender<()>,
+}
+
+/// Sets up [`Sending`] in a window of `cx`. Returns it and the window.
+fn sending_after_a_paste(cx: &mut TestAppContext) -> (Sending, &mut VisualTestContext) {
+    FakeDaemon::allow(cx);
+    let (fail_store, hold_store) = gate();
+    let (answer_send, hold_send) = gate();
+    let fake = fake(Vec::new(), move |request| {
+        if request["chat_tab"] == "store_attachment" {
+            hold_store();
+            return Some(json!({"err": {"code": "unsupported"}}));
+        }
+        (request["type"] == "start_session").then(|| {
+            hold_send();
+            json!({"err": {"code": "no_live_workspace"}})
+        })
+    });
+    let (app, runtime) = connected(&fake, 0, cx);
+    let (chat, cx) = window(&app, cx);
+    let tab = open_tab(&chat, cx).unwrap();
+    let left = shown(&chat, cx);
+    cx.update(|_, cx| {
+        left.update(cx, |composer, cx| {
+            composer.attach_text(
+                "a long paste".to_owned(),
+                AttachmentKind::Text,
+                "paste.txt".to_owned(),
+                cx,
+            );
+        });
+    });
+    drop(left);
+    run(&chat, ChatTabCommand::NewTab, cx);
+    run(&chat, ChatTabCommand::GoToTab(1), cx);
+    cx.simulate_input("hello");
+    cx.simulate_keystrokes("enter");
+    let sending = Sending {
+        _fake: fake,
+        _runtime: runtime,
+        app,
+        chat,
+        tab,
+        fail_store,
+        _answer_send: answer_send,
+    };
+    (sending, cx)
+}
+
+#[gpui::test]
+fn a_failed_paste_comes_back_and_leaves_the_next_send_on_its_way(cx: &mut TestAppContext) {
+    let (sending, cx) = sending_after_a_paste(cx);
+    let composer = shown(&sending.chat, cx);
+    assert!(cx.update(|_, cx| composer.read(cx).is_sending()));
+
+    drop(sending.fail_store);
+
+    settle(cx, |cx| field(&sending.chat, cx) == "a long paste");
+    cx.update(|_, cx| {
+        let composer = composer.read(cx);
+        assert!(composer.problem().is_some());
+        assert!(composer.is_sending(), "the send was settled by the paste");
+    });
+}
+
+#[gpui::test]
+fn a_failed_paste_follows_its_draft_to_the_session_it_became(cx: &mut TestAppContext) {
+    let (sending, cx) = sending_after_a_paste(cx);
+    let TabKey::Draft(number) = sending.tab else {
+        panic!("the first tab is a draft");
+    };
+    cx.update(|_, cx| {
+        sending.app.update(cx, |app, cx| {
+            let mut summary = session(9, SessionState::Starting, 0);
+            summary.id = app
+                .chat()
+                .pending_opening(workspace_id(1), number)
+                .expect("the send names its Session");
+            app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary])));
+            cx.notify();
+        });
+    });
+    settle(cx, |cx| {
+        let active = open_tab(&sending.chat, cx);
+        matches!(active, Some(TabKey::Session(_)))
+    });
+
+    drop(sending.fail_store);
+
+    settle(cx, |cx| field(&sending.chat, cx) == "a long paste");
+    let composer = shown(&sending.chat, cx);
+    assert!(cx.update(|_, cx| composer.read(cx).problem().is_some()));
+}
+
+#[gpui::test]
+fn a_file_stored_after_its_draft_became_a_session_goes_to_its_tray(cx: &mut TestAppContext) {
+    let app = cx.new(|_| AppState::offline());
+    let (draft, held) = (TabKey::Draft(1), TabKey::Session(session_id(9)));
+    app.update(cx, |app, _| {
+        app.chat_mut().became.insert(draft, held);
+    });
+    let attachment = Attachment {
+        kind: AttachmentKind::Text,
+        name: "paste.txt".to_owned(),
+        path: PathBuf::from(".context/attachments/3f9a/paste.txt"),
+        bytes: 12,
+        preview: None,
+    };
+
+    cx.update(|cx| hand_over(&app, draft, attachment.clone(), cx));
+
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.chat().drafts[&held].message.tray, [attachment]);
+        assert!(!app.chat().drafts.contains_key(&draft));
+    });
+}
+
+/// The composer of draft tab 1 of Workspace 1 in an app connected to a fake
+/// daemon that answers every request but the subscriptions as done, in `cx`.
+/// Returns the fake, the runtime its client runs on, the app and the composer.
+fn connected_composer(
+    cx: &mut TestAppContext,
+) -> (
+    FakeDaemon,
+    tokio::runtime::Runtime,
+    Entity<AppState>,
+    Entity<ComposerState>,
+) {
+    FakeDaemon::allow(cx);
+    let fake = fake(Vec::new(), |_| None);
+    let (app, runtime) = connected(&fake, 0, cx);
+    let composer =
+        cx.new(|cx| ComposerState::new(app.clone(), workspace_id(1), TabKey::Draft(1), None, cx));
+    (fake, runtime, app, composer)
+}
+
+#[gpui::test]
+fn a_thread_of_a_file_named_diff_is_stored_as_review_threads(cx: &mut TestAppContext) {
+    let (fake, _runtime, _app, composer) = connected_composer(cx);
+    let document = |file_name: &str| Document {
+        file_name: file_name.to_owned(),
+        markdown: "text".to_owned(),
+    };
+    composer.update(cx, |composer, cx| {
+        composer.attach_review(
+            ToChat::Documents {
+                workspace: workspace_id(1),
+                documents: vec![
+                    document("review-diff.rs-L3-abcdef12.md"),
+                    document("diff-lib.rs.md"),
+                ],
+            },
+            cx,
+        );
+    });
+
+    let stores = || -> Vec<Value> {
+        fake.requests("chat_tab")
+            .into_iter()
+            .filter(|request| request["chat_tab"] == "store_attachment")
+            .collect()
+    };
+    wait_until(cx, |_| stores().len() == 2);
+    let kinds: Vec<Value> = stores()
+        .iter()
+        .map(|request| request["source"]["kind"].clone())
+        .collect();
+    assert_eq!(kinds, [json!("review_threads"), json!("diff")]);
+}

@@ -188,13 +188,17 @@ impl ComposerState {
         let (given, problem) = app.update(cx, |app, _| {
             let chat = app.chat_mut();
             let given = chat.given_back.remove(&tab);
+            let unstored = chat.unstored.remove(&tab);
             let mut draft = chat.drafts.get(&tab).cloned().unwrap_or_default();
-            let problem = given.map(|(message, why)| {
-                let held = std::mem::take(&mut draft.message);
-                draft.message = crate::model::chat::composer::appended(held, message);
-                draft.cursor = draft.message.text.len();
-                SharedString::from(why)
-            });
+            let mut problem = None;
+            for (message, why) in given.into_iter().chain(unstored) {
+                if !message.is_blank() {
+                    let held = std::mem::take(&mut draft.message);
+                    draft.message = crate::model::chat::composer::appended(held, message);
+                    draft.cursor = draft.message.text.len();
+                }
+                problem = Some(SharedString::from(why));
+            }
             if problem.is_some() {
                 chat.drafts.insert(tab, draft.clone());
             }

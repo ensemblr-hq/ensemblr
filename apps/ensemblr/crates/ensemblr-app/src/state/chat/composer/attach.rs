@@ -23,7 +23,6 @@ use ensemblr_ui::parts::file_name;
 use gpui::{App, Context, Entity, Image, SharedString};
 use gpui_component::input::InlineToken;
 
-use super::send::leave_with_tab;
 use super::{ComposerEvent, ComposerState, TrayItem};
 use crate::model::agent::files::outside_folder;
 use crate::model::chat::TabKey;
@@ -270,11 +269,30 @@ impl ComposerState {
                         text: pasted.unwrap_or_default(),
                         ..Message::default()
                     };
-                    leave_with_tab(&state, tab, typed, why.into(), cx);
+                    state.update(cx, |app, cx| {
+                        app.chat_mut().keep_unstored(tab, typed, why.into());
+                        cx.notify();
+                    });
                 }
             });
         })
         .detach();
+    }
+
+    /// Takes back `message`, which a composer since gone couldn't store for
+    /// `why`: into the field, unless nothing was pasted, and the strip says
+    /// why. A send of this composer's own stays on its way. `cx` is the
+    /// composer's.
+    pub(crate) fn restore_unstored(
+        &mut self,
+        message: Message,
+        why: String,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !message.is_blank() {
+            cx.emit(ComposerEvent::GiveBack(message));
+        }
+        self.say(why, cx);
     }
 
     /// Takes the daemon's answer `stored` for the token or tray item `id`,
@@ -342,15 +360,21 @@ impl ComposerState {
     }
 }
 
-/// Gives the stored `attachment` of a composer that is gone to `tab`'s
-/// current composer, or to its draft's tray while the draft exists.
+/// Gives the stored `attachment` of a composer that is gone to the current
+/// composer of `tab`'s holder, or to its draft's tray while the draft exists.
+/// A Session a draft tab became gets a draft for it.
 fn hand_over(app: &Entity<AppState>, tab: TabKey, attachment: Attachment, cx: &mut App) {
-    if let Some(composer) = composer_of(tab, cx) {
+    let holder = app.read(cx).chat().holder(tab);
+    if let Some(composer) = composer_of(holder, cx) {
         composer.update(cx, |composer, cx| composer.adopt_stored(attachment, cx));
         return;
     }
     app.update(cx, |app, _| {
-        if let Some(draft) = app.chat_mut().drafts.get_mut(&tab)
+        let drafts = &mut app.chat_mut().drafts;
+        if holder != tab {
+            drafts.entry(holder).or_default();
+        }
+        if let Some(draft) = drafts.get_mut(&holder)
             && !draft.message.tray.contains(&attachment)
         {
             draft.message.tray.push(attachment);
@@ -683,3 +707,6 @@ mod tests {
         assert_eq!(fake.requests("chat_tab")[0]["source"]["from"], "uploaded");
     }
 }
+
+#[cfg(test)]
+mod recovery_tests;

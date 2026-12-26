@@ -22,6 +22,7 @@ use ensemblr_core::message::Message;
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{SessionId, WorkspaceId};
 
+use super::composer::appended;
 use super::draft::Draft;
 use super::sub_agent::{Kind, ancestors, in_trees, kind};
 use super::{ChatTabs, TabKey};
@@ -172,6 +173,10 @@ impl ChatTabs {
             }
         }
         for (from, to) in moved {
+            self.became.insert(from, to);
+            if let Some((typed, why)) = self.unstored.remove(&from) {
+                self.keep_unstored(to, typed, why);
+            }
             self.move_echoes(from, to);
             let Some(typed) = self.drafts.remove(&from) else {
                 continue;
@@ -185,6 +190,25 @@ impl ChatTabs {
                 self.drafts.insert(to, draft);
             }
         }
+    }
+
+    /// The tab that was `tab` when something was asked for it: its
+    /// Session's once a draft tab became it, else `tab`.
+    pub(crate) fn holder(&self, tab: TabKey) -> TabKey {
+        self.became.get(&tab).copied().unwrap_or(tab)
+    }
+
+    /// Keeps `typed`, which couldn't be stored for `why`, for the composer of
+    /// `tab`'s holder. What an earlier failure left stays, in front, and a
+    /// blank `typed` adds nothing to it.
+    pub(crate) fn keep_unstored(&mut self, tab: TabKey, typed: Message, why: String) {
+        let tab = self.holder(tab);
+        let message = match self.unstored.remove(&tab) {
+            Some((earlier, _)) if typed.is_blank() => earlier,
+            Some((earlier, _)) => appended(earlier, typed),
+            None => typed,
+        };
+        self.unstored.insert(tab, (message, why));
     }
 
     /// The daemon answered draft tab `draft`'s first message, which

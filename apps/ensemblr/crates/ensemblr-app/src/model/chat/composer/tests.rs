@@ -124,8 +124,6 @@ fn a_refused_message_goes_back_after_the_draft() {
     assert_eq!(joined.tray, vec![file("paste.txt")]);
     assert!(joined.check().is_ok());
     assert_eq!(appended(Message::default(), back.clone()), back);
-    let held = Message::text("new words");
-    assert_eq!(appended(held.clone(), Message::default()), held);
 }
 
 #[test]

@@ -33,8 +33,9 @@ impl TabsModel {
     }
 
     /// What closing `key`'s tab would lose: a running turn, its queue, or
-    /// what wasn't sent: the draft, an attachment still being stored, or a
-    /// failed send's echo.
+    /// what wasn't sent: the draft, an attachment still being stored or one
+    /// that failed to store and waits for its composer, or a failed send's
+    /// echo. `cx` reads the app and the tab's composer.
     pub(crate) fn close_loss(&self, key: TabKey, cx: &gpui::App) -> Option<tabs::CloseLoss> {
         let app = self.app.read(cx);
         let session = match key {
@@ -47,7 +48,8 @@ impl TabsModel {
             .echoes_of(key)
             .iter()
             .any(|echo| matches!(echo.state, EchoState::Failed(_)))
-            || composer_of(key, cx).is_some_and(|composer| composer.read(cx).any_storing());
+            || composer_of(key, cx).is_some_and(|composer| composer.read(cx).any_storing())
+            || app.chat().unstored.contains_key(&key);
         tabs::close_loss(
             session.map(|summary| &summary.state),
             session.map_or(0, |summary| summary.queued),
