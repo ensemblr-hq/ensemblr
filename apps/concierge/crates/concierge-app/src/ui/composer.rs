@@ -495,7 +495,7 @@ impl Composer {
         let voice = self
             .dictation
             .as_ref()
-            .and_then(|dictation| voice::status(dictation, owner, cx));
+            .and_then(|dictation| ensemblr_ui::dictation::status_of(dictation, owner, cx));
         ensemblr_ui::composer_frame::frame(cx)
             .id("composer")
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
@@ -603,7 +603,7 @@ impl Composer {
                     .children(
                         self.dictation
                             .as_ref()
-                            .and_then(|dictation| voice::microphone(dictation, cx.entity_id(), cx)),
+                            .and_then(|dictation| ensemblr_ui::dictation::microphone_of(dictation, cx.entity_id(), cx)),
                     )
                     .child(if shows_stop(working, draft) {
                         Button::new("send")

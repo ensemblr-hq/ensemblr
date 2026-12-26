@@ -12,7 +12,7 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
-use gpui::{Anchor, App, Div, FontWeight, Hsla, ParentElement as _, Styled as _, div, px};
+use gpui::{Anchor, App, Div, FontWeight, ParentElement as _, Styled as _, div, px};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
 use gpui_component::progress::Progress;
@@ -78,7 +78,7 @@ pub(crate) fn panel(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Di
         .child(
             Progress::new("context-window-meter-bar")
                 .value(fraction(usage) * 100.)
-                .color(meter_color(usage, cx)),
+                .color(context_ring::color(share(usage), cx)),
         )
         .child(div().text_small().text_color(muted).child(tr_with(
             "composer-context-used",
@@ -92,9 +92,4 @@ pub(crate) fn panel(usage: ContextWindowUsage, harness: Harness, cx: &App) -> Di
                     .child(nearly_full(harness)),
             )
         })
-}
-
-/// The meter's colour: the ring's.
-fn meter_color(usage: ContextWindowUsage, cx: &App) -> Hsla {
-    context_ring::color(share(usage), cx)
 }
