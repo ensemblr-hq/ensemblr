@@ -13,7 +13,7 @@ use ensemblr_lang::{Arg, TARGET_MARKER, split_at_target};
 use ensemblr_ui::timeline::read_pictures::file_name;
 use ensemblr_ui::timeline::{
     CallInput, CallState, DiffLine, ImageShown, OUTPUT_HEAD, ReadImage, RichResult, ToolCall,
-    ToolKind, image_read,
+    ToolKind, cut, image_read,
 };
 use gpui::SharedString;
 use serde_json::Value;
@@ -569,19 +569,6 @@ pub(crate) fn partial_input(text: &str) -> Value {
 /// `text`'s first line.
 fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or_default()
-}
-
-/// At most `max` bytes of `text`, cut on a character boundary, and whether
-/// it was cut.
-fn cut(text: &str, max: usize) -> (&str, bool) {
-    if text.len() <= max {
-        return (text, false);
-    }
-    let mut end = max;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    (text.get(..end).unwrap_or_default(), true)
 }
 
 #[cfg(test)]

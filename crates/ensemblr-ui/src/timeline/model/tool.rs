@@ -56,6 +56,14 @@ pub struct ToolCall {
 /// How much of a call's output an opened line shows, in bytes.
 pub const OUTPUT_HEAD: usize = 2_048;
 
+/// At most `max` bytes of `text`, cut on a character boundary, and whether
+/// it was cut.
+#[must_use]
+pub fn cut(text: &str, max: usize) -> (&str, bool) {
+    let end = text.floor_char_boundary(max);
+    (text.get(..end).unwrap_or_default(), end < text.len())
+}
+
 impl ToolCall {
     /// A call of `kind` that leads with `verb`, running, with nothing else
     /// known yet.

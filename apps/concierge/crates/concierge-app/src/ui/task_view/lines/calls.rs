@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use ensemblr_ui::timeline::{
     CallState, Entry, Id, Line, OUTPUT_HEAD, ReadImage, SubAgent, SubAgentResult, ToolCall,
-    WorkLine, Working, image_read, read_pictures,
+    WorkLine, Working, cut, image_read, read_pictures,
 };
 use gpui::{App, Entity};
 
@@ -48,7 +48,10 @@ pub(super) fn tool(
     let (output_head, output_cut) = call
         .result
         .as_ref()
-        .map(|result| head(&result.output))
+        .map(|result| {
+            let (head, cut) = cut(&result.output, OUTPUT_HEAD);
+            (head.to_owned(), cut)
+        })
         .map_or((None, false), |(head, cut)| (Some(head.into()), cut));
     Line::new(
         id,
@@ -115,19 +118,6 @@ fn ended(result: &ToolResult) -> CallState {
     } else {
         CallState::Done
     }
-}
-
-/// The start of `output`, at most [`OUTPUT_HEAD`] bytes cut on a character,
-/// and whether it was cut.
-fn head(output: &str) -> (String, bool) {
-    if output.len() <= OUTPUT_HEAD {
-        return (output.to_owned(), false);
-    }
-    let end = (0..=OUTPUT_HEAD)
-        .rev()
-        .find(|&at| output.is_char_boundary(at))
-        .unwrap_or_default();
-    (output.get(..end).unwrap_or_default().to_owned(), true)
 }
 
 /// The card of the Subagent started at `item`.
