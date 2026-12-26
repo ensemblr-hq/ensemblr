@@ -670,6 +670,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
 
 /// Turns the open Automation's prompt to its editor when `edit`, then
 /// scrolls the prompt to about its middle.
+///
+/// `main` is the Main window's view and `window` its handle, which receives the
+/// scroll through the headless `cx`.
 fn scroll_the_prompt(
     main: &Entity<MainWindow>,
     window: AnyWindowHandle,
@@ -703,11 +706,7 @@ fn scroll_the_prompt(
 /// Claude is writing.
 fn show_the_open_task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) {
     cx.update(|cx| {
-        let model = main
-            .read(cx)
-            .task_view()
-            .map(|view| view.read(cx).model().clone())
-            .unwrap();
+        let model = task_model(main, cx);
         model.update(cx, |model, cx| {
             model.receive(
                 TaskFeed::Attached {
@@ -1000,6 +999,8 @@ fn shoot_menu(
 }
 
 /// The open Task view's model in `main`.
+///
+/// Reads through `cx`.
 fn task_model(main: &Entity<MainWindow>, cx: &App) -> Entity<TaskModel> {
     main.read(cx)
         .task_view()

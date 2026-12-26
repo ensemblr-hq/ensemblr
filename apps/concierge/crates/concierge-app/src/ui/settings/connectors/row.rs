@@ -9,7 +9,6 @@ use crate::words::{msg, tr_with};
 use concierge_client::{ConnectorInfo, ConnectorTool};
 use ensemblr_lang::Msg;
 use ensemblr_ui::connectors::title_line;
-use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::settings_parts::disclosure;
 use ensemblr_ui::state::Fill;
@@ -19,7 +18,6 @@ use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::super::parts::{code, note, note_with_code};
@@ -204,6 +202,9 @@ fn default_switch(info: &ConnectorInfo, state: &RowState<'_>, cx: &App) -> AnyEl
 /// What it answered when it didn't start shows raw, for whoever needs the
 /// detail. Expanded, what it does comes first, then what it can reach, set
 /// apart, then its tools.
+///
+/// `row` says where it is and `info` gives the raw error and tools. `expanded`
+/// shows the rest, `state` controls the disclosures and `cx` supplies the theme.
 fn details(
     row: &ConnectorRow,
     info: &ConnectorInfo,
@@ -278,7 +279,7 @@ fn tools(row: &ConnectorRow, info: &ConnectorInfo, state: &RowState<'_>, cx: &Ap
                 .children(listed),
         )
         .when(has_details, |tools| {
-            tools.child(technical_toggle(info, technical, state))
+            tools.child(technical_toggle(info, technical, state, cx))
         })
         .children(
             row.location
@@ -289,25 +290,25 @@ fn tools(row: &ConnectorRow, info: &ConnectorInfo, state: &RowState<'_>, cx: &Ap
         .into_any_element()
 }
 
-/// "Technical details", which shows how the Connector starts and its
-/// tools' own names, or hides them.
-fn technical_toggle(info: &ConnectorInfo, open: bool, state: &RowState<'_>) -> AnyElement {
+/// "Technical details", which shows how the Connector `info` starts and its
+/// tools' own names, or hides them, `open` saying which. A click reaches
+/// `state`'s model. Drawn through `cx`.
+fn technical_toggle(
+    info: &ConnectorInfo,
+    open: bool,
+    state: &RowState<'_>,
+    cx: &App,
+) -> AnyElement {
     let model = state.model.downgrade();
     let name = info.name.clone();
     h_flex()
         .child(
-            Button::new(SharedString::from(format!(
-                "connector-technical-{}",
-                info.name
-            )))
-            .dense()
-            .ghost()
-            .icon(if open {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            })
-            .label(TECHNICAL)
+            disclosure(
+                SharedString::from(format!("connector-technical-{}", info.name)),
+                open,
+                TECHNICAL,
+                cx,
+            )
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
                 let _gone = model.update(cx, |model, cx| model.toggle_technical(&name, cx));
