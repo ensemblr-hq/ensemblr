@@ -36,6 +36,7 @@ enum Scene {
     Button,
 }
 
+/// The tooltip scenes' history: a question, the calls it took and the answer.
 fn history() -> Vec<Entry> {
     let calls = |sequence, call: &str, tool: &str, input: serde_json::Value| {
         entry(

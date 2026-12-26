@@ -87,6 +87,10 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
 
 /// Opens the Quick panel `height` tall in `scene`, saves it to `path` when
 /// there is one, and answers the height the panel fitted itself to.
+///
+/// A headless window draws again only when a view in it notifies, so the panel
+/// is notified: a scene that changes nothing after the theme would otherwise
+/// keep its first, light frame.
 fn show_quick_panel(scene: Panel, mode: ThemeMode, height: Pixels, path: Option<&Path>) -> Pixels {
     let (mut cx, app, _runtime) = headless_app();
     if matches!(scene, Panel::Accounts) {
@@ -149,9 +153,6 @@ fn show_quick_panel(scene: Panel, mode: ThemeMode, height: Pixels, path: Option<
         })
         .unwrap();
     }
-    // A headless window draws again only when a view in it notifies, so a
-    // scene that changes nothing after the theme keeps its first, light
-    // frame without this.
     cx.update(|cx| panel.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
     if let Some(path) = path {

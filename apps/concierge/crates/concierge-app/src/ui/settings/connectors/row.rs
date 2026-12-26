@@ -200,6 +200,10 @@ fn default_switch(info: &ConnectorInfo, state: &RowState<'_>, cx: &App) -> AnyEl
 
 /// What shows under the row's title: why it didn't start, the warning,
 /// and, while expanded, where it is and its tools.
+///
+/// What it answered when it didn't start shows raw, for whoever needs the
+/// detail. Expanded, what it does comes first, then what it can reach, set
+/// apart, then its tools.
 fn details(
     row: &ConnectorRow,
     info: &ConnectorInfo,
@@ -213,7 +217,6 @@ fn details(
             Tone::Danger => cx.theme().danger,
             Tone::Good | Tone::Muted => cx.theme().muted_foreground,
         };
-        // What it answered, raw, for whoever needs the detail.
         let raw = info
             .error
             .as_deref()
@@ -240,8 +243,6 @@ fn details(
             .pl(px(INDENT))
             .pr_3()
             .pb_3()
-            // What it does, then what it can reach, set apart, then its
-            // tools.
             .children(reason)
             .children(warning)
             .children(toggle)

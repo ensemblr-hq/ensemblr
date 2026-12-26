@@ -177,9 +177,9 @@ const DESCRIBED: &str =
 const WITH_A_TOKEN: &str =
     r#"{"command": "cd ~/Documents && GH_TOKEN=abc123 gh release upload v1 march-summary.md"}"#;
 
-/// The history: a short turn, then one that charts the quarter from a
-/// picture of a whiteboard, whose last tool call is still running when
-/// `working`. Entries are timed back from now so the clocks read sensibly.
+/// The timeline scenes' history over the fixture `files`, its last turn still
+/// on while `working`. It holds a call the Harness described and one whose
+/// token never shows.
 #[expect(
     clippy::too_many_lines,
     reason = "one entry per line of the sample history"
@@ -270,7 +270,6 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
     }
     history.extend([
         entry(80, returns("b3", "ok", false)),
-        // A call the Harness described, and one whose token never shows.
         entry(80, calls("b6", "Bash", DESCRIBED)),
         entry(81, returns("b6", "ok", false)),
         entry(81, calls("b7", "Bash", WITH_A_TOKEN)),
@@ -311,6 +310,12 @@ pub(super) fn state_with(status: TaskStatus) -> TaskState {
     }
 }
 
+/// Writes `scene`'s window in `mode`'s theme to `path`.
+///
+/// No daemon answers here, so a send is refused at once. The first frame asks
+/// for the previews, which are made off the main thread, so a later frame shows
+/// them. A message can be selected only once the history has drawn it. Without
+/// the first turn's Output, the second starts at item 3.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     let models = tempfile::tempdir().unwrap();
@@ -352,7 +357,6 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 cx,
             );
             model.receive(TaskFeed::Update(Update::Status { status }), cx);
-            // No daemon answers here, so it is refused at once.
             if matches!(scene, Scene::Unsent) {
                 model.send(
                     "Make the margin chart red too".to_owned(),
@@ -366,7 +370,6 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     if matches!(scene, Scene::WordsOpened) {
         cx.update(|cx| {
             let view = main.read(cx).task_view().unwrap().clone();
-            // Without the first turn's Output, the second starts at item 3.
             view.update(cx, |view, cx| {
                 view.toggle(Fold::Turn(3), cx);
             });
@@ -381,11 +384,8 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             });
         });
     }
-    // The first frame asks for the previews; they're made off the main
-    // thread, then a later frame shows them.
     cx.run_until_parked();
     let _first = cx.capture_screenshot(window).unwrap();
-    // A message can be selected once the history has drawn it.
     if matches!(scene, Scene::Selected) {
         let view = cx.update(|cx| main.read(cx).task_view().unwrap().clone());
         cx.update_window(window, |_, window, cx| {

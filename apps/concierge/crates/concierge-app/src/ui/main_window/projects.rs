@@ -354,6 +354,9 @@ impl MainWindow {
     /// The row and what hangs off it are identified by the Project, not by
     /// its place in the list, so hover and menu state stay with the Project
     /// when the list changes.
+    ///
+    /// A Task of another Account can't move in: it moves to this Project's
+    /// Account first (ADR 0097).
     fn project_row(
         &self,
         project: &ProjectInfo,
@@ -397,11 +400,14 @@ impl MainWindow {
             .icon(Self::fold_button(&row_id, id, collapsed, cx))
             .title_tooltip((row_id.clone(), "name"), tooltip)
             .selected(open)
-            .trailing(badge.map(IntoElement::into_any_element).into_iter().chain([actions]))
+            .trailing(
+                badge
+                    .map(IntoElement::into_any_element)
+                    .into_iter()
+                    .chain([actions]),
+            )
             .render(row_id.clone(), cx)
             .group(ROW_GROUP)
-            // A Task of another Account can't move in: it moves to this
-            // Project's Account first (ADR 0097).
             .can_drop(move |dragged, _, _| same_account(dragged, account))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.app.update(cx, |app, cx| app.select_project(id, cx));
@@ -555,6 +561,10 @@ pub(crate) fn delete_project_row(project: ProjectId, name: String, app: Entity<A
 /// A Project's menu, from right-clicking its row or its actions button:
 /// open its screen, rename it, open its Instructions or its Connectors,
 /// attach a Folder, and delete it.
+///
+/// Adds the rows to `menu` for `target`, in `window` through `cx`. Each action
+/// waits until the menu has closed, so the box keeps the focus it was given
+/// back, or the dialog takes it.
 fn project_menu(menu: PopupMenu, target: &ProjectTarget, window: &Window, cx: &App) -> PopupMenu {
     let project = target.project;
     let held_back = target.app.read(cx).new_work_held_back();
@@ -569,10 +579,7 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, window: &Window, cx: &A
         .icon(Lucide::Pencil)
         .on_click(move |_, window, cx| {
             let view = view.clone();
-            // After the menu has closed and given focus back, so the box
-            // keeps it.
             window.defer(cx, move |window, cx| {
-                // The window is gone only when it closed.
                 let _gone = view.update(cx, |this, cx| {
                     this.start_renaming_project(project, window, cx);
                 });
@@ -585,7 +592,6 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, window: &Window, cx: &A
         .icon(CONNECTORS_GLYPH)
         .on_click(move |_, window, cx| {
             let (app, name) = (connectors_app.clone(), connectors_name.clone());
-            // After the menu has closed, so the dialog takes the focus.
             window.defer(cx, move |window, cx| {
                 open_project_connectors(project, &name, app, window, cx);
             });

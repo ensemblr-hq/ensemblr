@@ -84,6 +84,7 @@ pub(super) fn open_as_starter(mode: ThemeMode) -> super::surfaces::Opened {
     open(Scene::Starter, mode)
 }
 
+/// The Task view of `scene`, open in `mode`'s theme.
 fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
     let (mut cx, app, runtime) = headless_app();
     cx.update(|cx| app.update(cx, |app, cx| app.select(Some(task_id(2)), cx)));

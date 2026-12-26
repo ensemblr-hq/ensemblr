@@ -318,14 +318,16 @@ impl MainWindow {
 
     /// Opens the Task, Project, Automation or Settings the app has
     /// selected, unless it is already open.
+    ///
+    /// Draws it in `window` through `cx`. The Automation editor goes when
+    /// Settings opens, as its edits are gone by then; the Task stays for when
+    /// the user comes back.
     fn open_selected(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let selection = self.app.read(cx).selection();
         let leaving_settings =
             self.settings.is_some() && !matches!(selection, Some(Selection::Settings(_)));
         match selection {
             Some(Selection::Settings(_)) => {
-                // The editor's edits are gone by now, so it goes; the Task
-                // stays for when the user comes back.
                 self.automation = None;
                 self.project = None;
                 self.open_settings_view(window, cx);
@@ -399,6 +401,11 @@ impl MainWindow {
 
     /// Opens the editor for `selection`, a saved Automation or a new one, in
     /// `window` through `cx`.
+    ///
+    /// A new Automation just saved stays in its editor, which now follows it,
+    /// since its Connectors may still have changes on their way. A new one
+    /// starts with its name, a saved one with the tab it opens on, so the
+    /// screen's keys work at once.
     fn open_automation(
         &mut self,
         selection: Selection,
@@ -418,8 +425,6 @@ impl MainWindow {
             Selection::NewAutomation(project) => (None, project),
             Selection::Task(_) | Selection::Project(_) | Selection::Settings(_) => (None, None),
         };
-        // A new Automation just saved stays in its editor, which now follows
-        // it: its Connectors may still have changes on their way.
         if let Some((Selection::NewAutomation(_), view)) = &self.automation
             && id.is_some()
             && view.read(cx).model().read(cx).id() == id
@@ -434,8 +439,6 @@ impl MainWindow {
             None => AutomationModel::new_in(app.clone(), project, cx),
         });
         let view = cx.new(|cx| AutomationView::new(model, app, window, cx));
-        // A new Automation starts with its name, a saved one with the tab it
-        // opens on, so the screen's keys work at once.
         view.update(cx, |view, cx| view.focus_first(window, cx));
         self.automation = Some((selection, view));
         cx.notify();
@@ -651,6 +654,8 @@ impl MainWindow {
         v_flex().gap_3().children(pinned).children(groups)
     }
 
+    /// The sidebar's search results: a row per hit in `hits`, or that nothing
+    /// matched, read through `cx`.
     fn results(&self, hits: &[SearchHit], cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
         let highlight = HighlightStyle {

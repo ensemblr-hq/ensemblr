@@ -467,6 +467,7 @@ fn leading(icon: Option<IconName>, cx: &App) -> impl IntoElement {
 }
 
 impl Render for SharePicker {
+    /// Draws the picker through `cx`.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let problem = state.problem().map(str::to_owned);

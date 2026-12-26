@@ -34,6 +34,9 @@ impl ProjectView {
     ///
     /// The count and switch stay while every Task is archived, so those can
     /// still be listed.
+    ///
+    /// The list sits in the bordered group Settings and the Automation editor
+    /// use, so it keeps one left edge with the heading above it.
     pub(super) fn tasks_section(&self, cx: &Context<'_, Self>) -> AnyElement {
         let app = self.app.read(cx);
         let project = self.project(cx);
@@ -45,8 +48,6 @@ impl ProjectView {
         let list = if shown.is_empty() {
             muted(tr("projects-tasks-empty"), cx).into_any_element()
         } else {
-            // In the bordered group Settings and the Automation editor use,
-            // so the list keeps one left edge with the heading above it.
             group(
                 shown
                     .into_iter()

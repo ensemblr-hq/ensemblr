@@ -101,6 +101,10 @@ impl AutomationView {
     /// starts a Run and when the next one is, and the last Run, after what
     /// is wrong with the name; under Save, whether there is anything to
     /// save.
+    ///
+    /// Read through `cx`. Where its Runs happen shows too, unless on this
+    /// Machine alone (ADR 0092). What follows the line drops under it rather
+    /// than cut it short; alone on its line, it is cut short.
     fn trigger_row(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
         let draft = model.draft();
@@ -119,7 +123,6 @@ impl AutomationView {
             .field_error(Field::Name)
             .map(|error| error.to_string());
         let standing = info.map(|info| standing_tag(info.enabled, info.armed));
-        // Where its Runs happen, unless on this Machine alone (ADR 0092).
         let machines = info.and_then(run_machines_note);
         let unsaved = model.id().is_some() && model.is_dirty();
         let theme = cx.theme();
@@ -138,11 +141,7 @@ impl AutomationView {
             )
             .children(standing.map(|tag| div().flex_none().mr_1().child(tag)))
             .child(Icon::new(trigger_icon(draft.trigger)).small())
-            .child(
-                // What follows the line drops under it rather than cut it
-                // short; alone on its line, it is cut short.
-                div().min_w_0().truncate().child(line),
-            )
+            .child(div().min_w_0().truncate().child(line))
             .children(last.map(|last| {
                 div().flex_none().child(tr_with(
                     "automations-header-dotted",

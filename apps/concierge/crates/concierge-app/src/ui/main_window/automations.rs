@@ -291,6 +291,9 @@ impl MainWindow {
     ///
     /// The row is identified by the Automation, not its place in the list,
     /// so hover and menu state stay with it when the list changes.
+    ///
+    /// A problem takes one short line with its sign, the whole of it in the
+    /// tooltip; the Automation's screen says what to do about it.
     fn automation_row(
         &self,
         info: &AutomationInfo,
@@ -328,8 +331,6 @@ impl MainWindow {
             } else {
                 cx.theme().muted_foreground
             });
-        // A problem takes one short line with its sign, the whole of it in
-        // the tooltip; the Automation's screen says what to do about it.
         let said = line.problem.clone().map(SharedString::from);
         let row = SidebarRow::new(name)
             .icon(glyph)

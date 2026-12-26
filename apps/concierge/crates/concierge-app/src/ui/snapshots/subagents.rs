@@ -262,6 +262,7 @@ fn done(sample: &mut Sample) -> Vec<Entry> {
     ]
 }
 
+/// Writes `scene`'s window in `mode`'s theme to `path`.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     let models = tempfile::tempdir().unwrap();

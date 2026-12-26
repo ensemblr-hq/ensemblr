@@ -215,6 +215,11 @@ fn attached(answer: &str) -> TaskFeed {
     }
 }
 
+/// Writes `piece`, scene number `at`, in `mode`'s theme to `path`, over the
+/// files in `fixtures`.
+///
+/// Pictures and tables measure their column as they draw, so a few frames are
+/// taken first. The history opens at its end; the chart's header is at its top.
 fn render(piece: Piece, at: usize, mode: ThemeMode, fixtures: &Arc<Fixtures>, path: &Path) {
     let (width, height, _) = SIZES[at];
     let (mut cx, app, runtime) = headless_app();
@@ -248,13 +253,10 @@ fn render(piece: Piece, at: usize, mode: ThemeMode, fixtures: &Arc<Fixtures>, pa
         });
     });
     let mut opened = Opened::new(cx, app, main, window, runtime);
-    // Pictures and tables measure their column as they draw; a few frames
-    // have it.
     for _ in 0..3 {
         opened.redraw();
     }
     if piece == Piece::ViewData {
-        // The history opens at its end; the chart's header is at its top.
         let window = opened.window;
         opened
             .cx

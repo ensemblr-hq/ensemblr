@@ -24,6 +24,8 @@ enum Scene {
     Places,
 }
 
+/// Writes `scene`'s menu over the file at `picture`, in `mode`'s theme, to
+/// `path`.
 fn render(scene: Scene, picture: &Path, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     let picture = picture.to_path_buf();

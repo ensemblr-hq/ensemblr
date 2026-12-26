@@ -261,6 +261,9 @@ impl AccountPane {
     }
 
     /// The step before there is a code: the server and the address.
+    ///
+    /// `notice` is what the daemon last announced, and `has_accounts` whether
+    /// to offer Cancel, drawn through `cx`.
     fn signed_out(
         &self,
         notice: Option<&str>,
@@ -301,7 +304,6 @@ impl AccountPane {
             .gap_3()
             .child(fields)
             .children(self.failure(cx, is_sign_in_step))
-            // A button in a stretched box centres itself, so it sits in a row.
             .child(h_flex().gap_2().child(send).children(has_accounts.then(|| {
                 Button::new("cancel-add-account")
                     .dense()
@@ -333,11 +335,13 @@ impl AccountPane {
     }
 
     /// The step where the code is typed.
+    ///
+    /// The sign-in that waits is `pending`, drawn through `cx`. With a Recovery
+    /// key to type too, the code's field takes the key field's width, so the
+    /// two start on one edge.
     fn code_sent(&self, pending: &PendingSignIn, cx: &Context<'_, Self>) -> AnyElement {
         let model = self.model.read(cx);
         let busy = model.busy().is_some();
-        // With a Recovery key to type too, the code's field takes the key
-        // field's width, so the two start on one edge.
         let width = if asks_for_key(pending) {
             KEY_FIELD_WIDTH
         } else {
@@ -394,7 +398,6 @@ impl AccountPane {
         sections()
             .text_color(cx.theme().foreground)
             .child(
-                // On the headings' edge, inside the groups' padding.
                 v_flex()
                     .gap_1()
                     .px(px(ensemblr_ui::space::CARD))
@@ -463,6 +466,13 @@ impl AccountPane {
     /// One Account as a card: its address, its server and how syncing
     /// goes, "Sign out…", and its Machines under it, each other one with its
     /// own "Sign out".
+    ///
+    /// `account` is the Account and `several` whether there are more, which
+    /// folds its details, drawn through `cx`. A wrong Recovery key says why
+    /// under its field, so the card doesn't say it twice. When the server
+    /// couldn't be told of a sign-out, one block says why and offers to try
+    /// again or to sign out here alone. A locked Account's Recovery key field
+    /// stays in view: it is what the Account needs.
     fn account_card(
         &self,
         account: &AccountEntry,
@@ -497,7 +507,6 @@ impl AccountPane {
             });
         let failure = self.failure(cx, |action| removes(action, id));
         let lines = sync_lines(account, now_ms(cx));
-        // A wrong Recovery key says why under its field, which tells the rest.
         let key_refused = self.model.read(cx).key_failure(id).is_some();
         let problems: Vec<String> = account
             .problem
@@ -506,8 +515,6 @@ impl AccountPane {
             .chain(lines.problem.iter())
             .cloned()
             .collect();
-        // The server couldn't be told: one block says so, with why, and
-        // offers to try again or to sign out here alone.
         let forgettable = model
             .failure()
             .and_then(Failed::forgettable)
@@ -534,8 +541,6 @@ impl AccountPane {
             cx,
         );
         let mut rows = vec![header];
-        // A locked Account's Recovery key field stays in view: it is what
-        // the Account needs.
         rows.extend(self.unlock_row(id, cx));
         if open {
             rows.extend(self.alias_row(id, cx));
@@ -575,6 +580,12 @@ impl AccountPane {
     /// which the daemon refuses, saying what would be lost, while changes
     /// never reached the server; "Remove anyway" then asks first. `account`
     /// is the Account, drawn through `cx`.
+    ///
+    /// The fields follow the model, so a refused sign-in shows beside them. A
+    /// removal refused for changes the server never got leaves one removal, the
+    /// one that confirms what it loses, and the notice says why: what happened
+    /// and what is at stake in its title, then the one explanation, then the
+    /// two ways out.
     fn signed_out_card(&self, account: &AccountEntry, cx: &Context<'_, Self>) -> AnyElement {
         let model = self.model.read(cx);
         let busy = model.busy().is_some();
@@ -585,7 +596,6 @@ impl AccountPane {
             .label(tr("account-sign-in-again"))
             .on_click({
                 let (server, email) = (account.server.clone(), account.email.clone());
-                // The fields follow the model, so a refusal shows beside them.
                 cx.listener(move |this, _, _, cx| {
                     this.adding = true;
                     let (server, email) = (server.clone(), email.clone());
@@ -607,8 +617,6 @@ impl AccountPane {
                 this.model
                     .update(cx, |model, cx| model.sign_out_this_machine(id, cx));
             }));
-        // Refused for changes the server never got: one removal still, the
-        // one that confirms what it loses.
         let anyway = model
             .failure()
             .and_then(Failed::forgettable)
@@ -625,8 +633,6 @@ impl AccountPane {
                         confirm::remove_here(id, &email, model.clone(), window, cx);
                     })
             });
-        // Why the last removal was refused, if it was: it says what removing
-        // now would lose.
         let refused = model
             .failure()
             .filter(|failed| removes(failed.action, id))
@@ -640,8 +646,6 @@ impl AccountPane {
                 Some(anyway) => row.child(anyway),
                 None => row.child(remove),
             });
-        // One notice: what happened and what is at stake in its title, then
-        // the one explanation that matters, then the two ways out.
         let at_stake = unsent.is_some() || refused.is_some();
         let title = match &unsent {
             Some(unsent) => tr_with(

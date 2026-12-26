@@ -559,6 +559,7 @@ fn stage(
     }
 }
 
+/// Writes `scene`'s window, `window_size` px, in `mode`'s theme to `path`.
 fn render(scene: Scene, mode: ThemeMode, path: &Path, window_size: (f32, f32)) {
     let (mut cx, app, _runtime) = headless_app();
     let models = tempfile::tempdir().unwrap();

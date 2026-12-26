@@ -228,6 +228,8 @@ impl Scene {
     }
 }
 
+/// Writes `scene`'s window in `mode`'s theme to `path`. It draws a frame later
+/// than it opens: the panel lays out against the header it opens from.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| {
@@ -300,7 +302,6 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     }
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
-    // The panel lays out against the header it opens from, a frame later.
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
     let image = cx.capture_screenshot(window).unwrap();

@@ -236,6 +236,8 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     super::save(&image, path);
 }
 
+/// Renders every table scene, the narrowest at the Main window's smallest size
+/// (`app::main_window_options`).
 #[cfg_attr(test, test)]
 #[cfg_attr(
     test,
@@ -249,7 +251,6 @@ pub(super) fn render_the_tables() {
     };
     super::render_scenes(
         &[
-            // The Main window's smallest size (`app::main_window_options`).
             (
                 main(crate::app::MIN_SIZE.0, crate::app::MIN_SIZE.1, Shows::Owner),
                 "table-min",

@@ -9,6 +9,8 @@ use gpui_component::ThemeMode;
 
 use super::{headless_app, projects, settle};
 
+/// Writes the sidebar, `scrolled` or at rest, in `mode`'s theme to `path`. A
+/// scrolled one is captured within the second the scrollbar stays.
 fn render(scrolled: bool, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| app.update(cx, |app, cx| app.projects_loaded(projects(), cx)));
@@ -28,7 +30,6 @@ fn render(scrolled: bool, mode: ThemeMode, path: &Path) {
             );
         })
         .unwrap();
-        // Captured within the second the bar stays after a scroll.
         settle(&main, &mut cx);
     }
     let image = cx.capture_screenshot(window).unwrap();

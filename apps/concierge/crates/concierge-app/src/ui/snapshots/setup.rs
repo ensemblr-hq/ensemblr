@@ -195,6 +195,7 @@ fn claude_check(scene: Scene) -> ClaudeCheck {
     }
 }
 
+/// Writes `scene`'s window in `mode`'s theme to `path`.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| {
@@ -219,6 +220,8 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     super::save(&image, path);
 }
 
+/// Writes the Quick panel with a failure, in `mode`'s theme, to `path`. A
+/// headless window draws again only when a view it shows notifies.
 fn render_quick_panel(mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| {
@@ -231,7 +234,6 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
         size(px(WIDTH), px(COMPACT_HEIGHT + ERROR_HEIGHT)),
         |window, cx| cx.new(|cx| QuickPanel::new(app.clone(), window, cx)),
     );
-    // A headless window draws again only when a view it shows notifies.
     cx.update(|cx| {
         Theme::change(mode, None, cx);
         cx.refresh_windows();

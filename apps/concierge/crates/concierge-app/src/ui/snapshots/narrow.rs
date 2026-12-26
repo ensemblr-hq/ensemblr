@@ -60,6 +60,9 @@ const LONG_PROMPT: &str = "Now make one combined list of every field both the Ma
     agent to build the form in the app. We won't connect that form to the accounting system \
     yet, we just need to build it.";
 
+/// Writes `scene`'s window in `mode`'s theme to `path`. A Task outside a
+/// Project and before its first message, with no history and nothing waiting,
+/// is the one place its Account can change.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| {
@@ -101,8 +104,6 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     if scene.chips {
         cx.update(|cx| {
             let model = main.read(cx).task_view().unwrap().read(cx).model().clone();
-            // Outside a Project and before its first message, the one place
-            // a Task's Account can change: no history, nothing waiting.
             let task = TaskInfo {
                 project: None,
                 status: TaskStatus::Idle,

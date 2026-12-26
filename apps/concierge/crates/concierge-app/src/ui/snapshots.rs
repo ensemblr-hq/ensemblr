@@ -578,6 +578,7 @@ fn prompt() -> PermissionPrompt {
     }
 }
 
+/// Writes `scene`'s window in `mode`'s theme to `path`.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());

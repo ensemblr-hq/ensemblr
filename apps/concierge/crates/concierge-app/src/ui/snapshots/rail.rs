@@ -112,6 +112,7 @@ fn history(long: bool) -> Vec<Entry> {
         .collect()
 }
 
+/// Writes `scene`'s window in `mode`'s theme to `path`.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| {

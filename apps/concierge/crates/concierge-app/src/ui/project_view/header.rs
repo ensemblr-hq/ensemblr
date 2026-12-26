@@ -121,6 +121,9 @@ impl ProjectView {
     }
 
     /// The menu beside New Task: Rename and Delete….
+    ///
+    /// Read through `cx`. Rename waits until the menu has closed and given
+    /// focus back, so the name keeps it.
     fn menu_button(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let view = cx.entity().downgrade();
         let app = self.app.clone();
@@ -143,10 +146,7 @@ impl ProjectView {
                             .icon(Lucide::Pencil)
                             .on_click(move |_, window, cx| {
                                 let view = rename.clone();
-                                // After the menu has closed and given focus back,
-                                // so the name keeps it.
                                 window.defer(cx, move |window, cx| {
-                                    // The view is gone only when its window closed.
                                     let _gone = view.update(cx, |this, cx| {
                                         this.start_renaming(window, cx);
                                     });

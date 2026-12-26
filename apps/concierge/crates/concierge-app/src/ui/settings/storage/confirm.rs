@@ -95,6 +95,10 @@ impl Dialog for TrashDialog {
 }
 
 /// The detail, the paths with their sizes, and the total.
+///
+/// Each item leads with what it is, in words, and its size; where it is follows
+/// on one quiet line, cut short, for whoever wants to check. Drawn through
+/// `cx`.
 fn body(
     question: &TrashQuestion,
     batch: &Batch,
@@ -102,8 +106,6 @@ fn body(
     cx: &App,
 ) -> impl IntoElement {
     let theme = cx.theme();
-    // What each item is leads, in words, with its size; where it is
-    // follows on one quiet line, cut short, for whoever wants to check.
     let rows = question.items.iter().map(|item| {
         let name = file_name(&item.path);
         v_flex()

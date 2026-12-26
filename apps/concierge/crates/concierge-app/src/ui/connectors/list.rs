@@ -252,15 +252,15 @@ impl ConnectorList {
 impl Render for ConnectorList {
     /// Draws the list through `cx`. In a scrolling box the box draws the
     /// border and the alerts lead its rows.
+    ///
+    /// The list alone says why nothing shows; the footer says nothing.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
-        // The list says why nothing shows; the footer says nothing.
         if self.others_only && model.shown().is_none() {
             return v_flex();
         }
         let Some(report) = model.shown() else {
             let list = v_flex().w_full();
-            // Inside the scrolling box, off its border.
             let list = if self.place.scrolls() {
                 list.p_2()
             } else {
