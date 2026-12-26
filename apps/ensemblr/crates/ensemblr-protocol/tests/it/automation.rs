@@ -15,31 +15,9 @@ use ensemblr_protocol::{
 };
 use serde_json::Value;
 
-const ID: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
+use super::agent::round_trip;
 
-/// Serializes `value`, reads it back and checks it equals `value`.
-///
-/// # Arguments
-///
-/// * `value` - what to round-trip.
-///
-/// # Returns
-///
-/// The JSON `value` serialized to.
-///
-/// # Panics
-///
-/// When `value` doesn't serialize, its JSON doesn't read back, or what reads
-/// back differs from `value`.
-fn round_trip<T>(value: &T) -> Value
-where
-    T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
-{
-    let json = serde_json::to_value(value).unwrap();
-    let back: T = serde_json::from_value(json.clone()).unwrap();
-    assert_eq!(&back, value);
-    json
-}
+const ID: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
 
 /// The Project id the tests use.
 ///

@@ -16,25 +16,9 @@ use ensemblr_protocol::{
     ControlUpdate, Failure, FocusPanel, FocusTarget, OpenView, PendingConfirmation, Request,
     Response, Update,
 };
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-fn id<T: std::str::FromStr>(last: u8) -> T
-where
-    T::Err: std::fmt::Debug,
-{
-    format!("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d{last:02x}")
-        .parse()
-        .expect("a sample id")
-}
-
-fn round_trip<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(value: &T) -> Value {
-    let written = serde_json::to_value(value).expect("it serializes");
-    let read: T = serde_json::from_value(written.clone()).expect("it reads back");
-    assert_eq!(&read, value);
-    written
-}
+use super::agent::{id, round_trip};
 
 fn pending() -> PendingConfirmation {
     PendingConfirmation {

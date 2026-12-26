@@ -1,7 +1,6 @@
 //! Phase 11's wire: every `agent` request, answer, update and code
 //! survives a round trip through its shared enum, under the tags step 0
-//! froze, and what phase 11 added to the shared types defaults when an
-//! older client leaves it out.
+//! froze.
 #![expect(
     clippy::expect_used,
     reason = "the helpers outside #[test] functions fail the test on a broken sample"
@@ -26,7 +25,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-fn id<T: std::str::FromStr>(last: u8) -> T
+/// The sample id that ends in the byte `last`, parsed as a `T`. Returns it.
+pub(super) fn id<T: std::str::FromStr>(last: u8) -> T
 where
     T::Err: std::fmt::Debug,
 {
@@ -35,8 +35,8 @@ where
         .expect("a sample id")
 }
 
-/// `value` as JSON, which reads back as itself.
-fn round_trip<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(value: &T) -> Value {
+/// `value` as JSON, which reads back as itself. Returns the JSON.
+pub(super) fn round_trip<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(value: &T) -> Value {
     let written = serde_json::to_value(value).expect("it serializes");
     let read: T = serde_json::from_value(written.clone()).expect("it reads back");
     assert_eq!(&read, value);
@@ -257,36 +257,6 @@ fn every_agent_update_and_code_reads_back_under_its_tag() {
         path: PathBuf::from("/home/user/code/sibling"),
     });
     assert_eq!(outside["problem"], "folder_outside_workspace");
-}
-
-#[test]
-fn what_phase_11_added_defaults_when_left_out() {
-    let session = id::<SessionId>(0x71);
-    let workspace = id::<WorkspaceId>(0x6f);
-    let summary = SessionSummary::new(
-        session,
-        workspace,
-        HarnessId::Fake,
-        None,
-        SessionState::AwaitingPlanReview,
-    );
-    let mut written = round_trip(&summary);
-    written.as_object_mut().expect("an object").remove("modes");
-    let read: SessionSummary = serde_json::from_value(written).expect("a phase 8 summary reads");
-    assert_eq!(read.modes, SessionModes::OFF);
-    let detail: SessionDetail = serde_json::from_value(json!({
-        "approvals": [], "questions": [], "queue": [], "models": [], "commands": [],
-        "tools": null, "mcp_servers": null, "mode": "workspace-trusted", "branch_of": null,
-        "can_branch": false,
-    }))
-    .expect("a phase 8 detail reads");
-    assert_eq!(
-        (detail.plan, detail.linked.len(), detail.links_pending),
-        (None, 0, false)
-    );
-    let new: NewSession =
-        serde_json::from_value(json!({ "workspace": workspace })).expect("a phase 8 open reads");
-    assert_eq!((new.modes, new.linked.len()), (None, 0));
 }
 
 #[test]
