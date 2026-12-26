@@ -24,15 +24,10 @@ impl Client {
         code: String,
         recovery_key: String,
     ) -> Result<AccountsStatus, ClientError> {
-        match self
-            .request(Request::AccountKey(
-                AccountKeyRequest::SignInAccountWithKey { code, recovery_key },
-            ))
-            .await?
-        {
-            Response::Accounts { status } => Ok(*status),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.account_request(Request::AccountKey(
+            AccountKeyRequest::SignInAccountWithKey { code, recovery_key },
+        ))
+        .await
     }
 
     /// Unlocks `account` with its Recovery key, and it starts syncing.

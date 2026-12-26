@@ -143,8 +143,13 @@ impl Client {
             .await
     }
 
-    /// Sends one of the requests above, each answered with the Accounts.
-    async fn account_request(&self, request: Request) -> Result<AccountsStatus, ClientError> {
+    /// Sends `request`, one the daemon answers with the Accounts, and
+    /// returns them.
+    ///
+    /// # Errors
+    ///
+    /// The daemon can't be reached, refuses, or answers something else.
+    pub(super) async fn account_request(&self, request: Request) -> Result<AccountsStatus, ClientError> {
         match self.request(request).await? {
             Response::Accounts { status } => Ok(*status),
             _ => Err(ClientError::Unexpected),
