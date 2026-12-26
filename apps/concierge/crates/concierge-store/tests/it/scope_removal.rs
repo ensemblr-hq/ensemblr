@@ -7,6 +7,7 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
+use crate::common::{stream_after};
 use crate::common::{name, project, project_id, store, task_id};
 use concierge_core::{
     Access, AccessLevel, AccountChoice, AccountId, ApprovalMode, Automation, AutomationId,
@@ -67,8 +68,7 @@ fn keyed(name: &str) -> Uuid {
 
 fn live(store: &Store, account: u128) -> usize {
     let stream = store.stream_for(in_account(account)).unwrap();
-    store
-        .stream_events_after(stream, 0, usize::MAX, usize::MAX)
+    stream_after(&store, stream, 0, usize::MAX, usize::MAX)
         .unwrap()
         .iter()
         .filter(|event| !is_tombstone(&event.payload))
@@ -96,8 +96,7 @@ fn a_projects_events_are_filed_under_its_id_and_a_runs_under_its_automations() {
         )
         .unwrap();
     let stream = store.stream_for(in_account(1)).unwrap();
-    let events = store
-        .stream_events_after(stream, 0, usize::MAX, usize::MAX)
+    let events = stream_after(&store, stream, 0, usize::MAX, usize::MAX)
         .unwrap();
     let reader = store.reader().unwrap();
 
@@ -220,8 +219,7 @@ fn a_skill_is_filed_under_the_scope_its_accounts_key_makes_and_removed_by_it() {
         .append_in(in_account(1), [Event::Skill(SkillEvent::Saved(skill))], &[])
         .unwrap();
     let stream = store.stream_for(in_account(1)).unwrap();
-    let events = store
-        .stream_events_after(stream, 0, usize::MAX, usize::MAX)
+    let events = stream_after(&store, stream, 0, usize::MAX, usize::MAX)
         .unwrap();
     let reader = store.reader().unwrap();
     let name = SkillName::new("tidy").unwrap();

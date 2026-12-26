@@ -402,8 +402,11 @@ impl Reader {
         replication::last_sequence(&self.connection, self.local()?)
     }
 
-    /// This Machine's own events above `after`; see
-    /// [`Store::own_events_after`](crate::Store::own_events_after).
+    /// The events of This Machine only's stream with a sequence number above
+    /// `after`, in sequence order: at most `max_events` (none for 0), and as
+    /// many as fit in `max_bytes` of payload. An event bigger than
+    /// `max_bytes` is still given when it is the first, so a batch never
+    /// stalls on one. Empty when there are none.
     ///
     /// # Errors
     ///

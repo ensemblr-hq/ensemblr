@@ -6,6 +6,7 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
+use crate::common::{own_after};
 use crate::common::{folder, name, project, project_id, store_at, task, task_id};
 use concierge_core::{
     Access, AccessLevel, AccountId, ApprovalMode, AskReason, EmailAddress, FolderMode, Grant,
@@ -37,7 +38,7 @@ fn email(n: u128) -> EmailAddress {
 /// What one Machine wrote, as another Account's Machine receives it: the
 /// events another store recorded, passed on with that store's Account.
 fn shared_from(from: &Store, owner: u128, after: u64) -> Vec<SharedEvent> {
-    from.own_events_after(after, usize::MAX, usize::MAX)
+    own_after(&from, after, usize::MAX, usize::MAX)
         .unwrap()
         .into_iter()
         .map(|event| SharedEvent::new(event, account(owner), email(owner)))

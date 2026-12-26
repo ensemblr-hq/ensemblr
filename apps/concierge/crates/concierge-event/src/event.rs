@@ -810,18 +810,6 @@ impl From<AutomationEvent> for Event {
     }
 }
 
-impl From<SkillEvent> for Event {
-    fn from(event: SkillEvent) -> Self {
-        Self::Skill(event)
-    }
-}
-
-impl From<FilesEvent> for Event {
-    fn from(event: FilesEvent) -> Self {
-        Self::Files(event)
-    }
-}
-
 /// An event as the log holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recorded {

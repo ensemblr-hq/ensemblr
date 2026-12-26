@@ -14,6 +14,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use crate::common::{own_after};
 use crate::common::{
     Rng, TestClock, deliver, folder, folder_mode, name, project_id, store, store_at, task_id,
 };
@@ -411,7 +412,7 @@ fn event(rng: &mut Rng) -> Event {
         2..=4 => task_event(rng).into(),
         5..=6 => activity(rng).into(),
         7 => automation_event(rng).into(),
-        _ => files_event(rng).into(),
+        _ => Event::Files(files_event(rng)),
     }
 }
 
@@ -647,8 +648,7 @@ fn logs(writers: &[Writer], forged: &[Replicated]) -> Vec<Vec<Replicated>> {
         .iter()
         .map(|writer| {
             writer
-                .store
-                .own_events_after(0, usize::MAX, usize::MAX)
+                .own_after(&store, 0, usize::MAX, usize::MAX)
                 .unwrap()
         })
         .chain([forged.to_vec()])

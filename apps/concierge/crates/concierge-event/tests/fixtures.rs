@@ -130,9 +130,9 @@ fn every_fixture_has_a_name_of_its_own_and_none_is_left_over() {
     );
 }
 
-/// One event a real daemon wrote, recorded by `concierge-daemon`'s
-/// `record_event_fixtures`: its payload, its envelope's `machine sequence
-/// hlc task` line, and `{:#?}` of what it decoded to then.
+/// One event a real daemon wrote, recorded once, before the codec moved out of
+/// it (phase 3): its payload, its envelope's `machine sequence hlc task` line,
+/// and `{:#?}` of what it decoded to then.
 struct RecordedEvent {
     name: String,
     payload: String,

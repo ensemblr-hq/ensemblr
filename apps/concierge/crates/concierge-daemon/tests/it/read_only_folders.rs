@@ -130,7 +130,7 @@ async fn a_project_keeps_its_read_only_folders_until_they_become_writable() {
     let notes = directory(&harness, "Notes");
 
     let project = client
-        .create_project_reading("Album", vec![photos.clone()], vec![photos.clone()])
+        .create_project_in("Album", vec![photos.clone()], vec![photos.clone()], None)
         .await
         .unwrap();
     let attached = client
@@ -195,7 +195,7 @@ async fn a_task_cannot_write_a_folder_its_project_keeps_read_only() {
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
     let project = client
-        .create_project_reading("Album", vec![photos.clone()], vec![photos.clone()])
+        .create_project_in("Album", vec![photos.clone()], vec![photos.clone()], None)
         .await
         .unwrap();
     let task = client
@@ -259,7 +259,7 @@ async fn a_new_task_or_project_can_only_make_its_own_folders_read_only() {
         .await
         .unwrap_err();
     let other_project = client
-        .create_project_reading("Notes", Vec::new(), vec![elsewhere])
+        .create_project_in("Notes", Vec::new(), vec![elsewhere], None)
         .await
         .unwrap_err();
 
@@ -500,7 +500,7 @@ async fn attaching_a_folder_its_project_keeps_read_only_as_the_tasks_own_cannot_
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
     let project = client
-        .create_project_reading("Album", vec![photos.clone()], vec![photos.clone()])
+        .create_project_in("Album", vec![photos.clone()], vec![photos.clone()], None)
         .await
         .unwrap();
     let task = client
@@ -531,7 +531,7 @@ async fn attaching_again_a_folder_the_project_keeps_read_only_cannot_make_it_wri
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
     let project = client
-        .create_project_reading("Album", vec![photos.clone()], vec![photos.clone()])
+        .create_project_in("Album", vec![photos.clone()], vec![photos.clone()], None)
         .await
         .unwrap();
     let task = client

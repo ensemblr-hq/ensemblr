@@ -934,22 +934,20 @@ fn skills() -> Vec<(&'static str, Event)> {
         Skill::parse("---\nname: pdf-forms\ndescription: Fill in PDF forms\n---\nUse it.\n")
             .unwrap();
     vec![
-        ("skill-saved", SkillEvent::Saved(skill).into()),
+        ("skill-saved", Event::Skill(SkillEvent::Saved(skill))),
         (
             "skill-disabled",
-            SkillEvent::Enabled {
+            Event::Skill(SkillEvent::Enabled {
                 skill: skill_name(),
                 enabled: false,
-            }
-            .into(),
+            }),
         ),
         (
             "skill-enabled",
-            SkillEvent::Enabled {
+            Event::Skill(SkillEvent::Enabled {
                 skill: skill_name(),
                 enabled: true,
-            }
-            .into(),
+            }),
         ),
     ]
 }
@@ -981,7 +979,7 @@ fn files() -> Vec<(&'static str, Event)> {
     vec![
         (
             "files-scratch-stored",
-            FilesEvent::ScratchStored {
+            Event::Files(FilesEvent::ScratchStored {
                 task,
                 files: vec![
                     scratch("sealed.txt", FileContent::Stored(sealed(b"sealed"))),
@@ -989,32 +987,29 @@ fn files() -> Vec<(&'static str, Event)> {
                     scratch("video.mp4", FileContent::TooLarge { size: 734_003_200 }),
                     scratch("gone.txt", FileContent::Removed),
                 ],
-            }
-            .into(),
+            }),
         ),
         (
             "files-session-stored-sealed",
-            FilesEvent::SessionStored {
+            Event::Files(FilesEvent::SessionStored {
                 task,
                 session: session(1),
                 part: 0,
                 blob: sealed(b"transcript"),
-            }
-            .into(),
+            }),
         ),
         (
             "files-session-stored",
-            FilesEvent::SessionStored {
+            Event::Files(FilesEvent::SessionStored {
                 task,
                 session: session(1),
                 part: 1,
                 blob: blob(b"more transcript"),
-            }
-            .into(),
+            }),
         ),
         (
             "files-project-instructions-stored",
-            FilesEvent::ProjectFileStored {
+            Event::Files(FilesEvent::ProjectFileStored {
                 project: project_id(1),
                 file: ProjectFile {
                     root: ProjectFileRoot::Directory,
@@ -1022,12 +1017,11 @@ fn files() -> Vec<(&'static str, Event)> {
                 },
                 content: FileContent::Stored(blob(b"# Journal\n")),
                 base: Some(BlobHash::of(b"# Diary\n")),
-            }
-            .into(),
+            }),
         ),
         (
             "files-project-memory-removed",
-            FilesEvent::ProjectFileStored {
+            Event::Files(FilesEvent::ProjectFileStored {
                 project: project_id(1),
                 file: ProjectFile {
                     root: ProjectFileRoot::Memory,
@@ -1035,8 +1029,7 @@ fn files() -> Vec<(&'static str, Event)> {
                 },
                 content: FileContent::Removed,
                 base: None,
-            }
-            .into(),
+            }),
         ),
     ]
 }
@@ -1052,10 +1045,9 @@ fn deletes() -> Vec<(&'static str, Event)> {
         ),
         (
             "skill-deleted",
-            SkillEvent::Deleted {
+            Event::Skill(SkillEvent::Deleted {
                 skill: skill_name(),
-            }
-            .into(),
+            }),
         ),
         (
             "task-deleted",
