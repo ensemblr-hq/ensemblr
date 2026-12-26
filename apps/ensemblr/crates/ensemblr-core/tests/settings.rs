@@ -366,7 +366,7 @@ fn a_save_leaves_the_values_it_could_not_read() {
     let original = "[scripts]\nsetup = 3\nrun_mode = \"parallel\"\nauto_run_after_setup = \"yes\" # mine\n\n\
         [scripts.run.web]\ncommand = \"serve\"\nicon = \"rocket-ship\"\ndefault = \"yes\"\n\
         available_in = \"local\"\n\n[infisical]\nproject_id = \"p\"\nenvironment = \"dev\"\n\
-        recursive = \"yes\"\n";
+        site_url = \"app.infisical.com\"\nrecursive = \"yes\"\n";
     let read = settings::parse(original).settings;
 
     let scripts = edit_scripts(Some(original), &read.scripts).unwrap();
