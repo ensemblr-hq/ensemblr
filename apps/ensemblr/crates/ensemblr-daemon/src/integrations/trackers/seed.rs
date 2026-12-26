@@ -1,6 +1,6 @@
 //! Workspaces from issues (plan §1.2, Q11, Q12): what a Linear issue
 //! makes of a new Workspace's source, refused for a Project whose
-//! `[linear] teams` don't take it, and the first message's seed, the issue
+//! Issue links don't take it, and the first message's seed, the issue
 //! as an Attachment with the prompt that goes with it. A Linear or GitHub
 //! issue is a link to its page, the chip a `#` pick attaches; an issue
 //! elsewhere is written out through phase 8's store. The app puts the seed
@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
-use ensemblr_core::integrations::{LinearAccountId, LinearIssueId, team_claims};
+use ensemblr_core::integrations::{IssueLink, LinearAccountId, LinearIssueId, links_take};
 use ensemblr_core::{ProjectId, Source, Tracker, WorkspaceId};
 use ensemblr_protocol::{
     AttachmentSource, Failure, IntegrationsFailure, IntegrationsResponse, Response,
@@ -31,23 +31,22 @@ pub(crate) struct LinkedSource {
     pub(crate) prompt: String,
 }
 
-/// `issue` of `account` as a new Workspace of `project` takes it, whose
-/// checkout's `[linear] teams` are `teams`.
+/// `issue` of `account` as a new Workspace of `project` takes it, whose Issue
+/// links in effect are `links`.
 ///
 /// # Errors
 ///
-/// `integrations` `issue_not_taken` when the teams don't take its team;
+/// `integrations` `issue_not_taken` when no link names its team or project;
 /// the registry's account or issue lookup failure.
 pub(crate) async fn linear_source(
     shared: &Arc<Shared>,
     project: ProjectId,
-    teams: Option<&[String]>,
+    links: &[IssueLink],
     account: LinearAccountId,
     issue: &LinearIssueId,
 ) -> Result<LinkedSource, Failure> {
     let found = TrackerRegistry::source(shared, account, issue).await?;
-    let takes = teams.is_none_or(|teams| teams.is_empty() || team_claims(teams, &found.team));
-    if !takes {
+    if !links_take(links, &found.team, found.project.as_deref()) {
         return Err(Failure::Integrations(IntegrationsFailure::IssueNotTaken {
             project,
         }));
@@ -141,13 +140,13 @@ fn prompt(identifier: &str, title: &str) -> String {
     }
 }
 
-/// Resolves `issue` through `account` in `shared` for repository `project` and explicit `claims`.
+/// Resolves `issue` through `account` in `shared` for repository `project`, whose Issue links in effect are `claims`.
 /// # Errors
 /// Returns lookup failures or `IssueNotTaken` when the repository does not claim its project.
 pub(crate) async fn kaneo_source(
     shared: &Arc<Shared>,
     project: ProjectId,
-    claims: &[String],
+    claims: &[IssueLink],
     account: ensemblr_core::integrations::KaneoAccountId,
     issue: &ensemblr_core::integrations::KaneoIssueId,
 ) -> Result<LinkedSource, Failure> {

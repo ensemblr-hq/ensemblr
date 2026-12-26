@@ -9,7 +9,7 @@ use ensemblr_core::fleet::sync::ItemKey;
 use crate::shared::Shared;
 
 /// Counts a received account as pending until it is applied or given up, which
-/// keeps [`super::raise`] off it.
+/// keeps this Machine from sharing its own version over it.
 pub(super) struct Pending {
     shared: Arc<Shared>,
     key: ItemKey,

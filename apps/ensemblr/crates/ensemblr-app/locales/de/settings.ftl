@@ -56,6 +56,10 @@ settings-pane-shortcuts = Tastenkürzel
 settings-pane-experimental = Experimentell
 # Same as English.
 settings-pane-secrets = Secrets
+
+# The Repository pane that says which Linear and Kaneo issues belong to the repository.
+# Same as English.
+settings-pane-issues = Issues
 settings-pane-scripts = Skripte
 settings-pane-settings-file = Einstellungsdatei
 settings-pane-actions = Aktionen

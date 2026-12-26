@@ -243,7 +243,7 @@ fn key(key: RepoKey, layers: Vec<LayerValue>, built_in: Option<Value>) -> RepoKe
 /// The concierge Project's settings as the daemon reads them from its
 /// checkout: the committed file, shadowed and winning Personal rows, a
 /// config.json default or two, one prompt overridden.
-fn checkout() -> RepoSettingsView {
+pub(super) fn checkout() -> RepoSettingsView {
     use Provenance::{Committed, Personal, UserDefault};
     let parsed = ensemblr_core::settings::parse(COMMITTED);
     let committed_env = json!({ "RUST_LOG": "info" });

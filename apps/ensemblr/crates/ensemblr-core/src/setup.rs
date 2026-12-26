@@ -208,6 +208,11 @@ pub enum CheckProblem {
         /// The claimed project key or id.
         project: String,
     },
+    /// Several Kaneo projects have the claimed key, so it names none of them.
+    KaneoKeyAmbiguous {
+        /// The claimed key.
+        key: String,
+    },
     /// Linear accounts need connecting again: a warning.
     LinearReconnect {
         /// How many.
@@ -254,6 +259,8 @@ pub enum SettingsPane {
     RepoEnvironment,
     /// Repository: Secrets (phase 14's body).
     RepoSecrets,
+    /// Repository: Issues, the Linear and Kaneo links (ADR 0276).
+    RepoIssues,
     /// Repository: Git.
     RepoGit,
     /// Repository: Scripts.
@@ -284,9 +291,10 @@ impl SettingsPane {
     ];
 
     /// The Repository panes, in the nav's order.
-    pub const REPO: [Self; 7] = [
+    pub const REPO: [Self; 8] = [
         Self::RepoEnvironment,
         Self::RepoSecrets,
+        Self::RepoIssues,
         Self::RepoGit,
         Self::RepoScripts,
         Self::RepoSettingsFile,

@@ -3,9 +3,10 @@
 # What `failure` says. Case: no-linked-issue.
 integrations-trackers-failure-no-linked-issue = Este espacio de trabajo no se creó a partir de una incidencia.
 # What `failure` says. Case: issue-not-taken.
-integrations-trackers-failure-issue-not-taken = Los equipos de [linear] del repositorio no incluyen el de esta incidencia. Elige otro repositorio o agrega el equipo a .ensemblr/settings.toml.
+integrations-trackers-failure-issue-not-taken = Esta incidencia no pertenece a ese repositorio. Elige otro repositorio o añade su equipo o proyecto en Ajustes › { settings-rows-repository } › { settings-pane-issues }.
+integrations-trackers-failure-issue-links-unreadable = No se puede leer lo que se eligió para este repositorio en Ajustes › { settings-rows-repository } › { settings-pane-issues }. No admite incidencias y no se puede cambiar en este equipo.
 # What `notice` says.
-integrations-trackers-notice-team-key-ambiguous = La clave de equipo { $key } se usa en { $organizations }. Indica el ID del equipo en la lista de equipos de [linear].
+integrations-trackers-notice-team-key-ambiguous = La clave de equipo { $key } se usa en { $organizations }. Elige el equipo correcto en Ajustes › { settings-rows-repository } › { settings-pane-issues }.
 # The toast after a dismissal.
 integrations-trackers-dismissed = Se ocultó la incidencia de los pendientes de este equipo.
 # The source facet's choices. Case: all.

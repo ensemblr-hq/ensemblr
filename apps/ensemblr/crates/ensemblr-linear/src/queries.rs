@@ -6,7 +6,7 @@
 macro_rules! issue_fields {
     () => {
         "id identifier title priority url branchName updatedAt \
-         state { id name type } team { id key } assignee { id name } project { name }"
+         state { id name type } team { id key } assignee { id name } project { id name }"
     };
 }
 

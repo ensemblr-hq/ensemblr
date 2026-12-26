@@ -146,6 +146,9 @@ fn creating_daemon(refuse: bool) -> crate::state::fake_daemon::FakeDaemon {
         Some("integrations") if request["integrations"] == "resolve_kaneo_link" => {
             json!({"ok":{"type":"integrations","integrations":"kaneo_issue_resolved","issue":"issue-30"}})
         }
+        Some("integrations") if request["integrations"] == "issue_takers" => {
+            json!({"ok":{"type":"integrations","integrations":"issue_takers","projects":[project_id(1)]}})
+        }
         Some("create_workspace") if refuse => json!({"err": {"code": "unsupported"}}),
         Some("create_workspace")
             if request["source"]["kind"] == "pull_request"
@@ -189,6 +192,7 @@ fn on_branches<'a>(
             crate::state::app::tests::places_in("ensemblr-app-test-create-from", fake.socket()),
             cx,
         )
+        .patient()
     });
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())

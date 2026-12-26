@@ -438,6 +438,7 @@ pub(super) async fn metadata(
                 id: team.id.clone(),
                 key: team.key.clone(),
                 name: team.name.clone(),
+                organization: None,
                 states: states
                     .into_iter()
                     .map(|state| StateChoice {

@@ -337,6 +337,31 @@ pub fn one_line_row(
     row_of(label, description, control, below, cx)
 }
 
+/// An [`one_line_row`] for a name the user or a service gave something: the
+/// whole of it is in the label's tooltip, which `id` keeps apart from another
+/// row's.
+pub fn named_row(
+    id: impl Into<gpui::ElementId>,
+    name: impl Into<SharedString>,
+    description: Option<SharedString>,
+    control: AnyElement,
+    below: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    use crate::tooltip::Tipped as _;
+    let name = name.into();
+    let label = div().child(
+        div()
+            .id(id)
+            .truncate()
+            .text_body()
+            .font_weight(FontWeight::MEDIUM)
+            .child(name.clone())
+            .tip(name),
+    );
+    row_of(label, description, control, below, cx)
+}
+
 /// A row whose label is `label`, as [`row`] lays it out.
 fn row_of(
     label: Div,

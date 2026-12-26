@@ -5,12 +5,14 @@
 
 use std::fmt;
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::attachment::Attachment;
-use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
+use ensemblr_core::integrations::{
+    IssueContainer, LinkChange, LinkTracker, TrackerIssue, TrackerKey,
+};
+use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_protocol::{
-    IntegrationsRequest, IntegrationsResponse, IntegrationsUpdate, Request, Response,
-    SourceFreshness, Update,
+    IntegrationsRequest, IntegrationsResponse, IntegrationsUpdate, IssueLinksInfo, Request,
+    Response, SourceFreshness, Update,
 };
 
 use crate::client::Client;
@@ -56,6 +58,63 @@ impl Client {
             .await?
         {
             IntegrationsResponse::Freshness { freshness } => Ok(freshness),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Which teams and projects `project` takes issues from, and what else its
+    /// accounts offer (ADR 0276).
+    ///
+    /// # Errors
+    ///
+    /// `unknown_project`, or a [`ClientError`] when the daemon can't be reached.
+    pub async fn issue_links(&self, project: ProjectId) -> Result<IssueLinksInfo, ClientError> {
+        match self
+            .integrations(IntegrationsRequest::IssueLinks { project })
+            .await?
+        {
+            IntegrationsResponse::IssueLinks { info } => Ok(*info),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Makes `change` to what `project` takes issues of `tracker` from, for
+    /// every clone and every Machine of the Fleet (ADR 0276).
+    ///
+    /// # Errors
+    ///
+    /// `issue_links_unreadable` when the daemon can't read the links there,
+    /// `unknown_project`, `invalid_request` for a list the tracker can't keep,
+    /// or a [`ClientError`] when the daemon can't be reached.
+    pub async fn change_issue_links(
+        &self,
+        project: ProjectId,
+        tracker: LinkTracker,
+        change: LinkChange,
+    ) -> Result<(), ClientError> {
+        self.integrations_done(IntegrationsRequest::ChangeIssueLinks {
+            project,
+            tracker,
+            change,
+        })
+        .await
+    }
+
+    /// Which of the daemon's Projects take `issue`, which `container` numbers.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached.
+    pub async fn issue_takers(
+        &self,
+        issue: TrackerKey,
+        container: IssueContainer,
+    ) -> Result<Vec<ProjectId>, ClientError> {
+        match self
+            .integrations(IntegrationsRequest::IssueTakers { issue, container })
+            .await?
+        {
+            IntegrationsResponse::IssueTakers { projects } => Ok(projects),
             _ => Err(ClientError::Unexpected),
         }
     }

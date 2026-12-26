@@ -17,9 +17,9 @@ mod sign_in;
 pub(crate) mod sync;
 pub(super) mod tokens;
 use crate::shared::Shared;
-use ensemblr_core::integrations::KaneoAccountId;
+use ensemblr_core::integrations::{KaneoAccountId, KaneoNamed};
 use ensemblr_protocol::{Failure, IntegrationsRequest, Response};
-pub(crate) use implementation::Implementation;
+pub(crate) use implementation::{Implementation, claim_problems, repository_claims};
 use std::{collections::HashMap, sync::Arc};
 
 /// Local-only identities, metadata and issue cache; appended after schema 24.
@@ -193,52 +193,119 @@ pub(crate) fn backlog(shared: &Shared) -> Vec<ensemblr_core::integrations::Track
         .collect()
 }
 
-/// Returns whether repository `project`'s `claims` take Kaneo `id`/`key` in `shared`.
-/// An empty list takes every reachable project; a key must identify one project.
+/// Returns whether repository `project`'s Issue links `claims` take Kaneo `id`/`key` in `shared`.
+/// An empty list takes every reachable project; a key must identify one project, else it is said once.
 pub(crate) fn claimed(
     shared: &Shared,
     project: ensemblr_core::ProjectId,
-    claims: &[String],
+    claims: &[ensemblr_core::integrations::IssueLink],
     id: &str,
     key: &str,
 ) -> bool {
     claims.is_empty()
-        || claims.iter().any(|claim| {
-            if claim == id {
-                return true;
-            }
-            if !claim.eq_ignore_ascii_case(key) {
-                return false;
-            }
-            let matches = accounts::all(shared)
-                .into_iter()
-                .filter_map(|a| match cache::tables(shared, a.id) {
-                    Ok(tables) => Some(tables),
-                    Err(error) => {
-                        tracing::warn!(%error, "couldn't read Kaneo project claims");
-                        None
-                    }
-                })
-                .flat_map(|t| t.projects)
-                .filter(|p| p.slug.eq_ignore_ascii_case(claim))
-                .map(|p| p.id)
-                .collect::<std::collections::BTreeSet<_>>();
-            if matches.len() > 1 {
-                let first = crate::state::lock(&shared.integrations.kaneo.said)
-                    .insert((project, format!("kaneo:{claim}")));
-                if first {
-                    super::feed::notice(
-                        shared,
-                        None,
-                        ensemblr_protocol::IntegrationsNotice::KaneoProjectKeyAmbiguous {
-                            project,
-                            key: claim.clone(),
-                        },
-                    );
+        || claims
+            .iter()
+            .filter(|claim| claim.names_container(id, key))
+            .any(|claim| {
+                if claim.id == id {
+                    return true;
                 }
-                false
-            } else {
-                matches.contains(id)
+                match claim.kaneo_project(ids_and_keys(&projects(shared, |_| true))) {
+                    KaneoNamed::One(named) => named == id,
+                    KaneoNamed::Several => {
+                        say_ambiguous(shared, project, &claim.id);
+                        false
+                    }
+                    KaneoNamed::Nothing => false,
+                }
+            })
+}
+/// Says to `shared`'s apps, once per run, that `key` in repository `project`'s Issue links names several Kaneo projects.
+fn say_ambiguous(shared: &Shared, project: ensemblr_core::ProjectId, key: &str) {
+    let first = crate::state::lock(&shared.integrations.kaneo.said)
+        .insert((project, format!("kaneo:{key}")));
+    if first {
+        super::feed::notice(
+            shared,
+            None,
+            ensemblr_protocol::IntegrationsNotice::KaneoProjectKeyAmbiguous {
+                project,
+                key: key.to_owned(),
+            },
+        );
+    }
+}
+/// Returns the Kaneo projects cached in `shared` for the accounts `which` keeps.
+fn projects(
+    shared: &Shared,
+    which: impl Fn(&ensemblr_protocol::KaneoAccountInfo) -> bool,
+) -> Vec<ensemblr_kaneo::model::KaneoProject> {
+    accounts::all(shared)
+        .into_iter()
+        .filter(which)
+        .filter_map(|account| match cache::tables(shared, account.id) {
+            Ok(tables) => Some(tables.projects),
+            Err(error) => {
+                tracing::warn!(%error, "couldn't read Kaneo project claims");
+                None
             }
         })
+        .flatten()
+        .collect()
+}
+/// Returns the id and the key of each of `projects`, as an Issue link names one.
+fn ids_and_keys(
+    projects: &[ensemblr_kaneo::model::KaneoProject],
+) -> impl Iterator<Item = (&str, &str)> {
+    projects
+        .iter()
+        .map(|project| (project.id.as_str(), project.slug.as_str()))
+}
+
+/// How long a sync answers for what an account has, in ms, as Linear's tables do.
+const LATELY_MS: i64 = 5 * 60 * 1000;
+
+/// Whether account `id` last synced without a failure, and no longer ago than [`LATELY_MS`], so that
+/// its cache in `shared` says all there is.
+pub(super) fn synced_lately(shared: &Shared, id: KaneoAccountId) -> bool {
+    matches!(
+        cache::source(shared, id),
+        Ok((Some(at), None, _)) if super::trackers::now_ms() - at < LATELY_MS
+    )
+}
+
+/// Returns every project the accounts in `shared` have cached, each with its organization, or its
+/// account's name when that is unknown.
+pub(super) fn offered(shared: &Shared) -> super::links::view::Offered {
+    let mut choices = Vec::new();
+    for account in accounts::all(shared) {
+        let tables = match cache::tables(shared, account.id) {
+            Ok(tables) => tables,
+            Err(error) => {
+                tracing::warn!(%error, "couldn't read a Kaneo account's projects");
+                continue;
+            }
+        };
+        choices.extend(tables.projects.into_iter().map(|project| {
+            let organization = account
+                .organizations
+                .iter()
+                .find(|organization| organization.id == project.workspace_id)
+                .map_or_else(|| account.label(), |organization| organization.name.clone());
+            ensemblr_protocol::LinkChoice {
+                link: ensemblr_core::integrations::IssueLink {
+                    kind: ensemblr_core::integrations::LinkKind::Container,
+                    id: project.id,
+                    name: project.name,
+                },
+                key: project.slug,
+                organization,
+                linked: false,
+            }
+        }));
+    }
+    super::links::view::Offered {
+        choices,
+        ..Default::default()
+    }
 }

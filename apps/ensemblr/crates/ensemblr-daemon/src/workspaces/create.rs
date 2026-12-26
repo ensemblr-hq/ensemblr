@@ -245,8 +245,7 @@ async fn plan(shared: &Arc<Shared>, root: &Path, new: NewWorkspace) -> Result<Cr
     let layers = settings::layer_data(shared, new.project, settings::read(root).settings)?;
     let configured = layers::remote(&layers.layers());
     let remote = base::remote(&shared.config, root, configured).await?;
-    let teams = layers.committed.linear_teams.clone();
-    let resolved = resolve(shared, root, (new.project, teams), new.source).await?;
+    let resolved = resolve(shared, root, new.project, new.source).await?;
     let default = base::default_branch(&shared.config, root, &remote).await?;
     let branch_plan = branch::plan_for(&resolved.source, default.as_deref());
     let adopted = match &branch_plan {

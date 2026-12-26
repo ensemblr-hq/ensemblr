@@ -54,6 +54,9 @@ settings-pane-diagnostics = Diagnostica
 settings-pane-shortcuts = Scorciatoie
 settings-pane-experimental = Sperimentale
 settings-pane-secrets = Segreti
+
+# The Repository pane that says which Linear and Kaneo issues belong to the repository.
+settings-pane-issues = Issue
 settings-pane-scripts = Script
 settings-pane-settings-file = File di impostazioni
 settings-pane-actions = Azioni

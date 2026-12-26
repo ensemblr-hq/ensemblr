@@ -1,6 +1,6 @@
 # A Fleet shares its Linear, Kaneo and Infisical accounts and its Secret rows
 
-Amends ADR 0125, ADR 0189, ADR 0191 and ADR 0195.
+Amends ADR 0125, ADR 0189, ADR 0191 and ADR 0195. Amended by [ADR 0276](0276-a-repositorys-issue-links-are-picked-in-the-app-and-shared-with-the-fleet.md): the Issue links picked for a repository are shared as well, and a value is only ever sent at `revision` 1 or higher.
 
 ADR 0125 keeps a Machine's accounts on that Machine, and ADR 0191 added a copy the user asks for. A user with four Machines connects Linear four times and types each Secret row four times, and a value changed on one Machine stays old on the other three. The Machines of a Fleet already trust each other fully (ADR 0190), and their daemons already pass the Fleet's list on (ADR 0195). This ADR has them pass on accounts and Secret rows too. ADR 0191 rejected that as "Keep sign-ins in step across the Fleet"; the user has now asked for it.
 
@@ -40,7 +40,7 @@ ADR 0125 keeps a Machine's accounts on that Machine, and ADR 0191 added a copy t
 
 Every Machine raises the highest `revision` it has seen, so a later change beats an earlier one whatever the clocks say. `fresh` is a clock's reading, and it decides only between two versions that nothing else orders. Both sides compare the same number, so a wrong clock can pick the other working account but can't make two Machines disagree.
 
-A user change to an item already held here but still at revision 0 takes at least revision 2: another member may have raised its offered version to 1 even if the answer never reached this Machine. This includes editing or deleting an unmarked own row before its move to shared storage. A newly added item takes revision 1. Deleting an own row that sits beside a shared one, or whose name the Fleet has already stamped, changes nothing on the other members.
+A user change to an item already held here but still at revision 0 takes at least revision 2: another member may have shared the same account or row at 1 without this Machine having heard. This includes editing or deleting an unmarked own row before its move to shared storage. A newly added item takes revision 1. Deleting an own row that sits beside a shared one, or whose name the Fleet has already stamped, changes nothing on the other members.
 
 **A deletion leaves its stamp behind.** The tombstone holds no value and stays for good, as the list's do. Connecting the account again takes the next `revision`, so it beats the tombstone. `renewal` ranks below `revision` for the opposite case: a member that was off and kept refreshing its tokens can't bring back an account the Fleet has disconnected.
 
@@ -49,8 +49,8 @@ A user change to an item already held here but still at revision 0 takes at leas
 **One exchange carries both directions, on the connection the caller opened.** A member with listening off can't be dialled, so everything it sends and receives has to fit in its own call. `fleet/gossip.rs` already dials, says `Hello` and sends `Merge`. It goes on like this:
 
 1. The caller merges the list that `Merge` answers with. It stops here if that list no longer has the other side.
-2. `Exchange { stamps }`: the caller sends the stamps of everything it can send, with no values. The answer has the items the caller lacks or holds in an older version, the names of those the caller has newer, and the names of those left out.
-3. `Give { items, left_out }`: the caller sends what was asked for, or an empty list, and the names of what it left out. This ends the exchange.
+2. `Exchange { stamps, left_out }`: the caller sends the stamps of everything it can send, with no values, and the names of the rows it has but can't send. The answer has the items the caller lacks or holds in an older version, the names of those the caller has newer, and the names of those left out.
+3. `Give { items }`: the caller sends what was asked for, or an empty list. This ends the exchange.
 
 Each side then applies what it received, comparing against what it holds at that moment, under one lock. The other side must still be a member when values are packed for it and when its items are applied, under the same lock as a removal. A side that changed exchanges with the other members in turn, and an exchange that changes nothing sets off no other. A removed Machine still gets the `Merge` that tells it so, and never an `Exchange`. The daemon answers `Exchange` and `Give` only on a Fleet connection. On its own socket they are refused.
 
@@ -67,10 +67,10 @@ Each side then applies what it received, comparing against what it holds at that
 
 ### The first sync
 
-**What a Machine had before it shared anything is not yet the Fleet's.** Such an item travels at `revision` 0. After an exchange with any member a Machine raises to 1 what is left at 0 and wasn't left out. The same rule covers the first sync after the update and a Machine that joins later with accounts of its own.
+**What a Machine had before it shared anything is not yet the Fleet's.** It has no stamp in the store and is offered at `revision` 0. **A value is only ever sent at 1 or higher:** before a Machine sends a value of its own, it stamps the item 1 in its store and moves an own row to where shared rows are. If an answer is then lost, both sides still hold the same revision. A Machine that hears of a tombstone or of the Fleet's version before it has sent its own still meets it at 0. A received item at 0 is refused. The same rule covers the first sync after the update and a Machine that joins later with accounts of its own.
 
 - **Accounts.** The most recent one is kept. No table records when an account was last connected, so `fresh` stands in for it: when the access token expires for Linear, when the session expires for Kaneo (an API key, which doesn't expire, beats a session), and when it was added for Infisical. If the joining Machine's account is the more recent, it takes the `revision` after the Fleet's and replaces it. If the Fleet's account is Reconnect required or has lost its secret, a joining Machine's working one replaces it whatever their ages.
-- **Secret rows.** The same value on both sides becomes one shared row. Two different values, neither shared yet, both stay where they are, each marked "Only on this Machine". The caller snapshots its unshared rows with its offer and keeps them for that exchange’s `Give`, even if a simultaneous exchange marks them meanwhile. No lock is held while calling the other Machine. When one of them is already the Fleet's, only the other is marked.
+- **Secret rows.** The same value on both sides becomes one shared row. Of two different values, neither shared yet, one becomes the Fleet's, by the order of the stamps. The other Machine keeps its own, marked "Only on this Machine". No lock is held while calling the other Machine. When one of them is already the Fleet's, only the other is marked.
 - **An old tombstone doesn't delete them.** The joining Machine's own item takes the next `revision` and is kept.
 
 One more case would overwrite something the user typed. Two Machines can each share a row of the same name with a third before they meet, or set one while they are apart. Both rows are then at `revision` 1. The stamp decides which is the Fleet's, and the Machine whose own row lost keeps it, marked "Only on this Machine". If this Machine no longer has the Project, there is no own place for that copy: the losing value is lost. The daemon logs that limit without the row's name.
@@ -158,6 +158,9 @@ A daemon that stops between the keyring and the transaction of an account it rec
 - The store gets a migration, so an older daemon can't open it after the update.
 - When each of two Fleets already shares items and a Machine joins them, both sides have revisions of their own and the higher one wins. A row's losing value is gone unless the revision was still 1.
 - Two Machines that both change a shared row while apart end up with one of the two values, and the other is lost.
-- When two Machines with different values for a row each meet a third at the same moment, during a first sync, a row marked "Only on this Machine" can already have reached that third one. No value is lost.
+- When two Machines with different values for a row each meet a third at the same moment, during a first sync, both have shared theirs at 1 and the stamps decide. The value that ends up marked "Only on this Machine" can already have reached the third one. No value is lost.
+- A Machine that shared an item in an exchange that broke off counts it as shared. If it leaves before another exchange, it forgets an item no other member has.
+- A Machine keeps its own item over an old tombstone only while it hasn't shared that item. If it first meets a member that never heard of the deletion, its item becomes the Fleet's at 1, and the tombstone deletes it once the member that holds it is back. The value is lost.
+- An exchange that broke off on a version before migration 27 can leave a member with an item at 1 or higher while the Machine that sent it has no stamp. If that member then deletes it, the sender counts as a joining Machine at the next exchange, and the deleted item comes back on every Machine. The migration can't tell such an item from one that was never shared.
 - A Project whose `origin` changes no longer finds the rows shared under the old one. They wait there, and pointing `origin` back shows them again.
 - When Linear's tokens need a refresh and a member is asleep, the request that needed them waits up to five seconds. That happens about once a day.

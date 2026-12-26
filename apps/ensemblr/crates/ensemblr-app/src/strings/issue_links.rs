@@ -1,0 +1,208 @@
+//! Repository › Issues' words (ADR 0276): the links of each tracker, where
+//! they come from, and the dialog that adds one.
+
+use ensemblr_client::integrations::{LinkChoice, LinkRow, LinkSource, LinkState};
+use ensemblr_core::integrations::{LinkKind, LinkTracker};
+use ensemblr_lang::Msg;
+
+use crate::strings::{msg, tr, tr_with};
+
+/// Opens the dialog that adds a link.
+pub(crate) const ADD: Msg = msg("issue-links-add");
+/// Removes a link.
+pub(crate) const REMOVE: Msg = msg("issue-links-remove");
+/// A section whose pick the daemon can't read.
+pub(crate) const UNREADABLE: Msg = msg("issue-links-unreadable");
+/// Drops the pick, so the settings file is in effect again.
+pub(crate) const USE_FILE: Msg = msg("issue-links-use-file");
+/// Under both sections, in a Fleet.
+pub(crate) const SHARED: Msg = msg("issue-links-shared");
+/// The same for a repository with no remote, whose links can't be shared.
+pub(crate) const ONLY_HERE: Msg = msg("issue-links-only-here");
+/// Under links picked before the repository had a remote, which no other clone
+/// has.
+pub(crate) const THIS_CLONE: Msg = msg("issue-links-this-clone");
+/// Gives those links to every clone.
+pub(crate) const SHARE: Msg = msg("issue-links-share");
+/// Under the list when Linear may have more projects than it gave.
+pub(crate) const CUT_SHORT: Msg = msg("issue-links-cut-short");
+/// Why an account that must be reconnected lists nothing.
+const RECONNECT: Msg = msg("issue-links-reconnect");
+
+/// A tracker's section title.
+pub(crate) fn tracker(tracker: LinkTracker) -> &'static str {
+    match tracker {
+        LinkTracker::Linear => tr("issue-links-linear"),
+        LinkTracker::Kaneo => tr("issue-links-kaneo"),
+    }
+}
+
+/// What a screen reader calls [`ADD`] in `tracker`'s section.
+pub(crate) fn add_to(tracker: LinkTracker) -> &'static str {
+    match tracker {
+        LinkTracker::Linear => tr("issue-links-add-linear"),
+        LinkTracker::Kaneo => tr("issue-links-add-kaneo"),
+    }
+}
+
+/// What a screen reader calls [`USE_FILE`] in `tracker`'s section.
+pub(crate) fn use_file(tracker: LinkTracker) -> &'static str {
+    match tracker {
+        LinkTracker::Linear => tr("issue-links-use-file-linear"),
+        LinkTracker::Kaneo => tr("issue-links-use-file-kaneo"),
+    }
+}
+
+/// What a screen reader calls [`SHARE`] in `tracker`'s section.
+pub(crate) fn share(tracker: LinkTracker) -> String {
+    tr_with(
+        "issue-links-share-of",
+        &[("tracker", self::tracker(tracker).into())],
+    )
+}
+
+/// What a screen reader calls [`REMOVE`] on the `row` of `tracker`: with the
+/// link's name, and what it is and whose, since two may share a name.
+pub(crate) fn remove(row: &LinkRow, tracker: LinkTracker) -> String {
+    let name = name(row, tracker);
+    match row_line(row, tracker) {
+        Some(line) => tr_with(
+            "issue-links-remove-of",
+            &[("name", name.into()), ("about", line.into())],
+        ),
+        None => tr_with("issue-links-remove-named", &[("name", name.into())]),
+    }
+}
+
+/// What a screen reader calls the dialog's row of `choice` of `tracker`: its
+/// name, what it is and whose, and whether it is linked already.
+pub(crate) fn choice(choice: &LinkChoice, tracker: LinkTracker) -> String {
+    let named = [
+        ("name", choice.link.name.as_str().into()),
+        (
+            "about",
+            choice_line(choice, tracker).unwrap_or_default().into(),
+        ),
+    ];
+    if choice.linked {
+        tr_with("issue-links-choice-linked", &named)
+    } else {
+        tr_with("issue-links-choice", &named)
+    }
+}
+
+/// Under the link of `row` when it takes no issues: no connected account has
+/// it, or it is a key several Kaneo projects have.
+pub(crate) fn takes_nothing(row: &LinkRow) -> Option<&'static str> {
+    match row.state {
+        LinkState::Ambiguous => Some(tr("issue-links-ambiguous")),
+        LinkState::Missing => Some(tr("issue-links-missing")),
+        LinkState::Found | LinkState::Unknown => None,
+    }
+}
+
+/// A section with no link: every issue is taken.
+pub(crate) fn everything(tracker: LinkTracker) -> &'static str {
+    match tracker {
+        LinkTracker::Linear => tr("issue-links-everything-linear"),
+        LinkTracker::Kaneo => tr("issue-links-everything-kaneo"),
+    }
+}
+
+/// A section whose tracker has no account.
+pub(crate) fn unconnected(tracker: LinkTracker) -> &'static str {
+    match tracker {
+        LinkTracker::Linear => tr("issue-links-unconnected-linear"),
+        LinkTracker::Kaneo => tr("issue-links-unconnected-kaneo"),
+    }
+}
+
+/// Where the links come from, when that isn't plain.
+pub(crate) fn source(source: LinkSource) -> Option<&'static str> {
+    match source {
+        LinkSource::Nowhere | LinkSource::Picked | LinkSource::Unreadable => None,
+        LinkSource::File => Some(tr("issue-links-from-file")),
+        LinkSource::PickedOverFile => Some(tr("issue-links-over-file")),
+    }
+}
+
+/// What the dialog's field searches.
+pub(crate) const fn search(tracker: LinkTracker) -> Msg {
+    match tracker {
+        LinkTracker::Linear => msg("issue-links-search-linear"),
+        LinkTracker::Kaneo => msg("issue-links-search-kaneo"),
+    }
+}
+
+/// The dialog's list with nothing in it, with `typed` or not.
+pub(crate) fn nothing(tracker: LinkTracker, typed: bool) -> &'static str {
+    match (typed, tracker) {
+        (true, _) => tr("issue-links-nothing-typed"),
+        (false, LinkTracker::Linear) => tr("issue-links-nothing-linear"),
+        (false, LinkTracker::Kaneo) => tr("issue-links-nothing-kaneo"),
+    }
+}
+
+/// That `account` couldn't be read, and `reason`; `None` when it has to be
+/// reconnected.
+pub(crate) fn unread(account: &str, reason: Option<&str>) -> String {
+    tr_with(
+        "issue-links-unread",
+        &[
+            ("account", account.into()),
+            (
+                "reason",
+                reason.unwrap_or_else(|| RECONNECT.get()).to_owned().into(),
+            ),
+        ],
+    )
+}
+
+/// The name of a row's link of `tracker`; one that nothing names says what it
+/// was.
+pub(crate) fn name(row: &LinkRow, tracker: LinkTracker) -> String {
+    match (&row.name, tracker, row.kind) {
+        (Some(name), ..) => name.clone(),
+        (None, LinkTracker::Linear, LinkKind::Container) => {
+            tr("issue-links-unknown-team").to_owned()
+        }
+        (None, ..) => tr("issue-links-unknown-project").to_owned(),
+    }
+}
+
+/// What a row's link of `tracker` is and whose; `None` for a Kaneo project
+/// nothing connected has.
+pub(crate) fn row_line(row: &LinkRow, tracker: LinkTracker) -> Option<String> {
+    let whose = row.organizations.join(", ");
+    line(row.kind, &row.key, &whose, tracker)
+}
+
+/// What `choice` of `tracker` is and whose, at the right of its row.
+pub(crate) fn choice_line(choice: &LinkChoice, tracker: LinkTracker) -> Option<String> {
+    line(choice.link.kind, &choice.key, &choice.organization, tracker)
+}
+
+/// What a link of `kind` with `key` is, and `whose`, where either is known.
+fn line(kind: LinkKind, key: &str, whose: &str, tracker: LinkTracker) -> Option<String> {
+    let organization = [("organization", whose.into())];
+    match (tracker, kind) {
+        (LinkTracker::Linear, LinkKind::Project) if whose.is_empty() => {
+            Some(tr("issue-links-project").to_owned())
+        }
+        (LinkTracker::Linear, LinkKind::Project) => {
+            Some(tr_with("issue-links-project-of", &organization))
+        }
+        (LinkTracker::Linear, LinkKind::Container) if whose.is_empty() => {
+            Some(tr("issue-links-team").to_owned())
+        }
+        (LinkTracker::Linear, LinkKind::Container) => {
+            Some(tr_with("issue-links-team-of", &organization))
+        }
+        (LinkTracker::Kaneo, _) if whose.is_empty() => None,
+        (LinkTracker::Kaneo, _) if key.is_empty() => Some(whose.to_owned()),
+        (LinkTracker::Kaneo, _) => Some(tr_with(
+            "issue-links-kaneo-project-of",
+            &[("key", key.into()), ("organization", whose.into())],
+        )),
+    }
+}

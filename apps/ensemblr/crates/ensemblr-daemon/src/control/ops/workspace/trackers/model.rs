@@ -8,9 +8,12 @@ pub(crate) struct Issue {
     pub(crate) identifier: String,
     pub(crate) title: String,
     pub(crate) team_id: String,
-    /// The team key for matching a Project's `[linear] teams`.
+    /// The team key for matching a Project's Issue links.
     #[serde(skip)]
     pub(crate) team_key: String,
+    /// The Linear project's id, for the same.
+    #[serde(skip)]
+    pub(crate) project_id: Option<String>,
     pub(crate) state_id: String,
     pub(crate) state: Option<String>,
     pub(crate) assignee_id: Option<String>,

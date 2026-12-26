@@ -3,9 +3,10 @@
 # What `failure` says. Case: no-linked-issue.
 integrations-trackers-failure-no-linked-issue = 此工作区并非从事项创建。
 # What `failure` says. Case: issue-not-taken.
-integrations-trackers-failure-issue-not-taken = 此仓库的 [linear] teams 未包含该事项所属的团队。请选择其他仓库，或在 .ensemblr/settings.toml 中添加该团队。
+integrations-trackers-failure-issue-not-taken = 该事项不属于此仓库。请选择其他仓库，或在设置 › { settings-rows-repository } › { settings-pane-issues } 中添加该事项所属的团队或项目。
+integrations-trackers-failure-issue-links-unreadable = 无法读取在设置 › { settings-rows-repository } › { settings-pane-issues } 中为此仓库所做的选择。它不会接收任何事项，也无法在此计算机上更改。
 # What `notice` says.
-integrations-trackers-notice-team-key-ambiguous = { $organizations } 均使用团队标识 { $key }。请在 [linear] teams 中用 ID 指定团队。
+integrations-trackers-notice-team-key-ambiguous = { $organizations } 均使用团队标识 { $key }。请在设置 › { settings-rows-repository } › { settings-pane-issues } 中选择你要的团队。
 # The toast after a dismissal.
 integrations-trackers-dismissed = 已在本机待办中隐藏此事项。
 # The source facet's choices. Case: all.

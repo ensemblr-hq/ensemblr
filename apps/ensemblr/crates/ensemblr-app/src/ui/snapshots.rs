@@ -20,6 +20,7 @@ mod fleet_share;
 mod forge_scenes;
 mod integrations_secrets;
 mod integrations_trackers;
+pub(crate) mod issue_links;
 pub(crate) mod issues_view;
 mod kaneo;
 mod linear_script;
@@ -105,6 +106,7 @@ fn all() -> Vec<surface::Surface> {
         .into_iter()
         .map(surface::Surface::from)
         .chain(kaneo::surfaces())
+        .chain(issue_links::surfaces())
         .chain(sidebar::menu_surfaces())
         .chain(fleet_scenes::surfaces())
         .chain(fleet_share::surfaces())

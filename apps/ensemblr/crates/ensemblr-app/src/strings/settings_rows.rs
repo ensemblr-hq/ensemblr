@@ -28,6 +28,7 @@ pub(crate) fn pane_line(pane: SettingsPane) -> &'static str {
     match pane {
         SettingsPane::RepoEnvironment
         | SettingsPane::RepoSecrets
+        | SettingsPane::RepoIssues
         | SettingsPane::RepoGit
         | SettingsPane::RepoScripts
         | SettingsPane::RepoSettingsFile
@@ -61,6 +62,7 @@ fn project_pane_line(pane: SettingsPane) -> &'static str {
     match pane {
         SettingsPane::RepoEnvironment => tr("settings-rows-pane-repo-environment"),
         SettingsPane::RepoSecrets => tr("settings-rows-pane-repo-secrets"),
+        SettingsPane::RepoIssues => tr("settings-rows-pane-repo-issues"),
         SettingsPane::RepoGit => tr("settings-rows-pane-repo-git"),
         SettingsPane::RepoScripts => tr("settings-rows-pane-repo-scripts"),
         SettingsPane::RepoSettingsFile => tr("settings-rows-pane-repo-settings-file"),

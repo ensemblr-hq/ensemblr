@@ -39,6 +39,9 @@ settings-rows-pane-repo-environment = Οι μεταβλητές αυτού το�
 # What a Project's Secrets pane is for, under its title.
 settings-rows-pane-repo-secrets = Τα μυστικά που παίρνουν οι πράκτορες αυτού του έργου.
 
+# What the Repository pane Issues is for, under its title. New Workspace is the command's name.
+settings-rows-pane-repo-issues = Επιλέξτε ποια ζητήματα Linear και Kaneo ανήκουν σε αυτό το αποθετήριο. Οι εκκρεμότητες του πίνακα και ο «Νέος χώρος εργασίας» δείχνουν μόνο αυτά.
+
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = Πώς κάνουν branch, push και merge οι χώροι εργασίας αυτού του έργου.
 

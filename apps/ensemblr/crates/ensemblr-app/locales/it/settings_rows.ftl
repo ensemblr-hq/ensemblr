@@ -39,6 +39,9 @@ settings-rows-pane-repo-environment = Le variabili di questo progetto, condivise
 # What a Project's Secrets pane is for, under its title.
 settings-rows-pane-repo-secrets = I segreti che ricevono gli agenti di questo progetto.
 
+# What the Repository pane Issues is for, under its title. New Workspace is the command's name.
+settings-rows-pane-repo-issues = Scegli quali issue di Linear e Kaneo appartengono a questo repository. Il backlog della bacheca e «Nuovo spazio di lavoro» mostrano solo quelle.
+
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = Come gli spazi di lavoro di questo progetto creano i branch, eseguono il push e fanno il merge.
 

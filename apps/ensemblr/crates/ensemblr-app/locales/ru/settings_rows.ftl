@@ -39,6 +39,9 @@ settings-rows-pane-repo-environment = Переменные этого проек
 # What a Project's Secrets pane is for, under its title.
 settings-rows-pane-repo-secrets = Секреты, которые получают агенты этого проекта.
 
+# What the Repository pane Issues is for, under its title. New Workspace is the command's name.
+settings-rows-pane-repo-issues = Выберите, какие задачи Linear и Kaneo относятся к этому репозиторию. Бэклог доски и «Новое пространство» показывают только их.
+
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = Как рабочие пространства этого проекта ветвятся, отправляются и вливаются.
 

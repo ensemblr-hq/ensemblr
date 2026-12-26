@@ -3,7 +3,7 @@
 fleet-section-title = 设备群
 
 # The note under the Fleet section's title.
-fleet-section-note = 设备群中的计算机无需登录即可互访各自的环境，并共享 Linear、Kaneo 和 Infisical 账户以及密钥。每台计算机都保存自己的身份密钥。
+fleet-section-note = 设备群中的计算机无需登录即可互访各自的环境，并共享 Linear、Kaneo 和 Infisical 账户、密钥以及各仓库的事项关联。每台计算机都保存自己的身份密钥。
 
 # Heading of the card describing this computer.
 fleet-this-title = 此计算机
@@ -208,4 +208,4 @@ fleet-remove-lost-rows-step = { $count ->
        *[other] 在其来源处更换值。
     }
 
-fleet-shared-notice = 设备群现在共享 Linear、Kaneo 和 Infisical 账户以及密钥。各计算机间值不同的条目会保留在各自计算机上，并标记为“仅此计算机”。
+fleet-shared-notice = 设备群现在共享 Linear、Kaneo 和 Infisical 账户、密钥以及各仓库的事项关联。各计算机间值不同的密钥会保留在各自计算机上，并标记为“仅此计算机”。

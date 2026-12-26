@@ -179,6 +179,10 @@ pub enum IntegrationsFailure {
         /// The Project.
         project: ProjectId,
     },
+    /// What was picked for the repository can't be read, so no issue is taken
+    /// by it, and nothing but following the settings file replaces it.
+    #[error("the picked Issue links can't be read")]
+    IssueLinksUnreadable,
 }
 
 /// Something in phase 14 that went differently, on the Integrations

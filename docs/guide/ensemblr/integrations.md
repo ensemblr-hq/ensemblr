@@ -59,16 +59,38 @@ When you create a Workspace from an issue (see [Tracker issues](#tracker-issues)
 - The agent knows the issue. Ensemblr adds the linked issue to the instructions each turn carries, and the agent can read it with the control layer's Linear tools: `ensemblr_linear_list_issues`, `ensemblr_linear_get_issue`, `ensemblr_linear_get_metadata`, `ensemblr_linear_create_comment`, `ensemblr_linear_create_issue` and `ensemblr_linear_update_issue`. See [Orchestration](orchestration.md) for the control layer.
 - Merging the Workspace's pull request closes the issue out. Ensemblr moves it to its team's completed state, **Done** when the team has one. An issue already completed or canceled is left alone. The move runs as your decision to merge, not as an agent call. If the issue's organization isn't connected on this computer, nothing moves and a notice says so; in the merge dialog, **Its Linear issue closes once Linear is connected**.
 
-### Which team belongs to which repository
+### Which issues belong to which repository
 
-Linear issues aren't tied to a repository. Without help, every connected account's issues show next to every repository. To scope them, list a repository's teams in `.ensemblr/settings.toml`:
+Linear issues aren't tied to a repository, so at first every connected account's issues show next to every repository. To choose which ones belong to a repository:
+
+1. Open **Settings**, pick the repository under **Repository**, and choose **Issues**.
+2. Beside **Linear**, choose **Add**.
+3. Search for a Linear project or team, then press `Enter` or double-click it. Add as many as you need.
+
+An issue belongs to the repository when its Linear project or its team is in the list. The New Workspace dialog then lists only those issues for that repository, and an issue that no repository takes is left off the Board's Backlog. A repository with an empty list still takes every issue. If you link a Linear project alone, issues that are in no Linear project don't show; add their team as well to see them.
+
+**Remove** takes an entry out. An entry that none of your connected accounts can find stays in the list, takes no issues and says so.
+
+What you pick works at once and writes no file. In a Fleet, every Machine uses the same list for the same repository. See [What the Fleet shares](environments.md#what-the-fleet-shares).
+
+An open pane follows changes from your other Machines. **Add** and **Remove** change only the entry you chose, so they never undo a change made elsewhere.
+
+If you choose issues before the repository has a git remote, only that clone uses the list, and the pane says so once there is a remote. Choose **Share** to use it for every clone and, in a Fleet, on every Machine. Any other change to the list shares it too. Removing the Project before that loses the list.
+
+If the pane says that what was chosen can't be read, the repository takes no issues from that tracker on this computer. **Use settings.toml** clears the choice, and you can pick again.
+
+#### A default for the team
+
+To give everyone who clones the repository the same start, list its teams in `.ensemblr/settings.toml`:
 
 ```toml
 [linear]
 teams = ["ENG", "design-team-id"]
 ```
 
-Each entry is a team key (matched case-insensitively) or a team id. The New Workspace dialog then lists only those teams' issues for that repository. On the Board, an issue whose team no repository takes is left off the Backlog. When two connected organizations use the same key, name the team by its id; Ensemblr says so when a key is ambiguous. [Terminals](terminals.md) has the full `settings.toml` reference.
+Each entry is a team key (matched case-insensitively) or a team id. When two connected organizations use the same key, name the team by its id; Ensemblr says so when a key is ambiguous. [Terminals](terminals.md) has the full `settings.toml` reference.
+
+The **Issues** pane shows the file's list until you change it. From then on your own list is used instead, and the two are never combined. **Use settings.toml** drops yours and goes back to the file's, on every Machine in your Fleet.
 
 ### Work on issue from Linear
 
@@ -122,13 +144,13 @@ The daemon then:
 
 1. Finds the issue by its identifier in every connected Linear account.
 2. Opens the Workspace that was already created from that issue, if one is live. It makes no second Workspace and adds no new draft.
-3. Otherwise picks the Project, creates the Workspace the way dragging the issue out of the Backlog does (same branch, name, team check and link to the issue), and puts the issue in a draft.
+3. Otherwise picks the Project, creates the Workspace the way dragging the issue out of the Backlog does (same branch, name, check that the repository takes the issue, and link to it), and puts the issue in a draft.
 
 #### How the Project is chosen
 
-The folder Linear passes decides first. It matches the Project whose checkout contains the folder, or whose Workspaces' worktrees do. Without a match, the Project is the single one whose `[linear] teams` name the issue's team (see [Which team belongs to which repository](#which-team-belongs-to-which-repository)). A Project with no `teams` doesn't count in this step.
+The folder Linear passes decides first. It matches the Project whose checkout contains the folder, or whose Workspaces' worktrees do. Without a match, the Project is the single one whose Linear list has the issue's team or Linear project (see [Which issues belong to which repository](#which-issues-belong-to-which-repository)). A Project with an empty list doesn't count in this step.
 
-A Project that lists `[linear] teams` still takes only those teams' issues when the folder picked it. If the issue's team isn't listed, the issue is refused.
+A Project with a list still takes only the issues in it when the folder picked the Project. Any other issue is refused.
 
 #### When it is refused
 
@@ -136,9 +158,9 @@ Linear shows nothing a script prints, so the app shows the reason itself, in a t
 
 - Linear isn't connected, or no connected organization has the issue.
 - More than one connected organization has the issue. Open it from the Issues view instead.
-- No Project fits: the folder isn't in a Project and no Project's `[linear] teams` name the issue's team.
+- No Project fits: the folder isn't in a Project and no Project's list has the issue's team or Linear project.
 - Several Projects fit. The toast names them. Choose a folder inside one of them in Linear.
-- The Project doesn't take the issue's team.
+- The Project doesn't take the issue.
 
 If the app isn't connected to the daemon when a refusal happens, the daemon holds the last one for 60 seconds and hands it to the next app that connects.
 
@@ -209,7 +231,7 @@ The Backlog holds:
 - each Project's repository's open GitHub issues that nobody is assigned to, and
 - the unstarted issues of every connected Linear account,
 
-minus any you dismissed and any issue a live Workspace was created from. Linear issues appear only for repositories whose `[linear] teams` take their team, or for every repository when no repository sets `teams`.
+minus any you dismissed and any issue a live Workspace was created from. A Linear issue appears for each repository that takes it. A repository takes every issue until you choose which ones belong to it (see [Which issues belong to which repository](#which-issues-belong-to-which-repository)).
 
 The Backlog toolbar filters by **Source** (**All issues**, **Linear**, **GitHub**), **Assignee** (**Anyone**, **Me**, **Unassigned**) and, when Linear issues of several teams are present, by team. **Sort by** is **Priority** or **Last updated**. **Refresh issues** reloads every source at once and shows when the data was last updated. A source older than five minutes refreshes as the Board opens. When a source fails (`gh` missing or signed out, GitHub rate limited, Linear not answering), a banner names it and the Backlog keeps the last issues it fetched.
 

@@ -37,13 +37,15 @@ pub(crate) fn put_project_place(
     Ok(())
 }
 
-/// Forgets `project`'s place and personal overrides in `sql`.
+/// Forgets `project`'s place, its personal overrides and the Issue links
+/// picked under its own id in `sql`.
 pub(crate) fn drop_project(sql: &Transaction<'_>, project: ProjectId) -> Result<(), StoreError> {
     forget(
         sql,
         ("project", &project.to_string()),
         &["project_places", "personal_settings"],
-    )
+    )?;
+    crate::integrations::links::drop_project(sql, project)
 }
 
 /// Inserts `place` for `workspace` in `sql`.

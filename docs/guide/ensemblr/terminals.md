@@ -242,7 +242,7 @@ icon = "upload"
 | `[git]` | table | see below | Per-repository Git defaults. |
 | `[scripts]` | table | see below | Setup, archive and Run scripts. |
 | `[infisical]` | table | see below | Where the repository's secrets come from. |
-| `[linear]` | table | see below | Which Linear teams belong to the repository. |
+| `[linear]` | table | see below | The team's default for which Linear issues belong to the repository. |
 | `[prompts]` | table | see below | Team-shared instructions for the Workspace buttons. |
 | `enterprise_data_privacy` | boolean | none | Type-checked and ignored. Nothing reads it. |
 | `[spotlight_testing]` | table | none | Type-checked and ignored. Nothing reads it. |
@@ -305,7 +305,7 @@ Keys that Ensemblr does not model are allowed in this block and kept when the ap
 
 | Key | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `teams` | list of strings | none | Linear teams whose issues belong to this repository, each as its key (`THE`, matched case-insensitively) or its id. Without it, every connected account's issues show for every repository. An empty string in the list makes Ensemblr ignore the whole list. |
+| `teams` | list of strings | none | Linear teams whose issues belong to this repository, each as its key (`THE`, matched case-insensitively) or its id. A list picked in **Settings**, **Issues** is used instead of this one. Without either, the repository takes every connected account's issues. An empty string in the list makes Ensemblr ignore the whole list. |
 
 ### `[prompts]`
 

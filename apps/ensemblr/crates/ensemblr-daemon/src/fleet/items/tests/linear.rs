@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::integrations::linear::{accounts, problem::Problem, tokens};
+use ensemblr_client::integrations::IntegrationsEvent;
 use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_linear::fake::{Failure as LinearFailure, FakeLinear, Organization};
 
@@ -183,6 +184,35 @@ async fn a_refused_refresh_waits_while_a_member_is_off_and_asks_linear_nothing_m
     );
     assert_eq!(fake.requests().len(), requests);
     assert!(accounts::get(a.shared(), a_id).unwrap().waiting);
+}
+
+/// An open Settings reads the links again each time the feed says something, so
+/// a read that has it say something would never end.
+#[tokio::test]
+async fn reading_the_links_of_a_waiting_account_tells_the_apps_nothing() {
+    let (_fake, a, _b, _a_id, _b_id) = waiting_world().await;
+    let (project, _) = a.project(None).await;
+    let forget = |sql: &rusqlite::Transaction<'_>| {
+        sql.execute("DELETE FROM linear_metadata", [])?;
+        Ok(())
+    };
+    a.shared().state.store().local(forget).unwrap();
+    let mut feed = a.client.subscribe_integrations().await.unwrap();
+
+    for _ in 0..2 {
+        let info = a.client.issue_links(project).await.unwrap();
+        assert!(matches!(
+            info.linear.accounts[0].listed,
+            ensemblr_protocol::Listed::Failed { .. }
+        ));
+    }
+
+    crate::integrations::feed::linear_changed(a.shared(), None);
+    let said = tokio::time::timeout(PATIENCE, feed.next()).await;
+    assert!(
+        matches!(said, Ok(Ok(IntegrationsEvent::LinearChanged(_)))),
+        "the reads said something: {said:?}"
+    );
 }
 
 #[tokio::test]
@@ -387,7 +417,7 @@ async fn a_joining_account_beats_an_old_tombstone_while_credentials_are_read() {
         value: None,
     };
     apply(a.shared(), a.key(), vec![item.clone()]).await;
-    raise(a.shared(), a.key()).await;
+    share_all(a.shared(), a.key()).await;
     assert_eq!(
         super::super::version(a.shared(), &item.key)
             .unwrap()
@@ -496,7 +526,7 @@ async fn a_first_raise_during_refresh_does_not_discard_the_rotated_pair() {
     let shared = Arc::clone(a.shared());
     let refreshing = tokio::spawn(async move { tokens::access(&shared, id).await });
     arrived.notified().await;
-    raise(a.shared(), a.key()).await;
+    share_all(a.shared(), a.key()).await;
     release.notify_one();
     let used = refreshing.await.unwrap().unwrap();
     assert_ne!(token(&a, id, true).await, old);
@@ -526,7 +556,7 @@ async fn a_tombstone_repairs_an_interrupted_new_authorization() {
         .integrations
         .keyring
         .replace_for_tests(Store::memory());
-    raise(b.shared(), b.key()).await;
+    share_all(b.shared(), b.key()).await;
     apply(
         b.shared(),
         b.key(),

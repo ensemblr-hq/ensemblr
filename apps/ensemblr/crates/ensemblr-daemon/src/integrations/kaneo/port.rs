@@ -42,7 +42,7 @@ pub(super) async fn metadata_scoped(
         tables
     };
     let account = accounts::get(shared, id)?;
-    let containers = containers(&tables);
+    let containers = containers(&tables, &account.organizations);
     let control = crate::control::ops::workspace::trackers::Metadata {
         states: containers
             .iter()
@@ -270,8 +270,12 @@ pub(super) async fn update(
     Ok(reads::control(&value, &row, account, &tables))
 }
 
-/// Builds numbering containers and ordered workflow choices from cached `tables`.
-fn containers(tables: &cache::Tables) -> Vec<ContainerChoice> {
+/// Builds numbering containers and ordered workflow choices from cached `tables`,
+/// each with the name `organizations` gives the one it is in.
+fn containers(
+    tables: &cache::Tables,
+    organizations: &[ensemblr_protocol::KaneoOrganization],
+) -> Vec<ContainerChoice> {
     tables
         .projects
         .iter()
@@ -286,6 +290,10 @@ fn containers(tables: &cache::Tables) -> Vec<ContainerChoice> {
                 id: p.id.clone(),
                 key: p.slug.clone(),
                 name: p.name.clone(),
+                organization: organizations
+                    .iter()
+                    .find(|organization| organization.id.as_str() == p.workspace_id)
+                    .map(|organization| organization.name.clone()),
                 states: columns
                     .into_iter()
                     .map(|c| StateChoice {

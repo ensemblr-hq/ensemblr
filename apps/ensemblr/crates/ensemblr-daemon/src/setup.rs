@@ -27,6 +27,7 @@ use std::time::Duration;
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::forge::Forge;
+use ensemblr_core::integrations::IssueLink;
 use ensemblr_core::setup::{
     self as rules, Check, CheckId, CheckProblem, CheckState, Program, Role, SetupReport,
 };
@@ -252,7 +253,7 @@ pub(crate) fn recheck(
 }
 
 /// Publishes relevance for `shared`'s current Projects immediately and schedules
-/// GitLab checks only when their required hosts changed; returns nothing.
+/// GitLab checks only when their required hosts changed.
 pub(crate) fn projects_changed(shared: &Arc<Shared>) {
     let hosts = required_gitlab_hosts(shared);
     let recheck = {
@@ -263,6 +264,29 @@ pub(crate) fn projects_changed(shared: &Arc<Shared>) {
     };
     if recheck {
         run(shared, Some(&[CheckId::GlabSignedIn]), false);
+    }
+}
+
+/// Works the Kaneo check of `shared` out again for `claims`, the Kaneo projects
+/// its Projects' Issue links name, and tells the subscribers when it comes out
+/// differently.
+///
+/// # Remarks
+///
+/// Each recomputed Backlog ends here: what the check looks for, the Projects'
+/// Issue links, and what reaches it, the accounts and their caches, are what
+/// the Backlog's Kaneo issues come from too (ADR 0276). It reads caches only,
+/// so the check never shows as running for it.
+pub(crate) fn follow_kaneo(shared: &Arc<Shared>, claims: Vec<IssueLink>) {
+    let run = next_run(&mut shared.settings.setup.lock(), CheckId::Kaneo);
+    let outcome = checks::kaneo(shared, claims);
+    let stands = {
+        let inner = shared.settings.setup.lock();
+        let mut checks = inner.checks.iter();
+        checks.any(|check| check.id == CheckId::Kaneo && check.state == outcome.state)
+    };
+    if !stands {
+        finish(shared, CheckId::Kaneo, Some(run), outcome);
     }
 }
 
@@ -395,9 +419,7 @@ fn begin(shared: &Arc<Shared>, ids: &[CheckId]) -> BTreeMap<CheckId, u64> {
     }
     let mut runs = BTreeMap::new();
     for id in ids {
-        let run = inner.runs.get(id).map_or(1, |run| run + 1);
-        inner.runs.insert(*id, run);
-        runs.insert(*id, run);
+        runs.insert(*id, next_run(&mut inner, *id));
         if let Some(check) = inner.checks.iter_mut().find(|check| check.id == *id)
             && (id.forge().is_none() || !check.state.passes())
         {
@@ -406,6 +428,14 @@ fn begin(shared: &Arc<Shared>, ids: &[CheckId]) -> BTreeMap<CheckId, u64> {
     }
     changed(shared, &mut inner);
     runs
+}
+
+/// Counts one more run of check `id` in `inner`. Returns its number, which makes
+/// every older run's answer out of date.
+fn next_run(inner: &mut Inner, id: CheckId) -> u64 {
+    let run = inner.runs.entry(id).or_default();
+    *run += 1;
+    *run
 }
 
 /// What run `run` of check `id` found, unless a newer run started since.

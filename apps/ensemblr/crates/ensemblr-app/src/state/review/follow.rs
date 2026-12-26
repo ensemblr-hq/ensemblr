@@ -22,7 +22,7 @@ const COMMITS: u32 = 50;
 
 /// The pause before a feed that failed to open, in a way waiting can fix,
 /// is opened again; it doubles up to [`RETRY_MOST`].
-const RETRY_FIRST: Duration = Duration::from_secs(1);
+pub(crate) const RETRY_FIRST: Duration = Duration::from_secs(1);
 
 /// The longest pause between two tries.
 const RETRY_MOST: Duration = Duration::from_secs(30);

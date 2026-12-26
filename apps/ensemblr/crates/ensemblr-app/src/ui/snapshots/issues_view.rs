@@ -223,6 +223,7 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
             id: team_id(&acme),
             key: "TSC".to_owned(),
             name: "Desktop".to_owned(),
+            organization: None,
             states: vec![
                 StateChoice {
                     id: "started".to_owned(),

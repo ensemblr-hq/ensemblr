@@ -262,11 +262,18 @@ impl TrackerRegistry {
         ]
     }
 
-    /// Reads cached backlog rows in `shared` without network access.
-    pub(crate) fn backlog(shared: &Shared) -> Vec<ensemblr_core::integrations::TrackerIssue> {
+    /// Reads cached backlog rows in `shared` without network access, each with the id of the
+    /// Linear project it is in.
+    pub(crate) fn backlog(
+        shared: &Shared,
+    ) -> Vec<(ensemblr_core::integrations::TrackerIssue, Option<String>)> {
         super::linear::backlog(shared)
             .into_iter()
-            .chain(super::kaneo::backlog(shared))
+            .chain(
+                super::kaneo::backlog(shared)
+                    .into_iter()
+                    .map(|issue| (issue, None)),
+            )
             .collect()
     }
 
