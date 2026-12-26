@@ -236,14 +236,7 @@ fn no_control_is_set_under_the_28_px_floor() {
         manifest.join("../../../../crates/ensemblr-ui/src"),
     ]
     .iter()
-    .flat_map(|dir| {
-        rust_files(
-            dir,
-            &["snapshots", "tests"],
-            &["tests.rs", "source_scan.rs"],
-        )
-        .unwrap()
-    })
+    .flat_map(|dir| rust_files(dir, &["snapshots", "tests"], &["tests.rs"]).unwrap())
     .collect::<Vec<_>>();
     let mut misses = Vec::new();
     for file in files {

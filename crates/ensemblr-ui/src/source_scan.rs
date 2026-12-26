@@ -296,6 +296,11 @@ pub fn catalogue_value(line: &str) -> Option<&str> {
     (!value.is_empty() && value != "}").then_some(value)
 }
 
+/// The sizes under the 28 px hit target floor. Listed before
+/// `SIZED_CONTROLS`: the apps' floor scans read this file too, and a size
+/// here must not follow a control's name.
+const UNDER_THE_FLOOR: [&str; 4] = [".xsmall()", ".small()", "Size::XSmall", "Size::Small"];
+
 /// The controls that take a size.
 const SIZED_CONTROLS: [&str; 9] = [
     "Button::new",
@@ -308,9 +313,6 @@ const SIZED_CONTROLS: [&str; 9] = [
     "DropdownButton",
     "Toggle",
 ];
-
-/// The sizes under the 28 px hit target floor.
-const UNDER_THE_FLOOR: [&str; 4] = [".xsmall()", ".small()", "Size::XSmall", "Size::Small"];
 
 /// Each line in `source` where a control is set under the 28 px floor.
 /// `not_controls` names what else takes those sizes: the nearest of these or

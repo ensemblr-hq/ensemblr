@@ -99,14 +99,7 @@ fn views() -> Vec<(PathBuf, String)> {
         manifest.join("../../../../crates/ensemblr-ui/src"),
     ]
     .iter()
-    .flat_map(|dir| {
-        rust_files(
-            dir,
-            &["snapshots", "tests", "keyboard"],
-            &["tests.rs", "source_scan.rs"],
-        )
-        .unwrap()
-    })
+    .flat_map(|dir| rust_files(dir, &["snapshots", "tests", "keyboard"], &["tests.rs"]).unwrap())
     .map(|file| {
         let source = std::fs::read_to_string(&file).unwrap();
         let code = code_of(&source).to_owned();
