@@ -9,7 +9,7 @@ use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::fleet::automations::Held;
 use ensemblr_core::integrations::IssueSource;
 
-use super::{Contact, Machine, authority, find, joined, names};
+use super::{Connection, Machine, Off, authority, find, joined, names};
 
 /// The one state a row's pill says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,8 +89,8 @@ pub(crate) fn sign_in_command(source: IssueSource, host: Option<&str>) -> String
 pub(crate) enum Limit {
     /// It can be changed.
     Open(Option<PickupLimit>),
-    /// The last one heard, held off.
-    Held(Option<PickupLimit>),
+    /// The last one heard, held off for that reason.
+    Held(Option<PickupLimit>, Off),
     /// It can't be read from another version.
     Unknown,
 }
@@ -171,26 +171,25 @@ fn state(
 ) -> (Option<State>, Option<Line>) {
     let selected = host
         .and_then(|host| host.selected.as_ref())
-        .map(|machine| machine.name.clone())
-        .unwrap_or_default();
+        .map(|machine| machine.name.clone());
     let waiting = host.map(|host| names(&host.stopping)).unwrap_or_default();
     match machine.contact {
-        Contact::NeedsUpdate => return (Some(State::NeedsUpdate), Some(Line::Older)),
-        Contact::Unreachable => {
+        Connection::Incompatible => return (Some(State::NeedsUpdate), Some(Line::Older)),
+        Connection::Unreachable => {
             let line = match role {
                 Role::Selected => Some(Line::NothingRuns),
-                Role::Stopping => Some(Line::Waits(selected)),
+                Role::Stopping => selected.map(Line::Waits),
                 Role::Member | Role::Outside | Role::Alone => None,
             };
-            let stops = line.is_some();
+            let stops = matches!(role, Role::Selected | Role::Stopping);
             return (Some(State::Unreachable { stops }), line);
         }
-        Contact::Connecting => return (Some(State::Connecting), None),
-        Contact::Ready => {}
+        Connection::Connecting => return (Some(State::Connecting), None),
+        Connection::Ready => {}
     }
     match role {
         Role::Member => (None, None),
-        Role::Stopping => (Some(State::Stopping), Some(Line::Stopping(selected))),
+        Role::Stopping => (Some(State::Stopping), selected.map(Line::Stopping)),
         Role::Selected if machine.checkout.is_none() => {
             (Some(State::NoRepository), Some(Line::NoRepository))
         }
@@ -276,9 +275,10 @@ fn lacks(machine: &Machine) -> Vec<Lack> {
 fn limit(machine: &Machine) -> Limit {
     let heard = machine.host.as_ref().and_then(|host| host.limit);
     match machine.contact {
-        Contact::NeedsUpdate => Limit::Unknown,
-        Contact::Ready if machine.host.is_some() => Limit::Open(heard),
-        _ => Limit::Held(heard),
+        Connection::Incompatible => Limit::Unknown,
+        Connection::Ready if machine.host.is_some() => Limit::Open(heard),
+        Connection::Unreachable => Limit::Held(heard, Off::Unreachable),
+        Connection::Ready | Connection::Connecting => Limit::Held(heard, Off::Connecting),
     }
 }
 

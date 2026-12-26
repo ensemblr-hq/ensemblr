@@ -164,10 +164,11 @@ fn automations(card: &Card, key: MachineKey, name: &str) -> Vec<SharedString> {
     let about = if selected {
         Some(automation_words::remove_selected(name))
     } else {
-        card.selected
+        let selected = card
+            .selected
             .as_ref()
-            .filter(|_| stopping)
-            .map(|(_, selected)| automation_words::give_up_body(selected, name))
+            .map(|(_, selected)| selected.as_str());
+        stopping.then(|| automation_words::give_up_body(selected, name))
     };
     let Some(about) = about else {
         return Vec::new();
@@ -293,11 +294,21 @@ mod tests {
         assert_eq!(
             waited,
             [crate::strings::automation_machines::give_up_body(
-                "Studio",
+                Some("Studio"),
                 "build-box"
             )]
         );
         assert_eq!(other.len(), 0);
+
+        let none = card(&all_say(fleet(), None, &stopping));
+        assert_eq!(
+            super::automations(&none, key(3), "build-box"),
+            [crate::strings::automation_machines::give_up_body(
+                None,
+                "build-box"
+            )],
+            "a Machine still waited for is warned about with nothing selected"
+        );
     }
 
     #[test]

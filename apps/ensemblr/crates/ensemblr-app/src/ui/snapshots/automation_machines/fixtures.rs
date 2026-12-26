@@ -22,7 +22,6 @@ use super::super::fleet_scenes::{fleet_entry, key, member, own, view};
 use super::super::repo_settings::{PROJECT, on_workspace, opened};
 use crate::model::Connection;
 use crate::model::View;
-use crate::model::automation_machines::Contact;
 use crate::model::settings::{Pane, Route};
 use crate::model::workspaces::testing::{project, project_id};
 use crate::state::app::{AppState, Feed};
@@ -54,7 +53,7 @@ pub(super) const LONG_REPOSITORIES: [&str; 12] = [
 #[derive(Clone)]
 struct Member {
     name: &'static str,
-    contact: Contact,
+    contact: Connection,
     has_repository: bool,
     limit: Option<u8>,
     asking: bool,
@@ -103,6 +102,7 @@ fn command(name: &str, command: &str, every: &str, state: AutomationState) -> Au
     automation(name, action, every, state)
 }
 
+/// The test-sweep command automation, every 15 minutes, in `state`.
 pub(super) fn sweep(state: AutomationState) -> AutomationView {
     command(
         "test-sweep",
@@ -112,6 +112,7 @@ pub(super) fn sweep(state: AutomationState) -> AutomationView {
     )
 }
 
+/// The audit command automation, every 24 hours, switched off.
 pub(super) fn audit() -> AutomationView {
     command(
         "audit",
@@ -143,6 +144,7 @@ fn pickup_of(
     }
 }
 
+/// A pickup called `implement` on the "Ready for agent" marker, in `state`, showing `notices`.
 pub(super) fn pickup(state: AutomationState, notices: Vec<PickupNotice>) -> AutomationView {
     pickup_of(
         "Ready for agent",
@@ -185,10 +187,11 @@ pub(super) fn list_of(automations: Vec<AutomationView>) -> AutomationList {
 }
 
 impl Member {
+    /// A reachable Machine called `name`, with a repository, no limit and no automations.
     fn new(name: &'static str) -> Self {
         Self {
             name,
-            contact: Contact::Ready,
+            contact: Connection::Ready,
             has_repository: true,
             limit: None,
             asking: false,
@@ -198,6 +201,7 @@ impl Member {
 }
 
 impl Fleet {
+    /// The scene's Fleet of three Machines, joined, with none selected.
     pub(super) fn new() -> Self {
         Self {
             members: ["ci-mac", "studio", "build-box"]
@@ -212,6 +216,7 @@ impl Fleet {
         }
     }
 
+    /// Applies `edit` to Machine `n`, counted from 1, and returns the Fleet; a number past the end changes nothing.
     fn with(mut self, n: u8, edit: impl FnOnce(&mut Member)) -> Self {
         if let Some(member) = self.members.get_mut(usize::from(n) - 1) {
             edit(member);
@@ -219,6 +224,7 @@ impl Fleet {
         self
     }
 
+    /// Selects Machine `n`, counted from 1, and returns the Fleet.
     pub(super) fn selected(self, n: u8) -> Self {
         Self {
             selected: Some(n),
@@ -226,11 +232,13 @@ impl Fleet {
         }
     }
 
+    /// Adds Machine `n` to the Machines being stopped, and returns the Fleet.
     pub(super) fn stopping(mut self, n: u8) -> Self {
         self.stopping.push(n);
         self
     }
 
+    /// Takes the Fleet out of joined, so this Machine is not in a Fleet, and returns it.
     pub(super) fn not_joined(self) -> Self {
         Self {
             joined: false,
@@ -238,6 +246,7 @@ impl Fleet {
         }
     }
 
+    /// Marks the Fleet as needing a Machine to be picked, and returns it.
     pub(super) fn needs_selection(self) -> Self {
         Self {
             needs_selection: true,
@@ -253,26 +262,32 @@ impl Fleet {
         }
     }
 
-    pub(super) fn contact(self, n: u8, contact: Contact) -> Self {
+    /// Sets how Machine `n` answers, and returns the Fleet.
+    pub(super) fn contact(self, n: u8, contact: Connection) -> Self {
         self.with(n, |member| member.contact = contact)
     }
 
+    /// Gives Machine `n` no clone of the repository, and returns the Fleet.
     pub(super) fn without_repository(self, n: u8) -> Self {
         self.with(n, |member| member.has_repository = false)
     }
 
+    /// Sets Machine `n`'s pickup limit to `limit`, and returns the Fleet.
     pub(super) fn limit(self, n: u8, limit: u8) -> Self {
         self.with(n, |member| member.limit = Some(limit))
     }
 
+    /// Marks Machine `n` as asking, which holds its automations unasked, and returns the Fleet.
     pub(super) fn asking(self, n: u8) -> Self {
         self.with(n, |member| member.asking = true)
     }
 
+    /// Sets the automations Machine `n` lists, and returns the Fleet.
     pub(super) fn list(self, n: u8, automations: Vec<AutomationView>) -> Self {
         self.with(n, |member| member.automations = automations)
     }
 
+    /// The `MachineRef` of Machine `n`: its key, environment and name.
     fn reference(&self, n: u8) -> MachineRef {
         MachineRef {
             key: key(n),
@@ -284,6 +299,7 @@ impl Fleet {
         }
     }
 
+    /// The `AutomationHost` Machine `n` reports, given its `member`: the Fleet's selection and what it holds back.
     fn host(&self, n: u8, member: &Member) -> AutomationHost {
         let selected = self.selected.map(|n| self.reference(n));
         let held = match self.selected {
@@ -323,13 +339,7 @@ impl Fleet {
         let mut entries: Vec<EnvironmentConn> = (2..)
             .zip(self.members.iter().skip(1))
             .map(|(n, member)| {
-                let connection = match member.contact {
-                    Contact::Ready => Connection::Ready,
-                    Contact::Connecting => Connection::Connecting,
-                    Contact::Unreachable => Connection::Unreachable,
-                    Contact::NeedsUpdate => Connection::Incompatible,
-                };
-                let mut entry = fleet_entry(n, member.name, connection, false);
+                let mut entry = fleet_entry(n, member.name, member.contact, false);
                 entry.status = Some(status(env(u128::from(n)), member.name, "0.3.0", &[]));
                 entry
             })
@@ -407,6 +417,7 @@ impl Fleet {
     }
 
     /// The SSH-only Machine's clone, host and list.
+    /// Folds the SSH-only Machine's clone, host and list into `app`, in its own slot.
     fn add_rented(&self, app: &mut AppState) {
         let slot = Slot::Other(self.members.len() - 1);
         let mut info = project(RENTED_PROJECT, "website");
@@ -473,13 +484,16 @@ pub(super) fn long_fleet() -> Fleet {
     fleet
         .selected(2)
         .limit(2, 10)
-        .contact(5, Contact::Unreachable)
-        .contact(6, Contact::NeedsUpdate)
-        .contact(7, Contact::Connecting)
+        .contact(5, Connection::Unreachable)
+        .contact(6, Connection::Incompatible)
+        .contact(7, Connection::Connecting)
         .list(
             2,
             vec![
-                long_pickup(),
+                AutomationView {
+                    name: named("implement-long"),
+                    ..long_pickup()
+                },
                 pickup(AutomationState::On, signed_out()),
                 sweep(AutomationState::On),
             ],

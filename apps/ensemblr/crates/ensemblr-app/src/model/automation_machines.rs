@@ -12,19 +12,7 @@ use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::fleet::automations::Held;
 use ensemblr_core::{EnvironmentId, ProjectId};
 
-/// How the app's connection to a Machine stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum Contact {
-    /// Its daemon answers.
-    #[default]
-    Ready,
-    /// The app is dialing it.
-    Connecting,
-    /// It can't be reached.
-    Unreachable,
-    /// It runs another Ensemblr version, which refuses the connection.
-    NeedsUpdate,
-}
+use super::Connection;
 
 /// A Machine's clone of the repository a pane shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,7 +35,7 @@ pub(crate) struct Machine {
     /// Its key, when this Machine's Fleet lists it as a member.
     pub(crate) key: Option<MachineKey>,
     /// How the connection to it stands.
-    pub(crate) contact: Contact,
+    pub(crate) contact: Connection,
     /// What it last said of who runs automations.
     pub(crate) host: Option<AutomationHost>,
     /// Its clone of the pane's repository.
@@ -64,7 +52,7 @@ impl Machine {
             name,
             own: false,
             key: None,
-            contact: Contact::Connecting,
+            contact: Connection::Connecting,
             host: None,
             checkout: None,
             list: None,
@@ -149,7 +137,7 @@ pub(crate) fn fleet_host(machines: &[Machine]) -> Option<&AutomationHost> {
         machines
             .iter()
             .filter(move |machine| machine.key.is_some())
-            .filter(move |machine| !ready || machine.contact == Contact::Ready)
+            .filter(move |machine| !ready || machine.contact == Connection::Ready)
             .filter_map(|machine| machine.host.as_ref())
             .filter(|host| host.fleet)
     };
@@ -173,12 +161,12 @@ pub(crate) fn authority(pane: EnvironmentId, machines: &[Machine]) -> Option<&Au
 }
 
 /// Why nothing can be turned on at a Machine reached like `contact`.
-const fn off_of(contact: Contact) -> Option<Off> {
+const fn off_of(contact: Connection) -> Option<Off> {
     match contact {
-        Contact::Ready => None,
-        Contact::Connecting => Some(Off::Connecting),
-        Contact::Unreachable => Some(Off::Unreachable),
-        Contact::NeedsUpdate => Some(Off::NeedsUpdate),
+        Connection::Ready => None,
+        Connection::Connecting => Some(Off::Connecting),
+        Connection::Unreachable => Some(Off::Unreachable),
+        Connection::Incompatible => Some(Off::NeedsUpdate),
     }
 }
 
@@ -226,7 +214,7 @@ pub(crate) fn runner(pane: EnvironmentId, machines: &[Machine]) -> Runner {
     };
     let there = find(selected.environment, machines);
     let checkout = there.and_then(|machine| machine.checkout.as_ref());
-    let contact = there.map_or(Contact::Connecting, |machine| machine.contact);
+    let contact = there.map_or(Connection::Connecting, |machine| machine.contact);
     Runner {
         env: selected.environment,
         name: selected.name.clone(),

@@ -17,7 +17,7 @@ use super::Chromes;
 use super::environments::settings::{env, on_pane};
 use super::fleet_scenes::{key, scroll_to_fleet};
 use super::surface::{Act, Surface};
-use crate::model::automation_machines::Contact;
+use crate::model::Connection;
 use crate::model::automation_machines::choice::{Plan, Repo, Survey, plan};
 use crate::model::settings::Pane;
 use crate::ui::fleet::{choose_machine, remove};
@@ -27,6 +27,7 @@ const PANE: &str = "settings-pane";
 
 const TO_SECTION: Act = |driver| driver.scroll_to_top(SECTION, PANE);
 
+/// The scenes of the automations Machine, each with its sizes, chromes, builder and the act that reaches it.
 pub(super) fn surfaces() -> Vec<Surface> {
     let surface = |name, build, act: Option<Act>| Surface {
         name,
@@ -101,6 +102,7 @@ fn usual() -> Fleet {
         .list(2, vec![sweep(AutomationState::On), audit()])
 }
 
+/// The automations Machine outside a Fleet, with one pickup. Takes the chrome, window and app and returns the scene's view.
 fn alone(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     Fleet::new()
         .not_joined()
@@ -108,34 +110,40 @@ fn alone(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         .scripts(chrome, window, cx)
 }
 
+/// The usual Fleet with a limit of six pickups. Takes the chrome, window and app and returns the scene's view.
 fn selected(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual().limit(2, 6).scripts(chrome, window, cx)
 }
 
+/// A Fleet with no Machine selected, where this Machine lists its sweep and audit. Takes the chrome, window and app and returns the scene's view.
 fn none(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     Fleet::new()
         .list(1, vec![sweep(AutomationState::On), audit()])
         .scripts(chrome, window, cx)
 }
 
+/// The usual Fleet with Studio stopping, so the selection waits on it. Takes the chrome, window and app and returns the scene's view.
 fn waiting(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual().stopping(1).scripts(chrome, window, cx)
 }
 
+/// The usual Fleet with a stopping Machine 3 that is unreachable. Takes the chrome, window and app and returns the scene's view.
 fn stopping_away(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual()
         .stopping(3)
-        .contact(3, Contact::Unreachable)
+        .contact(3, Connection::Unreachable)
         .scripts(chrome, window, cx)
 }
 
+/// The usual Fleet with a limit of six pickups and Studio unreachable. Takes the chrome, window and app and returns the scene's view.
 fn unreachable(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual()
         .limit(2, 6)
-        .contact(2, Contact::Unreachable)
+        .contact(2, Connection::Unreachable)
         .scripts(chrome, window, cx)
 }
 
+/// The usual Fleet with Studio holding no clone and this Machine's sweep off. Takes the chrome, window and app and returns the scene's view.
 fn no_repository(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual()
         .without_repository(2)
@@ -143,12 +151,14 @@ fn no_repository(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         .scripts(chrome, window, cx)
 }
 
+/// The usual Fleet with Studio running an incompatible, older daemon. Takes the chrome, window and app and returns the scene's view.
 fn older(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual()
-        .contact(2, Contact::NeedsUpdate)
+        .contact(2, Connection::Incompatible)
         .scripts(chrome, window, cx)
 }
 
+/// Studio selected with a pickup whose Linear and GitHub sign-ins are missing. Takes the chrome, window and app and returns the scene's view.
 fn lacks(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let notices = fixtures::signed_out();
     Fleet::new()
@@ -163,18 +173,22 @@ fn lacks(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         .scripts(chrome, window, cx)
 }
 
+/// The usual Fleet with an extra Machine reached over SSH only. Takes the chrome, window and app and returns the scene's view.
 fn ssh_only(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual().rented().scripts(chrome, window, cx)
 }
 
+/// The usual Fleet with Studio asking, which holds its automations unasked. Takes the chrome, window and app and returns the scene's view.
 fn asking(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual().asking(2).scripts(chrome, window, cx)
 }
 
+/// Eight Machines with long names, from `long_fleet`. Takes the chrome, window and app and returns the scene's view.
 fn long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     long_fleet().scripts(chrome, window, cx)
 }
 
+/// The Environments pane with the stopped-Machine notice pushed once it opens. Takes the chrome, window and app and returns the scene's view.
 fn notice(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let app = Fleet::new().build();
     let (view, _) = on_pane(app, Pane::Environments, chrome, window, cx);
@@ -190,32 +204,38 @@ fn environments(fleet: &Fleet, chrome: Chrome, window: &mut Window, cx: &mut App
     on_pane(fleet.build(), Pane::Environments, chrome, window, cx).0
 }
 
+/// The Environments pane over the usual Fleet, with Studio selected. Takes the chrome, window and app and returns the scene's view.
 fn card_selected(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     environments(&usual(), chrome, window, cx)
 }
 
+/// The Environments pane over a Fleet that needs a selection. Takes the chrome, window and app and returns the scene's view.
 fn card_none(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     environments(&Fleet::new().needs_selection(), chrome, window, cx)
 }
 
+/// The Environments pane over the usual Fleet with Studio stopping. Takes the chrome, window and app and returns the scene's view.
 fn card_waiting(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     environments(&usual().stopping(1), chrome, window, cx)
 }
 
+/// The Environments pane with Machine 3 stopping and unreachable. Takes the chrome, window and app and returns the scene's view.
 fn card_away(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let away = usual().stopping(3).contact(3, Contact::Unreachable);
+    let away = usual().stopping(3).contact(3, Connection::Unreachable);
     environments(&away, chrome, window, cx)
 }
 
+/// The Environments pane with Machine 3 running an incompatible daemon. Takes the chrome, window and app and returns the scene's view.
 fn card_older(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     environments(
-        &usual().contact(3, Contact::NeedsUpdate),
+        &usual().contact(3, Connection::Incompatible),
         chrome,
         window,
         cx,
     )
 }
 
+/// The Environments pane over the long Fleet, with Machines 3 and 4 stopping. Takes the chrome, window and app and returns the scene's view.
 fn card_long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     environments(&long_fleet().stopping(3).stopping(4), chrome, window, cx)
 }
@@ -289,39 +309,48 @@ fn choose(
     let (view, app) = on_pane(fleet.build(), Pane::Environments, chrome, window, cx);
     window.defer(cx, move |window, cx| {
         let dialog = choose_machine::open(&app, env(2), window, cx);
-        let changed = changed.map(fixtures::named);
+        let project = crate::model::workspaces::testing::project_id(1);
+        let changed = changed.map(|name| (project, fixtures::named(name)));
         dialog.update(cx, |dialog, cx| dialog.shows(loaded, changed, cx));
     });
     view
 }
 
+/// The Machine chooser for a move, with the first Machine selected and the usual plan loaded. Takes the chrome, window and app and returns the scene's view.
 fn choose_move(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let loaded = choose_machine::Loaded::Read(usual_plan());
     choose(&Fleet::new().selected(1), loaded, None, chrome, window, cx)
 }
 
+/// The Machine chooser for a first pick, with no Machine selected and the usual plan loaded. Takes the chrome, window and app and returns the scene's view.
 fn choose_first(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let loaded = choose_machine::Loaded::Read(usual_plan());
     choose(&Fleet::new(), loaded, None, chrome, window, cx)
 }
 
+/// The Machine chooser while its plan is still being read, with the first Machine selected. Takes the chrome, window and app and returns the scene's view.
 fn choose_reading(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let loaded = choose_machine::Loaded::Reading;
     choose(&Fleet::new().selected(1), loaded, None, chrome, window, cx)
 }
 
+/// The Machine chooser over a plan with no repositories of its own. Takes the chrome, window and app and returns the scene's view.
 fn choose_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let loaded = choose_machine::Loaded::Read(planned(Vec::new(), &["acme/api"]));
     choose(&Fleet::new(), loaded, None, chrome, window, cx)
 }
 
+/// The Machine chooser after its plan failed to load, with the first Machine selected. Takes the chrome, window and app and returns the scene's view.
 fn choose_failed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let loaded = choose_machine::Loaded::Failed;
     choose(&Fleet::new().selected(1), loaded, None, chrome, window, cx)
 }
 
+/// The Machine chooser over the usual plan, with the audit's tick changed under it. Takes the chrome, window and app and returns the scene's view.
 fn choose_changed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let loaded = choose_machine::Loaded::Read(usual_plan().unticked(fixtures::named("audit")));
+    let project = crate::model::workspaces::testing::project_id(1);
+    let plan = usual_plan().ticked(project, fixtures::named("audit"), false);
+    let loaded = choose_machine::Loaded::Read(plan);
     choose(
         &Fleet::new().selected(1),
         loaded,
@@ -332,6 +361,7 @@ fn choose_changed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
     )
 }
 
+/// The Machine chooser over the long Fleet and a long repository list. Takes the chrome, window and app and returns the scene's view.
 fn choose_long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let repos: Vec<(&str, Vec<AutomationView>)> = fixtures::LONG_REPOSITORIES
         .iter()
@@ -360,10 +390,12 @@ fn removal(
     view
 }
 
+/// The removal confirmation for the selected Machine, Studio. Takes the chrome, window and app and returns the scene's view.
 fn remove_selected(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     removal(&usual(), 2, "studio", chrome, window, cx)
 }
 
+/// The removal confirmation for stopping Machine 3, build-box. Takes the chrome, window and app and returns the scene's view.
 fn remove_stopping(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     removal(&usual().stopping(3), 3, "build-box", chrome, window, cx)
 }

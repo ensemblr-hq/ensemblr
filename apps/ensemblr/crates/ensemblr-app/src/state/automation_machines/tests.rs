@@ -1,7 +1,10 @@
 //! Two Machines of a Fleet, each with a fake daemon: what goes to which, and
 //! that a pushed selection moves the page to the new runner.
 
-use std::sync::Arc;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ensemblr_client::{
     AutomationList, FleetList, FleetMember, FleetView, ListenSetting, SocketDial, WorkspacesEvent,
@@ -10,7 +13,7 @@ use ensemblr_core::automation::declaration::Shown;
 use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::{AutomationName, ProjectId};
-use gpui::{AppContext as _, Entity, TestAppContext};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 
 use crate::model::automation_machines::testing::{env, host, key, named};
@@ -19,7 +22,7 @@ use crate::model::workspaces::testing::{project, project_id};
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, Feed};
 use crate::state::automations::Automations;
-use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+use crate::state::fake_daemon::{FakeDaemon, PATIENCE, done, subscribed, wait_until};
 
 /// The other Environment's id, which the Fleet lists as Studio.
 const STUDIO: u8 = 2;
@@ -57,6 +60,12 @@ fn answered(answer: &str, fields: &Value) -> Value {
 /// A daemon holding Project `n`, answering as one of a Fleet with Studio
 /// selected.
 fn daemon(n: u8) -> FakeDaemon {
+    holding(n, None)
+}
+
+/// [`daemon`], which holds its answer to a list or a refresh until `held`
+/// hears a word, then answers with that word.
+fn holding(n: u8, held: Option<Mutex<Receiver<Value>>>) -> FakeDaemon {
     let words = answered(
         "host",
         &to_json(host(n, Some(named(STUDIO, "Studio")), Vec::new())),
@@ -70,7 +79,14 @@ fn daemon(n: u8) -> FakeDaemon {
                 "enabled",
                 &json!({"automation": to_json(view("nightly", "just nightly", AutomationState::On))}),
             ),
-            _ => listed.clone(),
+            _ => match &held {
+                Some(held) => held
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .recv_timeout(PATIENCE)
+                    .unwrap_or_else(|_| listed.clone()),
+                None => listed.clone(),
+            },
         },
         _ => done(),
     })
@@ -116,8 +132,13 @@ struct Two {
 }
 
 fn two(cx: &mut TestAppContext) -> Two {
+    two_with(daemon(STUDIO), cx)
+}
+
+/// [`two`] with `studio` as Studio's daemon.
+fn two_with(studio: FakeDaemon, cx: &mut TestAppContext) -> Two {
     FakeDaemon::allow(cx);
-    let (own, studio) = (daemon(1), daemon(STUDIO));
+    let own = daemon(1);
     let runtime = runtime::start().expect("a runtime");
     let io = Io::new(runtime.handle().clone());
     let dir = std::env::temp_dir().join(format!(
@@ -209,10 +230,8 @@ fn the_limit_goes_to_its_own_machine(cx: &mut TestAppContext) {
     drop(asked_for);
 }
 
-#[gpui::test]
-fn a_pushed_selection_moves_the_rows_to_the_new_runner(cx: &mut TestAppContext) {
-    let two = two(cx);
-    let automations = page(&two, project_id(1), cx);
+/// Pushes this Machine's own word that it was selected.
+fn select_this_machine(two: &Two, cx: &mut TestAppContext) {
     let here = host(1, Some(named(1, "Laptop")), Vec::new());
     let here = ensemblr_client::AutomationHost {
         selected: here
@@ -231,6 +250,50 @@ fn a_pushed_selection_moves_the_rows_to_the_new_runner(cx: &mut TestAppContext) 
             cx,
         );
     });
+}
+
+/// Studio's late `answer` to the page's first read arrives after the page
+/// moved on to this Machine; the page must keep this Machine's list.
+fn a_late_answer_is_dropped(answer: Value, cx: &mut TestAppContext) {
+    let (release, held) = mpsc::channel();
+    let two = two_with(holding(STUDIO, Some(Mutex::new(held))), cx);
+    let automations = page(&two, project_id(1), cx);
+    select_this_machine(&two, cx);
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list() == Some(&nightly(1)))
+    });
+
+    release.send(answer).expect("Studio is holding the read");
+
+    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.settled()));
+    automations.read_with(cx, |this, _| {
+        assert_eq!(this.list(), Some(&nightly(1)));
+        assert_eq!(this.failure(), None);
+    });
+}
+
+#[gpui::test]
+fn a_late_list_of_the_old_runner_is_dropped(cx: &mut TestAppContext) {
+    a_late_answer_is_dropped(
+        answered("listed", &to_json(nightly(u128::from(STUDIO)))),
+        cx,
+    );
+}
+
+#[gpui::test]
+fn a_late_refusal_of_the_old_runner_is_dropped(cx: &mut TestAppContext) {
+    a_late_answer_is_dropped(
+        json!({"err": {"code": "automation", "problem": "store_failed"}}),
+        cx,
+    );
+}
+
+#[gpui::test]
+fn a_pushed_selection_moves_the_rows_to_the_new_runner(cx: &mut TestAppContext) {
+    let two = two(cx);
+    let automations = page(&two, project_id(1), cx);
+
+    select_this_machine(&two, cx);
 
     wait_until(cx, |cx| {
         automations.read_with(cx, |this, _| this.project() == Some(project_id(1)))
@@ -257,11 +320,9 @@ fn clones_are_matched_by_origin(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui::test]
-fn the_notice_shows_once(cx: &mut TestAppContext) {
-    cx.update(gpui_component::init);
-    cx.update(ensemblr_ui::theme::init);
-    let two = two(cx);
+/// A window the app can put a notice in, over `two`'s app, with the notice's
+/// once-only mark cleared.
+fn a_window<'a>(two: &Two, cx: &'a mut TestAppContext) -> &'a mut VisualTestContext {
     let (_, window) = cx.add_window_view(|window, cx| {
         let body = cx.new(|_| gpui::Empty);
         gpui::base::Root::new(body, window, cx)
@@ -272,23 +333,107 @@ fn the_notice_shows_once(cx: &mut TestAppContext) {
             .map(|places| places.app_layout().with_file_name(super::NOTICED))
     });
     let _stale = marker.map(std::fs::remove_file);
-    let stopped = |limit| ensemblr_client::AutomationHost {
+    window
+}
+
+/// A word that the automations stopped for want of a selection, with `limit`.
+fn stopped(limit: u8) -> ensemblr_client::AutomationHost {
+    ensemblr_client::AutomationHost {
         needs_selection: true,
         limit: PickupLimit::new(limit),
         ..host(1, None, Vec::new())
-    };
-
-    for limit in [1, 2] {
-        two.app.update(window, |app, cx| {
-            let event = WorkspacesEvent::AutomationHostChanged(Box::new(stopped(limit)));
-            app.receive(Feed::Event(event), cx);
-        });
-        window.run_until_parked();
     }
+}
 
-    let notes = window.update(|window, cx| {
+/// Gives `app` this Machine's word `said`.
+fn say(two: &Two, said: ensemblr_client::AutomationHost, cx: &mut VisualTestContext) {
+    two.app.update(cx, |app, cx| {
+        let event = WorkspacesEvent::AutomationHostChanged(Box::new(said));
+        app.receive(Feed::Event(event), cx);
+    });
+    cx.run_until_parked();
+}
+
+/// How many notices the window holds.
+fn notices(window: &mut VisualTestContext) -> usize {
+    window.update(|window, cx| {
         use gpui_component::WindowExt as _;
         window.notifications(cx).len()
+    })
+}
+
+#[gpui::test]
+fn the_notice_shows_once(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let two = two(cx);
+    let window = a_window(&two, cx);
+
+    for limit in [1, 2] {
+        say(&two, stopped(limit), window);
+    }
+
+    assert_eq!(notices(window), 1);
+}
+
+#[gpui::test]
+fn a_word_heard_before_the_fleets_view_is_said_when_the_view_arrives(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let two = two(cx);
+    two.app.update(cx, |app, _| app.fleet.view = None);
+    let window = a_window(&two, cx);
+    say(&two, stopped(1), window);
+    assert_eq!(notices(window), 0, "no Fleet is known yet");
+
+    two.app
+        .update(window, |app, cx| app.take_fleet_view(fleet(), cx));
+    window.run_until_parked();
+
+    assert_eq!(notices(window), 1);
+}
+
+/// Runs the app until `task` ends.
+fn finished(task: gpui::Task<()>, cx: &mut TestAppContext) {
+    let done = Rc::new(Cell::new(false));
+    let seen = Rc::clone(&done);
+    cx.spawn(|_| async move {
+        task.await;
+        seen.set(true);
+    })
+    .detach();
+    wait_until(cx, |_| done.get());
+}
+
+#[gpui::test]
+fn a_list_that_arrives_after_its_slot_was_taken_is_dropped(cx: &mut TestAppContext) {
+    let (release, held) = mpsc::channel();
+    let two = two_with(holding(STUDIO, Some(Mutex::new(held))), cx);
+    let reading = two.app.update(cx, |app, cx| {
+        app.read_automation_list(env(STUDIO), project_id(u128::from(STUDIO)), cx)
     });
-    assert_eq!(notes, 1);
+    let other = daemon(3);
+    let dial = Arc::new(SocketDial {
+        socket: other.socket().to_path_buf(),
+    });
+    two.app.update(cx, |app, cx| {
+        app.remove_environment(0, cx);
+        app.add_dialed(env(3), "Box", dial, cx);
+    });
+    wait_until(cx, |cx| {
+        two.app.read_with(cx, |app, _| {
+            app.store_for(env(3))
+                .is_some_and(|store| store.automation_host.is_some())
+        })
+    });
+
+    release
+        .send(answered("listed", &to_json(nightly(u128::from(STUDIO)))))
+        .expect("Studio is holding the read");
+    finished(reading, cx);
+
+    two.app.read_with(cx, |app, _| {
+        let store = app.store_for(env(3)).expect("it was added");
+        assert_eq!(store.automations(project_id(u128::from(STUDIO))), None);
+    });
 }

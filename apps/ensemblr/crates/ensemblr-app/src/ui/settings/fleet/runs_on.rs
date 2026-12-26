@@ -3,6 +3,8 @@
 //! come back", and the limits of the choice. `model::automation_machines`
 //! decides what it says.
 
+use ensemblr_core::fleet::MachineKey;
+use ensemblr_core::fleet::automations::Pick;
 use ensemblr_ui::dialog::{self, Question};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
@@ -17,11 +19,56 @@ use gpui_component::button::{Button, ButtonVariant};
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::FleetSection;
-use crate::model::automation_machines::Contact;
+use crate::model::Connection;
 use crate::model::automation_machines::card::{Card, Member, Waited, card as card_of};
 use crate::model::automation_machines::rows::State;
 use crate::strings::automation_machines as words;
 use crate::ui::fleet::choose_machine;
+
+/// Why "It won't come back" was refused, and for which wait.
+pub(super) struct GiveUpFailure {
+    key: MachineKey,
+    pick: Pick,
+    failure: String,
+}
+
+impl GiveUpFailure {
+    /// Whether `shown` still waits for what the refused question was about.
+    fn still_waited(&self, shown: &Card) -> bool {
+        shown
+            .waiting
+            .iter()
+            .any(|waited| waited.key == self.key && waited.pick == self.pick)
+    }
+}
+
+/// What "It won't come back" asks about, as the card showed it.
+struct GiveUp {
+    key: MachineKey,
+    pick: Pick,
+    /// The Machine given up on.
+    name: String,
+    /// The selected Machine's name, when one is selected.
+    selected: Option<String>,
+    /// The other members that can't hear of it now.
+    unheard: Vec<String>,
+}
+
+impl GiveUp {
+    /// The question the button asks.
+    fn question(&self) -> Question {
+        let mut body = words::give_up_body(self.selected.as_deref(), &self.name);
+        if !self.unheard.is_empty() {
+            body = format!("{body}\n\n{}", words::unheard(&self.unheard));
+        }
+        Question {
+            title: words::give_up_title(&self.name).into(),
+            description: SharedString::from(body),
+            ok: words::GIVE_UP_OK.get().into(),
+            variant: ButtonVariant::Danger,
+        }
+    }
+}
 
 impl FleetSection {
     /// The card.
@@ -42,13 +89,15 @@ impl FleetSection {
         let warning = cx.theme().warning;
         let warned = |text: String, cx: &App| alert(IconName::TriangleAlert, warning, text, cx);
         let (reachable, away): (Vec<&Waited>, Vec<&Waited>) =
-            shown.waiting.iter().partition(|waited| waited.reachable);
+            shown.waiting.iter().partition(|waited| {
+                matches!(waited.contact, Connection::Ready | Connection::Connecting)
+            });
         let names: Vec<&str> = reachable
             .iter()
             .map(|waited| waited.name.as_str())
             .collect();
-        let still =
-            (!names.is_empty()).then(|| warned(words::waiting_for(&names.join(", "), true), cx));
+        let still = (!names.is_empty())
+            .then(|| warned(words::waiting_for(&names.join(", "), Connection::Ready), cx));
         let waiting: Vec<AnyElement> = away
             .into_iter()
             .enumerate()
@@ -74,8 +123,12 @@ impl FleetSection {
                 .children(older)
                 .children(
                     self.give_up_failure
-                        .clone()
-                        .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure, cx)),
+                        .as_ref()
+                        .filter(|failed| failed.still_waited(&shown))
+                        .map(|failed| {
+                            let failure = failed.failure.clone();
+                            alert(IconName::CircleX, cx.theme().danger, failure, cx)
+                        }),
                 )
                 .child(self.limits(cx)),
             cx,
@@ -105,10 +158,10 @@ impl FleetSection {
             shown.members.clone(),
             move |_, member: &Member, _| {
                 let why = match member.contact {
-                    Contact::Ready => None,
-                    Contact::Connecting => Some(State::Connecting),
-                    Contact::Unreachable => Some(State::Unreachable { stops: false }),
-                    Contact::NeedsUpdate => Some(State::NeedsUpdate),
+                    Connection::Ready => None,
+                    Connection::Connecting => Some(State::Connecting),
+                    Connection::Unreachable => Some(State::Unreachable { stops: false }),
+                    Connection::Incompatible => Some(State::NeedsUpdate),
                 };
                 PickRow {
                     disabled: why.is_some(),
@@ -129,27 +182,17 @@ impl FleetSection {
         .into_any_element()
     }
 
-    /// One member the Fleet waits for and can't reach, with the way to give it
-    /// up.
+    /// One member the Fleet waits for that can't confirm now, with the way to
+    /// give it up.
     fn waited(index: usize, shown: &Card, waited: &Waited, cx: &Context<'_, Self>) -> AnyElement {
-        let text = words::waiting_for(&waited.name, false);
-        let selected = shown
-            .selected
-            .as_ref()
-            .map(|(_, name)| name.clone())
-            .unwrap_or_default();
-        let mut body = words::give_up_body(&selected, &waited.name);
-        let unreached = shown.unreached(waited.key);
-        if !unreached.is_empty() {
-            body = format!("{body}\n\n{}", words::unheard(&unreached));
-        }
-        let question = Question {
-            title: words::give_up_title(&waited.name).into(),
-            description: SharedString::from(body),
-            ok: words::GIVE_UP_OK.get().into(),
-            variant: ButtonVariant::Danger,
+        let text = words::waiting_for(&waited.name, waited.contact);
+        let asked = GiveUp {
+            key: waited.key,
+            pick: waited.pick,
+            name: waited.name.clone(),
+            selected: shown.selected.as_ref().map(|(_, name)| name.clone()),
+            unheard: shown.unreached(waited.key),
         };
-        let (key, pick) = (waited.key, waited.pick);
         let give_up = Button::new(("fleet-give-up", index))
             .dense()
             .outline()
@@ -157,30 +200,11 @@ impl FleetSection {
             .probe("fleet-give-up")
             .on_click(cx.listener(move |_, _, window, cx| {
                 let section = cx.entity().downgrade();
-                let question = Question {
-                    title: question.title.clone(),
-                    description: question.description.clone(),
-                    ok: question.ok.clone(),
-                    variant: question.variant,
-                };
+                let (key, pick) = (asked.key, asked.pick);
                 dialog::confirm(
-                    question,
+                    asked.question(),
                     move |cx| {
-                        let _gone = section.update(cx, |this, cx| {
-                            this.give_up_failure = None;
-                            let asked = this.app.update(cx, |app, cx| {
-                                app.give_up_automation_machine(key, pick, cx)
-                            });
-                            cx.spawn(async move |this, cx| {
-                                if let Err(failure) = asked.await {
-                                    let _gone = this.update(cx, |this, cx| {
-                                        this.give_up_failure = Some(failure);
-                                        cx.notify();
-                                    });
-                                }
-                            })
-                            .detach();
-                        });
+                        let _gone = section.update(cx, |this, cx| this.give_up(key, pick, cx));
                     },
                     window,
                     cx,
@@ -191,6 +215,24 @@ impl FleetSection {
             .child(text)
             .child(h_flex().justify_end().child(give_up));
         alert_of(IconName::TriangleAlert, cx.theme().warning, body, cx)
+    }
+
+    /// Stops waiting for the Machine `key`, which owes `pick`, and keeps why
+    /// that was refused.
+    fn give_up(&mut self, key: MachineKey, pick: Pick, cx: &mut Context<'_, Self>) {
+        self.give_up_failure = None;
+        let asked = self
+            .app
+            .update(cx, |app, cx| app.give_up_automation_machine(key, pick, cx));
+        cx.spawn(async move |this, cx| {
+            if let Err(failure) = asked.await {
+                let _gone = this.update(cx, |this, cx| {
+                    this.give_up_failure = Some(GiveUpFailure { key, pick, failure });
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     /// "Limits of this choice", and the four when open.
@@ -211,5 +253,42 @@ impl FleetSection {
                     .children(words::limits().map(|limit| note(limit, cx)))
             }))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Card, GiveUpFailure, Waited};
+    use crate::model::Connection;
+    use crate::model::automation_machines::testing::{key, pick};
+
+    #[test]
+    fn a_refused_give_up_is_said_only_while_that_wait_goes_on() {
+        let failed = GiveUpFailure {
+            key: key(3),
+            pick: pick(),
+            failure: String::new(),
+        };
+        let waiting = |waiting| Card {
+            members: Vec::new(),
+            selected: None,
+            stopped: false,
+            waiting,
+            older: Vec::new(),
+        };
+        let waited = |pick| Waited {
+            key: key(3),
+            pick,
+            name: "build-box".to_owned(),
+            contact: Connection::Unreachable,
+        };
+        let later = ensemblr_core::fleet::automations::Pick {
+            revision: 2,
+            by: key(1),
+        };
+
+        assert!(failed.still_waited(&waiting(vec![waited(pick())])));
+        assert!(!failed.still_waited(&waiting(vec![waited(later)])));
+        assert!(!failed.still_waited(&waiting(Vec::new())));
     }
 }

@@ -5,7 +5,7 @@ use ensemblr_core::EnvironmentId;
 use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::fleet::automations::Pick;
 
-use super::{Contact, Machine, find, fleet_host};
+use super::{Connection, Machine, find, fleet_host};
 
 /// A member the Fleet's picker offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,7 +17,7 @@ pub(crate) struct Member {
     /// Its name.
     pub(crate) name: String,
     /// How the connection to it stands.
-    pub(crate) contact: Contact,
+    pub(crate) contact: Connection,
 }
 
 /// A member the Fleet still waits for.
@@ -29,8 +29,9 @@ pub(crate) struct Waited {
     pub(crate) pick: Pick,
     /// Its name.
     pub(crate) name: String,
-    /// The app reaches it, or is dialing it, so it can still confirm.
-    pub(crate) reachable: bool,
+    /// How the connection to it stands: it can confirm while the app reaches
+    /// or dials it, and once another version is updated.
+    pub(crate) contact: Connection,
 }
 
 /// The card.
@@ -53,7 +54,7 @@ impl Card {
     pub(crate) fn unreached(&self, but: MachineKey) -> Vec<String> {
         self.members
             .iter()
-            .filter(|member| member.key != but && member.contact != Contact::Ready)
+            .filter(|member| member.key != but && member.contact != Connection::Ready)
             .map(|member| member.name.clone())
             .collect()
     }
@@ -84,14 +85,13 @@ pub(crate) fn card(machines: &[Machine]) -> Card {
             key: stopping.machine.key,
             pick: stopping.pick,
             name: stopping.machine.name.clone(),
-            reachable: find(stopping.machine.environment, machines).is_some_and(|machine| {
-                matches!(machine.contact, Contact::Ready | Contact::Connecting)
-            }),
+            contact: find(stopping.machine.environment, machines)
+                .map_or(Connection::Unreachable, |machine| machine.contact),
         })
         .collect();
     let needs_selection = machines
         .iter()
-        .filter(|machine| machine.contact == Contact::Ready && machine.key.is_some())
+        .filter(|machine| machine.contact == Connection::Ready && machine.key.is_some())
         .filter_map(|machine| machine.host.as_ref())
         .any(|host| host.needs_selection);
     Card {
@@ -99,7 +99,7 @@ pub(crate) fn card(machines: &[Machine]) -> Card {
         stopped: selected.is_none() && needs_selection,
         older: members
             .iter()
-            .filter(|member| member.contact == Contact::NeedsUpdate)
+            .filter(|member| member.contact == Connection::Incompatible)
             .map(|member| member.name.clone())
             .collect(),
         members,
