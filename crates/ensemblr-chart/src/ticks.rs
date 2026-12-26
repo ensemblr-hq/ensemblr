@@ -99,17 +99,27 @@ fn extent(values: impl Iterator<Item = f64>) -> (f64, f64) {
         .unwrap_or((0.0, 0.0))
 }
 
+/// The number line from `min` to `max` with its ticks and their labels,
+/// written in full where the step's decimals would make two alike.
 fn number_axis(min: f64, max: f64) -> Axis {
     let values = nice_ticks(min, max, TARGET_TICKS);
     let step = match values.as_slice() {
         [first, second, ..] => second - first,
         _ => 1.0,
     };
+    let mut labels: Vec<String> = values
+        .iter()
+        .map(|&value| tick_label(value, step))
+        .collect();
+    if labels.windows(2).any(|pair| pair[0] == pair[1]) {
+        labels = values.iter().map(|&value| format_number(value)).collect();
+    }
     let ticks = values
         .iter()
-        .map(|&value| AxisTick {
+        .zip(labels)
+        .map(|(&value, label)| AxisTick {
             value,
-            label: tick_label(value, step),
+            label,
             moment: None,
         })
         .collect();
@@ -126,8 +136,14 @@ fn ends(values: &[f64]) -> (f64, f64) {
 }
 
 /// Round ticks from below `min` to above `max`, about `target` of them, a
-/// step of 1, 2 or 5 times a power of ten apart. Values that are all the
+/// step of 1, 2 or 5 times a power of ten apart, rounded to the step's
+/// decimals so that 0.1 + 0.2 stays 0.3. Values that are all the
 /// same get a span around them. Never empty, and at most 50 ticks.
+///
+/// A span too small or too large for the step's arithmetic gets its two ends:
+/// a subnormal one underflows the step to zero, and one past [`MAX_DECIMALS`]
+/// places rounds neighbouring ticks to one value. An axis whose ends are NaN
+/// or equal would draw nothing sensible, or panic a clamp.
 #[must_use]
 pub fn nice_ticks(min: f64, max: f64, target: usize) -> Vec<f64> {
     let (min, max) = spread(min, max);
@@ -138,7 +154,6 @@ pub fn nice_ticks(min: f64, max: f64, target: usize) -> Vec<f64> {
     let mut ticks = Vec::new();
     let mut index = 0.0;
     while ticks.len() < MAX_TICKS {
-        // Rounding to the step's decimals keeps 0.1 + 0.2 at 0.3.
         let value = round_to(start + index * step, step);
         ticks.push(value);
         if value >= end - step / 2.0 {
@@ -146,14 +161,11 @@ pub fn nice_ticks(min: f64, max: f64, target: usize) -> Vec<f64> {
         }
         index += 1.0;
     }
-    // A span too small or too large for the step's arithmetic (a subnormal
-    // one underflows the step to zero) gets its two ends: an axis whose
-    // ends are NaN or equal would draw nothing sensible, or panic a clamp.
-    match (ticks.first(), ticks.last()) {
-        (Some(first), Some(last)) if first < last && ticks.iter().all(|tick| tick.is_finite()) => {
-            ticks
-        }
-        _ => vec![min, max],
+    let apart = ticks.len() > 1 && ticks.windows(2).all(|pair| pair[0] < pair[1]);
+    if apart && ticks.iter().all(|tick| tick.is_finite()) {
+        ticks
+    } else {
+        vec![min, max]
     }
 }
 
@@ -346,7 +358,8 @@ mod tests {
     use chrono::NaiveDate;
 
     use super::{
-        Moment, TARGET_TICKS, decimals, format_number, nice_ticks, tick_label, time_label,
+        Moment, TARGET_TICKS, decimals, format_number, nice_ticks, number_axis, tick_label,
+        time_label,
     };
     use crate::parse;
 
@@ -472,6 +485,21 @@ mod tests {
         let ticks = nice_ticks(0.0, 1e-10, TARGET_TICKS);
 
         assert!(ticks.windows(2).all(|pair| pair[0] < pair[1]), "{ticks:?}");
+    }
+
+    #[test]
+    fn a_step_past_the_decimals_keeps_values_and_labels_apart() {
+        for max in [1e-200, 1e-250] {
+            let axis = number_axis(0.0, max);
+
+            assert!(
+                axis.ticks
+                    .windows(2)
+                    .all(|pair| pair[0].value < pair[1].value && pair[0].label != pair[1].label),
+                "{:?}",
+                axis.ticks
+            );
+        }
     }
 
     #[test]
