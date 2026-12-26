@@ -82,8 +82,8 @@ async fn setup_and_run_count_towards_restart() {
 /// A start refused because an update is installing says so.
 #[tokio::test]
 async fn a_start_while_an_update_installs_names_the_update() {
-    use ensemblr_protocol::{Failure, StartTerminal};
-    use ensemblr_update::{InstallAction, UpdateState};
+    use ensemblr_protocol::{Failure, StartTerminal, UpdateState};
+    use ensemblr_update::daemon::InstallAction;
 
     let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
     let shared = &fixture.shared;

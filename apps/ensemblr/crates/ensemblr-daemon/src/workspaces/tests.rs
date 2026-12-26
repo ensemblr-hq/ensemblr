@@ -13,9 +13,7 @@ use ensemblr_core::{
     BoardColumn, BranchName, NameState, Ownership, ProjectId, Source, WorkspaceId, WorkspaceName,
 };
 use ensemblr_event::Subject;
-use ensemblr_protocol::{
-    NewWorkspace, Notice, Request, Response, SetupState, SourceRequest,
-};
+use ensemblr_protocol::{NewWorkspace, Notice, Request, Response, SetupState, SourceRequest};
 
 use crate::config::Config;
 use crate::control::ops::workspace::tests::fixture::config;
@@ -62,7 +60,13 @@ async fn open_with(config: Config, root: &Path) -> (Arc<Shared>, ProjectId) {
     )
     .await;
     let shared = Shared::open(config).unwrap();
-    let added = ops::handle(&shared, Request::AddProject { path: root.to_owned() }).await;
+    let added = ops::handle(
+        &shared,
+        Request::AddProject {
+            path: root.to_owned(),
+        },
+    )
+    .await;
     let Ok(Response::Project { project }) = added else {
         panic!("no Project: {added:?}");
     };
@@ -588,7 +592,7 @@ async fn startup_repairs_only_names_the_user_never_set() {
         let name = WorkspaceName::new(label).unwrap();
         let (ownership, source) = source.resolve(label, &branch);
         let event = WorkspaceEvent::Created {
-            project,
+            project: project.id,
             name: name.clone(),
             naming: NameState {
                 placeholder,
