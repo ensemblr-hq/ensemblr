@@ -14,6 +14,7 @@
 //! others; `git init` and its commit failing is `internal`, with the
 //! reason in the log.
 
+use std::ffi::OsStr;
 use std::io::ErrorKind;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -28,9 +29,8 @@ use ensemblr_protocol::{Failure, GhCommand, Notice, Response};
 use serde::Deserialize;
 
 use crate::config::Config;
-use crate::gh::run as gh;
 use crate::git::cli;
-use crate::review::run::Ran;
+use crate::review::run::{Ran, gh_ran};
 use crate::shared::Shared;
 use crate::{projects, spawn, store};
 
@@ -48,6 +48,26 @@ const NAME_MAX: usize = 100;
 
 /// The first commit's message.
 const FIRST_COMMIT: &str = "Initial commit";
+
+/// Runs `gh` with `args`, in `dir` when given, as `config` says, with review's
+/// deadline.
+///
+/// Not `crate::gh`'s runner: the warning here keeps this module's log target,
+/// which a log filter names.
+///
+/// # Errors
+///
+/// `GhUnavailable` when `gh` couldn't be started.
+async fn gh<I, S>(config: &Config, dir: Option<&Path>, args: I) -> Result<Ran, Failure>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    gh_ran(config, dir, args).await.map_err(|error| {
+        tracing::warn!(%error, gh = %config.gh.display(), "couldn't start gh");
+        Failure::GhUnavailable
+    })
+}
 
 /// `output`'s standard output when it exited 0.
 fn succeeded(output: Ran) -> Result<Vec<u8>, Failure> {
@@ -696,16 +716,26 @@ async fn group_owners(shared: &Arc<Shared>, host: &str) -> Result<Vec<ForgeOwner
         }
     };
     let mut listed = Vec::new();
+    let mut unreadable = None;
     let path = "groups?min_access_level=30&all_available=false";
     gitlab_pages(shared, host, path, |groups| {
-        listed.extend(groups);
-        ControlFlow::Continue(())
+        let page: Result<Vec<_>, _> = groups
+            .iter()
+            .map(|group| group_owner(group, level_of(group)))
+            .collect();
+        match page {
+            Ok(owners) => {
+                listed.extend(owners);
+                ControlFlow::Continue(())
+            }
+            Err(failure) => {
+                unreadable = Some(failure);
+                ControlFlow::Break(())
+            }
+        }
     })
     .await?;
-    listed
-        .iter()
-        .map(|group| group_owner(group, level_of(group)))
-        .collect()
+    unreadable.map_or(Ok(listed), Err)
 }
 
 /// Lists creation namespaces on `host` with `shared`'s `glab`, returning the

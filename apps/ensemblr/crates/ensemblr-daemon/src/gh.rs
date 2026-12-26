@@ -215,7 +215,7 @@ pub(crate) struct Issue {
 /// # Errors
 ///
 /// `GhUnavailable` when `gh` couldn't be started.
-pub(crate) async fn run<I, S>(config: &Config, dir: Option<&Path>, args: I) -> Result<Ran, Failure>
+async fn run<I, S>(config: &Config, dir: Option<&Path>, args: I) -> Result<Ran, Failure>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
