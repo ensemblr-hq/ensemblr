@@ -279,6 +279,29 @@ impl Registry {
         }
     }
 
+    /// The entry at `gone`, inside a worktree, appeared, went or was renamed,
+    /// so a watch held there or below is no longer on what is at that path:
+    /// every registration lets go of it, and the next hold watches anew.
+    fn forget_watches(&mut self, gone: &Path) {
+        let stale: Vec<PathBuf> = self
+            .watches
+            .held
+            .keys()
+            .filter(|path| path.starts_with(gone))
+            .cloned()
+            .collect();
+        if stale.is_empty() {
+            return;
+        }
+        for registration in self.workspaces.values_mut() {
+            registration.holds.retain(|path| !path.starts_with(gone));
+        }
+        for path in &stale {
+            self.watches.held.remove(path);
+        }
+        self.watches.unwatch(&stale);
+    }
+
     /// Call it after the watched paths changed: where that restarts the
     /// stream, what the open Workspaces wrote meanwhile was never heard.
     fn watches_changed(&mut self) {
@@ -380,7 +403,7 @@ impl Watches {
 
     /// Lets go of `holds`, unwatching each path nobody holds any more.
     fn release(&mut self, holds: HashSet<PathBuf>) {
-        let Self { watcher, held, .. } = self;
+        let held = &mut self.held;
         let mut unheld = Vec::new();
         for path in holds {
             if let Some(count) = held.get_mut(&path) {
@@ -391,11 +414,16 @@ impl Watches {
                 }
             }
         }
-        let Some((watcher, _)) = watcher.as_mut() else {
+        self.unwatch(&unheld);
+    }
+
+    /// Takes the watches off `unheld`, which nothing holds any more.
+    fn unwatch(&mut self, unheld: &[PathBuf]) {
+        let Some((watcher, _)) = self.watcher.as_mut() else {
             return;
         };
         let mut paths = watcher.paths_mut();
-        for path in &unheld {
+        for path in unheld {
             // A directory that is gone took its watch with it.
             let _gone = paths.remove(path);
         }
@@ -526,6 +554,9 @@ impl Router {
                         .map(|(id, _)| *id),
                 );
                 if let Some((workspace, relative)) = registry.owner(path) {
+                    if moved {
+                        registry.forget_watches(path);
+                    }
                     seen.entry(workspace).or_default().push((relative, moved));
                 }
             }
@@ -756,6 +787,7 @@ mod tests {
     use std::time::Duration;
 
     use ensemblr_core::WorkspaceId;
+    use notify::RecursiveMode;
     use tokio::sync::watch;
 
     use super::{Batch, Watch};
@@ -917,6 +949,58 @@ mod tests {
         fs::write(worktree.join("target/keep.txt"), "edited\n").unwrap();
 
         naming(&batches, "target/keep.txt");
+    }
+
+    #[test]
+    fn a_file_force_added_in_a_recreated_folder_is_watched() {
+        let repo = repo("bach");
+        let worktree = &repo.git.worktree;
+        fs::create_dir(worktree.join("target")).unwrap();
+        fs::write(worktree.join("target/keep.txt"), "kept\n").unwrap();
+        git(worktree, &["add", "--force", "target/keep.txt"]);
+        let watching = watching();
+        let batches = open(&watching.watch, workspace(1), &repo.git);
+        let settled = || while batches.recv_timeout(QUIET_ENOUGH).is_ok() {};
+
+        git(worktree, &["rm", "--cached", "target/keep.txt"]);
+        fs::remove_dir_all(worktree.join("target")).unwrap();
+        fs::create_dir(worktree.join("target")).unwrap();
+        fs::write(worktree.join("target/keep.txt"), "again\n").unwrap();
+        settled();
+        git(worktree, &["add", "--force", "target/keep.txt"]);
+        while !batches
+            .recv_timeout(crate::PATIENCE)
+            .expect("no batch came")
+            .index
+        {}
+        settled();
+        fs::write(worktree.join("target/keep.txt"), "edited\n").unwrap();
+
+        naming(&batches, "target/keep.txt");
+    }
+
+    #[test]
+    fn a_removed_folder_takes_its_watches_out_of_the_holds() {
+        let repo = repo("bach");
+        let worktree = repo.git.worktree.canonicalize().unwrap();
+        let watching = watching();
+        let _batches = open(&watching.watch, workspace(1), &repo.git);
+        let gone = worktree.join("target");
+        let below = gone.join("debug");
+        fs::create_dir_all(&below).unwrap();
+        let mut registry = super::lock(&watching.watch.registry);
+        let registry = &mut *registry;
+        let holds = &mut registry.workspaces.get_mut(&workspace(1)).unwrap().holds;
+        let wanted = [&gone, &below].map(|path| (path.clone(), RecursiveMode::NonRecursive));
+        assert_eq!(registry.watches.hold(holds, wanted.to_vec()), None);
+
+        registry.forget_watches(&gone);
+
+        let holds = &registry.workspaces[&workspace(1)].holds;
+        for path in [&gone, &below] {
+            assert!(!holds.contains(path) && !registry.watches.held.contains_key(path));
+        }
+        assert!(!holds.is_empty());
     }
 
     #[test]
