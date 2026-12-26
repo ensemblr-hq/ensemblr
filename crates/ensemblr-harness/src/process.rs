@@ -547,15 +547,35 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn repeated_shutdown_returns_the_same_status_and_stderr() {
-        let child = Command::new("/bin/sh")
-            .args(["-c", "echo retained >&2; echo ready; exit 7"])
+    /// A `/bin/sh` running `script` with its stdio piped, in a process group
+    /// of its own, as a Harness is started.
+    fn shell(script: &str) -> Command {
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", script])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0)
-            .kill_on_drop(true)
+            .kill_on_drop(true);
+        command
+    }
+
+    /// Whether the process `pid` ends within [`PATIENCE`].
+    async fn ends(pid: Pid) -> bool {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        while tokio::time::Instant::now() < deadline {
+            if test_kill_process(pid).is_err() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn repeated_shutdown_returns_the_same_status_and_stderr() {
+        let child = shell("echo retained >&2; echo ready; exit 7")
             .spawn()
             .unwrap();
         let (mut process, stdout, _) = HarnessProcess::attach(child, "sh", None).await.unwrap();
@@ -573,14 +593,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_clean_stop_ends_what_the_process_left_running_in_its_group() {
-        let child = Command::new("/bin/sh")
-            .arg("-c")
-            .arg("sleep 600 >/dev/null 2>&1 & echo $!")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .kill_on_drop(true)
+        let child = shell("sleep 600 >/dev/null 2>&1 & echo $!")
             .spawn()
             .unwrap();
         let (mut process, stdout, _) = HarnessProcess::attach(child, "sh", None).await.unwrap();
@@ -591,30 +604,14 @@ mod tests {
 
         process.stop().await.unwrap();
 
-        let mut ended = false;
-        let deadline = tokio::time::Instant::now() + PATIENCE;
-        while tokio::time::Instant::now() < deadline {
-            if test_kill_process(left).is_err() {
-                ended = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        assert!(ended, "the background sleep still runs");
+        assert!(ends(left).await, "the background sleep still runs");
     }
 
+    /// An ignored signal stays ignored across `exec`, so `sleep` ignores it
+    /// too.
     #[tokio::test]
     async fn a_stop_kills_what_the_process_left_running_that_ignores_sigterm() {
-        // An ignored signal stays ignored across `exec`, so `sleep` ignores
-        // it too.
-        let child = Command::new("/bin/sh")
-            .arg("-c")
-            .arg("(trap '' TERM; exec sleep 600) >/dev/null 2>&1 & echo $!")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .kill_on_drop(true)
+        let child = shell("(trap '' TERM; exec sleep 600) >/dev/null 2>&1 & echo $!")
             .spawn()
             .unwrap();
         let (mut process, stdout, _) = HarnessProcess::attach(child, "sh", None).await.unwrap();
@@ -624,17 +621,7 @@ mod tests {
 
         process.stop().await.unwrap();
 
-        // Killed by the end of the stop; init reaps it a moment later.
-        let mut ended = false;
-        let deadline = tokio::time::Instant::now() + PATIENCE;
-        while tokio::time::Instant::now() < deadline {
-            if test_kill_process(left).is_err() {
-                ended = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        assert!(ended, "the sleep that ignores SIGTERM still runs");
+        assert!(ends(left).await, "the sleep that ignores SIGTERM still runs");
     }
 
     /// Holds every registration until the sender drops; says it was asked.
@@ -656,15 +643,8 @@ mod tests {
     async fn an_attach_cancelled_while_the_ledger_is_busy_ends_the_group() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("left");
-        let child = Command::new("/bin/sh")
-            .arg("-c")
-            .arg("sleep 600 >/dev/null 2>&1 & echo $! > \"$0\"; wait")
+        let child = shell("sleep 600 >/dev/null 2>&1 & echo $! > \"$0\"; wait")
             .arg(&file)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .kill_on_drop(true)
             .spawn()
             .unwrap();
         let (release, waiting) = std::sync::mpsc::channel();
@@ -692,15 +672,7 @@ mod tests {
         attaching.abort();
         let _ = attaching.await;
 
-        let mut ended = false;
-        let deadline = tokio::time::Instant::now() + PATIENCE;
-        while tokio::time::Instant::now() < deadline {
-            if test_kill_process(left).is_err() {
-                ended = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+        let ended = ends(left).await;
         drop(release);
         assert!(ended, "the background sleep still runs");
     }
