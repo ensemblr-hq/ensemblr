@@ -427,9 +427,14 @@ fn limiting_an_automation_allows_the_named_connectors_and_turns_the_rest_off() {
 #[test]
 fn a_connectors_name_matches_in_any_case_outside_ascii() {
     let catalog = ConnectorsReport {
-        connectors: vec![info("claude.ai Ärger", ConnectorKind::OnlineService)],
+        connectors: vec![
+            info("claude.ai Ärger", ConnectorKind::OnlineService),
+            info("claude.ai ΟΣ", ConnectorKind::OnlineService),
+        ],
         ..catalog()
     };
+    let greek = pick_name(&catalog, "οσ", false).unwrap();
+    assert_eq!(greek.name, "claude.ai ΟΣ");
 
     let picked = pick_name(&catalog, "ärger", false).unwrap();
 

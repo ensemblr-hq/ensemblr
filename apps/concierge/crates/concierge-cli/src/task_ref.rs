@@ -13,7 +13,7 @@ use crate::CliError;
 ///
 /// `left` and `right` are the names to compare. Returns whether they match.
 pub(crate) fn same_name(left: &str, right: &str) -> bool {
-    left.to_lowercase() == right.to_lowercase()
+    left.to_uppercase() == right.to_uppercase()
 }
 
 /// A Task as the user typed it.
