@@ -339,8 +339,7 @@ impl TabStrip {
                 facts.slot_width(labelled)
             })
             .collect();
-        // shortcut: preview tabs always show and never go in "N more"; give
-        // them an overflow of their own if people keep many open.
+        // shortcut: preview tabs never go in "N more"; give them their own overflow if people keep many open.
         let previews: f32 = self.previews.iter().map(|facts| facts.width).sum();
         let closed = if self.closed.is_empty() {
             0.
