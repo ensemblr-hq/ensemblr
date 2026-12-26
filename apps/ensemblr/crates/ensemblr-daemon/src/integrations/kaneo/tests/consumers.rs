@@ -353,3 +353,35 @@ async fn an_account_that_lists_nothing_isnt_synced_again_for_each_question() {
     assert_eq!(info.kaneo.choices, []);
     assert_eq!(fake.requests().len(), asked);
 }
+
+/// Verifies one open Setup subscription hears of a picked project as the account's cache gains it, and of the
+/// account's sign-out.
+#[tokio::test(flavor = "multi_thread")]
+async fn setup_follows_the_cache_and_the_account_a_picked_project_is_reached_through() {
+    use crate::integrations::links::tests::{container, kaneo_stands, pick};
+    use ensemblr_core::setup::{CheckProblem, CheckState};
+    let fake = fake().await;
+    let listed = json!([{"id":"project","workspaceId":"org","slug":"KAN","name":"Project","createdAt":"x","position":0,"lastTaskNumber":1}]);
+    fake.set("/project", json!([]));
+    let node = crate::fleet::tests::node_with(|_| {}).await;
+    let shared = node.shared();
+    let account = connect(shared, &fake).await;
+    sync::refresh(shared, account, true).await.unwrap();
+    let (project, _) = node.project(None).await;
+    let mut setup = node.client.subscribe_setup().await.unwrap();
+
+    let link = [container("project")];
+    pick(shared, project, LinkTracker::Kaneo, Some(&link), 1).await;
+    let unreached = CheckProblem::KaneoUnreachable {
+        project: link[0].name.clone(),
+    };
+    kaneo_stands(&mut setup, &CheckState::Warning(unreached)).await;
+
+    fake.set("/project", listed);
+    sync::refresh(shared, account, true).await.unwrap();
+    kaneo_stands(&mut setup, &CheckState::Passed).await;
+
+    handle(shared, R::KaneoSignOut { account }).await.unwrap();
+    let unconnected = CheckState::Warning(CheckProblem::KaneoNotConnected);
+    kaneo_stands(&mut setup, &unconnected).await;
+}

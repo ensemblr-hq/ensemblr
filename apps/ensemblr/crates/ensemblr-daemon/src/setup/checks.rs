@@ -678,7 +678,8 @@ async fn glab_signed_in(shared: &Shared, probe: bool) -> Outcome {
 }
 
 /// Returns the advisory Kaneo Setup outcome for `shared`, opening Integrations for repairs.
-fn kaneo(shared: &Shared) -> Outcome {
+/// It reads caches only.
+pub(super) fn kaneo(shared: &Shared) -> Outcome {
     let configured = crate::integrations::links::all(shared)
         .iter()
         .any(|(_, links)| links.kaneo.as_ref().is_some_and(|links| !links.is_empty()));

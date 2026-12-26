@@ -236,16 +236,16 @@ pub(crate) fn refs_moved(shared: &Shared, workspace: WorkspaceId) {
     }
 }
 
-/// Tells Settings and Setup of `shared` that the links in effect may have
-/// changed, if an `origin` was found to have since this last did.
-pub(crate) fn tell_moved(shared: &Arc<Shared>) {
+/// Tells Settings of `shared` that the links in effect may have changed, if an
+/// `origin` was found to have since this last did.
+pub(crate) fn tell_moved(shared: &Shared) {
     if shared
         .integrations
         .links
         .moved
         .swap(false, Ordering::AcqRel)
     {
-        shown_changed(shared);
+        feed::changed(shared);
     }
 }
 
@@ -468,17 +468,11 @@ pub(crate) fn shareable(shared: &Shared) -> Result<Vec<(ItemKey, i64)>, StoreErr
     })
 }
 
-/// Tells the apps of `shared` that the links in effect may have changed, and
-/// has Setup look at the Kaneo projects they name again.
-pub(crate) fn changed(shared: &Arc<Shared>) {
+/// Tells Settings of `shared` that the links in effect may have changed, and the
+/// Backlog, which Setup's Kaneo check follows.
+pub(crate) fn changed(shared: &Shared) {
     trackers::changed(shared);
-    shown_changed(shared);
-}
-
-/// The part of [`changed`] that isn't the Backlog: Settings and Setup.
-fn shown_changed(shared: &Arc<Shared>) {
     feed::changed(shared);
-    crate::setup::kaneo_links_changed(shared);
 }
 
 /// Where the checkout of `project` in `shared` is.

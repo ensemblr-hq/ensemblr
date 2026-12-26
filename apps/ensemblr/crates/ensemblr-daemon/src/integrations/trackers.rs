@@ -18,7 +18,8 @@
 //!
 //! The frozen surface the other parts use: [`changed`], when the Linear
 //! cache or a record changes. It only marks the Backlog stale; [`started`]'s
-//! task recomputes it off the caller's path, once for a burst (ADR 0265).
+//! task recomputes it off the caller's path, once for a burst (ADR 0265), and
+//! Setup's Kaneo check with it.
 
 mod backlog;
 mod feed;
@@ -190,12 +191,14 @@ pub(crate) fn started(shared: &Arc<Shared>) {
 }
 
 /// Recomputes the Backlog of `shared`, tells every subscriber what changed,
-/// within a frame, and says which team keys became ambiguous. A repository
-/// found with another `origin` has Settings and Setup hear of its links too.
+/// within a frame, and says which team keys became ambiguous. Setup's Kaneo
+/// check follows, and a repository found with another `origin` has Settings
+/// hear of its links too.
 fn recompute(shared: &Arc<Shared>) {
     swap(shared, None);
     backlog::say_ambiguous(shared);
     super::links::tell_moved(shared);
+    crate::setup::follow_kaneo(shared);
 }
 
 /// Recomputes the Backlog, hands the followers its delta, then follows
