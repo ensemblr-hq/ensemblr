@@ -61,5 +61,7 @@ pub use reach::{
     BROWSER_CONTROL_HOSTS, CLAUDE_HOSTS, CLAUDE_TELEMETRY_HOSTS, CODEX_HOSTS, FOLDER_ACCESS_HOSTS,
     PI_HOSTS, Reach, Root, RootKind,
 };
-pub use sandbox::{PROXY_PORT, Prepared, Sandbox, SandboxError, Unavailable, candidates};
+pub use sandbox::{
+    PROXY_PORT, Prepared, Sandbox, SandboxError, Unavailable, candidates, is_executable,
+};
 pub use settings_file::{EditError, HostsEdit, SettingsFile, replace_hosts};

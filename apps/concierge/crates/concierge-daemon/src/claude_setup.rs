@@ -13,7 +13,6 @@
 //! end (ADR 0001).
 
 use std::collections::{HashMap, HashSet};
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -29,6 +28,7 @@ use ensemblr_claude::{
 };
 use ensemblr_codex::Codex;
 use ensemblr_pi::Pi;
+use ensemblr_sandbox::is_executable;
 use tokio::sync::Mutex;
 
 use crate::config::ClaudeSearch;
@@ -491,13 +491,6 @@ const fn program_name(harness: Harness) -> &'static str {
         Harness::Codex => "codex",
         Harness::Pi => "pi",
     }
-}
-
-/// Whether `program` is a file someone can run.
-async fn is_executable(program: &Path) -> bool {
-    tokio::fs::metadata(program)
-        .await
-        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
 }
 
 const fn cli_method(method: SignInMethod) -> CliSignInMethod {
