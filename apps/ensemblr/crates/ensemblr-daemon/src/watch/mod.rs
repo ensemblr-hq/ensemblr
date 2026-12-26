@@ -279,29 +279,6 @@ impl Registry {
         }
     }
 
-    /// The entry at `gone`, inside a worktree, appeared, went or was renamed,
-    /// so a watch held there or below is no longer on what is at that path:
-    /// every registration lets go of it, and the next hold watches anew.
-    fn forget_watches(&mut self, gone: &Path) {
-        let stale: Vec<PathBuf> = self
-            .watches
-            .held
-            .keys()
-            .filter(|path| path.starts_with(gone))
-            .cloned()
-            .collect();
-        if stale.is_empty() {
-            return;
-        }
-        for registration in self.workspaces.values_mut() {
-            registration.holds.retain(|path| !path.starts_with(gone));
-        }
-        for path in &stale {
-            self.watches.held.remove(path);
-        }
-        self.watches.unwatch(&stale);
-    }
-
     /// Call it after the watched paths changed: where that restarts the
     /// stream, what the open Workspaces wrote meanwhile was never heard.
     fn watches_changed(&mut self) {
@@ -403,7 +380,7 @@ impl Watches {
 
     /// Lets go of `holds`, unwatching each path nobody holds any more.
     fn release(&mut self, holds: HashSet<PathBuf>) {
-        let held = &mut self.held;
+        let Self { watcher, held, .. } = self;
         let mut unheld = Vec::new();
         for path in holds {
             if let Some(count) = held.get_mut(&path) {
@@ -414,16 +391,11 @@ impl Watches {
                 }
             }
         }
-        self.unwatch(&unheld);
-    }
-
-    /// Takes the watches off `unheld`, which nothing holds any more.
-    fn unwatch(&mut self, unheld: &[PathBuf]) {
-        let Some((watcher, _)) = self.watcher.as_mut() else {
+        let Some((watcher, _)) = watcher.as_mut() else {
             return;
         };
         let mut paths = watcher.paths_mut();
-        for path in unheld {
+        for path in &unheld {
             // A directory that is gone took its watch with it.
             let _gone = paths.remove(path);
         }
@@ -525,8 +497,7 @@ impl Router {
         }
     }
 
-    /// Takes in one `round` of events heard by `now`, all of them `lost`
-    /// when some went unheard.
+    /// Takes in one round of events.
     fn route(&mut self, round: &[Event], lost: bool, now: Instant) {
         let registry = Arc::clone(&self.registry);
         let mut registry = lock(&registry);
@@ -554,9 +525,6 @@ impl Router {
                         .map(|(id, _)| *id),
                 );
                 if let Some((workspace, relative)) = registry.owner(path) {
-                    if moved {
-                        registry.forget_watches(path);
-                    }
                     seen.entry(workspace).or_default().push((relative, moved));
                 }
             }
@@ -578,38 +546,16 @@ impl Router {
         }
         for workspace in indexes {
             self.touch(Key::Workspace(workspace), now).batch.index = true;
-            self.watch_tracked(&mut registry, workspace, now);
         }
         for (workspace, paths) in seen {
             self.seen(&mut registry, workspace, paths, now);
         }
     }
 
-    /// Watches the directories of `workspace` in `registry` that came to
-    /// hold a tracked file since it opened, as `git add --force` makes an
-    /// ignored one do; what goes wrong rides the batch pending at `now`.
-    fn watch_tracked(&mut self, registry: &mut Registry, workspace: WorkspaceId, now: Instant) {
-        let Some(registration) = registry.workspaces.get_mut(&workspace) else {
-            return;
-        };
-        let repo = self.repo(workspace, registration.generation, &registration.worktree);
-        let missing = platform::tracked(repo, &registration.worktree, &registration.holds);
-        if missing.is_empty() {
-            return;
-        }
-        if let Some(problem) = registry.watches.hold(&mut registration.holds, missing) {
-            self.touch(Key::Workspace(workspace), now).batch.problem = Some(problem);
-        }
-    }
-
     /// Takes in `paths` that changed in `workspace`'s worktree, each with
     /// whether its event can mean it appeared, went or was renamed: drops
     /// what git ignores, notes entries that moved in a folder it doesn't,
-    /// and watches directories that appeared. An edit to a `.gitignore` that
-    /// ignores itself, in a folder git doesn't, asks for a rescan.
-    ///
-    /// An ignored entry counts where Linux watches: in the root or a folder
-    /// git doesn't ignore, as macOS hears deeper.
+    /// and watches directories that appeared.
     fn seen(
         &mut self,
         registry: &mut Registry,
@@ -622,7 +568,7 @@ impl Router {
         };
         let worktree = registration.worktree.clone();
         let generation = registration.generation;
-        let (kept, entries, rules_changed, directories) = {
+        let (kept, entries, directories) = {
             let repo = self.repo(workspace, generation, &worktree);
             let mut rules = repo.and_then(|repo| Ignores::new(repo).ok());
             let mut ignored = |path: &Path, is_dir: bool| {
@@ -632,12 +578,13 @@ impl Router {
             };
             let mut kept = Vec::new();
             let mut entries = false;
-            let mut rules_changed = false;
             let mut directories = Vec::new();
             for (path, moved) in paths {
                 let full = worktree.join(&path);
                 let is_dir = fs::symlink_metadata(&full).is_ok_and(|meta| meta.is_dir());
                 let skipped = ignored(&path, is_dir);
+                // An ignored entry counts where Linux watches: in the root
+                // or a folder git doesn't ignore, as macOS hears deeper.
                 if moved && !entries {
                     entries = !skipped
                         || path.parent().is_none_or(|parent| {
@@ -645,10 +592,6 @@ impl Router {
                         });
                 }
                 if skipped {
-                    rules_changed |= path.file_name().is_some_and(|name| name == ".gitignore")
-                        && path.parent().is_none_or(|parent| {
-                            parent.as_os_str().is_empty() || !ignored(parent, true)
-                        });
                     continue;
                 }
                 if is_dir {
@@ -659,7 +602,6 @@ impl Router {
             (
                 kept,
                 entries,
-                rules_changed,
                 platform::created(repo, &worktree, &directories),
             )
         };
@@ -669,12 +611,11 @@ impl Router {
             }
             _ => None,
         };
-        if kept.is_empty() && !entries && !rules_changed && problem.is_none() {
+        if kept.is_empty() && !entries && problem.is_none() {
             return;
         }
         let batch = &mut self.touch(Key::Workspace(workspace), now).batch;
         batch.entries |= entries;
-        batch.rescan |= rules_changed;
         batch.problem = problem.or(batch.problem);
         for path in kept {
             batch.add(path);
@@ -787,7 +728,6 @@ mod tests {
     use std::time::Duration;
 
     use ensemblr_core::WorkspaceId;
-    use notify::RecursiveMode;
     use tokio::sync::watch;
 
     use super::{Batch, Watch};
@@ -911,96 +851,6 @@ mod tests {
         fs::write(repo.root.join(".git/index.lock"), "x\n").unwrap();
 
         assert_eq!(batches.recv_timeout(QUIET_ENOUGH).ok(), None);
-    }
-
-    #[test]
-    fn a_gitignore_that_ignores_itself_still_asks_for_a_rescan() {
-        let repo = repo("bach");
-        let folder = repo.git.worktree.join("sub");
-        fs::create_dir(&folder).unwrap();
-        fs::write(folder.join(".gitignore"), ".gitignore\n").unwrap();
-        let watching = watching();
-        let batches = open(&watching.watch, workspace(1), &repo.git);
-
-        fs::write(folder.join(".gitignore"), ".gitignore\n*.log\n").unwrap();
-
-        while !batches
-            .recv_timeout(crate::PATIENCE)
-            .expect("no batch came")
-            .rescan
-        {}
-    }
-
-    #[test]
-    fn a_file_force_added_after_opening_is_watched() {
-        let repo = repo("bach");
-        let worktree = &repo.git.worktree;
-        fs::create_dir(worktree.join("target")).unwrap();
-        fs::write(worktree.join("target/keep.txt"), "kept\n").unwrap();
-        let watching = watching();
-        let batches = open(&watching.watch, workspace(1), &repo.git);
-
-        git(worktree, &["add", "--force", "target/keep.txt"]);
-        while !batches
-            .recv_timeout(crate::PATIENCE)
-            .expect("no batch came")
-            .index
-        {}
-        fs::write(worktree.join("target/keep.txt"), "edited\n").unwrap();
-
-        naming(&batches, "target/keep.txt");
-    }
-
-    #[test]
-    fn a_file_force_added_in_a_recreated_folder_is_watched() {
-        let repo = repo("bach");
-        let worktree = &repo.git.worktree;
-        fs::create_dir(worktree.join("target")).unwrap();
-        fs::write(worktree.join("target/keep.txt"), "kept\n").unwrap();
-        git(worktree, &["add", "--force", "target/keep.txt"]);
-        let watching = watching();
-        let batches = open(&watching.watch, workspace(1), &repo.git);
-        let settled = || while batches.recv_timeout(QUIET_ENOUGH).is_ok() {};
-
-        git(worktree, &["rm", "--cached", "target/keep.txt"]);
-        fs::remove_dir_all(worktree.join("target")).unwrap();
-        fs::create_dir(worktree.join("target")).unwrap();
-        fs::write(worktree.join("target/keep.txt"), "again\n").unwrap();
-        settled();
-        git(worktree, &["add", "--force", "target/keep.txt"]);
-        while !batches
-            .recv_timeout(crate::PATIENCE)
-            .expect("no batch came")
-            .index
-        {}
-        settled();
-        fs::write(worktree.join("target/keep.txt"), "edited\n").unwrap();
-
-        naming(&batches, "target/keep.txt");
-    }
-
-    #[test]
-    fn a_removed_folder_takes_its_watches_out_of_the_holds() {
-        let repo = repo("bach");
-        let worktree = repo.git.worktree.canonicalize().unwrap();
-        let watching = watching();
-        let _batches = open(&watching.watch, workspace(1), &repo.git);
-        let gone = worktree.join("target");
-        let below = gone.join("debug");
-        fs::create_dir_all(&below).unwrap();
-        let mut registry = super::lock(&watching.watch.registry);
-        let registry = &mut *registry;
-        let holds = &mut registry.workspaces.get_mut(&workspace(1)).unwrap().holds;
-        let wanted = [&gone, &below].map(|path| (path.clone(), RecursiveMode::NonRecursive));
-        assert_eq!(registry.watches.hold(holds, wanted.to_vec()), None);
-
-        registry.forget_watches(&gone);
-
-        let holds = &registry.workspaces[&workspace(1)].holds;
-        for path in [&gone, &below] {
-            assert!(!holds.contains(path) && !registry.watches.held.contains_key(path));
-        }
-        assert!(!holds.is_empty());
     }
 
     #[test]

@@ -130,62 +130,50 @@ impl Index {
 
     /// Walks the worktree again, from nothing, off the runtime.
     fn start_walk(self: &Arc<Self>) {
-        let walk = self.begin_walk();
+        let walk = {
+            let mut inner = lock(&self.inner);
+            inner.walk += 1;
+            inner.walking = true;
+            inner.tree = Tree::new(CAP);
+            inner.waiting.clear();
+            inner.walk
+        };
         let index = Arc::clone(self);
         drop(tokio::task::spawn_blocking(move || index.fill(walk)));
     }
 
-    /// Empties the tree for a new walk and returns its number, which stops an
-    /// older walk.
-    fn begin_walk(&self) -> u64 {
-        let mut inner = lock(&self.inner);
-        inner.walk += 1;
-        inner.walking = true;
-        inner.tree = Tree::new(CAP);
-        inner.waiting.clear();
-        inner.walk
-    }
-
     /// Walk `walk`: puts what it finds in a chunk at a time, then takes the
-    /// batches that waited for it. A `.gitignore` among those starts another
-    /// walk here, in a loop, so edits during a long walk don't deepen the
-    /// stack.
-    fn fill(&self, mut walk: u64) {
-        loop {
-            let mut chunk = Vec::with_capacity(CHUNK);
-            let mut stale = false;
-            walk::walk(&self.root, &self.root, |path, dir| {
-                chunk.push((path, dir));
-                if chunk.len() < CHUNK {
-                    return ControlFlow::Continue(());
+    /// batches that waited for it.
+    fn fill(&self, walk: u64) {
+        let mut chunk = Vec::with_capacity(CHUNK);
+        let mut stale = false;
+        walk::walk(&self.root, &self.root, |path, dir| {
+            chunk.push((path, dir));
+            if chunk.len() < CHUNK {
+                return ControlFlow::Continue(());
+            }
+            match self.put(walk, &mut chunk) {
+                Some(false) => ControlFlow::Continue(()),
+                Some(true) => ControlFlow::Break(()),
+                None => {
+                    stale = true;
+                    ControlFlow::Break(())
                 }
-                match self.put(walk, &mut chunk) {
-                    Some(false) => ControlFlow::Continue(()),
-                    Some(true) => ControlFlow::Break(()),
-                    None => {
-                        stale = true;
-                        ControlFlow::Break(())
-                    }
-                }
-            });
-            if stale || self.put(walk, &mut chunk).is_none() {
+            }
+        });
+        if stale || self.put(walk, &mut chunk).is_none() {
+            return;
+        }
+        let waiting = {
+            let mut inner = lock(&self.inner);
+            if inner.walk != walk {
                 return;
             }
-            let waiting = {
-                let mut inner = lock(&self.inner);
-                if inner.walk != walk {
-                    return;
-                }
-                inner.walking = false;
-                std::mem::take(&mut inner.waiting)
-            };
-            if !changes_rules(&waiting) {
-                if !waiting.is_empty() {
-                    self.apply(waiting);
-                }
-                return;
-            }
-            walk = self.begin_walk();
+            inner.walking = false;
+            std::mem::take(&mut inner.waiting)
+        };
+        if !waiting.is_empty() {
+            self.apply(waiting);
         }
     }
 
@@ -208,9 +196,7 @@ impl Index {
 
     /// Looks at each of `paths`, relative to the worktree, again: what is
     /// there goes in, a folder with what is under it now; what is gone goes
-    /// out. While a walk or another batch runs they wait for it. A
-    /// `.gitignore` among them changes which other paths belong, so the whole
-    /// worktree is walked again on this thread.
+    /// out. While a walk or another batch runs they wait for it.
     fn apply(&self, paths: BTreeSet<PathBuf>) {
         self.apply_with(paths, &mut || {});
     }
@@ -226,7 +212,7 @@ impl Index {
             }
             inner.applying = true;
         }
-        while !changes_rules(&paths) {
+        loop {
             self.look(paths, walked);
             let mut inner = lock(&self.inner);
             if inner.walking || inner.waiting.is_empty() {
@@ -235,8 +221,6 @@ impl Index {
             }
             paths = std::mem::take(&mut inner.waiting);
         }
-        lock(&self.inner).applying = false;
-        self.fill(self.begin_walk());
     }
 
     /// One batch of [`Self::apply_with`]: looks at each of `paths` on disk,
@@ -312,14 +296,6 @@ impl Index {
     }
 }
 
-/// Whether `paths` name a `.gitignore`, which changes which other paths
-/// belong.
-fn changes_rules(paths: &BTreeSet<PathBuf>) -> bool {
-    paths
-        .iter()
-        .any(|path| path.file_name().is_some_and(|name| name == ".gitignore"))
-}
-
 /// `workspace` opened: its index starts walking now, in the background,
 /// so the first search, Go to File's or the composer's `@`, finds it
 /// built. One it already has stays as the watcher keeps it.
@@ -377,25 +353,6 @@ mod tests {
             .into_iter()
             .map(|found| found.path)
             .collect()
-    }
-
-    #[test]
-    fn a_walk_with_a_changed_gitignore_waiting_walks_once_more() {
-        use super::CAP;
-        use crate::state::lock;
-
-        let root = tempfile::tempdir().unwrap();
-        let index = Index::new(root.path().to_owned(), CAP);
-        let walk = index.begin_walk();
-        lock(&index.inner)
-            .waiting
-            .insert(PathBuf::from(".gitignore"));
-
-        index.fill(walk);
-
-        let inner = lock(&index.inner);
-        assert_eq!(inner.walk, walk + 1);
-        assert!(!inner.walking);
     }
 
     #[test]
@@ -483,30 +440,6 @@ mod tests {
         index.apply(BTreeSet::from([PathBuf::from("src")]));
 
         assert_eq!(names(&index), [PathBuf::from("src")]);
-    }
-
-    #[test]
-    fn an_edited_gitignore_changes_what_is_indexed() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().to_owned();
-        fs::create_dir_all(root.join(".git")).unwrap();
-        fs::write(root.join("a.skipped-by-test"), "").unwrap();
-        let index = Index::new(root.clone(), 100);
-        index.fill(0);
-
-        fs::write(root.join(".gitignore"), "*.skipped-by-test\n").unwrap();
-        index.apply(BTreeSet::from([PathBuf::from(".gitignore")]));
-        assert_eq!(names(&index), [PathBuf::from(".gitignore")]);
-
-        fs::write(root.join(".gitignore"), "").unwrap();
-        index.apply(BTreeSet::from([PathBuf::from(".gitignore")]));
-        assert_eq!(
-            names(&index),
-            [
-                PathBuf::from(".gitignore"),
-                PathBuf::from("a.skipped-by-test")
-            ]
-        );
     }
 
     #[test]
