@@ -101,8 +101,47 @@ fn plain_text_drops_the_marks_and_keeps_the_words() {
 }
 
 #[test]
+fn plain_text_drops_only_what_formats() {
+    for (markdown, plain) in [
+        ("run `rm *.log`", "run rm *.log"),
+        ("arr[0] and *.rs or *.toml", "arr[0] and *.rs or *.toml"),
+        ("2 * 3 * 4", "2 * 3 * 4"),
+        ("[use `]`](https://x.test)", "use ]"),
+        ("[ before `x](y)`", "[ before x](y)"),
+        ("**bold *inner***", "bold inner"),
+        ("***bold** rest*", "bold rest"),
+        ("**[a *b*](https://x.test)** c", "a b c"),
+        ("![a chart](c.png) here", "a chart here"),
+        ("``a`b``", "a`b"),
+        ("# The `#` *mark*", "The # mark"),
+        ("`# x` stays", "# x stays"),
+        ("> *said* `> x`", "said > x"),
+        ("* one\n* **two**", "* one\n* two"),
+        ("*over\ntwo lines*", "over\ntwo lines"),
+        (
+            "| A | B |\n| --- | --- |\n| `a\\|b` | **c** |",
+            "A\tB\na|b\tc",
+        ),
+        ("é **ü** `ß*`", "é ü ß*"),
+        ("open **bold and `code", "open **bold and `code"),
+    ] {
+        assert_eq!(words::plain_text(markdown), plain, "{markdown}");
+    }
+}
+
+#[test]
+fn a_preview_line_cut_short_shows_no_mark() {
+    for (cut, shown) in [
+        ("Ran **all the te\u{2026}", "Ran all the te\u{2026}"),
+        ("Ran `cargo nex\u{2026}", "Ran cargo nex\u{2026}"),
+        ("See [the docs](https\u{2026}", "See the docs"),
+    ] {
+        assert_eq!(words::preview_line(cut), shown);
+    }
+}
+
+#[test]
 fn a_preview_line_drops_markdowns_marks() {
-    // A link keeps its text, even one an earlier cut left open.
     assert_eq!(
         words::preview_line("See [the docs](https://x.test/docs) first"),
         "See the docs first"

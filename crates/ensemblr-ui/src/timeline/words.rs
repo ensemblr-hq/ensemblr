@@ -1,8 +1,11 @@
 //! The timeline's own words: durations, counts, the work line's headline,
 //! and an answer as plain text. Words that name a Harness come from the app.
 
+use std::ops::Range;
 use std::time::Duration;
 
+use ::markdown::mdast::Node;
+use ::markdown::{ParseOptions, to_mdast};
 use ensemblr_lang::Msg;
 
 use super::model::WorkLine;
@@ -252,40 +255,154 @@ pub const BRANCH_FAILED: Msg = msg("ui-timeline-branch-failed");
 pub const TRY_AGAIN: Msg = msg("ui-timeline-try-again");
 
 /// `markdown` as plain text, for Copy as plain text: the marks that format
-/// it gone, its words, lines and list items kept.
+/// it gone, its words, lines and list items kept. Only what the Markdown
+/// parser reads as formatting goes, so a `*` in prose or in inline code
+/// stays.
 #[must_use]
 pub fn plain_text(markdown: &str) -> String {
-    let mut fenced = false;
-    let lines: Vec<String> = markdown
-        .lines()
-        .filter_map(|line| {
-            if line.trim_start().starts_with("```") {
-                fenced = !fenced;
-                return None;
-            }
-            if fenced {
-                return Some(line.to_owned());
-            }
-            if is_rule(line) {
-                return None;
-            }
-            Some(inline_plain(&block_plain(line)))
-        })
-        .collect();
-    lines.join("\n").trim().to_owned()
+    let marks = marks(markdown);
+    let marked = |at: usize| marks.iter().any(|mark| mark.range.contains(&at));
+    let lines = plain_lines(markdown, marked, |piece| {
+        without_marks(markdown, &marks, &piece)
+    });
+    lines.trim().to_owned()
+}
+
+/// `markdown` as plain text for a preview, which may be cut short anywhere:
+/// every character that could be a mark goes, paired or not, and a link
+/// without its end loses its target.
+pub(crate) fn preview_text(markdown: &str) -> String {
+    let lines = plain_lines(
+        markdown,
+        |_| false,
+        |piece| inline_plain(markdown.get(piece).unwrap_or_default()),
+    );
+    lines.trim().to_owned()
 }
 
 /// `markdown` as one preview line, for a sidebar row or a card: the words
-/// of [`plain_text`], without list markers, its lines joined by spaces. A
+/// of [`preview_text`], without list markers, its lines joined by spaces. A
 /// link cut short by an earlier cut keeps its text and loses its target.
 #[must_use]
 pub fn preview_line(markdown: &str) -> String {
-    plain_text(markdown)
+    preview_text(markdown)
         .lines()
         .map(|line| without_list_marker(line.trim()))
         .filter(|line| !line.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The lines of `markdown` without what formats a whole line: fences, rules,
+/// heading and quote marks. A table row's cells are joined by tabs. `marked`
+/// says whether a byte is part of a mark, so a pipe there ends no cell, and
+/// `inline` reads each piece of a line outside a fence, given where it is.
+fn plain_lines(
+    markdown: &str,
+    marked: impl Fn(usize) -> bool,
+    inline: impl Fn(Range<usize>) -> String,
+) -> String {
+    let mut fenced = false;
+    let mut lines: Vec<String> = Vec::new();
+    for line in markdown.lines() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        } else if fenced {
+            lines.push(line.to_owned());
+        } else if !is_rule(line) {
+            let start = offset(markdown, line);
+            let pieces = block_pieces(line, |at| marked(start + at));
+            let plain = pieces.into_iter().map(|piece| {
+                let at = offset(markdown, piece);
+                inline(at..at + piece.len())
+            });
+            lines.push(plain.collect::<Vec<_>>().join("\t"));
+        }
+    }
+    lines.join("\n")
+}
+
+/// Where `part`, a slice of `text`, starts in it.
+fn offset(text: &str, part: &str) -> usize {
+    part.as_ptr().addr() - text.as_ptr().addr()
+}
+
+/// A part of a Markdown text that formats its words.
+#[derive(Debug, PartialEq, Eq)]
+struct Mark {
+    /// Where it is, in bytes.
+    range: Range<usize>,
+    /// What plain text has in its place: nothing, or the words inside.
+    shown: String,
+}
+
+/// The marks of the emphasis, links, pictures and inline code in `markdown`,
+/// in order. None overlap. Text the parser refuses has none.
+fn marks(markdown: &str) -> Vec<Mark> {
+    let mut marks = Vec::new();
+    let mut nodes: Vec<Node> = to_mdast(markdown, &ParseOptions::gfm())
+        .into_iter()
+        .collect();
+    while let Some(mut node) = nodes.pop() {
+        let children = node.children_mut().map(std::mem::take).unwrap_or_default();
+        if let Some(range) = range_of(&node) {
+            match node {
+                Node::Emphasis(_) | Node::Strong(_) | Node::Link(_) | Node::LinkReference(_) => {
+                    let inside = children.first().and_then(range_of);
+                    let end = children.last().and_then(range_of);
+                    let start = inside.map_or(range.end, |first| first.start);
+                    let end = end.map_or(range.end, |last| last.end);
+                    marks.extend([range.start..start, end..range.end].map(|range| Mark {
+                        range,
+                        shown: String::new(),
+                    }));
+                }
+                Node::Image(image) => marks.push(Mark {
+                    range,
+                    shown: image.alt,
+                }),
+                Node::ImageReference(image) => marks.push(Mark {
+                    range,
+                    shown: image.alt,
+                }),
+                Node::InlineCode(code) => marks.push(Mark {
+                    range,
+                    shown: code.value,
+                }),
+                _ => {}
+            }
+        }
+        nodes.extend(children);
+    }
+    marks.retain(|mark| !mark.range.is_empty());
+    marks.sort_by_key(|mark| mark.range.start);
+    marks
+}
+
+/// Where `node` is in its text, in bytes, when the parser says.
+fn range_of(node: &Node) -> Option<Range<usize>> {
+    let position = node.position()?;
+    Some(position.start.offset..position.end.offset)
+}
+
+/// The words of `markdown` in `piece` without its `marks`, which are in
+/// order. A mark that starts before `piece` shows its words there, not here.
+fn without_marks(markdown: &str, marks: &[Mark], piece: &Range<usize>) -> String {
+    let mut out = String::with_capacity(piece.len());
+    let mut at = piece.start;
+    let within = marks
+        .iter()
+        .skip_while(|mark| mark.range.end <= piece.start)
+        .take_while(|mark| mark.range.start < piece.end);
+    for mark in within {
+        out.push_str(markdown.get(at..mark.range.start).unwrap_or_default());
+        if mark.range.start >= piece.start {
+            out.push_str(&mark.shown);
+        }
+        at = mark.range.end;
+    }
+    out.push_str(markdown.get(at..piece.end).unwrap_or_default());
+    out
 }
 
 /// `line` without a list item's bullet or number.
@@ -318,28 +435,35 @@ fn is_rule(line: &str) -> bool {
             >= 3
 }
 
-/// `line` without a heading's hashes or a quote's marker; a table row's
-/// pipes become tabs.
-fn block_plain(line: &str) -> String {
+/// The pieces of `line` that hold its words, without a heading's hashes or a
+/// quote's marker: one, or a table row's cells. A pipe where `marked` is part
+/// of a cell.
+fn block_pieces(line: &str, marked: impl Fn(usize) -> bool) -> Vec<&str> {
     let trimmed = line.trim_start();
     if let Some(heading) = trimmed.strip_prefix('#') {
-        return heading.trim_start_matches('#').trim().to_owned();
+        return vec![heading.trim_start_matches('#').trim()];
     }
     if let Some(quote) = trimmed.strip_prefix('>') {
-        return quote.trim_start().to_owned();
+        return vec![quote.trim_start()];
     }
-    if trimmed.starts_with('|') {
-        return trimmed
-            .trim_matches('|')
-            .split('|')
-            .map(str::trim)
-            .collect::<Vec<_>>()
-            .join("\t");
+    if !trimmed.starts_with('|') {
+        return vec![line];
     }
-    line.to_owned()
+    let row = trimmed.trim_matches('|');
+    let start = offset(line, row);
+    let mut cells = Vec::new();
+    let mut from = 0;
+    let pipes = row.match_indices('|').map(|(at, _)| at);
+    for pipe in pipes.filter(|at| !marked(start + at)) {
+        cells.push(row.get(from..pipe).unwrap_or_default().trim());
+        from = pipe + 1;
+    }
+    cells.push(row.get(from..).unwrap_or_default().trim());
+    cells
 }
 
-/// `text` without emphasis, inline code marks, or a link's target.
+/// `text`, which may be cut short, without any character that marks emphasis,
+/// inline code or a link, and without a link's target.
 fn inline_plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
