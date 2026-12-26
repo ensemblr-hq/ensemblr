@@ -356,9 +356,7 @@ fn the_base_is_the_remote_tracking_branch_when_there_is_one() {
 ///
 /// Returns the new commit.
 fn commit(dir: &Path, path: &str) -> ObjectId {
-    fs::write(dir.join(path), "new\n").unwrap();
-    git(dir, &["add", path]);
-    git(dir, &["commit", "--quiet", "--message", path]);
+    write_and_commit(dir, path, "new\n");
     tip(dir)
 }
 
