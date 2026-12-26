@@ -346,8 +346,8 @@ fn inline_plain(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let code = code_spans(&chars);
     let emphasis = emphasis_marks(&chars, &code);
+    let links = link_brackets(&chars, &code);
     let mut out = String::with_capacity(text.len());
-    let mut links = 0;
     let mut at = 0;
     while let Some(&c) = chars.get(at) {
         let next = chars.get(at + 1);
@@ -356,10 +356,9 @@ fn inline_plain(text: &str) -> String {
             (_, Some(Code::Body)) => out.push(c),
             ('*', _) if emphasis.contains(&at) => {}
             ('_', _) if out.is_empty() || out.ends_with(' ') || next.is_none_or(|n| *n == ' ') => {}
-            ('!', _) if next == Some(&'[') && opens_link(&chars, at + 1) => {}
-            ('[', _) if opens_link(&chars, at) => links += 1,
-            (']', _) if links > 0 && next == Some(&'(') => {
-                links -= 1;
+            ('!', _) if next == Some(&'[') && links.contains(&(at + 1)) => {}
+            ('[', _) if links.contains(&at) => {}
+            (']', _) if links.contains(&at) => {
                 at += chars
                     .iter()
                     .skip(at)
@@ -447,23 +446,26 @@ fn emphasis_marks(chars: &[char], code: &[Code]) -> std::collections::HashSet<us
     marks
 }
 
-/// Whether the `[` at `at` of `chars` opens a link: its `]` is followed by a
-/// `(`. Returns it.
-fn opens_link(chars: &[char], at: usize) -> bool {
-    let mut depth = 0_usize;
-    for (index, &c) in chars.iter().enumerate().skip(at) {
+/// Where the brackets of links are in `chars`, outside the code `code`
+/// marks: each `[` and the `]` pairing it that a `(` follows. Returns their
+/// places.
+fn link_brackets(chars: &[char], code: &[Code]) -> std::collections::HashSet<usize> {
+    let mut links = std::collections::HashSet::new();
+    let mut open = Vec::new();
+    for (at, (&c, &kind)) in chars.iter().zip(code).enumerate() {
         match c {
-            '[' => depth += 1,
-            ']' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return chars.get(index + 1) == Some(&'(');
+            '[' if kind == Code::Prose => open.push(at),
+            ']' if kind == Code::Prose => {
+                if let Some(start) = open.pop()
+                    && chars.get(at + 1) == Some(&'(')
+                {
+                    links.extend([start, at]);
                 }
             }
             _ => {}
         }
     }
-    false
+    links
 }
 
 /// The tooltip and accessible name for focusing the chat tab called `title`.

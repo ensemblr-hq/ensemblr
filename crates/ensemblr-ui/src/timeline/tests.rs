@@ -514,3 +514,9 @@ fn a_concierge_approval_replacement_does_not_take_the_second_click(cx: &mut gpui
     approval_click(window, "allow-2", 1);
     assert_eq!(*sent.borrow(), [Id::new("1", 0), Id::new("2", 0)]);
 }
+
+#[test]
+fn a_bracket_in_code_neither_ends_nor_starts_a_link() {
+    assert_eq!(words::plain_text("[use `]`](url) now"), "use ] now");
+    assert_eq!(words::plain_text("a [ before `x](y)`"), "a [ before x](y)");
+}
