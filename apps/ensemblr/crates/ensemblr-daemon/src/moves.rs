@@ -96,10 +96,3 @@ async fn dispatch(shared: &Arc<Shared>, request: MoveRequest) -> Result<MoveResp
         }),
     }
 }
-
-/// What every stub of C1 and C2 answers until it is built.
-fn not_built<T>() -> Result<T, MoveFailure> {
-    Err(MoveFailure::Failed {
-        reason: "not built".to_owned(),
-    })
-}

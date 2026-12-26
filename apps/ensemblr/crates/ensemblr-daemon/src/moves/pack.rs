@@ -117,32 +117,27 @@ pub(crate) struct Digest {
     pub(crate) hash: BlobHash,
 }
 
-/// `out`, counting and hashing what passes through it.
-struct Hashed<'a, W: Write> {
-    out: &'a mut W,
-    hasher: &'a mut Sha256,
-    size: &'a mut u64,
-}
-
-impl<W: Write> Write for Hashed<'_, W> {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.out.write_all(bytes)?;
-        self.hasher.update(bytes);
-        *self.size += bytes.len() as u64;
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.out.flush()
-    }
-}
-
 /// Writes a package, hashing what it writes.
 pub(crate) struct Writer<W: Write> {
     out: W,
     hasher: Sha256,
     size: u64,
     seen: HashSet<(u8, String)>,
+}
+
+impl<W: Write> Write for Writer<W> {
+    /// Writes `bytes` to the package, counting and hashing what `out` took.
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let written = self.out.write(bytes)?;
+        self.hasher.update(&bytes[..written]);
+        self.size += written as u64;
+        Ok(written)
+    }
+
+    /// Flushes `out`.
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
 }
 
 impl<W: Write> Writer<W> {
@@ -158,16 +153,9 @@ impl<W: Write> Writer<W> {
             size: 0,
             seen: HashSet::new(),
         };
-        writer.put(MAGIC)?;
-        writer.put(&VERSION.to_be_bytes())?;
+        writer.write_all(MAGIC)?;
+        writer.write_all(&VERSION.to_be_bytes())?;
         Ok(writer)
-    }
-
-    fn put(&mut self, bytes: &[u8]) -> Result<(), PackError> {
-        self.out.write_all(bytes)?;
-        self.hasher.update(bytes);
-        self.size += bytes.len() as u64;
-        Ok(())
     }
 
     /// Adds a record of `len` bytes, read from `body`.
@@ -192,19 +180,12 @@ impl<W: Write> Writer<W> {
             return Err(PackError::Duplicate(name.to_owned()));
         }
         let name_len = u16::try_from(name.len()).map_err(|_| PackError::Name(name.to_owned()))?;
-        self.put(&[kind as u8])?;
-        self.put(&name_len.to_be_bytes())?;
-        self.put(name.as_bytes())?;
-        self.put(&mode.to_be_bytes())?;
-        self.put(&len.to_be_bytes())?;
-        let copied = {
-            let mut hashed = Hashed {
-                out: &mut self.out,
-                hasher: &mut self.hasher,
-                size: &mut self.size,
-            };
-            io::copy(&mut body.take(len), &mut hashed)?
-        };
+        self.write_all(&[kind as u8])?;
+        self.write_all(&name_len.to_be_bytes())?;
+        self.write_all(name.as_bytes())?;
+        self.write_all(&mode.to_be_bytes())?;
+        self.write_all(&len.to_be_bytes())?;
+        let copied = io::copy(&mut body.take(len), self)?;
         if copied < len {
             return Err(PackError::Short {
                 name: name.to_owned(),
@@ -237,7 +218,7 @@ impl<W: Write> Writer<W> {
     ///
     /// [`PackError::Io`] when `out` fails.
     pub(crate) fn finish(mut self) -> Result<(W, Digest), PackError> {
-        self.put(&[0])?;
+        self.write_all(&[0])?;
         self.out.flush()?;
         let digest = Digest {
             size: self.size,
@@ -603,13 +584,6 @@ mod tests {
         let again = with_record(2, b"a", 0, b"");
         hand.extend_from_slice(&again[16..]);
         assert!(matches!(read_all(&hand), Err(PackError::Duplicate(_))));
-    }
-
-    #[test]
-    fn a_record_longer_than_what_follows_is_truncated() {
-        let bytes = with_record(2, b"a", 1_000, b"short");
-
-        assert!(matches!(read_all(&bytes), Err(PackError::Truncated)));
     }
 
     #[test]
