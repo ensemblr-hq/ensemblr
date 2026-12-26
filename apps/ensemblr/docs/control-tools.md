@@ -730,7 +730,7 @@ Submits your plan for the user's review while Plan Mode is on: a `title` (at mos
 
 Op `getLinkedIssue`. Gate: read. Withheld from the Concierge.
 
-The issue this Workspace was created from, on Linear, Kaneo, GitHub or GitLab: `{issue}`, holding its `tracker` (`linear`, `kaneo`, `github` or `gitlab`), `identifier`, `url`, `title`, and the `accountId` and `organization` to pass to that tracker's tools, null where there is none. A Linear issue also carries its `description`, cut at 8000 characters. `issue` is null when the Workspace came from no issue, or from a Linear issue that can't be read.
+The issue this Workspace was created from, on Linear, Kaneo, GitHub or GitLab: `{issue}`, holding its `tracker` (`linear`, `kaneo`, `github` or `gitlab`), `identifier`, `url`, `title`, and the `accountId` and `organization` to pass to that tracker's tools, null where there is none. A Linear issue also carries its `description`, cut at 8000 characters; when Linear can't be read, its `description` is null and the other fields are what the Workspace recorded. `issue` is null when the Workspace came from no issue.
 
 No arguments.
 

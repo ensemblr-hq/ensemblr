@@ -11,8 +11,9 @@ use super::{Arc, DESCRIPTION_MAX, Origin, Shared, clamp, kaneo, port};
 
 /// What `origin`'s Workspace came from, as `{issue}`: its tracker, identifier,
 /// URL and title, and the account and organization to pass to that tracker's
-/// tools. `issue` is `null` when the Workspace came from none, or from a
-/// Linear issue this Machine can't read.
+/// tools. `issue` is `null` only when the Workspace came from none. A Linear
+/// issue carries what Linear says of it now, and what the Workspace recorded,
+/// with no `description`, when Linear can't be read.
 pub(super) async fn linked_issue(shared: &Arc<Shared>, origin: &Origin) -> Value {
     let linked = origin.workspace.and_then(|workspace| {
         let records = shared.state.records();
@@ -42,10 +43,15 @@ pub(super) async fn linked_issue(shared: &Arc<Shared>, origin: &Origin) -> Value
     let issue = match tracker {
         Tracker::Linear(reference) => {
             let backend = port(shared).backend();
-            let accounts = backend
-                .account_for(shared, reference.organization.as_str())
-                .map_or_else(|| backend.accounts(shared), |account| vec![account]);
-            let mut found = Value::Null;
+            let organization = reference.organization.as_str();
+            let known = backend.account_for(shared, organization);
+            let mut found = named(
+                "linear",
+                reference.identifier.clone(),
+                known.as_ref().map_or(Value::Null, |account| json!(account)),
+                json!(organization),
+            );
+            let accounts = known.map_or_else(|| backend.accounts(shared), |account| vec![account]);
             for account in accounts {
                 if let Ok(Some(issue)) = backend
                     .issue(shared, &account, reference.issue.as_str())
@@ -56,9 +62,9 @@ pub(super) async fn linked_issue(shared: &Arc<Shared>, origin: &Origin) -> Value
                         "identifier": issue.identifier,
                         "title": issue.title,
                         "description": issue.description.map(|text| clamp(&text, DESCRIPTION_MAX)),
-                        "url": issue.url.unwrap_or(url),
+                        "url": issue.url.unwrap_or_else(|| url.clone()),
                         "accountId": account,
-                        "organization": reference.organization.as_str(),
+                        "organization": organization,
                     });
                     break;
                 }
