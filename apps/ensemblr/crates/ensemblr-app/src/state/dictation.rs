@@ -460,7 +460,7 @@ impl DictationModel {
         let start = self.starts;
         self.hold.phase = Phase::Starting;
         cx.notify();
-        let started = cx.background_spawn(async move { Capture::start() });
+        let started = cx.background_spawn(async move { Capture::start("Ensemblr") });
         cx.spawn(async move |this, cx| {
             let started = started.await;
             let _gone = this.update(cx, |this, cx| this.started(start, started, cx));

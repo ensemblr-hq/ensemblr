@@ -318,7 +318,7 @@ impl DictationModel {
         self.hold.phase = Phase::Starting;
         cx.notify();
         let dictation = Arc::clone(&self.dictation);
-        let started = cx.background_spawn(async move { dictation.start() });
+        let started = cx.background_spawn(async move { dictation.start("Concierge") });
         cx.spawn(async move |this, cx| {
             let started = started.await;
             let _gone = this.update(cx, |this, cx| this.started(start, started, cx));

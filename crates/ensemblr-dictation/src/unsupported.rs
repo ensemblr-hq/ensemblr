@@ -46,7 +46,7 @@ impl Transcriber {
 pub(crate) enum Capture {}
 
 impl Capture {
-    pub(crate) fn start(_limit: Duration) -> Result<Self, DictationError> {
+    pub(crate) fn start(_app: &'static str, _limit: Duration) -> Result<Self, DictationError> {
         Err(DictationError::Unsupported)
     }
 

@@ -118,14 +118,14 @@ impl fmt::Debug for Capture {
 
 impl Capture {
     /// Starts recording, keeping at most `limit` of audio, and returns once
-    /// audio flows.
+    /// audio flows. `_app` is unused: macOS names a recorder by its process.
     ///
     /// # Errors
     ///
     /// [`DictationError::NoMicrophone`] when there is no input device or it
     /// sends nothing within [`START`], [`DictationError::Capture`] when the
     /// stream can't be opened.
-    pub(crate) fn start(limit: Duration) -> Result<Self, DictationError> {
+    pub(crate) fn start(_app: &'static str, limit: Duration) -> Result<Self, DictationError> {
         let shared = Arc::new(Shared {
             recorded: Mutex::new(None),
             level: AtomicU32::new(0),

@@ -184,7 +184,7 @@ impl Capture {
     /// [`DictationError::AudioServer`] when `PipeWire` can't be reached or
     /// the thread can't start, [`DictationError::NoMicrophone`] when the
     /// stream doesn't start within [`START`].
-    pub(crate) fn start(limit: Duration) -> Result<Self, DictationError> {
+    pub(crate) fn start(app: &'static str, limit: Duration) -> Result<Self, DictationError> {
         let shared = Arc::new(Shared {
             recorded: Mutex::new(Recorded::new(limit)),
             level: AtomicU32::new(0),
@@ -194,7 +194,7 @@ impl Capture {
         let for_thread = Arc::clone(&shared);
         let thread = thread::Builder::new()
             .name("dictation-capture".to_owned())
-            .spawn(move || run(&for_thread, receiver, &ready))
+            .spawn(move || run(&for_thread, app, receiver, &ready))
             .map_err(|error| DictationError::AudioServer(error.to_string()))?;
         // From here on dropping it stops the thread.
         let capture = Self {
@@ -257,7 +257,12 @@ impl Drop for Capture {
 type Ready = SyncSender<Result<(), DictationError>>;
 
 /// The thread's body: connects, then runs the loop until [`Command::Stop`].
-fn run(shared: &Arc<Shared>, receiver: pw::channel::Receiver<Command>, ready: &Ready) {
+fn run(
+    shared: &Arc<Shared>,
+    app: &str,
+    receiver: pw::channel::Receiver<Command>,
+    ready: &Ready,
+) {
     pw::init();
     let connected = pw::main_loop::MainLoopRc::new(None).and_then(|main_loop| {
         let context = pw::context::ContextRc::new(&main_loop, None)?;
@@ -271,7 +276,7 @@ fn run(shared: &Arc<Shared>, receiver: pw::channel::Receiver<Command>, ready: &R
             return;
         }
     };
-    let stream = match connect(&core, shared, ready.clone()) {
+    let stream = match connect(&core, app, shared, ready.clone()) {
         Ok(stream) => stream,
         Err(error) => {
             let _ = ready.try_send(Err(DictationError::AudioServer(error)));
@@ -299,25 +304,28 @@ struct Connected {
     _listener: pw::stream::StreamListener<()>,
 }
 
+/// What the desktop's mixer and microphone indicator call a recording for
+/// `app`: the app's name, and a node name of its own.
+fn stream_properties(app: &str) -> pw::properties::PropertiesBox {
+    pw::properties::properties! {
+        *pw::keys::MEDIA_TYPE => "Audio",
+        *pw::keys::MEDIA_CATEGORY => "Capture",
+        *pw::keys::MEDIA_ROLE => "Communication",
+        *pw::keys::APP_NAME => app,
+        *pw::keys::NODE_NAME => format!("{}-dictation", app.to_ascii_lowercase()),
+    }
+}
+
 /// Connects a capture stream to the default source that keeps what it
 /// hears in `shared`, and tells `ready` once it streams.
 fn connect(
     core: &pw::core::CoreRc,
+    app: &str,
     shared: &Arc<Shared>,
     ready: Ready,
 ) -> Result<Connected, String> {
-    let stream = StreamRc::new(
-        core.clone(),
-        "Dictation",
-        pw::properties::properties! {
-            *pw::keys::MEDIA_TYPE => "Audio",
-            *pw::keys::MEDIA_CATEGORY => "Capture",
-            *pw::keys::MEDIA_ROLE => "Communication",
-            *pw::keys::APP_NAME => "Concierge",
-            *pw::keys::NODE_NAME => "concierge-dictation",
-        },
-    )
-    .map_err(|error| error.to_string())?;
+    let stream = StreamRc::new(core.clone(), "Dictation", stream_properties(app))
+        .map_err(|error| error.to_string())?;
     let on_state = Arc::clone(shared);
     let on_format = Arc::clone(shared);
     let on_audio = Arc::clone(shared);
@@ -527,5 +535,15 @@ mod tests {
         let pod = Pod::from_bytes(&bytes).unwrap();
         // The offer parses as a format: the same shape the server answers.
         assert_eq!(negotiated(pod), Ok((16_000, 1)));
+    }
+
+    #[test]
+    fn the_stream_is_named_after_the_app_that_records() {
+        let properties = stream_properties("Ensemblr");
+        assert_eq!(properties.get(*pw::keys::APP_NAME), Some("Ensemblr"));
+        assert_eq!(
+            properties.get(*pw::keys::NODE_NAME),
+            Some("ensemblr-dictation")
+        );
     }
 }
