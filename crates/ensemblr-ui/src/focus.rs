@@ -250,7 +250,7 @@ pub const RING: &str = "keyboard-ring";
 
 #[cfg(test)]
 mod tests {
-    use crate::test_support::draw as drawn;
+    use crate::test_support::{draw as drawn, press};
     use gpui::{
         AppContext as _, Context, InteractiveElement as _, IntoElement, Modifiers, MouseButton,
         ParentElement as _, Render, Styled as _, TestAppContext, Window, div, point, px,
@@ -397,16 +397,6 @@ mod tests {
         cx.update(|window, _| window.activate_window());
         cx.run_until_parked();
         (focus, clicks, cx)
-    }
-
-    /// Presses and lets go of `key`, as a keyboard does: GPUI clicks on the
-    /// release, which `simulate_keystrokes` doesn't send.
-    fn press(key: &'static str, cx: &mut gpui::VisualTestContext) {
-        cx.simulate_keystrokes(key);
-        cx.simulate_event(gpui::KeyUpEvent {
-            keystroke: gpui::Keystroke::parse(key).unwrap(),
-        });
-        drawn(cx);
     }
 
     #[gpui::test]

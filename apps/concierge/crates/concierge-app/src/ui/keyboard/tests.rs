@@ -2,7 +2,7 @@
 //! window, Settings and the Quick panel, a row the keyboard is on wears the
 //! ring, and no control is smaller than the 28 px floor.
 
-use ensemblr_ui::test_support::draw;
+use ensemblr_ui::test_support::{draw, walks_both_ways};
 use std::path::Path;
 
 use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
@@ -105,80 +105,22 @@ fn quick_panel(
     (cx, runtime, app, panel.unwrap())
 }
 
-fn focused(cx: &mut VisualTestContext) -> Option<FocusHandle> {
-    cx.update(|window, cx| window.focused(cx))
-}
-
-/// Presses `key` until focus comes back round, and returns each stop in
-/// order. A control that steps through its own parts on Tab, as the
-/// Question card does, keeps the keyboard for a few presses; the walk goes
-/// on until the keyboard leaves it.
-fn walk(key: &str, cx: &mut VisualTestContext) -> Vec<FocusHandle> {
-    let mut stops: Vec<FocusHandle> = Vec::new();
-    for _ in 0..PRESSES {
-        cx.simulate_keystrokes(key);
-        draw(cx);
-        let now = focused(cx).expect("a press of Tab leaves the keyboard on a control");
-        if stops.last() == Some(&now) {
-            continue;
-        }
-        // Where the keyboard started needn't be a stop: the cycle is what
-        // Tab comes back round to.
-        if let Some(start) = stops.iter().position(|stop| stop == &now) {
-            return stops.split_off(start);
-        }
-        stops.push(now);
-    }
-    stops
-}
-
-/// Tab and Shift+Tab visit the same stops, in opposite orders, and each
-/// press moves the keyboard on.
-fn walks_both_ways(cx: &mut VisualTestContext, least: usize) {
-    let forward = walk("tab", cx);
-    assert!(
-        forward.len() >= least,
-        "Tab reached {} controls, expected at least {least}",
-        forward.len()
-    );
-    let order: Vec<usize> = forward
-        .iter()
-        .map(|stop| forward.iter().position(|other| other == stop).unwrap())
-        .collect();
-    for (at, stop) in forward.iter().enumerate() {
-        assert!(
-            !forward[at + 1..].contains(stop),
-            "Tab visited a control twice: {order:?}"
-        );
-    }
-    let backward = walk("shift-tab", cx);
-    assert_eq!(
-        forward.len(),
-        backward.len(),
-        "Shift+Tab visits another number of controls"
-    );
-    assert!(
-        forward.iter().all(|stop| backward.contains(stop)),
-        "Shift+Tab visits other controls"
-    );
-}
-
 #[gpui::test]
 fn tab_and_shift_tab_reach_every_control_in_the_main_window(cx: &mut TestAppContext) {
     let (cx, _runtime) = main_window(false, cx);
-    walks_both_ways(cx, 8);
+    walks_both_ways(PRESSES, 8, cx);
 }
 
 #[gpui::test]
 fn tab_and_shift_tab_reach_every_control_in_settings(cx: &mut TestAppContext) {
     let (cx, _runtime) = main_window(true, cx);
-    walks_both_ways(cx, 8);
+    walks_both_ways(PRESSES, 8, cx);
 }
 
 #[gpui::test]
 fn tab_stays_on_the_empty_quick_panels_box(cx: &mut TestAppContext) {
     let (cx, _runtime, _, _) = quick_panel(cx);
-    walks_both_ways(cx, 1);
+    walks_both_ways(PRESSES, 1, cx);
 }
 
 #[gpui::test]
@@ -192,7 +134,7 @@ fn tab_and_shift_tab_reach_every_control_in_the_quick_panel(cx: &mut TestAppCont
         });
     });
     draw(cx);
-    walks_both_ways(cx, 2);
+    walks_both_ways(PRESSES, 2, cx);
 }
 
 #[gpui::test]

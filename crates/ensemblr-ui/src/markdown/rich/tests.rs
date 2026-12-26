@@ -6,12 +6,13 @@ use std::sync::{Arc, Mutex};
 use ensemblr_chart::Marker;
 use gpui::base::Root;
 use gpui::{
-    App, AppContext as _, Context, IntoElement, Modifiers, ParentElement as _, Render,
+    App, AppContext as _, Context, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, TestAppContext, VisualTestContext, Window, div,
 };
 use gpui_component::text::TextView;
 
 use super::plot::{self, Mark};
+use crate::test_support::click;
 use super::{Answers, Media, Resolver, Resolving, Shown, store};
 
 thread_local! {
@@ -433,17 +434,6 @@ fn open<'a>(
         });
     }
     cx
-}
-
-fn click(selector: &'static str, cx: &mut VisualTestContext) {
-    let bounds = cx
-        .debug_bounds(selector)
-        .unwrap_or_else(|| panic!("nothing at {selector}"));
-    cx.simulate_click(bounds.center(), Modifiers::none());
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
 }
 
 const CHART: &str = concat!(
