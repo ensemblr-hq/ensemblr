@@ -34,14 +34,10 @@ pub(super) fn diff(tool: &str, input: &Value) -> Option<Vec<DiffLine>> {
                 .collect(),
         ),
         "Write" | "write" => field("content").map(|content| {
-            if looks_unified(content) {
-                unified(content)
-            } else {
-                content
-                    .lines()
-                    .map(|text| line(DiffSide::Added, text))
-                    .collect()
-            }
+            content
+                .lines()
+                .map(|text| line(DiffSide::Added, text))
+                .collect()
         }),
         "apply_patch" => field("input").or_else(|| field("patch")).map(unified),
         _ => None,
@@ -88,24 +84,16 @@ fn replaced(old: &str, new: &str) -> Vec<DiffLine> {
         .collect()
 }
 
-/// Whether `text` reads as a unified diff rather than a file's content.
-fn looks_unified(text: &str) -> bool {
-    text.lines()
-        .next()
-        .is_some_and(|first| first.starts_with("@@") || first.starts_with("--- "))
-}
-
-/// A unified diff or a patch's lines, its headers left out. Inside a hunk
-/// a line starting `--- ` or `+++ ` is a change (a removed `-- ` comment,
-/// an added `++ ` line), unless a `--- ` and `+++ ` pair opens a file.
+/// The lines of `text`, a unified diff or a patch, its headers left out.
+/// Inside a hunk a line starting `--- ` or `+++ ` is a change (a removed `-- `
+/// comment, an added `++ ` line), unless the two are a file's `--- ` and
+/// `+++ ` headers, which a hunk's `@@` line follows.
 fn unified(text: &str) -> Vec<DiffLine> {
-    let mut lines = text.lines().peekable();
+    let mut lines = text.lines();
     let mut in_hunk = false;
     let mut kept = Vec::new();
     while let Some(text) = lines.next() {
-        let opens_file =
-            text.starts_with("--- ") && lines.peek().is_some_and(|next| next.starts_with("+++ "));
-        if opens_file {
+        if opens_file(text, lines.clone(), in_hunk) {
             lines.next();
             in_hunk = false;
             continue;
@@ -127,6 +115,16 @@ fn unified(text: &str) -> Vec<DiffLine> {
         });
     }
     kept
+}
+
+/// Whether `text` and the line first in `after` are a file's `--- ` and `+++ `
+/// headers, `in_hunk` telling whether changes may still follow.
+// shortcut: a removed `-- ` line and an added `++ ` line that end one hunk
+// before the next read as headers; count the `@@` ranges if that matters.
+fn opens_file<'a>(text: &str, mut after: impl Iterator<Item = &'a str>, in_hunk: bool) -> bool {
+    text.starts_with("--- ")
+        && after.next().is_some_and(|next| next.starts_with("+++ "))
+        && (!in_hunk || after.next().is_some_and(|next| next.starts_with("@@")))
 }
 
 /// Whether `text` is a diff's or a patch's header rather than a line.
@@ -201,6 +199,24 @@ mod tests {
                 (DiffSide::Added, "++ new".to_owned()),
                 (DiffSide::Removed, "x".to_owned()),
                 (DiffSide::Added, "y".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_written_file_that_starts_like_a_diff_is_still_its_content() {
+        let written = json!({"content": "--- title\nbody"});
+        assert_eq!(counts(&diff("Write", &written).unwrap()), (2, 0));
+    }
+
+    #[test]
+    fn adjacent_lines_that_look_like_file_headers_stay_changes_inside_a_hunk() {
+        let diff = "@@ -1 +1 @@\n--- old\n+++ new";
+        assert_eq!(
+            sides("Edit", &json!({"diff": diff})),
+            [
+                (DiffSide::Removed, "-- old".to_owned()),
+                (DiffSide::Added, "++ new".to_owned()),
             ]
         );
     }
