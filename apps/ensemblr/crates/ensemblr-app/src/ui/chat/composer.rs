@@ -407,6 +407,8 @@ impl ComposerView {
         }
     }
 
+    /// What the composer reads from its state and the app, through `cx`, to draw.
+    /// Returns those facts.
     fn facts(&self, cx: &App) -> Facts {
         let state = self.state.read(cx);
         let app = state.app().read(cx);

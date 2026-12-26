@@ -55,6 +55,7 @@ pub(super) struct DraggedAutomation {
 }
 
 impl Render for DraggedAutomation {
+    /// Draws the chip that follows the pointer, in `cx`'s theme. Returns it.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         drag_chip(self.name.clone(), cx)
     }

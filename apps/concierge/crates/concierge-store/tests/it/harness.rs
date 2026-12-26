@@ -191,6 +191,8 @@ fn email(n: u128) -> EmailAddress {
     .unwrap()
 }
 
+/// `from`'s events above `after`, as the shared log carries them, owned by
+/// `owner`. Returns them.
 fn shared_from(from: &Store, owner: u128, after: u64) -> Vec<SharedEvent> {
     own_after(&from, after, usize::MAX, usize::MAX)
         .unwrap()

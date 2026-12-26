@@ -384,7 +384,6 @@ async fn the_files_feed_hears_an_entry_come_and_go_an_ignored_one_too() {
     let _detail = watch(&world).await;
     let mut files = world.client.subscribe_files_in(world.workspace, None).await.unwrap();
 
-    // Git ignores it, so no change list moves: only All files hears of it.
     fs::write(world.worktree.join("secret.txt"), "shh\n").unwrap();
     moved(&mut files).await;
 
@@ -467,8 +466,6 @@ async fn discard_confirms_against_its_token_and_leaves_ignored_files() {
 async fn discard_all_keeps_a_staged_change_its_preview_never_showed() {
     let world = world().await;
     let tree = &world.worktree;
-    // README.md's index differs from HEAD while its working copy matches it:
-    // the Uncommitted view, HEAD against the worktree, doesn't show it.
     fs::write(tree.join("b.txt"), "b\n").unwrap();
     git(tree, &["add", "b.txt"]);
     git(tree, &["commit", "-qm", "b"]);

@@ -249,6 +249,8 @@ impl Engine {
         })
     }
 
+    /// Runs the engine until the daemon stops, its hub is gone, or the Account is
+    /// signed out, which an Account gone without a word is too.
     async fn run(mut self) {
         let shared = Arc::clone(&self.registry.shared);
         let mut stopping = shared.sync.stopping();
@@ -257,11 +259,9 @@ impl Engine {
         loop {
             self.start_round_if_due();
             tokio::select! {
-                // The daemon stopping, or the hub gone: either way, end.
                 _ = stopping.changed() => break,
                 ended = finished(&mut self.round) => self.round_ended(ended).await,
                 signal = self.signals.recv() => {
-                    // The Account gone without a word is a sign-out too.
                     let signal = signal.unwrap_or(Signal::SignedOut);
                     if matches!(signal, Signal::SignedOut) {
                         self.leave().await;
@@ -319,8 +319,9 @@ impl Engine {
         last.saturating_sub(self.lane.standing().held)
     }
 
-    /// Starts a round if one is due and none runs. A turn waiting for one
-    /// gets it at once, whatever the wait after a failure says.
+    /// Starts a round if one is due and none runs. A turn waiting for one gets it
+    /// at once, whatever the wait after a failure says. Signed out there is
+    /// nothing to sync with, so the turns waiting go on without.
     fn start_round_if_due(&mut self) {
         if self.round.is_some() {
             return;
@@ -330,7 +331,6 @@ impl Engine {
             return;
         }
         if !self.signed_in {
-            // Nothing to sync with: the turns waiting go on without.
             self.waiting.clear();
             self.wanted = false;
             return;
@@ -585,10 +585,10 @@ async fn finished(round: &mut Option<Running>) -> Result<Outcome, JoinError> {
 
 /// What a socket that just opened means: the Account's Machines may have
 /// been renamed, turns may have started and ended, and Runs may have been
-/// asked for, while it wasn't.
+/// asked for, while it wasn't. Refreshes `account`, so that Tasks at work
+/// elsewhere are shown with their Machines' names, then `lane`'s turns through
+/// `registry`, and starts the Runs waiting.
 async fn socket_opened(registry: &Arc<Registry>, account: &Arc<Account>, lane: &Arc<Lane>) {
-    // Refreshes the names of the Machines, which Tasks at work elsewhere
-    // are shown with.
     account.refresh().await;
     refresh_turns(registry, account, lane).await;
     if account.is_signed_in() {

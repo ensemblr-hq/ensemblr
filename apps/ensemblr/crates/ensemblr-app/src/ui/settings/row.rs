@@ -137,7 +137,8 @@ fn side(control: AnyElement, state: &RowState, cx: &App) -> AnyElement {
 /// A heading over a setting's own box (radios): `title` set as a section's
 /// title (`strong`) or a row's label, its line under it, and the row's
 /// spinner and badge on the right, as `state` says. The words line up with
-/// the sections' titles. Returns the heading, drawn in `cx`'s theme.
+/// the sections' titles, inset as a section's heading is, to the rows' words.
+/// Returns the heading, drawn in `cx`'s theme.
 pub(crate) fn heading(
     title: &'static str,
     line: Option<&'static str>,
@@ -146,7 +147,6 @@ pub(crate) fn heading(
     cx: &App,
 ) -> AnyElement {
     let muted = state.off.is_some();
-    // Inset as a section's heading is, to the rows' words.
     h_flex()
         .items_start()
         .px_4()
@@ -213,8 +213,6 @@ fn problem_line(problem: SharedString, elsewhere: bool, cx: &App) -> AnyElement 
         )
         .when(!elsewhere, |line| {
             line.child(
-                // The same small bordered button the unparseable file's
-                // banner offers.
                 Button::new("row-open-config")
                     .outline()
                     .dense()

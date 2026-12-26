@@ -2,7 +2,8 @@
 //! Concierge's UI print the same sizes (ADR 0051).
 
 /// `bytes` the way a file manager says it: "512 bytes", "2.1 KB", "240 KB",
-/// in powers of 1000. Returns the words.
+/// in powers of 1000, rounded half up: to tenths under ten and to wholes above.
+/// Returns the words.
 #[must_use]
 pub fn readable_size(bytes: u64) -> String {
     const UNITS: [(u128, &str); 4] = [
@@ -19,7 +20,6 @@ pub fn readable_size(bytes: u64) -> String {
         .iter()
         .enumerate()
         .find_map(|(n, &(scale, unit))| {
-            // Rounded half up, to tenths under ten and to wholes above.
             let tenths = (bytes * 10 + scale / 2) / scale;
             let whole = (bytes + scale / 2) / scale;
             if tenths < 100 {

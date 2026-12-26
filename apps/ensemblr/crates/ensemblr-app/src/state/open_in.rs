@@ -139,7 +139,8 @@ impl OpenIn {
     }
 
     /// Opens `workspace`, or `path` inside it, in the target at `index`, or
-    /// in the primary: the target becomes the primary. `cx` is this entity's
+    /// in the primary: the target becomes the primary. For a Workspace on another
+    /// computer, its folder there comes from its detail. `cx` is this entity's
     /// context. Returns a task that resolves to the daemon's refusal, if any.
     pub(crate) fn open(
         &mut self,
@@ -160,7 +161,6 @@ impl OpenIn {
         ) else {
             return Task::ready(Ok(()));
         };
-        // The folder on the other computer, from its detail.
         let remote = match &mode {
             Mode::Remote(ssh) => {
                 let path = self.app.read(cx).model(workspace).and_then(|model| {

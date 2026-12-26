@@ -546,7 +546,6 @@ mod tests {
 
     #[test]
     fn an_edit_keeps_a_message_queued_after_the_client_saw_the_queue() {
-        // The client saw [A] and edits it; B was queued meanwhile.
         let before = vec![queued("A", 1), queued("B", 2)];
 
         let kept = edited(

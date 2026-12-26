@@ -154,7 +154,14 @@ mod platform {
     const STICKY: u32 = 0o1000;
 
     /// The trash for `path`, whose metadata is `metadata`: the home trash
-    /// when they share a file system, else its own file system's.
+    /// when they share a file system, else its own file system's. Returns it.
+    ///
+    /// Another user could have made that one, or made it a link, on a shared
+    /// file system: then it isn't ours to write.
+    ///
+    /// # Errors
+    ///
+    /// When `path` has no folder, or the trash found isn't the user's.
     pub(super) fn trash_for(
         path: &Path,
         metadata: &fs::Metadata,
@@ -175,8 +182,6 @@ mod platform {
         let top = top_directory(parent, device);
         let uid = rustix::process::getuid().as_raw();
         let trash = top_trash(&top, uid);
-        // Another user could have made it, or made it a link, on a shared
-        // file system: then it isn't ours to write.
         for folder in trash.files.ancestors().take(2).chain(trash.info.as_deref()) {
             if let Ok(metadata) = fs::symlink_metadata(folder)
                 && (!metadata.is_dir() || metadata.uid() != uid)

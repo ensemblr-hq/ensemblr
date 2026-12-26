@@ -929,6 +929,7 @@ fn skill_name() -> SkillName {
     SkillName::new("pdf-forms").unwrap()
 }
 
+/// Every Skill event, each with its fixture's name. Returns them.
 fn skills() -> Vec<(&'static str, Event)> {
     let skill =
         Skill::parse("---\nname: pdf-forms\ndescription: Fill in PDF forms\n---\nUse it.\n")
@@ -970,6 +971,7 @@ fn sealed(bytes: &[u8]) -> BlobRef {
     }
 }
 
+/// Every Files event, each with its fixture's name. Returns them.
 fn files() -> Vec<(&'static str, Event)> {
     let task = task_id(1);
     let scratch = |path: &str, content| ScratchFile {
@@ -1034,6 +1036,8 @@ fn files() -> Vec<(&'static str, Event)> {
     ]
 }
 
+/// Every event that deletes something, each with its fixture's name. Returns
+/// them.
 fn deletes() -> Vec<(&'static str, Event)> {
     vec![
         (

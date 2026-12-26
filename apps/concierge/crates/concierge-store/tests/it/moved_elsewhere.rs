@@ -55,6 +55,7 @@ fn stream(store: &Store, account: AccountChoice) -> MachineId {
     store.stream_for(account).unwrap()
 }
 
+/// Every event of `store`'s `stream`. Returns them.
 fn events_of(store: &Store, stream: MachineId) -> Vec<Replicated> {
     stream_after(&store, stream, 0, usize::MAX, usize::MAX)
         .unwrap()
@@ -171,10 +172,7 @@ fn originals_that_arrive_after_the_copy_dont_take_the_thing_back() {
     late.add_stream(account(2)).unwrap();
     late.add_stream(account(1)).unwrap();
 
-    // This Machine hears of the copy first, and of Account 1's originals
-    // only later.
     deliver_via(&mover, &mut late, account(2));
-    // Account 1's server still holds the mover's originals, as `store` does.
     let originals = stream_after(&store, 
             mover.stream_for(in_account(1)).unwrap(),
             0,
@@ -207,7 +205,6 @@ fn an_event_written_through_the_first_account_after_a_move_follows_the_thing() {
         .move_to(&Thing::Task(task_id(1)), in_account(2))
         .unwrap();
 
-    // A Machine in Account 1 only writes before the server's removal.
     desk.append(said(1, "Pack the bags")).unwrap();
     deliver_via(&desk, &mut mover, account(1));
 
@@ -220,7 +217,6 @@ fn an_event_written_through_the_first_account_after_a_move_follows_the_thing() {
     );
     assert_eq!(messages(&mover, 1), ["Pack the bags", "Plan the trip"]);
 
-    // The removal from Account 1 leaves it in the copy.
     assert!(mover.remove_task_from(task_id(1), account(1)).unwrap());
     assert_eq!(messages(&mover, 1), ["Pack the bags", "Plan the trip"]);
 }

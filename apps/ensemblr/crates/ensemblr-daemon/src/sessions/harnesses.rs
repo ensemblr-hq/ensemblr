@@ -495,7 +495,9 @@ impl Harnesses {
     }
 
     /// The backend that runs `program`, its process groups on the daemon's
-    /// ledger (ADR 0203); `None` when Pi's extension can't be written.
+    /// ledger (ADR 0203). Claude Code's context meter reads against the window it
+    /// compacts at (ADR 0176); `home` is where Pi looks for its own folder.
+    /// Returns `None` when Pi's extension can't be written.
     async fn backend_for(
         &self,
         shared: &Arc<Shared>,
@@ -504,8 +506,6 @@ impl Harnesses {
     ) -> Option<HarnessBackend> {
         let ledger = crate::leftovers::ledger(shared);
         match program {
-            // The context meter reads against the window Claude Code
-            // compacts at (ADR 0176).
             Program::Claude(cli) => Some(HarnessBackend::ClaudeCode(
                 CliBackend::new(cli.clone())
                     .reading_compact_window()
@@ -565,8 +565,9 @@ impl Harnesses {
         );
     }
 
-    /// Records what was found of `harness`, and the backend that runs it,
-    /// if it runs.
+    /// Records what was `found` of `harness`, and the `backend` that runs it,
+    /// if it runs. `found` is written last, so that a waiter that sees the
+    /// Harness probed finds its backend already in place.
     fn put(&self, harness: HarnessId, found: Found, backend: Option<HarnessBackend>) {
         {
             let mut backends = lock(&self.backends);
@@ -576,8 +577,6 @@ impl Harnesses {
                 backends.sort_by_key(HarnessBackend::harness);
             }
         }
-        // `found` last: a waiter that sees the Harness probed finds its
-        // backend already in place.
         lock(&self.found).insert(harness, found);
         self.changed.send_replace(());
     }

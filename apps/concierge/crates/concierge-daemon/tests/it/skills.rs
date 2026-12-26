@@ -103,7 +103,6 @@ async fn a_new_skill_never_takes_the_place_of_one_already_called_so() {
     assert!(refused(&taken), "{taken:?}");
     assert_eq!(client.read_skill("weekly-report").await.unwrap(), REPORT);
 
-    // Saved again under its own name, it changes.
     client
         .save_skill_in(Some("weekly-report".to_owned()), other.clone(), None)
         .await

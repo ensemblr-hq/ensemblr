@@ -184,8 +184,6 @@ fn tab_and_shift_tab_reach_the_rows_of_the_agents_tab(cx: &mut TestAppContext) {
     draw(cx);
     let stops = walks_both_ways(PRESSES, 12, cx);
     let places = places(&stops, &main, cx);
-    // The crowded Workspace has several Sessions, each a row and a stop;
-    // the Agents tab has no tools, so the right panel's stops are its rows.
     let in_panel = places
         .iter()
         .filter(|place| *place == "right panel")
@@ -213,7 +211,5 @@ fn tab_and_shift_tab_reach_appearance_s_segmented_controls(cx: &mut TestAppConte
         app.show(View::Settings(Route::to(Pane::Appearance)), cx);
     });
     draw(cx);
-    // Theme, contrast and motion are one stop each, beside the pickers,
-    // fields and switches below them.
     walks_both_ways(PRESSES, 8, cx);
 }

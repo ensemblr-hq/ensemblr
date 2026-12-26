@@ -406,6 +406,7 @@ fn forged(rng: &mut Rng) -> Vec<Replicated> {
         .collect()
 }
 
+/// A random event of any group, drawn from `rng`. Returns it.
 fn event(rng: &mut Rng) -> Event {
     match rng.below(10) {
         0..=1 => project_event(rng).into(),

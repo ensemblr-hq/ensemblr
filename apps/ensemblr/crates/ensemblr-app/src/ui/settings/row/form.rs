@@ -250,12 +250,12 @@ impl Form {
 
     /// The group `id`, which is `row`'s radios alone: its title with the
     /// setting's badge beside it, the setting's line, the radios, and what
-    /// went wrong. Returns it, drawn in `window` and `cx`.
+    /// went wrong. A locked one has no choice to offer: it is one row with its
+    /// value and Locked beside it, as a locked switch's is. Returns it, drawn in
+    /// `window` and `cx`.
     fn radio_section(&self, id: GroupId, row: &RowModel, window: &Window, cx: &App) -> AnyElement {
         let state = self.state(row, cx);
         let line = words::description(row.id).or(words::group_line(id));
-        // A locked one has no choice to offer: one row with its value and
-        // Locked beside it, as a locked switch's is.
         if state.badge == Some(Badge::Locked) {
             let body = group(vec![self.locked_radios(row, cx)], cx);
             return section(words::group(id), line, body, cx).into_any_element();
@@ -446,8 +446,8 @@ impl Form {
     }
 
     /// The block of the radio setting `row`: its label and badge, its
-    /// radios, and what went wrong with it. Returns it, drawn in `window`
-    /// and `cx`.
+    /// radios, and what went wrong with it. The label line sits on the pane, the
+    /// radios in their box. Returns it, drawn in `window` and `cx`.
     fn radio_block(&self, row: &RowModel, window: &Window, cx: &App) -> AnyElement {
         let id = row.id;
         let state = self.state(row, cx);
@@ -457,7 +457,6 @@ impl Form {
         let head = heading(words::label(id), words::description(id), false, &state, cx);
         v_flex()
             .gap_2()
-            // The label line sits on the pane, the radios in their box.
             .child(head)
             .child(self.radio_list(row, window, cx))
             .when_some(state.problem, |block, problem| {

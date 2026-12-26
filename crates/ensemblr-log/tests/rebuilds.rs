@@ -95,6 +95,8 @@ fn open() -> (TempDir, Log) {
     (directory, log)
 }
 
+/// Appends `payload` to `log` as this Machine's event and folds it into
+/// `registers`.
 fn own(log: &mut Log, registers: &mut Registers, payload: &str) {
     log.write(|write| {
         let (_, entry) = write.append(None, payload)?;

@@ -26,7 +26,8 @@ pub fn write_replacing(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
 ///
 /// # Errors
 ///
-/// As [`write_replacing`].
+/// As [`write_replacing`]. Removing the staged file after one is best effort:
+/// it may never have been made.
 pub fn write_replacing_from(
     staging: &Path,
     path: &Path,
@@ -45,7 +46,6 @@ pub fn write_replacing_from(
         fs::rename(&temporary, path)
     })();
     if let Err(error) = written {
-        // Nothing to do if it isn't there.
         let _ = fs::remove_file(&temporary);
         return Err(error);
     }

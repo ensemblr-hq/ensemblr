@@ -66,6 +66,8 @@ fn keyed(name: &str) -> Uuid {
     Uuid::from_u128(bytes)
 }
 
+/// How many events of `store`'s stream for Account `account` hold more than a
+/// tombstone. Returns the count.
 fn live(store: &Store, account: u128) -> usize {
     let stream = store.stream_for(in_account(account)).unwrap();
     stream_after(&store, stream, 0, usize::MAX, usize::MAX)

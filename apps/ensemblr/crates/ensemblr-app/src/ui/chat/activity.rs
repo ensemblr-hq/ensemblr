@@ -424,6 +424,7 @@ impl ActivityStrip {
 }
 
 impl Render for ActivityStrip {
+    /// Draws the strip in `window`, with `cx` this view\'s context. Returns it.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let facts = Facts::of(&self.handles.timeline, self.compact, cx);
         self.sync_editor(facts.popover, window, cx);

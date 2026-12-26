@@ -1,6 +1,9 @@
 use super::replies::failure_tag;
 use super::*;
 
+/// The wire tag of `notice`, written by hand so a new variant fails to compile
+/// here. Phase 15's own tags are checked by `settings_round_trip.rs`. Returns
+/// the tag.
 const fn notice_tag(notice: &Notice) -> &'static str {
     match notice {
         Notice::BaseRefreshSkipped { .. } => "base_refresh_skipped",
@@ -11,7 +14,6 @@ const fn notice_tag(notice: &Notice) -> &'static str {
         Notice::ArchivedChangesNotApplied => "archived_changes_not_applied",
         Notice::NameKept => "name_kept",
         Notice::ForkedFromHead { .. } => "forked_from_head",
-        // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Notice::Settings(_) => "settings",
     }
 }

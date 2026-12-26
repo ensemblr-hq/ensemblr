@@ -347,9 +347,9 @@ pub(crate) const fn slot_width(kind: Kind, active: bool, label: f32, divider: bo
     shown_width(kind, active, label) + if divider { DIVIDER_ROOM } else { 0. }
 }
 
-/// Whether `state` is a Session working or waiting on the user.
+/// Whether `state` is a Session working or waiting on the user: a plan waiting
+/// for review still holds its turn for the tab strip. Returns the answer.
 pub(crate) const fn is_working(state: &SessionState) -> bool {
-    // A plan waiting for review still holds its turn for the tab strip.
     state.in_turn() || matches!(state, SessionState::AwaitingPlanReview)
 }
 

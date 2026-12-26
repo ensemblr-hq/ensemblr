@@ -156,6 +156,7 @@ fn foreign(n: u128, sequence: u64, millis: u64, about: Option<Subject>) -> Recor
     }
 }
 
+/// Appends `payload` about `about` to `log`. Returns the event.
 fn append(log: &mut Log, about: Option<Subject>, payload: &str) -> Recorded<String> {
     log.write(|write| write.append(about, payload))
         .unwrap()

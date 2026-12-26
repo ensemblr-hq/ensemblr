@@ -44,6 +44,7 @@ mod tests {
 
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 
+    /// The Task these tests name. Returns its id.
     fn task() -> TaskId {
         TASK.parse().unwrap()
     }
