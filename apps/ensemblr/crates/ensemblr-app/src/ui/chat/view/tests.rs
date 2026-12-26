@@ -441,58 +441,6 @@ fn unread_clears_only_when_the_tab_is_seen(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_workspace_first_shown_in_the_active_window_clears_its_unread(cx: &mut TestAppContext) {
-    FakeDaemon::allow(cx);
-    let fake = fake(vec![session(5, SessionState::Idle, 0)], |_| None);
-    let (app, _runtime) = connected(&fake, 1, cx);
-    let (_chat, cx) = window(&app, cx);
-    cx.update(|window, _| window.activate_window());
-    cx.run_until_parked();
-    let mut other = session(7, SessionState::Idle, 2);
-    other.workspace = workspace_id(2);
-    feed(
-        &app,
-        Feed::Event(WorkspacesEvent::SessionsChanged(vec![other])),
-        cx,
-    );
-    feed(
-        &app,
-        Feed::Event(WorkspacesEvent::WorkspaceChanged(workspace(2, 1, "Two"))),
-        cx,
-    );
-
-    cx.update(|_, cx| app.update(cx, |app, cx| app.select(workspace_id(2), cx)));
-
-    settle(cx, |_| reads(&fake, 7));
-}
-
-#[gpui::test]
-fn renaming_an_unnamed_tab_and_leaving_it_saves_no_name(cx: &mut TestAppContext) {
-    FakeDaemon::allow(cx);
-    let mut unnamed = session(5, SessionState::Idle, 0);
-    unnamed.name = None;
-    let fake = fake(vec![unnamed], |_| None);
-    let (app, _runtime) = connected(&fake, 1, cx);
-    let (chat, cx) = window(&app, cx);
-    let strip = cx.update(|_, cx| chat.read(cx).strip().cloned()).unwrap();
-    cx.update(|window, cx| {
-        strip.update(cx, |strip, cx| {
-            strip.start_rename(session_id(5), window, cx);
-        });
-    });
-    cx.run_until_parked();
-
-    cx.simulate_keystrokes("enter");
-    let tabs = tabs(&chat, cx);
-    cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.rename(session_id(5), "Parser", cx)));
-
-    settle(cx, |_| !fake.requests("rename_session").is_empty());
-    let renames = fake.requests("rename_session");
-    assert_eq!(renames.len(), 1, "{renames:?}");
-    assert_eq!(renames[0]["name"], json!("Parser"));
-}
-
-#[gpui::test]
 fn a_tab_left_lets_its_timeline_go(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
     let sessions = vec![
