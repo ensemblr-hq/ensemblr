@@ -437,6 +437,14 @@ pub(crate) async fn from_member(
     let response = match request {
         FleetRequest::Give { items } => {
             give(shared, sender, items).await?;
+            #[cfg(test)]
+            if shared
+                .fleet
+                .lose_given
+                .swap(false, std::sync::atomic::Ordering::Relaxed)
+            {
+                return Err(Failure::Internal);
+            }
             FleetResponse::Given
         }
         FleetRequest::Exchange { stamps, left_out } => {

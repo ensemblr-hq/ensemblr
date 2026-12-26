@@ -97,6 +97,9 @@ pub(crate) struct Fleet {
     /// How many values this daemon has sent in exchanges.
     #[cfg(test)]
     values_sent: AtomicU64,
+    /// The next `Give` is taken in and its sender never hears so.
+    #[cfg(test)]
+    lose_given: std::sync::atomic::AtomicBool,
     /// Stop and shutdown signals for new Fleet connections. The connections
     /// take their own store reference so the Fleet cannot keep its store alive.
     server_signals: OnceLock<(Arc<watch::Sender<bool>>, watch::Receiver<bool>)>,
@@ -126,6 +129,8 @@ impl Fleet {
             synced: std::sync::atomic::AtomicBool::default(),
             #[cfg(test)]
             values_sent: AtomicU64::new(0),
+            #[cfg(test)]
+            lose_given: std::sync::atomic::AtomicBool::default(),
             server_signals: OnceLock::new(),
             tasks: Mutex::default(),
             next: AtomicU64::new(FIRST_CONNECTION),

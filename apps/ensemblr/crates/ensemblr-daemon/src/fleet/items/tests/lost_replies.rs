@@ -1,7 +1,10 @@
 //! Exchanges in which one message never arrives (ADR 0259): what a member
 //! removes stays gone, nothing vanishes, and one whole exchange later everyone
 //! holds the same version. The messages are carried by hand, so nothing here
-//! waits.
+//! waits; only the answer to `Give`, which brings neither side anything, is lost
+//! on a real connection.
+
+use std::sync::atomic::Ordering;
 
 use ensemblr_core::integrations::{IssueLink, LinkTracker};
 
@@ -16,14 +19,12 @@ enum Lost {
     Exchanged,
     /// `Give`.
     Give,
-    /// The answer to `Give`.
-    Given,
     /// None of them.
     Nothing,
 }
 
-/// Every way an exchange breaks off.
-const LOST: [Lost; 3] = [Lost::Exchanged, Lost::Give, Lost::Given];
+/// How far an exchange gets.
+const LOST: [Lost; 3] = [Lost::Exchanged, Lost::Give, Lost::Nothing];
 
 /// The kinds of item the Fleet shares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,19 +185,20 @@ impl World {
     }
 
     /// Node `caller` exchanges with `member`, and `lost` never arrives. Checks
-    /// that no value was sent at revision 0 and that no stamp is stored at it.
+    /// that each value was sent at the stamp its sender had stored by then, and
+    /// that none is stored at revision 0.
     async fn exchange(&self, caller: usize, member: usize, lost: Lost) {
         let (a, b) = (&self.nodes[caller], &self.nodes[member]);
         let offer = super::super::offer(a.shared(), a.key()).await.unwrap();
         let answer = super::super::answer(b.shared(), b.key(), Some(a.key()), offer)
             .await
             .unwrap();
-        assert!(answer.items.iter().all(|item| item.stamp.revision > 0));
+        stored_as_sent(b, &answer.items);
         if lost != Lost::Exchanged {
             let give = super::super::give(a.shared(), a.key(), Some(b.key()), &answer.want)
                 .await
                 .unwrap();
-            assert!(give.iter().all(|item| item.stamp.revision > 0));
+            stored_as_sent(a, &give);
             if lost != Lost::Give {
                 assert_eq!(apply(b.shared(), b.key(), give).await.left_out, []);
             }
@@ -214,6 +216,16 @@ impl World {
             assert_eq!(self.version(at), self.version(0), "{case}");
         }
         assert!(self.version(0).unwrap().revision > 1, "{case}");
+    }
+}
+
+/// Checks that `node` stores each of `items`, which it has packed and nobody has
+/// received, at the stamp it goes out with, above revision 0.
+fn stored_as_sent(node: &Node, items: &[FleetItem]) {
+    for item in items {
+        let stored = super::super::version(node.shared(), &item.key).unwrap();
+        assert_eq!(stored, Some(item.stamp));
+        assert!(item.stamp.revision > 0);
     }
 }
 
@@ -293,6 +305,32 @@ async fn three_members(kind: Kind) {
                 world.all_hold(None, &case).await;
             }
         }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_member_removes_after_its_answer_to_give_was_lost_stays_gone() {
+    for kind in [
+        Kind::Linear,
+        Kind::Kaneo,
+        Kind::Infisical,
+        Kind::Row,
+        Kind::Pick,
+    ] {
+        let case = format!("{kind:?}");
+        let world = World::new(kind, 2).await;
+        let (caller, member) = (world.nodes[0].shared(), world.nodes[1].shared());
+
+        member.fleet.lose_given.store(true, Ordering::Relaxed);
+        let heard = gossip::ask_members(caller).await;
+        assert_eq!(heard.completed.len(), 0, "{case}: the answer arrived");
+        assert_eq!(world.version(0), world.version(1), "{case}");
+        assert!(world.holds(1).await.is_some(), "{case}: it never arrived");
+
+        world.remove(1).await;
+        let heard = gossip::ask_members(caller).await;
+        assert_eq!(heard.completed.len(), 1, "{case}");
+        world.all_hold(None, &case).await;
     }
 }
 
