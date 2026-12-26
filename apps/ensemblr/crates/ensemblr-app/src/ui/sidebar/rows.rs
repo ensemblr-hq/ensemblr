@@ -31,7 +31,6 @@ use crate::model::project::AppProject;
 use crate::model::sidebar::{
     Group, HEADER_HEIGHT, ROW_HEIGHT, Row, group_of, keep, projects_placed, workspace_placed,
 };
-use crate::model::status::{self, Weight};
 use crate::model::workspaces::Store;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
@@ -573,7 +572,6 @@ fn workspace_row(
     } else {
         FontWeight::MEDIUM
     };
-    let unread = matches!(status::weight(activity.unread), Weight::Unread);
     let standing = app.standing(id);
     let forge = app
         .store()
@@ -638,7 +636,7 @@ fn workspace_row(
         .child(title_line(
             summary,
             (mark, said, standing.busy()),
-            (weight, unread),
+            (weight, activity.unread),
             stats,
             cx,
         ))
@@ -773,7 +771,7 @@ const ACTION_FADE: f32 = 16.;
 fn status_text(summary: &ensemblr_client::WorkspaceSummary) -> String {
     match &summary.activity.last_line {
         Some(said) => preview_line(said),
-        None => words::mark_name(status::name(&summary.activity.mark)).to_owned(),
+        None => words::mark_name(&summary.activity.mark).to_owned(),
     }
 }
 
@@ -787,7 +785,7 @@ pub(crate) fn status_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App)
         .text_color(cx.theme().muted_foreground);
     match &summary.activity.last_line {
         Some(said) => line.child(preview_line(said)),
-        None => line.child(words::mark_name(status::name(&summary.activity.mark))),
+        None => line.child(words::mark_name(&summary.activity.mark)),
     }
 }
 

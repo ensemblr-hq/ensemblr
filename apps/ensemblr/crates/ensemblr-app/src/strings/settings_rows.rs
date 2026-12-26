@@ -23,22 +23,8 @@ pub(crate) use options::{option, option_line};
 /// because this catalogue is the one its change may add to in every language.
 pub(crate) const PROMPT_UNSENT: Msg = msg("settings-rows-prompt-unsent");
 
-/// What a pane is for, under its title.
+/// Returns what `pane` is for, the line under its title.
 pub(crate) fn pane_line(pane: SettingsPane) -> &'static str {
-    match pane {
-        SettingsPane::RepoEnvironment
-        | SettingsPane::RepoSecrets
-        | SettingsPane::RepoGit
-        | SettingsPane::RepoScripts
-        | SettingsPane::RepoSettingsFile
-        | SettingsPane::RepoActions
-        | SettingsPane::RepoSecurity => project_pane_line(pane),
-        _ => you_pane_line(pane),
-    }
-}
-
-/// What a You pane is for.
-fn you_pane_line(pane: SettingsPane) -> &'static str {
     match pane {
         SettingsPane::About => tr("settings-rows-pane-about"),
         SettingsPane::General => tr("settings-rows-pane-general"),
@@ -52,13 +38,6 @@ fn you_pane_line(pane: SettingsPane) -> &'static str {
         SettingsPane::Diagnostics => tr("settings-rows-pane-diagnostics"),
         SettingsPane::Shortcuts => tr("settings-rows-pane-shortcuts"),
         SettingsPane::Experimental => tr("settings-rows-pane-experimental"),
-        _ => "",
-    }
-}
-
-/// What a Project's pane is for.
-fn project_pane_line(pane: SettingsPane) -> &'static str {
-    match pane {
         SettingsPane::RepoEnvironment => tr("settings-rows-pane-repo-environment"),
         SettingsPane::RepoSecrets => tr("settings-rows-pane-repo-secrets"),
         SettingsPane::RepoGit => tr("settings-rows-pane-repo-git"),
@@ -66,76 +45,45 @@ fn project_pane_line(pane: SettingsPane) -> &'static str {
         SettingsPane::RepoSettingsFile => tr("settings-rows-pane-repo-settings-file"),
         SettingsPane::RepoActions => tr("settings-rows-pane-repo-actions"),
         SettingsPane::RepoSecurity => tr("settings-rows-pane-repo-security"),
-        _ => "",
     }
 }
 
-/// Each group's title.
-const GROUPS: &[(GroupId, Msg)] = &[
-    (GroupId::Composer, msg("settings-rows-group-composer")),
-    (GroupId::Timeline, msg("settings-rows-group-timeline")),
-    (GroupId::Language, msg("settings-rows-group-language")),
-    (
-        GroupId::Notifications,
-        msg("settings-rows-group-notifications"),
-    ),
-    (GroupId::Power, msg("settings-rows-group-power")),
-    (GroupId::Updates, msg("settings-rows-group-updates")),
-    (
-        GroupId::ComputeQueue,
-        msg("settings-rows-group-compute-queue"),
-    ),
-    (GroupId::Agents, msg("settings-rows-group-agents")),
-    (GroupId::Storage, msg("settings-rows-group-storage")),
-    (GroupId::Startup, msg("settings-rows-group-startup")),
-    (
-        GroupId::NewSessions,
-        msg("settings-rows-group-new-sessions"),
-    ),
-    (GroupId::Review, msg("settings-rows-group-review")),
-    (
-        GroupId::TextGeneration,
-        msg("settings-rows-group-text-generation"),
-    ),
-    (GroupId::Visibility, msg("settings-rows-group-visibility")),
-    (GroupId::Delegation, msg("settings-rows-group-delegation")),
-    (GroupId::Executable, msg("settings-rows-group-executable")),
-    (GroupId::SubAgents, msg("settings-rows-group-sub-agents")),
-    (
-        GroupId::ReadOnlyTools,
-        msg("settings-rows-group-read-only-tools"),
-    ),
-    (
-        GroupId::YourVariables,
-        msg("settings-rows-group-your-variables"),
-    ),
-    (GroupId::Branches, msg("settings-rows-group-branches")),
-    (GroupId::Archive, msg("settings-rows-group-archive")),
-    (GroupId::AfterMerge, msg("settings-rows-group-after-merge")),
-    (GroupId::Push, msg("settings-rows-group-push")),
-    (GroupId::Commits, msg("settings-rows-group-commits")),
-    (GroupId::Theme, msg("settings-rows-group-theme")),
-    (GroupId::Colour, msg("settings-rows-group-colour")),
-    (GroupId::Motion, msg("settings-rows-group-motion")),
-    (GroupId::Code, msg("settings-rows-group-code")),
-    (GroupId::Terminal, msg("settings-rows-group-terminal")),
-    (GroupId::Dictation, msg("settings-rows-group-dictation")),
-    (
-        GroupId::SetupWizard,
-        msg("settings-rows-group-setup-wizard"),
-    ),
-    (
-        GroupId::Experimental,
-        msg("settings-rows-group-experimental"),
-    ),
-];
-
-/// A group's title.
+/// Returns the title of group `id`.
 pub(crate) fn group(id: GroupId) -> &'static str {
-    GROUPS
-        .iter()
-        .find(|(group, _)| *group == id)
-        .map_or("", |(_, title)| title.get())
+    match id {
+        GroupId::Composer => tr("settings-rows-group-composer"),
+        GroupId::Timeline => tr("settings-rows-group-timeline"),
+        GroupId::Language => tr("settings-rows-group-language"),
+        GroupId::Notifications => tr("settings-rows-group-notifications"),
+        GroupId::Power => tr("settings-rows-group-power"),
+        GroupId::Updates => tr("settings-rows-group-updates"),
+        GroupId::ComputeQueue => tr("settings-rows-group-compute-queue"),
+        GroupId::Agents => tr("settings-rows-group-agents"),
+        GroupId::Storage => tr("settings-rows-group-storage"),
+        GroupId::Startup => tr("settings-rows-group-startup"),
+        GroupId::NewSessions => tr("settings-rows-group-new-sessions"),
+        GroupId::Review => tr("settings-rows-group-review"),
+        GroupId::TextGeneration => tr("settings-rows-group-text-generation"),
+        GroupId::Visibility => tr("settings-rows-group-visibility"),
+        GroupId::Delegation => tr("settings-rows-group-delegation"),
+        GroupId::Executable => tr("settings-rows-group-executable"),
+        GroupId::SubAgents => tr("settings-rows-group-sub-agents"),
+        GroupId::ReadOnlyTools => tr("settings-rows-group-read-only-tools"),
+        GroupId::YourVariables => tr("settings-rows-group-your-variables"),
+        GroupId::Branches => tr("settings-rows-group-branches"),
+        GroupId::Archive => tr("settings-rows-group-archive"),
+        GroupId::AfterMerge => tr("settings-rows-group-after-merge"),
+        GroupId::Push => tr("settings-rows-group-push"),
+        GroupId::Commits => tr("settings-rows-group-commits"),
+        GroupId::Theme => tr("settings-rows-group-theme"),
+        GroupId::Colour => tr("settings-rows-group-colour"),
+        GroupId::Motion => tr("settings-rows-group-motion"),
+        GroupId::Code => tr("settings-rows-group-code"),
+        GroupId::Terminal => tr("settings-rows-group-terminal"),
+        GroupId::Dictation => tr("settings-rows-group-dictation"),
+        GroupId::SetupWizard => tr("settings-rows-group-setup-wizard"),
+        GroupId::Experimental => tr("settings-rows-group-experimental"),
+    }
 }
 
 /// A group's line under its title, where it needs one.

@@ -350,11 +350,13 @@ mod tests {
 
     #[test]
     fn a_shared_team_key_lists_its_organizations_as_a_sentence_does() {
-        let said = notice(&ensemblr_client::integrations::IntegrationsNotice::LinearTeamKeyAmbiguous {
-            project: ensemblr_core::ProjectId::from_uuid(uuid::Uuid::from_u128(1)),
-            key: "ENG".to_owned(),
-            organizations: vec!["Acme".to_owned(), "Globex".to_owned(), "Initech".to_owned()],
-        });
+        let said = notice(
+            &ensemblr_client::integrations::IntegrationsNotice::LinearTeamKeyAmbiguous {
+                project: ensemblr_core::ProjectId::from_uuid(uuid::Uuid::from_u128(1)),
+                key: "ENG".to_owned(),
+                organizations: vec!["Acme".to_owned(), "Globex".to_owned(), "Initech".to_owned()],
+            },
+        );
         assert!(said.contains("Acme, Globex and Initech"), "{said}");
     }
 

@@ -196,7 +196,9 @@ fn detail_lines(row: &Down) -> Vec<String> {
         EnvState::Incompatible(Some(ensemblr_client::Older::App)) if row.slot == Slot::Own => {
             vec![ensemblr_ui::updates::reopen_label().to_owned()]
         }
-        EnvState::Incompatible(older) => vec![words::update(older, &row.name)],
+        EnvState::Incompatible(older) => {
+            vec![crate::strings::environments::mismatch(&row.name, older)]
+        }
         EnvState::Unreachable => {
             let from = row.details.len().saturating_sub(DETAIL_LINES);
             row.details.iter().skip(from).cloned().collect()
@@ -252,7 +254,10 @@ mod tests {
     #[test]
     fn an_update_row_says_what_to_update() {
         let row = down(EnvState::Incompatible(None), &["ignored"]);
-        assert_eq!(detail_lines(&row), [words::update(None, "Mini")]);
+        assert_eq!(
+            detail_lines(&row),
+            [crate::strings::environments::mismatch("Mini", None)]
+        );
     }
 
     #[test]
@@ -264,6 +269,9 @@ mod tests {
             ..remote.clone()
         };
         assert_eq!(detail_lines(&local), [ensemblr_ui::updates::reopen_label()]);
-        assert_eq!(detail_lines(&remote), [words::update(older, "Mini")]);
+        assert_eq!(
+            detail_lines(&remote),
+            [crate::strings::environments::mismatch("Mini", older)]
+        );
     }
 }
