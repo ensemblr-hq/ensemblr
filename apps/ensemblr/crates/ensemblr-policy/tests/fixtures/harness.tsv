@@ -99,3 +99,11 @@ codex exec	nohup /opt/a=b/codex exec x	a program's path with an equals sign
 codex exec	env '/opt/My Tools/bash' <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell whose path has a blank
 -	env '/opt/My Tools/bin/codex' login status	a harmless command by a path with a blank
 codex exec	sudo bash -O extglob <<'EOF'{NL}codex exec x{NL}EOF	a heredoc fed to a shell with a valued option
+-	flock /tmp/claude cat -p f	a lock file named like a Harness
+-	flock -n /tmp/claude cat -p f	the same behind an option
+-	sudo -u claude ls -p	a user named like a Harness
+-	env -i echo codex exec x	a word past the program, behind an option without a value
+claude -p	env -u CLAUDECODE claude -p hi	behind env's option and its value
+claude -p	nohup tools=1/claude -p hi	a relative path with an equals sign
+-	flock /tmp/bash cat <<'EOF'{NL}codex exec x{NL}EOF	a heredoc behind a lock file named like a shell
+-	sudo -u bash cat <<'EOF'{NL}codex exec x{NL}EOF	a heredoc behind a user named like a shell

@@ -116,3 +116,8 @@ cargo test	fish -c 'cargo test'	inside fish -c
 -	env -S 'cargo\_test'	a miss on purpose: the queue guards nothing (ADR 0275)
 -	time rg 'cargo test' docs	a word past the program isn't read
 cargo test	env '/opt/My Tools/cargo' test	a program's path with a blank
+cargo test	timeout -k 5 60 cargo test	behind timeout's option, its value and the duration
+cargo test	bash -ceuo pipefail 'cargo test'	a shell option's value between -c and the script
+cargo test	/usr/bin/time -f %e cargo test	behind an option time's versions differ on
+-	timeout 60 echo cargo test	a word past the program isn't read
+cargo test	fish -c'cargo test'	a script written onto fish's option

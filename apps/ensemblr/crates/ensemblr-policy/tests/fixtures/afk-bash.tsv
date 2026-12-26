@@ -250,3 +250,19 @@ deny	bash -O extglob -c 'git push -f'	a shell option's value before -c
 deny	bash -c -x 'git push -f'	a shell option between -c and the script
 deny	bash -o pipefail -ec 'git push -f'	a cluster after an option's value
 allow	bash deploy.sh -c 'git push -f'	the -c of a script file is its own
+deny	nohup build=debug/bin/git push -f	a relative path whose first part reads as a variable's name
+deny	sudo A=1 git push -f	a variable before the program
+allow	nohup build=debug/bin/git push	a plain push by such a path
+deny	bash -c -o pipefail 'git push -f'	a shell option's value between -c and the script
+deny	bash -ceuo pipefail 'git push -f'	the same option in the cluster of -c
+deny	bash -oc pipefail 'git push -f'	the same, before the c
+deny	bash -c --new x 'git push -f'	an unknown shell option, which may take a value
+allow	bash -c 'echo "$1"' _ 'git push -f'	a word past the script is its argument
+allow	bash -c -x 'echo hi' 'git push -f'	the same behind a shell option without a value
+deny	flock -n /tmp/l git push -f	behind flock's option and lock file
+deny	flock --new 1 /tmp/l git push -f	behind an unknown option's value and the lock file
+allow	flock /tmp/git push -f	a lock file named like a program
+allow	timeout --foreground 60 echo git push -f	a word past the program, behind an option without a value
+allow	sudo -p 'git push -f' ls	a prompt is no script
+deny	sudo -Eu git git push -f	a user named like a program
+deny	env --chdir /repo git push -f	env's long option with a value

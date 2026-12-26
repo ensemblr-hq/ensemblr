@@ -84,6 +84,8 @@ mod tests {
             r#"env -S'"ensemblr"' status"#,
             r#"env --split-string='"ensemblr"' status"#,
             r#"env -S 'ens"emblr" #' status"#,
+            "timeout -k 5 60 ensemblr status",
+            "flock -n /tmp/l ensemblr status",
             "bash -c 'ensemblr status'",
             "nix develop -c ensemblr status",
             "echo hi && ensemblr status",
@@ -106,6 +108,13 @@ mod tests {
             r"env -S 'echo\_hi'",
             r#"env -S '"echo" #' hi"#,
             "flock /tmp/l -c 'true;echo'",
+            "flock /tmp/ensemblr cat README.md",
+            "flock -w 5 /tmp/ensemblr cat README.md",
+            "flock --new /tmp/ensemblr cat README.md",
+            "timeout --foreground 60 cat ensemblr",
+            "sudo -u ensemblr ls",
+            "sudo --user=ensemblr ls",
+            "env --unset ensemblr ls",
         ] {
             assert!(!runs_ensemblr(command), "{command}");
         }

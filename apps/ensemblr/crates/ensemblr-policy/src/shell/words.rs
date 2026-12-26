@@ -3,9 +3,14 @@
 //! its assignments and keywords, the wrappers that run another command, and
 //! the shells that run a script.
 
+mod shells;
+mod wrappers;
+
 use std::collections::{BTreeSet, VecDeque};
 
 use super::lex::Segment;
+use shells::{is_shell, shell_scripts};
+use wrappers::{Next, Reading, Role, certain_options, is_wrapper, takes_script};
 
 /// How deep `bash -c` scripts, and the scripts a wrapper is given, are
 /// followed.
@@ -40,30 +45,6 @@ pub(super) fn basename(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
 }
 
-/// Whether the program `name` runs the command after its own options: a
-/// wrapper.
-fn is_wrapper(name: &str) -> bool {
-    matches!(
-        name,
-        "env"
-            | "nice"
-            | "sudo"
-            | "doas"
-            | "timeout"
-            | "flock"
-            | "time"
-            | "nohup"
-            | "exec"
-            | "command"
-            | "builtin"
-    )
-}
-
-/// Whether the program `name` is a shell.
-fn is_shell(name: &str) -> bool {
-    matches!(name, "bash" | "sh" | "zsh" | "dash" | "ksh" | "fish")
-}
-
 /// A place in a segment where a program may start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Start<'a> {
@@ -76,10 +57,10 @@ struct Start<'a> {
 
 /// Everything a segment may run behind its wrappers.
 ///
-/// No table says which of a wrapper's options take a value. The first word
-/// after an option is read both as that option's value and as the program,
-/// so an unknown option can add a reading but never hide one. A word with a
-/// blank is read both as a script and as a program's path (ADR 0275).
+/// The first word after an option that isn't certain ([`Options`]) is read
+/// both as that option's value and as the program, so an unknown option can
+/// add a reading but never hide one. Such a word with a blank is read both as a
+/// script and as a program's path (ADR 0275).
 #[derive(Debug, Default)]
 struct Walk<'a> {
     /// Where a program may start, each place once, in reading order.
@@ -126,79 +107,77 @@ impl<'a> Walk<'a> {
         let from = self.unreadable.unwrap_or(words.len());
         let unread = words.get(from..).unwrap_or_default().iter();
         unread
-            .flat_map(|&word| [given(word), word])
+            .flat_map(|&word| {
+                let written_on = word.starts_with('-').then(|| attached(word));
+                [written_on, Some(word)]
+            })
+            .flatten()
             .map(|text| text.replace(['\'', '"'], ""))
     }
 
     /// Reads the `words` from `first` on, which the wrapper `name` is given,
-    /// up to the first that can only be the program. Keeps the scripts and the
-    /// first unreadable word it meets, and returns where a program may start.
+    /// every way they may be read, each up to the first word that can only be
+    /// the program. Keeps the scripts and the first unreadable word it meets, and
+    /// returns where a program may start, in reading order.
     ///
-    /// A word with a blank may be a script or the path of a program, as in
-    /// `env '/path with space/git' push`, so it is kept as both. So is a word
-    /// with a `=` that may be a path rather than a variable, as in
-    /// `nohup /a=b/git push`: the walk goes on past it.
-    ///
-    /// Behind an option `env` splits a word that starts with a dash too, as in
-    /// `env -S '-u X git push'`, so that word is read whole as well. A word
-    /// that can't be read is also read as a script, as far as the shell's rules
-    /// agree with `env`'s: that finds `env -S '"git"' push`.
-    fn behind(&mut self, words: &[&'a str], name: &str, first: usize) -> Vec<Start<'a>> {
-        let mut starts = Vec::new();
-        let mut operands = usize::from(matches!(name, "timeout" | "flock"));
-        let mut before: Option<&str> = None;
+    /// The operand a wrapper takes is no program, whatever it is called:
+    /// `flock /tmp/git cat f` runs `cat`.
+    fn behind(&mut self, words: &[&'a str], name: &str, first: usize) -> BTreeSet<Start<'a>> {
+        let options = certain_options(name);
+        let mut starts = BTreeSet::new();
+        let mut before = "";
+        let mut readings = BTreeSet::from([Reading::first(name)]);
         for (at, &word) in words.iter().enumerate().skip(first) {
-            if word == "--" {
-                before = None;
-                continue;
-            }
-            let after_option = before.is_some();
-            let option = word.starts_with('-');
-            let variable = (!option && !after_option)
-                .then(|| variable_name(word))
-                .flatten();
-            if variable.is_some_and(|variable| name == "env" || is_identifier(variable)) {
-                continue;
-            }
+            let certain = options.next_after(word);
+            let role = Role::of(name, word, certain);
+            let mut alone = readings
+                .iter()
+                .filter(|reading| reading.next != Next::Value);
             let rest = words.get(at + 1..).unwrap_or_default();
-            self.read_word(name, word, before, at, rest);
-            let text = given(word);
-            if !text.is_empty() {
-                starts.push(Start { at, head: text });
-            }
-            if !option && !after_option && variable.is_none() {
-                if operands == 0 {
-                    break;
+            if takes_script(name) {
+                if readings
+                    .iter()
+                    .any(|reading| reading.next == Next::Doubtful)
+                {
+                    self.read_text(name, word, is_unreadable(word, before), at, rest);
                 }
-                operands -= 1;
+                let text = attached(word);
+                if matches!(role, Role::Option(_)) && certain.is_none() && !text.is_empty() {
+                    self.read_text(name, text, is_unreadable(word, word), at, rest);
+                    starts.insert(Start { at, head: text });
+                }
             }
-            before = option.then_some(word);
+            if role.may_run() && alone.any(|reading| reading.owed == 0) {
+                starts.insert(Start { at, head: word });
+            }
+            readings = readings
+                .into_iter()
+                .flat_map(|reading| reading.after(role))
+                .collect();
+            if readings.is_empty() {
+                break;
+            }
+            before = word;
         }
         starts
     }
 
-    /// Keeps what `word`, the one numbered `at` the wrapper `name` is given
-    /// behind the option `before` it, if any, may split into or run as a script
-    /// with `rest`, the words after it, and notes when it can't be read.
-    fn read_word(
-        &mut self,
-        name: &str,
-        word: &str,
-        before: Option<&str>,
-        at: usize,
-        rest: &[&str],
-    ) {
-        let option = word.starts_with('-');
-        let text = given(word);
-        let unread = name == "env" && is_unreadable(word, before);
+    /// Keeps `text`, which the wrapper `name` is given in its word `at` as an
+    /// option's value, when it may be a script: it holds a blank, or `flock` is
+    /// given it and it holds more than a plain word does, as in
+    /// `flock l -c 'true;git push'`. `rest` are the words after it.
+    ///
+    /// Where `unreadable` says that `env` splits it by rules of its own, notes
+    /// that and still reads it, as far as the shell's rules agree with `env`'s:
+    /// that finds `env -S '"git"' push`.
+    fn read_text(&mut self, name: &str, text: &str, unreadable: bool, at: usize, rest: &[&str]) {
+        let unread = name == "env" && unreadable;
         if unread {
-            self.unreadable = Some(self.unreadable.map_or(at, |first| first.min(at)));
+            self.unreadable.get_or_insert(at);
         }
-        if is_script(name, text, option || before.is_some()) || (unread && !text.is_empty()) {
+        let is_list = name == "flock" && !text.chars().all(is_plain);
+        if unread || is_list || text.contains(char::is_whitespace) {
             self.script(name, text, rest);
-        }
-        if name == "env" && option && before.is_some() && (unread || has_blank(word)) {
-            self.script(name, word, rest);
         }
     }
 
@@ -222,36 +201,21 @@ fn quoted(word: &str) -> String {
     format!(" '{}'", word.replace('\'', r"'\''"))
 }
 
-/// Whether `text` holds a blank.
-fn has_blank(text: &str) -> bool {
-    text.contains(char::is_whitespace)
-}
-
-/// Whether `text`, a word the wrapper `name` is given, is read as a script: it
-/// holds a blank, or `flock` is given it as an option's value (`is_value`) and
-/// it holds more than a plain word does, as in `flock l -c 'true;git push'`.
-fn is_script(name: &str, text: &str, is_value: bool) -> bool {
-    has_blank(text) || (name == "flock" && is_value && !text.chars().all(is_plain))
-}
-
 /// Whether `character` stands for itself everywhere, to a shell and in a
 /// string `env -S` splits.
 fn is_plain(character: char) -> bool {
     character.is_alphanumeric() || "-_./=:,+@%".contains(character)
 }
 
-/// Whether `word`, which `env` is given behind the option `before` it, if any,
-/// may be a string `env` splits by rules of its own. It is an option or stands
-/// behind one, and holds a backslash; or that option may be `env`'s split
-/// option, and the word holds anything but plain characters, spaces and tabs.
-/// Quotes, `#`, `$` and what a shell reads as an operator all count, because
-/// the shell's lexer and `env` differ on where they end.
-fn is_unreadable(word: &str, before: Option<&str>) -> bool {
-    let own = Some(word).filter(|word| word.starts_with('-'));
-    let mut options = own.into_iter().chain(before).peekable();
+/// Whether `word`, which holds the value `env` is given for `option`, may be a
+/// string `env` splits by rules of its own. It holds a backslash; or `option` may
+/// be `env`'s split option, and the word holds anything but plain characters,
+/// spaces and tabs. Quotes, `#`, `$` and what a shell reads as an operator all
+/// count, because the shell's lexer and `env` differ on where they end. `option`
+/// is `word` itself when the value is written onto it.
+fn is_unreadable(word: &str, option: &str) -> bool {
     let plain = |character: char| is_plain(character) || matches!(character, ' ' | '\t');
-    options.peek().is_some()
-        && (word.contains('\\') || (options.any(may_split) && !word.chars().all(plain)))
+    word.contains('\\') || (may_split(option) && !word.chars().all(plain))
 }
 
 /// Whether `option`, a word starting with `-`, may be the one that makes `env`
@@ -278,30 +242,6 @@ fn dev_shell_command(words: &[&str], start: Start<'_>) -> Option<usize> {
         .iter()
         .position(|word| matches!(*word, "-c" | "--command"))?;
     Some(start.at + option + 2)
-}
-
-/// The name `word` gives a variable when it is a `NAME=value` a wrapper may set
-/// rather than run, or `None`. `env` takes any name, a path included.
-fn variable_name(word: &str) -> Option<&str> {
-    word.split_once('=')
-        .map(|(name, _)| name)
-        .filter(|name| !name.is_empty())
-}
-
-/// Whether `name` is one a shell allows for a variable, so no path.
-fn is_identifier(name: &str) -> bool {
-    name.chars()
-        .all(|character| character.is_ascii_alphanumeric() || character == '_')
-}
-
-/// What `word` gives a wrapper to run: the value written onto it when it is an
-/// option, empty when it holds none, or else the word.
-fn given(word: &str) -> &str {
-    if word.starts_with('-') {
-        attached(word)
-    } else {
-        word
-    }
 }
 
 /// The value written onto `option`, a word starting with `-`: what follows
@@ -351,31 +291,6 @@ fn takes_next(option: &str, valued: &[&str]) -> bool {
     found && letters.next().is_none()
 }
 
-/// The `-c` script the shell `name` is given in `args`, or `None` when it is
-/// no shell or is given none.
-///
-/// The word after an option may be its value (`-O extglob`), so only a word
-/// after none is the shell's script file and ends its options. Options may stand
-/// between `-c` and the script.
-fn shell_script<'a>(name: &str, args: &[&'a str]) -> Option<&'a str> {
-    if !is_shell(name) {
-        return None;
-    }
-    let is_option = |word: &str| word.starts_with(['-', '+']);
-    let mut args = args.iter().copied();
-    let mut after_option = false;
-    while let Some(word) = args.next() {
-        if word.starts_with('-') && !word.starts_with("--") && word.contains('c') {
-            return args.find(|word| !is_option(word));
-        }
-        if !is_option(word) && !after_option {
-            return None;
-        }
-        after_option = is_option(word);
-    }
-    None
-}
-
 /// The first thing found in what one segment's `words` may run: at each
 /// place a program may start, then in each script a wrapper is given, then
 /// in what `env` splits by rules of its own.
@@ -405,10 +320,11 @@ pub(super) fn dispatch<T>(
     let started = walk.starts.iter().find_map(|start| {
         let name = basename(start.head);
         let args = words.get(start.at + 1..).unwrap_or_default();
-        match shell_script(name, args).filter(|_| followed) {
-            Some(script) => nested(script, depth + 1),
-            None => program(name, args),
+        let scripts = shell_scripts(name, args);
+        if scripts.is_empty() || !followed {
+            return program(name, args);
         }
+        scripts.iter().find_map(|script| nested(script, depth + 1))
     });
     let mut scripts = walk.scripts.iter().filter(|_| followed);
     started
@@ -426,7 +342,7 @@ fn feeds_shell(words: &[&str]) -> bool {
     let started = walk.starts.iter().any(|start| {
         let args = words.get(start.at + 1..).unwrap_or_default();
         let name = basename(start.head);
-        is_shell(name) && shell_script(name, args).is_none()
+        is_shell(name) && shell_scripts(name, args).is_empty()
     });
     let names_shell = |text: &str| {
         text.split(ends_piece)
@@ -469,7 +385,7 @@ pub(super) fn long_match<'f>(flags: &[&'f str], name: &str) -> Option<&'f str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_SCRIPTS, Walk, basename, dispatch, long_match};
+    use super::{MAX_SCRIPTS, Walk, basename, dispatch, long_match, shell_scripts};
 
     /// The programs that may start in `words`, in reading order.
     fn programs(words: &[&str]) -> Vec<String> {
@@ -485,15 +401,15 @@ mod tests {
                 &[
                     "sudo", "-u", "me", "env", "A=1", "nice", "-n", "5", "cargo", "test",
                 ],
-                &["me", "5", "cargo"],
+                &["cargo"],
             ),
             (&["sudo", "git", "push"], &["git"]),
             (
                 &["timeout", "-s", "KILL", "10", "/bin/git", "push"],
-                &["KILL", "10", "git"],
+                &["git"],
             ),
             (&["env", "-Sgit", "push"], &["git", "push"]),
-            (&["env", "-", "git", "push"], &["git", "push"]),
+            (&["env", "-", "git", "push"], &["git"]),
             (
                 &["nix", "develop", ".#x", "-c", "sudo", "git", "push"],
                 &["git"],
@@ -508,14 +424,20 @@ mod tests {
                     "-i",
                     "/my git/git",
                 ],
-                &["me", "git"],
+                &["git"],
             ),
             (
                 &["flock", "/my lock", "/path with space/git", "push"],
-                &["my lock", "git"],
+                &["git"],
             ),
             (&["nohup", "/a=b/git", "push"], &["git", "push"]),
-            (&["time", "A=1", "git", "push"], &["git"]),
+            (&["time", "A=1", "git", "push"], &["A=1", "git"]),
+            (&["nohup", "build=debug/bin/git", "push"], &["git", "push"]),
+            (&["sudo", "--new", "me", "git", "push"], &["me", "git"]),
+            (&["flock", "/tmp/git", "cat", "f"], &["cat"]),
+            (&["flock", "--new", "/tmp/git", "cat", "f"], &["cat", "f"]),
+            (&["timeout", "-k", "5", "60", "cat", "f"], &["cat"]),
+            (&["sudo", "-Eu", "git", "--user=git", "cat", "f"], &["cat"]),
             (&["env", "/a=b/git", "push"], &["push"]),
             (&["env"], &[]),
         ];
@@ -537,10 +459,7 @@ mod tests {
         let cases: &[(&[&str], &[&str])] = &[
             (
                 &["env", "-S", "git -C", "/tmp/my repo", "it's"],
-                &[
-                    r"env git -C '/tmp/my repo' 'it'\''s'",
-                    r"env /tmp/my repo 'it'\''s'",
-                ],
+                &[r"env git -C '/tmp/my repo' 'it'\''s'"],
             ),
             (&["env", "-S", "-u X git"], &["env -u X git"]),
             (&["env", "-vS-u X git"], &["env -u X git"]),
@@ -597,6 +516,25 @@ mod tests {
         ];
         for words in readable {
             assert_eq!(Walk::of(words).unreadable, None, "{words:?}");
+        }
+    }
+
+    #[test]
+    fn a_shells_script_is_the_first_word_that_is_no_options_value() {
+        let cases: &[(&str, &[&str], &[&str])] = &[
+            ("bash", &["-c", "-o", "pipefail", "git"], &["git"]),
+            ("bash", &["-ceuo", "pipefail", "git", "arg"], &["git"]),
+            ("bash", &["-oc", "pipefail", "git"], &["pipefail", "git"]),
+            ("bash", &["-c", "--new", "a", "git", "arg"], &["a", "git"]),
+            ("bash", &["-c", "-x", "git", "arg"], &["git"]),
+            ("bash", &["-O", "extglob", "-c", "git"], &["git"]),
+            ("bash", &["deploy.sh", "-c", "git"], &[]),
+            ("fish", &["-C", "a", "-c", "git"], &["git"]),
+            ("fish", &["-cgit"], &["git"]),
+            ("cat", &["-c", "git"], &[]),
+        ];
+        for (name, args, expected) in cases {
+            assert_eq!(shell_scripts(name, args), *expected, "{name} {args:?}");
         }
     }
 
