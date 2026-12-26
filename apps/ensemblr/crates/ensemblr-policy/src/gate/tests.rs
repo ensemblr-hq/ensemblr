@@ -562,3 +562,16 @@ fn symbolic_ref_deletes_only_outside_reading() {
     }
     assert_eq!(refused(&reading, "git symbolic-ref -q --short HEAD"), None);
 }
+
+#[test]
+fn gh_prints_its_token_in_no_spelling_while_reading() {
+    let reading = moment(false, PermissionMode::ReadOnly);
+    for command in ["gh auth status -at", "gh auth status --show-token=true"] {
+        assert_eq!(
+            refused(&reading, command),
+            Some(RefuseReason::ReadOnly),
+            "{command}"
+        );
+    }
+    assert_eq!(refused(&reading, "gh auth status --active"), None);
+}

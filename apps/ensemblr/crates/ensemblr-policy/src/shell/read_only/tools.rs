@@ -3,6 +3,7 @@
 //! [`super::glab`].
 
 use super::super::Denial;
+use super::super::glab_words::shows_token;
 use super::super::lex::Word;
 use super::super::words::long_match;
 use super::opaque;
@@ -78,11 +79,8 @@ pub(super) fn gh(args: &[Word]) -> Result<(), Denial> {
              status` and `api` with GET."
         )));
     }
-    if group == "auth"
-        && rest
-            .iter()
-            .any(|word| matches!(word.text.as_str(), "-t" | "--show-token"))
-    {
+    let after_group: Vec<&str> = rest.iter().map(|word| word.text.as_str()).collect();
+    if group == "auth" && shows_token(&after_group) {
         return Err(Denial::new(
             "`gh auth status --show-token` prints the user's token.",
         ));
