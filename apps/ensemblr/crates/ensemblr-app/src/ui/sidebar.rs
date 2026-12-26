@@ -35,7 +35,7 @@ use gpui::{
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, v_flex};
 
-use crate::command::{Ctx, SIDEBAR_CONTEXT};
+use crate::command::SIDEBAR_CONTEXT;
 use crate::model::project::AppProject;
 use crate::model::sidebar::{self, Row};
 use crate::state::app::{AppState, Ask};
@@ -306,18 +306,18 @@ impl Sidebar {
         else {
             return;
         };
-        let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true, cx);
-        let app = self.app.clone();
+        let build = menu::workspace_menu(
+            &self.app,
+            self.layout.read(cx).saved(),
+            workspace,
+            pinned,
+            cx,
+        );
         self.menu = Some(OpenMenu::open(
             self.beside_row(at),
             window,
             cx,
-            move |menu, window, cx| {
-                let run = menu::runner(app.clone());
-                crate::command::menus::workspace_items(
-                    menu, &ctx, workspace, pinned, &run, window, cx,
-                )
-            },
+            build,
             |this: &mut Self, cx| {
                 this.menu = None;
                 this.menu_for = None;

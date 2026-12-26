@@ -148,6 +148,29 @@ fn is_own(own: EnvironmentId, env: EnvironmentId) -> bool {
     env == own || env == UNKNOWN
 }
 
+/// Asks in `window` for a folder under `prompt`, on the own Environment or
+/// another the folder browser offers, and adds it as a Project of `app`;
+/// nothing when the user picks none.
+pub(crate) fn pick_project(
+    app: &Entity<AppState>,
+    prompt: &'static str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let picked = pick(app, own(app, cx), Pick::folder(prompt), window, cx);
+    let (app, handle) = (app.clone(), window.window_handle());
+    cx.spawn(async move |cx| {
+        let Some(picked) = picked.await else {
+            return;
+        };
+        let Some(path) = picked.paths.into_iter().next() else {
+            return;
+        };
+        cx.update(|cx| add_project_at(&app, picked.env, path, Some(handle), cx));
+    })
+    .detach();
+}
+
 /// Adds `path`, a folder on `env`'s disk, as a Project of that Environment.
 /// The own Environment's goes through the app's own path (it selects what
 /// it adds); another's is asked of its daemon, and its Project arrives

@@ -29,13 +29,13 @@ use gpui::{
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::v_flex;
 
-use crate::command::{BOARD_CONTEXT, Ctx, Dismiss};
+use crate::command::{BOARD_CONTEXT, Dismiss};
 use crate::model::board::{self, COLUMNS, Column, Direction};
 use crate::model::trackers::Filters;
 use crate::state::app::{AppState, Ask};
 use crate::state::board::BoardState;
 use crate::state::layout::SavedLayout;
-use crate::ui::sidebar::menu::{OpenMenu, runner};
+use crate::ui::sidebar::menu::{OpenMenu, workspace_menu};
 
 /// The selected card's Workspace and where it was last laid out.
 type CursorBounds = Cell<Option<(WorkspaceId, Bounds<Pixels>)>>;
@@ -394,19 +394,12 @@ impl BoardView {
         };
         self.app
             .update(cx, |app, cx| app.set_cursor(Some(workspace), cx));
-        let ctx =
-            Ctx::of(self.app.read(cx), &SavedLayout::default(), true, cx).for_workspace(workspace);
-        let app = self.app.clone();
+        let build = workspace_menu(&self.app, &SavedLayout::default(), workspace, pinned, cx);
         self.menu = Some(OpenMenu::open(
             at,
             window,
             cx,
-            move |menu, window, cx| {
-                let run = runner(app.clone());
-                crate::command::menus::workspace_items(
-                    menu, &ctx, workspace, pinned, &run, window, cx,
-                )
-            },
+            build,
             |this: &mut Self, cx| {
                 this.menu = None;
                 cx.notify();

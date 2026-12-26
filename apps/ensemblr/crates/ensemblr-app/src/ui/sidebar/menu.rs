@@ -10,10 +10,28 @@ use gpui::{
 };
 use gpui_component::menu::PopupMenu;
 
-use crate::command::CommandId;
 use crate::command::handlers::run;
-use crate::command::menus::Run;
+use crate::command::menus::{Run, workspace_items};
+use crate::command::{CommandId, Ctx};
 use crate::state::app::AppState;
+use crate::state::layout::SavedLayout;
+
+/// Returns what builds the card or row menu of `workspace`, `pinned` or not,
+/// from what `app` holds in `cx` under the view state `saved`.
+pub(crate) fn workspace_menu(
+    app: &Entity<AppState>,
+    saved: &SavedLayout,
+    workspace: WorkspaceId,
+    pinned: bool,
+    cx: &App,
+) -> impl FnOnce(PopupMenu, &mut Window, &mut Context<'_, PopupMenu>) -> PopupMenu + use<> {
+    let ctx = Ctx::of(app.read(cx), saved, true, cx);
+    let app = app.clone();
+    move |menu, window, cx| {
+        let run = runner(app.clone());
+        workspace_items(menu, &ctx, workspace, pinned, &run, window, cx)
+    }
+}
 
 /// An open menu.
 pub(crate) struct OpenMenu {
