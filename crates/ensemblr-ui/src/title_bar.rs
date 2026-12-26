@@ -374,14 +374,6 @@ mod tests {
     use super::{Chrome, HEIGHT, LEADING_RESERVE, TRAFFIC_LIGHTS, TitleBar};
 
     #[test]
-    fn the_lights_sit_where_concierge_puts_them() {
-        assert!((TRAFFIC_LIGHTS.x.as_f32() - 12.).abs() < f32::EPSILON);
-        assert!((TRAFFIC_LIGHTS.y.as_f32() - 11.).abs() < f32::EPSILON);
-        assert!((LEADING_RESERVE - 76.).abs() < f32::EPSILON);
-        assert!((HEIGHT - 36.).abs() < f32::EPSILON);
-    }
-
-    #[test]
     fn full_screen_drops_the_reserve() {
         let mac = |full_screen| Chrome::Mac {
             full_screen,

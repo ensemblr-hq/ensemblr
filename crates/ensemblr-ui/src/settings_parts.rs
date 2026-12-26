@@ -142,14 +142,24 @@ pub fn sections() -> Div {
 
 /// A section: its heading and an optional muted line under it, over
 /// `body`. The heading lines up with the rows' words, inside the group's
-/// edge.
+/// edge. `title` is the heading, `line` the note under it, and `cx` gives the
+/// theme. Returns the section.
 pub fn section(
     title: &'static str,
     line: Option<&'static str>,
     body: impl IntoElement,
     cx: &App,
 ) -> Div {
-    headed(div().child(title), line, body, cx)
+    v_flex()
+        .gap_3()
+        .child(
+            v_flex()
+                .px(px(space::CARD))
+                .gap_1()
+                .child(div().child(title).text_section())
+                .children(line.map(|line| note(line, cx))),
+        )
+        .child(body)
 }
 
 /// A [`section`] with `action`, the button that adds to it, at the right of
@@ -178,19 +188,6 @@ pub fn section_with_action(
                         .children(line.map(|line| note(line, cx))),
                 )
                 .child(div().flex_none().child(action)),
-        )
-        .child(body)
-}
-
-fn headed(title: Div, line: Option<&'static str>, body: impl IntoElement, cx: &App) -> Div {
-    v_flex()
-        .gap_3()
-        .child(
-            v_flex()
-                .px(px(space::CARD))
-                .gap_1()
-                .child(title.text_section())
-                .children(line.map(|line| note(line, cx))),
         )
         .child(body)
 }
