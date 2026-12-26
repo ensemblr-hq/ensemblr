@@ -392,21 +392,30 @@ const fn cell_of(cell: Cell) -> (Kind, u32) {
     }
 }
 
-/// The line a row stands for, the new side's first: what keeps the scroll
-/// when the rows are laid out again.
+/// The lines `row` stands for, the new side's first: none for a thread or
+/// the composer.
+fn lines_of(row: &DiffRow) -> impl Iterator<Item = (Side, u32)> {
+    let (new, old) = match row {
+        DiffRow::Line { old, new, .. } => (*new, *old),
+        DiffRow::Split { left, right } => (
+            right.as_ref().map(|piece| piece.line),
+            left.as_ref().map(|piece| piece.line),
+        ),
+        DiffRow::Gap { old, new, .. } => (Some(new.start), Some(old.start)),
+        _ => (None, None),
+    };
+    [
+        new.map(|line| (Side::New, line)),
+        old.map(|line| (Side::Old, line)),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+/// Returns the line `row` is known by, the new side's first: what keeps the
+/// scroll when the rows are laid out again.
 pub(crate) fn anchor(row: &DiffRow) -> Option<(Side, u32)> {
-    match row {
-        DiffRow::Line { new: Some(new), .. } => Some((Side::New, *new)),
-        DiffRow::Line { old: Some(old), .. } => Some((Side::Old, *old)),
-        DiffRow::Split {
-            right: Some(piece), ..
-        } => Some((Side::New, piece.line)),
-        DiffRow::Split {
-            left: Some(piece), ..
-        } => Some((Side::Old, piece.line)),
-        DiffRow::Gap { new, .. } => Some((Side::New, new.start)),
-        _ => None,
-    }
+    lines_of(row).next()
 }
 
 /// The first row at or after `from` that stands for a line, as
@@ -415,13 +424,12 @@ pub(crate) fn anchor_from(rows: &[DiffRow], from: usize) -> Option<(Side, u32)> 
     rows.iter().skip(from).find_map(anchor)
 }
 
-/// Where the row standing for `anchor` is now: the first at or past it.
+/// Returns where the row standing for `anchor` is now in `rows`: the first
+/// with a line of that side at or past it, a split row's either side.
 pub(crate) fn find(rows: &[DiffRow], anchor: (Side, u32)) -> Option<usize> {
+    let (wanted, at) = anchor;
     rows.iter()
-        .position(|row| match (self::anchor(row), anchor) {
-            (Some((side, line)), (wanted, at)) => side == wanted && line >= at,
-            (None, _) => false,
-        })
+        .position(|row| lines_of(row).any(|(side, line)| side == wanted && line >= at))
 }
 
 /// Whether `row` draws a change.
@@ -601,6 +609,19 @@ mod tests {
         assert_eq!(range, 10..11);
         assert_eq!(count, usize::try_from(GAP_STEP).unwrap() + 1);
         assert!(matches!(open.last(), Some(DiffRow::Gap { key: 34, .. })));
+    }
+
+    #[test]
+    fn a_removed_line_keeps_the_scroll_when_the_split_layout_pairs_it() {
+        let unified = rows_of(Layout::default(), &Expanded::default(), &Notes::default());
+        let removed = anchor(&unified[4]).unwrap();
+        assert_eq!(removed, (Side::Old, 30));
+        let split = Layout {
+            split: true,
+            ..Layout::default()
+        };
+        let rows = rows_of(split, &Expanded::default(), &Notes::default());
+        assert_eq!(find(&rows, removed), Some(4));
     }
 
     #[test]
