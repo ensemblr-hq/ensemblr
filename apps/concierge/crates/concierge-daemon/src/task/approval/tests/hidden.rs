@@ -268,6 +268,8 @@ fn a_prefixs_options_do_not_hide_what_it_runs() {
         "env --split-string 'rm -rf ~/x'",
         "env --split-string='rm -rf ~/x'",
         "env -iS 'sh -c' 'rm -rf ~/x'",
+        r"env -S 'rm\_/folder/x'",
+        r#"env -S 'sh -c "rm\_/folder/x"'"#,
         "flock -xw 5 /tmp/l sh -c 'rm -rf ~/x'",
         "sudo -Eu me sh -c 'rm -rf ~/x'",
         "flock /tmp/l git -c core.pager=cat clean -fdx /x",
@@ -290,8 +292,12 @@ fn a_prefix_that_changes_directory_makes_a_relative_delete_ask() {
         "npm exec --prefix=/elsewhere -c 'rm dist/a'",
         "env -C /elsewhere sh -c 'rm dist/a'",
         "env -iC /elsewhere rm -rf dist",
+        "env -iC /elsewhere rm dist",
         "sudo -D /elsewhere sh -c 'rm dist/a'",
     ] {
         assert_eq!(task.sort(command), ActionKind::PermanentDelete, "{command}");
+    }
+    for command in ["env -uCOLOR rm dist", "env -u -C rm dist"] {
+        assert_eq!(task.sort(command), ActionKind::ShellCommand, "{command}");
     }
 }

@@ -357,7 +357,7 @@ pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<
         if let After::Options(end) | After::Program(end) = after
             && words
                 .get(at + 1..end)
-                .is_some_and(|options| options.iter().any(changes_directory))
+                .is_some_and(|options| changes_directory(options, prefix.with_value))
         {
             *here = None;
         }
@@ -382,7 +382,7 @@ pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<
         {
             return None;
         }
-        if options.iter().any(changes_directory) {
+        if changes_directory(options, prefix.with_value) {
             *here = None;
         }
         let command = next + prefix.operands;
@@ -477,8 +477,8 @@ fn split_value(words: &[Word], at: usize, with_value: &[&str]) -> Option<(Word, 
 /// piece that still holds an expansion of a dynamic value is dynamic. A value
 /// that can't be read gives none: `env` refuses an unfinished quote.
 fn split_words(value: &Word) -> Vec<Word> {
-    // shortcut: env escapes such as \_ are read as the shell reads them; split as env does if agents write them.
-    lex::lex(&value.text)
+    // shortcut: env escapes other than \_, such as \c and \t, are read as the shell reads them; split as env does if agents write them.
+    lex::lex(&env_spaces(&value.text))
         .unwrap_or_default()
         .into_iter()
         .filter_map(|token| match token {
@@ -489,6 +489,34 @@ fn split_words(value: &Word) -> Vec<Word> {
             _ => None,
         })
         .collect()
+}
+
+/// `value`, an `env -S` line, with each `\_` that `env` reads as a space
+/// written as one: outside quotes it then separates arguments, and inside
+/// double quotes it stays in one. Single quotes keep it as written.
+fn env_spaces(value: &str) -> String {
+    let mut spaced = String::with_capacity(value.len());
+    let mut quote = None;
+    let mut characters = value.chars();
+    while let Some(character) = characters.next() {
+        if character == '\\' {
+            match characters.next() {
+                Some('_') if quote != Some('\'') => spaced.push(' '),
+                next => {
+                    spaced.push(character);
+                    spaced.extend(next);
+                }
+            }
+            continue;
+        }
+        if quote == Some(character) {
+            quote = None;
+        } else if quote.is_none() && matches!(character, '\'' | '"') {
+            quote = Some(character);
+        }
+        spaced.push(character);
+    }
+    spaced
 }
 
 /// Whether `letter` is a short option among `with_value`.
@@ -534,18 +562,39 @@ pub(super) fn skip_options(words: &[Word], from: usize, with_value: &[&str], das
     at
 }
 
-/// Whether `option` moves where the command after a prefix runs: `-C` or
-/// `-D`, alone or in a cluster, or `--chdir`, `--dir`, `--cwd` or `--prefix`.
-/// An option that only looks like one makes the delete ask.
-fn changes_directory(option: &Word) -> bool {
-    let text = option.text.as_str();
-    match text.strip_prefix("--") {
-        Some(long) => matches!(
-            long.split('=').next(),
-            Some("chdir" | "dir" | "cwd" | "prefix")
-        ),
-        None => text.starts_with('-') && text.contains(['C', 'D']),
+/// Whether one of `options`, a prefix's, moves where the command after it
+/// runs: `-C` or `-D`, alone or in a cluster, or `--chdir`, `--dir`, `--cwd`
+/// or `--prefix`. A cluster is read up to its first letter in `with_value`,
+/// whose value is the rest of the word, and a value in the next word is
+/// skipped. An option that only looks like one makes the delete ask.
+fn changes_directory(options: &[Word], with_value: &[&str]) -> bool {
+    let mut at = 0;
+    while let Some(word) = options.get(at) {
+        let text = word.text.as_str();
+        let moves = if let Some(long) = text.strip_prefix("--") {
+            matches!(
+                long.split('=').next(),
+                Some("chdir" | "dir" | "cwd" | "prefix")
+            )
+        } else {
+            text.strip_prefix('-')
+                .and_then(|cluster| {
+                    cluster.chars().find(|&letter| {
+                        matches!(letter, 'C' | 'D') || is_valued(letter, with_value)
+                    })
+                })
+                .is_some_and(|letter| matches!(letter, 'C' | 'D'))
+        };
+        if moves {
+            return true;
+        }
+        at += if text.starts_with('-') && takes_next(text, with_value) {
+            2
+        } else {
+            1
+        };
     }
+    false
 }
 
 /// Expands the word at `at` when it is a brace list, such as
