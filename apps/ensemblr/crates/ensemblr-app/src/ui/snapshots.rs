@@ -6,6 +6,7 @@
 
 mod agent;
 mod appearance;
+mod automation_machines;
 mod automations;
 mod board;
 pub(crate) mod chat;
@@ -97,6 +98,7 @@ fn all() -> Vec<surface::Surface> {
         .chain(newer_version::surfaces())
         .chain(agent::surfaces())
         .chain(automations::surfaces())
+        .chain(automation_machines::surfaces())
         .chain(chat::code::surfaces())
         .collect()
 }

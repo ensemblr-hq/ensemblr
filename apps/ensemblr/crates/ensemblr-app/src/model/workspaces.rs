@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 
 use ensemblr_client::{
-    AutomationList, HarnessInfo, ProjectInfo, SessionState, SessionSummary, WorkspaceSummary,
-    WorkspacesEvent,
+    AutomationHost, AutomationList, HarnessInfo, ProjectInfo, SessionState, SessionSummary,
+    WorkspaceSummary, WorkspacesEvent,
 };
 use ensemblr_core::activity::Mark;
 use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
@@ -24,6 +24,9 @@ pub(crate) struct Store {
     /// Each Project's automations, as the daemon last pushed them; a
     /// Project's list is absent until one of its automations changes.
     pub(crate) automations: BTreeMap<ProjectId, AutomationList>,
+    /// Who runs automations, as this Environment last said (ADR 0276);
+    /// absent until it answers. A merged Store holds none.
+    pub(crate) automation_host: Option<AutomationHost>,
     /// How many times the subscription started over, across the Stores
     /// merged here: a view that read something the daemon pushes while it
     /// was away reads it again when this moves.
@@ -236,6 +239,7 @@ impl Store {
                 .collect(),
             harnesses: everything.harnesses,
             automations: BTreeMap::new(),
+            automation_host: None,
             resubscriptions: self.resubscriptions,
         };
         if next == *self {
@@ -303,9 +307,8 @@ impl Store {
                 }
             }
             WorkspacesEvent::AutomationsChanged(list) => self.automations_changed(list),
-            WorkspacesEvent::FleetChanged
-            | WorkspacesEvent::AutomationHostChanged(_)
-            | WorkspacesEvent::Disconnected => Changed::Nothing,
+            WorkspacesEvent::AutomationHostChanged(host) => self.automation_host_changed(*host),
+            WorkspacesEvent::FleetChanged | WorkspacesEvent::Disconnected => Changed::Nothing,
             WorkspacesEvent::Resubscribed {
                 projects,
                 workspaces,
@@ -330,6 +333,15 @@ impl Store {
             self.revision += 1;
         }
         changed
+    }
+
+    /// The Environment's new word of who runs automations.
+    fn automation_host_changed(&mut self, host: AutomationHost) -> Changed {
+        if self.automation_host.as_ref() == Some(&host) {
+            return Changed::Nothing;
+        }
+        self.automation_host = Some(host);
+        Changed::Other
     }
 
     /// One Project's new automations, kept for the views that show them.

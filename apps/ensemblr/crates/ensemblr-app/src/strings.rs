@@ -11,6 +11,7 @@
 pub(crate) mod activity_marks;
 pub(crate) mod agent;
 pub(crate) mod appearance;
+pub(crate) mod automation_machines;
 pub(crate) mod automations;
 pub(crate) mod base_picker;
 pub(crate) mod board;
@@ -63,6 +64,7 @@ ensemblr_lang::catalogue!(
         "agent-files",
         "agent-modes",
         "appearance",
+        "automation_machines",
         "automations",
         "base_picker",
         "board",

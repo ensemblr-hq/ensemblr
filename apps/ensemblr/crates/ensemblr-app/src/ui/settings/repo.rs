@@ -10,6 +10,7 @@ mod actions;
 mod automations;
 mod environment;
 pub(crate) mod git;
+mod machines;
 mod scripts;
 mod secrets;
 mod security;
@@ -34,6 +35,7 @@ use super::pane::PaneContext;
 use super::row::{Badge, RowState};
 use crate::model::settings::Pane;
 use crate::model::settings::repo::{KeyRow, Target, targets};
+use crate::state::automations::Automations;
 use crate::state::repo_settings::RepoSettings;
 use crate::strings::repo_settings as words;
 
@@ -70,33 +72,41 @@ fn view(pane: Pane, state: Entity<RepoSettings>, window: &mut Window, cx: &mut A
     }
 }
 
-/// The Scripts page: the scripts pane over the Project's Automations
-/// section, which reads the automation checkout, not a Workspace's file.
+/// The Scripts page: the scripts pane, Where automations run and the
+/// Project's Automations, which read the automation checkout of the Machine
+/// that runs them, not a Workspace's file.
 fn scripts_page(state: Entity<RepoSettings>, window: &mut Window, cx: &mut App) -> AnyView {
     let (app, project) = {
         let settings = state.read(cx);
         (settings.app().clone(), settings.project())
     };
     let scripts = cx.new(|cx| scripts::ScriptsPane::new(state, window, cx));
-    let automations = cx.new(|cx| automations::AutomationsSection::new(app, project, cx));
+    let shared = cx.new(|cx| Automations::new(app.clone(), project, cx));
+    let machines = cx.new(|cx| machines::MachinesSection::new(app, shared.clone(), cx));
+    let automations = cx.new(|cx| automations::AutomationsSection::new(shared, cx));
     cx.new(|_| ScriptsPage {
         scripts,
+        machines,
         automations,
     })
     .into()
 }
 
-/// The Scripts page's two parts, one over the other.
+/// The Scripts page's parts, one over the other.
 struct ScriptsPage {
     scripts: Entity<scripts::ScriptsPane>,
+    machines: Entity<machines::MachinesSection>,
     automations: Entity<automations::AutomationsSection>,
 }
 
 impl gpui::Render for ScriptsPage {
-    /// The scripts pane, then the Automations section.
+    /// The scripts pane, then where automations run and the Automations
+    /// section.
     fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl gpui::IntoElement {
         column(vec![
             self.scripts.clone().into_any_element(),
+            self.machines.clone().into_any_element(),
+            // shortcut: no Issue pickup section yet; its builder adds it on this line
             self.automations.clone().into_any_element(),
         ])
     }
