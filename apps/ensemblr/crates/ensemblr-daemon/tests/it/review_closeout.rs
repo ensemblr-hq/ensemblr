@@ -9,12 +9,12 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::review_pr::pushed;
 use crate::support::gitlab_review;
 use std::str::FromStr as _;
 
 use crate::support::review::{
-    PASSING, ask, checks, commit, config_json, install, log, merge_on_github, pull_request, review,
-    summary, workspace, write,
+    ask, commit, config_json, install, log, merge_on_github, review, summary, write,
 };
 use crate::support::{Fixture, git, git_ok, git_out};
 use ensemblr_core::review::CommitId;
@@ -26,35 +26,15 @@ use ensemblr_protocol::{ReviewRequest, ReviewResponse, SourceRequest};
 const NUMBER: u64 = 7;
 
 /// A Workspace from `source`, one commit pushed, pull request 7 open on
-/// it and the log knowing it open; then GitHub merges it.
+/// it and the log knowing it open; then GitHub merges it. Returns the
+/// Workspace and the pushed head.
 async fn merged_on_github(
     fixture: &Fixture,
     daemon: &InProcess,
     source: SourceRequest,
 ) -> (ensemblr_core::WorkspaceId, CommitId) {
     install(fixture);
-    let (summary, worktree) = workspace(daemon, fixture, source).await;
-    let head = commit(&worktree, "login.rs");
-    review(
-        daemon,
-        ReviewRequest::Push {
-            workspace: summary.id,
-        },
-    )
-    .await
-    .unwrap();
-    pull_request(fixture, NUMBER, summary.branch.as_str(), &head, false);
-    checks(fixture, NUMBER, PASSING, false);
-    ask(
-        daemon,
-        ReviewRequest::RefreshPullRequest {
-            workspace: summary.id,
-        },
-    )
-    .await
-    .unwrap();
-    merge_on_github(fixture);
-    (summary.id, CommitId::from_str(&head).unwrap())
+    merged_on_forge(gitlab_review::Case::Github, fixture, daemon, source).await
 }
 
 fn merge(workspace: ensemblr_core::WorkspaceId, head: CommitId) -> ReviewRequest {
@@ -280,23 +260,16 @@ async fn archive_on_merge_archives_and_keeps_an_adopted_branch() {
     ));
 }
 
-/// Opens and records the request on `case`, pushes a remote base update, and returns its Workspace and head.
+/// Opens and records the request on `case`'s forge for a Workspace cut from
+/// `source`, then merges a base update on the remote. Returns the Workspace
+/// and the pushed head.
 async fn merged_on_forge(
     case: gitlab_review::Case,
     fixture: &Fixture,
     daemon: &InProcess,
     source: SourceRequest,
 ) -> (ensemblr_core::WorkspaceId, CommitId) {
-    let (created, worktree) = workspace(daemon, fixture, source).await;
-    let head = commit(&worktree, "login.rs");
-    review(
-        daemon,
-        ReviewRequest::Push {
-            workspace: created.id,
-        },
-    )
-    .await
-    .unwrap();
+    let (created, head) = pushed(fixture, daemon, source).await;
     case.request(fixture, created.branch.as_str(), &head, false, false);
     ask(
         daemon,
