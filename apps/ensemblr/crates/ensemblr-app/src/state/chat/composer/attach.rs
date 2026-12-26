@@ -161,8 +161,8 @@ impl ComposerState {
         self.store_sourced(id, Goes::Field, source, cx);
     }
 
-    /// Takes what review's Add to chat sends (`ToChat`): documents into
-    /// the tray, paths as tokens.
+    /// Takes `sent`, what review's Add to chat sends (`ToChat`): documents into
+    /// the tray, paths as tokens. `cx` stores them.
     pub(crate) fn attach_review(&mut self, sent: ToChat, cx: &mut Context<'_, Self>) {
         match sent {
             ToChat::Documents {
@@ -170,9 +170,8 @@ impl ComposerState {
                 documents,
             } if workspace == self.workspace => {
                 for document in documents {
-                    // shortcut: tells a diff from threads by its file name;
-                    // let `ToChat` say which once phase 10 settles it.
-                    let kind = if document.file_name.contains("diff") {
+                    // shortcut: tells a diff from threads by the daemon's `diff-` file name; let `ToChat` say which.
+                    let kind = if document.file_name.starts_with("diff-") {
                         AttachmentKind::Diff
                     } else {
                         AttachmentKind::ReviewThreads
@@ -662,5 +661,50 @@ mod tests {
         let _stored = run(fake.socket(), source);
         assert_eq!(fake.requests("upload").len(), 3);
         assert_eq!(fake.requests("chat_tab")[0]["source"]["from"], "uploaded");
+    }
+
+    #[gpui::test]
+    fn a_thread_of_a_file_named_diff_is_stored_as_review_threads(cx: &mut gpui::TestAppContext) {
+        use crate::model::workspaces::testing::workspace_id;
+        use crate::state::fake_daemon::{FakeDaemon, wait_until};
+        use crate::ui::chat::view::tests::{connected, fake};
+        use ensemblr_core::review::comment::Document;
+        use gpui::AppContext as _;
+        use serde_json::{Value, json};
+
+        FakeDaemon::allow(cx);
+        let fake = fake(Vec::new(), |_| None);
+        let (app, _runtime) = connected(&fake, 0, cx);
+        let composer = cx
+            .new(|cx| ComposerState::new(app.clone(), workspace_id(1), TabKey::Draft(1), None, cx));
+        let document = |file_name: &str| Document {
+            file_name: file_name.to_owned(),
+            markdown: "text".to_owned(),
+        };
+        composer.update(cx, |composer, cx| {
+            composer.attach_review(
+                ToChat::Documents {
+                    workspace: workspace_id(1),
+                    documents: vec![
+                        document("review-diff.rs-L3-abcdef12.md"),
+                        document("diff-lib.rs.md"),
+                    ],
+                },
+                cx,
+            );
+        });
+
+        let stores = || -> Vec<Value> {
+            fake.requests("chat_tab")
+                .into_iter()
+                .filter(|request| request["chat_tab"] == "store_attachment")
+                .collect()
+        };
+        wait_until(cx, |_| stores().len() == 2);
+        let kinds: Vec<Value> = stores()
+            .iter()
+            .map(|request| request["source"]["kind"].clone())
+            .collect();
+        assert_eq!(kinds, [json!("review_threads"), json!("diff")]);
     }
 }

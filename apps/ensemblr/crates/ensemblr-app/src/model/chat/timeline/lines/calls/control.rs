@@ -51,7 +51,7 @@ fn wait_prefix(text: &str) -> Option<Value> {
 }
 
 /// Returns nonempty text at `path` in the JSON `value`.
-fn field<'a>(value: &'a Value, path: &str) -> Option<&'a str> {
+pub(in super::super) fn field<'a>(value: &'a Value, path: &str) -> Option<&'a str> {
     value
         .pointer(path)?
         .as_str()

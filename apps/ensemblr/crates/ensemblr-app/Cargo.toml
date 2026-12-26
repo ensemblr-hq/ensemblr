@@ -30,6 +30,7 @@ ui-snapshots = [
 ensemblr-base.workspace = true
 ensemblr-client.workspace = true
 ensemblr-core.workspace = true
+ensemblr-harness.workspace = true
 ensemblr-host.workspace = true
 ensemblr-runtime.workspace = true
 # The composer's microphone; the daemon keeps the model and transcribes
@@ -90,12 +91,10 @@ objc2-user-notifications.workspace = true
 ensemblr-client = { workspace = true, features = ["test-support"] }
 ensemblr-control.workspace = true
 # `snapshots`, the deterministic headless runner `just ui-snapshots` uses.
-chrono.workspace = true
 image.workspace = true
 ensemblr-ui = { workspace = true, features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 # B: fixed ids for the fixtures.
-uuid.workspace = true
 # A: the layout file's tests write under a temporary directory (ADR 0106).
 tempfile.workspace = true
 

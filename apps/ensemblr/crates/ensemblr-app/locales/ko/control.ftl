@@ -87,14 +87,3 @@ control-action-start-review = 검토 시작
 control-action-linear-create-comment = Linear 이슈에 댓글 작성
 control-action-linear-create-issue = Linear 이슈 등록
 control-action-linear-update-issue = Linear 이슈 업데이트
-
-# A settings section's name, as Settings names it.
-control-section-general = 일반
-control-section-models = 모델
-control-section-providers = 제공업체
-# Same as English.
-control-section-git = Git
-control-section-appearance = 모양
-# Same as English.
-control-section-concierge = Concierge
-control-section-experimental = 실험 기능

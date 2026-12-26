@@ -158,13 +158,12 @@ impl CodeSurface {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let review = self.review.clone();
-        review.update(cx, |review, _| review.set_thread(thread.clone()));
-        self.menu = Some(OpenMenu::open(
+        self.menu = Some(menus::open_thread(
+            &self.review,
+            thread,
             at,
             window,
             cx,
-            move |menu, window, cx| menus::thread(menu, &review, thread, window, cx),
             close_menu,
         ));
         cx.notify();

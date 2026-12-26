@@ -140,3 +140,9 @@ failures-change-refused = Το { $harness } δεν δέχτηκε { $setting ->
     [model] την αλλαγή του μοντέλου
    *[thinking] την αλλαγή του επιπέδου σκέψης
 }.
+
+failures-move-moving = Αυτό το Workspace μεταφέρεται αυτή τη στιγμή.
+failures-move-refused = Δεν ήταν δυνατή η μεταφορά του Workspace.
+failures-fleet-not-joined = Αυτός ο υπολογιστής δεν ανήκει σε Fleet.
+failures-fleet-keyring = Η κλειδοθήκη αυτού του υπολογιστή δεν μπορεί να κρατήσει το κλειδί του Fleet.
+failures-fleet-unknown-member = Το Fleet δεν έχει τέτοιο μέλος.

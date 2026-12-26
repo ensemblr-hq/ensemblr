@@ -92,15 +92,7 @@ pub(crate) fn rows(
         Grouping::Flat => rows.extend(changes.iter().map(|index| file(*index, 0))),
         Grouping::Folders => {
             let tree = Tree::of(&list.files, &changes);
-            tree.flatten(None, 0, collapsed, &mut |row| match row {
-                Flat::Folder(path, label, depth, closed) => rows.push(ChangeRow::Folder {
-                    path,
-                    label,
-                    depth,
-                    collapsed: closed,
-                }),
-                Flat::File(index, depth) => rows.push(file(index, depth)),
-            });
+            tree.flatten(None, 0, collapsed, &file, &mut rows);
         }
     }
     rows
@@ -129,12 +121,6 @@ struct Tree {
     files: Vec<usize>,
 }
 
-/// One flattened line of a [`Tree`].
-enum Flat {
-    Folder(RepoPath, String, u16, bool),
-    File(usize, u16),
-}
-
 impl Tree {
     /// The folders `indices` of `files` sit in.
     fn of(files: &[ChangedFile], indices: &[usize]) -> Self {
@@ -155,14 +141,18 @@ impl Tree {
         root
     }
 
-    /// Calls `out` for each folder, then each file, depth first; folders
-    /// with one folder and no files fold into their child's row.
+    /// Pushes onto `rows` a row for each folder, then each file, depth first;
+    /// folders with one folder and no files fold into their child's row.
+    /// `parent` is this node's path, `depth` its indent, `collapsed` the
+    /// closed folders and `file` makes the row of the file at an index and
+    /// depth.
     fn flatten(
         &self,
         parent: Option<&RepoPath>,
         depth: u16,
         collapsed: &BTreeSet<RepoPath>,
-        out: &mut impl FnMut(Flat),
+        file: &impl Fn(usize, u16) -> ChangeRow,
+        rows: &mut Vec<ChangeRow>,
     ) {
         for (name, folder) in &self.folders {
             let (mut label, mut node) = (name.clone(), folder);
@@ -177,13 +167,18 @@ impl Tree {
             }
             let Some(path) = path else { continue };
             let closed = collapsed.contains(&path);
-            out(Flat::Folder(path.clone(), label, depth, closed));
+            rows.push(ChangeRow::Folder {
+                path: path.clone(),
+                label,
+                depth,
+                collapsed: closed,
+            });
             if !closed {
-                node.flatten(Some(&path), depth + 1, collapsed, out);
+                node.flatten(Some(&path), depth + 1, collapsed, file, rows);
             }
         }
         for &index in &self.files {
-            out(Flat::File(index, depth));
+            rows.push(file(index, depth));
         }
     }
 }

@@ -79,7 +79,7 @@ impl<'a> Facts<'a> {
                 words::settled(settled, pending)
             }
             O::GetConversationStatus => field(self.result, "/status").map(humanize),
-            O::ReadConversation => count(self.result, "/entries", words::ENTRIES),
+            O::ReadConversation => count(self.result, "/entries", words::entries),
             O::CloseTab | O::FocusTab | O::GetLastMessage | O::StartReview => None,
             _ => self.other_target(),
         };
@@ -176,14 +176,14 @@ impl<'a> Facts<'a> {
             | O::KaneoUpdateIssue => self.issue(),
             O::LinearListIssues | O::KaneoListIssues => join(
                 field(self.input, "/query"),
-                count(self.result, "/issues", words::ISSUES).as_deref(),
+                count(self.result, "/issues", words::issues).as_deref(),
             ),
             O::RecallMemory => field(self.input, "/query").map(excerpt),
             O::GetAppSettings | O::UpdateAppSettings => self.settings(),
             O::AskUserQuestion if unanswered_questionnaire(self.result) => {
                 field(self.result, "/summary").map(str::to_owned)
             }
-            O::AskUserQuestion => count(self.input, "/questions", words::QUESTIONS),
+            O::AskUserQuestion => count(self.input, "/questions", words::questions),
             O::ExitPlanMode => field(self.result, "/planPath").map(str::to_owned),
             _ => self.list_count(),
         }
@@ -192,15 +192,15 @@ impl<'a> Facts<'a> {
     /// Returns the total returned by a list operation, if the result contains it.
     fn list_count(self) -> Option<String> {
         [
-            (Op::ListModels, "/models", words::MODELS),
-            (Op::ListRunScripts, "/scripts", words::SCRIPTS),
-            (Op::ListTerminals, "/terminals", words::TERMINALS),
-            (Op::ListProjects, "/projects", words::PROJECTS),
-            (Op::ListWorkspaces, "/workspaces", words::WORKSPACES),
-            (Op::ListWorktrees, "/worktrees", words::WORKTREES),
-            (Op::ListTabs, "/tabs", words::TABS),
-            (Op::LinearGetMetadata, "/teams", words::TEAMS),
-            (Op::KaneoGetMetadata, "/teams", words::TEAMS),
+            (Op::ListModels, "/models", words::models as words::Noun),
+            (Op::ListRunScripts, "/scripts", words::scripts),
+            (Op::ListTerminals, "/terminals", words::terminals),
+            (Op::ListProjects, "/projects", words::projects),
+            (Op::ListWorkspaces, "/workspaces", words::workspaces),
+            (Op::ListWorktrees, "/worktrees", words::worktrees),
+            (Op::ListTabs, "/tabs", words::tabs),
+            (Op::LinearGetMetadata, "/teams", words::teams),
+            (Op::KaneoGetMetadata, "/teams", words::teams),
         ]
         .into_iter()
         .find(|(op, _, _)| *op == self.op)
@@ -237,8 +237,8 @@ impl<'a> Facts<'a> {
             .and_then(Value::as_i64)
         {
             Some(code) if self.op == Op::RunQueued && code != 0 => Some(words::exit_code(code)),
-            _ if label.is_none() => count(self.result, "/jobs", words::JOBS)
-                .or_else(|| count(self.input, "/jobIds", words::JOBS)),
+            _ if label.is_none() => count(self.result, "/jobs", words::jobs)
+                .or_else(|| count(self.input, "/jobIds", words::jobs)),
             _ => None,
         };
         join(label, summary.as_deref())
@@ -283,12 +283,12 @@ impl<'a> Facts<'a> {
                 .pointer("/summary/files")
                 .and_then(Value::as_u64)
                 .and_then(|n| usize::try_from(n).ok())
-                .map(words::FILES),
-            O::AddDiffComments => count(self.result, "/commentIds", words::COMMENTS)
-                .or_else(|| count(self.input, "/comments", words::COMMENTS)),
-            O::ResolveDiffComments => count(self.result, "/resolvedIds", words::COMMENTS)
-                .or_else(|| count(self.input, "/commentIds", words::COMMENTS)),
-            _ => count(self.result, "/comments", words::COMMENTS),
+                .map(words::files),
+            O::AddDiffComments => count(self.result, "/commentIds", words::comments)
+                .or_else(|| count(self.input, "/comments", words::comments)),
+            O::ResolveDiffComments => count(self.result, "/resolvedIds", words::comments)
+                .or_else(|| count(self.input, "/commentIds", words::comments)),
+            _ => count(self.result, "/comments", words::comments),
         };
         let path = field(self.input, "/filePath").or_else(|| {
             field(self.input, "/comments/0/filePath")

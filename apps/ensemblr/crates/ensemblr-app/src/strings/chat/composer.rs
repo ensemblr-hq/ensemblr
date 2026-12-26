@@ -6,7 +6,7 @@
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::followup::Disposition;
 use ensemblr_core::forge::Forge;
-use ensemblr_lang::Msg;
+use ensemblr_lang::{Language, Msg};
 
 use crate::model::chat::SendKey;
 use crate::model::chat::composer::PullState;
@@ -260,13 +260,33 @@ pub(crate) fn gauge(percent: Option<u8>) -> String {
     )
 }
 
-/// Formats `n` with comma separators between groups of three digits.
+/// The mark the language on screen writes between groups of three digits.
+pub(crate) fn group_separator() -> char {
+    match ensemblr_lang::current() {
+        Language::German | Language::Spanish | Language::Italian | Language::Greek => '.',
+        Language::French => '\u{202f}',
+        Language::Russian => '\u{a0}',
+        Language::English
+        | Language::Japanese
+        | Language::Korean
+        | Language::ChineseSimplified
+        | Language::ChineseTraditional => ',',
+    }
+}
+
+/// `text`, a whole number as typed or as [`thousands`] wrote it, without the
+/// marks between its digit groups.
+pub(crate) fn ungrouped(text: &str) -> String {
+    text.replace([',', ' ', group_separator()], "")
+}
+
+/// `n` with [`group_separator`] between groups of three digits.
 pub(crate) fn thousands(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (at, digit) in digits.chars().enumerate() {
         if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            out.push(',');
+            out.push(group_separator());
         }
         out.push(digit);
     }
@@ -312,7 +332,7 @@ pub(crate) fn kaneo_tag(organization: Option<&str>, state: &str) -> String {
 #[cfg(test)]
 mod tests {
 
-    use super::{queued, tokens};
+    use super::{queued, tokens, ungrouped};
 
     #[test]
     fn numbers_read_as_people_write_them() {
@@ -320,5 +340,13 @@ mod tests {
         assert_eq!(tokens(7, 1_000), "7 of 1,000");
         assert_eq!(queued(1), "1 queued message");
         assert_eq!(queued(3), "3 queued messages");
+    }
+
+    #[test]
+    fn german_groups_digits_with_a_dot_and_reads_it_back() {
+        let _language = ensemblr_lang::serial();
+        ensemblr_lang::set(ensemblr_lang::Language::German);
+        assert!(tokens(92_431, 200_000).contains("92.431"));
+        assert_eq!(ungrouped("50.000"), "50000");
     }
 }

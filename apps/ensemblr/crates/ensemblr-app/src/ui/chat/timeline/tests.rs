@@ -14,11 +14,16 @@ use gpui::{
 };
 
 use ensemblr_client::{SessionChange, TimelinePage};
+use ensemblr_core::paths::Places;
 
 use super::TimelineView;
 use crate::model::chat::timeline::Row;
-use crate::state::chat::timeline::tests::{feed, text, timeline, view};
+use crate::model::workspaces::testing::{project, workspace, workspace_id};
+use crate::runtime::{self, Io};
+use crate::state::app::AppState;
+use crate::state::chat::timeline::tests::{feed, session, text, timeline, view};
 use crate::state::chat::timeline::{SessionTimeline, TimelineFeed};
+use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
 
 thread_local! {
     /// Rows drawn since the test last looked.
@@ -56,6 +61,27 @@ fn draw(cx: &mut VisualTestContext) {
     cx.update(|window, cx| {
         let _drawn = window.draw(cx);
     });
+}
+
+/// Opens `shown` in a window of [`WIDTH`] by [`HEIGHT`] in `cx`, its rows
+/// drawn by `row`, and draws it once. Returns the window and the view.
+fn open_view(
+    shown: Entity<SessionTimeline>,
+    row: super::RowFn,
+    cx: &mut TestAppContext,
+) -> (VisualTestContext, Entity<TimelineView>) {
+    let made = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let slot = made.clone();
+    let window = cx.add_window(move |window, cx| {
+        let view = cx.new(|cx| TimelineView::new(shown, cx).drawing_rows_with(row));
+        *slot.borrow_mut() = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    let view = made.borrow().clone().expect("the view");
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
+    draw(&mut cx);
+    (cx, view)
 }
 
 /// A window showing `timeline` with rows of [`ROW`].
@@ -375,6 +401,9 @@ fn an_older_page_that_lands_after_a_flick_to_the_end_keeps_the_end(cx: &mut Test
     );
 }
 
+/// Nothing else asks the view to draw: the look change alone must, and the rows
+/// take their new height. This harness lays out the rows it shows either way, so
+/// it can't tell the remeasure of rows off screen apart.
 #[gpui::test]
 fn a_code_look_change_measures_the_rows_again_once(cx: &mut TestAppContext) {
     use ensemblr_ui::theme::{self, Density};
@@ -382,28 +411,15 @@ fn a_code_look_change_measures_the_rows_again_once(cx: &mut TestAppContext) {
     feed(&shown, view(entries(1..=50), Vec::new(), false), cx);
     cx.update(gpui_component::init);
     cx.update(|cx| theme::init_with(theme::Look::Ensemblr, cx));
-    let made = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let slot = made.clone();
     let list = shown.read_with(cx, |timeline, _| timeline.list().clone());
-    let window = cx.add_window(move |window, cx| {
-        let view = cx.new(|cx| TimelineView::new(shown, cx).drawing_rows_with(by_density));
-        *slot.borrow_mut() = Some(view.clone());
-        Root::new(view, window, cx)
-    });
-    let cx = &mut VisualTestContext::from_window(window.into(), cx);
-    let view = made.borrow().clone().expect("the view");
-    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
-    draw(cx);
+    let (mut cx, view) = open_view(shown, by_density, cx);
+    let cx = &mut cx;
     let seen = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, _| view.built_from.map(|from| from.4.0))
     };
     assert_eq!(seen(cx), Some(theme::code_look().revision));
     let tall = list.max_offset_for_scrollbar().y;
 
-    // Nothing else asks the view to draw: the look change alone must, and
-    // the rows take their new height. (This harness lays out the rows it
-    // shows either way, so it can't tell the remeasure of rows off screen
-    // apart.)
     cx.update(|_, cx| theme::set_density(Density::Compact, cx));
     draw(cx);
     let revision = theme::code_look().revision;
@@ -426,17 +442,8 @@ fn a_language_change_lays_the_lines_out_again(cx: &mut TestAppContext) {
     feed(&shown, view(entries(1..=5), Vec::new(), false), cx);
     cx.update(gpui_component::init);
     cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
-    let made = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let slot = made.clone();
-    let window = cx.add_window(move |window, cx| {
-        let view = cx.new(|cx| TimelineView::new(shown, cx).drawing_rows_with(by_density));
-        *slot.borrow_mut() = Some(view.clone());
-        Root::new(view, window, cx)
-    });
-    let cx = &mut VisualTestContext::from_window(window.into(), cx);
-    let view = made.borrow().clone().expect("the view");
-    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
-    draw(cx);
+    let (mut cx, view) = open_view(shown, by_density, cx);
+    let cx = &mut cx;
     let epoch = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, _| view.built_from.map(|from| from.4.1))
     };
@@ -491,17 +498,7 @@ fn expanded_changes(
 
     cx.update(gpui_component::init);
     let state = shown.clone();
-    let made = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let slot = made.clone();
-    let window = cx.add_window(move |window, cx| {
-        let view = cx.new(|cx| TimelineView::new(shown, cx).drawing_rows_with(fixed));
-        *slot.borrow_mut() = Some(view.clone());
-        Root::new(view, window, cx)
-    });
-    let view = made.borrow().clone().expect("the timeline view");
-    let mut cx = VisualTestContext::from_window(window.into(), cx);
-    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
-    draw(&mut cx);
+    let (mut cx, view) = open_view(shown, fixed, cx);
     cx.run_until_parked();
     draw(&mut cx);
     (state, view, cx)
@@ -568,4 +565,134 @@ fn show_fewer_leaves_a_followed_timeline_following(cx: &mut TestAppContext) {
         assert!(timeline.following());
         assert!(timeline.shown_changes().is_empty());
     });
+}
+
+/// A timeline in a window whose Session runs in a live Child worktree at
+/// `/work/child` and wrote the files of `written`, the app connected to a fake
+/// daemon that answers everything. Returns the fake, the runtime its client
+/// runs on, the view and its window in `cx`.
+fn child_write(
+    written: &[&str],
+    cx: &mut TestAppContext,
+) -> (
+    FakeDaemon,
+    tokio::runtime::Runtime,
+    Entity<TimelineView>,
+    VisualTestContext,
+) {
+    use ensemblr_client::WorktreeSummary;
+    use ensemblr_client::{SessionDetail, SessionState, SessionSummary, SessionView};
+    use ensemblr_core::timeline::EntryKind;
+    use ensemblr_core::{BranchName, HarnessId, WorktreeId, WorktreeName, WorktreeState};
+
+    FakeDaemon::allow(cx);
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let child = WorktreeSummary {
+        id: WorktreeId::from_uuid(uuid::Uuid::from_u128(7)),
+        name: WorktreeName::new("parser").expect("a name"),
+        branch: BranchName::new("you/alpha--parser").expect("a branch"),
+        state: WorktreeState::Live,
+        ahead: None,
+        behind: None,
+        dirty: None,
+        sessions: 1,
+        working: 0,
+        path: Some("/work/child".into()),
+    };
+    let mut parent = workspace(1, 1, "Review the diff");
+    parent.children = vec![child.clone()];
+    let mut summary = SessionSummary::new(
+        session(),
+        workspace_id(1),
+        HarnessId::ClaudeCode,
+        None,
+        SessionState::Idle,
+    );
+    summary.worktree = Some(child.id);
+    let started = serde_json::json!({"ok": {
+        "type": "workspaces_subscribed",
+        "projects": [serde_json::to_value(project(1, "ensemblr")).expect("a project")],
+        "workspaces": [serde_json::to_value(&parent).expect("a workspace")],
+        "sessions": [serde_json::to_value(&summary).expect("a session")],
+        "harnesses": [],
+    }});
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => started.clone(),
+        _ => done(),
+    });
+    let runtime = runtime::start().expect("a runtime");
+    let io = Io::new(runtime.handle().clone());
+    let dir = std::env::temp_dir().join("ensemblr-app-test-child-timeline");
+    let places = Places {
+        root: dir.join("root"),
+        config_dir: dir.join("config"),
+        data_dir: dir.join("data"),
+        socket: fake.socket().to_path_buf(),
+    };
+    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| !app.store().sessions.is_empty())
+    });
+    cx.update(|cx| crate::ui::chat::timeline::row::reach(&app, cx));
+    let shown = timeline(cx);
+    let writes = (1..)
+        .zip(written)
+        .map(|(seq, file)| ensemblr_core::timeline::TimelineEntry {
+            kind: EntryKind::ToolCall {
+                call: format!("call-{seq}"),
+                tool: "Write".to_owned(),
+                input: serde_json::json!({"file_path": file, "content": "text"}),
+            },
+            ..text(seq, "")
+        })
+        .collect();
+    feed(
+        &shown,
+        TimelineFeed::View(Box::new(SessionView {
+            summary,
+            detail: SessionDetail::default(),
+            entries: writes,
+            live: Vec::new(),
+            earlier: false,
+        })),
+        cx,
+    );
+    let (cx, view) = open_view(shown, fixed, cx);
+    (fake, runtime, view, cx)
+}
+
+#[gpui::test]
+fn a_childs_edit_is_listed_as_a_path_of_the_child(cx: &mut TestAppContext) {
+    use ensemblr_ui::timeline::{Changes, Entry};
+
+    let (_fake, _runtime, view, cx) = child_write(&["/work/child/src/a.rs"], cx);
+    let listed = view.read_with(&cx, |view, _| {
+        view.built.lines.iter().find_map(|line| match &line.entry {
+            Entry::Changes(Changes::Diff { files, .. }) => Some(
+                files
+                    .iter()
+                    .map(|file| file.path.to_string())
+                    .collect::<Vec<_>>(),
+            ),
+            _ => None,
+        })
+    });
+    assert_eq!(listed, Some(vec!["src/a.rs".to_owned()]));
+}
+
+#[gpui::test]
+fn a_childs_context_note_is_asked_whether_git_leaves_it_out(cx: &mut TestAppContext) {
+    let written = ["/work/child/src/a.rs", "/work/child/.context/plan.md"];
+    let (fake, _runtime, _view, mut cx) = child_write(&written, cx);
+    let asked = || {
+        fake.requests("review")
+            .into_iter()
+            .find(|request| request["review"] == "ignored_paths")
+    };
+    wait_until(&mut cx, |_| asked().is_some());
+    assert_eq!(
+        asked().expect("asked")["paths"],
+        serde_json::json!([".context/plan.md"])
+    );
 }

@@ -74,6 +74,9 @@ pub(crate) struct ChatTabsView {
     window: Option<AnyWindowHandle>,
     /// The composer takes the keyboard once it is made.
     focus_next: bool,
+    /// Whether its window is the one the user is in, for the tabs made
+    /// after the window said so.
+    focused: bool,
     /// Where review's Add to chat and agent actions go (phase 10).
     review: Option<Entity<ReviewState>>,
     _subscriptions: Vec<Subscription>,
@@ -103,15 +106,15 @@ struct Shown {
 
 impl ChatTabsView {
     /// The chat tabs of `app`'s selected Workspace, drawn again when
-    /// `layout` changes.
+    /// `layout` changes, built in `cx`. Branch from here and the Permission mode
+    /// menu act through `app`. The view is cached in the window: it draws again
+    /// only when it notifies.
     pub(crate) fn new(
         app: Entity<AppState>,
         layout: &Entity<Layout>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        // Branch from here and the Permission mode menu act through it.
         row::reach(&app, cx);
-        // Cached in the window: it draws again only when it notifies.
         let confirmations = crate::state::control::Confirmations::of(cx);
         let subscriptions = vec![
             cx.observe(&confirmations, |_, _, cx| cx.notify()),
@@ -127,6 +130,7 @@ impl ChatTabsView {
             shown: None,
             window: None,
             focus_next: false,
+            focused: false,
             review: None,
             _subscriptions: subscriptions,
         };
@@ -251,7 +255,10 @@ impl ChatTabsView {
 
     /// Shows the selected Workspace's tabs: the last shown one's suspend,
     /// its own resume. While another view covers the centre (the Board,
-    /// History, Settings) the shown tabs suspend too: nobody sees them.
+    /// History, Settings) the shown tabs suspend too: nobody sees them. A
+    /// Workspace an Environment switch made again keeps the tabs it had on
+    /// screen, re-keyed: building new ones would redraw the strip and the
+    /// composer from nothing and lose the keyboard. `cx` reads the app.
     fn follow_selection(&mut self, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let Some(selected) = app.selected().filter(|_| app.view() == View::Workspace) else {
@@ -263,9 +270,6 @@ impl ChatTabsView {
         if app.store().workspace(selected).is_none() {
             return;
         }
-        // A Workspace an Environment switch made again keeps the tabs it
-        // had on screen, re-keyed: building new ones would redraw the strip
-        // and the composer from nothing and lose the keyboard.
         let remade = self
             .current()
             .filter(|tabs| app.successor(tabs.read(cx).workspace()) == Some(selected));
@@ -291,8 +295,10 @@ impl ChatTabsView {
             tabs.update(cx, TabsModel::resume);
             tabs
         } else {
-            let app = self.app.clone();
-            cx.new(|cx| TabsModel::new(selected, app, cx))
+            let (app, focused) = (self.app.clone(), self.focused);
+            let tabs = cx.new(|cx| TabsModel::new(selected, app, cx));
+            tabs.update(cx, |tabs, cx| tabs.set_focused(focused, cx));
+            tabs
         };
         self.recent.push_front(tabs.clone());
         self.recent.truncate(RECENT);
@@ -332,19 +338,17 @@ impl ChatTabsView {
     }
 
     /// Tells review which chat agent actions go to: the open Session's, or
-    /// the last one's while a draft tab is open.
+    /// the last one's while a draft tab is open. The panel's rows mark the
+    /// preview tab in front, none behind a chat, told only when it changed, as
+    /// `ReviewState::new` explains. `cx` reads and updates both.
     fn aim_review(&self, cx: &mut Context<'_, Self>) {
         let (Some(review), Some(tabs)) = (self.review.clone(), self.current()) else {
             return;
         };
         if let Some(TabKey::Session(session)) = tabs.read(cx).active() {
             let workspace = tabs.read(cx).workspace();
-            review.update(cx, |review, cx| {
-                review.set_chat_target(workspace, session, cx);
-            });
+            review.update(cx, |review, _| review.set_chat_target(workspace, session));
         }
-        // The panel's rows mark the preview tab in front, none behind a chat.
-        // Updated only when it changed, as `ReviewState::new` explains.
         let front = tabs.read(cx).previews().shown_preview().cloned();
         if review.read(cx).front() != front.as_ref() {
             review.update(cx, |review, cx| review.set_front(front, cx));
@@ -363,7 +367,15 @@ impl ChatTabsView {
     }
 
     /// Makes the open tab's views when its tab changed: the timeline's,
-    /// the card's, and the composer's, whose field needs the window.
+    /// the card's, and the composer's, whose field needs `window`. `cx` makes
+    /// them.
+    ///
+    /// The keyboard follows the user from one tab's composer to the next, or
+    /// into a new tab; elsewhere it stays where it is. Views made in a render
+    /// draw in that frame, where GPUI already counts them as read, so their
+    /// caches leave them out; once a later frame reuses those caches, their own
+    /// notify draws nothing (docs/gpui.md §Cached views). Drawing them again
+    /// once the frame is done fixes it.
     fn make_views(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(shown) = self.shown.as_ref() else {
             return;
@@ -390,7 +402,9 @@ impl ChatTabsView {
             }));
             shown_timeline(&self.app, chat.clone(), timeline, window, cx)
         });
-        let picked = picked_of(composer.as_ref(), cx);
+        let picked = composer
+            .as_ref()
+            .and_then(|state| state.read(cx).picked_harness(cx));
         let kept = same_composer.then(|| shown.composer.clone()).flatten();
         let composer = composer_view(kept, composer, &mut views, window, cx);
         let composer = composer.map(|(id, view)| {
@@ -404,8 +418,6 @@ impl ChatTabsView {
             }));
             (id, view)
         });
-        // The keyboard follows the user from one tab's composer to the next,
-        // or into a new tab; elsewhere it stays where it is.
         let had_focus = shown
             .composer
             .as_ref()
@@ -434,37 +446,20 @@ impl ChatTabsView {
             )
             .collect();
         if !made.is_empty() {
-            // Views made in a render draw in that frame, where GPUI already
-            // counts them as read, so their caches leave them out; once a
-            // later frame reuses those caches, their own notify draws
-            // nothing (docs/gpui.md §Cached views). Drawing them again once
-            // the frame is done fixes it.
             cx.defer(move |cx| {
                 for view in made {
                     cx.notify(view);
                 }
             });
         }
-        if let Some(Shown {
-            tabs,
-            strip,
-            composer_height,
-            surface,
-            _subscriptions: kept,
-            ..
-        }) = self.shown.take()
-        {
+        if let Some(previous) = self.shown.take() {
             self.shown = Some(Shown {
-                tabs,
-                strip,
                 timeline,
                 composer,
                 slot,
                 picked,
-                composer_height,
-                surface,
-                _subscriptions: kept,
                 _views: views,
+                ..previous
             });
         }
         if focus {
@@ -526,7 +521,9 @@ impl ChatTabsView {
     }
 
     /// The window became the one the user is in, or stopped being it.
-    fn focus_changed(&self, active: bool, cx: &mut Context<'_, Self>) {
+    /// `active` says which, `cx` updates the tabs.
+    fn focus_changed(&mut self, active: bool, cx: &mut Context<'_, Self>) {
+        self.focused = active;
         for tabs in &self.recent {
             tabs.update(cx, |tabs, cx| tabs.set_focused(active, cx));
         }
@@ -749,11 +746,6 @@ fn card_slot(card: AnyElement) -> impl IntoElement {
             .pb(px(BOTTOM))
             .child(card),
     )
-}
-
-/// The Harness `composer`'s trigger shows.
-fn picked_of(composer: Option<&Entity<ComposerState>>, cx: &App) -> Option<HarnessId> {
-    composer.and_then(|state| state.read(cx).picked_harness(cx))
 }
 
 /// Follows the Harness `state`'s trigger shows: a pick, or the catalogue

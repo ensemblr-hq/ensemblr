@@ -26,7 +26,7 @@ use super::parts;
 use crate::model::review::checks::{forge_of, tally};
 use crate::model::review::merge::{Confirm, confirm, initial_method, method_for, methods, squash};
 use crate::state::review::ReviewState;
-use crate::state::review::actions::toast;
+use crate::state::toast::push as toast;
 use ensemblr_ui::dialog::{self as dialog_kit, Dialog, Size};
 
 use crate::strings::failures;
@@ -166,6 +166,7 @@ impl MergeDialog {
     }
 
     /// Takes in GitHub's `answer`: the summary, or why there is none.
+    /// `cx` is the dialog's.
     pub(crate) fn receive(
         &mut self,
         answer: Result<Box<MergePreview>, ClientError>,
@@ -183,7 +184,9 @@ impl MergeDialog {
                     command: failures::command(&error),
                 };
                 self.review.update(cx, |review, cx| {
-                    review.set_merge_failure(Some(failure), cx);
+                    if review.shown().workspace == self.workspace {
+                        review.set_merge_failure(Some(failure), cx);
+                    }
                 });
                 MergeStep::Failed(why)
             }

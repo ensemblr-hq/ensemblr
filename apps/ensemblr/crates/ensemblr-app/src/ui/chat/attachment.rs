@@ -24,9 +24,9 @@ use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
 use ensemblr_ui::markdown::{self, LinkTarget};
 use gpui::{AnyWindowHandle, App, ClickEvent, Entity, SharedString, Window};
 
-use crate::model::dock::DockTab;
 use crate::model::worktree_marks;
 use crate::state::app::AppState;
+use crate::state::dock::show_terminal_tab;
 use crate::state::review::{Preview, ReviewState};
 use crate::strings::chat::composer as words;
 use crate::ui::main_window::MainWindow;
@@ -168,7 +168,7 @@ pub(crate) fn click(
         ChipClick::Reveal => {
             if is_remote(app.read(cx), workspace) {
                 crate::state::toast::error(window, crate::strings::folders::REVEAL_REMOTE, cx);
-            } else if let Some(folder) = absolute(app, workspace, path, cx) {
+            } else if let Some(folder) = absolute(app, (workspace, session), path, cx) {
                 cx.reveal_path(&folder);
             }
         }
@@ -192,28 +192,18 @@ pub(crate) fn is_remote(state: &AppState, workspace: WorkspaceId) -> bool {
 
 /// Shows the terminal whose id is `id` in `workspace`'s Dock, opening it,
 /// in `window`'s Main window. One that has ended has no tab, and the Dock
-/// shows the one it would have shown.
+/// shows the one it would have shown. Deferred past `cx`'s current update: a
+/// click's window is out of reach until its handler returns.
 fn show_terminal(workspace: WorkspaceId, id: &str, window: AnyWindowHandle, cx: &mut App) {
     let Ok(terminal) = id.parse::<TerminalId>() else {
         return;
     };
-    // Deferred: a click's window is out of reach until its handler returns.
     cx.defer(move |cx| {
         let Some(main) = main_window(window, cx) else {
             return;
         };
         let layout = main.read(cx).layout().clone();
-        layout.update(cx, |layout, cx| {
-            layout.update(
-                |saved| {
-                    saved.set_dock_open(workspace, true);
-                    saved
-                        .dock_tabs
-                        .insert(workspace, DockTab::Terminal { terminal });
-                },
-                cx,
-            );
-        });
+        show_terminal_tab(&layout, workspace, terminal, cx);
     });
 }
 
@@ -237,15 +227,11 @@ pub(super) fn show_chat(app: &Entity<AppState>, id: &str, cx: &mut App) {
 
 /// Opens `url` in the browser when it is a web page: a message's link may
 /// come from another Machine, so nothing else reaches the system's opener.
+/// `cx` opens it.
 fn browse(url: &str, cx: &App) {
-    if is_web(url) {
+    if markdown::is_web(url) {
         cx.open_url(url);
     }
-}
-
-/// Whether `url` is a web page's address.
-fn is_web(url: &str) -> bool {
-    url.starts_with("https://") || url.starts_with("http://")
 }
 
 /// Opens the Linear issue whose page is `url` in the Issues view, through
@@ -288,16 +274,21 @@ fn linear_issue(url: &str) -> Option<(&str, &str)> {
     Some((organization, identifier))
 }
 
-/// `path` on disk: as it is when absolute, else under `workspace`'s
-/// worktree once its detail came.
+/// `path` on disk: as it is when absolute, else under the live Child worktree
+/// `session` runs in, else under `workspace`'s worktree once its detail came.
+/// `app` is the app's state and `cx` the app; `None` while a folder to join it
+/// to is unknown.
 fn absolute(
     app: &Entity<AppState>,
-    workspace: WorkspaceId,
+    (workspace, session): (WorkspaceId, Option<SessionId>),
     path: &Path,
     cx: &App,
 ) -> Option<PathBuf> {
     if path.is_absolute() {
         return Some(path.to_path_buf());
+    }
+    if let Some(child) = session.and_then(|session| child_of(app.read(cx), session)) {
+        return child.path.as_ref().map(|folder| folder.join(path));
     }
     let model = app.read(cx).model(workspace)?.clone();
     let root = model.read(cx).detail()?.path.clone();
@@ -398,24 +389,31 @@ mod tests {
     use ensemblr_core::{
         BranchName, HarnessId, SessionId, WorkspaceId, WorktreeId, WorktreeName, WorktreeState,
     };
-    use gpui::{AppContext as _, TestAppContext};
+    use gpui::{AppContext as _, Entity, TestAppContext};
 
-    use super::{is_web, linear_issue, preview_of, worktree_for};
+    use super::{absolute, browse, linear_issue, preview_of, worktree_for};
     use crate::model::workspaces::testing::{project, workspace, workspace_id};
     use crate::state::app::{AppState, Feed};
     use crate::state::review::Preview;
 
-    #[test]
-    fn only_a_web_address_reaches_the_systems_opener() {
-        assert!(is_web("https://example.com/ci"));
-        assert!(is_web("http://localhost:3000"));
+    #[gpui::test]
+    fn only_a_web_address_reaches_the_systems_opener(cx: &mut TestAppContext) {
         for other in [
             "smb://attacker.example/share",
             "someapp://run?cmd=x",
             "file:///etc/passwd",
             "javascript:alert(1)",
         ] {
-            assert!(!is_web(other), "{other}");
+            cx.update(|cx| browse(other, cx));
+            assert_eq!(cx.opened_url(), None, "{other}");
+        }
+        for web in [
+            "https://example.com/ci",
+            "http://localhost:3000",
+            "HTTPS://example.com",
+        ] {
+            cx.update(|cx| browse(web, cx));
+            assert_eq!(cx.opened_url().as_deref(), Some(web));
         }
     }
 
@@ -440,8 +438,9 @@ mod tests {
         ));
     }
 
-    #[gpui::test]
-    fn only_a_path_that_is_the_childs_own_is_read_in_the_child(cx: &mut TestAppContext) {
+    /// Workspace 1 with a live Child worktree at `/work/child` and a Session
+    /// running in it, known to the app of `cx`. Returns the app and both ids.
+    fn child_session(cx: &mut TestAppContext) -> (Entity<AppState>, SessionId, WorktreeId) {
         let mut summary = workspace(1, 1, "Review the diff");
         let child = WorktreeSummary {
             id: WorktreeId::from_uuid(uuid::Uuid::from_u128(7)),
@@ -476,15 +475,35 @@ mod tests {
                 cx,
             );
         });
+        (app, session.id, child.id)
+    }
+
+    #[gpui::test]
+    fn only_a_path_that_is_the_childs_own_is_read_in_the_child(cx: &mut TestAppContext) {
+        let (app, session, child) = child_session(cx);
         app.read_with(cx, |app, _| {
-            let read_in = |path: &str| worktree_for(app, session.id, Path::new(path));
+            let read_in = |path: &str| worktree_for(app, session, Path::new(path));
             for own in ["/work/child/a.rs", "src/a.rs", "~/notes.md"] {
-                assert_eq!(read_in(own), Some(child.id), "{own}");
+                assert_eq!(read_in(own), Some(child), "{own}");
             }
             for shared in ["/tmp/notes.md", "/work/root/a.rs", "/work/child-2/a.rs"] {
                 assert_eq!(read_in(shared), None, "{shared}");
             }
         });
+    }
+
+    #[gpui::test]
+    fn a_childs_relative_folder_is_revealed_under_the_child(cx: &mut TestAppContext) {
+        let (app, session, _) = child_session(cx);
+        let folder = cx.read(|cx| {
+            absolute(
+                &app,
+                (workspace_id(1), Some(session)),
+                Path::new("docs"),
+                cx,
+            )
+        });
+        assert_eq!(folder, Some("/work/child/docs".into()));
     }
 
     #[test]

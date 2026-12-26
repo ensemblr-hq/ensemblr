@@ -157,11 +157,6 @@ impl TimelineView {
         self
     }
 
-    /// The chat tabs showing this view, when it has any.
-    fn chat(&self) -> Option<&WeakEntity<ChatTabs>> {
-        self.chat.as_ref()
-    }
-
     /// The view drawing each row with `render_row`, for the tests that
     /// need rows of a known height.
     #[cfg(test)]
@@ -185,6 +180,7 @@ impl TimelineView {
 
     /// Lays the rows' lines out again when what they show changed, and
     /// measures again each row whose lines changed.
+    /// `cx` reads the timeline and the app.
     fn refresh(&mut self, cx: &mut Context<'_, Self>) {
         self.ask_ignored(cx);
         let now = i64::try_from(clock::now_ms(cx)).unwrap_or(i64::MAX);
@@ -206,7 +202,7 @@ impl TimelineView {
             return;
         }
         let state = row::state(timeline, cx);
-        let root = row::root(timeline, cx);
+        let root = row::child_root(timeline, cx).or_else(|| row::root(timeline, cx));
         let facts = Facts {
             store,
             running: row::running_turn(timeline, state),
@@ -248,20 +244,25 @@ impl TimelineView {
     }
 
     /// Asks which files the calls edit git leaves out, once the timeline
-    /// changed and its worktree is known.
+    /// changed and its worktree is known. A Session in a Child worktree has its
+    /// files there, outside the Workspace's worktree. `cx` reads the timeline
+    /// and runs the question.
     fn ask_ignored(&mut self, cx: &mut Context<'_, Self>) {
         let timeline = self.timeline.read(cx);
         let revision = timeline.revision();
         if self.ignored.seen == Some(revision) {
             return;
         }
-        let (Some(workspace), Some(root)) = (row::workspace(timeline, cx), row::root(timeline, cx))
+        let (root, child) = (row::root(timeline, cx), row::child_root(timeline, cx));
+        let whole = root.is_some();
+        let Some(workspace) = row::workspace(timeline, cx).filter(|_| whole || child.is_some())
         else {
             return;
         };
         let edited = lines::edited(timeline.rows());
-        self.ignored.seen = Some(revision);
-        self.ignored.ask(edited, (workspace, &root), cx);
+        self.ignored.seen = whole.then_some(revision);
+        self.ignored
+            .ask(edited, (workspace, root.as_deref(), child.as_deref()), cx);
     }
 
     /// Opens or folds the raw Details of the image read on line `id`.

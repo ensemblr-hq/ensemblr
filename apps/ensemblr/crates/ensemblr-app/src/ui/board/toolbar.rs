@@ -594,6 +594,8 @@ fn banners(view: &BoardView, cx: &App) -> Vec<Banner> {
 }
 
 /// The banners under the toolbar, if any source failed.
+///
+/// They are `view`'s, drawn with `cx`.
 pub(super) fn failures(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<AnyElement> {
     let banners = banners(view, cx);
     if banners.is_empty() {
@@ -625,27 +627,25 @@ pub(super) fn failures(view: &BoardView, cx: &Context<'_, BoardView>) -> Option<
                             .text_color(warning),
                     )
                     .child(div().min_w_0().truncate().child(said::banner(banner)))
-                    .when(banner.problem == SourceProblem::GhNotAuthenticated, |row| {
-                        row.child(ensemblr_ui::parts::command_chip(
-                            ("board-banner-command", at),
-                            crate::strings::review::GH_SIGN_IN,
-                            cx,
-                        ))
-                    })
-                    .when_some(
+                    .children(
                         match &banner.problem {
-                            SourceProblem::GlabNotAuthenticated { host } => Some(host.clone()),
-                            _ => None,
-                        },
-                        |row, host| {
-                            row.child(ensemblr_ui::parts::command_chip(
-                                ("board-banner-command", at),
-                                crate::strings::review::glab_sign_in(
+                            SourceProblem::GhNotAuthenticated => {
+                                Some(crate::strings::review::GH_SIGN_IN.get().to_owned())
+                            }
+                            SourceProblem::GlabNotAuthenticated { host } => {
+                                Some(crate::strings::review::glab_sign_in(
                                     (!host.is_empty()).then_some(host.as_str()),
-                                ),
+                                ))
+                            }
+                            _ => None,
+                        }
+                        .map(|command| {
+                            ensemblr_ui::parts::command_chip(
+                                ("board-banner-command", at),
+                                command,
                                 cx,
-                            ))
-                        },
+                            )
+                        }),
                     )
             }))
             .into_any_element(),
@@ -686,27 +686,17 @@ mod tests {
             vec![SourceFacet::All, SourceFacet::Gitlab]
         );
     }
-}
 
-#[cfg(test)]
-mod kaneo_tests {
     /// A connected Kaneo source offers its own Board facet.
-    #[gpui::test]
-    fn kaneo_source_offers_its_facet(_cx: &mut gpui::TestAppContext) {
-        use super::*;
-        let source = SourceFreshness {
-            source: TrackerSource::Kaneo {
-                account: ensemblr_core::integrations::KaneoAccountId::from_uuid(
-                    uuid::Uuid::from_u128(30),
-                ),
-            },
-            fetched_at: None,
-            refreshing: false,
-            failure: None,
-            failure_since: None,
-        };
+    #[test]
+    fn kaneo_source_offers_its_facet() {
+        let kaneo = fresh(TrackerSource::Kaneo {
+            account: ensemblr_core::integrations::KaneoAccountId::from_uuid(uuid::Uuid::from_u128(
+                30,
+            )),
+        });
         assert_eq!(
-            source_facets(&[source], SourceFacet::All),
+            source_facets(&[kaneo], SourceFacet::All),
             vec![SourceFacet::All, SourceFacet::Kaneo]
         );
     }

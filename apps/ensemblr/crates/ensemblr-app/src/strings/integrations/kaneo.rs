@@ -4,66 +4,56 @@ use ensemblr_lang::Msg;
 /// Explains that Kaneo credentials can be copied without rotation.
 pub(crate) const COPY_NOTE: Msg = msg("integrations-kaneo-copy-note");
 use crate::strings::{msg, tr, tr_with};
-/// The localized name text.
 pub(crate) const NAME: Msg = msg("integrations-kaneo-name");
 /// The connect row's name while no account is listed.
 pub(crate) const NOT_CONNECTED: Msg = msg("integrations-kaneo-not-connected");
-/// The localized description text.
 pub(crate) const DESCRIPTION: Msg = msg("integrations-kaneo-description");
-/// The localized connect text.
 pub(crate) const CONNECT: Msg = msg("integrations-kaneo-connect");
-/// The localized connect key text.
 pub(crate) const CONNECT_KEY: Msg = msg("integrations-kaneo-connect-key");
-/// The localized browser text.
 pub(crate) const BROWSER: Msg = msg("integrations-kaneo-browser");
-/// The localized address text.
 pub(crate) const ADDRESS: Msg = msg("integrations-kaneo-address");
-/// The localized address help text.
 pub(crate) const ADDRESS_HELP: Msg = msg("integrations-kaneo-address-help");
-/// The localized api address text.
 pub(crate) const API_ADDRESS: Msg = msg("integrations-kaneo-api-address");
-/// The localized key text.
 pub(crate) const KEY: Msg = msg("integrations-kaneo-key");
-/// The localized key help text.
 pub(crate) const KEY_HELP: Msg = msg("integrations-kaneo-key-help");
-/// The localized key required text.
 pub(crate) const KEY_REQUIRED: Msg = msg("integrations-kaneo-key-required");
-/// The localized connected text.
 pub(crate) const CONNECTED: Msg = msg("integrations-kaneo-connected");
-/// The localized reconnect text.
 pub(crate) const RECONNECT: Msg = msg("integrations-kaneo-reconnect");
-/// The localized reconnect required text.
 pub(crate) const RECONNECT_REQUIRED: Msg = msg("integrations-kaneo-reconnect-required");
-/// The localized unreachable text.
 pub(crate) const UNREACHABLE: Msg = msg("integrations-kaneo-unreachable");
-/// The localized spec refused text.
 pub(crate) const SPEC_REFUSED: Msg = msg("integrations-kaneo-spec-refused");
-/// The localized disconnect text.
 pub(crate) const DISCONNECT: Msg = msg("integrations-kaneo-disconnect");
 /// The question the disconnect dialog asks.
 pub(crate) const DISCONNECT_TITLE: Msg = msg("integrations-kaneo-disconnect-title");
-/// The localized disconnect body text.
 pub(crate) const DISCONNECT_BODY: Msg = msg("integrations-kaneo-disconnect-body");
 
 /// What disconnecting removes, inside a Fleet.
 pub(crate) const DISCONNECT_BODY_FLEET: Msg = msg("integrations-kaneo-disconnect-body-fleet");
-/// The localized address invalid text.
 pub(crate) const ADDRESS_INVALID: Msg = msg("integrations-kaneo-address-invalid");
 
 /// Names `account` in a list of accounts: its instance, and what tells it
 /// apart from the others of `all`.
 ///
 /// Another account at the same address adds the person, whatever it is called;
-/// an instance of the same name at another address adds the host and port. An
-/// account with both adds both. Returns the localized name.
+/// an instance of the same name at another address adds the host and port, or
+/// the whole address when the two differ only in its path. An account with both
+/// adds both. Returns the localized name.
 pub(crate) fn account_name(account: &KaneoAccountInfo, all: &[KaneoAccountInfo]) -> String {
     let others = || all.iter().filter(|other| other.id != account.id);
     let person = others()
         .any(|other| other.address == account.address)
         .then(|| account.user.name.clone());
-    let host = others()
-        .any(|other| other.address != account.address && other.label() == account.label())
-        .then(|| account.authority());
+    let namesakes = || {
+        others()
+            .filter(|other| other.address != account.address && other.label() == account.label())
+    };
+    let host = namesakes().next().map(|_| {
+        if namesakes().any(|other| other.authority() == account.authority()) {
+            account.address.clone()
+        } else {
+            account.authority()
+        }
+    });
     let name = ("name", account.label().into());
     match (host, person) {
         (Some(host), Some(person)) => tr_with(
@@ -229,6 +219,21 @@ mod tests {
             at("other.example", "Ada", "Team"),
         ];
         assert_eq!(account_name(&all[0], &all), "Team · example.org");
+    }
+    #[test]
+    fn two_instances_under_paths_of_one_host_show_their_addresses() {
+        let all = [
+            at("example.org/a", "Ada", "Team"),
+            at("example.org/b", "Ada", "Team"),
+        ];
+        let names: Vec<_> = all.iter().map(|one| account_name(one, &all)).collect();
+        assert_eq!(
+            names,
+            [
+                "Team · https://example.org/a",
+                "Team · https://example.org/b",
+            ]
+        );
     }
     /// Verifies expiry names its local day in the system's date format.
     #[test]

@@ -19,7 +19,6 @@ mod work_on_issue_tests;
 
 use ensemblr_client::{ConfirmationKind, PendingConfirmation, WorkOnIssue};
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
@@ -37,8 +36,7 @@ use crate::state::layout::Layout;
 use crate::strings::chat::tabs::label;
 use crate::strings::chat::timeline::position;
 use crate::strings::control::{self as words, Asker};
-use crate::ui::chat::timeline::row;
-use crate::ui::status_mark::status_mark;
+use crate::ui::chat::approval::header;
 
 /// Opens the app's control subscription and brings forward what agents
 /// ask for, for as long as the app runs.
@@ -107,7 +105,10 @@ pub(crate) fn card(app: &Entity<AppState>, workspace: WorkspaceId, cx: &App) -> 
     Some(draw(&confirmations, &shown, asker, (from, target), cx))
 }
 
-/// The card for `shown`.
+/// The card for `shown`, asked by `asker`: `from` names the tab that asked when
+/// it isn't the one shown, `target` what the action reaches, in the code face (a
+/// merge's branches). `confirmations` answers it and `cx` is the theme. Only an
+/// op Ensemblr has no words for has a detail in code; the rest is prose.
 fn draw(
     confirmations: &Entity<Confirmations>,
     shown: &Shown<'_>,
@@ -128,32 +129,11 @@ fn draw(
         .role(gpui::Role::Dialog)
         .aria_label(SharedString::from(title.clone()))
         .w_full()
-        .child(
-            h_flex()
-                .gap_2()
-                .child(status_mark(
-                    Mark::NeedsYou {
-                        why: NeedsYou::Approval,
-                    },
-                    cx,
-                ))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_body()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                )
-                .children((shown.of > 1).then(|| {
-                    row::tabular(div())
-                        .flex_none()
-                        .text_small()
-                        .text_color(theme.muted_foreground)
-                        .child(position(0, shown.of))
-                })),
-        )
+        .child(header(
+            title,
+            (shown.of > 1).then(|| position(0, shown.of)),
+            cx,
+        ))
         .child(
             div()
                 .text_body()
@@ -162,7 +142,6 @@ fn draw(
         )
         .children(words::detail(&confirmation.kind).map(|detail| {
             let step = div().px_3().py_2().rounded_lg().bg(theme.muted);
-            // Only an op Ensemblr has no words for is a code; the rest is prose.
             if matches!(confirmation.kind, ConfirmationKind::ControlWrite { .. }) {
                 step.font_family(theme.mono_font_family.clone())
                     .text_small()
@@ -172,7 +151,6 @@ fn draw(
             }
         }))
         .children(setting_rows(&confirmation.kind, cx))
-        // What the action reaches, in the code face: a merge's branches.
         .children(target.map(|target| {
             div()
                 .px_3()

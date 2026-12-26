@@ -18,6 +18,8 @@ use gpui::{AnyWindowHandle, App, Context, Task};
 use gpui_component::notification::Notification;
 
 use super::{ReviewState, ToChat};
+use crate::runtime::Io;
+use crate::state::toast::push as toast;
 use crate::strings::review::said;
 
 /// A draft tab an action claimed for its new Session: the Workspace, the
@@ -60,6 +62,32 @@ impl ReviewState {
         let running = io.run(work(client.clone(), workspace));
         cx.background_executor()
             .spawn(async move { running.await.unwrap_or(Err(ClientError::Disconnected)) })
+    }
+
+    /// Runs `work` for the shown Workspace, then `done` with its answer
+    /// while that Workspace still shows; a refusal is said in `window`.
+    /// Unlike [`Self::run`], the panel isn't busy meanwhile.
+    pub(crate) fn run_while_shown<T, F>(
+        &self,
+        work: impl FnOnce(Client, WorkspaceId) -> F,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+        done: impl FnOnce(&mut Self, T, Option<AnyWindowHandle>, &mut Context<'_, Self>) + 'static,
+    ) where
+        T: Send + 'static,
+        F: Future<Output = Result<T, ClientError>> + Send + 'static,
+    {
+        let asked = self.shown.workspace;
+        let answer = self.call(work, cx);
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await;
+            let _gone = this.update(cx, |state, cx| match answer {
+                Ok(value) if state.shown.workspace == asked => done(state, value, window, cx),
+                Ok(_) => {}
+                Err(error) => refused(&error, window, cx),
+            });
+        })
+        .detach();
     }
 
     /// Runs `work` as [`Self::call`] does, then `done` with its answer; a
@@ -490,36 +518,55 @@ impl ReviewState {
 
     /// Tells the daemon which Workspace the window shows and whether the
     /// window is active, unless it was told that already.
+    ///
+    /// The Environment told before is told it shows none once another holds
+    /// what shows, even under the same Workspace id and while the new holder
+    /// has no client; the report is then forgotten, so that coming back sends
+    /// it again. `cx` reads the app's state.
     pub(crate) fn report_visibility(&mut self, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let workspace = self.shown.workspace;
         let active = app.window_active;
-        if self.visibility_sent == Some((workspace, active)) {
+        let env = workspace.map_or_else(|| app.environments.own_key(), |at| app.key(at).env);
+        if self.visibility_sent == Some((workspace, active, env)) {
             return;
         }
-        let client = workspace.map_or_else(|| app.client(), |at| app.client_of_workspace(at));
-        let (Some(client), Some(io)) = (client.cloned(), app.io()) else {
+        let Some(io) = app.io() else {
             return;
         };
-        self.visibility_sent = Some((workspace, active));
-        // `run` spawns at once and a dropped tokio handle doesn't cancel.
-        drop(io.run(async move {
-            if let Err(error) = client.app_visibility(workspace, active).await {
-                tracing::debug!(%error, "the daemon didn't take the visibility hint");
-            }
-        }));
+        let left = self
+            .visibility_sent
+            .filter(|(shown, _, told)| shown.is_some() && *told != env)
+            .and_then(|(.., told)| app.client_for(told).cloned());
+        if let Some(left) = left {
+            self.visibility_sent = None;
+            tell_visibility(io, left, None, active);
+        }
+        let client = workspace.map_or_else(|| app.client(), |at| app.client_of_workspace(at));
+        if let Some(client) = client.cloned() {
+            self.visibility_sent = Some((workspace, active, env));
+            tell_visibility(io, client, workspace, active);
+        }
     }
 }
 
-/// A refusal, logged and said in `window`.
+/// Tells the daemon behind `client` that this app shows `workspace`, or none,
+/// and whether its window is `active`. Runs on `io` and only logs a refusal;
+/// the handle can be dropped, since `run` spawns at once and a dropped tokio
+/// handle doesn't cancel.
+fn tell_visibility(io: &Io, client: Client, workspace: Option<WorkspaceId>, active: bool) {
+    drop(io.run(async move {
+        if let Err(error) = client.app_visibility(workspace, active).await {
+            tracing::debug!(%error, "the daemon didn't take the visibility hint");
+        }
+    }));
+}
+
+/// Logs the refusal `error` and says it in `window`, if there is one, with
+/// `cx`.
 fn refused(error: &ClientError, window: Option<AnyWindowHandle>, cx: &mut App) {
     tracing::warn!(%error, "the daemon refused a review request");
     if let Some(window) = window {
         toast(window, crate::state::toast::refusal(error), cx);
     }
-}
-
-/// `note`, in a toast in `window`; a closed window hears nothing.
-pub(crate) fn toast(window: AnyWindowHandle, note: Notification, cx: &mut App) {
-    crate::state::toast::push(window, note, cx);
 }

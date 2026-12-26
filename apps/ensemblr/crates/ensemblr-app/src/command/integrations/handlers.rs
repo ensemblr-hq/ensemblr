@@ -2,7 +2,7 @@
 //! [`crate::command::handlers::on`], so each is attached exactly when it is
 //! live. Each goes to `ui::integrations::run` with the app.
 
-use gpui::{App, Div, Entity, Window};
+use gpui::{Action, Div, Entity};
 
 use super::{
     CreateWorkspaceFromIssue, DismissIssue, FindIssues, IntegrationsCommand, NewWorkspaceFromIssue,
@@ -15,50 +15,31 @@ use crate::ui::integrations;
 
 /// `root` with every phase 14 handler that is live in `ctx`.
 pub(crate) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
-    let run = |id: IntegrationsCommand| {
-        let app = app.clone();
-        move |window: &mut Window, cx: &mut App| integrations::run(id, &app, window, cx)
-    };
-    let id = CommandId::Integrations;
-    let root = on(root, id(IntegrationsCommand::ShowLinear), ctx, {
-        let run = run(IntegrationsCommand::ShowLinear);
-        move |_: &ShowLinear, window, cx| run(window, cx)
-    });
-    let root = on(root, id(IntegrationsCommand::FindIssues), ctx, {
-        let run = run(IntegrationsCommand::FindIssues);
-        move |_: &FindIssues, window, cx| run(window, cx)
-    });
-    let root = on(root, id(IntegrationsCommand::ShowRepoSecrets), ctx, {
-        let run = run(IntegrationsCommand::ShowRepoSecrets);
-        move |_: &ShowRepoSecrets, window, cx| run(window, cx)
-    });
-    let root = on(root, id(IntegrationsCommand::RefreshIssues), ctx, {
-        let run = run(IntegrationsCommand::RefreshIssues);
-        move |_: &RefreshIssues, window, cx| run(window, cx)
-    });
-    let root = on(root, id(IntegrationsCommand::OpenLinkedIssue), ctx, {
-        let run = run(IntegrationsCommand::OpenLinkedIssue);
-        move |_: &OpenLinkedIssue, window, cx| run(window, cx)
-    });
-    let root = on(root, id(IntegrationsCommand::NewWorkspaceFromIssue), ctx, {
-        let run = run(IntegrationsCommand::NewWorkspaceFromIssue);
-        move |_: &NewWorkspaceFromIssue, window, cx| run(window, cx)
-    });
-    let root = on(root, id(IntegrationsCommand::OpenIssue), ctx, {
-        let run = run(IntegrationsCommand::OpenIssue);
-        move |_: &OpenIssue, window, cx| run(window, cx)
-    });
-    let root = on(
+    use IntegrationsCommand as C;
+    let root = bind::<ShowLinear>(root, ctx, app, C::ShowLinear);
+    let root = bind::<FindIssues>(root, ctx, app, C::FindIssues);
+    let root = bind::<ShowRepoSecrets>(root, ctx, app, C::ShowRepoSecrets);
+    let root = bind::<RefreshIssues>(root, ctx, app, C::RefreshIssues);
+    let root = bind::<OpenLinkedIssue>(root, ctx, app, C::OpenLinkedIssue);
+    let root = bind::<NewWorkspaceFromIssue>(root, ctx, app, C::NewWorkspaceFromIssue);
+    let root = bind::<OpenIssue>(root, ctx, app, C::OpenIssue);
+    let root = bind::<CreateWorkspaceFromIssue>(root, ctx, app, C::CreateWorkspaceFromIssue);
+    bind::<DismissIssue>(root, ctx, app, C::DismissIssue)
+}
+
+/// `root` with `A`'s handler for `command` when it is live in `ctx`: it runs
+/// `command` with `app`.
+fn bind<A: Action>(
+    root: Div,
+    ctx: &Ctx,
+    app: &Entity<AppState>,
+    command: IntegrationsCommand,
+) -> Div {
+    let app = app.clone();
+    on(
         root,
-        id(IntegrationsCommand::CreateWorkspaceFromIssue),
+        CommandId::Integrations(command),
         ctx,
-        {
-            let run = run(IntegrationsCommand::CreateWorkspaceFromIssue);
-            move |_: &CreateWorkspaceFromIssue, window, cx| run(window, cx)
-        },
-    );
-    on(root, id(IntegrationsCommand::DismissIssue), ctx, {
-        let run = run(IntegrationsCommand::DismissIssue);
-        move |_: &DismissIssue, window, cx| run(window, cx)
-    })
+        move |_: &A, window, cx| integrations::run(command, &app, window, cx),
+    )
 }

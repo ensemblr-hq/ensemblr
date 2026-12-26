@@ -8,7 +8,8 @@
 use std::collections::BTreeSet;
 
 use ensemblr_client::settings::{RepoFile, RepoKey, RepoSettingsView};
-use ensemblr_core::settings::Scripts;
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::settings::{RunScript, Scripts};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, note, section};
@@ -20,6 +21,7 @@ use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 
+use super::actions::Drafts;
 use super::{
     below, column, empty_with_action, field, follow, key_row, last_failure, layered_control,
     layers_button, live_targets, loaded, on_left, refused, source, summarised_state, target_picker,
@@ -44,6 +46,14 @@ const LIFECYCLE_WIDTH: f32 = ensemblr_ui::settings_parts::CONTROL_WIDTH;
 /// How wide the new script's name field is.
 const NAME_WIDTH: f32 = 120.;
 
+/// A command field: a lifecycle script's, or a run script's by its name.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum CommandField {
+    Setup,
+    Archive,
+    Run(String),
+}
+
 /// The pane.
 pub(in super::super) struct ScriptsPane {
     state: Entity<RepoSettings>,
@@ -53,6 +63,13 @@ pub(in super::super) struct ScriptsPane {
     commands: Vec<(String, Entity<TextareaState>)>,
     new_name: Entity<InputState>,
     new_command: Entity<TextareaState>,
+    /// The command fields holding an edit the file doesn't have yet.
+    drafts: Drafts<CommandField>,
+    /// The Workspace whose file the command fields were filled from.
+    from: Option<WorkspaceId>,
+    /// The script Add sent, whose text stays in the new script's fields
+    /// until the file read holds it.
+    adding: Option<RunScript>,
     /// Why the last Add was refused, under its row.
     refused: Option<&'static str>,
     /// The rows whose layers are open.
@@ -79,15 +96,18 @@ fn add_on_enter<T>(
     pane: &mut ScriptsPane,
     _: &Entity<T>,
     event: &InputEvent,
-    window: &mut Window,
+    _: &mut Window,
     cx: &mut Context<'_, ScriptsPane>,
 ) {
     if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
-        pane.add(window, cx);
+        pane.add(cx);
     }
 }
 
 impl ScriptsPane {
+    /// The pane over `state`, its fields in `window`. It redraws with the
+    /// app, which holds the live Workspaces and the empty state's Creating…,
+    /// and Enter in either new-script field adds it, as Add does.
     pub(in super::super) fn new(
         state: Entity<RepoSettings>,
         window: &mut Window,
@@ -102,16 +122,14 @@ impl ScriptsPane {
         let app = state.read(cx).app().clone();
         let subscriptions = vec![
             follow(&state, cx),
-            // The live Workspaces and the empty state's Creating… are the app's.
             cx.observe(&app, |_, _, cx| cx.notify()),
             cx.observe_in(&state, window, |this, _, window, cx| this.sync(window, cx)),
-            commit_on_leave(&setup, window, cx, |this, cx| {
+            commit_on_leave(&setup, CommandField::Setup, window, cx, |this, cx| {
                 this.commit_lifecycle(true, cx);
             }),
-            commit_on_leave(&archive, window, cx, |this, cx| {
+            commit_on_leave(&archive, CommandField::Archive, window, cx, |this, cx| {
                 this.commit_lifecycle(false, cx);
             }),
-            // Enter in either new-script field adds it, as Add does.
             cx.subscribe_in(&new_name, window, add_on_enter),
             cx.subscribe_in(&new_command, window, add_on_enter),
         ];
@@ -122,6 +140,9 @@ impl ScriptsPane {
             commands: Vec::new(),
             new_name,
             new_command,
+            drafts: Drafts::default(),
+            from: None,
+            adding: None,
             refused: None,
             open: BTreeSet::new(),
             create_failed: None,
@@ -156,14 +177,36 @@ impl ScriptsPane {
             .map(|view| view.scripts.clone())
     }
 
-    /// Puts the file's commands in the fields the user isn't typing in, and
-    /// gives each run script a field.
+    /// Puts the file's commands in the fields of `window` that hold no
+    /// unsaved edit and that the user isn't typing in, gives each run script
+    /// a field, which it keeps while it is in the file, and empties the new
+    /// script's once it is there.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(scripts) = self.scripts(cx) else {
             return;
         };
-        set_unless_typing(&self.setup, scripts.setup.as_deref(), window, cx);
-        set_unless_typing(&self.archive, scripts.archive.as_deref(), window, cx);
+        let workspace = self.state.read(cx).workspace();
+        if self.from != workspace {
+            self.from = workspace;
+            self.drafts.clear();
+            self.commands.clear();
+            self.adding = None;
+        }
+        self.clear_added(&scripts, window, cx);
+        let pending = self.state.read(cx).pending();
+        for (field, key, value) in [
+            (&self.setup, CommandField::Setup, &scripts.setup),
+            (&self.archive, CommandField::Archive, &scripts.archive),
+        ] {
+            set_unless_typing(
+                field,
+                &mut self.drafts,
+                (&key, pending),
+                value.as_deref(),
+                window,
+                cx,
+            );
+        }
         let names: Vec<&str> = scripts
             .run
             .iter()
@@ -178,25 +221,59 @@ impl ScriptsPane {
             self.commands = scripts
                 .run
                 .iter()
-                .enumerate()
-                .map(|(index, script)| {
-                    let field = cx.new(|cx| {
-                        script_state(window, cx, || words::NO_COMMAND)
-                            .default_value(script.command.clone())
-                    });
-                    self.subscriptions.push(commit_on_leave(
-                        &field,
-                        window,
-                        cx,
-                        move |this, cx| this.commit_command(index, cx),
-                    ));
+                .map(|script| {
+                    let kept = self.commands.iter().find(|(name, _)| *name == script.name);
+                    let field = kept.map_or_else(
+                        || {
+                            let field = cx.new(|cx| {
+                                script_state(window, cx, || words::NO_COMMAND)
+                                    .default_value(script.command.clone())
+                            });
+                            let name = script.name.clone();
+                            self.subscriptions.push(commit_on_leave(
+                                &field,
+                                CommandField::Run(script.name.clone()),
+                                window,
+                                cx,
+                                move |this, cx| this.commit_command(&name, cx),
+                            ));
+                            field
+                        },
+                        |(_, field)| field.clone(),
+                    );
                     (script.name.clone(), field)
                 })
                 .collect();
         }
-        for ((_, field), script) in self.commands.iter().zip(&scripts.run) {
-            set_unless_typing(field, Some(&script.command), window, cx);
+        for ((name, field), script) in self.commands.iter().zip(&scripts.run) {
+            let key = CommandField::Run(name.clone());
+            let value = Some(script.command.as_str());
+            set_unless_typing(field, &mut self.drafts, (&key, pending), value, window, cx);
         }
+    }
+
+    /// Empties the new script's fields once `scripts`, the file read, holds
+    /// what Add sent, unless they hold something else by then. A write that
+    /// failed leaves them as typed.
+    fn clear_added(&mut self, scripts: &Scripts, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let landed = |added: &mut RunScript| {
+            scripts
+                .run
+                .iter()
+                .any(|script| script.name == added.name && script.command == added.command)
+        };
+        let Some(added) = self.adding.take_if(landed) else {
+            return;
+        };
+        if text_value(&self.new_name.read(cx).value()) != Some(added.name)
+            || text_value(&self.new_command.read(cx).value()) != Some(added.command)
+        {
+            return;
+        }
+        self.new_name
+            .update(cx, |field, cx| field.set_value("", window, cx));
+        self.new_command
+            .update(cx, |field, cx| field.set_value("", window, cx));
     }
 
     /// Writes `next`, made from the read shown, onto the Workspace read,
@@ -213,6 +290,10 @@ impl ScriptsPane {
             .update(cx, |state, cx| state.write_scripts(base, next, cx));
     }
 
+    /// Writes what was typed in the setup field, or the archive's when
+    /// `setup` is false, when it differs from the file. A field left
+    /// untouched writes nothing: an explicit blank shows as empty too, and
+    /// writing `None` would remove it.
     fn commit_lifecycle(&mut self, setup: bool, cx: &mut Context<'_, Self>) {
         let Some(scripts) = self.scripts(cx) else {
             return;
@@ -223,9 +304,14 @@ impl ScriptsPane {
             (&self.archive, &scripts.archive)
         };
         let text = field.read(cx).value().to_string();
-        // Leaving a field untouched writes nothing: an explicit blank shows
-        // as empty too, and `None` would remove it.
-        if text.trim() == current.as_deref().unwrap_or_default().trim() {
+        let same = text.trim() == current.as_deref().unwrap_or_default().trim();
+        let key = if setup {
+            CommandField::Setup
+        } else {
+            CommandField::Archive
+        };
+        let landed = same && !self.state.read(cx).pending();
+        if !self.drafts.unsaved(&key, landed) {
             return;
         }
         let typed = text_value(&text);
@@ -238,15 +324,33 @@ impl ScriptsPane {
         self.write((next != scripts).then_some(next), cx);
     }
 
-    fn commit_command(&mut self, index: usize, cx: &mut Context<'_, Self>) {
-        let (Some(scripts), Some((_, field))) = (self.scripts(cx), self.commands.get(index)) else {
+    /// Writes what was typed in the field of the run script `name`, when it
+    /// differs from the file.
+    fn commit_command(&mut self, name: &str, cx: &mut Context<'_, Self>) {
+        let (Some(scripts), Some((_, field))) = (
+            self.scripts(cx),
+            self.commands.iter().find(|(kept, _)| kept == name),
+        ) else {
+            return;
+        };
+        let Some(index) = scripts.run.iter().position(|script| script.name == name) else {
             return;
         };
         let typed = field.read(cx).value().to_string();
+        let same = typed.trim() == scripts.run[index].command.trim();
+        let landed = same && !self.state.read(cx).pending();
+        if !self
+            .drafts
+            .unsaved(&CommandField::Run(name.to_owned()), landed)
+        {
+            return;
+        }
         self.write(with_command(&scripts, index, &typed), cx);
     }
 
-    fn add(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// Adds the new script, keeping its text in the fields until the file
+    /// read holds it, or says under the row why it can't.
+    fn add(&mut self, cx: &mut Context<'_, Self>) {
         let Some(scripts) = self.scripts(cx) else {
             return;
         };
@@ -255,11 +359,8 @@ impl ScriptsPane {
         self.refused = crate::model::settings::repo::add_refusal(&scripts, &name, &command);
         cx.notify();
         let next = with_new(&scripts, &name, &command);
-        if next.is_some() {
-            self.new_name
-                .update(cx, |field, cx| field.set_value("", window, cx));
-            self.new_command
-                .update(cx, |field, cx| field.set_value("", window, cx));
+        if let Some(next) = &next {
+            self.adding = next.run.last().cloned();
         }
         self.write(next, cx);
     }
@@ -308,8 +409,9 @@ impl ScriptsPane {
         section(words::LIFECYCLE.get(), None, group(rows, cx), cx).into_any_element()
     }
 
-    /// The setup or archive script's row, with where its command comes
-    /// from under it.
+    /// The row of `key`, the setup or archive script, in `view`, with where
+    /// its command comes from under it; its field is off when `off`. The
+    /// field is as wide as the selects under it, so the column has one edge.
     fn command_row(
         &self,
         view: &RepoSettingsView,
@@ -317,15 +419,14 @@ impl ScriptsPane {
         off: bool,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
-        let setup = key == RepoKey::SetupScript;
+        let (path, (label, description), input) = if key == RepoKey::SetupScript {
+            ("$.scripts.setup", words::SETUP, &self.setup)
+        } else {
+            ("$.scripts.archive", words::ARCHIVE, &self.archive)
+        };
         let shown = row(view, key);
         let open = self.open.contains(&key);
-        let id = if setup {
-            "scripts-setup-layers"
-        } else {
-            "scripts-archive-layers"
-        };
-        let toggle = layers_button(id, &shown, open)
+        let toggle = layers_button(path, &shown, open)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !this.open.remove(&key) {
                     this.open.insert(key);
@@ -334,16 +435,10 @@ impl ScriptsPane {
             }))
             .into_any_element();
         let mut state = summarised_state(self.state.read(cx).pending());
-        let (path, (label, description), input) = if setup {
-            ("$.scripts.setup", words::SETUP, &self.setup)
-        } else {
-            ("$.scripts.archive", words::ARCHIVE, &self.archive)
-        };
         state.problem = problem(view, path);
         key_row(
             label.get(),
             description.get(),
-            // The selects' width, so the column has one left edge.
             layered_control(
                 &shown,
                 field(command_input(input, off, cx), LIFECYCLE_WIDTH),
@@ -394,6 +489,7 @@ impl ScriptsPane {
         .into_any_element()
     }
 
+    /// The row that adds a run script, disabled when `off`.
     fn new_script(&self, off: bool, cx: &Context<'_, Self>) -> AnyElement {
         let control = h_flex()
             .gap_2()
@@ -412,7 +508,7 @@ impl ScriptsPane {
                     .outline()
                     .label(words::ADD)
                     .disabled(off)
-                    .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.add(cx))),
             )
             .into_any_element();
         let state = RowState {
@@ -461,37 +557,49 @@ fn problem(view: &RepoSettingsView, path: &str) -> Option<SharedString> {
     (!parts.is_empty()).then(|| ensemblr_lang::join_sentences(&parts).into())
 }
 
-/// Sets `field` to `value` unless the user is typing in it.
+/// Sets `field` to `value`, the file's, unless it holds an edit of `drafts`
+/// under the key of `at`, whose flag says a request is on its way, or the
+/// user is typing in it.
 fn set_unless_typing(
     field: &Entity<TextareaState>,
+    drafts: &mut Drafts<CommandField>,
+    at: (&CommandField, bool),
     value: Option<&str>,
     window: &mut Window,
     cx: &mut Context<'_, ScriptsPane>,
 ) {
+    let (key, pending) = at;
     let value = value.unwrap_or_default();
+    let text = field.read(cx).value();
+    let landed = !pending && text.trim() == value.trim();
+    let draft = drafts.unsaved(key, landed);
     let typing = field.read(cx).focus_handle(cx).is_focused(window);
-    if !typing && field.read(cx).value() != value {
+    if !draft && !typing && text != value {
         field.update(cx, |field, cx| {
             field.set_value(value.to_owned(), window, cx);
         });
     }
 }
 
-/// Runs `commit` when the user presses Enter in `field` or leaves it.
+/// Runs `commit` when the user presses Enter in `field` or leaves it, and
+/// marks the draft at `key` as they type in it, in `window` through `cx`.
+/// Returns the subscription that does both.
 fn commit_on_leave(
     field: &Entity<TextareaState>,
+    key: CommandField,
     window: &mut Window,
     cx: &mut Context<'_, ScriptsPane>,
     commit: impl Fn(&mut ScriptsPane, &mut Context<'_, ScriptsPane>) + 'static,
 ) -> Subscription {
-    cx.subscribe_in(field, window, move |this, _, event: &InputEvent, _, cx| {
-        if matches!(
-            event,
-            InputEvent::PressEnter { shift: false, .. } | InputEvent::Blur
-        ) {
-            commit(this, cx);
-        }
-    })
+    cx.subscribe_in(
+        field,
+        window,
+        move |this, _, event: &InputEvent, _, cx| match event {
+            InputEvent::Change => this.drafts.typed(key.clone()),
+            InputEvent::PressEnter { shift: false, .. } | InputEvent::Blur => commit(this, cx),
+            _ => {}
+        },
+    )
 }
 
 impl Render for ScriptsPane {
@@ -580,5 +688,112 @@ impl ScriptsPane {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod write_tests {
+    use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+    use gpui_component::input::Enter;
+
+    use super::super::actions::harness::{focus, on_settings, settings_daemon};
+    use super::ScriptsPane;
+    use crate::model::settings::Pane;
+    use crate::model::workspaces::testing::project_id;
+    use crate::state::fake_daemon::{FakeDaemon, wait_until};
+    use crate::state::repo_settings::RepoSettings;
+
+    /// The pane on `fake` in a window of `cx`, once it has read the file, and
+    /// the runtime its client runs on.
+    fn pane<'a>(
+        fake: &FakeDaemon,
+        cx: &'a mut TestAppContext,
+    ) -> (
+        Entity<ScriptsPane>,
+        &'a mut VisualTestContext,
+        tokio::runtime::Runtime,
+    ) {
+        let (app, runtime) = on_settings(fake, Pane::RepoScripts, cx);
+        let state = cx.new(|cx| RepoSettings::new(app, Some(project_id(1)), cx));
+        let (pane, cx) = cx.add_window_view(|window, cx| ScriptsPane::new(state, window, cx));
+        wait_until(cx, |cx| {
+            pane.read_with(cx, |pane, cx| {
+                pane.scripts(cx).is_some() && !pane.state.read(cx).pending()
+            })
+        });
+        (pane, cx, runtime)
+    }
+
+    /// Waits in `cx` for `fake`'s `count`th write to be answered and read
+    /// back into `pane`.
+    fn answered(
+        fake: &FakeDaemon,
+        pane: &Entity<ScriptsPane>,
+        count: usize,
+        cx: &mut VisualTestContext,
+    ) {
+        wait_until(cx, |cx| {
+            fake.requests("write_scripts").len() == count
+                && !pane.read_with(cx, |pane, cx| pane.state.read(cx).pending())
+        });
+        cx.run_until_parked();
+    }
+
+    /// Types `web` and `npm start` into the new script's fields and adds it.
+    fn add_web(pane: &Entity<ScriptsPane>, cx: &mut VisualTestContext) {
+        let (name, command) = pane.read_with(cx, |pane, _| {
+            (pane.new_name.clone(), pane.new_command.clone())
+        });
+        focus(&name, cx);
+        cx.simulate_input("web");
+        focus(&command, cx);
+        cx.simulate_input("npm start");
+        cx.dispatch_action(Enter {
+            secondary: false,
+            shift: false,
+        });
+        cx.run_until_parked();
+    }
+
+    /// What the new script's name and command fields hold.
+    fn new_script(pane: &Entity<ScriptsPane>, cx: &mut VisualTestContext) -> (String, String) {
+        pane.read_with(cx, |pane, cx| {
+            (
+                pane.new_name.read(cx).value().to_string(),
+                pane.new_command.read(cx).value().to_string(),
+            )
+        })
+    }
+
+    #[gpui::test]
+    fn an_add_empties_its_fields_once_the_file_holds_it(cx: &mut TestAppContext) {
+        let fake = settings_daemon(true);
+        let (pane, cx, _runtime) = pane(&fake, cx);
+
+        add_web(&pane, cx);
+        answered(&fake, &pane, 1, cx);
+
+        assert_eq!(new_script(&pane, cx), (String::new(), String::new()));
+    }
+
+    #[gpui::test]
+    fn a_refused_write_keeps_what_was_typed(cx: &mut TestAppContext) {
+        let fake = settings_daemon(false);
+        let (pane, cx, _runtime) = pane(&fake, cx);
+
+        add_web(&pane, cx);
+        answered(&fake, &pane, 1, cx);
+        assert_eq!(
+            new_script(&pane, cx),
+            ("web".to_owned(), "npm start".to_owned())
+        );
+
+        let (setup, name) =
+            pane.read_with(cx, |pane, _| (pane.setup.clone(), pane.new_name.clone()));
+        focus(&setup, cx);
+        cx.simulate_input("just setup");
+        focus(&name, cx);
+        answered(&fake, &pane, 2, cx);
+        setup.read_with(cx, |setup, _| assert_eq!(setup.value(), "just setup"));
     }
 }

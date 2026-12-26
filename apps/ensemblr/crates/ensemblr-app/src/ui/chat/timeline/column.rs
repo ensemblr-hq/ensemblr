@@ -30,7 +30,6 @@ use crate::state::chat::timeline::SessionTimeline;
 use crate::state::review::Preview;
 use crate::ui::agent::files::{self, RestorePoint};
 use crate::ui::chat::view::{ChatTabsView, send_recover};
-use crate::ui::main_window::MainWindow;
 
 /// How long a copied answer's Copy shows its check.
 const COPIED_FOR: Duration = Duration::from_secs(2);
@@ -95,9 +94,9 @@ fn open_connectors(view: &WeakEntity<TimelineView>) -> OnLine {
 }
 
 /// The chat tabs showing `view`, while both are there.
+/// `cx` reads the view.
 fn chat_of(view: &WeakEntity<TimelineView>, cx: &App) -> Option<WeakEntity<ChatTabsView>> {
-    view.upgrade()
-        .and_then(|view| view.read(cx).chat().cloned())
+    view.upgrade().and_then(|view| view.read(cx).chat.clone())
 }
 
 /// Opens or folds an opened image read's raw Details, in `view`.
@@ -357,6 +356,7 @@ pub(super) fn open_attachment(
 }
 
 /// A file of a turn's diff summary: its diff opens in a preview tab.
+/// `timeline` is the Session's.
 fn file(timeline: &WeakEntity<SessionTimeline>) -> OnFile {
     let timeline = timeline.clone();
     Rc::new(
@@ -372,39 +372,13 @@ fn file(timeline: &WeakEntity<SessionTimeline>) -> OnFile {
             let (FileAction::Open, Some(workspace), Some(path)) = (action, workspace, path) else {
                 return;
             };
-            let window = window.window_handle();
-            // Deferred: a click's window is out of reach until its handler
-            // returns.
-            cx.defer(move |cx| {
-                let review = window.update(cx, |root, _, cx| {
-                    let main = root
-                        .downcast::<gpui::base::Root>()
-                        .ok()?
-                        .read(cx)
-                        .view()
-                        .clone();
-                    Some(
-                        main.downcast::<MainWindow>()
-                            .ok()?
-                            .read(cx)
-                            .review()
-                            .clone(),
-                    )
-                });
-                if let Ok(Some(review)) = review {
-                    review.update(cx, |review, cx| {
-                        review.open(
-                            Preview::Diff {
-                                workspace,
-                                source: DiffSource::default(),
-                                worktree,
-                                path,
-                            },
-                            cx,
-                        );
-                    });
-                }
-            });
+            let preview = Preview::Diff {
+                workspace,
+                source: DiffSource::default(),
+                worktree,
+                path,
+            };
+            crate::ui::chat::attachment::show(preview, window.window_handle(), cx);
         },
     )
 }

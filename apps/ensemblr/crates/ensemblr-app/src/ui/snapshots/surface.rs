@@ -95,19 +95,14 @@ impl<'a> Driver<'a> {
         self.settle();
     }
 
-    /// Whether a control probed as `name` is on screen.
-    #[expect(
-        clippy::unused_self,
-        reason = "asked of the driver, as its other probes are, though the probes are global"
-    )]
-    pub(super) fn has(&self, name: &str) -> bool {
-        probe::bounds(name).is_some()
-    }
-
     /// Clicks the control probed as `name`, or `fallback` where a narrow
     /// layout folds it into another (the Board's Filters menu).
     pub(super) fn click_or(&mut self, name: &str, fallback: &str) {
-        let target = if self.has(name) { name } else { fallback };
+        let target = if probe::bounds(name).is_some() {
+            name
+        } else {
+            fallback
+        };
         self.click(target);
     }
 
@@ -291,45 +286,43 @@ impl<'a> Driver<'a> {
         self.press_at(&format!("a {button:?} press by {name:?}"), at, button);
     }
 
+    /// Turns the wheel at `at` by `dy`, the pointer moved there first; a
+    /// negative `dy` scrolls down.
+    fn wheel(&mut self, at: Point<Pixels>, dy: Pixels) {
+        self.move_to(at);
+        self.dispatch(ScrollEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(Point::new(px(0.), dy)),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            ..Default::default()
+        });
+    }
+
     /// Scrolls the list under the control probed as `name` down by `by`
     /// px, as a wheel would, to bring what is below the fold on a small
     /// window into view; it may change nothing where everything fits.
     pub(super) fn scroll_down(&mut self, name: &str, by: f32) {
         let at = self.centre(name);
-        self.move_to(at);
-        self.dispatch(ScrollEvent {
-            position: at,
-            delta: ScrollDelta::Pixels(Point::new(px(0.), px(-by))),
-            modifiers: Modifiers::default(),
-            touch_phase: TouchPhase::Moved,
-            ..Default::default()
-        });
+        self.wheel(at, px(-by));
     }
 
     /// Turns the wheel over `area` by its own height, toward its top.
     fn page_up(&mut self, area: Bounds<Pixels>) {
         let at = area.center();
-        self.move_to(at);
-        self.dispatch(ScrollEvent {
-            position: at,
-            delta: ScrollDelta::Pixels(Point::new(px(0.), area.size.height)),
-            modifiers: Modifiers::default(),
-            touch_phase: TouchPhase::Moved,
-            ..Default::default()
-        });
+        self.wheel(at, area.size.height);
     }
 
     /// Turns the wheel over the list probed as `list` until the control
     /// probed as `name` lies wholly inside it, as a person scrolls to a
     /// control below or above the fold on a small window; changes nothing
-    /// where it already shows.
+    /// where it already shows. A list lays out only the rows it shows, so a
+    /// control far above the fold isn't drawn yet: it pages upward until it
+    /// is.
     pub(super) fn scroll_into_view(&mut self, name: &str, list: &str) {
-        // Room kept between the control and the list's edge.
         const MARGIN: f32 = 16.;
         for _ in 0..20 {
             let area = self.find(list);
-            // A list lays out only the rows it shows, so a control far above
-            // the fold isn't drawn yet: page upward until it is.
             let Some(target) = probe::bounds(name) else {
                 self.page_up(area);
                 continue;
@@ -342,14 +335,7 @@ impl<'a> Driver<'a> {
                 return;
             };
             let at = area.center();
-            self.move_to(at);
-            self.dispatch(ScrollEvent {
-                position: at,
-                delta: ScrollDelta::Pixels(Point::new(px(0.), by)),
-                modifiers: Modifiers::default(),
-                touch_phase: TouchPhase::Moved,
-                ..Default::default()
-            });
+            self.wheel(at, by);
         }
         panic!(
             "{}: scrolling {list:?} never brought {name:?} into view",
@@ -370,17 +356,7 @@ impl<'a> Driver<'a> {
                 continue;
             };
             let at = area.center();
-            self.move_to(at);
-            self.dispatch(ScrollEvent {
-                position: at,
-                delta: ScrollDelta::Pixels(Point::new(
-                    px(0.),
-                    area.top() - target.top() + px(MARGIN),
-                )),
-                modifiers: Modifiers::default(),
-                touch_phase: TouchPhase::Moved,
-                ..Default::default()
-            });
+            self.wheel(at, area.top() - target.top() + px(MARGIN));
             return;
         }
         panic!("{}: scrolling {list:?} never drew {name:?}", self.name);

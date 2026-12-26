@@ -137,3 +137,9 @@ failures-change-refused = { $harness } 未接受{ $setting ->
     [model] 模型
    *[thinking] 思考程度
     }的變更。
+
+failures-move-moving = 此 Workspace 正在移動中。
+failures-move-refused = 無法移動該 Workspace。
+failures-fleet-not-joined = 這台電腦不在任何 Fleet 中。
+failures-fleet-keyring = 這台電腦的鑰匙圈無法保存其 Fleet 金鑰。
+failures-fleet-unknown-member = Fleet 中沒有這樣的成員。

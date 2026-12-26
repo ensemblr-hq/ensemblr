@@ -12,13 +12,13 @@ use super::tests::{call, facts, prompt, row};
 use super::{Facts, Row, build};
 use crate::ui::snapshots::chat::fixtures::{entry, idle_detail};
 
-/// A notice at `seq` of turn 1 that Connector `name` is down with
+/// A notice at `seq` of turn `turn` that Connector `name` is down with
 /// `trouble`, and what the Harness `said`.
-fn down(seq: u64, name: &str, trouble: ConnectorTrouble, said: Option<&str>) -> Row {
+fn down(turn: u32, seq: u64, name: &str, trouble: ConnectorTrouble, said: Option<&str>) -> Row {
     row(
         entry(
             seq,
-            1,
+            turn,
             EntryKind::Notice {
                 notice: SessionNotice::ConnectorDown {
                     name: name.to_owned(),
@@ -71,10 +71,22 @@ fn many_connectors_signed_out_say_so_in_one_notice_with_their_names_behind_detai
         Vec::new(),
     );
     let rows = [
-        down(2, "claude.ai Dropbox", ConnectorTrouble::NeedsSignIn, None),
+        down(
+            1,
+            2,
+            "claude.ai Dropbox",
+            ConnectorTrouble::NeedsSignIn,
+            None,
+        ),
         compaction,
-        down(4, "claude.ai Notion", ConnectorTrouble::NeedsSignIn, None),
-        down(5, "claude.ai Canva", ConnectorTrouble::NeedsSignIn, None),
+        down(
+            1,
+            4,
+            "claude.ai Notion",
+            ConnectorTrouble::NeedsSignIn,
+            None,
+        ),
+        down(1, 5, "claude.ai Canva", ConnectorTrouble::NeedsSignIn, None),
     ];
 
     let shown = notices(&rows, &[]);
@@ -98,8 +110,14 @@ fn many_connectors_signed_out_say_so_in_one_notice_with_their_names_behind_detai
 #[test]
 fn signed_out_and_failed_connectors_are_counted_apart_and_keep_what_the_harness_said() {
     let rows = [
-        down(2, "linear", ConnectorTrouble::NeedsSignIn, None),
-        down(3, "github", ConnectorTrouble::Failed, Some("exit 1\nstack")),
+        down(1, 2, "linear", ConnectorTrouble::NeedsSignIn, None),
+        down(
+            1,
+            3,
+            "github",
+            ConnectorTrouble::Failed,
+            Some("exit 1\nstack"),
+        ),
     ];
 
     let shown = notices(&rows, &[]);
@@ -124,8 +142,8 @@ fn signed_out_and_failed_connectors_are_counted_apart_and_keep_what_the_harness_
 #[test]
 fn one_connector_reported_twice_keeps_its_own_notices() {
     let rows = [
-        down(2, "linear", ConnectorTrouble::Failed, Some("exit 1")),
-        down(3, "linear", ConnectorTrouble::NeedsSignIn, None),
+        down(1, 2, "linear", ConnectorTrouble::Failed, Some("exit 1")),
+        down(1, 3, "linear", ConnectorTrouble::NeedsSignIn, None),
     ];
 
     let texts: Vec<_> = notices(&rows, &[])
@@ -145,8 +163,8 @@ fn one_connector_reported_twice_keeps_its_own_notices() {
 fn a_settled_turn_keeps_the_notice_in_view_when_its_calls_came_after_it() {
     let rows = [
         prompt(1, 1, false),
-        down(2, "linear", ConnectorTrouble::NeedsSignIn, None),
-        down(3, "github", ConnectorTrouble::NeedsSignIn, None),
+        down(1, 2, "linear", ConnectorTrouble::NeedsSignIn, None),
+        down(1, 3, "github", ConnectorTrouble::NeedsSignIn, None),
         call(
             4,
             1,
@@ -167,7 +185,7 @@ fn a_settled_turn_keeps_the_notice_in_view_when_its_calls_came_after_it() {
 fn a_settled_turn_keeps_the_notice_in_view_when_one_connector_went_down_after_its_last_call() {
     let rows = [
         prompt(1, 1, false),
-        down(2, "linear", ConnectorTrouble::NeedsSignIn, None),
+        down(1, 2, "linear", ConnectorTrouble::NeedsSignIn, None),
         call(
             3,
             1,
@@ -175,7 +193,7 @@ fn a_settled_turn_keeps_the_notice_in_view_when_one_connector_went_down_after_it
             json!({"file_path": "src/lib.rs"}),
             Some(false),
         ),
-        down(5, "github", ConnectorTrouble::NeedsSignIn, None),
+        down(1, 5, "github", ConnectorTrouble::NeedsSignIn, None),
     ];
 
     let shown = notices(&rows, &[]);
@@ -187,27 +205,11 @@ fn a_settled_turn_keeps_the_notice_in_view_when_one_connector_went_down_after_it
 
 #[test]
 fn only_the_first_turn_with_connectors_down_shows_them() {
-    let later = |seq, turn, name: &str| {
-        row(
-            entry(
-                seq,
-                turn,
-                EntryKind::Notice {
-                    notice: SessionNotice::ConnectorDown {
-                        name: name.to_owned(),
-                        trouble: ConnectorTrouble::NeedsSignIn,
-                    },
-                    detail: None,
-                },
-            ),
-            Vec::new(),
-        )
-    };
     let rows = [
-        down(2, "linear", ConnectorTrouble::NeedsSignIn, None),
-        later(3, 2, "linear"),
-        later(4, 2, "github"),
-        later(5, 3, "linear"),
+        down(1, 2, "linear", ConnectorTrouble::NeedsSignIn, None),
+        down(2, 3, "linear", ConnectorTrouble::NeedsSignIn, None),
+        down(2, 4, "github", ConnectorTrouble::NeedsSignIn, None),
+        down(3, 5, "linear", ConnectorTrouble::NeedsSignIn, None),
     ];
 
     let texts: Vec<_> = notices(&rows, &[])

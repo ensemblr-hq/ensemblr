@@ -15,15 +15,19 @@ use gpui::{App, Entity, Pixels};
 
 use crate::model::View;
 use crate::model::chat::TabKey;
-use crate::model::dock::DockTab;
 use crate::model::review::PanelTab;
 use crate::state::app::AppState;
 use crate::state::control::Focus;
+use crate::state::dock::show_terminal_tab;
 use crate::state::layout::Layout;
 use crate::state::review::{Preview, ReviewState};
 use crate::ui::main_window::MainWindow;
 
-/// Brings forward what `request` names.
+/// Brings forward what `request` names, in `app` and `layout`, with `cx`. The
+/// user may be typing elsewhere, so an agent never switches them away: only a
+/// request for the Workspace itself reaches one that isn't on screen. A tab its
+/// agent just reopened may be ahead of its summary: it opens once the summary
+/// shows it open.
 pub(super) fn bring(
     app: &Entity<AppState>,
     layout: &Entity<Layout>,
@@ -37,15 +41,12 @@ pub(super) fn bring(
         return;
     }
     let on_screen = state.view() == View::Workspace && state.selected() == Some(workspace);
-    // The user may be typing elsewhere: an agent never switches them away.
     if !on_screen && !matches!(request.target, FocusTarget::Workspace) {
         tracing::debug!(%workspace, "a focus request for a Workspace that isn't on screen");
         return;
     }
     match &request.target {
         FocusTarget::Tab { session } => app.update(cx, |app, cx| {
-            // A tab its agent just reopened may be ahead of its summary:
-            // it opens once the summary shows it open.
             let open = app
                 .store()
                 .sessions
@@ -59,20 +60,7 @@ pub(super) fn bring(
             }
             cx.notify();
         }),
-        FocusTarget::DockTab { terminal } => layout.update(cx, |layout, cx| {
-            layout.update(
-                |saved| {
-                    saved.set_dock_open(workspace, true);
-                    saved.dock_tabs.insert(
-                        workspace,
-                        DockTab::Terminal {
-                            terminal: *terminal,
-                        },
-                    );
-                },
-                cx,
-            );
-        }),
+        FocusTarget::DockTab { terminal } => show_terminal_tab(layout, workspace, *terminal, cx),
         FocusTarget::Panel { .. } | FocusTarget::Workspace | FocusTarget::OpenView { .. } => {}
     }
     if !on_screen {

@@ -67,16 +67,9 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
+/// The Environment pane.
 fn environment(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    framed(
-        Pane::RepoEnvironment,
-        crowded(),
-        checkout(),
-        Merge::Idle,
-        chrome,
-        window,
-        cx,
-    )
+    pane(Pane::RepoEnvironment, Merge::Idle, chrome, window, cx)
 }
 
 /// The Git pane with the forge row: GitLab chosen by the user, GitHub
@@ -103,20 +96,9 @@ fn forge_row(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     )
 }
 
+/// The Git pane.
 fn git(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    git_pane(chrome, window, cx)
-}
-
-fn git_pane(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    framed(
-        Pane::RepoGit,
-        crowded(),
-        checkout(),
-        Merge::Idle,
-        chrome,
-        window,
-        cx,
-    )
+    pane(Pane::RepoGit, Merge::Idle, chrome, window, cx)
 }
 
 fn scripts(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
@@ -131,6 +113,7 @@ fn scripts(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     )
 }
 
+/// The Settings file pane with a clean publish previewed.
 fn settings_file(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let merge = Merge::Previewed {
         workspace: workspace_id(WORKSPACE),
@@ -139,55 +122,26 @@ fn settings_file(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             diff: diff(),
         },
     };
-    framed(
-        Pane::RepoSettingsFile,
-        crowded(),
-        checkout(),
-        merge,
-        chrome,
-        window,
-        cx,
-    )
+    pane(Pane::RepoSettingsFile, merge, chrome, window, cx)
 }
 
+/// The Settings file pane with a publish that conflicts.
 fn settings_file_conflict(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let merge = Merge::Previewed {
         workspace: workspace_id(WORKSPACE),
         preview: MergePreview::Conflicted { count: 2 },
     };
-    framed(
-        Pane::RepoSettingsFile,
-        crowded(),
-        checkout(),
-        merge,
-        chrome,
-        window,
-        cx,
-    )
+    pane(Pane::RepoSettingsFile, merge, chrome, window, cx)
 }
 
+/// The Actions pane.
 fn actions(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    framed(
-        Pane::RepoActions,
-        crowded(),
-        checkout(),
-        Merge::Idle,
-        chrome,
-        window,
-        cx,
-    )
+    pane(Pane::RepoActions, Merge::Idle, chrome, window, cx)
 }
 
+/// The Security pane.
 fn security(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    framed(
-        Pane::RepoSecurity,
-        crowded(),
-        checkout(),
-        Merge::Idle,
-        chrome,
-        window,
-        cx,
-    )
+    pane(Pane::RepoSecurity, Merge::Idle, chrome, window, cx)
 }
 
 /// The Scripts pane with no Workspace to run them in.
@@ -211,6 +165,12 @@ fn no_workspace(pane: Pane, chrome: Chrome, window: &mut Window, cx: &mut App) -
         harnesses: Vec::new(),
     }));
     framed(pane, app, checkout(), Merge::Idle, chrome, window, cx)
+}
+
+/// [`framed`] as most scenes show a pane: the crowded app, the checkout's
+/// settings and the merge at `merge`.
+fn pane(pane: Pane, merge: Merge, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    framed(pane, crowded(), checkout(), merge, chrome, window, cx)
 }
 
 /// The Main window on Settings at `pane` for the concierge Project, its

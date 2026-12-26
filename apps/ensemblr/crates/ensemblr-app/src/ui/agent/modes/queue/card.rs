@@ -27,7 +27,6 @@ use ensemblr_ui::type_ramp::{SMALL, TypeRamp as _};
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AvailableSpace, Bounds, Edges, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, SharedString, Size,
@@ -279,7 +278,7 @@ fn status(card: &Card) -> Status {
     }
 }
 
-/// The status line, drawn: its text, the bar under it.
+/// The status line, drawn in `cx`'s theme: `status`'s text, the bar under it.
 fn status_view(status: Status, cx: &App) -> gpui::Div {
     let theme = cx.theme();
     let ink = if status.over {
@@ -299,12 +298,12 @@ fn status_view(status: Status, cx: &App) -> gpui::Div {
             .rounded_full()
             .bg(theme.foreground.opacity(FAINT))
     };
-    let placeholder = || {
-        div()
-            .h(px(BAR))
-            .w(px(WAITING_LAST))
-            .rounded_full()
-            .bg(theme.foreground.opacity(FAINT))
+    let bar = match status.bar {
+        Bar::Reserved => Some(track().w(px(WAITING_LAST))),
+        Bar::Progress(share) => {
+            Some(track().child(div().h_full().w(relative(share)).rounded_full().bg(fill)))
+        }
+        Bar::Absent => None,
     };
     v_flex()
         .gap(px(space::TIGHT))
@@ -314,19 +313,7 @@ fn status_view(status: Status, cx: &App) -> gpui::Div {
                 .text_color(ink)
                 .child(status.text),
         )
-        .when(status.bar == Bar::Reserved, |column| {
-            column.child(placeholder())
-        })
-        .when_some(
-            match status.bar {
-                Bar::Progress(share) => Some(share),
-                Bar::Absent | Bar::Reserved => None,
-            },
-            |column, share| {
-                column
-                    .child(track().child(div().h_full().w(relative(share)).rounded_full().bg(fill)))
-            },
-        )
+        .children(bar)
 }
 
 /// The ink of a run's dot.

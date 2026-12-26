@@ -298,9 +298,7 @@ pub(crate) fn menu_row(extra: crate::model::review::checks::Extra, forge: Option
 }
 /// The comments, to the chat.
 pub(crate) const ADD_ALL: Msg = msg("review-checks-add-all");
-/// Push.
 pub(crate) const PUSH: Msg = msg("review-checks-push");
-/// Commit and push.
 pub(crate) const COMMIT_PUSH: Msg = msg("review-checks-commit-push");
 /// The deployment preview.
 pub(crate) const PREVIEW: Msg = msg("review-checks-preview");

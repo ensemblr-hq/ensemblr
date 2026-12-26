@@ -9,10 +9,6 @@ config-diag-unsupported-schema-version = Schemaversion { $version } liest Ensemb
 config-diag-unknown-key = Ensemblr kennt diesen Schlüssel nicht
 # The value is not one the setting takes.
 config-diag-invalid-value = das ist kein Wert, den diese Einstellung annimmt
-# A setting that takes a fixed set of values; $choices is a quoted list such as "a", "b" or "c".
-config-diag-expected-choice = erwartet { $choices }
-# The quoted choices joined: $rest is a comma-separated list, $last the final choice.
-config-diag-choice-list = { $rest } oder { $last }
 # A required key is missing; $key is its name.
 config-diag-missing-required = es braucht { $key }
 # A text setting that was left empty.

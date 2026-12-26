@@ -4,7 +4,6 @@
 
 use ensemblr_core::review::CommentId;
 use ensemblr_core::review::anchor::Placement;
-use ensemblr_core::review::comment::CommentAuthor;
 use ensemblr_ui::dialog::{self as dialog_kit, Dialog, Question, Size};
 use ensemblr_ui::grow::GrowCap;
 use ensemblr_ui::language::FollowsLanguage as _;
@@ -18,8 +17,9 @@ use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::state::review::ReviewState;
-use crate::state::review::actions::toast;
+use crate::state::toast::push as toast;
 use crate::strings::review::{checks as checks_words, dialogs as words, surface};
+use crate::ui::review::parts;
 
 /// A line of the Reply field: 14 px text at the windows' 1.45 line height.
 const REPLY_LINE: f32 = 14. * 1.45;
@@ -182,17 +182,7 @@ fn author_of(review: &Entity<ReviewState>, comment: CommentId, cx: &App) -> Opti
         .find(|view| view.comment.id == comment)?
         .comment
         .author;
-    let session = match author {
-        CommentAuthor::Agent { session } => state
-            .app()
-            .read(cx)
-            .store()
-            .sessions
-            .get(session)
-            .and_then(|summary| summary.name.clone()),
-        _ => None,
-    };
-    Some(checks_words::author(author, session.as_deref()))
+    Some(parts::author_name(state, author, cx))
 }
 
 /// The quoted comment over the reply field, its words cut at four lines.

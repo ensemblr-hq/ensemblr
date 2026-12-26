@@ -187,24 +187,22 @@ impl ComposerView {
 
 /// The files `text`, a `text/uri-list` copied as text, names (a file
 /// manager's copy on Linux arrives so, `docs/gpui.md` §Clipboard): every
-/// line a `file://` URI, or nothing.
+/// line a `file://` URI, or nothing. Returns their paths.
 // shortcut: plain absolute paths stay text, as they may be meant as text;
 // read the clipboard's `text/uri-list` itself (Concierge's clipboard.rs)
 // if file managers that copy bare paths turn out common.
 fn file_uris(text: &str) -> Vec<PathBuf> {
-    let lines: Vec<&str> = text
-        .lines()
+    text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
-        .collect();
-    if lines.is_empty() || !lines.iter().all(|line| line.starts_with("file://")) {
-        return Vec::new();
-    }
-    lines
-        .into_iter()
-        .filter_map(|line| line.strip_prefix("file://"))
-        .map(|path| PathBuf::from(percent_decode_str(path).decode_utf8_lossy().as_ref()))
-        .collect()
+        .map(|line| {
+            let path = line.strip_prefix("file://")?;
+            Some(PathBuf::from(
+                percent_decode_str(path).decode_utf8_lossy().as_ref(),
+            ))
+        })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

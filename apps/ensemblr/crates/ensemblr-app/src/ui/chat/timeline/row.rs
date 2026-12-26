@@ -170,30 +170,24 @@ fn started(timeline: &SessionTimeline) -> Option<i64> {
 
 /// Where `timeline`'s Session is: from its summary, or the summaries the
 /// app keeps.
+/// `cx` reads the app.
 pub(super) fn state(timeline: &SessionTimeline, cx: &App) -> Option<SessionState> {
-    timeline
-        .summary()
-        .map(|summary| summary.state)
-        .or_else(|| summary_of(timeline, cx, |summary| summary.state))
+    summary_of(timeline, cx, |summary| summary.state)
 }
 
 /// The Harness of `timeline`'s Session.
+/// `cx` reads the app.
 pub(super) fn agent(timeline: &SessionTimeline, cx: &App) -> Option<HarnessId> {
-    timeline
-        .summary()
-        .map(|summary| summary.harness)
-        .or_else(|| summary_of(timeline, cx, |summary| summary.harness))
+    summary_of(timeline, cx, |summary| summary.harness)
 }
 
 /// The Workspace of `timeline`'s Session.
+/// `cx` reads the app.
 pub(super) fn workspace(
     timeline: &SessionTimeline,
     cx: &App,
 ) -> Option<ensemblr_core::WorkspaceId> {
-    timeline
-        .summary()
-        .map(|summary| summary.workspace)
-        .or_else(|| summary_of(timeline, cx, |summary| summary.workspace))
+    summary_of(timeline, cx, |summary| summary.workspace)
 }
 
 /// The worktree of `timeline`'s Workspace, once its detail came.
@@ -218,13 +212,16 @@ pub(super) fn child_root(timeline: &SessionTimeline, cx: &App) -> Option<PathBuf
         .clone()
 }
 
-/// Reads `read` off the summary the app keeps of `timeline`'s Session, when
-/// the app has one: `None` without an app or a summary.
+/// Reads `read` off the summary `timeline` keeps of its Session, else off the
+/// app's in `cx`: `None` when neither has one.
 pub(super) fn summary_of<T>(
     timeline: &SessionTimeline,
     cx: &App,
     read: impl FnOnce(&ensemblr_client::SessionSummary) -> T,
 ) -> Option<T> {
+    if let Some(summary) = timeline.summary() {
+        return Some(read(summary));
+    }
     app(cx).and_then(|app| {
         app.read(cx)
             .store()

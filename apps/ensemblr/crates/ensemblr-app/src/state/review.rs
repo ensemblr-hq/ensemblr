@@ -38,7 +38,7 @@ use ensemblr_core::review::DiffSource;
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::comment::Document;
 use ensemblr_core::worktree::MergeRefusal;
-use ensemblr_core::{Lifecycle, RepoPath, SessionId, WorkspaceId, WorktreeId};
+use ensemblr_core::{EnvironmentId, Lifecycle, RepoPath, SessionId, WorkspaceId, WorktreeId};
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 
 use crate::model::review::PanelTab;
@@ -318,9 +318,10 @@ pub(crate) struct ReviewState {
     views: HashMap<WorkspaceId, PanelView>,
     shown: Shown,
     follows: Follows,
-    /// The Workspace and window state the daemon knows of; a new
-    /// connection starts at none shown and the window inactive.
-    visibility_sent: Option<(Option<WorkspaceId>, bool)>,
+    /// The Workspace and window state a daemon knows of, and the Environment
+    /// it was told to; a new connection starts at none shown and the window
+    /// inactive.
+    visibility_sent: Option<(Option<WorkspaceId>, bool, EnvironmentId)>,
     prefs: Prefs,
     drafts: HashMap<WorkspaceId, PrDraft>,
     /// The document the code surface's commands act on: the last one
@@ -361,6 +362,7 @@ impl ReviewState {
                 this.update(cx, Self::reconcile);
             }
         })];
+        let own = app.read(cx).environments.own_key();
         let mut state = Self {
             app,
             layout: None,
@@ -372,7 +374,7 @@ impl ReviewState {
             views: HashMap::new(),
             shown: Shown::default(),
             follows: Follows::default(),
-            visibility_sent: Some((None, false)),
+            visibility_sent: Some((None, false, own)),
             prefs: Prefs::default(),
             drafts: HashMap::new(),
             active: None,
@@ -429,14 +431,9 @@ impl ReviewState {
         self
     }
 
-    /// The chat `workspace`'s agent actions go to: phase 8's tab strip
-    /// sets it.
-    pub(crate) fn set_chat_target(
-        &mut self,
-        workspace: WorkspaceId,
-        session: SessionId,
-        _cx: &mut Context<'_, Self>,
-    ) {
+    /// Sets `session` as the chat `workspace`'s agent actions go to: phase 8's
+    /// tab strip does.
+    pub(crate) fn set_chat_target(&mut self, workspace: WorkspaceId, session: SessionId) {
         self.chats.insert(workspace, session);
     }
 
@@ -659,8 +656,9 @@ impl ReviewState {
     }
 
     /// Whether [`Self::reconcile`] has work, as the app's state in `cx`
-    /// stands: the shown Workspace changed, its draft was left on another
-    /// branch, or a feed it needs isn't followed.
+    /// stands: the shown Workspace changed or moved to another Environment,
+    /// its draft was left on another branch, or a feed it needs isn't
+    /// followed.
     fn wants_reconcile(&self, cx: &App) -> bool {
         let workspace = Self::shown_workspace(self.app.read(cx));
         if workspace != self.shown.workspace {
@@ -669,6 +667,12 @@ impl ReviewState {
         let Some(workspace) = workspace else {
             return false;
         };
+        let moved = self.visibility_sent.is_some_and(|(shown, _, env)| {
+            shown == Some(workspace) && env != self.app.read(cx).key(workspace).env
+        });
+        if moved {
+            return true;
+        }
         if self.draft_left_behind(workspace, cx) || self.picked_worktree_gone(workspace, cx) {
             return true;
         }
@@ -702,13 +706,16 @@ impl ReviewState {
             self.follows = Follows::default();
             self.list_focus = None;
             self.diff_focus = None;
+            self.merge_failure = None;
             self.shown = Shown {
                 workspace,
                 revision: self.shown.revision + 1,
                 review_revision: self.shown.review_revision + 1,
                 ..Shown::default()
             };
-            seed_tree(&mut self.views, workspace);
+            if let Some(workspace) = workspace {
+                self.views.entry(workspace).or_default();
+            }
             let store = self.app.read(cx).store();
             let kept = |gone: &WorkspaceId| still_kept(store, workspace, *gone);
             self.chats.retain(|id, _| kept(id));
@@ -796,8 +803,6 @@ impl ReviewState {
     }
 }
 
-/// A Workspace shown for the first time has no tree yet: nothing to seed
-/// but its entry.
 /// Whether what is kept for `workspace` stays as the shown Workspace
 /// changes to `shown`: it is shown, or still live. An archived or removed
 /// one never shows again under its id, so its chat, panel and draft go.
@@ -806,12 +811,6 @@ fn still_kept(store: &Store, shown: Option<WorkspaceId>, workspace: WorkspaceId)
         || store
             .workspace(workspace)
             .is_some_and(|summary| summary.lifecycle == Lifecycle::Live)
-}
-
-fn seed_tree(views: &mut HashMap<WorkspaceId, PanelView>, workspace: Option<WorkspaceId>) {
-    if let Some(workspace) = workspace {
-        views.entry(workspace).or_default();
-    }
 }
 
 #[cfg(test)]
@@ -826,9 +825,12 @@ mod tests {
 
     use gpui::{AppContext as _, TestAppContext};
 
-    use super::{Preview, ReviewState, still_kept};
+    use super::{MergeFailure, Preview, ReviewState, still_kept};
+    use crate::model::View;
     use crate::model::workspaces::Store;
     use crate::model::workspaces::testing::{workspace, workspace_id};
+    use crate::state::app::Feed;
+    use crate::state::fake_daemon::{FakeDaemon, wait_until};
 
     /// Checks that leaving a preview discards its reveal before a document can consume it.
     #[gpui::test]
@@ -848,6 +850,102 @@ mod tests {
             assert!(review.has_reveal(&preview));
             review.set_front(None, cx);
             assert_eq!(review.take_reveal(&preview), None);
+        });
+    }
+
+    #[gpui::test]
+    fn a_merge_failure_stays_on_the_workspace_it_happened_in(cx: &mut TestAppContext) {
+        let app = crate::ui::chat::view::tests::offline(Vec::new(), cx);
+        let review = cx.new(|cx| ReviewState::new(app.clone(), cx));
+        review.update(cx, |review, cx| {
+            let why = MergeFailure {
+                why: "not signed in".into(),
+                command: None,
+            };
+            review.set_merge_failure(Some(why), cx);
+        });
+        let dialog = cx.new(|cx| crate::ui::review::dialogs::MergeDialog::new(review.clone(), cx));
+        app.update(cx, |app, cx| app.select(workspace_id(2), cx));
+        cx.run_until_parked();
+
+        assert!(review.read_with(cx, |review, _| review.merge_failure().is_none()));
+        assert!(matches!(
+            dialog.read_with(cx, |dialog, _| format!("{:?}", dialog.step())),
+            step if step.starts_with("Failed")
+        ));
+    }
+
+    /// Checks that switching to the Board before this Machine's daemon has a
+    /// client still tells the Environment left behind, and that coming back
+    /// tells it again.
+    #[gpui::test]
+    fn an_environment_left_behind_is_told_without_an_own_client(cx: &mut TestAppContext) {
+        let remote = crate::state::app::tests::remote(cx);
+        let _review = cx.new(|cx| ReviewState::new(remote.app.clone(), cx));
+        let told = |none: bool| {
+            remote
+                .other
+                .requests("review")
+                .iter()
+                .map(ToString::to_string)
+                .filter(|request| request.contains("app_visibility"))
+                .filter(|request| request.contains("\"workspace\":null") == none)
+                .count()
+        };
+        remote
+            .app
+            .update(cx, |app, cx| app.select(workspace_id(2), cx));
+        wait_until(cx, |_| told(false) == 1);
+
+        remote.app.update(cx, |app, cx| {
+            app.drop_own_client();
+            app.show(View::Board, cx);
+        });
+        wait_until(cx, |_| told(true) == 1);
+
+        remote
+            .app
+            .update(cx, |app, cx| app.show(View::Workspace, cx));
+        wait_until(cx, |_| told(false) == 2);
+    }
+
+    /// Checks that a shown Workspace whose live row reaches this Machine
+    /// before the source archives it is hidden there and shown here.
+    #[gpui::test]
+    fn a_workspace_moved_under_the_same_id_moves_the_visibility_hint(cx: &mut TestAppContext) {
+        let remote = crate::state::app::tests::remote(cx);
+        let _review = cx.new(|cx| ReviewState::new(remote.app.clone(), cx));
+        let shown = serde_json::json!(workspace_id(2)).to_string();
+        let told = |daemon: &FakeDaemon, what: &str| {
+            daemon
+                .requests("review")
+                .iter()
+                .map(ToString::to_string)
+                .filter(|request| request.contains("app_visibility"))
+                .filter(|request| request.contains(&format!("\"workspace\":{what}")))
+                .count()
+        };
+        wait_until(cx, |cx| {
+            remote.app.read_with(cx, |app, _| {
+                app.environments
+                    .own
+                    .store
+                    .workspace(workspace_id(1))
+                    .is_some()
+            })
+        });
+        remote
+            .app
+            .update(cx, |app, cx| app.select(workspace_id(2), cx));
+        wait_until(cx, |_| told(&remote.other, &shown) == 1);
+
+        remote.app.update(cx, |app, cx| {
+            let moved = workspace(2, 1, "moved");
+            app.fold(Feed::Event(WorkspacesEvent::WorkspaceChanged(moved)));
+            cx.notify();
+        });
+        wait_until(cx, |_| {
+            told(&remote.other, "null") == 1 && told(&remote.own, &shown) == 1
         });
     }
 

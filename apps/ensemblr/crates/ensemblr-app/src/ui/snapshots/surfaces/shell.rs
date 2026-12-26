@@ -85,7 +85,7 @@ pub(super) fn scenes() -> Vec<Surface> {
 }
 
 /// The crowded sidebar, nothing open.
-fn crowded(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn crowded(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main_window(chrome, window, cx).into()
 }
 

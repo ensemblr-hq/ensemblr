@@ -108,13 +108,12 @@ impl ChecksTab {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let review = self.review.clone();
-        review.update(cx, |review, _| review.set_thread(thread.clone()));
-        self.menu = Some(OpenMenu::open(
+        self.menu = Some(menus::open_thread(
+            &self.review,
+            thread,
             at,
             window,
             cx,
-            move |menu, window, cx| menus::thread(menu, &review, thread, window, cx),
             |this: &mut Self, cx| {
                 this.menu = None;
                 cx.notify();
@@ -123,15 +122,19 @@ impl ChecksTab {
         cx.notify();
     }
 
-    /// Lays the rows out when the pull request or the review changed.
+    /// Lays the rows out when the pull request or the review changed, as
+    /// `cx` reads them. The list keeps its place: only the rows that differ
+    /// are spliced in. Another Workspace's start at the top, with its editor,
+    /// folds and threads closed. Over a pull request the editor waits for
+    /// Edit, unless the user has written in it already.
     fn relayout(&mut self, cx: &gpui::App) {
         let state = self.review.read(cx);
         let laid = (state.shown().workspace, state.shown().revision);
         if self.laid == Some(laid) {
             return;
         }
-        if self.laid.is_some_and(|(workspace, _)| workspace != laid.0) {
-            // Another Workspace: its editor, folds and threads start closed.
+        let other = self.laid.is_some_and(|(workspace, _)| workspace != laid.0);
+        if other {
             self.editing = false;
             self.opened = checks::Opened::default();
             self.expanded = checks::Expanded::default();
@@ -140,8 +143,6 @@ impl ChecksTab {
             || vec![ChecksRow::Pull],
             |view| checks::rows(view, &state.shown().review, self.opened),
         );
-        // Over a pull request, the editor waits for Edit, unless the user
-        // has written in it already.
         let draft = state.draft();
         let touched = draft.title_touched || draft.body_touched;
         let has_pr = state
@@ -153,10 +154,11 @@ impl ChecksTab {
             .into_iter()
             .filter(|row| *row != ChecksRow::Editor || !has_pr || self.editing || touched)
             .collect();
-        if rows == self.rows {
-            self.list.remeasure();
-        } else {
+        if other {
             self.list.reset(rows.len());
+        } else {
+            splice_rows(&self.list, &self.rows, &rows);
+            self.list.remeasure();
         }
         self.rows = rows;
         self.laid = Some(laid);
@@ -205,8 +207,9 @@ impl ChecksTab {
         cx.notify();
     }
 
-    /// The fields, made the first time the tab draws, and seeded from the
-    /// pull request when it is a new one.
+    /// The title, body and todo fields, made in `window` the first time the
+    /// tab draws, and seeded from the pull request when it is a new one;
+    /// `set_value` sends no Change, so seeding touches nothing.
     pub(super) fn fields(
         &mut self,
         window: &mut Window,
@@ -216,18 +219,15 @@ impl ChecksTab {
         Entity<TextareaState>,
         Entity<InputState>,
     ) {
-        if self.fields.is_none() {
-            let fields = self.make_fields(window, cx);
-            self.fields = Some(fields);
-        }
+        let fields = match self.fields.take() {
+            Some(fields) => fields,
+            None => self.make_fields(window, cx),
+        };
+        let fields = self.fields.insert(fields);
         let state = self.review.read(cx);
         let (draft, workspace) = (state.draft(), state.shown().workspace);
-        let Some(fields) = self.fields.as_mut() else {
-            return self.make_fields(window, cx).inputs();
-        };
         let seed = Some((workspace, draft.seeded));
         if seed != fields.seeded {
-            // `set_value` sends no Change, so seeding touches nothing.
             fields.title.update(cx, |input, cx| {
                 input.set_value(draft.title.clone(), window, cx);
             });
@@ -317,27 +317,44 @@ impl Fields {
     }
 }
 
+/// Tells `list` which of its rows `old` are replaced in `new`, leaving the
+/// ones the two start and end with where they are.
+fn splice_rows(list: &ListState, old: &[ChecksRow], new: &[ChecksRow]) {
+    let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let tail = old
+        .iter()
+        .skip(head)
+        .rev()
+        .zip(new.iter().skip(head).rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let (replaced, count) = (head..old.len() - tail, new.len() - head - tail);
+    if !replaced.is_empty() || count > 0 {
+        list.splice(replaced, count);
+    }
+}
+
 /// Whether `list`'s rows run on past its foot.
 fn more_below(list: &ListState) -> bool {
     list.max_offset_for_scrollbar().y + list.scroll_px_offset_for_scrollbar().y > px(1.)
 }
 
 impl Render for ChecksTab {
+    /// The head over the rows' list. Rows run on under the panel's foot, so
+    /// the last one fades there rather than being cut; the wrapper carries a
+    /// probe for the scenes to scroll it by, and its rows span the tab, as a
+    /// list lays a row out at its own width.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        // A no-op unless the review moved since the rows were laid out.
         self.relayout(cx);
         let (title, body, todo) = self.fields(window, cx);
         let tab = cx.entity().downgrade();
         let rows = self.rows.clone();
-        // Rows run on under the panel's foot: the last one fades there
-        // rather than being cut.
         let below = more_below(&self.list);
         self.below.set(below);
         v_flex()
             .size_full()
             .children(head(&self.review, cx))
             .child(
-                // A wrapper, which a probe can mark: the scenes scroll it.
                 gpui::div()
                     .relative()
                     .flex_1()
@@ -345,7 +362,7 @@ impl Render for ChecksTab {
                     .w_full()
                     .probe("checks-list")
                     .child(
-                        list(self.list.clone(), move |index, window, cx| {
+                        list(self.list.clone(), move |index, _, cx| {
                             let (Some(row), Some(tab)) = (rows.get(index), tab.upgrade()) else {
                                 return gpui::Empty.into_any_element();
                             };
@@ -354,10 +371,9 @@ impl Render for ChecksTab {
                                 body: &body,
                                 todo: &todo,
                             };
-                            // A list lays a row out at its own width: rows span the tab.
                             gpui::div()
                                 .w_full()
-                                .child(rows::row(&tab, row, &inputs, window, cx))
+                                .child(rows::row(&tab, row, &inputs, cx))
                                 .into_any_element()
                         })
                         .size_full()
@@ -369,5 +385,42 @@ impl Render for ChecksTab {
                     .child(ensemblr_ui::scrollbars::pane_edge(&self.list)),
             )
             .children(self.menu.as_ref().map(OpenMenu::render))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::review::pr::PrPill;
+    use gpui::{AppContext as _, ListOffset, TestAppContext, px};
+
+    use super::{ChecksRow, ChecksTab};
+    use crate::ui::review::fixtures;
+    use crate::ui::review::tests::offline;
+
+    #[gpui::test]
+    fn opening_a_fold_keeps_the_lists_place(cx: &mut TestAppContext) {
+        let (_, review) = offline(cx);
+        cx.run_until_parked();
+        let checks = Box::new(fixtures::checks(PrPill::Ready));
+        review.update(cx, |review, cx| review.receive_checks(checks, cx));
+        let tab = cx.new(|cx| ChecksTab::new(review, cx));
+
+        tab.update(cx, |tab, cx| {
+            tab.relayout(cx);
+            let fold = tab.rows.iter().find_map(|row| match row {
+                ChecksRow::Fold(fold) => Some(*fold),
+                _ => None,
+            });
+            tab.list.scroll_to(ListOffset {
+                item_ix: 1,
+                offset_in_item: px(0.),
+            });
+            let before = tab.rows.len();
+            tab.toggle_fold(fold.expect("the passed checks are folded"), cx);
+            tab.relayout(cx);
+
+            assert!(tab.rows.len() > before, "the fold opened");
+            assert_eq!(tab.list.logical_scroll_top().item_ix, 1);
+        });
     }
 }

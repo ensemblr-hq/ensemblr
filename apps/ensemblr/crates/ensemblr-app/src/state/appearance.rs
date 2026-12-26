@@ -285,14 +285,7 @@ mod tests {
     /// for the mode, in light and in dark.
     #[gpui::test]
     fn picking_a_code_theme_paints_code_in_its_cut(cx: &mut TestAppContext) {
-        cx.update(|cx| theme::init_with(Look::Ensemblr, cx));
-        let app = cx.new(|_| AppState::offline());
-        cx.update(|cx| Prefs::offline(&app, cx));
-        let config = cx
-            .read(|cx| Prefs::get(cx).map(|prefs| prefs.config.clone()))
-            .expect("the prefs");
-        config.update(cx, |config, cx| config.receive(snapshot(None), cx));
-        cx.run_until_parked();
+        let config = prefs(cx);
 
         config.update(cx, |config, cx| {
             config.set(SettingId::CodeTheme, Some(json!("github-dark")), cx);

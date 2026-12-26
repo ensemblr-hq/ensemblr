@@ -164,17 +164,7 @@ impl IssuesModel {
             .known_teams
             .iter()
             .filter(|(_, team)| self.filter.account.is_none_or(|a| team.account == Some(a)))
-            .filter(|(_, team)| {
-                team.account.is_none_or(|id| {
-                    self.info.as_ref().is_none_or(|info| {
-                        info.linear.iter().any(|account| account.id == id)
-                            || info
-                                .kaneo
-                                .iter()
-                                .any(|account| IssueAccountId::from(account.id) == id)
-                    })
-                })
-            })
+            .filter(|(_, team)| team.account.is_none_or(|id| self.has(id)))
             .map(|(id, team)| {
                 let organization = team
                     .account
@@ -356,11 +346,10 @@ impl IssuesModel {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::integrations::{
-        IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
-    };
+    use ensemblr_core::integrations::TrackerIssue;
 
     use super::{AssigneeFilter, IssuesModel};
+    use crate::model::issues::tests::issue;
 
     #[test]
     fn me_is_the_assignees_own_listing_of_an_issue_two_accounts_list() {
@@ -371,7 +360,7 @@ mod tests {
             }),
             viewer: Some(viewer.to_owned()),
             account: Some(account.parse().unwrap()),
-            ..issue()
+            ..issue("ENG-1", "2026-03-01T00:00:00Z")
         };
         let a = listed("a", "00000000-0000-0000-0000-000000000001");
         let b = listed("b", "00000000-0000-0000-0000-000000000002");
@@ -389,30 +378,6 @@ mod tests {
             model.filter.account = a.account;
             let merged = model.merged_rows();
             assert_eq!(merged[0].account, a.account, "within the account picked");
-        }
-    }
-
-    /// ENG-1 as one account lists it.
-    fn issue() -> TrackerIssue {
-        TrackerIssue {
-            key: TrackerKey::Linear {
-                organization: LinearOrganizationId::new("org"),
-                issue: LinearIssueId::new("ENG-1"),
-            },
-            identifier: "ENG-1".to_owned(),
-            title: "Title".to_owned(),
-            url: "https://linear.app/acme/issue/ENG-1".to_owned(),
-            container: None,
-            project_name: None,
-            priority: 2,
-            state: IssueState::Started,
-            state_name: String::new(),
-            assignee: None,
-            viewer: None,
-            owner: None,
-            account: None,
-            takers: Vec::new(),
-            updated_at: "2026-03-01T00:00:00Z".to_owned(),
         }
     }
 }

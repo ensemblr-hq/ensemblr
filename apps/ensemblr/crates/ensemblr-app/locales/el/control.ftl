@@ -88,14 +88,3 @@ control-action-start-review = ξεκινήσει μια αξιολόγηση
 control-action-linear-create-comment = σχολιάσει ένα ζήτημα του Linear
 control-action-linear-create-issue = δημιουργήσει ένα ζήτημα στο Linear
 control-action-linear-update-issue = ενημερώσει ένα ζήτημα του Linear
-
-# A settings section's name, as Settings names it.
-control-section-general = Γενικά
-control-section-models = Μοντέλα
-control-section-providers = Πάροχοι
-# Same as English.
-control-section-git = Git
-control-section-appearance = Εμφάνιση
-# Same as English.
-control-section-concierge = Concierge
-control-section-experimental = Πειραματικά
