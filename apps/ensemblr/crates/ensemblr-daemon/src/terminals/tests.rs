@@ -12,7 +12,7 @@ use ensemblr_core::env::{DEFAULT_BRANCH, PORT, WORKSPACE_NAME};
 use ensemblr_core::terminal::TerminalKind;
 use ensemblr_terminal::Program;
 
-use super::Admission;
+use super::admit;
 use super::env::{Var, build, unless_set};
 use super::login_path::LoginPaths;
 
@@ -321,7 +321,6 @@ async fn a_heavy_script_holds_a_slot_of_the_compute_queue_and_nothing_else_does(
         .without_file_watching()
     })
     .unwrap();
-    let workspace = ensemblr_core::WorkspaceId::from_uuid(uuid::Uuid::from_u128(1));
     let run = TerminalKind::Run {
         script: "check".to_owned(),
     };
@@ -333,20 +332,9 @@ async fn a_heavy_script_holds_a_slot_of_the_compute_queue_and_nothing_else_does(
         shell: "/bin/sh".into(),
     };
 
-    let heavy = Admission
-        .admit(&shared, workspace, &run, &script("cargo test"))
-        .await;
-    let light = Admission
-        .admit(&shared, workspace, &run, &script("ls -la"))
-        .await;
-    let typed = Admission
-        .admit(
-            &shared,
-            workspace,
-            &TerminalKind::Shell { ordinal: 1 },
-            &shell,
-        )
-        .await;
+    let heavy = admit(&shared, &run, &script("cargo test"));
+    let light = admit(&shared, &run, &script("ls -la"));
+    let typed = admit(&shared, &TerminalKind::Shell { ordinal: 1 }, &shell);
 
     assert!(heavy.slot.is_some(), "cargo test is heavy");
     assert!(light.slot.is_none() && typed.slot.is_none());

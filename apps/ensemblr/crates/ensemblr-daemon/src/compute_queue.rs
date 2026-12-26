@@ -11,8 +11,8 @@
 //! The gate refuses a heavy command outside the queue. Phase 12's
 //! `run_queued`, `wait_for_job` and `cancel_job` call this module's
 //! [`submit`], [`wait`], [`report`] and [`cancel`], and the guardrails count
-//! a tree's unfinished jobs with [`unfinished`]; phase 9's `Admission` seam
-//! takes a slot for a heavy run script with [`hold_slot`].
+//! a tree's unfinished jobs with [`unfinished`]; phase 9's admission seam
+//! (`terminals::admit`) takes a slot for a heavy run script with [`hold_slot`].
 //!
 //! The panel follows the queue through `SubscribeQueue`: every job, then
 //! all of them again at most once per frame after a change (ADR 0108).
@@ -446,8 +446,9 @@ impl Drop for SlotHeld {
     }
 }
 
-/// Takes a slot at once, whatever waits, for one of the user's own heavy
-/// scripts (phase 9's `Admission`): the user's own work never queues.
+/// Takes a slot of `shared`'s queue at once, whatever waits, for one of the
+/// user's own heavy scripts (phase 9's `terminals::admit`): the user's own
+/// work never queues. The slot is held until what this answers drops.
 pub(crate) fn hold_slot(shared: &Arc<Shared>) -> SlotHeld {
     lock(&shared.agent.queue.inner).held += 1;
     SlotHeld {

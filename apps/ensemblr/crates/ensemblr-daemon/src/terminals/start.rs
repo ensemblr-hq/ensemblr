@@ -117,7 +117,7 @@ pub(crate) async fn start_as(
             tracing::warn!(%error, %workspace, "waiting for the sibling run scripts to stop failed");
         }
     }
-    let info = spawn(shared, workspace, plan, (folder, worktree), env, control).await?;
+    let info = spawn(shared, workspace, plan, (folder, worktree), env, control)?;
     drop(turn);
     if let Some(text) = typed {
         let input = TerminalOp::Input {
@@ -211,8 +211,9 @@ async fn run(
     ))
 }
 
-/// Brings back the kept terminal `id` of `workspace` with its saved
-/// `history`: a Shell anew.
+/// Brings back the kept terminal `id` of `workspace` in `shared`, a `kind`
+/// one, with its saved `history`: a Shell anew. Returns its Dock entry or why
+/// it couldn't start.
 pub(super) async fn restore(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -233,7 +234,7 @@ pub(super) async fn restore(
         history,
         restored: true,
     };
-    spawn(shared, workspace, plan, (worktree, None), env, true).await
+    spawn(shared, workspace, plan, (worktree, None), env, true)
 }
 
 /// Refuses a Workspace that has no live worktree, or one being changed.
@@ -295,11 +296,12 @@ fn script(shared: &Shared, command: String) -> Program {
     }
 }
 
-/// Starts `plan` for `workspace` in `cwd`, under update admission and the
+/// Starts `plan` for `workspace` of `shared`'s in `cwd` with `env`, plus the
+/// control layer's origin when `control`, under update admission and the
 /// terminal registry lock. `child` terminals stay transient. Remembers a
 /// new root shell only while it is still registered. Returns its Dock entry
 /// or the refusal that prevented it from starting.
-async fn spawn(
+fn spawn(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     plan: Plan,
@@ -310,11 +312,7 @@ async fn spawn(
     if control {
         controlled(shared, workspace, &mut env, &plan.kind);
     }
-    let permit = shared
-        .terminals
-        .admission
-        .admit(shared, workspace, &plan.kind, &plan.program)
-        .await;
+    let permit = super::admit(shared, &plan.kind, &plan.program);
     let scrollback_bytes = lock(&shared.terminals.settings).scrollback_bytes();
     let mut registry = lock(&shared.terminals.registry);
     live(shared, workspace)?;
