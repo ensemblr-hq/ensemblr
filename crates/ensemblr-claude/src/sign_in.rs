@@ -108,7 +108,7 @@ impl SignIn {
 }
 
 /// What a finished `claude auth login` run that ended as `end` says, in words a
-/// person can act on: for a caller that holds the [`ChildRun`] itself, as
+/// person can act on. Both apps show it, so it names neither: for a caller that holds the [`ChildRun`] itself, as
 /// Ensemblr's daemon does to hear its lines. Returns how the sign-in went.
 #[must_use]
 pub fn sign_in_end(end: &ChildEnd) -> SignInEnd {
@@ -116,14 +116,14 @@ pub fn sign_in_end(end: &ChildEnd) -> SignInEnd {
         EndKind::Exited(status) if status.success() => SignInEnd::SignedIn,
         EndKind::Exited(status) => SignInEnd::Failed(failure(*status, &end.lines)),
         EndKind::WaitFailed(error) => SignInEnd::Failed(format!(
-            "Concierge couldn't wait for claude auth login: {error}"
+            "Couldn't wait for claude auth login: {error}"
         )),
         EndKind::TimedOut(limit) => SignInEnd::Failed(format!(
-            "Nobody finished signing in within {} minutes, so Concierge stopped waiting.",
+            "Nobody finished signing in within {} minutes, so the sign-in stopped waiting.",
             limit.as_secs() / 60
         )),
         EndKind::Lost(error) => {
-            SignInEnd::Failed(format!("Concierge lost track of the sign-in: {error}"))
+            SignInEnd::Failed(format!("Lost track of the sign-in: {error}"))
         }
     }
 }
