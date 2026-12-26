@@ -95,7 +95,9 @@ pub fn markdown(full: &str, shown: &str, tokens: &[Range<usize>]) -> Marked {
 }
 
 /// `markdown` with each token's mark a link to it, or in a code block its
-/// text again.
+/// text again. `shown` are the words and `tokens` their token ranges. An
+/// [`OPEN`] or [`CLOSE`] that is no mark of a token is the words' own and
+/// stays. Returns the result.
 fn swap_marks(markdown: &str, shown: &str, tokens: &[Range<usize>]) -> Marked {
     let mut out = String::with_capacity(markdown.len());
     let mut inline = Vec::new();
@@ -117,27 +119,26 @@ fn swap_marks(markdown: &str, shown: &str, tokens: &[Range<usize>]) -> Marked {
         let mut rest = line;
         while let Some((before, after)) = rest.split_once(OPEN) {
             out.push_str(before);
-            let Some((number, tail)) = after.split_once(CLOSE) else {
+            let mark = after.split_once(CLOSE).and_then(|(number, tail)| {
+                let n: usize = number.parse().ok()?;
+                let text = shown.get(tokens.get(n)?.clone())?;
+                Some((n, text, tail))
+            });
+            let Some((n, text, tail)) = mark else {
                 out.push(OPEN);
                 rest = after;
-                break;
+                continue;
             };
-            let n: Option<usize> = number.parse().ok();
-            let text = n
-                .and_then(|n| tokens.get(n))
-                .and_then(|range| shown.get(range.clone()))
-                .unwrap_or_default();
-            match n {
-                Some(n) if fence.is_none() => {
-                    out.push('[');
-                    out.push_str(&escaped(text));
-                    out.push_str("](");
-                    out.push_str(SCHEME);
-                    out.push_str(&n.to_string());
-                    out.push(')');
-                    inline.push(n);
-                }
-                _ => out.push_str(text),
+            if fence.is_none() {
+                out.push('[');
+                out.push_str(&escaped(text));
+                out.push_str("](");
+                out.push_str(SCHEME);
+                out.push_str(&n.to_string());
+                out.push(')');
+                inline.push(n);
+            } else {
+                out.push_str(text);
             }
             rest = tail;
         }
