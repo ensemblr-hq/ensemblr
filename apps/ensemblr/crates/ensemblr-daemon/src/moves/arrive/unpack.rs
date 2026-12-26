@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, BufReader, Write as _};
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
 use ensemblr_core::session::HarnessId;
@@ -129,13 +130,17 @@ pub(super) struct Targets<'a> {
     pub(super) staging: &'a Path,
 }
 
-/// Second pass: `.context/` into the worktree, each transcript where its
-/// Harness looks for it. `before` is told of each transcript before it is
-/// touched, so the ledger can undo it.
+/// Second pass over the package at `package`: `.context/` into `targets`'
+/// worktree, each transcript where its Harness looks for it. `before` is told
+/// of each transcript before it is touched, so the ledger can undo it.
+///
+/// A link where `.context` belongs is never followed, since a repository may
+/// commit one.
 ///
 /// # Errors
 ///
-/// A refusal naming what is wrong with the package or the disk.
+/// A refusal naming what is wrong with the package or the disk, two
+/// `.context/` names the disk takes for one included.
 pub(super) fn second_pass(
     package: &Path,
     targets: &Targets<'_>,
@@ -143,18 +148,24 @@ pub(super) fn second_pass(
 ) -> Result<(), MoveFailure> {
     let file = File::open(package).map_err(|error| disk(&error, package))?;
     let mut reader = Reader::new(BufReader::new(file)).map_err(|error| unreadable(&error))?;
-    // Never through a `.context` link a repository committed.
     let context = crate::context_files::dir_inside(targets.worktree, Path::new(".context"), 0o755)
         .map_err(|error| disk(&error, &targets.worktree.join(".context")))?;
     let mut replaced = 0_u32;
+    let mut arrived: HashMap<(u64, u64), String> = HashMap::new();
     while let Some(record) = reader.next_record().map_err(|error| unreadable(&error))? {
         match record.kind {
             Kind::Context => {
                 let dest = context.join(&record.name);
+                if let Some(first) = file_id(&dest)?.and_then(|id| arrived.get(&id)) {
+                    return Err(collision(first, &record.name));
+                }
                 place_at(&context, &dest, record.mode, |out| {
                     reader.copy_body(out).map(|_| ())
                 })
                 .map_err(|error: PackError| unreadable(&error))?;
+                let id = file_id(&dest)?
+                    .ok_or_else(|| disk(&io::Error::from(io::ErrorKind::NotFound), &dest))?;
+                arrived.insert(id, record.name);
             }
             Kind::Transcript => {
                 let Some((root, dest)) = transcript_place(targets, &record.name) else {
@@ -162,34 +173,85 @@ pub(super) fn second_pass(
                 };
                 let backup = targets.staging.join(format!("replaced-{replaced}"));
                 replaced += 1;
-                // Its folders checked and it opened before it is journaled: a
-                // link among them or a pipe there is refused now, not met again
-                // by a Discard that can't put it back.
-                super::place::directories(&root, &dest).map_err(|error| disk(&error, &dest))?;
-                let existing = match crate::context_files::open_plain(&dest) {
-                    Ok(file) => Some(file),
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-                    Err(error) => return Err(disk(&error, &dest)),
-                };
-                let placed = Placed {
-                    dest: dest.clone(),
-                    had: existing.is_some(),
+                put_transcript(
+                    &mut reader,
+                    record.mode,
+                    (&root, &dest),
                     backup,
-                };
-                before(&placed)?;
-                if let Some(mut input) = existing {
-                    super::created::backup(&placed, &mut input)
-                        .map_err(|error| disk(&error, &dest))?;
-                }
-                place_at(&root, &dest, record.mode, |out| {
-                    reader.copy_body(out).map(|_| ())
-                })
-                .map_err(|error: PackError| unreadable(&error))?;
+                    &mut before,
+                )?;
             }
             Kind::Bundle | Kind::State => {}
         }
     }
     Ok(())
+}
+
+/// Puts the transcript whose body `reader` is at in the file `dest` under
+/// `root`, with `mode`. What was there is copied to `backup`, once `before`
+/// was told of both.
+///
+/// Its folders are checked and it is opened before it is journaled: a link
+/// among them or a pipe there is refused now, not met again by a Discard
+/// that can't put it back.
+///
+/// # Errors
+///
+/// `before`'s, or a refusal naming what is wrong with the package or the
+/// disk.
+fn put_transcript(
+    reader: &mut Reader<BufReader<File>>,
+    mode: u32,
+    (root, dest): (&Path, &Path),
+    backup: PathBuf,
+    before: &mut impl FnMut(&Placed) -> Result<(), MoveFailure>,
+) -> Result<(), MoveFailure> {
+    super::place::directories(root, dest).map_err(|error| disk(&error, dest))?;
+    let existing = match crate::context_files::open_plain(dest) {
+        Ok(file) => Some(file),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(disk(&error, dest)),
+    };
+    let placed = Placed {
+        dest: dest.to_owned(),
+        had: existing.is_some(),
+        backup,
+    };
+    before(&placed)?;
+    if let Some(mut input) = existing {
+        super::created::backup(&placed, &mut input).map_err(|error| disk(&error, dest))?;
+    }
+    place_at(root, dest, mode, |out| reader.copy_body(out).map(|_| ()))
+        .map_err(|error: PackError| unreadable(&error))?;
+    Ok(())
+}
+
+/// The device and inode of what is at `path`, the same for two names the disk
+/// takes for one; `None` for nothing there.
+///
+/// # Errors
+///
+/// The disk's, as a refusal, when it can't say what is there.
+fn file_id(path: &Path) -> Result<Option<(u64, u64)>, MoveFailure> {
+    match std::fs::symlink_metadata(path) {
+        Ok(found) => Ok(Some((found.dev(), found.ino()))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(disk(&error, path)),
+    }
+}
+
+/// The refusal of `second`, which this disk takes for `first`, both in
+/// `.context/`, logged.
+fn collision(first: &str, second: &str) -> MoveFailure {
+    tracing::warn!(
+        first,
+        second,
+        "a Move's disk takes two .context names for one"
+    );
+    MoveFailure::NamesCollide {
+        first: format!(".context/{first}"),
+        second: format!(".context/{second}"),
+    }
 }
 
 /// The root and the file a transcript record of `name`, `<session>/<rest>`,
@@ -364,5 +426,59 @@ mod tests {
             std::fs::read(outside.join("a.jsonl")).unwrap(),
             b"not this Move's"
         );
+    }
+
+    #[test]
+    fn two_context_names_the_disk_takes_for_one_are_refused_not_merged() {
+        let directory = tempfile::tempdir().unwrap();
+        let worktree = directory.path().join("worktree");
+        std::fs::create_dir_all(&worktree).unwrap();
+        let path = directory.path().join("package");
+        let mut writer = Writer::new(File::create(&path).unwrap()).unwrap();
+        for (name, body) in [("A.md", "upper"), ("a.md", "lower")] {
+            writer
+                .add_bytes(Kind::Context, name, 0o644, body.as_bytes())
+                .unwrap();
+        }
+        writer.finish().unwrap();
+        let homes = Homes {
+            home: directory.path().join("home"),
+            codex: directory.path().join("codex"),
+            pi: directory.path().join("pi"),
+        };
+
+        let placed = second_pass(
+            &path,
+            &Targets {
+                worktree: &worktree,
+                homes: &homes,
+                plans: &Plans::new(),
+                staging: directory.path(),
+            },
+            |_| Ok(()),
+        );
+
+        let read = |name: &str| std::fs::read_to_string(worktree.join(".context").join(name));
+        assert_eq!(read("A.md").unwrap(), "upper");
+        match placed {
+            Ok(()) => assert_eq!(read("a.md").unwrap(), "lower", "both arrived whole"),
+            Err(failure) => assert_eq!(
+                failure,
+                MoveFailure::NamesCollide {
+                    first: ".context/A.md".to_owned(),
+                    second: ".context/a.md".to_owned(),
+                }
+            ),
+        }
+    }
+
+    #[test]
+    fn a_disk_that_cannot_say_what_is_there_is_a_failure_not_an_empty_place() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("file");
+        assert_eq!(file_id(&file), Ok(None));
+        std::fs::write(&file, "x").unwrap();
+        assert!(matches!(file_id(&file), Ok(Some(_))));
+        assert!(file_id(&file.join("below")).is_err());
     }
 }

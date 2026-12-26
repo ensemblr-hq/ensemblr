@@ -21,6 +21,7 @@ use concierge_client::{
 };
 use concierge_core::Harness;
 use concierge_daemon::{ClaudeSearch, Config, Daemon};
+use ensemblr_base::ClaudeSignInFailure;
 use ensemblr_claude::Cli;
 use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
@@ -283,6 +284,10 @@ async fn a_failed_sign_in_says_why_until_it_is_cancelled() {
             message: "Sign-in didn't finish. Try again. (claude auth login, exit code 1: OAuth \
                       error: access denied)"
                 .to_owned(),
+            why: Some(ClaudeSignInFailure::Ended {
+                code: Some(1),
+                said: "OAuth error: access denied".to_owned(),
+            }),
             lines: vec!["OAuth error: access denied".to_owned()],
         })
     );
@@ -308,6 +313,28 @@ async fn cancelling_a_sign_in_stops_claude_auth_login() {
     let check = setup.check().await;
     assert_eq!(check.sign_in, None);
     assert_eq!(check.status, ClaudeStatus::LoggedOut);
+}
+
+/// `claude` can go between the daemon's start and the sign-in, as an uninstall
+/// takes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_gone_since_the_daemon_started_says_why_the_sign_in_did_not_start() {
+    let setup = Setup::with_claude("2.1.296", "exit 0").await;
+    let program = setup.path("claude");
+    fs::remove_file(&program).unwrap();
+
+    let refused = setup.sign_in(SignInMethod::Subscription).await;
+
+    let Err(ClientError::Daemon(failure)) = refused else {
+        panic!("a sign-in that can't start is refused: {refused:?}");
+    };
+    let program = program.display().to_string();
+    let detail = std::io::Error::from_raw_os_error(2).to_string();
+    assert_eq!(failure.message, format!("Couldn't run {program}: {detail}"));
+    assert_eq!(
+        failure.sign_in,
+        Some(ClaudeSignInFailure::NotLaunched { program, detail })
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

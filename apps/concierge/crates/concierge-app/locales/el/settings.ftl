@@ -364,7 +364,7 @@ settings-m-network-list-covers = Το `{ $listed }` σε αυτήν τη λίσ�
 
 settings-m-network-invalid = Το `{ $host }` δεν είναι όνομα κεντρικού υπολογιστή, χαρακτήρας μπαλαντέρ `*.` ή διεύθυνση IP.
 settings-m-network-apex = Καλύπτει τους υποτομείς του { $apex }, όχι το ίδιο το { $apex }. Προσθέστε το { $apex } ξεχωριστά αν το χρειάζεστε κι αυτό.
-settings-m-network-shared-service = Το { $service } φιλοξενεί ιστότοπους οποιουδήποτε, οπότε το *.{ $service } επιτρέπει στα Tasks να φτάνουν σε όλους, ακόμη και ξένων. Δηλώστε καλύτερα τον ακριβή κεντρικό υπολογιστή.
+settings-m-network-shared-service = Το { $service } φιλοξενεί ιστότοπους οποιουδήποτε, οπότε το *.{ $service } επιτρέπει στις εργασίες να φτάνουν σε όλους, ακόμη και ξένων. Δηλώστε καλύτερα τον ακριβή κεντρικό υπολογιστή.
 settings-m-network-top-level = Το *.{ $domain } καλύπτει κάθε ιστότοπο κάτω από το .{ $domain }. Δηλώστε καλύτερα τους κεντρικούς υπολογιστές που χρειάζεστε.
 
 # Refusal under the host field when a built-in host is reached at every access level.

@@ -33,9 +33,10 @@ const STORE_RELEASE_GRACE: Duration = Duration::from_secs(1);
 const CLOSE_GRACE: Duration = Duration::from_secs(10);
 
 /// Time to flush timeline entries. The two connection waits (2 s each),
-/// closing work (10 s), this flush (13 s), store release (1 s), and runtime
-/// exit (1 s) are budgeted for 29 s of the service manager's 30 s.
-const STORE_GRACE: Duration = Duration::from_secs(13);
+/// closing work (10 s), this flush (6 s), store release (1 s), and runtime
+/// exit (1 s) are budgeted for 22 s of the service manager's 30 s. A store
+/// held longer than this loses the rows still waiting.
+pub(crate) const STORE_GRACE: Duration = Duration::from_secs(6);
 
 /// A forbidden place by its written name or by the existing filesystem
 /// objects that name resolves through.

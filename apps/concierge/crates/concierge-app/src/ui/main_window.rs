@@ -35,8 +35,8 @@ use ensemblr_ui::chrome::{
     PANEL_INSET, PANEL_RADIUS, panel, raised, raised_edge, raised_fill_color,
 };
 use ensemblr_ui::language::FollowsLanguage as _;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::title_bar::Chrome;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, HighlightStyle,

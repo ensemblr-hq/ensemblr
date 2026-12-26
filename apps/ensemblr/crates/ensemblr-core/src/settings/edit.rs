@@ -6,6 +6,7 @@ use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
 use super::parse::{self, location};
 use super::{EditRefused, Infisical, RunIcon, RunMode, RunScript, SCHEMA_LINE, Scripts};
+use crate::diagnostics::is_uri;
 
 /// [`super::edit_scripts`]: `original` with `[scripts]` replaced by
 /// `scripts`.
@@ -261,8 +262,8 @@ fn put(table: &mut dyn TableLike, key: &str, value: Option<Value>, is_default: b
 /// - `key`: a key [`put`] writes.
 /// - `old`: what the file has there.
 ///
-/// Returns `false` for the wrong type, an unknown icon or an unknown run
-/// mode.
+/// Returns `false` for the wrong type, an unknown icon, an unknown run mode
+/// or a `site_url` that is no URI.
 fn is_read(key: &str, old: &Item) -> bool {
     let Some(old) = old.as_value() else {
         return false;
@@ -270,6 +271,7 @@ fn is_read(key: &str, old: &Item) -> bool {
     match key {
         "icon" => old.as_str().and_then(parse::run_icon).is_some(),
         "run_mode" => old.as_str().and_then(parse::run_mode).is_some(),
+        "site_url" => old.as_str().is_some_and(is_uri),
         "default" | "auto_run_after_setup" | "recursive" => old.is_bool(),
         "available_in" => old
             .as_array()

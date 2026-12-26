@@ -364,9 +364,9 @@ settings-m-network-already-in-list = `{ $host }` steht schon in dieser Liste.
 settings-m-network-list-covers = `{ $listed }` in dieser Liste deckt `{ $host }` schon ab.
 
 settings-m-network-invalid = `{ $host }` ist weder ein Hostname noch ein `*.`-Platzhalter noch eine IP-Adresse.
-settings-m-network-apex = Das deckt die Subdomains von { $apex } ab, nicht { $apex } selbst. Füge { $apex } zusätzlich hinzu, wenn du es auch brauchst.
-settings-m-network-shared-service = { $service } hostet Websites für beliebige Personen, daher erreichen Tasks mit *.{ $service } jede davon, auch die von Fremden. Trage stattdessen den genauen Host ein.
-settings-m-network-top-level = *.{ $domain } deckt jede Website unter .{ $domain } ab. Trage stattdessen die Hosts ein, die du brauchst.
+settings-m-network-apex = Das deckt die Subdomains von { $apex } ab, nicht { $apex } selbst. Fügen Sie { $apex } zusätzlich hinzu, wenn Sie es auch brauchen.
+settings-m-network-shared-service = { $service } hostet Websites für beliebige Personen, daher erreichen Aufgaben mit *.{ $service } jede davon, auch die von Fremden. Tragen Sie stattdessen den genauen Host ein.
+settings-m-network-top-level = *.{ $domain } deckt jede Website unter .{ $domain } ab. Tragen Sie stattdessen die Hosts ein, die Sie brauchen.
 
 # Refusal under the host field when a built-in host is reached at every access level.
 settings-m-network-reached-every-level = Jede Stufe erreicht `{ $host }` schon.

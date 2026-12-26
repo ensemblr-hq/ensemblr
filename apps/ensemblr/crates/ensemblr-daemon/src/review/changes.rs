@@ -12,10 +12,6 @@
 //! per Workspace and four across the daemon. Each job opens its
 //! repository on its own thread: gix's `ThreadSafeRepository` is `Send`
 //! only with its `parallel` feature, which the workspace leaves off.
-#![expect(
-    dead_code,
-    reason = "`Child.worktree` in changes/child.rs is never read; delete this with that field"
-)]
 
 mod blobs;
 pub(crate) mod child;
@@ -370,14 +366,18 @@ async fn directories_and_conflicts(
             })
             .await?,
         },
-        ReviewRequest::IgnoredPaths { workspace, paths } => {
+        ReviewRequest::IgnoredPaths {
+            workspace,
+            paths,
+            worktree,
+        } => {
             if paths.len() > MOST_PATHS {
                 return Err(Failure::InvalidRequest {
                     field: "paths".to_owned(),
                 });
             }
             ReviewResponse::Ignored {
-                paths: blocking_at(shared, workspace, None, move |repo, _, _| {
+                paths: blocking_at(shared, workspace, worktree, move |repo, _, _| {
                     let mut ignores = read::Ignores::new(repo)?;
                     Ok(paths
                         .into_iter()

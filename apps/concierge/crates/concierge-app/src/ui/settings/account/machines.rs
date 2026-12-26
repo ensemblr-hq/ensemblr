@@ -3,8 +3,8 @@
 
 use concierge_core::AccountId;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
 };

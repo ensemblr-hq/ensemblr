@@ -54,6 +54,21 @@ enum CommandField {
     Run(String),
 }
 
+impl CommandField {
+    /// The command `scripts` holds for this field, if any.
+    fn of<'a>(&self, scripts: &'a Scripts) -> Option<&'a str> {
+        match self {
+            Self::Setup => scripts.setup.as_deref(),
+            Self::Archive => scripts.archive.as_deref(),
+            Self::Run(name) => scripts
+                .run
+                .iter()
+                .find(|script| script.name == *name)
+                .map(|script| script.command.as_str()),
+        }
+    }
+}
+
 /// The pane.
 pub(in super::super) struct ScriptsPane {
     state: Entity<RepoSettings>,
@@ -180,7 +195,9 @@ impl ScriptsPane {
     /// Puts the file's commands in the fields of `window` that hold no
     /// unsaved edit and that the user isn't typing in, gives each run script
     /// a field, which it keeps while it is in the file, and empties the new
-    /// script's once it is there.
+    /// script's once it is there. After an edit that wasn't written because
+    /// the file had changed, a field whose command changed there shows the
+    /// file's: its edit would undo a change the user hasn't seen.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(scripts) = self.scripts(cx) else {
             return;
@@ -194,6 +211,10 @@ impl ScriptsPane {
         }
         self.clear_added(&scripts, window, cx);
         let pending = self.state.read(cx).pending();
+        if !pending && let Some(base) = self.state.update(cx, |state, _| state.take_stale()) {
+            self.drafts
+                .retain(|field| field.of(&base) == field.of(&scripts));
+        }
         for (field, key, value) in [
             (&self.setup, CommandField::Setup, &scripts.setup),
             (&self.archive, CommandField::Archive, &scripts.archive),
@@ -325,7 +346,8 @@ impl ScriptsPane {
     }
 
     /// Writes what was typed in the field of the run script `name`, when it
-    /// differs from the file.
+    /// differs from the file. A run script needs a command, so a blank field
+    /// is no edit: it shows the file's again once the user leaves it.
     fn commit_command(&mut self, name: &str, cx: &mut Context<'_, Self>) {
         let (Some(scripts), Some((_, field))) = (
             self.scripts(cx),
@@ -344,9 +366,10 @@ impl ScriptsPane {
         let typed = field.read(cx).value().to_string();
         let same = typed.trim() == script.command.trim();
         let landed = same && !self.state.read(cx).pending();
+        let blank = text_value(&typed).is_none();
         if !self
             .drafts
-            .unsaved(&CommandField::Run(name.to_owned()), landed)
+            .unsaved(&CommandField::Run(name.to_owned()), landed || blank)
         {
             return;
         }
@@ -587,8 +610,10 @@ fn set_unless_typing(
 }
 
 /// Runs `commit` when the user presses Enter in `field` or leaves it, and
-/// marks the draft at `key` as they type in it, in `window` through `cx`.
-/// Returns the subscription that does both.
+/// marks the draft at `key` as they type in it, in `window` through `cx`. A
+/// field left without an edit shows the file's command again, which a read
+/// that landed as the user was in it didn't put there. Returns the
+/// subscription that does this.
 fn commit_on_leave(
     field: &Entity<TextareaState>,
     key: CommandField,
@@ -599,9 +624,13 @@ fn commit_on_leave(
     cx.subscribe_in(
         field,
         window,
-        move |this, _, event: &InputEvent, _, cx| match event {
+        move |this, _, event: &InputEvent, window, cx| match event {
             InputEvent::Change => this.drafts.typed(key.clone()),
-            InputEvent::PressEnter { shift: false, .. } | InputEvent::Blur => commit(this, cx),
+            InputEvent::PressEnter { shift: false, .. } => commit(this, cx),
+            InputEvent::Blur => {
+                commit(this, cx);
+                this.sync(window, cx);
+            }
             _ => {}
         },
     )
@@ -693,112 +722,5 @@ impl ScriptsPane {
             });
         })
         .detach();
-    }
-}
-
-#[cfg(test)]
-mod write_tests {
-    use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
-    use gpui_component::input::Enter;
-
-    use super::super::actions::harness::{focus, on_settings, settings_daemon};
-    use super::ScriptsPane;
-    use crate::model::settings::Pane;
-    use crate::model::workspaces::testing::project_id;
-    use crate::state::fake_daemon::{FakeDaemon, wait_until};
-    use crate::state::repo_settings::RepoSettings;
-
-    /// The pane on `fake` in a window of `cx`, once it has read the file, and
-    /// the runtime its client runs on.
-    fn pane<'a>(
-        fake: &FakeDaemon,
-        cx: &'a mut TestAppContext,
-    ) -> (
-        Entity<ScriptsPane>,
-        &'a mut VisualTestContext,
-        tokio::runtime::Runtime,
-    ) {
-        let (app, runtime) = on_settings(fake, Pane::RepoScripts, cx);
-        let state = cx.new(|cx| RepoSettings::new(app, Some(project_id(1)), cx));
-        let (pane, cx) = cx.add_window_view(|window, cx| ScriptsPane::new(state, window, cx));
-        wait_until(cx, |cx| {
-            pane.read_with(cx, |pane, cx| {
-                pane.scripts(cx).is_some() && !pane.state.read(cx).pending()
-            })
-        });
-        (pane, cx, runtime)
-    }
-
-    /// Waits in `cx` for `fake`'s `count`th write to be answered and read
-    /// back into `pane`.
-    fn answered(
-        fake: &FakeDaemon,
-        pane: &Entity<ScriptsPane>,
-        count: usize,
-        cx: &mut VisualTestContext,
-    ) {
-        wait_until(cx, |cx| {
-            fake.requests("write_scripts").len() == count
-                && !pane.read_with(cx, |pane, cx| pane.state.read(cx).pending())
-        });
-        cx.run_until_parked();
-    }
-
-    /// Types `web` and `npm start` into the new script's fields and adds it.
-    fn add_web(pane: &Entity<ScriptsPane>, cx: &mut VisualTestContext) {
-        let (name, command) = pane.read_with(cx, |pane, _| {
-            (pane.new_name.clone(), pane.new_command.clone())
-        });
-        focus(&name, cx);
-        cx.simulate_input("web");
-        focus(&command, cx);
-        cx.simulate_input("npm start");
-        cx.dispatch_action(Enter {
-            secondary: false,
-            shift: false,
-        });
-        cx.run_until_parked();
-    }
-
-    /// What the new script's name and command fields hold.
-    fn new_script(pane: &Entity<ScriptsPane>, cx: &mut VisualTestContext) -> (String, String) {
-        pane.read_with(cx, |pane, cx| {
-            (
-                pane.new_name.read(cx).value().to_string(),
-                pane.new_command.read(cx).value().to_string(),
-            )
-        })
-    }
-
-    #[gpui::test]
-    fn an_add_empties_its_fields_once_the_file_holds_it(cx: &mut TestAppContext) {
-        let fake = settings_daemon(true);
-        let (pane, cx, _runtime) = pane(&fake, cx);
-
-        add_web(&pane, cx);
-        answered(&fake, &pane, 1, cx);
-
-        assert_eq!(new_script(&pane, cx), (String::new(), String::new()));
-    }
-
-    #[gpui::test]
-    fn a_refused_write_keeps_what_was_typed(cx: &mut TestAppContext) {
-        let fake = settings_daemon(false);
-        let (pane, cx, _runtime) = pane(&fake, cx);
-
-        add_web(&pane, cx);
-        answered(&fake, &pane, 1, cx);
-        assert_eq!(
-            new_script(&pane, cx),
-            ("web".to_owned(), "npm start".to_owned())
-        );
-
-        let (setup, name) =
-            pane.read_with(cx, |pane, _| (pane.setup.clone(), pane.new_name.clone()));
-        focus(&setup, cx);
-        cx.simulate_input("just setup");
-        focus(&name, cx);
-        answered(&fake, &pane, 2, cx);
-        setup.read_with(cx, |setup, _| assert_eq!(setup.value(), "just setup"));
     }
 }

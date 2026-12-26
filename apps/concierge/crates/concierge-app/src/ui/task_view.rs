@@ -19,8 +19,8 @@ use std::time::Duration;
 
 use concierge_client::{ConnectorScope, PermissionPrompt, TaskStatus};
 use ensemblr_ui::language::FollowsLanguage as _;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::timeline::{READING_WIDTH, ReadPictures};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,

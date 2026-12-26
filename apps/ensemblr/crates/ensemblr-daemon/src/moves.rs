@@ -56,6 +56,11 @@ pub(crate) async fn handle(
         .map_err(Failure::Move)
 }
 
+/// Carries out `request` on `shared` and answers what came of it.
+///
+/// # Errors
+///
+/// Why the Move's operation was refused.
 async fn dispatch(shared: &Arc<Shared>, request: MoveRequest) -> Result<MoveResponse, MoveFailure> {
     match request {
         MoveRequest::Check { workspace } => depart::check(shared, workspace)
@@ -73,9 +78,9 @@ async fn dispatch(shared: &Arc<Shared>, request: MoveRequest) -> Result<MoveResp
         MoveRequest::Abandon { mv } => depart::abandon(shared, mv)
             .await
             .map(|()| MoveResponse::Abandoned),
-        MoveRequest::Status { mv } => Ok(MoveResponse::State {
-            state: depart::status(shared, mv),
-        }),
+        MoveRequest::Status { mv } => {
+            depart::status(shared, mv).map(|state| MoveResponse::State { state })
+        }
         MoveRequest::Receive { manifest, project } => arrive::receive(shared, *manifest, project)
             .await
             .map(|chunk| MoveResponse::Receiving { chunk }),

@@ -143,7 +143,7 @@ fn a_quoted_secret_of_many_words_is_masked_whole() {
     );
     assert_eq!(
         mask("tool --password='correct horse' --user me"),
-        "tool --password=•••' --user me"
+        "tool --password='•••' --user me"
     );
     assert_eq!(
         mask("tool --password 'one' --user me"),
@@ -180,8 +180,116 @@ fn a_secret_of_adjacent_quoted_fragments_is_masked_to_its_end() {
     );
     assert_eq!(
         mask("tool --password=\"alpha bravo\"'charlie delta' --user me"),
-        "tool --password=•••' --user me"
+        "tool --password=\"•••' --user me"
     );
+}
+
+#[test]
+fn a_secret_is_hidden_to_the_end_of_its_shell_argument() {
+    for (command, shown) in [
+        (r"tool --password alpha\ bravo x", "tool --password ••• x"),
+        (r"tool --password=alpha\ bravo x", "tool --password=••• x"),
+        ("tool --password alpha' bravo' x", "tool --password •••' x"),
+        ("tool --password=alpha' bravo' x", "tool --password=•••' x"),
+        ("tool '--password=alpha bravo' x", "tool '--password=•••' x"),
+        ("env 'API_KEY=alpha bravo' run", "env 'API_KEY=•••' run"),
+        (
+            "tool --password=' alpha bravo' x",
+            "tool --password='•••' x",
+        ),
+        ("env 'API_KEY= alpha bravo' run", "env 'API_KEY=•••' run"),
+        (
+            "sh -c 'tool --password a b' x",
+            "sh -c 'tool --password •••' x",
+        ),
+        ("tool --password 'a b", "tool --password '•••"),
+        (
+            "tool --password alpha\u{a0}bravo x",
+            "tool --password ••• x",
+        ),
+        (
+            "tool --password=alpha\u{a0}bravo x",
+            "tool --password=••• x",
+        ),
+        ("API_KEY=alpha\u{a0}bravo run", "API_KEY=••• run"),
+        ("tool --password \u{a0}alpha x", "tool --password ••• x"),
+        ("tool --password\talpha\tx", "tool --password\t•••\tx"),
+        ("tool --password= x", "tool --password= x"),
+        ("tool --password='' x", "tool --password='' x"),
+    ] {
+        assert_eq!(mask(command), shown, "{command}");
+    }
+}
+
+#[test]
+fn a_scheme_hides_the_token_after_it_wherever_the_quotes_are() {
+    for (command, shown) in [
+        (
+            "curl -H 'X-Auth: Bearer abc' x",
+            "curl -H 'X-Auth: Bearer •••' x",
+        ),
+        (
+            "curl -H 'Authorization: Bearer  abc' x",
+            "curl -H 'Authorization: Bearer  •••' x",
+        ),
+        (
+            "curl -H \"Authorization: Bearer $T\" https://x",
+            "curl -H \"Authorization: Bearer •••\" https://x",
+        ),
+        (
+            r"printf 'Authorization: %s\n' 'Bearer abc' | curl -H @- x",
+            r"printf 'Authorization: %s\n' 'Bearer •••' | curl -H @- x",
+        ),
+        (
+            r"printf 'Authorization: %s %s\n' Bearer abc | curl -H @- x",
+            r"printf 'Authorization: %s %s\n' Bearer ••• | curl -H @- x",
+        ),
+    ] {
+        assert_eq!(mask(command), shown, "{command}");
+    }
+}
+
+#[test]
+fn a_secrets_flag_hides_the_next_argument_even_when_hidden_itself() {
+    assert_eq!(
+        mask("tool --token --password abc x"),
+        "tool --token ••• ••• x"
+    );
+    assert_eq!(
+        mask("tool --password \\\n abc x"),
+        "tool --password \\\n ••• x"
+    );
+    assert_eq!(
+        mask("tool --password\\\n abc x"),
+        "tool --password\\\n ••• x"
+    );
+}
+
+#[test]
+fn after_what_the_masker_cannot_follow_a_secret_hides_the_rest() {
+    for (command, shown) in [
+        (
+            "tool --password \"$(echo \"a b\")\" x",
+            "tool --password •••",
+        ),
+        (r"tool --password $'a\' b' x", "tool --password •••"),
+        ("tool --password=${A:-b c} x", "tool --password=•••"),
+        (
+            "# don't\ntool --password 'a b' x",
+            "# don't\ntool --password •••",
+        ),
+        (
+            "cat <<E\ndon't\nE\ntool --password 'a b' x",
+            "cat <<E\ndon't\nE\ntool --password •••",
+        ),
+        (
+            "T=$(gh auth token) curl -H \"Authorization: Bearer $T\" https://x",
+            "T=$(gh auth token) curl -H \"Authorization: Bearer •••",
+        ),
+        ("echo $(date) # done", "echo $(date) # done"),
+    ] {
+        assert_eq!(mask(command), shown, "{command}");
+    }
 }
 
 #[test]

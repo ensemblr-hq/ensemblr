@@ -31,7 +31,7 @@ automations-header-last-run = Последний запуск: { $when }
 # A part of the header's line that follows the Trigger, set off by a dot. $text is the part, such as the last Run or where Runs happen.
 automations-header-dotted = · { $text }
 
-automations-header-runs-every = Запускается на каждой Machine
+automations-header-runs-every = Запускается на каждой системе
 automations-header-runs-on = Запускается на { $machines }
 automations-run-now-asked = Отправлен запрос на запуск: { $machines }.
 # A tab's name. Keep it short.

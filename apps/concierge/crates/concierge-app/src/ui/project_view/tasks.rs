@@ -3,7 +3,7 @@
 //! archived ones too. A click opens the Task.
 
 use concierge_client::TaskInfo;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,

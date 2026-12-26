@@ -6,7 +6,7 @@
 //! state each is built on, the empty, loading and refused states, a key's
 //! row and the pickers.
 
-mod actions;
+pub(super) mod actions;
 mod automations;
 mod environment;
 pub(crate) mod git;

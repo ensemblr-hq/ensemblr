@@ -71,3 +71,18 @@ pub(crate) async fn until(
         }
     }
 }
+
+/// A daemon whose `e2e` Session has run to its end: the daemon's world, the
+/// subscription that watched the run, held through the reads, and the Session.
+pub(crate) async fn ran_e2e() -> (World, WorkspacesSubscription, SessionId) {
+    let world = world(50.0, &[]).await;
+    let mut summaries = world.client.subscribe_workspaces().await.unwrap();
+    let session = world
+        .client
+        .start_session(world.workspace, "fake/e2e", "go")
+        .await
+        .unwrap()
+        .id;
+    until(&mut summaries, session, |summary| ended(summary.state)).await;
+    (world, summaries, session)
+}

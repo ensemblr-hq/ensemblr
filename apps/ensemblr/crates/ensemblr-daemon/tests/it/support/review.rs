@@ -223,3 +223,42 @@ pub(crate) async fn prompt(daemon: &InProcess, session: SessionId) -> String {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
+
+/// Cuts a Workspace from `source`, commits `login.rs` in it and pushes it.
+/// Returns the Workspace and the commit's id.
+pub(crate) async fn pushed(
+    fixture: &Fixture,
+    daemon: &InProcess,
+    source: SourceRequest,
+) -> (WorkspaceSummary, String) {
+    let (created, worktree) = workspace(daemon, fixture, source).await;
+    let head = commit(&worktree, "login.rs");
+    review(
+        daemon,
+        ReviewRequest::Push {
+            workspace: created.id,
+        },
+    )
+    .await
+    .unwrap();
+    (created, head)
+}
+
+/// `SetBase` of `workspace` to `base`: the Workspace's Base branch after it,
+/// or the daemon's refusal.
+pub(crate) async fn set_base(
+    daemon: &InProcess,
+    workspace: WorkspaceId,
+    base: &str,
+) -> Result<Option<String>, Failure> {
+    let request = Request::SetBase {
+        workspace,
+        base: base.to_owned(),
+    };
+    match daemon.request(request).await? {
+        Response::Workspace { summary, .. } => {
+            Ok(summary.base.map(|base| base.as_str().to_owned()))
+        }
+        other => panic!("SetBase answered {other:?}"),
+    }
+}

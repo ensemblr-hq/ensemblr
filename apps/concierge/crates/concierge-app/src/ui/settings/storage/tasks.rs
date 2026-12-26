@@ -6,8 +6,8 @@ use std::path::Path;
 
 use concierge_client::TaskStorage;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::state::Fill;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,

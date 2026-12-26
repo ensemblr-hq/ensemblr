@@ -537,6 +537,7 @@ mod tests {
         diagnostics.claude.sign_in = Some(SignInProgress::Failed {
             method: SignInMethod::Console,
             message: "claude auth login exited with code 1.".to_owned(),
+            why: None,
             lines: Vec::new(),
         });
         let sections = daemon_sections(&diagnostics, STARTED);

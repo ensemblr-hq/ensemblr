@@ -44,8 +44,12 @@ const PATIENCE: Duration = Duration::from_secs(30);
 /// minute.
 const RATE: f64 = 10.0;
 
-const SCRIPTS: [(&str, &str); 3] = [
+const SCRIPTS: [(&str, &str); 4] = [
     ("hello", r#"{"step":"text","literal":"Hello."}"#),
+    (
+        "unstartable",
+        "{\"step\":\"script\",\"name\":\"unstartable\",\"version\":1,\"start_failure\":{\"cause\":\"unready\",\"exit\":9,\"stderr\":\"No start\"},\"resume_failure\":{\"cause\":\"not_found\",\"stderr\":\"No start\"}}\n{\"step\":\"text\",\"literal\":\"Never.\"}",
+    ),
     (
         "long",
         "{\"step\":\"text\",\"literal\":\"Working.\"}\n{\"step\":\"pause\",\"ms\":600000}\n{\"step\":\"text\",\"literal\":\"Done.\"}",
@@ -231,7 +235,6 @@ fn remember(world: &World, value: &str) {
         .shared
         .integrations
         .secrets
-        .redaction
         .remember(world.workspace, &[("API_KEY".to_owned(), secret)]);
 }
 
@@ -1017,7 +1020,6 @@ async fn the_reads_redact_every_workspaces_tokens_and_secrets() {
         .shared
         .integrations
         .secrets
-        .redaction
         .remember(elsewhere, &[("API_KEY".to_owned(), secret)]);
     let prompt = format!("env says ENSEMBLR_CONTROL_TOKEN={}", token.hex());
     let root = world.root("fake/hello", None, Some(&prompt)).await;
@@ -1059,6 +1061,119 @@ async fn the_reads_redact_every_workspaces_tokens_and_secrets() {
     world.close();
 }
 
+/// A terminal of `world`'s Workspace, whose tabs are roots, and a Concierge
+/// Task, which may start a conversation in one.
+fn tab_origins(world: &World) -> (Origin, Origin) {
+    let terminal = Origin {
+        kind: OriginKind::Terminal {
+            tree: format!("ws:{}:test", world.workspace),
+        },
+        workspace: Some(world.workspace),
+        lineage: Lineage::ROOT,
+        has_chat_tab: false,
+        spelling: Spelling::Mcp,
+    };
+    let concierge = Origin {
+        kind: OriginKind::Concierge {
+            task: "task-1".to_owned(),
+            title: "Plan".to_owned(),
+            lease: ensemblr_control::LeaseId::from_bytes([1; 16]),
+            projects: Vec::new(),
+        },
+        workspace: None,
+        ..terminal.clone()
+    };
+    (terminal, concierge)
+}
+
+#[tokio::test]
+async fn a_tab_whose_harness_failed_to_start_in_plan_mode_takes_the_conversation_again() {
+    let world = world().await;
+    let (terminal, concierge) = tab_origins(&world);
+    let tab = world
+        .call(&terminal, Op::SpawnChatTab, json!({}))
+        .await
+        .unwrap();
+    let tab = id(&tab["chatTabId"]);
+    let workspace = world.workspace;
+    let start = |model: &str| {
+        json!({
+            "prompt": "Work.",
+            "model": model,
+            "workspaceId": workspace.to_string(),
+            "chatTabId": tab.to_string(),
+            "planMode": true,
+        })
+    };
+
+    let failed = world
+        .call(&concierge, Op::StartConversation, start("fake/unstartable"))
+        .await;
+    assert!(failed.is_err(), "{failed:?}");
+    world
+        .until("the mode notice is stored", |shared| {
+            sessions::timeline_end(shared, tab).seq == 1
+        })
+        .await;
+    world
+        .call(&concierge, Op::StartConversation, start("fake/hello"))
+        .await
+        .unwrap();
+
+    assert!(world.record(tab).modes.plan);
+    world.settled(tab).await;
+    let world = restarted(world);
+    let used = world
+        .call(&concierge, Op::StartConversation, start("fake/hello"))
+        .await;
+    assert_eq!(code(&used), Some(Code::DeniedScope), "{used:?}");
+    world.close();
+}
+
+#[tokio::test]
+async fn a_conversation_started_in_an_empty_tab_takes_the_modes_the_concierge_asks_for() {
+    let world = world().await;
+    let (terminal, concierge) = tab_origins(&world);
+
+    for (asked, modes) in [
+        (
+            "planMode",
+            SessionModes {
+                plan: true,
+                afk: false,
+            },
+        ),
+        (
+            "afkMode",
+            SessionModes {
+                plan: false,
+                afk: true,
+            },
+        ),
+    ] {
+        let tab = world
+            .call(&terminal, Op::SpawnChatTab, json!({}))
+            .await
+            .unwrap();
+        let tab = id(&tab["chatTabId"]);
+        let mut args = json!({
+            "prompt": "Work.",
+            "model": "fake/hello",
+            "workspaceId": world.workspace.to_string(),
+            "chatTabId": tab.to_string(),
+        });
+        args[asked] = json!(true);
+
+        world
+            .call(&concierge, Op::StartConversation, args)
+            .await
+            .unwrap();
+
+        assert_eq!(world.record(tab).modes, modes, "{asked}");
+    }
+    world.close();
+}
+
 #[tokio::test]
 async fn a_peer_is_refused_the_callers_own_empty_tab() {
     let world = world().await;
@@ -1077,6 +1192,84 @@ async fn a_peer_is_refused_the_callers_own_empty_tab() {
 
     assert_eq!(code(&refused), Some(Code::InvalidArgs), "{refused:?}");
     assert_eq!(sessions::timeline_end(&world.shared, tab).seq, 0);
+    world.close();
+}
+
+#[tokio::test]
+async fn set_name_still_replaces_the_daemons_own_name_after_a_restart() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, Some("Fix the parser")).await;
+    world.settled(root).await;
+    let world = restarted(world);
+
+    let named = world
+        .call(
+            &world.origin(root),
+            Op::SetName,
+            json!({"title": "Parser fix"}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(named["applied"], true, "{named}");
+    world.close();
+}
+
+#[tokio::test]
+async fn set_name_leaves_an_agents_name_the_user_chose_again_after_a_restart() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let named = world
+        .call(&world.origin(root), Op::SetName, json!({"title": "Parser"}))
+        .await
+        .unwrap();
+    assert_eq!(named["applied"], true, "{named}");
+    for name in ["Review", "Parser"] {
+        let request = Request::RenameSession {
+            session: root,
+            name: name.to_owned(),
+        };
+        ops::handle(&world.shared, request).await.unwrap();
+    }
+    let world = restarted(world);
+
+    let refused = world
+        .call(&world.origin(root), Op::SetName, json!({"title": "Theirs"}))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        (&refused["applied"], &refused["title"]),
+        (&json!(false), &json!("Parser"))
+    );
+    assert_eq!(world.record(root).name.as_deref(), Some("Parser"));
+    world.close();
+}
+
+#[tokio::test]
+async fn set_name_does_not_blame_the_user_when_it_cannot_read_who_named_the_tab() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, Some("Fix the parser")).await;
+    world.settled(root).await;
+    world
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute("DROP TABLE local_settings", [])?;
+            Ok(())
+        })
+        .unwrap();
+
+    let refused = world
+        .call(
+            &world.origin(root),
+            Op::SetName,
+            json!({"title": "Parser fix"}),
+        )
+        .await;
+
+    assert_eq!(code(&refused), Some(Code::Internal), "{refused:?}");
     world.close();
 }
 
@@ -1121,5 +1314,133 @@ async fn a_timeline_that_cannot_be_read_is_a_failure_not_an_empty_report() {
         waited["completed"][0].get("lastMessage").is_none(),
         "{waited}"
     );
+    world.close();
+}
+
+/// Makes `world`'s store refuse to keep who named a tab, or lets it again
+/// when `refuse` is false.
+fn refuse_given_names(world: &World, refuse: bool) {
+    let statement = if refuse {
+        "CREATE TRIGGER no_given_names BEFORE INSERT ON local_settings \
+         WHEN NEW.key LIKE 'tab_name/%' BEGIN SELECT RAISE(ABORT, 'no'); END"
+    } else {
+        "DROP TRIGGER no_given_names"
+    };
+    world
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(statement, [])?;
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[tokio::test]
+async fn set_name_renames_nothing_when_it_cannot_keep_who_named_the_tab() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let me = world.origin(root);
+    let title = json!({"title": "Parser fix"});
+    refuse_given_names(&world, true);
+
+    let refused = world.call(&me, Op::SetName, title.clone()).await;
+
+    assert_eq!(code(&refused), Some(Code::Internal), "{refused:?}");
+    assert_eq!(world.record(root).name, None);
+    refuse_given_names(&world, false);
+    let retried = world.call(&me, Op::SetName, title).await.unwrap();
+    assert_eq!(retried["applied"], true, "{retried}");
+    world.close();
+}
+
+#[tokio::test]
+async fn a_first_message_names_no_tab_when_it_cannot_keep_who_named_it() {
+    let world = world().await;
+    refuse_given_names(&world, true);
+    let root = world.root("fake/hello", None, Some("Fix the parser")).await;
+    world.settled(root).await;
+    assert_eq!(world.record(root).name, None);
+    refuse_given_names(&world, false);
+
+    let named = world
+        .call(
+            &world.origin(root),
+            Op::SetName,
+            json!({"title": "Parser fix"}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(named["applied"], true, "{named}");
+    world.close();
+}
+
+#[tokio::test]
+async fn set_name_replaces_the_title_of_a_tab_whose_harness_first_failed_to_start() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let me = world.origin(root);
+    let tab = world.call(&me, Op::SpawnChatTab, json!({})).await.unwrap();
+    let tab = id(&tab["chatTabId"]);
+    let failed = world
+        .call(
+            &me,
+            Op::StartConversation,
+            json!({
+                "prompt": "Work.",
+                "title": "Parser",
+                "model": "fake/unstartable",
+                "chatTabId": tab.to_string(),
+            }),
+        )
+        .await;
+    assert!(failed.is_err(), "{failed:?}");
+    assert_eq!(world.record(tab).name.as_deref(), Some("Parser"));
+    world
+        .call(
+            &me,
+            Op::StartConversation,
+            json!({"prompt": "Work.", "model": "fake/hello", "chatTabId": tab.to_string()}),
+        )
+        .await
+        .unwrap();
+    let world = restarted(world);
+
+    let named = world
+        .call(
+            &world.origin(tab),
+            Op::SetName,
+            json!({"title": "Parser fix"}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(named["applied"], true, "{named}");
+    world.close();
+}
+
+#[tokio::test]
+async fn set_name_replaces_the_title_a_tab_was_opened_with_after_a_restart() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let tab = world
+        .call(
+            &world.origin(root),
+            Op::SpawnChatTab,
+            json!({"title": "Later"}),
+        )
+        .await
+        .unwrap();
+    let tab = id(&tab["chatTabId"]);
+    let world = restarted(world);
+
+    let named = world
+        .call(&world.origin(tab), Op::SetName, json!({"title": "Now"}))
+        .await
+        .unwrap();
+
+    assert_eq!(named["applied"], true, "{named}");
     world.close();
 }

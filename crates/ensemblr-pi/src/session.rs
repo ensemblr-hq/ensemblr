@@ -17,7 +17,7 @@ use ensemblr_harness::{
     Backend, Event, Exit, Forget, GroupLedger, HarnessProcess, Outbox, PendingMcpStatus,
     PendingTitle, PermissionDecision, PermissionRequestId, Session, SessionError, SessionOptions,
     SessionStart, SpawnSettings, StartError, Turns, apply_environment, await_reply,
-    check_working_directory,
+    check_working_directory, lock,
 };
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
@@ -29,7 +29,7 @@ use crate::options;
 use crate::pi::Pi;
 use crate::translate::{Paths, Translator};
 use crate::wire::Incoming;
-use pipes::{Waiting, lock};
+use pipes::Waiting;
 
 /// How long a new process gets to answer its first commands: Pi loads the
 /// user's extensions and starts its MCP servers first.

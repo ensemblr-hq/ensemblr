@@ -8,9 +8,9 @@
 //! That way is for the user's own terminal: here the standard input stays
 //! open and empty, so the prompt waits for the browser like everything else.
 
-use std::process::ExitStatus;
 use std::time::Duration;
 
+use ensemblr_base::ClaudeSignInFailure;
 use ensemblr_harness::{ChildEnd, ChildRun, EndKind, LineSink, RunOptions};
 use tokio::process::Command;
 
@@ -47,8 +47,8 @@ impl SignInMethod {
 pub enum SignInEnd {
     /// `claude auth login` succeeded.
     SignedIn,
-    /// It failed or took too long. Why, in words a person can act on.
-    Failed(String),
+    /// It failed or took too long, and why.
+    Failed(ClaudeSignInFailure),
 }
 
 /// `claude auth login`, running. Dropping it stops it.
@@ -102,33 +102,31 @@ impl SignIn {
     }
 }
 
-/// What a finished `claude auth login` run that ended as `end` says, in words a
-/// person can act on. Both apps show it, so it names neither: for a caller that holds the [`ChildRun`] itself, as
-/// Ensemblr's daemon does to hear its lines. Returns how the sign-in went.
+/// How a finished `claude auth login` run that ended as `end` went: for a
+/// caller that holds the [`ChildRun`] itself, as Ensemblr's daemon does to hear
+/// its lines. Returns whether it signed in, or why not, as data: each app words
+/// it.
 #[must_use]
 pub fn sign_in_end(end: &ChildEnd) -> SignInEnd {
-    match &end.kind {
-        EndKind::Exited(status) if status.success() => SignInEnd::SignedIn,
-        EndKind::Exited(status) => SignInEnd::Failed(failure(*status, &end.lines)),
-        EndKind::WaitFailed(error) => {
-            SignInEnd::Failed(format!("Couldn't wait for claude auth login: {error}"))
-        }
-        EndKind::TimedOut(limit) => SignInEnd::Failed(format!(
-            "Nobody finished signing in within {} minutes, so the sign-in stopped waiting.",
-            limit.as_secs() / 60
-        )),
-        EndKind::Lost(error) => SignInEnd::Failed(format!("Lost track of the sign-in: {error}")),
-    }
+    let failure = match &end.kind {
+        EndKind::Exited(status) if status.success() => return SignInEnd::SignedIn,
+        EndKind::Exited(status) => ClaudeSignInFailure::Ended {
+            code: status.code(),
+            said: said(&end.lines),
+        },
+        EndKind::TimedOut(limit) => ClaudeSignInFailure::TimedOut {
+            minutes: limit.as_secs() / 60,
+        },
+        EndKind::WaitFailed(error) | EndKind::Lost(error) => ClaudeSignInFailure::LostTrack {
+            detail: error.clone(),
+        },
+    };
+    SignInEnd::Failed(failure)
 }
 
-/// What a sign-in that ended with `status` says, from the last of what it
-/// `printed`. The link and the prompt for a code are left out: neither
-/// helps once it has ended.
-fn failure(status: ExitStatus, printed: &[String]) -> String {
-    let ended = status.code().map_or_else(
-        || "claude auth login was stopped".to_owned(),
-        |code| format!("claude auth login, exit code {code}"),
-    );
+/// The last of what a sign-in `printed`, on one line. The link and the prompt
+/// for a code are left out: neither helps once it has ended.
+fn said(printed: &[String]) -> String {
     let told: Vec<&str> = printed
         .iter()
         .map(|line| line.trim())
@@ -140,24 +138,18 @@ fn failure(status: ExitStatus, printed: &[String]) -> String {
         })
         .collect();
     let start = told.len().saturating_sub(TOLD_LINES);
-    match told.get(start..) {
-        Some(lines) if !lines.is_empty() => format!(
-            "Sign-in didn't finish. Try again. ({ended}: {})",
-            lines.join(" ")
-        ),
-        _ => format!("Sign-in didn't finish. Try again. ({ended})"),
-    }
+    told.get(start..).unwrap_or_default().join(" ")
 }
 
 #[cfg(test)]
 mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt as _;
-    use std::os::unix::process::ExitStatusExt as _;
-    use std::process::ExitStatus;
     use std::time::Duration;
 
-    use super::{SignInEnd, failure};
+    use ensemblr_base::ClaudeSignInFailure;
+
+    use super::{SignInEnd, said};
     use crate::cli::Cli;
     use crate::sign_in::{SignIn, SignInMethod};
 
@@ -192,13 +184,12 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let cli = fake_claude(directory.path(), r#"echo "$@" >&2; exit 1"#);
 
-        let SignInEnd::Failed(message) = sign_in(&cli, LONG).end().await else {
-            panic!("signed in");
-        };
-
-        assert!(
-            message.ends_with("exit code 1: auth login --claudeai)"),
-            "{message}"
+        assert_eq!(
+            sign_in(&cli, LONG).end().await,
+            SignInEnd::Failed(ClaudeSignInFailure::Ended {
+                code: Some(1),
+                said: "auth login --claudeai".to_owned(),
+            })
         );
     }
 
@@ -213,11 +204,10 @@ mod tests {
 
         assert_eq!(
             sign_in(&cli, LONG).end().await,
-            SignInEnd::Failed(
-                "Sign-in didn't finish. Try again. (claude auth login, exit code 1: OAuth error: \
-                 invalid_grant)"
-                    .to_owned()
-            )
+            SignInEnd::Failed(ClaudeSignInFailure::Ended {
+                code: Some(1),
+                said: "OAuth error: invalid_grant".to_owned(),
+            })
         );
     }
 
@@ -229,8 +219,10 @@ mod tests {
 
         let ended = sign_in(&cli, Duration::from_millis(300)).end().await;
 
-        assert!(matches!(ended, SignInEnd::Failed(message)
-            if message.contains("stopped waiting") && !message.contains("Concierge")));
+        assert_eq!(
+            ended,
+            SignInEnd::Failed(ClaudeSignInFailure::TimedOut { minutes: 0 })
+        );
     }
 
     #[tokio::test]
@@ -266,17 +258,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_without_output_names_only_how_it_ended() {
-        assert_eq!(
-            failure(ExitStatus::from_raw(2 << 8), &[]),
-            "Sign-in didn't finish. Try again. (claude auth login, exit code 2)"
-        );
-        assert_eq!(
-            failure(
-                ExitStatus::from_raw(9),
-                &["Paste code here if prompted >".to_owned()]
-            ),
-            "Sign-in didn't finish. Try again. (claude auth login was stopped)"
-        );
+    fn a_prompt_for_a_code_says_nothing() {
+        assert_eq!(said(&["Paste code here if prompted >".to_owned()]), "");
     }
 }

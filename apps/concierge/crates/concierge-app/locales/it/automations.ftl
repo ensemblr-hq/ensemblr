@@ -32,7 +32,7 @@ automations-header-last-run = Ultima esecuzione { $when }
 # Same as English.
 automations-header-dotted = · { $text }
 
-automations-header-runs-every = Viene eseguita su tutte le Machine
+automations-header-runs-every = Viene eseguita su tutte le macchine
 automations-header-runs-on = Viene eseguita su { $machines }
 automations-run-now-asked = Richiesta di esecuzione inviata a { $machines }.
 # A tab's name. Keep it short.

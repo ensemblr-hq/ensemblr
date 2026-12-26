@@ -5,6 +5,7 @@
 use concierge_client::claude::sign_in_command;
 use concierge_client::{Fixes, InstallProgress, InstallWay, SignInMethod, SignInProgress};
 use concierge_core::Harness;
+use ensemblr_ui::claude_sign_in;
 
 /// Pi's documentation, which the Setup screen points to: Concierge installs
 /// and signs in to nothing for Pi.
@@ -136,14 +137,16 @@ fn install_failure(progress: &InstallProgress) -> Option<Failure> {
     }
 }
 
+/// What a failed sign-in, if `progress` is one, says and offers to copy.
 fn sign_in_failure(progress: &SignInProgress) -> Option<Failure> {
     match progress {
         SignInProgress::Failed {
             method,
             message,
+            why,
             lines,
         } => Some(Failure {
-            message: message.clone(),
+            message: claude_sign_in::said(message, why.as_ref()),
             lines: lines.clone(),
             command: sign_in_command(*method).to_owned(),
         }),
@@ -236,6 +239,7 @@ mod tests {
         let failed = SignInProgress::Failed {
             method: SignInMethod::Browser,
             message: "codex login failed (exit code 1).".to_owned(),
+            why: None,
             lines: Vec::new(),
         };
 

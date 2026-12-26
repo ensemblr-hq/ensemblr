@@ -11,6 +11,7 @@ use std::str::FromStr;
 use clap::Subcommand;
 use concierge_client::{Client, FolderPlace, FolderTarget, OutputInfo, ProjectInfo, TaskInfo};
 use concierge_core::{AccountChoice, FolderMode, OutputChange, ProjectId};
+use ensemblr_base::same_name;
 
 use crate::task_ref::TaskRef;
 use crate::{CliError, out, render};
@@ -332,7 +333,7 @@ fn pick_target(
     }
     let named: Vec<&ProjectInfo> = projects
         .iter()
-        .filter(|project| project.name.eq_ignore_ascii_case(target))
+        .filter(|project| same_name(&project.name, target))
         .collect();
     let by_task: Vec<&TaskInfo> = tasks
         .iter()
@@ -489,7 +490,7 @@ impl ProjectRef {
         }
         let named: Vec<ProjectId> = projects
             .iter()
-            .filter(|project| project.name.eq_ignore_ascii_case(&self.0))
+            .filter(|project| same_name(&project.name, &self.0))
             .map(|project| project.id)
             .collect();
         let prefix = self.0.to_ascii_lowercase();

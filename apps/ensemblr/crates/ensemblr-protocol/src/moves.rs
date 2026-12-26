@@ -338,6 +338,15 @@ pub enum MoveFailure {
         /// The commit.
         commit: String,
     },
+    /// The target's disk takes two of the package's names for one, as a
+    /// case-insensitive one takes `A.md` and `a.md`.
+    #[error("the disk takes {first} and {second} for one file")]
+    NamesCollide {
+        /// The one placed first, relative to the worktree.
+        first: String,
+        /// The one that would have replaced it.
+        second: String,
+    },
     /// The Workspace has live Child worktrees, which a Move doesn't carry:
     /// merge them back or discard them first (ADR 0205).
     #[error("the Workspace has Child worktrees")]

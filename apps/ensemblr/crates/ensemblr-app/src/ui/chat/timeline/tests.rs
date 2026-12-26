@@ -567,19 +567,21 @@ fn show_fewer_leaves_a_followed_timeline_following(cx: &mut TestAppContext) {
     });
 }
 
-/// A timeline in a window whose Session runs in a live Child worktree at
-/// `/work/child` and wrote the files of `written`, the app connected to a fake
-/// daemon that answers everything. Returns the fake, the runtime its client
-/// runs on, the view and its window in `cx`.
-fn child_write(
-    written: &[&str],
-    cx: &mut TestAppContext,
-) -> (
-    FakeDaemon,
-    tokio::runtime::Runtime,
-    Entity<TimelineView>,
-    VisualTestContext,
-) {
+/// A timeline in a window whose Session runs in a Child worktree, and what its
+/// answers need kept alive.
+struct ChildTimeline {
+    fake: FakeDaemon,
+    _runtime: tokio::runtime::Runtime,
+    _app: Entity<AppState>,
+    view: Entity<TimelineView>,
+    cx: VisualTestContext,
+}
+
+/// A timeline in a window of `cx` whose Session runs in a live Child worktree
+/// at `/work/child` and wrote the files of `written`, the app connected to a
+/// fake daemon that answers everything, and that git leaves out what lies under
+/// `generated/` and `.context/`.
+fn child_write(written: &[&str], cx: &mut TestAppContext) -> ChildTimeline {
     use ensemblr_client::WorktreeSummary;
     use ensemblr_client::{SessionDetail, SessionState, SessionSummary, SessionView};
     use ensemblr_core::timeline::EntryKind;
@@ -617,8 +619,17 @@ fn child_write(
         "sessions": [serde_json::to_value(&summary).expect("a session")],
         "harnesses": [],
     }});
+    let left_out = |path: &&serde_json::Value| {
+        let path = path.as_str().unwrap_or_default();
+        path.starts_with("generated/") || path.starts_with(".context/")
+    };
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("subscribe_workspaces") => started.clone(),
+        _ if request["review"] == "ignored_paths" => {
+            let paths = request["paths"].as_array().expect("paths");
+            let ignored: Vec<_> = paths.iter().filter(left_out).collect();
+            serde_json::json!({"ok": {"type": "review", "review": "ignored", "paths": ignored}})
+        }
         _ => done(),
     });
     let runtime = runtime::start().expect("a runtime");
@@ -659,15 +670,20 @@ fn child_write(
         cx,
     );
     let (cx, view) = open_view(shown, fixed, cx);
-    (fake, runtime, view, cx)
+    ChildTimeline {
+        fake,
+        _runtime: runtime,
+        _app: app,
+        view,
+        cx,
+    }
 }
 
-#[gpui::test]
-fn a_childs_edit_is_listed_as_a_path_of_the_child(cx: &mut TestAppContext) {
+/// The files `view`'s diff summary lists, read in `cx`, if it has one.
+fn summary_files(view: &Entity<TimelineView>, cx: &TestAppContext) -> Option<Vec<String>> {
     use ensemblr_ui::timeline::{Changes, Entry};
 
-    let (_fake, _runtime, view, cx) = child_write(&["/work/child/src/a.rs"], cx);
-    let listed = view.read_with(&cx, |view, _| {
+    view.read_with(cx, |view, _| {
         view.built.lines.iter().find_map(|line| match &line.entry {
             Entry::Changes(Changes::Diff { files, .. }) => Some(
                 files
@@ -677,22 +693,51 @@ fn a_childs_edit_is_listed_as_a_path_of_the_child(cx: &mut TestAppContext) {
             ),
             _ => None,
         })
-    });
-    assert_eq!(listed, Some(vec!["src/a.rs".to_owned()]));
+    })
 }
 
 #[gpui::test]
-fn a_childs_context_note_is_asked_whether_git_leaves_it_out(cx: &mut TestAppContext) {
-    let written = ["/work/child/src/a.rs", "/work/child/.context/plan.md"];
-    let (fake, _runtime, _view, mut cx) = child_write(&written, cx);
-    let asked = || {
+fn a_childs_edit_is_listed_as_a_path_of_the_child(cx: &mut TestAppContext) {
+    let child = child_write(&["/work/child/src/a.rs"], cx);
+    assert_eq!(
+        summary_files(&child.view, &child.cx),
+        Some(vec!["src/a.rs".to_owned()])
+    );
+}
+
+#[gpui::test]
+fn a_childs_ignored_files_leave_the_summary_by_its_own_worktrees_rules(cx: &mut TestAppContext) {
+    let written = [
+        "/work/child/src/a.rs",
+        "/work/child/generated/a.rs",
+        "/work/child/.context/plan.md",
+    ];
+    let mut child = child_write(&written, cx);
+    let (fake, view, cx) = (&child.fake, &child.view, &mut child.cx);
+    let asked = |worktree: serde_json::Value| {
         fake.requests("review")
             .into_iter()
-            .find(|request| request["review"] == "ignored_paths")
+            .filter(|request| request["review"] == "ignored_paths")
+            .find(|request| request["worktree"] == worktree)
+            .map(|request| request["paths"].clone())
     };
-    wait_until(&mut cx, |_| asked().is_some());
+
+    wait_until(cx, |cx| {
+        let answers = view.read_with(cx, |view, _| view.ignored.revision);
+        answers == 2
+    });
+    view.update(cx, TimelineView::refresh);
+
+    assert_eq!(summary_files(view, cx), Some(vec!["src/a.rs".to_owned()]));
+
+    let id = serde_json::json!(uuid::Uuid::from_u128(7));
     assert_eq!(
-        asked().expect("asked")["paths"],
-        serde_json::json!([".context/plan.md"])
+        asked(id),
+        Some(serde_json::json!(["generated/a.rs", "src/a.rs"]))
+    );
+    assert_eq!(
+        asked(serde_json::Value::Null),
+        Some(serde_json::json!([".context/plan.md"])),
+        "a link to the Workspace's"
     );
 }

@@ -9,10 +9,10 @@ use crate::words::{msg, tr_with};
 use concierge_client::{ConnectorInfo, ConnectorTool};
 use ensemblr_lang::Msg;
 use ensemblr_ui::connectors::title_line;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::settings_parts::disclosure;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,

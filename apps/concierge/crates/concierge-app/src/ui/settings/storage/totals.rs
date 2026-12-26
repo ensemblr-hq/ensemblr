@@ -2,7 +2,7 @@
 //! file, and a legend with each kind's size.
 
 use concierge_client::StorageTotals;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Font, FontWeight, Hsla, IntoElement, ParentElement as _, Pixels, Styled as _,
     div, font, hsla, px, relative,

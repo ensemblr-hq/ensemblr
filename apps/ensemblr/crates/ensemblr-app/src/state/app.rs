@@ -221,6 +221,9 @@ pub(crate) struct AppState {
     /// The Workspaces the user confirmed an archive, a restore or a delete
     /// of, until the daemon answers (`model::work_state`).
     pending: Pending,
+    /// How many attachments are on their way into each Workspace's worktree,
+    /// whichever composer asked, one since gone included (`app/switching`).
+    storing: BTreeMap<WorkspaceId, usize>,
     /// How long the app waits for what may never come.
     pub(crate) limits: Limits,
 }

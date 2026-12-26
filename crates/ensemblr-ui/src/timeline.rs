@@ -22,6 +22,7 @@ pub mod read_pictures;
 mod settle;
 pub mod shell_words;
 pub mod spacing;
+mod unified;
 pub mod words;
 
 /// Lucide's branch (ISC licence, `crates/ensemblr-ui/assets/icons/LICENSE-LUCIDE`),
@@ -41,6 +42,7 @@ pub use self::preset::{
 };
 pub use self::read_pictures::ReadPictures;
 pub use self::settle::{Folded, Part, fold};
+pub use self::unified::unified_lines;
 
 #[cfg(test)]
 mod tests;

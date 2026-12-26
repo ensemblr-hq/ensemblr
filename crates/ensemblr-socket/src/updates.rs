@@ -25,12 +25,19 @@ macro_rules! update_operations {
             type Snapshot = UpdateSnapshot;
             type Error = ClientError;
 
-            /// Reads the snapshot after `after`, returning connection or response failures.
+            /// Returns the current snapshot, or waits for it to differ from
+            /// `after`; connection and response failures are errors.
             async fn watch(
                 &self,
                 after: Option<&UpdateSnapshot>,
             ) -> Result<UpdateSnapshot, ClientError> {
-                self.watch_update(after).await
+                let request = UpdateRequest::Watch {
+                    after: after.cloned().map(Box::new),
+                };
+                match self.request(Request::Updates(request)).await? {
+                    Response::UpdateSnapshot(snapshot) => Ok(snapshot),
+                    _ => Err(ClientError::Unexpected),
+                }
             }
 
             /// Retries transient `error` only when this client is not pinned.
@@ -108,20 +115,6 @@ macro_rules! update_operations {
             /// The daemon could not be reached or refused the request.
             pub async fn check_updates(&self) -> Result<UpdateSnapshot, ClientError> {
                 match self.request(Request::Updates(UpdateRequest::Check)).await? {
-                    Response::UpdateSnapshot(snapshot) => Ok(snapshot),
-                    _ => Err(ClientError::Unexpected),
-                }
-            }
-
-            /// Returns the current snapshot or waits for it to differ from `after`.
-            async fn watch_update(
-                &self,
-                after: Option<&UpdateSnapshot>,
-            ) -> Result<UpdateSnapshot, ClientError> {
-                let request = UpdateRequest::Watch {
-                    after: after.cloned().map(Box::new),
-                };
-                match self.request(Request::Updates(request)).await? {
                     Response::UpdateSnapshot(snapshot) => Ok(snapshot),
                     _ => Err(ClientError::Unexpected),
                 }

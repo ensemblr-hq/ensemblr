@@ -299,7 +299,7 @@ async fn ignored_paths_names_only_what_git_leaves_out() {
 
     let ignored = world
         .client
-        .ignored_paths(world.workspace, asked)
+        .ignored_paths_in(world.workspace, None, asked)
         .await
         .unwrap();
     assert_eq!(
@@ -312,7 +312,7 @@ async fn ignored_paths_names_only_what_git_leaves_out() {
     assert!(
         world
             .client
-            .ignored_paths(world.workspace, too_many)
+            .ignored_paths_in(world.workspace, None, too_many)
             .await
             .is_err()
     );

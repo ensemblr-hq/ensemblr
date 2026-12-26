@@ -253,18 +253,24 @@ impl Client {
             .await
     }
 
-    /// Which of `paths`, at most 500, git leaves out of the worktree:
-    /// ignored, or under an ignored directory, and not tracked.
+    /// Which of `paths`, at most 500, git leaves out of `workspace`'s selected
+    /// Child `worktree`, or its root when no Child is given: ignored, or under
+    /// an ignored directory, and not tracked.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn ignored_paths(
+    pub async fn ignored_paths_in(
         &self,
         workspace: WorkspaceId,
+        worktree: Option<WorktreeId>,
         paths: Vec<RepoPath>,
     ) -> Result<Vec<RepoPath>, ClientError> {
-        let request = ReviewRequest::IgnoredPaths { workspace, paths };
+        let request = ReviewRequest::IgnoredPaths {
+            workspace,
+            paths,
+            worktree,
+        };
         match self.review(request).await? {
             ReviewResponse::Ignored { paths } => Ok(paths),
             _ => Err(ClientError::Unexpected),

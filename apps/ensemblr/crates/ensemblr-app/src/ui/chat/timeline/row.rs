@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_client::SessionState;
-use ensemblr_core::HarnessId;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use ensemblr_core::{HarnessId, WorktreeId};
 use ensemblr_ui::timeline::{Column, Entry, Line, ToolKind};
 use gpui::{
     AnyElement, App, Div, Entity, Global, IntoElement as _, ParentElement as _, Styled as _,
@@ -200,6 +200,12 @@ pub(super) fn root(timeline: &SessionTimeline, cx: &App) -> Option<PathBuf> {
 
 /// The folder of `timeline`'s Child worktree, if its summary and path are in `cx`.
 pub(super) fn child_root(timeline: &SessionTimeline, cx: &App) -> Option<PathBuf> {
+    child(timeline, cx).map(|(_, folder)| folder)
+}
+
+/// Returns `timeline`'s Child worktree and its folder, if its summary and path
+/// are in `cx`.
+pub(super) fn child(timeline: &SessionTimeline, cx: &App) -> Option<(WorktreeId, PathBuf)> {
     let app = app(cx)?;
     let store = app.read(cx).store();
     let session = store
@@ -207,9 +213,8 @@ pub(super) fn child_root(timeline: &SessionTimeline, cx: &App) -> Option<PathBuf
         .get(&timeline.session())
         .or_else(|| timeline.summary())?;
     let workspace = store.workspace(session.workspace)?;
-    crate::model::worktree_marks::of_session(workspace, session)?
-        .path
-        .clone()
+    let child = crate::model::worktree_marks::of_session(workspace, session)?;
+    Some((child.id, child.path.clone()?))
 }
 
 /// Reads `read` off the summary `timeline` keeps of its Session, else off the

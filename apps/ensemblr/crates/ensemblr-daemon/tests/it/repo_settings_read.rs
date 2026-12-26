@@ -161,6 +161,31 @@ async fn a_device_at_the_settings_path_reads_as_missing() {
 }
 
 #[tokio::test]
+async fn a_workspace_without_a_worktreeinclude_shows_the_checkouts() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await.id;
+    let (workspace, _) = create(
+        &daemon,
+        new_workspace(project, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+    fs::write(fixture.root.join(".worktreeinclude"), "local.env\n").unwrap();
+
+    let shown = view(&daemon, project, Some(workspace.id)).await;
+
+    assert_eq!(
+        key(&shown, RepoKey::FilesToCopy).effective,
+        Some(LayerValue {
+            provenance: Provenance::WorktreeInclude,
+            value: json!(["local.env"]),
+        })
+    );
+    daemon.close();
+}
+
+#[tokio::test]
 async fn picked_issue_links_win_over_the_file_and_survive_a_restart() {
     let fixture = Fixture::new();
     fs::create_dir_all(fixture.root.join(".ensemblr")).unwrap();

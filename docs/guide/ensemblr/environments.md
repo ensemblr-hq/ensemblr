@@ -91,7 +91,7 @@ While a Workspace is untouched, with no message sent and no file changed, its Co
 1. Open the button and pick a computer. Computers that cannot be reached are greyed. A computer that does not have the Project yet says **Clones the Project first**.
 2. Ensemblr creates the Workspace there and removes the empty one. The Composer shows **Cloning the Project to** the computer's name with a **Cancel** button while the clone runs.
 
-Switching throws away the empty worktree and whatever its setup script started, and closes a terminal opened there. A Project with no remote cannot be cloned to another Environment. The button is off while attachments are in the Composer (**Remove attachments to switch Environment**) and disappears after the first message. **Switch Environment…** in the File menu does the same.
+Switching throws away the empty worktree and whatever its setup script started, and closes a terminal opened there. A Project with no remote cannot be cloned to another Environment. The button is off while a file is attached in any unsent tab of the Workspace, or still on its way (**Remove attachments to switch Environment**), and disappears after the first message. You can't attach anything until a switch has finished; long text you paste meanwhile goes into the field as text. **Switch Environment…** in the File menu does the same.
 
 ### Settings for one Environment
 
@@ -212,6 +212,8 @@ The dialog refuses a Move, and says why, when:
 - The target does not have disk space, or its copy of the branch has commits this Workspace does not.
 
 It warns, without refusing, when a Session's Harness is not installed, not signed in, has no usable model, or does not run on the target. Those Sessions cannot continue there yet.
+
+The target refuses a Move while it unpacks if its disk treats two files in `.context/` as the same one, such as `A.md` and `a.md` on most Macs. Nothing moves. Rename one of them, then try again.
 
 After a Move, **History** shows the old copy as **Moved to** the computer. Restoring it asks whether to restore the copy too.
 

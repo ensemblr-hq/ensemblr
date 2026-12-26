@@ -3,48 +3,23 @@
 //! blockers, the override, the head guard, Mark ready, a merge queue, the
 //! compare page, GitHub's threads as documents, and a remote off GitHub.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
-)]
-
 use crate::support::gitlab_review;
 use std::str::FromStr as _;
 
 use crate::support::review::{
-    FAILING, PASSING, ask, checks, commit, config_json, events, install, log, pull_request, review,
-    summary, workspace, write,
+    FAILING, PASSING, ask, checks, commit, config_json, events, install, log, pull_request, pushed,
+    review, set_base, summary, workspace, write,
 };
 use crate::support::{Fixture, git, git_out};
 use ensemblr_core::review::CommitId;
 use ensemblr_core::review::merge::{Blocker, MergeMethod, MergeOutcome};
 use ensemblr_core::review::pr::{PrPill, PrState};
 use ensemblr_protocol::{
-    DocumentSelection, Failure, PushRejection, Request, Response, ReviewFailure, ReviewGh,
-    ReviewRequest, ReviewResponse, SourceRequest, WorkspaceSummary,
+    DocumentSelection, Failure, PushRejection, Response, ReviewFailure, ReviewGh, ReviewRequest,
+    ReviewResponse, SourceRequest,
 };
 
 const NUMBER: u64 = 7;
-
-/// Cuts a Workspace from `source`, commits `login.rs` in it and pushes it.
-/// Returns the Workspace and the commit's id.
-async fn pushed(
-    fixture: &Fixture,
-    daemon: &ensemblr_daemon::testing::InProcess,
-    source: SourceRequest,
-) -> (WorkspaceSummary, String) {
-    let (created, worktree) = workspace(daemon, fixture, source).await;
-    let head = commit(&worktree, "login.rs");
-    review(
-        daemon,
-        ReviewRequest::Push {
-            workspace: created.id,
-        },
-    )
-    .await
-    .unwrap();
-    (created, head)
-}
 
 /// A Workspace with one commit, pushed, and pull request 7 open on it.
 async fn opened(
@@ -427,25 +402,6 @@ async fn an_unreadable_repository_refuses_refreshes_without_a_default_lookup() {
             .all(|line| line.starts_with("repo view github.com/octocat/demo --json ")),
         "{calls}"
     );
-}
-
-/// `SetBase` of `workspace` to `base`: the Workspace's Base branch after it,
-/// or the daemon's refusal.
-async fn set_base(
-    daemon: &ensemblr_daemon::testing::InProcess,
-    workspace: ensemblr_core::WorkspaceId,
-    base: &str,
-) -> Result<Option<String>, Failure> {
-    let request = Request::SetBase {
-        workspace,
-        base: base.to_owned(),
-    };
-    match daemon.request(request).await? {
-        Response::Workspace { summary, .. } => {
-            Ok(summary.base.map(|base| base.as_str().to_owned()))
-        }
-        other => panic!("SetBase answered {other:?}"),
-    }
 }
 
 #[tokio::test]

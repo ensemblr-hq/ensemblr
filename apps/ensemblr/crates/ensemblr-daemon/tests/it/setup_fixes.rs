@@ -15,6 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use ensemblr_base::ClaudeSignInFailure;
 use ensemblr_client::Client;
 use ensemblr_client::settings::{Followed, SetupSubscription};
 use ensemblr_core::HarnessId;
@@ -136,33 +137,41 @@ impl World {
     }
 }
 
+/// A setup subscription and the last report it saw, so that each wait goes on
+/// from where the one before ended.
+struct Reports {
+    subscription: SetupSubscription,
+    latest: SetupReport,
+}
+
 /// Connects a client to `daemon` and subscribes it to the setup report.
-async fn follow(daemon: &Daemon) -> (Client, SetupSubscription) {
+async fn follow(daemon: &Daemon) -> (Client, Reports) {
     let client = Client::connect(daemon.socket(), "setup fixes test")
         .await
         .unwrap();
     let subscription = client.subscribe_setup().await.unwrap();
-    (client, subscription)
+    let latest = subscription.start().clone();
+    let reports = Reports {
+        subscription,
+        latest,
+    };
+    (client, reports)
 }
 
-/// The report of `subscription` once `done` holds of it; panics when it does not
-/// in time.
-async fn until(
-    subscription: &mut SetupSubscription,
-    done: impl Fn(&SetupReport) -> bool,
-) -> SetupReport {
-    let mut report = subscription.start().clone();
+/// The first report, the latest one of `reports` included, that `done` holds
+/// of; panics when none does in time.
+async fn until(reports: &mut Reports, done: impl Fn(&SetupReport) -> bool) -> SetupReport {
     tokio::time::timeout(PATIENCE, async {
-        while !done(&report) {
-            match subscription.next().await.unwrap() {
-                Followed::Changed(now) | Followed::Resubscribed(now) => report = now,
+        while !done(&reports.latest) {
+            match reports.subscription.next().await.unwrap() {
+                Followed::Changed(now) | Followed::Resubscribed(now) => reports.latest = now,
                 Followed::Disconnected => {}
             }
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("the report never got there: {report:#?}"));
-    report
+    .unwrap_or_else(|_| panic!("the report never got there: {:#?}", reports.latest));
+    reports.latest.clone()
 }
 
 fn run_of(report: &SetupReport, program: Program) -> Option<&FixRun> {
@@ -191,19 +200,16 @@ fn nothing(world: &World) -> PathBuf {
 
 /// A daemon of `world` running the `gh` at `gh` and no Harness, a client of it
 /// and its setup reports, once GitHub's sign-in check has an answer.
-async fn gh_checked(world: &World, gh: &Path) -> (Daemon, Client, SetupSubscription) {
+async fn gh_checked(world: &World, gh: &Path) -> (Daemon, Client, Reports) {
     let none = nothing(world);
     let daemon = world
         .daemon([&none, &none, &none], NO_HARNESSES, |config| {
             gh.clone_into(&mut config.gh);
         })
         .await;
-    let (client, mut subscription) = follow(&daemon).await;
-    until(&mut subscription, |report| {
-        settled(report, CheckId::GhSignedIn)
-    })
-    .await;
-    (daemon, client, subscription)
+    let (client, mut reports) = follow(&daemon).await;
+    until(&mut reports, |report| settled(report, CheckId::GhSignedIn)).await;
+    (daemon, client, reports)
 }
 
 /// Waits until no process has the id in `pid`; panics, naming `what` it was,
@@ -489,7 +495,7 @@ async fn claude_and_codex_sign_in_by_the_fixes_alone_and_the_bundle_keeps_the_em
         settled(report, claude_id) && settled(report, codex_id)
     })
     .await;
-    assert!(!passes(subscription.start(), claude_id));
+    assert!(!passes(&subscription.latest, claude_id));
 
     client
         .start_fix(
@@ -535,6 +541,39 @@ async fn claude_and_codex_sign_in_by_the_fixes_alone_and_the_bundle_keeps_the_em
         .unwrap();
     assert!(!bundle.text.contains("ada@example.com"), "{}", bundle.text);
     world.no_sudo();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_that_cannot_be_run_says_which_program_and_the_systems_reason() {
+    let world = World::new();
+    let gone = nothing(&world);
+    let daemon = world
+        .daemon([&gone, &gone, &gone], NO_HARNESSES, |config| {
+            config.installs.harness_programs = vec![(HarnessId::ClaudeCode, gone.clone())];
+        })
+        .await;
+    let (client, mut subscription) = follow(&daemon).await;
+    let claude = Program::Harness(HarnessId::ClaudeCode);
+
+    client
+        .start_fix(claude, FixKind::SignIn, Way::Vendor)
+        .await
+        .unwrap();
+    let report = until(&mut subscription, |report| {
+        run_of(report, claude).is_some_and(|run| matches!(run.state, RunState::Failed { .. }))
+    })
+    .await;
+
+    let RunState::Failed { why, .. } = &run_of(&report, claude).unwrap().state else {
+        unreachable!("waited for the failure");
+    };
+    assert_eq!(
+        *why,
+        Some(ClaudeSignInFailure::NotLaunched {
+            program: gone.display().to_string(),
+            detail: std::io::Error::from_raw_os_error(2).to_string(),
+        })
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -586,10 +625,12 @@ esac"#,
 
     for harness in [HarnessId::ClaudeCode, HarnessId::Codex] {
         let run = run_of(&report, Program::Harness(harness)).unwrap();
-        let RunState::Failed { message, .. } = &run.state else {
+        let RunState::Failed { message, why, .. } = &run.state else {
             unreachable!()
         };
         assert_ne!(message, "", "{harness:?}");
+        let claudes = matches!(why, Some(ClaudeSignInFailure::TimedOut { .. }));
+        assert_eq!(claudes, harness == HarnessId::ClaudeCode, "{why:?}");
     }
     world.no_sudo();
 }
@@ -662,7 +703,7 @@ mod installs {
             .await;
         let (client, mut subscription) = follow(&daemon).await;
         until(&mut subscription, |report| settled(report, claude_id)).await;
-        assert!(!passes(subscription.start(), claude_id));
+        assert!(!passes(&subscription.latest, claude_id));
 
         client
             .start_fix(
@@ -835,6 +876,11 @@ mod installs {
         .await
         .unwrap();
 
+        until(&mut subscription, |report| {
+            run_of(report, Program::Harness(HarnessId::ClaudeCode)).is_some()
+        })
+        .await;
+
         client
             .stop_fix(Program::Harness(HarnessId::ClaudeCode))
             .await
@@ -890,8 +936,8 @@ mod installs {
             settled(report, CheckId::Git) && settled(report, CheckId::GhInstalled)
         })
         .await;
-        assert!(!passes(subscription.start(), CheckId::Git));
-        assert!(!passes(subscription.start(), CheckId::GhInstalled));
+        assert!(!passes(&subscription.latest, CheckId::Git));
+        assert!(!passes(&subscription.latest, CheckId::GhInstalled));
 
         client
             .start_fix(Program::Git, FixKind::Install, Way::Vendor)

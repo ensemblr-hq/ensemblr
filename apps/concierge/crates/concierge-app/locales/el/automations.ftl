@@ -31,7 +31,7 @@ automations-header-last-run = Τελευταία εκτέλεση { $when }
 # A part of the header's line that follows the Trigger, set off by a dot. $text is the part, such as the last Run or where Runs happen.
 automations-header-dotted = · { $text }
 
-automations-header-runs-every = Εκτελείται σε κάθε Machine
+automations-header-runs-every = Εκτελείται σε κάθε μηχάνημα
 automations-header-runs-on = Εκτελείται σε { $machines }
 automations-run-now-asked = Ζητήθηκε η εκτέλεση από: { $machines }.
 # A tab's name. Keep it short.

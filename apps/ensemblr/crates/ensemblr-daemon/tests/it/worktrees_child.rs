@@ -215,7 +215,7 @@ async fn a_childs_files_are_listed_read_and_checked_in_its_own_folder() {
         .unwrap();
     let in_root_ignored = world
         .client
-        .ignored_paths(world.workspace, vec![path("ignored-in-child.txt")])
+        .ignored_paths_in(world.workspace, None, vec![path("ignored-in-child.txt")])
         .await
         .unwrap();
 
@@ -223,6 +223,31 @@ async fn a_childs_files_are_listed_read_and_checked_in_its_own_folder() {
     assert!(!names(&in_root).contains(&"child-only.md".to_owned()));
     assert_eq!(read.text.as_deref(), Some("from the child\n"));
     assert_eq!(in_root_ignored, []);
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_childs_ignored_files_are_judged_by_its_own_rules_and_index() {
+    let fixture = Fixture::new();
+    let checkout = fixture.root.clone();
+    let world = world(fixture, false).await;
+    let root = workspace_root_folder(&checkout);
+    let (child, folder) = world.cut("feature").await;
+    fs::write(root.join(".gitignore"), "kept.log\n").unwrap();
+    fs::write(folder.join(".gitignore"), "generated/\n*.log\n").unwrap();
+    fs::write(folder.join("kept.log"), "tracked here alone\n").unwrap();
+    git_out(&folder, &["add", "--force", "kept.log"]);
+    let asked = [path("generated/a.rs"), path("kept.log"), path("README.md")];
+    let ignored = async |worktree| {
+        world
+            .client
+            .ignored_paths_in(world.workspace, worktree, asked.to_vec())
+            .await
+            .unwrap()
+    };
+
+    assert_eq!(ignored(Some(child.id)).await, [path("generated/a.rs")]);
+    assert_eq!(ignored(None).await, [path("kept.log")]);
     world.daemon.shutdown().await;
 }
 

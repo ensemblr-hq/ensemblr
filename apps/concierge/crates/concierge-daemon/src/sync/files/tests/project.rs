@@ -442,6 +442,37 @@ async fn a_conflict_copy_made_before_the_upload_failed_still_shows() {
     );
 }
 
+/// The name the server keeps the version `content` of a file of `project`
+/// under, which `machine`'s log says.
+async fn blob_name(machine: &Machine, project: &Project, content: &str) -> String {
+    let (id, hash) = (project.id(), BlobHash::of(content.as_bytes()));
+    let blob = machine
+        .shared
+        .store
+        .read(move |reader| reader.project_blob(id, &hash))
+        .await
+        .unwrap()
+        .unwrap();
+    blob.seal.unwrap().name.to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_base_the_server_doesnt_hold_is_merged_as_none() {
+    let (server, laptop, studio, project) = two_machines(33).await;
+    let file = |machine: &Machine| directory(machine, &project).join("CLAUDE.md");
+    agreed(&laptop, &studio, &project, "1\n2\n3\n4\n").await;
+    write(&file(&laptop), "ONE\n2\n3\n4\n");
+    pass(&laptop, &project).await;
+    write(&file(&studio), "1\n2\n3\nFOUR\n");
+    studio.take_from(&laptop).await;
+    let base = blob_name(&studio, &project, "1\n2\n3\n4\n").await;
+    server.lose_blob(&studio.server, &base);
+
+    pass(&studio, &project).await;
+
+    assert_eq!(conflicts(&studio.shared, &project).await.len(), 1);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_base_that_cant_be_fetched_now_is_merged_on_a_later_pass() {
     let (server, laptop, studio, project) = two_machines(31).await;
@@ -451,18 +482,7 @@ async fn a_base_that_cant_be_fetched_now_is_merged_on_a_later_pass() {
     pass(&laptop, &project).await;
     write(&file(&studio), "1\n2\n3\nFOUR\n");
     studio.take_from(&laptop).await;
-    let (id, base) = (project.id(), BlobHash::of(b"1\n2\n3\n4\n"));
-    let name = studio
-        .shared
-        .store
-        .read(move |reader| reader.project_blob(id, &base))
-        .await
-        .unwrap()
-        .unwrap()
-        .seal
-        .unwrap()
-        .name
-        .to_string();
+    let name = blob_name(&studio, &project, "1\n2\n3\n4\n").await;
     let failing = server
         .through_fault(&studio.server, move |line| {
             line.starts_with("GET ") && line.contains(&name)

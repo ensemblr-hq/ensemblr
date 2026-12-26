@@ -74,7 +74,8 @@ pub(crate) struct Batch {
     /// The Workspace's git index was written: what is tracked, staged or in
     /// conflict may differ with no file in the worktree changing.
     pub(crate) index: bool,
-    /// Events were lost; work everything out again.
+    /// Events were lost, or a `.gitignore` changed which paths belong; work
+    /// everything out again.
     pub(crate) rescan: bool,
     /// A file or folder appeared, went or was renamed in a folder git
     /// doesn't ignore, an ignored one too: All files lists again.
@@ -273,6 +274,23 @@ impl Registry {
         if let Some(registration) = self.workspaces.remove(&workspace) {
             self.watches.release(registration.holds);
             self.watches_changed();
+        }
+    }
+
+    /// The entry at `gone` in `workspace`'s worktree appeared, went or was
+    /// renamed, so a watch held there or below may be on a directory that is
+    /// no longer at its path: its registration lets go of them, and the next
+    /// hold watches what is there now.
+    fn forget_watches(&mut self, workspace: WorkspaceId, gone: &Path) {
+        if !self.watches.held.contains_key(gone) {
+            return;
+        }
+        if let Some(registration) = self.workspaces.get_mut(&workspace) {
+            let stale = registration
+                .holds
+                .extract_if(|path| path.starts_with(gone))
+                .collect();
+            self.watches.release(stale);
         }
     }
 
@@ -498,7 +516,8 @@ impl Router {
         }
     }
 
-    /// Takes in one round of events.
+    /// Takes in one `round` of events heard by `now`; with `lost`, some went
+    /// unheard.
     fn route(&mut self, round: &[Event], lost: bool, now: Instant) {
         let registry = Arc::clone(&self.registry);
         let mut registry = lock(&registry);
@@ -526,6 +545,9 @@ impl Router {
                         .map(|(id, _)| *id),
                 );
                 if let Some((workspace, relative)) = registry.owner(path) {
+                    if moved && platform::WATCHES_FOLLOW_DIRECTORIES {
+                        registry.forget_watches(workspace, path);
+                    }
                     seen.entry(workspace).or_default().push((relative, moved));
                 }
             }
@@ -547,16 +569,42 @@ impl Router {
         }
         for workspace in indexes {
             self.touch(Key::Workspace(workspace), now).batch.index = true;
+            self.watch_tracked(&mut registry, workspace, now);
         }
         for (workspace, paths) in seen {
             self.seen(&mut registry, workspace, paths, now);
         }
     }
 
+    /// Watches the directories of `workspace` in `registry` that hold a
+    /// tracked file and aren't watched, as `git add --force` makes an ignored
+    /// one do. What goes wrong rides the batch pending at `now`.
+    fn watch_tracked(&mut self, registry: &mut Registry, workspace: WorkspaceId, now: Instant) {
+        let Some(registration) = registry.workspaces.get_mut(&workspace) else {
+            return;
+        };
+        let repo = self.repo(workspace, registration.generation, &registration.worktree);
+        let missing = platform::tracked(repo, &registration.worktree, &registration.holds);
+        if missing.is_empty() {
+            return;
+        }
+        if let Some(problem) = registry.watches.hold(&mut registration.holds, missing) {
+            self.touch(Key::Workspace(workspace), now).batch.problem = Some(problem);
+        }
+    }
+
     /// Takes in `paths` that changed in `workspace`'s worktree, each with
     /// whether its event can mean it appeared, went or was renamed: drops
     /// what git ignores, notes entries that moved in a folder it doesn't,
-    /// and watches directories that appeared.
+    /// and watches directories that appeared. What goes wrong rides the batch
+    /// pending at `now`.
+    ///
+    /// A `.gitignore` in a folder git doesn't ignore asks for a rescan, one
+    /// that ignores itself too, and the folder is looked at again for
+    /// directories its rules let in.
+    ///
+    /// An ignored entry counts where Linux watches: in the root or a folder
+    /// git doesn't ignore, as macOS hears deeper.
     fn seen(
         &mut self,
         registry: &mut Registry,
@@ -569,28 +617,28 @@ impl Router {
         };
         let worktree = registration.worktree.clone();
         let generation = registration.generation;
-        let (kept, entries, directories) = {
+        let (kept, entries, rules, directories) = {
             let repo = self.repo(workspace, generation, &worktree);
-            let mut rules = repo.and_then(|repo| Ignores::new(repo).ok());
+            let mut git = repo.and_then(|repo| Ignores::new(repo).ok());
             let mut ignored = |path: &Path, is_dir: bool| {
-                rules
-                    .as_mut()
-                    .is_some_and(|rules| rules.ignores(path, is_dir))
+                git.as_mut().is_some_and(|git| git.ignores(path, is_dir))
             };
             let mut kept = Vec::new();
             let mut entries = false;
+            let mut rules = false;
             let mut directories = Vec::new();
             for (path, moved) in paths {
                 let full = worktree.join(&path);
                 let is_dir = fs::symlink_metadata(&full).is_ok_and(|meta| meta.is_dir());
                 let skipped = ignored(&path, is_dir);
-                // An ignored entry counts where Linux watches: in the root
-                // or a folder git doesn't ignore, as macOS hears deeper.
+                let mut reached =
+                    || !skipped || path.parent().is_none_or(|parent| !ignored(parent, true));
                 if moved && !entries {
-                    entries = !skipped
-                        || path.parent().is_none_or(|parent| {
-                            parent.as_os_str().is_empty() || !ignored(parent, true)
-                        });
+                    entries = reached();
+                }
+                if path.file_name().is_some_and(|name| name == ".gitignore") && reached() {
+                    rules = true;
+                    directories.extend(full.parent().map(Path::to_path_buf));
                 }
                 if skipped {
                     continue;
@@ -603,6 +651,7 @@ impl Router {
             (
                 kept,
                 entries,
+                rules,
                 platform::created(repo, &worktree, &directories),
             )
         };
@@ -612,7 +661,7 @@ impl Router {
             }
             _ => None,
         };
-        if kept.is_empty() && !entries && problem.is_none() {
+        if kept.is_empty() && !entries && !rules && problem.is_none() {
             return;
         }
         let batch = &mut self.touch(Key::Workspace(workspace), now).batch;
@@ -621,6 +670,7 @@ impl Router {
         for path in kept {
             batch.add(path);
         }
+        batch.rescan |= rules;
     }
 
     /// `workspace`'s repository as of `generation`, opened on this thread.
@@ -722,223 +772,4 @@ fn keep(event: notify::Result<Event>) -> Option<Event> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-    use std::path::Path;
-    use std::sync::mpsc;
-    use std::time::Duration;
-
-    use ensemblr_core::WorkspaceId;
-    use tokio::sync::watch;
-
-    use super::{Batch, Watch};
-    use crate::git::WorkspaceGit;
-    use crate::git::read::tests::git;
-    use crate::stats::tests::repo;
-
-    const QUIET_ENOUGH: Duration = Duration::from_millis(600);
-
-    fn workspace(n: u8) -> WorkspaceId {
-        format!("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d{n:02x}")
-            .parse()
-            .unwrap()
-    }
-
-    struct Watching {
-        watch: Watch,
-        _config: tempfile::TempDir,
-    }
-
-    fn watching() -> Watching {
-        let config = tempfile::tempdir().unwrap();
-        let config_dir = config.path().canonicalize().unwrap();
-        let (watch, start) = Watch::prepare(&config_dir, watch::channel(0).0, true).unwrap();
-        start.send(()).unwrap();
-        Watching {
-            watch,
-            _config: config,
-        }
-    }
-
-    fn open(watch: &Watch, id: WorkspaceId, git: &WorkspaceGit) -> mpsc::Receiver<Batch> {
-        let (sender, batches) = mpsc::channel();
-        watch
-            .open(id, git, Box::new(move |batch| sender.send(batch).unwrap()))
-            .unwrap();
-        batches
-    }
-
-    /// The next batch that names `path`, or panics.
-    fn naming(batches: &mpsc::Receiver<Batch>, path: &str) -> Batch {
-        loop {
-            let batch = batches
-                .recv_timeout(crate::PATIENCE)
-                .expect("no batch came");
-            if batch.paths.contains(Path::new(path)) {
-                return batch;
-            }
-        }
-    }
-
-    /// The one stream macOS has restarts to watch another worktree.
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn watching_another_workspace_has_the_open_ones_worked_out_again() {
-        let (first, second) = (repo("bach"), repo("liszt"));
-        let watching = watching();
-        let batches = open(&watching.watch, workspace(1), &first.git);
-
-        let others = open(&watching.watch, workspace(2), &second.git);
-
-        let batch = batches
-            .recv_timeout(crate::PATIENCE)
-            .expect("no batch came");
-        assert!(batch.rescan && batch.refs);
-        assert!(others.recv_timeout(QUIET_ENOUGH).is_err());
-    }
-
-    #[test]
-    fn editing_a_file_sends_its_path() {
-        let repo = repo("bach");
-        let watching = watching();
-        let batches = open(&watching.watch, workspace(1), &repo.git);
-
-        fs::write(repo.git.worktree.join("a.txt"), "edited\n").unwrap();
-
-        let batch = naming(&batches, "a.txt");
-        assert!(!batch.refs && !batch.rescan);
-    }
-
-    #[test]
-    fn a_new_file_moves_the_entries() {
-        let repo = repo("bach");
-        let watching = watching();
-        let batches = open(&watching.watch, workspace(1), &repo.git);
-
-        fs::write(repo.git.worktree.join("new.txt"), "new\n").unwrap();
-
-        assert!(naming(&batches, "new.txt").entries);
-    }
-
-    #[test]
-    fn an_ignored_folder_appearing_moves_the_entries_but_names_nothing() {
-        let repo = repo("bach");
-        let watching = watching();
-        let batches = open(&watching.watch, workspace(1), &repo.git);
-
-        fs::create_dir(repo.git.worktree.join("target")).unwrap();
-
-        let batch = batches
-            .recv_timeout(crate::PATIENCE)
-            .expect("no batch came");
-        assert!(batch.entries);
-        assert!(batch.paths.is_empty(), "git ignores it: {:?}", batch.paths);
-    }
-
-    #[test]
-    fn writes_in_ignored_trees_and_git_objects_send_nothing() {
-        let repo = repo("bach");
-        let worktree = &repo.git.worktree;
-        fs::create_dir_all(worktree.join("node_modules/pkg")).unwrap();
-        fs::create_dir_all(worktree.join("target/debug")).unwrap();
-        let watching = watching();
-        let batches = open(&watching.watch, workspace(1), &repo.git);
-
-        fs::write(worktree.join("node_modules/pkg/index.js"), "x\n").unwrap();
-        fs::write(worktree.join("target/debug/out"), "x\n").unwrap();
-        fs::create_dir_all(worktree.join("target/release")).unwrap();
-        fs::create_dir_all(repo.root.join(".git/objects/ff")).unwrap();
-        fs::write(repo.root.join(".git/objects/ff/00"), "x\n").unwrap();
-        fs::write(repo.root.join(".git/index.lock"), "x\n").unwrap();
-
-        assert_eq!(batches.recv_timeout(QUIET_ENOUGH).ok(), None);
-    }
-
-    #[test]
-    fn a_commit_sends_a_ref_batch() {
-        let repo = repo("bach");
-        let watching = watching();
-        let batches = open(&watching.watch, workspace(1), &repo.git);
-
-        fs::write(repo.git.worktree.join("a.txt"), "edited\n").unwrap();
-        git(
-            &repo.git.worktree,
-            &["commit", "--quiet", "--all", "--message", "edit"],
-        );
-
-        while !batches
-            .recv_timeout(crate::PATIENCE)
-            .expect("no batch came")
-            .refs
-        {}
-    }
-
-    #[test]
-    fn the_first_ref_of_a_remote_never_fetched_sends_a_ref_batch() {
-        let repo = repo("bach");
-        fs::remove_dir_all(repo.root.join(".git/refs/remotes")).unwrap();
-        let watching = watching();
-        let batches = open(&watching.watch, workspace(1), &repo.git);
-
-        git(
-            &repo.git.worktree,
-            &["update-ref", "refs/remotes/origin/bach", "HEAD"],
-        );
-
-        while !batches
-            .recv_timeout(crate::PATIENCE)
-            .expect("no batch came")
-            .refs
-        {}
-    }
-
-    #[test]
-    fn workspaces_of_one_project_share_its_git_directory() {
-        let repo = repo("bach");
-        let other = repo.root.parent().unwrap().join("handel");
-        git(
-            &repo.root,
-            &[
-                "worktree",
-                "add",
-                "--quiet",
-                "-b",
-                "handel",
-                other.to_str().unwrap(),
-                "main",
-            ],
-        );
-        let second = WorkspaceGit {
-            worktree: other,
-            git_dir: repo.root.join(".git/worktrees/handel"),
-            ..repo.git.clone()
-        };
-        let refs = repo.root.join(".git/refs").canonicalize().unwrap();
-        let holders = |watch: &Watch| {
-            super::lock(&watch.registry)
-                .watches
-                .held
-                .get(&refs)
-                .copied()
-        };
-        let watching = watching();
-        let first = open(&watching.watch, workspace(1), &repo.git);
-        let _second = open(&watching.watch, workspace(2), &second);
-        assert_eq!(holders(&watching.watch), Some(2));
-
-        watching.watch.close(workspace(1));
-        assert_eq!(holders(&watching.watch), Some(1));
-        git(
-            &second.worktree,
-            &["commit", "--quiet", "--allow-empty", "--message", "e"],
-        );
-        assert_eq!(
-            first.recv_timeout(QUIET_ENOUGH).ok(),
-            None,
-            "closed means no batches"
-        );
-
-        watching.watch.close(workspace(2));
-        assert_eq!(holders(&watching.watch), None);
-    }
-}
+mod tests;

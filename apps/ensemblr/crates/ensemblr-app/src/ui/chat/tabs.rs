@@ -12,6 +12,8 @@
 mod close;
 mod closed;
 mod drag;
+#[cfg(test)]
+pub(crate) use close::ask_to_close;
 pub(crate) use close::close_front;
 #[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use close::question as close_question;

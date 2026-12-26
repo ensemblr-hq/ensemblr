@@ -173,9 +173,17 @@ fn settle(shared: &Arc<Shared>, program: Program, token: u64, ended: Ended) {
                 Ended::Done | Ended::Stopped => {
                     inner.fixes.remove(&program);
                 }
-                Ended::Failed { message, lines } => {
+                Ended::Failed {
+                    message,
+                    why,
+                    lines,
+                } => {
                     if let Some(slot) = inner.fixes.get_mut(&program) {
-                        slot.run.state = RunState::Failed { message, lines };
+                        slot.run.state = RunState::Failed {
+                            message,
+                            why,
+                            lines,
+                        };
                         slot.stop = None;
                     }
                 }

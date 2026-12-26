@@ -82,11 +82,7 @@ async fn answer_management(registry: &Registry, request: Request) -> Result<Resp
                 .await?;
             Response::Done
         }
-        skills @ (Request::ListSkills
-        | Request::ReadSkill { .. }
-        | Request::SaveSkill { .. }
-        | Request::SetSkillEnabled { .. }
-        | Request::DeleteSkill { .. }) => return answer_skills(registry, skills).await,
+        Request::Skill(skills) => return answer_skills(registry, skills).await,
         automation => return answer_automation(registry, automation).await,
     })
 }

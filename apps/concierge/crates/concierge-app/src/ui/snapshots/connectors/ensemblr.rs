@@ -6,7 +6,7 @@
 //! that never ran Ensemblr, with no Ensemblr Bridge in its list; the Bridge
 //! Task picker's menu; and the Bridge Task working, with an agent's message
 //! waiting.
-//! Each goes through `ensemblr_ui::snapshots::shoot`: a frozen clock, the
+//! Each goes through `ensemblr_ui::snapshots::shoot_with`: a frozen clock, the
 //! simulated executor, reduced motion, and two fresh renders whose PNG
 //! bytes must be the same.
 

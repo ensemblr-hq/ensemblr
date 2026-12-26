@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use crate::type_ramp::TypeRamp as _;
 use crate::words::msg;
 
 use gpui::{
@@ -13,10 +14,6 @@ use gpui::{
 use gpui_component::{
     ActiveTheme as _, Disableable as _, GlobalState, Icon, IconName, Sizable as _,
 };
-
-/// The ramp's roles, under the name views have imported it by. The ramp
-/// itself is in [`crate::type_ramp`].
-pub use crate::type_ramp::TypeRamp as SmallText;
 
 /// The smallest a control either app draws, in px: the floor for a hit
 /// target. A regular control is gpui-component's medium size, 32 px.

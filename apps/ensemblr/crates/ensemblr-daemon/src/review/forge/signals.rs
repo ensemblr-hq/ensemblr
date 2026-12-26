@@ -4,7 +4,7 @@
 //! whose names say so. The monitor refreshes after the call's result, not
 //! before it.
 
-use ensemblr_policy::shell::lex::{LexMode, lex};
+use ensemblr_policy::shell::{LexMode, lex};
 use serde_json::Value;
 
 /// The `gh pr` and `glab mr` subcommands that change what the forge says.
@@ -28,15 +28,16 @@ const CHANGING_VERBS: [&str; 14] = [
 /// The HTTP methods that write.
 const WRITE_METHODS: [&str; 4] = ["POST", "PUT", "PATCH", "DELETE"];
 
-/// Programs that run the rest of their words as a command.
-const WRAPPERS: [&str; 8] = [
-    "env", "command", "time", "nohup", "sudo", "exec", "builtin", "nice",
+/// Programs that run the rest of their words as a command, `timeout` after a
+/// duration.
+const WRAPPERS: [&str; 9] = [
+    "env", "command", "time", "nohup", "sudo", "exec", "builtin", "nice", "timeout",
 ];
 
 /// Shells whose `-c` string is a command line of its own.
 const SHELLS: [&str; 5] = ["bash", "sh", "zsh", "dash", "fish"];
 
-/// How deep nested `bash -c` strings are read.
+/// How deep nested scripts are read.
 const MAX_DEPTH: u8 = 3;
 
 /// Words in an MCP tool's name that make it a pull or merge request.
@@ -88,78 +89,111 @@ fn input_changes(input: &Value) -> bool {
     }
 }
 
-/// Whether `line` runs such a command, reading `bash -c` strings up to
-/// [`MAX_DEPTH`] deep.
+/// Whether `line`, whose shell nesting is `depth` deep, runs such a command.
+/// The words the lexer marks as assignments are left out.
 fn line_changes(line: &str, depth: u8) -> bool {
-    let Ok(segments) = lex(line, LexMode::Tolerant) else {
-        return false;
-    };
-    segments.iter().any(|segment| {
-        let words: Vec<&str> = segment
-            .words
-            .iter()
-            .filter(|word| !word.assignment)
-            .map(|word| word.text.as_str())
-            .collect();
-        argv_changes(&words, depth)
+    lex(line, LexMode::Tolerant).is_ok_and(|segments| {
+        segments.iter().any(|segment| {
+            let words: Vec<&str> = segment
+                .words
+                .iter()
+                .filter(|word| !word.assignment)
+                .map(|word| word.text.as_str())
+                .collect();
+            argv_changes(&words, depth)
+        })
     })
 }
 
-/// Whether the argv `words` is such a command, through wrappers and
-/// shells.
-fn argv_changes(words: &[&str], depth: u8) -> bool {
-    let Some(start) = words.iter().position(|word| !word.is_empty()) else {
-        return false;
-    };
-    let Some((first, rest)) = words.get(start..).and_then(<[&str]>::split_first) else {
-        return false;
-    };
-    let program = basename(first);
-    if WRAPPERS.contains(&program) || program == "timeout" {
-        return argv_changes(skip_wrapper_options(program, rest), depth);
-    }
-    if SHELLS.contains(&program) {
-        return depth < MAX_DEPTH
-            && rest
-                .iter()
-                .position(|word| {
-                    word.starts_with('-') && word.contains('c') && !word.starts_with("--")
-                })
-                .and_then(|at| rest.get(at + 1))
-                .is_some_and(|script| line_changes(script, depth + 1));
-    }
-    match program {
-        "gh" => gh_changes(rest),
-        "glab" => glab_changes(rest),
-        "nix" => {
-            let after = rest
-                .iter()
-                .position(|word| *word == "-c" || *word == "--command");
-            after
-                .and_then(|at| rest.get(at + 1..))
-                .is_some_and(|tail| argv_changes(tail, depth))
-        }
-        _ => false,
-    }
+/// Whether `script`, found in a command whose shell nesting is `depth` deep,
+/// runs such a command. One nested past [`MAX_DEPTH`] isn't read.
+fn script_changes(script: &str, depth: u8) -> bool {
+    depth < MAX_DEPTH && line_changes(script, depth + 1)
 }
 
-/// `rest` of a wrapper's argv without the wrapper's own options, `env`'s
-/// assignments and `timeout`'s duration.
-fn skip_wrapper_options<'a>(program: &str, rest: &'a [&'a str]) -> &'a [&'a str] {
-    let mut index = 0;
-    while let Some(word) = rest.get(index) {
-        let option = word.starts_with('-') && word.len() > 1;
-        let assignment = program == "env" && word.contains('=') && !word.starts_with('-');
-        if option || assignment {
-            index += 1;
-        } else {
-            break;
+/// Whether `word`, which may be an option's value in a command whose shell
+/// nesting is `depth` deep, is a script that runs such a command: only one
+/// that holds a blank is read as a script.
+fn value_changes(word: &str, depth: u8) -> bool {
+    word.contains(char::is_whitespace) && script_changes(word, depth)
+}
+
+/// Whether the argv `words`, whose shell nesting is `depth` deep, is such a
+/// command, through wrappers, shells and `nix … -c`.
+///
+/// No table says which wrapper options take a value, so the word after an
+/// option is read both as that value and as the program, and as a script
+/// when it holds a blank (`env -S`, a shell's `-c`). The script reading comes
+/// first: a script may start with a dash or hold a `=`. A shell's `+x` counts
+/// as an option. A misread costs one needless refresh, a missed change waits
+/// for the next periodic one (ADR 0275).
+fn argv_changes(mut words: &[&str], depth: u8) -> bool {
+    let mut after_option = false;
+    let mut wrapper = "";
+    while let Some((&word, rest)) = words.split_first() {
+        words = rest;
+        let doubtful = std::mem::take(&mut after_option);
+        if doubtful && value_changes(word, depth) {
+            return true;
+        }
+        if word.starts_with(['-', '+']) {
+            after_option = !matches!(word, "-" | "--");
+            continue;
+        }
+        if word.is_empty() {
+            continue;
+        }
+        match basename(word) {
+            name if forge_changes(name, rest) => return true,
+            _ if sets_variable(wrapper, word) => {}
+            name if WRAPPERS.contains(&name) => wrapper = name,
+            "nix" => match position_of_command(rest) {
+                Some(at) => {
+                    words = rest.get(at..).unwrap_or_default();
+                    wrapper = "";
+                }
+                None if doubtful => {}
+                None => return false,
+            },
+            _ if doubtful => {}
+            name if SHELLS.contains(&name) => {
+                return shell_script(rest).is_some_and(|script| script_changes(script, depth));
+            }
+            _ if wrapper == "timeout" => wrapper = "",
+            _ => return false,
         }
     }
-    if program == "timeout" && rest.get(index).is_some() {
-        index += 1;
-    }
-    rest.get(index..).unwrap_or_default()
+    false
+}
+
+/// Whether `wrapper`, the program that runs the words after it, takes `word`
+/// as a variable to set (`NAME=value`) before the command. `env` takes any
+/// word with a `=`, a path included; `sudo` takes an absolute path as the
+/// program.
+fn sets_variable(wrapper: &str, word: &str) -> bool {
+    word.contains('=')
+        && match wrapper {
+            "env" => true,
+            "sudo" => !word.starts_with('/'),
+            _ => false,
+        }
+}
+
+/// Where the command `nix` runs starts in its arguments `rest`: past `-c` or
+/// `--command`, or `None` when it has neither.
+fn position_of_command(rest: &[&str]) -> Option<usize> {
+    rest.iter()
+        .position(|word| matches!(*word, "-c" | "--command"))
+        .map(|at| at + 1)
+}
+
+/// The script a shell run with the arguments `rest` is given by `-c`, alone
+/// or in a cluster such as `-lc`, if it is.
+fn shell_script<'a>(rest: &[&'a str]) -> Option<&'a str> {
+    let at = rest
+        .iter()
+        .position(|word| word.starts_with('-') && word.contains('c') && !word.starts_with("--"))?;
+    rest.get(at + 1).copied()
 }
 
 /// The last path segment of `program`.
@@ -180,6 +214,16 @@ fn positional<'a>(rest: &[&'a str], valued: &[&str]) -> Vec<&'a str> {
         }
     }
     found
+}
+
+/// Whether `program`, run with the arguments `rest`, is a forge's CLI making
+/// such a change.
+fn forge_changes(program: &str, rest: &[&str]) -> bool {
+    match program {
+        "gh" => gh_changes(rest),
+        "glab" => glab_changes(rest),
+        _ => false,
+    }
 }
 
 /// `gh [flags] pr <verb>` or `gh [flags] api … pulls … -X <write>`.
@@ -256,7 +300,45 @@ mod tests {
             "/usr/bin/gh pr ready",
             "git push; gh pr edit --title 'x'",
             "env GH_TOKEN=x gh pr close 3",
+            "env my-name=x gh pr close 3",
             "timeout 30 gh pr create",
+            "timeout -s KILL 30 gh pr create",
+            "nice -n 5 gh pr create",
+            "sudo -u bob gh pr merge 1",
+            "sudo --prompt Password gh pr create",
+            "sudo --host b gh pr merge 7",
+            "sudo -p Password= gh pr create",
+            "sudo -u bob GH_HOST=example.org gh pr create",
+            "sudo -E echo gh pr create",
+            "env -P /opt/homebrew/bin gh pr create",
+            "env --argv0 gh0 gh pr create",
+            "env -a name=value gh pr create",
+            "env -S 'gh pr create --fill'",
+            "fish -c 'gh pr create'",
+            "sudo GH_HOST=example.org gh pr create",
+            "sudo -E bash -lc 'gh pr create'",
+            "sudo -E bash -lc 'gh pr create --title=hello --fill'",
+            "sudo -E bash -c 'GH_HOST=example.org gh pr create'",
+            "sudo -E /bin/bash +x -c 'gh pr create --title=hello'",
+            "sudo -E bash -c '-x; gh pr create'",
+            "env -i bash -c 'gh pr create --title=hello'",
+            "timeout -k 5 30 sh -c 'gh pr create --title=hello'",
+            "env 'a/b=c' gh pr create",
+            "env '/a=b' gh pr create",
+            "env -i 'a/b=c d' X=y gh pr create",
+            "env 'a/b=/bin/bash' gh pr create",
+            "env NIX=/run/bin/nix gh pr close 3 -c done",
+            "env 'a/b=c' bash -c 'gh pr create --title=hello'",
+            "env '/opt/a=b/bin/gh' pr create",
+            "/opt/a=b/bin/gh pr create",
+            "'a=b/bin/gh' pr create",
+            "sudo '/opt/a=b/bin/nix' develop -c gh pr create",
+            "sudo 'a/b=c' gh pr create",
+            "sudo 'GH_HOST=example.org' gh pr create",
+            "sudo -E nix develop -c gh pr create",
+            "nix --offline develop -c sudo -u bob gh pr create",
+            "env '/opt/My Tools/bin/gh' pr create",
+            "sudo -E '/opt/My Tools/bin/gh' pr create",
             "bash -lc 'gh pr create --draft'",
             "nix develop -c gh pr merge 4",
             "gh api -X POST repos/o/r/pulls -f title=x",
@@ -278,6 +360,8 @@ mod tests {
         }
     }
 
+    /// Checks that a command that only reads from the forge, or only names a
+    /// change in its arguments, doesn't count as one.
     #[test]
     fn a_read_or_a_lookalike_is_not_a_change() {
         for line in [
@@ -285,6 +369,14 @@ mod tests {
             "gh pr checks",
             "gh pr list --state all",
             "echo gh pr create",
+            "sudo echo gh pr create",
+            "sudo -E bash -lc 'gh pr view 7 --json=title'",
+            "env 'a/b=c' echo gh pr create",
+            "env 'a/b=c' gh pr view 7",
+            "env 'NOTE=run gh pr create' make",
+            "/opt/a=b/bin/echo gh pr create",
+            "timeout 30 echo gh pr create",
+            "sudo -u bob git commit -m 'gh pr merge'",
             "ghpr create",
             "gh api repos/o/r/pulls",
             "gh api -X GET repos/o/r/pulls",

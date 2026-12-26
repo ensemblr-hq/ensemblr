@@ -10,7 +10,7 @@
 use concierge_core::TaskId;
 use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, FontWeight, Global,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, Styled as _,

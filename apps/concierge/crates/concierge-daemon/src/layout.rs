@@ -277,6 +277,13 @@ impl Layout {
         self.data.join(MEMORY)
     }
 
+    /// Where the files of an earlier Memory wait that the import of the
+    /// Project with this id has copied but not yet put in its Memory. It is
+    /// there only while an import isn't finished.
+    pub(crate) fn pending_memory_import(&self, project: ProjectId) -> PathBuf {
+        self.memories().join(format!(".import-{project}"))
+    }
+
     /// Where Claude Code kept the Memory of the Project whose directory is
     /// `project_directory` before ADR 0090, which the daemon imports once.
     pub(crate) fn claude_memory_directory(&self, project_directory: &Path) -> PathBuf {

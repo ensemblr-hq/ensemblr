@@ -10,13 +10,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use ensemblr_base::ClaudeSignInFailure;
 use ensemblr_claude::{Cli, SignInEnd, SignInMethod, sign_in_end};
 use ensemblr_codex::Codex;
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{FixKind, Program, RunState, Way};
 use ensemblr_harness::{
-    ChildEnd, ChildRun, INSTALL_TIMEOUT, InstallContext, InstallWay, LineSink, RunOptions,
-    find_brew_in, without_inherited_ensemblr,
+    ChildEnd, ChildRun, INSTALL_TIMEOUT, InstallContext, InstallWay, LineSink, LocateError,
+    RunOptions, find_brew_in, without_inherited_ensemblr,
 };
 use tokio::process::Command;
 use tokio::sync::oneshot;
@@ -36,18 +37,46 @@ const STOP_WAIT: Duration = Duration::from_secs(5);
 pub(super) enum Ended {
     /// The program did what it was asked.
     Done,
-    /// It didn't: why, in a line, and the last lines it printed.
-    Failed { message: String, lines: Vec<String> },
+    /// It didn't: why, in a line, a sign-in to Claude Code's also as data, and
+    /// the last lines it printed.
+    Failed {
+        message: String,
+        why: Option<ClaudeSignInFailure>,
+        lines: Vec<String>,
+    },
     /// The user stopped it.
     Stopped,
 }
 
 impl Ended {
+    /// A run that failed for `message` before it printed anything.
     fn failed(message: impl Into<String>) -> Self {
         Self::Failed {
             message: message.into(),
+            why: None,
             lines: Vec::new(),
         }
+    }
+
+    /// A sign-in to Claude Code that failed for `why`, `lines` the last it
+    /// printed.
+    fn claude_sign_in(why: ClaudeSignInFailure, lines: Vec<String>) -> Self {
+        Self::Failed {
+            message: why.to_string(),
+            why: Some(why),
+            lines,
+        }
+    }
+
+    /// A sign-in to Claude Code whose program no search found, as `error`
+    /// says.
+    fn claude_not_found(error: LocateError) -> Self {
+        let LocateError::NotFound { program, searched } = error;
+        let why = ClaudeSignInFailure::NotFound {
+            program,
+            directories: searched.len(),
+        };
+        Self::claude_sign_in(why, Vec::new())
     }
 }
 
@@ -188,6 +217,7 @@ fn outcome(end: Option<ChildEnd>, what: &str) -> Ended {
         None => Ended::Done,
         Some(message) => Ended::Failed {
             message,
+            why: None,
             lines: end.lines,
         },
     }
@@ -421,6 +451,8 @@ fn harness_program(shared: &Shared, harness: HarnessId) -> Option<PathBuf> {
         })
 }
 
+/// Runs `claude auth login` for `method`, each line it prints going to `sink`,
+/// until it ends or `stop` hears. Returns how it ended.
 async fn claude_sign_in(
     shared: &Arc<Shared>,
     method: SignInMethod,
@@ -431,23 +463,20 @@ async fn claude_sign_in(
         Some(program) => Cli::at(program),
         None => match Cli::locate().await {
             Ok(cli) => cli,
-            Err(error) => return Ended::failed(format!("Claude Code isn't installed: {error}")),
+            Err(error) => return Ended::claude_not_found(error),
         },
     };
     let limit = shared.config.installs.sign_in_limit;
     let run = match cli.sign_in_run_for(method, limit, Some(sink)) {
         Ok(run) => run,
-        Err(error) => return Ended::failed(format!("Couldn't start Claude Code: {error}")),
+        Err(why) => return Ended::claude_sign_in(why, Vec::new()),
     };
     let Some(end) = wait(run, stop).await else {
         return Ended::Stopped;
     };
     match sign_in_end(&end) {
         SignInEnd::SignedIn => Ended::Done,
-        SignInEnd::Failed(message) => Ended::Failed {
-            message,
-            lines: end.lines,
-        },
+        SignInEnd::Failed(why) => Ended::claude_sign_in(why, end.lines),
     }
 }
 

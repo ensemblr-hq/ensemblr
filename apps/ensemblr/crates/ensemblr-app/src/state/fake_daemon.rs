@@ -6,14 +6,15 @@
 pub(crate) mod activity;
 pub(crate) mod cloning;
 
-use std::io::{self, Read as _, Write as _};
 use std::ops::Deref;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::time::{Duration, Instant};
 
 use ensemblr_client::PROTOCOL_VERSION;
 use ensemblr_ui::fake_daemon::{Answering, FakeServer};
-pub(crate) use ensemblr_ui::fake_daemon::{PATIENCE, done, gate, wait_until};
+pub(crate) use ensemblr_ui::fake_daemon::{
+    PATIENCE, done, gate, read_frame, wait_until, write_frame,
+};
 use gpui::{TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 
@@ -137,28 +138,6 @@ pub(crate) fn subscribed(projects: &Value, workspaces: &Value) -> Value {
         "sessions": [],
         "harnesses": [],
     }})
-}
-
-/// Returns the next frame on `stream`, a 4-byte big-endian length and that
-/// much JSON; `None` once it ends or carries something else.
-pub(crate) fn read_frame(stream: &mut UnixStream) -> Option<Value> {
-    let mut length = [0; 4];
-    stream.read_exact(&mut length).ok()?;
-    let mut body = vec![0; usize::try_from(u32::from_be_bytes(length)).ok()?];
-    stream.read_exact(&mut body).ok()?;
-    serde_json::from_slice(&body).ok()
-}
-
-/// Writes `frame` to `stream`, its length ahead of it.
-///
-/// # Errors
-///
-/// What writing failed with, or a frame too long for its length.
-pub(crate) fn write_frame(stream: &mut UnixStream, frame: &Value) -> io::Result<()> {
-    let body = serde_json::to_vec(frame).map_err(io::Error::other)?;
-    let length = u32::try_from(body.len()).map_err(io::Error::other)?;
-    stream.write_all(&length.to_be_bytes())?;
-    stream.write_all(&body)
 }
 
 /// Accepts a client on `listener`, welcomes it and answers its first request,

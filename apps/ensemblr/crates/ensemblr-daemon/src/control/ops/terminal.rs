@@ -128,7 +128,7 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
         StartKind::Setup => {
             if restart {
                 if shared.updates.admit().is_none() {
-                    return Err(refused(&Failure::Unsupported, origin.spelling));
+                    return Err(refused(&Failure::UpdateInProgress, origin.spelling));
                 }
                 stop_running_setup_as(shared, workspace, worktree, origin.spelling).await?;
             }
@@ -184,21 +184,6 @@ async fn stop_running_setup_as(
         ));
     }
     Ok(())
-}
-
-/// [`stop_running_setup_as`] on `shared`'s `workspace` and `worktree`, a
-/// refusal spelled bare, for the test that still calls it by this name.
-///
-/// # Errors
-///
-/// The envelope [`stop_running_setup_as`] answers.
-#[cfg(test)]
-async fn stop_running_setup(
-    shared: &Arc<Shared>,
-    workspace: WorkspaceId,
-    worktree: Option<WorktreeId>,
-) -> Result<(), Envelope> {
-    stop_running_setup_as(shared, workspace, worktree, Spelling::Bare).await
 }
 
 /// Notes that `origin`'s tree started `terminal`, for the guardrail, and
@@ -654,6 +639,11 @@ fn refused(failure: &Failure, spelling: Spelling) -> Envelope {
         Failure::WorkspaceBusy { .. } => (
             Code::Conflict,
             "The Workspace is being archived or deleted. Wait, then check it.".to_owned(),
+        ),
+        Failure::UpdateInProgress => (
+            Code::Conflict,
+            "Ensemblr is installing an update, so nothing new starts. Retry once it has restarted."
+                .to_owned(),
         ),
         Failure::WorktreeNotFound => (
             Code::NotFound,

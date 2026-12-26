@@ -13,18 +13,34 @@ fn open_pane(
     gpui::Entity<super::SecretsPane>,
     &mut gpui::VisualTestContext,
 ) {
+    open_pane_on(|_| None, cx)
+}
+
+/// [`open_pane`] on a daemon that answers with `respond` first, and with done
+/// where that has no answer.
+fn open_pane_on(
+    respond: impl Fn(&serde_json::Value) -> Option<serde_json::Value> + Send + Sync + 'static,
+    cx: &mut gpui::TestAppContext,
+) -> (
+    (
+        crate::state::fake_daemon::FakeDaemon,
+        tokio::runtime::Runtime,
+    ),
+    gpui::Entity<super::SecretsPane>,
+    &mut gpui::VisualTestContext,
+) {
     use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
     use gpui::AppContext as _;
     use serde_json::json;
     FakeDaemon::allow(cx);
-    let fake = FakeDaemon::start(|request| {
+    let fake = FakeDaemon::start(move |request| {
         if request["type"] == "subscribe_workspaces" {
             subscribed(
                 &json!([crate::model::workspaces::testing::project(1, "repo")]),
                 &json!([]),
             )
         } else {
-            done()
+            respond(request).unwrap_or_else(done)
         }
     });
     let runtime = crate::runtime::start().expect("runtime");
@@ -65,11 +81,61 @@ fn add_keeps_a_secret_the_shown_scope_cannot_take(cx: &mut gpui::TestAppContext)
                 .update(cx, |field, cx| field.set_value("TOKEN", window, cx));
             pane.value
                 .update(cx, |field, cx| field.set_value("hunter2", window, cx));
-            pane.add_row(window, cx);
+            pane.add_row(cx);
             (pane.name.read(cx).value(), pane.value.read(cx).value())
         })
     });
     assert_eq!(kept, ("TOKEN".into(), "hunter2".into()));
+}
+
+#[gpui::test]
+fn a_secret_stays_typed_until_the_daemon_wrote_it(cx: &mut gpui::TestAppContext) {
+    use crate::state::fake_daemon::wait_until;
+    use serde_json::json;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let refused = AtomicBool::new(false);
+    let ((fake, _runtime), pane, window) = open_pane_on(
+        move |request| {
+            (request["integrations"] == "set_secret_row").then(|| {
+                if refused.swap(true, Ordering::SeqCst) {
+                    json!({"ok": {"type": "integrations", "integrations": "secret_rows", "rows": []}})
+                } else {
+                    json!({"err": {"code": "unsupported"}})
+                }
+            })
+        },
+        cx,
+    );
+    let sent = || {
+        let requests = fake.requests("integrations").into_iter();
+        requests
+            .filter(|request| request["integrations"] == "set_secret_row")
+            .count()
+    };
+    window.update(|window, cx| {
+        pane.update(cx, |pane, cx| {
+            pane.name
+                .update(cx, |field, cx| field.set_value("TOKEN", window, cx));
+            pane.value
+                .update(cx, |field, cx| field.set_value("hunter2", window, cx));
+        });
+    });
+    let add = |window: &mut gpui::VisualTestContext| {
+        window.update(|_, cx| pane.update(cx, super::SecretsPane::add_row));
+    };
+    let typed = |cx: &gpui::TestAppContext| pane.read_with(cx, super::SecretsPane::typed);
+    let kept = ("TOKEN".to_owned(), "hunter2".to_owned());
+
+    add(window);
+    wait_until(window, |cx| {
+        sent() == 1 && pane.read_with(cx, |pane, cx| pane.state.read(cx).failure.is_some())
+    });
+    assert_eq!(typed(window), kept, "refused");
+
+    add(window);
+    wait_until(window, |cx| typed(cx) != kept);
+    assert_eq!(typed(window), (String::new(), String::new()));
+    assert_eq!(sent(), 2);
 }
 
 #[gpui::test]

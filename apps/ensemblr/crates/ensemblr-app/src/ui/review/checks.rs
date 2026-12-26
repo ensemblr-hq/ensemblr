@@ -30,6 +30,7 @@ use gpui_component::{ActiveTheme as _, v_flex};
 
 use super::{menus, parts};
 use crate::model::review::checks::{self, ChecksRow};
+use crate::model::review::diff_rows;
 use crate::state::review::{ReviewState, ThreadRef};
 use crate::strings::review::checks as words;
 use crate::ui::sidebar::menu::OpenMenu;
@@ -157,7 +158,9 @@ impl ChecksTab {
         if other {
             self.list.reset(rows.len());
         } else {
-            splice_rows(&self.list, &self.rows, &rows);
+            if let Some((replaced, count)) = diff_rows::splice(&self.rows, &rows) {
+                self.list.splice(replaced, count);
+            }
             self.list.remeasure();
         }
         self.rows = rows;
@@ -314,23 +317,6 @@ impl Fields {
         Entity<InputState>,
     ) {
         (self.title.clone(), self.body.clone(), self.todo.clone())
-    }
-}
-
-/// Tells `list` which of its rows `old` are replaced in `new`, leaving the
-/// ones the two start and end with where they are.
-fn splice_rows(list: &ListState, old: &[ChecksRow], new: &[ChecksRow]) {
-    let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
-    let tail = old
-        .iter()
-        .skip(head)
-        .rev()
-        .zip(new.iter().skip(head).rev())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let (replaced, count) = (head..old.len() - tail, new.len() - head - tail);
-    if !replaced.is_empty() || count > 0 {
-        list.splice(replaced, count);
     }
 }
 

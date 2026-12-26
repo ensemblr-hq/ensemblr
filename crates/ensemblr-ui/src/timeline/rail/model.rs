@@ -6,7 +6,7 @@ use std::ops::Range;
 use gpui::SharedString;
 
 use crate::timeline::draw::READING_WIDTH;
-use crate::timeline::words::plain_text;
+use crate::timeline::words::preview_text;
 
 /// The height of one tick's row, in px: ticks sit this far apart, and the
 /// rows touch, so each tick's hit target fills the room around it.
@@ -91,7 +91,7 @@ impl RailPrompt {
             .map(str::trim)
             .find(|line| !line.is_empty())
             .unwrap_or_default();
-        let reply = plain_text(reply)
+        let reply = preview_text(reply)
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");

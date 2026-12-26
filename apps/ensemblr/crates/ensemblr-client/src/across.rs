@@ -221,10 +221,11 @@ fn kaneo_account(
 }
 
 /// The picker: creates `new` on `to`, then deletes `workspace` on `from` if
-/// it is still untouched, and returns what `to` made. When `from` answers the
-/// delete with a refusal, nothing on `from` changes and what `to` had made is
-/// deleted, as far as `to` can still be reached. When no answer comes (a lost connection), `from` may have deleted
-/// its Workspace already, so the one on `to` is kept.
+/// it is still untouched, and returns what `to` made. When `from` refuses the
+/// delete, or can't be reached to be sent it, nothing on `from` changes and
+/// what `to` had made is deleted, as far as `to` can still be reached. When
+/// the answer is lost, `from` may have deleted its Workspace already, so the
+/// one on `to` is kept.
 ///
 /// # Errors
 ///
@@ -239,7 +240,10 @@ pub async fn recreate_on(
     require_untouched(from, workspace).await?;
     let made = to.create_workspace(new).await?.summary;
     if let Err(error) = from.delete_untouched_workspace(workspace).await {
-        if matches!(error, ClientError::Daemon(_)) {
+        if matches!(
+            error,
+            ClientError::Daemon(_) | ClientError::Unreachable { .. } | ClientError::Unroutable(_)
+        ) {
             let _ = to.delete_untouched_workspace(made.id).await;
         }
         return Err(match error {

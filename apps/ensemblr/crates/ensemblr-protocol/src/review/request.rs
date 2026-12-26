@@ -120,6 +120,10 @@ pub enum ReviewRequest {
         workspace: WorkspaceId,
         /// The paths, at most 500.
         paths: Vec<RepoPath>,
+        /// The Child worktree whose index and ignore rules answer, instead of
+        /// the root's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<WorktreeId>,
     },
     /// Which of the paths name regular files in the selected worktree → `existing`.
     ExistingFiles {

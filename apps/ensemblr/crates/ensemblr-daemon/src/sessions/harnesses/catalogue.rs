@@ -3,8 +3,6 @@
 //! directory before any Session runs, and kept in the `harness_catalogue`
 //! table so the next run offers them before its probe answers.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use ensemblr_core::HarnessId;
 use ensemblr_core::catalogue::{ANTHROPIC, ModelEntry, OPENAI};
 use ensemblr_fake_harness::FakeConfig;
@@ -215,11 +213,7 @@ pub(super) fn save(
     options: &SessionOptions,
 ) {
     let saved = encode(models, options).and_then(|(models, commands)| {
-        let at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| {
-                i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-            });
+        let at = crate::control::dispatch::spend::now();
         shared.state.store().local(|sql| {
             sql.execute(
                 "INSERT INTO harness_catalogue (harness, models, commands, probed_at)

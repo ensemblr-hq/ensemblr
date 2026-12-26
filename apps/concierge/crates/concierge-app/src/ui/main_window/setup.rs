@@ -4,9 +4,10 @@
 //! and a line that points to Pi's documentation. It moves on by itself once
 //! a Harness is ready (ADR 0050, ADR 0199, ADR 0200).
 
-use ensemblr_ui::parts::{Dense as _, SmallText as _};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px,

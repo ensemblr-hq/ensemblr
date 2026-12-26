@@ -363,7 +363,7 @@ settings-m-network-list-covers = `{ $listed }`, que ya está en la lista, cubre 
 
 settings-m-network-invalid = `{ $host }` no es un nombre de host, un comodín `*.` ni una dirección IP.
 settings-m-network-apex = Esto cubre los subdominios de { $apex }, no { $apex }. Añade { $apex } aparte si también lo necesitas.
-settings-m-network-shared-service = { $service } aloja sitios de cualquiera, así que *.{ $service } permite a las Tasks llegar a todos, incluidos los de desconocidos. Indica el host exacto.
+settings-m-network-shared-service = { $service } aloja sitios de cualquiera, así que *.{ $service } permite a las tareas llegar a todos, incluidos los de desconocidos. Indica el host exacto.
 settings-m-network-top-level = *.{ $domain } cubre todos los sitios bajo .{ $domain }. Indica en su lugar los hosts que necesitas.
 
 # Refusal under the host field when a built-in host is reached at every access level.

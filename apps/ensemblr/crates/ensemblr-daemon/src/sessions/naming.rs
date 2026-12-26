@@ -8,7 +8,6 @@
 
 use std::sync::Arc;
 
-use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::{SessionId, WorkspaceId, naming};
 
 use crate::shared::Shared;
@@ -66,20 +65,15 @@ pub(super) fn first_message(
     }
 }
 
-/// Names `session` `name`: records it and tells the control layer it was not
-/// the user's choice, so an agent's `set_name` may replace it. Whether it was
-/// recorded.
+/// Names `session` of `workspace` `name` in `shared`, and records with it that
+/// it was not the user's choice, so an agent's `set_name` may replace it.
+/// Whether it was recorded.
 fn apply(shared: &Shared, workspace: WorkspaceId, session: SessionId, name: &str) -> bool {
-    let event = WorkspaceEvent::SessionRenamed {
-        session,
-        name: name.to_owned(),
-    };
-    if let Err(failure) = workspaces::record(shared, workspace, &event, |_| Ok(())) {
+    let renamed = crate::control::ops::conversation::rename_tab(shared, workspace, session, name);
+    if let Err(failure) = &renamed {
         tracing::warn!(%session, ?failure, "couldn't name a Session");
-        return false;
     }
-    crate::control::ops::conversation::named(shared, session, name);
-    true
+    renamed.is_ok()
 }
 
 /// Names `session` `name`, a generated title, if it is still called

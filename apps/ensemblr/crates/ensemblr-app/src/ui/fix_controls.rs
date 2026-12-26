@@ -189,7 +189,14 @@ fn run_view(run: &FixRun, copy: Option<&str>, key: &str, cx: &App) -> AnyElement
     let program = run.program;
     let open = Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).details_open(program));
     let body = match &run.state {
-        RunState::Failed { message, lines } => failure(run, message, lines, copy, key, cx),
+        RunState::Failed {
+            message,
+            why,
+            lines,
+        } => {
+            let said = ensemblr_ui::claude_sign_in::said(message, why.as_ref());
+            failure(run, &said, lines, copy, key, cx)
+        }
         RunState::Code { code, url } => waiting_on_code(run, code, url, key, cx),
         RunState::Running | RunState::WaitingForBrowser => progress(run, key, cx),
     };

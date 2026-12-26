@@ -253,7 +253,7 @@ impl TimelineView {
         if self.ignored.seen == Some(revision) {
             return;
         }
-        let (root, child) = (row::root(timeline, cx), row::child_root(timeline, cx));
+        let (root, child) = (row::root(timeline, cx), row::child(timeline, cx));
         let whole = root.is_some();
         let Some(workspace) = row::workspace(timeline, cx).filter(|_| whole || child.is_some())
         else {
@@ -262,7 +262,7 @@ impl TimelineView {
         let edited = lines::edited(timeline.rows());
         self.ignored.seen = whole.then_some(revision);
         self.ignored
-            .ask(edited, (workspace, root.as_deref(), child.as_deref()), cx);
+            .ask(edited, workspace, (root.as_deref(), child.as_ref()), cx);
     }
 
     /// Opens or folds the raw Details of the image read on line `id`.

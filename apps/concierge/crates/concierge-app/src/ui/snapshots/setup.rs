@@ -9,8 +9,8 @@ use super::open_root;
 use std::path::Path;
 
 use concierge_client::{
-    ClaudeCheck, ClaudeStatus, Fixes, HarnessCheck, HarnessStatus, InstallProgress, InstallWay,
-    SetupCheck, SignInMethod, SignInProgress,
+    ClaudeCheck, ClaudeSignInFailure, ClaudeStatus, Fixes, HarnessCheck, HarnessStatus,
+    InstallProgress, InstallWay, SetupCheck, SignInMethod, SignInProgress,
 };
 use concierge_core::Harness;
 use gpui::{AppContext as _, px, size};
@@ -129,6 +129,7 @@ fn check(scene: Scene) -> SetupCheck {
     }
 }
 
+/// What the daemon found of Claude Code in `scene`. Returns that check.
 fn claude_check(scene: Scene) -> ClaudeCheck {
     let found = ClaudeCheck {
         status: ClaudeStatus::LoggedOut,
@@ -172,9 +173,11 @@ fn claude_check(scene: Scene) -> ClaudeCheck {
         Scene::SignInFailed => ClaudeCheck {
             sign_in: Some(SignInProgress::Failed {
                 method: SignInMethod::Subscription,
-                message: "The sign-in ended before it finished: claude auth login exited with \
-                          code 1."
-                    .to_owned(),
+                message: String::new(),
+                why: Some(ClaudeSignInFailure::Ended {
+                    code: Some(1),
+                    said: "Error: the browser didn't answer".to_owned(),
+                }),
                 lines: vec!["Error: the browser didn't answer".to_owned()],
             }),
             ..found

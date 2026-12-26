@@ -5,7 +5,7 @@ use ensemblr_ui::tooltip::Tipped as _;
 use std::path::PathBuf;
 
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Entity, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _, div,
     px,

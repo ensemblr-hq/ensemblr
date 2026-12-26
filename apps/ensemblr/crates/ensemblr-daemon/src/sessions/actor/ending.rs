@@ -308,7 +308,6 @@ mod tests {
             .shared
             .integrations
             .secrets
-            .redaction
             .remember(fixture.workspace, &[("API_KEY".to_owned(), secret)]);
         let filler = "x".repeat(DETAIL_MAX - suffix.len());
         out.exited(

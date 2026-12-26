@@ -159,7 +159,7 @@ Anything you add to a message is an attachment. The agent receives them with the
 | A diff, review threads or a terminal selection | From the Changes panel and the Dock; see [Review](review.md) and [Terminals](terminals.md). |
 | A saved summary of an earlier Session | The attach menu's **Summaries**, or a chip over an empty tab (see [Tab names and summaries](#tab-names-and-summaries)). |
 
-Ensemblr stores a pasted or dropped payload in the Workspace's `.context/attachments/` as soon as you attach it, and references a file already in the Workspace where it is. A file from outside the Workspace is copied when it is up to 10 MB, and referenced where it is when it is larger. A file the daemon cannot read says **can't be read**, and one over the size limit says **That's too large to attach**. Send waits while an attachment still says **Attaching…**.
+Ensemblr stores a pasted or dropped payload in the Workspace's `.context/attachments/` as soon as you attach it, and references a file already in the Workspace where it is. A file from outside the Workspace is copied when it is up to 10 MB, and referenced where it is when it is larger. A file the daemon cannot read says **can't be read**, and one over the size limit says **That's too large to attach**. Pasted text that can't be stored goes back into the field, even if you changed tabs meanwhile. Send waits while an attachment still says **Attaching…**.
 
 Click an attachment's chip to open it: a file opens in a tab, a folder shows in the file manager, a Linear issue opens in the Issues view, a GitHub link opens in the browser, a Session chip goes to its tab, and a terminal chip shows it in the Dock. When a tray holds more than two rows, **+N more** opens the rest and **Show fewer** closes it.
 

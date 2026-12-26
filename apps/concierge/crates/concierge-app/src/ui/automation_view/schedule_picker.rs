@@ -2,8 +2,9 @@
 //! schedule's cron line as they are picked. A cron line the picker can't
 //! show stays in the cron field, which is under Advanced otherwise.
 
-use ensemblr_ui::parts::{Dense as _, SmallText as _};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, Context, Entity, IntoElement, ParentElement as _, Styled as _, div,

@@ -35,9 +35,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_client::{
-    ClaudeCheck, Client, ClientError, HarnessCheck, TaskInfo, TaskListEvent, TaskListSubscription,
+    ClaudeCheck, Client, ClientError, Failure, HarnessCheck, TaskInfo, TaskListEvent,
+    TaskListSubscription,
 };
 use concierge_core::{Harness, ProjectId, Share, TaskId};
+use ensemblr_ui::claude_sign_in;
 use gpui::{AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -81,6 +83,20 @@ pub(crate) fn failed(failure: &str, error: &impl std::fmt::Display) -> String {
             ("error", error.to_string().into()),
         ],
     )
+}
+
+/// What a failure notice says of `error`, which a request got: `failure`, what
+/// failed, then why. A sign-in to Claude Code that couldn't start says why as
+/// data, which reads in the user's language. Returns the notice.
+fn request_failed(failure: &str, error: &ClientError) -> String {
+    match error {
+        ClientError::Daemon(Failure {
+            message,
+            sign_in: Some(why),
+            ..
+        }) => failed(failure, &claude_sign_in::said(message, Some(why))),
+        _ => failed(failure, error),
+    }
 }
 
 /// What following the Task list reports.
@@ -561,7 +577,8 @@ impl AppState {
 
     /// Runs `call` with the client on the runtime, then `done` here with
     /// what it answered. A failure lands in the error notice after
-    /// `failure`. `settled` runs either way.
+    /// `failure`. `settled` runs either way, a runtime shutting down with the
+    /// app included.
     fn request<T, F>(
         &mut self,
         failure: &'static str,
@@ -586,8 +603,7 @@ impl AppState {
                 settled(this);
                 match finished {
                     Some(Ok(answer)) => done(this, answer, cx),
-                    Some(Err(error)) => this.report(failed(failure, &error), cx),
-                    // The runtime is shutting down with the app.
+                    Some(Err(error)) => this.report(request_failed(failure, &error), cx),
                     None => {}
                 }
                 cx.notify();

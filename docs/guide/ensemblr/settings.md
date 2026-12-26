@@ -422,7 +422,8 @@ Ensemblr is ready once one Harness runs. Gaps elsewhere only limit what you can 
 | --- | --- |
 | **Install** | Ensemblr runs the program's own installer. macOS only (below). |
 | **Sign in** | Ensemblr starts the program's own sign-in and waits for it to end. macOS and Linux. |
-| **Run in a terminal** | Copies the command, which you run in a terminal and then check again. |
+| **Run in a terminal** | Starts `glab`'s GitLab sign-in in a Dock terminal of the selected Workspace, which must be on this computer. |
+| **Copy** | Copies the command, which you run in your own terminal before checking again. |
 | **Open instructions** | Opens the vendor's install page. |
 | **Open** `<pane>`, **Open config.json** | Opens the Settings pane or the file that holds the problem. |
 | **Choose program** | Picks the Harness program by hand, for a program installed somewhere unusual. |

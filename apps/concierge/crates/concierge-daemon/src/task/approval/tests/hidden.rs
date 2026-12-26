@@ -278,15 +278,84 @@ fn a_prefixs_options_do_not_hide_what_it_runs() {
 }
 
 #[test]
-fn an_env_split_string_is_read_with_envs_escapes() {
+fn a_string_env_splits_always_asks_and_is_never_allowed_for_the_task() {
     let task = Task::new();
     for command in [
         r"env -S 'rm\cignored' /folder/x",
         r#"env -S 'sh -c "rm\t/folder/x"'"#,
         r#"env -S 'sh -c "true\n rm /folder/x"'"#,
         r"env -S 'echo \q'",
+        "env -S 'echo hi'",
+        "env -vS'echo hi'",
+        "env --split='echo hi'",
+        "env -u X -S 'echo hi'",
+        "env -a name -S 'echo hi'",
     ] {
         assert_eq!(task.sort(command), ActionKind::PermanentDelete, "{command}");
+    }
+
+    let found = shell::deletes("env -S 'rm x'", None, None);
+
+    let first = found.first().map(|delete| delete.deleter.as_str());
+    assert_eq!(first, Some(shell::UNREADABLE));
+}
+
+#[test]
+fn an_option_the_reader_does_not_know_is_read_both_ways() {
+    let task = Task::new();
+    for command in [
+        "npm exec --loglevel warn rimraf /folder/x",
+        "npm --loglevel warn exec rimraf /folder/x",
+        "pnpm --loglevel warn exec rimraf /folder/x",
+        "npm exec --loglevel warn --cache /c rimraf /folder/x",
+        "sudo --other value nice --other value rimraf /folder/x",
+        "sudo --other rimraf /folder/x",
+    ] {
+        assert_eq!(task.sort(command), ActionKind::PermanentDelete, "{command}");
+    }
+    for command in [
+        "npx --yes rimraf@5 .work/dist",
+        "pnpm -r exec rm -rf .work/dist",
+        "sudo -E rm -rf .work/dist",
+        "npm exec --loglevel warn rimraf .work/dist",
+    ] {
+        assert_eq!(task.sort(command), ActionKind::ShellCommand, "{command}");
+    }
+}
+
+#[test]
+fn a_command_with_too_many_readings_asks() {
+    for prefixes in [80, 5000] {
+        let command = format!("{}ls", "sudo -E ".repeat(prefixes));
+        assert_eq!(bash(&command), ActionKind::PermanentDelete, "{prefixes}");
+    }
+    let scripts = "npx -c ls ".repeat(5000);
+    assert_eq!(bash(&scripts), ActionKind::PermanentDelete);
+    assert_eq!(bash("sudo -E sudo -E ls"), ActionKind::ShellCommand);
+    assert_eq!(bash("npx -c ls npx -c ls"), ActionKind::ShellCommand);
+}
+
+#[test]
+fn a_runners_script_and_the_command_it_wraps_are_both_read() {
+    let task = Task::new();
+    for command in [
+        "flock /tmp/l git -c core.pager=cat clean -fdx /x",
+        "npx git -c core.pager=cat clean -fdx /x",
+        "npm exec --loglevel warn -c 'rm /folder/x'",
+        "flock /tmp/l -c 'rm -rf ~/x'",
+        "flock /tmp/l -c 'ls' -c 'rm -rf ~/x'",
+        "npx --call='rm -rf ~/x'",
+        "npx -c'rm -rf ~/x'",
+        "su me -lc 'rm ~/x'",
+    ] {
+        assert_eq!(task.sort(command), ActionKind::PermanentDelete, "{command}");
+    }
+    for command in [
+        "flock /tmp/l grep -c rm f",
+        "flock -n /tmp/l -c 'rm -rf .work/x'",
+        "npx -c 'rm -rf .work/x'",
+    ] {
+        assert_eq!(task.sort(command), ActionKind::ShellCommand, "{command}");
     }
 }
 

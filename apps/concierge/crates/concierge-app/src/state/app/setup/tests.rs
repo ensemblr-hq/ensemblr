@@ -252,6 +252,44 @@ fn signing_in_asks_the_daemon_for_the_chosen_account_and_checks_again(cx: &mut T
     });
 }
 
+/// The daemon as it answers once `claude` went after it was found.
+#[gpui::test]
+fn a_sign_in_that_cannot_start_says_why_in_the_users_language(cx: &mut TestAppContext) {
+    let check = setup_check(&claude("logged_out"), "missing");
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("check_setup") => json!({"ok": {"type": "setup", "check": check}}),
+        Some("fix_harness") => json!({"err": {
+            "kind": "internal",
+            "message": "Couldn't run /opt/claude: No such file or directory (os error 2)",
+            "sign_in": {
+                "why": "not_launched",
+                "program": "/opt/claude",
+                "detail": "No such file or directory (os error 2)",
+            },
+        }}),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (app, _runtime) = connected(&fake, cx);
+    answered(&app, cx);
+
+    ensemblr_lang::set(ensemblr_lang::Language::German);
+    app.update(cx, |app, cx| {
+        app.sign_in_harness(Harness::ClaudeCode, SignInMethod::Subscription, cx);
+    });
+    wait_until(cx, |cx| app.read_with(cx, |app, _| app.error().is_some()));
+    ensemblr_lang::set(ensemblr_lang::Language::English);
+
+    let said = app.read_with(cx, |app, _| app.error().map(ToString::to_string));
+    let said = said.unwrap_or_default();
+    assert!(
+        said.contains(
+            "/opt/claude konnte nicht ausgeführt werden: No such file or directory (os error 2)"
+        ),
+        "{said}"
+    );
+    assert!(!said.contains("Couldn't"), "{said}");
+}
+
 #[gpui::test]
 fn a_failed_check_keeps_the_screen_and_says_why(cx: &mut TestAppContext) {
     let answer = Arc::new(Mutex::new(claude("missing")));

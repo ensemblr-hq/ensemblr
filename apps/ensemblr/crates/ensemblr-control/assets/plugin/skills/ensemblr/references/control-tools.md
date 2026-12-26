@@ -48,7 +48,7 @@ The Concierge alone holds `ensemblr_list_projects`, `ensemblr_create_workspace`,
 
 ## Failure codes
 
-A refused or failed call answers `{ok: false, code, error}`; `error` says what to do instead.
+A refused or failed call answers `{ok: false, code, error}`; `error` says what to do instead. A refused merge adds `refusal`, the same reason as data for the app.
 
 | Code | Means |
 | --- | --- |

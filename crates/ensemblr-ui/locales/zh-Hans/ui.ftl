@@ -426,3 +426,21 @@ ui-trade-mark-label = 商标
 
 # The row's value. $number is the mark's number in the EU register, $owner its owner's name. Name the EU, and never use the ® symbol.
 ui-trade-mark-notice = Ensemblr 是 { $owner } 的欧盟注册商标（注册号 { $number }）。
+
+# Why signing in to Claude Code failed. `claude auth login` is a command: keep it as it is.
+# Its program, $program, is in none of the $directories directories searched.
+ui-claude-sign-in-not-found = 在 { $directories } 个目录中未找到 { $program }。
+# Its program, the file $program, couldn't be started. $detail is the system's own message.
+ui-claude-sign-in-not-launched = 无法运行 { $program }：{ $detail }
+# It ended with an exit code, having printed $said last.
+ui-claude-sign-in-exited-saying = 登录未完成。请重试。 (claude auth login，退出代码 { $code }：{ $said })
+# It ended with an exit code and printed nothing.
+ui-claude-sign-in-exited = 登录未完成。请重试。 (claude auth login，退出代码 { $code })
+# It was stopped, having printed $said last.
+ui-claude-sign-in-stopped-saying = 登录未完成。请重试。 (claude auth login 已停止：{ $said })
+# It was stopped and had printed nothing.
+ui-claude-sign-in-stopped = 登录未完成。请重试。 (claude auth login 已停止)
+# Nobody finished in the browser in time.
+ui-claude-sign-in-timed-out = { $minutes } 分钟内未完成登录，已停止等待。
+# Ensemblr can't tell how it ended. $detail is the system's own message.
+ui-claude-sign-in-lost-track = 无法再获知登录状态：{ $detail }

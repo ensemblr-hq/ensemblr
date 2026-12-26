@@ -39,6 +39,31 @@ impl Backend {
             _ => Ok(None),
         }
     }
+    /// Gives a rate-limited `result` of `account` that names no interval the
+    /// time the account's pacer in `shared` still has to wait, when it knows
+    /// one.
+    ///
+    /// # Errors
+    /// Returns the refusal in `result`.
+    async fn timed<T>(
+        &self,
+        shared: &Shared,
+        account: &str,
+        result: Result<T, Trouble>,
+    ) -> Result<T, Trouble> {
+        if let Err(Trouble::RateLimited {
+            retry_after_s: None,
+        }) = result
+            && let Ok(TrackerAccountRef::Kaneo(id)) = self.account(shared, account)
+        {
+            let lane = crate::integrations::kaneo::call::lane(shared, id);
+            let wait = lane.lock().await.wait(tokio::time::Instant::now());
+            return Err(Trouble::RateLimited {
+                retry_after_s: wait.map(|wait| wait.as_secs() + u64::from(wait.subsec_nanos() > 0)),
+            });
+        }
+        result
+    }
     /// Lists connected local account spellings from `shared`.
     pub(crate) fn accounts(&self, shared: &Shared) -> Vec<String> {
         self.0
@@ -79,6 +104,9 @@ impl Backend {
             .map(|a| a.local_id)
     }
     /// Lists `account`'s control rows in `shared`, with optional `query`, `team` and `refresh`.
+    /// A sync failure that keeps cached rows of this organization, as a paced
+    /// account does, answers those rows; one that keeps none answers its own
+    /// refusal.
     ///
     /// # Errors
     /// Returns the account or implementation\'s typed refusal.
@@ -100,24 +128,31 @@ impl Backend {
             Some(query) => self.0.search(shared, query, &filter).await,
             None => self.0.issues(shared, &filter, Some(refresh), true).await,
         };
-        result
+        let listed = result
             .and_then(|r| {
-                if !r.notices.is_empty() {
-                    return Err(Failure::Unsupported);
-                }
                 let projects = self
                     .projects(shared, account)
                     .map_err(|_| Failure::Unsupported)?;
-                Ok(r.control_rows
+                let rows: Vec<_> = r
+                    .control_rows
                     .into_iter()
                     .filter(|row| {
                         projects
                             .as_ref()
                             .is_none_or(|ids| ids.contains(&row.team_id))
                     })
-                    .collect())
+                    .collect();
+                if let Some(notice) = r.notices.first()
+                    && rows.is_empty()
+                {
+                    return Err(Failure::Integrations(IntegrationsFailure::Tracker {
+                        tracker: notice.problem,
+                    }));
+                }
+                Ok(rows)
             })
-            .map_err(|failure| trouble(&failure))
+            .map_err(|failure| trouble(&failure));
+        self.timed(shared, account, listed).await
     }
     /// Reads `id` through `account` in `shared` at `depth`, retaining control
     /// fields; a missing issue is `None`.
@@ -125,6 +160,21 @@ impl Backend {
     /// # Errors
     /// Returns the account or implementation's typed refusal.
     pub(crate) async fn read(
+        &self,
+        shared: &Arc<Shared>,
+        account: &str,
+        id: &str,
+        depth: ReadDepth,
+    ) -> Result<Option<Issue>, Trouble> {
+        let found = self.find(shared, account, id, depth).await;
+        self.timed(shared, account, found).await
+    }
+    /// Does [`Self::read`]'s lookup of `id` through `account` in `shared` at
+    /// `depth`.
+    ///
+    /// # Errors
+    /// Returns the account or implementation's typed refusal.
+    async fn find(
         &self,
         shared: &Arc<Shared>,
         account: &str,
@@ -163,6 +213,14 @@ impl Backend {
         shared: &Arc<Shared>,
         account: &str,
     ) -> Result<Metadata, Trouble> {
+        let found = self.schema(shared, account).await;
+        self.timed(shared, account, found).await
+    }
+    /// Does [`Self::metadata`]'s lookup for `account` in `shared`.
+    ///
+    /// # Errors
+    /// Returns the account or implementation's typed refusal.
+    async fn schema(&self, shared: &Arc<Shared>, account: &str) -> Result<Metadata, Trouble> {
         if let (TrackerAccountRef::Kaneo(id), Some(organization)) =
             (self.account(shared, account)?, self.2.as_deref())
             && self.projects(shared, account)?.is_some()
@@ -193,9 +251,11 @@ impl Backend {
         id: &str,
         body: &str,
     ) -> Result<String, Trouble> {
-        self.0
+        let posted = self
+            .0
             .comment(shared, self.account(shared, account)?, id, body)
-            .await
+            .await;
+        self.timed(shared, account, posted).await
     }
     /// Creates `new` through `account` in `shared`, returning the issue.
     ///
@@ -235,9 +295,11 @@ impl Backend {
             None
         };
         let new = default.as_ref().unwrap_or(new);
-        self.0
+        let created = self
+            .0
             .create(shared, self.account(shared, account)?, new)
-            .await
+            .await;
+        self.timed(shared, account, created).await
     }
     /// Applies `change` to `id` through `account` in `shared`, returning the issue.
     ///
@@ -250,9 +312,11 @@ impl Backend {
         id: &str,
         change: &Change,
     ) -> Result<Issue, Trouble> {
-        self.0
+        let updated = self
+            .0
             .update(shared, self.account(shared, account)?, id, change)
-            .await
+            .await;
+        self.timed(shared, account, updated).await
     }
 }
 
@@ -290,6 +354,9 @@ fn trouble(failure: &Failure) -> Trouble {
             ensemblr_protocol::TrackerProblem::ReconnectRequired => Trouble::NotConnected,
             ensemblr_protocol::TrackerProblem::PermissionDenied => Trouble::PermissionDenied,
             ensemblr_protocol::TrackerProblem::InvalidRequest => Trouble::InvalidRequest,
+            ensemblr_protocol::TrackerProblem::SyncPaused => Trouble::RateLimited {
+                retry_after_s: None,
+            },
             ensemblr_protocol::TrackerProblem::RateLimited { reset_at_ms } => {
                 Trouble::RateLimited {
                     retry_after_s: reset_at_ms.and_then(seconds_until),

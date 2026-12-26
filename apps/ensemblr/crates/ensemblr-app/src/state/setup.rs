@@ -143,15 +143,25 @@ impl Setup {
     }
 
     /// The Workspace a command typed into a Dock terminal runs in: the one
-    /// selected, if any. With none, only a command to copy is offered.
+    /// selected, when this computer holds it. With none, only a command to
+    /// copy is offered.
+    ///
+    /// The checks, and the sign-ins they ask for, are this computer's, so a
+    /// Workspace of another Environment can't run them. `cx` reads the app's
+    /// state. Returns the Workspace, or `None`.
     pub(crate) fn terminal_workspace(&self, cx: &App) -> Option<WorkspaceId> {
-        self.app.read(cx).selected()
+        let app = self.app.read(cx);
+        let own = app.environments.own_key();
+        app.selected()
+            .filter(|workspace| app.key(*workspace).env == own)
     }
 
     /// Opens a Dock terminal in the selected Workspace with `command` typed
     /// in and run, which is how a GitLab host's sign-in starts: the program
     /// asks the user for the browser, a code or a token, so Ensemblr never
-    /// sees one. Nothing happens with no Workspace selected.
+    /// sees one. Nothing happens without a [`Self::terminal_workspace`].
+    ///
+    /// `command` is the line to run; `cx` is the checks' context.
     pub(crate) fn run_in_terminal(&self, command: String, cx: &mut Context<'_, Self>) {
         let Some(workspace) = self.terminal_workspace(cx) else {
             return;
