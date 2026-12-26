@@ -221,13 +221,6 @@ impl FakeKaneo {
             .and_then(|v| v["status"].as_str())
             .map(str::to_owned)
     }
-    /// Moves a seeded task into the archived bucket.
-    pub fn archive(&self, id: &str) {
-        let mut d = self.data.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(task) = d.resources.get_mut(&format!("/task/{id}")) {
-            task["status"] = json!("archived");
-        }
-    }
     /// Simulates browser navigation to the authorization endpoint.
     /// # Errors
     /// Returns transport or malformed URL errors.
@@ -248,9 +241,8 @@ async fn serve(State(data): State<Arc<Mutex<Data>>>, request: Request) -> Respon
         .trim_start_matches("/api")
         .to_owned();
     let authorization = request.headers().get("authorization").cloned();
-    let bearer = request
-        .headers()
-        .get("authorization")
+    let bearer = authorization
+        .as_ref()
         .is_some_and(|v| v.as_bytes().starts_with(b"Bearer "));
     let form = request
         .headers()
@@ -523,12 +515,10 @@ fn oauth_route(d: &mut Data, path: &str, body: Option<Value>) -> (StatusCode, Va
 fn authorize(d: &mut Data, authorize_url: &str) -> Result<String, crate::KaneoError> {
     let url = url::Url::parse(authorize_url).map_err(|_| crate::KaneoError::Address)?;
     let pairs: HashMap<_, _> = url.query_pairs().into_owned().collect();
-    let mut redirect = url::Url::parse(
-        pairs
-            .get("redirect_uri")
-            .ok_or(crate::KaneoError::Malformed)?,
-    )
-    .map_err(|_| crate::KaneoError::Address)?;
+    let redirect_uri = pairs
+        .get("redirect_uri")
+        .ok_or(crate::KaneoError::Malformed)?;
+    let mut redirect = url::Url::parse(redirect_uri).map_err(|_| crate::KaneoError::Address)?;
     redirect
         .query_pairs_mut()
         .append_pair(
@@ -537,9 +527,6 @@ fn authorize(d: &mut Data, authorize_url: &str) -> Result<String, crate::KaneoEr
         )
         .append_pair("code", "fake-code");
     let client = pairs.get("client_id").ok_or(crate::KaneoError::Malformed)?;
-    let redirect_uri = pairs
-        .get("redirect_uri")
-        .ok_or(crate::KaneoError::Malformed)?;
     let challenge = pairs
         .get("code_challenge")
         .ok_or(crate::KaneoError::Malformed)?;
