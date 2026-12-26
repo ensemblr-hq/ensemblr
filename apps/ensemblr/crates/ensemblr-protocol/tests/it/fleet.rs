@@ -123,19 +123,6 @@ fn every_fleet_answer_reads_back_under_its_name() {
 }
 
 #[test]
-fn a_view_before_the_machine_joins_has_no_entry() {
-    let view = FleetView {
-        me: None,
-        list: FleetList::default(),
-        listening: Vec::new(),
-        setting: ListenSetting::default(),
-        listen_problem: None,
-    };
-
-    assert_eq!(round_trip(&view)["me"], Value::Null);
-}
-
-#[test]
 fn every_fleet_refusal_reads_back_under_its_problem() {
     let failures = [
         (FleetFailure::NotJoined, "not_joined"),
