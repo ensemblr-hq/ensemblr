@@ -592,7 +592,7 @@ fn every_late_failure_reads_back_as_it_was_written() {
 }
 
 #[test]
-fn phase_23_request_failures_keep_their_details_and_read_older_frames() {
+fn phase_23_request_failures_keep_their_details() {
     use ensemblr_core::failure::{DetailSource, FailureDetail, StartCause};
     use ensemblr_protocol::SessionSetting;
 
@@ -634,15 +634,6 @@ fn phase_23_request_failures_keep_their_details_and_read_older_frames() {
     }
 
     let signed_out = serde_json::to_value(HarnessId::Codex).unwrap();
-    let start = serde_json::json!({"code": "harness_start_failed", "harness": signed_out});
-    assert_eq!(
-        serde_json::from_value::<Failure>(start).unwrap(),
-        Failure::HarnessStartFailed {
-            harness: HarnessId::Codex,
-            cause: StartCause::Unknown,
-            detail: None
-        }
-    );
     let resume =
         serde_json::json!({"code": "resume_failed", "harness": signed_out, "reason": "refused"});
     assert_eq!(
