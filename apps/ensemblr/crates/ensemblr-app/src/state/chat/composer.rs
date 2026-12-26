@@ -438,6 +438,35 @@ impl ComposerState {
         content
     }
 
+    /// The field's content once `back` is given back to it: after what it
+    /// holds, `live`, a blank line between. `live`'s tokens keep their ids,
+    /// so one still being stored stays in the field. Returns that content.
+    pub(crate) fn content_after(&mut self, live: &InputContent, back: &Message) -> InputContent {
+        let back = self.content_of(back);
+        if live.text().trim().is_empty() && live.tokens().is_empty() {
+            return back;
+        }
+        let held = Message::text(live.text().to_string());
+        let added = Message::text(back.text().to_string());
+        let joined = crate::model::chat::composer::appended(held, added).text;
+        let shift = joined.len() - back.text().len();
+        let spans = live
+            .tokens()
+            .iter()
+            .map(|span| (span.range(), span.token()))
+            .chain(back.tokens().iter().map(|span| {
+                let range = span.range();
+                (range.start + shift..range.end + shift, span.token())
+            }));
+        let mut content = InputContent::new(joined);
+        for (range, token) in spans {
+            if let Ok(with) = content.clone().with_token(range, token.clone()) {
+                content = with;
+            }
+        }
+        content
+    }
+
     /// The field changed to `content`, the caret at byte `cursor`: the
     /// draft is saved, telling nobody, and the popup follows the caret.
     pub(crate) fn edited(

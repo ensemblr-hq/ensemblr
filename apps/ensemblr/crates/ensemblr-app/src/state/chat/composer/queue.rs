@@ -130,8 +130,8 @@ impl ComposerState {
     }
 
     /// Takes the queued message drawn as `row` back into the draft, to
-    /// edit. Waits while an attachment is stored, as Send does: the field
-    /// is rebuilt from what is stored, which would drop it.
+    /// edit. Waits while an attachment is stored, as Send does. `cx` is the
+    /// composer's.
     pub(crate) fn edit_queued(&mut self, row: QueuedRow, cx: &mut Context<'_, Self>) {
         if self.waits_for_storing(cx) {
             return;

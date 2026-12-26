@@ -327,7 +327,8 @@ impl ComposerView {
         self.caret = cursor;
     }
 
-    /// Does what the state asks of the field.
+    /// Does what the state asks of the field: `event`, applied to the field
+    /// in `window`. `cx` is the view's.
     fn apply(
         &mut self,
         _: &Entity<ComposerState>,
@@ -359,10 +360,11 @@ impl ComposerView {
             }
             ComposerEvent::Untoken(id) => self.remove_token(id, window, cx),
             ComposerEvent::GiveBack(message) => {
-                let current = self.state.read(cx).message(&self.input.read(cx).content());
-                let joined = crate::model::chat::composer::appended(current, message.clone());
-                let content = self.state.update(cx, |state, _| state.content_of(&joined));
-                let (line, character) = position_of(&joined.text, joined.text.len());
+                let held = self.input.read(cx).content();
+                let content = self
+                    .state
+                    .update(cx, |state, _| state.content_after(&held, message));
+                let (line, character) = position_of(content.text(), content.text().len());
                 self.input.update(cx, |input, cx| {
                     input.set_value(content, window, cx);
                     input.set_cursor_position(Position::new(line, character), window, cx);

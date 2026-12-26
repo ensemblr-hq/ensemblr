@@ -212,3 +212,82 @@ fn a_thread_of_a_file_named_diff_is_stored_as_review_threads(cx: &mut TestAppCon
         .collect();
     assert_eq!(kinds, [json!("review_threads"), json!("diff")]);
 }
+
+/// The source of each store asked of `fake`, oldest first.
+fn stored(fake: &FakeDaemon) -> Vec<Value> {
+    fake.requests("chat_tab")
+        .into_iter()
+        .filter(|request| request["chat_tab"] == "store_attachment")
+        .map(|request| request["source"].clone())
+        .collect()
+}
+
+/// Asks `composer` to store a long paste, in `cx`.
+fn paste(composer: &Entity<ComposerState>, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        composer.update(cx, |composer, cx| {
+            composer.attach_text(
+                "a long paste".to_owned(),
+                AttachmentKind::Text,
+                "paste.txt".to_owned(),
+                cx,
+            );
+        });
+    });
+}
+
+#[gpui::test]
+fn a_failed_paste_comes_back_beside_a_file_still_being_stored(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let (fail_paste, hold_paste) = gate();
+    let (store_file, hold_file) = gate();
+    let file = Attachment {
+        kind: AttachmentKind::File,
+        name: "spec.txt".to_owned(),
+        path: PathBuf::from(".context/attachments/3f9a/spec.txt"),
+        bytes: 4,
+        preview: None,
+    };
+    let kept = file.clone();
+    let fake = fake(Vec::new(), move |request| {
+        if request["chat_tab"] != "store_attachment" {
+            return None;
+        }
+        if request["source"]["from"] == "text" {
+            hold_paste();
+            return Some(json!({"err": {"code": "unsupported"}}));
+        }
+        hold_file();
+        Some(json!({"ok": {
+            "type": "chat_tab", "chat_tab": "attached", "attachment": kept.clone(),
+        }}))
+    });
+    let (app, _runtime) = connected(&fake, 0, cx);
+    let (chat, cx) = window(&app, cx);
+    paste(&shown(&chat, cx), cx);
+    settle(cx, |_| stored(&fake).len() == 1);
+    run(&chat, ChatTabCommand::NewTab, cx);
+    run(&chat, ChatTabCommand::GoToTab(1), cx);
+    let composer = shown(&chat, cx);
+    cx.update(|_, cx| {
+        composer.update(cx, |composer, cx| {
+            composer.attach_paths(vec![PathBuf::from("/nowhere/spec.txt")], cx);
+        });
+    });
+    cx.run_until_parked();
+
+    drop(fail_paste);
+
+    settle(cx, |cx| field(&chat, cx).contains("a long paste"));
+    assert_eq!(field(&chat, cx), "spec.txt \n\na long paste");
+
+    drop(store_file);
+
+    settle(cx, |cx| cx.update(|_, cx| !composer.read(cx).any_storing()));
+    cx.update(|_, cx| {
+        let draft = composer.read(cx).draft(cx).message;
+        let tokens: Vec<&Attachment> = draft.tokens.iter().map(|token| &token.attachment).collect();
+        assert_eq!(tokens, [&file]);
+        assert_eq!(draft.text, "spec.txt \n\na long paste");
+    });
+}
