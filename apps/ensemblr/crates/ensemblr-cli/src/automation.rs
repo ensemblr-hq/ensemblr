@@ -566,7 +566,7 @@ fn time(millis: i64) -> String {
 mod tests {
     use ensemblr_client::{AutomationRunView, RunOutcome};
 
-    use super::{run_line, unfetched};
+    use super::{run_line, table, unfetched};
 
     #[test]
     fn a_run_without_a_recorded_start_is_labelled_queued_not_started() {
@@ -590,6 +590,35 @@ mod tests {
 
         run.started_at = Some(1_766_239_500_000);
         assert!(run_line(&run).contains(", started "));
+    }
+
+    #[test]
+    fn the_tables_columns_line_up_under_their_headings() {
+        let view = serde_json::from_value(serde_json::json!({
+            "name": "nightly",
+            "action": { "kind": "command", "command": "true", "timeout": "10m" },
+            "every": "1h",
+            "state": "off",
+            "enabled_at": null,
+            "last_fired_at": null,
+            "next_due_at": null,
+            "latest": null,
+            "pickup": null
+        }))
+        .unwrap();
+
+        let printed = table(&[view]);
+        let mut lines = printed.lines();
+        let (header, row) = (lines.next().unwrap(), lines.next().unwrap());
+
+        for (heading, value) in [
+            ("KIND", "command"),
+            ("STATE", "off"),
+            ("EVERY", "1h"),
+            ("NEXT DUE", "-"),
+        ] {
+            assert_eq!(header.find(heading), row.find(value), "{printed}");
+        }
     }
 
     #[test]

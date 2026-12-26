@@ -83,13 +83,13 @@ impl AutomationName {
 }
 
 impl fmt::Display for AutomationName {
-    /// Writes the name as plain text.
+    /// Writes the name as plain text, padded to the width the caller asks for.
     ///
     /// # Errors
     ///
     /// Whatever `formatter` fails with.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.as_str())
+        formatter.pad(self.as_str())
     }
 }
 
