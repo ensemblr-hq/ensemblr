@@ -28,6 +28,8 @@ const STATES: [(&str, &str, &str); 6] = [
 pub(super) struct Org {
     pub(super) data: Organization,
     pub(super) issues: Vec<Held>,
+    /// Its projects, each an id and a name.
+    pub(super) projects: Vec<(String, String)>,
     /// Whether its labels go on past `Metadata`'s page.
     pub(super) more_labels: bool,
 }
@@ -41,6 +43,8 @@ pub(super) struct Held {
     pub(super) description: Option<String>,
     pub(super) comments: Vec<(String, String)>,
     pub(super) archived: bool,
+    /// The project it is in, an id and a name.
+    pub(super) project: Option<(String, String)>,
 }
 
 impl Org {
@@ -55,11 +59,13 @@ impl Org {
                 description: None,
                 comments: Vec::new(),
                 archived: false,
+                project: None,
             })
             .collect();
         Self {
             data,
             issues,
+            projects: Vec::new(),
             more_labels: false,
         }
     }
@@ -106,7 +112,7 @@ impl Org {
             "state": Self::state(held),
             "team": {"id": issue.team_id, "key": key},
             "assignee": assignee,
-            "project": null,
+            "project": held.project.as_ref().map(|(id, name)| json!({"id": id, "name": name})),
             "archivedAt": held.archived.then_some(&held.data.updated_at),
             "trashed": false,
         })
@@ -350,13 +356,18 @@ fn metadata(org: &Org) -> Value {
             json!({"id": team.id, "key": team.key, "name": team.name, "states": {"nodes": states}})
         })
         .collect();
+    let projects: Vec<Value> = org
+        .projects
+        .iter()
+        .map(|(id, name)| json!({"id": id, "name": name}))
+        .collect();
     let viewer = json!({"id": org.data.viewer.0, "name": org.data.viewer.1});
     let last = json!({"hasNextPage": false});
     json!({
         "viewer": viewer,
         "teams": {"nodes": teams, "pageInfo": last},
         "users": {"nodes": [viewer], "pageInfo": last},
-        "projects": {"nodes": [], "pageInfo": last},
+        "projects": {"nodes": projects, "pageInfo": last},
         "issueLabels": {"nodes": [], "pageInfo": {"hasNextPage": org.more_labels}},
     })
 }
@@ -499,6 +510,7 @@ fn create(org: &mut Org, variables: &Value) -> Response {
             .map(str::to_owned),
         comments: Vec::new(),
         archived: false,
+        project: None,
     };
     let row = org.row(&held);
     org.issues.push(held);

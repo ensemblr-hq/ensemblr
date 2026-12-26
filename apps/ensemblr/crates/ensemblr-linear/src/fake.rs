@@ -393,6 +393,23 @@ impl FakeLinear {
         }
     }
 
+    /// Puts issue `id` in the project `project` called `name`, which its
+    /// organization then lists. `updated_at` stays, as after an update of this
+    /// app that starts asking for the project.
+    pub fn put_in_project(&self, id: &str, project: &str, name: &str) {
+        let mut world = lock(&self.world);
+        let put = (project.to_owned(), name.to_owned());
+        for org in &mut world.orgs {
+            let Some(issue) = org.issues.iter_mut().find(|issue| issue.data.id == id) else {
+                continue;
+            };
+            issue.project = Some(put.clone());
+            if !org.projects.contains(&put) {
+                org.projects.push(put.clone());
+            }
+        }
+    }
+
     /// Gives issue `id` `count` more comments, `1` to `count` in order.
     pub fn comment_on(&self, id: &str, count: usize) {
         let mut world = lock(&self.world);
