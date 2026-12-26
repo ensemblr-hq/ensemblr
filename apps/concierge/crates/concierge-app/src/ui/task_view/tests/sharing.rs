@@ -57,7 +57,6 @@ fn attach_shared(
                 state: Box::new(TaskState {
                     task,
                     last_entry: None,
-                    answers: Vec::new(),
                     partial: None,
                     prompts: Vec::new(),
                     questions: Vec::new(),

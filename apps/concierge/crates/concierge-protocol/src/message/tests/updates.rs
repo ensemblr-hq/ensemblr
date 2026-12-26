@@ -125,9 +125,6 @@ fn updates_survive_the_wire() {
                 },
             ),
         },
-        Update::AnswerStarted {
-            answer: "00000000-0000-0000-0000-00000000000a".parse().unwrap(),
-        },
         Update::Text {
             delta: "Hi".to_owned(),
         },

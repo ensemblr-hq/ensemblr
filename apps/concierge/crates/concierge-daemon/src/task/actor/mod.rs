@@ -15,7 +15,6 @@
 //! Machine's lease on the turn (ADR 0077).
 
 mod account;
-mod answers;
 mod approving;
 mod begin;
 mod bridge;
@@ -75,7 +74,6 @@ use crate::registry::{Shared, unknown_task};
 use crate::sync::turns::Lease;
 use crate::task::Sandboxed;
 use crate::task::record::Senders;
-use answers::Answers;
 use begin::{Preparing, next_prepared};
 use connectors::{McpStatus, next_mcp_status};
 use context_window::ContextWindowMeter;
@@ -258,7 +256,7 @@ fn prepare_actor(
         stop_hold: StopHold::default(),
         turn: Turn::default(),
         subagents: Subagents::default(),
-        answers: Answers::default(),
+        partial: String::new(),
         prompts: Vec::new(),
         allowed_for_task: initial.allowed_for_task,
         company: Company::new(initial.sharing, initial.senders),
@@ -602,8 +600,8 @@ struct Actor {
     turn: Turn,
     /// The Subagents running in the Task's `claude`.
     subagents: Subagents,
-    /// The answer being streamed, and the latest before it.
-    answers: Answers,
+    /// The text of the answer being streamed.
+    partial: String,
     prompts: Vec<Waiting>,
     /// What the user allowed to delete for the rest of the Task: deleting
     /// programs and MCP tools, by the names approval gives them.

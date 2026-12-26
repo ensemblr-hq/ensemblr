@@ -70,7 +70,7 @@ impl Actor {
         }
     }
 
-    /// Records `message`, a complete one, Claude's or a Subagent's. A
+    /// A complete assistant message, Claude's or a Subagent's. A
     /// Subagent's goes into history under the call that started it, and
     /// the files it writes are the Task's Outputs all the same; only
     /// Claude's own answer says how full the context window is and
@@ -88,7 +88,7 @@ impl Actor {
         let activities = record::assistant_activities(self.task.id(), message);
         self.record_activities(activities).await;
         if own && wrote_text {
-            self.answers.end();
+            self.partial.clear();
         }
     }
 
@@ -166,15 +166,13 @@ impl Actor {
         self.on_result(result).await;
     }
 
-    /// Streams the text `partial` adds to Claude's own answer to subscribers,
-    /// saying first when it starts another answer. A Subagent's is left out.
     pub(super) fn on_partial(&mut self, partial: PartialMessage) {
         if partial.parent_tool_use_id.is_some() {
             return;
         }
         let delta = match partial.event {
             StreamEvent::MessageStart { .. } => {
-                self.answers.end();
+                self.partial.clear();
                 return;
             }
             StreamEvent::ContentBlockStart {
@@ -188,9 +186,7 @@ impl Actor {
             _ => return,
         };
         if !delta.is_empty() {
-            if let Some(answer) = self.answers.write(&delta) {
-                self.broadcast(&Update::AnswerStarted { answer });
-            }
+            self.partial.push_str(&delta);
             self.broadcast(&Update::Text { delta });
         }
     }

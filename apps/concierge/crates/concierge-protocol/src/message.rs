@@ -13,8 +13,8 @@ use crate::question::{QuestionPrompt, QuestionResolution};
 use crate::request::Request;
 use crate::response::Response;
 use crate::task::{
-    AnswerId, ContextWindowUsage, Entry, HeldMessage, PermissionPrompt, Resolution, Sharing,
-    TaskInfo, TaskStatus, TurnOutcome, WaitingChange,
+    ContextWindowUsage, Entry, HeldMessage, PermissionPrompt, Resolution, Sharing, TaskInfo,
+    TaskStatus, TurnOutcome, WaitingChange,
 };
 use crate::wire;
 
@@ -83,14 +83,6 @@ pub enum Update {
     Entry {
         /// The entry.
         entry: Entry,
-    },
-    /// Claude started another answer, which the
-    /// [`Update::Text`] updates after it are part of. Whatever streamed before
-    /// it is complete or was cut off.
-    AnswerStarted {
-        /// Which answer it is.
-        #[serde(with = "wire::id")]
-        answer: AnswerId,
     },
     /// More of the answer Claude is writing.
     Text {

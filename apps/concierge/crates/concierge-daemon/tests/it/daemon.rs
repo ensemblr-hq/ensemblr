@@ -9,12 +9,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::support::{
-    Fake, Gate, HANDSHAKE, Harness, PATIENCE, REPLY, answering, eventually, next, sent,
-    streamed_text, turn_finished, updates_until,
+    Fake, HANDSHAKE, Harness, PATIENCE, REPLY, answering, eventually, next, streamed_text,
+    turn_finished, updates_until,
 };
 use concierge_client::{
-    Answer, AnswerId, Author, ClientError, Entry, EntryId, EntryKind, FailureKind, Resolution,
-    TaskEvent, TaskStatus, TurnOutcome, Update,
+    Author, ClientError, Entry, EntryKind, FailureKind, Resolution, TaskEvent, TaskStatus,
+    TurnOutcome, Update,
 };
 use concierge_core::ApprovalMode;
 use concierge_daemon::{Config, Daemon, SocketError, StartError};
@@ -116,77 +116,6 @@ sleep 2
         update,
         Update::Entry { entry } if matches!(&entry.kind, EntryKind::Message { author: Author::Claude, text, .. } if text == "Hello")
     )));
-}
-
-/// The first answer `updates` say started. Returns its id, if one did.
-fn answer_started(updates: &[Update]) -> Option<AnswerId> {
-    updates.iter().find_map(|update| match update {
-        Update::AnswerStarted { answer } => Some(*answer),
-        _ => None,
-    })
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_snapshot_names_the_answer_being_written_and_the_entry_it_became() {
-    let gate = Gate::new();
-    let scenario = format!(
-        r#"{HANDSHAKE}<
-> {{"type":"system","subtype":"init","session_id":"{{{{session_id}}}}"}}
-> {{"type":"stream_event","event":{{"type":"message_start","message":{{"id":"m0","content":[]}}}},"parent_tool_use_id":null}}
-> {{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":"Cut off"}}}},"parent_tool_use_id":null}}
-> {{"type":"stream_event","event":{{"type":"message_start","message":{{"id":"m1","content":[]}}}},"parent_tool_use_id":null}}
-> {{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":"Hel"}}}},"parent_tool_use_id":null}}
-{}<
-> {{"type":"assistant","message":{{"id":"m1","content":[{{"type":"text","text":"Hello"}}]}},"parent_tool_use_id":null}}
-> {{"type":"result","subtype":"success","is_error":false,"result":"Hello"}}
-<
-"#,
-        gate.wait()
-    );
-    let harness = Harness::start(&scenario);
-    let (client, task, mut subscription) = sent(&harness, ApprovalMode::Ask, "hello").await;
-    let mut updates = updates_until(
-        &mut subscription,
-        |update| matches!(update, Update::Text { delta } if delta == "Hel"),
-    )
-    .await;
-    let cut_off = answer_started(&updates).unwrap();
-    updates.retain(|update| *update != Update::AnswerStarted { answer: cut_off });
-    let hello = answer_started(&updates).unwrap();
-    client
-        .send_message(task.id, "and then?", Vec::new())
-        .await
-        .unwrap();
-
-    let writing = client.subscribe_task(task.id).await.unwrap();
-    assert_eq!(writing.state().partial.as_deref(), Some("Hel"));
-    let named = |entries: Vec<EntryId>| {
-        [(cut_off, Vec::new()), (hello, entries)].map(|(id, entries)| Answer { id, entries })
-    };
-    assert_eq!(writing.state().answers, named(Vec::new()));
-    gate.open();
-    let updates = updates_until(&mut subscription, turn_finished).await;
-
-    let entry = updates.iter().find_map(|update| match update {
-        Update::Entry { entry }
-            if matches!(
-                &entry.kind,
-                EntryKind::Message {
-                    author: Author::Claude,
-                    ..
-                }
-            ) =>
-        {
-            Some(entry.id)
-        }
-        _ => None,
-    });
-    let after = client.subscribe_task(task.id).await.unwrap();
-    assert_eq!(after.state().partial, None);
-    assert_eq!(
-        after.state().answers,
-        named(vec![entry.expect("the answer has its entry")])
-    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

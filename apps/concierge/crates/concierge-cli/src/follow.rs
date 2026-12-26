@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use concierge_client::{
-    Answer, AnswerId, Author, Client, ClientError, Entry, EntryId, EntryKind, FailureKind,
-    HeldMessage, PermissionPrompt, QuestionAnswer, QuestionPrompt, TaskEvent, TaskState,
-    TaskStatus, TaskSubscription, TurnOutcome, Update, turn_failed_notice,
+    Author, Client, ClientError, Entry, EntryId, EntryKind, FailureKind, HeldMessage,
+    PermissionPrompt, QuestionAnswer, QuestionPrompt, TaskEvent, TaskState, TaskStatus,
+    TaskSubscription, TurnOutcome, Update, turn_failed_notice,
 };
 use concierge_core::Harness;
 use rustix::termios::QueueSelector;
@@ -36,182 +36,13 @@ pub(crate) enum Until {
     Detached,
 }
 
-/// What of Claude's current answer is printed already, so none of it is
-/// printed twice, a resubscription's snapshot included.
-#[derive(Debug, Default)]
-struct Streamed {
-    /// Which answer it is, once the daemon said.
-    answer: Option<AnswerId>,
-    /// The text printed from its deltas that no entry has covered yet.
-    text: String,
-    /// The entries it became, while a history is read again and the daemon
-    /// remembers the answer.
-    entries: Option<Vec<EntryId>>,
-}
-
-impl Streamed {
-    /// Starts `answer`: whatever was printed of another one is complete or was
-    /// cut off, so it is forgotten.
-    fn begin(&mut self, answer: AnswerId) {
-        *self = Self {
-            answer: Some(answer),
-            ..Self::default()
-        };
-    }
-
-    /// Records `delta` as printed.
-    fn push(&mut self, delta: &str) {
-        self.text.push_str(delta);
-    }
-
-    /// Prepares for a history read again after a reconnect, given `answers`,
-    /// those the daemon remembers: only the entries of the answer on screen are
-    /// matched against it, whatever else was written meanwhile.
-    fn resume(&mut self, answers: &[Answer]) {
-        self.entries = answers
-            .iter()
-            .find(|answer| Some(answer.id) == self.answer)
-            .map(|answer| answer.entries.clone());
-    }
-
-    /// Takes `partial`, the answer being written as far as a snapshot has it,
-    /// if one is, with `answers`, those the daemon remembers, that one last.
-    /// Returns whether it goes on with what is on screen, and the part of it
-    /// still to print, which it counts as printed.
-    ///
-    /// What was printed of any other answer has its entry or will get none, so
-    /// it is forgotten.
-    fn catch_up<'a>(&mut self, partial: Option<&'a str>, answers: &[Answer]) -> (bool, &'a str) {
-        let printed = std::mem::take(self);
-        let Some(partial) = partial else {
-            return (false, "");
-        };
-        self.answer = answers.last().map(|answer| answer.id);
-        partial.clone_into(&mut self.text);
-        let rest = (self.answer.is_some() && self.answer == printed.answer)
-            .then(|| partial.strip_prefix(printed.text.as_str()))
-            .flatten();
-        (rest.is_some(), rest.unwrap_or(partial))
-    }
-
-    /// Takes `text`, the finished entry `id`. Returns what [`Self::finish`]
-    /// does, or `None` for an entry that a history read again shows is of
-    /// another answer, which leaves what was printed of this one alone.
-    fn finish_entry<'a>(&mut self, id: EntryId, text: &'a str) -> Option<&'a str> {
-        let elsewhere = self
-            .entries
-            .as_ref()
-            .is_some_and(|entries| !entries.contains(&id));
-        if elsewhere { None } else { self.finish(text) }
-    }
-
-    /// Takes `text`, a finished entry of the message, and forgets what was
-    /// printed of it. Returns `None` when none of it was, or else the part
-    /// still to print.
-    ///
-    /// One message can have several entries, so what was printed past `text`
-    /// is kept for the next one. A block of only whitespace streams but gets
-    /// no entry, so what was printed may have some before `text`, whose own
-    /// indentation stays part of it.
-    fn finish<'a>(&mut self, text: &'a str) -> Option<&'a str> {
-        let printed = std::mem::take(&mut self.text);
-        readings(&printed).find_map(|on_screen| self.match_entry(on_screen, text))
-    }
-
-    /// Matches `printed`, what is on screen, against the entry `text`, keeping
-    /// what was printed past it. Returns the part of `text` still to print, or
-    /// `None` when the two don't match.
-    fn match_entry<'a>(&mut self, printed: &str, text: &'a str) -> Option<&'a str> {
-        if let Some(later) = printed.strip_prefix(text) {
-            later.clone_into(&mut self.text);
-            return Some("");
-        }
-        if let Some(rest) = text.strip_prefix(printed) {
-            return Some(rest);
-        }
-        let (kept, omitted) = cut_entry(text)?;
-        match printed.strip_prefix(kept)?.get(omitted..) {
-            Some(later) => {
-                later.clone_into(&mut self.text);
-                Some("")
-            }
-            None => text.get(kept.len()..),
-        }
-    }
-
-    /// Takes `entry` of a history read again before it is printed. Returns
-    /// whether that made it forget what is on screen.
-    ///
-    /// It matters only for an answer the daemon no longer remembers, after a
-    /// restart of its or many answers later. That one may have been interrupted,
-    /// which leaves no mark in the history, so its text could pass for the start
-    /// of the next answer: a prompt of the user's forgets it. A prompt sent while
-    /// the answer was written reads the same way, and that answer is then printed
-    /// whole: a repeated start beats a lost answer.
-    fn replay(&mut self, entry: &Entry) -> bool {
-        let prompt = matches!(
-            entry.kind,
-            EntryKind::Message {
-                author: Author::User,
-                ..
-            }
-        );
-        let forgets =
-            self.entries.is_none() && prompt && entry.subagent.is_none() && !self.text.is_empty();
-        if forgets {
-            self.clear();
-        }
-        forgets
-    }
-
-    /// Forgets what was printed of an answer that will get no entry.
-    fn clear(&mut self) {
-        self.text.clear();
-    }
-}
-
-/// What `printed` may hold of the entry to come: all of it, then each shorter
-/// rest that leaves out more of its leading whitespace, which can belong to a
-/// block that got no entry. Returns them longest first, none of them empty.
-fn readings(printed: &str) -> impl Iterator<Item = &str> {
-    let blank = printed.len() - printed.trim_start().len();
-    printed
-        .char_indices()
-        .take_while(move |(start, _)| *start <= blank)
-        .filter_map(|(start, _)| printed.get(start..))
-}
-
-/// Splits `text`, an entry the daemon cut at its field limit, into what it
-/// kept and how many bytes it left out. Returns `None` for a whole entry.
-///
-/// The note it reads is the one `capped` writes in `concierge-daemon`.
-fn cut_entry(text: &str) -> Option<(&str, usize)> {
-    let (kept, note) = text.rsplit_once("\n[… ")?;
-    let omitted = note.strip_suffix(" more bytes]")?.parse().ok()?;
-    Some((kept, omitted))
-}
-
-/// The entries of `history` after `seen`, or all of it without one.
-///
-/// `chat` prints nothing from before its own message, so a history read again
-/// after a reconnect starts where its subscription did. Returns that tail.
-fn entries_after(history: &[Entry], seen: Option<EntryId>) -> &[Entry] {
-    let start = history
-        .iter()
-        .position(|entry| Some(entry.id) == seen)
-        .map_or(0, |index| index + 1);
-    history.get(start..).unwrap_or_default()
-}
-
 /// A Task being followed.
 pub(crate) struct Follow<'a> {
     client: &'a Client,
     subscription: TaskSubscription,
     shown: HashSet<EntryId>,
-    /// The last entry the Task had when following began.
-    began_after: Option<EntryId>,
-    /// What of Claude's current message is on screen.
-    streamed: Streamed,
+    /// Text deltas of Claude's current message are on screen.
+    streamed: bool,
     /// The cursor isn't at the start of a line on stdout.
     mid_line: bool,
     /// Whether the user's own messages are printed.
@@ -246,13 +77,11 @@ impl<'a> Follow<'a> {
     /// nothing printed yet. Returns the follower.
     pub(crate) fn new(client: &'a Client, subscription: TaskSubscription) -> Self {
         let terminal = io::stdin().is_terminal().then(read_terminal);
-        let began_after = subscription.state().last_entry;
         Self {
             client,
             subscription,
             shown: HashSet::new(),
-            began_after,
-            streamed: Streamed::default(),
+            streamed: false,
             mid_line: false,
             quote_user: true,
             prompts: VecDeque::new(),
@@ -278,24 +107,17 @@ impl<'a> Follow<'a> {
     /// `history` holds them oldest first; those already printed are skipped.
     pub(crate) fn show_history(&mut self, history: &[Entry]) {
         for entry in history {
-            if !self.shown.contains(&entry.id) && self.streamed.replay(entry) {
-                self.end_line();
-            }
             self.show_entry(entry);
         }
     }
 
-    /// Prints what of the answer being written isn't on screen yet, and the
-    /// requests waiting, as of `state`.
+    /// Prints the answer being written and the requests waiting, as of
+    /// `state`.
     pub(crate) fn show_state(&mut self, state: &TaskState) {
         self.subagents.clone_from(&state.subagents);
-        let (goes_on, rest) = self
-            .streamed
-            .catch_up(state.partial.as_deref(), &state.answers);
-        if !goes_on {
-            self.end_line();
+        if let Some(partial) = &state.partial {
+            self.text(partial);
         }
-        self.print_answer(rest);
         for prompt in &state.prompts {
             self.prompt_arrived(prompt.clone());
         }
@@ -337,9 +159,6 @@ impl<'a> Follow<'a> {
     /// Handles `event`. Returns how to exit if following is over under
     /// `until`.
     ///
-    /// Under [`Until::TurnEnds`] a reconnect prints only the entries written
-    /// since following began.
-    ///
     /// # Errors
     ///
     /// The history can't be read after a resubscription.
@@ -351,9 +170,7 @@ impl<'a> Follow<'a> {
         match event {
             TaskEvent::Update(update) => Ok(self.on_update(update, until)),
             TaskEvent::Disconnected => {
-                if self.mid_line {
-                    eprintln!();
-                }
+                self.end_line();
                 eprintln!("Lost the connection to the daemon; reconnecting…");
                 Ok(None)
             }
@@ -361,16 +178,14 @@ impl<'a> Follow<'a> {
                 let task = self.subscription.task();
                 let history = self.client.history_until(task, state.last_entry).await?;
                 eprintln!("Reconnected.");
+                self.streamed = false;
                 self.prompts.clear();
                 self.asking = None;
                 self.questions.clear();
                 self.dialog = None;
-                self.streamed.resume(&state.answers);
-                self.show_history(match until {
-                    Until::TurnEnds => entries_after(&history, self.began_after),
-                    Until::Idle | Until::Detached => &history,
-                });
+                self.show_history(&history);
                 self.show_state(&state);
+                self.end_line();
                 if state.task.status == TaskStatus::Idle && self.waited_for(until) {
                     return Ok(Some(ExitCode::SUCCESS));
                 }
@@ -379,20 +194,9 @@ impl<'a> Follow<'a> {
         }
     }
 
-    /// Prints what `update` says happened. Returns how to exit if following is
-    /// over under `until`; a deleted Task ends it whatever `until` is, as
-    /// nothing more comes.
-    ///
-    /// Computer use reaches only an overlay host's subscription, the CLI lists
-    /// Projects and Automations when asked, and who shares the Task and who
-    /// types in it are for a window: those print nothing.
     fn on_update(&mut self, update: Update, until: Until) -> Option<ExitCode> {
         match update {
             Update::Entry { entry } => self.show_entry(&entry),
-            Update::AnswerStarted { answer } => {
-                self.end_line();
-                self.streamed.begin(answer);
-            }
             Update::Text { delta } => self.text(&delta),
             Update::PermissionRequested { prompt } => self.prompt_arrived(prompt),
             Update::PermissionResolved { request, .. } => {
@@ -426,6 +230,7 @@ impl<'a> Follow<'a> {
                     return Some(ExitCode::FAILURE);
                 }
             }
+            // Nothing more comes for a Task that's gone, whatever `until` is.
             Update::TaskDeleted { .. } => {
                 self.end_line();
                 eprintln!("The Task was deleted.");
@@ -438,6 +243,7 @@ impl<'a> Follow<'a> {
                     eprintln!("{}", at_work_note(machine, by.as_deref()));
                 }
             }
+            // Computer use reaches only an overlay host's subscription.
             Update::TaskChanged { .. }
             | Update::OptionsChanged { .. }
             | Update::ContextWindowChanged { .. }
@@ -445,8 +251,10 @@ impl<'a> Follow<'a> {
             | Update::ComputerUseConsentResolved { .. }
             | Update::ComputerUseOverlay { .. }
             | Update::ConnectorsChanged
+            // The CLI lists Projects and Automations when asked.
             | Update::HeldChanged { .. }
             | Update::WaitingChanged { .. }
+            // Who shares the Task and who types in it are for a window.
             | Update::SharingChanged { .. }
             | Update::TypingChanged { .. }
             | Update::ProjectsChanged
@@ -465,8 +273,7 @@ impl<'a> Follow<'a> {
         }
     }
 
-    /// A turn ended as `outcome`. Returns how to exit if following is over
-    /// under `until`.
+    /// A turn ended as `outcome`, and how to exit if following is over.
     /// A completed one ends following once the Task is idle: Subagents go
     /// on after Claude's turn, and Claude Code starts more turns to hand
     /// Claude their answers.
@@ -474,7 +281,6 @@ impl<'a> Follow<'a> {
     /// The daemon records why in a notice just before; one that didn't is said
     /// here.
     fn turn_finished(&mut self, outcome: TurnOutcome, until: Until) -> Option<ExitCode> {
-        self.streamed.clear();
         self.end_line();
         let code = match outcome {
             TurnOutcome::Completed => {
@@ -503,7 +309,6 @@ impl<'a> Follow<'a> {
         (until != Until::Detached).then_some(code)
     }
 
-    /// Prints `entry` of the Task's history, unless it was printed before.
     fn show_entry(&mut self, entry: &Entry) {
         if !self.shown.insert(entry.id) {
             return;
@@ -525,7 +330,7 @@ impl<'a> Follow<'a> {
                 author: Author::Claude,
                 text,
                 ..
-            } => self.show_claude_message(entry.id, text),
+            } => self.show_claude_message(text),
             EntryKind::ToolCall { call, tool, .. } if tool == ASK_TOOL => {
                 self.asked_calls.insert(call.clone());
             }
@@ -566,14 +371,15 @@ impl<'a> Follow<'a> {
         }
     }
 
-    /// Prints `text`, the finished message of Claude's in the entry `id`, or
-    /// what of it its deltas didn't.
-    fn show_claude_message(&mut self, id: EntryId, text: &str) {
-        if let Some(rest) = self.streamed.finish_entry(id, text) {
-            self.print_answer(rest);
+    /// Prints `text`, a finished message of Claude's, unless its deltas
+    /// already did.
+    fn show_claude_message(&mut self, text: &str) {
+        if self.streamed {
+            self.streamed = false;
         } else {
             self.end_line();
-            self.print_answer(text);
+            out(&render::visible(text));
+            self.mid_line = !text.ends_with('\n');
         }
         self.end_line();
     }
@@ -642,18 +448,11 @@ impl<'a> Follow<'a> {
         }
     }
 
-    /// Puts `text`, part of Claude's answer, on stdout.
-    fn print_answer(&mut self, text: &str) {
-        if !text.is_empty() {
-            out(&render::visible(text));
-            self.mid_line = !text.ends_with('\n');
-        }
-    }
-
     /// Prints `text`, a delta of the message being written.
     fn text(&mut self, text: &str) {
-        self.streamed.push(text);
-        self.print_answer(text);
+        out(&render::visible(text));
+        self.streamed = true;
+        self.mid_line = !text.ends_with('\n');
     }
 }
 
