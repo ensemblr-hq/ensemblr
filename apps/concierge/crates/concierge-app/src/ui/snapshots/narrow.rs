@@ -6,12 +6,13 @@
 //! inside the column, at the least width with the sidebar open and closed,
 //! at 1280 and at 2560.
 
+use super::open_main_window;
 use std::path::Path;
 
 use concierge_client::{Author, EntryKind, TaskInfo, TaskListEvent, TaskStatus, Update};
 use concierge_core::{ConnectorSetting, Harness};
-use gpui::{AppContext as _, Entity, px, size};
-use gpui_component::{Theme, ThemeMode};
+use gpui::{px, size};
+use gpui_component::ThemeMode;
 
 use super::connectors::scoped;
 use super::{
@@ -19,7 +20,6 @@ use super::{
 };
 use crate::state::app::{AppState, ListFeed};
 use crate::state::task::TaskFeed;
-use crate::ui::main_window::MainWindow;
 
 /// The main window's least width, as `app.rs` opens it.
 const LEAST_WIDTH: f32 = crate::app::MIN_SIZE.0;
@@ -77,19 +77,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             }
         });
     });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(scene.width), px(640.)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main: Entity<MainWindow> = main.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
+    let (main, window) = open_main_window(&mut cx, &app, size(px(scene.width), px(640.)), mode);
     show_the_open_task(&main, &mut cx);
     if scene.open_sidebar {
         cx.update(|cx| app.update(cx, AppState::toggle_sidebar));
@@ -144,7 +132,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     });
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let image = cx.capture_screenshot(window).unwrap();
     super::save(&image, path);
 }
 

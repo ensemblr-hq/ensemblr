@@ -26,15 +26,19 @@ use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, MachineId, OutputChange, ProjectId, TaskId,
 };
 use ensemblr_ui::snapshots::runner;
-use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
-use gpui_component::{Theme, ThemeMode};
+use gpui::{
+    AnyWindowHandle, App, AppContext as _, Context, Entity, HeadlessAppContext, IntoElement,
+    ParentElement as _, Pixels, Render, Size, Styled as _, Window, div, px, size,
+};
+use gpui_component::menu::PopupMenu;
+use gpui_component::{ActiveTheme as _, Theme, ThemeMode};
 use image::RgbaImage;
 
 use crate::model::automations::tabs::AutomationTab;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::now_ms;
-use crate::state::task::TaskFeed;
+use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::main_window::{MainWindow, confirm_delete_task};
 
 mod accounts;
@@ -73,8 +77,6 @@ mod timeline_kinds;
 mod tooltips;
 mod updates;
 
-/// Where the scenes write: `target/ui-snapshots`, unless [`render_all`]'s first
-/// pass points them at a directory of its own.
 use automation_fixtures::{HOUR, automation_id, automations, runs};
 
 static FIRST_PASS: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -432,6 +434,7 @@ fn tasks() -> Vec<TaskInfo> {
     ]
 }
 
+/// Returns the history entry numbered `sequence` that holds `kind`.
 fn entry(sequence: u64, kind: EntryKind) -> Entry {
     Entry {
         id: EntryId {
@@ -442,6 +445,43 @@ fn entry(sequence: u64, kind: EntryKind) -> Entry {
         at: now_ms() - 60_000 + sequence * 1_000,
         kind,
         subagent: None,
+    }
+}
+
+/// Returns the message `author` wrote as `text`, the history entry numbered
+/// `sequence`.
+fn message(sequence: u64, author: Author, text: &str) -> Entry {
+    entry(sequence, says(author, text))
+}
+
+/// Returns `text` as a message `author` wrote, with nothing attached.
+fn says(author: Author, text: &str) -> EntryKind {
+    EntryKind::Message {
+        author,
+        text: text.to_owned(),
+        attachments: Vec::new(),
+        mentions: Vec::new(),
+        sender: None,
+    }
+}
+
+/// Returns the call `call` of `tool` with `input`.
+fn calls(call: &str, tool: &str, input: &str) -> EntryKind {
+    EntryKind::ToolCall {
+        call: call.to_owned(),
+        tool: tool.to_owned(),
+        input: input.to_owned(),
+    }
+}
+
+/// Returns what the call `call` gave back as `output`, and whether it
+/// `failed`.
+fn returns(call: &str, output: &str, failed: bool) -> EntryKind {
+    EntryKind::ToolResult {
+        call: call.to_owned(),
+        output: output.to_owned(),
+        failed,
+        refused: false,
     }
 }
 
@@ -592,21 +632,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             }
         });
     });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(1280.), px(HEIGHT)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main = main.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
+    let (main, window) = open_main_window(&mut cx, &app, size(px(1280.), px(HEIGHT)), mode);
     if matches!(scene, Scene::Renaming) {
-        cx.update_window(window.into(), |_, window, cx| {
+        cx.update_window(window, |_, window, cx| {
             main.update(cx, |main, cx| main.start_renaming(task_id(3), window, cx));
         })
         .unwrap();
@@ -615,7 +643,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         show_the_open_task(&main, &mut cx);
     }
     if matches!(scene, Scene::Deleting) {
-        cx.update_window(window.into(), |_, window, cx| {
+        cx.update_window(window, |_, window, cx| {
             confirm_delete_task(
                 "Delete “Plan the Lisbon trip”?".into(),
                 Some(storage::lisbon_deletion()),
@@ -632,10 +660,10 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         Scene::AutomationPromptMiddle | Scene::AutomationPromptEditMiddle
     ) {
         let edit = matches!(scene, Scene::AutomationPromptEditMiddle);
-        scroll_the_prompt(&main, window.into(), edit, &mut cx);
+        scroll_the_prompt(&main, window, edit, &mut cx);
     }
     settle(&main, &mut cx);
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let image = cx.capture_screenshot(window).unwrap();
     save(&image, path);
 }
 
@@ -643,7 +671,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
 /// scrolls the prompt to about its middle.
 fn scroll_the_prompt(
     main: &Entity<MainWindow>,
-    window: gpui::AnyWindowHandle,
+    window: AnyWindowHandle,
     edit: bool,
     cx: &mut HeadlessAppContext,
 ) {
@@ -884,6 +912,98 @@ fn headless_app() -> (
         });
     });
     (cx, app, runtime)
+}
+
+/// Opens a window of `size` in `cx` showing the view `build` makes, inside a
+/// `Root`. Returns that view and the window.
+fn open_root<V: Render>(
+    cx: &mut HeadlessAppContext,
+    size: Size<Pixels>,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+) -> (Entity<V>, AnyWindowHandle) {
+    let mut shown = None;
+    let window = cx
+        .open_window(size, |window, cx| {
+            let view = build(window, cx);
+            shown = Some(view.clone());
+            cx.new(|cx| gpui::base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    (shown.unwrap(), window.into())
+}
+
+/// [`open_root`] with `mode`'s theme applied, for `cx`, `size` and `build`.
+fn open_in_root<V: Render>(
+    cx: &mut HeadlessAppContext,
+    size: Size<Pixels>,
+    mode: ThemeMode,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+) -> (Entity<V>, AnyWindowHandle) {
+    let opened = open_root(cx, size, build);
+    cx.update(|cx| {
+        Theme::change(mode, None, cx);
+        cx.refresh_windows();
+    });
+    opened
+}
+
+/// The Main window over `app`, `size` large, in `mode`'s theme, opened in
+/// `cx`. Returns it and its window.
+fn open_main_window(
+    cx: &mut HeadlessAppContext,
+    app: &Entity<AppState>,
+    size: Size<Pixels>,
+    mode: ThemeMode,
+) -> (Entity<MainWindow>, AnyWindowHandle) {
+    open_in_root(cx, size, mode, |window, cx| {
+        cx.new(|cx| MainWindow::new(app.clone(), window, cx))
+    })
+}
+
+/// A menu on the window's background.
+struct Menu {
+    menu: Entity<PopupMenu>,
+}
+
+impl Render for Menu {
+    /// Draws the menu on the background, read through `cx`.
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .p_6()
+            .bg(cx.theme().background)
+            .child(self.menu.clone())
+    }
+}
+
+/// Writes to `path` the popup menu `items` builds, in a window of `size` in
+/// `mode`'s theme, opened in `cx`.
+fn shoot_menu(
+    cx: &mut HeadlessAppContext,
+    size: Size<Pixels>,
+    mode: ThemeMode,
+    path: &Path,
+    items: impl Fn(PopupMenu, &mut Window, &mut Context<'_, PopupMenu>) -> PopupMenu + 'static,
+) {
+    cx.update(|cx| {
+        Theme::change(mode, None, cx);
+        cx.refresh_windows();
+    });
+    let (_, window) = open_root(cx, size, |window, cx| {
+        let menu = PopupMenu::build(window, cx, items);
+        cx.new(|_| Menu { menu })
+    });
+    cx.run_until_parked();
+    let image = cx.capture_screenshot(window).unwrap();
+    save(&image, path);
+}
+
+/// The open Task view's model in `main`.
+fn task_model(main: &Entity<MainWindow>, cx: &App) -> Entity<TaskModel> {
+    main.read(cx)
+        .task_view()
+        .map(|view| view.read(cx).model().clone())
+        .unwrap()
 }
 
 #[cfg(test)]

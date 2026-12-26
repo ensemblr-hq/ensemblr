@@ -3,13 +3,15 @@
 //! person drives it, so each menu, popover and dialog opens from its own
 //! button or row with the app's own anchoring.
 
+use super::{open_main_window, task_model};
+use concierge_client::TaskState;
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    AnyWindowHandle, AppContext as _, Entity, HeadlessAppContext, InputEvent, Modifiers,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Point, px, size,
+    AnyWindowHandle, Entity, HeadlessAppContext, InputEvent, Modifiers, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Point, px, size,
 };
-use gpui_component::{Theme, ThemeMode, WindowExt as _};
+use gpui_component::{ThemeMode, WindowExt as _};
 use image::RgbaImage;
 
 use concierge_client::{Entry, TaskInfo};
@@ -60,20 +62,7 @@ pub(super) fn open_main_size(
             prepare(app, cx);
         });
     });
-    let mut main = None;
-    let window: AnyWindowHandle = cx
-        .open_window(size(px(width), px(height)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap()
-        .into();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
-    let main = main.unwrap();
+    let (main, window) = open_main_window(&mut cx, &app, size(px(width), px(height)), mode);
     let mut opened = Opened {
         cx,
         app,
@@ -120,18 +109,18 @@ impl Opened {
 
     /// Attaches the open Task's view to `task`, with `history`.
     pub(super) fn attach_with(&mut self, task: TaskInfo, history: Vec<Entry>) {
+        self.attach_state(super::task_state(task), history);
+    }
+
+    /// Attaches the open Task's view to `state`, with `history`, and draws it.
+    pub(super) fn attach_state(&mut self, state: TaskState, history: Vec<Entry>) {
         let main = self.main.clone();
         self.cx.update(|cx| {
-            let model = main
-                .read(cx)
-                .task_view()
-                .map(|view| view.read(cx).model().clone())
-                .unwrap();
-            model.update(cx, |model, cx| {
+            task_model(&main, cx).update(cx, |model, cx| {
                 model.receive(
                     TaskFeed::Attached {
                         history,
-                        state: Box::new(super::task_state(task)),
+                        state: Box::new(state),
                     },
                     cx,
                 );
@@ -207,13 +196,9 @@ impl Opened {
         self.hover(x, y);
     }
 
-    /// Clicks `button` at `(x, y)`, the pointer moving there first; panics
-    /// when the click changes nothing on screen.
-    pub(super) fn press(&mut self, x: f32, y: f32, button: MouseButton) {
-        self.press_seen(x, y, button);
-    }
-
-    /// [`Self::press`], answering what the window showed before it.
+    /// Clicks `button` at `(x, y)`, the pointer moving there first, and
+    /// returns what the window showed before; panics when the click changes
+    /// nothing on screen.
     fn press_seen(&mut self, x: f32, y: f32, button: MouseButton) -> RgbaImage {
         self.move_to(x, y);
         let before = self.frame();
@@ -257,7 +242,7 @@ impl Opened {
 
     /// A left click at `(x, y)`.
     pub(super) fn click(&mut self, x: f32, y: f32) {
-        self.press(x, y, MouseButton::Left);
+        self.press_seen(x, y, MouseButton::Left);
     }
 
     /// A left click on the middle of the control probed as `name`, which
@@ -275,7 +260,7 @@ impl Opened {
 
     /// A right click at `(x, y)`.
     pub(super) fn right_click(&mut self, x: f32, y: f32) {
-        self.press(x, y, MouseButton::Right);
+        self.press_seen(x, y, MouseButton::Right);
     }
 
     /// Runs `open` in the window, for dialogs the app opens from code.

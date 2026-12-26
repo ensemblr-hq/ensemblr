@@ -5,6 +5,7 @@
 //! with the Task's Project's link locked beside its own, with no link at
 //! all, and over a long list with its search.
 
+use super::open_main_window;
 use std::path::Path;
 
 use concierge_client::{
@@ -12,8 +13,8 @@ use concierge_client::{
     EnsemblrState, ProjectInfo, TaskInfo, TaskListEvent,
 };
 use concierge_core::{ConnectorKind, ConnectorSetting, ENSEMBLR_CONNECTOR};
-use gpui::{App, AppContext as _, Entity, px, size};
-use gpui_component::{Theme, ThemeMode};
+use gpui::{App, Entity, px, size};
+use gpui_component::ThemeMode;
 
 use super::connectors::report;
 use super::{automations, headless_app, project_id, projects, show_the_open_task, task_id, tasks};
@@ -22,7 +23,6 @@ use crate::state::app::ListFeed;
 use crate::state::connectors::ConnectorsModel;
 use crate::state::ensemblr_links::EnsemblrLinksModel;
 use crate::ui::composer::bridge::BridgeButton;
-use crate::ui::main_window::MainWindow;
 
 /// As tall as the Main window's other scenes.
 const HEIGHT: f32 = 820.;
@@ -231,19 +231,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             }
         });
     });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(1280.), px(HEIGHT)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main: Entity<MainWindow> = main.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
+    let (main, window) = open_main_window(&mut cx, &app, size(px(1280.), px(HEIGHT)), mode);
     if scene.is_task() {
         show_the_open_task(&main, &mut cx);
         cx.update(|cx| {
@@ -268,7 +256,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     // later.
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let image = cx.capture_screenshot(window).unwrap();
     super::save(&image, path);
 }
 

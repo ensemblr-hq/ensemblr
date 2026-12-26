@@ -5,6 +5,7 @@
 //! browser, and either found while the daemon restarts to use it; and the
 //! Quick panel's line pointing to it.
 
+use super::open_root;
 use std::path::Path;
 
 use concierge_client::{
@@ -12,7 +13,7 @@ use concierge_client::{
     SetupCheck, SignInMethod, SignInProgress,
 };
 use concierge_core::Harness;
-use gpui::{AppContext as _, Entity, px, size};
+use gpui::{AppContext as _, px, size};
 use gpui_component::{Theme, ThemeMode};
 
 use super::headless_app;
@@ -205,22 +206,16 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             }
         });
     });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(1280.), px(820.)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main: Entity<MainWindow> = main.unwrap();
+    let (main, window) = open_root(&mut cx, size(px(1280.), px(820.)), |window, cx| {
+        cx.new(|cx| MainWindow::new(app.clone(), window, cx))
+    });
     cx.update(|cx| {
         Theme::change(mode, None, cx);
         cx.refresh_windows();
         main.update(cx, |_, cx| cx.notify());
     });
     cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let image = cx.capture_screenshot(window).unwrap();
     super::save(&image, path);
 }
 
@@ -231,18 +226,11 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
             app.setup_checked(Ok(check(Scene::Missing)), cx);
         });
     });
-    let mut panel = None;
-    let window = cx
-        .open_window(
-            size(px(WIDTH), px(COMPACT_HEIGHT + ERROR_HEIGHT)),
-            |window, cx| {
-                let view = cx.new(|cx| QuickPanel::new(app.clone(), window, cx));
-                panel = Some(view.clone());
-                cx.new(|cx| gpui::base::Root::new(view, window, cx))
-            },
-        )
-        .unwrap();
-    let panel: Entity<QuickPanel> = panel.unwrap();
+    let (panel, window) = open_root(
+        &mut cx,
+        size(px(WIDTH), px(COMPACT_HEIGHT + ERROR_HEIGHT)),
+        |window, cx| cx.new(|cx| QuickPanel::new(app.clone(), window, cx)),
+    );
     // A headless window draws again only when a view it shows notifies.
     cx.update(|cx| {
         Theme::change(mode, None, cx);
@@ -250,7 +238,7 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
         panel.update(cx, |_, cx| cx.notify());
     });
     cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let image = cx.capture_screenshot(window).unwrap();
     super::save(&image, path);
 }
 

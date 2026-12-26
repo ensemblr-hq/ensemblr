@@ -6,6 +6,7 @@
 //! daemon refused, with what to do about it; and the finished Task with its
 //! Outputs panel, its Work files folded under the Outputs.
 
+use super::{calls, open_main_window, returns, says, shoot_menu, task_model};
 use crate::model::rows::Fold;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -15,12 +16,8 @@ use concierge_client::{
     Author, ClaudeOptions, Entry, EntryId, EntryKind, TaskState, TaskStatus, Update,
 };
 use concierge_core::{MachineId, OutputChange};
-use gpui::{
-    AppContext as _, Context, Entity, HeadlessAppContext, IntoElement, ParentElement as _, Render,
-    Styled as _, Window, div, px, size,
-};
-use gpui_component::menu::PopupMenu;
-use gpui_component::{ActiveTheme as _, Theme, ThemeMode};
+use gpui::{Entity, HeadlessAppContext, px, size};
+use gpui_component::ThemeMode;
 use image::{Rgba, RgbaImage};
 
 use super::{MACHINE, headless_app, projects, task_id, tasks, write_fixture};
@@ -202,46 +199,24 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
             subagent: None,
         }
     };
-    let says = |author, text: &str, attachments: Vec<PathBuf>| EntryKind::Message {
-        author,
-        text: text.to_owned(),
-        attachments,
-        mentions: Vec::new(),
-        sender: None,
-    };
-    let calls = |call: &str, tool: &str, input: String| EntryKind::ToolCall {
-        call: call.to_owned(),
-        tool: tool.to_owned(),
-        input,
-    };
-    let returns = |call: &str, failed| EntryKind::ToolResult {
-        call: call.to_owned(),
-        output: "ok".to_owned(),
-        failed,
-        refused: false,
-    };
     let path = |n: usize| files[n].display().to_string();
     let mut history = vec![
         entry(
             0,
-            says(Author::User, "Sketch the margin trend for Q1.", Vec::new()),
+            says(Author::User, "Sketch the margin trend for Q1."),
         ),
         entry(
             2,
             calls(
                 "a1",
                 "Bash",
-                r#"{"command": "python3 chart.py margin"}"#.to_owned(),
+                r#"{"command": "python3 chart.py margin"}"#,
             ),
         ),
-        entry(9, returns("a1", false)),
+        entry(9, returns("a1", "ok", false)),
         entry(
             10,
-            says(
-                Author::Claude,
-                "The margin climbed every month this quarter.",
-                Vec::new(),
-            ),
+            says(Author::Claude, "The margin climbed every month this quarter."),
         ),
         entry(
             10,
@@ -263,30 +238,30 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
         ),
         entry(
             43,
-            says(Author::Claude, "Reading the whiteboard first.", Vec::new()),
+            says(Author::Claude, "Reading the whiteboard first."),
         ),
         entry(
             44,
-            calls("b1", "Read", format!(r#"{{"file_path": "{}"}}"#, path(0))),
+            calls("b1", "Read", &format!(r#"{{"file_path": "{}"}}"#, path(0))),
         ),
-        entry(46, returns("b1", false)),
+        entry(46, returns("b1", "ok", false)),
         entry(
             48,
             calls(
                 "b2",
                 "Bash",
-                r#"{"command": "python3 chart.py revenue costs"}"#.to_owned(),
+                r#"{"command": "python3 chart.py revenue costs"}"#,
             ),
         ),
-        entry(61, returns("b2", true)),
-        entry(62, says(Author::Claude, MISSING, Vec::new())),
+        entry(61, returns("b2", "ok", true)),
+        entry(62, says(Author::Claude, MISSING)),
         entry(
             63,
             calls(
                 "b3",
                 "Bash",
                 r#"{"command": "pip install --user matplotlib && python3 chart.py revenue costs"}"#
-                    .to_owned(),
+                    ,
             ),
         ),
     ];
@@ -294,23 +269,19 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
         return history;
     }
     history.extend([
-        entry(80, returns("b3", false)),
+        entry(80, returns("b3", "ok", false)),
         // A call the Harness described, and one whose token never shows.
-        entry(80, calls("b6", "Bash", DESCRIBED.to_owned())),
-        entry(81, returns("b6", false)),
-        entry(81, calls("b7", "Bash", WITH_A_TOKEN.to_owned())),
-        entry(82, returns("b7", false)),
-        entry(82, calls("b4", "Write", format!(r#"{{"file_path": "{}"}}"#, path(4)))),
-        entry(83, returns("b4", false)),
-        entry(85, calls("b5", "Write", format!(r#"{{"file_path": "{}"}}"#, path(5)))),
-        entry(86, returns("b5", false)),
+        entry(80, calls("b6", "Bash", DESCRIBED)),
+        entry(81, returns("b6", "ok", false)),
+        entry(81, calls("b7", "Bash", WITH_A_TOKEN)),
+        entry(82, returns("b7", "ok", false)),
+        entry(82, calls("b4", "Write", &format!(r#"{{"file_path": "{}"}}"#, path(4)))),
+        entry(83, returns("b4", "ok", false)),
+        entry(85, calls("b5", "Write", &format!(r#"{{"file_path": "{}"}}"#, path(5)))),
+        entry(86, returns("b5", "ok", false)),
         entry(
             88,
-            says(
-                Author::Claude,
-                "Both charts follow the whiteboard's layout. Revenue is up **14%** on February while costs held flat, so March closed with the best margin of the quarter.\n\nThe write-up and the numbers behind the charts are next to them.",
-                Vec::new(),
-            ),
+            says(Author::Claude, "Both charts follow the whiteboard's layout. Revenue is up **14%** on February while costs held flat, so March closed with the best margin of the quarter.\n\nThe write-up and the numbers behind the charts are next to them."),
         ),
         entry(89, EntryKind::Output { path: files[1].clone(), change: OutputChange::Created, work_file: false }),
         entry(89, EntryKind::Output { path: files[2].clone(), change: OutputChange::Created, work_file: false }),
@@ -323,19 +294,14 @@ fn history(files: &[PathBuf], working: bool) -> Vec<Entry> {
     history
 }
 
-/// The open Task's model.
-fn task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) -> Entity<TaskModel> {
-    cx.update(|cx| {
-        main.read(cx)
-            .task_view()
-            .map(|view| view.read(cx).model().clone())
-            .unwrap()
-    })
+/// [`task_model`] for `main`, read through `cx`.
+pub(super) fn task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) -> Entity<TaskModel> {
+    cx.update(|cx| task_model(main, cx))
 }
 
 /// The state the Task is attached with: the sample Task with `status`, and
 /// nothing else going on.
-fn state_with(status: TaskStatus) -> TaskState {
+pub(super) fn state_with(status: TaskStatus) -> TaskState {
     TaskState {
         options: ClaudeOptions::default(),
         ..super::task_state(concierge_client::TaskInfo {
@@ -361,19 +327,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             }
         });
     });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(1280.), px(1000.)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main = main.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
+    let (main, window) = open_main_window(&mut cx, &app, size(px(1280.), px(1000.)), mode);
     let working = matches!(scene, Scene::Working);
     let model = task(&main, &mut cx);
     let status = if working {
@@ -430,11 +384,11 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     // The first frame asks for the previews; they're made off the main
     // thread, then a later frame shows them.
     cx.run_until_parked();
-    let _first = cx.capture_screenshot(window.into()).unwrap();
+    let _first = cx.capture_screenshot(window).unwrap();
     // A message can be selected once the history has drawn it.
     if matches!(scene, Scene::Selected) {
         let view = cx.update(|cx| main.read(cx).task_view().unwrap().clone());
-        cx.update_window(window.into(), |_, window, cx| {
+        cx.update_window(window, |_, window, cx| {
             view.update(cx, |view, cx| view.select_newest_answer(window, cx));
         })
         .unwrap();
@@ -445,43 +399,18 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     }
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let image = cx.capture_screenshot(window).unwrap();
     super::save(&image, path);
 }
 
-/// The menu a right click on a message opens, with text selected.
-struct MessageMenu {
-    menu: Entity<PopupMenu>,
-}
-
-impl Render for MessageMenu {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .p_6()
-            .bg(cx.theme().background)
-            .child(self.menu.clone())
-    }
-}
-
+/// Writes to `path`, in `mode`'s theme, the menu a right click on a message
+/// opens with text selected.
 fn render_menu(mode: ThemeMode, path: &Path) {
     let (mut cx, _app, _runtime) = headless_app();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
+    let size = size(px(320.), px(160.));
+    shoot_menu(&mut cx, size, mode, path, |menu, window, cx| {
+        transcript_items(menu, "Revenue is up 14%", Rc::new(|_, _| {}), window, cx)
     });
-    let window = cx
-        .open_window(size(px(320.), px(160.)), |window, cx| {
-            let menu = PopupMenu::build(window, cx, |menu, window, cx| {
-                transcript_items(menu, "Revenue is up 14%", Rc::new(|_, _| {}), window, cx)
-            });
-            let view = cx.new(|_| MessageMenu { menu });
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
-    super::save(&image, path);
 }
 
 #[cfg_attr(test, test)]

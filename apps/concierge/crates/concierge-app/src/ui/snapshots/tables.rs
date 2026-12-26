@@ -8,9 +8,10 @@
 //! narrow Main window, every name on one line; and THE-280's table of prose
 //! in the Quick panel, which wraps between words instead of scrolling.
 
+use super::message;
 use std::path::Path;
 
-use concierge_client::{Author, ClaudeOptions, EntryKind, TaskState, TaskStatus, Update};
+use concierge_client::{Author, ClaudeOptions, TaskState, TaskStatus, Update};
 use ensemblr_ui::snapshots::tables::{BOARDS, FIGURES, MONTHS, QUESTION as BOARDS_QUESTION};
 use gpui::{
     AppContext as _, Modifiers, PlatformInput, ScrollDelta, ScrollEvent, TouchPhase, point, px,
@@ -18,7 +19,7 @@ use gpui::{
 };
 use gpui_component::{Theme, ThemeMode};
 
-use super::{entry, headless_app, projects, task_id, tasks};
+use super::{headless_app, projects, task_id, tasks};
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::main_window::MainWindow;
 use crate::ui::quick_panel::{EXPANDED_HEIGHT, QuickPanel, WIDTH};
@@ -123,16 +124,9 @@ impl Scene {
 
 /// The `question`, then Claude's `answer` with the table.
 fn history(question: &str, answer: &str) -> Vec<concierge_client::Entry> {
-    let says = |author, text: &str| EntryKind::Message {
-        author,
-        text: text.to_owned(),
-        attachments: Vec::new(),
-        mentions: Vec::new(),
-        sender: None,
-    };
     vec![
-        entry(1, says(Author::User, question)),
-        entry(2, says(Author::Claude, answer)),
+        message(1, Author::User, question),
+        message(2, Author::Claude, answer),
     ]
 }
 
@@ -248,8 +242,6 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_tables() {
-    let directory = super::directory();
-    std::fs::create_dir_all(&directory).unwrap();
     let main = |width, height, shows| Scene::Main {
         width,
         height,

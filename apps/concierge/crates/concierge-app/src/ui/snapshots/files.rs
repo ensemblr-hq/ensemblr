@@ -5,14 +5,10 @@
 
 use std::path::Path;
 
-use gpui::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Window,
-    div, px, size,
-};
-use gpui_component::menu::PopupMenu;
-use gpui_component::{ActiveTheme as _, Theme, ThemeMode};
+use gpui::{px, size};
+use gpui_component::ThemeMode;
 
-use super::{headless_app, task_id};
+use super::{headless_app, shoot_menu, task_id};
 use crate::model::file_menu::task_places;
 use crate::ui::file_menu::{FileTarget, file_items};
 use crate::ui::folders::places_menu;
@@ -28,59 +24,38 @@ enum Scene {
     Places,
 }
 
-/// A menu on the window's background.
-struct Menu {
-    menu: Entity<PopupMenu>,
-}
-
-impl Render for Menu {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .p_6()
-            .bg(cx.theme().background)
-            .child(self.menu.clone())
-    }
-}
-
 fn render(scene: Scene, picture: &Path, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
     let picture = picture.to_path_buf();
-    let window = cx
-        .open_window(size(px(300.), px(260.)), |window, cx| {
-            let menu = PopupMenu::build(window, cx, |menu, window, cx| match scene {
-                Scene::Picture => file_items(menu, &FileTarget::of(&picture), &app, window, cx),
-                Scene::Missing => file_items(
-                    menu,
-                    &FileTarget::of(&picture.with_file_name("deleted.png")),
-                    &app,
-                    window,
-                    cx,
+    let size = size(px(300.), px(260.));
+    shoot_menu(
+        &mut cx,
+        size,
+        mode,
+        path,
+        move |menu, window, cx| match scene {
+            Scene::Picture => file_items(menu, &FileTarget::of(&picture), &app, window, cx),
+            Scene::Missing => file_items(
+                menu,
+                &FileTarget::of(&picture.with_file_name("deleted.png")),
+                &app,
+                window,
+                cx,
+            ),
+            Scene::Places => places_menu(
+                menu,
+                task_id(1),
+                &task_places(
+                    true,
+                    &["/home/me/Documents/Invoices".into()],
+                    &["/home/me/Downloads/Bank statements".into()],
                 ),
-                Scene::Places => places_menu(
-                    menu,
-                    task_id(1),
-                    &task_places(
-                        true,
-                        &["/home/me/Documents/Invoices".into()],
-                        &["/home/me/Downloads/Bank statements".into()],
-                    ),
-                    &app,
-                    window,
-                    cx,
-                ),
-            });
-            let view = cx.new(|_| Menu { menu });
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
-    super::save(&image, path);
+                &app,
+                window,
+                cx,
+            ),
+        },
+    );
 }
 
 #[cfg_attr(test, test)]

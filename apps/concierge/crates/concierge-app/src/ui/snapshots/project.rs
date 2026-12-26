@@ -2,6 +2,7 @@
 //! tab: its Tasks, the Outputs they made, its Folders, its Automations,
 //! and its Instructions with Memory and Connectors.
 
+use super::open_main_window;
 use std::path::Path;
 
 use concierge_client::{
@@ -9,15 +10,14 @@ use concierge_client::{
     TaskStatus,
 };
 use concierge_core::{ConnectorSetting, OutputChange};
-use gpui::{AppContext as _, Entity, px, size};
-use gpui_component::{Theme, ThemeMode};
+use gpui::{px, size};
+use gpui_component::ThemeMode;
 
 use super::connectors::scoped;
 use super::{HOUR, automations, headless_app, project_id, projects, task, task_id, tasks};
 use crate::model::projects::screen::ProjectTab;
 use crate::state::app::ListFeed;
 use crate::state::now_ms;
-use crate::ui::main_window::MainWindow;
 
 /// As tall as the Main window's other scenes.
 const HEIGHT: f32 = 820.;
@@ -131,19 +131,7 @@ pub(super) fn open(tab: ProjectTab, mode: ThemeMode) -> super::surfaces::Opened 
             app.select_project(project_id(1), cx);
         });
     });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(1280.), px(HEIGHT)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main: Entity<MainWindow> = main.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
+    let (main, window) = open_main_window(&mut cx, &app, size(px(1280.), px(HEIGHT)), mode);
     cx.update(|cx| {
         let view = main.read(cx).project_view().cloned().unwrap();
         let model = view.read(cx).model().clone();
@@ -168,7 +156,7 @@ pub(super) fn open(tab: ProjectTab, mode: ThemeMode) -> super::surfaces::Opened 
         });
         view.update(cx, |view, cx| view.show_tab(tab, cx));
     });
-    super::surfaces::Opened::new(cx, app, main, window.into(), runtime)
+    super::surfaces::Opened::new(cx, app, main, window, runtime)
 }
 
 #[cfg_attr(test, test)]
