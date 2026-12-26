@@ -481,10 +481,10 @@ fn starts_change(rows: &[DiffRow], index: usize) -> bool {
             .is_none_or(|before| !changes(before))
 }
 
-/// What changed between `old` and `new` rows, for `ListState::splice`: the
-/// range of old rows replaced and how many new rows replace them. `None`
-/// when they are the same.
-pub(crate) fn splice(old: &[DiffRow], new: &[DiffRow]) -> Option<(Range<usize>, usize)> {
+/// Returns what changed between the `old` and `new` rows of a list, for
+/// `ListState::splice`: the range of old rows replaced and how many new rows
+/// replace them. `None` when they are the same.
+pub(crate) fn splice<T: PartialEq>(old: &[T], new: &[T]) -> Option<(Range<usize>, usize)> {
     let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     if prefix == old.len() && prefix == new.len() {
         return None;

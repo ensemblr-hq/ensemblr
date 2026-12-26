@@ -673,7 +673,7 @@ impl AppState {
     /// Selects the next or previous Workspace in the sidebar's order.
     pub(crate) fn step(&mut self, layout: &SavedLayout, forward: bool, cx: &mut Context<'_, Self>) {
         let order = sidebar::order(self.store(), &self.projects(layout), layout);
-        if let Some(next) = sidebar::step(&order, self.selected(), forward) {
+        if let Some(next) = crate::model::step(&order, self.selected(), forward) {
             self.select(next, cx);
         }
     }
