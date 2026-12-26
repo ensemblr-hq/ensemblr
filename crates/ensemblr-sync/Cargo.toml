@@ -27,7 +27,7 @@ client = [
 files = ["dep:getrandom", "dep:rustix"]
 
 [dependencies]
-ensemblr-base.workspace = true
+ensemblr-base = { workspace = true, features = ["serde"] }
 ensemblr-event.workspace = true
 ensemblr-host.workspace = true
 serde.workspace = true

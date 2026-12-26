@@ -54,6 +54,7 @@
 use std::fmt;
 use std::time::Duration;
 
+use ensemblr_base::serde_text::{id, opt_id, texts};
 use ensemblr_base::{AccountId, EmailAddress, MachineId, SignInCode};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -527,95 +528,6 @@ impl MachineToken {
 impl fmt::Debug for MachineToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("MachineToken(..)")
-    }
-}
-
-/// An id as its hyphenated UUID string.
-mod id {
-    use std::fmt::Display;
-    use std::str::FromStr;
-
-    use serde::{Deserialize, Deserializer, Serializer, de};
-
-    pub(super) fn serialize<T: Display, S: Serializer>(
-        id: &T,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(id)
-    }
-
-    pub(super) fn deserialize<'de, T, D>(deserializer: D) -> Result<T, D::Error>
-    where
-        T: FromStr<Err: Display>,
-        D: Deserializer<'de>,
-    {
-        String::deserialize(deserializer)?
-            .parse()
-            .map_err(de::Error::custom)
-    }
-}
-
-/// An optional id as its hyphenated UUID string, or absent.
-mod opt_id {
-    use std::fmt::Display;
-    use std::str::FromStr;
-
-    use serde::{Deserialize, Deserializer, Serializer, de};
-
-    #[expect(
-        clippy::ref_option,
-        reason = "serde's `with` hands the value over by reference"
-    )]
-    pub(super) fn serialize<T: Display, S: Serializer>(
-        id: &Option<T>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        match id {
-            Some(id) => serializer.collect_str(id),
-            None => serializer.serialize_none(),
-        }
-    }
-
-    pub(super) fn deserialize<'de, T, D>(deserializer: D) -> Result<Option<T>, D::Error>
-    where
-        T: FromStr<Err: Display>,
-        D: Deserializer<'de>,
-    {
-        Option::<String>::deserialize(deserializer)?
-            .map(|id| id.parse().map_err(de::Error::custom))
-            .transpose()
-    }
-}
-
-/// A list of values that go on the wire as their text, such as hashes or
-/// ids, each checked when it is read.
-mod texts {
-    use std::fmt::Display;
-    use std::str::FromStr;
-
-    use serde::ser::SerializeSeq;
-    use serde::{Deserialize, Deserializer, Serializer, de};
-
-    pub(super) fn serialize<T: Display, S: Serializer>(
-        values: &[T],
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        let mut seq = serializer.serialize_seq(Some(values.len()))?;
-        for value in values {
-            seq.serialize_element(&value.to_string())?;
-        }
-        seq.end()
-    }
-
-    pub(super) fn deserialize<'de, T, D>(deserializer: D) -> Result<Vec<T>, D::Error>
-    where
-        T: FromStr<Err: Display>,
-        D: Deserializer<'de>,
-    {
-        Vec::<String>::deserialize(deserializer)?
-            .iter()
-            .map(|value| value.parse().map_err(de::Error::custom))
-            .collect()
     }
 }
 

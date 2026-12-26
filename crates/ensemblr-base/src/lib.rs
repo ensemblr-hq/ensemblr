@@ -20,6 +20,8 @@ mod install;
 mod model;
 mod path;
 mod question;
+#[cfg(feature = "serde")]
+pub mod serde_text;
 mod sign_in;
 mod terminal_text;
 #[cfg(feature = "serde")]
