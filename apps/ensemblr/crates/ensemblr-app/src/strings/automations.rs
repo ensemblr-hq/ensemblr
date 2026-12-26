@@ -124,7 +124,6 @@ pub(crate) fn run_now_tip(availability: RunNow) -> &'static str {
     }
 }
 
-/// The log panel's title, for `name`'s latest run.
 /// Why nothing may start: Run now's tooltip and its refusal share it.
 /// `machine` is the selected one, `stopping` the ones that haven't stopped.
 pub(crate) fn held(held: &Held, machine: &str, stopping: &[String]) -> String {
@@ -142,6 +141,7 @@ pub(crate) fn held(held: &Held, machine: &str, stopping: &[String]) -> String {
     }
 }
 
+/// The log panel's title, for `name`'s latest run.
 pub(crate) fn log_title(name: &str) -> String {
     tr_with("automations-log-title", &[("name", name.into())])
 }

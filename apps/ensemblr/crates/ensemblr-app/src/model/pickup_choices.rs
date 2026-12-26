@@ -725,6 +725,37 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_key_is_ambiguous_and_a_cut_off_list_knows_of_no_absence() {
+        let unknown = |list, sources: &Sources, scope: &PickupScope| {
+            let chips = chips(list, sources, scope);
+            chips.iter().map(|chip| chip.unknown).collect::<Vec<_>>()
+        };
+        let listed = scope(&["WEB", "NONE"]);
+        assert_eq!(
+            unknown(List::LinearTeams, &sources(), &listed),
+            [false, true]
+        );
+
+        let written = PickupScope {
+            linear_projects: vec!["Elsewhere".to_owned()],
+            ..PickupScope::default()
+        };
+        let holding = |projects: usize| {
+            let ids: Vec<String> = (0..projects).map(|n| format!("p{n}")).collect();
+            let projects: Vec<(&str, &str)> =
+                ids.iter().map(|id| (id.as_str(), id.as_str())).collect();
+            Sources {
+                linear: read(vec![table("Acme", Vec::new(), &projects)]),
+                ..Sources::default()
+            }
+        };
+        let whole = holding(PROJECTS_AT_MOST - 1);
+        assert_eq!(unknown(List::LinearProjects, &whole, &written), [true]);
+        let cut_off = holding(PROJECTS_AT_MOST);
+        assert_eq!(unknown(List::LinearProjects, &cut_off, &written), [false]);
+    }
+
+    #[test]
     fn a_marker_in_some_teams_names_the_others() {
         assert_eq!(
             missing(&sources(), &scope(&["team-web", "API"]), "todo"),
