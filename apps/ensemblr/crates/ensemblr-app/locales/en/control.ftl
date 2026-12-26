@@ -87,12 +87,3 @@ control-action-start-review = start a review
 control-action-linear-create-comment = comment on a Linear issue
 control-action-linear-create-issue = file a Linear issue
 control-action-linear-update-issue = update a Linear issue
-
-# A settings section's name, as Settings names it.
-control-section-general = General
-control-section-models = Models
-control-section-providers = Providers
-control-section-git = Git
-control-section-appearance = Appearance
-control-section-concierge = Concierge
-control-section-experimental = Experimental

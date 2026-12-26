@@ -87,14 +87,3 @@ control-action-start-review = 发起审查
 control-action-linear-create-comment = 在 Linear 事项中发表评论
 control-action-linear-create-issue = 创建 Linear 事项
 control-action-linear-update-issue = 更新 Linear 事项
-
-# A settings section's name, as Settings names it.
-control-section-general = 常规
-control-section-models = 模型
-control-section-providers = 服务提供方
-# Same as English.
-control-section-git = Git
-control-section-appearance = 外观
-# Same as English.
-control-section-concierge = Concierge
-control-section-experimental = 实验性

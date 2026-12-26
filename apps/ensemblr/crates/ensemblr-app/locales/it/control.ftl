@@ -88,14 +88,3 @@ control-action-start-review = avviare una revisione
 control-action-linear-create-comment = commentare un’issue Linear
 control-action-linear-create-issue = creare un’issue Linear
 control-action-linear-update-issue = aggiornare un’issue Linear
-
-# A settings section's name, as Settings names it.
-control-section-general = Generali
-control-section-models = Modelli
-control-section-providers = Provider
-# Same as English.
-control-section-git = Git
-control-section-appearance = Aspetto
-# Same as English.
-control-section-concierge = Concierge
-control-section-experimental = Sperimentali
