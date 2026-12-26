@@ -26,6 +26,7 @@ projects = ["Website"]
 - `prompt` is what the Session is told.
 - `max_active` is 1 to 10, and 2 when unset.
 - A block that mixes the two actions, or has neither, is skipped with a diagnostic. So is one whose `max_active` is out of range. Falling back to 2 would start agents for someone who wrote `0`.
+- `prompt` can't be a `/goal` command, which only the user may send. Such a block is skipped with a diagnostic too.
 
 A Project may declare several pickup blocks, usually one for each status.
 
@@ -39,20 +40,23 @@ A Project may declare several pickup blocks, usually one for each status.
 4. Sort by priority, 1 to 4 and then 0, and then by the oldest update.
 5. While the Project has a free place, create a Workspace from the issue and start a root Orchestrator in it with AFK on. The approval, the free place and step 3 are checked again right before each creation.
 
-**One block can hand an issue to another.** A Workspace that another pickup block of the same Project created stops counting in step 3 once its Session is idle. An issue that a triage block moved to the build block's status is then built.
+**Step 3 counts live Workspaces of this Environment only.** Moving a Workspace to another Machine archives the copy here, so while its issue is still ready a later run can pick it up again.
 
-**Active** means a Session that a pickup of this Project started and that is starting, running or waiting for something. The count reads Sessions' lineage, because run records are pruned after 50 runs. A finished or failed Session frees its place. Its Workspace stays and still blocks its issue for the block that started it.
+**One block can hand an issue to another.** A Workspace that another pickup block of the same Project created stops counting in step 3 once its Session is idle with no continuation armed. An issue that a triage block moved to the build block's status is then built.
+
+**Active** means a Session that a pickup of this Project started and that is starting, running or waiting for something. A wait for a usage limit to reset counts while Continue at reset is armed, although the turn that hit the limit failed: the Session keeps its place and its issue until it resumes or is disarmed. The count reads Sessions' lineage, because run records are pruned after 50 runs. A Session that finished, or failed with nothing armed, frees its place. Its Workspace stays and still blocks its issue for the block that started it.
 
 ### The scope is required for Linear and Kaneo
 
-GitHub and GitLab issues belong to the Project whose repository holds them, `git.show_upstream_issues` included. A Linear or Kaneo issue names no repository, and the Backlog shows one to every Project that names no team. That suits a list a person reads. Pickup would start an agent in each of those repositories on the same issue.
+GitHub and GitLab issues belong to the Project whose repository holds them. That is the repository of the remote the Project uses. With `git.show_upstream_issues` it is that repository's upstream instead, or the repository itself when it has none, and Settings lists the same repository's labels. A Linear or Kaneo issue names no repository, and the Backlog shows one to every Project that names no team. That suits a list a person reads. Pickup would start an agent in each of those repositories on the same issue.
 
 - A Linear issue is picked up only when `linear.teams` names its team and `linear.projects`, when set, names its project.
 - A Kaneo issue is picked up only when `kaneo.projects` names its project.
 - A connected tracker without a scope is skipped, and the automation and its run say so. That fails nothing.
-- A key that matches a team or a project of two organizations is skipped with a notice. An id names the right one. While one account of a tracker can't be read, no key is known to be unambiguous, so none of that tracker's issues start.
+- A key or a name that matches a team or a project of two organizations is skipped with a notice. An id names the right one. While one account of a tracker can't be read, none is known to be unambiguous, so none of that tracker's issues start.
+- A `linear.teams` or `linear.projects` that can't be read doesn't count as unset. No Linear issue is picked up, and the automation and its run say so.
 
-The scope comes from the same verified settings as the declaration (ADR 0250, rule 3), so an unmerged edit to it changes nothing.
+The scope comes from the same verified settings as the declaration (ADR 0250, rule 3), so an unmerged edit to it changes nothing. So do the remote and the base branch of a picked-up Workspace, with the user's own settings over them as for any Workspace.
 
 ### What the user approves
 
@@ -80,7 +84,9 @@ The scope comes from the same verified settings as the declaration (ADR 0250, ru
 
 **An Environment has one limit, 1 to 10, or none.** It replaces `max_active` for every Project there, and each Project is still counted by itself. A server can work on six issues of a repository while a laptop works on one. The limit describes a computer, so it is not kept for each repository, and it never goes into the repository's file.
 
-Settings writes the repository's keys to the file in a live Workspace the user picks. The daemon checks under the write's lock that the file still says what the user saw, and saves nothing that the parser would read differently.
+Settings writes the repository's keys to the file in a live Workspace the user picks. The daemon checks under the write's lock that the file still says what the user saw, and saves nothing that the parser would read differently. It refuses a change it can't make without losing something written there, such as a list the parser didn't read.
+
+An editor doesn't take that lock. The daemon therefore compares the file again right before it replaces it, and refuses the write when it has changed. A save that lands between that comparison and the rename is still lost, because no file system here replaces a file only if it is unchanged.
 
 ### No migration
 
@@ -90,7 +96,7 @@ A run's outcome keeps to the words the store already has, since the previous rel
 
 ### The first message
 
-**The first message is `prompt`, a space and the issue's link.** The title is cut from a Linear link. The issue is also attached, as for any Workspace made from an issue. The Session runs in the app's default Permission mode with the default model.
+**The first message is `prompt`, a space and the issue's link.** The title is cut from a Linear link. The issue is also attached, as for any Workspace made from an issue. The Session runs in the app's default Permission mode with the default model. A default of the frontier tier isn't used: the Session starts the standard model of the same Harness, and no frontier model is picked in its place.
 
 **A first message that starts with `/` goes to the Harness ahead of everything Ensemblr adds.** Ensemblr puts its context block, `prompts.general` and the attachments before a message, and a Harness finds a command only at the start of its text. For such a message they follow the command. This holds for the first message of every Session, also one the user typed. What becomes of the part that follows depends on the Harness:
 
@@ -109,7 +115,7 @@ With the last two, a pickup's agent may see neither the attachment nor the gener
 
 ### `getLinkedIssue` is a tool for four trackers
 
-An agent could not ask which issue its Workspace came from: the op was served over `/invoke` alone and knew Linear only. It is now `ensemblr_get_linked_issue`, a read. It gives the tracker, identifier, title and link of a Linear, Kaneo, GitHub or GitLab issue, and for Linear and Kaneo the account and organization to pass to that tracker's tools.
+An agent could not ask which issue its Workspace came from: the op was served over `/invoke` alone and knew Linear only. It is now `ensemblr_get_linked_issue`, a read. It gives the tracker, identifier, title and link of a Linear, Kaneo, GitHub or GitLab issue, and for Linear and Kaneo the account and organization to pass to that tracker's tools. When Linear can't be read, it gives what the Workspace recorded.
 
 ### A stop in the middle of a creation
 
@@ -121,7 +127,7 @@ The run chooses the ids of the Workspace and the Session and stores both before 
 | a Workspace and no Session, or a Session that was sent nothing | not started, interrupted | stays blocked by the Workspace |
 | a Session with its first message | started | stays blocked by the Workspace |
 
-The Project's gate is held from the last check until the Session has its first message, so whoever takes the gate knows that no start is half done. Each creation also holds an update's admission (ADR 0269). Two Projects with one scope, or a user who creates a Workspace by hand at that moment, meet at the point where a Workspace is recorded. One of them is recorded, and the pickup that loses reports its issue as taken.
+The Project's gate is held from the last check until the Session has its first message, so whoever takes the gate knows that no start is half done. Each creation also holds an update's admission (ADR 0269). Two Projects with one scope, or a user who creates a Workspace by hand at that moment, meet at the point where a Workspace is recorded. Only pickup gives way there: a pickup that finds the issue recorded reports it as taken. A Workspace the user creates after a pickup's is allowed, and no second automated Session starts.
 
 ### Kaneo's order
 
@@ -150,13 +156,13 @@ Kaneo's API gives no update time for the tasks of a board. Its issues are ordere
   - `AutomationView` has `action` in place of `command` and `timeout`, and `pickup` with the scope, the limit in force and the notices.
   - `AutomationList.active_pickups` and `AutomationRunView.pickup`, the report.
   - `AutomationFailure::Updating`.
-  - `Request::WritePickup` and `RepoSettingsView.pickup`, which carry the pickup blocks and the scope of a settings file.
+  - `Request::WritePickup` and `RepoSettingsView.pickup`, which carry the pickup blocks and the scope of a settings file, and `Failure::SettingsChanged`, which refuses a write over a file that has changed.
   - `RepoSettings.linear_projects`.
   - `AutomationRef.pickup`, which marks a pickup's Session in its lineage. It is left out when false, so older events keep their bytes.
 
 ## Limits
 
-- A run reads at most 1,000 issues of a tracker and says when there were more.
+- A run reads at most 1,000 ready issues of each tracker, counted over all its accounts and projects, and says when there were more. It doesn't page past them, so when live Workspaces hold all 1,000 it starts nothing.
 - An issue's status isn't read again between the search and the start.
 - A Session that fails at once for a reason the daemon didn't know beforehand still uses up its issue. The next tick takes the next issue, until none is left or the user turns the automation off.
 - A root Session that is idle while its sub-agents work counts as finished.
