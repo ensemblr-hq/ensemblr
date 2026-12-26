@@ -388,6 +388,35 @@ fn the_dialog_stays_open_and_shows_the_daemons_refusal_of_the_sign_out(cx: &mut 
 }
 
 #[gpui::test]
+fn a_refused_sign_out_after_the_moves_leaves_nothing_to_move(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request: &Value| match request["type"].as_str() {
+        Some("list_skills") => json!({"ok": {"type": "skills", "skills": {
+            "concierge": [
+                {"name": "taxes", "description": "Taxes", "enabled": true, "account": HOME},
+            ],
+            "directory": "/data/skills",
+            "harnesses": [],
+        }}}),
+        Some("move_to_account") => done(),
+        Some("sign_out_account") => refused("invalid_request", "3 changes aren't sent yet."),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (app, accounts, _runtime) = connected(&fake, cx);
+    let last = entry(HOME, "ada@home.example", vec![this_machine()]);
+    let model = cx.new(|cx| SignOutModel::new(app, accounts, &last, cx));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.leaving().is_some())
+    });
+    let confirmed = model.update(cx, SignOutModel::confirm);
+    let _done = finished(confirmed, cx);
+    wait_until(cx, |cx| model.read_with(cx, |model, _| model.was_refused()));
+    assert_eq!(fake.requests("move_to_account").len(), 1);
+    model.read_with(cx, |model, _| {
+        assert!(model.leaving().unwrap().is_empty());
+    });
+}
+
+#[gpui::test]
 fn a_confirmed_sign_out_survives_the_dialog_model_being_released(cx: &mut TestAppContext) {
     let (release, held) = std::sync::mpsc::channel();
     let held = std::sync::Mutex::new(held);

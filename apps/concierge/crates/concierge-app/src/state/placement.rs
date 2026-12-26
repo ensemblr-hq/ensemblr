@@ -185,9 +185,22 @@ impl SignOutModel {
         }
     }
 
-    /// What leaves, once counted.
+    /// The counted things this dialog hasn't moved yet, or `None` until
+    /// they are counted.
+    fn remaining(&self) -> Option<Vec<TopLevel>> {
+        let things = self.things.as_ref()?;
+        Some(
+            things
+                .iter()
+                .filter(|thing| !self.gone.contains(&thing_of(thing)))
+                .cloned()
+                .collect(),
+        )
+    }
+
+    /// What is still to leave, once counted: a retry leaves out what moved.
     pub(crate) fn leaving(&self) -> Option<Leaving> {
-        self.things.as_deref().map(count)
+        self.remaining().map(|things| count(&things))
     }
 
     /// What the dialog says leaves, once counted.
@@ -327,12 +340,7 @@ impl SignOutModel {
             return Task::ready(Err(BUSY.to_string().into()));
         }
         let moves: Vec<AccountThing> = if self.move_first {
-            self.things
-                .iter()
-                .flatten()
-                .map(thing_of)
-                .filter(|thing| !self.gone.contains(thing))
-                .collect()
+            self.remaining().iter().flatten().map(thing_of).collect()
         } else {
             Vec::new()
         };
