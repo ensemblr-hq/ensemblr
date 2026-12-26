@@ -267,80 +267,97 @@ fn dispatch(
         }
         "IssuesPage" | "IssuesDelta" => data(&page(org, variables)),
         "ReadyIssues" => data(&ready(org, variables)),
-        "SearchIssues" => {
-            let term = variables
-                .get("term")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_lowercase();
-            let first =
-                usize::try_from(variables.get("first").and_then(Value::as_u64).unwrap_or(50))
-                    .unwrap_or(50);
-            let hits: Vec<Value> = org
-                .issues
-                .iter()
-                .filter(|held| {
-                    held.data.title.to_lowercase().contains(&term)
-                        || held.data.identifier.to_lowercase().contains(&term)
-                })
-                .take(first)
-                .map(|held| org.row(held))
-                .collect();
-            data(&json!({"searchIssues": {"nodes": hits}}))
-        }
-        "IssueDetail" | "IssueLookup" => match variables
-            .get("id")
-            .and_then(Value::as_str)
-            .and_then(|id| org.find(id))
-            .and_then(|at| org.issues.get(at))
-        {
-            Some(held) if operation == "IssueLookup" => data(&json!({"issue": org.row(held)})),
-            Some(held) => data(&json!({"issue": org.detail(held)})),
-            None => status(
-                StatusCode::OK,
-                json!({"data": {"issue": null},
-                       "errors": [{"message": "Entity not found", "extensions": {"code": "INVALID_INPUT"}}]}),
-            ),
-        },
-        "IssueComments" => {
-            let from = variables
-                .get("after")
-                .and_then(Value::as_str)
-                .and_then(|cursor| cursor.parse().ok())
-                .unwrap_or(0);
-            let comments = variables
-                .get("id")
-                .and_then(Value::as_str)
-                .and_then(|id| org.find(id))
-                .and_then(|at| org.issues.get(at))
-                .map(|held| json!({"comments": org.comments(held, from, COMMENTS_PAGE)}));
-            data(&json!({ "issue": comments }))
-        }
+        "SearchIssues" => data(&search(org, variables)),
+        "IssueDetail" | "IssueLookup" => one_issue(org, operation, variables),
+        "IssueComments" => data(&comment_list(org, variables)),
         "IssueUpdate" => update(org, variables),
-        "CommentCreate" => {
-            let input = variables.get("input").unwrap_or(&Value::Null);
-            let issue = input
-                .get("issueId")
-                .and_then(Value::as_str)
-                .and_then(|id| org.find(id))
-                .and_then(|at| org.issues.get_mut(at));
-            match issue {
-                Some(held) => {
-                    let id = format!("comment-{}", held.comments.len() + 1);
-                    let body = input
-                        .get("body")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned();
-                    held.comments.push((id.clone(), body));
-                    data(&json!({"commentCreate": {"success": true, "comment": {"id": id}}}))
-                }
-                None => error(StatusCode::OK, "INVALID_INPUT"),
-            }
-        }
+        "CommentCreate" => create_comment(org, variables),
         "IssueCreate" => create(org, variables),
         _ => error(StatusCode::BAD_REQUEST, "GRAPHQL_VALIDATION_FAILED"),
     }
+}
+
+/// Returns the `SearchIssues` data: at most `first` of `org`'s issues whose
+/// title or identifier holds the `term` of `variables`, whatever its case.
+fn search(org: &Org, variables: &Value) -> Value {
+    let term = variables
+        .get("term")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_lowercase();
+    let first =
+        usize::try_from(variables.get("first").and_then(Value::as_u64).unwrap_or(50)).unwrap_or(50);
+    let hits: Vec<Value> = org
+        .issues
+        .iter()
+        .filter(|held| {
+            held.data.title.to_lowercase().contains(&term)
+                || held.data.identifier.to_lowercase().contains(&term)
+        })
+        .take(first)
+        .map(|held| org.row(held))
+        .collect();
+    json!({"searchIssues": {"nodes": hits}})
+}
+
+/// Returns the response to `operation`, `IssueLookup` or `IssueDetail`, for
+/// the issue of `org` that the `id` of `variables` names: its row or its
+/// detail, and an `INVALID_INPUT` error when there is none.
+fn one_issue(org: &Org, operation: &str, variables: &Value) -> Response {
+    match variables
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| org.find(id))
+        .and_then(|at| org.issues.get(at))
+    {
+        Some(held) if operation == "IssueLookup" => data(&json!({"issue": org.row(held)})),
+        Some(held) => data(&json!({"issue": org.detail(held)})),
+        None => status(
+            StatusCode::OK,
+            json!({"data": {"issue": null},
+                   "errors": [{"message": "Entity not found", "extensions": {"code": "INVALID_INPUT"}}]}),
+        ),
+    }
+}
+
+/// Returns the `IssueComments` data: the page of the comments of the issue
+/// that the `id` of `variables` names in `org`, from its `after` cursor, and a
+/// `null` issue when there is none.
+fn comment_list(org: &Org, variables: &Value) -> Value {
+    let from = variables
+        .get("after")
+        .and_then(Value::as_str)
+        .and_then(|cursor| cursor.parse().ok())
+        .unwrap_or(0);
+    let comments = variables
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| org.find(id))
+        .and_then(|at| org.issues.get(at))
+        .map(|held| json!({"comments": org.comments(held, from, COMMENTS_PAGE)}));
+    json!({ "issue": comments })
+}
+
+/// Returns the response to `CommentCreate`: adds the body of the `input` of
+/// `variables` to the issue of `org` it names, or answers `INVALID_INPUT`.
+fn create_comment(org: &mut Org, variables: &Value) -> Response {
+    let input = variables.get("input").unwrap_or(&Value::Null);
+    let issue = input
+        .get("issueId")
+        .and_then(Value::as_str)
+        .and_then(|id| org.find(id))
+        .and_then(|at| org.issues.get_mut(at));
+    let Some(held) = issue else {
+        return error(StatusCode::OK, "INVALID_INPUT");
+    };
+    let id = format!("comment-{}", held.comments.len() + 1);
+    let body = input
+        .get("body")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    held.comments.push((id.clone(), body));
+    data(&json!({"commentCreate": {"success": true, "comment": {"id": id}}}))
 }
 
 fn metadata(org: &Org) -> Value {
