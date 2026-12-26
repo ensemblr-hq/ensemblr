@@ -446,7 +446,7 @@ fn a_task_started_while_another_is_being_created_says_so(cx: &mut TestAppContext
 
 /// An app connected to `fake`, which refuses everything: what a request
 /// that shouldn't go out would be answered with.
-pub(super) fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
+pub(crate) fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
     let runtime = runtime::start().unwrap();
     let client = fake.client(&runtime, cx);
     let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));

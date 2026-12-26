@@ -293,14 +293,9 @@ fn an_account_signed_out_elsewhere_draws_its_card_and_signing_in_again_asks_for_
     cx: &mut TestAppContext,
 ) {
     let entry = AccountEntry {
-        account: "0190f0e2-6c1e-7b1a-9f00-0000000000a1".parse().unwrap(),
-        server: "https://sync.example.com".to_owned(),
-        email: "ada@example.com".to_owned(),
-        alias: None,
         machines: Vec::new(),
-        problem: None,
-        sync: None,
         signed_out_elsewhere: true,
+        ..signed_in_entry()
     };
     let (model, pane, window, _runtime) = pane(
         AccountsStatus {

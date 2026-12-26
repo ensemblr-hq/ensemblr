@@ -836,6 +836,6 @@ async fn subscribe() -> Result<(Client, TaskListSubscription), ClientError> {
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) mod updates;
