@@ -7,7 +7,7 @@
 //! after an hour; the sweep runs at each request, and takes folders a
 //! previous run left too.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::os::unix::fs::{DirBuilderExt as _, FileExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
@@ -62,6 +62,16 @@ struct Upload {
 /// so two daemons never share one. Each daemon's limits and sweep count
 /// only its own, those under its uploads folder.
 static UPLOADS: LazyLock<Mutex<HashMap<UploadId, Upload>>> = LazyLock::new(Mutex::default);
+
+/// The folders of taken uploads until [`discard`] removes them: no sweep
+/// takes one meanwhile, however long its copy runs. Locked after the
+/// registry when both are.
+static TAKEN: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
+/// The folders of taken uploads, locked.
+fn taken() -> MutexGuard<'static, HashSet<PathBuf>> {
+    TAKEN.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The registry of uploads, locked.
 fn registry() -> MutexGuard<'static, HashMap<UploadId, Upload>> {
@@ -276,9 +286,8 @@ fn abort(id: UploadId) {
 
 /// The file of the finished upload `id` for `workspace`, to be copied into
 /// the attachment store, and removed afterwards with [`discard`]. The upload
-/// is no longer known to the registry once this returns, so its folder's
-/// time is renewed first: chunks don't move it, and a sweep takes an old
-/// folder nothing owns.
+/// is no longer known to the registry once this returns; its folder is kept
+/// from the sweep until then.
 ///
 /// # Errors
 ///
@@ -286,33 +295,35 @@ fn abort(id: UploadId) {
 /// another Workspace.
 pub(crate) fn take(id: UploadId, workspace: WorkspaceId) -> Result<PathBuf, Failure> {
     let mut uploads = registry();
-    let folder = uploads
+    if !uploads
         .get(&id)
-        .filter(|upload| upload.finished && upload.workspace == workspace)
-        .map(|upload| upload.folder.clone())
-        .ok_or_else(|| refuse(UploadFailure::Unknown))?;
-    let renewed = File::open(&folder).and_then(|folder| folder.set_modified(SystemTime::now()));
-    if let Err(error) = renewed {
-        tracing::warn!(%error, "couldn't renew a taken upload's folder");
+        .is_some_and(|upload| upload.finished && upload.workspace == workspace)
+    {
+        return Err(refuse(UploadFailure::Unknown));
     }
-    uploads
+    let upload = uploads
         .remove(&id)
-        .map(|upload| upload.file)
-        .ok_or_else(|| refuse(UploadFailure::Unknown))
+        .ok_or_else(|| refuse(UploadFailure::Unknown))?;
+    taken().insert(upload.folder);
+    Ok(upload.file)
 }
 
 /// Removes the folder of a taken upload whose file was `file`.
 pub(crate) fn discard(file: &Path) {
-    if let Some(folder) = file.parent()
-        && let Err(error) = fs::remove_dir_all(folder)
+    let Some(folder) = file.parent() else {
+        return;
+    };
+    if let Err(error) = fs::remove_dir_all(folder)
         && error.kind() != std::io::ErrorKind::NotFound
     {
         tracing::warn!(%error, "couldn't remove an upload's folder");
     }
+    taken().remove(folder);
 }
 
 /// Removes every upload untouched for `after`, and every folder under
-/// `uploads` that no upload owns and is older than `after`.
+/// `uploads` that is older than `after`, that no upload owns and that isn't
+/// taken.
 fn sweep(uploads: &Path, after: Duration) {
     let stale: Vec<PathBuf> = {
         let mut map = registry();
@@ -334,10 +345,14 @@ fn sweep(uploads: &Path, after: Duration) {
     let Ok(entries) = fs::read_dir(uploads) else {
         return;
     };
-    let known: Vec<PathBuf> = registry()
-        .values()
-        .map(|upload| upload.folder.clone())
-        .collect();
+    let known: Vec<PathBuf> = {
+        let map = registry();
+        let kept = taken();
+        map.values()
+            .map(|upload| upload.folder.clone())
+            .chain(kept.iter().cloned())
+            .collect()
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         let old = entry
@@ -390,17 +405,18 @@ mod tests {
         let id = started(dir.path(), ws, 3);
         chunk(id, 0, base64(b"hey")).unwrap();
         finish(id, &hash(b"hey")).unwrap();
+        let file = take(id, ws).unwrap();
         let old = SystemTime::now() - SWEEP_AFTER * 2;
         File::open(dir.path().join(id.to_string()))
             .unwrap()
             .set_modified(old)
             .unwrap();
-        let file = take(id, ws).unwrap();
 
         sweep(dir.path(), SWEEP_AFTER);
 
         assert_eq!(std::fs::read(&file).unwrap(), b"hey");
         discard(&file);
+        assert!(!file.parent().unwrap().exists());
     }
 
     #[test]
