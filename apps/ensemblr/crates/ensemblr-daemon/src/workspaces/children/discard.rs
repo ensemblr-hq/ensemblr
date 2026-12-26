@@ -106,8 +106,9 @@ async fn discard_locked(
     Ok(name)
 }
 
-/// Whether the snapshot at `name` holds the branch's tip, so deleting the
-/// branch loses no commit. An empty `name` (nothing was kept) holds it.
+/// Whether the snapshot at `name` holds the tip of the branch of `located`,
+/// so deleting the branch loses no commit. An empty `name` (nothing was kept)
+/// and a branch that is gone hold it; a branch git can't read doesn't.
 pub(super) async fn snapshot_holds_branch(shared: &Shared, located: &Located, name: &str) -> bool {
     if name.is_empty() {
         return true;
@@ -115,7 +116,7 @@ pub(super) async fn snapshot_holds_branch(shared: &Shared, located: &Located, na
     let config = &shared.config;
     let branch = format!("refs/heads/{}", located.child.branch);
     let Ok(Some(tip)) = cli::rev_parse(config, &located.root, &branch).await else {
-        return true;
+        return workspaces::base::exists(&located.root, &branch).is_ok_and(|exists| !exists);
     };
     let Ok(Some(snapshot)) = cli::rev_parse(config, &located.root, name).await else {
         return false;

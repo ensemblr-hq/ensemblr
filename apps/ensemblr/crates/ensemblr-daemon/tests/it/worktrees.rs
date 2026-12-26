@@ -579,6 +579,26 @@ async fn discarding_a_child_whose_branch_is_ahead_of_its_checkout_keeps_the_bran
 }
 
 #[tokio::test]
+async fn discarding_a_child_whose_branch_git_cannot_read_keeps_the_branch() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    git(&folder, &["checkout", "--quiet", "--detach", "HEAD"]);
+    let common = git_out(
+        &world.root,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    );
+    let branch = std::path::Path::new(&common)
+        .join("refs/heads")
+        .join(summary.branch.as_str());
+    fs::write(&branch, "0123456789012345678901234567890123456789\n").unwrap();
+
+    world.discard(summary.id).await.unwrap();
+
+    assert!(!folder.exists());
+    assert!(branch.is_file());
+}
+
+#[tokio::test]
 async fn an_ignored_root_file_the_merge_would_overwrite_refuses_it_and_stays() {
     let world = world().await;
     let (summary, folder) = world.cut("feature").await;
