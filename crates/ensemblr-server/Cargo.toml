@@ -64,6 +64,7 @@ uuid.workspace = true
 # tests and Ensemblr's daemon's (phase 16).
 tempfile = { workspace = true, optional = true }
 tokio-tungstenite = { workspace = true, optional = true }
+tokio-util = { workspace = true, features = ["io"] }
 ureq = { workspace = true, optional = true, features = ["json"] }
 
 [dev-dependencies]
