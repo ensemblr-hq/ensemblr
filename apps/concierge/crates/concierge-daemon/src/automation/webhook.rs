@@ -17,6 +17,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use concierge_core::{AutomationId, RunId};
+use ensemblr_sandbox::{HeadError, read_head_bytes};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot};
@@ -334,28 +335,12 @@ async fn dispatch(request: Request, hits: &mpsc::Sender<Hit>) -> Response {
 /// bytes of body came with it, or `None` when the head is larger than
 /// [`MAX_HEAD`].
 async fn read_head(stream: &mut TcpStream) -> io::Result<Option<(Vec<u8>, usize)>> {
-    let mut buffer = Vec::with_capacity(1024);
-    loop {
-        let searched_from = buffer.len().saturating_sub(3);
-        if stream.read_buf(&mut buffer).await? == 0 {
-            return Err(io::ErrorKind::UnexpectedEof.into());
-        }
-        let end = buffer.get(searched_from..).and_then(|unsearched| {
-            unsearched
-                .windows(4)
-                .position(|window| window == b"\r\n\r\n")
-        });
-        if let Some(end) = end {
-            let body_start = searched_from + end + 4;
-            if body_start > MAX_HEAD {
-                return Ok(None);
-            }
-            let body = buffer.split_off(body_start);
-            return Ok(Some((buffer, body.len())));
-        }
-        if buffer.len() > MAX_HEAD {
-            return Ok(None);
-        }
+    match read_head_bytes(stream, MAX_HEAD).await {
+        Ok((head, body)) => Ok(Some((head, body.len()))),
+        Err(HeadError::TooLarge) => Ok(None),
+        Err(HeadError::Io(error)) => Err(error),
+        Err(HeadError::Closed) => Err(io::ErrorKind::UnexpectedEof.into()),
+        Err(HeadError::Timeout) => Err(io::ErrorKind::TimedOut.into()),
     }
 }
 

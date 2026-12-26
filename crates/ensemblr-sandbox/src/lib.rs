@@ -56,7 +56,7 @@ pub use lists::ATTACHMENTS;
 pub use network::{HostPattern, InvalidHostPattern, NetworkPolicy};
 pub use places::{Places, claude_projects_entry};
 pub use programs::{HostedProgram, HostedPrograms, OnStarted};
-pub use proxy::{Endpoint, Proxy, ProxyError};
+pub use proxy::{Endpoint, HeadError, Proxy, ProxyError, read_head_bytes};
 pub use reach::{
     BROWSER_CONTROL_HOSTS, CLAUDE_HOSTS, CLAUDE_TELEMETRY_HOSTS, CODEX_HOSTS, FOLDER_ACCESS_HOSTS,
     PI_HOSTS, Reach, Root, RootKind,
