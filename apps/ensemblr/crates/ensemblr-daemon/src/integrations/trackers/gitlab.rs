@@ -32,15 +32,7 @@ struct Issue {
     iid: u64,
     title: String,
     web_url: String,
-    labels: Vec<String>,
     updated_at: String,
-    author: Option<Author>,
-}
-
-/// The public username of an issue's author.
-#[derive(Deserialize)]
-struct Author {
-    username: String,
 }
 
 /// Fetches unassigned open issues for project `id` on `target` into a cache answer.
@@ -101,9 +93,7 @@ async fn open_issues(
             id: issue.id.map(|id| id.to_string()),
             title: issue.title,
             url: issue.web_url,
-            labels: issue.labels,
             updated_at: issue.updated_at,
-            author: issue.author.map(|author| author.username),
         })
         .collect())
 }

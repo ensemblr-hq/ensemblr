@@ -11,7 +11,7 @@ use ensemblr_core::ProjectId;
 use ensemblr_core::forge::{Forge, ForgeRepo};
 use ensemblr_core::layers::{self, Layers};
 use ensemblr_protocol::SourceProblem;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::{changed, now_ms, single_flight, store};
 use crate::projects::remote_github_repository;
@@ -21,7 +21,7 @@ use crate::shared::Shared;
 use crate::state::lock;
 
 /// What `gh issue list` asks for.
-const FIELDS: &str = "number,id,title,url,labels,updatedAt,author";
+const FIELDS: &str = "number,id,title,url,updatedAt";
 
 /// What it searches: unassigned, newest updated first, asked of GitHub so
 /// the page limit counts only those (G10:54-57).
@@ -44,7 +44,7 @@ const NOT_SIGNED_IN: [&str; 4] = [
 ];
 
 /// A GitHub issue as `gh issue list --json` gives it, and as it is kept.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GhIssue {
     /// Its number.
@@ -56,50 +56,8 @@ pub(crate) struct GhIssue {
     pub(crate) title: String,
     /// Its page.
     pub(crate) url: String,
-    /// Its labels' names.
-    #[serde(default, deserialize_with = "label_names")]
-    pub(crate) labels: Vec<String>,
-    /// Who opened it.
-    #[serde(default, deserialize_with = "login")]
-    pub(crate) author: Option<String>,
     /// RFC 3339.
     pub(crate) updated_at: String,
-}
-
-/// `labels: [{name, …}]` as their names.
-fn label_names<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<String>, D::Error> {
-    #[derive(Deserialize)]
-    struct Label {
-        name: String,
-    }
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Labels {
-        Gh(Vec<Label>),
-        Kept(Vec<String>),
-    }
-    Ok(match Labels::deserialize(from)? {
-        Labels::Gh(labels) => labels.into_iter().map(|label| label.name).collect(),
-        Labels::Kept(names) => names,
-    })
-}
-
-/// `author: {login}` as the login.
-fn login<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
-    #[derive(Deserialize)]
-    struct Author {
-        login: String,
-    }
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Who {
-        Gh(Author),
-        Kept(String),
-    }
-    Ok(Option::<Who>::deserialize(from)?.map(|who| match who {
-        Who::Gh(author) => author.login,
-        Who::Kept(login) => login,
-    }))
 }
 
 /// What one ask of a Project's repository came to.
@@ -349,17 +307,15 @@ mod tests {
     }
 
     #[test]
-    fn gh_s_issue_list_reads_with_its_labels_and_author() {
-        let json = br#"[{"number":42,"title":"Fix it","url":"https://github.com/o/r/issues/42",
-            "labels":[{"id":"x","name":"bug","color":"f00"}],"updatedAt":"2026-10-20T10:00:00Z",
-            "author":{"login":"octocat","name":"Octo"}}]"#;
+    fn gh_s_issue_list_reads() {
+        let json = br#"[{"number":42,"id":"I_1","title":"Fix it",
+            "url":"https://github.com/o/r/issues/42","updatedAt":"2026-10-20T10:00:00Z"}]"#;
 
         let issues: Vec<GhIssue> = serde_json::from_slice(json).unwrap();
 
-        assert_eq!(issues[0].labels, ["bug"]);
-        assert_eq!(issues[0].author.as_deref(), Some("octocat"));
-        let kept = serde_json::to_string(&issues[0]).unwrap();
-        assert_eq!(serde_json::from_str::<GhIssue>(&kept).unwrap(), issues[0]);
+        assert_eq!(issues[0].number, 42);
+        assert_eq!(issues[0].id.as_deref(), Some("I_1"));
+        assert_eq!(issues[0].updated_at, "2026-10-20T10:00:00Z");
     }
 
     #[test]

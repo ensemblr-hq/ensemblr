@@ -230,14 +230,7 @@ fn github_issue(row: GithubRow) -> TrackerIssue {
 /// Returns every Project in `shared` with what its checkout claims, each
 /// settings file read once and outside the records' lock.
 pub(crate) fn projects(shared: &Shared) -> Vec<Taker> {
-    let roots: Vec<(ProjectId, std::path::PathBuf)> = shared
-        .state
-        .records()
-        .projects
-        .values()
-        .map(|entry| (entry.project.id, entry.place.path.clone()))
-        .collect();
-    roots
+    super::github_projects(shared)
         .into_iter()
         .map(|(project, root)| {
             let settings = settings::read(&root).settings;
