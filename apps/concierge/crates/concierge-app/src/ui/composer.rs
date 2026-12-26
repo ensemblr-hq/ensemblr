@@ -16,6 +16,7 @@ use concierge_client::TaskStatus;
 use concierge_core::Harness;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::parts::position_of;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -32,7 +33,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 use ensemblr_ui::composer_frame::shows_stop;
 use ensemblr_ui::grow::GrowCap;
 
-use crate::model::composer::{Edit, placeholder, position_of};
+use crate::model::composer::{Edit, placeholder};
 use crate::model::draft::appended;
 use crate::model::grants::HELD_BACK;
 use crate::state::app::{DraftReturned, DraftWaiting};

@@ -7,7 +7,7 @@ use std::path::Path;
 use crate::words::msg;
 
 use gpui::{
-    App, FontWeight, ImageFormat, InteractiveElement, IntoElement, MouseButton, ParentElement as _,
+    App, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement as _,
     SharedString, Styled, div, px,
 };
 use gpui_component::{
@@ -227,23 +227,6 @@ pub fn muted(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
         .child(text.into())
 }
 
-/// The file name extension for a picture in `format`, as a pasted one is
-/// written with.
-#[must_use]
-pub const fn extension(format: ImageFormat) -> &'static str {
-    match format {
-        ImageFormat::Png => "png",
-        ImageFormat::Jpeg => "jpg",
-        ImageFormat::Webp => "webp",
-        ImageFormat::Gif => "gif",
-        ImageFormat::Svg => "svg",
-        ImageFormat::Bmp => "bmp",
-        ImageFormat::Tiff => "tiff",
-        ImageFormat::Ico => "ico",
-        ImageFormat::Pnm => "pnm",
-    }
-}
-
 /// The last part of `path`, or all of it when it has none, as `/` has.
 #[must_use]
 pub fn file_name(path: &Path) -> String {
@@ -276,6 +259,25 @@ pub fn no_text_selection<E: InteractiveElement>(element: E) -> E {
     element.on_mouse_down(MouseButton::Left, |_, _, cx| {
         GlobalState::suppress_text_selection(cx);
     })
+}
+
+/// The line and character of byte `at` of `text`, both from 0, as a text
+/// field's cursor counts them. An `at` that isn't a boundary in `text`
+/// counts as its end.
+#[must_use]
+pub fn position_of(text: &str, at: usize) -> (u32, u32) {
+    let before = text.get(..at).unwrap_or(text);
+    let line = before.matches('\n').count();
+    let column = before
+        .rsplit('\n')
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .count();
+    (
+        u32::try_from(line).unwrap_or(u32::MAX),
+        u32::try_from(column).unwrap_or(u32::MAX),
+    )
 }
 
 #[cfg(test)]

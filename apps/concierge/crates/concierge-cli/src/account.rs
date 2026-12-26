@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use std::io::IsTerminal;
 
 use clap::Subcommand;
+use concierge_client::server_host;
 use concierge_client::{
     AccountEntry, AccountMachine, AccountsStatus, Client, ClientError, FailureKind, PendingSignIn,
 };
@@ -285,12 +286,6 @@ pub(crate) fn find_account<'a>(
             listed_refs(several)
         ))),
     }
-}
-
-/// The host (and port) of a Sync server's address.
-pub(crate) fn server_host(server: &str) -> &str {
-    let rest = server.split_once("://").map_or(server, |(_, rest)| rest);
-    rest.split('/').next().unwrap_or(rest)
 }
 
 fn listed(accounts: &[AccountEntry]) -> String {

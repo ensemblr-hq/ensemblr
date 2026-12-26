@@ -10,6 +10,7 @@ use concierge_core::Harness;
 use ensemblr_lang::Msg;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::parts::position_of;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -24,7 +25,6 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 
 use ensemblr_ui::grow::{GrowCap, grow_rows};
 
-use crate::model::composer::position_of;
 use crate::model::harness::{ask_anything, next_harness};
 use crate::model::placement::next_account;
 use crate::state::app::AppState;

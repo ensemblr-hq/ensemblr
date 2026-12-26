@@ -4,23 +4,41 @@
 //! the system asks. Where nothing started the watcher, or the system says
 //! nothing, motion stays on.
 
+#[cfg(target_os = "linux")]
+use ensemblr_desktop::a11y;
 use gpui::App;
+#[cfg(target_os = "linux")]
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::runtime::Io;
 
-#[cfg(target_os = "linux")]
-mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 
-#[cfg(target_os = "linux")]
-use linux as platform;
 #[cfg(target_os = "macos")]
-use macos as platform;
+use macos::answers;
 
-/// Starts following the system's setting.
+/// Whether the desktop asks for reduced motion now and after each change, as
+/// `ensemblr-desktop` reads it from the settings portal on `io`'s runtime. A
+/// desktop that says nothing asks for none.
+#[cfg(target_os = "linux")]
+fn answers(io: &Io) -> UnboundedReceiver<bool> {
+    io.forward(|answers| async move {
+        let (changes, mut desktop) = unbounded_channel();
+        tokio::join!(a11y::follow(changes), async move {
+            while let Some(said) = desktop.recv().await {
+                if answers.send(said.reduce_motion.unwrap_or(false)).is_err() {
+                    break;
+                }
+            }
+        });
+    })
+}
+
+/// Starts following the system's setting on `io`, and hands each answer to
+/// the app `cx`.
 pub(crate) fn start(io: &Io, cx: &mut App) {
-    let mut changes = platform::answers(io);
+    let mut changes = answers(io);
     cx.spawn(async move |cx| {
         while let Some(reduced) = changes.recv().await {
             cx.update(|cx| {

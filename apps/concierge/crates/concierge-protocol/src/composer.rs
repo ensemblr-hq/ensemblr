@@ -56,6 +56,32 @@ pub struct ModelOption {
     pub default_level: Option<ThinkingLevel>,
 }
 
+impl ModelOption {
+    /// `level` fitted to the model `current` (`None` and `default` are
+    /// Claude Code's own pick) as `models` lists them (ADR 0040): `level` if
+    /// the model offers it, the closest one it does otherwise, and none on a
+    /// model that offers none, so `claude` gets no `--effort` it would
+    /// refuse. When `models` doesn't say what the model offers, as for a
+    /// model it doesn't list, `level` itself.
+    #[must_use]
+    pub fn fit_level(
+        models: &[Self],
+        current: Option<&str>,
+        level: Option<ThinkingLevel>,
+    ) -> Option<ThinkingLevel> {
+        let level = level?;
+        let value = current.unwrap_or("default");
+        let supported = models
+            .iter()
+            .find(|model| model.value == value)
+            .and_then(|model| model.thinking_levels.as_deref());
+        match supported {
+            Some(supported) => level.closest_supported(supported),
+            None => Some(level),
+        }
+    }
+}
+
 /// A slash command or skill the user can run by typing `/` and its name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandOption {

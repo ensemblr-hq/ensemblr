@@ -297,13 +297,19 @@ fn tooltip_ids(dir: &Path) -> Vec<String> {
 }
 
 /// Every `.rs` file under `dir`, tests included, for [`tooltip_ids`].
-#[expect(clippy::unwrap_used, reason = "a scan that can't read its folder must fail")]
+#[expect(
+    clippy::unwrap_used,
+    reason = "a scan that can't read its folder must fail"
+)]
 fn all_rust_files(dir: &Path) -> Vec<PathBuf> {
     ensemblr_ui::source_scan::rust_files(dir, &[], &[]).unwrap()
 }
 
 /// The `.rs` files under `dir`, leaving out tests.
-#[expect(clippy::unwrap_used, reason = "a scan that can't read its folder must fail")]
+#[expect(
+    clippy::unwrap_used,
+    reason = "a scan that can't read its folder must fail"
+)]
 fn rust_files(dir: &Path) -> Vec<PathBuf> {
     ensemblr_ui::source_scan::rust_files(dir, &["tests"], &["tests.rs"]).unwrap()
 }

@@ -60,19 +60,27 @@ pub(super) async fn follow(changes: UnboundedSender<Desktop>) {
     }
 }
 
+/// Sends the answer into `changes` now and after each change. A desktop that
+/// can't be subscribed for contrast still has its motion followed.
+///
+/// The change signals are subscribed before the first read, so a change in
+/// between isn't missed.
+///
+/// # Errors
+///
+/// When the portal can't be reached or subscribed for motion.
 async fn watch(changes: &UnboundedSender<Desktop>) -> Result<(), ashpd::Error> {
-    // A connection of its own, on tokio, as the tray's.
     let connection = zbus::Connection::session().await?;
     let settings = Settings::with_connection(connection).await?;
-    // Subscribed before reading, so a change in between isn't missed.
     let motion = settings
         .receive_setting_changed_with_args::<u32>(APPEARANCE, REDUCED_MOTION)
         .await?
         .map(|_| ());
     let contrast = settings
         .receive_setting_changed_with_args::<u32>(APPEARANCE, CONTRAST)
-        .await?
-        .map(|_| ());
+        .await
+        .ok()
+        .map(|signals| signals.map(|_| ()));
     let gnome = settings
         .receive_setting_changed_with_args::<bool>(GNOME_INTERFACE, GNOME_ANIMATIONS)
         .await?
@@ -82,7 +90,7 @@ async fn watch(changes: &UnboundedSender<Desktop>) -> Result<(), ashpd::Error> {
         .await?
         .map(|_| ());
     let mut signals = pin!(futures_util::stream::select(
-        futures_util::stream::select(motion, contrast),
+        futures_util::stream::select(motion, futures_util::stream::iter(contrast).flatten()),
         futures_util::stream::select(gnome, kde),
     ));
     let mut last = None;
@@ -168,5 +176,21 @@ mod tests {
         assert_eq!(kde.desktop().reduce_motion, Some(true));
         assert_eq!(moving.desktop().reduce_motion, Some(false));
         assert_eq!(moving.desktop().increase_contrast, None);
+    }
+
+    #[test]
+    fn one_key_asking_is_enough_and_shorter_animations_are_not() {
+        let mixed = Published {
+            reduced_motion: Some(0),
+            gnome_animations: Some(true),
+            kde_duration_factor: Some(0.),
+            ..Published::default()
+        };
+        let halved = Published {
+            kde_duration_factor: Some(0.5),
+            ..Published::default()
+        };
+        assert_eq!(mixed.desktop().reduce_motion, Some(true));
+        assert_eq!(halved.desktop().reduce_motion, Some(false));
     }
 }

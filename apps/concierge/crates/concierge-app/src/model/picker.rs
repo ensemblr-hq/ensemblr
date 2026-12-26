@@ -8,7 +8,7 @@ use concierge_core::{Harness, StarredModels, ThinkingLevel};
 use ensemblr_ui::harness_mark::Mark;
 use ensemblr_ui::model_picker::{FooterMenu, PickerData, PickerHarness, PickerLevel, PickerModel};
 
-use crate::model::composer::{is_current_model, offered_levels, shown_level, shown_name};
+use crate::model::composer::{is_current_model, offered_levels, shown_name};
 use crate::model::harness::ModelLists;
 
 /// One model the picker lists, as the app carries out its pick.
@@ -147,7 +147,7 @@ fn models_of<'a>(facts: &'a Facts<'_>, harness: Harness) -> &'a [ModelOption] {
 /// model offers: the Task's, fitted to the model, else the model's default.
 fn running_level(facts: &Facts<'_>, model: &ModelOption) -> Option<usize> {
     let levels = offered_levels(model);
-    let running = shown_level(
+    let running = ModelOption::fit_level(
         std::slice::from_ref(model),
         Some(model.value.as_str()),
         facts.level,

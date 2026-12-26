@@ -18,7 +18,7 @@ use ensemblr_client::{
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::attachment::{self, Attachment, AttachmentKind};
 use ensemblr_host::files::create_private;
-use ensemblr_ui::parts::{extension, file_name};
+use ensemblr_ui::parts::file_name;
 use gpui::{App, Context, Entity, Image, SharedString};
 use gpui_component::input::InlineToken;
 
@@ -130,13 +130,15 @@ impl ComposerState {
         self.store(id, Goes::Tray, source, cx);
     }
 
-    /// Attaches a pasted picture: written to a temporary file off the UI
-    /// thread, which the daemon stores and removes. Its chip shows the
-    /// file's name, the one the store keeps and its preview tab shows.
+    /// Attaches the pasted picture `image`: written to a temporary file off
+    /// the UI thread, in the store's own task, which outlives this composer,
+    /// and the daemon stores and removes it. For a Workspace on another
+    /// computer there is no temporary file: the bytes go straight there. Its
+    /// chip shows the file's name, the one the store keeps and its preview
+    /// tab shows.
     pub(crate) fn attach_picture(&mut self, image: Image, cx: &mut Context<'_, Self>) {
         if self.is_remote(cx) {
-            // No temporary file: the bytes go straight to the other computer.
-            let name = format!("pasted.{}", extension(image.format));
+            let name = format!("pasted.{}", image.format.extension());
             let id = self.token(None, &name, cx);
             let source = Sourced::Bytes {
                 name,
@@ -149,10 +151,9 @@ impl ComposerState {
             "ensemblr-paste-{}-{}.{}",
             std::process::id(),
             PASTED.fetch_add(1, Ordering::Relaxed),
-            extension(image.format)
+            image.format.extension()
         ));
         let id = self.token(None, &file_name(&file), cx);
-        // Written in the store's own task, which outlives this composer.
         let source = Sourced::Picture {
             path: file,
             bytes: image.bytes,

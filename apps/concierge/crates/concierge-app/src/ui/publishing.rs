@@ -4,6 +4,7 @@
 //! with the reason, while this Machine isn't signed in to a Sync server.
 
 use concierge_client::PublishedCopy;
+use ensemblr_ui::markdown::is_web;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::parts::SmallText as _;
@@ -21,8 +22,8 @@ use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use crate::model::publishing::{
-    NO_COPIES, NOTE, SIGN_IN_FIRST, TOOLTIP, UNPUBLISH_NOTE, UNPUBLISH_TITLE, badge,
-    is_web_address, publish_label, published_line,
+    NO_COPIES, NOTE, SIGN_IN_FIRST, TOOLTIP, UNPUBLISH_NOTE, UNPUBLISH_TITLE, badge, publish_label,
+    published_line,
 };
 use crate::model::selection::SettingsSection;
 use crate::state::task::TaskModel;
@@ -179,7 +180,7 @@ fn copy_row(
 ) -> AnyElement {
     let theme = cx.theme();
     let (copy_url, open_url) = (copy.url.clone(), copy.url.clone());
-    let web = is_web_address(&copy.url);
+    let web = is_web(&copy.url);
     let (model, id) = (model.clone(), copy.id.clone());
     v_flex()
         .debug_selector(move || format!("published-copy-{index}"))

@@ -79,7 +79,7 @@ pub use ensemblr_base::{
     Access, AccessLevel, AccountId, CODEX_APP_PREFIX, ConnectorSetting, EmailAddress, Grant,
     GrantNeedsHigherAccess, Grants, Harness, HostAdvice, HostPattern, Install, InvalidEmailAddress,
     InvalidHostPattern, InvalidModel, InvalidSignInCode, MAX_MODEL_LENGTH, MachineId, Model,
-    ParseIdError, SHARED_SERVICES, SessionId, SignInCode, ThinkingLevel, lexical,
+    ParseIdError, SHARED_SERVICES, SessionId, SignInCode, ThinkingLevel, capitalised, lexical,
 };
 pub use folder::{Folder, FolderMode, RelativePath, Scratch, marked_paths};
 pub use front_matter::front_matter_value;

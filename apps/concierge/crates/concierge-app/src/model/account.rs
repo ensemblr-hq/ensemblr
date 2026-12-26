@@ -2,12 +2,12 @@
 //! the user's entries come to before they go to the daemon, the lines each
 //! step says, the Machines as rows, and what a failed request is called.
 
+use concierge_client::server_host;
 use concierge_client::{AccountEntry, AccountMachine, ClientError, FailureKind, PendingSignIn};
 use concierge_core::{AccountId, EmailAddress, MachineId, SignInCode};
 use ensemblr_lang::Msg;
 
 use crate::model::automations::relative;
-use crate::model::placement::host;
 use crate::words::{msg, tr, tr_with};
 
 /// What the pane says while this Machine isn't signed in.
@@ -187,12 +187,12 @@ pub(crate) fn card_line(account: &AccountEntry, now: u64) -> String {
     if account.signed_out_elsewhere {
         return tr_with(
             "account-card-signed-out",
-            &[("host", host(&account.server).into())],
+            &[("host", server_host(&account.server).into())],
         );
     }
     let lines = sync_lines(account, now);
     [
-        Some(host(&account.server).to_owned()),
+        Some(server_host(&account.server).to_owned()),
         lines.synced,
         lines.unsent,
     ]

@@ -3,6 +3,7 @@
 //! description of the call, "Checked the working tree". Secrets in a
 //! command never show: [`mask`] turns them to •••.
 
+use ensemblr_base::capitalised;
 use ensemblr_lang::TARGET_MARKER;
 
 use crate::words::{tr, tr_with};
@@ -401,7 +402,7 @@ fn tensed(description: &str, running: bool) -> String {
     let base = base_form(&lower);
     let verb = if running { present(&base) } else { past(&base) };
     let capital = first.chars().next().is_some_and(char::is_uppercase);
-    let verb = if capital { capitalized(&verb) } else { verb };
+    let verb = if capital { capitalised(&verb) } else { verb };
     if rest.is_empty() {
         verb
     } else {
@@ -490,13 +491,6 @@ fn present(verb: &str) -> String {
 /// `verb`'s last letter, doubled before -ing and -ed.
 fn last(verb: &str) -> String {
     verb.chars().last().map(String::from).unwrap_or_default()
-}
-
-fn capitalized(word: &str) -> String {
-    let mut chars = word.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
 }
 
 #[cfg(test)]

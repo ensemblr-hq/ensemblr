@@ -208,7 +208,7 @@ fn picker_parts(
     level: Option<ThinkingLevel>,
 ) -> (String, Option<String>) {
     let model = model_label(models, current);
-    if let Some(level) = shown_level(models, current, level) {
+    if let Some(level) = ModelOption::fit_level(models, current, level) {
         return (
             model,
             Some(ensemblr_ui::labels::thinking_level(level).to_owned()),
@@ -228,28 +228,6 @@ fn default_level_label(model: &ModelOption) -> String {
         || DEFAULT_LABEL.get().to_owned(),
         |level| ensemblr_ui::labels::thinking_level(level).to_owned(),
     )
-}
-
-/// The level a Task at `level` runs at on the model `current`: `level` if
-/// the model offers it, the closest one it does otherwise, and none on a
-/// model that offers none. When Claude Code doesn't say what the model
-/// offers, `level` itself. The daemon fits the level the same way (ADR
-/// 0040); the Task keeps the one the user picked.
-pub(crate) fn shown_level(
-    models: &[ModelOption],
-    current: Option<&str>,
-    level: Option<ThinkingLevel>,
-) -> Option<ThinkingLevel> {
-    let level = level?;
-    let value = current.unwrap_or(DEFAULT_MODEL);
-    let supported = models
-        .iter()
-        .find(|model| model.value == value)
-        .and_then(|model| model.thinking_levels.as_deref());
-    match supported {
-        Some(supported) => level.closest_supported(supported),
-        None => Some(level),
-    }
 }
 
 /// The thinking levels the picker offers for `model`, the quickest first:
@@ -290,18 +268,6 @@ pub(crate) fn placeholder(harness: Harness) -> String {
 /// Whether Send goes out: something to send, and nothing on its way.
 pub(crate) fn can_send(text: &str, attachments: usize, sending: bool) -> bool {
     !sending && (!text.trim().is_empty() || attachments > 0)
-}
-
-/// The line and character `offset` is at, both from 0, the way the text
-/// field places its cursor.
-pub(crate) fn position_of(text: &str, offset: usize) -> (u32, u32) {
-    let before = text.get(..offset).unwrap_or(text);
-    let line = before.matches('\n').count();
-    let column = before.rsplit('\n').next().unwrap_or(before).chars().count();
-    (
-        u32::try_from(line).unwrap_or(u32::MAX),
-        u32::try_from(column).unwrap_or(u32::MAX),
-    )
 }
 
 /// What the "@" popup calls where a file was found.
@@ -665,12 +631,5 @@ mod tests {
         assert!(can_send("hi", 0, false));
         assert!(can_send("", 1, false));
         assert!(!can_send("hi", 1, true));
-    }
-
-    #[test]
-    fn positions_count_lines_and_characters() {
-        assert_eq!(position_of("", 0), (0, 0));
-        assert_eq!(position_of("ab\ncd", 4), (1, 1));
-        assert_eq!(position_of("ü\nüx", "ü\nüx".len()), (1, 2));
     }
 }

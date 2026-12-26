@@ -5,6 +5,7 @@
 //! every time the pane opens, as long as the daemon holds the key.
 
 use concierge_client::AccountsStatus;
+use concierge_client::server_host;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -23,7 +24,6 @@ use crate::model::keys::{
     KEPT_LABEL, LOSS_WARNING, OLD_KEY_GONE, SAVE_LINE, SAVE_NEW_TITLE, SAVE_TITLE, for_line,
     key_groups,
 };
-use crate::model::placement::host;
 use crate::state::account::AccountModel;
 use crate::state::diagnostics::COPIED_FOR;
 use crate::words::tr;
@@ -94,7 +94,7 @@ impl AccountPane {
                         .gap_1()
                         .child(div().text_heading().child(title))
                         .children(entry.map(|entry| {
-                            note_with_code(&for_line(&entry.email, host(&entry.server)), cx)
+                            note_with_code(&for_line(&entry.email, server_host(&entry.server)), cx)
                         })),
                 )
                 .child(self.key_box(key, cx))

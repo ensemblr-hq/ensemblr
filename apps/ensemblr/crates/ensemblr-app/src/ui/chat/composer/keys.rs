@@ -12,6 +12,7 @@ use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::followup::SendHow;
 use gpui::{ClipboardEntry, Context, Focusable as _, Window};
 use gpui_component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, OutdentInline, Paste};
+use percent_encoding::percent_decode_str;
 
 use super::ComposerView;
 use crate::model::chat::SendKey;
@@ -202,30 +203,8 @@ fn file_uris(text: &str) -> Vec<PathBuf> {
     lines
         .into_iter()
         .filter_map(|line| line.strip_prefix("file://"))
-        .map(|path| PathBuf::from(unescape(path)))
+        .map(|path| PathBuf::from(percent_decode_str(path).decode_utf8_lossy().as_ref()))
         .collect()
-}
-
-/// A URI's `%XX` escapes undone.
-fn unescape(path: &str) -> String {
-    let bytes = path.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while let Some(&byte) = bytes.get(at) {
-        let escaped = (byte == b'%')
-            .then(|| bytes.get(at + 1..at + 3))
-            .flatten()
-            .and_then(|hex| std::str::from_utf8(hex).ok())
-            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
-        if let Some(decoded) = escaped {
-            out.push(decoded);
-            at += 3;
-        } else {
-            out.push(byte);
-            at += 1;
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[cfg(test)]

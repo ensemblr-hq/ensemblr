@@ -8,6 +8,7 @@ mod access;
 mod account;
 pub mod appimage;
 pub mod build;
+mod capital;
 mod connector;
 pub mod fuzzy;
 mod harness;
@@ -28,6 +29,7 @@ pub mod update;
 
 pub use access::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
 pub use account::{EmailAddress, InvalidEmailAddress};
+pub use capital::capitalised;
 pub use connector::{CODEX_APP_PREFIX, ConnectorSetting};
 pub use harness::{Harness, INSTRUCTIONS_FILE_NAME};
 pub use host::{HostAdvice, HostPattern, InvalidHostPattern, SHARED_SERVICES};

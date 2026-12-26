@@ -7,7 +7,7 @@ use std::cmp::Reverse;
 use std::path::Path;
 
 use concierge_client::{AutomationInfo, ProjectOutput, TaskInfo};
-use concierge_core::{ProjectId, TaskId};
+use concierge_core::{ProjectId, TaskId, capitalised};
 
 use crate::model::automations::{AutomationList, relative};
 use crate::model::tasks::{self, TaskList};
@@ -186,10 +186,7 @@ pub(crate) fn memory_name(path: &Path) -> String {
         .strip_suffix(".md")
         .unwrap_or(&file)
         .replace(['_', '-'], " ");
-    let mut letters = words.chars();
-    letters.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(letters).collect()
-    })
+    capitalised(&words)
 }
 
 /// What the question before detaching a Folder from a Project says.
