@@ -396,6 +396,7 @@ chat-timeline-task-tip = Εργασία { $id }
 chat-timeline-worktree-why-conflicts = έχει συγκρούσεις με το βασικό
 chat-timeline-worktree-why-child-dirty = έχει αλλαγές χωρίς commit
 chat-timeline-worktree-why-root-dirty = το βασικό έχει αλλαγές χωρίς commit
+chat-timeline-worktree-why-root-detached = το βασικό δεν βρίσκεται σε κλάδο
 chat-timeline-worktree-why-child-busy = μια συνεδρία σε αυτό εργάζεται ακόμη
 chat-timeline-worktree-why-nothing-to-merge = δεν υπάρχει τίποτα για merge
 chat-timeline-worktree-why-git-too-old = αυτό το git είναι πολύ παλιό

@@ -30,7 +30,19 @@ import { Type } from "typebox";
 const MAX_ANSWER = 2 * 1024 * 1024;
 
 type Tool = { name: string; description: string; inputSchema: unknown };
-type Answer = { ok: true; result: unknown } | { ok: false; code: string; error: string };
+type Refused = { ok: false; code: string; error: string; refusal?: unknown };
+type Answer = { ok: true; result: unknown } | Refused;
+
+/**
+ * What Pi records of a refused call: the code and the reason, or the whole
+ * envelope, as MCP answers it, when it carries the refusal the app's card reads.
+ *
+ * @param answer - The refusal, as the server sent it.
+ * @returns The text of the tool's error.
+ */
+function refusedText(answer: Refused): string {
+  return answer.refusal === undefined ? `${answer.code}: ${answer.error}` : JSON.stringify(answer);
+}
 
 /** `ensemblr_get_workspace_status` → `getWorkspaceStatus`. */
 function opOf(tool: string): string {
@@ -124,7 +136,7 @@ export default function ensemblrControl(pi: ExtensionAPI) {
         } catch (error) {
           throw new Error(`internal: Ensemblr couldn't be reached (${String(error)}).`);
         }
-        if (!answer.ok) throw new Error(`${answer.code}: ${answer.error}`);
+        if (!answer.ok) throw new Error(refusedText(answer));
         return { content: [{ type: "text", text: JSON.stringify(answer.result) }], details: undefined };
       },
     });
