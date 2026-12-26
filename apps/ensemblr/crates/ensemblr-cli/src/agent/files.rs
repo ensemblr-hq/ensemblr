@@ -11,7 +11,15 @@ use crate::refs::SessionRef;
 use crate::render::visible;
 use crate::{CliError, json, out};
 
-/// `ensemblr checkpoint list|restore`.
+/// Runs `command` through `client`. `list` prints the Workspace's checkpoints
+/// as a table, or as JSON when asked. `restore` puts a turn's files back as
+/// unstaged changes and prints how many, the command that undoes it and, when
+/// a branch of the conversation was asked for or made, what came of it.
+///
+/// # Errors
+///
+/// An unknown Workspace, a turn id that isn't one, a request the daemon
+/// refuses or output that can't be written.
 pub(super) async fn checkpoint(
     client: &Client,
     command: CheckpointCommand,

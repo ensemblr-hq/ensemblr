@@ -83,9 +83,11 @@ pub(crate) struct Seen {
 }
 
 impl Seen {
-    /// A frame read at `arrival`: each stamp newer than the newest is a
-    /// sample. A row the frame repeats, as a scroll or a resubscription
-    /// does, counts nothing twice.
+    /// Takes in `frame`, read at `arrival`. Every stamp newer than the newest
+    /// moves the newest on to it, so a row the frame repeats, as a scroll or
+    /// a resubscription does, counts nothing twice. Only while `measuring`
+    /// are the frame and its bytes counted, and each new stamp a sample, or
+    /// a negative when it arrived before its time.
     pub(crate) fn frame(&mut self, frame: &Frame, arrival: u64, measuring: bool) {
         if measuring {
             self.frames += 1;

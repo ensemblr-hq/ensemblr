@@ -464,8 +464,18 @@ pub(crate) struct Running {
     soak: bool,
 }
 
-/// Times the app's cold starts, each of which quits once it reported, then
-/// plays the measured run with the agents streaming, and leaves it open.
+/// Times the cold starts of the app at `binary` on `root`'s daemon, each of
+/// which quits once it reported, then plays the measured run, or the soak's
+/// with `soak`, with the agents streaming. Each scenario shows the first of
+/// `workspaces`, assumes a screen of `refresh_hz` and waits for `environments`
+/// other Environments to be connected; the run also switches round
+/// `workspaces`. Returns the app
+/// still running, with its resource sampler and its report.
+///
+/// # Errors
+///
+/// No graphical session, no Workspace, or an app that doesn't start, quits
+/// early or doesn't report in time.
 pub(crate) async fn start(
     binary: &Path,
     root: &Path,
