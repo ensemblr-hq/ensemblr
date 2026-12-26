@@ -4,7 +4,7 @@
 //! whose names say so. The monitor refreshes after the call's result, not
 //! before it.
 
-use ensemblr_policy::shell::lex::{LexMode, lex};
+use ensemblr_policy::shell::{LexMode, dispatch, lex, words};
 use serde_json::Value;
 
 /// The `gh pr` and `glab mr` subcommands that change what the forge says.
@@ -28,17 +28,6 @@ const CHANGING_VERBS: [&str; 14] = [
 /// The HTTP methods that write.
 const WRITE_METHODS: [&str; 4] = ["POST", "PUT", "PATCH", "DELETE"];
 
-/// Programs that run the rest of their words as a command.
-const WRAPPERS: [&str; 8] = [
-    "env", "command", "time", "nohup", "sudo", "exec", "builtin", "nice",
-];
-
-/// Shells whose `-c` string is a command line of its own.
-const SHELLS: [&str; 5] = ["bash", "sh", "zsh", "dash", "fish"];
-
-/// How deep nested `bash -c` strings are read.
-const MAX_DEPTH: u8 = 3;
-
 /// Words in an MCP tool's name that make it a pull or merge request.
 const REQUEST_WORDS: [&str; 4] = [
     "pull_request",
@@ -56,7 +45,7 @@ const CHANGE_WORDS: [&str; 12] = [
 /// Whether the command line `line` runs a forge command that changes a pull
 /// request.
 pub(super) fn changes_pull_request(line: &str) -> bool {
-    line_changes(line, 0)
+    line_changes(line, 0).is_some()
 }
 
 /// Whether the tool call `tool` with `input` changes a pull request: a shell
@@ -88,83 +77,30 @@ fn input_changes(input: &Value) -> bool {
     }
 }
 
-/// Whether `line` runs such a command, reading `bash -c` strings up to
-/// [`MAX_DEPTH`] deep.
-fn line_changes(line: &str, depth: u8) -> bool {
-    let Ok(segments) = lex(line, LexMode::Tolerant) else {
-        return false;
-    };
-    segments.iter().any(|segment| {
-        let words: Vec<&str> = segment
-            .words
-            .iter()
-            .filter(|word| !word.assignment)
-            .map(|word| word.text.as_str())
-            .collect();
-        argv_changes(&words, depth)
+/// `Some` when `line`, whose shell nesting is `depth` deep, runs such a
+/// command. What `env -S` splits by rules of its own is missed: the next
+/// periodic refresh shows the change (ADR 0275).
+fn line_changes(line: &str, depth: u8) -> Option<()> {
+    let segments = lex(line, LexMode::Tolerant).ok()?;
+    segments.iter().find_map(|segment| {
+        dispatch(
+            &words(segment),
+            depth,
+            line_changes,
+            program_changes,
+            |_| None,
+        )
     })
 }
 
-/// Whether the argv `words` is such a command, through wrappers and
-/// shells.
-fn argv_changes(words: &[&str], depth: u8) -> bool {
-    let Some(start) = words.iter().position(|word| !word.is_empty()) else {
-        return false;
-    };
-    let Some((first, rest)) = words.get(start..).and_then(<[&str]>::split_first) else {
-        return false;
-    };
-    let program = basename(first);
-    if WRAPPERS.contains(&program) || program == "timeout" {
-        return argv_changes(skip_wrapper_options(program, rest), depth);
-    }
-    if SHELLS.contains(&program) {
-        return depth < MAX_DEPTH
-            && rest
-                .iter()
-                .position(|word| {
-                    word.starts_with('-') && word.contains('c') && !word.starts_with("--")
-                })
-                .and_then(|at| rest.get(at + 1))
-                .is_some_and(|script| line_changes(script, depth + 1));
-    }
-    match program {
-        "gh" => gh_changes(rest),
-        "glab" => glab_changes(rest),
-        "nix" => {
-            let after = rest
-                .iter()
-                .position(|word| *word == "-c" || *word == "--command");
-            after
-                .and_then(|at| rest.get(at + 1..))
-                .is_some_and(|tail| argv_changes(tail, depth))
-        }
+/// `Some` when the program `name` run with `args` is such a command.
+fn program_changes(name: &str, args: &[&str]) -> Option<()> {
+    let changes = match name {
+        "gh" => gh_changes(args),
+        "glab" => glab_changes(args),
         _ => false,
-    }
-}
-
-/// `rest` of a wrapper's argv without the wrapper's own options, `env`'s
-/// assignments and `timeout`'s duration.
-fn skip_wrapper_options<'a>(program: &str, rest: &'a [&'a str]) -> &'a [&'a str] {
-    let mut index = 0;
-    while let Some(word) = rest.get(index) {
-        let option = word.starts_with('-') && word.len() > 1;
-        let assignment = program == "env" && word.contains('=') && !word.starts_with('-');
-        if option || assignment {
-            index += 1;
-        } else {
-            break;
-        }
-    }
-    if program == "timeout" && rest.get(index).is_some() {
-        index += 1;
-    }
-    rest.get(index..).unwrap_or_default()
-}
-
-/// The last path segment of `program`.
-fn basename(program: &str) -> &str {
-    program.rsplit('/').next().unwrap_or(program)
+    };
+    changes.then_some(())
 }
 
 /// The words of `rest` that are not flags, with the value of each flag in
@@ -257,6 +193,19 @@ mod tests {
             "git push; gh pr edit --title 'x'",
             "env GH_TOKEN=x gh pr close 3",
             "timeout 30 gh pr create",
+            "timeout -s KILL 30 gh pr create",
+            "nice -n 5 gh pr create",
+            "sudo -u bob gh pr merge 1",
+            "sudo --prompt Password gh pr create",
+            "sudo --host b gh pr merge 7",
+            "sudo -p Password= gh pr create",
+            "sudo -u bob GH_HOST=example.org gh pr create",
+            "sudo -E echo gh pr create",
+            "env -P /opt/homebrew/bin gh pr create",
+            "env --argv0 gh0 gh pr create",
+            "env -a name=value gh pr create",
+            "env -S 'gh pr create --fill'",
+            "fish -c 'gh pr create'",
             "bash -lc 'gh pr create --draft'",
             "nix develop -c gh pr merge 4",
             "gh api -X POST repos/o/r/pulls -f title=x",
@@ -285,6 +234,8 @@ mod tests {
             "gh pr checks",
             "gh pr list --state all",
             "echo gh pr create",
+            "sudo echo gh pr create",
+            "timeout 30 echo gh pr create",
             "ghpr create",
             "gh api repos/o/r/pulls",
             "gh api -X GET repos/o/r/pulls",
