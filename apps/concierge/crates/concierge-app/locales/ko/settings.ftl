@@ -817,9 +817,6 @@ settings-hotkeys-turned-off = { $switch } 설정으로 꺼져 있어요.
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = 데스크톱 설정에서 아래 명령을 단축키에 연결하세요.
 
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = 명령 복사
-
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = 추가
 

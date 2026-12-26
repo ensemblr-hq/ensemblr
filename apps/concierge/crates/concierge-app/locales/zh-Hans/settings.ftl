@@ -817,9 +817,6 @@ settings-hotkeys-turned-off = 已由 { $switch } 关闭。
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = 请在桌面设置中为此命令绑定快捷键：
 
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = 复制命令
-
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = 添加
 

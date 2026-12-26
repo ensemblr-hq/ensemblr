@@ -829,9 +829,6 @@ settings-hotkeys-turned-off = { $switch } によりオフになっています�
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = デスクトップの設定で、このコマンドをキーに割り当ててください：
 
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = コマンドをコピー
-
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = 追加
 

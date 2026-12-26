@@ -842,9 +842,6 @@ settings-hotkeys-turned-off = Turned off by { $switch }.
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = Bind this command to a key in your desktop's settings:
 
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = Copy the command
-
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = Add
 

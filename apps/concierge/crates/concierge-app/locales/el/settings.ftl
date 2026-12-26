@@ -840,9 +840,6 @@ settings-hotkeys-turned-off = Απενεργοποιήθηκε από το { $sw
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = Αντιστοιχίστε αυτήν την εντολή σε ένα πλήκτρο στις ρυθμίσεις της επιφάνειας εργασίας σας:
 
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = Αντιγραφή της εντολής
-
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = Προσθήκη
 

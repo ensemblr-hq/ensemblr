@@ -852,9 +852,6 @@ settings-hotkeys-turned-off = Выключено через { $switch }.
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = Назначьте эту команду на клавишу в настройках рабочего стола:
 
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = Копировать команду
-
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = Добавить
 
