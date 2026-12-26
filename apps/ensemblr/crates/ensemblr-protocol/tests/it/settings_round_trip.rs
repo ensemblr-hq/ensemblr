@@ -186,7 +186,8 @@ fn repo_view() -> Box<RepoSettingsView> {
     })
 }
 
-/// The wire tag of a `SettingsRequest`, written by hand so a new variant fails to compile here.
+/// The wire tag of `request`, written by hand so a new variant fails to
+/// compile here. Returns the tag.
 const fn request_tag(request: &SettingsRequest) -> &'static str {
     match request {
         SettingsRequest::SubscribeConfig => "subscribe_config",
@@ -203,27 +204,6 @@ const fn request_tag(request: &SettingsRequest) -> &'static str {
         SettingsRequest::StartFix { .. } => "start_fix",
         SettingsRequest::StopFix { .. } => "stop_fix",
         SettingsRequest::DiagnosticsBundle { .. } => "diagnostics_bundle",
-        rest => request_tag_rest(rest),
-    }
-}
-
-/// The tags of the `SettingsRequest` variants `request_tag` leaves to this one.
-const fn request_tag_rest(request: &SettingsRequest) -> &'static str {
-    match request {
-        SettingsRequest::SubscribeConfig
-        | SettingsRequest::PatchConfig { .. }
-        | SettingsRequest::ListForgeOwners { .. }
-        | SettingsRequest::ListForgeRepositories { .. }
-        | SettingsRequest::ForgeAvatar { .. }
-        | SettingsRequest::ForgeProjectAvatar { .. }
-        | SettingsRequest::FinishOnboarding
-        | SettingsRequest::CheckRoot { .. }
-        | SettingsRequest::SetRoot { .. }
-        | SettingsRequest::SubscribeSetup
-        | SettingsRequest::RecheckSetup { .. }
-        | SettingsRequest::StartFix { .. }
-        | SettingsRequest::StopFix { .. }
-        | SettingsRequest::DiagnosticsBundle { .. } => request_tag(request),
         SettingsRequest::CompactStore => "compact_store",
         SettingsRequest::PaletteSearch { .. } => "palette_search",
         SettingsRequest::ListOpenTargets { .. } => "list_open_targets",
