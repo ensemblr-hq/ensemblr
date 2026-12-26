@@ -663,6 +663,33 @@ fn asked_mode(now: SessionModes, asked: SessionModes) -> Option<ModeChange> {
     }
 }
 
+/// The record of `tab`, which `origin` asks to start as `into` says; a
+/// refusal unless it is an open tab of that Workspace that `into`'s caller
+/// opened and nobody has used.
+async fn empty_tab(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    tab: SessionId,
+    into: &Tab<'_>,
+) -> Result<SessionRecord, Envelope> {
+    let (workspace, record) = scope::recorded(shared, origin, tab)?;
+    let ours = match into.caller.session {
+        Some(caller) => record.lineage.is_child_of(caller),
+        None => record.lineage.parent.is_none() && record.lineage.spawn == Some(SpawnKind::Peer),
+    };
+    let fresh = shared.sessions.commands(tab).is_none()
+        && sessions::unused(shared, tab)
+            .await
+            .map_err(|failure| failed(origin, &failure))?;
+    if workspace != into.workspace || record.closed || !ours || !fresh {
+        return Err(denied(format!(
+            "`{tab}` isn't an empty tab you opened with {}. Leave out `chatTabId` to open a new one.",
+            tool(origin, "spawn_chat_tab")
+        )));
+    }
+    Ok(record)
+}
+
 /// Starts a conversation in an empty tab the caller opened with
 /// `spawn_chat_tab`: on the model, level and modes asked for, named as asked.
 /// A Concierge Task's `claim` goes with the message, and a tab another Task
@@ -680,21 +707,7 @@ async fn into_tab(
     claim: Option<bridge::Claim>,
 ) -> Result<SessionId, Envelope> {
     let tab = scope::session_id(tab)?;
-    let (workspace, record) = scope::recorded(shared, origin, tab)?;
-    let ours = match into.caller.session {
-        Some(caller) => record.lineage.is_child_of(caller),
-        None => record.lineage.parent.is_none() && record.lineage.spawn == Some(SpawnKind::Peer),
-    };
-    let fresh = shared.sessions.commands(tab).is_none()
-        && sessions::unused(shared, tab)
-            .await
-            .map_err(|failure| failed(origin, &failure))?;
-    if workspace != into.workspace || record.closed || !ours || !fresh {
-        return Err(denied(format!(
-            "`{tab}` isn't an empty tab you opened with {}. Leave out `chatTabId` to open a new one.",
-            tool(origin, "spawn_chat_tab")
-        )));
-    }
+    let record = empty_tab(shared, origin, tab, &into).await?;
     if let Some(claim) = &claim
         && !shared.control.bridge.started.open_to(tab, &claim.by)
     {
@@ -709,7 +722,7 @@ async fn into_tab(
             .map_err(|failure| failed(origin, &failure))?;
     }
     if let Some(title) = &into.title {
-        super::rename_tab(shared, workspace, tab, title)
+        super::rename_tab(shared, into.workspace, tab, title)
             .map_err(|failure| failed(origin, &failure))?;
     }
     if let Some(change) = asked_mode(record.modes, into.modes) {

@@ -109,6 +109,13 @@ fn script_changes(script: &str, depth: u8) -> bool {
     depth < MAX_DEPTH && line_changes(script, depth + 1)
 }
 
+/// Whether `word`, which may be an option's value in a command whose shell
+/// nesting is `depth` deep, is a script that runs such a command: only one
+/// that holds a blank is read as a script.
+fn value_changes(word: &str, depth: u8) -> bool {
+    word.contains(char::is_whitespace) && script_changes(word, depth)
+}
+
 /// Whether the argv `words`, whose shell nesting is `depth` deep, is such a
 /// command, through wrappers, shells and `nix … -c`.
 ///
@@ -130,12 +137,11 @@ fn argv_changes(mut words: &[&str], depth: u8) -> bool {
         if word.is_empty() || is_assignment(word) {
             continue;
         }
-        if doubtful && word.contains(char::is_whitespace) && script_changes(word, depth) {
+        if doubtful && value_changes(word, depth) {
             return true;
         }
         match basename(word) {
-            "gh" if gh_changes(rest) => return true,
-            "glab" if glab_changes(rest) => return true,
+            name if forge_changes(name, rest) => return true,
             "timeout" => duration = true,
             "nix" => match position_of_command(rest) {
                 Some(at) => words = rest.get(at..).unwrap_or_default(),
@@ -196,6 +202,16 @@ fn positional<'a>(rest: &[&'a str], valued: &[&str]) -> Vec<&'a str> {
         }
     }
     found
+}
+
+/// Whether `program`, run with the arguments `rest`, is a forge's CLI making
+/// such a change.
+fn forge_changes(program: &str, rest: &[&str]) -> bool {
+    match program {
+        "gh" => gh_changes(rest),
+        "glab" => glab_changes(rest),
+        _ => false,
+    }
 }
 
 /// `gh [flags] pr <verb>` or `gh [flags] api … pulls … -X <write>`.

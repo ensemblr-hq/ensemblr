@@ -135,9 +135,7 @@ pub(super) struct Targets<'a> {
 /// of each transcript before it is touched, so the ledger can undo it.
 ///
 /// A link where `.context` belongs is never followed, since a repository may
-/// commit one. A transcript's folders are checked and it is opened before it
-/// is journaled: a link among them or a pipe there is refused now, not met
-/// again by a Discard that can't put it back.
+/// commit one.
 ///
 /// # Errors
 ///
@@ -175,30 +173,56 @@ pub(super) fn second_pass(
                 };
                 let backup = targets.staging.join(format!("replaced-{replaced}"));
                 replaced += 1;
-                super::place::directories(&root, &dest).map_err(|error| disk(&error, &dest))?;
-                let existing = match crate::context_files::open_plain(&dest) {
-                    Ok(file) => Some(file),
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-                    Err(error) => return Err(disk(&error, &dest)),
-                };
-                let placed = Placed {
-                    dest: dest.clone(),
-                    had: existing.is_some(),
+                put_transcript(
+                    &mut reader,
+                    record.mode,
+                    (&root, &dest),
                     backup,
-                };
-                before(&placed)?;
-                if let Some(mut input) = existing {
-                    super::created::backup(&placed, &mut input)
-                        .map_err(|error| disk(&error, &dest))?;
-                }
-                place_at(&root, &dest, record.mode, |out| {
-                    reader.copy_body(out).map(|_| ())
-                })
-                .map_err(|error: PackError| unreadable(&error))?;
+                    &mut before,
+                )?;
             }
             Kind::Bundle | Kind::State => {}
         }
     }
+    Ok(())
+}
+
+/// Puts the transcript whose body `reader` is at in the file `dest` under
+/// `root`, with `mode`. What was there is copied to `backup`, once `before`
+/// was told of both.
+///
+/// Its folders are checked and it is opened before it is journaled: a link
+/// among them or a pipe there is refused now, not met again by a Discard
+/// that can't put it back.
+///
+/// # Errors
+///
+/// `before`'s, or a refusal naming what is wrong with the package or the
+/// disk.
+fn put_transcript(
+    reader: &mut Reader<BufReader<File>>,
+    mode: u32,
+    (root, dest): (&Path, &Path),
+    backup: PathBuf,
+    before: &mut impl FnMut(&Placed) -> Result<(), MoveFailure>,
+) -> Result<(), MoveFailure> {
+    super::place::directories(root, dest).map_err(|error| disk(&error, dest))?;
+    let existing = match crate::context_files::open_plain(dest) {
+        Ok(file) => Some(file),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(disk(&error, dest)),
+    };
+    let placed = Placed {
+        dest: dest.to_owned(),
+        had: existing.is_some(),
+        backup,
+    };
+    before(&placed)?;
+    if let Some(mut input) = existing {
+        super::created::backup(&placed, &mut input).map_err(|error| disk(&error, dest))?;
+    }
+    place_at(root, dest, mode, |out| reader.copy_body(out).map(|_| ()))
+        .map_err(|error: PackError| unreadable(&error))?;
     Ok(())
 }
 
