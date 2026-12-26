@@ -720,3 +720,30 @@ impl gpui::Render for SidebarHost {
         gpui::ParentElement::child(gpui::div().size_full(), self.0.clone())
     }
 }
+
+#[gpui::test]
+fn an_emptied_inbox_closes_its_popover(cx: &mut TestAppContext) {
+    use crate::model::notifications::{Notification, NotificationId};
+    let (app, sidebar) = sidebar(cx);
+    let unread = Notification {
+        id: NotificationId {
+            source: None,
+            id: "1".to_owned(),
+        },
+        workspace: workspace_id(1),
+        session: None,
+        text: "The build passed.".to_owned(),
+        reason: String::new(),
+    };
+    app.update(cx, |app, cx| {
+        app.notifications_reset(None, vec![unread], cx);
+    });
+    sidebar.update(cx, |sidebar, cx| sidebar.set_inbox_open(true, cx));
+    sidebar.read_with(cx, |sidebar, _| assert!(sidebar.inbox_open));
+
+    app.update(cx, |app, cx| {
+        app.notifications_reset(None, Vec::new(), cx);
+    });
+
+    sidebar.read_with(cx, |sidebar, _| assert!(!sidebar.inbox_open));
+}

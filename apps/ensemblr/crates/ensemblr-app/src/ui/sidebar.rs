@@ -109,14 +109,23 @@ pub(crate) struct Sidebar {
 }
 
 impl Sidebar {
-    /// The sidebar of `app`, in `layout`'s order and collapse.
+    /// Returns the sidebar of `app`, in `layout`'s order and collapse, which
+    /// follows both through `cx`.
+    ///
+    /// With nothing unread the message bell is gone, and so is its popover,
+    /// which can no longer report that it closed, so the sidebar closes it. A
+    /// Workspace that arrived in a folded Project unfolds it, so its row
+    /// shows. The footer's phrase reads the setup checks too.
     pub(crate) fn new(
         app: Entity<AppState>,
         layout: Entity<Layout>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let subscriptions = vec![
-            cx.observe(&app, |this, _, cx| {
+            cx.observe(&app, |this, app, cx| {
+                if app.read(cx).notifications().unread().is_empty() {
+                    this.set_inbox_open(false, cx);
+                }
                 this.refresh(false, cx);
                 cx.notify();
             }),
@@ -130,8 +139,6 @@ impl Sidebar {
                     this.focus_asked = true;
                     cx.notify();
                 }
-                // A Workspace arrived in a folded Project: unfold it, so
-                // its row shows.
                 Ask::LastEnvironment(made) => {
                     let held = this
                         .projects
@@ -160,7 +167,6 @@ impl Sidebar {
             }),
         ];
         let mut subscriptions = subscriptions;
-        // The footer's phrase reads the setup checks too.
         if let Some(setup) = crate::state::prefs::Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
             subscriptions.push(cx.observe(&setup, |_, _, cx| cx.notify()));
         }
