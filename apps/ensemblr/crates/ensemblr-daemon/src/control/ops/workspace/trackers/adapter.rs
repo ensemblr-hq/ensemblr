@@ -79,8 +79,9 @@ impl Backend {
             .map(|a| a.local_id)
     }
     /// Lists `account`'s control rows in `shared`, with optional `query`, `team` and `refresh`.
-    /// A sync failure that keeps cached rows, as a paced account does, answers
-    /// those rows; one that keeps none answers its own refusal.
+    /// A sync failure that keeps cached rows of this organization, as a paced
+    /// account does, answers those rows; one that keeps none answers its own
+    /// refusal.
     ///
     /// # Errors
     /// Returns the account or implementation\'s typed refusal.
@@ -104,24 +105,26 @@ impl Backend {
         };
         result
             .and_then(|r| {
-                if let Some(notice) = r.notices.first()
-                    && r.control_rows.is_empty()
-                {
-                    return Err(Failure::Integrations(IntegrationsFailure::Tracker {
-                        tracker: notice.problem,
-                    }));
-                }
                 let projects = self
                     .projects(shared, account)
                     .map_err(|_| Failure::Unsupported)?;
-                Ok(r.control_rows
+                let rows: Vec<_> = r
+                    .control_rows
                     .into_iter()
                     .filter(|row| {
                         projects
                             .as_ref()
                             .is_none_or(|ids| ids.contains(&row.team_id))
                     })
-                    .collect())
+                    .collect();
+                if let Some(notice) = r.notices.first()
+                    && rows.is_empty()
+                {
+                    return Err(Failure::Integrations(IntegrationsFailure::Tracker {
+                        tracker: notice.problem,
+                    }));
+                }
+                Ok(rows)
             })
             .map_err(|failure| trouble(&failure))
     }
