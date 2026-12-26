@@ -43,7 +43,7 @@ pub(crate) struct Automations {
     /// pane's own.
     project: Option<ProjectId>,
     list: Option<AutomationList>,
-    /// The store's list as last adopted, so a later push is the only thing
+    /// The store's list as last seen, so a later push is the only thing
     /// that replaces what a request's own answer put in `list`.
     adopted: Option<AutomationList>,
     /// Pushed lists adopted so far; a request's answer is older than any
@@ -284,16 +284,17 @@ impl Automations {
             .and_then(|store| store.automations(project))
             .cloned();
         let resubscriptions = app.store().resubscriptions();
-        if let Some(list) = pushed.clone().filter(|_| pushed != self.adopted) {
-            self.adopt(list);
-            self.adopted = pushed;
-            self.pushes += 1;
-            cx.notify();
-            self.follow_latest_run(cx);
+        if pushed != self.adopted {
+            self.adopted.clone_from(&pushed);
+            if let Some(list) = pushed {
+                self.adopt(list);
+                self.pushes += 1;
+                cx.notify();
+                self.follow_latest_run(cx);
+            }
         }
         if resubscriptions != self.resubscriptions {
             self.resubscriptions = resubscriptions;
-            self.adopted = None;
             self.reread(cx);
         }
     }

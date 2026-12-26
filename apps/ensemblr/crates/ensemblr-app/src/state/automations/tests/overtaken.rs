@@ -3,7 +3,9 @@
 
 use std::sync::mpsc::Sender;
 
-use ensemblr_client::AutomationList;
+use ensemblr_client::{AutomationList, PickupStatus, SocketDial, WorkspacesEvent};
+use ensemblr_core::EnvironmentId;
+use ensemblr_core::automation::pickup::{PickupLimit, PickupScope};
 use ensemblr_core::automation::state::AutomationState;
 use gpui::{Entity, TestAppContext};
 use serde_json::{Value, json};
@@ -11,9 +13,9 @@ use serde_json::{Value, json};
 use super::{
     asked, command, connected, enabled, listed, name, nightly_running, push, refusal, view,
 };
-use crate::state::app::AppState;
+use crate::state::app::{AppState, Feed};
 use crate::state::automations::Automations;
-use crate::state::fake_daemon::{FakeDaemon, gate, wait_until};
+use crate::state::fake_daemon::{FakeDaemon, gate, subscribed, wait_until};
 
 /// A page whose daemon holds its answer to one kind of request.
 struct Held {
@@ -70,7 +72,7 @@ fn holding(op: &'static str, answer: Value, cx: &mut TestAppContext) -> Held {
 ///
 /// # Returns
 ///
-/// The pushed list.
+/// The settled page and the pushed list.
 fn overtake(held: Held, op: &str, cx: &mut TestAppContext) -> (Held, AutomationList) {
     wait_until(cx, |_| !asked(&held.fake, op).is_empty());
     let later = nightly_running("just later");
@@ -83,6 +85,11 @@ fn overtake(held: Held, op: &str, cx: &mut TestAppContext) -> (Held, AutomationL
 }
 
 /// Turns `nightly` on as its row showed it before any push.
+///
+/// # Arguments
+///
+/// * `held` - The page, which may not have its list yet.
+/// * `cx` - The test's app context.
 fn turn_on(held: &Held, cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         held.automations
@@ -199,4 +206,95 @@ fn a_push_after_the_switch_answer_still_wins(cx: &mut TestAppContext) {
 
     held.automations
         .read_with(cx, |this, _| assert_eq!(this.list(), Some(&later)));
+}
+
+/// The list running `just nightly` whose pickup row reports the Linear team
+/// `team` as its scope.
+fn scoped(team: &str) -> AutomationList {
+    let mut list = nightly_running("just nightly");
+    list.automations[0].pickup = Some(PickupStatus {
+        scope: PickupScope {
+            linear_teams: vec![team.to_owned()],
+            ..PickupScope::default()
+        },
+        limit: PickupLimit::new(1).expect("in range"),
+        notices: Vec::new(),
+    });
+    list
+}
+
+#[gpui::test]
+fn a_newer_scope_dropped_as_overtaken_arrives_with_its_push(cx: &mut TestAppContext) {
+    let held = holding("refresh", listed(&scoped("NEW")), cx);
+    wait_until(cx, |_| !asked(&held.fake, "refresh").is_empty());
+    push(&held.app, scoped("OLD"), cx);
+    held.release.send(()).expect("the daemon is holding");
+    wait_until(cx, |cx| {
+        held.automations.read_with(cx, |this, _| this.settled())
+    });
+    held.automations
+        .read_with(cx, |this, _| assert_eq!(this.list(), Some(&scoped("OLD"))));
+
+    push(&held.app, scoped("NEW"), cx);
+
+    held.automations
+        .read_with(cx, |this, _| assert_eq!(this.list(), Some(&scoped("NEW"))));
+}
+
+#[gpui::test]
+fn another_environment_resubscribing_keeps_the_answer_of_a_read_under_way(cx: &mut TestAppContext) {
+    let (release, hold) = gate();
+    let opening = listed(&nightly_running("just nightly"));
+    let reread = listed(&nightly_running("just newer"));
+    let (_runtime, fake, app, automations) = connected(
+        move |request| {
+            if request["op"] == "list" {
+                hold();
+                reread.clone()
+            } else {
+                opening.clone()
+            }
+        },
+        cx,
+    );
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+    push(&app, nightly_running("just pushed"), cx);
+    let other = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
+        _ => json!({"status": "ok", "ok": {"type": "done"}}),
+    });
+    let env = EnvironmentId::from_uuid(uuid::Uuid::from_u128(77));
+    let route = std::sync::Arc::new(SocketDial {
+        socket: other.socket().to_path_buf(),
+    });
+    app.update(cx, |app, cx| app.add_dialed(env, "the server", route, cx));
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| app.store_for(env).is_some())
+    });
+    let resubscribe = |cx: &mut TestAppContext| {
+        app.update(cx, |app, cx| {
+            let slot = app.environments.slot_of(env).expect("it was added");
+            let event = WorkspacesEvent::Resubscribed {
+                projects: Vec::new(),
+                workspaces: Vec::new(),
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            };
+            app.receive_from(slot, Feed::Event(event), cx);
+            cx.notify();
+        });
+    };
+
+    resubscribe(cx);
+    wait_until(cx, |_| !asked(&fake, "list").is_empty());
+    app.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    release.send(()).expect("the daemon is holding");
+    wait_until(cx, |cx| automations.read_with(cx, |this, _| this.settled()));
+
+    automations.read_with(cx, |this, _| {
+        assert_eq!(this.list(), Some(&nightly_running("just newer")));
+    });
 }
