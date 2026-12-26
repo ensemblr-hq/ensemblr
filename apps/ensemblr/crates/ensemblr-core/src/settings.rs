@@ -18,6 +18,7 @@ use crate::diagnostics::Diagnostic;
 use crate::forge::ForgeSetting;
 
 mod edit;
+pub use edit::icon_name;
 mod parse;
 
 pub use parse::EXECUTABLE_PATHS;
