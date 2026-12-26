@@ -24,11 +24,9 @@ use uuid::Uuid;
 
 use crate::account::AccountKeys;
 use crate::layout::Layout;
-use crate::notify::SilentNotifier;
 use crate::registry::{Registry, Shared};
 use crate::store::StoreHandle;
 use crate::sync::ServerSession;
-use crate::task::Sandboxing;
 
 const EMAIL: &str = "ada@example.com";
 
@@ -125,6 +123,9 @@ impl Server {
 
 /// Passes one request from `down` to the server at `upstream` and its answer
 /// back, or drops the connection when `refused` picks the request line.
+///
+/// Each connection carries one request, so every one is looked at, and a client
+/// that stops reading ends it.
 async fn forward(mut down: TcpStream, upstream: SocketAddr, refused: Arc<impl Fn(&str) -> bool>) {
     let mut head = Vec::new();
     let mut chunk = [0; 4096];
@@ -140,11 +141,9 @@ async fn forward(mut down: TcpStream, upstream: SocketAddr, refused: Arc<impl Fn
     if refused(&String::from_utf8_lossy(&head[..end])) {
         return;
     }
-    // One request to a connection, so each is looked at.
     head.splice(end + 2..end + 2, b"Connection: close\r\n".iter().copied());
     let mut up = TcpStream::connect(upstream).await.unwrap();
     up.write_all(&head).await.unwrap();
-    // The client that stops reading ends it.
     let _ = tokio::io::copy_bidirectional(&mut down, &mut up).await;
 }
 
@@ -163,6 +162,8 @@ pub(super) struct Machine {
 }
 
 impl Machine {
+    /// A daemon's store, layout and session with `server`, signed in under
+    /// `name`. Returns the Machine.
     pub(super) async fn start(server: &Server, name: &str) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let root = fs::canonicalize(directory.path()).unwrap();
@@ -171,22 +172,12 @@ impl Machine {
         fs::create_dir_all(&home).unwrap();
         let (store, thread) = StoreHandle::open(&data.join("concierge.db")).unwrap();
         let machine = store.machine();
-        let sandboxing = Sandboxing {
-            sandbox: Err(ensemblr_sandbox::Unavailable {
-                reason: "none in this test".to_owned(),
-                fix: String::new(),
-            }),
-            settings: None,
-            socket_directory: root.clone(),
-        };
-        let shared = Shared::new(
+        let shared = Shared::for_tests(
             store,
-            None,
             Layout::new(data, home),
-            Arc::new(SilentNotifier),
-            sandboxing,
+            root,
+            "none in this test",
             47831,
-            Arc::new(crate::automation::SystemClock),
         );
         let registry = Registry::new(shared);
         Self {
@@ -291,7 +282,18 @@ impl Machine {
     }
 }
 
-pub(super) fn write(path: &Path, text: &str) {
+/// The sequence number of the last event `machine` wrote.
+pub(super) async fn sequence(machine: &Machine) -> u64 {
+    machine
+        .shared
+        .store
+        .read(Reader::last_own_sequence)
+        .await
+        .unwrap()
+}
+
+/// Writes `text` to the file at `path`, making the folders above it.
+pub(in crate::sync::files) fn write(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
 }

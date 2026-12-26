@@ -5,11 +5,12 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 
+use concierge_core::Task;
 use concierge_event::{Event, FileContent, FilesEvent, ScratchFile, TaskEvent};
 use concierge_protocol::TaskStatus;
-use concierge_store::Reader;
+use concierge_store::TaskSummary;
 
-use super::support::{Machine, Server, chat};
+use super::support::{Machine, Server, chat, sequence};
 use crate::sync::files::{catch_up_scratch, ended, scratch};
 use crate::task::record::task_info;
 
@@ -114,22 +115,12 @@ async fn a_second_turn_end_sends_only_what_changed_and_what_was_removed() {
     laptop.write(task.id(), "edit.md", "after, longer");
     fs::remove_file(laptop.scratch(task.id()).join("gone.md")).unwrap();
     laptop.write(task.id(), "new.md", "new");
-    let before = laptop
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap();
+    let before = sequence(&laptop).await;
     scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
         .await
         .unwrap();
 
-    let after = laptop
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap();
+    let after = sequence(&laptop).await;
     assert_eq!(
         after - before,
         1,
@@ -162,23 +153,13 @@ async fn a_scratch_that_didnt_change_sends_nothing() {
     scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
         .await
         .unwrap();
-    let before = laptop
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap();
+    let before = sequence(&laptop).await;
 
     scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
         .await
         .unwrap();
 
-    let after = laptop
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap();
+    let after = sequence(&laptop).await;
     assert_eq!(before, after);
 }
 
@@ -234,6 +215,8 @@ async fn a_file_changed_here_is_recorded_before_another_machines_version_comes_d
     );
 }
 
+/// Says nothing for a user that nothing is closed to, as the file can still be
+/// read.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_changed_file_that_cant_be_read_isnt_overwritten_by_the_logs_version() {
     let server = Server::start().await;
@@ -271,7 +254,6 @@ async fn a_changed_file_that_cant_be_read_isnt_overwritten_by_the_logs_version()
 
     fs::set_permissions(&edited, fs::Permissions::from_mode(0o644)).unwrap();
     if can_read {
-        // Running as a user that nothing is closed to.
         return;
     }
     assert_eq!(
@@ -335,9 +317,10 @@ async fn a_task_another_machine_deleted_loses_its_picture_cache_here() {
     assert!(!cache.exists());
 }
 
+/// The server keeps 16 bytes of a file in a blob and the 16 encryption adds. A
+/// file over that isn't asked for again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_over_the_servers_limit_stays_where_it_is_and_the_log_says_so() {
-    // 16 bytes of a file in a blob, and the 16 encryption adds.
     let server = Server::start_limited(Some(32)).await;
     let (laptop, studio) = (
         Machine::start(&server, "Laptop").await,
@@ -368,25 +351,11 @@ async fn a_file_over_the_servers_limit_stays_where_it_is_and_the_log_says_so() {
         None,
         "a file too large isn't fetched"
     );
-    // And it isn't asked for again.
-    let sequence = laptop
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap();
+    let held = sequence(&laptop).await;
     scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
         .await
         .unwrap();
-    assert_eq!(
-        laptop
-            .shared
-            .store
-            .read(Reader::last_own_sequence)
-            .await
-            .unwrap(),
-        sequence
-    );
+    assert_eq!(sequence(&laptop).await, held);
 }
 
 /// An event of `machine` that says `files` of `task`'s Scratch.
@@ -524,6 +493,8 @@ async fn a_link_in_the_scratch_is_never_sent_and_a_file_is_never_written_through
     assert!(!outside.path().join("new.md").exists());
 }
 
+/// The directory is opened again before the temporary directory is removed.
+/// Says nothing for a user that nothing is closed to.
 #[tokio::test(flavor = "multi_thread")]
 async fn files_under_a_directory_that_cant_be_listed_are_not_sent_as_removed() {
     let server = Server::start().await;
@@ -538,28 +509,16 @@ async fn files_under_a_directory_that_cant_be_listed_are_not_sent_as_removed() {
     let closed = laptop.scratch(task.id()).join("closed");
     fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
     let can_list = fs::read_dir(&closed).is_ok();
-    let before = laptop
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap();
+    let before = sequence(&laptop).await;
 
     let sent = scratch::sync(&laptop.shared, &laptop.server, task.id(), false).await;
 
-    // Let the temporary directory be removed.
     fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
     sent.unwrap();
     if can_list {
-        // Running as a user that nothing is closed to.
         return;
     }
-    let after = laptop
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap();
+    let after = sequence(&laptop).await;
     assert_eq!(before, after, "nothing was sent: not a removal");
     let held = manifest(&laptop, task.id()).await;
     assert!(
@@ -587,6 +546,7 @@ async fn the_temporary_files_a_pass_leaves_behind_are_never_sent() {
     assert_eq!(paths(&manifest(&laptop, task.id()).await), ["a.md"]);
 }
 
+/// Neither is taken for removed by the next pass.
 #[tokio::test(flavor = "multi_thread")]
 async fn of_two_names_that_differ_only_by_case_the_first_in_the_log_lands_where_case_doesnt_matter()
 {
@@ -620,33 +580,24 @@ async fn of_two_names_that_differ_only_by_case_the_first_in_the_log_lands_where_
     } else {
         assert_eq!(other.as_deref(), Some("two"));
     }
-    // Neither is taken for removed by the next pass.
-    let before = studio
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap();
+    let before = sequence(&studio).await;
     scratch::sync(&studio.shared, &studio.server, task.id(), false)
         .await
         .unwrap();
-    let after = studio
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap();
+    let after = sequence(&studio).await;
     assert_eq!(before, after);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_turn_end_that_finds_the_next_turn_running_sends_files_up_and_keeps_the_others_waiting() {
+/// Task `n` as both a Laptop and a Studio have it, where the Studio works on
+/// it when the Laptop's `late.md` arrives, so the file waits. Returns the
+/// server, the two Machines, the Task and its summary on the Studio.
+async fn a_file_waiting_for_the_turn(n: u128) -> (Server, Machine, Machine, Task, TaskSummary) {
     let server = Server::start().await;
     let (laptop, studio) = (
         Machine::start(&server, "Laptop").await,
         Machine::start(&server, "Studio").await,
     );
-    let task = chat(12);
+    let task = chat(n);
     laptop.make(&task, None).await;
     studio.take_from(&laptop).await;
     laptop.write(task.id(), "late.md", "from the laptop");
@@ -673,9 +624,17 @@ async fn a_turn_end_that_finds_the_next_turn_running_sends_files_up_and_keeps_th
         let _held = guarded.lock.lock().await;
         catch_up_scratch(&studio.shared, &studio.server, &guarded, id).await;
     }
+    (server, laptop, studio, task, summary)
+}
 
-    // The turn that ended is followed by one that runs: what the Studio made
-    // goes up, and what the Laptop sent stays where it is.
+/// The turn that ended is followed by one that runs: what the Studio made goes
+/// up and what the Laptop sent stays where it is. The next turn ends with the
+/// Task idle, and the others come down then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_end_that_finds_the_next_turn_running_sends_files_up_and_keeps_the_others_waiting() {
+    let (_server, laptop, studio, task, summary) = a_file_waiting_for_the_turn(12).await;
+    let id = task.id();
+
     studio.write(id, "made.md", "from the studio");
     ended(&studio.shared, &studio.server, &task).await;
     assert_eq!(studio.read(id, "late.md"), None);
@@ -688,7 +647,6 @@ async fn a_turn_end_that_finds_the_next_turn_running_sends_files_up_and_keeps_th
         Some("from the studio")
     );
 
-    // The next turn ends with the Task idle: the others come down then.
     studio.shared.publish(&task_info(
         &summary,
         TaskStatus::Idle,
@@ -702,45 +660,13 @@ async fn a_turn_end_that_finds_the_next_turn_running_sends_files_up_and_keeps_th
     );
 }
 
+/// When the turn ends, the Studio's files go up and the others come down.
 #[tokio::test(flavor = "multi_thread")]
 async fn while_a_turn_runs_here_the_others_files_wait_and_come_down_when_it_ends() {
-    let server = Server::start().await;
-    let (laptop, studio) = (
-        Machine::start(&server, "Laptop").await,
-        Machine::start(&server, "Studio").await,
-    );
-    let task = chat(11);
-    laptop.make(&task, None).await;
-    studio.take_from(&laptop).await;
-    laptop.write(task.id(), "late.md", "from the laptop");
-    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
-        .await
-        .unwrap();
-    studio.take_from(&laptop).await;
+    let (_server, _laptop, studio, task, summary) = a_file_waiting_for_the_turn(11).await;
     let id = task.id();
-    let summary = studio
-        .shared
-        .store
-        .read(move |reader| reader.task(id))
-        .await
-        .unwrap()
-        .unwrap();
-    let guarded = studio.shared.files.task(id);
-
-    // A turn runs on the Studio when the event is acted on.
-    studio.shared.publish(&task_info(
-        &summary,
-        TaskStatus::Working,
-        false,
-        concierge_core::AccountChoice::ThisMachineOnly,
-    ));
-    {
-        let _held = guarded.lock.lock().await;
-        catch_up_scratch(&studio.shared, &studio.server, &guarded, id).await;
-    }
     assert_eq!(studio.read(id, "late.md"), None);
 
-    // It ends: its files go up, and the others come down.
     studio.shared.publish(&task_info(
         &summary,
         TaskStatus::Idle,

@@ -8,10 +8,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use concierge_core::Project;
 use concierge_event::{BlobHash, Event, FileContent, ProjectEvent};
 use concierge_protocol::RequestId;
-use concierge_store::Reader;
 use ensemblr_socket::server::{ConnectionId, Outbox};
 
-use super::support::{Machine, Server, project, write};
+use super::support::{Machine, Server, project, sequence, write};
 use crate::connection::Subscriber;
 use crate::sync::files::project::{Memo, pass_remembering};
 use crate::sync::files::{conflicts, project as pass_module};
@@ -125,21 +124,11 @@ async fn a_pass_with_nothing_changed_records_nothing() {
     let (_server, laptop, _studio, project) = two_machines(11).await;
     write(&directory(&laptop, &project).join("CLAUDE.md"), "rules\n");
     pass(&laptop, &project).await;
-    let before = laptop
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap();
+    let before = sequence(&laptop).await;
 
     pass(&laptop, &project).await;
 
-    let after = laptop
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap();
+    let after = sequence(&laptop).await;
     assert_eq!(before, after);
 }
 
@@ -334,20 +323,17 @@ async fn a_file_removed_on_one_machine_is_removed_on_the_other() {
     assert!(!file(&studio).exists());
 }
 
-/// Both Machines have `text` agreed on in `CLAUDE.md`.
-async fn agreed(laptop: &Machine, studio: &Machine, project: &Project, text: &str) {
-    write(&directory(laptop, project).join("CLAUDE.md"), text);
+/// Makes both `laptop` and `studio` agree that `project`'s `CLAUDE.md` holds
+/// `content`.
+async fn agreed(laptop: &Machine, studio: &Machine, project: &Project, content: &str) {
+    write(&directory(laptop, project).join("CLAUDE.md"), content);
     pass(laptop, project).await;
     studio.take_from(laptop).await;
     pass(studio, project).await;
     assert_eq!(
-        text_of(&directory(studio, project).join("CLAUDE.md")).as_deref(),
-        Some(text)
+        text(&directory(studio, project).join("CLAUDE.md")).as_deref(),
+        Some(content)
     );
-}
-
-fn text_of(path: &Path) -> Option<String> {
-    text(path)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -423,6 +409,7 @@ async fn a_removal_sent_late_doesnt_take_a_change_the_other_machine_made_before_
     assert_eq!(text(&file(&laptop)).as_deref(), Some("a, changed\n"));
 }
 
+/// The Studio's file is made newer than the log's, so its version wins.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_conflict_copy_made_before_the_upload_failed_still_shows() {
     let (server, laptop, studio, project) = two_machines(30).await;
@@ -431,7 +418,6 @@ async fn a_conflict_copy_made_before_the_upload_failed_still_shows() {
     write(&file(&laptop), "1\nlaptop\n3\n");
     pass(&laptop, &project).await;
     write(&file(&studio), "1\nstudio\n3\n");
-    // Newer than the log's, so this Machine's version wins.
     set_modified(&file(&studio), SystemTime::now() + Duration::from_secs(60));
     studio.take_from(&laptop).await;
     let failing = server
@@ -519,15 +505,6 @@ async fn a_file_only_touched_is_remembered_with_its_new_time() {
             .map(|known| known.mtime_nanos),
         Some(1_000_000_000_000)
     );
-}
-
-async fn sequence(machine: &Machine) -> u64 {
-    machine
-        .shared
-        .store
-        .read(Reader::last_own_sequence)
-        .await
-        .unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]

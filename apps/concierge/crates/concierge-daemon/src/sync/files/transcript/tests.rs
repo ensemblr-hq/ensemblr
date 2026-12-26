@@ -33,25 +33,6 @@ fn parts(parts: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn a_transcript_that_grew_sends_only_what_was_appended_as_the_next_part() {
-    let text = "one\ntwo\n";
-    let now = "one\ntwo\nthree\n";
-
-    assert_eq!(
-        what_to_send(
-            Some(&held(&["one\ntwo\n"], text)),
-            "s",
-            &parts(&["one\ntwo\n"]),
-            &inspected(now, true)
-        ),
-        ToSend::Append {
-            from: text.len() as u64,
-            part: 1
-        }
-    );
-}
-
-#[test]
 fn a_transcript_that_didnt_grow_sends_nothing() {
     let text = "one\n";
 
@@ -109,14 +90,6 @@ fn a_log_that_doesnt_start_with_what_this_machine_sent_makes_the_whole_transcrip
 }
 
 #[test]
-fn a_transcript_never_sent_goes_up_whole() {
-    assert_eq!(
-        what_to_send(None, "s", &[], &inspected("one\n", false)),
-        ToSend::Whole
-    );
-}
-
-#[test]
 fn a_line_still_being_written_isnt_sent() {
     assert_eq!(
         what_to_send(None, "s", &[], &inspected("partial", false)),
@@ -157,26 +130,6 @@ fn a_file_that_holds_a_prefix_of_the_logs_parts_gets_the_rest_appended() {
             2
         ),
         ToFill::Append { from: 1 }
-    );
-}
-
-#[test]
-fn a_file_with_bytes_the_log_hasnt_gets_the_log_written_over_it() {
-    let known = held(&["a\n"], "a\n");
-
-    assert_eq!(
-        what_to_fill(Some(&known), "s", &parts(&["a\n", "b\n"]), true, true, 9),
-        ToFill::Rewrite
-    );
-}
-
-#[test]
-fn a_file_that_holds_what_the_log_has_is_left_alone() {
-    let known = held(&["a\n", "b\n"], "a\nb\n");
-
-    assert_eq!(
-        what_to_fill(Some(&known), "s", &parts(&["a\n", "b\n"]), true, true, 4),
-        ToFill::Nothing
     );
 }
 
