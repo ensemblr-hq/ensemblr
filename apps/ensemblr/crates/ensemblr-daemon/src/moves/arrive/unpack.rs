@@ -3,9 +3,10 @@
 //! what the second needs; the second puts `.context/` and the transcripts
 //! where they go. Blocking: callers run it off the async threads.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufReader, Write as _};
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
 use ensemblr_core::session::HarnessId;
@@ -132,13 +133,19 @@ pub(super) struct Targets<'a> {
     pub(super) staging: &'a Path,
 }
 
-/// Second pass: `.context/` into the worktree, each transcript where its
-/// Harness looks for it. `before` is told of each transcript before it is
-/// touched, so the ledger can undo it.
+/// Second pass over the package at `package`: `.context/` into `targets`'
+/// worktree, each transcript where its Harness looks for it. `before` is told
+/// of each transcript before it is touched, so the ledger can undo it.
+///
+/// A link where `.context` belongs is never followed, since a repository may
+/// commit one. A transcript's folders are checked and it is opened before it
+/// is journaled: a link among them or a pipe there is refused now, not met
+/// again by a Discard that can't put it back.
 ///
 /// # Errors
 ///
-/// A refusal naming what is wrong with the package or the disk.
+/// A refusal naming what is wrong with the package or the disk, two
+/// `.context/` names this disk takes for one included.
 pub(super) fn second_pass(
     package: &Path,
     targets: &Targets<'_>,
@@ -146,18 +153,25 @@ pub(super) fn second_pass(
 ) -> Result<(), MoveFailure> {
     let file = File::open(package).map_err(|error| disk(&error, package))?;
     let mut reader = Reader::new(BufReader::new(file)).map_err(|error| unreadable(&error))?;
-    // Never through a `.context` link a repository committed.
     let context = crate::context_files::dir_inside(targets.worktree, Path::new(".context"), 0o755)
         .map_err(|error| disk(&error, &targets.worktree.join(".context")))?;
     let mut replaced = 0_u32;
+    let mut written = HashSet::new();
     while let Some(record) = reader.next_record().map_err(|error| unreadable(&error))? {
         match record.kind {
             Kind::Context => {
                 let dest = context.join(&record.name);
+                if file_id(&dest).is_some_and(|id| written.contains(&id)) {
+                    return Err(failed(format!(
+                        "this disk can't tell two names in .context/ apart: {}",
+                        record.name
+                    )));
+                }
                 place_at(&context, &dest, record.mode, |out| {
                     reader.copy_body(out).map(|_| ())
                 })
                 .map_err(|error: PackError| unreadable(&error))?;
+                written.extend(file_id(&dest));
             }
             Kind::Transcript => {
                 let Some((root, dest)) = transcript_place(targets, &record.name) else {
@@ -165,9 +179,6 @@ pub(super) fn second_pass(
                 };
                 let backup = targets.staging.join(format!("replaced-{replaced}"));
                 replaced += 1;
-                // Its folders checked and it opened before it is journaled: a
-                // link among them or a pipe there is refused now, not met again
-                // by a Discard that can't put it back.
                 super::place::directories(&root, &dest).map_err(|error| disk(&error, &dest))?;
                 let existing = match crate::context_files::open_plain(&dest) {
                     Ok(file) => Some(file),
@@ -200,6 +211,13 @@ pub(super) fn second_pass(
         }
     }
     Ok(())
+}
+
+/// The device and inode of what is at `path`, the same for two names the disk
+/// takes for one; `None` when nothing can be looked at there.
+fn file_id(path: &Path) -> Option<(u64, u64)> {
+    let found = std::fs::symlink_metadata(path).ok()?;
+    Some((found.dev(), found.ino()))
 }
 
 /// The root and the file a transcript record of `name`, `<session>/<rest>`,
@@ -374,5 +392,42 @@ mod tests {
             std::fs::read(outside.join("a.jsonl")).unwrap(),
             b"not this Move's"
         );
+    }
+
+    #[test]
+    fn two_context_names_the_disk_takes_for_one_are_refused_not_merged() {
+        let directory = tempfile::tempdir().unwrap();
+        let worktree = directory.path().join("worktree");
+        std::fs::create_dir_all(&worktree).unwrap();
+        let path = directory.path().join("package");
+        let mut writer = Writer::new(File::create(&path).unwrap()).unwrap();
+        for (name, body) in [("A.md", "upper"), ("a.md", "lower")] {
+            writer
+                .add_bytes(Kind::Context, name, 0o644, body.as_bytes())
+                .unwrap();
+        }
+        writer.finish().unwrap();
+        let homes = Homes {
+            home: directory.path().join("home"),
+            codex: directory.path().join("codex"),
+            pi: directory.path().join("pi"),
+        };
+
+        let placed = second_pass(
+            &path,
+            &Targets {
+                worktree: &worktree,
+                homes: &homes,
+                plans: &Plans::new(),
+                staging: directory.path(),
+            },
+            |_| Ok(()),
+        );
+
+        let read = |name: &str| std::fs::read_to_string(worktree.join(".context").join(name));
+        assert_eq!(read("A.md").unwrap(), "upper");
+        if placed.is_ok() {
+            assert_eq!(read("a.md").unwrap(), "lower", "both arrived whole");
+        }
     }
 }
