@@ -119,6 +119,53 @@ impl LinkTracker {
     }
 }
 
+/// One change of a repository's links for one tracker, as the user made it
+/// (ADR 0276).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "change", rename_all = "snake_case")]
+pub enum LinkChange {
+    /// Take issues from this one too.
+    Add {
+        /// The link, with the tracker's id and its name.
+        link: IssueLink,
+    },
+    /// Take none from the entry with exactly this kind and id any more.
+    Remove {
+        /// What the entry names.
+        kind: LinkKind,
+        /// Its id, or its key where a settings file named it by one.
+        id: String,
+    },
+    /// Follow the settings file from now on.
+    FollowFile,
+    /// Keep the list as it is, for every clone and Machine.
+    Share,
+}
+
+impl LinkChange {
+    /// The list this makes of the one `in_effect`; `None` follows the settings
+    /// file. Every other entry is copied as it stands, so a key a settings file
+    /// names stays a key and keeps its meaning.
+    #[must_use]
+    pub fn apply(&self, in_effect: &[IssueLink]) -> Option<Vec<IssueLink>> {
+        let mut links = in_effect.to_vec();
+        match self {
+            Self::Add { link } => {
+                let there = |held: &IssueLink| held.kind == link.kind && held.id == link.id;
+                if !in_effect.iter().any(there) {
+                    links.push(link.clone());
+                }
+            }
+            Self::Remove { kind, id } => {
+                links.retain(|held| held.kind != *kind || held.id != *id);
+            }
+            Self::FollowFile => return None,
+            Self::Share => {}
+        }
+        Some(links)
+    }
+}
+
 /// The links a settings file's `entries` make: each a team or Kaneo project by
 /// key or id, with no name.
 #[must_use]

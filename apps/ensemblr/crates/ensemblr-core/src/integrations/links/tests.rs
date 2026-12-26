@@ -104,3 +104,39 @@ fn a_kaneo_key_two_projects_have_names_neither_until_one_is_named_by_id() {
         "one project two accounts reach"
     );
 }
+
+#[test]
+fn adding_keeps_every_other_entry_as_it_was_written() {
+    let file = file_links(&["ENG".to_owned(), "web".to_owned()]);
+    let added = link(LinkKind::Container, "team-uuid");
+    let change = LinkChange::Add {
+        link: added.clone(),
+    };
+    let list = change.apply(&file).unwrap();
+    assert_eq!(list, [file[0].clone(), file[1].clone(), added]);
+    assert_eq!(change.apply(&list).unwrap(), list, "it is there already");
+}
+
+#[test]
+fn removing_takes_out_the_entry_with_exactly_that_kind_and_id() {
+    let project = link(LinkKind::Project, "same");
+    let list = [link(LinkKind::Container, "same"), project.clone()];
+    let remove = |id: &str| LinkChange::Remove {
+        kind: LinkKind::Container,
+        id: id.to_owned(),
+    };
+    assert_eq!(remove("same").apply(&list).unwrap(), [project]);
+    assert_eq!(remove("SAME").apply(&list).unwrap(), list);
+    assert_eq!(
+        remove("same").apply(&list[..1]).unwrap(),
+        [],
+        "an empty list takes every issue and doesn't follow the file"
+    );
+}
+
+#[test]
+fn following_the_file_leaves_no_list_and_sharing_leaves_the_same_one() {
+    let file = file_links(&["ENG".to_owned()]);
+    assert_eq!(LinkChange::FollowFile.apply(&file), None);
+    assert_eq!(LinkChange::Share.apply(&file), Some(file));
+}

@@ -97,7 +97,8 @@ impl ItemKey {
 pub struct Stamp {
     /// Raised when the user connects, disconnects, sets, picks or deletes the
     /// item.
-    /// 0 for what a Machine had before it shared anything.
+    /// 0 for what a Machine had before it shared anything: such a stamp is
+    /// offered, never stored, and its value is sent at 1.
     pub revision: u64,
     /// The item was disconnected or deleted: the stamp is a tombstone.
     pub deleted: bool,
@@ -150,23 +151,17 @@ pub struct Comparison {
 }
 
 /// Turns the `caller`'s stamps and `ours` into the items to send and the
-/// names to ask for. Two items neither side has shared yet go both ways, so
-/// that each side sees whether its value differs.
+/// names to ask for.
 #[must_use]
 pub fn compare(caller: &BTreeMap<ItemKey, Stamp>, ours: &BTreeMap<ItemKey, Stamp>) -> Comparison {
     let mut comparison = Comparison::default();
     for (key, held) in ours {
-        let theirs = caller.get(key);
-        if theirs.is_none_or(|theirs| {
-            held > theirs || (held.revision == 0 && theirs.revision == 0 && held != theirs)
-        }) {
+        if caller.get(key).is_none_or(|theirs| held > theirs) {
             comparison.send.push(key.clone());
         }
     }
     for (key, theirs) in caller {
-        if ours.get(key).is_none_or(|held| {
-            theirs > held || (held.revision == 0 && theirs.revision == 0 && held != theirs)
-        }) {
+        if ours.get(key).is_none_or(|held| theirs > held) {
             comparison.ask.push(key.clone());
         }
     }
@@ -182,8 +177,6 @@ pub enum Meet {
     Take,
     /// Keep what is held here, at the revision after the received one.
     KeepNext,
-    /// Rows only: mark ours "Only on this Machine" and take nothing.
-    Mark,
     /// Rows only: mark ours "Only on this Machine" and take the received one.
     MarkAndTake,
 }
@@ -218,7 +211,6 @@ pub fn meet_row(ours: Option<(&Stamp, bool)>, theirs: &Stamp, me: MachineKey) ->
     };
     let typed_here_and_differs = ours.by == me && !same;
     match (ours.revision, theirs.revision) {
-        (0, 0) if typed_here_and_differs => Meet::Mark,
         (0, 1..) if theirs.deleted => Meet::KeepNext,
         (0, 1..) if typed_here_and_differs => Meet::MarkAndTake,
         (0, 1..) => Meet::Take,

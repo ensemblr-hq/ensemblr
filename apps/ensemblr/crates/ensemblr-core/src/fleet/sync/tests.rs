@@ -127,13 +127,6 @@ fn an_exchange_leaves_two_accounts_on_one_version() {
 }
 
 #[test]
-fn two_unshared_rows_with_different_values_both_stay_on_their_machine() {
-    let (mine, theirs) = (at(0, 0, 1), at(0, 0, 2));
-    assert_eq!(meet_row(Some((&mine, false)), &theirs, key(1)), Meet::Mark);
-    assert_eq!(meet_row(Some((&theirs, false)), &mine, key(2)), Meet::Mark);
-}
-
-#[test]
 fn an_unshared_row_that_meets_the_fleets_is_marked_and_the_fleets_is_taken() {
     let (mine, fleets) = (at(0, 0, 1), at(1, 0, 2));
     assert_eq!(
@@ -214,8 +207,12 @@ fn an_exchange_sends_the_newer_and_asks_for_what_is_missing() {
     ]
     .into();
     let comparison = compare(&caller, &ours);
-    assert_eq!(comparison.send, [row("B"), row("C"), row("D")]);
-    assert_eq!(comparison.ask, [row("A"), row("C")]);
+    assert_eq!(comparison.send, [row("B"), row("D")]);
+    assert_eq!(
+        comparison.ask,
+        [row("A"), row("C")],
+        "of two unshared versions only the higher one crosses"
+    );
 }
 
 #[test]
