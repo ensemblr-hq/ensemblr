@@ -6,12 +6,12 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use ensemblr_core::forge::ForgeIssue;
+use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{IssueState, TeamRef, TrackerIssue, TrackerKey, takers};
-use ensemblr_core::{Lifecycle, ProjectId, Source, Tracker};
 use ensemblr_protocol::{IntegrationsNotice, SourceFreshness, TrackerSource};
 
-use super::github::{GhIssue, known_repo};
+use super::Taken;
+use super::github::known_repo;
 use super::store::{self, GithubRow, SourceRow};
 use crate::integrations::{feed, tracker::TrackerRegistry};
 use crate::settings;
@@ -129,11 +129,13 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
         });
     let known: HashSet<ProjectId> = scopes.iter().map(|taker| taker.project).collect();
     sources.retain(|project, _| known.contains(project));
-    let started = started(shared);
+    let taken = Taken::of(shared, |_| true);
     let mut issues = HashMap::new();
     let github = rows
         .into_iter()
-        .filter(|row| known.contains(&row.project) && !started.holds(&row.issue))
+        .filter(|row| {
+            known.contains(&row.project) && !taken.holds_forge(&row.issue.url, row.issue.id.clone())
+        })
         .map(github_issue);
     let linear = TrackerRegistry::backlog(shared)
         .into_iter()
@@ -151,7 +153,7 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
             (!issue.takers.is_empty()).then_some(issue)
         });
     for issue in github.chain(linear) {
-        if dismissed.contains(&store::dismissal(&issue.key)) || started.keys.contains(&issue.key) {
+        if dismissed.contains(&store::dismissal(&issue.key)) || taken.holds_key(&issue.key) {
             continue;
         }
         merge(&mut issues, issue);
@@ -258,61 +260,6 @@ pub(crate) fn taken_by(projects: &[Taker], team: &TeamRef) -> Vec<ProjectId> {
             .map(|taker| (taker.project, taker.teams.as_deref())),
         team,
     )
-}
-
-/// The Tracker issues a live Workspace was created from: Linear's and Kaneo's
-/// by key, the forges' by number.
-#[derive(Default)]
-struct Started {
-    keys: HashSet<TrackerKey>,
-    forge: HashMap<u64, Vec<ForgeIssue>>,
-}
-
-impl Started {
-    /// Whether a live Workspace came from the forge issue `row`.
-    fn holds(&self, row: &GhIssue) -> bool {
-        self.forge.get(&row.number).is_some_and(|taken| {
-            ForgeIssue::new(&row.url, row.id.clone())
-                .is_some_and(|issue| taken.iter().any(|held| held.is(&issue)))
-        })
-    }
-}
-
-/// Returns the issues a live Workspace in `shared` was created from.
-fn started(shared: &Shared) -> Started {
-    let mut started = Started::default();
-    let records = shared.state.records();
-    let sources = records
-        .workspaces
-        .values()
-        .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
-        .filter_map(|entry| match &entry.workspace.source {
-            Source::Issue { url, tracker, .. } => Some((url, tracker)),
-            _ => None,
-        });
-    for (url, tracker) in sources {
-        match tracker {
-            Tracker::Github { id, .. } | Tracker::Gitlab { id, .. } => {
-                if let Some(issue) = ForgeIssue::new(url, id.clone()) {
-                    started.forge.entry(issue.number()).or_default().push(issue);
-                }
-            }
-            Tracker::Linear(issue) => {
-                started.keys.insert(TrackerKey::Linear {
-                    organization: issue.organization.clone(),
-                    issue: issue.issue.clone(),
-                });
-            }
-            Tracker::Kaneo(issue) => {
-                started.keys.insert(TrackerKey::Kaneo {
-                    organization: issue.organization.clone(),
-                    key: issue.key.clone(),
-                });
-            }
-            Tracker::Other => {}
-        }
-    }
-    started
 }
 
 /// Where every source stands: each Project's GitHub source that has

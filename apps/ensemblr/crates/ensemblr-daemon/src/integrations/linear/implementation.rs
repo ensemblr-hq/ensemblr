@@ -4,6 +4,7 @@ use crate::integrations::tracker::{
     AccountInfo, Answer, IssueDetail, IssueFilter, IssueMetadata, Merged, ReadDepth,
     TrackerAccounts,
 };
+use crate::integrations::trackers::ready::{Ask, Ready};
 use crate::review::merge::{Closing, LinkedIssueCloser};
 use crate::shared::Shared;
 use ensemblr_core::integrations::{IssueCapabilities, TrackerAccountRef};
@@ -271,6 +272,11 @@ impl TrackerAccounts for Implementation {
     ) -> Option<String> {
         super::directive(shared, session, facts, preamble)
     }
+    /// Asks every account for the ready issues of the teams `ask` claims.
+    fn ready<'a>(&'a self, shared: &'a Arc<Shared>, ask: &'a Ask<'a>) -> Answer<'a, Ready> {
+        Box::pin(super::ready::ready(shared, ask))
+    }
+
     /// Returns advisory Setup problems from `shared`; never blocks Setup.
     fn check(&self, shared: &Shared) -> Vec<CheckProblem> {
         match super::check(shared) {

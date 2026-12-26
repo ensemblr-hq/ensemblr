@@ -25,6 +25,7 @@ mod read;
 mod record;
 mod scope;
 mod spawn;
+pub(crate) use spawn::{Picked, UnattendedRoot, start_unattended, unattended_model};
 mod wait;
 
 #[cfg(test)]

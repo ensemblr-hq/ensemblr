@@ -8,11 +8,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::ProjectId;
-use ensemblr_core::forge::{Forge, ForgeRepo};
+use ensemblr_core::automation::pickup::marks;
+use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting};
 use ensemblr_core::layers::{self, Layers};
+use ensemblr_core::settings::RepoSettings;
 use ensemblr_protocol::SourceProblem;
 use serde::{Deserialize, Serialize};
 
+use super::ready::MOST;
 use super::{changed, now_ms, single_flight, store};
 use crate::projects::remote_github_repository;
 use crate::review::run::gh_ran;
@@ -156,16 +159,19 @@ pub(super) async fn refresh(shared: Arc<Shared>, project: ProjectId, root: PathB
 
 /// Asks `gh` through `shared` for `project`'s issues at `root`, returning fetched rows or a failure.
 async fn fetch(shared: &Shared, project: ProjectId, root: &Path) -> Fetched {
-    let target = remote_forge(shared, project, root).await;
+    let committed = settings::read(root).settings;
+    let target = remote_forge(shared, project, root, &committed).await;
     if let Some(target) = &target {
         lock(&shared.integrations.trackers.forges).insert(project, target.forge);
     }
     if let Some(target) = target
         && target.forge == Forge::Gitlab
     {
-        return super::gitlab::fetch(shared, project, target).await;
+        let upstream = settings::layer_data(shared, project, committed)
+            .is_ok_and(|data| show_upstream(&data.layers()));
+        return super::gitlab::fetch(shared, target, upstream).await;
     }
-    let Some(repo) = repository(shared, project, root).await else {
+    let Some(repo) = repository(shared, project, root, &committed).await else {
         return Fetched::NoSource;
     };
     list(shared, root, repo).await
@@ -175,13 +181,30 @@ async fn fetch(shared: &Shared, project: ProjectId, root: &Path) -> Fetched {
 /// on, `origin` unless a layer names another. It is what `project`'s Backlog
 /// reads first: GitLab's issues come from it, and everything else is asked of
 /// GitHub. `None` for a remote no forge holds.
-async fn remote_forge(shared: &Shared, project: ProjectId, root: &Path) -> Option<ForgeRepo> {
-    let data = settings::layer_data(shared, project, settings::read(root).settings).ok();
-    let remote = data.as_ref().map_or_else(
-        || "origin".to_owned(),
-        |data| layers::remote(&data.layers()),
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `root` - its checkout.
+/// * `committed` - the committed settings to read the remote and the forge
+///   from: the checkout's for the Backlog, the verified ones for pickup.
+pub(super) async fn remote_forge(
+    shared: &Shared,
+    project: ProjectId,
+    root: &Path,
+    committed: &RepoSettings,
+) -> Option<ForgeRepo> {
+    let data = settings::layer_data(shared, project, committed.clone()).ok();
+    let (remote, setting) = data.as_ref().map_or_else(
+        || ("origin".to_owned(), ForgeSetting::Auto),
+        |data| {
+            (
+                layers::remote(&data.layers()),
+                layers::forge(&data.layers()).0,
+            )
+        },
     );
-    let setting = crate::forge::setting_of(shared, project);
     let read = crate::forge::Remote::read(shared, root, &remote, setting).await;
     read.ok()?.forge
 }
@@ -193,38 +216,80 @@ async fn list(shared: &Shared, root: &Path, repo: String) -> Fetched {
         "issue", "list", "--repo", &repo, "--state", "open", "--search", SEARCH, "--limit", LIMIT,
         "--json", FIELDS,
     ];
-    let permit = shared.review.forge.gh_permit().await;
-    let output = gh_ran(&shared.config, Some(root), args).await;
-    drop(permit);
-    let output = match output {
-        Ok(output) => output,
-        Err(error) => {
-            tracing::warn!(%error, gh = %shared.config.gh.display(), "couldn't start gh");
-            return Fetched::Failed {
-                repo,
-                problem: SourceProblem::GhMissing,
-            };
-        }
-    };
-    if !output.succeeded() {
-        return match classify_and_log_failure(&repo, output.status, &output.stderr) {
-            None => Fetched::Issues {
-                repo,
-                issues: Vec::new(),
-            },
-            Some(problem) => Fetched::Failed { repo, problem },
-        };
-    }
-    match serde_json::from_slice::<Vec<GhIssue>>(&output.stdout) {
+    match issue_list(shared, root, &repo, &args).await {
         Ok(issues) => Fetched::Issues { repo, issues },
-        Err(error) => {
-            tracing::warn!(%error, %repo, "gh issue list printed something that isn't a list of issues");
-            Fetched::Failed {
-                repo,
-                problem: SourceProblem::GhFailed,
-            }
-        }
+        Err(problem) => Fetched::Failed { repo, problem },
     }
+}
+
+/// The open issues of `repo` that carry the label `marker`, assigned or not,
+/// the oldest update first, at most [`MOST`].
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `root` - the Project's checkout, where `gh` runs.
+/// * `repo` - `owner/name`.
+/// * `marker` - the ready marker.
+///
+/// # Errors
+///
+/// The [`SourceProblem`] `gh` failed with.
+pub(super) async fn ready(
+    shared: &Shared,
+    root: &Path,
+    repo: &str,
+    marker: &str,
+) -> Result<Vec<GhIssue>, SourceProblem> {
+    let most = MOST.to_string();
+    let args = [
+        "issue",
+        "list",
+        "--repo",
+        repo,
+        "--state",
+        "open",
+        "--label",
+        marker.trim(),
+        "--search",
+        "sort:updated-asc",
+        "--limit",
+        &most,
+        "--json",
+        FIELDS,
+    ];
+    let mut issues = issue_list(shared, root, repo, &args).await?;
+    issues.retain(|issue| issue.labels.iter().any(|label| marks(marker, label)));
+    Ok(issues)
+}
+
+/// Runs the `gh issue list` of `args` for `repo` at `root`, through the gh
+/// semaphore. A repository whose Issues are off has none.
+///
+/// # Errors
+///
+/// The [`SourceProblem`] `gh` failed with.
+async fn issue_list(
+    shared: &Shared,
+    root: &Path,
+    repo: &str,
+    args: &[&str],
+) -> Result<Vec<GhIssue>, SourceProblem> {
+    let permit = shared.review.forge.gh_permit().await;
+    let output = gh_ran(&shared.config, Some(root), args.iter().copied()).await;
+    drop(permit);
+    let output = output.map_err(|error| {
+        tracing::warn!(%error, gh = %shared.config.gh.display(), "couldn't start gh");
+        SourceProblem::GhMissing
+    })?;
+    if !output.succeeded() {
+        return classify_and_log_failure(repo, output.status, &output.stderr)
+            .map_or_else(|| Ok(Vec::new()), Err);
+    }
+    serde_json::from_slice(&output.stdout).map_err(|error| {
+        tracing::warn!(%error, %repo, "gh issue list printed something that isn't a list of issues");
+        SourceProblem::GhFailed
+    })
 }
 
 /// What `gh`'s error output `said` means: `None` for a repository whose
@@ -257,9 +322,15 @@ fn classify_and_log_failure(repo: &str, status: Option<i32>, said: &str) -> Opti
 /// The repository `project`'s Backlog asks: the remote's (`origin` unless
 /// a layer names another), even for a fork; with `show_upstream_issues`,
 /// `upstream`'s, else the one `gh repo set-default --view` names, else the
-/// remote's. `None` when none of them is on GitHub.
-async fn repository(shared: &Shared, project: ProjectId, root: &Path) -> Option<String> {
-    let data = settings::layer_data(shared, project, settings::read(root).settings).ok()?;
+/// remote's. `None` when none of them is on GitHub. `committed` is as for
+/// [`remote_forge`].
+pub(super) async fn repository(
+    shared: &Shared,
+    project: ProjectId,
+    root: &Path,
+    committed: &RepoSettings,
+) -> Option<String> {
+    let data = settings::layer_data(shared, project, committed.clone()).ok()?;
     let layers = data.layers();
     if show_upstream(&layers) {
         if let Some(repo) = remote_github_repository(shared, root, "upstream").await {

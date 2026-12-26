@@ -112,7 +112,7 @@ pub(super) async fn seed(
 /// A Linear or GitHub issue as the link to its page that a `#` pick
 /// attaches, its chip named `ENG-1` or `#42`; `None` for an issue elsewhere,
 /// which has no chip of its own.
-fn link(tracker: &Tracker, url: &str) -> Option<Attachment> {
+pub(crate) fn link(tracker: &Tracker, url: &str) -> Option<Attachment> {
     let (kind, name) = TrackerRegistry::link(tracker)?;
     Some(Attachment {
         kind,
