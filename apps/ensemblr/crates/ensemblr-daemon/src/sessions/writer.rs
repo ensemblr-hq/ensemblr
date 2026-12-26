@@ -17,9 +17,9 @@
 //! nothing for the daemon's whole grace for it loses them, and the daemon
 //! logs how many.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ensemblr_log::LogError;
 use rusqlite::ErrorCode;
@@ -34,7 +34,11 @@ use crate::store::{Store, StoreError, TimelineRow};
 pub(crate) const TICK: Duration = Duration::from_millis(50);
 /// How long rows the store couldn't take yet wait before they are written
 /// again.
-pub(crate) const RETRY: Duration = Duration::from_millis(500);
+const RETRY: Duration = Duration::from_millis(500);
+/// How long a stopping daemon's flush asks a store again. It outlasts the
+/// daemon's grace for the flush (13 s), so a daemon that gives up first still
+/// counts the rows left as lost.
+const STOP_WAIT: Duration = Duration::from_secs(14);
 /// The most rows one transaction writes.
 const BATCH: usize = 1024;
 /// The most rows that may wait.
@@ -48,6 +52,8 @@ pub(crate) struct EntryWriter {
     writing: AtomicUsize,
     wake: Notify,
     room: Semaphore,
+    /// Set once the daemon stops.
+    stopping: AtomicBool,
 }
 
 impl EntryWriter {
@@ -58,6 +64,7 @@ impl EntryWriter {
             writing: AtomicUsize::new(0),
             wake: Notify::new(),
             room: Semaphore::new(CAPACITY),
+            stopping: AtomicBool::new(false),
         }
     }
 
@@ -80,6 +87,25 @@ impl EntryWriter {
     /// How many rows wait to be written.
     pub(crate) fn waiting(&self) -> usize {
         lock(&self.rows).len() + self.writing.load(Ordering::Acquire)
+    }
+
+    /// Records that the daemon is stopping, for [`Self::settle`].
+    pub(crate) fn stop(&self) {
+        self.stopping.store(true, Ordering::Release);
+    }
+
+    /// Writes every row waiting into the store of the daemon in `shared`. A
+    /// stopping daemon, which may have no task left to write what a busy store
+    /// or a full disk refused, blocks here and asks again every [`RETRY`]
+    /// until the store has taken every row or [`STOP_WAIT`] ran out.
+    pub(crate) fn settle(&self, shared: &Shared) {
+        let give_up = Instant::now() + STOP_WAIT;
+        while self.flush(shared)
+            && self.stopping.load(Ordering::Acquire)
+            && Instant::now() < give_up
+        {
+            std::thread::sleep(RETRY);
+        }
     }
 
     /// Writes every row waiting, [`BATCH`] per transaction. It takes them
@@ -231,6 +257,8 @@ pub(crate) async fn run(writer: Arc<EntryWriter>, shared: Weak<Shared>) {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
     use std::time::Duration;
 
     use ensemblr_core::SessionId;
@@ -296,6 +324,38 @@ pub(crate) mod tests {
         let written = write(&mut store, vec![row(1), row(2), row(3)]);
 
         assert_eq!(counts(&written), (0, 0, 1, 3));
+    }
+
+    #[tokio::test]
+    async fn a_stopping_daemons_flush_waits_for_a_busy_store_to_free() {
+        let temp = tempfile::tempdir().unwrap();
+        let shared = open_harnessless(temp.path());
+        shared
+            .state
+            .store()
+            .local(|sql| Ok(sql.busy_timeout(Duration::ZERO)?))
+            .unwrap();
+        let writer = Arc::new(EntryWriter::new());
+        writer.push(row(1)).await;
+        writer.stop();
+        let holder = rusqlite::Connection::open(shared.config.places.database()).unwrap();
+        holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+        let settling = {
+            let (writer, shared) = (Arc::clone(&writer), Arc::clone(&shared));
+            tokio::task::spawn_blocking(move || writer.settle(&shared))
+        };
+        tokio::time::timeout(crate::PATIENCE, async {
+            while shared.metrics.store_failures.load(Ordering::Relaxed) == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        holder.execute_batch("COMMIT").unwrap();
+        settling.await.unwrap();
+
+        assert_eq!(writer.waiting(), 0);
     }
 
     #[tokio::test]

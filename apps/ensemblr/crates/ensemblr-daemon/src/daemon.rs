@@ -249,20 +249,11 @@ impl Daemon {
 
     /// Writes the timeline entries still waiting, whatever closing got to:
     /// it may have run out of time before the Sessions' entries, or a
-    /// Harness may have sent more since. A store that can't take them yet is
-    /// asked again until `grace` runs out. Returns the number of entries left.
+    /// Harness may have sent more since. Returns the number of entries left.
     async fn flush_timeline(&self, grace: Duration) -> usize {
-        let flushing = async {
-            loop {
-                let shared = Arc::clone(&self.shared);
-                let kept =
-                    tokio::task::spawn_blocking(move || crate::sessions::flush_timeline(&shared));
-                if !kept.await? {
-                    return Ok::<_, tokio::task::JoinError>(());
-                }
-                tokio::time::sleep(crate::sessions::TIMELINE_RETRY).await;
-            }
-        };
+        let shared = Arc::clone(&self.shared);
+        let flushing =
+            tokio::task::spawn_blocking(move || crate::sessions::flush_timeline(&shared));
         match timeout(grace, flushing).await {
             Ok(Ok(())) => 0,
             Ok(Err(error)) => {
