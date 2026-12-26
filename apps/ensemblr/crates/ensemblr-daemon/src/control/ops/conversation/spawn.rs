@@ -66,7 +66,7 @@ pub(super) async fn chat_tab(shared: &Arc<Shared>, origin: &Origin, args: SpawnC
     if let Some(name) = &name {
         super::named(shared, feed.id(), name);
     }
-    Ok(json!({ "chatTabId": scope::id(feed.id()) }))
+    Ok(json!({ "chatTabId": feed.id().to_string() }))
 }
 
 /// `start_conversation`: a sub-agent one level below the caller, or a peer
@@ -148,8 +148,8 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
         super::named(shared, session, title);
     }
     let mut answer = json!({
-        "chatTabId": scope::id(session),
-        "agentSessionId": scope::id(session),
+        "chatTabId": session.to_string(),
+        "agentSessionId": session.to_string(),
     });
     put_placement(shared, workspace, &placed, &mut answer);
     if args.wait == Some(true) {
@@ -374,8 +374,8 @@ fn concierge_review_handling(origin: &Origin) -> String {
 
 fn reviewed(review: SessionId, reused: bool, message: &str) -> Value {
     json!({
-        "chatTabId": scope::id(review),
-        "agentSessionId": scope::id(review),
+        "chatTabId": review.to_string(),
+        "agentSessionId": review.to_string(),
         "reused": reused,
         "message": message,
     })

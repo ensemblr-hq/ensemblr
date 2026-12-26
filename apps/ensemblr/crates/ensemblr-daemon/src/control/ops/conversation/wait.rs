@@ -126,9 +126,7 @@ async fn settle(
             () = &mut deadline => {
                 return if over() { Outcome::Settled } else { Outcome::TimedOut };
             }
-            changed = changed.changed() => if changed.is_err() {
-                return Outcome::TimedOut;
-            },
+            _ = changed.changed() => {}
         }
     }
 }
@@ -217,7 +215,7 @@ async fn answer(
     let still: Vec<String> = targets
         .iter()
         .filter(|target| !settled.contains(target))
-        .map(|target| scope::id(*target))
+        .map(ToString::to_string)
         .collect();
     let mut notes = Vec::new();
     if outcome == Outcome::Interrupted {
@@ -283,8 +281,8 @@ async fn entry(shared: &Arc<Shared>, target: SessionId, report: Option<usize>) -
         .map_or(SessionState::Idle, |summary| summary.state);
     let signal = take_signal(shared, target);
     let mut entry = json!({
-        "agentSessionId": scope::id(target),
-        "chatTabId": scope::id(target),
+        "agentSessionId": target.to_string(),
+        "chatTabId": target.to_string(),
         "title": summary.as_ref().and_then(|summary| summary.name.clone()),
         "status": state.word(),
         "contextUsage": summary.as_ref().and_then(|summary| summary.context).map(usage),
@@ -396,7 +394,7 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
         .map_err(|failure| failed(origin, &failure))?;
     let running = shared.control.conversations.started(target);
     let (delivered, turn) = delivery(&sent, running);
-    let mut answer = json!({ "agentSessionId": scope::id(target), "delivered": delivered });
+    let mut answer = json!({ "agentSessionId": target.to_string(), "delivered": delivered });
     if record.closed {
         scope::put(&mut answer, "reopened", json!(true));
     }

@@ -37,10 +37,7 @@ pub(super) fn denied(error: impl Into<String>) -> Envelope {
     Envelope::new(Code::DeniedScope, error)
 }
 
-/// The `invalid-args` envelope.
-pub(super) fn invalid(error: impl Into<String>) -> Envelope {
-    Envelope::new(Code::InvalidArgs, error)
-}
+pub(super) use ensemblr_control::args::invalid;
 
 /// The caller's own Session; `not-found` for a terminal or the Concierge,
 /// which have none.
@@ -236,9 +233,4 @@ pub(super) fn title(asked: Option<&str>) -> Option<String> {
         .map(str::trim)
         .filter(|title| !title.is_empty())
         .map(str::to_owned)
-}
-
-/// A Session id as the model reads it.
-pub(super) fn id(session: SessionId) -> String {
-    session.to_string()
 }

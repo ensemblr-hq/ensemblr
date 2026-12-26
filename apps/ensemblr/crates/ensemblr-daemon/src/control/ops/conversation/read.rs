@@ -314,8 +314,8 @@ async fn tab_row(
         (_, name) => name.map(str::to_owned),
     };
     let mut row = json!({
-        "chatTabId": scope::id(id),
-        "agentSessionId": scope::id(id),
+        "chatTabId": id.to_string(),
+        "agentSessionId": id.to_string(),
         "title": title,
         "status": tab_status(shared, id, record.closed),
         "subAgent": record.lineage.spawn == Some(SpawnKind::Child),
@@ -413,7 +413,7 @@ pub(super) async fn status(
         .ok_or_else(|| not_found(format!("There is no conversation `{target}`.")))?;
     let final_message = !last_turn(shared, target).await?.trim().is_empty();
     let mut answer = json!({
-        "agentSessionId": scope::id(target),
+        "agentSessionId": target.to_string(),
         "status": summary.state.word(),
         "hasFinalMessage": final_message,
         "contextUsage": summary.context.map(usage),
@@ -433,11 +433,10 @@ pub(super) async fn status(
             }),
         );
     }
-    let full = summary
-        .context
-        .map(usage)
-        .and_then(|usage| usage.get("percent").and_then(Value::as_u64));
-    if full.is_some_and(|percent| percent >= PRESSURE_PERCENT) {
+    if answer["contextUsage"]["percent"]
+        .as_u64()
+        .is_some_and(|percent| percent >= PRESSURE_PERCENT)
+    {
         scope::put(
             &mut answer,
             "note",
@@ -485,7 +484,7 @@ pub(super) async fn last_message(
     let message = last_turn(shared, target).await?;
     let fitted = fit::tail(&message, MAX_AGENT_PAYLOAD_CHARS);
     Ok(json!({
-        "agentSessionId": scope::id(target),
+        "agentSessionId": target.to_string(),
         "message": fitted.text,
         "truncated": fitted.omitted > 0,
     }))
