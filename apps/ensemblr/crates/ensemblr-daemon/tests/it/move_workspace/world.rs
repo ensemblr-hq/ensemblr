@@ -162,13 +162,15 @@ pub(crate) struct Pair {
 impl Pair {
     /// A source with `run_scripts` (TOML) in its settings, and a target
     /// whose Project is a clone of the source's origin: the same history,
-    /// as two clones of one repository have.
+    /// as two clones of one repository have. The settings end in a line more
+    /// than the fixture's own, so that there is a commit to push even with no
+    /// `run_scripts`.
     pub(crate) async fn new(run_scripts: &str) -> Self {
         let journal = FakeJournal::default();
         let fake = fake_config(&journal);
 
         let one = Fixture::new();
-        one.write_settings(run_scripts);
+        one.write_settings(&format!("{run_scripts}\n"));
         one.push_main("run scripts");
         git(&one.root, &["pull", "--quiet", "origin", "main"]);
         let origin = one.origin.clone();
