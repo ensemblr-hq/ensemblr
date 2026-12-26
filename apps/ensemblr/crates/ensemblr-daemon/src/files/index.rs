@@ -23,7 +23,10 @@
 //! neither can put back a path the later batch saw go, or drop one it saw
 //! appear. Each path a batch names is looked at
 //! again on disk: there, it goes in (a new folder with what is under it);
-//! gone, it goes out with what was under it.
+//! gone, it goes out with what was under it. A batch belongs to the walk
+//! that was the latest when it came: once a newer one starts, which sees
+//! all the batch saw and the ignore rules since, what is left of it is
+//! dropped.
 
 mod score;
 mod tree;
@@ -57,8 +60,8 @@ pub(crate) struct Indexes {
 }
 
 impl Indexes {
-    /// What the watcher saw change in `workspace`'s worktree: keeps its
-    /// index current, if it has one. Called on the Workspace's worker,
+    /// What the watcher saw change in `workspace`'s worktree, `batch`: keeps
+    /// its index current, if it has one. Called on the Workspace's worker,
     /// for every batch; it must not block.
     pub(crate) fn changed(&self, workspace: WorkspaceId, batch: &Batch) {
         let Some(index) = lock(&self.open).get(&workspace).cloned() else {
@@ -68,7 +71,10 @@ impl Indexes {
             index.start_walk();
         } else if !batch.paths.is_empty() {
             let paths = batch.paths.clone();
-            drop(tokio::task::spawn_blocking(move || index.apply(paths)));
+            let walk = lock(&index.inner).walk;
+            drop(tokio::task::spawn_blocking(move || {
+                index.apply(walk, paths);
+            }));
         }
     }
 
@@ -174,7 +180,7 @@ impl Index {
             std::mem::take(&mut inner.waiting)
         };
         if !waiting.is_empty() {
-            self.apply(waiting);
+            self.apply(walk, waiting);
         }
     }
 
@@ -197,16 +203,21 @@ impl Index {
 
     /// Looks at each of `paths`, relative to the worktree, again: what is
     /// there goes in, a folder with what is under it now; what is gone goes
-    /// out. While a walk or another batch runs they wait for it.
-    fn apply(&self, paths: BTreeSet<PathBuf>) {
-        self.apply_with(paths, &mut || {});
+    /// out. While a walk or another batch runs they wait for it. `walk` is the
+    /// latest walk when the batch came: a newer one drops them.
+    fn apply(&self, walk: u64, paths: BTreeSet<PathBuf>) {
+        self.apply_with(walk, paths, &mut || {});
     }
 
-    /// [`Self::apply`] of `paths`, calling `walked` after each folder's walk,
-    /// before what it found goes in.
-    fn apply_with(&self, mut paths: BTreeSet<PathBuf>, walked: &mut dyn FnMut()) {
+    /// [`Self::apply`] of `paths` for walk `walk`, calling `walked` after each
+    /// folder's walk, before what it found goes in. What waited meanwhile
+    /// belongs to the latest walk, since a new one clears the older paths.
+    fn apply_with(&self, mut walk: u64, mut paths: BTreeSet<PathBuf>, walked: &mut dyn FnMut()) {
         {
             let mut inner = lock(&self.inner);
+            if inner.walk != walk {
+                return;
+            }
             if inner.walking || inner.applying {
                 inner.waiting.extend(paths);
                 return;
@@ -214,19 +225,22 @@ impl Index {
             inner.applying = true;
         }
         loop {
-            self.look(paths, walked);
+            self.look(walk, paths, walked);
             let mut inner = lock(&self.inner);
             if inner.walking || inner.waiting.is_empty() {
                 inner.applying = false;
                 return;
             }
+            walk = inner.walk;
             paths = std::mem::take(&mut inner.waiting);
         }
     }
 
-    /// One batch of [`Self::apply_with`]: looks at each of `paths` on disk,
-    /// handing `walked` on to [`Self::replace_folder`].
-    fn look(&self, paths: BTreeSet<PathBuf>, walked: &mut dyn FnMut()) {
+    /// One batch of [`Self::apply_with`]: looks at each of `paths` on disk and
+    /// puts what it finds in, until a walk newer than `walk` starts. A folder
+    /// goes in with what is under it that git doesn't ignore; `walked` is
+    /// called between that folder's walk and the swap.
+    fn look(&self, walk: u64, paths: BTreeSet<PathBuf>, walked: &mut dyn FnMut()) {
         let mut replaced: Option<PathBuf> = None;
         for path in paths {
             if replaced
@@ -238,52 +252,58 @@ impl Index {
             let Some(text) = walk::relative(&self.root, &self.root.join(&path)) else {
                 continue;
             };
-            match std::fs::symlink_metadata(self.root.join(&path)) {
+            let found = match std::fs::symlink_metadata(self.root.join(&path)) {
                 Ok(metadata) if metadata.is_dir() => {
-                    self.replace_folder(&path, &text, walked);
+                    let found = self.under(&path);
+                    walked();
                     replaced = Some(path);
+                    found
                 }
-                Ok(_) => {
-                    let mut inner = lock(&self.inner);
-                    inner.tree.remove(&text);
-                    inner.tree.insert(text, false);
-                }
+                Ok(_) => vec![(text.clone(), false)],
                 Err(error)
                     if matches!(
                         error.kind(),
                         io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
                     ) =>
                 {
-                    lock(&self.inner).tree.remove(&text);
+                    Vec::new()
                 }
                 Err(error) => {
                     tracing::debug!(%error, path = %path.display(), "couldn't look at a changed path");
+                    continue;
                 }
+            };
+            if !self.swap(walk, &text, found) {
+                return;
             }
         }
     }
 
-    /// The folder at `path`, `text` in the tree, appeared or changed: what the
-    /// tree held under it goes, and what is there now that git doesn't ignore
-    /// goes in. It may be another folder under an old name. `walked` is called
-    /// between the walk and that swap. A walk of the whole worktree started
-    /// meanwhile has the newer picture, so nothing goes in.
-    fn replace_folder(&self, path: &Path, text: &str, walked: &mut dyn FnMut()) {
-        let walk = lock(&self.inner).walk;
+    /// The folder at `path`, relative to the worktree, and what is under it
+    /// now that git doesn't ignore: each path, and whether it is a folder.
+    fn under(&self, path: &Path) -> Vec<(String, bool)> {
         let mut found = Vec::new();
         walk::walk(&self.root, &self.root.join(path), |path, dir| {
             found.push((path, dir));
             ControlFlow::Continue(())
         });
-        walked();
+        found
+    }
+
+    /// Takes `text` and what the tree held under it out, since it may be
+    /// another folder under an old name, and puts `found` in: whether it did.
+    /// It doesn't once a walk newer than `walk` started, which has the newer
+    /// picture.
+    fn swap(&self, walk: u64, text: &str, found: Vec<(String, bool)>) -> bool {
         let mut inner = lock(&self.inner);
         if inner.walk != walk {
-            return;
+            return false;
         }
         inner.tree.remove(text);
         for (path, dir) in found {
             inner.tree.insert(path, dir);
         }
+        true
     }
 
     /// The paths matching `query`, best first, at most `limit`, and how far
@@ -341,6 +361,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::fs;
     use std::path::PathBuf;
+    use std::sync::Arc;
     use std::time::Duration;
 
     use ensemblr_core::WorkspaceId;
@@ -359,6 +380,85 @@ mod tests {
             .collect()
     }
 
+    /// Waits until `index`'s walk ended.
+    async fn ready(index: &Index) {
+        let built = tokio::time::timeout(crate::PATIENCE, async {
+            while index.search("", 1).1 != IndexState::Ready {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        });
+        built.await.expect("the last walk never ended");
+    }
+
+    #[tokio::test]
+    async fn a_batch_a_new_walk_overtakes_leaves_its_later_paths_out() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().to_owned();
+        fs::create_dir(root.join(".git")).unwrap();
+        fs::create_dir(root.join("src")).unwrap();
+        fs::write(root.join("z.log"), "").unwrap();
+        let index = Arc::new(Index::new(root.clone(), 100));
+        index.fill(0);
+
+        let batch = BTreeSet::from([PathBuf::from("src"), PathBuf::from("z.log")]);
+        index.apply_with(0, batch, &mut || {
+            fs::write(root.join(".gitignore"), "*.log\n").unwrap();
+            index.start_walk();
+        });
+
+        ready(&index).await;
+        assert_eq!(
+            names(&index),
+            [PathBuf::from(".gitignore"), PathBuf::from("src")]
+        );
+    }
+
+    /// The runtime's one blocking thread is held until both batches are
+    /// queued, so the first always runs after the second started its walk.
+    #[test]
+    fn a_batch_that_runs_after_a_newer_walk_started_is_dropped() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().to_owned();
+        fs::create_dir(root.join(".git")).unwrap();
+        let workspace = WorkspaceId::from_uuid(uuid::Uuid::from_u128(1));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+
+        runtime.block_on(async {
+            let indexes = Indexes::default();
+            let index = indexes.open(workspace, &root);
+            ready(&index).await;
+            let (release, held) = std::sync::mpsc::channel::<()>();
+            drop(tokio::task::spawn_blocking(move || held.recv()));
+
+            fs::write(root.join("z.log"), "").unwrap();
+            indexes.changed(
+                workspace,
+                &Batch {
+                    paths: BTreeSet::from([PathBuf::from("z.log")]),
+                    ..Batch::default()
+                },
+            );
+            fs::write(root.join(".gitignore"), "*.log\n").unwrap();
+            indexes.changed(
+                workspace,
+                &Batch {
+                    paths: BTreeSet::from([PathBuf::from(".gitignore")]),
+                    rescan: true,
+                    ..Batch::default()
+                },
+            );
+            release.send(()).unwrap();
+            ready(&index).await;
+            tokio::task::spawn_blocking(|| ()).await.unwrap();
+
+            assert_eq!(names(&index), [PathBuf::from(".gitignore")]);
+        });
+    }
+
     #[test]
     fn a_file_named_while_its_folder_is_walked_is_kept() {
         let temp = tempfile::tempdir().unwrap();
@@ -367,9 +467,9 @@ mod tests {
         let index = Index::new(root.clone(), 100);
         index.fill(0);
 
-        index.apply_with(BTreeSet::from([PathBuf::from("src")]), &mut || {
+        index.apply_with(0, BTreeSet::from([PathBuf::from("src")]), &mut || {
             fs::write(root.join("src/a.rs"), "").unwrap();
-            index.apply(BTreeSet::from([PathBuf::from("src/a.rs")]));
+            index.apply(0, BTreeSet::from([PathBuf::from("src/a.rs")]));
         });
 
         assert_eq!(
@@ -395,10 +495,10 @@ mod tests {
         fs::remove_dir_all(root.join("src")).unwrap();
         fs::create_dir_all(root.join("docs/guide")).unwrap();
         fs::write(root.join("docs/guide/a.md"), "").unwrap();
-        index.apply(BTreeSet::from([
-            PathBuf::from("src"),
-            PathBuf::from("docs"),
-        ]));
+        index.apply(
+            0,
+            BTreeSet::from([PathBuf::from("src"), PathBuf::from("docs")]),
+        );
         assert_eq!(
             names(&index),
             [
@@ -422,7 +522,7 @@ mod tests {
 
         fs::rename(root.join("src"), temp.path().join("old")).unwrap();
         fs::rename(temp.path().join("new"), root.join("src")).unwrap();
-        index.apply(BTreeSet::from([PathBuf::from("src")]));
+        index.apply(0, BTreeSet::from([PathBuf::from("src")]));
 
         assert_eq!(
             names(&index),
@@ -441,7 +541,7 @@ mod tests {
 
         fs::remove_dir_all(root.join("src")).unwrap();
         fs::write(root.join("src"), "").unwrap();
-        index.apply(BTreeSet::from([PathBuf::from("src")]));
+        index.apply(0, BTreeSet::from([PathBuf::from("src")]));
 
         assert_eq!(names(&index), [PathBuf::from("src")]);
     }
@@ -469,12 +569,7 @@ mod tests {
                 fs::write(root.join(".gitignore"), format!("*.{edit}\n{last}")).unwrap();
                 indexes.changed(workspace, &rules);
             }
-            let built = tokio::time::timeout(crate::PATIENCE, async {
-                while index.search("", 1).1 != IndexState::Ready {
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                }
-            });
-            built.await.expect("the last walk never ended");
+            ready(&index).await;
 
             let listed: Vec<PathBuf> = listed.into_iter().map(PathBuf::from).collect();
             assert_eq!(names(&index), listed);
@@ -500,7 +595,7 @@ mod tests {
         fs::write(temp.path().join("kept.rs"), "").unwrap();
         let index = Index::new(temp.path().to_owned(), 100);
         super::lock(&index.inner).walking = true;
-        index.apply(BTreeSet::from([PathBuf::from("kept.rs")]));
+        index.apply(0, BTreeSet::from([PathBuf::from("kept.rs")]));
         assert!(names(&index).is_empty(), "nothing goes in while it walks");
         index.fill(0);
         assert_eq!(names(&index), [PathBuf::from("kept.rs")]);
