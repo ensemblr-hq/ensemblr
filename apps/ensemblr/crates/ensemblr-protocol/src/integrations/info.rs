@@ -614,8 +614,7 @@ impl KaneoAccountInfo {
     /// What to call this account.
     ///
     /// Returns its instance's trimmed name, or, when that is absent, empty,
-    /// Kaneo's default or an address (it holds `://`), the authority of its
-    /// web address: the host, and the port if it has one, with no path.
+    /// Kaneo's default or an address (it holds `://`), [`Self::authority`].
     #[must_use]
     pub fn label(&self) -> &str {
         match self.instance_name.as_deref().map(str::trim) {
@@ -624,8 +623,8 @@ impl KaneoAccountInfo {
         }
     }
 
-    /// Returns the host of the account's web address, with its port if it has
-    /// one, without the scheme and the path.
+    /// Returns the host of the account's web address, with its port if that
+    /// isn't the scheme's default, and nothing else of the address.
     #[must_use]
     pub fn authority(&self) -> &str {
         authority(&self.address)
@@ -638,12 +637,22 @@ fn is_name(name: &str) -> bool {
     !name.is_empty() && name != DEFAULT_INSTANCE_NAME && !name.contains("://")
 }
 
-/// Returns the host of the web `address`, with its port if it has one, without
-/// the scheme and the path.
+/// Returns the host of the web `address`, with its port if that isn't the
+/// scheme's default, without the scheme, userinfo, path, query and fragment.
+///
+/// A stored or synced address isn't checked, so it may hold a password.
 fn authority(address: &str) -> &str {
-    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
-    rest.split_once('/')
-        .map_or(rest, |(authority, _)| authority)
+    let (scheme, rest) = address.split_once("://").unwrap_or(("", address));
+    let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or(rest);
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    let default_port = match scheme.to_ascii_lowercase().as_str() {
+        "https" => ":443",
+        "http" => ":80",
+        _ => "",
+    };
+    host.strip_suffix(default_port).unwrap_or(host)
 }
 
 /// The health of a Kaneo account.
@@ -707,6 +716,20 @@ mod label_tests {
             account("http://localhost:5173/kaneo", None).label(),
             "localhost:5173"
         );
+    }
+
+    #[test]
+    fn a_host_leaves_out_userinfo_query_fragment_and_the_default_port() {
+        for address in [
+            "https://user:secret@a.test/kaneo",
+            "https://a.test:443",
+            "http://a.test:80/",
+            "https://a.test?key=secret",
+            "https://a.test#secret",
+        ] {
+            assert_eq!(account(address, None).authority(), "a.test", "{address}");
+        }
+        assert_eq!(account("https://a.test:80", None).authority(), "a.test:80");
     }
 
     #[test]

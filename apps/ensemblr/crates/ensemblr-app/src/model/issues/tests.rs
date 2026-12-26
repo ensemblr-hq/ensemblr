@@ -949,6 +949,23 @@ fn two_instances_of_one_name_add_the_host_and_port() {
     );
 }
 
+/// A stored address that holds userinfo never puts it in the picker.
+#[test]
+fn two_instances_of_one_name_never_show_an_addresses_userinfo() {
+    assert_eq!(
+        account_labels(vec![
+            kaneo_account(
+                7,
+                "Ada",
+                "https://user:secret@example.org/team",
+                Some("Team")
+            ),
+            kaneo_account(8, "Grace", "https://two.example.test", Some("Team")),
+        ]),
+        ["Team · example.org", "Team · two.example.test"]
+    );
+}
+
 #[test]
 fn two_accounts_of_one_kaneo_instance_add_the_persons_name() {
     let address = "https://kaneo.example.test";
