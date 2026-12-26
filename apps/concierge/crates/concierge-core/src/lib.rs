@@ -17,7 +17,7 @@
 //! | Memory | [`MemoryFileName`], its index [`MEMORY_INDEX`], kept tidy by [`index_without`] |
 //! | Skill | [`Skill`], named by [`SkillName`] |
 //! | Front matter of a Memory file or a Skill | [`front_matter_value`] |
-//! | Scratch | [`Scratch`], and [`WorkingDirectory::Scratch`] |
+//! | Scratch | [`WorkingDirectory::Scratch`] |
 //! | Output | [`Output`] |
 //! | What Open does with a file a Task shows | [`Opening`] |
 //! | Work file, work folder | [`is_work_file`], [`is_work_folder`], [`WORK_FOLDER`] |
@@ -81,7 +81,7 @@ pub use ensemblr_base::{
     InvalidHostPattern, InvalidModel, InvalidSignInCode, MAX_MODEL_LENGTH, MachineId, Model,
     ParseIdError, SHARED_SERVICES, SessionId, SignInCode, ThinkingLevel, capitalised, lexical,
 };
-pub use folder::{Folder, FolderMode, RelativePath, Scratch, marked_paths};
+pub use folder::{Folder, FolderMode, RelativePath, marked_paths};
 pub use front_matter::front_matter_value;
 pub use id::{AutomationId, ProjectId, RunId, TaskId};
 pub use machine::Machine;
