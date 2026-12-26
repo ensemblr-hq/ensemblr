@@ -184,10 +184,13 @@ impl SecretsPane {
         self.state.update(cx, |state, cx| state.save_link(link, cx));
     }
 
+    /// Writes the typed Secret row into the shown scope, then clears both
+    /// fields of `window`. They keep their text when a field is blank or the
+    /// pane has nothing to write the scope into. `cx` sends the request.
     fn add_row(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let name = self.name.read(cx).value().trim().to_owned();
         let value = self.value.read(cx).value().to_string();
-        if name.is_empty() || value.is_empty() {
+        if name.is_empty() || value.is_empty() || self.state.read(cx).selected_scope().is_none() {
             return;
         }
         self.state
@@ -374,6 +377,11 @@ impl SecretsPane {
         ))
     }
 
+    /// Returns the Secrets link's section: the Workspace written through, the
+    /// link's pickers and its buttons, drawn with `cx`.
+    ///
+    /// Save link is on only when a click saves something: with a Workspace,
+    /// a project, an environment and its account.
     fn link_section(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let state = self.state.read(cx);
         let origin =
@@ -409,11 +417,15 @@ impl SecretsPane {
             .primary_action(!busy && !no_projects && self.can_save(cx), cx)
             .dense()
             .label(words::SAVE_LINK)
-            // Off until a project and an environment are chosen: then a
-            // click always saves something.
             .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
         let mut rows = vec![
-            row(words::WORKSPACE, None, self.workspace_picker(cx), None, cx),
+            row(
+                words::WORKSPACE,
+                state.workspace.is_none().then(no_workspace),
+                self.workspace_picker(cx),
+                None,
+                cx,
+            ),
             row(
                 words::LINK_PROJECT,
                 origin.map(SharedString::from),
@@ -478,8 +490,12 @@ impl SecretsPane {
         link_content(rows, &narrowed, unmatched, cx)
     }
 
+    /// Returns the Secret rows' section: the scope picker, its rows and the
+    /// row that adds one, drawn with `cx`. A scope with nothing to write into
+    /// says so and can't be added to.
     fn rows_section(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let state = self.state.read(cx);
+        let writable = state.selected_scope().is_some();
         let selected = state.scope;
         let busy = state.busy;
         let secrets = state.shown_rows().to_vec();
@@ -508,9 +524,14 @@ impl SecretsPane {
             },
         )
         .into_any_element();
+        let line = if writable {
+            scope_line(selected).into()
+        } else {
+            no_workspace()
+        };
         let mut rows = vec![row(
             crate::strings::appearance::SCOPE,
-            Some(scope_line(selected).into()),
+            Some(line),
             scope_picker,
             None,
             cx,
@@ -536,7 +557,7 @@ impl SecretsPane {
                         .outline()
                         .dense()
                         .label(words::ADD)
-                        .disabled(busy)
+                        .disabled(busy || !writable)
                         .on_click(cx.listener(|this, _, window, cx| this.add_row(window, cx))),
                 )
                 .into_any_element(),
@@ -780,6 +801,13 @@ fn field(input: impl IntoElement) -> AnyElement {
         .into_any_element()
 }
 
+/// Returns the line that says there is no Workspace to write to.
+fn no_workspace() -> SharedString {
+    crate::strings::repo_settings::NO_WORKSPACE_TITLE
+        .get()
+        .into()
+}
+
 fn account_label(state: &RepoSecrets, id: InfisicalAccountId) -> String {
     state
         .accounts
@@ -808,11 +836,12 @@ fn scope_line(scope: RowScope) -> &'static str {
 }
 
 impl SecretsPane {
-    /// Whether Save link has a project, an environment and its account to
-    /// save.
+    /// Whether Save link has a Workspace to write through, and a project, an
+    /// environment and its account to save.
     fn can_save(&self, cx: &App) -> bool {
         let state = self.state.read(cx);
-        self.project_index(state).is_some_and(|project| {
+        let project = state.workspace.and(self.project_index(state));
+        project.is_some_and(|project| {
             self.environment_index(state, project).is_some()
                 && state.projects.get(project).is_some_and(|chosen| {
                     state
@@ -832,8 +861,19 @@ fn untouched(value: &str, shown: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    #[gpui::test]
-    fn overwriting_a_fleet_secret_requires_the_guarded_button(cx: &mut gpui::TestAppContext) {
+    /// Returns the Secrets pane of a Project that has no Workspace, in a new
+    /// window of `cx`, after the fake daemon and the I/O runtime behind it,
+    /// which the caller keeps alive, and before the window's context.
+    fn open_pane(
+        cx: &mut gpui::TestAppContext,
+    ) -> (
+        (
+            crate::state::fake_daemon::FakeDaemon,
+            tokio::runtime::Runtime,
+        ),
+        gpui::Entity<super::SecretsPane>,
+        &mut gpui::VisualTestContext,
+    ) {
         use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
         use gpui::AppContext as _;
         use serde_json::json;
@@ -871,7 +911,72 @@ mod tests {
             pane = Some(view.clone());
             gpui_component::Root::new(view, window, cx)
         });
-        let pane = pane.expect("pane");
+        ((fake, runtime), pane.expect("pane"), window)
+    }
+
+    #[gpui::test]
+    fn add_keeps_a_secret_the_shown_scope_cannot_take(cx: &mut gpui::TestAppContext) {
+        let (_daemon, pane, window) = open_pane(cx);
+        let kept = window.update(|window, cx| {
+            pane.update(cx, |pane, cx| {
+                pane.state.update(cx, |state, cx| {
+                    state.set_scope(super::RowScope::Workspace, cx);
+                });
+                pane.name
+                    .update(cx, |field, cx| field.set_value("TOKEN", window, cx));
+                pane.value
+                    .update(cx, |field, cx| field.set_value("hunter2", window, cx));
+                pane.add_row(window, cx);
+                (pane.name.read(cx).value(), pane.value.read(cx).value())
+            })
+        });
+        assert_eq!(kept, ("TOKEN".into(), "hunter2".into()));
+    }
+
+    #[gpui::test]
+    fn save_link_needs_a_workspace_to_write_to(cx: &mut gpui::TestAppContext) {
+        use ensemblr_client::integrations::{
+            InfisicalAccountInfo, InfisicalEnvironment, InfisicalProject,
+        };
+        let (_daemon, pane, window) = open_pane(cx);
+        let account =
+            ensemblr_core::integrations::InfisicalAccountId::from_uuid(uuid::Uuid::from_u128(5));
+        let can_save = window.update(|_, cx| {
+            pane.update(cx, |pane, cx| {
+                pane.state.update(cx, |state, _| {
+                    state.accounts = vec![InfisicalAccountInfo {
+                        id: account,
+                        label: "Production".to_owned(),
+                        site_url: "https://app.infisical.com".to_owned(),
+                        client_id: "identity".to_owned(),
+                        checked_at: None,
+                        problem: None,
+                    }];
+                    state.projects = vec![InfisicalProject {
+                        account,
+                        id: "project-web".to_owned(),
+                        name: "Web".to_owned(),
+                        environments: vec![InfisicalEnvironment {
+                            slug: "prod".to_owned(),
+                            name: "Production".to_owned(),
+                        }],
+                    }];
+                });
+                (pane.project, pane.environment) = (Some(0), Some(0));
+                let without = pane.can_save(cx);
+                pane.state.update(cx, |state, _| {
+                    state.workspace = Some(crate::model::workspaces::testing::workspace_id(2));
+                });
+                (without, pane.can_save(cx))
+            })
+        });
+        assert_eq!(can_save, (false, true));
+    }
+
+    #[gpui::test]
+    fn overwriting_a_fleet_secret_requires_the_guarded_button(cx: &mut gpui::TestAppContext) {
+        use crate::state::fake_daemon::wait_until;
+        let ((fake, _runtime), pane, window) = open_pane(cx);
         for explicit in [false, true] {
             window.update(|window, cx| {
                 super::confirm_share(pane.downgrade(), "TOKEN".into(), window, cx);

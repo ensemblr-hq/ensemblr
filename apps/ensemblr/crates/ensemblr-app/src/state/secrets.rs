@@ -325,7 +325,9 @@ impl RepoSecrets {
         scope != RowScope::Workspace || self.workspace == asked
     }
 
-    fn selected_scope(&self) -> Option<SecretScope> {
+    /// Returns the daemon scope the shown rows are written into; `None` when
+    /// the pane has no id for it, so nothing can be written.
+    pub(crate) fn selected_scope(&self) -> Option<SecretScope> {
         self.scope.resolve(self.project, self.workspace)
     }
 
