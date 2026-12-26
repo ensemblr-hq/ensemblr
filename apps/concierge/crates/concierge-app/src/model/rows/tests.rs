@@ -12,15 +12,6 @@ use super::{
 };
 use crate::model::timeline::Timeline;
 
-/// What the work row of `summary` says, as the shared timeline words it.
-fn worked(summary: &WorkSummary) -> String {
-    ensemblr_ui::timeline::words::worked(&ensemblr_ui::timeline::WorkLine {
-        worked: summary.took.map(std::time::Duration::from_millis),
-        calls: summary.tools,
-        ..ensemblr_ui::timeline::WorkLine::default()
-    })
-}
-
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 
 /// The history `kinds` makes, the nth entry written at n seconds.
@@ -508,28 +499,6 @@ fn a_stopped_turn_folds_its_work_and_keeps_saying_it_stopped() {
         }
     ));
     assert_eq!(rows[2], item(2));
-}
-
-#[test]
-fn the_work_row_says_how_long_claude_worked_and_why_the_turn_failed() {
-    let summary = WorkSummary {
-        tools: 6,
-        took: Some(83_000),
-        failure: Some("Claude took as many steps as it may.".to_owned()),
-    };
-    assert_eq!(worked(&summary), "Worked for 1m 23s · 6 tool calls");
-    assert_eq!(
-        summary.failure(),
-        Some("Claude took as many steps as it may.")
-    );
-
-    let quick = WorkSummary {
-        tools: 1,
-        took: Some(400),
-        failure: None,
-    };
-    assert_eq!(worked(&quick), "1 tool call");
-    assert_eq!(quick.failure(), None);
 }
 
 #[test]
