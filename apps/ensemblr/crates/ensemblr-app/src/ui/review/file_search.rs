@@ -27,6 +27,7 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use super::{commands, parts};
 use crate::command::review::ReviewCommand;
 use crate::state::review::ReviewState;
+use crate::strings::failures;
 use crate::strings::review::panel as words;
 
 /// How long typing rests before the index is asked.
@@ -47,6 +48,8 @@ pub(crate) struct FileSearch {
     selected: usize,
     scroll: UniformListScrollHandle,
     searching: Option<Task<()>>,
+    /// Why the last search failed.
+    failed: Option<SharedString>,
     /// The next submit attaches the file to the chat: ⌘↵ was pressed.
     attach: bool,
     _subscriptions: Vec<Subscription>,
@@ -88,6 +91,7 @@ impl FileSearch {
             selected: 0,
             scroll: UniformListScrollHandle::new(),
             searching: None,
+            failed: None,
             attach: false,
             _subscriptions: subscriptions,
         }
@@ -114,9 +118,10 @@ impl FileSearch {
                     cx,
                 )
             });
-            let Ok(found) = asked.await else { return };
-            let _gone = this.update(cx, |search, cx| {
-                search.receive(found.matches, found.state, cx);
+            let answer = asked.await;
+            let _gone = this.update(cx, |search, cx| match answer {
+                Ok(found) => search.receive(found.matches, found.state, cx),
+                Err(error) => search.fail(failures::of(&error), cx),
             });
         }));
     }
@@ -130,6 +135,16 @@ impl FileSearch {
     ) {
         self.matches = matches;
         self.state = Some(state);
+        self.failed = None;
+        self.selected = 0;
+        cx.notify();
+    }
+
+    /// Says `why` the search failed, leaving no earlier query's match to
+    /// open.
+    fn fail(&mut self, why: String, cx: &mut Context<'_, Self>) {
+        self.matches.clear();
+        self.failed = Some(why.into());
         self.selected = 0;
         cx.notify();
     }
@@ -245,9 +260,12 @@ impl Render for FileSearch {
         let shown = self.matches.len();
         let rows = f32::from(u16::try_from(shown.max(1)).unwrap_or(u16::MAX));
         let height = px(ROW * VISIBLE.min(rows));
-        let note = match (&self.state, shown) {
-            (Some(IndexState::Building), _) => Some(words::INDEXING),
-            (Some(_), 0) if !self.input.read(cx).value().is_empty() => Some(words::NO_MATCH),
+        let note: Option<SharedString> = match (&self.failed, &self.state, shown) {
+            (Some(why), ..) => Some(why.clone()),
+            (None, Some(IndexState::Building), _) => Some(words::INDEXING.into()),
+            (None, Some(_), 0) if !self.input.read(cx).value().is_empty() => {
+                Some(words::NO_MATCH.into())
+            }
             _ => None,
         };
         v_flex()
@@ -319,5 +337,39 @@ impl Dialog for FileSearch {
     ) -> Task<Result<bool, SharedString>> {
         let attach = std::mem::take(&mut self.attach);
         Task::ready(Ok(self.choose(attach, window, cx)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::{FileMatch, IndexState};
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::{DEBOUNCE, FileSearch};
+    use crate::ui::review::tests::offline;
+
+    #[gpui::test]
+    fn a_failed_search_leaves_no_earlier_match_to_open(cx: &mut TestAppContext) {
+        let (_, review) = offline(cx);
+        let (_, window) = cx.add_window_view(|_, _| gpui::Empty);
+        let search =
+            window.update(|window, cx| cx.new(|cx| FileSearch::new(review.clone(), window, cx)));
+        let found = FileMatch {
+            path: "src/merge.rs".into(),
+            dir: false,
+            positions: Vec::new(),
+        };
+        search.update(window, |search, cx| {
+            search.receive(vec![found], IndexState::Ready, cx);
+            search.search("other".to_owned(), cx);
+        });
+
+        window.executor().advance_clock(DEBOUNCE);
+        window.run_until_parked();
+
+        search.read_with(window, |search, _| {
+            assert!(search.matches.is_empty());
+            assert!(search.failed.is_some());
+        });
     }
 }
