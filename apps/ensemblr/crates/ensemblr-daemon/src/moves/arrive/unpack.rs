@@ -158,7 +158,12 @@ pub(super) fn second_pass(
         match record.kind {
             Kind::Context => {
                 let dest = context.join(&record.name);
-                if file_id(&dest).is_some_and(|id| written.contains(&id)) {
+                let there = match file_id(&dest) {
+                    Ok(id) => Some(id),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                    Err(error) => return Err(disk(&error, &dest)),
+                };
+                if there.is_some_and(|id| written.contains(&id)) {
                     return Err(failed(format!(
                         "this disk can't tell two names in .context/ apart: {}",
                         record.name
@@ -168,7 +173,7 @@ pub(super) fn second_pass(
                     reader.copy_body(out).map(|_| ())
                 })
                 .map_err(|error: PackError| unreadable(&error))?;
-                written.extend(file_id(&dest));
+                written.insert(file_id(&dest).map_err(|error| disk(&error, &dest))?);
             }
             Kind::Transcript => {
                 let Some((root, dest)) = transcript_place(targets, &record.name) else {
@@ -204,10 +209,14 @@ pub(super) fn second_pass(
 }
 
 /// The device and inode of what is at `path`, the same for two names the disk
-/// takes for one; `None` when nothing can be looked at there.
-fn file_id(path: &Path) -> Option<(u64, u64)> {
-    let found = std::fs::symlink_metadata(path).ok()?;
-    Some((found.dev(), found.ino()))
+/// takes for one.
+///
+/// # Errors
+///
+/// What the disk answered when nothing could be looked at there.
+fn file_id(path: &Path) -> io::Result<(u64, u64)> {
+    let found = std::fs::symlink_metadata(path)?;
+    Ok((found.dev(), found.ino()))
 }
 
 /// The root and the file a transcript record of `name`, `<session>/<rest>`,
