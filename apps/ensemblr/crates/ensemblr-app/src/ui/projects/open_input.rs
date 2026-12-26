@@ -4,17 +4,13 @@
 //! host and the signed-in forges; the text goes to the daemon as typed, but for
 //! a bare path, which gets the host it belongs to.
 
-use ensemblr_core::forge::{Forge, ForgeSetting, classify};
+use ensemblr_core::forge::{
+    Forge, ForgeSetting, GITHUB_HOST, GITLAB_HOST as DEFAULT_GITLAB_HOST, classify,
+};
 use ensemblr_core::project_key::host_and_path;
 use ensemblr_core::setup::{CheckId, SetupReport};
 
 use super::signed_in::signed_in_hosts;
-
-/// GitHub's host.
-pub(super) const GITHUB_HOST: &str = "github.com";
-
-/// The host a bare `group/sub/project` goes to when no GitLab host is signed in.
-pub(super) const DEFAULT_GITLAB_HOST: &str = "gitlab.com";
 
 /// A forge host the user is signed in to, whose repositories the dialog lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,17 +48,18 @@ impl Source {
     }
 }
 
-/// The forges the user is signed in to, from the Setup report: GitHub first
-/// when `gh` is, then each GitLab host in sign-in order. None before the
-/// daemon has said.
+/// The forges the user is signed in to, GitHub first, then one entry for
+/// each GitLab host `glab` has an account on.
 ///
 /// # Arguments
 ///
 /// * `report`: the latest Setup report, if the daemon sent one.
-pub(super) fn sources(report: Option<&SetupReport>) -> Vec<Source> {
+/// * `unsaid`: whether GitHub counts as signed in while there is no report,
+///   or none of its `gh` check.
+pub(super) fn sources(report: Option<&SetupReport>, unsaid: bool) -> Vec<Source> {
     let github = report
         .and_then(|report| report.checks.iter().find(|c| c.id == CheckId::GhSignedIn))
-        .is_some_and(|check| check.state.passes());
+        .map_or(unsaid, |check| check.state.passes());
     github
         .then(Source::github)
         .into_iter()
@@ -419,7 +416,7 @@ mod tests {
             ..SetupReport::default()
         };
         assert_eq!(
-            sources(Some(&report)),
+            sources(Some(&report), false),
             [
                 Source::github(),
                 Source::gitlab("gitlab.com"),
@@ -430,7 +427,7 @@ mod tests {
             checks: vec![check(CheckId::GhSignedIn, CheckState::Pending, Vec::new())],
             ..SetupReport::default()
         };
-        assert_eq!(sources(Some(&signed_out)), Vec::new());
-        assert_eq!(sources(None), Vec::new());
+        assert_eq!(sources(Some(&signed_out), false), Vec::new());
+        assert_eq!(sources(None, false), Vec::new());
     }
 }

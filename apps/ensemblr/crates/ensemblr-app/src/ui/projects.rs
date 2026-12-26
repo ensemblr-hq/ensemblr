@@ -18,7 +18,7 @@ mod tests;
 
 use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::type_ramp::TypeRamp as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -165,6 +165,38 @@ fn location_row(
             .disabled(disabled)
             .on_click(browse),
     )
+}
+
+/// Asks, through `window` and `cx`, for a folder on `env` under `prompt`, and
+/// hands the one picked to `keep` on the view; nothing on Cancel.
+fn choose_folder<V: 'static>(
+    app: &Entity<AppState>,
+    env: ensemblr_core::EnvironmentId,
+    prompt: &'static str,
+    keep: impl FnOnce(&mut V, PathBuf) + 'static,
+    window: &mut Window,
+    cx: &mut Context<'_, V>,
+) {
+    let picked = crate::state::folders::pick(
+        app,
+        env,
+        crate::state::folders::Pick::folder_on(prompt),
+        window,
+        cx,
+    );
+    cx.spawn(async move |this, cx| {
+        let Some(path) = picked
+            .await
+            .and_then(|picked| picked.paths.into_iter().next())
+        else {
+            return;
+        };
+        let _gone = this.update(cx, |this, cx| {
+            keep(this, path);
+            cx.notify();
+        });
+    })
+    .detach();
 }
 
 /// The choice of Environment a new Project goes to, at the top of its flow:

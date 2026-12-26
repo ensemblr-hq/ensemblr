@@ -393,10 +393,9 @@ fn owners_answered_for_an_environment_no_longer_picked_are_dropped(cx: &mut Test
     cx.run_until_parked();
     let before = dialog.read_with(cx, |dialog, _| dialog.choice());
 
-    // A slow lookup of an Environment the user has since left answers.
     let left = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(9));
     dialog.update(cx, |dialog, cx| {
-        let github = super::owners::Target {
+        let github = Source {
             forge: ensemblr_core::forge::Forge::Github,
             host: "github.com".to_owned(),
         };
@@ -457,7 +456,7 @@ fn an_owner_list_asked_before_the_groups_were_reordered_is_dropped(cx: &mut Test
     let dialog = cx.update(|window, cx| show_quick_start(&app, window, cx));
     cx.run_until_parked();
     let env = cx.update(|_, cx| crate::state::folders::own(&app, cx));
-    let gitlab = super::owners::Target {
+    let gitlab = Source {
         forge: ensemblr_core::forge::Forge::Gitlab,
         host: "git.corp.example".to_owned(),
     };
@@ -515,7 +514,7 @@ fn a_cold_daemons_unsettled_report_keeps_quick_start_loading(cx: &mut TestAppCon
         dialog.discovered(env, Ok(super::signed_in::pending_glab_report(&[])), cx);
     });
     assert!(
-        dialog.read_with(cx, |dialog, _| dialog.is_loading()),
+        dialog.read_with(cx, |dialog, _| dialog.loading()),
         "no host is known to be signed out before the checks settle"
     );
     dialog.update(cx, |dialog, cx| {

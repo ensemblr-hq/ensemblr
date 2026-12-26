@@ -34,7 +34,7 @@ use super::forge_dialog::{
     AVATAR, CloneLog, Cloned, LOG_HEIGHT, ROW, VISIBLE, empty_state, log_box, status, step_row,
 };
 use super::open_input::{Operand, Source, Typed, parse, sources};
-use super::signed_in::{follow_setup, settled};
+use super::signed_in::{follow_into, settled};
 use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, settings as open_words, setup as words};
@@ -106,9 +106,9 @@ pub(crate) struct OpenProjectDialog {
     discovering: bool,
     /// Why the Environment's sign-ins couldn't be followed.
     failed: Option<String>,
-    /// The user moved the selection since typing last: an answer keeps it
-    /// on the same repository.
-    picked: bool,
+    /// The row the user moved the selection to since typing last: an answer
+    /// keeps the selection on it.
+    picked: Option<Entry>,
     _changed: Subscription,
 }
 
@@ -129,7 +129,7 @@ impl OpenProjectDialog {
         let changed = cx.subscribe(&filter, |this, filter, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 filter.read(cx).value().trim().clone_into(&mut this.text);
-                this.picked = false;
+                this.picked = None;
                 this.refilter(cx);
             }
         });
@@ -137,7 +137,7 @@ impl OpenProjectDialog {
         let report = crate::state::prefs::Prefs::get(cx)
             .and_then(|prefs| prefs.setup.read(cx).report().cloned());
         let cold = report.as_ref().is_none_or(|report| !settled(report));
-        let found = sources(report.as_ref());
+        let found = sources(report.as_ref(), false);
         let mut dialog = Self {
             app,
             env,
@@ -155,7 +155,7 @@ impl OpenProjectDialog {
             follow: None,
             discovering: false,
             failed: None,
-            picked: false,
+            picked: None,
             _changed: changed,
         };
         dialog.load(cx);
@@ -279,7 +279,7 @@ impl OpenProjectDialog {
         self.filter
             .update(cx, |input, cx| input.set_value(text.to_owned(), window, cx));
         text.trim().clone_into(&mut self.text);
-        self.picked = false;
+        self.picked = None;
         self.refilter(cx);
     }
 
@@ -302,10 +302,6 @@ impl OpenProjectDialog {
     /// Works the shown rows out again, the selection staying on the
     /// repository the user moved it to, else on the first.
     fn refilter(&mut self, cx: &mut Context<'_, Self>) {
-        let kept = self
-            .picked
-            .then(|| self.shown.get(self.selected).cloned())
-            .flatten();
         let needle = self.text.to_lowercase();
         let typed = self.typed();
         let listed: Vec<Entry> = self
@@ -333,8 +329,10 @@ impl OpenProjectDialog {
             shown.push(Entry::Address);
         }
         shown.extend(listed);
-        self.selected = kept
-            .and_then(|kept| shown.iter().position(|entry| entry.same(&kept)))
+        self.selected = self
+            .picked
+            .as_ref()
+            .and_then(|picked| shown.iter().position(|entry| entry.same(picked)))
             .unwrap_or(0);
         self.shown = Rc::from(shown);
         self.scroll
@@ -372,7 +370,7 @@ impl OpenProjectDialog {
             by,
             &self.scroll,
         ) {
-            self.picked = true;
+            self.picked = self.shown.get(self.selected).cloned();
             cx.notify();
         }
     }

@@ -35,8 +35,9 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v
 mod parts;
 
 use self::parts::{owner_mark, owners_loading, select_frame, this_computer_only};
-use super::owners::{Entry, OwnerChoice, Target, default_pick, entries, targets};
-use super::signed_in::{follow_setup, settled};
+use super::open_input::{Source, sources};
+use super::owners::{Entry, OwnerChoice, default_pick, entries};
+use super::signed_in::{follow_into, settled};
 use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, notices, settings as forge_words, setup as words};
@@ -47,7 +48,7 @@ const MENU_WIDTH: f32 = Size::Medium.pixels() - 2. * space::DIALOG;
 
 /// One forge host the user is signed in to, and what it said about owners.
 struct Group {
-    target: Target,
+    target: Source,
     owners: Loaded<ForgeOwners>,
 }
 
@@ -173,7 +174,7 @@ impl QuickStartDialog {
             env,
             name,
             parent: None,
-            groups: targets(report.as_ref())
+            groups: sources(report.as_ref(), true)
                 .into_iter()
                 .map(|target| Group {
                     target,
@@ -194,7 +195,7 @@ impl QuickStartDialog {
         dialog.load(cx);
         if report.as_ref().is_none_or(|report| !settled(report)) {
             dialog.discover(cx);
-            dialog.discovering = report.is_some();
+            dialog.discovering &= report.is_some();
         }
         dialog
     }
@@ -213,7 +214,7 @@ impl QuickStartDialog {
         for group in &self.groups {
             let (forge, host) = (group.target.forge, group.target.host.clone());
             let client = client.clone();
-            let target = Target {
+            let target = Source {
                 forge,
                 host: host.clone(),
             };
@@ -236,7 +237,7 @@ impl QuickStartDialog {
         &mut self,
         env: EnvironmentId,
         generation: u64,
-        target: &Target,
+        target: &Source,
         answer: Result<ForgeOwners, ClientError>,
         cx: &mut Context<'_, Self>,
     ) {
@@ -296,7 +297,7 @@ impl QuickStartDialog {
         self.groups = hosts
             .iter()
             .map(|(forge, host, _)| Group {
-                target: Target {
+                target: Source {
                     forge: *forge,
                     host: (*host).to_owned(),
                 },
@@ -322,7 +323,7 @@ impl QuickStartDialog {
                 self.groups.insert(
                     0,
                     Group {
-                        target: Target {
+                        target: Source {
                             forge: Forge::Github,
                             host: "github.com".to_owned(),
                         },
@@ -355,7 +356,7 @@ impl QuickStartDialog {
 
     /// The owner and the forge host the Project is published to; `None`
     /// when it stays on this computer.
-    fn publish_to(&self) -> Option<(String, Target)> {
+    fn publish_to(&self) -> Option<(String, Source)> {
         let (index, path) = self.chosen.as_ref()?;
         let group = self.groups.get(*index)?;
         Some((path.clone(), group.target.clone()))
@@ -387,7 +388,7 @@ impl QuickStartDialog {
             .iter()
             .enumerate()
             .flat_map(|(index, group)| {
-                let Target { forge, host } = &group.target;
+                let Source { forge, host } = &group.target;
                 entries
                     .iter()
                     .filter(move |entry| entry.group == index)
@@ -451,27 +452,16 @@ impl QuickStartDialog {
         cx.notify();
     }
 
+    /// Asks, through `window` and `cx`, for another Parent folder.
     fn choose_parent(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let picked = crate::state::folders::pick(
+        crate::ui::projects::choose_folder(
             &self.app,
             self.env,
-            crate::state::folders::Pick::folder_on(words::PARENT.get()),
+            words::PARENT.get(),
+            |this: &mut Self, path| this.parent = Some(path),
             window,
             cx,
         );
-        cx.spawn(async move |this, cx| {
-            let Some(path) = picked
-                .await
-                .and_then(|picked| picked.paths.into_iter().next())
-            else {
-                return;
-            };
-            let _gone = this.update(cx, |this, cx| {
-                this.parent = Some(path);
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// Creates the Project, says what went differently and opens its first
@@ -660,19 +650,8 @@ impl QuickStartDialog {
             self.load(cx);
             return;
         };
-        let env = self.env;
         self.discovering = true;
-        let mut feed = follow_setup(&io, client);
-        self.follow = Some(cx.spawn(async move |this, cx| {
-            while let Some(answer) = feed.recv().await {
-                if this
-                    .update(cx, |this, cx| this.discovered(env, answer, cx))
-                    .is_err()
-                {
-                    return;
-                }
-            }
-        }));
+        self.follow = Some(follow_into(&io, client, self.env, Self::discovered, cx));
     }
 
     /// Takes the sign-ins `env` reported and asks each host for its owners;
@@ -698,7 +677,7 @@ impl QuickStartDialog {
                 self.discovering = false;
                 self.failed = None;
                 self.generation += 1;
-                self.groups = targets(Some(&report))
+                self.groups = sources(Some(&report), true)
                     .into_iter()
                     .map(|target| Group {
                         target,
@@ -727,12 +706,6 @@ impl QuickStartDialog {
         self.generation
     }
 
-    /// Whether the dialog still waits for sign-ins or owners, for the tests.
-    #[cfg(test)]
-    pub(super) fn is_loading(&self) -> bool {
-        self.loading()
-    }
-
     /// The hosts whose owners are in, for the tests.
     #[cfg(test)]
     pub(super) fn owners_ready(&self) -> Vec<String> {
@@ -753,7 +726,7 @@ impl QuickStartDialog {
     }
 
     /// Whether a forge is still being asked for its owners: Create waits.
-    fn loading(&self) -> bool {
+    pub(super) fn loading(&self) -> bool {
         self.discovering || self.loading_forge().is_some()
     }
 

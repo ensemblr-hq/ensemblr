@@ -5,26 +5,14 @@ use super::*;
 impl OpenProjectDialog {
     /// Asks for another Location.
     pub(super) fn choose_location(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let picked = crate::state::folders::pick(
+        crate::ui::projects::choose_folder(
             &self.app,
             self.env,
-            crate::state::folders::Pick::folder_on(words::LOCATION.get()),
+            words::LOCATION.get(),
+            |this: &mut Self, path| this.location = Some(path),
             window,
             cx,
         );
-        cx.spawn(async move |this, cx| {
-            let Some(path) = picked
-                .await
-                .and_then(|picked| picked.paths.into_iter().next())
-            else {
-                return;
-            };
-            let _gone = this.update(cx, |this, cx| {
-                this.location = Some(path);
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// A click on row `at`: one selects it, a double click clones it, as
@@ -37,7 +25,7 @@ impl OpenProjectDialog {
         cx: &mut Context<'_, Self>,
     ) {
         self.selected = at;
-        self.picked = true;
+        self.picked = self.shown.get(at).cloned();
         cx.notify();
         if clicks >= 2 {
             dialog::submit(window, cx);
@@ -113,7 +101,7 @@ impl OpenProjectDialog {
             self.location = None;
             self.listings.clear();
             self.failed = None;
-            self.picked = false;
+            self.picked = None;
             self.discover(cx);
             self.refilter(cx);
         }
@@ -129,19 +117,8 @@ impl OpenProjectDialog {
             self.load(cx);
             return;
         };
-        let env = self.env;
         self.discovering = true;
-        let mut feed = follow_setup(&io, client);
-        self.follow = Some(cx.spawn(async move |this, cx| {
-            while let Some(answer) = feed.recv().await {
-                if this
-                    .update(cx, |this, cx| this.discovered(env, answer, cx))
-                    .is_err()
-                {
-                    return;
-                }
-            }
-        }));
+        self.follow = Some(follow_into(&io, client, self.env, Self::discovered, cx));
     }
 
     /// Takes the sign-ins `env` reported and lists their repositories; an
@@ -163,7 +140,7 @@ impl OpenProjectDialog {
             Ok(report) => {
                 self.discovering = false;
                 self.failed = None;
-                self.listings = loading(sources(Some(&report)));
+                self.listings = loading(sources(Some(&report), false));
                 self.refilter(cx);
                 self.load(cx);
             }

@@ -5,8 +5,6 @@
 //! the list has one row or none. Both forges' owners come as [`ForgeOwners`].
 
 use ensemblr_client::settings::{ForgeOwner, ForgeOwnerKind, ForgeOwners};
-use ensemblr_core::forge::Forge;
-use ensemblr_core::setup::{CheckId, SetupReport};
 
 /// One row of the owner list: an owner of the host group at `group`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,44 +25,6 @@ pub(crate) enum OwnerChoice {
         /// The rows, group by group, each group's user first.
         entries: Vec<Entry>,
     },
-}
-
-/// A forge and host Quick start can publish to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Target {
-    /// Which forge.
-    pub(crate) forge: Forge,
-    /// Its host.
-    pub(crate) host: String,
-}
-
-/// The forges the user is signed in to, GitHub first, then one entry for each
-/// GitLab host `glab` has an account on. Before the daemon has said, GitHub
-/// alone; once it has, none when none is signed in: the Project then stays on
-/// this computer.
-///
-/// # Arguments
-///
-/// * `report`: the latest Setup report, if the daemon sent one.
-pub(crate) fn targets(report: Option<&SetupReport>) -> Vec<Target> {
-    let github = report.is_none_or(|report| {
-        report
-            .checks
-            .iter()
-            .find(|check| check.id == CheckId::GhSignedIn)
-            .is_none_or(|check| check.state.passes())
-    });
-    let github = github.then(|| Target {
-        forge: Forge::Github,
-        host: "github.com".to_owned(),
-    });
-    let gitlab = super::signed_in::signed_in_hosts(report)
-        .into_iter()
-        .map(|host| Target {
-            forge: Forge::Gitlab,
-            host,
-        });
-    github.into_iter().chain(gitlab).collect()
 }
 
 /// The rows of the owner list.
