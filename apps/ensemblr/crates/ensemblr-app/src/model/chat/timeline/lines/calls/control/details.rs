@@ -166,6 +166,7 @@ impl<'a> Facts<'a> {
             | O::GetDiffComments
             | O::AddDiffComments
             | O::ResolveDiffComments => self.diff(),
+            O::GetLinkedIssue => field(self.result, "/issue/identifier").map(str::to_owned),
             O::LinearGetIssue
             | O::KaneoGetIssue
             | O::LinearCreateComment

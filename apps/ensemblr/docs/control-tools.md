@@ -6,7 +6,7 @@ table, an argument's doc comment or a tool's description, then run
 `GOLDEN_UPDATE=1 cargo nextest run -p ensemblr-control --test reference`.
 
 Agents drive Ensemblr with these tools. Pi holds each tool as it is named here, and Claude Code
-and Codex hold it with the prefix `mcp__ensemblr__`. The twelve ops at the end have no tool: only
+and Codex hold it with the prefix `mcp__ensemblr__`. The eleven ops at the end have no tool: only
 `POST /invoke` serves them, and only the Ensemblr Bridge's token may call the last seven.
 
 Each tool lists:
@@ -726,6 +726,14 @@ Submits your plan for the user's review while Plan Mode is on: a `title` (at mos
 | `plan` | string | yes | The whole plan, as Markdown, at most 60000 characters. |
 | `title` | string | yes | The plan's title, at most 80 characters. |
 
+### `ensemblr_get_linked_issue`
+
+Op `getLinkedIssue`. Gate: read. Withheld from the Concierge.
+
+The issue this Workspace was created from, on Linear, Kaneo, GitHub or GitLab: `{issue}`, holding its `tracker` (`linear`, `kaneo`, `github` or `gitlab`), `identifier`, `url`, `title`, and the `accountId` and `organization` to pass to that tracker's tools, null where there is none. A Linear issue also carries its `description`, cut at 8000 characters. `issue` is null when the Workspace came from no issue, or from a Linear issue that can't be read.
+
+No arguments.
+
 ## Served only over `/invoke`
 
 ### `getSessionBrief`
@@ -758,12 +766,6 @@ No arguments.
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `text` | string | yes | The text, at most 500000 characters. |
-
-### `getLinkedIssue`
-
-`/invoke` only. The Linear issue the Workspace was created from, its description cut at 8000 characters: `{issue}`, null when there is none or Linear can't be read.
-
-No arguments.
 
 ### `mintConciergeToken`
 

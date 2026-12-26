@@ -15,7 +15,7 @@ use crate::integrations::tracker::AccountInfo;
 ///
 /// # Errors
 /// Returns a control refusal for a missing or ambiguous organization.
-fn kaneo_account(
+pub(super) fn kaneo_account(
     shared: &Shared,
     port: &Port,
     organization: &str,

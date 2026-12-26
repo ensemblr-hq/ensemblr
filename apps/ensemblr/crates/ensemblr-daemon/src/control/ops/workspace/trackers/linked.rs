@@ -1,0 +1,83 @@
+//! `getLinkedIssue`: the issue the caller's Workspace was created from, on
+//! whichever tracker it is.
+
+#[cfg(test)]
+mod tests;
+
+use ensemblr_core::workspace::{Source, Tracker};
+use serde_json::{Value, json};
+
+use super::{Arc, DESCRIPTION_MAX, Origin, Shared, clamp, kaneo, port};
+
+/// What `origin`'s Workspace came from, as `{issue}`: its tracker, identifier,
+/// URL and title, and the account and organization to pass to that tracker's
+/// tools. `issue` is `null` when the Workspace came from none, or from a
+/// Linear issue this Machine can't read.
+pub(super) async fn linked_issue(shared: &Arc<Shared>, origin: &Origin) -> Value {
+    let linked = origin.workspace.and_then(|workspace| {
+        let records = shared.state.records();
+        match &records.workspaces.get(&workspace)?.workspace.source {
+            Source::Issue {
+                title,
+                url,
+                tracker,
+            } => Some((title.clone(), url.clone(), tracker.clone())),
+            _ => None,
+        }
+    });
+    let Some((title, url, tracker)) = linked else {
+        return json!({ "issue": null });
+    };
+    let named = |tracker: &str, identifier: String| {
+        json!({
+            "tracker": tracker,
+            "identifier": identifier,
+            "title": title,
+            "description": null,
+            "url": url,
+            "accountId": null,
+            "organization": null,
+        })
+    };
+    let issue = match tracker {
+        Tracker::Linear(reference) => {
+            let backend = port(shared).backend();
+            let accounts = backend
+                .account_for(shared, reference.organization.as_str())
+                .map_or_else(|| backend.accounts(shared), |account| vec![account]);
+            let mut found = Value::Null;
+            for account in accounts {
+                if let Ok(Some(issue)) = backend
+                    .issue(shared, &account, reference.issue.as_str())
+                    .await
+                {
+                    found = json!({
+                        "tracker": "linear",
+                        "identifier": issue.identifier,
+                        "title": issue.title,
+                        "description": issue.description.map(|text| clamp(&text, DESCRIPTION_MAX)),
+                        "url": issue.url.unwrap_or(url),
+                        "accountId": account,
+                        "organization": reference.organization.as_str(),
+                    });
+                    break;
+                }
+            }
+            found
+        }
+        Tracker::Kaneo(reference) => {
+            let organization = reference.organization.as_str();
+            let port = &shared.control.policy.workspace.kaneo;
+            let mut issue = named("kaneo", reference.key.clone());
+            issue["organization"] = json!(organization);
+            if let Ok((account, _)) = kaneo::kaneo_account(shared, port, organization, None) {
+                issue["accountId"] = json!(account);
+            }
+            issue
+        }
+        Tracker::Github { number, .. } => named("github", format!("#{number}")),
+        Tracker::Gitlab { iid, .. } => named("gitlab", format!("#{iid}")),
+        Tracker::Other => Value::Null,
+    };
+    json!({ "issue": issue })
+}

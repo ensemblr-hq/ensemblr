@@ -32,6 +32,7 @@ Tools are written bare here; Claude Code and Codex prefix each with `mcp__ensemb
 | Show the user something | `ensemblr_focus_tab`, `ensemblr_focus_dock_tab`, `ensemblr_focus_panel`, `ensemblr_open_tab` |
 | See the Workspaces and their tabs | `ensemblr_list_workspaces`, `ensemblr_list_tabs`, `ensemblr_get_workspace_status` |
 | Move the Workspace on the Board | `ensemblr_set_workspace_status` |
+| Name the issue the Workspace came from | `ensemblr_get_linked_issue`: Linear, Kaneo, GitHub or GitLab, with the `accountId` and `organization` to pass on |
 | Read Linear | `ensemblr_linear_list_issues`, `ensemblr_linear_get_issue`, `ensemblr_linear_get_metadata` |
 | Write to Linear | `ensemblr_linear_create_comment`, `ensemblr_linear_update_issue`, `ensemblr_linear_create_issue` |
 

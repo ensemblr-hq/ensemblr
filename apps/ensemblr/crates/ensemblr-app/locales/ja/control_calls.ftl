@@ -174,6 +174,9 @@ control-calls-get-workspace-status-pending = ワークスペースの状態を�
 control-calls-get-workspace-status-done = ワークスペースの状態を読み取りました
 # ensemblr_get_workspace_status as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
 control-calls-get-workspace-status-attempt = ワークスペースの状態を読み取る
+control-calls-get-linked-issue-pending = リンクされた課題を読み取り中
+control-calls-get-linked-issue-done = リンクされた課題を読み取りました
+control-calls-get-linked-issue-attempt = リンクされた課題を読み取る
 
 # The timeline line while ensemblr_list_projects runs.
 control-calls-list-projects-pending = プロジェクトを一覧表示中
