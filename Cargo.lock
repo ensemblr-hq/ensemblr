@@ -1488,6 +1488,7 @@ dependencies = [
  "concierge-published",
  "concierge-store",
  "diffy",
+ "ensemblr-base",
  "ensemblr-bridge",
  "ensemblr-chart",
  "ensemblr-claude",

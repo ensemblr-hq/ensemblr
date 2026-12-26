@@ -9,6 +9,7 @@ mod account;
 pub mod appimage;
 pub mod build;
 mod connector;
+pub mod fuzzy;
 mod harness;
 pub mod harness_activity;
 pub mod hex;

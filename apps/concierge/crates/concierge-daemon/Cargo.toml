@@ -20,6 +20,7 @@ chrono.workspace = true
 ensemblr-bridge.workspace = true
 # The line that tells a Task how a `chart` block draws a chart (ADR 0132).
 ensemblr-chart.workspace = true
+ensemblr-base.workspace = true
 ensemblr-claude.workspace = true
 # Runs Codex Tasks through the user's `codex app-server` (ADR 0087).
 ensemblr-codex.workspace = true
