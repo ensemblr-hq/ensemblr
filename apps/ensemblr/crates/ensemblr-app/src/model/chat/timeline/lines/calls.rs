@@ -23,6 +23,7 @@ use super::{edits, test_runs};
 pub(super) mod control;
 mod worktree;
 use crate::model::chat::timeline::window::{SUBAGENT_TOOLS, TODO_WRITE};
+use crate::model::workspaces::Store;
 use crate::strings::{tr, tr_with};
 
 /// The most lines of an input [`input_text`] keeps.
@@ -158,6 +159,25 @@ pub(crate) fn call(
         ..said.call
     };
     control::refine(line, tool, input, output)
+}
+
+/// `line`, made of a call of `tool` with `input` and `output`, its merge or
+/// discard sentence naming the Child worktree by the name `store` has for it.
+/// Only the id the call gave is looked up, so what its result says, a
+/// recovery ref that holds the id included, stays as it is.
+pub(crate) fn name_worktree(
+    line: ToolCall,
+    (tool, input): (&str, &Value),
+    output: Option<Output<'_>>,
+    store: Option<&Store>,
+) -> ToolCall {
+    match control::operation(tool).and_then(|op| worktree::named_input(op, input, store)) {
+        Some(named) => ToolCall {
+            verb: control::refine(line.clone(), tool, &named, output).verb,
+            ..line
+        },
+        None => line,
+    }
 }
 
 /// A call's state and duration from its status and result.

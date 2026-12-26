@@ -937,13 +937,16 @@ fn a_follow_up_uses_the_tab_title_even_when_the_tab_closes() {
     }
 }
 
-/// A merge asked for by a worktree's id reads by the name the store has for it.
-#[test]
-fn a_running_merge_names_the_worktree_the_call_gave_by_id() {
+/// The verbs of a timeline whose store knows Child worktree `parser` by
+/// `id`, with one call of `tool` asking for it by that id, answered `result`.
+fn child_call_verbs(
+    id: ensemblr_core::WorktreeId,
+    tool: &str,
+    result: Option<&str>,
+) -> Vec<String> {
     use crate::model::workspaces::Store;
     use crate::model::workspaces::testing::{workspace, workspace_id};
 
-    let id = ensemblr_core::WorktreeId::from_uuid(uuid::Uuid::from_u128(7));
     let mut parent = workspace(1, 1, "Review");
     parent.children = vec![ensemblr_client::WorktreeSummary {
         id,
@@ -959,15 +962,30 @@ fn a_running_merge_names_the_worktree_the_call_gave_by_id() {
     }];
     let mut store = Store::default();
     store.workspaces.insert(workspace_id(1), parent);
+    let asked = entry(
+        2,
+        1,
+        EntryKind::ToolCall {
+            call: "c2".to_owned(),
+            tool: tool.to_owned(),
+            input: json!({"worktreeId": id.to_string()}),
+        },
+    );
+    let answered = result.map(|output| {
+        entry(
+            3,
+            1,
+            EntryKind::ToolResult {
+                call: "c2".to_owned(),
+                output: output.to_owned(),
+                is_error: false,
+                truncated: false,
+            },
+        )
+    });
     let rows = [
         prompt(1, 1, false),
-        call(
-            2,
-            1,
-            "mcp__ensemblr__ensemblr_merge_worktree",
-            json!({"worktreeId": id.to_string()}),
-            None,
-        ),
+        row(asked, answered.into_iter().collect()),
     ];
     let detail = idle_detail();
     let ignored = HashSet::new();
@@ -979,13 +997,33 @@ fn a_running_merge_names_the_worktree_the_call_gave_by_id() {
             ..facts(&detail, &ignored)
         },
     );
-    let verbs: Vec<String> = built
+    built
         .lines
         .iter()
         .filter_map(|line| match &line.entry {
             Entry::Tool(call) => Some(call.verb.to_string()),
             _ => None,
         })
-        .collect();
+        .collect()
+}
+
+/// A merge asked for by a worktree's id reads by the name the store has for it.
+#[test]
+fn a_running_merge_names_the_worktree_the_call_gave_by_id() {
+    let id = ensemblr_core::WorktreeId::from_uuid(uuid::Uuid::from_u128(7));
+    let verbs = child_call_verbs(id, "mcp__ensemblr__ensemblr_merge_worktree", None);
     assert_eq!(verbs, ["Merging parser"]);
+}
+
+#[test]
+fn a_discard_names_the_worktree_and_keeps_its_recovery_ref_verbatim() {
+    let id = ensemblr_core::WorktreeId::from_uuid(uuid::Uuid::from_u128(7));
+    let kept = format!("refs/ensemblr/worktrees/{id}");
+    let result = json!({"ok": true, "snapshotRef": kept}).to_string();
+    let verbs = child_call_verbs(
+        id,
+        "mcp__ensemblr__ensemblr_discard_worktree",
+        Some(&result),
+    );
+    assert_eq!(verbs, [format!("Discarded parser, kept as {kept}")]);
 }

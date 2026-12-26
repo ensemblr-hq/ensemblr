@@ -426,6 +426,7 @@ fn tool_call(
     let output = calls::result(followers).map(|(_, output)| output);
     let open = facts.open(entry.seq, facts.calls_open);
     let line = calls::call(call, status, output, open, facts.root);
+    let line = calls::name_worktree(line, call, output, facts.store);
     match approval {
         Some((CallState::AwaitingApproval, asked)) => waiting(line, *asked, facts),
         _ => line,
@@ -549,6 +550,7 @@ fn step_line(
     let output = calls::result(results).map(|(_, output)| output);
     let open = facts.open(step.seq, false);
     let line = calls::call((tool, input), status, output, open, facts.root);
+    let line = calls::name_worktree(line, (tool, input), output, facts.store);
     Some(
         Line::new(
             Source::Entry(step.seq).id(step.seq.0.to_string()),
@@ -601,7 +603,8 @@ fn approval(
     (request, tool, input): (&str, &str, &Value),
     facts: &Facts<'_>,
 ) -> Entry {
-    let call = calls::said(tool, input, facts.root).call;
+    let said = calls::said(tool, input, facts.root).call;
+    let call = calls::name_worktree(said, (tool, input), None, facts.store);
     let (outcome, word) = match ended(row) {
         Some(Ended::Answered(answer)) => (
             match answer {

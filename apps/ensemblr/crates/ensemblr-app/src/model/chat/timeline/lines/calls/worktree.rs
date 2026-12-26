@@ -8,6 +8,7 @@
 use ensemblr_ui::timeline::CallState;
 use serde_json::Value;
 
+use crate::model::workspaces::Store;
 use crate::strings::control_calls::{self, Op};
 use crate::strings::worktree_marks as words;
 
@@ -30,6 +31,24 @@ fn which(op: Op, input: &Value) -> Option<Which> {
         Op::StartConversation => text(input, &["worktreeName"]).map(|_| Which::Cut),
         _ => None,
     }
+}
+
+/// `input` of a merge or discard with the name `store` has for the Child
+/// worktree it asks for by id in that id's place; `None` for another call or
+/// an id the store doesn't know.
+pub(super) fn named_input(op: Op, input: &Value, store: Option<&Store>) -> Option<Value> {
+    if !matches!(op, Op::MergeWorktree | Op::DiscardWorktree) {
+        return None;
+    }
+    let id = text(input, &["worktreeId"])?;
+    let child = store?
+        .workspaces
+        .values()
+        .flat_map(|workspace| &workspace.children)
+        .find(|child| child.id.to_string() == id)?;
+    let mut named = input.clone();
+    named["worktreeId"] = Value::from(child.name.as_str());
+    Some(named)
 }
 
 /// The first of `names` `value` has as non-empty text.
