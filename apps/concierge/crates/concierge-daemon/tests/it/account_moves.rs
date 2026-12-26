@@ -9,15 +9,14 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use std::fmt::Write as _;
+use crate::support::transcript::turn;
 use std::fs;
-use std::future::Future;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::support::server::{Server, open};
-use crate::support::{HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
+use crate::support::{HANDSHAKE, Harness, PATIENCE, REPLY, file_with, say, until};
 use concierge_client::{
     AccountThing, AutomationSpec, Client, ClientError, EntryKind, NewTask, TriggerSpec,
 };
@@ -37,69 +36,8 @@ const BO: &str = "bo@example.com";
 /// something has got it.
 const ROUNDS: Duration = Duration::from_secs(3);
 
-/// What starts a turn: the init line.
-const INIT: &str =
-    "> {\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{session_id}}\"}\n";
-
-/// What ends it.
-const RESULT: &str = "> {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"session_id\":\"{{session_id}}\"}\n";
-
-/// The shell that finds this `claude`'s transcript, in `$t`.
-const FIND_TRANSCRIPT: &str = "t=\"$HOME/.claude/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')/$(sed -n 's/^--session-id=//p;s/^--resume=//p' \"$FAKE_CLAUDE_ARGS\").jsonl\"";
-
 fn quick() -> String {
     format!("{HANDSHAKE}{REPLY}")
-}
-
-/// A turn that copies the transcript it finds when it starts to `seen`,
-/// writes `files` into `scratch` and appends a line saying `marker` to the
-/// transcript, as Claude Code would.
-fn turn(scratch: &Path, files: &[(&str, &str)], marker: &str, seen: &Path) -> String {
-    let mut steps = format!("{HANDSHAKE}<\n{INIT}");
-    writeln!(
-        steps,
-        "run {FIND_TRANSCRIPT}; cat \"$t\" > '{}' 2>/dev/null; mkdir -p \"$(dirname \"$t\")\"; echo '{{\"turn\":\"{marker}\"}}' >> \"$t\"",
-        seen.display()
-    )
-    .unwrap();
-    for (name, text) in files {
-        let path = scratch.join(name);
-        writeln!(
-            steps,
-            "run mkdir -p '{}' && printf '%s' '{text}' > '{}'",
-            path.parent().unwrap().display(),
-            path.display()
-        )
-        .unwrap();
-    }
-    steps.push_str(RESULT);
-    steps
-}
-
-/// Calls `check` until it answers, failing the test if it doesn't in time.
-async fn until<T, F, Fut>(what: &str, mut check: F) -> T
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Option<T>>,
-{
-    timeout(PATIENCE, async {
-        loop {
-            if let Some(found) = check().await {
-                return found;
-            }
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
-}
-
-/// Waits until the file at `path` holds `text`.
-async fn file_with(what: &str, path: PathBuf, text: &str) {
-    until(what, || async {
-        (fs::read_to_string(&path).ok()? == text).then_some(())
-    })
-    .await;
 }
 
 /// A Machine of Ada's, signed in once, that reads what a server holds. One
@@ -169,13 +107,6 @@ async fn only_tombstones(server: &Server, scopes: [Uuid; 2]) {
 async fn has(client: &Client, task: TaskId) -> bool {
     let tasks = client.list_tasks(true).await.unwrap();
     tasks.iter().any(|info| info.id == task)
-}
-
-/// Sends `text` in `task` and waits for the turn to end.
-async fn say(client: &Client, task: TaskId, text: &str) {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, turn_finished).await;
 }
 
 fn refusal(error: ClientError) -> String {

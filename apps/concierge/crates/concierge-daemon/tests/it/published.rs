@@ -9,12 +9,11 @@
 )]
 
 use std::fs;
-use std::future::Future;
 use std::path::Path;
 use std::time::Duration;
 
 use crate::support::server::{Server, open};
-use crate::support::{Fake, HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
+use crate::support::{Fake, HANDSHAKE, Harness, REPLY, history, say, until};
 use concierge_client::{Client, Entry, EntryKind};
 use concierge_core::{ApprovalMode, EmailAddress, MachineId, SignInCode, TaskId};
 use concierge_event::tombstone;
@@ -24,7 +23,7 @@ use ensemblr_sync::wire::{MachineToken, PullRequest, SignInRequest, WireEvent};
 use rusqlite::{Connection, OpenFlags};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
 use uuid::Uuid;
 
 const ADA: &str = "ada@example.com";
@@ -60,37 +59,6 @@ async fn machine(scenario: &str, server: Option<&Server>) -> (Harness, Client) {
         server.sign_in(&client, ADA).await;
     }
     (harness, client)
-}
-
-/// Calls `check` until it answers, failing the test if it doesn't in time.
-async fn until<T, F, Fut>(what: &str, mut check: F) -> T
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Option<T>>,
-{
-    timeout(PATIENCE, async {
-        loop {
-            if let Some(found) = check().await {
-                return found;
-            }
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
-}
-
-/// Sends `text` in `task` and waits for the turn to end.
-async fn say(client: &Client, task: TaskId, text: &str) {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, turn_finished).await;
-}
-
-/// What `client` has of `task`'s history, or `None` while it has none.
-async fn history(client: &Client, task: TaskId) -> Option<Vec<Entry>> {
-    let (entries, _subscription) = client.attach(task).await.ok()?;
-    Some(entries)
 }
 
 /// The answer to `GET url` with no cookies: its status and its body. What

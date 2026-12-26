@@ -10,14 +10,14 @@
 )]
 
 use std::fs;
-use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::support::server::{Network, OffsetClock, Server, open};
 use crate::support::{
-    Fake, Gate, HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until,
+    Fake, Gate, HANDSHAKE, Harness, PATIENCE, REPLY, history, listed_with, say, this,
+    turn_finished, until, updates_until,
 };
 use base64::Engine as _;
 use chrono::TimeDelta;
@@ -214,16 +214,6 @@ impl Probe {
     }
 }
 
-/// The id of the Machine the account lists as this one.
-fn this(account: &AccountEntry) -> MachineId {
-    account
-        .machines
-        .iter()
-        .find(|machine| machine.this)
-        .unwrap()
-        .id
-}
-
 /// The one Account `client`'s daemon is signed in to.
 async fn signed_in(client: &Client) -> AccountEntry {
     let status = client.accounts().await.unwrap();
@@ -238,31 +228,6 @@ async fn project_on(client: &Client, project: concierge_core::ProjectId) {
         projects.iter().any(|info| info.id == project).then_some(())
     })
     .await;
-}
-
-/// Calls `check` until it answers, failing the test if it doesn't in time.
-async fn until<T, F, Fut>(what: &str, mut check: F) -> T
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Option<T>>,
-{
-    timeout(PATIENCE, async {
-        loop {
-            if let Some(found) = check().await {
-                return found;
-            }
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
-}
-
-/// What `client` has of `task`'s history, oldest first, or `None` while it
-/// has none of it.
-async fn history(client: &Client, task: TaskId) -> Option<Vec<Entry>> {
-    let (entries, _subscription) = client.attach(task).await.ok()?;
-    Some(entries)
 }
 
 /// The texts of the messages and notices in `entries`, with who wrote the
@@ -281,30 +246,6 @@ fn said(entries: &[Entry]) -> Vec<String> {
 /// What the held messages say.
 fn texts(held: &[HeldMessage]) -> Vec<&str> {
     held.iter().map(|message| message.text.as_str()).collect()
-}
-
-/// Sends `text` in `task` and waits for the turn to end.
-async fn say(client: &Client, task: TaskId, text: &str) {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, turn_finished).await;
-}
-
-/// Waits until `client` says its Task list holds `task` and `check` likes it.
-async fn listed_with(
-    client: &Client,
-    task: TaskId,
-    check: impl Fn(&concierge_client::TaskInfo) -> bool,
-) -> concierge_client::TaskInfo {
-    until("the Task in the Task list", || async {
-        client
-            .list_tasks(false)
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|info| info.id == task && check(info))
-    })
-    .await
 }
 
 /// The next of `subscription`'s updates that `pick` takes.

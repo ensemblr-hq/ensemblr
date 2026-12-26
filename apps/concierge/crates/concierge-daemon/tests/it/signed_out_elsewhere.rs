@@ -7,14 +7,15 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use std::future::Future;
 use std::time::Duration;
 
 use crate::support::server::{Server, open};
-use crate::support::{Fake, HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
-use concierge_client::{AccountEntry, AccountThing, Client, ClientError, EntryKind, FailureKind};
+use crate::support::{
+    HANDSHAKE, Harness, REPLY, refusal, this, turn_finished, until, updates_until,
+};
+use concierge_client::{AccountEntry, AccountThing, Client, EntryKind, FailureKind};
 use concierge_core::{AccountChoice, AccountId, ApprovalMode, MachineId, TaskId};
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
 
 const ADA: &str = "ada@example.com";
 const RENAMED: &str = "Renamed while signed out";
@@ -22,42 +23,13 @@ const RENAMED: &str = "Renamed while signed out";
 /// The Alias the second Machine gives the Account.
 const ALIAS: &str = "Home";
 
+/// A sandboxed daemon whose `claude` answers one message.
 fn daemon() -> Harness {
-    Harness::with(&Fake {
-        scenario: &format!("{HANDSHAKE}{REPLY}"),
-        sandbox: true,
-        ..Fake::default()
-    })
-}
-
-async fn until<T, F, Fut>(what: &str, mut check: F) -> T
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Option<T>>,
-{
-    timeout(PATIENCE, async {
-        loop {
-            if let Some(found) = check().await {
-                return found;
-            }
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
+    Harness::sandboxed(&format!("{HANDSHAKE}{REPLY}"))
 }
 
 async fn only(client: &Client) -> AccountEntry {
     client.accounts().await.unwrap().accounts[0].clone()
-}
-
-fn this(entry: &AccountEntry) -> MachineId {
-    entry
-        .machines
-        .iter()
-        .find(|machine| machine.this)
-        .unwrap()
-        .id
 }
 
 /// The user's messages in `client`'s history of `task`.
@@ -159,13 +131,6 @@ impl SignedOut {
             machine,
             task,
         }
-    }
-}
-
-fn refusal(error: ClientError) -> (FailureKind, String) {
-    match error {
-        ClientError::Daemon(failure) => (failure.kind, failure.message),
-        other => panic!("not a refusal: {other:?}"),
     }
 }
 

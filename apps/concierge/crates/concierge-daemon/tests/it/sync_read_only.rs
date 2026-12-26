@@ -7,48 +7,26 @@
 )]
 
 use crate::support;
-use std::fs;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::support::server::{Server, open};
-use crate::support::{Fake, HANDSHAKE, Harness, PATIENCE, turn_finished, updates_until};
+use crate::support::{
+    Fake, HANDSHAKE, Harness, PATIENCE, UNTIL_INTERRUPTED, directory, linked, turn_finished,
+    updates_until,
+};
 use concierge_client::{EntryKind, FolderTarget, TurnOutcome, Update};
 use concierge_core::{AccessLevel, ApprovalMode, FolderMode};
 use tokio::time::{sleep, timeout};
 
 const ADA: &str = "ada@example.com";
 
-/// A turn that starts answering, then waits for an interrupt and obeys it.
-const UNTIL_INTERRUPTED: &str = r#"<
-> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
-> {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
-<
-> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
-> {"type":"result","subtype":"error_during_execution","is_error":true}
-"#;
-
-/// A daemon whose `claude` plays `scenario`, with a stand-in sandbox.
-fn harness(scenario: &str) -> Harness {
-    Harness::with(&Fake {
-        scenario,
-        sandbox: true,
-        ..Fake::default()
-    })
-}
-
-/// A new directory called `name` in the harness's, as the daemon names it.
-fn directory(harness: &Harness, name: &str) -> PathBuf {
-    let path = harness.directory.path().join(name);
-    fs::create_dir(&path).unwrap();
-    fs::canonicalize(path).unwrap()
-}
-
+/// The Task reaches the other Machine with its first message (ADR 0097). The
+/// notice may come before the turn's end or after it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_folder_another_machine_makes_read_only_for_a_task_stops_its_turn_here_at_once() {
     let server = Server::start(open()).await;
-    let a = harness(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
-    let b = harness("");
+    let a = Harness::sandboxed(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
+    let b = Harness::sandboxed("");
     let (ac, bc) = (a.client().await, b.client().await);
     server.sign_in(&ac, ADA).await;
     server.sign_in(&bc, ADA).await;
@@ -63,7 +41,6 @@ async fn a_folder_another_machine_makes_read_only_for_a_task_stops_its_turn_here
         .await
         .unwrap()
         .id;
-    // The Task reaches the other Machine with its first message (ADR 0097).
     let mut subscription = ac.subscribe_task(task).await.unwrap();
     ac.send_message(task, "start", Vec::new()).await.unwrap();
     updates_until(&mut subscription, |update| {
@@ -99,7 +76,6 @@ async fn a_folder_another_machine_makes_read_only_for_a_task_stops_its_turn_here
             outcome: TurnOutcome::Interrupted
         })
     );
-    // The notice may come before the turn's end or after it.
     let notice = format!(
         "Claude stopped because {} became read only.",
         photos.display()
@@ -123,8 +99,8 @@ async fn a_folder_another_machine_makes_read_only_for_a_task_stops_its_turn_here
 #[tokio::test(flavor = "multi_thread")]
 async fn an_access_level_another_machine_lowers_stops_the_turn_here_at_once() {
     let server = Server::start(open()).await;
-    let a = harness(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
-    let b = harness("");
+    let a = Harness::sandboxed(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
+    let b = Harness::sandboxed("");
     let (ac, bc) = (a.client().await, b.client().await);
     server.sign_in(&ac, ADA).await;
     server.sign_in(&bc, ADA).await;
@@ -187,12 +163,17 @@ async fn a_connector_another_machine_turns_off_stops_the_turn_here_at_once() {
     narrowed_elsewhere(Narrowing::ConnectorOff).await;
 }
 
+/// Makes the `narrowing` on Machine B while Machine A works on the Task, and
+/// checks that A's turn stops.
+///
+/// The `ensemblr` Connector is Off by default, so B's Off narrows only from
+/// Allowed.
 async fn narrowed_elsewhere(narrowing: Narrowing) {
     use concierge_core::ConnectorSetting;
 
     let server = Server::start(open()).await;
-    let a = harness(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
-    let b = harness("");
+    let a = Harness::sandboxed(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
+    let b = Harness::sandboxed("");
     let (ac, bc) = (a.client().await, b.client().await);
     server.sign_in(&ac, ADA).await;
     server.sign_in(&bc, ADA).await;
@@ -207,8 +188,6 @@ async fn narrowed_elsewhere(narrowing: Narrowing) {
         .await
         .unwrap()
         .id;
-    // The `ensemblr` Connector is Off by default, so B's Off narrows only
-    // from Allowed.
     if matches!(narrowing, Narrowing::ConnectorOff) {
         set_ensemblr(&ac, task, ConnectorSetting::Allowed).await;
     }
@@ -287,14 +266,16 @@ async fn set_ensemblr(
         .unwrap();
 }
 
+/// Opening a Connector up waits for the turn, as it does when the change is
+/// made here (ADR 0083).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_connector_another_machine_opens_up_lets_the_turn_here_finish() {
     use concierge_client::WaitingChange;
     use concierge_core::ConnectorSetting;
 
     let server = Server::start(open()).await;
-    let a = harness(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
-    let b = harness("");
+    let a = Harness::sandboxed(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
+    let b = Harness::sandboxed("");
     let (ac, bc) = (a.client().await, b.client().await);
     server.sign_in(&ac, ADA).await;
     server.sign_in(&bc, ADA).await;
@@ -331,8 +312,6 @@ async fn a_connector_another_machine_opens_up_lets_the_turn_here_finish() {
 
     set_ensemblr(&bc, task, ConnectorSetting::Allowed).await;
 
-    // Opening a Connector up waits for the turn, as it does when the
-    // change is made here (ADR 0083).
     let updates = updates_until(&mut subscription, |update| {
         matches!(update, Update::WaitingChanged { changes } if changes == &[WaitingChange::Connectors])
     })
@@ -343,13 +322,15 @@ async fn a_connector_another_machine_opens_up_lets_the_turn_here_finish() {
     );
 }
 
+/// A follow-up waits for the `claude` that runs in the Project, as it does
+/// when the move is made here (ADR 0083).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_into_a_project_on_another_machine_waits_for_the_turn_here() {
     use concierge_client::WaitingChange;
 
     let server = Server::start(open()).await;
-    let a = harness(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
-    let b = harness("");
+    let a = Harness::sandboxed(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
+    let b = Harness::sandboxed("");
     let (ac, bc) = (a.client().await, b.client().await);
     server.sign_in(&ac, ADA).await;
     server.sign_in(&bc, ADA).await;
@@ -392,8 +373,6 @@ async fn a_move_into_a_project_on_another_machine_waits_for_the_turn_here() {
 
     bc.move_task(task, Some(project.id)).await.unwrap();
 
-    // A follow-up waits for the `claude` that runs in the Project, as it
-    // does when the move is made here (ADR 0083).
     let updates = updates_until(&mut subscription, |update| {
         matches!(update, Update::WaitingChanged { changes } if changes == &[WaitingChange::Project { project: project.id }])
     })
@@ -404,16 +383,18 @@ async fn a_move_into_a_project_on_another_machine_waits_for_the_turn_here() {
     );
 }
 
+/// A `claude` kept for the next message answers it too, so only the count of
+/// starts tells it was started again. From Allowed, so B's Off narrows (the
+/// default is Off). An open Connector report hears of it, as of a change made
+/// here. The store has the change a moment before the Task's actor does.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_connector_another_machine_turns_off_starts_an_idle_claude_here_again() {
     use concierge_client::{ConnectorScope, NamedConnectorSetting, TaskListEvent};
     use concierge_core::ConnectorSetting;
 
     let server = Server::start(open()).await;
-    // A `claude` kept for the next message answers it too, so only the
-    // count of starts tells it was started again.
-    let a = harness(&format!("{HANDSHAKE}{}{}", support::REPLY, support::REPLY));
-    let b = harness("");
+    let a = Harness::sandboxed(&format!("{HANDSHAKE}{}{}", support::REPLY, support::REPLY));
+    let b = Harness::sandboxed("");
     let (ac, bc) = (a.client().await, b.client().await);
     server.sign_in(&ac, ADA).await;
     server.sign_in(&bc, ADA).await;
@@ -427,7 +408,6 @@ async fn a_connector_another_machine_turns_off_starts_an_idle_claude_here_again(
         .await
         .unwrap()
         .id;
-    // From Allowed, so B's Off narrows (the default is Off).
     set_ensemblr(&ac, task, ConnectorSetting::Allowed).await;
     let mut subscription = ac.subscribe_task(task).await.unwrap();
     ac.send_message(task, "first", Vec::new()).await.unwrap();
@@ -465,13 +445,11 @@ async fn a_connector_another_machine_turns_off_starts_an_idle_claude_here_again(
     })
     .await
     .unwrap();
-    // An open Connector report hears of it, as of a change made here.
     timeout(PATIENCE, async {
         while !matches!(list.next().await.unwrap(), TaskListEvent::ConnectorsChanged) {}
     })
     .await
     .expect("the Task list to hear the Connectors changed");
-    // The store has the change a moment before the Task's actor does.
     sleep(Duration::from_millis(500)).await;
 
     ac.send_message(task, "second", Vec::new()).await.unwrap();
@@ -494,6 +472,9 @@ async fn remote_project_link_removal_stops_the_turn_and_replaces_its_token() {
     remote_link_removal(true).await;
 }
 
+/// Removes an Ensemblr Project link on Machine B while Machine A works on the
+/// Task, a Project's link when `project_links` and the Task's own otherwise,
+/// and checks that A's turn stops and its token is replaced.
 async fn remote_link_removal(project_links: bool) {
     use crate::support::ensemblr::FakeEnsemblr;
     use concierge_client::{ConnectorChangeSpec, ConnectorScope};
@@ -507,7 +488,7 @@ async fn remote_link_removal(project_links: bool) {
         ensemblr: Some(ensemblr.file()),
         ..Fake::default()
     });
-    let b = harness("");
+    let b = Harness::sandboxed("");
     let (ac, bc) = (a.client().await, b.client().await);
     server.sign_in(&ac, ADA).await;
     server.sign_in(&bc, ADA).await;
@@ -579,14 +560,6 @@ async fn remote_link_removal(project_links: bool) {
         ]
     );
     assert_ne!(a.ensemblr_tokens().last().unwrap(), &old_token);
-}
-/// Returns an Ensemblr Project fixture for the supplied identifiers.
-fn linked(id: &str, name: &str) -> concierge_client::EnsemblrProjectInfo {
-    concierge_client::EnsemblrProjectInfo {
-        origin: None,
-        id: id.to_owned(),
-        name: name.to_owned(),
-    }
 }
 
 async fn wait_for_links(

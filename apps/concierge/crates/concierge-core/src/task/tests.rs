@@ -71,7 +71,7 @@ fn detaching_the_last_folder_leaves_a_task_with_none() {
         .with_folder(folder("/home/ada/Taxes"))
         .without_folder(&folder("/home/ada/Taxes"));
 
-    assert!(task.folders(None).unwrap().is_empty());
+    assert_eq!(task.folders(None).unwrap(), [] as [&Folder; 0]);
 }
 
 #[test]

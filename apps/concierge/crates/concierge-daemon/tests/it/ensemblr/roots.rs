@@ -20,7 +20,7 @@ async fn a_stopped_ensemblr_keeps_its_custom_root_after_concierge_restarts() {
     let client = harness.client().await;
     bridge_state(&client, EnsemblrState::NotRunning).await;
     let task = full_access_task(&client).await;
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
     let arguments = harness.sandbox_arguments().unwrap().join("\n");
     assert!(
         arguments.contains(&custom.display().to_string()),

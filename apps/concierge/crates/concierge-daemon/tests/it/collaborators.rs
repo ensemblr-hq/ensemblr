@@ -8,14 +8,15 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use std::future::Future;
 use std::time::Duration;
 
 use crate::support::server::{Server, open};
-use crate::support::{Fake, HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
+use crate::support::{
+    Fake, HANDSHAKE, Harness, REPLY, history, say_past_unmapped, until, updates_until,
+};
 use concierge_client::{Author, Client, ClientError, Entry, EntryKind, TaskInfo, Update};
 use concierge_core::{AccessLevel, AccountId, ApprovalMode, TaskId};
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
 
 const ADA: &str = "ada@example.com";
 const BO: &str = "bo@example.com";
@@ -63,30 +64,6 @@ impl Two {
     }
 }
 
-/// Calls `check` until it answers, failing the test if it doesn't in time.
-async fn until<T, F, Fut>(what: &str, mut check: F) -> T
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Option<T>>,
-{
-    timeout(PATIENCE, async {
-        loop {
-            if let Some(found) = check().await {
-                return found;
-            }
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
-}
-
-/// What `client` has of `task`'s history, or `None` while it has none.
-async fn history(client: &Client, task: TaskId) -> Option<Vec<Entry>> {
-    let (entries, _subscription) = client.attach(task).await.ok()?;
-    Some(entries)
-}
-
 /// The user's messages in `entries`, each with who sent it.
 fn sent(entries: &[Entry]) -> Vec<(String, Option<String>)> {
     entries
@@ -101,17 +78,6 @@ fn sent(entries: &[Entry]) -> Vec<(String, Option<String>)> {
             _ => None,
         })
         .collect()
-}
-
-/// Sends `text` in `task`, past Folders this Machine hasn't mapped, and
-/// waits for the turn to end.
-async fn say(client: &Client, task: TaskId, text: &str) {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client
-        .send_message_past_unmapped(task, text, Vec::new(), true)
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
 }
 
 /// `task` as `client`'s Task list has it, once it does.
@@ -148,6 +114,11 @@ fn refusal(error: ClientError) -> String {
     }
 }
 
+/// Bo's Machine has the Task, with Bo's own settings: Sandboxed, Ask. The turn
+/// ran on Bo's `claude`, in a sandbox, without Ada's Folder. Ada's Machine
+/// names Bo as the sender of Bo's message, and nobody as the sender of hers.
+/// Ada removes Bo: Bo's Machine says so, refuses another message, and gets
+/// nothing Ada writes after.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_collaborator_gets_the_task_sandboxed_and_sends_a_turn_from_their_own_machine() {
     let two = Two::start().await;
@@ -158,7 +129,7 @@ async fn a_collaborator_gets_the_task_sandboxed_and_sends_a_turn_from_their_own_
         .await
         .unwrap()
         .id;
-    say(&two.ac, task, "from Ada").await;
+    say_past_unmapped(&two.ac, task, "from Ada").await;
 
     two.ac
         .invite_collaborator(task, BO.to_owned())
@@ -166,7 +137,6 @@ async fn a_collaborator_gets_the_task_sandboxed_and_sends_a_turn_from_their_own_
         .unwrap();
     let bo_account = collaborator(&two.ac, task).await;
 
-    // Bo's Machine has the Task, with Bo's own settings: Sandboxed, Ask.
     let theirs = listed(&two.bc, task).await;
     assert_eq!(theirs.access, AccessLevel::Sandboxed);
     assert_eq!(theirs.approval_mode, ApprovalMode::Ask);
@@ -186,9 +156,8 @@ async fn a_collaborator_gets_the_task_sandboxed_and_sends_a_turn_from_their_own_
     })
     .await;
 
-    say(&two.bc, task, "from Bo").await;
+    say_past_unmapped(&two.bc, task, "from Bo").await;
 
-    // The turn ran on Bo's `claude`, in a sandbox, without Ada's Folder.
     assert_eq!(two.ada.started().len(), 1);
     assert_eq!(two.bo.started().len(), 1);
     let sandbox = two.bo.sandbox_arguments().expect("Bo's turn ran sandboxed");
@@ -199,8 +168,6 @@ async fn a_collaborator_gets_the_task_sandboxed_and_sends_a_turn_from_their_own_
             .all(|argument| !argument.contains(&ada_folder)),
         "{sandbox:?}"
     );
-    // Ada's Machine names Bo as the sender of Bo's message, and nobody as
-    // the sender of hers.
     let entries = until("Bo's message on Ada's Machine", || async {
         let entries = history(&two.ac, task).await?;
         (sent(&entries).len() == 2).then_some(entries)
@@ -214,8 +181,6 @@ async fn a_collaborator_gets_the_task_sandboxed_and_sends_a_turn_from_their_own_
         ]
     );
 
-    // Ada removes Bo: Bo's Machine says so, refuses another message, and
-    // gets nothing Ada writes after.
     two.ac.remove_collaborator(task, bo_account).await.unwrap();
     until("Bo's Machine hearing of the removal", || async {
         let subscription = two.bc.subscribe_task(task).await.ok()?;
@@ -228,7 +193,7 @@ async fn a_collaborator_gets_the_task_sandboxed_and_sends_a_turn_from_their_own_
         .await
         .unwrap_err();
     assert!(refusal(refused).contains("removed you"));
-    say(&two.ac, task, "after Bo left").await;
+    say_past_unmapped(&two.ac, task, "after Bo left").await;
     sleep(Duration::from_secs(2)).await;
     let entries = history(&two.bc, task).await.unwrap();
     assert!(
@@ -261,13 +226,13 @@ async fn a_task_in_a_project_cant_be_shared() {
     assert!(refusal(refused).contains("out of its Project"));
 }
 
+/// A Task reaches the Account, and can be shared, with its first message (ADR
+/// 0097).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_shared_task_cant_move_into_a_project_and_an_unknown_address_is_named() {
     let two = Two::start().await;
     let task = two.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
-    // A Task reaches the Account, and can be shared, with its first
-    // message (ADR 0097).
-    say(&two.ac, task, "the first message").await;
+    say_past_unmapped(&two.ac, task, "the first message").await;
 
     let unknown = two
         .ac
@@ -286,20 +251,19 @@ async fn a_shared_task_cant_move_into_a_project_and_an_unknown_address_is_named(
     assert!(refusal(refused).contains("can't go into a Project"));
 }
 
+/// A Task reaches the Account, and can be shared, with its first message (ADR
+/// 0097). Bo's Machine knows the Task is shared once it has the invitation.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_inviter_sees_a_collaborator_typing_until_they_stop() {
     let two = Two::start().await;
     let task = two.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
-    // A Task reaches the Account, and can be shared, with its first
-    // message (ADR 0097).
-    say(&two.ac, task, "the first message").await;
+    say_past_unmapped(&two.ac, task, "the first message").await;
     two.ac
         .invite_collaborator(task, BO.to_owned())
         .await
         .unwrap();
     listed(&two.bc, task).await;
     let mut watching = two.ac.subscribe_task(task).await.unwrap();
-    // Bo's Machine knows the Task is shared once it has the invitation.
     until("Bo's Machine knowing the Task is shared", || async {
         let subscription = two.bc.subscribe_task(task).await.ok()?;
         subscription.state().sharing.is_shared().then_some(())
@@ -326,6 +290,8 @@ async fn invited_by_ada(client: &Client, task: TaskId) {
     .await;
 }
 
+/// A Task reaches the Account, and can be shared, with its first message (ADR
+/// 0097).
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_account_that_started_a_shared_task_changes_its_folders() {
     let two = Two::start().await;
@@ -336,9 +302,7 @@ async fn only_the_account_that_started_a_shared_task_changes_its_folders() {
         .await
         .unwrap()
         .id;
-    // A Task reaches the Account, and can be shared, with its first
-    // message (ADR 0097).
-    say(&two.ac, task, "the first message").await;
+    say_past_unmapped(&two.ac, task, "the first message").await;
     two.ac
         .invite_collaborator(task, BO.to_owned())
         .await
@@ -359,13 +323,15 @@ async fn only_the_account_that_started_a_shared_task_changes_its_folders() {
     assert!(refusal(detach).contains("can change its Folders"));
 }
 
+/// A Task reaches the Account, and can be shared, with its first message (ADR
+/// 0097). Signing out takes the Account's Tasks off the Machine, one shared
+/// with it included (ADR 0097); signing in again brings back what the server
+/// still gives it, which the removal left out.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removed_collaborators_machine_drops_the_task_when_it_signs_out() {
     let two = Two::start().await;
     let task = two.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
-    // A Task reaches the Account, and can be shared, with its first
-    // message (ADR 0097).
-    say(&two.ac, task, "the first message").await;
+    say_past_unmapped(&two.ac, task, "the first message").await;
     two.ac
         .invite_collaborator(task, BO.to_owned())
         .await
@@ -382,9 +348,6 @@ async fn a_removed_collaborators_machine_drops_the_task_when_it_signs_out() {
     let account = two.bc.accounts().await.unwrap().accounts[0].account;
     two.bc.sign_out_account(account).await.unwrap();
 
-    // Signing out takes the Account's Tasks off the Machine, one shared with
-    // it included (ADR 0097); signing in again brings back what the server
-    // still gives it, which the removal left out.
     until("the Task gone from Bo's Machine", || async {
         let tasks = two.bc.list_tasks(true).await.unwrap();
         tasks.iter().all(|info| info.id != task).then_some(())
@@ -393,13 +356,13 @@ async fn a_removed_collaborators_machine_drops_the_task_when_it_signs_out() {
     assert!(two.bc.subscribe_task(task).await.is_err());
 }
 
+/// A Task reaches the Account, and can be shared, with its first message (ADR
+/// 0097). Ada's own copy is hers to remove.
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_account_that_started_a_task_may_remove_it_from_the_server() {
     let two = Two::start().await;
     let task = two.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
-    // A Task reaches the Account, and can be shared, with its first
-    // message (ADR 0097).
-    say(&two.ac, task, "the first message").await;
+    say_past_unmapped(&two.ac, task, "the first message").await;
     two.ac
         .invite_collaborator(task, BO.to_owned())
         .await
@@ -413,7 +376,6 @@ async fn only_the_account_that_started_a_task_may_remove_it_from_the_server() {
         refused,
         "Only the Account that started this Task can remove it from the server."
     );
-    // Ada's own copy is hers to remove.
     two.ac.delete_task(task).await.unwrap();
     two.ac.remove_from_server(task).await.unwrap();
 }

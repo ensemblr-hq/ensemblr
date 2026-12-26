@@ -11,7 +11,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use crate::support::{Fake, HANDSHAKE, Harness, turn_finished, updates_until};
+use crate::support::{Fake, HANDSHAKE, Harness, turn, turn_finished, updates_until};
 use concierge_client::{
     Author, AutomationSpec, Client, ClientError, EntryKind, FailureKind, PermissionAnswer,
     TaskInfo, TriggerSpec, TurnOutcome, Update,
@@ -248,17 +248,6 @@ async fn codex_task(client: &Client) -> TaskInfo {
         )
         .await
         .unwrap()
-}
-
-/// Sends `text` and returns how the turn it starts ends.
-async fn turn(client: &Client, task: TaskId, text: &str) -> TurnOutcome {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    let updates = updates_until(&mut subscription, turn_finished).await;
-    match updates.last() {
-        Some(Update::TurnFinished { outcome }) => outcome.clone(),
-        other => panic!("not a turn's end: {other:?}"),
-    }
 }
 
 /// What the agent said in `task`, newest first.

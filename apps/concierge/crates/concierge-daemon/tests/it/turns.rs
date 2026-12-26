@@ -6,7 +6,7 @@ use std::fs;
 use std::time::Duration;
 
 use crate::support::{
-    HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until, wait_for_file,
+    HANDSHAKE, Harness, PATIENCE, REPLY, alive, turn_finished, updates_until, wait_for_file,
 };
 use concierge_client::{
     Author, Client, Entry, EntryKind, PermissionAnswer, TaskStatus, TaskSubscription, TurnOutcome,
@@ -107,15 +107,6 @@ async fn a_message_claude_has_not_taken_keeps_the_task_working_until_its_own_res
     );
 }
 
-/// Whether the process is gone. A killed process that nobody has reaped yet
-/// is a zombie, which counts as gone.
-fn ended(pid: u32) -> bool {
-    fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
-        stat.rsplit_once(") ")
-            .is_some_and(|(_, rest)| rest.starts_with('Z'))
-    })
-}
-
 fn interrupted(update: &Update) -> bool {
     *update
         == Update::TurnFinished {
@@ -148,14 +139,14 @@ async fn an_interrupt_claude_never_acknowledges_stops_claude_and_ends_the_turn()
             .iter()
             .any(|line| line["request"]["subtype"] == "interrupt")
     );
-    assert!(harness.started().iter().all(|&pid| ended(pid)));
+    assert!(harness.started().iter().all(|&pid| !alive(pid)));
 }
 
+/// Claude Code takes the interrupt, as it does when it runs no turn, and no
+/// result follows.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_acknowledged_interrupt_whose_turn_never_ends_stops_claude_and_the_next_message_resumes()
 {
-    // Claude Code takes the interrupt, as it does when it runs no turn,
-    // and no result follows.
     let harness = Harness::start(&format!("{HANDSHAKE}{STARTS_ANSWERING}<\n{ACKNOWLEDGES}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
@@ -184,7 +175,7 @@ async fn an_acknowledged_interrupt_whose_turn_never_ends_stops_claude_and_the_ne
     assert!(stopped_after < Duration::from_secs(15), "{stopped_after:?}");
     let started = harness.started();
     assert_eq!(started.len(), 2, "{:?}", harness.invocations());
-    assert!(ended(started[0]));
+    assert!(!alive(started[0]));
     assert!(harness.invocations()[1].contains("--resume="));
     assert!(
         next_turn.contains(&Update::TurnFinished {

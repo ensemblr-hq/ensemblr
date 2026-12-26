@@ -15,7 +15,7 @@ use std::io::Write as _;
 use std::process::Command;
 use std::time::Duration;
 
-use crate::support::{Fake, HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until};
+use crate::support::{Fake, HANDSHAKE, Harness, REPLY, alive, eventually, say};
 use chrono::TimeDelta;
 use concierge_client::{ConnectorChangeSpec, ConnectorScope};
 use concierge_core::{ApprovalMode, ConnectorSetting};
@@ -64,18 +64,6 @@ fn initialized(harness: &Harness) -> usize {
         .count()
 }
 
-/// Whether process `pid` runs. A process that exited and wasn't reaped yet
-/// doesn't.
-fn alive(pid: u32) -> bool {
-    let output = Command::new("ps")
-        .args(["-o", "stat=", "-p", &pid.to_string()])
-        .output()
-        .expect("ps to run");
-    let state = String::from_utf8_lossy(&output.stdout);
-    let state = state.trim();
-    !state.is_empty() && !state.starts_with('Z')
-}
-
 fn kill(pid: u32) {
     let status = Command::new("kill")
         .args(["-9", &pid.to_string()])
@@ -92,6 +80,7 @@ fn session_of(invocation: &str) -> &str {
     rest.split_whitespace().next().unwrap()
 }
 
+/// The only start since is the next spare.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plain_chat_takes_the_spare_with_its_task_id_and_scratch_and_starts_no_claude_of_its_own()
 {
@@ -102,15 +91,9 @@ async fn a_plain_chat_takes_the_spare_with_its_task_id_and_scratch_and_starts_no
     let client = harness.client().await;
 
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hi", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
+    say(&client, task.id, "hi").await;
 
     assert_eq!(reserved, vec![task.id.to_string()]);
-    // The only start since is the next spare.
     eventually(|| harness.started().len() == 2).await;
     let invocations = harness.invocations();
     assert_eq!(invocations.len(), 2, "{invocations:?}");
@@ -236,12 +219,7 @@ async fn a_task_that_is_not_a_plain_chat_starts_its_own_claude_and_leaves_the_sp
         .create_task_with(ApprovalMode::Ask, None, vec![folder])
         .await
         .unwrap();
-    let mut subscription = client.subscribe_task(cowork.id).await.unwrap();
-    client
-        .send_message(cowork.id, "read the notes", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
+    say(&client, cowork.id, "read the notes").await;
 
     assert_eq!(harness.started().len(), 2, "its own claude, no replacement");
     assert!(alive(spare_pid));
@@ -250,11 +228,11 @@ async fn a_task_that_is_not_a_plain_chat_starts_its_own_claude_and_leaves_the_sp
     assert_eq!(reserved, vec![chat.id.to_string()]);
 }
 
+/// Ready: a `claude` killed while it starts is a failed start, tried again
+/// only after a pause longer than this test waits.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_spare_that_died_is_replaced_and_its_scratch_removed() {
     let harness = harness(spare());
-    // Ready: a `claude` killed while it starts is a failed start, tried
-    // again only after a pause longer than this test waits.
     ready(&harness, 1).await;
     let before = harness.scratches();
     let pid = harness.started()[0];
@@ -269,12 +247,7 @@ async fn a_spare_that_died_is_replaced_and_its_scratch_removed() {
 
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hi", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
+    say(&client, task.id, "hi").await;
     assert!(!before.contains(&task.id.to_string()));
 }
 
@@ -363,12 +336,7 @@ async fn a_chat_nobody_writes_to_lets_go_of_the_spare_and_still_answers_later() 
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
 
     eventually(|| !alive(pid)).await;
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hi", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
+    say(&client, task.id, "hi").await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -408,24 +376,13 @@ async fn a_chat_that_took_the_spare_resumes_under_the_same_session_after_a_resta
     let session = session_of(&harness.invocations()[0]).to_owned();
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hi", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
-    drop(subscription);
+    say(&client, task.id, "hi").await;
     drop(client);
     harness.stop().await;
 
     harness.restart();
     let client = harness.client().await;
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "again", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
+    say(&client, task.id, "again").await;
 
     let resumed = format!("--resume={session}");
     let invocations = harness.invocations();

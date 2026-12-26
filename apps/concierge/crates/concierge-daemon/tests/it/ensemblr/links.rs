@@ -8,9 +8,7 @@ use concierge_client::{Client, EntryKind, FailureKind, NoticeRemedy, TurnOutcome
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 use concierge_protocol::EnsemblrState;
 
-use super::{
-    ClientError, bridge_state, connector_on, enable, linked, message_from, running, send_and_finish,
-};
+use super::{ClientError, bridge_state, connector_on, enable, linked, message_from, running, say};
 use crate::support::ensemblr::{FakeEnsemblr, PROJECT};
 use crate::support::{
     Fake, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until,
@@ -65,7 +63,7 @@ async fn a_task_mints_with_its_projects_links_first_then_its_own() {
         .id;
     enable(&client, task).await;
 
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
 
     assert_eq!(ensemblr.mint_scopes(), [scope(&["p-2", "p-1"])]);
     assert_ne!(harness.ensemblr_tokens().last().unwrap(), "unset");
@@ -86,8 +84,8 @@ async fn a_task_that_links_none_ensemblr_knows_gets_no_server() {
         .await
         .unwrap();
 
-    send_and_finish(&client, unlinked).await;
-    send_and_finish(&client, unknown).await;
+    say(&client, unlinked, "hello").await;
+    say(&client, unknown, "hello").await;
 
     assert_eq!(ensemblr.mint_scopes(), [scope(&["gone"])]);
     assert_eq!(harness.ensemblr_tokens(), ["unset", "unset"]);
@@ -102,18 +100,18 @@ async fn a_link_change_reaches_the_task_before_its_next_message() {
     running(&client).await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     enable(&client, task).await;
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
 
     client
         .set_task_ensemblr_projects(task, vec![linked("p-1", "Shop"), linked("p-2", "Docs")])
         .await
         .unwrap();
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
     client
         .set_task_ensemblr_projects(task, Vec::new())
         .await
         .unwrap();
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
 
     assert_eq!(
         ensemblr.mint_scopes(),
@@ -331,7 +329,7 @@ async fn a_remote_link_mints_the_local_clone() {
         .set_task_ensemblr_projects(task, vec![link])
         .await
         .unwrap();
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
     assert_eq!(ensemblr.mint_scopes(), [scope(&["b"])]);
     assert_ne!(harness.ensemblr_tokens().last().unwrap(), "unset");
 }

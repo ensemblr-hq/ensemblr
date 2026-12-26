@@ -1,16 +1,11 @@
 //! Projects and Folders driven through `concierge-client`, with the fake
 //! `claude` from phase 2 recording where it runs and what it's given.
-#![expect(
-    clippy::unwrap_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
-)]
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::support::{HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until};
+use crate::support::{HANDSHAKE, Harness, REPLY, eventually, say, turn_finished, updates_until};
 use concierge_client::{
-    AutomationSpec, Client, ClientError, FailureKind, PermissionAnswer, TaskStatus, TriggerSpec,
+    AutomationSpec, ClientError, FailureKind, PermissionAnswer, TaskStatus, TriggerSpec,
     TurnOutcome, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
@@ -28,13 +23,6 @@ const ASKS_TO_WRITE: &str = r#"<
 > {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}
 "#;
 
-/// Sends `text` to `task` and waits for the turn to end.
-async fn turn(client: &Client, task: TaskId, text: &str) -> Vec<Update> {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, turn_finished).await
-}
-
 fn add_dir(path: &Path) -> String {
     format!("--add-dir={}", path.display())
 }
@@ -43,6 +31,8 @@ fn refused_as(error: &ClientError, kind: FailureKind) -> bool {
     matches!(error, ClientError::Daemon(failure) if failure.kind == kind)
 }
 
+/// Claude Code loads the working directory's CLAUDE.md and keeps its
+/// auto-memory by the working directory, so both Tasks share them.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_tasks_in_a_project_run_in_its_directory_where_its_instructions_are() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
@@ -63,13 +53,11 @@ async fn two_tasks_in_a_project_run_in_its_directory_where_its_instructions_are(
             )
             .await
             .unwrap();
-        turn(&client, task.id, text).await;
+        say(&client, task.id, text).await;
         seen.push(harness.working_directory());
         assert_eq!(task.project, Some(project.id));
     }
 
-    // Claude Code loads the working directory's CLAUDE.md and keeps its
-    // auto-memory by the working directory, so both Tasks share them.
     assert_eq!(instructions, directory.join("CLAUDE.md"));
     assert_eq!(seen, [directory.clone(), directory]);
     assert_eq!(
@@ -131,7 +119,7 @@ async fn renaming_a_project_keeps_its_directory_and_so_its_memory() {
         )
         .await
         .unwrap();
-    turn(&client, task.id, "remember this").await;
+    say(&client, task.id, "remember this").await;
     let before = harness.working_directory();
 
     let renamed = client
@@ -147,7 +135,7 @@ async fn renaming_a_project_keeps_its_directory_and_so_its_memory() {
         )
         .await
         .unwrap();
-    turn(&client, later.id, "what did I say?").await;
+    say(&client, later.id, "what did I say?").await;
 
     assert_eq!(renamed.name, "Taxes 2026");
     assert_eq!(renamed.id, project.id);
@@ -157,6 +145,8 @@ async fn renaming_a_project_keeps_its_directory_and_so_its_memory() {
     assert_eq!(projects, [renamed]);
 }
 
+/// A Folder is never the working directory: a Chat at Full access runs at
+/// home.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cowork_task_gets_its_folder_with_add_dir_and_the_claude_md_option() {
     let harness = Harness::start("");
@@ -178,7 +168,7 @@ async fn a_cowork_task_gets_its_folder_with_add_dir_and_the_claude_md_option() {
         option.display()
     ));
 
-    turn(&client, task.id, "sum the receipts").await;
+    say(&client, task.id, "sum the receipts").await;
 
     let arguments = harness.arguments();
     assert!(arguments.contains(&add_dir(&folder)), "{arguments:?}");
@@ -187,8 +177,6 @@ async fn a_cowork_task_gets_its_folder_with_add_dir_and_the_claude_md_option() {
         "{arguments:?}"
     );
     assert_eq!(fs::read_to_string(option).unwrap(), "1");
-    // A Folder is never the working directory: a Chat at Full access runs
-    // at home.
     assert_eq!(harness.working_directory(), harness.home());
     assert_eq!(task.folders, [folder]);
 }
@@ -213,7 +201,7 @@ async fn a_task_reaches_its_projects_folders_then_its_own() {
         .await
         .unwrap();
 
-    turn(&client, task.id, "hello").await;
+    say(&client, task.id, "hello").await;
 
     let directories: Vec<String> = harness
         .arguments()
@@ -236,7 +224,7 @@ async fn attaching_a_folder_starts_claude_again_with_it_and_resumes_the_session(
     let folder = harness.folder("Taxes");
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap();
-    turn(&client, task.id, "first").await;
+    say(&client, task.id, "first").await;
     let first = harness.arguments();
     let session = first
         .iter()
@@ -245,7 +233,7 @@ async fn attaching_a_folder_starts_claude_again_with_it_and_resumes_the_session(
         .to_owned();
 
     client.attach_folder(task.id, &folder).await.unwrap();
-    turn(&client, task.id, "second").await;
+    say(&client, task.id, "second").await;
 
     let second = harness.arguments();
     assert!(!first.contains(&add_dir(&folder)), "{first:?}");
@@ -258,7 +246,7 @@ async fn attaching_a_folder_starts_claude_again_with_it_and_resumes_the_session(
     assert_eq!(listed[0].folders, std::slice::from_ref(&folder));
 
     client.detach_folder(task.id, &folder).await.unwrap();
-    turn(&client, task.id, "third").await;
+    say(&client, task.id, "third").await;
     assert!(!harness.arguments().contains(&add_dir(&folder)));
 }
 
@@ -320,13 +308,13 @@ async fn a_project_folder_attached_later_reaches_its_running_tasks_on_their_next
         )
         .await
         .unwrap();
-    turn(&client, task.id, "first").await;
+    say(&client, task.id, "first").await;
 
     let attached = client
         .attach_project_folder(project.id, &folder)
         .await
         .unwrap();
-    turn(&client, task.id, "second").await;
+    say(&client, task.id, "second").await;
 
     assert_eq!(attached.folders, std::slice::from_ref(&folder));
     assert!(harness.arguments().contains(&add_dir(&folder)));
@@ -337,6 +325,7 @@ async fn a_project_folder_attached_later_reaches_its_running_tasks_on_their_next
     assert_eq!(detached.folders, Vec::<PathBuf>::new());
 }
 
+/// The Folder can still be detached by the path it had.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_folder_that_is_gone_fails_the_task_with_what_to_do() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
@@ -353,7 +342,7 @@ async fn a_folder_that_is_gone_fails_the_task_with_what_to_do() {
         .unwrap();
     fs::remove_dir(&folder).unwrap();
 
-    let updates = turn(&client, task.id, "hello").await;
+    let updates = say(&client, task.id, "hello").await;
 
     let failed = updates.iter().find_map(|update| match update {
         Update::TurnFinished {
@@ -369,7 +358,6 @@ async fn a_folder_that_is_gone_fails_the_task_with_what_to_do() {
         "{:?}",
         listed[0].status
     );
-    // The Folder can still be detached by the path it had.
     client.detach_folder(task.id, &folder).await.unwrap();
 }
 
@@ -489,6 +477,8 @@ async fn projects_keep_the_order_they_are_given() {
     assert!(refused_as(&refused, FailureKind::UnknownProject));
 }
 
+/// An Automation that runs in it would lose its place. The Task carries on
+/// outside any Project, in the same conversation.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_deleted_project_lets_its_tasks_go_and_takes_its_directory() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
@@ -506,7 +496,7 @@ async fn a_deleted_project_lets_its_tasks_go_and_takes_its_directory() {
         .unwrap()
         .id;
     client.archive(archived).await.unwrap();
-    turn(&client, task, "first").await;
+    say(&client, task, "first").await;
     assert_eq!(
         harness.working_directory(),
         harness.project_directory(project.id)
@@ -527,7 +517,6 @@ async fn a_deleted_project_lets_its_tasks_go_and_takes_its_directory() {
         .await
         .unwrap();
 
-    // An Automation that runs in it would lose its place.
     let refused = client.delete_project(project.id).await.unwrap_err();
     assert!(
         refused_as(&refused, FailureKind::InvalidRequest),
@@ -548,8 +537,7 @@ async fn a_deleted_project_lets_its_tasks_go_and_takes_its_directory() {
             .expect("the Task stays");
         assert_eq!(info.project, None);
     }
-    // The Task carries on outside any Project, in the same conversation.
-    turn(&client, task, "second").await;
+    say(&client, task, "second").await;
     assert_eq!(harness.working_directory(), harness.home());
 
     let refused = client.delete_project(project.id).await.unwrap_err();

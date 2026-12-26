@@ -1,25 +1,14 @@
 //! Concierge Skills and a Project's Memory reaching the Harness, driven
 //! through `concierge-client`, with the fake `claude` recording what it's
 //! given (ADR 0090).
-#![expect(
-    clippy::unwrap_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
-)]
-
 use std::fs;
 
-use crate::support::{HANDSHAKE, Harness, REPLY, turn_finished, updates_until};
-use concierge_client::{Client, ClientError, FailureKind, Update};
-use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+use crate::support::{HANDSHAKE, Harness, REPLY, say};
+use concierge_client::{ClientError, FailureKind};
+use concierge_core::{AccessLevel, ApprovalMode};
 
 const REPORT: &str =
     "---\nname: weekly-report\ndescription: Writes the weekly report\n---\nSteps.\n";
-
-async fn turn(client: &Client, task: TaskId, text: &str) -> Vec<Update> {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, turn_finished).await
-}
 
 fn refused(error: &ClientError) -> bool {
     matches!(error, ClientError::Daemon(failure) if failure.kind == FailureKind::InvalidRequest)
@@ -152,7 +141,7 @@ async fn claude_code_gets_the_skills_as_a_plugin_and_the_projects_memory_as_its_
         .unwrap();
     client.move_task(task.id, Some(project.id)).await.unwrap();
 
-    turn(&client, task.id, "hello").await;
+    say(&client, task.id, "hello").await;
 
     let arguments = harness.arguments();
     let plugin = format!("--plugin-dir={}", harness.data().join("skills").display());

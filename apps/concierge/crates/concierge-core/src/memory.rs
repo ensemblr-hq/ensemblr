@@ -1,9 +1,9 @@
 //! A Project's Memory: Markdown files every Harness reads and adds to, one
 //! per thing remembered, with an index beside them (ADR 0090).
 
-use std::path::Path;
 use std::error::Error;
 use std::fmt;
+use std::path::Path;
 
 /// The index of a Memory: one line per file, which every Task in the
 /// Project reads first.

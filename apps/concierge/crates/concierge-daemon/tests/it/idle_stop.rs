@@ -6,14 +6,12 @@
 
 #![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use std::process::Command;
 use std::time::{Duration, Instant};
 
-use crate::support::{Fake, HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until};
+use crate::support::{Fake, HANDSHAKE, Harness, REPLY, alive, eventually, say};
 use concierge_client::{AutomationSpec, Client, TaskStatus, TriggerSpec};
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 
@@ -31,25 +29,6 @@ fn harness(chat_idle: Duration) -> Harness {
         chat_idle: Some(chat_idle),
         ..Fake::default()
     })
-}
-
-/// Whether process `pid` runs. A process that exited and wasn't reaped yet
-/// doesn't.
-fn alive(pid: u32) -> bool {
-    let output = Command::new("ps")
-        .args(["-o", "stat=", "-p", &pid.to_string()])
-        .output()
-        .expect("ps to run");
-    let state = String::from_utf8_lossy(&output.stdout);
-    let state = state.trim();
-    !state.is_empty() && !state.starts_with('Z')
-}
-
-/// Sends `text` to `task` and waits for the turn to end.
-async fn converse(client: &Client, task: TaskId, text: &str) {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, turn_finished).await;
 }
 
 /// The session id that follows `flag` on a recorded command line.
@@ -105,7 +84,7 @@ async fn a_chats_claude_runs_until_its_idle_time_then_stops() {
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
 
     let asked = Instant::now();
-    converse(&client, task.id, "hi").await;
+    say(&client, task.id, "hi").await;
     let pid = harness.started()[0];
 
     eventually(|| !alive(pid)).await;
@@ -121,11 +100,11 @@ async fn a_message_after_the_idle_stop_resumes_the_session() {
     let harness = harness(CHAT_IDLE);
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    converse(&client, task.id, "hi").await;
+    say(&client, task.id, "hi").await;
     let first = harness.started()[0];
     eventually(|| !alive(first)).await;
 
-    converse(&client, task.id, "again").await;
+    say(&client, task.id, "again").await;
 
     let invocations = harness.invocations();
     assert_eq!(invocations.len(), 2, "{invocations:?}");
@@ -141,8 +120,8 @@ async fn a_message_within_the_idle_time_goes_to_the_same_claude() {
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
 
-    converse(&client, task.id, "hi").await;
-    converse(&client, task.id, "again").await;
+    say(&client, task.id, "hi").await;
+    say(&client, task.id, "again").await;
 
     assert_eq!(harness.started().len(), 1);
 }

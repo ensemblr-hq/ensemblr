@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use crate::support::server::{Server, open};
-use crate::support::{Harness, PATIENCE};
+use crate::support::{Harness, PATIENCE, this};
 use concierge_client::{AccountEntry, AccountsStatus, Client, ClientError, FailureKind};
 use concierge_core::MachineId;
 use ensemblr_server::AccountsConfig;
@@ -32,16 +32,6 @@ fn refused(error: ClientError, kind: FailureKind) -> String {
         ClientError::Daemon(failure) if failure.kind == kind => failure.message,
         other => panic!("not a {kind:?} refusal: {other:?}"),
     }
-}
-
-/// The id of the Machine the account lists as this one.
-fn this(account: &AccountEntry) -> MachineId {
-    account
-        .machines
-        .iter()
-        .find(|machine| machine.this)
-        .unwrap()
-        .id
 }
 
 /// The one Account `client`'s daemon is signed in to.

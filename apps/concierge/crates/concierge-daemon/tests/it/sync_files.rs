@@ -8,62 +8,27 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use std::fmt::Write as _;
+use crate::support::transcript::{INIT, RESULT, turn};
 use std::fs;
-use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::support::server::{Server, open};
-use crate::support::{HANDSHAKE, Harness, PATIENCE, turn_finished, updates_until};
+use crate::support::{
+    HANDSHAKE, Harness, PATIENCE, file_with, say, turn_finished, until, updates_until,
+};
 use concierge_client::{Client, FolderTarget, TaskEvent, TaskListEvent, Update};
-use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, ProjectId};
 use ensemblr_sandbox::claude_projects_entry;
-use tokio::time::{sleep, timeout};
+use tokio::time::timeout;
 
 const ADA: &str = "ada@example.com";
-
-/// What starts a turn: the init line.
-const INIT: &str =
-    "> {\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{session_id}}\"}\n";
-
-/// What ends it.
-const RESULT: &str = "> {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"session_id\":\"{{session_id}}\"}\n";
 
 /// A turn that answers at once, with nothing written.
 fn quick() -> String {
     format!(
         "{HANDSHAKE}<\n{INIT}> {{\"type\":\"assistant\",\"message\":{{\"id\":\"m1\",\"content\":[{{\"type\":\"text\",\"text\":\"Hello\"}}]}},\"session_id\":\"{{{{session_id}}}}\",\"parent_tool_use_id\":null}}\n{RESULT}"
     )
-}
-
-/// The shell that finds this `claude`'s transcript, in `$t`: the entry of
-/// the directory it runs in, and the session it was started with.
-const FIND_TRANSCRIPT: &str = "t=\"$HOME/.claude/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')/$(sed -n 's/^--session-id=//p;s/^--resume=//p' \"$FAKE_CLAUDE_ARGS\").jsonl\"";
-
-/// A turn that copies the transcript it finds when it starts to `seen`,
-/// writes `files` into `scratch` and appends a line saying `marker` to the
-/// transcript, as Claude Code would.
-fn turn(scratch: &Path, files: &[(&str, &str)], marker: &str, seen: &Path) -> String {
-    let mut steps = format!("{HANDSHAKE}<\n{INIT}");
-    writeln!(
-        steps,
-        "run {FIND_TRANSCRIPT}; cat \"$t\" > '{}' 2>/dev/null; mkdir -p \"$(dirname \"$t\")\"; echo '{{\"turn\":\"{marker}\"}}' >> \"$t\"",
-        seen.display()
-    )
-    .unwrap();
-    for (name, text) in files {
-        let path = scratch.join(name);
-        writeln!(
-            steps,
-            "run mkdir -p '{}' && printf '%s' '{text}' > '{}'",
-            path.parent().unwrap().display(),
-            path.display()
-        )
-        .unwrap();
-    }
-    steps.push_str(RESULT);
-    steps
 }
 
 /// Two daemons signed in to one Account on one server.
@@ -90,39 +55,6 @@ impl Pair {
             bc,
         }
     }
-}
-
-/// Calls `check` until it answers, failing the test if it doesn't in time.
-async fn until<T, F, Fut>(what: &str, mut check: F) -> T
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Option<T>>,
-{
-    timeout(PATIENCE, async {
-        loop {
-            if let Some(found) = check().await {
-                return found;
-            }
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
-}
-
-/// The text of the file at `path`, once it is there.
-async fn file_with(what: &str, path: PathBuf, text: &str) {
-    until(what, || async {
-        (fs::read_to_string(&path).ok()? == text).then_some(())
-    })
-    .await;
-}
-
-/// Sends `text` in `task` and waits for the turn to end.
-async fn say(client: &Client, task: TaskId, text: &str) {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, turn_finished).await;
 }
 
 /// The Claude Code session `harness`'s last `claude` ran.

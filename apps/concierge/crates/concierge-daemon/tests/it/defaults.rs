@@ -9,11 +9,7 @@ use concierge_core::{AccessLevel, ApprovalMode, Grant};
 
 /// A daemon with a sandbox, so every level can be chosen.
 fn harness() -> Harness {
-    Harness::with(&Fake {
-        scenario: HANDSHAKE,
-        sandbox: true,
-        ..Fake::default()
-    })
+    Harness::sandboxed(HANDSHAKE)
 }
 
 fn defaults(

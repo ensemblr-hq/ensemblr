@@ -3,17 +3,13 @@
 //! the fake `claude` from phase 2. Nothing here starts a `claude` below
 //! Full access, so the sandbox is a stand-in that never runs.
 
-use crate::support::{Fake, HANDSHAKE, Harness};
+use crate::support::{HANDSHAKE, Harness};
 use concierge_client::{ClientError, FailureKind};
 use concierge_core::{AccessLevel, ApprovalMode};
 
 /// A daemon with a sandbox, so every level can be chosen.
 fn harness() -> Harness {
-    Harness::with(&Fake {
-        scenario: HANDSHAKE,
-        sandbox: true,
-        ..Fake::default()
-    })
+    Harness::sandboxed(HANDSHAKE)
 }
 
 #[tokio::test(flavor = "multi_thread")]

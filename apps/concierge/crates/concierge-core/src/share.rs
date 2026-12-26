@@ -293,9 +293,8 @@ impl Share {
 fn stands_in(text: &str, line: &str) -> bool {
     text.match_indices(line).any(|(start, _)| {
         let before = text[..start].chars().next_back();
-        let after = text[start + line.len()..].trim_start_matches([
-            '.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', '\'',
-        ]);
+        let after = text[start + line.len()..]
+            .trim_start_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', '\'']);
         before.is_none_or(|c| c.is_whitespace() || "([{<\"'".contains(c))
             && after.chars().next().is_none_or(char::is_whitespace)
     })

@@ -9,19 +9,16 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
-use crate::support::{Fake, HANDSHAKE, Harness, REPLY, turn_finished, updates_until};
+use crate::support::{HANDSHAKE, Harness, REPLY, turn_finished, updates_until};
 use concierge_client::{
     ClientError, Entry, EntryKind, FailureKind, GrantAvailability, TaskInfo, TaskSubscription,
     Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
 
+/// A sandboxed daemon whose `claude` answers one message.
 fn harness() -> Harness {
-    Harness::with(&Fake {
-        scenario: &format!("{HANDSHAKE}{REPLY}"),
-        sandbox: true,
-        ..Fake::default()
-    })
+    Harness::sandboxed(&format!("{HANDSHAKE}{REPLY}"))
 }
 
 async fn create(

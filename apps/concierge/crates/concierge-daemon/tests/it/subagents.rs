@@ -4,7 +4,7 @@
 //! Task's history, status and Stop have to follow them.
 
 use crate::support;
-use crate::support::{HANDSHAKE, Harness, updates_until, wait_for_file};
+use crate::support::{HANDSHAKE, Harness, answering, updates_until, wait_for_file};
 use concierge_client::{Entry, EntryKind, PermissionAnswer, TaskStatus, TurnOutcome, Update};
 use concierge_core::ApprovalMode;
 use serde_json::Value;
@@ -402,16 +402,7 @@ async fn stop_during_a_turn_stops_the_subagents_a_newer_claude_would_leave_runni
         ..support::Fake::default()
     });
     let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "Take your time", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::Text { .. })
-    })
-    .await;
+    let (task, mut subscription) = answering(&client, ApprovalMode::Auto, "Take your time").await;
 
     client.interrupt(task.id).await.unwrap();
     let updates = updates_until(&mut subscription, idle).await;

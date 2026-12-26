@@ -11,17 +11,13 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::PathBuf;
 
-use crate::support::{Fake, HANDSHAKE, Harness};
+use crate::support::{HANDSHAKE, Harness};
 use concierge_client::{ClientError, FailureKind, ServerHosts};
 use serde_json::{Value, json};
 
 /// A daemon with a sandbox, so it reads `sandbox.json`.
 fn harness() -> Harness {
-    Harness::with(&Fake {
-        scenario: HANDSHAKE,
-        sandbox: true,
-        ..Fake::default()
-    })
+    Harness::sandboxed(HANDSHAKE)
 }
 
 fn settings_file(harness: &Harness) -> PathBuf {

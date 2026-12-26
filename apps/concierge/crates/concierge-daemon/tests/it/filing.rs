@@ -10,7 +10,8 @@
 use std::time::Duration;
 
 use crate::support::{
-    Fake, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until,
+    Fake, HANDSHAKE, Harness, PATIENCE, REPLY, answering, eventually, say, turn_finished,
+    updates_until,
 };
 use concierge_client::{
     Client, ClientError, FailureKind, TaskInfo, TaskListEvent, TaskStatus, TurnOutcome, Update,
@@ -27,13 +28,6 @@ const SLOW_REPLY: &str = r#"<
 sleep 1
 > {"type":"result","subtype":"success","is_error":false,"result":"Hel","session_id":"{{session_id}}"}
 "#;
-
-/// Sends `text` to `task` and waits for the turn to end.
-async fn turn(client: &Client, task: TaskId, text: &str) -> Vec<Update> {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, turn_finished).await
-}
 
 async fn info(client: &Client, task: TaskId) -> TaskInfo {
     client
@@ -100,9 +94,9 @@ async fn claude_codes_title_replaces_the_first_line_once() {
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
 
-    turn(&client, task.id, "hello there\nand more").await;
+    say(&client, task.id, "hello there\nand more").await;
     until_titled(&client, task.id, "Saying hello").await;
-    turn(&client, task.id, "again").await;
+    say(&client, task.id, "again").await;
 
     let asked = title_requests(&harness);
     assert_eq!(asked.len(), 1, "{asked:?}");
@@ -114,10 +108,11 @@ async fn claude_codes_title_replaces_the_first_line_once() {
     );
 }
 
+/// The first `claude` ends its turn and exits before it reads the title
+/// request. Its turn ends a moment before it does. Until the Task has seen it
+/// end, a message still goes to it, as the next test shows.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_title_the_first_claude_had_no_time_for_is_asked_of_the_next() {
-    // The first `claude` ends its turn and exits before it reads the
-    // title request.
     let first = format!("{HANDSHAKE}{REPLY}exit 0\n");
     let harness = Harness::with(&Fake {
         scenario: &first,
@@ -127,12 +122,10 @@ async fn a_title_the_first_claude_had_no_time_for_is_asked_of_the_next() {
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
 
-    turn(&client, task.id, "hello").await;
-    // Its turn ends a moment before it does. Until the Task has seen it
-    // end, a message still goes to it, as the next test shows.
+    say(&client, task.id, "hello").await;
     until_failed(&client, task.id).await;
     harness.play(&format!("{HANDSHAKE}{REPLY}"));
-    turn(&client, task.id, "again").await;
+    say(&client, task.id, "again").await;
     until_titled(&client, task.id, "Saying hello").await;
 
     let asked = title_requests(&harness);
@@ -140,10 +133,12 @@ async fn a_title_the_first_claude_had_no_time_for_is_asked_of_the_next() {
     assert_eq!(asked[0]["request"]["description"], "hello");
 }
 
+/// The first `claude` ends its turn, then takes a second to exit, and reads
+/// neither the title request nor the message sent meanwhile. The next `claude`
+/// takes the message the first never read, whether it went to the first or, on
+/// a slow machine, straight to the next.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_title_is_asked_of_the_claude_after_one_that_ended_with_a_message_unread() {
-    // The first `claude` ends its turn, then takes a second to exit, and
-    // reads neither the title request nor the message sent meanwhile.
     let first = format!("{HANDSHAKE}{REPLY}sleep 1\nexit 0\n");
     let harness = Harness::with(&Fake {
         scenario: &first,
@@ -153,12 +148,10 @@ async fn a_title_is_asked_of_the_claude_after_one_that_ended_with_a_message_unre
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
 
-    turn(&client, task.id, "hello").await;
+    say(&client, task.id, "hello").await;
     harness.play(&format!("{HANDSHAKE}{REPLY}{REPLY}"));
-    // The next `claude` takes the message the first never read, whether
-    // it went to the first or, on a slow machine, straight to the next.
-    let again = turn(&client, task.id, "again").await;
-    turn(&client, task.id, "once more").await;
+    let again = say(&client, task.id, "again").await;
+    say(&client, task.id, "once more").await;
     assert_eq!(
         again.last(),
         Some(&Update::TurnFinished {
@@ -173,15 +166,15 @@ async fn a_title_is_asked_of_the_claude_after_one_that_ended_with_a_message_unre
     assert_eq!(asked[0]["request"]["description"], "hello");
 }
 
+/// The fake turns the request down as soon as it reads it.
 #[tokio::test(flavor = "multi_thread")]
 async fn without_claude_codes_title_the_first_line_stays() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
 
-    turn(&client, task.id, "  \nhello there\nand more").await;
+    say(&client, task.id, "  \nhello there\nand more").await;
     eventually(|| !title_requests(&harness).is_empty()).await;
-    // The fake turns the request down as soon as it reads it.
     sleep(Duration::from_millis(300)).await;
 
     assert_eq!(
@@ -190,6 +183,7 @@ async fn without_claude_codes_title_the_first_line_stays() {
     );
 }
 
+/// Claude is answering, so the title request went out with the message.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_title_the_user_gives_wins_over_one_claude_code_is_still_making() {
     let scenario = format!("{HANDSHAKE}{SLOW_REPLY}");
@@ -199,18 +193,7 @@ async fn a_title_the_user_gives_wins_over_one_claude_code_is_still_making() {
         ..Fake::default()
     });
     let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-
-    client
-        .send_message(task.id, "hello", Vec::new())
-        .await
-        .unwrap();
-    // Claude is answering, so the title request went out with the message.
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::Text { .. })
-    })
-    .await;
+    let (task, mut subscription) = answering(&client, ApprovalMode::Ask, "hello").await;
     client
         .rename_task(task.id, "My own title".to_owned())
         .await
@@ -225,6 +208,7 @@ async fn a_title_the_user_gives_wins_over_one_claude_code_is_still_making() {
     );
 }
 
+/// Naming a Task isn't working in it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_the_user_named_first_keeps_the_name_and_asks_for_no_title() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
@@ -239,12 +223,11 @@ async fn a_task_the_user_named_first_keeps_the_name_and_asks_for_no_title() {
     let blank = client.rename_task(task.id, " \n ".to_owned()).await;
     let long = client.rename_task(task.id, "x".repeat(201)).await;
     let renamed = info(&client, task.id).await;
-    turn(&client, task.id, "hello").await;
+    say(&client, task.id, "hello").await;
 
     assert!(refused_as(&blank.unwrap_err(), FailureKind::InvalidRequest));
     assert!(refused_as(&long.unwrap_err(), FailureKind::InvalidRequest));
     assert_eq!(renamed.title.as_deref(), Some("Taxes 2026"));
-    // Naming a Task isn't working in it.
     assert_eq!(renamed.last_activity, created);
     assert_eq!(
         info(&client, task.id).await.title.as_deref(),
@@ -304,7 +287,7 @@ async fn a_task_that_moves_resumes_its_session_in_its_new_place() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap();
-    turn(&client, task.id, "first").await;
+    say(&client, task.id, "first").await;
     let session = harness
         .arguments()
         .iter()
@@ -315,7 +298,7 @@ async fn a_task_that_moves_resumes_its_session_in_its_new_place() {
 
     client.move_task(task.id, Some(project.id)).await.unwrap();
     assert_eq!(info(&client, task.id).await.project, Some(project.id));
-    turn(&client, task.id, "second").await;
+    say(&client, task.id, "second").await;
     assert_eq!(
         harness.working_directory(),
         harness.project_directory(project.id)
@@ -327,7 +310,7 @@ async fn a_task_that_moves_resumes_its_session_in_its_new_place() {
     );
 
     client.move_task(task.id, None).await.unwrap();
-    turn(&client, task.id, "third").await;
+    say(&client, task.id, "third").await;
     assert_eq!(info(&client, task.id).await.project, None);
     assert_eq!(harness.working_directory(), harness.home());
 
@@ -336,6 +319,10 @@ async fn a_task_that_moves_resumes_its_session_in_its_new_place() {
     assert!(refused_as(&refused, FailureKind::UnknownProject));
 }
 
+/// The list of Tasks outside any Project: the highest place first. The newest
+/// starts on top. Next to itself, a Task stays where it is. Writing in a Task
+/// brings it back to the top. A pinned Task isn't in the list. A pinned Task,
+/// or one in another Project, joins the list on the way.
 #[tokio::test(flavor = "multi_thread")]
 async fn unpinned_tasks_take_the_place_they_are_dropped_in() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
@@ -347,7 +334,6 @@ async fn unpinned_tasks_take_the_place_they_are_dropped_in() {
     let [first, second, third] = tasks[..] else {
         unreachable!("three Tasks were made")
     };
-    // The list of Tasks outside any Project: the highest place first.
     let order = async || {
         let mut listed: Vec<(i64, TaskId)> = client
             .list_tasks(false)
@@ -360,7 +346,6 @@ async fn unpinned_tasks_take_the_place_they_are_dropped_in() {
         listed.sort_unstable();
         listed.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
     };
-    // The newest starts on top.
     assert_eq!(order().await, [third, second, first]);
     let activity = info(&client, first).await.last_activity;
 
@@ -368,21 +353,17 @@ async fn unpinned_tasks_take_the_place_they_are_dropped_in() {
     assert_eq!(order().await, [first, third, second]);
     client.place_task(third, second, true).await.unwrap();
     assert_eq!(order().await, [first, second, third]);
-    // Next to itself, a Task stays where it is.
     client.place_task(second, second, true).await.unwrap();
     assert_eq!(order().await, [first, second, third]);
     assert_eq!(info(&client, first).await.last_activity, activity);
 
-    // Writing in a Task brings it back to the top.
-    turn(&client, third, "hello").await;
+    say(&client, third, "hello").await;
     assert_eq!(order().await, [third, first, second]);
 
-    // A pinned Task isn't in the list.
     client.pin_task(first, None).await.unwrap();
     let refused = client.place_task(second, first, false).await.unwrap_err();
     assert!(refused_as(&refused, FailureKind::InvalidRequest));
 
-    // A pinned Task, or one in another Project, joins the list on the way.
     let project = client.create_project("Taxes", Vec::new()).await.unwrap().id;
     client.move_task(second, Some(project)).await.unwrap();
     assert_eq!(order().await, [third]);
@@ -393,13 +374,14 @@ async fn unpinned_tasks_take_the_place_they_are_dropped_in() {
     assert_eq!(info(&client, second).await.project, None);
 }
 
+/// It stays deleted after the daemon restarts and rebuilds what it shows.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_deleted_task_is_gone_from_the_list_search_and_disk() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     let kept = client.create_task(ApprovalMode::Auto).await.unwrap().id;
-    turn(&client, task, "the invoice from Basel").await;
+    say(&client, task, "the invoice from Basel").await;
     assert_eq!(client.search("Basel", 10).await.unwrap().len(), 1);
     let scratch = harness.scratch(task);
     std::fs::create_dir_all(&scratch).unwrap();
@@ -446,7 +428,6 @@ async fn a_deleted_task_is_gone_from_the_list_search_and_disk() {
         assert!(refused_as(&refused, FailureKind::UnknownTask), "{refused}");
     }
 
-    // It stays deleted after the daemon restarts and rebuilds what it shows.
     drop((list, subscription, client));
     let mut harness = harness;
     harness.stop().await;

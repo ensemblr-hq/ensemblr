@@ -11,17 +11,16 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use std::fmt::Write as _;
+use crate::support::transcript::{INIT, RESULT, turn};
 use std::fs;
-use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use crate::support::server::{Server, open};
-use crate::support::{Fake, HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
-use concierge_client::{AccountEntry, Client, ClientError, Entry, EntryKind, FailureKind};
+use crate::support::{HANDSHAKE, Harness, REPLY, file_with, refusal, say_past_unmapped, until};
+use concierge_client::{AccountEntry, Client, Entry, EntryKind, FailureKind};
 use concierge_core::{AccountId, ApprovalMode, TaskId};
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
 
 const ADA: &str = "ada@example.com";
 const BO: &str = "bo@example.com";
@@ -36,38 +35,9 @@ fn quick() -> String {
     format!("{HANDSHAKE}{REPLY}{REPLY}")
 }
 
+/// A sandboxed daemon whose `claude` answers two turns at once.
 fn daemon() -> Harness {
-    Harness::with(&Fake {
-        scenario: &quick(),
-        sandbox: true,
-        ..Fake::default()
-    })
-}
-
-async fn until<T, F, Fut>(what: &str, mut check: F) -> T
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Option<T>>,
-{
-    timeout(PATIENCE, async {
-        loop {
-            if let Some(found) = check().await {
-                return found;
-            }
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
-}
-
-async fn say(client: &Client, task: TaskId, text: &str) {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client
-        .send_message_past_unmapped(task, text, Vec::new(), true)
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
+    Harness::sandboxed(&quick())
 }
 
 /// The one Account `client`'s daemon is signed in to.
@@ -138,13 +108,6 @@ fn everything_in(database: &Path) -> String {
     all
 }
 
-fn refusal(error: ClientError) -> (FailureKind, String) {
-    match error {
-        ClientError::Daemon(failure) => (failure.kind, failure.message),
-        other => panic!("not a refusal: {other:?}"),
-    }
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn the_server_holds_no_task_text_project_name_or_skill_text() {
     let server = Server::start(open()).await;
@@ -169,7 +132,7 @@ async fn the_server_holds_no_task_text_project_name_or_skill_text() {
         .await
         .unwrap()
         .id;
-    say(&client, task, TASK_TEXT).await;
+    say_past_unmapped(&client, task, TASK_TEXT).await;
     synced(&client).await;
 
     let held = everything_in(&server.database());
@@ -179,54 +142,11 @@ async fn the_server_holds_no_task_text_project_name_or_skill_text() {
     }
 }
 
-/// What starts a turn of the `claude` that plays files: the init line.
-const INIT: &str =
-    "> {\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{session_id}}\"}\n";
-
-/// What ends it.
-const RESULT: &str = "> {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"session_id\":\"{{session_id}}\"}\n";
-
-/// The shell that finds this `claude`'s transcript, in `$t`.
-const FIND_TRANSCRIPT: &str = "t=\"$HOME/.claude/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')/$(sed -n 's/^--session-id=//p;s/^--resume=//p' \"$FAKE_CLAUDE_ARGS\").jsonl\"";
-
 /// A turn that answers at once, with nothing written.
 fn plain() -> String {
     format!(
         "{HANDSHAKE}<\n{INIT}> {{\"type\":\"assistant\",\"message\":{{\"id\":\"m1\",\"content\":[{{\"type\":\"text\",\"text\":\"Hello\"}}]}},\"session_id\":\"{{{{session_id}}}}\",\"parent_tool_use_id\":null}}\n{RESULT}"
     )
-}
-
-/// A turn that copies the transcript it finds when it starts to `seen`,
-/// writes `files` into `scratch` and appends `marker` to the transcript, as
-/// Claude Code would.
-fn turn(scratch: &Path, files: &[(&str, &str)], marker: &str, seen: &Path) -> String {
-    let mut steps = format!("{HANDSHAKE}<\n{INIT}");
-    writeln!(
-        steps,
-        "run {FIND_TRANSCRIPT}; cat \"$t\" > '{}' 2>/dev/null; mkdir -p \"$(dirname \"$t\")\"; echo '{{\"turn\":\"{marker}\"}}' >> \"$t\"",
-        seen.display()
-    )
-    .unwrap();
-    for (name, text) in files {
-        let path = scratch.join(name);
-        writeln!(
-            steps,
-            "run mkdir -p '{}' && printf '%s' '{text}' > '{}'",
-            path.parent().unwrap().display(),
-            path.display()
-        )
-        .unwrap();
-    }
-    steps.push_str(RESULT);
-    steps
-}
-
-/// The text of the file at `path`, once it is `text`.
-async fn file_with(what: &str, path: PathBuf, text: &str) {
-    until(what, || async {
-        (fs::read_to_string(&path).ok()? == text).then_some(())
-    })
-    .await;
 }
 
 /// The bytes of every file under `directory`, as text.
@@ -251,6 +171,8 @@ const TRANSCRIPT_MARKER: &str = "claude-was-told-the-pin";
 const MEMORY_TEXT: &str = "Ada files her taxes in April";
 const INSTRUCTIONS_TEXT: &str = "Always answer in haiku";
 
+/// Ada's second Machine decrypts all of it: the Scratch and the Project's
+/// files as they arrive, the transcript when it continues the Task.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_server_holds_no_scratch_transcript_or_project_file_and_another_machine_decrypts_them()
 {
@@ -282,11 +204,9 @@ async fn the_server_holds_no_scratch_transcript_or_project_file_and_another_mach
         TRANSCRIPT_MARKER,
         &a.home().join("seen"),
     ));
-    say(&ac, task, TASK_TEXT).await;
+    say_past_unmapped(&ac, task, TASK_TEXT).await;
     synced(&ac).await;
 
-    // Ada's second Machine decrypts all of it: the Scratch and the Project's
-    // files as they arrive, the transcript when it continues the Task.
     server.sign_in(&bc, ADA).await;
     file_with(
         "the Scratch file on B",
@@ -311,7 +231,7 @@ async fn the_server_holds_no_scratch_transcript_or_project_file_and_another_mach
     .await;
     let b_seen = b.home().join("seen");
     b.play(&turn(&b.scratch(task), &[], "b1", &b_seen));
-    say(&bc, task, "and from B").await;
+    say_past_unmapped(&bc, task, "and from B").await;
     let seen = fs::read_to_string(&b_seen).unwrap();
     assert!(seen.contains(TRANSCRIPT_MARKER), "{seen:?}");
 
@@ -336,6 +256,8 @@ async fn the_server_holds_no_scratch_transcript_or_project_file_and_another_mach
     }
 }
 
+/// Ada's Account encrypted the blob; Bo's Machine fetches it through the Task
+/// and opens it with the key Ada's event carries.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_collaborator_fetches_and_decrypts_a_shared_tasks_scratch() {
     let server = Server::start(open()).await;
@@ -350,11 +272,9 @@ async fn a_collaborator_fetches_and_decrypts_a_shared_tasks_scratch() {
         "a1",
         &ada.home().join("seen"),
     ));
-    say(&ac, task, "the plan is in the Scratch").await;
+    say_past_unmapped(&ac, task, "the plan is in the Scratch").await;
     ac.invite_collaborator(task, BO.to_owned()).await.unwrap();
 
-    // Ada's Account encrypted the blob; Bo's Machine fetches it through the
-    // Task and opens it with the key Ada's event carries.
     file_with(
         "Ada's Scratch file on Bo's Machine",
         bo.scratch(task).join("shared/plan.md"),
@@ -368,6 +288,8 @@ async fn a_collaborator_fetches_and_decrypts_a_shared_tasks_scratch() {
     );
 }
 
+/// The server hands out another key for Ada from now on, as one that wanted to
+/// pass off its own invitations as hers would.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_starters_key_the_server_swaps_after_the_invitation_shows_as_changed() {
     let three = Three::start().await;
@@ -377,7 +299,7 @@ async fn a_starters_key_the_server_swaps_after_the_invitation_shows_as_changed()
         .await
         .unwrap()
         .id;
-    say(&three.ada, task, "before Bo came").await;
+    say_past_unmapped(&three.ada, task, "before Bo came").await;
     three
         .ada
         .invite_collaborator(task, BO.to_owned())
@@ -397,8 +319,6 @@ async fn a_starters_key_the_server_swaps_after_the_invitation_shows_as_changed()
     let before = starter(&three.bo.collaborator_keys(task).await.unwrap());
     assert!(!before.changed, "{before:?}");
 
-    // The server hands out another key for Ada from now on, as one that
-    // wanted to pass off its own invitations as hers would.
     let other = ensemblr_crypto::CollaboratorKeyPair::of(&ensemblr_crypto::AccountKey::from_bytes(
         [0xEE; 32],
     ))
@@ -420,6 +340,7 @@ async fn a_starters_key_the_server_swaps_after_the_invitation_shows_as_changed()
     );
 }
 
+/// The server hands out another key for Bo from now on.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_invitation_to_an_account_whose_key_the_server_swapped_is_refused() {
     let three = Three::start().await;
@@ -429,13 +350,12 @@ async fn an_invitation_to_an_account_whose_key_the_server_swapped_is_refused() {
         .await
         .unwrap()
         .id;
-    say(&three.ada, first, "before Bo came").await;
+    say_past_unmapped(&three.ada, first, "before Bo came").await;
     three
         .ada
         .invite_collaborator(first, BO.to_owned())
         .await
         .unwrap();
-    // The server hands out another key for Bo from now on.
     let other = ensemblr_crypto::CollaboratorKeyPair::of(&ensemblr_crypto::AccountKey::from_bytes(
         [0xEE; 32],
     ))
@@ -454,7 +374,7 @@ async fn an_invitation_to_an_account_whose_key_the_server_swapped_is_refused() {
         .await
         .unwrap()
         .id;
-    say(&three.ada, second, "for Bo too").await;
+    say_past_unmapped(&three.ada, second, "for Bo too").await;
 
     let (kind, message) = refusal(
         three
@@ -470,6 +390,9 @@ async fn an_invitation_to_an_account_whose_key_the_server_swapped_is_refused() {
     assert_eq!(subscription.state().sharing.collaborators, []);
 }
 
+/// With the code and the Recovery key: everything. With the code alone: signed
+/// in, locked, and nothing comes down. A wrong key is refused, and the right
+/// one unlocks it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_machine_reads_the_account_only_with_its_recovery_key() {
     let server = Server::start(open()).await;
@@ -485,10 +408,9 @@ async fn a_second_machine_reads_the_account_only_with_its_recovery_key() {
         .await
         .unwrap()
         .id;
-    say(&fc, task, TASK_TEXT).await;
+    say_past_unmapped(&fc, task, TASK_TEXT).await;
     synced(&fc).await;
 
-    // With the code and the Recovery key: everything.
     server.sign_in(&sc, ADA).await;
     until("the Task on the second Machine", || async {
         messages(&sc, task)
@@ -501,7 +423,6 @@ async fn a_second_machine_reads_the_account_only_with_its_recovery_key() {
     assert!(!keys[0].locked);
     assert_eq!(keys[0].recovery_key, None, "only a new Account shows one");
 
-    // With the code alone: signed in, locked, and nothing comes down.
     let locked = server.sign_in_locked(&tc, ADA).await;
     assert!(
         locked
@@ -514,7 +435,6 @@ async fn a_second_machine_reads_the_account_only_with_its_recovery_key() {
     sleep(Duration::from_secs(1)).await;
     assert_eq!(tc.list_tasks(false).await.unwrap().len(), 0);
 
-    // A wrong key is refused, and the right one unlocks it.
     let wrong = tc
         .unlock_account(
             locked.account,
@@ -601,6 +521,10 @@ impl Three {
     }
 }
 
+/// Both sides see the same key for each Account in the Task, once Cy's
+/// invitation has reached Bo too: Ada's message can come first. Bo leaves;
+/// what Ada writes next is under the next epoch's key, which Cy got sealed in
+/// the removal and Bo never did.
 #[tokio::test(flavor = "multi_thread")]
 async fn after_a_removal_the_collaborators_who_stay_read_the_next_epoch_and_both_sides_see_one_fingerprint()
  {
@@ -611,7 +535,7 @@ async fn after_a_removal_the_collaborators_who_stay_read_the_next_epoch_and_both
         .await
         .unwrap()
         .id;
-    say(&three.ada, task, "before anyone came").await;
+    say_past_unmapped(&three.ada, task, "before anyone came").await;
     three
         .ada
         .invite_collaborator(task, BO.to_owned())
@@ -632,8 +556,6 @@ async fn after_a_removal_the_collaborators_who_stay_read_the_next_epoch_and_both
         .await;
     }
 
-    // Both sides see the same key for each Account in the Task, once Cy's
-    // invitation has reached Bo too: Ada's message can come first.
     let on_ada = three.ada.collaborator_keys(task).await.unwrap();
     assert_eq!(on_ada.len(), 3, "{on_ada:?}");
     let on_bo = until("every Account's key at Bo's", || async {
@@ -660,10 +582,8 @@ async fn after_a_removal_the_collaborators_who_stay_read_the_next_epoch_and_both
         own[0].fingerprint
     );
 
-    // Bo leaves; what Ada writes next is under the next epoch's key, which
-    // Cy got sealed in the removal and Bo never did.
     three.ada.remove_collaborator(task, bo).await.unwrap();
-    say(&three.ada, task, "after Bo left").await;
+    say_past_unmapped(&three.ada, task, "after Bo left").await;
     until("the message after the removal at Cy's", || async {
         messages(&three.cy, task)
             .await

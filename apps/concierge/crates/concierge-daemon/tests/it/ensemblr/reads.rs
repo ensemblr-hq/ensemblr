@@ -37,7 +37,7 @@ async fn a_folder_access_task_reads_its_linked_clone_and_workspaces_and_never_wr
     enable(&client, task).await;
     let (checkout, workspaces) = ensemblr.make_places();
 
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
 
     let arguments = harness
         .sandbox_arguments()
@@ -77,7 +77,7 @@ async fn a_sandboxed_task_reads_nothing_of_its_linked_projects() {
     enable(&client, task).await;
     let (checkout, _) = ensemblr.make_places();
 
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
 
     let arguments = harness
         .sandbox_arguments()
@@ -115,7 +115,7 @@ async fn a_project_the_task_does_not_link_is_not_read_whatever_ensemblr_answers(
     let (checkout, _) = ensemblr.make_places();
     let unlinked = ensemblr.answer_unrequested_project("unlinked-id", "Unlinked");
 
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
 
     let arguments = harness
         .sandbox_arguments()
@@ -151,7 +151,7 @@ async fn a_full_access_task_reads_a_linked_clone_outside_ensemblrs_root_and_neve
     enable(&client, task).await;
     let (checkout, workspaces) = ensemblr.make_places();
 
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
 
     let arguments = harness
         .sandbox_arguments()
@@ -162,6 +162,8 @@ async fn a_full_access_task_reads_a_linked_clone_outside_ensemblrs_root_and_neve
     }
 }
 
+/// Full access keeps a read-only Folder read-only in the sandbox, and this
+/// machine has none: the launch is refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_launch_refused_by_a_local_check_mints_no_token() {
     let ensemblr = FakeEnsemblr::start().await;
@@ -191,9 +193,7 @@ async fn a_launch_refused_by_a_local_check_mints_no_token() {
         .unwrap();
     enable(&client, task).await;
 
-    // Full access keeps a read-only Folder read-only in the sandbox, and
-    // this machine has none: the launch is refused.
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
 
     assert_eq!(ensemblr.mints(), Vec::new());
 }

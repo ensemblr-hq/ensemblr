@@ -17,11 +17,12 @@ use std::time::Duration;
 
 use crate::support::ensemblr::{FakeEnsemblr, PROJECT, VERSION};
 use crate::support::{
-    Fake, Gate, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until,
+    Fake, Gate, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, linked, say, turn_finished,
+    updates_until,
 };
 use concierge_client::{
-    Author, Client, ClientError, ConnectorChangeSpec, ConnectorScope, EnsemblrProjectInfo,
-    EntryKind, FailureKind, PermissionAnswer, TaskStatus, Update,
+    Author, Client, ClientError, ConnectorChangeSpec, ConnectorScope, EntryKind, FailureKind,
+    PermissionAnswer, TaskStatus, Update,
 };
 use concierge_core::AccessLevel;
 use concierge_core::{ApprovalMode, ConnectorSetting, Harness as HarnessKind};
@@ -78,23 +79,6 @@ async fn connector_on(client: &Client, task: concierge_core::TaskId) {
         .await
         .unwrap();
 }
-/// Returns an Ensemblr Project fixture for the supplied identifiers.
-fn linked(id: &str, name: &str) -> EnsemblrProjectInfo {
-    EnsemblrProjectInfo {
-        origin: None,
-        id: id.to_owned(),
-        name: name.to_owned(),
-    }
-}
-
-async fn send_and_finish(client: &Client, task: concierge_core::TaskId) {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client
-        .send_message(task, "hello", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
-}
 
 async fn bridge_state(client: &Client, wanted: EnsemblrState) {
     let result = timeout(PATIENCE, async {
@@ -137,7 +121,7 @@ async fn ensemblr_is_off_until_a_layer_names_it_even_when_others_are_allowed() {
     running(&client).await;
 
     let first = client.create_task(ApprovalMode::Auto).await.unwrap().id;
-    send_and_finish(&client, first).await;
+    say(&client, first, "hello").await;
     client
         .set_connectors(
             ConnectorScope::Defaults,
@@ -147,7 +131,7 @@ async fn ensemblr_is_off_until_a_layer_names_it_even_when_others_are_allowed() {
         .await
         .unwrap();
     let second = client.create_task(ApprovalMode::Auto).await.unwrap().id;
-    send_and_finish(&client, second).await;
+    say(&client, second, "hello").await;
 
     assert_eq!(ensemblr.mints(), Vec::new());
     assert_eq!(harness.ensemblr_tokens(), ["unset", "unset"]);
@@ -173,7 +157,7 @@ async fn an_allowed_task_gets_a_token_only_in_its_environment_and_releases_it() 
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     enable(&client, task).await;
 
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
 
     let mints = ensemblr.mints();
     assert_eq!(mints.len(), 1);
@@ -207,7 +191,7 @@ async fn a_task_token_retries_renewal_and_an_expired_one_restarts_before_the_nex
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     enable(&client, task).await;
 
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
     let first = harness.ensemblr_tokens().last().unwrap().clone();
     eventually(|| ensemblr.renewals().len() >= 2).await;
     assert!(ensemblr.renewals().iter().all(|token| token == &first));
@@ -216,7 +200,7 @@ async fn a_task_token_retries_renewal_and_an_expired_one_restarts_before_the_nex
     ensemblr.expire(&first);
     eventually(|| ensemblr.renewals().len() > attempted).await;
     sleep(Duration::from_millis(50)).await;
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
 
     let tokens = harness.ensemblr_tokens();
     assert_eq!(tokens.len(), 2, "the expired attachment must restart");
@@ -240,11 +224,11 @@ async fn a_running_task_restarts_when_ensemblr_appears_and_rotates() {
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     enable(&client, task).await;
 
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
     assert_eq!(harness.ensemblr_tokens(), ["unset"]);
     ensemblr.restore_file();
     bridge_state(&client, EnsemblrState::Running).await;
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
     let first = harness.ensemblr_tokens().last().unwrap().clone();
     assert_ne!(first, "unset");
 
@@ -268,7 +252,7 @@ async fn a_running_task_restarts_when_ensemblr_appears_and_rotates() {
     .expect("the old endpoint token to be refused");
     ensemblr.rotate_token(NEXT_TOKEN);
     bridge_state(&client, EnsemblrState::Running).await;
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
     let tokens = harness.ensemblr_tokens();
     assert_ne!(tokens.last().unwrap(), &first);
     assert_eq!(ensemblr.mints().len(), 2);
@@ -324,13 +308,13 @@ async fn another_version_of_ensemblr_attaches_nothing_until_both_match() {
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     enable(&client, task).await;
 
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
     assert_eq!(harness.ensemblr_tokens(), ["unset"]);
     assert_eq!(ensemblr.mints(), Vec::new());
 
     ensemblr.write_version(VERSION);
     bridge_state(&client, EnsemblrState::Running).await;
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
     assert_eq!(ensemblr.mints().len(), 1);
 }
 
@@ -359,7 +343,7 @@ async fn a_full_access_task_with_the_bridge_runs_sandboxed_and_only_reads_ensemb
 
     let root = ensemblr.make_root();
 
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
 
     let arguments = harness
         .sandbox_arguments()
@@ -418,7 +402,7 @@ async fn with_ensemblr_installed_a_task_without_the_connector_only_reads_its_roo
     bridge_state(&client, EnsemblrState::NotRunning).await;
     let task = full_access_task(&client).await;
 
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
 
     let arguments = harness
         .sandbox_arguments()
@@ -447,7 +431,7 @@ async fn with_ensemblr_not_installed_a_full_access_task_runs_unsandboxed() {
     bridge_state(&client, EnsemblrState::NotInstalled).await;
     let task = full_access_task(&client).await;
 
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
 
     assert_eq!(harness.sandbox_arguments(), None);
     assert!(!harness.system_prompt().contains("Ensemblr Workspaces"));
@@ -477,7 +461,7 @@ async fn folder_access_forwards_the_control_port_and_hides_the_control_directory
         .id;
     enable(&client, task).await;
 
-    send_and_finish(&client, task).await;
+    say(&client, task, "hello").await;
 
     let arguments = harness.sandbox_arguments().expect("a sandboxed Harness");
     let port = ensemblr.port().to_string();
@@ -510,7 +494,7 @@ async fn codex_and_pi_keep_the_task_token_off_their_arguments() {
     let codex = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     client.set_harness(codex, HarnessKind::Codex).await.unwrap();
     enable(&client, codex).await;
-    send_and_finish(&client, codex).await;
+    say(&client, codex, "hello").await;
     assert!(
         harness
             .codex_ensemblr_tokens()
@@ -522,7 +506,7 @@ async fn codex_and_pi_keep_the_task_token_off_their_arguments() {
     let pi = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     client.set_harness(pi, HarnessKind::Pi).await.unwrap();
     enable(&client, pi).await;
-    send_and_finish(&client, pi).await;
+    say(&client, pi, "hello").await;
     let configs = harness.pi_mcp_servers();
     assert!(
         configs

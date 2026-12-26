@@ -9,19 +9,24 @@
 
 mod scripts;
 
-pub(crate) use scripts::{HANDSHAKE, REPLY};
+pub(crate) use scripts::{HANDSHAKE, OBEYS_THE_INTERRUPT, REPLY, UNTIL_INTERRUPTED};
 
 use std::fmt::Write as _;
 use std::fs;
+use std::future::Future;
 use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use concierge_client::{Client, TaskEvent, TaskSubscription, Update};
-use concierge_core::{ApprovalMode, ProjectId, TaskId};
+use concierge_client::{
+    AccountEntry, Client, ClientError, EnsemblrProjectInfo, Entry, FailureKind, TaskEvent,
+    TaskInfo, TaskSubscription, TurnOutcome, Update,
+};
+use concierge_core::{AccessLevel, ApprovalMode, MachineId, ProjectId, TaskId};
 use concierge_daemon::{
     Clock, ComputerUseSetup, Config, Daemon, LoginSource, Notice, Notifier, PowerEvent,
     PowerSource, Triggers, WarmSpareSetup,
@@ -33,10 +38,11 @@ use ensemblr_sandbox::Sandbox;
 use serde_json::Value;
 use tempfile::TempDir;
 use tokio::sync::broadcast;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 pub(crate) mod ensemblr;
 pub(crate) mod server;
+pub(crate) mod transcript;
 
 const FAKE_CLAUDE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -389,6 +395,16 @@ fn write_sandbox(root: &Path, enabled: bool) {
 }
 
 impl Harness {
+    /// A daemon whose `claude` plays `scenario`, with a stand-in sandbox, so
+    /// a Task can be at any Access level.
+    pub(crate) fn sandboxed(scenario: &str) -> Harness {
+        Self::with(&Fake {
+            scenario,
+            sandbox: true,
+            ..Fake::default()
+        })
+    }
+
     /// A daemon whose `claude` plays `scenario` every time it starts.
     pub(crate) fn start(scenario: &str) -> Self {
         Self::with(&Fake {
@@ -879,7 +895,7 @@ pub(crate) async fn updates_until(
 pub(crate) async fn eventually(done: impl Fn() -> bool) {
     timeout(PATIENCE, async {
         while !done() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            sleep(Duration::from_millis(20)).await;
         }
     })
     .await
@@ -918,4 +934,167 @@ pub(crate) fn streamed_text(updates: &[Update]) -> String {
             _ => None,
         })
         .collect()
+}
+
+/// A new directory called `name` in the `harness`'s, as the daemon names it.
+pub(crate) fn directory(harness: &Harness, name: &str) -> PathBuf {
+    let path = harness.directory.path().join(name);
+    fs::create_dir(&path).unwrap();
+    fs::canonicalize(path).unwrap()
+}
+
+/// Whether the process `pid` runs. A zombie, which has ended and only waits
+/// to be reaped, doesn't.
+pub(crate) fn alive(pid: u32) -> bool {
+    let output = Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .expect("ps to run");
+    let state = String::from_utf8_lossy(&output.stdout);
+    let state = state.trim();
+    !state.is_empty() && !state.starts_with('Z')
+}
+
+/// What `check` finds, asked until it finds something.
+///
+/// # Panics
+///
+/// After [`PATIENCE`], naming `what` it waited for.
+pub(crate) async fn until<T, F, Fut>(what: &str, mut check: F) -> T
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Option<T>>,
+{
+    timeout(PATIENCE, async {
+        loop {
+            if let Some(found) = check().await {
+                return found;
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
+}
+
+/// Waits until the file at `path` holds `text`, naming `what` when it never
+/// does.
+pub(crate) async fn file_with(what: &str, path: PathBuf, text: &str) {
+    until(what, || async {
+        (fs::read_to_string(&path).ok()? == text).then_some(())
+    })
+    .await;
+}
+
+/// The history of `task`, or `None` when `client` can't attach to it.
+pub(crate) async fn history(client: &Client, task: TaskId) -> Option<Vec<Entry>> {
+    let (entries, _subscription) = client.attach(task).await.ok()?;
+    Some(entries)
+}
+
+/// `task` as `client`'s Task list has it, once `check` accepts it.
+pub(crate) async fn listed_with(
+    client: &Client,
+    task: TaskId,
+    check: impl Fn(&TaskInfo) -> bool,
+) -> TaskInfo {
+    until("the Task in the Task list", || async {
+        client
+            .list_tasks(false)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|info| info.id == task && check(info))
+    })
+    .await
+}
+
+/// Sends `text` to `task` and answers the updates up to the turn's end.
+pub(crate) async fn say(client: &Client, task: TaskId, text: &str) -> Vec<Update> {
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+    client.send_message(task, text, Vec::new()).await.unwrap();
+    updates_until(&mut subscription, turn_finished).await
+}
+
+/// [`say`] for a Task with Folders this Machine hasn't mapped, sent past
+/// the question about them.
+pub(crate) async fn say_past_unmapped(client: &Client, task: TaskId, text: &str) {
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+    client
+        .send_message_past_unmapped(task, text, Vec::new(), true)
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+}
+
+/// Sends `text` to `task` and answers how the turn ended.
+pub(crate) async fn turn(client: &Client, task: TaskId, text: &str) -> TurnOutcome {
+    match say(client, task, text).await.last() {
+        Some(Update::TurnFinished { outcome }) => outcome.clone(),
+        other => panic!("not a turn's end: {other:?}"),
+    }
+}
+
+/// A new Task in `mode` that was sent `text` and has started to answer, with
+/// the subscription it is read through.
+pub(crate) async fn answering(
+    client: &Client,
+    mode: ApprovalMode,
+    text: &str,
+) -> (TaskInfo, TaskSubscription) {
+    let task = client.create_task(mode).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, text, Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    (task, subscription)
+}
+
+/// A new Task at Folder access in Ask, in no Project and with no Folders.
+pub(crate) async fn folder_access_task(client: &Client) -> TaskInfo {
+    client
+        .create_task_at(
+            AccessLevel::FolderAccess,
+            ApprovalMode::Ask,
+            None,
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+}
+
+/// The Ensemblr Project `id`, called `name`, as a client links it.
+pub(crate) fn linked(id: &str, name: &str) -> EnsemblrProjectInfo {
+    EnsemblrProjectInfo {
+        origin: None,
+        id: id.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+/// The id of this Machine among those of `account`.
+pub(crate) fn this(account: &AccountEntry) -> MachineId {
+    account
+        .machines
+        .iter()
+        .find(|machine| machine.this)
+        .unwrap()
+        .id
+}
+
+/// The kind and words of the daemon's refusal in `error`.
+///
+/// # Panics
+///
+/// When the daemon didn't refuse.
+pub(crate) fn refusal(error: ClientError) -> (FailureKind, String) {
+    match error {
+        ClientError::Daemon(failure) => (failure.kind, failure.message),
+        other => panic!("not a refusal: {other:?}"),
+    }
 }

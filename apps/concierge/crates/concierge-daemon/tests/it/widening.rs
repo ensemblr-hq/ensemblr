@@ -7,7 +7,9 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use crate::support::{Fake, Gate, HANDSHAKE, Harness, turn_finished, updates_until};
+use crate::support::{
+    Fake, Gate, HANDSHAKE, Harness, OBEYS_THE_INTERRUPT, turn_finished, updates_until,
+};
 use concierge_client::{
     Client, ConnectorChangeSpec, ConnectorScope, EntryKind, NoticeRemedy, TaskStatus,
     TaskSubscription, TurnOutcome, Update, WaitingChange,
@@ -28,12 +30,6 @@ const END: &str = r#"> {"type":"assistant","message":{"id":"m1","content":[{"typ
 fn gated(gate: &Gate) -> String {
     format!("{HANDSHAKE}<\n{BEGIN}{}{END}", gate.wait())
 }
-
-/// After [`BEGIN`], waits for an interrupt and obeys it.
-const OBEYS_THE_INTERRUPT: &str = r#"<
-> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
-> {"type":"result","subtype":"error_during_execution","is_error":true}
-"#;
 
 /// Sends `text` to `task` and waits until Claude is answering it.
 async fn start_turn(client: &Client, task: TaskId, text: &str) -> TaskSubscription {

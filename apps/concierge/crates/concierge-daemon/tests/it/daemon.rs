@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::support::{
-    Fake, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, next, streamed_text, turn_finished,
-    updates_until,
+    Fake, HANDSHAKE, Harness, PATIENCE, REPLY, answering, eventually, next, streamed_text,
+    turn_finished, updates_until,
 };
 use concierge_client::{
     Author, ClientError, Entry, EntryKind, FailureKind, Resolution, TaskEvent, TaskStatus,
@@ -241,16 +241,8 @@ async fn interrupting_ends_the_turn_as_interrupted() {
     );
     let harness = Harness::start(&scenario);
     let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "count to a million", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::Text { .. })
-    })
-    .await;
+    let (task, mut subscription) =
+        answering(&client, ApprovalMode::Ask, "count to a million").await;
 
     client.interrupt(task.id).await.unwrap();
     let updates = updates_until(&mut subscription, turn_finished).await;
@@ -411,16 +403,7 @@ async fn an_interrupt_claude_never_answers_holds_up_no_other_request() {
     );
     let harness = Harness::start(&scenario);
     let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hello", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::Text { .. })
-    })
-    .await;
+    let (task, _subscription) = answering(&client, ApprovalMode::Ask, "hello").await;
 
     let interrupting = client.interrupt(task.id);
     let listing = async {
@@ -660,6 +643,7 @@ async fn a_message_after_a_crash_starts_claude_again() {
     assert_eq!(written, 2);
 }
 
+/// Newest first: the answer came after the archive.
 #[tokio::test(flavor = "multi_thread")]
 async fn archiving_mid_answer_keeps_what_claude_says_as_it_stops() {
     let scenario = format!(
@@ -674,16 +658,7 @@ async fn archiving_mid_answer_keeps_what_claude_says_as_it_stops() {
     );
     let harness = Harness::start(&scenario);
     let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hello", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::Text { .. })
-    })
-    .await;
+    let (task, mut subscription) = answering(&client, ApprovalMode::Ask, "hello").await;
 
     client.archive(task.id).await.unwrap();
     let updates = updates_until(&mut subscription, |update| {
@@ -708,7 +683,6 @@ async fn archiving_mid_answer_keeps_what_claude_says_as_it_stops() {
             matches!(&entry.kind, EntryKind::Message { author: Author::Claude, text, .. } if text == "Hel")
         })
         .expect("Claude's last words in history");
-    // Newest first: the answer came after the archive.
     assert!(answer < archived, "{history:?}");
     let listed = client.list_tasks(true).await.unwrap();
     assert!(listed[0].archived);

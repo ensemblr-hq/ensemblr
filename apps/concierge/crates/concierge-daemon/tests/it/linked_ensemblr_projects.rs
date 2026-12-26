@@ -3,16 +3,9 @@
 //! refused, and Ensemblr's Projects can't be listed while it isn't running.
 
 use crate::support::Harness;
-use concierge_client::{ClientError, EnsemblrProjectInfo, FailureKind};
+use crate::support::linked;
+use concierge_client::{ClientError, FailureKind};
 use concierge_core::{AccessLevel, ApprovalMode};
-/// Returns an Ensemblr Project fixture for the supplied identifiers.
-fn linked(id: &str, name: &str) -> EnsemblrProjectInfo {
-    EnsemblrProjectInfo {
-        origin: None,
-        id: id.to_owned(),
-        name: name.to_owned(),
-    }
-}
 
 fn refused_as(error: &ClientError, kind: FailureKind) -> bool {
     matches!(error, ClientError::Daemon(failure) if failure.kind == kind)
