@@ -29,6 +29,7 @@ ui-snapshots = [
 ensemblr-base.workspace = true
 ensemblr-client.workspace = true
 ensemblr-core.workspace = true
+ensemblr-host.workspace = true
 ensemblr-runtime.workspace = true
 # The composer's microphone; the daemon keeps the model and transcribes
 # (ADR 0142).
@@ -55,7 +56,6 @@ ensemblr-desktop.workspace = true
 # The language the UI is in, and every string in each (ADR 0212).
 ensemblr-lang.workspace = true
 rustix = { workspace = true, features = ["time"], optional = true }
-tracing-subscriber.workspace = true
 # A draft tab names the Session its first message opens.
 uuid = { workspace = true, features = ["v7"] }
 # Phase 10, C: the code surface's wrap columns (a wide character takes two).

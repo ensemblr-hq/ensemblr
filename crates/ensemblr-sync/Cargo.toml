@@ -29,6 +29,7 @@ files = ["dep:getrandom", "dep:rustix"]
 [dependencies]
 ensemblr-base.workspace = true
 ensemblr-event.workspace = true
+ensemblr-host.workspace = true
 serde.workspace = true
 uuid.workspace = true
 # `sink`: the push socket pings the server.

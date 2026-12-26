@@ -24,7 +24,9 @@ use ensemblr_core::bundle::{BundleBase, BundleRecord, BundledRef, GitOid, REF_RO
 use ensemblr_core::{BranchName, WorkspaceId};
 use sha2::{Digest as _, Sha256};
 
-use super::files::{self, Staged};
+use ensemblr_host::files::{Staged, create_private};
+
+use super::files;
 use super::git::Git;
 use super::{BundleError, PREFIX, blocking, disk_failed};
 use crate::git::{WorkspaceGit, cli};
@@ -285,7 +287,7 @@ async fn create(
     let file = staged.add(files::temporary_in(staging, PREFIX));
     let written = revisions.clone();
     blocking(move || {
-        files::create_private(&written)
+        create_private(&written)
             .and_then(|mut out| out.write_all(list.as_bytes()))
             .map_err(|error| disk_failed(&error, &written))
     })

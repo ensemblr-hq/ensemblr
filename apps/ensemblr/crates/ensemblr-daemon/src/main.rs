@@ -27,7 +27,6 @@
 //! refuses to start when the value doesn't read (ADR 0196).
 
 use std::env;
-use std::ffi::OsStr;
 use std::fs::{DirBuilder, OpenOptions};
 use std::io::{self, Write as _};
 use std::os::unix::fs::DirBuilderExt;
@@ -41,11 +40,10 @@ use ensemblr_core::product::{Product, keyring_service};
 use ensemblr_daemon::{
     Config, Daemon, FakeEnvError, IntegrationsConfig, StartError, StoreChoice, fake_from_env_for,
 };
+use ensemblr_host::logging;
 use ensemblr_protocol::places as local_places;
 use ensemblr_protocol::start::{StartRefusal, clear_refusal, write_refusal};
 use tokio::signal::unix::{SignalKind, signal};
-use tracing::level_filters::LevelFilter;
-use tracing_subscriber::filter::Targets;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
@@ -347,7 +345,7 @@ fn places_failed(error: &PlacesError) -> ExitCode {
 fn named_log(product: Product) -> Option<PathBuf> {
     let environment = product.channel.spec().environment;
     env::var_os(environment.log_file).and_then(|value| {
-        let path = log_file_path(&value, env::var_os("HOME").as_deref().map(Path::new));
+        let path = logging::file_path(&value, env::var_os("HOME").as_deref().map(Path::new));
         if path.is_none() {
             eprintln!(
                 "{} isn't an absolute path or one under ~/; ignoring it",
@@ -361,10 +359,7 @@ fn named_log(product: Product) -> Option<PathBuf> {
 /// Logs to `named` if set, else journald or `default`, with stderr as a fallback.
 fn init_logging(named: Option<&Path>, default: &Path, product: Product) {
     let environment = product.channel.spec().environment;
-    let filter = env::var(environment.log)
-        .ok()
-        .and_then(|targets| targets.parse::<Targets>().ok())
-        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
+    let filter = logging::filter(environment.log);
     if named.is_none() && env::var_os("JOURNAL_STREAM").is_some() {
         match tracing_journald::layer() {
             Ok(journald) => {
@@ -396,20 +391,6 @@ fn init_logging(named: Option<&Path>, default: &Path, product: Product) {
         .init();
 }
 
-/// The file `ENSEMBLR_LOG_FILE` names: an absolute path, or one that starts with
-/// `~/`, under `home`. A bare `~` names no file.
-fn log_file_path(value: &OsStr, home: Option<&Path>) -> Option<PathBuf> {
-    let path = Path::new(value);
-    let Ok(rest) = path.strip_prefix("~") else {
-        return path.is_absolute().then(|| path.to_path_buf());
-    };
-    if rest.as_os_str().is_empty() {
-        return None;
-    }
-    let path = home?.join(rest);
-    path.is_absolute().then_some(path)
-}
-
 /// Appends standard output and standard error, panics included, to `path`,
 /// creating it, and its folder private to the user, when they're missing.
 fn append_output_to(path: &Path) -> io::Result<()> {
@@ -435,14 +416,12 @@ fn describe(error: &dyn std::error::Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
-
     use ensemblr_core::paths::{Env, Isolation, resolve, resolve_for};
     use ensemblr_core::product::Product;
     use ensemblr_daemon::StoreChoice;
     use ensemblr_protocol::places::platform;
 
-    use super::{base_config, integrations, log_file_path};
+    use super::{base_config, integrations};
 
     /// Real Harness discovery leaves the developer daemon in scratch places.
     #[test]
@@ -480,25 +459,5 @@ mod tests {
             integrations(false, true, developer).secret_store,
             StoreChoice::Os
         );
-    }
-
-    /// Accepts absolute paths and expands paths under the home directory.
-    #[test]
-    fn the_log_file_is_absolute_or_under_the_home_folder() {
-        let home = Some(Path::new("/home/me"));
-        let path = |value: &str| log_file_path(value.as_ref(), home);
-
-        assert_eq!(
-            path("~/logs/daemon.log"),
-            Some(PathBuf::from("/home/me/logs/daemon.log"))
-        );
-        assert_eq!(
-            path("/var/log/ensemblr.log"),
-            Some(PathBuf::from("/var/log/ensemblr.log"))
-        );
-        for refused in ["", "~", "~/", "daemon.log", "~other/daemon.log"] {
-            assert_eq!(path(refused), None, "{refused:?}");
-        }
-        assert_eq!(log_file_path("~/daemon.log".as_ref(), None), None);
     }
 }

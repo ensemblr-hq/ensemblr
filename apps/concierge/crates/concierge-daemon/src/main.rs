@@ -55,11 +55,10 @@ use concierge_daemon::{
 use concierge_protocol::{LogSink, SocketPathError, default_socket_path};
 use ensemblr_claude::Cli;
 use ensemblr_codex::Codex;
+use ensemblr_host::logging;
 use ensemblr_pi::Pi;
 use ensemblr_sandbox::{Sandbox, Unavailable, candidates};
 use tokio::signal::unix::{SignalKind, signal};
-use tracing::level_filters::LevelFilter;
-use tracing_subscriber::filter::Targets;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
@@ -653,14 +652,11 @@ fn data_home(home: &Path) -> PathBuf {
 
 /// Sets up logging and says where it goes.
 fn init_logging() -> LogSink {
-    let filter = env::var("CONCIERGE_LOG")
-        .ok()
-        .and_then(|targets| targets.parse::<Targets>().ok())
-        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
+    let filter = logging::filter("CONCIERGE_LOG");
     // The Mac app's launchd agent names the file, since launchd expands
     // neither `~` nor variables in a plist's own log paths.
     let file = env::var_os(LOG_FILE).and_then(|value| {
-        let path = log_file_path(&value, env::var_os("HOME").as_deref().map(Path::new));
+        let path = logging::file_path(&value, env::var_os("HOME").as_deref().map(Path::new));
         if path.is_none() {
             eprintln!("{LOG_FILE} isn't an absolute path or one under ~/, logging to stderr");
         }
@@ -703,18 +699,6 @@ fn init_logging() -> LogSink {
         .with(fmt::layer().with_writer(io::stderr).with_filter(filter))
         .init();
     LogSink::Stderr
-}
-
-/// The file `CONCIERGE_LOG_FILE` names: an absolute path, or one that starts
-/// with `~/`, under `home`.
-fn log_file_path(value: &OsStr, home: Option<&Path>) -> Option<PathBuf> {
-    let path = Path::new(value);
-    let path = match path.strip_prefix("~") {
-        Ok(rest) if !rest.as_os_str().is_empty() => home?.join(rest),
-        Ok(_) => return None,
-        Err(_) => path.to_path_buf(),
-    };
-    path.is_absolute().then_some(path)
 }
 
 /// Appends standard output and standard error, panics included, to `path`,

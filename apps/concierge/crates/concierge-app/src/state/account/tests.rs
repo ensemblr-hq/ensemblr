@@ -706,14 +706,14 @@ fn changing_the_default_account_sends_only_the_account(cx: &mut TestAppContext) 
     let (_app, model, _runtime) = loaded(&fake, cx);
 
     model.update(cx, |model, cx| {
-        model.set_default_account(concierge_core::AccountChoice::ThisMachineOnly, cx);
+        model.set_default_account(AccountChoice::ThisMachineOnly, cx);
     });
     settled(&model, cx);
 
     let sent = fake.requests("set_default_account");
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["account"], "this-machine");
-    assert!(fake.requests("set_new_task_defaults").is_empty());
+    assert_eq!(fake.requests("set_new_task_defaults").len(), 0);
 }
 
 #[gpui::test]
@@ -724,7 +724,7 @@ fn a_refused_default_change_outlives_a_read_asked_before_it(cx: &mut TestAppCont
     model.update(cx, AccountModel::load);
     wait_until(cx, |_| fake.requests("accounts").len() == 3);
     model.update(cx, |model, cx| {
-        model.set_default_account(concierge_core::AccountChoice::ThisMachineOnly, cx);
+        model.set_default_account(AccountChoice::ThisMachineOnly, cx);
     });
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.busy().is_none())

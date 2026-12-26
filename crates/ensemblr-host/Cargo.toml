@@ -1,0 +1,27 @@
+[package]
+name = "ensemblr-host"
+description = "What any of our processes does with the machine it runs on: private files and folders, logging, and desktop notifications on Linux"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+# `test_bus`, a private session bus for the tests that talk D-Bus.
+test-support = []
+
+[dependencies]
+tracing-subscriber.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+serde.workspace = true
+tokio = { workspace = true, features = ["time"] }
+zbus.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

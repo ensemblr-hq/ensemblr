@@ -17,6 +17,7 @@ use ensemblr_client::{
 };
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::attachment::{self, Attachment, AttachmentKind};
+use ensemblr_host::files::create_private;
 use ensemblr_ui::parts::{extension, file_name};
 use gpui::{App, Context, Entity, Image, SharedString};
 use gpui_component::input::InlineToken;
@@ -474,11 +475,7 @@ fn read_within(path: &Path, max: u64) -> Result<Vec<u8>, Unsent> {
 /// can read. The temporary directory may be shared with other users, so a
 /// file or a link already at `path` is refused rather than followed.
 fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)?;
+    let mut file = create_private(path)?;
     file.write_all(bytes).inspect_err(|_| {
         let _gone = fs::remove_file(path);
     })

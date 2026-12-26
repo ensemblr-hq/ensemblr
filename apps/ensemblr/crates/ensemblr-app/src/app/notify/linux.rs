@@ -10,24 +10,17 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
+use ensemblr_host::notify;
 use futures_util::StreamExt as _;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
-use tokio::time::timeout;
-use zbus::message::Type;
 use zbus::zvariant::Value;
-use zbus::{Connection, MatchRule, Message, MessageStream};
+use zbus::{Connection, Message, MessageStream};
 
 use super::{Notice, Opens};
 use crate::app::window::APP_ID;
 use crate::runtime::Io;
 use crate::strings::tray::APP_NAME;
-
-/// The notification server's well-known name and interface.
-const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
-
-/// Where the notification server serves it.
-const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 
 /// The action a click on a notification invokes, and what a server that
 /// shows it labels it.
@@ -154,12 +147,7 @@ impl Bus {
     /// raised, so none is missed.
     async fn connect() -> zbus::Result<Self> {
         let connection = Connection::session().await?;
-        let rule = MatchRule::builder()
-            .msg_type(Type::Signal)
-            .interface(NOTIFICATIONS)?
-            .path(NOTIFICATIONS_PATH)?
-            .build();
-        let signals = MessageStream::for_match_rule(rule, &connection, None).await?;
+        let signals = notify::signals(&connection).await?;
         Ok(Self {
             connection,
             signals,
@@ -194,21 +182,7 @@ impl Bus {
             hints,
             -1_i32,
         );
-        let call = self.connection.call_method(
-            Some(NOTIFICATIONS),
-            NOTIFICATIONS_PATH,
-            Some(NOTIFICATIONS),
-            "Notify",
-            &arguments,
-        );
-        let reply = timeout(ANSWER_TIMEOUT, call)
-            .await
-            .map_err(|_elapsed| "the notification server didn't answer in time".to_owned())?
-            .map_err(|error| error.to_string())?;
-        let id: u32 = reply
-            .body()
-            .deserialize()
-            .map_err(|error| format!("the notification server's answer isn't an id: {error}"))?;
+        let id = notify::notify(&self.connection, &arguments, ANSWER_TIMEOUT).await?;
         if let Some(opens) = notice.opens {
             self.raised.raised(id, opens);
         }

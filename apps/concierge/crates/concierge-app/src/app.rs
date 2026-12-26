@@ -39,11 +39,6 @@ use gpui::{
 };
 use gpui_component::{Theme, TitleBar};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
-use tracing::level_filters::LevelFilter;
-use tracing_subscriber::filter::Targets;
-use tracing_subscriber::layer::SubscriberExt as _;
-use tracing_subscriber::util::SubscriberInitExt as _;
-use tracing_subscriber::{Layer as _, fmt};
 
 use crate::clipboard;
 use crate::command::{Received, ShareRequest, ShareTarget, Source, UiCommand};
@@ -111,7 +106,7 @@ struct Startup {
 /// running.
 pub(crate) fn run() -> ExitCode {
     let started = Instant::now();
-    init_logging();
+    ensemblr_host::logging::to_stderr("CONCIERGE_LOG");
     let launch = match read_launch() {
         Ok(launch) => launch,
         Err(refusal) => {
@@ -919,17 +914,6 @@ fn print_text(out: &mut impl io::Write, text: &str) -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-/// Plain lines on stderr, filtered by `CONCIERGE_LOG` like the daemon's.
-fn init_logging() {
-    let filter = env::var("CONCIERGE_LOG")
-        .ok()
-        .and_then(|targets| targets.parse::<Targets>().ok())
-        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
-    tracing_subscriber::registry()
-        .with(fmt::layer().with_writer(io::stderr).with_filter(filter))
-        .init();
 }
 
 #[cfg(test)]

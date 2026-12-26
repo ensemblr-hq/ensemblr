@@ -13,10 +13,12 @@
 //!
 //! [Trash specification]: https://specifications.freedesktop.org/trash-spec/latest/
 
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
+
+use ensemblr_host::files::private_directory;
 
 /// How many names the trash tries for one file before it gives up.
 const MAX_NAMES: u32 = 10_000;
@@ -135,14 +137,6 @@ fn numbered(name: &std::ffi::OsStr, attempt: u32) -> std::ffi::OsString {
 fn trash_info(origin: &str) -> String {
     let deleted = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S");
     format!("[Trash Info]\nPath={origin}\nDeletionDate={deleted}\n")
-}
-
-/// Makes `directory` and any parent it lacks, readable by the user alone.
-fn private_directory(directory: &Path) -> io::Result<()> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(directory)
 }
 
 #[cfg(target_os = "linux")]

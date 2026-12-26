@@ -9,6 +9,7 @@ publish.workspace = true
 license = "Apache-2.0"
 
 [dependencies]
+ensemblr-host.workspace = true
 ensemblr-socket.workspace = true
 tempfile.workspace = true
 ensemblr-update = { workspace = true, features = ["daemon"] }
@@ -92,6 +93,8 @@ zbus.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
+# `test_bus`, a private session bus for the D-Bus tests.
+ensemblr-host = { workspace = true, features = ["test-support"] }
 ensemblr-update = { workspace = true, features = ["test-support"] }
 # A fake Ensemblr control server on loopback for the Bridge's tests.
 axum.workspace = true

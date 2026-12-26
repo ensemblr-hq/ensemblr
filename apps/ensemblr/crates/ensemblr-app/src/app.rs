@@ -20,7 +20,6 @@ pub(crate) mod tray;
 pub(crate) mod window;
 
 use std::collections::BTreeMap;
-use std::io;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,11 +37,6 @@ use gpui::base::Root;
 use gpui::{AnyWindowHandle, App, AppContext as _, Entity, Global, QuitMode, WindowHandle};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::{mpsc, watch};
-use tracing::level_filters::LevelFilter;
-use tracing_subscriber::filter::Targets;
-use tracing_subscriber::layer::SubscriberExt as _;
-use tracing_subscriber::util::SubscriberInitExt as _;
-use tracing_subscriber::{Layer as _, fmt};
 
 use crate::command::{
     self, HideApp, HideOthers, OpenAtLogin as ToggleOpenAtLogin, Quit, ShowAll, ShowMainWindow,
@@ -168,7 +162,7 @@ pub(crate) fn run() -> ExitCode {
         eprintln!("ensemblr-app: {error}");
         return ExitCode::FAILURE;
     }
-    init_logging(product);
+    ensemblr_host::logging::to_stderr(log_variable(product));
     let launch = match Launch::parse(std::env::args().skip(1)) {
         Ok(launch) => launch,
         Err(refusal) => {
@@ -245,16 +239,6 @@ fn activation(line: &str, activate: &mpsc::UnboundedSender<()>) -> Result<(), St
             "the request asks for nothing Ensemblr does: give {\"activate\":\"main\"}".to_owned(),
         ),
     }
-}
-
-fn init_logging(product: Product) {
-    let filter = std::env::var(log_variable(product))
-        .ok()
-        .and_then(|targets| targets.parse::<Targets>().ok())
-        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
-    tracing_subscriber::registry()
-        .with(fmt::layer().with_writer(io::stderr).with_filter(filter))
-        .init();
 }
 
 const fn log_variable(product: Product) -> &'static str {

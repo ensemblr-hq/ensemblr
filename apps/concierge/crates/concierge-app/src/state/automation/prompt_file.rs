@@ -7,10 +7,10 @@
 //! in a row find the file the same, so a save caught halfway, as an editor
 //! that empties the file and then writes it can leave it, isn't.
 
+use ensemblr_host::files::write_private;
 use ensemblr_lang::Msg;
-use std::fs::{self, DirBuilder, OpenOptions};
-use std::io::{self, Write as _};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -193,19 +193,7 @@ fn watch(path: PathBuf, cx: &mut Context<'_, AutomationModel>) -> Task<()> {
 /// Writes `text` to `path`, readable by the user alone, in a directory of
 /// theirs alone, and returns the file's stamp.
 fn write(path: &Path, text: &str) -> io::Result<Stamp> {
-    if let Some(directory) = path.parent() {
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(directory)?;
-    }
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)?;
-    file.write_all(text.as_bytes())?;
+    let file = write_private(path, text.as_bytes())?;
     stamp(&file.metadata()?)
 }
 

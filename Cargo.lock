@@ -1377,6 +1377,7 @@ dependencies = [
  "ensemblr-base",
  "ensemblr-desktop",
  "ensemblr-dictation",
+ "ensemblr-host",
  "ensemblr-lang",
  "ensemblr-runtime",
  "ensemblr-ui",
@@ -1396,7 +1397,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
@@ -1494,6 +1494,7 @@ dependencies = [
  "ensemblr-codex",
  "ensemblr-crypto",
  "ensemblr-harness",
+ "ensemblr-host",
  "ensemblr-media",
  "ensemblr-pi",
  "ensemblr-sandbox",
@@ -2551,6 +2552,7 @@ dependencies = [
  "ensemblr-core",
  "ensemblr-desktop",
  "ensemblr-dictation",
+ "ensemblr-host",
  "ensemblr-lang",
  "ensemblr-runtime",
  "ensemblr-secrets",
@@ -2575,7 +2577,6 @@ dependencies = [
  "tikv-jemallocator",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "tree-sitter",
  "unicode-width",
  "url",
@@ -2780,6 +2781,7 @@ dependencies = [
  "ensemblr-fake-harness",
  "ensemblr-fleet",
  "ensemblr-harness",
+ "ensemblr-host",
  "ensemblr-infisical",
  "ensemblr-kaneo",
  "ensemblr-linear",
@@ -2912,6 +2914,17 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "ensemblr-host"
+version = "0.3.4"
+dependencies = [
+ "serde",
+ "tempfile",
+ "tokio",
+ "tracing-subscriber",
+ "zbus",
 ]
 
 [[package]]
@@ -3107,6 +3120,7 @@ dependencies = [
  "clap",
  "ensemblr-base",
  "ensemblr-event",
+ "ensemblr-host",
  "ensemblr-server",
  "ensemblr-sync",
  "form_urlencoded",
@@ -3125,7 +3139,6 @@ dependencies = [
  "tokio-util",
  "toml 1.1.8+spec-1.1.0",
  "tracing",
- "tracing-subscriber",
  "ureq",
  "uuid",
 ]
@@ -3150,6 +3163,7 @@ version = "0.3.4"
 dependencies = [
  "ensemblr-base",
  "ensemblr-event",
+ "ensemblr-host",
  "futures-util",
  "getrandom 0.4.3",
  "rustix",

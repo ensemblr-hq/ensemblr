@@ -21,14 +21,21 @@ use zbus::connection::Builder;
 const REQUIRE: &str = "CONCIERGE_REQUIRE_DBUS";
 
 /// A `dbus-daemon --session` of its own, stopped when dropped.
-pub(crate) struct PrivateBus {
+#[derive(Debug)]
+pub struct PrivateBus {
     daemon: Child,
     address: String,
 }
 
 impl PrivateBus {
     /// Starts a bus, or says why not and returns `None`.
-    pub(crate) fn start() -> Option<Self> {
+    ///
+    /// # Panics
+    ///
+    /// When `dbus-daemon` can't be started and `CONCIERGE_REQUIRE_DBUS` is
+    /// set, or it prints no address.
+    #[must_use]
+    pub fn start() -> Option<Self> {
         let started = Command::new("dbus-daemon")
             .args(["--session", "--nofork", "--print-address=1"])
             .stdout(Stdio::piped())
@@ -51,8 +58,18 @@ impl PrivateBus {
         Some(Self { daemon, address })
     }
 
+    /// The bus's address, to connect to it by hand.
+    #[must_use]
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+
     /// A new connection to this bus.
-    pub(crate) async fn connect(&self) -> Connection {
+    ///
+    /// # Panics
+    ///
+    /// When the bus refuses it.
+    pub async fn connect(&self) -> Connection {
         Builder::address(self.address.as_str())
             .expect("the daemon printed a usable address")
             .build()
@@ -62,6 +79,7 @@ impl PrivateBus {
 }
 
 impl Drop for PrivateBus {
+    /// Stops the bus and waits for it to end.
     fn drop(&mut self) {
         let _killed = self.daemon.kill();
         let _reaped = self.daemon.wait();

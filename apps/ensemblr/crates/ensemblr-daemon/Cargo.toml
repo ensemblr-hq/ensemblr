@@ -12,6 +12,7 @@ publish.workspace = true
 # patches don't touch the same lines. Phase 5: A the fake (none here), B the
 # sessions layer, C the bench (its dev-dependency below).
 [dependencies]
+ensemblr-host.workspace = true
 ensemblr-socket.workspace = true
 ensemblr-update = { workspace = true, features = ["daemon"] }
 # Every part.
