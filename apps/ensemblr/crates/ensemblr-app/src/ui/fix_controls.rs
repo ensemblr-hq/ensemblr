@@ -359,7 +359,9 @@ fn stop(program: Program, key: &str) -> Button {
 
 /// The shared disclosure of `run`, a run with output, labelled for what it
 /// opens ("Sign-in output" for a sign-in, "Details" otherwise): its chevron
-/// toggles the run's output box. `key` names its element. Returns it.
+/// toggles the run's output box. `key` names its element, and `cx` supplies the
+/// setup preferences that say whether the box is open, and the theme. Returns
+/// it.
 fn details_toggle(run: &FixRun, key: &str, cx: &App) -> AnyElement {
     let program = run.program;
     let open = Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).details_open(program));

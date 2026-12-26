@@ -179,7 +179,8 @@ fn disclosure(column: &Column, id: &Id, detail: &Detail, cx: &App) -> AnyElement
 }
 
 /// The Details link of the line `id` in `column`: the shared chevron and
-/// secondary text, which toggles it, as `detail` says it stands. Returns it.
+/// secondary text, which toggles it, as `detail` says it stands. The shared
+/// disclosure reads the theme through `cx`. Returns it.
 fn disclosure_link(column: &Column, id: &Id, detail: &Detail, cx: &App) -> AnyElement {
     let toggle = column.actions.toggle.clone();
     crate::settings_parts::disclosure(

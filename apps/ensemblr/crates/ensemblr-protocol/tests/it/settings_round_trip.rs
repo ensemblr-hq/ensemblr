@@ -95,7 +95,8 @@ fn snapshot() -> Box<ConfigSnapshot> {
     })
 }
 
-/// Returns a setup report with one sample of every fact a check can show.
+/// Returns a setup report of two sample checks: a Codex warning with a version
+/// and a program fact, and a failed root check with a size and a path fact.
 fn report() -> SetupReport {
     SetupReport {
         ready: true,
