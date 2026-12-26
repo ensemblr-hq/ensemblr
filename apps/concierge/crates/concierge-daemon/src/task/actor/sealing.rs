@@ -45,7 +45,9 @@ impl Actor {
         // The key this Machine pinned for the Account, or else this one,
         // pinned from here on: a server that swaps it mustn't get the keys.
         let current = public.to_base64();
-        let pinned = pin(&self.shared, found.id, Some(&current)).await;
+        let pinned = pin(&self.shared, found.id, Some(&current))
+            .await
+            .map_err(|error| internal(&error))?;
         if let Some(pinned) = pinned.filter(|pinned| *pinned != current) {
             let was = PublicKey::from_base64(&pinned)
                 .map(|key| key.fingerprint())

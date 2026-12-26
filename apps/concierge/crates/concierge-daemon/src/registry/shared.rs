@@ -68,6 +68,38 @@ impl Shared {
         }
     }
 
+    /// Builds [`Shared`] for a test, with no Harness, no sandbox, no
+    /// notifications and the system clock.
+    ///
+    /// `store`, `layout` and `socket_directory` are where its data lives,
+    /// `unavailable` is why there is no sandbox and `webhook_port` is where
+    /// its webhooks listen. Returns the state.
+    #[cfg(test)]
+    pub(crate) fn for_tests(
+        store: StoreHandle,
+        layout: Layout,
+        socket_directory: PathBuf,
+        unavailable: &str,
+        webhook_port: u16,
+    ) -> Self {
+        Self::new(
+            store,
+            None,
+            layout,
+            Arc::new(crate::notify::SilentNotifier),
+            Sandboxing {
+                sandbox: Err(ensemblr_sandbox::Unavailable {
+                    reason: unavailable.to_owned(),
+                    fix: String::new(),
+                }),
+                settings: None,
+                socket_directory,
+            },
+            webhook_port,
+            Arc::new(crate::automation::SystemClock),
+        )
+    }
+
     /// Whether the daemon is stopping, so what waits is about to be
     /// withdrawn rather than worth a notification.
     pub(crate) fn is_stopping(&self) -> bool {
