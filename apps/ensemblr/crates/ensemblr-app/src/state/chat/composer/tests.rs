@@ -4,15 +4,20 @@
 use ensemblr_client::{SlashCommandInfo, WorkspacesEvent};
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::followup::SendHow;
+use ensemblr_core::review::comment::Document;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use gpui_component::input::{InlineToken, InputContent};
+use serde_json::{Value, json};
 
 use super::{ComposerEvent, ComposerState, PopupItem};
 use crate::model::chat::TabKey;
 use crate::model::chat::composer::Sigil;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::state::app::{AppState, Feed};
+use crate::state::fake_daemon::{FakeDaemon, wait_until};
+use crate::state::review::ToChat;
 use crate::strings::chat::composer as words;
+use crate::ui::chat::view::tests::{connected, fake};
 
 /// Builds in `cx` the composer of Workspace 1 on this Machine, whose Backlog
 /// is loaded and empty.
@@ -663,4 +668,85 @@ fn an_open_hash_popup_says_its_machine_went_offline(cx: &mut TestAppContext) {
         items(cx),
         [PopupItem::HeldBack(lists::issues_offline(&machine))]
     );
+}
+
+/// The composer of draft tab 1 of Workspace 1 in an app connected to a fake
+/// daemon that answers every request but the subscriptions with `respond`, in
+/// `cx`. Returns the fake, the runtime its client runs on, the app and the
+/// composer.
+fn connected_composer(
+    cx: &mut TestAppContext,
+    respond: impl Fn(&Value) -> Option<Value> + Send + Sync + 'static,
+) -> (
+    FakeDaemon,
+    tokio::runtime::Runtime,
+    Entity<AppState>,
+    Entity<ComposerState>,
+) {
+    FakeDaemon::allow(cx);
+    let fake = fake(Vec::new(), respond);
+    let (app, runtime) = connected(&fake, 0, cx);
+    let composer =
+        cx.new(|cx| ComposerState::new(app.clone(), workspace_id(1), TabKey::Draft(1), None, cx));
+    (fake, runtime, app, composer)
+}
+
+#[gpui::test]
+fn a_thread_of_a_file_named_diff_is_stored_as_review_threads(cx: &mut TestAppContext) {
+    let (fake, _runtime, _app, composer) = connected_composer(cx, |_| None);
+    let document = |file_name: &str| Document {
+        file_name: file_name.to_owned(),
+        markdown: "text".to_owned(),
+    };
+    composer.update(cx, |composer, cx| {
+        composer.attach_review(
+            ToChat::Documents {
+                workspace: workspace_id(1),
+                documents: vec![
+                    document("review-diff.rs-L3-abcdef12.md"),
+                    document("diff-lib.rs.md"),
+                ],
+            },
+            cx,
+        );
+    });
+
+    let stores = || -> Vec<Value> {
+        fake.requests("chat_tab")
+            .into_iter()
+            .filter(|request| request["chat_tab"] == "store_attachment")
+            .collect()
+    };
+    wait_until(cx, |_| stores().len() == 2);
+    let kinds: Vec<Value> = stores()
+        .iter()
+        .map(|request| request["source"]["kind"].clone())
+        .collect();
+    assert_eq!(kinds, [json!("review_threads"), json!("diff")]);
+}
+
+#[gpui::test]
+fn a_paste_that_fails_to_store_after_its_composer_went_comes_back(cx: &mut TestAppContext) {
+    let (_fake, _runtime, app, composer) = connected_composer(cx, |request| {
+        (request["chat_tab"] == "store_attachment").then(|| json!({"err": {"code": "unsupported"}}))
+    });
+    composer.update(cx, |composer, cx| {
+        composer.attach_text(
+            "a long paste".to_owned(),
+            AttachmentKind::Text,
+            "paste.txt".to_owned(),
+            cx,
+        );
+    });
+    drop(composer);
+    cx.update(|_| {});
+
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| {
+            app.chat()
+                .given_back
+                .get(&TabKey::Draft(1))
+                .is_some_and(|(message, why)| message.text == "a long paste" && !why.is_empty())
+        })
+    });
 }

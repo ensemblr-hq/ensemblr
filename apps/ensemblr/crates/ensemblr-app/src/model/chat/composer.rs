@@ -182,8 +182,12 @@ pub(crate) fn message<'a>(
 }
 
 /// `back`, a message the daemon refused, given back to a draft that holds
-/// `current`: after it, a blank line between, its tray after the draft's.
+/// `current`: after it, a blank line between, its tray after the draft's. A
+/// blank `back` leaves `current` as it is.
 pub(crate) fn appended(current: Message, back: Message) -> Message {
+    if back.is_blank() {
+        return current;
+    }
     if current.is_blank() {
         let mut tray = current.tray;
         for kept in back.tray {

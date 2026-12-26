@@ -18,7 +18,7 @@ use ensemblr_client::{ClientError, GoalCapability, NewSession, SessionSummary, S
 use ensemblr_core::SessionId;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
-use gpui::{Context, SharedString};
+use gpui::{App, Context, Entity, SharedString};
 use gpui_component::input::InputContent;
 
 use super::{ComposerEvent, ComposerState};
@@ -152,20 +152,9 @@ impl ComposerState {
     }
 
     /// Leaves `typed`, refused for `why`, with the tab for its open
-    /// composer to take back: this one may be long gone from the view, and
-    /// the tab's next one, or the one showing now, is the one the user
-    /// sees. What an earlier refusal left stays, in front.
+    /// composer to take back ([`leave_with_tab`]).
     fn refuse(&self, typed: Message, why: String, cx: &mut Context<'_, Self>) {
-        let tab = self.tab;
-        self.app.update(cx, |app, cx| {
-            let given = &mut app.chat_mut().given_back;
-            let message = match given.remove(&tab) {
-                Some((earlier, _)) => crate::model::chat::composer::appended(earlier, typed),
-                None => typed,
-            };
-            given.insert(tab, (message, why));
-            cx.notify();
-        });
+        leave_with_tab(&self.app, self.tab, typed, why, cx);
     }
 
     /// What a prompt that wasn't sent offers: Retry sends echo `id` again,
@@ -377,7 +366,7 @@ impl ComposerState {
     /// Where a message sent now starts out: deciding while a turn runs,
     /// since the daemon may queue it rather than steer it in, else on its
     /// way, showing at once.
-    pub(super) fn first_state(&self, cx: &gpui::App) -> EchoState {
+    pub(super) fn first_state(&self, cx: &App) -> EchoState {
         let runs = self
             .timeline
             .as_ref()
@@ -403,7 +392,7 @@ impl ComposerState {
 
     /// The prompt id `message` goes under: failed echo `again`'s, when it
     /// is one retried, else a new one.
-    fn prompt_id_for(&self, again: Option<u64>, cx: &gpui::App) -> PromptId {
+    fn prompt_id_for(&self, again: Option<u64>, cx: &App) -> PromptId {
         again
             .and_then(|id| {
                 self.app
@@ -476,6 +465,28 @@ fn opened(
     // The id the daemon gave, should it not be the one asked for.
     app.chat_mut().opening(workspace, draft, summary.id);
     app.session_changed(summary, cx);
+}
+
+/// Leaves `typed`, not sent or not stored for `why`, with `tab` in `app` for
+/// its open composer to take back: the composer that held it may be long gone
+/// from the view, and the tab's next one, or the one showing now, is the one
+/// the user sees. What an earlier refusal left stays, in front.
+pub(super) fn leave_with_tab(
+    app: &Entity<AppState>,
+    tab: TabKey,
+    typed: Message,
+    why: String,
+    cx: &mut App,
+) {
+    app.update(cx, |app, cx| {
+        let given = &mut app.chat_mut().given_back;
+        let message = match given.remove(&tab) {
+            Some((earlier, _)) => crate::model::chat::composer::appended(earlier, typed),
+            None => typed,
+        };
+        given.insert(tab, (message, why));
+        cx.notify();
+    });
 }
 
 /// `message`, sent from `tab` as `prompt_id`, as its echo in `state`:

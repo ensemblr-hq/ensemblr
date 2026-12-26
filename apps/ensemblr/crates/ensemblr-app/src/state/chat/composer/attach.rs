@@ -17,11 +17,13 @@ use ensemblr_client::{
 };
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::attachment::{self, Attachment, AttachmentKind};
+use ensemblr_core::message::Message;
 use ensemblr_host::files::create_private;
 use ensemblr_ui::parts::file_name;
 use gpui::{App, Context, Entity, Image, SharedString};
 use gpui_component::input::InlineToken;
 
+use super::send::leave_with_tab;
 use super::{ComposerEvent, ComposerState, TrayItem};
 use crate::model::agent::files::outside_folder;
 use crate::model::chat::TabKey;
@@ -161,8 +163,8 @@ impl ComposerState {
         self.store_sourced(id, Goes::Field, source, cx);
     }
 
-    /// Takes what review's Add to chat sends (`ToChat`): documents into
-    /// the tray, paths as tokens.
+    /// Takes `sent`, what review's Add to chat sends (`ToChat`): documents into
+    /// the tray, paths as tokens. `cx` stores them.
     pub(crate) fn attach_review(&mut self, sent: ToChat, cx: &mut Context<'_, Self>) {
         match sent {
             ToChat::Documents {
@@ -170,9 +172,8 @@ impl ComposerState {
                 documents,
             } if workspace == self.workspace => {
                 for document in documents {
-                    // shortcut: tells a diff from threads by its file name;
-                    // let `ToChat` say which once phase 10 settles it.
-                    let kind = if document.file_name.contains("diff") {
+                    // shortcut: tells a diff from threads by the daemon's `diff-` file name; let `ToChat` say which.
+                    let kind = if document.file_name.starts_with("diff-") {
                         AttachmentKind::Diff
                     } else {
                         AttachmentKind::ReviewThreads
@@ -225,6 +226,9 @@ impl ComposerState {
             .is_some_and(|client| client.socket().is_none())
     }
 
+    /// Asks the daemon to store `source` for the token or tray item `id`, where
+    /// `into` says it goes. When this composer is gone by then, what was stored,
+    /// or why nothing was and the text pasted, goes on to the tab. `cx` runs it.
     fn store_sourced(
         &mut self,
         id: SharedString,
@@ -241,28 +245,40 @@ impl ComposerState {
         let workspace = self.workspace;
         let state = self.app.clone();
         let (tab, unwanted) = (self.tab, Rc::clone(&self.unwanted));
+        let pasted = match &source {
+            Sourced::Source(AttachmentSource::Text { text, .. }) => Some(text.clone()),
+            _ => None,
+        };
         let stored = io.run(async move { send(&client, workspace, source).await });
         // Detached: an attachment on its way outlives its composer (a tab
         // switch builds a new one) and is handed on when the composer is gone.
         cx.spawn(async move |this, cx| {
             let stored = stored.await;
-            let rescue = match &stored {
-                Some(Ok(attachment)) => Some((id.clone(), attachment.clone())),
-                _ => None,
+            let kept = match &stored {
+                Some(Ok(attachment)) => Ok(attachment.clone()),
+                Some(Err(error)) => Err(why_unsent(error)),
+                None => Err(words::NOT_CONNECTED.into()),
             };
-            let gone = this.update(cx, |this, cx| this.settle(id, into, stored, cx));
-            if gone.is_err()
-                && let Some((id, attachment)) = rescue
-                && !unwanted.borrow().contains(&id)
-            {
-                cx.update(|cx| hand_over(&state, tab, attachment, cx));
+            let gone = this.update(cx, |this, cx| this.settle(id.clone(), into, stored, cx));
+            if gone.is_ok() || unwanted.borrow().contains(&id) {
+                return;
             }
+            cx.update(|cx| match kept {
+                Ok(attachment) => hand_over(&state, tab, attachment, cx),
+                Err(why) => {
+                    let typed = Message {
+                        text: pasted.unwrap_or_default(),
+                        ..Message::default()
+                    };
+                    leave_with_tab(&state, tab, typed, why.into(), cx);
+                }
+            });
         })
         .detach();
     }
 
-    /// Takes the daemon's answer for the token or tray item `id`: the
-    /// stored attachment, or why there is none.
+    /// Takes the daemon's answer `stored` for the token or tray item `id`,
+    /// which went `into` its place: the stored attachment, or why there is none.
     fn settle(
         &mut self,
         id: SharedString,
@@ -289,24 +305,15 @@ impl ComposerState {
                 cx.emit(ComposerEvent::Stored);
                 cx.notify();
             }
-            Some(Err(Unsent::Unkept)) => {
-                self.failed(&id, into, words::PICTURE_UNKEPT.into(), cx);
-            }
-            Some(Err(Unsent::Unreadable(folder))) => {
-                let why = if folder {
-                    words::FOLDER_REMOTE
-                } else {
-                    words::UNREADABLE
-                };
-                self.failed(&id, into, why.into(), cx);
-            }
-            Some(Err(Unsent::Client(error))) => {
-                if let Some(folder) = outside_folder(&error).map(Path::to_path_buf) {
+            Some(Err(error)) => {
+                if let Unsent::Client(client) = &error
+                    && let Some(folder) = outside_folder(client).map(Path::to_path_buf)
+                {
                     // Deferred: offering re-enters this composer's update.
                     let composer = cx.entity();
                     cx.defer(move |cx| offer_link(&composer, folder, cx));
                 }
-                self.failed(&id, into, failures::of(&error).into(), cx);
+                self.failed(&id, into, why_unsent(&error), cx);
             }
             None => self.failed(&id, into, words::NOT_CONNECTED.into(), cx),
         }
@@ -379,6 +386,16 @@ enum Unsent {
 impl From<ClientError> for Unsent {
     fn from(error: ClientError) -> Self {
         Self::Client(error)
+    }
+}
+
+/// What the strip says of `error`, why nothing was stored.
+fn why_unsent(error: &Unsent) -> SharedString {
+    match error {
+        Unsent::Unkept => words::PICTURE_UNKEPT.into(),
+        Unsent::Unreadable(true) => words::FOLDER_REMOTE.into(),
+        Unsent::Unreadable(false) => words::UNREADABLE.into(),
+        Unsent::Client(error) => failures::of(error).into(),
     }
 }
 
