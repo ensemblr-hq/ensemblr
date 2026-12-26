@@ -24,8 +24,8 @@ use std::time::Duration;
 use chrono::{DateTime, TimeDelta, Utc};
 use concierge_client::{
     AccountEntry, Author, AutomationSpec, Client, ClientError, EnsemblrProjectInfo, Entry,
-    EntryKind, FailureKind, RunInfo, TaskEvent, TaskInfo, TaskStatus, TaskSubscription,
-    TriggerSpec, TurnOutcome, Update,
+    EntryKind, FailureKind, NoticeRemedy, RunInfo, TaskEvent, TaskInfo, TaskStatus,
+    TaskSubscription, TriggerSpec, TurnOutcome, Update,
 };
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, Harness as TaskHarness, MachineId, ProjectId, TaskId,
@@ -554,7 +554,7 @@ impl Harness {
     /// Starts the daemon, or starts it again after [`Harness::stop`].
     pub(crate) fn restart(&mut self) {
         assert!(self.daemon.is_none(), "the daemon is already running");
-        let config = Config::new(
+        let mut config = Config::new(
             self.socket(),
             self.directory.path(),
             self.directory.path().join("home"),
@@ -571,65 +571,48 @@ impl Harness {
         .with_terminal_client(TERMINAL_CLIENT)
         .with_catalog_probe(self.probe)
         .with_model_probe(self.model_probe);
-        let config = match self.turn_renewal {
-            Some(every) => config.with_turn_renewal(every),
-            None => config,
-        };
-        let config = match self.held_retry {
-            Some(every) => config.with_held_retry(every),
-            None => config,
-        };
-        let config = match self.chat_idle {
-            Some(after) => config.with_chat_idle(after),
-            None => config,
-        };
-        let config = match self.ensemblr_renewal {
-            Some(every) => config.with_ensemblr_renewal(every),
-            None => config,
-        };
-        let config = if self.webhook {
-            config.with_webhook_port(0)
-        } else {
-            config
-        };
-        let config = match &self.computer_use {
-            Some(setup) => config.with_computer_use(setup.clone()),
-            None => config,
-        };
-        let config = match self.warm_spare {
-            Some(setup) => config.with_warm_spare(setup),
-            None => config,
-        };
-        let config = if self.codex {
-            config.with_codex(Codex::at(self.directory.path().join("codex-program")))
-        } else {
-            config
-        };
-        let config = if self.pi {
-            config.with_pi(Pi::at(self.directory.path().join("pi-program")))
-        } else {
-            config
-        };
-        let config = match &self.ensemblr {
-            Some(file) => config.with_ensemblr(file),
-            None => config,
-        };
-        let config = match &self.ensemblr_data_dir {
-            Some(dir) => config.with_ensemblr_data_dir(dir),
-            None => config,
-        };
-        let config = match &self.ensemblr_root {
-            Some(root) => config.with_ensemblr_root(root),
-            None => config,
-        };
-        let config = if self.sandbox {
+        if let Some(every) = self.turn_renewal {
+            config = config.with_turn_renewal(every);
+        }
+        if let Some(every) = self.held_retry {
+            config = config.with_held_retry(every);
+        }
+        if let Some(after) = self.chat_idle {
+            config = config.with_chat_idle(after);
+        }
+        if let Some(every) = self.ensemblr_renewal {
+            config = config.with_ensemblr_renewal(every);
+        }
+        if self.webhook {
+            config = config.with_webhook_port(0);
+        }
+        if let Some(setup) = &self.computer_use {
+            config = config.with_computer_use(setup.clone());
+        }
+        if let Some(setup) = self.warm_spare {
+            config = config.with_warm_spare(setup);
+        }
+        if self.codex {
+            config = config.with_codex(Codex::at(self.directory.path().join("codex-program")));
+        }
+        if self.pi {
+            config = config.with_pi(Pi::at(self.directory.path().join("pi-program")));
+        }
+        if let Some(file) = &self.ensemblr {
+            config = config.with_ensemblr(file);
+        }
+        if let Some(dir) = &self.ensemblr_data_dir {
+            config = config.with_ensemblr_data_dir(dir);
+        }
+        if let Some(root) = &self.ensemblr_root {
+            config = config.with_ensemblr_root(root);
+        }
+        if self.sandbox {
             let bwrap = self.directory.path().join("bwrap");
-            config
+            config = config
                 .with_sandbox(Ok(Sandbox::new(bwrap, "/nowhere/init".into())))
-                .with_sandbox_settings(self.directory.path().join("sandbox.json"))
-        } else {
-            config
-        };
+                .with_sandbox_settings(self.directory.path().join("sandbox.json"));
+        }
         self.daemon = Some(Daemon::start(config).unwrap());
     }
 
@@ -717,11 +700,7 @@ impl Harness {
 
     /// The command line of every `claude` that has started, in order.
     pub(crate) fn invocations(&self) -> Vec<String> {
-        fs::read_to_string(self.directory.path().join("invocations"))
-            .unwrap_or_default()
-            .lines()
-            .map(str::to_owned)
-            .collect()
+        self.lines("invocations")
     }
 
     /// The name of every directory in the daemon's Scratch directory.
@@ -807,49 +786,29 @@ impl Harness {
 
     /// Every line the daemon wrote to every fake `codex`, as JSON.
     pub(crate) fn codex_stdin(&self) -> Vec<Value> {
-        fs::read_to_string(self.directory.path().join("codex-stdin"))
-            .unwrap_or_default()
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect()
+        self.json_lines("codex-stdin")
     }
 
     /// The arguments of every `pi --mode rpc` the daemon started, one start
     /// a line, oldest first.
     pub(crate) fn pi_starts(&self) -> Vec<String> {
-        fs::read_to_string(self.directory.path().join("pi-args"))
-            .unwrap_or_default()
-            .lines()
-            .map(str::to_owned)
-            .collect()
+        self.lines("pi-args")
     }
 
     /// Every line the daemon wrote to every fake `pi`, as JSON.
     pub(crate) fn pi_stdin(&self) -> Vec<Value> {
-        fs::read_to_string(self.directory.path().join("pi-stdin"))
-            .unwrap_or_default()
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect()
+        self.json_lines("pi-stdin")
     }
 
     /// How the fake `pi` was told to go on with each command it asked
     /// about: `allow` or `deny`, oldest first.
     pub(crate) fn pi_decisions(&self) -> Vec<String> {
-        fs::read_to_string(self.directory.path().join("pi-decisions"))
-            .unwrap_or_default()
-            .lines()
-            .map(str::to_owned)
-            .collect()
+        self.lines("pi-decisions")
     }
 
     /// Every thread the fake `codex` started, oldest first.
     pub(crate) fn codex_threads(&self) -> Vec<String> {
-        fs::read_to_string(self.directory.path().join("codex-threads"))
-            .unwrap_or_default()
-            .lines()
-            .map(str::to_owned)
-            .collect()
+        self.lines("codex-threads")
     }
 
     /// The Ensemblr token each `claude` session got in its environment,
@@ -869,6 +828,17 @@ impl Harness {
         self.lines("pi-mcp-servers")
     }
 
+    /// The lines of the file `name` in the harness's directory, each as
+    /// JSON.
+    fn json_lines(&self, name: &str) -> Vec<Value> {
+        self.lines(name)
+            .iter()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// The lines of the file `name` in the harness's directory, none when
+    /// it can't be read.
     fn lines(&self, name: &str) -> Vec<String> {
         fs::read_to_string(self.directory.path().join(name))
             .unwrap_or_default()
@@ -879,11 +849,7 @@ impl Harness {
 
     /// Every line the daemon wrote to every `claude`, as JSON.
     pub(crate) fn stdin(&self) -> Vec<Value> {
-        fs::read_to_string(self.directory.path().join("stdin"))
-            .unwrap_or_default()
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect()
+        self.json_lines("stdin")
     }
 }
 
@@ -1057,6 +1023,63 @@ pub(crate) async fn turn(client: &Client, task: TaskId, text: &str) -> TurnOutco
         Some(Update::TurnFinished { outcome }) => outcome.clone(),
         other => panic!("not a turn's end: {other:?}"),
     }
+}
+
+/// A client of `harness` with a new Task in `mode` that was just sent
+/// `text`, and the subscription it is read through.
+pub(crate) async fn sent(
+    harness: &Harness,
+    mode: ApprovalMode,
+    text: &str,
+) -> (Client, TaskInfo, TaskSubscription) {
+    let client = harness.client().await;
+    let task = client.create_task(mode).await.unwrap();
+    let subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, text, Vec::new())
+        .await
+        .unwrap();
+    (client, task, subscription)
+}
+
+/// Starts an Ask Task on `scenario`, after the handshake, sends it a message
+/// and waits until it asks for a permission.
+pub(crate) async fn waiting_for_permission(
+    scenario: &str,
+) -> (Harness, Client, TaskInfo, TaskSubscription) {
+    let harness = Harness::start(&format!("{HANDSHAKE}{scenario}"));
+    let (client, task, mut subscription) = sent(&harness, ApprovalMode::Ask, "write a note").await;
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::PermissionRequested { .. })
+    })
+    .await;
+    (harness, client, task, subscription)
+}
+
+/// Sends `text` to `task` and waits until Claude is answering it.
+pub(crate) async fn start_turn(client: &Client, task: TaskId, text: &str) -> TaskSubscription {
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+    client.send_message(task, text, Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    subscription
+}
+
+/// The notices in `task`'s history, with their remedies.
+pub(crate) async fn notices(client: &Client, task: TaskId) -> Vec<(String, Option<NoticeRemedy>)> {
+    client
+        .history(task, None, 100)
+        .await
+        .unwrap()
+        .entries
+        .into_iter()
+        .filter_map(|entry| match entry.kind {
+            EntryKind::Notice { text, remedy } => Some((text, remedy)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// A new Task in `mode` that was sent `text` and has started to answer, with

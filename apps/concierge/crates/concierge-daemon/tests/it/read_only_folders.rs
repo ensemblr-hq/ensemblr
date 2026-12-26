@@ -10,14 +10,15 @@
 
 use crate::support::refused_as;
 use crate::support::started_run;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::support::{
-    Gate, HANDSHAKE, Harness, OBEYS_THE_INTERRUPT, REPLY, directory, turn_finished, updates_until,
+    Gate, HANDSHAKE, Harness, OBEYS_THE_INTERRUPT, REPLY, directory, notices, start_turn,
+    turn_finished, updates_until,
 };
 use concierge_client::{
     AutomationSpec, Client, EntryKind, FailureKind, FolderTarget, NewTask, NoticeRemedy, TaskInfo,
-    TaskSubscription, TriggerSpec, TurnOutcome, Update, WaitingChange,
+    TriggerSpec, TurnOutcome, Update, WaitingChange,
 };
 use concierge_core::{AccessLevel, ApprovalMode, FolderMode, TaskId};
 
@@ -41,30 +42,22 @@ async fn task_info(client: &Client, task: TaskId) -> TaskInfo {
         .unwrap()
 }
 
-/// Sends `text` to `task` and waits until Claude is answering it.
-async fn start_turn(client: &Client, task: TaskId, text: &str) -> TaskSubscription {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::Text { .. })
-    })
-    .await;
-    subscription
-}
-
-/// The notices in `task`'s history, with their remedies.
-async fn notices(client: &Client, task: TaskId) -> Vec<(String, Option<NoticeRemedy>)> {
+/// A Full access Task in a new Project, Album, that keeps `photos` read only.
+async fn task_in_an_album(client: &Client, photos: &Path) -> TaskInfo {
+    let folders = vec![photos.to_owned()];
+    let project = client
+        .create_project_in("Album", folders.clone(), folders, None)
+        .await
+        .unwrap();
     client
-        .history(task, None, 100)
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project.id),
+            Vec::new(),
+        )
         .await
         .unwrap()
-        .entries
-        .into_iter()
-        .filter_map(|entry| match entry.kind {
-            EntryKind::Notice { text, remedy } => Some((text, remedy)),
-            _ => None,
-        })
-        .collect()
 }
 
 /// Attaching it again read and write changes its mode.
@@ -170,19 +163,7 @@ async fn a_task_cannot_write_a_folder_its_project_keeps_read_only() {
     let harness = Harness::sandboxed("");
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
-    let project = client
-        .create_project_in("Album", vec![photos.clone()], vec![photos.clone()], None)
-        .await
-        .unwrap();
-    let task = client
-        .create_task_at(
-            AccessLevel::FullAccess,
-            ApprovalMode::Auto,
-            Some(project.id),
-            Vec::new(),
-        )
-        .await
-        .unwrap();
+    let task = task_in_an_album(&client, &photos).await;
 
     let refused = client
         .set_folder_mode(
@@ -470,19 +451,7 @@ async fn attaching_a_folder_its_project_keeps_read_only_as_the_tasks_own_cannot_
     let harness = Harness::sandboxed("");
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
-    let project = client
-        .create_project_in("Album", vec![photos.clone()], vec![photos.clone()], None)
-        .await
-        .unwrap();
-    let task = client
-        .create_task_at(
-            AccessLevel::FullAccess,
-            ApprovalMode::Auto,
-            Some(project.id),
-            Vec::new(),
-        )
-        .await
-        .unwrap();
+    let task = task_in_an_album(&client, &photos).await;
 
     let refused = client.attach_folder(task.id, &photos).await.unwrap_err();
 
@@ -501,19 +470,7 @@ async fn attaching_again_a_folder_the_project_keeps_read_only_cannot_make_it_wri
     let harness = Harness::sandboxed("");
     let client = harness.client().await;
     let photos = directory(&harness, "Photos");
-    let project = client
-        .create_project_in("Album", vec![photos.clone()], vec![photos.clone()], None)
-        .await
-        .unwrap();
-    let task = client
-        .create_task_at(
-            AccessLevel::FullAccess,
-            ApprovalMode::Auto,
-            Some(project.id),
-            Vec::new(),
-        )
-        .await
-        .unwrap();
+    let task = task_in_an_album(&client, &photos).await;
     client
         .attach_folder_as(task.id, &photos, FolderMode::ReadOnly)
         .await

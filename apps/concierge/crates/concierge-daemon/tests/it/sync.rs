@@ -89,19 +89,19 @@ fn writes(scratch: &Path, name: &str, text: &str) -> String {
 }
 
 /// Two daemons signed in to one Account on one server.
-struct Pair {
+pub(crate) struct Pair {
     server: Server,
-    a: Harness,
-    b: Harness,
-    ac: Client,
-    bc: Client,
+    pub(crate) a: Harness,
+    pub(crate) b: Harness,
+    pub(crate) ac: Client,
+    pub(crate) bc: Client,
     a_id: MachineId,
     b_id: MachineId,
 }
 
 impl Pair {
     /// `a` and `b` play the scenarios they are given.
-    async fn start(a: &str, b: &str) -> Self {
+    pub(crate) async fn start(a: &str, b: &str) -> Self {
         Self::on(Server::start(open()).await, a, b).await
     }
 
@@ -1068,15 +1068,7 @@ async fn archiving_while_a_turn_is_prepared_refuses_the_message() {
 
 /// The Automation `id` as B lists it, once it has come down.
 async fn on_b(pair: &Pair, id: AutomationId) -> AutomationInfo {
-    until("the Automation on B", || async {
-        pair.bc
-            .list_automations()
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|known| known.id == id)
-    })
-    .await
+    on_b_once(pair, id, |_| true).await
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1362,13 +1354,17 @@ async fn a_task_deleted_on_one_machine_that_the_other_never_opened_has_its_scrat
     );
 }
 
+/// A server a couple of minutes behind: it refuses what the Machines
+/// write, since that is stamped ahead of it.
+///
+/// The server's time has passed what the events carry: they go up.
+///
+/// And the other Machine has them.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_sync_status_counts_unsent_events_and_says_when_the_clock_is_ahead() {
     let clock = Arc::new(OffsetClock::default());
     let server = Server::start_with_clock(open(), clock.clone()).await;
     let pair = Pair::on(server, &quick(), &quick()).await;
-    // A server a couple of minutes behind: it refuses what the Machines
-    // write, since that is stamped ahead of it.
     clock.set_offset(-120);
 
     let task = pair.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
@@ -1387,17 +1383,14 @@ async fn the_sync_status_counts_unsent_events_and_says_when_the_clock_is_ahead()
         "{problem}"
     );
 
-    // The server's time has passed what the events carry: they go up.
     clock.set_offset(0);
-    let level = until("the events going up", || async {
+    until("the events going up", || async {
         let account = signed_in(&pair.ac).await;
         account
             .sync
             .filter(|sync| sync.problem.is_none() && sync.unsent == 0 && sync.last_synced.is_some())
     })
     .await;
-    assert_eq!(level.unsent, 0);
-    // And the other Machine has them.
     until("the Task on B", || async { history(&pair.bc, task).await }).await;
 }
 
@@ -1436,6 +1429,18 @@ async fn sync_status_with(
     .await
 }
 
+/// The Machine writes, and the server has it. A Project reaches the
+/// Account the moment it is made; a Task only with its first message
+/// (ADR 0097).
+///
+/// It comes back from the backup, which has none of what it wrote: the
+/// server holds more of its events than it has.
+///
+/// It writes past what the server holds, which a count can't tell from
+/// a Machine that is ahead. Still nothing goes up.
+///
+/// Signed out and in, the Machine is a new one to the server and sends
+/// again. What it wrote meanwhile went with the sign-out (ADR 0097).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_restored_from_a_backup_keeps_sending_nothing_however_much_it_writes_until_it_signs_out_and_in()
  {
@@ -1447,9 +1452,6 @@ async fn a_machine_restored_from_a_backup_keeps_sending_nothing_however_much_it_
     pair.a.restart();
     pair.ac = pair.a.client().await;
 
-    // The Machine writes, and the server has it. A Project reaches the
-    // Account the moment it is made; a Task only with its first message
-    // (ADR 0097).
     let first = pair
         .ac
         .create_project("First", Vec::new())
@@ -1458,8 +1460,6 @@ async fn a_machine_restored_from_a_backup_keeps_sending_nothing_however_much_it_
         .id;
     project_on(&pair.bc, first).await;
 
-    // It comes back from the backup, which has none of what it wrote: the
-    // server holds more of its events than it has.
     pair.a.stop().await;
     copy_store(&backup, &pair.a.data());
     pair.a.restart();
@@ -1470,15 +1470,12 @@ async fn a_machine_restored_from_a_backup_keeps_sending_nothing_however_much_it_
         "the Machine says it stopped"
     );
 
-    // It writes past what the server holds, which a count can't tell from
-    // a Machine that is ahead. Still nothing goes up.
     let mut written = Vec::new();
     for n in 0..12 {
         let made = pair.ac.create_project(format!("Written {n}"), Vec::new());
         written.push(made.await.unwrap().id);
     }
-    let still = sync_status_with(&pair.ac, |sync| sync.problem.is_some() && sync.unsent > 0).await;
-    assert!(still.unsent > 0, "{still:?}");
+    sync_status_with(&pair.ac, |sync| sync.problem.is_some() && sync.unsent > 0).await;
     let on_b = pair.bc.list_projects().await.unwrap();
     assert!(
         written
@@ -1487,8 +1484,6 @@ async fn a_machine_restored_from_a_backup_keeps_sending_nothing_however_much_it_
         "the other Machine got events it must not"
     );
 
-    // Signed out and in, the Machine is a new one to the server and sends
-    // again. What it wrote meanwhile went with the sign-out (ADR 0097).
     let account = signed_in(&pair.ac).await.account;
     pair.ac.sign_out_account(account).await.unwrap();
     pair.server.sign_in(&pair.ac, ADA).await;

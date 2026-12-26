@@ -11,25 +11,53 @@ use std::time::Duration;
 
 use crate::support::server::{Server, open};
 use crate::support::{
-    Fake, HANDSHAKE, Harness, PATIENCE, UNTIL_INTERRUPTED, directory, linked, turn_finished,
-    updates_until,
+    Fake, HANDSHAKE, Harness, PATIENCE, UNTIL_INTERRUPTED, directory, linked, listed_with,
+    turn_finished, updates_until,
 };
-use concierge_client::{EntryKind, FolderTarget, TurnOutcome, Update};
-use concierge_core::{AccessLevel, ApprovalMode, FolderMode};
+use concierge_client::{Client, EntryKind, FolderTarget, TurnOutcome, Update};
+use concierge_core::{AccessLevel, ApprovalMode, FolderMode, TaskId};
 use tokio::time::{sleep, timeout};
 
 const ADA: &str = "ada@example.com";
+
+/// A server, and two sandboxed Machines signed in to one Account on it,
+/// with their clients: the first plays `scenario`.
+async fn signed_pair(scenario: &str) -> (Server, Harness, Harness, Client, Client) {
+    let server = Server::start(open()).await;
+    let a = Harness::sandboxed(scenario);
+    let b = Harness::sandboxed("");
+    let (ac, bc) = (a.client().await, b.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&bc, ADA).await;
+    (server, a, b, ac, bc)
+}
+
+/// Waits until `task`'s history, as `client` reads it, has the Notice
+/// `text`.
+async fn until_noticed(client: &Client, task: TaskId, text: &str) {
+    timeout(PATIENCE, async {
+        while !client
+            .history(task, None, 100)
+            .await
+            .unwrap()
+            .entries
+            .iter()
+            .any(
+                |entry| matches!(&entry.kind, EntryKind::Notice { text: said, .. } if said == text),
+            )
+        {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
 
 /// The Task reaches the other Machine with its first message (ADR 0097). The
 /// notice may come before the turn's end or after it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_folder_another_machine_makes_read_only_for_a_task_stops_its_turn_here_at_once() {
-    let server = Server::start(open()).await;
-    let a = Harness::sandboxed(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
-    let b = Harness::sandboxed("");
-    let (ac, bc) = (a.client().await, b.client().await);
-    server.sign_in(&ac, ADA).await;
-    server.sign_in(&bc, ADA).await;
+    let (_server, a, _b, ac, bc) = signed_pair(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}")).await;
     let photos = directory(&a, "Photos");
     let task = ac
         .create_task_at(
@@ -47,19 +75,7 @@ async fn a_folder_another_machine_makes_read_only_for_a_task_stops_its_turn_here
         matches!(update, Update::Text { .. })
     })
     .await;
-    timeout(PATIENCE, async {
-        while !bc
-            .list_tasks(false)
-            .await
-            .unwrap()
-            .iter()
-            .any(|info| info.id == task && info.folders.contains(&photos))
-        {
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap();
+    listed_with(&bc, task, |info| info.folders.contains(&photos)).await;
 
     bc.set_folder_mode(
         FolderTarget::Task { id: task },
@@ -80,30 +96,12 @@ async fn a_folder_another_machine_makes_read_only_for_a_task_stops_its_turn_here
         "Claude stopped because {} became read only.",
         photos.display()
     );
-    timeout(PATIENCE, async {
-        while !ac
-            .history(task, None, 100)
-            .await
-            .unwrap()
-            .entries
-            .iter()
-            .any(|entry| matches!(&entry.kind, EntryKind::Notice { text, .. } if *text == notice))
-        {
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap();
+    until_noticed(&ac, task, &notice).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_access_level_another_machine_lowers_stops_the_turn_here_at_once() {
-    let server = Server::start(open()).await;
-    let a = Harness::sandboxed(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
-    let b = Harness::sandboxed("");
-    let (ac, bc) = (a.client().await, b.client().await);
-    server.sign_in(&ac, ADA).await;
-    server.sign_in(&bc, ADA).await;
+    let (_server, _a, _b, ac, bc) = signed_pair(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}")).await;
     let task = ac
         .create_task_at(
             AccessLevel::FullAccess,
@@ -120,19 +118,7 @@ async fn an_access_level_another_machine_lowers_stops_the_turn_here_at_once() {
         matches!(update, Update::Text { .. })
     })
     .await;
-    timeout(PATIENCE, async {
-        while !bc
-            .list_tasks(false)
-            .await
-            .unwrap()
-            .iter()
-            .any(|info| info.id == task)
-        {
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap();
+    listed_with(&bc, task, |_| true).await;
 
     bc.set_access_level(task, AccessLevel::HomeAccess)
         .await
@@ -171,12 +157,7 @@ async fn a_connector_another_machine_turns_off_stops_the_turn_here_at_once() {
 async fn narrowed_elsewhere(narrowing: Narrowing) {
     use concierge_core::ConnectorSetting;
 
-    let server = Server::start(open()).await;
-    let a = Harness::sandboxed(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
-    let b = Harness::sandboxed("");
-    let (ac, bc) = (a.client().await, b.client().await);
-    server.sign_in(&ac, ADA).await;
-    server.sign_in(&bc, ADA).await;
+    let (_server, _a, _b, ac, bc) = signed_pair(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}")).await;
     let project = ac.create_project("Shop", Vec::new()).await.unwrap();
     let task = ac
         .create_task_at(
@@ -197,19 +178,7 @@ async fn narrowed_elsewhere(narrowing: Narrowing) {
         matches!(update, Update::Text { .. })
     })
     .await;
-    timeout(PATIENCE, async {
-        while !bc
-            .list_tasks(false)
-            .await
-            .unwrap()
-            .iter()
-            .any(|info| info.id == task && info.project == Some(project.id))
-        {
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap();
+    listed_with(&bc, task, |info| info.project == Some(project.id)).await;
 
     let notice = match narrowing {
         Narrowing::MoveOutOfProject => {
@@ -229,28 +198,11 @@ async fn narrowed_elsewhere(narrowing: Narrowing) {
             outcome: TurnOutcome::Interrupted
         })
     );
-    timeout(PATIENCE, async {
-        while !ac
-            .history(task, None, 100)
-            .await
-            .unwrap()
-            .entries
-            .iter()
-            .any(|entry| matches!(&entry.kind, EntryKind::Notice { text, .. } if text == notice))
-        {
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap();
+    until_noticed(&ac, task, notice).await;
 }
 
 /// Sets the `ensemblr` Connector of `task` to `setting` from `client`.
-async fn set_ensemblr(
-    client: &concierge_client::Client,
-    task: concierge_core::TaskId,
-    setting: concierge_core::ConnectorSetting,
-) {
+async fn set_ensemblr(client: &Client, task: TaskId, setting: concierge_core::ConnectorSetting) {
     use concierge_client::{ConnectorChangeSpec, ConnectorScope};
 
     client
@@ -273,12 +225,7 @@ async fn a_connector_another_machine_opens_up_lets_the_turn_here_finish() {
     use concierge_client::WaitingChange;
     use concierge_core::ConnectorSetting;
 
-    let server = Server::start(open()).await;
-    let a = Harness::sandboxed(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
-    let b = Harness::sandboxed("");
-    let (ac, bc) = (a.client().await, b.client().await);
-    server.sign_in(&ac, ADA).await;
-    server.sign_in(&bc, ADA).await;
+    let (_server, _a, _b, ac, bc) = signed_pair(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}")).await;
     let task = ac
         .create_task_at(
             AccessLevel::FullAccess,
@@ -296,19 +243,7 @@ async fn a_connector_another_machine_opens_up_lets_the_turn_here_finish() {
         matches!(update, Update::Text { .. })
     })
     .await;
-    timeout(PATIENCE, async {
-        while !bc
-            .list_tasks(false)
-            .await
-            .unwrap()
-            .iter()
-            .any(|info| info.id == task)
-        {
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap();
+    listed_with(&bc, task, |_| true).await;
 
     set_ensemblr(&bc, task, ConnectorSetting::Allowed).await;
 
@@ -328,12 +263,7 @@ async fn a_connector_another_machine_opens_up_lets_the_turn_here_finish() {
 async fn a_move_into_a_project_on_another_machine_waits_for_the_turn_here() {
     use concierge_client::WaitingChange;
 
-    let server = Server::start(open()).await;
-    let a = Harness::sandboxed(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
-    let b = Harness::sandboxed("");
-    let (ac, bc) = (a.client().await, b.client().await);
-    server.sign_in(&ac, ADA).await;
-    server.sign_in(&bc, ADA).await;
+    let (_server, _a, _b, ac, bc) = signed_pair(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}")).await;
     let project = ac.create_project("Shop", Vec::new()).await.unwrap();
     let task = ac
         .create_task_at(
@@ -412,19 +342,7 @@ async fn a_connector_another_machine_turns_off_starts_an_idle_claude_here_again(
     let mut subscription = ac.subscribe_task(task).await.unwrap();
     ac.send_message(task, "first", Vec::new()).await.unwrap();
     updates_until(&mut subscription, turn_finished).await;
-    timeout(PATIENCE, async {
-        while !bc
-            .list_tasks(false)
-            .await
-            .unwrap()
-            .iter()
-            .any(|info| info.id == task)
-        {
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap();
+    listed_with(&bc, task, |_| true).await;
 
     let mut list = ac.subscribe_task_list().await.unwrap();
     set_ensemblr(&bc, task, ConnectorSetting::Off).await;
@@ -562,9 +480,11 @@ async fn remote_link_removal(project_links: bool) {
     assert_ne!(a.ensemblr_tokens().last().unwrap(), &old_token);
 }
 
+/// Waits until `client` lists `task` and `project` with both links on the
+/// Project when `project_links`, else on the Task.
 async fn wait_for_links(
-    client: &concierge_client::Client,
-    task: concierge_core::TaskId,
+    client: &Client,
+    task: TaskId,
     project: concierge_core::ProjectId,
     project_links: bool,
 ) {

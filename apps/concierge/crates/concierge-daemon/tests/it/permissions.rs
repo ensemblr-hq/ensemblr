@@ -3,16 +3,14 @@
 //! phase 2 playing each scenario.
 
 use crate::support::the_answer_to;
-use std::time::Duration;
-
 use crate::support::{
-    HANDSHAKE, Harness, PATIENCE, eventually, in_auto_mode, turn_finished, updates_until,
+    HANDSHAKE, Harness, eventually, in_auto_mode, turn_finished, updates_until,
+    waiting_for_permission,
 };
 use concierge_client::{
     ClientError, EntryKind, FailureKind, PermissionAnswer, Resolution, TaskStatus, Update,
 };
 use concierge_core::ApprovalMode;
-use tokio::time::{sleep, timeout};
 
 /// Reads the message, asks to write a file, reads the answer and ends the
 /// turn.
@@ -90,19 +88,7 @@ async fn in_ask_mode_a_write_waits_for_a_clients_answer() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refusal_reaches_claude_with_its_message() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{ASKS_TO_WRITE}"));
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-
-    client
-        .send_message(task.id, "write a note", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::PermissionRequested { .. })
-    })
-    .await;
+    let (harness, client, task, mut subscription) = waiting_for_permission(ASKS_TO_WRITE).await;
     let answer = PermissionAnswer::Deny {
         message: Some("Not there.".to_owned()),
     };
@@ -127,19 +113,7 @@ async fn a_refusal_reaches_claude_with_its_message() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_the_user_refused_records_as_refused_not_as_a_failure() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{CALLS_WRITE}"));
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-
-    client
-        .send_message(task.id, "write a note", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::PermissionRequested { .. })
-    })
-    .await;
+    let (_harness, client, task, mut subscription) = waiting_for_permission(CALLS_WRITE).await;
     let answer = PermissionAnswer::Deny {
         message: Some("Not there.".to_owned()),
     };
@@ -180,6 +154,7 @@ async fn in_auto_mode_a_write_goes_ahead_without_asking() {
     );
 }
 
+/// It still waits for whoever comes along.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_nobody_watches_waits_and_raises_a_notification() {
     let harness = Harness::start(&format!("{HANDSHAKE}{ASKS_TO_WRITE}"));
@@ -190,23 +165,13 @@ async fn a_request_nobody_watches_waits_and_raises_a_notification() {
         .send_message(task.id, "write a note", Vec::new())
         .await
         .unwrap();
-    let notices = timeout(PATIENCE, async {
-        loop {
-            let notices = harness.notices.notices();
-            if !notices.is_empty() {
-                return notices;
-            }
-            sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap();
+    eventually(|| !harness.notices.notices().is_empty()).await;
+    let notices = harness.notices.notices();
 
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].task, task.id);
     assert_eq!(notices[0].title.as_deref(), Some("write a note"));
     assert_eq!(notices[0].action, "Write: note.txt");
-    // It still waits for whoever comes along.
     let (_, mut subscription) = client.attach(task.id).await.unwrap();
     assert_eq!(subscription.state().prompts.len(), 1);
     assert_eq!(
@@ -222,18 +187,7 @@ async fn a_request_nobody_watches_waits_and_raises_a_notification() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn switching_to_auto_allows_what_was_waiting() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{ASKS_TO_WRITE}"));
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "write a note", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::PermissionRequested { .. })
-    })
-    .await;
+    let (_harness, client, task, mut subscription) = waiting_for_permission(ASKS_TO_WRITE).await;
 
     client
         .set_approval_mode(task.id, ApprovalMode::Auto)
@@ -264,18 +218,7 @@ async fn in_auto_mode_a_permanent_delete_still_asks() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_waiting_request_raises_a_notification_when_its_last_watcher_leaves() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{ASKS_TO_WRITE}"));
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "write a note", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::PermissionRequested { .. })
-    })
-    .await;
+    let (harness, client, task, subscription) = waiting_for_permission(ASKS_TO_WRITE).await;
     assert_eq!(harness.notices.notices(), []);
 
     drop(subscription);

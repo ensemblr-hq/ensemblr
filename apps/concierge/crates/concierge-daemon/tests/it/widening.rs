@@ -2,19 +2,15 @@
 //! `concierge-client` with the fake `claude`: a change that widens it lets
 //! the turn finish and takes effect with the next message, one that narrows
 //! it stops the turn and says why.
-#![expect(
-    clippy::unwrap_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
-)]
-
 use crate::support::{
-    Fake, Gate, HANDSHAKE, Harness, OBEYS_THE_INTERRUPT, turn_finished, updates_until,
+    Fake, Gate, HANDSHAKE, Harness, OBEYS_THE_INTERRUPT, notices, start_turn, turn_finished,
+    updates_until,
 };
 use concierge_client::{
-    Client, ConnectorChangeSpec, ConnectorScope, EntryKind, NoticeRemedy, TaskStatus,
-    TaskSubscription, TurnOutcome, Update, WaitingChange,
+    ConnectorChangeSpec, ConnectorScope, NoticeRemedy, TaskStatus, TaskSubscription, TurnOutcome,
+    Update, WaitingChange,
 };
-use concierge_core::{AccessLevel, ApprovalMode, ConnectorSetting, Grant, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, ConnectorSetting, Grant};
 
 /// What starts a turn: Claude Code's `init`, then the first of the answer.
 const BEGIN: &str = r#"> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
@@ -29,17 +25,6 @@ const END: &str = r#"> {"type":"assistant","message":{"id":"m1","content":[{"typ
 /// Takes a message, starts answering, waits at `gate`, then ends the turn.
 fn gated(gate: &Gate) -> String {
     format!("{HANDSHAKE}<\n{BEGIN}{}{END}", gate.wait())
-}
-
-/// Sends `text` to `task` and waits until Claude is answering it.
-async fn start_turn(client: &Client, task: TaskId, text: &str) -> TaskSubscription {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::Text { .. })
-    })
-    .await;
-    subscription
 }
 
 /// Waits until the changes that wait for the turn are `expected`.
@@ -57,21 +42,6 @@ fn claude_was_told(harness: &Harness, text: &str) -> bool {
         .stdin()
         .iter()
         .any(|line| line["type"] == "user" && line.to_string().contains(text))
-}
-
-/// The notices in `task`'s history, with their remedies.
-async fn notices(client: &Client, task: TaskId) -> Vec<(String, Option<NoticeRemedy>)> {
-    client
-        .history(task, None, 100)
-        .await
-        .unwrap()
-        .entries
-        .into_iter()
-        .filter_map(|entry| match entry.kind {
-            EntryKind::Notice { text, remedy } => Some((text, remedy)),
-            _ => None,
-        })
-        .collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]

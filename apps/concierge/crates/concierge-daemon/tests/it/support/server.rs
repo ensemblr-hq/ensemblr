@@ -189,12 +189,10 @@ impl Server {
     }
 }
 
-/// The network between the daemons and a [`Server`], which stalls: the
-/// shared one, which Ensemblr's tests use too (phase 16).
-pub(crate) type Network = ensemblr_server::testing::Network;
-
-/// A server clock set ahead of or behind the system's: the shared one.
-pub(crate) type OffsetClock = ensemblr_server::testing::OffsetClock;
+/// The network between the daemons and a [`Server`], which stalls, and a
+/// server clock set ahead of or behind the system's: the shared ones, which
+/// Ensemblr's tests use too (phase 16).
+pub(crate) use ensemblr_server::testing::{Network, OffsetClock};
 
 /// Accounts anyone can sign up for.
 pub(crate) fn open() -> AccountsConfig {

@@ -4,7 +4,7 @@
 //! Task's history, status and Stop have to follow them.
 
 use crate::support;
-use crate::support::{HANDSHAKE, Harness, answering, updates_until, wait_for_file};
+use crate::support::{HANDSHAKE, Harness, answering, sent, updates_until, wait_for_file};
 use concierge_client::{Entry, EntryKind, PermissionAnswer, TaskStatus, TurnOutcome, Update};
 use concierge_core::ApprovalMode;
 use serde_json::Value;
@@ -121,9 +121,7 @@ fn one_left_running(after: &str) -> String {
         launched("toolu_a", "a1"),
         STARTED_THEM.to_owned(),
         "<\n".to_owned(),
-        r#"> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
-"#
-        .to_owned(),
+        ACKNOWLEDGED.to_owned(),
         after.to_owned(),
     ]
     .concat()
@@ -201,6 +199,21 @@ fn stop_requests(stdin: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// Waits until the daemon has written `claude` at least `count` of the
+/// requests that stop something, printing what it wrote if it doesn't in
+/// time.
+async fn until_stop_requests(harness: &Harness, count: usize) {
+    let deadline = std::time::Instant::now() + support::PATIENCE;
+    while stop_requests(&harness.stdin()).len() < count {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{:#?}",
+            harness.stdin()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
 /// The user messages among what the daemon wrote to `claude`.
 fn user_messages(stdin: &[Value]) -> Vec<Value> {
     stdin
@@ -210,20 +223,15 @@ fn user_messages(stdin: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// Neither the first turn's end nor the Subagents' end makes the Task
+/// idle: the turns Claude Code starts for their reports are still to
+/// come.
 #[tokio::test(flavor = "multi_thread")]
 async fn subagents_keep_the_task_at_work_until_claude_has_been_handed_every_report() {
     let harness = Harness::start(&two_in_parallel());
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "Read both files", Vec::new())
-        .await
-        .unwrap();
+    let (_client, _task, mut subscription) =
+        sent(&harness, ApprovalMode::Auto, "Read both files").await;
 
-    // Neither the first turn's end nor the Subagents' end makes the Task
-    // idle: the turns Claude Code starts for their reports are still to
-    // come.
     let updates = updates_until(&mut subscription, idle).await;
 
     assert_eq!(
@@ -249,21 +257,18 @@ async fn subagents_keep_the_task_at_work_until_claude_has_been_handed_every_repo
     );
 }
 
+/// Read from the store by a daemon that started again.
+///
+/// The launch notice Claude Code says not to show stays out.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subagents_steps_are_in_history_under_its_call_and_its_answer_is_the_calls_result() {
     let mut harness = Harness::start(&two_in_parallel());
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "Read both files", Vec::new())
-        .await
-        .unwrap();
+    let (client, task, mut subscription) =
+        sent(&harness, ApprovalMode::Auto, "Read both files").await;
     updates_until(&mut subscription, idle).await;
     drop(subscription);
     drop(client);
 
-    // Read from the store by a daemon that started again.
     harness.stop().await;
     harness.restart();
     let client = harness.client().await;
@@ -294,7 +299,6 @@ async fn a_subagents_steps_are_in_history_under_its_call_and_its_answer_is_the_c
             "{result:?}"
         );
     }
-    // The launch notice Claude Code says not to show stays out.
     assert!(!entries.iter().any(|entry| matches!(
         &entry.kind,
         EntryKind::ToolResult { output, .. } if output.contains("Async agent launched")
@@ -304,13 +308,7 @@ async fn a_subagents_steps_are_in_history_under_its_call_and_its_answer_is_the_c
 #[tokio::test(flavor = "multi_thread")]
 async fn claude_is_started_so_that_it_forwards_what_subagents_write() {
     let harness = Harness::start(&format!("{HANDSHAKE}{MESSAGE}{STARTED_THEM}"));
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "Hi", Vec::new())
-        .await
-        .unwrap();
+    let (_client, _task, mut subscription) = sent(&harness, ApprovalMode::Auto, "Hi").await;
     updates_until(&mut subscription, nth_turn_finished(1)).await;
 
     assert!(
@@ -338,28 +336,15 @@ async fn stop_stops_a_subagent_that_runs_after_the_turn_and_the_run_for_its_repo
         .concat(),
     );
     let harness = Harness::start(&scenario);
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "Take your time", Vec::new())
-        .await
-        .unwrap();
+    let (client, task, mut subscription) =
+        sent(&harness, ApprovalMode::Auto, "Take your time").await;
     updates_until(&mut subscription, nth_turn_finished(1)).await;
 
     client.interrupt(task.id).await.unwrap();
     let updates = updates_until(&mut subscription, idle).await;
 
     assert_eq!(running(&updates), [Vec::<String>::new()]);
-    let deadline = std::time::Instant::now() + support::PATIENCE;
-    while stop_requests(&harness.stdin()).len() < 2 {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "{:#?}",
-            harness.stdin()
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
+    until_stop_requests(&harness, 2).await;
     assert_eq!(
         stop_requests(&harness.stdin()),
         [
@@ -456,24 +441,11 @@ async fn a_message_held_for_an_unasked_run_waits_for_its_result_when_the_last_su
     ]
     .concat();
     let harness = Harness::start(&scenario);
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "Take your time", Vec::new())
-        .await
-        .unwrap();
+    let (client, task, mut subscription) =
+        sent(&harness, ApprovalMode::Auto, "Take your time").await;
     updates_until(&mut subscription, nth_turn_finished(1)).await;
     client.interrupt(task.id).await.unwrap();
-    let deadline = std::time::Instant::now() + support::PATIENCE;
-    while stop_requests(&harness.stdin()).len() < 3 {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "{:#?}",
-            harness.stdin()
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
+    until_stop_requests(&harness, 3).await;
 
     client
         .send_message(task.id, "second message", Vec::new())
@@ -501,16 +473,12 @@ async fn a_message_held_for_an_unasked_run_waits_for_its_result_when_the_last_su
     );
 }
 
+/// Stopped, so the next message starts it again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subagent_that_doesnt_stop_stops_with_its_claude() {
     let harness = Harness::start(&one_left_running(""));
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "Take your time", Vec::new())
-        .await
-        .unwrap();
+    let (client, task, mut subscription) =
+        sent(&harness, ApprovalMode::Auto, "Take your time").await;
     updates_until(&mut subscription, nth_turn_finished(1)).await;
 
     client.interrupt(task.id).await.unwrap();
@@ -523,11 +491,14 @@ async fn a_subagent_that_doesnt_stop_stops_with_its_claude() {
             outcome: TurnOutcome::Interrupted
         }
     )));
-    // Stopped, so the next message starts it again.
     let tasks = client.list_tasks(false).await.unwrap();
     assert_eq!(tasks[0].status, TaskStatus::Idle);
 }
 
+/// Held while the Subagent stops, so a `claude` stopped for it can't
+/// take the message down too.
+///
+/// The turn that hands Claude the report, then the one for "Next".
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_sent_while_subagents_stop_waits_until_they_have() {
     let scenario = one_left_running(
@@ -541,13 +512,8 @@ async fn a_message_sent_while_subagents_stop_waits_until_they_have() {
         .concat(),
     );
     let harness = Harness::start(&scenario);
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "Take your time", Vec::new())
-        .await
-        .unwrap();
+    let (client, task, mut subscription) =
+        sent(&harness, ApprovalMode::Auto, "Take your time").await;
     updates_until(&mut subscription, nth_turn_finished(1)).await;
 
     client.interrupt(task.id).await.unwrap();
@@ -556,14 +522,12 @@ async fn a_message_sent_while_subagents_stop_waits_until_they_have() {
         .await
         .unwrap();
 
-    // Held while the Subagent stops, so a `claude` stopped for it can't
-    // take the message down too.
     assert_eq!(user_messages(&harness.stdin()), ["Take your time"]);
-    // The turn that hands Claude the report, then the one for "Next".
     updates_until(&mut subscription, nth_turn_finished(2)).await;
     assert_eq!(user_messages(&harness.stdin()), ["Take your time", "Next"]);
 }
 
+/// Still waiting once Claude's turn is over, as Claude Code still is.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subagents_permission_request_outlives_claudes_turn_and_its_answer_reaches_it() {
     let scenario = [
@@ -582,13 +546,7 @@ async fn a_subagents_permission_request_outlives_claudes_turn_and_its_answer_rea
     ]
     .concat();
     let harness = Harness::start(&scenario);
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "Make a file", Vec::new())
-        .await
-        .unwrap();
+    let (client, task, mut subscription) = sent(&harness, ApprovalMode::Ask, "Make a file").await;
 
     let first = updates_until(&mut subscription, nth_turn_finished(1)).await;
 
@@ -596,7 +554,6 @@ async fn a_subagents_permission_request_outlives_claudes_turn_and_its_answer_rea
         update,
         Update::PermissionRequested { prompt } if prompt.request == "perm-1"
     )));
-    // Still waiting once Claude's turn is over, as Claude Code still is.
     let tasks = client.list_tasks(false).await.unwrap();
     assert_eq!(tasks[0].status, TaskStatus::AwaitingApproval);
     client
@@ -618,6 +575,10 @@ async fn a_subagents_permission_request_outlives_claudes_turn_and_its_answer_rea
     assert!(answered, "{:#?}", harness.stdin());
 }
 
+/// The turn goes on until the interrupt.
+///
+/// Interrupting the turn stops its Subagents; nothing else is sent, and
+/// a report the user stopped doesn't keep the Task at work.
 #[tokio::test(flavor = "multi_thread")]
 async fn stop_during_a_turn_interrupts_it_and_its_subagents_without_waiting_for_reports() {
     let scenario = [
@@ -626,11 +587,8 @@ async fn stop_during_a_turn_interrupts_it_and_its_subagents_without_waiting_for_
         agent_call("toolu_a", "Slow one"),
         started("a1", "toolu_a"),
         launched("toolu_a", "a1"),
-        // The turn goes on until the interrupt.
         "<\n".to_owned(),
-        r#"> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
-"#
-        .to_owned(),
+        ACKNOWLEDGED.to_owned(),
         ended("a1", "toolu_a", "stopped", "Slow one"),
         r#"> {"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"{{session_id}}"}
 "#
@@ -638,13 +596,8 @@ async fn stop_during_a_turn_interrupts_it_and_its_subagents_without_waiting_for_
     ]
     .concat();
     let harness = Harness::start(&scenario);
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "Take your time", Vec::new())
-        .await
-        .unwrap();
+    let (client, task, mut subscription) =
+        sent(&harness, ApprovalMode::Auto, "Take your time").await;
     updates_until(
         &mut subscription,
         |update| matches!(update, Update::SubagentsChanged { running } if !running.is_empty()),
@@ -655,8 +608,6 @@ async fn stop_during_a_turn_interrupts_it_and_its_subagents_without_waiting_for_
     client.interrupt(task.id).await.unwrap();
     let updates = updates_until(&mut subscription, idle).await;
 
-    // Interrupting the turn stops its Subagents; nothing else is sent, and
-    // a report the user stopped doesn't keep the Task at work.
     assert!(stopped.elapsed() < std::time::Duration::from_secs(5));
     assert_eq!(
         stop_requests(&harness.stdin()),
@@ -671,10 +622,10 @@ async fn stop_during_a_turn_interrupts_it_and_its_subagents_without_waiting_for_
     )));
 }
 
+/// The Subagent ends by itself after the turn, and Claude Code never
+/// starts the turn for its report.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_report_whose_turn_never_comes_stops_holding_the_task_at_work() {
-    // The Subagent ends by itself after the turn, and Claude Code never
-    // starts the turn for its report.
     let scenario = [
         HANDSHAKE.to_owned(),
         MESSAGE.to_owned(),
@@ -686,13 +637,8 @@ async fn a_report_whose_turn_never_comes_stops_holding_the_task_at_work() {
     ]
     .concat();
     let harness = Harness::start(&scenario);
-    let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Auto).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "Take your time", Vec::new())
-        .await
-        .unwrap();
+    let (_client, _task, mut subscription) =
+        sent(&harness, ApprovalMode::Auto, "Take your time").await;
     updates_until(
         &mut subscription,
         |update| matches!(update, Update::SubagentsChanged { running } if running.is_empty()),
