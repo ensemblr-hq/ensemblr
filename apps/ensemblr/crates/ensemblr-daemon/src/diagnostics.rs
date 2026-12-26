@@ -31,7 +31,7 @@ use serde_json::Value;
 
 use crate::shared::Shared;
 use crate::store::StoreError;
-use crate::user_config::write::write_failed;
+use crate::user_config::write::write_failure;
 use crate::{files, sessions, setup};
 
 /// How much of `daemon.log` the bundle carries.
@@ -83,7 +83,10 @@ fn write(shared: &Shared, app: &AppFacts, models: &Models) -> Result<Response, F
     ));
     std::fs::create_dir_all(&folder)
         .and_then(|()| files::write_atomic(&saved, text.as_bytes()))
-        .map_err(|error| write_failed(&saved, &error, "save the diagnostics bundle"))?;
+        .map_err(|error| {
+            tracing::warn!(%error, path = %saved.display(), "couldn't save the diagnostics bundle");
+            write_failure(&saved, &error)
+        })?;
     Ok(Response::Settings(SettingsResponse::Bundle { text, saved }))
 }
 
