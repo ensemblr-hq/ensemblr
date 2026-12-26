@@ -66,8 +66,11 @@ pub enum FleetRequest {
     },
     /// What the caller holds of the shared accounts, rows and Issue links, with
     /// no values (ADR 0259) → `Exchanged`. Refused on the daemon's own socket, and by a
-    /// Machine whose keyring doesn't answer.
+    /// Machine whose keyring doesn't answer unless it is of `links_only`.
     Exchange {
+        /// It is of the Issue links alone, which are no secret and need no
+        /// keyring on either side (ADR 0278).
+        links_only: bool,
         /// The name and stamp of every item it can send.
         stamps: Vec<(ItemKey, Stamp)>,
         /// Rows it has and can't send: their value is gone.
@@ -76,6 +79,8 @@ pub enum FleetRequest {
     /// What `Exchanged` asked for, which ends the exchange; the list may be
     /// empty → `Given`. Refused as `Exchange` is.
     Give {
+        /// It ends an exchange of `links_only`.
+        links_only: bool,
         /// The items.
         items: Vec<FleetItem>,
     },

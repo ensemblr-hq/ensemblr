@@ -197,3 +197,22 @@ fn following_the_file_leaves_no_list_and_sharing_leaves_the_same_one() {
     assert_eq!(LinkChange::FollowFile.apply(&file), None);
     assert_eq!(LinkChange::Share.apply(&file), Some(file));
 }
+
+#[test]
+fn a_team_is_reached_by_its_own_link_and_by_a_project_not_narrowed_to_others() {
+    let owned = |text: &str| vec![text.to_owned()];
+    let reaches = |links: &[IssueLink]| links_reach_team(links, "team-uuid", "ENG");
+    let narrowed = linear_file_links(&owned("eng"), &owned("Website"));
+    assert!(reaches(&file_links(&owned("team-uuid"))));
+    assert!(reaches(&narrowed));
+    assert!(reaches(&linear_file_links(&[], &owned("Website"))));
+    assert!(!reaches(&linear_file_links(
+        &owned("OPS"),
+        &owned("Website")
+    )));
+    assert!(!reaches(&file_links(&owned("OPS"))));
+    assert!(!reaches(&[]), "an empty pick starts nothing");
+
+    let both = [narrowed, file_links(&["OPS".to_owned(), "eng".to_owned()])].concat();
+    assert_eq!(teams_named(&both), ["eng", "OPS"], "each once");
+}

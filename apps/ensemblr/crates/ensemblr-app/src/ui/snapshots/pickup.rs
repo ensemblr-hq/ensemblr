@@ -5,16 +5,16 @@ use std::path::PathBuf;
 
 use ensemblr_client::settings::RepoSettingsView;
 use ensemblr_client::{
-    AutomationList, AutomationRunView, AutomationView, Failure, LeftOut, LeftOutReason, PickedUp,
-    PickedUpState, PickupIssue, PickupNotice, PickupReport, RunOutcome, SessionState,
-    SessionSummary, StartProblem, WorkspacesEvent,
+    AutomationList, AutomationRunView, AutomationView, Failure, LeftOut, LeftOutReason,
+    PickedLinks, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport, RunOutcome,
+    SessionState, SessionSummary, StartProblem, WorkspacesEvent,
 };
 use ensemblr_core::automation::declaration::{Action, Automation};
 use ensemblr_core::automation::interval::Cause;
 use ensemblr_core::automation::pickup::{PickupLimit, PickupScope, PickupSettings};
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::forge::{Forge, ForgeCapabilities};
-use ensemblr_core::integrations::{IssueSource, LinkTracker};
+use ensemblr_core::integrations::{IssueSource, LinkTracker, file_links};
 use ensemblr_core::{
     AutomationRef, AutomationRunId, Diagnostic, DiagnosticCode, HarnessId, SessionId, Severity,
     WorkspaceId,
@@ -303,6 +303,7 @@ fn listed(views: Vec<AutomationView>) -> AutomationList {
         busy: false,
         fetch_error: None,
         active_pickups: 1,
+        picked: Vec::new(),
     }
 }
 
@@ -459,13 +460,10 @@ fn list(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 /// The Linear links picked in the app, in place of the file's teams.
 fn picked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut list = usual_list();
-    for status in list
-        .automations
-        .iter_mut()
-        .filter_map(|view| view.pickup.as_mut())
-    {
-        status.picked = vec![LinkTracker::Linear];
-    }
+    list.picked = vec![PickedLinks {
+        tracker: LinkTracker::Linear,
+        links: Some(file_links(&["WEB".to_owned()])),
+    }];
     let shown = usual(Some(list), file(&blocks(), scope()));
     scene(shown, chrome, window, cx)
 }

@@ -6,9 +6,9 @@
 use std::collections::BTreeSet;
 
 use ensemblr_core::automation::declaration::Automation;
-use ensemblr_core::automation::pickup::{PickupScope, PickupSettings};
+use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::forge::Forge;
-use ensemblr_core::integrations::{IssueSource, LinkTracker};
+use ensemblr_core::integrations::IssueSource;
 use ensemblr_core::{AutomationName, WorkspaceId};
 use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::parts::Dense as _;
@@ -26,7 +26,7 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::model::pickup::{self, Draft, Field, taken_names};
 use crate::model::pickup_choices::{
-    Marker, MarkerGroup, Sources, counting, marker_groups, marker_kind, missing, reachable,
+    Links, Marker, MarkerGroup, Sources, marker_groups, marker_kind, missing,
 };
 use crate::state::automations::Automations;
 use crate::state::pickup_choices::PickupChoices;
@@ -255,20 +255,19 @@ impl PickupForm {
             .into_any_element()
     }
 
-    /// The picked file's scope, and the trackers whose links picked in the app
-    /// count instead.
-    fn scope(&self, cx: &App) -> (PickupScope, Vec<LinkTracker>) {
+    /// The Issue links this pickup would go by: those picked in the app, else
+    /// the picked file's scope.
+    pub(super) fn links(&self, cx: &App) -> Links {
         let settings = self.target.settings.read(cx);
         let scope = settings.view().map(|view| view.pickup.scope.clone());
         let list = self.target.automations.read(cx).list();
-        let picked = list.map_or_else(Vec::new, |list| pickup::picked(list).to_vec());
-        (scope.unwrap_or_default(), picked)
+        let picked = list.map_or(&[][..], |list| &list.picked);
+        Links::of(&scope.unwrap_or_default(), picked)
     }
 
     /// The marker's Choose menu, a group per tracker.
     fn choose(&self, sources: &Sources, cx: &Context<'_, Self>) -> AnyElement {
-        let (scope, picked) = self.scope(cx);
-        let groups = marker_groups(sources, &reachable(sources, &scope, &picked));
+        let groups = marker_groups(sources, &self.links(cx));
         let names: Vec<String> = groups
             .iter()
             .flat_map(|group| group.markers.iter().map(|marker| marker.name.clone()))
@@ -305,7 +304,7 @@ impl PickupForm {
     /// The marker field: the box, the menu and what the name is missing from.
     fn marker_field(&self, cx: &Context<'_, Self>) -> AnyElement {
         let sources = self.target.choices.read(cx).sources();
-        let (scope, picked) = self.scope(cx);
+        let links = self.links(cx);
         let control = h_flex()
             .gap_2()
             .child(
@@ -317,11 +316,11 @@ impl PickupForm {
             .child(self.choose(sources, cx))
             .into_any_element();
         let typed = self.marker.read(cx).value();
-        let notes = missing(sources, &counting(&scope, &picked), &typed)
+        let notes = missing(sources, &links, &typed)
             .iter()
             .map(|lack| note(words::missing(lack), cx).into_any_element())
             .collect();
-        let kind = marker_kind(sources, &reachable(sources, &scope, &picked));
+        let kind = marker_kind(sources, &links);
         self.field(Field::Marker, words::marker_label(kind), control, notes, cx)
     }
 

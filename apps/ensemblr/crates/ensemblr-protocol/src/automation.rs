@@ -25,8 +25,8 @@ mod pickup;
 
 pub use host::{AutomationHost, MachineRef, Stopping};
 pub use pickup::{
-    LeftOut, LeftOutReason, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport,
-    PickupStatus, StartProblem,
+    LeftOut, LeftOutReason, PickedLinks, PickedUp, PickedUpState, PickupIssue, PickupNotice,
+    PickupReport, PickupStatus, StartProblem,
 };
 
 /// The most bytes of a run's log one `Log` answer carries; a longer log is
@@ -214,6 +214,9 @@ pub struct AutomationList {
     pub fetch_error: Option<String>,
     /// How many of the Project's picked-up Sessions are at work here.
     pub active_pickups: u32,
+    /// The trackers whose Issue links the user picked in the app, whether the
+    /// Project has a pickup yet or not.
+    pub picked: Vec<PickedLinks>,
 }
 
 /// An answer about a Project's automations.

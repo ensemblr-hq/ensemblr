@@ -183,6 +183,14 @@ pub enum IntegrationsFailure {
     /// by it, and nothing but following the settings file replaces it.
     #[error("the picked Issue links can't be read")]
     IssueLinksUnreadable,
+    /// The repository's settings file has a problem at `path` that keeps its own
+    /// list of links from being read, so no pick is made from it.
+    #[error(".ensemblr/settings.toml can't be read at {path}, so the Issue links stay as they are")]
+    IssueLinksFileUnread {
+        /// Where, as the file's diagnostics say it: `$.linear.projects`, or `$`
+        /// for a file that doesn't parse.
+        path: String,
+    },
 }
 
 /// Something in phase 14 that went differently, on the Integrations

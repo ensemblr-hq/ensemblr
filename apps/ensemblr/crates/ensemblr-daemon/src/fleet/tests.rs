@@ -122,7 +122,7 @@ where
 
 /// Waits until none of `daemons` has a change left to pass on or a pass under
 /// way: seen twice over, so a change one passed to another in between counts.
-pub(super) async fn quiet(daemons: &[&Daemon]) {
+pub(crate) async fn quiet(daemons: &[&Daemon]) {
     let settled = || -> Option<Vec<u64>> {
         daemons
             .iter()
@@ -643,4 +643,10 @@ async fn silent_sockets_from_one_address_leave_the_handshake_slots_to_the_others
     })
     .await;
     assert_eq!(fleet.handshakes.available_permits(), HANDSHAKES_AT_ONCE);
+}
+
+/// Stops the periodic gossip of `shared`, leaving explicit exchanges available.
+pub(crate) fn stop_gossip(shared: &crate::shared::Shared) {
+    lock(&shared.fleet.tasks)[0].abort();
+    shared.fleet.gossip.clear();
 }

@@ -96,8 +96,9 @@ pub(crate) struct Fleet {
     gossip: gossip::Gossip,
     /// Held over a shared item's keyring write and its transaction, and
     /// never over a network call, so two members that call each other never
-    /// wait for each other.
-    pub(crate) items: tokio::sync::Mutex<()>,
+    /// wait for each other. Issue pickup holds it from its last look at the
+    /// Issue links until what it starts is recorded (ADR 0278).
+    pub(crate) items: Arc<tokio::sync::Mutex<()>>,
     /// Linear replacements received but not yet installed, protected by the items lock.
     pending_items: Mutex<std::collections::BTreeMap<ensemblr_core::fleet::sync::ItemKey, usize>>,
     /// Whether an exchange with a member has finished since the daemon
@@ -134,7 +135,7 @@ impl Fleet {
             sources: sources::Sources::default(),
             runner: runner::Runner::default(),
             gossip: gossip::Gossip::default(),
-            items: tokio::sync::Mutex::default(),
+            items: Arc::default(),
             pending_items: Mutex::default(),
             synced: std::sync::atomic::AtomicBool::default(),
             #[cfg(test)]

@@ -181,6 +181,15 @@ impl TrackerAccounts for Double {
     ) -> tracker::Answer<'a, Ready> {
         Box::pin(ready(Ready::default()))
     }
+    /// The double's issues are never ready.
+    fn still_ready<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        _held: &'a [Tracker],
+        _marker: &'a str,
+    ) -> tracker::Answer<'a, bool> {
+        Box::pin(ready(false))
+    }
     /// Lists the double's accounts from `_shared`, returning their stable local references.
     fn accounts(&self, _shared: &Shared) -> Vec<AccountInfo> {
         self.accounts

@@ -169,13 +169,10 @@ pub(crate) fn merged_scope(list: &AutomationList) -> Option<&PickupScope> {
         .find_map(|view| view.pickup.as_ref().map(|status| &status.scope))
 }
 
-/// The trackers whose issues come from the links the user picked in the app and
-/// not from the file's scope, when a merged pickup reports them.
-pub(crate) fn picked(list: &AutomationList) -> &[LinkTracker] {
-    list.automations
-        .iter()
-        .find_map(|view| view.pickup.as_ref())
-        .map_or(&[], |status| &status.picked)
+/// Whether the issues of `tracker` come from the links the user picked in the
+/// app and not from the file's scope, which holds before any pickup is merged.
+pub(crate) fn is_picked(list: &AutomationList, tracker: LinkTracker) -> bool {
+    list.picked.iter().any(|picked| picked.tracker == tracker)
 }
 
 /// `was` with the block `name` added or replaced.
@@ -484,7 +481,6 @@ pub(crate) mod testing {
             latest: None,
             pickup: Some(PickupStatus {
                 scope,
-                picked: Vec::new(),
                 limit: PickupLimit::DEFAULT,
                 notices: Vec::new(),
             }),

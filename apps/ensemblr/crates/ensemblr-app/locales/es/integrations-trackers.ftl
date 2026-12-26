@@ -5,6 +5,10 @@ integrations-trackers-failure-no-linked-issue = Este espacio de trabajo no se cr
 # What `failure` says. Case: issue-not-taken.
 integrations-trackers-failure-issue-not-taken = Esta incidencia no pertenece a ese repositorio. Elige otro repositorio o añade su equipo o proyecto en Ajustes › { settings-rows-repository } › { settings-pane-issues }.
 integrations-trackers-failure-issue-links-unreadable = No se puede leer lo que se eligió para este repositorio en Ajustes › { settings-rows-repository } › { settings-pane-issues }. No admite incidencias y no se puede cambiar en este equipo.
+# A change under Repository → Issues was refused, because it would have copied a list the settings file has a mistake in. $key is where, such as linear.projects.
+integrations-trackers-failure-issue-links-file-unread = No se ha cambiado nada: no se puede leer { $key } en .ensemblr/settings.toml. Corrígelo ahí y vuelve a intentarlo.
+# The same for a settings file that doesn't parse at all.
+integrations-trackers-failure-issue-links-file-unparseable = No se ha cambiado nada: no se puede leer .ensemblr/settings.toml. Corrige el archivo y vuelve a intentarlo.
 # What `notice` says.
 integrations-trackers-notice-team-key-ambiguous = La clave de equipo { $key } se usa en { $organizations }. Elige el equipo correcto en Ajustes › { settings-rows-repository } › { settings-pane-issues }.
 # The toast after a dismissal.

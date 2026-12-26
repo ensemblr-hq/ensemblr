@@ -5,6 +5,10 @@ integrations-trackers-failure-no-linked-issue = このワークスペースは�
 # What `failure` says. Case: issue-not-taken.
 integrations-trackers-failure-issue-not-taken = この課題はそのリポジトリに属していません。別のリポジトリを選ぶか、設定 › { settings-rows-repository } › { settings-pane-issues } で課題のチームかプロジェクトを追加してください。
 integrations-trackers-failure-issue-links-unreadable = 設定 › { settings-rows-repository } › { settings-pane-issues } でこのリポジトリ用に選んだ内容を読み取れません。課題は受け付けられず、このマシンでは変更もできません。
+# A change under Repository → Issues was refused, because it would have copied a list the settings file has a mistake in. $key is where, such as linear.projects.
+integrations-trackers-failure-issue-links-file-unread = 何も変更されていません。.ensemblr/settings.toml の { $key } を読み取れません。ファイルを修正してから、もう一度お試しください。
+# The same for a settings file that doesn't parse at all.
+integrations-trackers-failure-issue-links-file-unparseable = 何も変更されていません。.ensemblr/settings.toml を読み取れません。ファイルを修正してから、もう一度お試しください。
 # What `notice` says.
 integrations-trackers-notice-team-key-ambiguous = チームキー { $key } は { $organizations } で使われています。設定 › { settings-rows-repository } › { settings-pane-issues } で目的のチームを選んでください。
 # The toast after a dismissal.

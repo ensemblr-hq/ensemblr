@@ -66,7 +66,6 @@ fn implement(latest: Option<AutomationRunView>) -> AutomationView {
                 linear_teams: vec!["WEB".to_owned()],
                 ..PickupScope::default()
             },
-            picked: Vec::new(),
             limit: PickupLimit::new(6).unwrap(),
             notices: Vec::new(),
         }),

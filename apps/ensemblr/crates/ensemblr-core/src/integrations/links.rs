@@ -247,6 +247,35 @@ pub fn linear_file_links(teams: &[String], projects: &[String]) -> Vec<IssueLink
         .collect()
 }
 
+/// The Linear teams `links` name, each once and as written: a link's own team,
+/// and those a link to a Linear project is narrowed to.
+#[must_use]
+pub fn teams_named(links: &[IssueLink]) -> Vec<&str> {
+    let mut named: Vec<&str> = Vec::new();
+    for link in links {
+        let own = (link.kind == LinkKind::Container).then_some(&link.id);
+        for team in own.into_iter().chain(&link.teams) {
+            if !named.contains(&team.as_str()) {
+                named.push(team);
+            }
+        }
+    }
+    named
+}
+
+/// Whether `links` may take an issue of the Linear team with `id`, whose issues
+/// `key` numbers: one names the team, or names a Linear project without
+/// narrowing it to other teams. No link at all takes none.
+#[must_use]
+pub fn links_reach_team(links: &[IssueLink], id: &str, key: &str) -> bool {
+    links.iter().any(|link| match link.kind {
+        LinkKind::Container => link.names_container(id, key),
+        LinkKind::Project => {
+            link.teams.is_empty() || link.teams.iter().any(|named| names_team(named, id, key))
+        }
+    })
+}
+
 /// Whether one of `links` names the Linear issue's `team` or its Linear
 /// `project`. No link at all names nothing.
 #[must_use]

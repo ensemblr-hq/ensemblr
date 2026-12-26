@@ -203,6 +203,30 @@ async fn an_empty_pick_arrives_as_empty_and_following_the_file_as_no_list() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_pick_passes_a_locked_keyring_on_either_side() {
+    let (a, b, on_a, on_b) = cloned().await;
+    let tracker = LinkTracker::Linear;
+    stop(&a);
+    stop(&b);
+    for (n, locked) in (0..).zip([&a, &b]) {
+        let keyring = locked.shared().integrations.keyring.clone();
+        let (store, script) = keyring.lock_for_tests();
+        let (from_a, from_b) = (format!("a-{n}"), format!("b-{n}"));
+
+        a.pick(on_a, tracker, Some(&[&from_a])).await;
+        let asked = gossip::ask_members(a.shared()).await;
+        assert_eq!(asked.completed.len(), 0, "the rest still needs the keyring");
+        assert!(b.has(on_b, tracker, Some(&[&from_a])).await);
+
+        b.pick(on_b, tracker, Some(&[&from_b])).await;
+        gossip::ask_members(a.shared()).await;
+        assert!(a.has(on_a, tracker, Some(&[&from_b])).await);
+        assert_eq!(lock(&script).len(), 1, "the keyring was never opened");
+        keyring.replace_for_tests(store);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_removed_link_never_comes_back() {
     let (a, b, on_a, on_b) = cloned().await;
     let tracker = LinkTracker::Linear;

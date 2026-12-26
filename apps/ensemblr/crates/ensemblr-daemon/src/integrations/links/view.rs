@@ -8,6 +8,7 @@ use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{
     IssueLink, KaneoNamed, LinkKind, LinkTracker, TrackerAccountRef, names_team,
 };
+use ensemblr_core::settings::RepoSettings;
 use ensemblr_protocol::{
     Failure, IntegrationsFailure, IntegrationsResponse, IssueLinksInfo, KaneoAccountState,
     LinkAccount, LinkChoice, LinkReach, LinkRow, LinkSource, LinkState, Listed, Response,
@@ -54,11 +55,15 @@ pub(crate) async fn answer(shared: &Arc<Shared>, project: ProjectId) -> Result<R
     let origin = origin(shared, project, &root);
     let picks = Picks::read(shared);
     let (committed, file) = settings::read_with_state(&root);
+    let fallbacks = fallbacks(shared, project, origin.as_deref(), &committed.settings);
     let part = |tracker, accounts, offered| {
         let found = picks.find(project, origin.as_deref(), tracker);
+        let named = fallbacks
+            .iter()
+            .any(|file| !named_by(file, tracker).is_empty());
         tracker_info(
             tracker,
-            found,
+            (found, named),
             named_by(&committed.settings, tracker),
             accounts,
             offered,
@@ -83,6 +88,40 @@ pub(crate) async fn answer(shared: &Arc<Shared>, project: ProjectId) -> Result<R
             kaneo,
         }),
     }))
+}
+
+/// Every settings file whose lists count again somewhere in `shared` once the
+/// pick for `project` is dropped: its checkout's, read as `committed`, and the
+/// verified Base branch's that issue pickup goes by (ADR 0275), and the same two
+/// of every other clone of its `origin`, which share the pick.
+fn fallbacks(
+    shared: &Shared,
+    project: ProjectId,
+    origin: Option<&str>,
+    committed: &RepoSettings,
+) -> Vec<RepoSettings> {
+    let clones: Vec<_> = shared
+        .state
+        .records()
+        .projects
+        .values()
+        .filter(|entry| entry.project.id != project)
+        .map(|entry| (entry.project.id, entry.place.path.clone()))
+        .collect();
+    let others = clones.into_iter().filter(|(id, root)| {
+        origin.is_some() && super::origin(shared, *id, root).as_deref() == origin
+    });
+    let verified = |id| {
+        let settings = shared.automations.cached(shared, id).settings;
+        settings.map(|settings| (*settings).clone())
+    };
+    let mut files = vec![committed.clone()];
+    files.extend(verified(project));
+    for (id, root) in others {
+        files.push(settings::read(&root).settings);
+        files.extend(verified(id));
+    }
+    files
 }
 
 /// An account to ask what it has.
@@ -187,15 +226,16 @@ const fn unreachable(account: TrackerAccountRef) -> Failure {
 }
 
 /// The part of `tracker`: the pick `found` over the settings file's `file`,
-/// judged over what is `offered` by its `accounts`.
+/// judged over what is `offered` by its `accounts`. `falls_back` says that some
+/// settings file names links that count again without the pick.
 fn tracker_info(
     tracker: LinkTracker,
-    found: Found,
+    (found, falls_back): (Found, bool),
     file: Vec<IssueLink>,
     accounts: Vec<LinkAccount>,
     offered: Offered,
 ) -> TrackerLinksInfo {
-    let source = source(&found, &file);
+    let source = source(&found, !file.is_empty(), falls_back);
     let this_clone = found.this_clone;
     let links = found.over(file).unwrap_or_default();
     let all_listed = !accounts.is_empty()
@@ -260,15 +300,16 @@ fn linked(judged: &[Named<'_>]) -> Vec<IssueLink> {
         .collect()
 }
 
-/// Where the links in effect come from: the pick `found`, or the settings file's
-/// `file`.
-fn source(found: &Found, file: &[IssueLink]) -> LinkSource {
-    match (&found.pick, file.is_empty()) {
-        (None | Some(Pick::FollowFile), true) => LinkSource::Nowhere,
-        (None | Some(Pick::FollowFile), false) => LinkSource::File,
-        (Some(Pick::Links(_)), true) => LinkSource::Picked,
-        (Some(Pick::Links(_)), false) => LinkSource::PickedOverFile,
-        (Some(Pick::Unreadable), _) => LinkSource::Unreadable,
+/// Where the links in effect come from: the pick `found`, or the checkout's
+/// settings file when it is `named` in there. With `falls_back` some settings
+/// file, that one or another, names links the pick stands over.
+const fn source(found: &Found, named: bool, falls_back: bool) -> LinkSource {
+    match &found.pick {
+        None | Some(Pick::FollowFile) if named => LinkSource::File,
+        None | Some(Pick::FollowFile) => LinkSource::Nowhere,
+        Some(Pick::Links(_)) if falls_back => LinkSource::PickedOverFile,
+        Some(Pick::Links(_)) => LinkSource::Picked,
+        Some(Pick::Unreadable) => LinkSource::Unreadable,
     }
 }
 

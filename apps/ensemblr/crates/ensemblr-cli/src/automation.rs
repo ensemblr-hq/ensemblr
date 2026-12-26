@@ -288,7 +288,7 @@ async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Re
                 .into_iter()
                 .find(|listed| listed.id == project)
                 .and_then(|listed| listed.forge);
-            pickup::scope_line(status, forge.as_ref())
+            pickup::scope_line(status, &list.picked, forge.as_ref())
         }
         None => None,
     };
@@ -624,7 +624,8 @@ mod tests {
             "automations": [],
             "busy": false,
             "fetch_error": "remote unreachable",
-            "active_pickups": 0
+            "active_pickups": 0,
+            "picked": []
         }))
         .unwrap();
         assert!(unfetched(&list, project).is_some());

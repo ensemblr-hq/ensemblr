@@ -2,7 +2,7 @@
 //! record of one run. Neither holds an issue's title or body.
 
 use ensemblr_core::automation::pickup::{PickupLimit, PickupScope};
-use ensemblr_core::integrations::{IssueSource, LinkTracker};
+use ensemblr_core::integrations::{IssueLink, IssueSource, LinkTracker};
 use ensemblr_core::{SessionId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
@@ -14,15 +14,23 @@ use crate::integrations::SourceProblem;
 pub struct PickupStatus {
     /// The scope the checkout declares.
     pub scope: PickupScope,
-    /// The trackers the user picked Issue links for in the app, which count
-    /// there in place of `scope` (ADR 0278).
-    pub picked: Vec<LinkTracker>,
     /// The limit in force: this Environment's own, else the block's
     /// `max_active`.
     pub limit: PickupLimit,
     /// What keeps issues from being found: the trackers without a scope or an
     /// account now, and what the latest run met.
     pub notices: Vec<PickupNotice>,
+}
+
+/// The Issue links the user picked in the app for one tracker of a repository,
+/// which every pickup of it goes by in place of the settings file's (ADR 0278).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PickedLinks {
+    /// The tracker.
+    pub tracker: LinkTracker,
+    /// The list, no issue's when it is empty; `None` for one that can't be
+    /// read, which takes none either.
+    pub links: Option<Vec<IssueLink>>,
 }
 
 /// The record of one pickup run.

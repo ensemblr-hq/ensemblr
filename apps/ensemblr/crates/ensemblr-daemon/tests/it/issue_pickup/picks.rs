@@ -58,9 +58,10 @@ fn started(report: &PickupReport) -> Vec<&str> {
 async fn shown(rig: &Rig) -> (Vec<LinkTracker>, Vec<PickupNotice>) {
     let listed = rig.client.list_automations(rig.project).await;
     let mut listed = listed.unwrap_or_else(|error| panic!("no list: {error}"));
+    let picked = listed.picked.iter().map(|picked| picked.tracker).collect();
     let pickup = listed.automations.remove(0).pickup;
     let pickup = pickup.unwrap_or_else(|| panic!("no pickup is listed"));
-    (pickup.picked, pickup.notices)
+    (picked, pickup.notices)
 }
 
 #[tokio::test(flavor = "multi_thread")]

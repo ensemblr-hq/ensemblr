@@ -6,18 +6,23 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use ensemblr_core::automation::declaration::Action;
-use ensemblr_core::integrations::IssueSource;
 use ensemblr_core::{ProjectId, Source, Tracker, WorkspaceId};
-use ensemblr_protocol::PickupNotice;
 
 use super::{PickedSession, at_work, picked_sessions, report};
+use crate::integrations::tracker::{TrackerAccounts as _, TrackerRegistry};
 use crate::integrations::trackers::{Taken, ready};
 use crate::shared::Shared;
 
 /// Whether a pickup Session of this Environment is at work and its issue is
 /// still ready: asked of the tracker with the marker it was picked for and
-/// with every marker the Project's verified declaration has now, the issue is
-/// still listed. Whatever can't be told counts as yes.
+/// with every marker the Project's verified declaration has now, the issue
+/// still carries one. Whatever can't be told counts as yes.
+///
+/// # Remarks
+///
+/// The issue is asked for by its own identity. Which teams and projects the
+/// repository takes issues from may have changed since it was started, and
+/// may change back before the Session is done with it (ADR 0278).
 pub(crate) async fn holds_an_issue(shared: &Arc<Shared>) -> bool {
     let mut working: BTreeMap<ProjectId, Vec<PickedSession>> = BTreeMap::new();
     for picked in picked_sessions(shared) {
@@ -67,69 +72,46 @@ async fn holds(shared: &Arc<Shared>, project: ProjectId, sessions: &[PickedSessi
     }));
     let workspaces: HashSet<WorkspaceId> = sessions.iter().map(|picked| picked.workspace).collect();
     let held = Taken::of(shared, |workspace| workspaces.contains(&workspace.id));
-    let sources = sources_of(shared, &workspaces);
+    let trackers = trackers_of(shared, &workspaces);
+    let on_forge = trackers
+        .iter()
+        .any(|tracker| matches!(tracker, Tracker::Github { .. } | Tracker::Gitlab { .. }));
     for marker in markers {
-        let found = ready::find(shared, project, &root, &settings, &marker).await;
-        let unsure = found
-            .notices
-            .iter()
-            .any(|notice| sources.contains(&about(notice)));
-        let listed = found.issues.iter().any(|issue| match &issue.source {
-            Source::Issue { url, tracker, .. } => held.holder(tracker, url).is_some(),
-            _ => false,
-        });
-        if unsure || listed {
+        if TrackerRegistry
+            .still_ready(shared, &trackers, &marker)
+            .await
+        {
             return true;
+        }
+        if on_forge {
+            let listed = ready::on_forge(shared, project, &root, &settings, &marker).await;
+            if listed.is_none_or(|listed| still_lists(&listed, &held)) {
+                return true;
+            }
         }
     }
     false
 }
 
-/// Where a Project's issues are listed. A Project is on one forge, and a
-/// notice that its repository couldn't be named can't always say which, so the
-/// two forges are one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Listed {
-    /// On Linear.
-    Linear,
-    /// On Kaneo.
-    Kaneo,
-    /// On the Project's forge.
-    Forge,
+/// Whether the forge's answer `listed` has an issue that is `held`, or is short
+/// of something.
+fn still_lists(listed: &ready::Ready, held: &Taken) -> bool {
+    !listed.notices.is_empty()
+        || listed.issues.iter().any(|issue| match &issue.source {
+            Source::Issue { url, tracker, .. } => held.holder(tracker, url).is_some(),
+            _ => false,
+        })
 }
 
-/// Where the issues of `workspaces` are listed.
-fn sources_of(shared: &Shared, workspaces: &HashSet<WorkspaceId>) -> HashSet<Listed> {
+/// The issues `workspaces` were made from, as their trackers name them.
+fn trackers_of(shared: &Shared, workspaces: &HashSet<WorkspaceId>) -> Vec<Tracker> {
     let records = shared.state.records();
     workspaces
         .iter()
         .filter_map(|workspace| records.workspaces.get(workspace))
         .filter_map(|entry| match &entry.workspace.source {
-            Source::Issue { tracker, .. } => match tracker {
-                Tracker::Linear(_) => Some(Listed::Linear),
-                Tracker::Kaneo(_) => Some(Listed::Kaneo),
-                Tracker::Github { .. } | Tracker::Gitlab { .. } => Some(Listed::Forge),
-                Tracker::Other => None,
-            },
+            Source::Issue { tracker, .. } => Some(tracker.clone()),
             _ => None,
         })
         .collect()
-}
-
-/// Where the issues `notice` is about are listed.
-const fn about(notice: &PickupNotice) -> Listed {
-    let tracker = match notice {
-        PickupNotice::ForgeUnknown => return Listed::Forge,
-        PickupNotice::NoScope { tracker }
-        | PickupNotice::NotConnected { tracker }
-        | PickupNotice::LinksUnreadable { tracker }
-        | PickupNotice::Ambiguous { tracker, .. }
-        | PickupNotice::Unread { tracker, .. }
-        | PickupNotice::Truncated { tracker } => tracker,
-    };
-    match tracker {
-        IssueSource::Linear => Listed::Linear,
-        IssueSource::Kaneo => Listed::Kaneo,
-        IssueSource::Github | IssueSource::Gitlab => Listed::Forge,
-    }
 }

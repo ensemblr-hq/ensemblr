@@ -99,7 +99,8 @@ pub(crate) enum Refused {
 /// does not hold while it decides, so a run recorded, an automation turned
 /// off or its clock moved meanwhile is seen. What comes after the fetch, the
 /// record of a failed one included, is done under [`runner::turn`], so no run
-/// is recorded once the Fleet's automations moved to another Machine.
+/// is recorded once the Fleet's automations moved to another Machine. Before
+/// the gate a pickup asks the Fleet for the picked Issue links.
 ///
 /// # Arguments
 ///
@@ -119,6 +120,9 @@ pub(crate) async fn start(
     mode: Mode,
     now: i64,
 ) -> Result<AutomationRunView, Refused> {
+    if runner::allowed(shared).is_ok() && is_pickup(shared, project, automation) {
+        runner::ask_links(shared).await;
+    }
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
     let since = admitted(shared, project, automation, mode, now)?;
@@ -155,6 +159,16 @@ pub(crate) async fn start(
             Ok(run)
         }
     }
+}
+
+/// Whether `automation` of `project` is a pickup, as last verified.
+fn is_pickup(shared: &Shared, project: ProjectId, automation: AutomationName) -> bool {
+    let declared = shared.automations.cached(shared, project).declared;
+    let action = declared
+        .as_deref()
+        .and_then(|declared| declared.get(&automation))
+        .map(|declared| &declared.action);
+    matches!(action, Some(Action::Pickup { .. }))
 }
 
 /// The checks that come before the fetch: the Project is still there, none of
@@ -203,6 +217,8 @@ fn admitted(
 /// The checks that come after the fetch, against what it found: the
 /// automation is still declared, the command is the one the user approved and,
 /// for an interval firing, it is still due with the interval the fetch found.
+/// A pickup also needs the picked Issue links heard ([`runner::links_heard`]):
+/// refused here, it uses no interval up.
 ///
 /// # Arguments
 ///
@@ -245,13 +261,18 @@ fn verified(
             issues,
             prompt,
             max_active,
-        } => Verified::Pickup(Declared {
-            issues,
-            prompt,
-            max_active,
-            fingerprint: fingerprint.ok_or(Refused::Unknown)?,
-            settings: cached.settings.ok_or(Refused::Unknown)?,
-        }),
+        } => {
+            if !runner::links_heard(shared, &[]) {
+                return Err(Refused::Held(Held::Unasked));
+            }
+            Verified::Pickup(Declared {
+                issues,
+                prompt,
+                max_active,
+                fingerprint: fingerprint.ok_or(Refused::Unknown)?,
+                settings: cached.settings.ok_or(Refused::Unknown)?,
+            })
+        }
     };
     Ok((verified, cause))
 }

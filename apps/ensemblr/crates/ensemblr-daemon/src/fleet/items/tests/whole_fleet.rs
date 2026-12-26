@@ -622,7 +622,7 @@ async fn an_item_left_out_stays_unshared_until_it_was_heard() {
         left_out: vec![app_row("HELD")],
         ..Offer::default()
     };
-    let answer = super::super::answer(a.shared(), a.key(), Some(b.key()), theirs)
+    let answer = super::super::answer(a.shared(), a.key(), Some(b.key()), theirs, false)
         .await
         .unwrap();
     assert_eq!(answer.items.len(), 1);
@@ -660,9 +660,10 @@ async fn a_member_removed_during_an_exchange_gets_no_value() {
     a.set(SecretScope::App, "SECRET", ROW_VALUE).await;
     lock(&a.shared().fleet.list).members.remove(&b.key());
     let wanted = [app_row("SECRET")];
-    let given = super::super::give(a.shared(), a.key(), Some(b.key()), &wanted).await;
+    let given = super::super::give(a.shared(), a.key(), Some(b.key()), &wanted, false).await;
     assert!(given.is_err());
-    let answered = super::super::answer(a.shared(), a.key(), Some(b.key()), Offer::default()).await;
+    let answered =
+        super::super::answer(a.shared(), a.key(), Some(b.key()), Offer::default(), false).await;
     assert!(answered.is_err());
 }
 

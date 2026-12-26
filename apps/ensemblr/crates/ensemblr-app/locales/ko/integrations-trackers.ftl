@@ -5,6 +5,10 @@ integrations-trackers-failure-no-linked-issue = 이 워크스페이스는 이슈
 # What `failure` says. Case: issue-not-taken.
 integrations-trackers-failure-issue-not-taken = 이 이슈는 그 저장소에 속하지 않아요. 다른 저장소를 선택하거나 설정 › { settings-rows-repository } › { settings-pane-issues }에서 이슈의 팀이나 프로젝트를 추가하세요.
 integrations-trackers-failure-issue-links-unreadable = 설정 › { settings-rows-repository } › { settings-pane-issues }에서 이 저장소에 대해 고른 내용을 읽을 수 없어요. 이슈를 받지 않으며 이 기기에서는 바꿀 수 없어요.
+# A change under Repository → Issues was refused, because it would have copied a list the settings file has a mistake in. $key is where, such as linear.projects.
+integrations-trackers-failure-issue-links-file-unread = 변경된 내용이 없습니다. .ensemblr/settings.toml에서 { $key } 항목을 읽을 수 없습니다. 파일에서 고친 뒤 다시 시도하세요.
+# The same for a settings file that doesn't parse at all.
+integrations-trackers-failure-issue-links-file-unparseable = 변경된 내용이 없습니다. .ensemblr/settings.toml 파일을 읽을 수 없습니다. 파일을 고친 뒤 다시 시도하세요.
 # What `notice` says.
 integrations-trackers-notice-team-key-ambiguous = { $organizations }에서 { $key } 팀 키를 사용해요. 설정 › { settings-rows-repository } › { settings-pane-issues }에서 원하는 팀을 고르세요.
 # The toast after a dismissal.

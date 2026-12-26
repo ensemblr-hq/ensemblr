@@ -391,6 +391,15 @@ impl TrackerAccounts for Implementation {
     fn ready<'a>(&'a self, shared: &'a Arc<Shared>, ask: &'a Ask<'a>) -> Answer<'a, Ready> {
         Box::pin(super::ready::ready(shared, ask))
     }
+    /// Asks for each of its issues among `held` by its own id.
+    fn still_ready<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        held: &'a [Tracker],
+        marker: &'a str,
+    ) -> Answer<'a, bool> {
+        Box::pin(super::ready::still_ready(shared, held, marker))
+    }
     /// Returns advisory Setup problems from `shared`.
     fn check(&self, shared: &Shared) -> Vec<CheckProblem> {
         claim_problems(shared, repository_claims(shared))

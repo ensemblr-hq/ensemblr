@@ -25,17 +25,17 @@ use crate::workspaces;
 const FAKE_GLAB: &str = include_str!("../../../tests/it/support/fake-glab");
 
 /// A script whose Session stays at work for as long as any test runs.
-const BUSY: &str = r#"{"step":"pause","ms":600000000}"#;
+pub(super) const BUSY: &str = r#"{"step":"pause","ms":600000000}"#;
 
 /// Writes `body` as the shell script at `path`.
-fn script(path: &Path, body: &str) {
+pub(super) fn script(path: &Path, body: &str) {
     std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 /// Points the Project's `origin` at `git@work:o/r.git`, an SSH alias git
 /// reaches the fake remote through.
-fn on_an_alias(fixture: &Fixture) {
+pub(super) fn on_an_alias(fixture: &Fixture) {
     let ssh = fixture.temp.path().join("reach.sh");
     let remote = fixture.remote();
     script(
@@ -203,7 +203,7 @@ async fn a_gitlab_host_glab_no_longer_names_keeps_the_hold() {
 
 /// The fake Linear's one organization, whose team `ENG` has `issues` issues in
 /// the `Ready` status.
-fn linear_with(issues: u32) -> Organization {
+pub(super) fn linear_with(issues: u32) -> Organization {
     let issue = |number| Issue {
         id: format!("issue-{number}"),
         identifier: format!("ENG-{number}"),

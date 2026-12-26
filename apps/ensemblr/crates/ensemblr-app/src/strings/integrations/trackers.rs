@@ -23,6 +23,13 @@ pub(super) fn failure(failure: &IntegrationsFailure) -> String {
         IntegrationsFailure::IssueLinksUnreadable => {
             tr("integrations-trackers-failure-issue-links-unreadable").to_owned()
         }
+        IntegrationsFailure::IssueLinksFileUnread { path } => match path.strip_prefix("$.") {
+            Some(key) => tr_with(
+                "integrations-trackers-failure-issue-links-file-unread",
+                &[("key", key.into())],
+            ),
+            None => tr("integrations-trackers-failure-issue-links-file-unparseable").to_owned(),
+        },
         other => other.to_string(),
     }
 }

@@ -21,7 +21,8 @@ use crate::store::StoreError;
 /// What `shared` offers the Fleet as `me`: what it holds, without an account
 /// that is Reconnect required and without an item whose value is gone. The
 /// names of the rows whose value is gone come beside it, so a member with a
-/// row of its own holds that back until it has heard the Fleet's.
+/// row of its own holds that back until it has heard the Fleet's. With
+/// `links_only` it offers the Issue links alone and reads no keyring.
 ///
 /// # Errors
 ///
@@ -29,11 +30,12 @@ use crate::store::StoreError;
 async fn offered(
     shared: &Shared,
     me: MachineKey,
+    links_only: bool,
 ) -> Result<(BTreeMap<ItemKey, Held>, Vec<ItemKey>), StoreError> {
     let mut offered = BTreeMap::new();
     let mut without_value = Vec::new();
     for (key, item) in held(shared, me)? {
-        if !item.usable {
+        if !item.usable || (links_only && !key.is_links()) {
             continue;
         }
         if item.stamp.deleted || !matches!(value_of(shared, &key, &item.place).await, Ok(None)) {
@@ -98,14 +100,19 @@ pub(in crate::fleet) struct Offer {
     pub(in crate::fleet) left_out: Vec<ItemKey>,
 }
 
-/// What `shared` offers a member as `me`.
+/// What `shared` offers a member as `me`: the Issue links alone with
+/// `links_only`.
 ///
 /// # Errors
 ///
 /// When the tables can't be read.
-pub(in crate::fleet) async fn offer(shared: &Shared, me: MachineKey) -> Result<Offer, StoreError> {
+pub(in crate::fleet) async fn offer(
+    shared: &Shared,
+    me: MachineKey,
+    links_only: bool,
+) -> Result<Offer, StoreError> {
     let _items = shared.fleet.items.lock().await;
-    let (offered, left_out) = offered(shared, me).await?;
+    let (offered, left_out) = offered(shared, me, links_only).await?;
     Ok(Offer {
         stamps: offered
             .into_iter()
@@ -127,7 +134,8 @@ pub(in crate::fleet) struct Answer {
 }
 
 /// The answer of `shared`, as `me`, to what `caller` offers in `theirs`: the
-/// items it lacks or holds older, and the names of those it has newer.
+/// items it lacks or holds older, and the names of those it has newer. With
+/// `links_only` both are of the Issue links alone.
 ///
 /// # Remarks
 ///
@@ -143,17 +151,22 @@ pub(in crate::fleet) async fn answer(
     me: MachineKey,
     caller: Option<MachineKey>,
     theirs: Offer,
+    links_only: bool,
 ) -> Result<Answer, String> {
     let turn = shared.fleet.items.lock().await;
     still_members(shared, me, caller)?;
-    let (offered, mut left_out) = offered(shared, me)
+    let (offered, mut left_out) = offered(shared, me, links_only)
         .await
         .map_err(|error| error.to_string())?;
     let ours = offered
         .iter()
         .map(|(key, held)| (key.clone(), held.stamp))
         .collect();
-    let stamps: BTreeMap<ItemKey, Stamp> = theirs.stamps.into_iter().collect();
+    let stamps: BTreeMap<ItemKey, Stamp> = theirs
+        .stamps
+        .into_iter()
+        .filter(|(key, _)| !links_only || key.is_links())
+        .collect();
     let mut comparison = compare(&stamps, &ours);
     let unshared = |stamps: &BTreeMap<ItemKey, Stamp>, key: &ItemKey| {
         stamps.get(key).is_some_and(|stamp| stamp.revision == 0)
@@ -177,7 +190,8 @@ pub(in crate::fleet) async fn answer(
     })
 }
 
-/// What `member` asked `shared`, as `me`, for by `keys`, as it is by now.
+/// What `member` asked `shared`, as `me`, for by `keys`, as it is by now; with
+/// `links_only` no more than the Issue links among them.
 ///
 /// # Errors
 ///
@@ -187,10 +201,11 @@ pub(in crate::fleet) async fn give(
     me: MachineKey,
     member: Option<MachineKey>,
     keys: &[ItemKey],
+    links_only: bool,
 ) -> Result<Vec<FleetItem>, String> {
     let turn = shared.fleet.items.lock().await;
     still_members(shared, me, member)?;
-    let (offered, _) = offered(shared, me)
+    let (offered, _) = offered(shared, me, links_only)
         .await
         .map_err(|error| error.to_string())?;
     let packed = pack(shared, &offered, keys).await;

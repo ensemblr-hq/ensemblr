@@ -113,6 +113,8 @@ pickup-choices-reading-labels = Чтение меток…
 pickup-choices-failed = Сейчас не удаётся прочитать { $tracker }. Имя всё равно можно ввести вручную.
 pickup-choices-no-team = Сначала укажите команду.
 pickup-choices-no-project = Сначала укажите проект.
+# $tracker is Linear or Kaneo. Every link was removed under Repository → Issues, which counts instead of the file.
+pickup-choices-none-picked = Задачи из { $tracker } не подхватываются: в разделе «{ settings-pane-issues }» ничего не выбрано.
 pickup-choices-no-status = В { $tracker } нет статуса с таким именем.
 pickup-choices-no-label = В { $tracker } нет метки с таким именем.
 # $teams is a list of team or project keys.

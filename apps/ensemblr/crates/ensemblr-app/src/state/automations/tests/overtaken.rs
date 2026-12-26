@@ -217,7 +217,6 @@ fn scoped(team: &str) -> AutomationList {
             linear_teams: vec![team.to_owned()],
             ..PickupScope::default()
         },
-        picked: Vec::new(),
         limit: PickupLimit::new(1).expect("in range"),
         notices: Vec::new(),
     });

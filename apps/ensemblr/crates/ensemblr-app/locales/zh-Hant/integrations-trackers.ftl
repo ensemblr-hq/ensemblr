@@ -5,6 +5,10 @@ integrations-trackers-failure-no-linked-issue = 此工作區並非從議題建�
 # What `failure` says. Case: issue-not-taken.
 integrations-trackers-failure-issue-not-taken = 此議題不屬於該儲存庫。請選擇其他儲存庫，或在設定 › { settings-rows-repository } › { settings-pane-issues } 中新增此議題所屬的團隊或專案。
 integrations-trackers-failure-issue-links-unreadable = 無法讀取在設定 › { settings-rows-repository } › { settings-pane-issues } 中為此儲存庫所做的選擇。它不會接收任何議題，也無法在此裝置上變更。
+# A change under Repository → Issues was refused, because it would have copied a list the settings file has a mistake in. $key is where, such as linear.projects.
+integrations-trackers-failure-issue-links-file-unread = 未做任何變更：無法讀取 .ensemblr/settings.toml 中的 { $key }。請在檔案中更正後重試。
+# The same for a settings file that doesn't parse at all.
+integrations-trackers-failure-issue-links-file-unparseable = 未做任何變更：無法讀取 .ensemblr/settings.toml。請更正該檔案後重試。
 # What `notice` says.
 integrations-trackers-notice-team-key-ambiguous = { $organizations } 都使用團隊代號 { $key }。請在設定 › { settings-rows-repository } › { settings-pane-issues } 中選擇你要的團隊。
 # The toast after a dismissal.

@@ -203,7 +203,6 @@ fn a_machine_says_what_it_lacks_once_per_kind() {
     for view in &mut list.automations {
         view.pickup = Some(ensemblr_client::PickupStatus {
             scope: ensemblr_core::automation::pickup::PickupScope::default(),
-            picked: Vec::new(),
             limit: ensemblr_core::automation::pickup::PickupLimit::DEFAULT,
             notices: vec![
                 PickupNotice::NotConnected {

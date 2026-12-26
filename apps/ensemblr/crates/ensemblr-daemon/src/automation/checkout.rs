@@ -13,6 +13,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use ensemblr_core::integrations::LinkTracker;
 use ensemblr_core::layers;
 use ensemblr_core::settings::{FILE, RepoSettings};
 use ensemblr_core::{DiagnosticCode, ProjectId};
@@ -53,13 +54,6 @@ const LOOKUP_TIMEOUT: Duration = if cfg!(test) {
 /// The branches tried, in order, when neither a layer nor `<remote>/HEAD`
 /// names the Base branch.
 const FALLBACK_BRANCHES: [&str; 2] = ["main", "master"];
-
-/// Where a diagnostic points at the Linear teams a Project takes issues of.
-const LINEAR_TEAMS: &str = "$.linear.teams";
-
-/// Where a diagnostic points at the Linear projects those teams are narrowed
-/// to.
-const LINEAR_PROJECTS: &str = "$.linear.projects";
 
 /// Why the checkout couldn't be brought to the Base branch's tip; the message
 /// is what the user sees as the fetch's error.
@@ -140,12 +134,7 @@ fn parsed(project: ProjectId, revision: &str, text: &str) -> Result<Cached, Chec
             "ignoring a problem in the automation checkout's settings"
         );
     }
-    let unread = |list: &str| {
-        let diagnostics = &parsed.diagnostics;
-        diagnostics.iter().any(|found| is_of(list, &found.path))
-    };
-    let widened = unread(LINEAR_TEAMS) || unread(LINEAR_PROJECTS);
-    let settings = if widened {
+    let settings = if parsed.unread_links(LinkTracker::Linear).is_some() {
         RepoSettings {
             linear_teams: None,
             linear_projects: None,
@@ -159,12 +148,6 @@ fn parsed(project: ProjectId, revision: &str, text: &str) -> Result<Cached, Chec
         settings: Some(std::sync::Arc::new(settings)),
         fetch_error: None,
     })
-}
-
-/// Whether a diagnostic at `path` is about the list `list` or an entry of it.
-fn is_of(list: &str, path: &str) -> bool {
-    path.strip_prefix(list)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('['))
 }
 
 /// What a fetch verified: the commit, the settings file's text there and the
