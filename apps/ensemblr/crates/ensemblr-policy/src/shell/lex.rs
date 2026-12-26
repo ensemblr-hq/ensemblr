@@ -634,16 +634,7 @@ impl Lexer<'_> {
                 self.double(word)
             }
             Some(b'(') if self.at(2) == Some(b'(') => self.arithmetic(word, quoted),
-            Some(b'(') => {
-                self.refuse(COMMAND_SUBSTITUTION)?;
-                self.pos += 2;
-                self.substitutions += 1;
-                let listed = self.list(Close::Paren);
-                self.substitutions -= 1;
-                listed?;
-                word.expansion(b"$(...)", quoted);
-                Ok(())
-            }
+            Some(b'(') => self.substitution(word, quoted),
             Some(b'{') => self.parameter(word, quoted),
             // Tolerant mode reads what is inside `$[…]` as commands, as it
             // always did; `$~x`, `$=x` and `$^x` are plain `$` there.
@@ -654,6 +645,19 @@ impl Lexer<'_> {
                 Ok(())
             }
         }
+    }
+
+    /// A `$(…)` substitution into `word`, inside double quotes if `quoted`,
+    /// the cursor on its `$`.
+    fn substitution(&mut self, word: &mut Build, quoted: bool) -> Result<(), Violation> {
+        self.refuse(COMMAND_SUBSTITUTION)?;
+        self.pos += 2;
+        self.substitutions += 1;
+        let listed = self.list(Close::Paren);
+        self.substitutions -= 1;
+        listed?;
+        word.expansion(b"$(...)", quoted);
+        Ok(())
     }
 
     /// `$'…'`, the cursor on its `$`.
@@ -677,23 +681,45 @@ impl Lexer<'_> {
         Ok(())
     }
 
-    /// `$((…))`, the cursor on its `$`.
+    /// `$((…))` into `word`, inside double quotes if `quoted`, the cursor on
+    /// its `$`. One that doesn't close with `))` is what bash takes it for, a
+    /// substitution holding a subshell.
     fn arithmetic(&mut self, word: &mut Build, quoted: bool) -> Result<(), Violation> {
         self.refuse(ARITHMETIC)?;
-        self.pos += 3;
-        let mut depth = 2_u32;
-        while let Some(byte) = self.peek() {
-            self.pos += 1;
+        let open = self.pos + 3;
+        let Some(end) = self.arithmetic_end(open) else {
+            return self.substitution(word, quoted);
+        };
+        self.substitutions_in(self.slice(open..end))?;
+        self.pos = end + 2;
+        word.expansion(b"$((...))", quoted);
+        Ok(())
+    }
+
+    /// Where the `))` closing a `$((` whose body starts at `open` is; `None`
+    /// when the parentheses close apart, or not at all.
+    fn arithmetic_end(&self, open: usize) -> Option<usize> {
+        let mut depth = 0_u32;
+        for (at, &byte) in self.slice(open..).iter().enumerate() {
             match byte {
                 b'(' => depth += 1,
-                b')' => depth -= 1,
+                b')' if depth > 0 => depth -= 1,
+                b')' => {
+                    let end = open + at;
+                    return (self.src.get(end + 1) == Some(&b')')).then_some(end);
+                }
                 _ => {}
             }
-            if depth == 0 {
-                break;
-            }
         }
-        word.expansion(b"$((...))", quoted);
+        None
+    }
+
+    /// Lexes `inner`, an expansion's body, on its own when it holds a
+    /// substitution, so the commands it runs are read.
+    fn substitutions_in(&mut self, inner: &[u8]) -> Result<(), Violation> {
+        if inner.windows(2).any(|pair| pair == b"$(") || inner.contains(&b'`') {
+            self.nested(inner, None, false)?;
+        }
         Ok(())
     }
 
@@ -762,9 +788,7 @@ impl Lexer<'_> {
         if !parameter::readable(inner) {
             self.refuse(parameter::UNREADABLE)?;
         }
-        if inner.windows(2).any(|pair| pair == b"$(") || inner.contains(&b'`') {
-            self.nested(inner, None, false)?;
-        }
+        self.substitutions_in(inner)?;
         word.expansion(self.slice(start..=end), quoted);
         self.pos = end + 1;
         Ok(())

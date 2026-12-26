@@ -507,3 +507,31 @@ fn a_heavy_command_in_context_modes_shell_code_goes_through_the_queue() {
         );
     }
 }
+
+/// The refusal code for `command` from a shell tool in `moment`, or `None`
+/// when it passes.
+fn refused(moment: &Moment<'_>, command: &str) -> Option<RefuseReason> {
+    match bash(moment, command) {
+        Gate::Pass => None,
+        Gate::Refuse(refusal) => Some(refusal.code),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_command_inside_arithmetic_is_read() {
+    let root = moment(false, PermissionMode::WorkspaceTrusted);
+    for command in [
+        "echo $(( $(codex exec x) ))",
+        "echo $((codex exec x) )",
+        "echo \"$((1 + $(codex exec x)))\"",
+    ] {
+        assert_eq!(
+            refused(&root, command),
+            Some(RefuseReason::HarnessLaunch),
+            "{command}"
+        );
+    }
+    assert_eq!(refused(&root, "echo $((1<<2))\ncodex exec x"), Some(RefuseReason::HarnessLaunch));
+    assert_eq!(refused(&root, "echo $((1 + 2))"), None);
+}
