@@ -40,7 +40,9 @@ enum Invalid {
 /// # Errors
 ///
 /// What is wrong with the fields: an empty objective, or a budget that is
-/// not a whole number of tokens (commas and spaces are ignored).
+/// not a whole number of tokens (commas, spaces and the language's digit
+/// group mark are ignored).
+/// `objective` and `budget` are the fields' text.
 fn change_of(objective: &str, budget: Option<&str>) -> Result<GoalChange, Invalid> {
     let objective = objective.trim();
     if objective.is_empty() {
@@ -158,6 +160,7 @@ impl GoalEditor {
     }
 
     /// Enter in the budget saves; leaving it groups its digits.
+    /// `field` sends `event` in `window`; `cx` is the editor's.
     fn on_budget(
         &mut self,
         field: &Entity<InputState>,
@@ -232,7 +235,8 @@ impl GoalEditor {
 
     /// Goes back to the goal, or closes where the Harness showed none (Claude
     /// reports no goal to a local host), once the request that saved it has
-    /// settled without a failure; a failure stays under the fields.
+    /// settled without a failure; a failure stays under the fields. `timeline` is
+    /// the Session's, `cx` the editor's.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "cx.observe hands the observed entity over by value"

@@ -166,6 +166,7 @@ impl MergeDialog {
     }
 
     /// Takes in GitHub's `answer`: the summary, or why there is none.
+    /// `cx` is the dialog's.
     pub(crate) fn receive(
         &mut self,
         answer: Result<Box<MergePreview>, ClientError>,

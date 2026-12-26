@@ -153,6 +153,7 @@ impl ComposerState {
 
     /// Leaves `typed`, refused for `why`, with the tab for its open
     /// composer to take back ([`leave_with_tab`]).
+    /// `cx` updates the app.
     fn refuse(&self, typed: Message, why: String, cx: &mut Context<'_, Self>) {
         leave_with_tab(&self.app, self.tab, typed, why, cx);
     }
@@ -366,6 +367,7 @@ impl ComposerState {
     /// Where a message sent now starts out: deciding while a turn runs,
     /// since the daemon may queue it rather than steer it in, else on its
     /// way, showing at once.
+    /// `cx` reads the app.
     pub(super) fn first_state(&self, cx: &App) -> EchoState {
         let runs = self
             .timeline
@@ -392,6 +394,7 @@ impl ComposerState {
 
     /// The prompt id `message` goes under: failed echo `again`'s, when it
     /// is one retried, else a new one.
+    /// `cx` reads the app.
     fn prompt_id_for(&self, again: Option<u64>, cx: &App) -> PromptId {
         again
             .and_then(|id| {
@@ -471,6 +474,7 @@ fn opened(
 /// its open composer to take back: the composer that held it may be long gone
 /// from the view, and the tab's next one, or the one showing now, is the one
 /// the user sees. What an earlier refusal left stays, in front.
+/// `cx` is the app context.
 pub(super) fn leave_with_tab(
     app: &Entity<AppState>,
     tab: TabKey,

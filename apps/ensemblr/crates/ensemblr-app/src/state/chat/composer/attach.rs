@@ -228,7 +228,9 @@ impl ComposerState {
 
     /// Asks the daemon to store `source` for the token or tray item `id`, where
     /// `into` says it goes. When this composer is gone by then, what was stored,
-    /// or why nothing was and the text pasted, goes on to the tab. `cx` runs it.
+    /// or why nothing was and the text pasted, goes on to the tab: the task is
+    /// detached, as an attachment on its way outlives its composer (a tab switch
+    /// builds a new one). `cx` runs it.
     fn store_sourced(
         &mut self,
         id: SharedString,
@@ -250,8 +252,6 @@ impl ComposerState {
             _ => None,
         };
         let stored = io.run(async move { send(&client, workspace, source).await });
-        // Detached: an attachment on its way outlives its composer (a tab
-        // switch builds a new one) and is handed on when the composer is gone.
         cx.spawn(async move |this, cx| {
             let stored = stored.await;
             let kept = match &stored {
@@ -279,6 +279,9 @@ impl ComposerState {
 
     /// Takes the daemon's answer `stored` for the token or tray item `id`,
     /// which went `into` its place: the stored attachment, or why there is none.
+    /// The offer to link an outside folder is deferred past this update, which
+    /// it re-enters.
+    /// `cx` is the composer's.
     fn settle(
         &mut self,
         id: SharedString,
@@ -309,7 +312,6 @@ impl ComposerState {
                 if let Unsent::Client(client) = &error
                     && let Some(folder) = outside_folder(client).map(Path::to_path_buf)
                 {
-                    // Deferred: offering re-enters this composer's update.
                     let composer = cx.entity();
                     cx.defer(move |cx| offer_link(&composer, folder, cx));
                 }

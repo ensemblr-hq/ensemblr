@@ -38,6 +38,7 @@ impl Ignored {
     /// file outside them all is left to be asked about later. A Child worktree's
     /// path is asked about as the same path of the Workspace's, whose ignore
     /// rules they share.
+    /// `cx` runs the question.
     pub(super) fn ask(
         &mut self,
         edited: Vec<PathBuf>,

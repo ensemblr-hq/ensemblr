@@ -206,6 +206,7 @@ fn state_ink(said: Option<BandWords>, tone: parts::Tone, cx: &App) -> Hsla {
 /// The pull request's number in its tone's ink with the external mark; a
 /// click opens it on GitHub. Its press is its own, not the band's move.
 /// `state`: the state's words, for the tooltip, while the band hides them.
+/// `pr` is the request on `forge`, inked by `tone`; `cx` reads the theme.
 fn chip(
     pr: &PrSnapshot,
     forge: Option<Forge>,

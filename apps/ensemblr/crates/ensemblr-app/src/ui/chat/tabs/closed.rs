@@ -46,6 +46,7 @@ const ROW_GROUP: &str = "chat-tabs-closed-row";
 impl TabStrip {
     /// The Closed tabs button, a strip control as + and "N more" are, its
     /// list dropping under it below the strip, right-aligned.
+    /// `cx` reads the strip.
     pub(super) fn closed_button(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let open = self.closed_menu.clone();
         let popover = Popover::new("chat-tabs-closed")

@@ -105,7 +105,10 @@ pub(crate) fn card(app: &Entity<AppState>, workspace: WorkspaceId, cx: &App) -> 
     Some(draw(&confirmations, &shown, asker, (from, target), cx))
 }
 
-/// The card for `shown`.
+/// The card for `shown`, asked by `asker`: `from` names the tab that asked when
+/// it isn't the one shown, `target` what the action reaches, in the code face (a
+/// merge's branches). `confirmations` answers it and `cx` is the theme. Only an
+/// op Ensemblr has no words for has a detail in code; the rest is prose.
 fn draw(
     confirmations: &Entity<Confirmations>,
     shown: &Shown<'_>,
@@ -139,7 +142,6 @@ fn draw(
         )
         .children(words::detail(&confirmation.kind).map(|detail| {
             let step = div().px_3().py_2().rounded_lg().bg(theme.muted);
-            // Only an op Ensemblr has no words for is a code; the rest is prose.
             if matches!(confirmation.kind, ConfirmationKind::ControlWrite { .. }) {
                 step.font_family(theme.mono_font_family.clone())
                     .text_small()
@@ -149,7 +151,6 @@ fn draw(
             }
         }))
         .children(setting_rows(&confirmation.kind, cx))
-        // What the action reaches, in the code face: a merge's branches.
         .children(target.map(|target| {
             div()
                 .px_3()

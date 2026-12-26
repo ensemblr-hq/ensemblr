@@ -50,6 +50,7 @@ pub(super) fn launching_call(
 /// The detail of `view`, with the heights `plan` gives its output and
 /// command. `ended` is set when the task left the list while its output
 /// stays open, for its last read.
+/// `handles` are the popover's and `cx` reads the theme and the timeline.
 pub(super) fn detail(
     handles: &Handles,
     view: &BackgroundTaskView,
@@ -374,6 +375,7 @@ fn visible_reason(stop: StopControl) -> Option<&'static str> {
 /// cut tail, cut to the room and whole in its tooltip; then Copy (shown only for a task that has output)
 /// and Stop at the right. Copy is neutral; Stop is a ghost button in failed
 /// text, last, and plain `disabled` ink while it is off.
+/// `handles` are the popover's, `view` the task, `stop` what Stop does, `cx` the theme.
 fn footer(
     handles: &Handles,
     view: &BackgroundTaskView,

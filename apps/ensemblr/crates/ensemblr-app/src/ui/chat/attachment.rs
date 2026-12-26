@@ -191,13 +191,13 @@ pub(crate) fn is_remote(state: &AppState, workspace: WorkspaceId) -> bool {
 }
 
 /// Shows the terminal whose id is `id` in `workspace`'s Dock, opening it,
-/// in `window`'s Main window, after `cx`'s current update. One that has ended
-/// has no tab, and the Dock shows the one it would have shown.
+/// in `window`'s Main window. One that has ended has no tab, and the Dock
+/// shows the one it would have shown. Deferred past `cx`'s current update: a
+/// click's window is out of reach until its handler returns.
 fn show_terminal(workspace: WorkspaceId, id: &str, window: AnyWindowHandle, cx: &mut App) {
     let Ok(terminal) = id.parse::<TerminalId>() else {
         return;
     };
-    // Deferred: a click's window is out of reach until its handler returns.
     cx.defer(move |cx| {
         let Some(main) = main_window(window, cx) else {
             return;
@@ -227,6 +227,7 @@ pub(super) fn show_chat(app: &Entity<AppState>, id: &str, cx: &mut App) {
 
 /// Opens `url` in the browser when it is a web page: a message's link may
 /// come from another Machine, so nothing else reaches the system's opener.
+/// `cx` opens it.
 fn browse(url: &str, cx: &App) {
     if markdown::is_web(url) {
         cx.open_url(url);

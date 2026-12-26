@@ -62,6 +62,7 @@ pub(crate) struct ApprovalCard {
 
 impl ApprovalCard {
     /// The card of `timeline`'s Session, answering through `app`'s client.
+    /// `cx` makes it.
     pub(crate) fn new(
         app: Entity<AppState>,
         timeline: Entity<SessionTimeline>,
@@ -87,6 +88,7 @@ impl ApprovalCard {
 
     /// Keeps up with what waits: draws again only when that changed, so a
     /// streamed delta, which notifies the timeline, costs the card nothing.
+    /// `cx` reads the timeline.
     fn follow(&mut self, cx: &mut Context<'_, Self>) {
         let approvals = self
             .timeline
@@ -121,7 +123,9 @@ impl ApprovalCard {
     }
 
     /// Answers `request` with `answer`, unless an answer is already on its
-    /// way: one at a time.
+    /// way: one at a time. When it doesn't arrive, or nothing can carry it, the
+    /// request still waits and the card says it wasn't sent, offering it again
+    /// instead of spinning for ever. `cx` sends it.
     fn answer(&mut self, request: String, answer: ApprovalAnswer, cx: &mut Context<'_, Self>) {
         if self.answering.is_some() {
             return;
@@ -143,7 +147,6 @@ impl ApprovalCard {
                         if let Some(Err(error)) = &outcome {
                             tracing::warn!(%error, "the daemon refused the answer");
                         }
-                        // The request still waits: the card offers it again.
                         card.answering = None;
                         card.failed = Some(unsent);
                     }
@@ -152,8 +155,6 @@ impl ApprovalCard {
                 });
             }));
         } else {
-            // Nothing can carry it: the request still waits, and the card
-            // says it wasn't sent instead of spinning for ever.
             self.answering = None;
             self.failed = Some(request);
         }

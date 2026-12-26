@@ -170,16 +170,19 @@ fn started(timeline: &SessionTimeline) -> Option<i64> {
 
 /// Where `timeline`'s Session is: from its summary, or the summaries the
 /// app keeps.
+/// `cx` reads the app.
 pub(super) fn state(timeline: &SessionTimeline, cx: &App) -> Option<SessionState> {
     summary_of(timeline, cx, |summary| summary.state)
 }
 
 /// The Harness of `timeline`'s Session.
+/// `cx` reads the app.
 pub(super) fn agent(timeline: &SessionTimeline, cx: &App) -> Option<HarnessId> {
     summary_of(timeline, cx, |summary| summary.harness)
 }
 
 /// The Workspace of `timeline`'s Session.
+/// `cx` reads the app.
 pub(super) fn workspace(
     timeline: &SessionTimeline,
     cx: &App,

@@ -401,6 +401,9 @@ fn an_older_page_that_lands_after_a_flick_to_the_end_keeps_the_end(cx: &mut Test
     );
 }
 
+/// Nothing else asks the view to draw: the look change alone must, and the rows
+/// take their new height. This harness lays out the rows it shows either way, so
+/// it can't tell the remeasure of rows off screen apart.
 #[gpui::test]
 fn a_code_look_change_measures_the_rows_again_once(cx: &mut TestAppContext) {
     use ensemblr_ui::theme::{self, Density};
@@ -417,10 +420,6 @@ fn a_code_look_change_measures_the_rows_again_once(cx: &mut TestAppContext) {
     assert_eq!(seen(cx), Some(theme::code_look().revision));
     let tall = list.max_offset_for_scrollbar().y;
 
-    // Nothing else asks the view to draw: the look change alone must, and
-    // the rows take their new height. (This harness lays out the rows it
-    // shows either way, so it can't tell the remeasure of rows off screen
-    // apart.)
     cx.update(|_, cx| theme::set_density(Density::Compact, cx));
     draw(cx);
     let revision = theme::code_look().revision;

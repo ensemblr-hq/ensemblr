@@ -181,6 +181,7 @@ impl TimelineView {
 
     /// Lays the rows' lines out again when what they show changed, and
     /// measures again each row whose lines changed.
+    /// `cx` reads the timeline and the app.
     fn refresh(&mut self, cx: &mut Context<'_, Self>) {
         self.ask_ignored(cx);
         let now = i64::try_from(clock::now_ms(cx)).unwrap_or(i64::MAX);

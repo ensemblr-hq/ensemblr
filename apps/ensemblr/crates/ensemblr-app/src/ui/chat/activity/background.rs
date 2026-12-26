@@ -418,6 +418,7 @@ fn state_cell(status: BackgroundStatus, stopping: bool, stale: bool, cx: &App) -
 
 /// Handles a key in the list: ↑ and ↓ move the selection, ↵ shows the
 /// selected task's output, ⌫ stops it. Whether it was one of those.
+/// `handles` are the popover's, `key` the one pressed, `cx` the app.
 fn keyed(handles: &Handles, key: &str, cx: &mut App) -> bool {
     let step = match key {
         "up" => Some(Step::Up),

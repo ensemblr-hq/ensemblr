@@ -87,7 +87,8 @@ fn replaced(old: &str, new: &str) -> Vec<DiffLine> {
 /// The lines of `text`, a unified diff or a patch, its headers left out.
 /// Inside a hunk a line starting `--- ` or `+++ ` is a change (a removed `-- `
 /// comment, an added `++ ` line), unless the two are a file's `--- ` and
-/// `+++ ` headers, which a hunk's `@@` line follows.
+/// `+++ ` headers, which a hunk's `@@` line follows. A patch's file lines are
+/// followed by its changes, and a hunk goes on past "\ No newline".
 fn unified(text: &str) -> Vec<DiffLine> {
     let mut lines = text.lines();
     let mut in_hunk = false;
@@ -100,8 +101,6 @@ fn unified(text: &str) -> Vec<DiffLine> {
         }
         let changes = in_hunk && (text.starts_with("--- ") || text.starts_with("+++ "));
         if !changes && is_header(text) {
-            // A patch's file lines are followed by its changes; a hunk
-            // goes on past "\ No newline".
             in_hunk = text.starts_with("@@")
                 || text.starts_with("***")
                 || (in_hunk && text.starts_with('\\'));
@@ -119,8 +118,7 @@ fn unified(text: &str) -> Vec<DiffLine> {
 
 /// Whether `text` and the line first in `after` are a file's `--- ` and `+++ `
 /// headers, `in_hunk` telling whether changes may still follow.
-// shortcut: a removed `-- ` line and an added `++ ` line that end one hunk
-// before the next read as headers; count the `@@` ranges if that matters.
+// shortcut: `-- ` removed then `++ ` added at a hunk's end read as headers; count `@@` ranges if that matters.
 fn opens_file<'a>(text: &str, mut after: impl Iterator<Item = &'a str>, in_hunk: bool) -> bool {
     text.starts_with("--- ")
         && after.next().is_some_and(|next| next.starts_with("+++ "))

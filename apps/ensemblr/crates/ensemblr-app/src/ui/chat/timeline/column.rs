@@ -94,6 +94,7 @@ fn open_connectors(view: &WeakEntity<TimelineView>) -> OnLine {
 }
 
 /// The chat tabs showing `view`, while both are there.
+/// `cx` reads the view.
 fn chat_of(view: &WeakEntity<TimelineView>, cx: &App) -> Option<WeakEntity<ChatTabsView>> {
     view.upgrade().and_then(|view| view.read(cx).chat.clone())
 }
@@ -355,6 +356,7 @@ pub(super) fn open_attachment(
 }
 
 /// A file of a turn's diff summary: its diff opens in a preview tab.
+/// `timeline` is the Session's.
 fn file(timeline: &WeakEntity<SessionTimeline>) -> OnFile {
     let timeline = timeline.clone();
     Rc::new(

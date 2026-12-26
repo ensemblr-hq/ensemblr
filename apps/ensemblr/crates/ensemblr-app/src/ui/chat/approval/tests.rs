@@ -58,7 +58,6 @@ fn the_approval_card_answers_one_request_at_a_time(cx: &mut TestAppContext) {
     let shown = window.update(|_, cx| shown(card.read(cx), cx));
     assert_eq!(shown, Some(("perm-5".to_owned(), 0, 2)));
 
-    // An answer is on its way: nothing else goes out meanwhile.
     window.update(|_, cx| {
         card.update(cx, |card, cx| {
             card.answering = Some("perm-5".to_owned());

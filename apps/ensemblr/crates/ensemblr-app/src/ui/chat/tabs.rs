@@ -359,7 +359,9 @@ impl TabStrip {
 
     /// Edits `session`'s name in place, in `window` of `cx`: the field holds
     /// the name it has, empty for a Session never named, so its stand-in label
-    /// is never saved as its name.
+    /// is never saved as its name. The old name is selected, so typing replaces
+    /// it; Enter and clicking away both keep the name typed, and Esc alone
+    /// (`tab::rename_field`) keeps the old one.
     pub(crate) fn start_rename(
         &mut self,
         session: SessionId,
@@ -384,8 +386,6 @@ impl TabStrip {
                 &input,
                 window,
                 |this, input, event: &InputEvent, _, cx| match event {
-                    // Enter and clicking away both keep the name typed;
-                    // Esc alone (`tab::rename_field`) keeps the old one.
                     InputEvent::PressEnter { .. } | InputEvent::Blur => {
                         let name = input.read(cx).value().to_string();
                         this.finish_rename(Some(name), cx);
@@ -393,7 +393,6 @@ impl TabStrip {
                     InputEvent::Change | InputEvent::Focus => {}
                 },
             );
-        // The old name selected, so typing replaces it.
         input.update(cx, |input, cx| {
             input.focus(window, cx);
             input.select_all(window, cx);
