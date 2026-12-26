@@ -65,6 +65,18 @@ async fn an_automation_that_is_not_due_does_not_run() {
 }
 
 #[tokio::test]
+async fn a_tick_a_few_milliseconds_early_runs_it() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+
+    fixture.tick(T0 + MINUTE - 3).await;
+    let run = fixture.wait_ended("job").await;
+
+    assert_eq!(run.cause, Cause::Interval);
+    assert_eq!(fixture.runs("job"), 1);
+}
+
+#[tokio::test]
 async fn a_long_gap_fires_one_catch_up_run() {
     let fixture = Fixture::new(&one("echo hello")).await;
     fixture.enable_declared("job").await;
