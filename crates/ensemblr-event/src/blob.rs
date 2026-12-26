@@ -5,6 +5,7 @@ use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
 
+use ensemblr_base::hex;
 use sha2::{Digest, Sha256};
 
 /// How many bytes a [`BlobHash`] holds.
@@ -47,26 +48,7 @@ impl FromStr for BlobHash {
     type Err = InvalidBlobHash;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let digits = text.as_bytes();
-        if digits.len() != HASH_LENGTH * 2 {
-            return Err(InvalidBlobHash);
-        }
-        let mut bytes = [0; HASH_LENGTH];
-        let (pairs, _) = digits.as_chunks::<2>();
-        for (byte, [high, low]) in bytes.iter_mut().zip(pairs) {
-            *byte = (nibble(*high).ok_or(InvalidBlobHash)? << 4)
-                | nibble(*low).ok_or(InvalidBlobHash)?;
-        }
-        Ok(Self(bytes))
-    }
-}
-
-/// The value of a lowercase hex digit.
-const fn nibble(digit: u8) -> Option<u8> {
-    match digit {
-        b'0'..=b'9' => Some(digit - b'0'),
-        b'a'..=b'f' => Some(digit - b'a' + 10),
-        _ => None,
+        hex::decode(text).map(Self).ok_or(InvalidBlobHash)
     }
 }
 

@@ -9,6 +9,7 @@ publish.workspace = true
 license = "Apache-2.0"
 
 [dependencies]
+ensemblr-base.workspace = true
 thiserror.workspace = true
 
 # The model download and whisper.cpp (ADR 0027, 0142), on Linux and macOS.

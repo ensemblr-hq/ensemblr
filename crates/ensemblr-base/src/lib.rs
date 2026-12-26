@@ -11,6 +11,7 @@ pub mod build;
 mod connector;
 mod harness;
 pub mod harness_activity;
+pub mod hex;
 mod host;
 mod id;
 mod model;

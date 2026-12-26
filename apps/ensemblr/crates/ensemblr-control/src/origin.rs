@@ -6,6 +6,7 @@
 
 use std::fmt;
 
+use ensemblr_base::hex;
 use ensemblr_core::control::Lineage;
 use ensemblr_core::{
     AutomationName, AutomationRunId, HarnessId, ProjectId, SessionId, WorkspaceId,
@@ -32,31 +33,13 @@ impl Token {
     /// As `Authorization: Bearer` and `ENSEMBLR_CONTROL_TOKEN` carry it.
     #[must_use]
     pub fn hex(&self) -> String {
-        self.0
-            .iter()
-            .flat_map(|byte| [byte >> 4, byte & 0xf])
-            .filter_map(|nibble| char::from_digit(u32::from(nibble), 16))
-            .collect()
+        hex::encode(&self.0)
     }
 
-    /// The token `hex` spells: exactly 32 lowercase hex digits.
+    /// The token `text` spells: exactly 32 lowercase hex digits.
     #[must_use]
-    pub fn parse(hex: &str) -> Option<Self> {
-        let digits = hex.as_bytes();
-        if digits.len() != 32 {
-            return None;
-        }
-        let digit = |byte: u8| match byte {
-            b'0'..=b'9' => Some(byte - b'0'),
-            b'a'..=b'f' => Some(byte - b'a' + 10),
-            _ => None,
-        };
-        let mut bytes = [0; 16];
-        let (pairs, _) = digits.as_chunks::<2>();
-        for (byte, &[high, low]) in bytes.iter_mut().zip(pairs) {
-            *byte = (digit(high)? << 4) | digit(low)?;
-        }
-        Some(Self(bytes))
+    pub fn parse(text: &str) -> Option<Self> {
+        hex::decode(text).map(Self)
     }
 }
 

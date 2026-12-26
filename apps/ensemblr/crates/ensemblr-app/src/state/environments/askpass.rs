@@ -13,6 +13,7 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use ensemblr_base::hex;
 use ensemblr_client::Askpass;
 use ensemblr_core::EnvironmentId;
 use ensemblr_core::product::Product;
@@ -87,7 +88,7 @@ pub(crate) fn password_key(env: EnvironmentId) -> Key {
 pub(crate) fn passphrase_key(env: EnvironmentId, file: &str) -> Key {
     use sha2::{Digest as _, Sha256};
     let digest = Sha256::digest(file.as_bytes());
-    Key::new(format!("ssh:{env}:passphrase:{}", hex(&digest)))
+    Key::new(format!("ssh:{env}:passphrase:{}", hex::encode(&digest)))
 }
 
 /// The key a `kind` is remembered under for `env`, when it can be.
@@ -264,16 +265,7 @@ fn token() -> Option<String> {
     std::fs::File::open("/dev/urandom")
         .and_then(|mut file| file.read_exact(&mut bytes))
         .ok()?;
-    Some(hex(&bytes))
-}
-
-/// `bytes` as lowercase hexadecimal.
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes.iter().fold(String::new(), |mut out, byte| {
-        let _written = write!(out, "{byte:02x}");
-        out
-    })
+    Some(hex::encode(&bytes))
 }
 
 /// Compares in time that doesn't depend on where the strings differ.

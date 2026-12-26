@@ -45,13 +45,6 @@ pub use secret::AccountKey;
 
 #[cfg(test)]
 mod test_util {
-    use std::fmt::Write as _;
-
     /// Lowercase hex, for the known-answer tests.
-    pub(crate) fn hex(bytes: &[u8]) -> String {
-        bytes.iter().fold(String::new(), |mut text, byte| {
-            let _ = write!(text, "{byte:02x}");
-            text
-        })
-    }
+    pub(crate) use ensemblr_base::hex::encode as hex;
 }

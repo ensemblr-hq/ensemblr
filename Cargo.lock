@@ -2545,6 +2545,7 @@ version = "0.3.4"
 dependencies = [
  "block2 0.6.2",
  "chrono",
+ "ensemblr-base",
  "ensemblr-client",
  "ensemblr-control",
  "ensemblr-core",
@@ -2708,6 +2709,7 @@ name = "ensemblr-control"
 version = "0.3.4"
 dependencies = [
  "axum",
+ "ensemblr-base",
  "ensemblr-bridge",
  "ensemblr-core",
  "ensemblr-policy",
@@ -2745,6 +2747,7 @@ dependencies = [
  "aes-gcm",
  "aes-gcm-siv",
  "base64 0.22.1",
+ "ensemblr-base",
  "getrandom 0.4.3",
  "hkdf 0.12.4",
  "hpke",
@@ -2846,6 +2849,7 @@ name = "ensemblr-dictation"
 version = "0.3.4"
 dependencies = [
  "cpal",
+ "ensemblr-base",
  "pipewire",
  "sha2 0.10.9",
  "tempfile",

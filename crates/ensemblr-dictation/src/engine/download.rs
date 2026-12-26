@@ -3,12 +3,12 @@
 //! only a file with the right size and checksum is renamed into the
 //! model's place, so a model on disk is always whole.
 
-use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::ops::ControlFlow;
 use std::path::Path;
 
+use ensemblr_base::hex;
 use sha2::{Digest, Sha256};
 
 use crate::DictationError;
@@ -116,7 +116,7 @@ fn place(
     partial: &Path,
     path: &Path,
 ) -> Result<(), DictationError> {
-    if hex(&hasher.finalize()) != expected.sha256 {
+    if hex::encode(&hasher.finalize()) != expected.sha256 {
         // Deleted while `file` still holds the lock, so no second download
         // can take the bad part up between the unlock and the delete.
         fs::remove_file(partial).map_err(DictationError::storage(partial))?;
@@ -160,7 +160,7 @@ fn intact(path: &Path, expected: Expected<'_>) -> Result<bool, DictationError> {
 pub(super) fn hashes_to(reader: &mut impl Read, sha256: &str) -> io::Result<bool> {
     let mut hasher = Sha256::new();
     io::copy(reader, &mut hasher)?;
-    Ok(hex(&hasher.finalize()) == sha256)
+    Ok(hex::encode(&hasher.finalize()) == sha256)
 }
 
 /// Hashes what an earlier download left in `file` and leaves the cursor at
@@ -229,16 +229,6 @@ fn receive(
     Ok(())
 }
 
-/// `bytes` as lowercase hex.
-fn hex(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
-            let _ = write!(out, "{byte:02x}");
-            out
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -248,7 +238,7 @@ mod tests {
 
     use sha2::{Digest, Sha256};
 
-    use super::{Body, Expected, Source, download, hex};
+    use super::{Body, Expected, Source, download};
     use crate::DictationError;
     use crate::model::partial_path;
 
@@ -312,7 +302,7 @@ mod tests {
     const MODEL: &[u8] = b"a whisper model, or near enough for a test";
 
     fn sha256(bytes: &[u8]) -> String {
-        hex(&Sha256::digest(bytes))
+        hex::encode(&Sha256::digest(bytes))
     }
 
     fn expected(sha: &str) -> Expected<'_> {
@@ -324,15 +314,6 @@ mod tests {
 
     fn keep_going(_: u64, _: u64) -> ControlFlow<()> {
         ControlFlow::Continue(())
-    }
-
-    #[test]
-    fn hex_is_lowercase_and_two_digits_a_byte() {
-        assert_eq!(hex(&[0x00, 0x0f, 0xab, 0xff]), "000fabff");
-        assert_eq!(
-            sha256(b""),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
     }
 
     #[test]

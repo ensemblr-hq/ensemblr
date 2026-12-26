@@ -26,6 +26,7 @@ ui-snapshots = [
 # desktop, quitting, notifications and the bench.
 [dependencies]
 # Every part.
+ensemblr-base.workspace = true
 ensemblr-client.workspace = true
 ensemblr-core.workspace = true
 ensemblr-runtime.workspace = true
