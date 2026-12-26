@@ -8,12 +8,11 @@ use ensemblr_core::control::Lineage;
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::{Message, block};
 use ensemblr_core::modes::SessionModes;
-use ensemblr_core::{AutomationName, AutomationRef, AutomationRunId};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal, Script};
 use ensemblr_policy::brief::{CLOSE, OPEN, compose_turn};
 
 use super::first_turn;
-use crate::control::ops::workspace::tests::fixture::Fixture;
+use crate::control::ops::workspace::tests::fixture::{Fixture, picked_up_lineage};
 use crate::sessions::{Opened, open};
 
 /// The issue a pickup's first message attaches.
@@ -32,19 +31,6 @@ fn picked(prompt: &str) -> Message {
     Message {
         tray: vec![issue()],
         ..Message::text(prompt)
-    }
-}
-
-/// The lineage of the Session a pickup started.
-fn pickup() -> Lineage {
-    Lineage {
-        automation: Some(AutomationRef {
-            project: ensemblr_core::ProjectId::from_uuid(uuid::Uuid::now_v7()),
-            automation: AutomationName::new("triage").unwrap(),
-            run: AutomationRunId::from_uuid(uuid::Uuid::now_v7()),
-            pickup: true,
-        }),
-        ..Lineage::ROOT
     }
 }
 
@@ -138,7 +124,12 @@ async fn sent(lineage: Lineage, first: Message, second: &str) -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pickup_session_runs_its_slash_command_with_the_issue() {
-    let texts = sent(pickup(), picked("/factory:maintain implement"), "/again").await;
+    let texts = sent(
+        picked_up_lineage(),
+        picked("/factory:maintain implement"),
+        "/again",
+    )
+    .await;
     assert!(
         texts[0].starts_with("/factory:maintain implement"),
         "{}",
