@@ -491,6 +491,35 @@ async fn a_bare_401_from_a_gateway_is_a_problem_not_a_sign_out() {
 }
 
 #[tokio::test]
+async fn a_sign_out_whose_client_goes_away_is_still_forgotten() {
+    let mut stand_in = StandIn::start(|line| {
+        if line.starts_with("DELETE ") {
+            Answer::held("200 OK", r#"{"account_deleted":false}"#)
+        } else {
+            Answer::now("200 OK", ACCOUNT_STATE)
+        }
+    })
+    .await;
+    let rig = Arc::new(Rig::new(Some(&stand_in.address)).await);
+    let leaving = tokio::spawn({
+        let rig = Arc::clone(&rig);
+        async move { rig.accounts.sign_out(account(), false).await }
+    });
+    stand_in.arrives("DELETE ").await;
+    leaving.abort();
+    assert!(leaving.await.is_err(), "the request ran on to its answer");
+    stand_in.release();
+
+    timeout(crate::PATIENCE, async {
+        while rig.saved() != 0 {
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the Account stayed after the server signed this Machine out");
+}
+
+#[tokio::test]
 async fn a_sign_out_during_a_slow_status_read_goes_through_and_wins() {
     let mut stand_in = StandIn::start(|line| {
         if line.starts_with("GET /v1/account") {

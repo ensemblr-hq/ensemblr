@@ -462,10 +462,18 @@ impl Accounts {
         self.view().await
     }
 
-    /// Signs this Machine out of `account`, on the server and here. With
-    /// `force`, a server that can't be reached, or isn't a Sync server any
-    /// more, doesn't keep the Account here: it is forgotten anyway, with a
-    /// notice that the server wasn't told.
+    /// Signs this Machine out of `account`, on the server and here, and
+    /// answers where the Accounts stand then. With `force`, a server that
+    /// can't be reached, or isn't a Sync server any more, or refuses, doesn't
+    /// keep the Account here: it is forgotten anyway, with a notice that the
+    /// server wasn't told, as the user was told it would cost. A server that
+    /// no longer has this Machine counts as signed out. When the push socket
+    /// hears of the sign-out first, the notice is still left, as this Machine
+    /// asked for it.
+    ///
+    /// The list of Machines is read again first: the one only a socket that
+    /// opens refreshes may be hours old, and the last Machine's sign-out
+    /// deletes the Account on the server.
     pub(crate) async fn sign_out(
         &self,
         account: AccountId,
@@ -475,8 +483,6 @@ impl Accounts {
         if !force && account.keys().is_none() && self.holds_things(account.id).await? {
             return Err(Failure::new(FailureKind::InvalidRequest, LOCKED_THINGS));
         }
-        // The list only a socket that opens refreshes may be hours old, and
-        // the last Machine's sign-out deletes the Account on the server.
         let warned = account.is_last_known();
         if tokio::time::timeout(MACHINES_PATIENCE, account.refresh())
             .await
@@ -487,34 +493,13 @@ impl Accounts {
         if !warned && account.is_last_known() {
             return Err(Failure::new(FailureKind::InvalidRequest, NOW_LAST));
         }
-        account.set_leaving(true);
-        let answer = account
-            .client()
-            .sign_out_machine(account.token(), account.stream)
-            .await;
-        let notice = match answer {
-            Ok(true) => Some(ACCOUNT_DELETED.to_owned()),
-            Ok(false) => None,
-            // Signed out already, or not signed in to the Account at all:
-            // either way the server no longer has this Machine.
-            Err(error) if error.is_signed_out() || error.kind() == Some(ErrorKind::NotFound) => {
-                None
-            }
-            // The user chose to sign out here whatever the server says: it
-            // is gone, broken, or refuses, and they were told what that
-            // costs.
-            Err(error) if force => Some(not_told(&error, account.client().address())),
-            Err(error) => {
-                account.set_leaving(false);
-                return Err(sync_failure(&error, account.client().address()));
-            }
-        };
-        tracing::info!(account = %account.id, told = !force, "signed out of an Account");
-        if !self.inner.forget(&account, notice.clone()).await {
-            // The push socket heard of this sign-out first; this Machine
-            // asked for it, so it says why itself.
-            self.inner.sign_in.lock().await.notice = notice;
-        }
+        let inner = Arc::clone(&self.inner);
+        tokio::spawn(async move { inner.leave(&account, force).await })
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "the sign-out stopped");
+                Failure::new(FailureKind::Internal, "The sign-out stopped.")
+            })??;
         Ok(self.view().await)
     }
 
@@ -689,6 +674,39 @@ impl Inner {
             )),
             None => Ok(()),
         }
+    }
+
+    /// Tells the server this Machine leaves `account` and forgets the
+    /// Account here, for [`Accounts::sign_out`], which says what `force`
+    /// does. It runs in a task of its own there, so a client that goes away
+    /// mid-request can't leave an Account the server signed out listed here.
+    ///
+    /// # Errors
+    ///
+    /// The server's refusal, without `force`; the Account then stays.
+    async fn leave(&self, account: &Arc<Account>, force: bool) -> Result<(), Failure> {
+        account.set_leaving(true);
+        let answer = account
+            .client()
+            .sign_out_machine(account.token(), account.stream)
+            .await;
+        let notice = match answer {
+            Ok(true) => Some(ACCOUNT_DELETED.to_owned()),
+            Ok(false) => None,
+            Err(error) if error.is_signed_out() || error.kind() == Some(ErrorKind::NotFound) => {
+                None
+            }
+            Err(error) if force => Some(not_told(&error, account.client().address())),
+            Err(error) => {
+                account.set_leaving(false);
+                return Err(sync_failure(&error, account.client().address()));
+            }
+        };
+        tracing::info!(account = %account.id, told = !force, "signed out of an Account");
+        if !self.forget(account, notice.clone()).await {
+            self.sign_in.lock().await.notice = notice;
+        }
+        Ok(())
     }
 
     /// Keeps `account`, which the server says this Machine isn't signed in
