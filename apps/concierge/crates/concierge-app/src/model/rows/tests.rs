@@ -33,7 +33,7 @@ fn timeline(kinds: Vec<EntryKind>) -> Timeline {
 }
 
 /// Adds the entry `kind` to `timeline`, written at `sequence` seconds.
-fn add(timeline: &mut Timeline, sequence: u64, kind: EntryKind) {
+pub(crate) fn add(timeline: &mut Timeline, sequence: u64, kind: EntryKind) {
     timeline.apply(Update::Entry {
         entry: Entry {
             id: EntryId {
