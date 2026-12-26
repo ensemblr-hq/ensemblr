@@ -138,6 +138,9 @@ fn actions(item: &StorageItem, row: &ItemRow<'_>) -> impl IntoElement {
 
 /// Move to Trash, behind its question; disabled, saying why, for what
 /// can't go; none for what is gone.
+///
+/// `item` decides whether it can go, `row` supplies the lock and the model, and
+/// `id` identifies the button and its probe.
 fn trash_action(item: &StorageItem, row: &ItemRow<'_>, id: SharedString) -> Option<Button> {
     let (tooltip, offered) = match trash_button(item)? {
         TrashButton::Offered => (msg("settings-storage-move-to-trash"), true),

@@ -91,6 +91,8 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
 /// A headless window draws again only when a view in it notifies, so the panel
 /// is notified: a scene that changes nothing after the theme would otherwise
 /// keep its first, light frame.
+///
+/// `mode` sets the panel's theme.
 fn show_quick_panel(scene: Panel, mode: ThemeMode, height: Pixels, path: Option<&Path>) -> Pixels {
     let (mut cx, app, _runtime) = headless_app();
     if matches!(scene, Panel::Accounts) {

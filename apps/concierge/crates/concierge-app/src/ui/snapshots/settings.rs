@@ -607,6 +607,8 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
 /// Returns the window. Without a tray icon, Quit shows at the foot of About.
 /// The first frame builds the pane, which then gets what the daemon would have
 /// said.
+///
+/// `mode` sets the Settings theme.
 pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
     use crate::model::open_at_login::{DecidedBy, OFF, OpenAtLogin};
     let login = match scene {

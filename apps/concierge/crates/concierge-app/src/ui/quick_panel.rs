@@ -109,6 +109,8 @@ const BACKGROUND_OPACITY: f32 = 0.88;
 
 /// `frame` filling its window as a floating panel: rounded, bordered and see
 /// through, as the Quick panel and the share picker (ADR 0039) look.
+///
+/// `cx` supplies the theme and the window's background.
 pub(crate) fn floating_frame<E: Styled>(frame: E, cx: &App) -> E {
     frame
         .size_full()

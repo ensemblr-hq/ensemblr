@@ -109,6 +109,8 @@ impl SidebarRow {
 
     /// The row as one the pointer and the keyboard reach: the pointer's
     /// fill under it, the focus ring when the keyboard is on it.
+    ///
+    /// `id` identifies the row; `cx` supplies the hover fill.
     pub(super) fn render(self, id: impl Into<ElementId>, cx: &App) -> Reachable {
         let selected = self.selected;
         let fill = nav_row::hover_bg(cx);

@@ -87,6 +87,8 @@ fn history() -> Vec<Entry> {
 }
 
 /// The Task with the sample history, the in-app shortcuts bound.
+///
+/// `mode` sets the scene's theme.
 fn open(mode: ThemeMode) -> Opened {
     let mut opened = open_main(mode, |app, cx| app.select(Some(task_id(1)), cx));
     opened.cx.update(|cx| {

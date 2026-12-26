@@ -30,6 +30,9 @@ const LINE: Msg = msg("settings-skills-editor-line");
 
 /// Where a new Skill goes, once the Machine has an Account to choose: a
 /// Skill that exists moves from its row instead.
+///
+/// `editing` rules out a Skill that exists; `model` and `cx` supply the Account
+/// choices.
 fn account_row(
     editing: &Editing,
     model: &Entity<SkillsModel>,

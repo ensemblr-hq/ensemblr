@@ -106,6 +106,8 @@ struct MenuTarget {
 impl MainWindow {
     /// Shows the box to rename `task` in place of its row, with its title
     /// selected.
+    ///
+    /// `window` and `cx` make the rename field, focus it and subscribe to it.
     pub(crate) fn start_renaming(
         &mut self,
         task: TaskId,

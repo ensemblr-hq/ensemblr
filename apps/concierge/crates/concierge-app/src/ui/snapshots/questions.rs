@@ -129,6 +129,9 @@ impl Scene {
 }
 
 /// Opens the Main window on the Task the scene shows.
+///
+/// `mode` sets the theme. `cx` opens the window over `app`; returns the Main
+/// window's view and handle.
 fn open(
     scene: Scene,
     mode: ThemeMode,
@@ -231,6 +234,8 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
 
 /// Opens the Quick panel `height` tall on a Chat whose Question waits, hands
 /// the window to `look`, and returns the height the panel fitted itself to.
+///
+/// `mode` sets the theme.
 fn show_quick_panel(
     mode: ThemeMode,
     height: Pixels,

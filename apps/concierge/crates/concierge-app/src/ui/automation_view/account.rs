@@ -17,6 +17,8 @@ const ACCOUNT_LINE: Msg = msg("automations-account-line");
 
 impl AutomationView {
     /// The Account row, or `None` when there is nothing to choose here.
+    ///
+    /// `editable` enables the picker; `cx` supplies the Account choices.
     pub(super) fn account_section(
         &self,
         editable: bool,

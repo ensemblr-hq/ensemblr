@@ -47,6 +47,8 @@ impl AccountPane {
 
     /// The Default Account: where new Chats and Tasks outside a Project
     /// start. It shows once there is an Account to choose.
+    ///
+    /// `cx` supplies the current Account and its choices.
     pub(super) fn default_account(&self, cx: &Context<'_, Self>) -> AnyElement {
         let model = self.model.read(cx);
         let accounts = model.app().read(cx).accounts().clone();

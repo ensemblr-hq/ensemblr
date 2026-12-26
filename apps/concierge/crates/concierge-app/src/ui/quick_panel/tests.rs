@@ -56,6 +56,8 @@ pub(crate) fn chat(
 }
 
 /// [`chat`], its history `history`.
+///
+/// `app` and `cx` create the Chat; `asking` adds its waiting Questions.
 fn chat_with(
     app: &Entity<AppState>,
     asking: bool,

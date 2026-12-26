@@ -174,6 +174,8 @@ impl AccountPane {
     }
 
     /// Why the last request about `account`'s keys failed, inline.
+    ///
+    /// `cx` supplies the model and the alert's style.
     fn key_failure(&self, account: AccountId, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let failed = self.model.read(cx).key_failure(account)?;
         Some(failure_alert(failed, cx))

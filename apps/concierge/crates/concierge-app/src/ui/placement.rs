@@ -100,6 +100,8 @@ struct SignOutDialog {
 impl SignOutDialog {
     /// "Move them first to [place]", when there is something to move and
     /// somewhere to move it.
+    ///
+    /// `cx` supplies the model and the Accounts to move to.
     fn move_choice(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let model = self.model.read(cx);
         if model.leaving().is_none_or(|leaving| leaving.is_empty()) {

@@ -225,6 +225,8 @@ impl AutomationView {
     }
 
     /// Shows Save with the draft's current eligibility and shortcut.
+    ///
+    /// `cx` supplies the draft and whether a save is pending.
     fn save_button(&self, cx: &Context<'_, Self>) -> Button {
         let model = self.model.read(cx);
         let held_back = model.held_back(cx);

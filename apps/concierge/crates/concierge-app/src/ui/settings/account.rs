@@ -250,7 +250,8 @@ impl AccountPane {
             .into_any_element()
     }
 
-    /// Why the last request failed, when it was one of `actions`.
+    /// Why the last request failed, when `shown` accepts the failed action.
+    /// `cx` supplies the model and the alert's style.
     fn failure(
         &self,
         cx: &Context<'_, Self>,

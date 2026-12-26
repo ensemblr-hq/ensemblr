@@ -509,6 +509,8 @@ impl AccountModel {
     /// Unlocking changes how the Account syncs, so keys are followed by a
     /// fresh read. A failure is counted with the statuses, so a read asked for
     /// before the refusal can't clear it when it lands.
+    ///
+    /// `cx` delivers [`SignedIn`] to its subscribers and notifies observers.
     pub(crate) fn finished(&mut self, action: Action, reply: Reply, cx: &mut Context<'_, Self>) {
         self.busy = None;
         match reply {

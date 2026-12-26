@@ -258,6 +258,8 @@ fn recent_tasks(now: u64) -> Vec<TaskInfo> {
 }
 
 /// The Bridge Task's history: what the user asked, and Claude looking.
+///
+/// `now` anchors the entries' timestamps.
 fn supervisor_history(now: u64) -> Vec<Entry> {
     vec![
         fixed_entry(
@@ -377,6 +379,9 @@ fn main_window(
 }
 
 /// Gives `scene`'s view what the daemon would have said.
+///
+/// `main` is the Main window's view, updated through `cx`; `now` anchors the
+/// history's timestamps.
 fn fill(scene: Scene, main: &Entity<MainWindow>, now: u64, cx: &mut App) {
     if scene == Scene::Held {
         attach(main, now, cx);

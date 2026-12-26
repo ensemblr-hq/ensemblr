@@ -59,6 +59,8 @@ impl AccountPane {
 
     /// The row that names `account` on this Machine, with why the last
     /// change to it failed under it.
+    ///
+    /// `cx` supplies the Alias state and its refusal.
     pub(super) fn alias_row(
         &self,
         account: AccountId,

@@ -216,6 +216,9 @@ pub(super) fn elsewhere(index: usize, machine: &str, by: Option<&str>) -> Line {
 
 /// The row under everything while Claude is at work: what it is doing and
 /// for how long the turn has run, so a quiet minute reads as work going on.
+///
+/// `view` supplies the timeline, `index` identifies the line and `cx` supplies
+/// the clock.
 pub(super) fn working(view: &Entity<TaskView>, index: usize, cx: &App) -> Line {
     let model = view.read(cx).model.read(cx);
     let live = model.is_on_a_turn();

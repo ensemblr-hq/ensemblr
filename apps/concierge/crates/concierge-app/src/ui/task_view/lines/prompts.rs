@@ -182,6 +182,8 @@ fn held_wait(view: &Entity<TaskView>, cx: &App) -> String {
 
 /// A message's files: what was sent with it, then what it mentions with
 /// "@" (ADR 0059). A picture sent shows as a thumbnail once read.
+///
+/// `view` and `cx` supply the previews of sent pictures.
 fn files(
     view: &Entity<TaskView>,
     attachments: &[PathBuf],

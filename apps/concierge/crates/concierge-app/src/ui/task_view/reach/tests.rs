@@ -62,6 +62,8 @@ const CHANGES: [&str; 3] = ["set_access_level", "set_approval_mode", "set_grant"
 
 /// An attached Task, the daemon answering every change, and what keeps the
 /// daemon running.
+///
+/// `cx` creates the attached Task with `grants`.
 fn attached_task(
     cx: &mut TestAppContext,
     grants: &[Grant],

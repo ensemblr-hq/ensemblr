@@ -189,6 +189,8 @@ impl MainWindow {
 
     /// Shows the box to rename `project` in place of its row, with its
     /// name selected.
+    ///
+    /// `window` and `cx` make the rename field and focus it.
     pub(crate) fn start_renaming_project(
         &mut self,
         project: ProjectId,
@@ -357,6 +359,9 @@ impl MainWindow {
     ///
     /// A Task of another Account can't move in: it moves to this Project's
     /// Account first (ADR 0097).
+    ///
+    /// `holds_selected` keeps the menu button showing, `collapsed` picks the folder
+    /// and chevron, and `cx` supplies the models and theme.
     fn project_row(
         &self,
         project: &ProjectInfo,

@@ -99,6 +99,8 @@ impl Dialog for TrashDialog {
 /// Each item leads with what it is, in words, and its size; where it is follows
 /// on one quiet line, cut short, for whoever wants to check. Drawn through
 /// `cx`.
+///
+/// `question` supplies the items, `batch` the total, and `home` shortens paths.
 fn body(
     question: &TrashQuestion,
     batch: &Batch,

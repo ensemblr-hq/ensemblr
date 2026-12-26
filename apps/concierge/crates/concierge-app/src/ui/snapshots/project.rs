@@ -118,6 +118,8 @@ fn render(tab: ProjectTab, mode: ThemeMode, path: &Path) {
 
 /// The Taxes Project open on `tab`, with its Outputs, Instructions, Memory
 /// and Connectors in.
+///
+/// `mode` is the window's theme.
 pub(super) fn open(tab: ProjectTab, mode: ThemeMode) -> super::surfaces::Opened {
     let (mut cx, app, runtime) = headless_app();
     cx.update(|cx| {

@@ -158,6 +158,8 @@ impl MainWindow {
 
     /// Shows the box to rename `automation` in place of its row, with its
     /// name selected.
+    ///
+    /// `window` and `cx` make the rename field and focus it.
     pub(crate) fn start_renaming_automation(
         &mut self,
         automation: AutomationId,
@@ -294,6 +296,10 @@ impl MainWindow {
     ///
     /// A problem takes one short line with its sign, the whole of it in the
     /// tooltip; the Automation's screen says what to do about it.
+    ///
+    /// `info` is the Automation, `open` marks it as the one on screen, `now` dates
+    /// how it stands, `projects` names its Project and fills its menu, and `cx`
+    /// supplies the models and theme.
     fn automation_row(
         &self,
         info: &AutomationInfo,
