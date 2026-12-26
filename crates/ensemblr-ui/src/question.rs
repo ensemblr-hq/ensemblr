@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
+    App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, canvas, div, px,
 };
@@ -480,14 +480,6 @@ impl QuestionCard {
         self.in_other(window, cx) || self.notes.focus_handle(cx).is_focused(window)
     }
 
-    /// Notes the card's width, and draws it again when it changed.
-    fn measured(&mut self, inside: Bounds<Pixels>, cx: &mut Context<'_, Self>) {
-        if self.width != inside.size.width {
-            self.width = inside.size.width;
-            cx.notify();
-        }
-    }
-
     /// What the card looks like now.
     fn look(&self, window: &Window, cx: &App) -> Look {
         Look {
@@ -505,8 +497,9 @@ impl QuestionCard {
         }
     }
 
-    /// Returns a canvas that reports width changes to `cx`'s card.
-    /// Reading before updating avoids invalidating retained readers on settled draws.
+    /// Returns a canvas that notes the width of `cx`'s card and draws it again
+    /// when it changed. Reading before updating avoids invalidating retained
+    /// readers on settled draws.
     fn measure(cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
         let view = cx.entity().downgrade();
         canvas(
@@ -514,7 +507,10 @@ impl QuestionCard {
                 if let Some(view) = view.upgrade()
                     && view.read(cx).width != bounds.size.width
                 {
-                    view.update(cx, |card, cx| card.measured(bounds, cx));
+                    view.update(cx, |card, cx| {
+                        card.width = bounds.size.width;
+                        cx.notify();
+                    });
                 }
             },
             |_, (), _, _| {},

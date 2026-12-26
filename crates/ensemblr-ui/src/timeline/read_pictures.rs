@@ -275,16 +275,10 @@ fn too_large_or_unreadable(error: &image::ImageError) -> Msg {
     }
 }
 
-/// The file `path` names, for the line under the picture.
+/// The file `path` names, for the line under the picture. Returns it.
 #[must_use]
 pub fn file_name(path: &str) -> SharedString {
-    Path::new(path)
-        .file_name()
-        .map_or_else(
-            || path.to_owned(),
-            |name| name.to_string_lossy().into_owned(),
-        )
-        .into()
+    crate::parts::file_name(Path::new(path)).into()
 }
 
 /// What a read whose call is `call` and file `path` shows through

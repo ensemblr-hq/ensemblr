@@ -297,7 +297,10 @@ pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &mut App)
                     failure
                         .command
                         .clone()
-                        .map(|command| command_chip(id, command, cx)),
+                        .map(|command| {
+                            let id = frame::element_id("failure-copy", id);
+                            crate::parts::command_chip(id, command, cx)
+                        }),
                 )
                 .children(
                     failure
@@ -365,11 +368,6 @@ fn continue_switch(column: &Column, id: &Id, switch: &ContinueSwitch) -> AnyElem
                 }),
         )
         .into_any_element()
-}
-
-/// A command to run, as the shared chip with its Copy.
-fn command_chip(id: &Id, command: SharedString, cx: &App) -> AnyElement {
-    crate::parts::command_chip(frame::element_id("failure-copy", id), command, cx)
 }
 
 /// The line under a prompt that wasn't sent: why, and the buttons that get

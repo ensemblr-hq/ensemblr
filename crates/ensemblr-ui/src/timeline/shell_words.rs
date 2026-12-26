@@ -141,12 +141,7 @@ pub fn mask(command: &str) -> String {
     for piece in command.split_inclusive(char::is_whitespace) {
         if let Some(mut quoting) = in_secret {
             if let Some(at) = quoting.end(piece) {
-                // Only the closing quotes show of the argument's last word.
-                let (Some(last), Some(after)) = (piece.get(..at), piece.get(at..)) else {
-                    // Not a char boundary: show nothing and keep hiding.
-                    in_secret = Some(quoting);
-                    continue;
-                };
+                let (last, after) = piece.split_at(at);
                 masked.push_str(
                     last.get(last.trim_end_matches(QUOTES).len()..)
                         .unwrap_or_default(),

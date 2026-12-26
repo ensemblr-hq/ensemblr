@@ -88,12 +88,7 @@ fn drawn(
         Root::new(view, window, cx)
     });
     cx.update(|window, _| window.activate_window());
-    for _ in 0..2 {
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            let _drawn = window.draw(cx);
-        });
-    }
+    settle(cx);
     cx
 }
 

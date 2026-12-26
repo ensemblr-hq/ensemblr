@@ -303,6 +303,7 @@ fn a_turn_without_calls_folds_nothing_and_answers_with_its_last_words() {
     assert_eq!(folded.work, [] as [usize; 0]);
     assert_eq!(folded.shown, [0, 1, 2]);
     assert_eq!(folded.answer, Some(2));
+    assert_eq!((folded.calls, folded.failed_calls), (0, 0));
 }
 
 #[test]
@@ -314,14 +315,6 @@ fn what_needs_the_user_never_folds() {
     ]);
     assert_eq!(folded.work, [0]);
     assert_eq!(folded.shown, [1, 2]);
-}
-
-#[test]
-fn a_turn_with_no_calls_folds_nothing() {
-    let folded = fold(&[Part::said("Done.")]);
-    assert_eq!(folded.work, [] as [usize; 0]);
-    assert_eq!(folded.shown, [0]);
-    assert_eq!((folded.calls, folded.failed_calls), (0, 0));
 }
 
 #[test]
