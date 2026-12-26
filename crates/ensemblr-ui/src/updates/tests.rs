@@ -749,7 +749,7 @@ fn more_work_requires_a_new_explicit_approval(cx: &mut gpui::TestAppContext) {
     approve_with_keyboard(window);
     assert_eq!(
         calls
-            .recv_timeout(std::time::Duration::from_secs(1))
+            .recv_timeout(PATIENCE)
             .unwrap(),
         Call::Install("4.0".into(), 3)
     );
@@ -767,7 +767,7 @@ fn more_work_requires_a_new_explicit_approval(cx: &mut gpui::TestAppContext) {
     approve(window, "updates-restart-question-5");
     assert_eq!(
         calls
-            .recv_timeout(std::time::Duration::from_secs(1))
+            .recv_timeout(PATIENCE)
             .unwrap(),
         Call::Install("4.0".into(), 5)
     );

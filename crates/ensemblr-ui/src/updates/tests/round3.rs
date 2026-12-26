@@ -42,7 +42,7 @@ fn delay_refresh(
     });
     let io = ensemblr_runtime::Io::new(runtime.handle().clone());
     controls.update(cx, |c, cx| c.connect(endpoint, io, cx));
-    watches.recv_timeout(Duration::from_secs(1)).unwrap();
+    watches.recv_timeout(PATIENCE).unwrap();
     wait(cx, |cx| {
         controls.read_with(cx, |c, _| c.available_restart().is_some())
     });
@@ -164,7 +164,7 @@ fn a_save_error_lasts_until_the_preference_changes_or_the_link_drops(
         });
         controls.update(cx, |c, cx| c.set_automatic(false, cx));
         assert_eq!(
-            calls.recv_timeout(Duration::from_secs(1)).unwrap(),
+            calls.recv_timeout(PATIENCE).unwrap(),
             Call::Mode(false)
         );
         wait(cx, |cx| controls.read_with(cx, |c, _| !c.model().busy()));

@@ -24,7 +24,7 @@ fn lagging_summaries_do_not_finish_a_restart(cx: &mut gpui::TestAppContext) {
     });
     assert_eq!(
         calls
-            .recv_timeout(std::time::Duration::from_secs(1))
+            .recv_timeout(PATIENCE)
             .unwrap(),
         Call::Install("4.0".into(), 0)
     );
@@ -133,7 +133,7 @@ fn a_closed_restart_connection_keeps_the_window_open(cx: &mut gpui::TestAppConte
         });
         if was_sent {
             assert_eq!(
-                calls.recv_timeout(Duration::from_secs(1)).unwrap(),
+                calls.recv_timeout(PATIENCE).unwrap(),
                 Call::Install("4.0".into(), 0)
             );
             watch_error.notify_one();
@@ -213,7 +213,7 @@ fn a_growing_count_needs_a_fresh_single_click(cx: &mut gpui::TestAppContext) {
     endpoint.running.store(5, Ordering::Relaxed);
     window.simulate_click(first, Modifiers::none());
     assert_eq!(
-        calls.recv_timeout(Duration::from_secs(1)).unwrap(),
+        calls.recv_timeout(PATIENCE).unwrap(),
         Call::Install("4.0".into(), 3)
     );
     wait(window, |cx| {
@@ -241,7 +241,7 @@ fn a_growing_count_needs_a_fresh_single_click(cx: &mut gpui::TestAppContext) {
     assert!(calls.recv_timeout(Duration::from_millis(100)).is_err());
     window.simulate_click(position, modifiers);
     assert_eq!(
-        calls.recv_timeout(Duration::from_secs(1)).unwrap(),
+        calls.recv_timeout(PATIENCE).unwrap(),
         Call::Install("4.0".into(), 5)
     );
 }
@@ -282,7 +282,7 @@ fn accepted_restart_releases_the_old_instance_after_the_connection_drops(
         .center();
     window.simulate_click(trigger, gpui::Modifiers::none());
     assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(1))
+        seen.recv_timeout(PATIENCE)
             .unwrap(),
         Call::Install("4.1".into(), 0)
     );
