@@ -245,6 +245,11 @@ settings-m-storage-trashed = { $count ->
 # Storage settings, tooltip on a deleted Task that can't be picked for bulk cleanup.
 settings-m-storage-nothing-to-clean = Έμειναν μόνο αρχεία στους φακέλους ή στον αρχικό φάκελό σας: αφαιρέστε τα ένα ένα.
 
+settings-m-storage-hidden-tasks = { $count ->
+    [one] Αποκρύπτεται { $count } διαγραμμένη εργασία χωρίς αρχεία στον δίσκο.
+   *[other] Αποκρύπτονται { $count } διαγραμμένες εργασίες χωρίς αρχεία στον δίσκο.
+}
+
 # Storage settings, bulk summary under the list. "Tasks" are Concierge Tasks.
 settings-m-storage-bulk-summary = { $count ->
     [one] { $count } εργασία, { $size }

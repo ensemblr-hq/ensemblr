@@ -181,7 +181,7 @@ fn overview(report: &StorageReport, show: &Show, now: u64) -> String {
             }
         }
     }
-    if let Some(hidden) = report.hidden_line() {
+    if let Some(hidden) = hidden_line(report.hidden_deleted_tasks) {
         let _infallible = writeln!(text, "{hidden}");
     }
     if !report.orphans.is_empty() {
@@ -284,6 +284,18 @@ fn item_line(item: &StorageItem) -> String {
     )
 }
 
+/// The line under the list of Tasks that says `count` deleted Tasks with
+/// nothing left on disk are left out (ADR 0085), or `None` for none.
+fn hidden_line(count: u64) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("1 deleted Task with nothing left on disk is hidden.".to_owned()),
+        count => Some(format!(
+            "{count} deleted Tasks with nothing left on disk are hidden."
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -293,7 +305,7 @@ mod tests {
     };
     use concierge_core::{OutputChange, TaskId};
 
-    use super::{Clean, Show, overview, picked, preview};
+    use super::{Clean, Show, hidden_line, overview, picked, preview};
 
     fn item(path: &str, kind: StorageItemKind, cleanup: bool) -> StorageItem {
         StorageItem {
@@ -409,5 +421,14 @@ mod tests {
             .collect();
         assert_eq!(paths, ["/data/scratch/1", "/data/scratch/2"]);
         assert!(preview(&picked).ends_with("   4.2 KB  in 2 items\n"));
+    }
+
+    #[test]
+    fn one_hidden_task_is_counted_in_the_singular_and_none_says_nothing() {
+        assert_eq!(hidden_line(0), None);
+        assert_eq!(
+            hidden_line(1).as_deref(),
+            Some("1 deleted Task with nothing left on disk is hidden.")
+        );
     }
 }

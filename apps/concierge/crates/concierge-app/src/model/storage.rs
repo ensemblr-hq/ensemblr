@@ -144,10 +144,14 @@ pub(crate) fn listed<'a>(tasks: &'a [TaskStorage], listing: &Listing) -> Vec<&'a
 /// nothing left on disk the daemon left out of `report`, when `listing`
 /// would show them: deleted Tasks, from every Project (ADR 0085).
 pub(crate) fn hidden_line(report: &StorageReport, listing: &Listing) -> Option<String> {
-    if listing.shown == Shown::Live || listing.project != ProjectFilter::Any {
+    let count = report.hidden_deleted_tasks;
+    if listing.shown == Shown::Live || listing.project != ProjectFilter::Any || count == 0 {
         return None;
     }
-    report.hidden_line()
+    Some(tr_with(
+        "settings-m-storage-hidden-tasks",
+        &[("count", count.into())],
+    ))
 }
 
 /// When `task` last changed: its deletion, or its last activity while it

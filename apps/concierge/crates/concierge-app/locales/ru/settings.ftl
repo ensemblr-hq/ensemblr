@@ -250,6 +250,13 @@ settings-m-storage-trashed = { $count ->
 # Storage settings, tooltip on a deleted Task that can't be picked for bulk cleanup.
 settings-m-storage-nothing-to-clean = Остались только файлы в ваших папках или в домашней папке: удаляйте их по одному.
 
+settings-m-storage-hidden-tasks = { $count ->
+    [one] Скрыта { $count } удалённая задача, от которой на диске ничего не осталось.
+    [few] Скрыты { $count } удалённые задачи, от которых на диске ничего не осталось.
+    [many] Скрыто { $count } удалённых задач, от которых на диске ничего не осталось.
+   *[other] Скрыто { $count } удалённой задачи, от которой на диске ничего не осталось.
+}
+
 # Storage settings, bulk summary under the list. "Tasks" are Concierge Tasks.
 settings-m-storage-bulk-summary = { $count ->
     [one] { $count } задача, { $size }

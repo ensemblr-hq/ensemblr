@@ -235,6 +235,8 @@ settings-m-storage-trashed = 已將 { $count } 個項目（{ $size }）移到垃
 # Storage settings, tooltip on a deleted Task that can't be picked for bulk cleanup.
 settings-m-storage-nothing-to-clean = 只剩你的資料夾或家目錄中的檔案，請逐一移除。
 
+settings-m-storage-hidden-tasks = 已隱藏 { $count } 個磁碟上沒有任何內容的已刪除任務。
+
 # Storage settings, bulk summary under the list. "Tasks" are Concierge Tasks.
 settings-m-storage-bulk-summary = { $count } 個任務，共 { $size }
 

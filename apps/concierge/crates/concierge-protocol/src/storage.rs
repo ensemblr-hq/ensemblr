@@ -60,19 +60,6 @@ impl StorageReport {
             .filter(|item| item.exists && item.removable)
             .collect()
     }
-
-    /// The line under the list of Tasks that says how many deleted Tasks
-    /// it leaves out, or `None` when it leaves out none (ADR 0085).
-    #[must_use]
-    pub fn hidden_line(&self) -> Option<String> {
-        match self.hidden_deleted_tasks {
-            0 => None,
-            1 => Some("1 deleted Task with nothing left on disk is hidden.".to_owned()),
-            count => Some(format!(
-                "{count} deleted Tasks with nothing left on disk are hidden."
-            )),
-        }
-    }
 }
 
 /// The space each kind of file takes, in bytes. A file two Tasks both
@@ -380,28 +367,5 @@ mod tests {
 
         assert_eq!(paths, [PathBuf::from("/s")]);
         assert_eq!(report.removable_orphans().len(), 1);
-    }
-
-    #[test]
-    fn the_hidden_line_counts_the_deleted_tasks_left_out_and_says_nothing_for_none() {
-        let mut report: StorageReport = serde_json::from_value(json!({
-            "totals": serde_json::to_value(StorageTotals::default()).unwrap(),
-            "tasks": [],
-        }))
-        .unwrap();
-        assert_eq!(report.hidden_deleted_tasks, 0);
-        assert_eq!(report.hidden_line(), None);
-
-        report.hidden_deleted_tasks = 1;
-        assert_eq!(
-            report.hidden_line().as_deref(),
-            Some("1 deleted Task with nothing left on disk is hidden.")
-        );
-
-        report.hidden_deleted_tasks = 41;
-        assert_eq!(
-            report.hidden_line().as_deref(),
-            Some("41 deleted Tasks with nothing left on disk are hidden.")
-        );
     }
 }
