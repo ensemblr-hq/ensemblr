@@ -87,42 +87,74 @@ fn replaced(old: &str, new: &str) -> Vec<DiffLine> {
 /// The lines of `text`, a unified diff or a patch, its headers left out.
 /// Inside a hunk a line starting `--- ` or `+++ ` is a change (a removed `-- `
 /// comment, an added `++ ` line), unless the two are a file's `--- ` and
-/// `+++ ` headers, which a hunk's `@@` line follows. A patch's file lines are
-/// followed by its changes, and a hunk goes on past "\ No newline".
+/// `+++ ` headers: after the lines the hunk's ranges declare, or, for a hunk
+/// that declares none, before a `@@` line. A patch's file lines are followed
+/// by its changes, and a hunk goes on past "\ No newline".
 fn unified(text: &str) -> Vec<DiffLine> {
     let mut lines = text.lines();
     let mut in_hunk = false;
+    let mut left = None;
     let mut kept = Vec::new();
     while let Some(text) = lines.next() {
-        if opens_file(text, lines.clone(), in_hunk) {
+        if opens_file(text, lines.clone(), in_hunk, left) {
             lines.next();
-            in_hunk = false;
+            (in_hunk, left) = (false, None);
             continue;
         }
         let changes = in_hunk && (text.starts_with("--- ") || text.starts_with("+++ "));
         if !changes && is_header(text) {
-            in_hunk = text.starts_with("@@")
-                || text.starts_with("***")
-                || (in_hunk && text.starts_with('\\'));
+            if !(in_hunk && text.starts_with('\\')) {
+                in_hunk = text.starts_with("@@") || text.starts_with("***");
+                left = declared(text);
+            }
             continue;
         }
-        kept.push(match text.split_at_checked(1) {
-            Some(("+", rest)) => line(DiffSide::Added, rest),
-            Some(("-", rest)) => line(DiffSide::Removed, rest),
-            Some((" ", rest)) => line(DiffSide::Context, rest),
-            _ => line(DiffSide::Context, text),
+        let (side, rest) = match text.split_at_checked(1) {
+            Some(("+", rest)) => (DiffSide::Added, rest),
+            Some(("-", rest)) => (DiffSide::Removed, rest),
+            Some((" ", rest)) => (DiffSide::Context, rest),
+            _ => (DiffSide::Context, text),
+        };
+        left = left.map(|(old, new): (usize, usize)| {
+            (
+                old.saturating_sub(usize::from(side != DiffSide::Added)),
+                new.saturating_sub(usize::from(side != DiffSide::Removed)),
+            )
         });
+        kept.push(line(side, rest));
     }
     kept
 }
 
+/// The old and new line counts the hunk header `text` declares; `None` for
+/// another line, or a `@@` with no ranges, as `apply_patch` writes.
+fn declared(text: &str) -> Option<(usize, usize)> {
+    let mut ranges = text.strip_prefix("@@ -")?.split(' ');
+    let count = |range: &str| {
+        range
+            .split_once(',')
+            .map_or(Some(1), |(_, count)| count.parse().ok())
+    };
+    let old = count(ranges.next()?)?;
+    let new = count(ranges.next()?.strip_prefix('+')?)?;
+    Some((old, new))
+}
+
 /// Whether `text` and the line first in `after` are a file's `--- ` and `+++ `
-/// headers, `in_hunk` telling whether changes may still follow.
-// shortcut: `-- ` removed then `++ ` added at a hunk's end read as headers; count `@@` ranges if that matters.
-fn opens_file<'a>(text: &str, mut after: impl Iterator<Item = &'a str>, in_hunk: bool) -> bool {
+/// headers. `left` is what the hunk's ranges still owe, and `in_hunk` tells,
+/// for a hunk with none, whether changes may still follow.
+fn opens_file<'a>(
+    text: &str,
+    mut after: impl Iterator<Item = &'a str>,
+    in_hunk: bool,
+    left: Option<(usize, usize)>,
+) -> bool {
     text.starts_with("--- ")
         && after.next().is_some_and(|next| next.starts_with("+++ "))
-        && (!in_hunk || after.next().is_some_and(|next| next.starts_with("@@")))
+        && left.map_or_else(
+            || !in_hunk || after.next().is_some_and(|next| next.starts_with("@@")),
+            |left| left == (0, 0),
+        )
 }
 
 /// Whether `text` is a diff's or a patch's header rather than a line.
@@ -140,6 +172,7 @@ fn is_header(text: &str) -> bool {
     .any(|head| text.starts_with(head))
 }
 
+/// A diff line of `side` holding `text`.
 fn line(side: DiffSide, text: &str) -> DiffLine {
     DiffLine {
         side,
@@ -154,6 +187,7 @@ mod tests {
 
     use super::{counts, diff};
 
+    /// The side and text of each line `tool`'s `input` edits.
     fn sides(tool: &str, input: &serde_json::Value) -> Vec<(DiffSide, String)> {
         diff(tool, input)
             .unwrap_or_default()
@@ -215,6 +249,20 @@ mod tests {
             [
                 (DiffSide::Removed, "-- old".to_owned()),
                 (DiffSide::Added, "++ new".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn header_look_alikes_that_end_a_hunk_before_the_next_stay_changes() {
+        let diff = "@@ -1 +1 @@\n--- old\n+++ new\n@@ -10 +10 @@\n-a\n+b";
+        assert_eq!(
+            sides("Edit", &json!({"diff": diff})),
+            [
+                (DiffSide::Removed, "-- old".to_owned()),
+                (DiffSide::Added, "++ new".to_owned()),
+                (DiffSide::Removed, "a".to_owned()),
+                (DiffSide::Added, "b".to_owned()),
             ]
         );
     }
