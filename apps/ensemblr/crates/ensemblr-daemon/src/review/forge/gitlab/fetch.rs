@@ -285,10 +285,8 @@ pub(in crate::review) async fn pr_view(
             ReviewGlab::MergeRequest,
         )
         .await?;
-        let mut snapshot = parse::pull_request(
-            &serde_json::to_vec(&raw).map_err(|_| failure(ReviewGlab::MergeRequest, None))?,
-        )
-        .ok_or_else(|| failure(ReviewGlab::MergeRequest, None))?;
+        let mut snapshot =
+            parse::pull_request(&raw).ok_or_else(|| failure(ReviewGlab::MergeRequest, None))?;
         observe(
             config,
             repo,
@@ -359,7 +357,6 @@ pub(in crate::review) async fn pr_checks(
     let sha = raw
         .get("sha")
         .and_then(Value::as_str)
-        .filter(|sha| sha.parse::<CommitId>().is_ok())
         .ok_or_else(|| failure(ReviewGlab::Pipeline, None))?;
     let actual = sha
         .parse::<CommitId>()
