@@ -290,7 +290,14 @@ mod tests {
     use gpui_component::text::{TextView, TextViewState};
     use gpui_component::v_flex;
 
-    use super::no_text_selection;
+    use super::{no_text_selection, position_of};
+
+    #[test]
+    fn positions_count_lines_and_characters() {
+        assert_eq!(position_of("", 0), (0, 0));
+        assert_eq!(position_of("ab\ncd", 4), (1, 1));
+        assert_eq!(position_of("ü\nüx", "ü\nüx".len()), (1, 2));
+    }
 
     /// Two dense buttons, one with a label and one with only an icon, each
     /// in a box the size it takes.
