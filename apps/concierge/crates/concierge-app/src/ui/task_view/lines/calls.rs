@@ -221,7 +221,7 @@ pub(super) fn working(view: &Entity<TaskView>, index: usize, cx: &App) -> Line {
     let live = model.is_on_a_turn();
     let activity = activity(model.timeline(), live);
     let began = turn_began(model.timeline()).filter(|_| live);
-    let now = ensemblr_ui::clock::now_ms(cx);
+    let now = now_ms(cx);
     Line::new(
         Id::new("working", index),
         Entry::Working(Working {

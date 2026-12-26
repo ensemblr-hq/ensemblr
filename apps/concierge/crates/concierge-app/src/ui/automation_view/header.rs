@@ -22,14 +22,15 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
-use super::standing::Standing;
-use super::{AutomationView, FIELD_INSET, FORM_WIDTH, INSET, field_error, save_keys};
+use super::standing::standing_tag;
+use super::{AutomationView, FIELD_INSET, FORM_WIDTH, INSET, field_error};
 use crate::model::automations::form::Field;
 use crate::model::automations::header::{run_now_tooltip, trigger_line};
 use crate::model::automations::machines::run_machines_note;
 use crate::model::automations::words::joined;
 use crate::model::automations::{DELETION_NOTE, deletion_question, relative, terminal_command};
 use crate::model::grants::HELD_BACK;
+use crate::model::shortcuts::Keys;
 use crate::state::automation::{AutomationModel, Pending};
 use crate::ui::main_window::confirm::confirm_delete;
 use crate::ui::parts::{muted, now_ms, trigger_icon, utc_now};
@@ -117,7 +118,7 @@ impl AutomationView {
         let name_error = model
             .field_error(Field::Name)
             .map(|error| error.to_string());
-        let standing = info.map(|info| Standing::of(info.enabled, info.armed).tag());
+        let standing = info.map(|info| standing_tag(info.enabled, info.armed));
         // Where its Runs happen, unless on this Machine alone (ADR 0092).
         let machines = info.and_then(run_machines_note);
         let unsaved = model.id().is_some() && model.is_dirty();
@@ -237,7 +238,7 @@ impl AutomationView {
             .tip(if held_back {
                 HELD_BACK.to_string()
             } else {
-                save_keys()
+                Keys::secondary("s").to_string()
             })
             .loading(model.pending() == Some(Pending::Saving))
             .on_click(move |_, _, cx| save.update(cx, AutomationModel::save))

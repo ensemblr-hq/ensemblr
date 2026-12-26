@@ -8,6 +8,7 @@ use concierge_core::{AccountChoice, FolderMode, Name, ProjectId, TaskId};
 use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::{Menu, Row};
+use ensemblr_ui::nav_row::hover_bg;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::parts::{Dense as _, drag_chip};
 use ensemblr_ui::tooltip::Tipped as _;
@@ -24,7 +25,7 @@ use gpui_component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete;
-use super::sidebar_row::{SidebarRow, hover_fill, rename_box};
+use super::sidebar_row::{SidebarRow, rename_box};
 use super::task_rows::{DraggedTask, MenuProjects, RowPlace};
 use super::{MainWindow, placeholder, section};
 use crate::model::grants::HELD_BACK;
@@ -105,16 +106,9 @@ impl MainWindow {
         self.start_naming(window, cx);
     }
 
-    /// Shows the box to name a new Project, as the sidebar's "+" does, for
-    /// the snapshots.
-    #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) fn start_naming_project(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.start_naming(window, cx);
-    }
-
     /// Shows the box to name a new Project in the Default Account, with the
-    /// cursor in it.
-    pub(super) fn start_naming(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// cursor in it, in `window` through `cx`.
+    pub(crate) fn start_naming(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.start_naming_in(None, window, cx);
     }
 
@@ -210,23 +204,7 @@ impl MainWindow {
         else {
             return;
         };
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(was.clone()));
-        let events =
-            cx.subscribe_in(
-                &input,
-                window,
-                |this, _, event: &InputEvent, _, cx| match event {
-                    // Clicking away keeps the name, as Enter does.
-                    InputEvent::PressEnter { .. } | InputEvent::Blur => {
-                        this.finish_renaming_project(cx);
-                    }
-                    InputEvent::Change | InputEvent::Focus => {}
-                },
-            );
-        input.update(cx, |input, cx| {
-            input.focus(window, cx);
-            input.select_all(window, cx);
-        });
+        let (input, events) = Self::rename_input(&was, Self::finish_renaming_project, window, cx);
         self.renaming_project = Some(ProjectRenaming {
             project,
             was,
@@ -429,8 +407,8 @@ impl MainWindow {
                 this.app.update(cx, |app, cx| app.select_project(id, cx));
             }))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .drag_over::<DraggedTask>(|style, _, _, cx| style.bg(hover_fill(cx)))
-            .drag_over::<DraggedProject>(|style, _, _, cx| style.bg(hover_fill(cx)))
+            .drag_over::<DraggedTask>(|style, _, _, cx| style.bg(hover_bg(cx)))
+            .drag_over::<DraggedProject>(|style, _, _, cx| style.bg(hover_bg(cx)))
             .on_drop(move |dragged: &DraggedTask, _, cx| {
                 tasks_app.update(cx, |app, cx| app.drop_on_project(dragged.id(), id, cx));
             })
@@ -553,6 +531,27 @@ fn disclosure(collapsed: bool, cx: &App) -> impl IntoElement {
         )
 }
 
+/// The "Delete" row of a menu for `project`, named `name`, which asks first
+/// (ADR 0030) and then has `app` delete it. The question waits until the menu
+/// has closed, so it takes the focus.
+pub(crate) fn delete_project_row(project: ProjectId, name: String, app: Entity<AppState>) -> Row {
+    Row::new(tr("main-window-delete"))
+        .icon(Lucide::Trash)
+        .danger()
+        .on_click(move |_, window, cx| {
+            let (app, name) = (app.clone(), name.clone());
+            window.defer(cx, move |window, cx| {
+                confirm_delete(
+                    deletion_question(&name).into(),
+                    DELETION_NOTE.into(),
+                    move |cx| app.update(cx, |app, cx| app.delete_project(project, cx)),
+                    window,
+                    cx,
+                );
+            });
+        })
+}
+
 /// A Project's menu, from right-clicking its row or its actions button:
 /// open its screen, rename it, open its Instructions or its Connectors,
 /// attach a Folder, and delete it.
@@ -591,23 +590,7 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, window: &Window, cx: &A
                 open_project_connectors(project, &name, app, window, cx);
             });
         });
-    let (app, name) = (target.app.clone(), target.name.clone());
-    let delete = Row::new(tr("main-window-delete"))
-        .icon(Lucide::Trash)
-        .danger()
-        .on_click(move |_, window, cx| {
-            let (app, name) = (app.clone(), name.clone());
-            // After the menu has closed, so the question takes the focus.
-            window.defer(cx, move |window, cx| {
-                confirm_delete(
-                    deletion_question(&name).into(),
-                    DELETION_NOTE.into(),
-                    move |cx| app.update(cx, |app, cx| app.delete_project(project, cx)),
-                    window,
-                    cx,
-                );
-            });
-        });
+    let delete = delete_project_row(project, target.name.to_string(), target.app.clone());
     let move_to = move_item(target, cx);
     let rows = Menu::new()
         .row(open)

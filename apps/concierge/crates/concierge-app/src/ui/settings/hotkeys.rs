@@ -22,7 +22,6 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
-use super::choices::{Choice, RadioFocus, Radios, radios};
 use super::parts::{caps_of_trigger, group, key_caps, note, row, section};
 use crate::hotkey::{OFF_SWITCH, SHORTCUTS, Shortcut};
 use crate::model::shortcuts::{Command, KeyStyle, Keys, Modifiers, SendKey, Shortcuts};
@@ -32,6 +31,7 @@ use crate::state::shortcuts::{self, ShortcutsModel};
 use crate::ui::parts::{brand, muted};
 use crate::words::{msg, tr_with};
 use ensemblr_lang::Msg;
+use ensemblr_ui::settings_parts::choices::{Choice, RadioFocus, Radios, radios};
 
 /// What the recorder says while it waits.
 const RECORDING: Msg = msg("settings-hotkeys-recording");

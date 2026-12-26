@@ -18,7 +18,7 @@ use gpui::{
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
     StyleRefinement, Styled, Subscription, WeakEntity, Window, div,
 };
-use gpui_component::input::{Escape, Input, InputEvent, InputState};
+use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _};
 
@@ -121,21 +121,7 @@ impl MainWindow {
         else {
             return;
         };
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(was.clone()));
-        let events =
-            cx.subscribe_in(
-                &input,
-                window,
-                |this, _, event: &InputEvent, _, cx| match event {
-                    // Clicking away keeps the title, as Enter does.
-                    InputEvent::PressEnter { .. } | InputEvent::Blur => this.finish_renaming(cx),
-                    InputEvent::Change | InputEvent::Focus => {}
-                },
-            );
-        input.update(cx, |input, cx| {
-            input.focus(window, cx);
-            input.select_all(window, cx);
-        });
+        let (input, events) = Self::rename_input(&was, Self::finish_renaming, window, cx);
         self.renaming = Some(Renaming {
             task,
             was,

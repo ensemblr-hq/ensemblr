@@ -5,6 +5,7 @@
 use crate::model::rows::Fold;
 use std::path::PathBuf;
 
+use ensemblr_ui::file_icon::file_at;
 use ensemblr_ui::timeline::{
     Attachment, ChoiceStyle, Entry, Id, Line, Prompt, PromptState, Recovery,
 };
@@ -14,7 +15,6 @@ use crate::model::harness::wont_reach_unmapped;
 use crate::model::previews::PreviewKind;
 use crate::model::sharing::sender_label;
 use crate::state::previews::Content;
-use crate::ui::parts::file_glyph_of;
 use crate::ui::task_view::TaskView;
 use crate::words::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
@@ -208,7 +208,7 @@ fn files(
             picture,
             is_picture,
             mentioned,
-            icon: file_glyph_of(path).into(),
+            icon: file_at(path).into(),
             label: None,
         });
     }

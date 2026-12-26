@@ -11,12 +11,13 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
-use super::super::choices::{Pick, picker};
 use super::super::parts::{group, note, row};
 use super::{AccountPane, ROW_HEIGHT, confirm};
 use crate::model::account::{Action, DEFAULT_ACCOUNT_LINE, MachineRow, NO_MACHINES, machine_rows};
 use crate::ui::parts::now_ms;
+use crate::ui::placement::picks;
 use crate::words::tr;
+use ensemblr_ui::settings_parts::choices::picker;
 
 impl AccountPane {
     /// The rows of `account`'s Machines, or a line saying there are none
@@ -51,14 +52,7 @@ impl AccountPane {
         let accounts = model.app().read(cx).accounts().clone();
         let current = accounts.default_choice();
         let choices = accounts.choices();
-        let picks = choices
-            .iter()
-            .map(|&choice| Pick {
-                label: accounts.name(choice).into(),
-                detail: accounts.detail(choice).into(),
-                checked: choice == current,
-            })
-            .collect();
+        let picks = picks(&accounts, &choices, current);
         let shown = if model.busy() == Some(Action::SetDefaultAccount) {
             tr("account-saving").to_owned()
         } else {

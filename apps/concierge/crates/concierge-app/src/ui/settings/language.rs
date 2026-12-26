@@ -5,10 +5,10 @@
 use ensemblr_lang::Choice;
 use gpui::{AnyElement, App, IntoElement as _, SharedString};
 
-use super::choices::{Pick, picker};
 use super::parts::{group, row, section};
 use crate::language;
 use crate::words::msg;
+use ensemblr_ui::settings_parts::choices::{Pick, picker};
 
 /// The section: its heading, the line under it and the picker's row.
 pub(crate) fn language_section(cx: &App) -> AnyElement {

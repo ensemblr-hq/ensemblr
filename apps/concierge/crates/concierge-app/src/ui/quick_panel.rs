@@ -16,7 +16,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowBackgroundAppearance,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, WindowBackgroundAppearance,
     canvas, div, px, size,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -106,6 +106,23 @@ const TOP_FALLBACK: f32 = 160.;
 /// How opaque its background is. `KWin` blurs what is behind it; elsewhere
 /// it is nearly solid, so text stays readable over any window.
 const BACKGROUND_OPACITY: f32 = 0.88;
+
+/// `frame` filling its window as a floating panel: rounded, bordered and see
+/// through, as the Quick panel and the share picker (ADR 0039) look.
+pub(crate) fn floating_frame<E: Styled>(frame: E, cx: &App) -> E {
+    frame
+        .size_full()
+        .p_3()
+        .gap_2()
+        .rounded(window_frame::RADIUS)
+        .border_1()
+        .border_color(cx.theme().window_border)
+        .bg(window_frame::see_through(
+            cx.theme().background.opacity(BACKGROUND_OPACITY),
+            cx,
+        ))
+        .text_color(cx.theme().foreground)
+}
 
 /// The layer-shell namespace, for compositor rules such as Hyprland's
 /// `layerrule = blur, concierge-quick-panel`.
@@ -592,19 +609,7 @@ impl Render for QuickPanel {
             })
             .children(harness_picker)
             .children(account_picker);
-        v_flex()
-            .id("quick-panel")
-            .size_full()
-            .p_3()
-            .gap_2()
-            .rounded(window_frame::RADIUS)
-            .border_1()
-            .border_color(cx.theme().window_border)
-            .bg(window_frame::see_through(
-                cx.theme().background.opacity(BACKGROUND_OPACITY),
-                cx,
-            ))
-            .text_color(cx.theme().foreground)
+        floating_frame(v_flex().id("quick-panel"), cx)
             .tab_stops()
             .drag_over::<ExternalPaths>({
                 let accent = brand(cx);

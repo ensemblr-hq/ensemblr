@@ -155,7 +155,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     match scene {
         Scene::Naming => {
             cx.update_window(window.into(), |_, window, cx| {
-                main.update(cx, |main, cx| main.start_naming_project(window, cx));
+                main.update(cx, |main, cx| main.start_naming(window, cx));
             })
             .unwrap();
         }

@@ -6,6 +6,7 @@
 //! Machine has says where it is.
 
 use concierge_core::OutputChange;
+use ensemblr_ui::file_icon::file_at;
 use ensemblr_ui::timeline::{
     Changes, Entry, FileLines, FileTile, Id, Line, TileChange, TileKind, folded_row,
 };
@@ -14,7 +15,7 @@ use gpui::{App, Entity};
 use crate::model::previews::{Found, PreviewKind, file_line};
 use crate::model::rows::{OutputFile, tally};
 use crate::state::previews::{Content, Preview};
-use crate::ui::parts::{file_glyph_of, file_name};
+use crate::ui::parts::file_name;
 use crate::ui::task_view::TaskView;
 use crate::words::{tr, tr_with};
 
@@ -101,7 +102,7 @@ fn tile(file: &OutputFile, preview: Option<&Preview>, machine: Option<&str>) -> 
         }))
     } else {
         TileKind::File {
-            icon: file_glyph_of(&file.path),
+            icon: file_at(&file.path),
             lines: lines(file, preview, machine),
         }
     };

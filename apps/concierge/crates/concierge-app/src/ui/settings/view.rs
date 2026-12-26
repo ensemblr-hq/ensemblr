@@ -6,11 +6,11 @@
 //! pane is built the first time its section is shown and lives as long as
 //! this visit to Settings.
 
-use crate::ui::settings::choices::{PickRow, pick_button};
 use concierge_client::{ConnectorScope, Support};
 use ensemblr_ui::chrome::panel;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
 use ensemblr_ui::settings_parts::{self, nav, with_code};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;

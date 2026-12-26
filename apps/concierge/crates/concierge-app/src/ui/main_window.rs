@@ -73,6 +73,7 @@ use crate::words::tr;
 use automations::AutomationRenaming;
 pub(crate) use chrome::status_mark;
 use chrome::{callout, notice_banner, sidebar_footer};
+pub(crate) use projects::delete_project_row;
 use projects::{Naming, ProjectRenaming, new_menu};
 use sidebar_row::placeholder;
 use task_rows::Renaming;
@@ -330,7 +331,7 @@ impl MainWindow {
                 self.open_settings_view(window, cx);
                 return;
             }
-            Some(Selection::Automation(_) | Selection::NewAutomation(_)) => {
+            Some(selection @ (Selection::Automation(_) | Selection::NewAutomation(_))) => {
                 self.task = None;
                 self.project = None;
                 self.settings = None;
@@ -368,16 +369,42 @@ impl MainWindow {
         cx.notify();
     }
 
-    /// Opens the editor for `selection`, a saved Automation or a new one.
+    /// The input that renames a row in place: it holds `name`, has the
+    /// keyboard in `window` and all of its text selected. The subscription
+    /// runs `finish` through `cx` on Enter or when the keyboard leaves it:
+    /// clicking away keeps the name, as Enter does.
+    fn rename_input(
+        name: &str,
+        finish: fn(&mut Self, &mut Context<'_, Self>),
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> (Entity<InputState>, Subscription) {
+        let name = name.to_owned();
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
+        let events =
+            cx.subscribe_in(
+                &input,
+                window,
+                move |this, _, event: &InputEvent, _, cx| match event {
+                    InputEvent::PressEnter { .. } | InputEvent::Blur => finish(this, cx),
+                    InputEvent::Change | InputEvent::Focus => {}
+                },
+            );
+        input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+        (input, events)
+    }
+
+    /// Opens the editor for `selection`, a saved Automation or a new one, in
+    /// `window` through `cx`.
     fn open_automation(
         &mut self,
-        selection: Option<Selection>,
+        selection: Selection,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(selection) = selection else {
-            return;
-        };
         if self
             .automation
             .as_ref()
@@ -632,7 +659,7 @@ impl MainWindow {
             background_color: Some(brand(cx).opacity(0.25)),
             ..HighlightStyle::default()
         };
-        let rows: Vec<AnyElement> = hits
+        let mut rows: Vec<AnyElement> = hits
             .iter()
             .enumerate()
             .map(|(index, hit)| {
@@ -674,21 +701,14 @@ impl MainWindow {
                     .into_any_element()
             })
             .collect();
-        let empty = rows.is_empty();
-        section(
-            tr("main-window-search-results"),
-            None,
-            if empty {
-                vec![placeholder(
-                    IconName::Search,
-                    tr("main-window-search-no-match"),
-                    cx,
-                )]
-            } else {
-                rows
-            },
-            cx,
-        )
+        if rows.is_empty() {
+            rows.push(placeholder(
+                IconName::Search,
+                tr("main-window-search-no-match"),
+                cx,
+            ));
+        }
+        section(tr("main-window-search-results"), None, rows, cx)
     }
 
     /// Stacks the daemon's notices above the panel, avoiding a duplicate offline notice

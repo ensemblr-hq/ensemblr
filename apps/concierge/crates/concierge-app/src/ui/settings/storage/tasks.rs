@@ -18,7 +18,6 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
 };
 
-use super::super::choices::{Pick, picker};
 use super::super::parts::{group, note, section};
 use super::items::{ItemRow, NESTED_INDENT, item_row};
 use super::selection::{CHECKBOX_ROOM, selection_row, task_checkbox};
@@ -32,6 +31,7 @@ use crate::ui::main_window::confirm::{Question, confirm};
 use crate::ui::parts::{no_text_selection, now_ms};
 use crate::words::msg;
 use concierge_client::readable_size as size;
+use ensemblr_ui::settings_parts::choices::{Pick, picker};
 
 /// The Tasks' section.
 pub(super) fn tasks(

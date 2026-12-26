@@ -34,17 +34,16 @@ use gpui::{
 };
 use gpui_component::clipboard::Clipboard;
 use gpui_component::input::{EditorState, InputEvent, InputState};
-use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use crate::model::automations::AutomationDraft;
 use crate::model::automations::form::Field;
 use crate::model::automations::tabs::AutomationTab;
 use crate::model::grants::HELD_BACK;
-use crate::model::shortcuts::Keys;
 use crate::state::app::{AppState, ListChanged, RunsChanged};
 use crate::state::automation::AutomationModel;
 use crate::ui::connectors::{ConnectorList, Place};
+use crate::ui::project_view::ProjectView;
 use crate::ui::settings::parts::{alert, note_with_code};
 use crate::words::tr;
 use ensemblr_lang::Msg;
@@ -95,12 +94,6 @@ pub(crate) fn bind_keys(cx: &mut App) {
         ],
         cx,
     ));
-}
-
-/// The keys that save, as this platform writes them: the Save button's
-/// tooltip.
-fn save_keys() -> String {
-    Keys::secondary("s").to_string()
 }
 
 /// The open Automation.
@@ -341,8 +334,8 @@ impl AutomationView {
         said.into_iter().chain(problem).collect()
     }
 
-    /// A tab's sections in a column as wide as Settings' panes, under the
-    /// messages, scrolling on its own.
+    /// A tab's `sections` under the messages, read through `cx`, in the
+    /// Project screen's column, scrolling under `id`.
     fn column(
         &self,
         id: &'static str,
@@ -350,26 +343,9 @@ impl AutomationView {
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let messages = self.messages(cx);
-        // The same grid as the header and the Project screen: one left
-        // edge, one right edge, the form no wider than Settings' panes.
-        h_flex()
-            .id(id)
-            .size_full()
-            .items_start()
-            .overflow_y_scrollbar()
-            .child(
-                v_flex()
-                    .w_full()
-                    .max_w(px(FORM_WIDTH))
-                    .gap_6()
-                    .px(px(INSET))
-                    .py_6()
-                    .when(!messages.is_empty(), |form| {
-                        form.child(v_flex().gap_3().children(messages))
-                    })
-                    .children(sections),
-            )
-            .into_any_element()
+        let said =
+            (!messages.is_empty()).then(|| v_flex().gap_3().children(messages).into_any_element());
+        ProjectView::column(id, said.into_iter().chain(sections).collect())
     }
 
     /// What the tab that shows holds.

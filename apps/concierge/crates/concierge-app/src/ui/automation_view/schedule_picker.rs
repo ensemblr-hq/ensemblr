@@ -16,8 +16,8 @@ use crate::model::automations::AutomationDraft;
 use crate::model::automations::simple_schedule::{DAYS, MINUTES, SimpleSchedule};
 use crate::model::automations::words::hour_label;
 use crate::state::automation::AutomationModel;
-use crate::ui::settings::choices::{PickRow, pick_button};
 use crate::words::msg;
+use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
 
 impl AutomationView {
     /// The days and the time, when the draft's schedule is days at a time

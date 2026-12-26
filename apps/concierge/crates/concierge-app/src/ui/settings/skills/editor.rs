@@ -15,10 +15,11 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_fle
 
 use crate::model::skills::editor_title;
 use crate::state::skills::{Editing, Phase, SkillsModel};
-use crate::ui::settings::choices::{Pick, picker};
+use crate::ui::placement::picks;
 use crate::ui::settings::parts::{alert, note};
 use crate::words::msg;
 use ensemblr_lang::Msg;
+use ensemblr_ui::settings_parts::choices::picker;
 
 /// How tall the editor's box is. The pane scrolls, so the box needs a
 /// height of its own.
@@ -41,14 +42,7 @@ fn account_row(
     }
     let current = state.account(cx);
     let choices = accounts.choices();
-    let picks = choices
-        .iter()
-        .map(|&choice| Pick {
-            label: accounts.name(choice).into(),
-            detail: accounts.detail(choice).into(),
-            checked: choice == current,
-        })
-        .collect();
+    let picks = picks(&accounts, &choices, current);
     let chooser = model.clone();
     Some(
         h_flex()

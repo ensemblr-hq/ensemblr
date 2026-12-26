@@ -3,6 +3,7 @@
 //! renamed in, dragging one to order them, and the button that starts a
 //! new one.
 
+use ensemblr_ui::nav_row::hover_bg;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use std::rc::Rc;
@@ -21,12 +22,12 @@ use gpui::{
     Styled as _, Subscription, WeakEntity, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Escape, Input, InputEvent, InputState};
+use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete;
-use super::sidebar_row::{SidebarRow, hover_fill, rename_box};
+use super::sidebar_row::{SidebarRow, rename_box};
 use super::task_rows::MenuProjects;
 use super::{MainWindow, callout, placeholder, section};
 use crate::model::automations::{DELETION_NOTE, TriggerKind, deletion_question, summary};
@@ -172,23 +173,8 @@ impl MainWindow {
         else {
             return;
         };
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(was.clone()));
-        let events =
-            cx.subscribe_in(
-                &input,
-                window,
-                |this, _, event: &InputEvent, _, cx| match event {
-                    // Clicking away keeps the name, as Enter does.
-                    InputEvent::PressEnter { .. } | InputEvent::Blur => {
-                        this.finish_renaming_automation(cx);
-                    }
-                    InputEvent::Change | InputEvent::Focus => {}
-                },
-            );
-        input.update(cx, |input, cx| {
-            input.focus(window, cx);
-            input.select_all(window, cx);
-        });
+        let (input, events) =
+            Self::rename_input(&was, Self::finish_renaming_automation, window, cx);
         self.renaming_automation = Some(AutomationRenaming {
             automation,
             was,
@@ -360,7 +346,7 @@ impl MainWindow {
                 this.app.update(cx, |app, cx| app.select_automation(id, cx));
             }))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .drag_over::<DraggedAutomation>(|style, _, _, cx| style.bg(hover_fill(cx)))
+            .drag_over::<DraggedAutomation>(|style, _, _, cx| style.bg(hover_bg(cx)))
             .on_drop(move |dragged: &DraggedAutomation, _, cx| {
                 app.update(cx, |app, cx| app.drop_automation(dragged.id, id, cx));
             })
