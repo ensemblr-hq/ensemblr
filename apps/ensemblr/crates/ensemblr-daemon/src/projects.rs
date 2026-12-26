@@ -2,6 +2,7 @@
 //! and forget one, never its files (phase 4, Builder C).
 
 mod folder;
+mod github;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,9 @@ use crate::shared::Shared;
 use crate::state::ProjectEntry;
 use crate::store::{self, ProjectPlace};
 use crate::{gh, workspaces};
+
+pub(crate) use github::github_repository;
+use github::github_repository_path;
 
 /// A Project's folder name when nothing usable is left of its name.
 const FALLBACK_SLUG: &str = "project";
@@ -663,35 +667,6 @@ pub(crate) async fn remote_github_repository(
         .find_map(|url| github_repository(url))
 }
 
-/// `owner/repo` from `remote`, a GitHub URL or an scp-like address, whatever
-/// its SSH user; `None` for any other.
-pub(crate) fn github_repository(remote: &str) -> Option<String> {
-    if !remote.contains("://") {
-        let (host, path) = ensemblr_core::project_key::host_and_path(remote)?;
-        return github_repository_path(&path).filter(|_| host == "github.com");
-    }
-    let remote = url::Url::parse(remote).ok()?;
-    if !matches!(remote.scheme(), "git" | "http" | "https" | "ssh")
-        || remote.host_str() != Some("github.com")
-        || remote.query().is_some()
-        || remote.fragment().is_some()
-    {
-        return None;
-    }
-    github_repository_path(remote.path())
-}
-
-/// `owner/repo` from the path part of a verified GitHub remote.
-fn github_repository_path(path: &str) -> Option<String> {
-    let rest = path.trim_start_matches('/');
-    let rest = rest.trim_end_matches('/');
-    let rest = rest.strip_suffix(".git").unwrap_or(rest);
-    let mut parts = rest.split('/');
-    let (owner, repo) = (parts.next()?, parts.next()?);
-    (parts.next().is_none() && !owner.is_empty() && !repo.is_empty())
-        .then(|| format!("{owner}/{repo}"))
-}
-
 /// Records a new Project at `path` in `shared`, with `cloned` provenance and
 /// optional `remote`, and returns its response or a naming/storage failure.
 fn register(
@@ -923,7 +898,7 @@ pub(crate) fn set_personal(
 
 #[cfg(test)]
 mod tests {
-    use super::{clone_source, github_repository};
+    use super::clone_source;
     use crate::control::ops::workspace::tests::fixture::Fixture;
 
     #[tokio::test]
@@ -963,39 +938,6 @@ mod tests {
                 clone_source(&fixture.shared, refused).is_none(),
                 "{refused}"
             );
-        }
-    }
-
-    #[test]
-    fn a_github_url_names_its_repository() {
-        for url in [
-            "git@github.com:octocat/hello.git",
-            "org-123@github.com:octocat/hello.git",
-            ".bot@github.com:octocat/hello.git",
-            "https://github.com/octocat/hello",
-            "https://github.com/octocat/hello.git/",
-            "ssh://git@github.com/octocat/hello.git",
-        ] {
-            assert_eq!(
-                github_repository(url).as_deref(),
-                Some("octocat/hello"),
-                "{url}"
-            );
-        }
-        assert_eq!(github_repository("/srv/git/hello.git"), None);
-    }
-
-    #[test]
-    fn a_host_that_only_contains_githubs_name_is_not_github() {
-        for url in [
-            "https://evilgithub.com/octocat/hello.git",
-            "https://github.com.evil.example/octocat/hello.git",
-            "git@evilgithub.com:octocat/hello.git",
-            "git@github.com.evil.example:octocat/hello.git",
-            "https://github.com/octocat/hello.git?token=secret",
-            "https://github.com/octocat/hello.git#fragment",
-        ] {
-            assert_eq!(github_repository(url), None, "{url}");
         }
     }
 }
