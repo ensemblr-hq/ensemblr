@@ -264,7 +264,8 @@ fn char_hits(text: &str, hits: &[u32]) -> Vec<u32> {
     text.char_indices()
         .zip(0_u32..)
         .filter(|((byte, character), _)| {
-            let grapheme = graphemes(&text[..byte + character.len_utf8()]).count() - 1;
+            let grapheme =
+                graphemes(text.get(..byte + character.len_utf8()).unwrap_or_default()).count() - 1;
             u32::try_from(grapheme).is_ok_and(|grapheme| hits.contains(&grapheme))
         })
         .map(|(_, at)| at)

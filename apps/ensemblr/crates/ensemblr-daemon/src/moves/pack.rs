@@ -129,7 +129,11 @@ impl<W: Write> Write for Writer<W> {
     /// Writes `bytes` to the package, counting and hashing what `out` took.
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let written = self.out.write(bytes)?;
-        self.hasher.update(&bytes[..written]);
+        self.hasher.update(
+            bytes
+                .split_at_checked(written)
+                .map_or(bytes, |(taken, _)| taken),
+        );
         self.size += written as u64;
         Ok(written)
     }

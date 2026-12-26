@@ -192,7 +192,9 @@ const MAX_NAME_BYTES: usize = 255;
 /// whole name is at most [`MAX_NAME_BYTES`] bytes.
 fn with_extension(stem: &str, extension: &str) -> String {
     let room = MAX_NAME_BYTES.saturating_sub(extension.len() + 1);
-    let stem = &stem[..stem.floor_char_boundary(room)];
+    let stem = stem
+        .get(..stem.floor_char_boundary(room))
+        .unwrap_or_default();
     format!("{stem}.{extension}")
 }
 

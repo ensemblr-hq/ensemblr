@@ -435,8 +435,9 @@ pub(super) async fn status(
             }),
         );
     }
-    if answer["contextUsage"]["percent"]
-        .as_u64()
+    if answer
+        .pointer("/contextUsage/percent")
+        .and_then(Value::as_u64)
         .is_some_and(|percent| percent >= PRESSURE_PERCENT)
     {
         scope::put(

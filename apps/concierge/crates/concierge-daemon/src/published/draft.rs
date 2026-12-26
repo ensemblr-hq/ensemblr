@@ -216,7 +216,9 @@ fn cut(text: &str) -> String {
     if text.len() <= MAX_PUBLISHED_TEXT {
         return text.to_owned();
     }
-    let kept = &text[..text.floor_char_boundary(MAX_PUBLISHED_TEXT - CUT_NOTE_ROOM)];
+    let kept = text
+        .get(..text.floor_char_boundary(MAX_PUBLISHED_TEXT - CUT_NOTE_ROOM))
+        .unwrap_or_default();
     format!("{kept}\n\n[{} bytes cut]", text.len() - kept.len())
 }
 

@@ -333,11 +333,16 @@ impl ScriptsPane {
         ) else {
             return;
         };
-        let Some(index) = scripts.run.iter().position(|script| script.name == name) else {
+        let Some((index, script)) = scripts
+            .run
+            .iter()
+            .enumerate()
+            .find(|(_, script)| script.name == name)
+        else {
             return;
         };
         let typed = field.read(cx).value().to_string();
-        let same = typed.trim() == scripts.run[index].command.trim();
+        let same = typed.trim() == script.command.trim();
         let landed = same && !self.state.read(cx).pending();
         if !self
             .drafts

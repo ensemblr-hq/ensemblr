@@ -286,7 +286,7 @@ fn download(
         if read == 0 {
             break;
         }
-        let piece = &chunk[..read];
+        let piece = chunk.get(..read).unwrap_or_default();
         hasher.update(piece);
         file.write_all(piece)
             .map_err(|error| local("write", &partial.path, &error))?;

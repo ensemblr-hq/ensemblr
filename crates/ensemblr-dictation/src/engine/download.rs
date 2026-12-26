@@ -216,7 +216,7 @@ fn receive(
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(DictationError::Download(error.to_string())),
         };
-        let chunk = &buffer[..read];
+        let chunk = buffer.get(..read).unwrap_or_default();
         have += u64::try_from(read).unwrap_or(u64::MAX);
         if have > expected.size {
             return Err(DictationError::Download(

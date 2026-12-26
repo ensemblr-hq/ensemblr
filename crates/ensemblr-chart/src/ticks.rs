@@ -111,7 +111,11 @@ fn number_axis(min: f64, max: f64) -> Axis {
         .iter()
         .map(|&value| tick_label(value, step))
         .collect();
-    if labels.windows(2).any(|pair| pair[0] == pair[1]) {
+    if labels
+        .iter()
+        .zip(labels.iter().skip(1))
+        .any(|(a, b)| a == b)
+    {
         labels = values.iter().map(|&value| format_number(value)).collect();
     }
     let ticks = values
@@ -161,7 +165,7 @@ pub fn nice_ticks(min: f64, max: f64, target: usize) -> Vec<f64> {
         }
         index += 1.0;
     }
-    let apart = ticks.len() > 1 && ticks.windows(2).all(|pair| pair[0] < pair[1]);
+    let apart = ticks.len() > 1 && ticks.iter().zip(ticks.iter().skip(1)).all(|(a, b)| a < b);
     if apart && ticks.iter().all(|tick| tick.is_finite()) {
         ticks
     } else {

@@ -47,7 +47,9 @@ pub(super) fn named_input(op: Op, input: &Value, store: Option<&Store>) -> Optio
         .flat_map(|workspace| &workspace.children)
         .find(|child| child.id.to_string() == id)?;
     let mut named = input.clone();
-    named["worktreeId"] = Value::from(child.name.as_str());
+    named
+        .as_object_mut()?
+        .insert("worktreeId".to_owned(), Value::from(child.name.as_str()));
     Some(named)
 }
 

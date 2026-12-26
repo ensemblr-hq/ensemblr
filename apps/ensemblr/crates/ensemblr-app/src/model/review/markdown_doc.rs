@@ -183,11 +183,11 @@ pub(crate) fn rewrite_images(body: &str, document: &RepoPath, root: Option<&Path
             ),
             _ => format!("*{}*", escaped(&image.alt)),
         };
-        out.push_str(&body[kept..image.at.start]);
+        out.push_str(body.get(kept..image.at.start).unwrap_or_default());
         out.push_str(&shown);
         kept = image.at.end;
     }
-    out.push_str(&body[kept..]);
+    out.push_str(body.get(kept..).unwrap_or_default());
     out
 }
 

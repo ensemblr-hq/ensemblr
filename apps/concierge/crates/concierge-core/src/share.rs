@@ -294,11 +294,11 @@ impl Share {
 /// closes one inside `line` is part of the address, not a mark after it.
 fn stands_in(text: &str, line: &str) -> bool {
     text.match_indices(line).any(|(start, _)| {
-        let before = text[..start].chars().next_back();
-        let after = &text[start + line.len()..];
+        let before = text.get(..start).unwrap_or_default().chars().next_back();
+        let after = text.get(start + line.len()..).unwrap_or_default();
         let end = text.len() - after.len() + after.find(char::is_whitespace).unwrap_or(after.len());
         before.is_none_or(|c| c.is_whitespace() || "([{<\"'".contains(c))
-            && without_closing_marks(&text[start..end]).len() <= line.len()
+            && without_closing_marks(text.get(start..end).unwrap_or_default()).len() <= line.len()
     })
 }
 
