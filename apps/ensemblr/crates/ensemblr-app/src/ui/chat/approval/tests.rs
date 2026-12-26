@@ -67,8 +67,8 @@ fn the_approval_card_answers_one_request_at_a_time(cx: &mut TestAppContext) {
     });
     window.update(|_, cx| {
         let card = card.read(cx);
-        assert_eq!(card.sent().len(), 0);
-        assert_eq!(card.answering(), Some("perm-5"));
+        assert_eq!(card.sent.len(), 0);
+        assert_eq!(card.answering.as_deref(), Some("perm-5"));
     });
 }
 
@@ -111,9 +111,9 @@ fn an_answer_with_no_daemon_says_not_sent_and_leaves_the_card_open(cx: &mut Test
     });
     window.update(|_, cx| {
         let card = card.read(cx);
-        assert_eq!(card.answering(), None, "the buttons aren't locked");
+        assert_eq!(card.answering.as_deref(), None, "the buttons aren't locked");
         assert!(card.unsent("perm-5"), "the card says it wasn't sent");
-        assert_eq!(card.sent(), [("perm-5".to_owned(), ApprovalAnswer::Allow)]);
+        assert_eq!(card.sent, [("perm-5".to_owned(), ApprovalAnswer::Allow)]);
     });
 }
 
@@ -209,7 +209,7 @@ fn a_double_click_never_answers_the_replacement_request(cx: &mut TestAppContext)
     window.run_until_parked();
     let next = window.update(|_, cx| shown(card.read(cx), cx).expect("next").0);
     click_allow(&next, 2, window);
-    assert_eq!(card.read_with(window, |card, _| card.sent().len()), 1);
+    assert_eq!(card.read_with(window, |card, _| card.sent.len()), 1);
     click_allow(&next, 1, window);
-    assert_eq!(card.read_with(window, |card, _| card.sent().len()), 2);
+    assert_eq!(card.read_with(window, |card, _| card.sent.len()), 2);
 }

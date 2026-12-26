@@ -166,18 +166,6 @@ impl ApprovalCard {
         self.failed.as_deref() == Some(request)
     }
 
-    /// The request an answer is on its way for, for the tests.
-    #[cfg(test)]
-    fn answering(&self) -> Option<&str> {
-        self.answering.as_deref()
-    }
-
-    /// Every answer given, for the tests.
-    #[cfg(test)]
-    fn sent(&self) -> &[(String, ApprovalAnswer)] {
-        &self.sent
-    }
-
     /// Draws `request`, `index` of `of` waiting, using `cx`. The card holds focus
     /// without a Tab stop; answers wear the ring. Its accent frame stays
     /// outside the scroller, and Ask first Connectors offer no Session grant.
