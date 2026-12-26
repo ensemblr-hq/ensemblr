@@ -38,7 +38,8 @@ const DETAIL_LINES: usize = 3;
 const BADGE: f32 = 7.;
 
 /// The globe and its popover, or `None` while the app has only its own
-/// Environment.
+/// Environment. `app` gives the Environment rows, `sidebar` says whether
+/// the popover is open, and `cx` gives the theme and the popover's listener.
 pub(super) fn globe(
     sidebar: &Sidebar,
     app: &AppState,

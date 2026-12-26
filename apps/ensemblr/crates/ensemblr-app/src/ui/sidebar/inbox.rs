@@ -125,8 +125,9 @@ fn panel(
 }
 
 /// One message as a ghost [`Button`], so Tab reaches it and Enter or Space
-/// opens it as for any button: its Workspace, its text and why. Opening it
-/// closes the popover.
+/// opens it as for any button: `note`'s text and why under the `workspace`
+/// label, in `cx`'s theme colours. Opening it dispatches the open action,
+/// then closes the popover through the weak `sidebar` handle.
 fn row(
     note: &Notification,
     workspace: &str,

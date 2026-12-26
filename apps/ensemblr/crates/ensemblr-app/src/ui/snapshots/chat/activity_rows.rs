@@ -158,7 +158,8 @@ fn goal(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 }
 
 /// What `/usage` and `/changes` printed, short and long, and one with no
-/// command named.
+/// command named. Returns the idle timeline scene, built in `window` with
+/// the supplied `chrome` through `cx`.
 fn command_output(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let long = (1..=40)
         .map(|n| format!("- `crates/app/src/file{n}.rs`: {n} lines changed"))

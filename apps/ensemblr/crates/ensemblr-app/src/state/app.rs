@@ -559,7 +559,8 @@ impl AppState {
     }
 
     /// Holds `workspace` busy with `busy` until the daemon that holds it
-    /// answers `work`, saying a refusal in `window`. `cx` sends it.
+    /// answers `work`, saying a refusal in `window`. `cx` sends it. The task
+    /// resolves to whether the request succeeded.
     fn held<F>(
         &mut self,
         workspace: WorkspaceId,
@@ -670,7 +671,8 @@ impl AppState {
         self.follow(cx);
     }
 
-    /// Selects the next or previous Workspace in the sidebar's order.
+    /// Selects the next Workspace in the sidebar's order as `layout` has it,
+    /// or the previous one when `forward` is false, and shows it through `cx`.
     pub(crate) fn step(&mut self, layout: &SavedLayout, forward: bool, cx: &mut Context<'_, Self>) {
         let order = sidebar::order(self.store(), &self.projects(layout), layout);
         if let Some(next) = crate::model::step(&order, self.selected(), forward) {

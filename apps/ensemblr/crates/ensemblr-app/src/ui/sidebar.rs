@@ -380,9 +380,11 @@ impl Sidebar {
         }
     }
 
-    /// What hides the rows under the open health popover, so none shows
+    /// What hides the rows under whichever popover is open, so none shows
     /// half drawn above it or peeks out below it: a fade above the
-    /// popover's top, then the sidebar's chrome down to the footer.
+    /// popover's top, then the sidebar's chrome, in `cx`'s theme, down to
+    /// the footer. `None` with no popover open, or before both the popover's
+    /// top and the list's bottom are measured.
     fn under_popover(&self, cx: &Context<'_, Self>) -> Option<gpui::Div> {
         let (top, bottom) = (self.popover_top?, self.bottom.get()?);
         self.popover?;
