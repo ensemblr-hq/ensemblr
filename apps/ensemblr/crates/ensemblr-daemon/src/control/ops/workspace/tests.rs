@@ -574,6 +574,35 @@ async fn tracker_state_classification_stays_with_its_account() {
     assert!(double.writes.lock().unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn a_state_deleted_in_the_tracker_is_not_suggested_again() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let origin = fixture.root(SessionModes::OFF);
+    let account = Double::account("acme", "eng", &["ENG-1"]);
+    connect(shared, vec![account.clone()]);
+    let metadata = run(shared, &origin, Op::LinearGetMetadata, json!({})).await;
+    assert_eq!(status(&metadata), "ok");
+    let mut pruned = account;
+    pruned
+        .metadata
+        .states
+        .retain(|state| state.id != "eng-backlog");
+    connect(shared, vec![pruned]);
+
+    let refused = run(
+        shared,
+        &origin,
+        Op::LinearUpdateIssue,
+        json!({"issueId": "ENG-1", "stateId": "eng-done"}),
+    )
+    .await;
+
+    let suggested = refused.unwrap()["states"].as_array().unwrap().clone();
+    assert!(suggested.iter().all(|state| state["id"] != "eng-backlog"));
+    assert_eq!(suggested.len(), 3);
+}
+
 /// Distinguishes an empty connected seam from an empty backlog through the public control operation.
 #[tokio::test]
 async fn tracker_double_with_no_accounts_is_not_connected() {
