@@ -8,7 +8,7 @@ mod members;
 use std::collections::BTreeSet;
 
 use ensemblr_client::{FleetMember, FleetView, ListenSetting};
-use ensemblr_core::fleet::{HostnameProblem, MachineKey, check_hostname};
+use ensemblr_core::fleet::{MachineKey, check_hostname};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::{Dense as _, heading};
 use ensemblr_ui::pill::{self, Tone};
@@ -72,11 +72,6 @@ pub(super) struct FleetSection {
 /// How the port field shows `port`: empty for the default.
 fn port_text(port: Option<u16>) -> String {
     port.map(|port| port.to_string()).unwrap_or_default()
-}
-
-/// A hostname the user may not add, in words.
-fn hostname_problem(problem: HostnameProblem) -> &'static str {
-    crate::strings::appearance::hostname_problem(problem)
 }
 
 impl FleetSection {
@@ -261,7 +256,7 @@ impl FleetSection {
         }
         let text = self.hostname.read(cx).value().trim().to_owned();
         if let Err(problem) = check_hostname(&text) {
-            self.problem = Some(hostname_problem(problem).to_owned());
+            self.problem = Some(crate::strings::appearance::hostname_problem(problem).to_owned());
             cx.notify();
             return;
         }
