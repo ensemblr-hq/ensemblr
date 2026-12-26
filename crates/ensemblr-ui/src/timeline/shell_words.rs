@@ -185,6 +185,7 @@ pub fn mask(command: &str) -> String {
         masked.push_str(trail);
         in_secret = value_at
             .and_then(|at| piece.get(at..))
+            .filter(|value| value.starts_with(QUOTES) || escapes_its_blank(value))
             .and_then(|value| {
                 let mut quoting = Quoting::default();
                 quoting.end(value).is_none().then_some(quoting)
@@ -195,6 +196,14 @@ pub fn mask(command: &str) -> String {
         (earlier, before) = (before, word);
     }
     masked
+}
+
+/// Whether an unquoted `value` ends in a backslash that escapes the blank
+/// after it, so its argument runs on. A quote elsewhere in it may close one
+/// opened before the value, so it isn't read as opening one. Returns it.
+fn escapes_its_blank(value: &str) -> bool {
+    let word = value.trim_end();
+    word.len() < value.len() && (word.len() - word.trim_end_matches('\\').len()) % 2 == 1
 }
 
 /// A shell argument's quoting as it is read: the quote it is inside, and
