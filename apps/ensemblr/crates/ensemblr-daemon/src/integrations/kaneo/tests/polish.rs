@@ -3,7 +3,7 @@
 use super::*;
 use crate::integrations::linear::tests::{follow, notices};
 use ensemblr_protocol::{
-    IntegrationsNotice, IntegrationsUpdate, IssueScope, ServerFrame, TrackerProblem, Update,
+    IntegrationsUpdate, IssueScope, ServerFrame, TrackerProblem, Update,
 };
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -51,10 +51,10 @@ async fn read_issue(shared: &Arc<Shared>, account: KaneoAccountId) -> Result<(),
 }
 
 /// Lets the feed flush, then returns how many times `received` was told the
-/// accounts changed, and how many times a Kaneo sync was said to be paused.
+/// accounts changed, and how many notices it was sent.
 async fn pushes(received: &mut mpsc::Receiver<ServerFrame>) -> (usize, usize) {
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let (mut changed, mut paused) = (0, 0);
+    let (mut changed, mut notices) = (0, 0);
     while let Ok(frame) = received.try_recv() {
         let ServerFrame::Update {
             update: Update::Integrations(update),
@@ -65,14 +65,11 @@ async fn pushes(received: &mut mpsc::Receiver<ServerFrame>) -> (usize, usize) {
         };
         match update {
             IntegrationsUpdate::Changed { .. } => changed += 1,
-            IntegrationsUpdate::Notice {
-                notice: IntegrationsNotice::KaneoSyncPaused,
-                ..
-            } => paused += 1,
+            IntegrationsUpdate::Notice { .. } => notices += 1,
             _ => {}
         }
     }
-    (changed, paused)
+    (changed, notices)
 }
 
 #[tokio::test(start_paused = true)]

@@ -80,24 +80,18 @@ fn issue_reads_accept_kaneo_accounts_without_changing_linear_scalar_accounts() {
     }
 }
 
-/// Verifies all fourteen Kaneo notice tags; takes no inputs and returns nothing.
+/// Verifies all eight Kaneo notice tags; takes no inputs and returns nothing.
 #[test]
 fn kaneo_notice_codes_round_trip() {
     for code in [
-        "address_invalid",
         "spec_refused",
-        "unauthorized",
-        "unreachable",
-        "rate_limited",
         "sign_in_timed_out",
         "sign_in_denied",
         "sign_in_canceled",
         "ports_busy",
-        "asset_host_refused",
         "narrowed",
         "close_out_skipped",
         "project_key_ambiguous",
-        "sync_paused",
     ] {
         round_trip::<ensemblr_protocol::IntegrationsNotice>(&format!(
             r#"{{"notice":"kaneo_{code}"}}"#

@@ -175,21 +175,15 @@ pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
                 ("floor", floor.as_str().into()),
             ],
         ),
-        N::KaneoAddressInvalid => tr("integrations-kaneo-address-invalid").to_owned(),
-        N::KaneoUnauthorized => tr("integrations-kaneo-unauthorized").to_owned(),
-        N::KaneoUnreachable => tr("integrations-kaneo-unreachable").to_owned(),
-        N::KaneoRateLimited => tr("integrations-kaneo-rate-limited").to_owned(),
         N::KaneoSignInTimedOut => tr("integrations-kaneo-sign-in-timed-out").to_owned(),
         N::KaneoSignInDenied => tr("integrations-kaneo-sign-in-denied").to_owned(),
         N::KaneoSignInCanceled => tr("integrations-kaneo-sign-in-canceled").to_owned(),
         N::KaneoPortsBusy => tr("integrations-kaneo-ports-busy").to_owned(),
-        N::KaneoAssetHostRefused => tr("integrations-kaneo-asset-host-refused").to_owned(),
         N::KaneoNarrowed { .. } => tr("integrations-kaneo-narrowed").to_owned(),
         N::KaneoCloseOutSkipped { .. } => tr("integrations-kaneo-close-out-skipped").to_owned(),
         N::KaneoProjectKeyAmbiguous { .. } => {
             tr("integrations-kaneo-project-key-ambiguous").to_owned()
         }
-        N::KaneoSyncPaused => tr("integrations-kaneo-sync-paused").to_owned(),
         _ => crate::strings::integrations::notice(notice),
     }
 }
