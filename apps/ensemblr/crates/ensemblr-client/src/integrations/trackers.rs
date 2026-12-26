@@ -6,12 +6,13 @@
 use std::fmt;
 
 use ensemblr_core::attachment::Attachment;
-use ensemblr_core::integrations::{IssueLink, LinkTracker, TrackerIssue, TrackerKey};
+use ensemblr_core::integrations::{
+    IssueContainer, LinkChange, LinkTracker, TrackerIssue, TrackerKey,
+};
 use ensemblr_core::{ProjectId, WorkspaceId};
-use ensemblr_protocol::settings::SeenLinks;
 use ensemblr_protocol::{
-    IntegrationsRequest, IntegrationsResponse, IntegrationsUpdate, Request, Response,
-    SourceFreshness, Update,
+    IntegrationsRequest, IntegrationsResponse, IntegrationsUpdate, IssueLinksInfo, Request,
+    Response, SourceFreshness, Update,
 };
 
 use crate::client::Client;
@@ -61,30 +62,61 @@ impl Client {
         }
     }
 
-    /// Makes `links` what `project` takes issues of `tracker` from, on every
-    /// Machine of the Fleet; an empty list takes every issue, and `None` goes
-    /// back to what its `settings.toml` names (ADR 0276). `seen` is the list
-    /// they were made from, as Settings read it.
+    /// Which teams and projects `project` takes issues from, and what else its
+    /// accounts offer (ADR 0276).
     ///
     /// # Errors
     ///
-    /// `issue_links_changed` when that list is no longer the one there,
-    /// `issue_links_unreadable` when the daemon can't read it, `unknown_project`, `invalid_request` for a list the tracker can't keep,
+    /// `unknown_project`, or a [`ClientError`] when the daemon can't be reached.
+    pub async fn issue_links(&self, project: ProjectId) -> Result<IssueLinksInfo, ClientError> {
+        match self
+            .integrations(IntegrationsRequest::IssueLinks { project })
+            .await?
+        {
+            IntegrationsResponse::IssueLinks { info } => Ok(*info),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Makes `change` to what `project` takes issues of `tracker` from, for
+    /// every clone and every Machine of the Fleet (ADR 0276).
+    ///
+    /// # Errors
+    ///
+    /// `issue_links_unreadable` when the daemon can't read the links there,
+    /// `unknown_project`, `invalid_request` for a list the tracker can't keep,
     /// or a [`ClientError`] when the daemon can't be reached.
-    pub async fn set_issue_links(
+    pub async fn change_issue_links(
         &self,
         project: ProjectId,
         tracker: LinkTracker,
-        seen: SeenLinks,
-        links: Option<Vec<IssueLink>>,
+        change: LinkChange,
     ) -> Result<(), ClientError> {
-        self.integrations_done(IntegrationsRequest::SetIssueLinks {
+        self.integrations_done(IntegrationsRequest::ChangeIssueLinks {
             project,
             tracker,
-            seen,
-            links,
+            change,
         })
         .await
+    }
+
+    /// Which of the daemon's Projects take `issue`, which `container` numbers.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached.
+    pub async fn issue_takers(
+        &self,
+        issue: TrackerKey,
+        container: IssueContainer,
+    ) -> Result<Vec<ProjectId>, ClientError> {
+        match self
+            .integrations(IntegrationsRequest::IssueTakers { issue, container })
+            .await?
+        {
+            IntegrationsResponse::IssueTakers { projects } => Ok(projects),
+            _ => Err(ClientError::Unexpected),
+        }
     }
 
     /// Leaves `key` off this Machine's Backlog; nothing is written to the

@@ -64,21 +64,20 @@ pub enum FleetRequest {
         /// The hostnames, replacing the old ones.
         hostnames: Vec<String>,
     },
-    /// What the caller holds of the shared accounts and rows, with no values
-    /// (ADR 0259) → `Exchanged`. Refused on the daemon's own socket, and by a
+    /// What the caller holds of the shared accounts, rows and Issue links, with
+    /// no values (ADR 0259) → `Exchanged`. Refused on the daemon's own socket, and by a
     /// Machine whose keyring doesn't answer.
     Exchange {
         /// The name and stamp of every item it can send.
         stamps: Vec<(ItemKey, Stamp)>,
+        /// Rows it has and can't send: their value is gone.
+        left_out: Vec<ItemKey>,
     },
     /// What `Exchanged` asked for, which ends the exchange; the list may be
     /// empty → `Given`. Refused as `Exchange` is.
     Give {
         /// The items.
         items: Vec<FleetItem>,
-        /// Items the caller has, or was asked for, whose value it couldn't
-        /// read.
-        left_out: Vec<ItemKey>,
     },
 }
 
@@ -109,7 +108,7 @@ pub enum FleetResponse {
 pub struct FleetItem {
     /// What it is.
     pub key: ItemKey,
-    /// Which version of it.
+    /// Which version of it, at `revision` 1 or higher.
     pub stamp: Stamp,
     /// What it holds; `None` for a tombstone.
     pub value: Option<ItemValue>,
@@ -178,8 +177,9 @@ pub enum ItemValue {
     /// The Issue links picked for a repository, which are no secret
     /// (ADR 0276).
     IssueLinks {
-        /// The whole list; an empty one takes every issue.
-        links: Vec<IssueLink>,
+        /// The whole list, an empty one taking every issue; `None` follows each
+        /// checkout's settings file.
+        links: Option<Vec<IssueLink>>,
     },
 }
 
