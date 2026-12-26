@@ -500,15 +500,16 @@ impl IssuesModel {
         issues.retain(|row| self.allows(row.account));
         narrowed.retain(|failure| self.has(failure.account));
         issues.sort_by(order);
-        for team in issues.iter().filter_map(|issue| {
-            issue
-                .container
-                .as_ref()
-                .map(|team| (issue.account, team.id.clone(), team.key.clone()))
-        }) {
-            let (account, id, key) = team;
-            self.known_teams
-                .insert(ContainerId::from(id), KnownTeam { account, key });
+        for issue in &issues {
+            if let Some(team) = &issue.container {
+                self.known_teams.insert(
+                    ContainerId::from(team.id.clone()),
+                    KnownTeam {
+                        account: issue.account,
+                        key: team.key.clone(),
+                    },
+                );
+            }
         }
         self.state = self.state.take().map(|state| state.migrated(&issues));
         let changed = self.issues != issues || self.narrowed != narrowed;
