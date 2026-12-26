@@ -105,6 +105,8 @@ fn organization(index: usize, id: &str) -> Organization {
             team_id: team.clone(),
             title: format!("Cached Linear issue {issue} in account {number}"),
             state_type: "unstarted".to_owned(),
+            state_name: None,
+            project: None,
             priority: u8::try_from(issue % 5).unwrap_or_default(),
             updated_at: format!("2026-10-27T08:{:02}:00.000Z", issue % 60),
         })

@@ -12,6 +12,8 @@
 //! - [`engine`]: the tick that decides what is due, and the run's life.
 //! - [`job`]: the run as a job of the compute queue: its environment, its
 //!   token and the last approval check.
+//! - [`pickup`]: issue pickup, a run that starts a Session for each ready
+//!   issue (ADR 0275).
 //! - [`ops`]: the socket's requests: list, refresh, enable, disable, run now
 //!   and logs. The Control layer has no op for any of them (security rule 1).
 //! - [`view`]: what the app and the CLI are shown.
@@ -42,6 +44,7 @@ pub(crate) mod job;
 pub(crate) mod limit;
 pub(crate) mod ops;
 mod permit;
+pub(crate) mod pickup;
 pub(crate) mod places;
 pub(crate) mod run;
 pub(crate) mod store;

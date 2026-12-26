@@ -8,7 +8,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use ensemblr_core::Lifecycle;
-use ensemblr_protocol::{Failure, Request, Response};
+use ensemblr_protocol::{AutomationRequest, Failure, Request, Response};
 
 use crate::shared::Shared;
 use crate::{
@@ -186,6 +186,11 @@ async fn workspace_settings(shared: &Arc<Shared>, request: Request) -> Result<Re
             workspace,
             infisical,
         } => settings::write_infisical(shared, workspace, infisical.as_ref()).await,
+        Request::WritePickup {
+            workspace,
+            was,
+            next,
+        } => settings::write_pickup(shared, workspace, &was, &next).await,
         _ => Err(Failure::Unsupported),
     }
 }
@@ -269,6 +274,9 @@ async fn environments(shared: &Arc<Shared>, request: Request) -> Result<Response
         Request::Upload(request) => crate::uploads::handle(shared, request).await,
         Request::Move(request) => crate::moves::handle(shared, request).await,
         Request::Fleet(request) => crate::fleet::handle(shared, request).await,
+        Request::Automation(AutomationRequest::ForgeLabels { project }) => {
+            workspaces::forge_labels(shared, project).await
+        }
         Request::Automation(request) => crate::automation::handle(shared, request).await,
         Request::ListFolder { path, files } => crate::folders::handle(shared, path, files).await,
         Request::LogTail { lines } => crate::environment::log_tail(shared, lines).await,

@@ -5,6 +5,7 @@ use std::future::ready;
 use std::sync::{Arc, Mutex};
 
 use super::{Answer, Change, Issue, Metadata, NewIssue, Team, Trouble, WorkflowState};
+use crate::integrations::trackers::ready::{Ask, Ready};
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -221,6 +222,14 @@ impl Double {
 }
 
 impl TrackerAccounts for Double {
+    /// The double has no ready issues for issue pickup.
+    fn ready<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        _ask: &'a Ask<'a>,
+    ) -> tracker::Answer<'a, Ready> {
+        Box::pin(ready(Ready::default()))
+    }
     /// Lists the double's accounts from `_shared`, returning their stable local references.
     fn accounts(&self, _shared: &Shared) -> Vec<AccountInfo> {
         self.accounts

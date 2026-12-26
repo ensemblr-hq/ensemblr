@@ -72,6 +72,9 @@ impl Org {
 
     fn state(held: &Held) -> Value {
         let team = &held.data.team_id;
+        if let Some(name) = &held.data.state_name {
+            return json!({"id": format!("{team}-{name}"), "name": name, "type": held.data.state_type});
+        }
         let named = |(name, kind, suffix): (&str, &str, &str)| json!({"id": format!("{team}-{suffix}"), "name": name, "type": kind});
         held.state_id
             .as_ref()
@@ -108,7 +111,7 @@ impl Org {
             "state": Self::state(held),
             "team": {"id": issue.team_id, "key": key},
             "assignee": assignee,
-            "project": null,
+            "project": issue.project.as_ref().map(|(_, name)| json!({"name": name})),
             "archivedAt": held.archived.then_some(&held.data.updated_at),
             "trashed": false,
         })
@@ -263,6 +266,7 @@ fn dispatch(
             )
         }
         "IssuesPage" | "IssuesDelta" => data(&page(org, variables)),
+        "ReadyIssues" => data(&ready(org, variables)),
         "SearchIssues" => {
             let term = variables
                 .get("term")
@@ -420,6 +424,88 @@ fn page(org: &Org, variables: &Value) -> Value {
     }}})
 }
 
+/// `org`'s answer to `ReadyIssues`: the teams `teams` names, and a page of
+/// the unarchived issues `filter` keeps, oldest update first.
+fn ready(org: &Org, variables: &Value) -> Value {
+    let filter = variables.get("filter").unwrap_or(&Value::Null);
+    let teams: Vec<&Team> = org
+        .data
+        .teams
+        .iter()
+        .filter(|team| any_of(variables.get("teams"), &team.id, "key", &team.key))
+        .collect();
+    let marker = filter
+        .pointer("/state/name/eqIgnoreCase")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_lowercase();
+    let closed: Vec<&str> = filter
+        .pointer("/state/type/nin")
+        .and_then(Value::as_array)
+        .map(|kinds| kinds.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let mut matching: Vec<&Held> = org
+        .issues
+        .iter()
+        .filter(|held| !held.archived && !closed.contains(&held.data.state_type.as_str()))
+        .filter(|held| {
+            Org::state(held)
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| name.to_lowercase() == marker)
+        })
+        .filter(|held| teams.iter().any(|team| team.id == held.data.team_id))
+        .filter(|held| {
+            filter.get("project").is_none_or(|wanted| {
+                held.data
+                    .project
+                    .as_ref()
+                    .is_some_and(|(id, name)| any_of(Some(wanted), id, "name", name))
+            })
+        })
+        .collect();
+    matching.sort_by(|a, b| a.data.updated_at.cmp(&b.data.updated_at));
+    let after = variables
+        .get("after")
+        .and_then(Value::as_str)
+        .and_then(|cursor| cursor.parse::<usize>().ok())
+        .unwrap_or(0);
+    let end = (after + 100).min(matching.len());
+    let nodes: Vec<Value> = matching
+        .get(after..end)
+        .unwrap_or_default()
+        .iter()
+        .map(|held| org.row(held))
+        .collect();
+    let teams: Vec<Value> = teams
+        .iter()
+        .map(|team| json!({"id": team.id, "key": team.key}))
+        .collect();
+    json!({"teams": {"nodes": teams}, "issues": {"nodes": nodes, "pageInfo": {
+        "hasNextPage": end < matching.len(),
+        "endCursor": end.to_string(),
+    }}})
+}
+
+/// Whether the `or` of `filter` keeps something of `id` whose `field` reads
+/// `value`: by an `id in` term or a `field eqIgnoreCase` term.
+fn any_of(filter: Option<&Value>, id: &str, field: &str, value: &str) -> bool {
+    let terms = filter
+        .and_then(|filter| filter.get("or"))
+        .and_then(Value::as_array);
+    terms.into_iter().flatten().any(|term| {
+        let named = term
+            .pointer("/id/in")
+            .and_then(Value::as_array)
+            .is_some_and(|ids| ids.iter().any(|named| named.as_str() == Some(id)));
+        named
+            || term
+                .pointer(&format!("/{field}/eqIgnoreCase"))
+                .and_then(Value::as_str)
+                .is_some_and(|named| named.to_lowercase() == value.to_lowercase())
+    })
+}
+
 fn update(org: &mut Org, variables: &Value) -> Response {
     let Some(at) = variables
         .get("id")
@@ -488,6 +574,8 @@ fn create(org: &mut Org, variables: &Value) -> Response {
                 .unwrap_or("")
                 .to_owned(),
             state_type: "unstarted".to_owned(),
+            state_name: None,
+            project: None,
             priority: 0,
             updated_at: "2026-10-26T12:00:00.000Z".to_owned(),
         },

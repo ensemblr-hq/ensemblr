@@ -14,6 +14,12 @@ const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS fleet_automations (
         key TEXT PRIMARY KEY,
         duty TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS automation_groups (
+        grp INTEGER NOT NULL,
+        started TEXT NOT NULL,
+        run TEXT NOT NULL,
+        PRIMARY KEY (grp, started)
     ) STRICT;";
 
 /// Makes the tables that are missing.

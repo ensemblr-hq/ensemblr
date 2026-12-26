@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use rustix::fs::{AtFlags, Mode, OFlags};
 
+use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::config::UserConfig;
 use ensemblr_core::layers::{Layers, PersonalSettings};
 use ensemblr_core::settings::{self, EditRefused, Infisical, Parsed, RepoSettings, Scripts};
@@ -100,7 +101,7 @@ pub(crate) async fn write_scripts(
     scripts: &Scripts,
 ) -> Result<Response, Failure> {
     write(shared, workspace, |original| {
-        settings::edit_scripts(original, scripts)
+        settings::edit_scripts(original, scripts).map_err(Turned::from)
     })
     .await
 }
@@ -117,9 +118,76 @@ pub(crate) async fn write_infisical(
         crate::integrations::infisical::approve(shared, workspace, link)?;
     }
     write(shared, workspace, |original| {
-        settings::edit_infisical(original, infisical)
+        settings::edit_infisical(original, infisical).map_err(Turned::from)
     })
     .await
+}
+
+/// `WritePickup`: writes `next` when the file still holds `was`, checked
+/// under the same lock as the write.
+pub(crate) async fn write_pickup(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    was: &PickupSettings,
+    next: &PickupSettings,
+) -> Result<Response, Failure> {
+    write(shared, workspace, |original| {
+        edit_pickup(original, was, next)
+    })
+    .await
+}
+
+/// `original` with its pickup made `next`.
+///
+/// # Errors
+///
+/// [`Turned::Unreadable`] for a file that doesn't parse,
+/// [`Failure::SettingsChanged`] when it no longer holds `was`, and
+/// [`Failure::InvalidRequest`] when the result wouldn't read back as `next`,
+/// so nothing the parser refuses is ever saved.
+fn edit_pickup(
+    original: Option<&str>,
+    was: &PickupSettings,
+    next: &PickupSettings,
+) -> Result<String, Turned> {
+    let holds = |text: &str| PickupSettings::of(&settings::parse(text).settings);
+    let edited = settings::edit_pickup(original, next);
+    if matches!(edited, Err(EditRefused::Unparseable { .. })) {
+        return Err(Turned::Unreadable);
+    }
+    if original.map(holds).unwrap_or_default() != *was {
+        return Err(Turned::Refused(Failure::SettingsChanged));
+    }
+    let edited = edited?;
+    if holds(&edited) != *next {
+        return Err(Turned::Refused(invalid_next()));
+    }
+    Ok(edited)
+}
+
+/// Why a write's edit turned the file away.
+enum Turned {
+    /// The file doesn't parse.
+    Unreadable,
+    /// The request is what's wrong.
+    Refused(Failure),
+}
+
+impl From<EditRefused> for Turned {
+    /// What the user is told of a writer's refusal.
+    fn from(refused: EditRefused) -> Self {
+        match refused {
+            EditRefused::Unparseable { .. } => Self::Unreadable,
+            EditRefused::NameTaken { .. } => Self::Refused(invalid_next()),
+        }
+    }
+}
+
+/// The refusal of a `next` that can't be saved as it is.
+fn invalid_next() -> Failure {
+    Failure::InvalidRequest {
+        field: "next".to_owned(),
+    }
 }
 
 /// Rewrites `workspace`'s settings file with `edit`, atomically, when it
@@ -127,7 +195,7 @@ pub(crate) async fn write_infisical(
 async fn write(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
-    edit: impl FnOnce(Option<&str>) -> Result<String, EditRefused>,
+    edit: impl FnOnce(Option<&str>) -> Result<String, Turned>,
 ) -> Result<Response, Failure> {
     let _held = shared.state.workspace_lock(workspace)?;
     let worktree = {
@@ -168,8 +236,10 @@ async fn write(
             return Err(Failure::Internal);
         }
     };
-    let edited = edit(original.as_deref())
-        .map_err(|_refused: EditRefused| Failure::SettingsUnparseable { path: path.clone() })?;
+    let edited = edit(original.as_deref()).map_err(|turned| match turned {
+        Turned::Unreadable => Failure::SettingsUnparseable { path: path.clone() },
+        Turned::Refused(failure) => failure,
+    })?;
     if let Err(error) = write_file(&worktree, edited.as_bytes()) {
         tracing::warn!(%error, path = %path.display(), "couldn't write the settings");
         return Err(Failure::Internal);

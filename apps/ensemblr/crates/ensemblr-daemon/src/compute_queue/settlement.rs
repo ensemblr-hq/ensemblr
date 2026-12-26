@@ -19,7 +19,8 @@ use crate::state::lock;
 /// cannot delay a cancellation signal. A `timeout` that passes first cancels the job the
 /// same way and marks it timed out. The job is released before its group is first
 /// signalled and, however it went, the moment its process is gone, before the group is
-/// registered or the log drained.
+/// registered or the log drained. A group that is on the ledger already comes with its
+/// `registration`.
 pub(super) fn watch_exit(
     shared: &Arc<Shared>,
     job: JobId,
@@ -27,6 +28,7 @@ pub(super) fn watch_exit(
     copied: Option<tokio::sync::oneshot::Receiver<()>>,
     cancelling: watch::Receiver<bool>,
     timeout: Option<Duration>,
+    registration: Option<Registration>,
 ) {
     let tasks = shared.tasks.clone();
     let shared = Arc::downgrade(shared);
@@ -49,8 +51,14 @@ pub(super) fn watch_exit(
             }
             (code, cancelled, timed_out, ended_at)
         };
+        let registered = async {
+            match registration {
+                Some(registration) => Some(registration),
+                None => register(&shared, leader).await,
+            }
+        };
         let (registration, (code, cancelled, timed_out, ended_at)) =
-            tokio::join!(register(&shared, leader), ended);
+            tokio::join!(registered, ended);
         drop(registration);
         if let Some(copied) = copied {
             drop(tokio::time::timeout(runner::LOG_PATIENCE, copied).await);

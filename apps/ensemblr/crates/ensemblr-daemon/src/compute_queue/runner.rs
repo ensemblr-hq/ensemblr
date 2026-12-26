@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use ensemblr_core::queue::JobId;
 use ensemblr_core::terminal::Redactor;
-use tokio::process::Child;
+use tokio::process::{Child, ChildStdin};
 use tokio::sync::oneshot;
 
 use crate::config::Config;
@@ -32,6 +32,26 @@ pub(super) const LOG_DIR: &str = ".context/compute-queue";
 /// A job's log, relative to the worktree.
 pub(super) fn log_path(job: JobId) -> String {
     format!("{LOG_DIR}/{job}.log")
+}
+
+/// What a job that [`Run::waits`] runs first, in the system's own shell: it
+/// waits for [`GO`] on its input, then becomes the shell and command it was
+/// given, in the same process. The end of its input ends it, so a daemon that
+/// dies before it said so leaves nothing running (ADR 0276).
+const WAIT: &str = r#"IFS= read -r go && [ "$go" = go ] && exec "$0" -c "$1" </dev/null; exit 125"#;
+
+/// What lets a waiting job run its command.
+const GO: &[u8] = b"go\n";
+
+/// Tells the job that waits on `input` to run its command.
+///
+/// # Errors
+///
+/// When the process is gone.
+pub(super) async fn let_go(mut input: ChildStdin) -> io::Result<()> {
+    use tokio::io::AsyncWriteExt as _;
+    input.write_all(GO).await?;
+    input.flush().await
 }
 
 /// What a job runs.
@@ -51,6 +71,8 @@ pub(super) struct Run<'a> {
     /// The absolute shell to run the command in, as a run script is; `None`
     /// runs `sh`, found on the job's own `PATH`.
     pub(super) shell: Option<&'a Path>,
+    /// It waits for [`let_go`] on its input before it runs the command.
+    pub(super) waits: bool,
 }
 
 /// A job that started.
@@ -111,11 +133,18 @@ pub(super) fn start(config: &Config, run: &Run<'_>) -> io::Result<Started> {
         )
     };
     let mut command = crate::spawn::base_command(config, "nice");
+    command.arg("-n").arg(run.niceness.to_string());
+    let shell = run.shell.map_or(OsStr::new("sh"), Path::as_os_str);
+    if run.waits {
+        command
+            .args(["/bin/sh", "-c", WAIT])
+            .arg(shell)
+            .arg(run.command)
+            .stdin(Stdio::piped());
+    } else {
+        command.arg(shell).args(["-c", run.command]);
+    }
     command
-        .arg("-n")
-        .arg(run.niceness.to_string())
-        .arg(run.shell.map_or(OsStr::new("sh"), Path::as_os_str))
-        .args(["-c", run.command])
         .current_dir(run.cwd)
         .stdout(stdout)
         .stderr(stderr)
@@ -167,8 +196,90 @@ mod tests {
 
     use ensemblr_core::terminal::Redactor;
 
-    use super::{Run, log_path, start};
+    use super::{Run, let_go, log_path, start};
+    use crate::PATIENCE;
     use crate::config::Config;
+
+    /// Set in the process that stands in for a daemon, to its folder.
+    const DAEMON: &str = "ENSEMBLR_TEST_WAITING_DAEMON";
+
+    /// What the stand-in prints before its waiting job's pid.
+    const JOB: &str = "waiting job ";
+
+    /// Starts a job in `folder` that waits to be let go and then makes the file
+    /// `ran` there.
+    fn waiting(folder: &Path) -> tokio::process::Child {
+        let config = Config::new(Places::under(folder)).without_file_watching();
+        let run = Run {
+            job: JobId::from_uuid(uuid::Uuid::from_u128(10)),
+            command: "touch ran; exit 4",
+            cwd: folder,
+            worktree: folder,
+            env: &[],
+            redactor: &Redactor::none(),
+            niceness: 10,
+            log: None,
+            shell: Some(Path::new("/bin/sh")),
+            waits: true,
+        };
+        start(&config, &run).unwrap().child
+    }
+
+    #[tokio::test]
+    async fn a_waiting_job_runs_its_command_only_once_it_is_let_go() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut dropped = waiting(folder.path());
+        drop(dropped.stdin.take());
+        assert_eq!(dropped.wait().await.unwrap().code(), Some(125));
+        assert!(!folder.path().join("ran").exists());
+
+        let mut job = waiting(folder.path());
+        let_go(job.stdin.take().unwrap()).await.unwrap();
+        assert_eq!(job.wait().await.unwrap().code(), Some(4));
+        assert!(folder.path().join("ran").exists());
+    }
+
+    /// The daemon of the test below when [`DAEMON`] is set, and nothing
+    /// otherwise: it starts a waiting job, says so and waits to be killed
+    /// before it has recorded it.
+    #[tokio::test]
+    async fn stand_in_for_a_daemon_that_is_killed() {
+        let Some(folder) = std::env::var_os(DAEMON) else {
+            return;
+        };
+        let job = waiting(Path::new(&folder));
+        println!("{JOB}{}", job.id().unwrap());
+        std::future::pending::<()>().await;
+    }
+
+    #[test]
+    fn a_daemon_killed_before_it_records_the_group_leaves_nothing_running() {
+        use std::io::{BufRead as _, BufReader};
+
+        let folder = tempfile::tempdir().unwrap();
+        let test = "compute_queue::runner::tests::stand_in_for_a_daemon_that_is_killed";
+        let mut daemon = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--nocapture"])
+            .env(DAEMON, folder.path())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let job: u32 = BufReader::new(daemon.stdout.take().unwrap())
+            .lines()
+            .map_while(Result::ok)
+            .find_map(|line| Some(line.split_once(JOB)?.1.parse().unwrap()))
+            .unwrap();
+
+        daemon.kill().unwrap();
+        daemon.wait().unwrap();
+
+        let deadline = std::time::Instant::now() + PATIENCE;
+        while !ensemblr_harness::leftovers::no_such_process(job) {
+            assert!(std::time::Instant::now() < deadline, "{job} still runs");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!folder.path().join("ran").exists());
+    }
 
     #[tokio::test]
     async fn a_job_runs_where_it_was_asked_and_writes_its_log() {
@@ -185,6 +296,7 @@ mod tests {
             niceness: 10,
             log: None,
             shell: None,
+            waits: false,
         };
 
         let status = start(&config, &run).unwrap().child.wait().await.unwrap();
@@ -212,6 +324,7 @@ mod tests {
             niceness: 10,
             log: None,
             shell: None,
+            waits: false,
         };
 
         let mut started = start(&config, &run).unwrap();
@@ -240,6 +353,7 @@ mod tests {
             niceness: 10,
             log: None,
             shell: None,
+            waits: false,
         };
 
         assert!(start(&config, &run).is_err());
@@ -271,6 +385,7 @@ mod tests {
             niceness: 10,
             log: None,
             shell,
+            waits: false,
         };
 
         let absolute = start(&config, &run(Some(Path::new("/bin/sh"))))
