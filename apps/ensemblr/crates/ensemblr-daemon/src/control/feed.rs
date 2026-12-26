@@ -406,12 +406,13 @@ mod tests {
     use ensemblr_core::paths::Places;
     use ensemblr_protocol::{
         ConfirmationKind, ControlFailure, ControlResponse, ControlUpdate, Failure, FocusPanel,
-        FocusTarget, PendingConfirmation, RequestId, Response, ServerFrame, Update,
+        FocusTarget, PendingConfirmation, RequestId, Response,
     };
     use tokio::sync::mpsc;
 
     use super::{answer, focus, raise, subscribe, unsubscribe, withdraw};
     use crate::config::Config;
+    use crate::control::ops::workspace::tests::fixture::updates;
     use crate::outbox::{ConnectionId, Outbox, Subscriber};
     use crate::shared::Shared;
 
@@ -424,20 +425,6 @@ mod tests {
                 op: "setWorkspaceStatus".to_owned(),
             },
         }
-    }
-
-    fn updates(received: &mut mpsc::Receiver<ServerFrame>) -> Vec<ControlUpdate> {
-        let mut found = Vec::new();
-        while let Ok(frame) = received.try_recv() {
-            if let ServerFrame::Update {
-                update: Update::Control(update),
-                ..
-            } = frame
-            {
-                found.push(update);
-            }
-        }
-        found
     }
 
     /// Checks that a Fleet app still receives focus and confirmation updates.
