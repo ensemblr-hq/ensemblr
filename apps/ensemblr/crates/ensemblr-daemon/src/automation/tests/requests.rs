@@ -178,6 +178,27 @@ async fn a_change_is_pushed_to_a_summaries_subscriber() {
 }
 
 #[tokio::test]
+async fn a_fetch_that_changes_only_the_pickup_scope_pushes_the_list() {
+    let pickup = "[automations.build]\nevery = \"1m\"\nissues = \"Ready\"\nprompt = \"/build\"\n";
+    let fixture = Fixture::new(pickup).await;
+    fixture.refresh().await;
+    let (subscription, mut received) = subscriber(1, 1, 16);
+    fixture.shared.live.hub.subscribe_summaries(subscription);
+
+    fixture.merge(&format!("{pickup}[linear]\nteams = [\"ENG\"]\n"));
+    let listed = fixture.refresh().await;
+    fixture.shared.live.hub.flush();
+
+    let mut pushed = updates(&mut received)
+        .into_iter()
+        .filter_map(|update| match update {
+            Update::Automation(AutomationUpdate::Changed(list)) => Some(list),
+            _ => None,
+        });
+    assert_eq!(pushed.next_back(), Some(listed));
+}
+
+#[tokio::test]
 async fn a_subscriber_that_is_behind_hears_only_the_newest_list_of_a_project() {
     let hub = crate::hub::Hub::new();
     let (subscription, mut received) = subscriber(1, 1, 16);

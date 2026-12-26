@@ -143,6 +143,16 @@ fn two_with(studio: FakeDaemon, cx: &mut TestAppContext) -> Two {
 }
 
 /// [`two`] with `own` as this Machine's daemon and `studio` as Studio's.
+///
+/// # Arguments
+///
+/// * `own` - This Machine's fake daemon.
+/// * `studio` - Studio's fake daemon.
+/// * `cx` - The test's app context.
+///
+/// # Returns
+///
+/// The connected app with both daemons.
 fn two_of(own: FakeDaemon, studio: FakeDaemon, cx: &mut TestAppContext) -> Two {
     FakeDaemon::allow(cx);
     let runtime = runtime::start().expect("a runtime");
@@ -366,7 +376,13 @@ fn stopped(limit: u8) -> ensemblr_client::AutomationHost {
     }
 }
 
-/// Gives `app` this Machine's word `said`.
+/// Gives the app this Machine's word `said`.
+///
+/// # Arguments
+///
+/// * `two` - The app and its two daemons.
+/// * `said` - What this Machine's daemon says of the automations' host.
+/// * `cx` - The test's app context.
 fn say(two: &Two, said: ensemblr_client::AutomationHost, cx: &mut TestAppContext) {
     two.app.update(cx, |app, cx| {
         let event = WorkspacesEvent::AutomationHostChanged(Box::new(said));
@@ -501,11 +517,20 @@ fn changes_from_a_sleeping_machines_pane_go_to_the_newly_selected_one(cx: &mut T
 }
 
 /// Pushes this Machine's own word that Studio was selected.
+///
+/// # Arguments
+///
+/// * `two` - The app and its two daemons.
+/// * `cx` - The test's app context.
 fn select_studio(two: &Two, cx: &mut TestAppContext) {
     say(two, host(1, Some(named(STUDIO, "Studio")), Vec::new()), cx);
 }
 
 /// A daemon of Studio's that doesn't hold the repository.
+///
+/// # Returns
+///
+/// The fake daemon.
 fn studio_without_the_repository() -> FakeDaemon {
     let words = answered(
         "host",
