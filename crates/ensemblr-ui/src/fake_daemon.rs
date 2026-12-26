@@ -275,9 +275,9 @@ fn write_locked(shared: &Shared, writer: &mut UnixStream, frame: &Value) -> io::
     write_frame(writer, frame)
 }
 
-/// The next frame on `stream`, or `None` once it ends or carries something
-/// else.
-fn read_frame(stream: &mut UnixStream) -> Option<Value> {
+/// Returns the next frame on `stream`, a 4-byte big-endian length and that
+/// much JSON; `None` once it ends or carries something else.
+pub fn read_frame(stream: &mut UnixStream) -> Option<Value> {
     let mut length = [0; 4];
     stream.read_exact(&mut length).ok()?;
     let mut body = vec![0; usize::try_from(u32::from_be_bytes(length)).ok()?];
@@ -285,12 +285,12 @@ fn read_frame(stream: &mut UnixStream) -> Option<Value> {
     serde_json::from_slice(&body).ok()
 }
 
-/// Writes `frame` to `stream`.
+/// Writes `frame` to `stream`, its length ahead of it.
 ///
 /// # Errors
 ///
 /// What writing failed with, or a frame too long for its length.
-fn write_frame(stream: &mut UnixStream, frame: &Value) -> io::Result<()> {
+pub fn write_frame(stream: &mut UnixStream, frame: &Value) -> io::Result<()> {
     let body = serde_json::to_vec(frame).map_err(io::Error::other)?;
     let length = u32::try_from(body.len()).map_err(io::Error::other)?;
     stream.write_all(&length.to_be_bytes())?;
