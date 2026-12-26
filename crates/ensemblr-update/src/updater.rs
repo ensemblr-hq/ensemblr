@@ -99,12 +99,8 @@ impl Updater {
             return Ok(CheckOutcome::UpToDate { etag });
         }
         let feed = self.read_feed(&release)?;
-        let version = version::parse(&feed.name)?;
-        if !version::is_newer(&version, &self.current) {
-            return Ok(CheckOutcome::UpToDate { etag });
-        }
         Ok(CheckOutcome::Available(crate::config::Available {
-            version,
+            version: release.version,
             feed,
             etag,
         }))
@@ -549,17 +545,6 @@ impl Updater {
         };
         self.verify_staged(&staged)?;
         Ok(true)
-    }
-
-    /// Discards staged files and inactive backups. A live transaction owns
-    /// its staging paths and is left alone.
-    ///
-    /// # Errors
-    ///
-    /// The lock, marker or staged files could not be accessed.
-    pub fn discard_staged(&self) -> Result<(), UpdateError> {
-        let lock = self.layout.lock()?;
-        self.discard_unreserved(&lock)
     }
 
     /// Cleans the staging area under `lock` only when no transaction owns it.

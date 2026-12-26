@@ -145,10 +145,7 @@ fn restart_approval_uses_the_count_at_reservation() {
             snapshot.last_install_error = Some("previous failure".into());
         });
         let old = worker.snapshot();
-        let restart = InstallAction::Restart {
-            approved,
-            desktop: None,
-        };
+        let restart = restart(approved);
         assert!(matches!(
             worker.reserve(CURRENT, restart, || panic!("stale")),
             Err(UpdateRestart::Stale)
@@ -178,18 +175,11 @@ async fn a_stop_or_preference_change_can_run_during_local_admission() {
         let (resume, release) = std::sync::mpsc::channel();
         let install = Arc::clone(&worker);
         let result = tokio::task::spawn_blocking(move || {
-            install.reserve(
-                CANDIDATE,
-                InstallAction::Restart {
-                    approved: 0,
-                    desktop: None,
-                },
-                || {
-                    entered.send(()).unwrap();
-                    release.recv_timeout(Duration::from_secs(2)).unwrap();
-                    0
-                },
-            )
+            install.reserve(CANDIDATE, restart(0), || {
+                entered.send(()).unwrap();
+                release.recv_timeout(Duration::from_secs(2)).unwrap();
+                0
+            })
         });
         waiting.await.unwrap();
         if stop {
@@ -213,16 +203,7 @@ async fn an_existing_admission_can_start_its_turn_while_install_waits() {
     });
     let prompt = worker.admit().unwrap();
     let release = Arc::clone(&worker);
-    let waiting = tokio::task::spawn_blocking(move || {
-        release.reserve(
-            CANDIDATE,
-            InstallAction::Restart {
-                approved: 0,
-                desktop: None,
-            },
-            || 0,
-        )
-    });
+    let waiting = tokio::task::spawn_blocking(move || release.reserve(CANDIDATE, restart(0), || 0));
     let mut state = worker.subscribe();
     state
         .wait_for(|state| state.state == UpdateState::Installing)
@@ -269,7 +250,11 @@ fn fixture(enabled: bool) -> (tempfile::TempDir, Arc<Updates>, Staged) {
         version: CANDIDATE.into(),
         path,
     };
-    fs::write(layout.staged_file(), serde_json::to_vec(&staged).unwrap()).unwrap();
+    fs::write(
+        layout.staging().join("staged.json"),
+        serde_json::to_vec(&staged).unwrap(),
+    )
+    .unwrap();
     let worker = Updates::with_installation(
         Some(launch::Installation::new(config, false)),
         enabled,
@@ -294,10 +279,7 @@ async fn developer_and_managed_builds_start_no_worker_or_install() {
             worker
                 .install(
                     CANDIDATE.into(),
-                    InstallAction::Restart {
-                        approved: 0,
-                        desktop: None
-                    },
+                    restart(0),
                     || panic!("the install must not reach admission"),
                     async {}
                 )
@@ -346,15 +328,7 @@ async fn busy_refusal_does_not_defer_and_an_idle_quit_installs_only_at_startup()
         version: CANDIDATE.into(),
     });
     let busy = worker
-        .install(
-            CANDIDATE.into(),
-            InstallAction::Restart {
-                approved: 0,
-                desktop: None,
-            },
-            || 2,
-            async {},
-        )
+        .install(CANDIDATE.into(), restart(0), || 2, async {})
         .await;
     assert_eq!(busy, UpdateRestart::TurnsRunning { count: 2 });
     let installation = worker.installation.as_ref().unwrap();
@@ -430,8 +404,10 @@ async fn deferred_version_survives_a_check_for_a_newer_release() {
     );
 }
 
-#[tokio::test]
-async fn a_hint_for_a_version_absent_from_the_feed_does_not_stage_an_update() {
+/// A self-updating worker over an `AppImage` in a scratch folder, whose stub
+/// feed offers only the version it runs. Returns the folder and the stub,
+/// which must outlive the worker, and the worker, not yet spawned.
+fn up_to_date_worker() -> (tempfile::TempDir, crate::test_support::Stub, Arc<Updates>) {
     use crate::test_support::{Reply, Stub};
 
     let server = Stub::start();
@@ -455,6 +431,12 @@ async fn a_hint_for_a_version_absent_from_the_feed_does_not_stage_an_update() {
         true,
         UpdatePolicy::SelfUpdating,
     );
+    (folder, server, worker)
+}
+
+#[tokio::test]
+async fn a_hint_for_a_version_absent_from_the_feed_does_not_stage_an_update() {
+    let (_folder, _server, worker) = up_to_date_worker();
     let (stop, stopping) = watch::channel(false);
     let task = worker.spawn(stopping).unwrap();
 
@@ -542,10 +524,7 @@ async fn stopping_cancels_a_restart_waiting_behind_a_blocked_check() {
     let _checking = worker.operation.lock().await;
     let request = worker.install(
         CANDIDATE.into(),
-        InstallAction::Restart {
-            approved: 0,
-            desktop: None,
-        },
+        restart(0),
         || panic!("a stopped worker must not reserve admission"),
         async { panic!("a stopped worker must not publish a hint") },
     );
@@ -563,7 +542,7 @@ async fn stopping_cancels_a_restart_waiting_behind_a_blocked_check() {
 
 #[tokio::test]
 async fn an_extracted_appimage_with_only_appdir_checks_without_staging() {
-    use crate::test_support::{Reply, Stub};
+    use crate::test_support::Stub;
 
     let server = Stub::start();
     let source = crate::Source::custom(&server.base, &server.base, "o/r");
@@ -576,16 +555,7 @@ async fn an_extracted_appimage_with_only_appdir_checks_without_staging() {
         Config::new(App::Ensemblr, CURRENT, target, &appdir, &staging).with_source(source.clone());
     let installation = launch::Installation::new(config, true);
     let worker = Updates::with_installation(Some(installation), true, UpdatePolicy::SelfUpdating);
-    let document =
-        crate::FeedDocument::for_release(&source, App::Ensemblr, CANDIDATE, target, "", None)
-            .unwrap();
-    server.route("/repos/o/r/releases?per_page=30", Reply::ok(
-        r#"[{"tag_name":"v0.3.0","draft":false,"prerelease":false,"assets":[{"name":"update-linux-x64.json"}]}]"#,
-    ));
-    server.route(
-        "/o/r/releases/download/v0.3.0/update-linux-x64.json",
-        Reply::ok(document.to_json()),
-    );
+    offer_candidate(&server, &source, target);
 
     assert!(
         worker
@@ -610,13 +580,7 @@ async fn an_extracted_appimage_with_only_appdir_checks_without_staging() {
             "https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.0/Ensemblr-0.3.0-x86_64.AppImage"
         )
     );
-    for action in [
-        InstallAction::Restart {
-            approved: 0,
-            desktop: None,
-        },
-        InstallAction::Defer,
-    ] {
+    for action in [restart(0), InstallAction::Defer] {
         assert_eq!(
             worker
                 .install(
@@ -655,7 +619,7 @@ fn inaccessible_staging_does_not_prevent_serving() {
 
 #[test]
 fn a_blocked_install_checks_the_feed_then_links_to_the_new_release() {
-    use crate::test_support::{Reply, Stub};
+    use crate::test_support::Stub;
 
     for (folder_name, staging_link, reason) in [
         ("AppTranslocation", false, UpdateBlocked::Translocated),
@@ -677,16 +641,7 @@ fn a_blocked_install_checks_the_feed_then_links_to_the_new_release() {
         let server = Stub::start();
         let source = crate::Source::custom(&server.base, &server.base, "o/r");
         let target = Target::new(Platform::Linux, Arch::X64).unwrap();
-        let document =
-            crate::FeedDocument::for_release(&source, App::Ensemblr, CANDIDATE, target, "", None)
-                .unwrap();
-        server.route("/repos/o/r/releases?per_page=30", Reply::ok(
-            r#"[{"tag_name":"v0.3.0","draft":false,"prerelease":false,"assets":[{"name":"update-linux-x64.json"}]}]"#,
-        ));
-        server.route(
-            "/o/r/releases/download/v0.3.0/update-linux-x64.json",
-            Reply::ok(document.to_json()),
-        );
+        offer_candidate(&server, &source, target);
         let config =
             Config::new(App::Ensemblr, CURRENT, target, &image, &stage).with_source(source);
         let worker = Updates::with_installation(
@@ -721,14 +676,7 @@ fn swap_reads_the_latest_preference() {
     }));
     let generation = worker.enabled_generation().unwrap();
     fs::write(&path, "off").unwrap();
-    assert!(!worker.permit_swap(
-        generation,
-        InstallAction::Restart {
-            approved: 0,
-            desktop: None
-        },
-        &Cell::new(false)
-    ));
+    assert!(!worker.permit_swap(generation, restart(0), &Cell::new(false)));
     assert!(staged.path.exists());
     assert_eq!(*worker.swap.borrow(), Swap::Idle);
 }
@@ -844,6 +792,41 @@ fn a_failed_deferred_install_does_not_repeat_at_every_start() {
     assert!(staged.path.exists());
 }
 
+/// Makes `server` answer as `source` with a release list whose newest release
+/// is [`CANDIDATE`], and with that release's feed document for `target`.
+fn offer_candidate(server: &crate::test_support::Stub, source: &crate::Source, target: Target) {
+    use crate::test_support::Reply;
+
+    let document =
+        crate::FeedDocument::for_release(source, App::Ensemblr, CANDIDATE, target, "", None)
+            .unwrap();
+    server.route("/repos/o/r/releases?per_page=30", Reply::ok(
+        r#"[{"tag_name":"v0.3.0","draft":false,"prerelease":false,"assets":[{"name":"update-linux-x64.json"}]}]"#,
+    ));
+    server.route(
+        "/o/r/releases/download/v0.3.0/update-linux-x64.json",
+        Reply::ok(document.to_json()),
+    );
+}
+
+/// Returns a restart action bounded by `approved` work items.
+fn restart(approved: u32) -> InstallAction {
+    InstallAction::Restart {
+        approved,
+        desktop: None,
+    }
+}
+
+/// Points the installation of `worker`, which no one else holds yet, at
+/// `server` as its feed.
+pub(super) fn point_at_stub(worker: &mut Arc<Updates>, server: &crate::test_support::Stub) {
+    let installation = Arc::get_mut(worker).unwrap().installation.as_mut().unwrap();
+    installation.config = installation
+        .config
+        .clone()
+        .with_source(crate::Source::custom(&server.base, &server.base, "o/r"));
+}
+
 /// An unchanged feed must not leave a revalidated staged update hidden behind Failed.
 #[test]
 fn checking_after_a_failure_restores_the_verified_stage() {
@@ -856,15 +839,7 @@ fn checking_after_a_failure_restores_the_verified_stage() {
         "/repos/o/r/releases?per_page=30",
         Reply::ok("[]").with_etag(etag),
     );
-    let installation = Arc::get_mut(&mut worker)
-        .unwrap()
-        .installation
-        .as_mut()
-        .unwrap();
-    installation.config = installation
-        .config
-        .clone()
-        .with_source(crate::Source::custom(&server.base, &server.base, "o/r"));
+    point_at_stub(&mut worker, &server);
     worker.set_state(failed(&crate::UpdateError::Cancelled));
     let generation = worker.enabled_generation().unwrap();
     assert_eq!(

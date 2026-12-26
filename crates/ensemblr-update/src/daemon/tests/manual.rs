@@ -5,29 +5,9 @@ use super::*;
 
 #[tokio::test]
 async fn a_check_the_user_asks_for_answers_once_the_worker_has_checked() {
-    use crate::test_support::{Reply, Stub};
+    use crate::test_support::Reply;
 
-    let server = Stub::start();
-    server.route(
-        "/repos/o/r/releases?per_page=30",
-        Reply::ok(r#"[{"tag_name":"v0.2.6","draft":false,"prerelease":false,"assets":[]}]"#),
-    );
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("Ensemblr.AppImage");
-    fs::write(&path, "old").unwrap();
-    let config = Config::new(
-        App::Ensemblr,
-        CURRENT,
-        Target::new(Platform::Linux, Arch::X64).unwrap(),
-        &path,
-        &folder.path().join("staging"),
-    )
-    .with_source(crate::Source::custom(&server.base, &server.base, "o/r"));
-    let worker = Updates::with_installation(
-        Some(launch::Installation::new(config, false)),
-        true,
-        UpdatePolicy::SelfUpdating,
-    );
+    let (_folder, server, worker) = up_to_date_worker();
     let (stop, stopping) = watch::channel(false);
     let task = worker.spawn(stopping).unwrap();
     let mut ended = worker.checks.subscribe();
