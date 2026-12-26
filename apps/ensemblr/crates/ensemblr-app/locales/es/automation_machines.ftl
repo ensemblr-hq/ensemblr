@@ -48,17 +48,8 @@ automation-machines-note-older = Hasta que se actualice, puede seguir ejecutando
 # Under the selected Machine's row while it can't be reached.
 automation-machines-note-nothing-runs = No se ejecuta nada hasta que vuelva.
 
-# Under an unreachable Machine that hasn't stopped. $machine is the selected one.
-automation-machines-note-waits = { $machine } lo está esperando.
-
 # Under the selected Machine's row when it lacks the repository.
 automation-machines-note-no-repository = Este repositorio no está en él. Crea allí un espacio de trabajo para clonarlo.
-
-# Under a row that is stopping. $machine takes over.
-automation-machines-note-stopping = No inicia nada nuevo. { $machine } toma el relevo cuando termine su trabajo.
-
-# Under the selected Machine's row while it waits. $stopping are the names.
-automation-machines-note-waiting = Esperando a que se detenga { $stopping }.
 
 # Under the selected Machine's row just after it started or woke.
 automation-machines-note-checking = Primero consulta a la flota y luego empieza.
@@ -132,7 +123,7 @@ runs-on-waiting-older = Esperando a que se detenga { $machine }. Necesita actual
 runs-on-give-up = No va a volver
 
 # An alert about a member on another version. $machine is it.
-runs-on-older = { $machine } usa otra versión de Ensemblr y puede seguir ejecutando lo que se activó allí. La regla se aplica cuando se actualice.
+runs-on-older = { $machine } usa otra versión de Ensemblr. Hasta que se actualice, puede seguir ejecutando lo que se activó allí.
 
 # Opens the four limits.
 runs-on-limits = Límites de esta elección
@@ -152,9 +143,12 @@ runs-on-limit-backup = Un equipo restaurado desde una copia antigua puede creer 
 # The question's title. $machine is the one given up on.
 give-up-title = ¿{ $machine } no va a volver?
 
-# Its body. $selected stops waiting for $machine.
-give-up-body = { $selected } deja de esperarlo. Si { $machine } sigue encendido en algún sitio, también puede iniciar automatizaciones hasta que vuelva a alcanzar tu flota. Lo que ya ha iniciado termina.
-give-up-body-alone = Tu flota deja de esperarlo. Si { $machine } sigue encendido en algún sitio, también puede iniciar automatizaciones hasta que vuelva a alcanzar tu flota. Lo que ya ha iniciado termina.
+# Its body. $selected stops waiting for it.
+give-up-body = { $selected } deja de esperarlo.
+give-up-body-alone = Tu flota deja de esperarlo.
+
+# After it, a paragraph of its own: what a Machine that is still on does. $machine is it.
+give-up-still-on = Si { $machine } sigue encendido en algún sitio, puede iniciar automatizaciones hasta que vuelva a alcanzar tu flota. Lo que ya ha iniciado termina.
 
 # Its button.
 give-up-ok = Dejar de esperarlo
@@ -162,8 +156,8 @@ give-up-ok = Dejar de esperarlo
 # Members that can't be reached now. $machines are their names.
 give-up-unreachable = Ahora no se puede acceder a { $machines }; lo sabrá más tarde. Mientras tanto, no elijas allí otro equipo.
 
-# Added to the removal of the selected Machine. $machine is it.
-give-up-remove-selected = Las automatizaciones se ejecutan en él y se detienen hasta que elijas otro equipo. Si { $machine } sigue encendido en algún sitio, puede iniciarlas hasta que vuelva a alcanzar tu flota. Lo que ya ha iniciado termina.
+# Added to the removal of the selected Machine.
+give-up-remove-selected = Las automatizaciones se detienen hasta que elijas otro equipo.
 
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = ¿Ejecutar las automatizaciones en { $machine }?

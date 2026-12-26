@@ -13,13 +13,14 @@ use ensemblr_core::{AutomationName, WorkspaceId};
 use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::choices::{Pick, PickGroup, grouped_picker};
+use ensemblr_ui::settings_parts::choices::{Pick, PickGroup, grouped_pick_button};
 use ensemblr_ui::settings_parts::note;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div,
 };
+use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
@@ -275,9 +276,12 @@ impl PickupForm {
             .collect();
         let marker = self.marker.clone();
         let form = cx.entity().downgrade();
-        grouped_picker(
-            "pickup-marker-choose",
-            words::CHOOSE.get(),
+        grouped_pick_button(
+            Button::new("pickup-marker-choose")
+                .dense()
+                .outline()
+                .probe("pickup-marker-choose")
+                .label(words::CHOOSE.get()),
             false,
             picks,
             move |index, window, cx| {
@@ -372,17 +376,10 @@ fn menu_pick(marker: &Marker, chosen: &str) -> Pick {
 impl Render for PickupForm {
     /// The fields, then where the change goes.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let editing = self.target.editing.is_some();
-        let name = self.field(
-            Field::Name,
-            words::FORM_NAME.get(),
-            Input::new(&self.name)
-                .dense()
-                .disabled(editing)
-                .into_any_element(),
-            Vec::new(),
-            cx,
-        );
+        let name = self.target.editing.is_none().then(|| {
+            let input = Input::new(&self.name).dense().into_any_element();
+            self.field(Field::Name, words::FORM_NAME.get(), input, Vec::new(), cx)
+        });
         let marker = self.marker_field(cx);
         let prompt = self.field(
             Field::Prompt,
@@ -422,11 +419,16 @@ impl Render for PickupForm {
         v_flex()
             .probe("pickup-form")
             .gap_4()
-            .child(name)
+            .children(name)
             .child(marker)
             .child(prompt)
-            .child(every)
-            .child(at_most)
+            .child(
+                h_flex()
+                    .items_start()
+                    .gap_4()
+                    .child(div().flex_1().min_w_0().child(every))
+                    .child(div().flex_1().min_w_0().child(at_most)),
+            )
             .child(
                 v_flex()
                     .gap_1()

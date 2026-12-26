@@ -2,12 +2,8 @@
 
 # The section's title.
 pickup-title = Recogida de incidencias
-# What the section is for, when nothing can be changed or is being read.
+# What the section is for.
 pickup-intro = Inicia un agente para cada incidencia que esté lista.
-# Under the title when changes can be made. $workspace is the Workspace whose settings.toml gets them.
-pickup-intro-writes = Inicia un agente para cada incidencia que esté lista. Los cambios se guardan en { $workspace } y se aplican al fusionar su rama.
-# Under the title when no live Workspace exists to write to.
-pickup-intro-no-workspace = Inicia un agente para cada incidencia que esté lista. Crea un espacio de trabajo arriba para cambiar la configuración.
 pickup-empty = Este proyecto no recoge incidencias.
 pickup-loading = Leyendo las recogidas…
 # Button that opens the dialog for a new pickup.

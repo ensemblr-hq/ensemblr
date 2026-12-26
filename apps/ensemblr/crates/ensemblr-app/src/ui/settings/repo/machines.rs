@@ -13,7 +13,7 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::pill::{Tone, pill};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
-use ensemblr_ui::settings_parts::{alert_of, group, note};
+use ensemblr_ui::settings_parts::{alert_of, group, note, section, section_with_action};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
@@ -32,6 +32,7 @@ use crate::model::fleet::Busy;
 use crate::state::app::AppState;
 use crate::state::automations::Automations;
 use crate::strings::automation_machines as words;
+use crate::strings::fleet::MEMBER_YOU;
 
 /// The section.
 pub(in super::super) struct MachinesSection {
@@ -185,68 +186,52 @@ impl Render for MachinesSection {
         let Some(shown) = self.content(cx) else {
             return div().hidden();
         };
-        let body = v_flex()
-            .gap_3()
-            .children(shown.above.as_ref().map(|above| Self::above(above, cx)))
-            .children(self.outside_alert(&shown, cx));
         let rows = shown
             .rows
             .iter()
             .enumerate()
             .map(|(index, row)| self.row(index, row, shown.pane, cx))
             .collect();
-        div()
+        let none_chosen = matches!(shown.above, Some(Above::NoneChosen));
+        let body = v_flex()
+            .gap_3()
+            .children(none_chosen.then(|| Self::none_chosen(cx)))
+            .children(self.outside_alert(&shown, cx))
+            .child(group(rows, cx))
             .child(
-                v_flex()
-                    .gap_3()
-                    .child(
-                        div()
-                            .px(gpui::px(ensemblr_ui::space::CARD))
-                            .text_section()
-                            .child(words::TITLE.get()),
-                    )
-                    .child(body)
-                    .child(group(rows, cx))
-                    .child(
-                        div()
-                            .px(gpui::px(ensemblr_ui::space::CARD))
-                            .child(note(words::LIMIT_HINT.get(), cx)),
-                    ),
-            )
+                div()
+                    .px(gpui::px(ensemblr_ui::space::CARD))
+                    .child(note(words::LIMIT_HINT.get(), cx)),
+            );
+        let line = match &shown.above {
+            Some(Above::Runs(machine)) => Some(words::runs_on(machine)),
+            Some(Above::Moving { to, stopping }) => Some(words::moving(to, stopping)),
+            Some(Above::NoneChosen) | None => None,
+        };
+        let title = words::TITLE.get();
+        div()
+            .child(match line {
+                Some(line) => section_with_action(
+                    title,
+                    Some(line.into()),
+                    to_fleet(words::CHANGE).into_any_element(),
+                    body,
+                    cx,
+                ),
+                None => section(title, None, body, cx),
+            })
             .probe("automation-machines-section")
     }
 }
 
 impl MachinesSection {
-    /// Which Machine runs them, with the way to the Fleet's picker.
-    fn above(above: &Above, cx: &App) -> AnyElement {
-        let open = |label: ensemblr_lang::Msg| {
-            Button::new("automation-machines-change")
-                .dense()
-                .outline()
-                .label(label.get())
-                .on_click(|_, window, cx| {
-                    window.dispatch_action(FleetSettings.boxed_clone(), cx);
-                })
-        };
-        let (text, button) = match above {
-            Above::Runs(machine) => (words::runs_on(machine), words::CHANGE),
-            Above::Moving { to, stopping } => (words::moving(to, stopping), words::CHANGE),
-            Above::NoneChosen => {
-                let body = v_flex()
-                    .gap_2()
-                    .child(words::NONE_CHOSEN.get())
-                    .child(h_flex().child(open(words::CHOOSE)));
-                return alert_of(IconName::TriangleAlert, cx.theme().warning, body, cx);
-            }
-        };
-        h_flex()
-            .gap_4()
-            .px(gpui::px(ensemblr_ui::space::CARD))
-            .items_center()
-            .child(div().flex_1().min_w_0().text_body().child(text))
-            .child(open(button))
-            .into_any_element()
+    /// The alert while the Fleet has no Machine chosen.
+    fn none_chosen(cx: &App) -> AnyElement {
+        let body = v_flex()
+            .gap_2()
+            .child(words::NONE_CHOSEN.get())
+            .child(h_flex().child(to_fleet(words::CHOOSE)));
+        alert_of(IconName::TriangleAlert, cx.theme().warning, body, cx)
     }
 
     /// The alert over a pane of a Machine outside the Fleet, with "Add to My
@@ -296,7 +281,6 @@ impl MachinesSection {
         pane: EnvironmentId,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
         let head = h_flex()
             .gap_3()
             .items_center()
@@ -313,24 +297,13 @@ impl MachinesSection {
                             .truncate()
                             .child(row.name.clone()),
                     )
+                    .children(row.this.then(|| note(MEMBER_YOU.get(), cx).flex_none()))
                     .children(
                         row.state
                             .map(|state| pill(tone(state), words::state(state), cx)),
                     ),
             )
-            .child(
-                h_flex()
-                    .flex_none()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_small()
-                            .text_color(muted)
-                            .child(words::AT_ONCE.get()),
-                    )
-                    .child(self.limit(index, row, cx)),
-            );
+            .children(self.limit(index, row, cx));
         let outside = (row.outside && row.env != pane).then(|| {
             h_flex()
                 .gap_4()
@@ -343,7 +316,7 @@ impl MachinesSection {
             .px_4()
             .py_3()
             .child(head)
-            .children(row.line.as_ref().map(|line| note(words::line(line), cx)))
+            .children(row.line.map(|line| note(words::line(line), cx)))
             .children(
                 row.lacks
                     .iter()
@@ -359,12 +332,13 @@ impl MachinesSection {
             .into_any_element()
     }
 
-    /// The row's "At once" picker: `As set`, then 1 to 10.
-    fn limit(&self, index: usize, row: &Row, cx: &Context<'_, Self>) -> AnyElement {
+    /// The row's "At once" picker after its label: `As set`, then 1 to 10.
+    /// None for a Machine whose limit nobody here can know.
+    fn limit(&self, index: usize, row: &Row, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let (limit, held) = match row.limit {
             Limit::Open(limit) => (limit, None),
             Limit::Held(limit, off) => (limit, Some(off)),
-            Limit::Unknown => return note("—", cx).into_any_element(),
+            Limit::Unknown => return None,
         };
         let off = held.is_some() || self.saving.contains(&row.env);
         let shown = limit.map_or_else(
@@ -401,11 +375,29 @@ impl MachinesSection {
         let wrapped = div()
             .id(("automation-machines-limit-tip", index))
             .child(picker);
-        match tip {
+        let wrapped = match tip {
             Some(tip) => wrapped.tip(tip).into_any_element(),
             None => wrapped.into_any_element(),
-        }
+        };
+        Some(
+            h_flex()
+                .flex_none()
+                .gap_2()
+                .items_center()
+                .child(note(words::AT_ONCE.get(), cx))
+                .child(wrapped)
+                .into_any_element(),
+        )
     }
+}
+
+/// The button that opens the Fleet's picker in Settings.
+fn to_fleet(label: ensemblr_lang::Msg) -> Button {
+    Button::new("automation-machines-change")
+        .dense()
+        .outline()
+        .label(label.get())
+        .on_click(|_, window, cx| window.dispatch_action(FleetSettings.boxed_clone(), cx))
 }
 
 /// Something `row`'s Machine lacks, with the command that signs it in.

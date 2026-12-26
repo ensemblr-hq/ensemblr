@@ -48,17 +48,8 @@ automation-machines-note-older = アップデートするまで、そこでオ�
 # Under the selected Machine's row while it can't be reached.
 automation-machines-note-nothing-runs = このマシンが戻るまで何も実行されません。
 
-# Under an unreachable Machine that hasn't stopped. $machine is the selected one.
-automation-machines-note-waits = { $machine } がこのマシンを待っています。
-
 # Under the selected Machine's row when it lacks the repository.
 automation-machines-note-no-repository = このリポジトリはこのマシンにありません。そこで Workspace を作成するとクローンされます。
-
-# Under a row that is stopping. $machine takes over.
-automation-machines-note-stopping = 新しい作業は開始しません。作業が終わると { $machine } が引き継ぎます。
-
-# Under the selected Machine's row while it waits. $stopping are the names.
-automation-machines-note-waiting = { $stopping } の停止を待っています。
 
 # Under the selected Machine's row just after it started or woke.
 automation-machines-note-checking = まずフリートに確認してから開始します。
@@ -76,7 +67,7 @@ automation-machines-outside-alone = { $machine } はフリートに入ってい�
 automation-machines-lacks-tracker = そこでは { $tracker } にサインインしていません。「設定」の「連携」で接続してください。
 
 # A Machine lacks a forge sign-in. $forge is GitHub or GitLab; the command follows.
-automation-machines-lacks-forge = issue を引き受けるには { $forge } へのサインインが必要です。
+automation-machines-lacks-forge = 課題を引き受けるには { $forge } へのサインインが必要です。
 
 # The label of a Machine's limit picker.
 automation-machines-limit-label = 同時実行
@@ -88,7 +79,7 @@ automation-machines-limit-as-set = 設定どおり
 automation-machines-limit-as-set-detail = 各リポジトリの指定に従う
 
 # Under the rows.
-automation-machines-limit-hint = 同時実行：1 台のマシンが 1 つのリポジトリで同時に取り組む issue の数です。そのマシンのすべてのリポジトリに適用され、ファイルは変更されません。
+automation-machines-limit-hint = 同時実行：1 台のマシンが 1 つのリポジトリで同時に取り組む課題の数です。そのマシンのすべてのリポジトリに適用され、ファイルは変更されません。
 
 # A switch's tooltip: the runner can't be reached. $machine is it.
 automation-machines-held-unreachable = { $machine } に接続できません。
@@ -113,7 +104,7 @@ automation-machines-copy-note = どのオートメーションがオンか、ど
 runs-on-title = オートメーションを実行するマシン
 
 # Under it.
-runs-on-body = このマシンだけが、すべてのリポジトリのオートメーションを実行し、issue を引き受けます。電源が切れている間は何も実行されません。
+runs-on-body = このマシンだけが、すべてのリポジトリのオートメーションを実行し、課題を引き受けます。電源が切れている間は何も実行されません。
 
 # The picker while nothing is chosen.
 runs-on-choose = マシンを選択
@@ -132,7 +123,7 @@ runs-on-waiting-older = { $machine } の停止を待っていますが、アッ�
 runs-on-give-up = もう戻らない
 
 # An alert about a member on another version. $machine is it.
-runs-on-older = { $machine } は別のバージョンの Ensemblr を実行しており、そこでオンにしたものは引き続き実行される場合があります。このルールはアップデート後に適用されます。
+runs-on-older = { $machine } は別のバージョンの Ensemblr を実行しています。アップデートするまで、そこでオンにしたものは引き続き実行される場合があります。
 
 # Opens the four limits.
 runs-on-limits = この選択の制限
@@ -144,7 +135,7 @@ runs-on-limit-removed = 削除した、または待つのをやめたマシン�
 runs-on-limit-apart = まだ出会っていないマシンはそれぞれ単独で実行し、出会った時点で実行中のものは最後まで実行します。互いに接続できないマシンで行った 2 つの選択は、出会うまで両方とも実行される可能性があります。
 
 # A limit of the one-Machine rule.
-runs-on-limit-again = 移行後、issue が再び準備完了になったり、以前のマシンで Session を再開したりすると、2 回目の開始につながることがあります。
+runs-on-limit-again = 移行後、課題が再び準備完了になったり、以前のマシンで Session を再開したりすると、2 回目の開始につながることがあります。
 
 # A limit of the one-Machine rule.
 runs-on-limit-backup = 古いバックアップから復元したマシンは、フリートに接続するまで、自分がまだ選択されていると認識することがあります。
@@ -152,9 +143,12 @@ runs-on-limit-backup = 古いバックアップから復元したマシンは、
 # The question's title. $machine is the one given up on.
 give-up-title = { $machine } はもう戻りませんか？
 
-# Its body. $selected stops waiting for $machine.
-give-up-body = { $selected } は待つのをやめます。{ $machine } がどこかでまだ動いている場合、フリートに再び接続するまで、そちらでもオートメーションが開始される可能性があります。開始済みの処理は最後まで実行されます。
-give-up-body-alone = フリートは待つのをやめます。{ $machine } がどこかでまだ動いている場合、フリートに再び接続するまで、そちらでもオートメーションが開始される可能性があります。開始済みの処理は最後まで実行されます。
+# Its body. $selected stops waiting for it.
+give-up-body = { $selected } は待つのをやめます。
+give-up-body-alone = フリートは待つのをやめます。
+
+# After it, a paragraph of its own: what a Machine that is still on does. $machine is it.
+give-up-still-on = { $machine } がどこかでまだ動いている場合、フリートに再び接続するまで、そこでオートメーションが開始される可能性があります。開始済みの処理は最後まで実行されます。
 
 # Its button.
 give-up-ok = 待つのをやめる
@@ -162,8 +156,8 @@ give-up-ok = 待つのをやめる
 # Members that can't be reached now. $machines are their names.
 give-up-unreachable = { $machines } には今接続できないため、後で伝わります。それまでは、そちらで別のマシンを選択しないでください。
 
-# Added to the removal of the selected Machine. $machine is it.
-give-up-remove-selected = オートメーションはこのマシンで実行されているため、別のマシンを選択するまで停止します。{ $machine } がどこかでまだ動いている場合、フリートに再び接続するまで開始される可能性があります。開始済みの処理は最後まで実行されます。
+# Added to the removal of the selected Machine.
+give-up-remove-selected = 別のマシンを選択するまで、オートメーションは停止します。
 
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = オートメーションを { $machine } で実行しますか？
@@ -178,7 +172,7 @@ choose-machine-first = 以降、フリートの他のマシンはオートメー
 choose-machine-turn-on = そこでオンにするもの
 
 # A pickup's ready marker. $marker is a status or label.
-choose-machine-marked = { $marker } の付いた issue
+choose-machine-marked = { $marker } の付いた課題
 
 # Repositories the chosen Machine doesn't have. $machine is it, $repositories their names.
 choose-machine-missing = { $machine } にないもの：{ $repositories }

@@ -71,11 +71,14 @@ impl AppState {
                             .find(|held| held.origin.as_ref() == Some(origin))
                     }),
                 };
+                let key = self.member_key(slot, conn);
+                let in_fleet = key.and_then(|key| self.fleet().list()?.members.get(&key));
                 Machine {
                     env,
-                    name: list::name_of(conn),
+                    name: in_fleet
+                        .map_or_else(|| list::name_of(conn), |member| member.name.clone()),
                     own: slot == Slot::Own,
-                    key: self.member_key(slot, conn),
+                    key,
                     contact: conn.connection,
                     host: conn.store.automation_host.clone(),
                     list: held

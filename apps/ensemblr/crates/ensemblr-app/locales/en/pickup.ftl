@@ -2,12 +2,8 @@
 
 # The section's title.
 pickup-title = Issue pickup
-# What the section is for, when nothing can be changed or is being read.
+# What the section is for.
 pickup-intro = Starts an agent on each issue that is ready.
-# Under the title when changes can be made. $workspace is the Workspace whose settings.toml gets them.
-pickup-intro-writes = Starts an agent on each issue that is ready. Your changes go to { $workspace } and count once its branch is merged.
-# Under the title when no live Workspace exists to write to.
-pickup-intro-no-workspace = Starts an agent on each issue that is ready. Create a Workspace above to change them.
 pickup-empty = This Project picks up no issues.
 pickup-loading = Reading the pickups…
 # Button that opens the dialog for a new pickup.
@@ -16,7 +12,7 @@ pickup-edit = Edit
 # Menu item of a row.
 pickup-remove = Remove…
 # Menu item on a pickup the Workspace removes: puts the block back.
-pickup-keep = Keep it
+pickup-keep = Keep It
 # Button that opens the menu of statuses and labels.
 pickup-choose = Choose
 # Tooltip of a row's ⋯ button.

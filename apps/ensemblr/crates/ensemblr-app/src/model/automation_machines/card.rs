@@ -16,6 +16,8 @@ pub(crate) struct Member {
     pub(crate) key: MachineKey,
     /// Its name.
     pub(crate) name: String,
+    /// It is this computer.
+    pub(crate) this: bool,
     /// How the connection to it stands.
     pub(crate) contact: Connection,
 }
@@ -70,6 +72,7 @@ pub(crate) fn card(machines: &[Machine]) -> Card {
                 env: machine.env,
                 key: machine.key?,
                 name: machine.name.clone(),
+                this: machine.own,
                 contact: machine.contact,
             };
             Some((!machine.own, member))

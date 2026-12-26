@@ -25,6 +25,8 @@ pub(crate) const COPY_NOTE: Msg = msg("automation-machines-copy-note");
 
 pub(crate) const RUNS_ON_TITLE: Msg = msg("runs-on-title");
 pub(crate) const RUNS_ON_BODY: Msg = msg("runs-on-body");
+/// What removing the selected Machine adds to the removal's question.
+pub(crate) const REMOVE_SELECTED: Msg = msg("give-up-remove-selected");
 pub(crate) const RUNS_ON_CHOOSE: Msg = msg("runs-on-choose");
 pub(crate) const STOPPED: Msg = msg("runs-on-stopped");
 pub(crate) const WONT_COME_BACK: Msg = msg("runs-on-give-up");
@@ -88,24 +90,12 @@ pub(crate) fn state(state: State) -> &'static str {
 }
 
 /// The sentence under a row's name.
-pub(crate) fn line(line: &Line) -> String {
+pub(crate) fn line(line: Line) -> &'static str {
     match line {
-        Line::Older => tr("automation-machines-note-older").to_owned(),
-        Line::NothingRuns => tr("automation-machines-note-nothing-runs").to_owned(),
-        Line::Waits(machine) => tr_with(
-            "automation-machines-note-waits",
-            &[("machine", machine.into())],
-        ),
-        Line::NoRepository => tr("automation-machines-note-no-repository").to_owned(),
-        Line::Stopping(machine) => tr_with(
-            "automation-machines-note-stopping",
-            &[("machine", machine.into())],
-        ),
-        Line::Waiting(stopping) => tr_with(
-            "automation-machines-note-waiting",
-            &[("stopping", stopping.join(", ").into())],
-        ),
-        Line::Checking => tr("automation-machines-note-checking").to_owned(),
+        Line::Older => tr("automation-machines-note-older"),
+        Line::NothingRuns => tr("automation-machines-note-nothing-runs"),
+        Line::NoRepository => tr("automation-machines-note-no-repository"),
+        Line::Checking => tr("automation-machines-note-checking"),
     }
 }
 
@@ -183,16 +173,18 @@ pub(crate) fn give_up_title(machine: &str) -> String {
     tr_with("give-up-title", &[("machine", machine.into())])
 }
 
-/// "It won't come back"'s body, naming the selected Machine while there is
+/// What giving up on a Machine does, naming the selected one while there is
 /// one.
-pub(crate) fn give_up_body(selected: Option<&str>, machine: &str) -> String {
+pub(crate) fn give_up_body(selected: Option<&str>) -> String {
     match selected {
-        Some(selected) => tr_with(
-            "give-up-body",
-            &[("selected", selected.into()), ("machine", machine.into())],
-        ),
-        None => tr_with("give-up-body-alone", &[("machine", machine.into())]),
+        Some(selected) => tr_with("give-up-body", &[("selected", selected.into())]),
+        None => tr("give-up-body-alone").to_owned(),
     }
+}
+
+/// What `machine` can do while it is on somewhere out of the Fleet's reach.
+pub(crate) fn still_on(machine: &str) -> String {
+    tr_with("give-up-still-on", &[("machine", machine.into())])
 }
 
 /// The members that will hear of a choice later.
@@ -201,11 +193,6 @@ pub(crate) fn unheard(machines: &[String]) -> String {
         "give-up-unreachable",
         &[("machines", machines.join(", ").into())],
     )
-}
-
-/// What removing the selected Machine adds to the removal's question.
-pub(crate) fn remove_selected(machine: &str) -> String {
-    tr_with("give-up-remove-selected", &[("machine", machine.into())])
 }
 
 /// The choosing dialog's title.

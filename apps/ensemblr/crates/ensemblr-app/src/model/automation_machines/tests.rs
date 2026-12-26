@@ -165,13 +165,10 @@ fn a_machine_that_has_not_stopped_is_waited_for() {
     let rows = rows(env(1), true, &machines);
 
     assert_eq!(rows[0].state, Some(State::Waiting));
-    assert_eq!(
-        rows[0].line,
-        Some(Line::Waiting(vec!["build-box".to_owned()]))
-    );
+    assert_eq!(rows[0].line, None, "the line over the rows says it");
     assert_eq!(rows[1].name, "build-box");
     assert_eq!(rows[1].state, Some(State::Stopping));
-    assert_eq!(rows[1].line, Some(Line::Stopping("Studio".to_owned())));
+    assert_eq!(rows[1].line, None);
     assert_eq!(
         above(env(1), &machines),
         Some(Above::Moving {

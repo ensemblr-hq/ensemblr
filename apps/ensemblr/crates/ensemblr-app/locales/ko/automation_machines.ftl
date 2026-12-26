@@ -48,17 +48,8 @@ automation-machines-note-older = 업데이트하기 전까지는 그곳에서 �
 # Under the selected Machine's row while it can't be reached.
 automation-machines-note-nothing-runs = 이 기기가 돌아올 때까지 아무것도 실행되지 않아요.
 
-# Under an unreachable Machine that hasn't stopped. $machine is the selected one.
-automation-machines-note-waits = { $machine }에서 이 기기를 기다려요.
-
 # Under the selected Machine's row when it lacks the repository.
 automation-machines-note-no-repository = 이 저장소가 그 기기에 없어요. 그곳에서 Workspace를 만들면 클론돼요.
-
-# Under a row that is stopping. $machine takes over.
-automation-machines-note-stopping = 새 작업은 시작하지 않아요. 하던 작업이 끝나면 { $machine }에서 이어받아요.
-
-# Under the selected Machine's row while it waits. $stopping are the names.
-automation-machines-note-waiting = { $stopping }의 실행이 멈추기를 기다려요.
 
 # Under the selected Machine's row just after it started or woke.
 automation-machines-note-checking = 먼저 플릿에 확인한 뒤 시작해요.
@@ -132,7 +123,7 @@ runs-on-waiting-older = { $machine }의 실행이 멈추기를 기다리는데 �
 runs-on-give-up = 돌아오지 않아요
 
 # An alert about a member on another version. $machine is it.
-runs-on-older = { $machine } 기기는 다른 버전의 Ensemblr를 실행 중이라 그곳에서 켠 것을 계속 실행할 수 있어요. 이 규칙은 업데이트한 뒤에 적용돼요.
+runs-on-older = { $machine } 기기는 다른 버전의 Ensemblr를 실행 중이에요. 업데이트할 때까지 그곳에서 켠 것을 계속 실행할 수 있어요.
 
 # Opens the four limits.
 runs-on-limits = 이 선택의 한계
@@ -152,9 +143,12 @@ runs-on-limit-backup = 오래된 백업에서 복원한 기기는 플릿에 연�
 # The question's title. $machine is the one given up on.
 give-up-title = { $machine } 기기가 돌아오지 않나요?
 
-# Its body. $selected stops waiting for $machine.
-give-up-body = { $selected }에서 더는 기다리지 않아요. { $machine } 기기가 어딘가에 아직 켜져 있으면 플릿에 다시 연결할 때까지 그 기기도 자동화를 시작할 수 있어요. 이미 시작한 작업은 끝까지 실행돼요.
-give-up-body-alone = 플릿에서 더는 기다리지 않아요. { $machine } 기기가 어딘가에 아직 켜져 있으면 플릿에 다시 연결할 때까지 그 기기도 자동화를 시작할 수 있어요. 이미 시작한 작업은 끝까지 실행돼요.
+# Its body. $selected stops waiting for it.
+give-up-body = { $selected }에서 더는 기다리지 않아요.
+give-up-body-alone = 플릿에서 더는 기다리지 않아요.
+
+# After it, a paragraph of its own: what a Machine that is still on does. $machine is it.
+give-up-still-on = { $machine } 기기가 어딘가에 아직 켜져 있으면 플릿에 다시 연결할 때까지 그 기기에서 자동화를 시작할 수 있어요. 이미 시작한 작업은 끝까지 실행돼요.
 
 # Its button.
 give-up-ok = 그만 기다리기
@@ -162,8 +156,8 @@ give-up-ok = 그만 기다리기
 # Members that can't be reached now. $machines are their names.
 give-up-unreachable = { $machines }에는 지금 연결할 수 없어서 나중에 알게 돼요. 그동안 그 기기에서 다른 기기를 선택하지 마세요.
 
-# Added to the removal of the selected Machine. $machine is it.
-give-up-remove-selected = 자동화가 이 기기에서 실행되므로 다른 기기를 선택할 때까지 멈춰요. { $machine } 기기가 어딘가에 아직 켜져 있으면 플릿에 다시 연결할 때까지 자동화를 시작할 수 있어요. 이미 시작한 작업은 끝까지 실행돼요.
+# Added to the removal of the selected Machine.
+give-up-remove-selected = 다른 기기를 선택할 때까지 자동화가 멈춰요.
 
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = { $machine }에서 자동화를 실행할까요?

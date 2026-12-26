@@ -2,12 +2,8 @@
 
 # The section's title.
 pickup-title = Issue-Übernahme
-# What the section is for, when nothing can be changed or is being read.
+# What the section is for.
 pickup-intro = Startet einen Agenten für jedes bereite Issue.
-# Under the title when changes can be made. $workspace is the Workspace whose settings.toml gets them.
-pickup-intro-writes = Startet einen Agenten für jedes bereite Issue. Ihre Änderungen gehen nach { $workspace } und gelten, sobald dessen Branch gemergt ist.
-# Under the title when no live Workspace exists to write to.
-pickup-intro-no-workspace = Startet einen Agenten für jedes bereite Issue. Erstellen Sie oben einen Workspace, um die Einstellungen zu ändern.
 pickup-empty = Dieses Projekt übernimmt keine Issues.
 pickup-loading = Übernahmen werden gelesen …
 # Button that opens the dialog for a new pickup.

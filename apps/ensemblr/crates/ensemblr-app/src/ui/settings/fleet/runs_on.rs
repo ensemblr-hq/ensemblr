@@ -23,6 +23,7 @@ use crate::model::Connection;
 use crate::model::automation_machines::card::{Card, Member, Waited, card as card_of};
 use crate::model::automation_machines::rows::State;
 use crate::strings::automation_machines as words;
+use crate::strings::fleet::MEMBER_YOU;
 use crate::ui::fleet::choose_machine;
 
 /// Why "It won't come back" was refused, and for which wait.
@@ -57,13 +58,16 @@ struct GiveUp {
 impl GiveUp {
     /// The question the button asks.
     fn question(&self) -> Question {
-        let mut body = words::give_up_body(self.selected.as_deref(), &self.name);
+        let mut paragraphs = vec![
+            words::give_up_body(self.selected.as_deref()),
+            words::still_on(&self.name),
+        ];
         if !self.unheard.is_empty() {
-            body = format!("{body}\n\n{}", words::unheard(&self.unheard));
+            paragraphs.push(words::unheard(&self.unheard));
         }
         Question {
             title: words::give_up_title(&self.name).into(),
-            description: SharedString::from(body),
+            description: SharedString::from(paragraphs.join("\n\n")),
             ok: words::GIVE_UP_OK.get().into(),
             variant: ButtonVariant::Danger,
         }
@@ -163,11 +167,12 @@ impl FleetSection {
                     Connection::Unreachable => Some(State::Unreachable { stops: false }),
                     Connection::Incompatible => Some(State::NeedsUpdate),
                 };
+                let you = member.this.then(|| MEMBER_YOU.get());
                 PickRow {
                     disabled: why.is_some(),
                     ..PickRow::new(
                         member.name.clone(),
-                        why.map(words::state).unwrap_or_default(),
+                        why.map(words::state).or(you).unwrap_or_default(),
                         chosen == Some(member.env),
                     )
                 }
@@ -210,10 +215,7 @@ impl FleetSection {
                     cx,
                 );
             }));
-        let body = v_flex()
-            .gap_2()
-            .child(text)
-            .child(h_flex().justify_end().child(give_up));
+        let body = v_flex().gap_2().child(text).child(h_flex().child(give_up));
         alert_of(IconName::TriangleAlert, cx.theme().warning, body, cx)
     }
 

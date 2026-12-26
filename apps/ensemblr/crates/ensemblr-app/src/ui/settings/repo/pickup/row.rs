@@ -1,13 +1,14 @@
 //! One pickup's row: its name and switch, the ready marker and the prompt in
-//! full, what the picked file changes, how it stands, and its buttons.
+//! full, how it stands, what the picked file changes, and its buttons.
 
 use ensemblr_client::AutomationView;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_ui::commands::command_chip;
+use ensemblr_ui::menu::{Menu, Row as MenuRow};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::pill::{Tone, pill};
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::note;
+use ensemblr_ui::settings_parts::{marked_row, note};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
@@ -15,7 +16,7 @@ use gpui::{
     ParentElement as _, SharedString, Styled as _, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
@@ -24,8 +25,8 @@ use crate::model::automations::compact_span;
 use crate::model::pickup::{Changes, Edit, Pickup, Row};
 use crate::strings::automations as automation_words;
 use crate::strings::pickup as words;
-use crate::ui::settings::repo::automations::{held_off, run_availability, tone};
-use crate::ui::settings::row::{RowState, setting_row_over};
+use crate::ui::destructive::menu_row;
+use crate::ui::settings::repo::automations::{held_off, next_run, run_availability, state_chip};
 
 impl PickupSection {
     /// The row of one pickup; `index` names its controls.
@@ -36,24 +37,28 @@ impl PickupSection {
         page: &Page<'_>,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
-        let mut extra = v_flex().gap_2().child(declared(index, row, cx));
-        if let Some(diff) = differs(index, row, page, cx) {
-            extra = extra.child(diff);
-        }
-        extra = extra.child(facts(row, page, cx));
+        let mut extra = v_flex()
+            .gap_2()
+            .child(declared(index, row, cx))
+            .child(note(facts(row, page, cx), cx));
         let view = row.view.filter(|_| page.known);
         if view.is_some_and(|view| view.state == AutomationState::Changed) {
             extra = extra.child(note(words::CHANGED.get(), cx));
         }
         extra = extra
-            .children(view.map(|view| runs(view, cx)))
+            .children(differs(index, row, page, cx))
             .child(self.buttons(index, row, page, cx));
-        setting_row_over(
+        let chip = match row.view {
+            Some(_) => view.and_then(|view| state_chip(view.state, cx)),
+            None => Some(pill(Tone::Needs, words::NOT_MERGED.get(), cx).into_any_element()),
+        };
+        marked_row(
             row.name.to_string(),
+            chip,
             None,
             self.switch(index, row, page, cx),
-            &RowState::default(),
             Some(extra.into_any_element()),
+            true,
             cx,
         )
     }
@@ -167,7 +172,7 @@ impl PickupSection {
             .into_any_element()
     }
 
-    /// The ⋯ menu: Remove, or Keep it for a block the file already removed.
+    /// The ⋯ menu: Remove, or Keep It for a block the file already removed.
     fn more(index: usize, row: &Row<'_>, page: &Page<'_>, cx: &Context<'_, Self>) -> AnyElement {
         let (name, removed) = (row.name, row.edit == Edit::Removed);
         let merged = row.view.is_some();
@@ -183,23 +188,23 @@ impl PickupSection {
             .tip(words::MORE)
             .probe(format!("pickup-more-{index}"))
             .disabled(page.pending)
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
                 let (section, workspace) = (section.clone(), workspace.clone());
                 let label = if removed { words::KEEP } else { words::REMOVE };
-                menu.item(
-                    PopupMenuItem::new(label.get()).on_click(move |_, window, cx| {
-                        let (section, workspace) = (section.clone(), workspace.clone());
-                        window.defer(cx, move |window, cx| {
-                            let _gone = section.update(cx, |this, cx| {
-                                if removed {
-                                    this.keep(name, cx);
-                                } else {
-                                    PickupSection::ask_remove(name, &workspace, merged, window, cx);
-                                }
-                            });
+                let item = MenuRow::new(label.get()).on_click(move |_, window, cx| {
+                    let (section, workspace) = (section.clone(), workspace.clone());
+                    window.defer(cx, move |window, cx| {
+                        let _gone = section.update(cx, |this, cx| {
+                            if removed {
+                                this.keep(name, cx);
+                            } else {
+                                PickupSection::ask_remove(name, &workspace, merged, window, cx);
+                            }
                         });
-                    }),
-                )
+                    });
+                });
+                let item = if removed { item } else { menu_row(item) };
+                Menu::new().row(item).build(menu, window, cx)
             })
             .into_any_element()
     }
@@ -264,68 +269,48 @@ fn changed_keys(index: usize, branch: &str, changes: &Changes, cx: &App) -> AnyE
             cx,
         ));
     }
-    if let Some(every) = changes.every {
-        lines = lines.child(note(automation_words::every(&every.to_string()), cx));
-    }
-    if let Some(limit) = changes.max_active {
-        lines = lines.child(note(words::at_most(limit.get()), cx));
-    }
-    lines.into_any_element()
-}
-
-/// The state chip, how often the merged block runs and how many are at work.
-fn facts(row: &Row<'_>, page: &Page<'_>, cx: &App) -> AnyElement {
-    let chip = match row.view {
-        Some(view) => page
-            .known
-            .then(|| pill(tone(view.state), automation_words::state(view.state), cx)),
-        None => Some(pill(Tone::Needs, words::NOT_MERGED.get(), cx)),
-    };
-    let every = automation_words::every(&row.shown.every.to_string());
-    let at_work = row
-        .view
-        .filter(|view| {
-            page.known && matches!(view.state, AutomationState::On | AutomationState::Failing)
-        })
-        .and_then(|view| view.pickup.as_ref())
-        .map(|status| note(words::at_work(page.at_work, status.limit.get()), cx));
-    h_flex()
-        .flex_wrap()
-        .items_center()
-        .gap_2()
-        .children(chip)
-        .child(note(every, cx))
-        .children(at_work)
+    let every = changes
+        .every
+        .map(|every| automation_words::every(&every.to_string()));
+    let limit = changes.max_active.map(|limit| words::at_most(limit.get()));
+    let facts: Vec<String> = every.into_iter().chain(limit).collect();
+    lines
+        .children((!facts.is_empty()).then(|| note(facts.join(" · "), cx)))
         .into_any_element()
 }
 
-/// When the next run is due and how the latest one went.
-fn runs(view: &AutomationView, cx: &App) -> AnyElement {
+/// How often the shown block runs; then, for a merged one the runner has
+/// answered for, how many are at work while it is on, when the next run is
+/// due and how the latest went.
+fn facts(row: &Row<'_>, page: &Page<'_>, cx: &App) -> String {
     let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
-    let next = view
-        .next_due_at
-        .map(|due| note(automation_words::next_due(&compact_span(due - now)), cx));
-    let latest = match &view.latest {
-        Some(run) => {
-            let ago = compact_span(now - run.ended_at.or(run.started_at).unwrap_or(run.queued_at));
-            let line = match (&run.pickup, run.outcome) {
-                (Some(report), ensemblr_client::RunOutcome::Succeeded) => words::latest(
-                    &ago,
-                    report.started.len(),
-                    report.left_out.len() + report.more_left_out as usize,
-                ),
-                _ => {
-                    automation_words::latest_run(automation_words::outcome(run.outcome), &ago, None)
-                }
-            };
-            note(line, cx)
-        }
-        None => note(automation_words::NEVER_RAN.get(), cx),
+    let mut facts = vec![automation_words::every(&row.shown.every.to_string())];
+    if let Some(view) = row.view.filter(|_| page.known) {
+        let on = matches!(view.state, AutomationState::On | AutomationState::Failing);
+        facts.extend(
+            view.pickup
+                .as_ref()
+                .filter(|_| on)
+                .map(|status| words::at_work(page.at_work, status.limit.get())),
+        );
+        facts.extend(next_run(view, now));
+        facts.push(latest(view, now));
+    }
+    facts.join(" · ")
+}
+
+/// How the latest run of `view` went, seen from `now`, or that none has.
+fn latest(view: &AutomationView, now: i64) -> String {
+    let Some(run) = &view.latest else {
+        return automation_words::NEVER_RAN.get().to_owned();
     };
-    h_flex()
-        .flex_wrap()
-        .gap_x_3()
-        .children(next)
-        .child(latest)
-        .into_any_element()
+    let ago = compact_span(now - run.ended_at.or(run.started_at).unwrap_or(run.queued_at));
+    match (&run.pickup, run.outcome) {
+        (Some(report), ensemblr_client::RunOutcome::Succeeded) => words::latest(
+            &ago,
+            report.started.len(),
+            report.left_out.len() + report.more_left_out as usize,
+        ),
+        _ => automation_words::latest_run(automation_words::outcome(run.outcome), &ago, None),
+    }
 }

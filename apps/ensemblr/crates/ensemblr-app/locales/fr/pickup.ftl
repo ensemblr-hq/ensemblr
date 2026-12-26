@@ -2,12 +2,8 @@
 
 # The section's title.
 pickup-title = Prise en charge des tickets
-# What the section is for, when nothing can be changed or is being read.
+# What the section is for.
 pickup-intro = Lance un agent pour chaque ticket prêt.
-# Under the title when changes can be made. $workspace is the Workspace whose settings.toml gets them.
-pickup-intro-writes = Lance un agent pour chaque ticket prêt. Vos changements sont enregistrés dans { $workspace } et s'appliquent une fois sa branche fusionnée.
-# Under the title when no live Workspace exists to write to.
-pickup-intro-no-workspace = Lance un agent pour chaque ticket prêt. Créez un espace de travail ci-dessus pour modifier la configuration.
 pickup-empty = Ce projet ne prend en charge aucun ticket.
 pickup-loading = Lecture des prises en charge…
 # Button that opens the dialog for a new pickup.

@@ -14,7 +14,6 @@ use crate::strings::{msg, tr, tr_with};
 
 pub(crate) const TITLE: Msg = msg("pickup-title");
 pub(crate) const INTRO: Msg = msg("pickup-intro");
-pub(crate) const INTRO_NO_WORKSPACE: Msg = msg("pickup-intro-no-workspace");
 pub(crate) const EMPTY: Msg = msg("pickup-empty");
 pub(crate) const LOADING: Msg = msg("pickup-loading");
 pub(crate) const ADD: Msg = msg("pickup-add");
@@ -66,11 +65,6 @@ pub(crate) const NONE_READY: Msg = msg("pickup-run-none-ready");
 pub(crate) const LOOKING: Msg = msg("pickup-run-looking");
 pub(crate) const STARTING: Msg = msg("pickup-run-starting");
 pub(crate) const GONE: Msg = msg("pickup-run-gone");
-
-/// The intro naming the Workspace that changes go to.
-pub(crate) fn intro_writes(workspace: &str) -> String {
-    tr_with("pickup-intro-writes", &[("workspace", workspace.into())])
-}
 
 /// A list with nothing in it, naming the tracker that picks up nothing.
 pub(crate) fn scope_none(source: IssueSource) -> String {

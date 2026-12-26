@@ -2,12 +2,8 @@
 
 # The section's title.
 pickup-title = Ανάληψη ζητημάτων
-# What the section is for, when nothing can be changed or is being read.
+# What the section is for.
 pickup-intro = Ξεκινά έναν πράκτορα για κάθε έτοιμο ζήτημα.
-# Under the title when changes can be made. $workspace is the Workspace whose settings.toml gets them.
-pickup-intro-writes = Ξεκινά έναν πράκτορα για κάθε έτοιμο ζήτημα. Οι αλλαγές σας αποθηκεύονται στο { $workspace } και ισχύουν όταν γίνει merge ο κλάδος του.
-# Under the title when no live Workspace exists to write to.
-pickup-intro-no-workspace = Ξεκινά έναν πράκτορα για κάθε έτοιμο ζήτημα. Δημιουργήστε έναν χώρο εργασίας παραπάνω για να αλλάξετε τις ρυθμίσεις.
 pickup-empty = Αυτό το έργο δεν αναλαμβάνει ζητήματα.
 pickup-loading = Ανάγνωση των αναλήψεων…
 # Button that opens the dialog for a new pickup.

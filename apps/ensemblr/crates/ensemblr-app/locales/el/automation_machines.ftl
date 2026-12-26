@@ -48,17 +48,8 @@ automation-machines-note-older = Μέχρι να ενημερωθεί, μπορ�
 # Under the selected Machine's row while it can't be reached.
 automation-machines-note-nothing-runs = Τίποτα δεν εκτελείται μέχρι να επιστρέψει.
 
-# Under an unreachable Machine that hasn't stopped. $machine is the selected one.
-automation-machines-note-waits = Το { $machine } το περιμένει.
-
 # Under the selected Machine's row when it lacks the repository.
 automation-machines-note-no-repository = Αυτό το αποθετήριο δεν υπάρχει εκεί. Δημιουργήστε εκεί ένα Workspace για να το κλωνοποιήσετε.
-
-# Under a row that is stopping. $machine takes over.
-automation-machines-note-stopping = Δεν ξεκινά τίποτα νέο. Το { $machine } αναλαμβάνει όταν τελειώσει η δουλειά του.
-
-# Under the selected Machine's row while it waits. $stopping are the names.
-automation-machines-note-waiting = Περιμένει να σταματήσει το { $stopping }.
 
 # Under the selected Machine's row just after it started or woke.
 automation-machines-note-checking = Πρώτα ρωτά το Fleet και μετά ξεκινά.
@@ -76,7 +67,7 @@ automation-machines-outside-alone = Το { $machine } δεν είναι στο F
 automation-machines-lacks-tracker = Δεν έχει γίνει σύνδεση στο { $tracker } εκεί. Συνδέστε το στις Ρυθμίσεις, Ενσωματώσεις.
 
 # A Machine lacks a forge sign-in. $forge is GitHub or GitLab; the command follows.
-automation-machines-lacks-forge = Χρειάζεται σύνδεση στο { $forge } για να αναλαμβάνει issues.
+automation-machines-lacks-forge = Χρειάζεται σύνδεση στο { $forge } για να αναλαμβάνει ζητήματα.
 
 # The label of a Machine's limit picker.
 automation-machines-limit-label = Ταυτόχρονα
@@ -88,7 +79,7 @@ automation-machines-limit-as-set = Όπως ορίζεται
 automation-machines-limit-as-set-detail = Ό,τι λέει κάθε αποθετήριο
 
 # Under the rows.
-automation-machines-limit-hint = Ταυτόχρονα: σε πόσα issues ενός αποθετηρίου δουλεύει ένα μηχάνημα. Ισχύει για όλα τα αποθετήρια εκεί και δεν αλλάζει κανένα αρχείο.
+automation-machines-limit-hint = Ταυτόχρονα: σε πόσα ζητήματα ενός αποθετηρίου δουλεύει ένα μηχάνημα. Ισχύει για όλα τα αποθετήρια εκεί και δεν αλλάζει κανένα αρχείο.
 
 # A switch's tooltip: the runner can't be reached. $machine is it.
 automation-machines-held-unreachable = Το { $machine } δεν είναι προσβάσιμο.
@@ -113,7 +104,7 @@ automation-machines-copy-note = Ποιοι αυτοματισμοί είναι �
 runs-on-title = Οι αυτοματισμοί εκτελούνται στο
 
 # Under it.
-runs-on-body = Μόνο αυτό το μηχάνημα εκτελεί αυτοματισμούς και αναλαμβάνει issues, για όλα τα αποθετήρια. Όταν είναι κλειστό, τίποτα δεν εκτελείται.
+runs-on-body = Μόνο αυτό το μηχάνημα εκτελεί αυτοματισμούς και αναλαμβάνει ζητήματα, για όλα τα αποθετήρια. Όταν είναι κλειστό, τίποτα δεν εκτελείται.
 
 # The picker while nothing is chosen.
 runs-on-choose = Επιλογή μηχανήματος
@@ -132,7 +123,7 @@ runs-on-waiting-older = Περιμένει να σταματήσει το { $mac
 runs-on-give-up = Δεν θα επιστρέψει
 
 # An alert about a member on another version. $machine is it.
-runs-on-older = Το { $machine } τρέχει άλλη έκδοση του Ensemblr και μπορεί ακόμα να εκτελεί όσα ενεργοποιήθηκαν εκεί. Ο κανόνας ισχύει μόλις ενημερωθεί.
+runs-on-older = Το { $machine } τρέχει άλλη έκδοση του Ensemblr. Μέχρι να ενημερωθεί, μπορεί ακόμα να εκτελεί όσα ενεργοποιήθηκαν εκεί.
 
 # Opens the four limits.
 runs-on-limits = Όρια αυτής της επιλογής
@@ -144,7 +135,7 @@ runs-on-limit-removed = Ένα μηχάνημα που αφαιρέσατε ή �
 runs-on-limit-apart = Μηχανήματα που δεν έχουν συναντηθεί εκτελούν μόνα τους και ολοκληρώνουν ό,τι έτρεχε όταν συναντηθούν. Δύο επιλογές σε μηχανήματα που δεν φτάνουν το ένα το άλλο μπορούν να εκτελούν και οι δύο μέχρι να συναντηθούν.
 
 # A limit of the one-Machine rule.
-runs-on-limit-again = Μετά από μεταφορά, ένα issue που είναι ξανά έτοιμο ή μια Session που συνεχίζετε στο παλιό μηχάνημα μπορεί να οδηγήσει σε δεύτερη εκκίνηση.
+runs-on-limit-again = Μετά από μεταφορά, ένα ζήτημα που είναι ξανά έτοιμο ή μια Session που συνεχίζετε στο παλιό μηχάνημα μπορεί να οδηγήσει σε δεύτερη εκκίνηση.
 
 # A limit of the one-Machine rule.
 runs-on-limit-backup = Ένα μηχάνημα που αποκαταστάθηκε από παλιό αντίγραφο ασφαλείας μπορεί να νομίζει ότι είναι ακόμα επιλεγμένο μέχρι να φτάσει το Fleet.
@@ -152,9 +143,12 @@ runs-on-limit-backup = Ένα μηχάνημα που αποκαταστάθηκ
 # The question's title. $machine is the one given up on.
 give-up-title = Το { $machine } δεν θα επιστρέψει;
 
-# Its body. $selected stops waiting for $machine.
-give-up-body = Το { $selected } σταματά να το περιμένει. Αν το { $machine } είναι ακόμα ανοιχτό κάπου, μπορεί κι αυτό να ξεκινά αυτοματισμούς μέχρι να φτάσει ξανά το Fleet σας. Ό,τι έχει ήδη ξεκινήσει ολοκληρώνεται.
-give-up-body-alone = Το Fleet σας σταματά να το περιμένει. Αν το { $machine } είναι ακόμα ανοιχτό κάπου, μπορεί κι αυτό να ξεκινά αυτοματισμούς μέχρι να φτάσει ξανά το Fleet σας. Ό,τι έχει ήδη ξεκινήσει ολοκληρώνεται.
+# Its body. $selected stops waiting for it.
+give-up-body = Το { $selected } σταματά να το περιμένει.
+give-up-body-alone = Το Fleet σας σταματά να το περιμένει.
+
+# After it, a paragraph of its own: what a Machine that is still on does. $machine is it.
+give-up-still-on = Αν το { $machine } είναι ακόμα ανοιχτό κάπου, μπορεί να ξεκινά αυτοματισμούς μέχρι να φτάσει ξανά το Fleet σας. Ό,τι έχει ήδη ξεκινήσει ολοκληρώνεται.
 
 # Its button.
 give-up-ok = Να μην το περιμένει άλλο
@@ -162,8 +156,8 @@ give-up-ok = Να μην το περιμένει άλλο
 # Members that can't be reached now. $machines are their names.
 give-up-unreachable = Το { $machines } δεν είναι προσβάσιμο τώρα και θα το μάθει αργότερα. Μην επιλέξετε στο μεταξύ άλλο μηχάνημα εκεί.
 
-# Added to the removal of the selected Machine. $machine is it.
-give-up-remove-selected = Οι αυτοματισμοί εκτελούνται σε αυτό και σταματούν μέχρι να επιλέξετε άλλο μηχάνημα. Αν το { $machine } είναι ακόμα ανοιχτό κάπου, μπορεί να τους ξεκινά μέχρι να φτάσει ξανά το Fleet σας. Ό,τι έχει ήδη ξεκινήσει ολοκληρώνεται.
+# Added to the removal of the selected Machine.
+give-up-remove-selected = Οι αυτοματισμοί σταματούν μέχρι να επιλέξετε άλλο μηχάνημα.
 
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = Να εκτελούνται οι αυτοματισμοί στο { $machine };
@@ -178,7 +172,7 @@ choose-machine-first = Από εκεί και πέρα κανένα άλλο μ�
 choose-machine-turn-on = Ενεργοποίηση εκεί
 
 # A pickup's ready marker. $marker is a status or label.
-choose-machine-marked = Issues με { $marker }
+choose-machine-marked = Ζητήματα με σήμανση { $marker }
 
 # Repositories the chosen Machine doesn't have. $machine is it, $repositories their names.
 choose-machine-missing = Δεν υπάρχουν στο { $machine }: { $repositories }

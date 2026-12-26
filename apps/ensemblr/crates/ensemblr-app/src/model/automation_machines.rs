@@ -28,7 +28,8 @@ pub(crate) struct Checkout {
 pub(crate) struct Machine {
     /// Its id.
     pub(crate) env: EnvironmentId,
-    /// What the app's lists call it.
+    /// Its name in the Fleet, which every member uses for it; outside one,
+    /// what the app's lists call it.
     pub(crate) name: String,
     /// It is the computer the app runs on.
     pub(crate) own: bool,
@@ -45,6 +46,12 @@ pub(crate) struct Machine {
 }
 
 impl Machine {
+    /// Whether it is this computer, called by its Fleet name: that name alone
+    /// doesn't say so, so a view tags it.
+    pub(crate) fn is_this_member(&self) -> bool {
+        self.own && self.key.is_some()
+    }
+
     /// A Machine `env` called `name` the app has heard nothing from.
     pub(crate) fn unheard(env: EnvironmentId, name: String) -> Self {
         Self {

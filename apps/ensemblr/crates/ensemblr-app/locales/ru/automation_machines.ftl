@@ -48,17 +48,8 @@ automation-machines-note-older = До обновления она всё ещё 
 # Under the selected Machine's row while it can't be reached.
 automation-machines-note-nothing-runs = Пока она не вернётся, ничего не выполняется.
 
-# Under an unreachable Machine that hasn't stopped. $machine is the selected one.
-automation-machines-note-waits = { $machine } ждёт её.
-
 # Under the selected Machine's row when it lacks the repository.
 automation-machines-note-no-repository = Этого репозитория на ней нет. Создайте там рабочее пространство, чтобы клонировать его.
-
-# Under a row that is stopping. $machine takes over.
-automation-machines-note-stopping = Нового она не запускает. { $machine } возьмёт всё на себя, когда её работа закончится.
-
-# Under the selected Machine's row while it waits. $stopping are the names.
-automation-machines-note-waiting = Ждёт остановки { $stopping }.
 
 # Under the selected Machine's row just after it started or woke.
 automation-machines-note-checking = Сначала она спросит Fleet, потом начнёт.
@@ -132,7 +123,7 @@ runs-on-waiting-older = Ждём остановки { $machine }. Ей нужн�
 runs-on-give-up = Она не вернётся
 
 # An alert about a member on another version. $machine is it.
-runs-on-older = На { $machine } другая версия Ensemblr, и она всё ещё может выполнять то, что на ней включили. Правило начнёт действовать после обновления.
+runs-on-older = На { $machine } другая версия Ensemblr. До обновления она всё ещё может выполнять то, что на ней включили.
 
 # Opens the four limits.
 runs-on-limits = Ограничения этого выбора
@@ -152,9 +143,12 @@ runs-on-limit-backup = Система, восстановленная из ст�
 # The question's title. $machine is the one given up on.
 give-up-title = { $machine } не вернётся?
 
-# Its body. $selected stops waiting for $machine.
-give-up-body = { $selected } перестанет её ждать. Если { $machine } где-то ещё включена, она тоже может запускать автоматизации, пока снова не свяжется с вашим Fleet. Уже запущенное доработает до конца.
-give-up-body-alone = Ваш Fleet перестанет её ждать. Если { $machine } где-то ещё включена, она тоже может запускать автоматизации, пока снова не свяжется с вашим Fleet. Уже запущенное доработает до конца.
+# Its body. $selected stops waiting for it.
+give-up-body = { $selected } перестанет её ждать.
+give-up-body-alone = Ваш Fleet перестанет её ждать.
+
+# After it, a paragraph of its own: what a Machine that is still on does. $machine is it.
+give-up-still-on = Если { $machine } где-то ещё включена, она может запускать автоматизации, пока снова не свяжется с вашим Fleet. Уже запущенное доработает до конца.
 
 # Its button.
 give-up-ok = Больше не ждать
@@ -162,8 +156,8 @@ give-up-ok = Больше не ждать
 # Members that can't be reached now. $machines are their names.
 give-up-unreachable = Сейчас недоступны: { $machines }. Они узнают об этом позже. Пока не выбирайте на них другую систему.
 
-# Added to the removal of the selected Machine. $machine is it.
-give-up-remove-selected = Автоматизации выполняются на ней и остановятся, пока вы не выберете другую систему. Если { $machine } где-то ещё включена, она может запускать их, пока снова не свяжется с вашим Fleet. Уже запущенное доработает до конца.
+# Added to the removal of the selected Machine.
+give-up-remove-selected = Автоматизации остановятся, пока вы не выберете другую систему.
 
 # The choosing dialog's title. $machine is the one chosen.
 choose-machine-title = Выполнять автоматизации на { $machine }?

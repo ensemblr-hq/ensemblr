@@ -3,15 +3,17 @@
 
 use ensemblr_core::automation::pickup::PickupScope;
 use ensemblr_core::integrations::IssueSource;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::choices::{Pick, picker};
+use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
 use ensemblr_ui::settings_parts::{code, group, note, row};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, Styled as _, div,
+    Anchor, AnyElement, App, Context, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, Styled as _, div,
 };
+use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::{Page, PickupSection};
@@ -106,33 +108,28 @@ impl PickupSection {
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let offered = addable(list, sources, scope);
-        let picks: Vec<Pick> = offered
-            .iter()
-            .map(|candidate| Pick {
-                label: candidate.label.clone().into(),
-                detail: candidate.detail.clone().into(),
-                checked: false,
-            })
-            .collect();
         let (id, label) = match list {
             List::LinearTeams => ("pickup-add-team", words::ADD_TEAM),
             List::LinearProjects => ("pickup-add-project", words::ADD_LINEAR_PROJECT),
             List::KaneoProjects => ("pickup-add-kaneo", words::ADD_KANEO_PROJECT),
         };
         let section = cx.entity().downgrade();
-        picker(id, label.get(), pending, picks, move |index, _, cx| {
-            let Some(picked) = offered
-                .get(index)
-                .map(|candidate: &Candidate| candidate.value.clone())
-            else {
-                return;
-            };
-            let _gone = section.update(cx, |this, cx| {
-                this.change_scope(list, cx, |entries| {
-                    entries.push(picked);
+        pick_button(
+            Button::new(id).dense().outline().probe(id),
+            label.get(),
+            Anchor::TopRight,
+            pending,
+            offered,
+            |_, candidate: &Candidate, _| {
+                PickRow::new(candidate.label.clone(), candidate.detail.clone(), false)
+            },
+            move |candidate: &Candidate, _, cx| {
+                let picked = candidate.value.clone();
+                let _gone = section.update(cx, |this, cx| {
+                    this.change_scope(list, cx, |entries| entries.push(picked));
                 });
-            });
-        })
+            },
+        )
         .into_any_element()
     }
 
@@ -157,6 +154,7 @@ impl PickupSection {
         let pending = page.pending;
         h_flex()
             .flex_wrap()
+            .pt_1()
             .gap_2()
             .children(chips.into_iter().enumerate().map(|(at, chip)| {
                 let unknown = chip.unknown;
