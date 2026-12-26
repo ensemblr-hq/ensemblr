@@ -17,7 +17,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, v_flex};
 use super::language::language_section;
 use super::parts::sections;
 use super::parts::{alert, dimmable_row, group, note_with_code, section};
-use crate::model::open_at_login::{DecidedBy, MANAGED_BY_NIX};
+use crate::model::open_at_login::{DecidedBy, MANAGED_BY_NIX, elsewhere};
 use crate::state::open_at_login::OpenAtLoginModel;
 use crate::ui::parts::muted;
 use crate::words::msg;
@@ -95,8 +95,7 @@ impl GeneralPane {
         } else {
             OPEN_AT_LOGIN
         };
-        let elsewhere = shown
-            .elsewhere()
+        let elsewhere = elsewhere(shown)
             .map(|text| note_with_code(&text, cx).into_any_element());
         group(
             vec![dimmable_row(

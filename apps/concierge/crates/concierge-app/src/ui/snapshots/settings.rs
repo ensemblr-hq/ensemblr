@@ -603,13 +603,13 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
 /// Opens Settings on `scene`, with what the daemon would have said and the
 /// dialog the scene asks in, if any.
 pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
-    use crate::model::open_at_login::{DecidedBy, OpenAtLogin};
+    use crate::model::open_at_login::{DecidedBy, OFF, OpenAtLogin};
     let login = match scene {
         Scene::GeneralNix => OpenAtLogin {
             on: true,
             decided_by: DecidedBy::Nix,
         },
-        _ => OpenAtLogin::OFF,
+        _ => OFF,
     };
     crate::open_at_login::scene::SHOWN.set(Some(login));
     let (mut cx, app, runtime) = headless_app();
