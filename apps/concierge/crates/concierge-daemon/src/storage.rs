@@ -133,13 +133,14 @@ pub(crate) async fn trash(
 }
 
 /// Removes the pictures fetched for `task`'s answers, as `registry` lays
-/// them out. One that can't be removed is logged.
+/// them out. One that can't be removed is logged, under the registry's target,
+/// which a log filter may name.
 async fn remove_media_cache(registry: &Registry, task: TaskId) {
     let cache = registry.shared.layout.media_cache(task);
     if let Err(error) = tokio::fs::remove_dir_all(&cache).await
         && error.kind() != std::io::ErrorKind::NotFound
     {
-        tracing::warn!(%error, path = %cache.display(), "couldn't remove a deleted Task's picture cache");
+        tracing::warn!(target: "concierge_daemon::registry", %error, path = %cache.display(), "couldn't remove a deleted Task's picture cache");
     }
 }
 
