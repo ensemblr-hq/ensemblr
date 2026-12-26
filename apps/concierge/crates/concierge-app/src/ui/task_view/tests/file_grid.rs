@@ -10,7 +10,7 @@ use concierge_core::OutputChange;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use image::{Rgba, RgbaImage};
 
-use super::{attach, draw, entry, shown, task_view};
+use super::{attach, draw, entry, shown, task_view, said};
 use crate::model::rows::Row;
 use crate::state::task::TaskFeed;
 use crate::ui::task_view::TaskView;
@@ -25,15 +25,8 @@ fn turns(files: &Path, counts: &[usize]) -> Vec<Entry> {
         sequence
     };
     for (turn, count) in counts.iter().enumerate() {
-        let message = |author, text: &str| EntryKind::Message {
-            author,
-            text: text.to_owned(),
-            attachments: Vec::new(),
-            mentions: Vec::new(),
-            sender: None,
-        };
-        entries.push(entry(next(), message(Author::User, "Make the icons")));
-        entries.push(entry(next(), message(Author::Claude, "Here they are.")));
+        entries.push(said(next(), Author::User, "Make the icons", None));
+        entries.push(said(next(), Author::Claude, "Here they are.", None));
         for n in 0..*count {
             let path = files.join(format!("icon-{turn}-{n}.png"));
             RgbaImage::from_pixel(64, 64, Rgba([40, 120, 220, 255]))

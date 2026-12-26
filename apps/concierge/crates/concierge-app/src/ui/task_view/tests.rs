@@ -80,6 +80,23 @@ fn entry(sequence: u64, kind: EntryKind) -> Entry {
     }
 }
 
+/// The message entry `sequence`, by `author`, saying `text`, with no files.
+///
+/// `sender` names the Account that wrote it when it isn't this one. Returns
+/// the entry.
+fn said(sequence: u64, author: Author, text: &str, sender: Option<&str>) -> Entry {
+    entry(
+        sequence,
+        EntryKind::Message {
+            author,
+            text: text.to_owned(),
+            attachments: Vec::new(),
+            mentions: Vec::new(),
+            sender: sender.map(str::to_owned),
+        },
+    )
+}
+
 /// A turn in `files`: the user sends a picture and asks for a chart, Claude
 /// writes one with a tool, says it's done, and the chart and its notes are
 /// its Outputs.

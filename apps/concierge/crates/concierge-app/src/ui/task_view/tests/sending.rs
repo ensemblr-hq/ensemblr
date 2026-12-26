@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use concierge_client::{Author, Entry, EntryKind, NoticeRemedy, TaskStatus, Update};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 
-use super::{Kept, attach, draw, entry, history, shown, task_view};
+use super::{Kept, attach, draw, entry, history, shown, task_view, said};
 use crate::model::rows::{Activity, Row, activity};
 use crate::state::app::NOT_CONNECTED;
 use crate::state::fake_daemon::{FakeDaemon, done, refused};
@@ -18,8 +18,8 @@ use crate::state::task::{Refused, TaskFeed, TaskModel};
 /// A window too short for the whole history, so it scrolls.
 const WINDOW_HEIGHT: f32 = 400.;
 
-/// Connects the app `model` belongs to to `fake`.
-fn connect(model: &Entity<TaskModel>, fake: &FakeDaemon, kept: &Kept, cx: &mut VisualTestContext) {
+/// Connects the app `model` belongs to to `fake`, on `kept`'s runtime.
+pub(super) fn connect(model: &Entity<TaskModel>, fake: &FakeDaemon, kept: &Kept, cx: &mut VisualTestContext) {
     let app = model.read_with(cx, |model, _| model.app().clone());
     fake.connect(&app, &kept.runtime, cx);
 }
@@ -30,16 +30,7 @@ fn copy(sequence: u64, text: &str) -> TaskFeed {
     TaskFeed::Update(Update::Entry {
         entry: Entry {
             at: u64::try_from(now.as_millis()).unwrap(),
-            ..entry(
-                sequence,
-                EntryKind::Message {
-                    author: Author::User,
-                    text: text.to_owned(),
-                    attachments: Vec::new(),
-                    mentions: Vec::new(),
-                    sender: None,
-                },
-            )
+            ..said(sequence, Author::User, text, None)
         },
     })
 }

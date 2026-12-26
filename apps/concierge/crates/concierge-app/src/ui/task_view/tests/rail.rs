@@ -1,28 +1,16 @@
 //! The history's rail: a tick per prompt beside the history, the current
 //! one following the scroll, and the jumps between prompts.
 
-use concierge_client::{Author, Entry, EntryKind, TaskStatus};
+use concierge_client::{Author, Entry, TaskStatus};
 use ensemblr_ui::timeline::rail::Step;
 use gpui::{TestAppContext, VisualTestContext, px, size};
 
-use super::{attach, draw, entry, task_view};
+use super::{attach, draw, task_view, said};
 use crate::ui::task_view::TaskView;
 
 /// `turns` turns, each a prompt and an answer long enough to fill a
 /// window.
 pub(super) fn turns(turns: u64) -> Vec<Entry> {
-    let says = |sequence, author, text: String| {
-        entry(
-            sequence,
-            EntryKind::Message {
-                author,
-                text,
-                attachments: Vec::new(),
-                mentions: Vec::new(),
-                sender: None,
-            },
-        )
-    };
     (0..turns)
         .flat_map(|turn| {
             let answer = (0..30)
@@ -30,8 +18,8 @@ pub(super) fn turns(turns: u64) -> Vec<Entry> {
                 .collect::<Vec<_>>()
                 .join("\n\n");
             [
-                says(2 * turn + 1, Author::User, format!("Question {turn}")),
-                says(2 * turn + 2, Author::Claude, answer),
+                said(2 * turn + 1, Author::User, &format!("Question {turn}"), None),
+                said(2 * turn + 2, Author::Claude, &answer, None),
             ]
         })
         .collect()

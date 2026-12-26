@@ -3,7 +3,7 @@
 //! button goes once it is there. New rows keep a history at its end there,
 //! and leave one scrolled up where it was.
 
-use concierge_client::{Author, EntryKind, TaskStatus, Update};
+use concierge_client::{Author, TaskStatus, Update};
 use gpui::{
     Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext, TouchPhase,
     VisualTestContext, point, px, size,
@@ -11,7 +11,7 @@ use gpui::{
 use gpui_component::message_scroller::MessageScrollerState;
 
 use super::rail::turns;
-use super::{Kept, attach, draw, entry, shown, task_view};
+use super::{Kept, attach, draw, entry, shown, task_view, said};
 use crate::model::rows::Row;
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::task_view::TaskView;
@@ -68,15 +68,11 @@ fn working(
 
 /// Claude's message `sequence` arrives.
 fn says(model: &Entity<TaskModel>, sequence: u64, cx: &mut VisualTestContext) {
-    let says = entry(
+    let says = said(
         sequence,
-        EntryKind::Message {
-            author: Author::Claude,
-            text: format!("Step {sequence} done.\n\nOn to the next."),
-            attachments: Vec::new(),
-            mentions: Vec::new(),
-            sender: None,
-        },
+        Author::Claude,
+        &format!("Step {sequence} done.\n\nOn to the next."),
+        None,
     );
     model.update(cx, |model, cx| {
         model.receive(TaskFeed::Update(Update::Entry { entry: says }), cx);
@@ -153,16 +149,7 @@ fn a_language_change_lays_the_rows_out_again_where_the_user_was(cx: &mut TestApp
 #[gpui::test]
 fn a_history_read_again_forgets_the_copied_mark_and_the_pointed_message(cx: &mut TestAppContext) {
     let (view, model, cx, _kept) = task_view(cx);
-    let history = vec![entry(
-        1,
-        EntryKind::Message {
-            author: Author::User,
-            text: "Hello".into(),
-            attachments: vec![],
-            mentions: vec![],
-            sender: None,
-        },
-    )];
+    let history = vec![said(1, Author::User, "Hello", None)];
     attach(&model, history.clone(), TaskStatus::Idle, cx);
     view.update(cx, |view, _| {
         view.copied = Some(0);
