@@ -13,8 +13,8 @@ use crate::support::PATIENCE;
 use std::process::Stdio;
 use std::time::Duration;
 
-use crate::support::Fixture;
-use ensemblr_client::{Client, NewWorkspace, SourceRequest};
+use crate::support::{Fixture, new_workspace};
+use ensemblr_client::{Client, SourceRequest};
 use tokio::process::{Child, Command};
 use tokio::time::{Instant, sleep, timeout};
 
@@ -81,14 +81,7 @@ async fn a_daemon_whose_store_is_held_up_exits_soon_after_it_is_asked_to_stop() 
     let mut sessions = Vec::new();
     for _ in 0..WORKSPACES {
         let workspace = client
-            .create_workspace(NewWorkspace {
-                id: None,
-                project: project.id,
-                source: SourceRequest::DefaultBranch,
-                base: None,
-                name: None,
-                prompt: None,
-            })
+            .create_workspace(new_workspace(project.id, SourceRequest::DefaultBranch))
             .await
             .unwrap()
             .summary
