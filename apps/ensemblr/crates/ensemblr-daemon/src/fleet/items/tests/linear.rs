@@ -11,7 +11,7 @@ pub(super) async fn node(fake: &FakeLinear, other_client: bool) -> Node {
     if other_client {
         endpoints.client_id = Some("another-client".into());
     }
-    node_with(|config| config.integrations.linear = Some(endpoints)).await
+    Node::configured(|config| config.integrations.linear = Some(endpoints)).await
 }
 
 /// Seeds one organization in a new loopback fake and returns it.

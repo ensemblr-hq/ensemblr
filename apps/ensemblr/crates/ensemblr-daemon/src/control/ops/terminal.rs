@@ -130,7 +130,7 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
                 if shared.updates.admit().is_none() {
                     return Err(refused(&Failure::Unsupported, origin.spelling));
                 }
-                stop_running_setup(shared, workspace, worktree, origin.spelling).await?;
+                stop_running_setup_as(shared, workspace, worktree, origin.spelling).await?;
             }
             Start::Setup
         }
@@ -152,7 +152,7 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
 /// Stops the setup script that runs in `worktree` of `workspace`, through
 /// `shared`'s terminals, if one does, and waits for it. A sibling worktree's
 /// Setup is left alone. A refusal names tools as `spelling` has them.
-async fn stop_running_setup(
+async fn stop_running_setup_as(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     worktree: Option<WorktreeId>,
@@ -184,6 +184,21 @@ async fn stop_running_setup(
         ));
     }
     Ok(())
+}
+
+/// [`stop_running_setup_as`] on `shared`'s `workspace` and `worktree`, a
+/// refusal spelled bare, for the test that still calls it by this name.
+///
+/// # Errors
+///
+/// The envelope [`stop_running_setup_as`] answers.
+#[cfg(test)]
+async fn stop_running_setup(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
+) -> Result<(), Envelope> {
+    stop_running_setup_as(shared, workspace, worktree, Spelling::Bare).await
 }
 
 /// Notes that `origin`'s tree started `terminal`, for the guardrail, and

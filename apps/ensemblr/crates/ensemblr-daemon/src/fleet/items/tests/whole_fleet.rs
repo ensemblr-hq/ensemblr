@@ -712,7 +712,7 @@ async fn a_kaneo_account_that_no_longer_works_is_not_offered() {
     stop(&a);
     stop(&b);
     let account = connect(&a).await;
-    let info = KaneoAccountInfo {
+    let info = ensemblr_protocol::KaneoAccountInfo {
         state: KaneoAccountState::ReconnectRequired,
         ..account
     };

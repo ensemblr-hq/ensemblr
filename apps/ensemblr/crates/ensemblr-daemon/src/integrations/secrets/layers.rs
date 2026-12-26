@@ -58,7 +58,11 @@ pub(crate) async fn remember_rows(
             Err(_) => return Err(RowsUnavailable),
         }
     }
-    shared.integrations.secrets.remember(workspace, &rows);
+    shared
+        .integrations
+        .secrets
+        .redaction
+        .remember(workspace, &rows);
     Ok(())
 }
 
@@ -77,7 +81,7 @@ pub(crate) async fn for_process(shared: &Shared, workspace: WorkspaceId) -> Laye
     let infisical = infisical::resolve(shared, workspace).await;
     let _items = shared.fleet.items.lock().await;
     let rows = read_rows(shared, rows::names_for(shared, project, workspace)).await;
-    let redaction = &shared.integrations.secrets;
+    let redaction = &shared.integrations.secrets.redaction;
     redaction.remember(workspace, &infisical);
     redaction.remember(workspace, &rows);
     Layers { infisical, rows }

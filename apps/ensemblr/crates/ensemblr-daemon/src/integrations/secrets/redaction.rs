@@ -67,7 +67,7 @@ impl Set {
 /// secrets and its live tokens, each by name, longest first.
 pub(crate) fn pairs(shared: &Shared, workspace: Option<WorkspaceId>) -> Vec<(String, Vec<u8>)> {
     let mut pairs = shared.live_tokens(workspace);
-    pairs.extend(shared.integrations.secrets.values(workspace));
+    pairs.extend(shared.integrations.secrets.redaction.values(workspace));
     pairs.retain(|(_, value)| value.len() >= SHORTEST);
     pairs.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
     pairs.dedup_by(|a, b| a.1 == b.1);

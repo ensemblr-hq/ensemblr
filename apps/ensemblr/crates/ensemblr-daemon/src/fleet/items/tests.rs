@@ -20,7 +20,6 @@ use ensemblr_core::integrations::SecretScope;
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_infisical::fake::FakeInfisical;
 use ensemblr_kaneo::fake::FakeKaneo;
-use ensemblr_protocol::KaneoAccountInfo;
 use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{Hello, HelloReply};
 use ensemblr_protocol::{
@@ -52,6 +51,12 @@ impl Node {
     /// A daemon that hasn't joined, listening on loopback once it does.
     async fn start() -> Self {
         node_with(|_| {}).await
+    }
+
+    /// [`node_with`] under the name `linear::node` calls, its daemon's
+    /// configuration as `tweak` leaves it.
+    async fn configured(tweak: impl FnOnce(&mut crate::config::Config)) -> Self {
+        node_with(tweak).await
     }
 
     /// Sets where it listens.
@@ -140,7 +145,7 @@ impl Node {
     }
 
     /// Connects `fake`'s Kaneo with [`KANEO_KEY`] and answers the account.
-    async fn add_kaneo(&self, fake: &FakeKaneo) -> KaneoAccountInfo {
+    async fn add_kaneo(&self, fake: &FakeKaneo) -> ensemblr_protocol::KaneoAccountInfo {
         self.client
             .kaneo_connect(
                 fake.endpoints.web.clone(),
