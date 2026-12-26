@@ -58,10 +58,26 @@ fn answer(request: &Value) -> Value {
     }
 }
 
-/// The screen of the Project "Taxes" in a window of its own, with the
-/// screen's keys bound and the keyboard in it, connected to `fake`.
+/// Returns the screen of the Project "Taxes" in a window of its own, with the
+/// screen's keys bound and the keyboard in it, connected to `fake` through
+/// `cx`, with its app, window and runtime.
 fn screen<'a>(
     fake: &FakeDaemon,
+    cx: &'a mut TestAppContext,
+) -> (
+    Entity<ProjectView>,
+    Entity<AppState>,
+    &'a mut VisualTestContext,
+    Runtime,
+) {
+    screen_on(fake, None, cx)
+}
+
+/// Returns [`screen`] for a Project that last opened on the `remembered` tab,
+/// when there is one.
+fn screen_on<'a>(
+    fake: &FakeDaemon,
+    remembered: Option<ProjectTab>,
     cx: &'a mut TestAppContext,
 ) -> (
     Entity<ProjectView>,
@@ -85,6 +101,9 @@ fn screen<'a>(
             cx,
         );
         app.projects_loaded(vec![taxes("Taxes")], cx);
+        if let Some(tab) = remembered {
+            app.show_project_tab(project_id(), tab);
+        }
     });
     let mut shown: Option<Entity<ProjectView>> = None;
     let (_root, cx) = cx.add_window_view(|window, cx| {
@@ -224,29 +243,7 @@ fn a_chosen_ensemblr_tab_falls_back_to_tasks_while_it_is_hidden(cx: &mut TestApp
     // The tab the Project last opened on was the Ensemblr tab, and Ensemblr
     // is gone from this computer now.
     let fake = with_ensemblr(&json!({"kind": "not_installed"}));
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    cx.update(gpui_component::init);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-        app.projects_loaded(vec![taxes("Taxes")], cx);
-        app.show_project_tab(project_id(), ProjectTab::Ensemblr);
-    });
-    let mut shown: Option<Entity<ProjectView>> = None;
-    let (_root, cx) = cx.add_window_view(|window, cx| {
-        let view = cx.new(|cx| ProjectView::new(app.clone(), project_id(), window, cx));
-        shown = Some(view.clone());
-        gpui::base::Root::new(view, window, cx)
-    });
-    cx.run_until_parked();
-    let view = shown.unwrap();
+    let (view, _app, cx, _runtime) = screen_on(&fake, Some(ProjectTab::Ensemblr), cx);
     assert_eq!(view.read_with(cx, ProjectView::tab), ProjectTab::Tasks);
 }
 
@@ -384,6 +381,17 @@ fn escape_in_the_name_puts_the_projects_name_back_and_renames_nothing(cx: &mut T
     assert_eq!(fake.requests("rename_project"), Vec::<Value>::new());
 }
 
+/// Returns the daemon's answer listing the Memory files named in `kept`.
+fn memory_listing(kept: &[&str]) -> serde_json::Value {
+    json!({"ok": {"type": "memory", "memory": {
+        "directory": "/data/projects/p/memory",
+        "files": kept.iter().map(|name| json!({
+            "path": format!("/data/projects/p/memory/{name}"),
+            "description": "What the agents learned.",
+        })).collect::<Vec<_>>(),
+    }}})
+}
+
 /// A daemon whose Memory holds the index and two notes, and drops the one
 /// a `delete_memory_file` names, with its line in the index; with `refusal`
 /// it refuses the deletion.
@@ -395,24 +403,15 @@ fn memory_daemon(refusal: Option<&'static str>) -> FakeDaemon {
     ]));
     FakeDaemon::start(move |request| {
         let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
-        let memory = |kept: &[&str]| {
-            json!({"ok": {"type": "memory", "memory": {
-                "directory": "/data/projects/p/memory",
-                "files": kept.iter().map(|name| json!({
-                    "path": format!("/data/projects/p/memory/{name}"),
-                    "description": "What the agents learned.",
-                })).collect::<Vec<_>>(),
-            }}})
-        };
         match request["type"].as_str() {
-            Some("project_memory") => memory(&kept),
+            Some("project_memory") => memory_listing(&kept),
             Some("delete_memory_file") => {
                 if let Some(message) = refusal {
                     return refused("invalid_request", message);
                 }
                 let name = request["name"].as_str().unwrap_or_default().to_owned();
                 kept.retain(|kept| *kept != name);
-                memory(&kept)
+                memory_listing(&kept)
             }
             _ => answer(request),
         }
@@ -532,17 +531,9 @@ fn slow_memory_daemon(
         "user_prefers_german.md",
     ]));
     FakeDaemon::start_concurrent(move |request| {
-        let memory = |kept: &[&str]| {
-            json!({"ok": {"type": "memory", "memory": {
-                "directory": "/data/projects/p/memory",
-                "files": kept.iter().map(|name| json!({
-                    "path": format!("/data/projects/p/memory/{name}"),
-                })).collect::<Vec<_>>(),
-            }}})
-        };
         match request["type"].as_str() {
             Some("project_memory") => {
-                let seen = memory(&kept.lock().unwrap_or_else(PoisonError::into_inner));
+                let seen = memory_listing(&kept.lock().unwrap_or_else(PoisonError::into_inner));
                 if slow.load(Ordering::SeqCst) {
                     hold();
                 }
@@ -552,7 +543,7 @@ fn slow_memory_daemon(
                 let name = request["name"].as_str().unwrap_or_default().to_owned();
                 let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
                 kept.retain(|kept| *kept != name);
-                memory(&kept)
+                memory_listing(&kept)
             }
             _ => answer(request),
         }
