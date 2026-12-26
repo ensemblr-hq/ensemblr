@@ -102,11 +102,12 @@ pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId}
 pub use probe::{LoginStatus, ask, check_version, probe};
 pub use process::{HarnessProcess, Lines};
 pub use question::{
-    Answers, DECLINED, Question, QuestionOption, QuestionRequest, Reply, ReplyError,
+    Answers, DECLINED, QUESTION_TOOL, Question, QuestionOption, QuestionRequest, Reply,
+    ReplyError,
 };
 pub use settings::{
     PermissionMode, SKILLS_DIRECTORY, SessionStart, SettingSource, SpawnSettings, Wrapper,
-    apply_environment,
+    apply_environment, wrapped_command,
 };
 pub use stop_hold::{STOPPED, StopHold, StopStep};
 pub use translate::{Outbox, Output, RequestIds, Turns, collect, deliver, try_collect};

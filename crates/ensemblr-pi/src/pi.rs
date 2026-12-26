@@ -5,7 +5,9 @@ use std::fmt;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-use ensemblr_harness::{CliError, CliVersion, LocateError, Located, Wrapper, ask};
+use ensemblr_harness::{
+    CliError, CliVersion, LocateError, Located, Wrapper, ask, wrapped_command,
+};
 use tokio::process::Command;
 
 /// The binary's name.
@@ -105,26 +107,7 @@ impl Pi {
         wrapper: Option<&Wrapper>,
         extra: &[(OsString, OsString)],
     ) -> Command {
-        let mut command = match wrapper {
-            Some(wrapper) => {
-                let mut command = Command::new(&wrapper.program);
-                command.args(&wrapper.arguments).arg(&self.program);
-                command
-            }
-            None => Command::new(&self.program),
-        };
-        command.envs(self.environment.iter().map(|(name, value)| (name, value)));
-        ensemblr_base::appimage::scrub(command.as_std_mut());
-        command.envs(extra.iter().map(|(name, value)| (name, value)));
-        if let Some(wrapper) = wrapper {
-            command.envs(
-                wrapper
-                    .environment
-                    .iter()
-                    .map(|(name, value)| (name, value)),
-            );
-        }
-        command
+        wrapped_command(&self.program, &self.environment, wrapper, extra)
     }
 
     /// The version `pi --version` reports, such as `1.3.0`.

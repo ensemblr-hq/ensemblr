@@ -10,7 +10,7 @@ use std::time::SystemTime;
 
 use ensemblr_harness::{
     ChildRun, CliError, CliVersion, LineSink, LocateError, Located, LoginStatus, Wrapper,
-    apply_environment, find_quickly, locate_program, probe,
+    apply_environment, find_quickly, locate_program, probe, wrapped_command,
 };
 use tokio::process::Command;
 use tokio::sync::OnceCell;
@@ -127,10 +127,7 @@ impl Cli {
     /// A command that runs the binary with the right environment, without
     /// the AppImage runtime's variables.
     pub(crate) fn command(&self) -> Command {
-        let mut command = Command::new(&self.program);
-        command.envs(self.environment.iter().map(|(name, value)| (name, value)));
-        ensemblr_base::appimage::scrub(command.as_std_mut());
-        command
+        self.command_through(None)
     }
 
     /// A command that runs the binary through `wrapper`, when there is one,
@@ -138,22 +135,7 @@ impl Cli {
     /// variables, and the wrapper's variables on top. Arguments added to it
     /// go to `claude`.
     pub(crate) fn command_through(&self, wrapper: Option<&Wrapper>) -> Command {
-        let Some(wrapper) = wrapper else {
-            return self.command();
-        };
-        let mut command = Command::new(&wrapper.program);
-        command
-            .args(&wrapper.arguments)
-            .arg(&self.program)
-            .envs(self.environment.iter().map(|(name, value)| (name, value)));
-        ensemblr_base::appimage::scrub(command.as_std_mut());
-        command.envs(
-            wrapper
-                .environment
-                .iter()
-                .map(|(name, value)| (name, value)),
-        );
-        command
+        wrapped_command(&self.program, &self.environment, wrapper, &[])
     }
 
     /// The version `claude --version` reports, cached for the current binary.

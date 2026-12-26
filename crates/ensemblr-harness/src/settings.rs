@@ -2,9 +2,10 @@
 
 use std::ffi::OsString;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ensemblr_base::{ConnectorSetting, SessionId, ThinkingLevel};
+use tokio::process::Command;
 use uuid::Uuid;
 
 /// How a `claude` process starts, apart from which Claude Code session it
@@ -251,6 +252,39 @@ pub struct Wrapper {
     pub arguments: Vec<OsString>,
     /// Variables set on top of everything else the process gets.
     pub environment: Vec<(OsString, OsString)>,
+}
+
+/// A command that runs the Harness's binary `program` through `wrapper`, when
+/// there is one, with `environment`, without the AppImage runtime's variables,
+/// `extra` on top of it, and the wrapper's variables on top of both. Arguments
+/// added to it go to `program`.
+#[must_use]
+pub fn wrapped_command(
+    program: &Path,
+    environment: &[(OsString, OsString)],
+    wrapper: Option<&Wrapper>,
+    extra: &[(OsString, OsString)],
+) -> Command {
+    let mut command = match wrapper {
+        Some(wrapper) => {
+            let mut command = Command::new(&wrapper.program);
+            command.args(&wrapper.arguments).arg(program);
+            command
+        }
+        None => Command::new(program),
+    };
+    command.envs(environment.iter().map(|(name, value)| (name, value)));
+    ensemblr_base::appimage::scrub(command.as_std_mut());
+    command.envs(extra.iter().map(|(name, value)| (name, value)));
+    if let Some(wrapper) = wrapper {
+        command.envs(
+            wrapper
+                .environment
+                .iter()
+                .map(|(name, value)| (name, value)),
+        );
+    }
+    command
 }
 
 /// Which Claude Code session a process holds.
