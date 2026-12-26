@@ -200,7 +200,10 @@ impl ComposerView {
             // The caret's moves, for the popup.
             cx.observe(&input, |this, _, cx| this.sync(false, cx)),
             cx.subscribe_in(&state, window, Self::apply),
-            cx.observe(&state, |_, _, cx| cx.notify()),
+            cx.observe(&state, |this, _, cx| {
+                this.refresh(cx);
+                cx.notify();
+            }),
             cx.observe(&app, |this, _, cx| this.refresh(cx)),
             cx.subscribe(&app, |this, _, ask: &crate::state::app::Ask, cx| {
                 if matches!(ask, crate::state::app::Ask::OpenEnvironmentPicker) {
@@ -307,6 +310,9 @@ impl ComposerView {
         let content = input.content();
         self.state
             .update(cx, |state, cx| state.edited(&content, cursor, cx));
+        if changed {
+            self.refresh(cx);
+        }
     }
 
     /// Puts the tab's draft in the field, with its caret.
@@ -453,9 +459,7 @@ impl ComposerView {
             connectors: crate::state::agent::connectors::facts(&self.state, cx),
             secrets: app.secrets_notice(state.workspace()).map(str::to_owned),
             environment: match state.tab() {
-                TabKey::Draft(_) => {
-                    app.environment_picker(state.workspace(), !state.tray().is_empty())
-                }
+                TabKey::Draft(_) => app.environment_picker(state.workspace(), state.any_storing()),
                 TabKey::Session(_) => None,
             },
         }

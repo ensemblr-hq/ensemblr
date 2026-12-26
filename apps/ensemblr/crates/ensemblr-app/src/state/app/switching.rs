@@ -20,6 +20,7 @@ use gpui::Context;
 
 use super::place::{Place, why};
 use super::{AppState, Ask, Feed};
+use crate::model::chat::TabKey;
 use crate::model::environment::At;
 use crate::model::environment_picker::{self, PickerFacts, Switching, environment_name, untouched};
 use crate::model::project;
@@ -121,14 +122,34 @@ impl AppState {
         })
     }
 
+    /// Whether a draft tab of `workspace` holds an attachment that is a
+    /// file, which stays in that Workspace's worktree when its tabs move.
+    /// Links, Sessions and terminals are no file.
+    fn drafts_hold_files(&self, workspace: WorkspaceId) -> bool {
+        self.chat
+            .workspaces
+            .get(&workspace)
+            .into_iter()
+            .flat_map(|tabs| &tabs.drafts)
+            .filter_map(|draft| self.chat.drafts.get(&TabKey::Draft(*draft)))
+            .any(|draft| {
+                !draft.message.tray.is_empty()
+                    || draft
+                        .message
+                        .tokens
+                        .iter()
+                        .any(|token| !token.attachment.kind.is_reference())
+            })
+    }
+
     /// What the composer's Environment button shows for `workspace`: `None`
     /// unless the app has several Environments and the Workspace is
-    /// untouched. `held`: the draft holds attachments, which stay in the
-    /// first Workspace's store.
+    /// untouched. It is held while any draft tab holds a file, or `storing`
+    /// says an attachment is still on its way into the first Workspace.
     pub(crate) fn environment_picker(
         &self,
         workspace: WorkspaceId,
-        held: bool,
+        storing: bool,
     ) -> Option<PickerFacts> {
         let summary = self.store().workspace(workspace)?;
         if !self.is_untouched(workspace) {
@@ -149,7 +170,7 @@ impl AppState {
             project,
             current,
             origin,
-            held,
+            storing || self.drafts_hold_files(workspace),
             self.switching.get(&workspace),
         )
     }

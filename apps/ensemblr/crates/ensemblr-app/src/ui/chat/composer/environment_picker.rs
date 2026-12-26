@@ -268,11 +268,15 @@ fn entry(
 mod tests {
     use ensemblr_client::{SessionState, WorkspacesEvent};
     use ensemblr_core::EnvironmentId;
-    use gpui::{AppContext as _, TestAppContext};
+    use ensemblr_core::attachment::{Attachment, AttachmentKind};
+    use ensemblr_core::message::{Message, Token};
+    use gpui::{AppContext as _, Context, TestAppContext};
 
+    use crate::model::chat::TabKey;
     use crate::model::workspaces::Everything;
     use crate::model::workspaces::testing::{project, workspace, workspace_id};
     use crate::state::app::{AppState, Feed};
+    use crate::state::chat::composer::{ComposerEvent, ComposerState};
     use crate::ui::chat::view::tests::{session, window};
 
     fn env(n: u128) -> EnvironmentId {
@@ -303,6 +307,101 @@ mod tests {
             },
         );
         cx.new(|_| app.selecting(workspace_id(1)))
+    }
+
+    /// Returns a stored attachment of `kind`.
+    fn attachment(kind: AttachmentKind) -> Attachment {
+        Attachment {
+            kind,
+            name: "notes.txt".into(),
+            path: ".context/attachments/abc/notes.txt".into(),
+            bytes: 4,
+            preview: None,
+        }
+    }
+
+    /// Opens the chat of `app`'s untouched Workspace, hands its composer to
+    /// `change`, and returns whether the picker is held afterwards, read
+    /// through `cx`.
+    fn held_after(
+        app: &gpui::Entity<AppState>,
+        cx: &mut TestAppContext,
+        change: impl FnOnce(&mut ComposerState, &mut Context<'_, ComposerState>),
+    ) -> bool {
+        let (chat, cx) = window(app, cx);
+        let composer = cx
+            .update(|_, cx| chat.read(cx).composer().cloned())
+            .expect("a Workspace shows a composer");
+        let state = cx.update(|_, cx| composer.read(cx).state().clone());
+        cx.update(|_, cx| state.update(cx, change));
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            composer
+                .read(cx)
+                .facts
+                .environment
+                .as_ref()
+                .expect("two Environments show the picker")
+                .held
+        })
+    }
+
+    #[gpui::test]
+    fn a_stored_text_in_the_tray_holds_the_picker(cx: &mut TestAppContext) {
+        let app = two_environments(cx);
+        assert!(held_after(&app, cx, |state, cx| {
+            state.adopt_stored(attachment(AttachmentKind::Text), cx);
+        }));
+    }
+
+    #[gpui::test]
+    fn a_file_in_the_field_holds_the_picker(cx: &mut TestAppContext) {
+        let app = two_environments(cx);
+        assert!(held_after(&app, cx, |_, cx| {
+            cx.emit(ComposerEvent::GiveBack(token_message(AttachmentKind::File)));
+        }));
+    }
+
+    #[gpui::test]
+    fn a_link_in_the_field_leaves_the_picker_free(cx: &mut TestAppContext) {
+        let app = two_environments(cx);
+        assert!(!held_after(&app, cx, |_, cx| {
+            cx.emit(ComposerEvent::GiveBack(token_message(
+                AttachmentKind::GithubIssue,
+            )));
+        }));
+    }
+
+    #[gpui::test]
+    fn a_file_in_another_draft_tab_holds_the_picker(cx: &mut TestAppContext) {
+        let app = two_environments(cx);
+        cx.update(|cx| {
+            app.update(cx, |app, _| {
+                let chat = app.chat_mut();
+                chat.workspaces
+                    .entry(workspace_id(1))
+                    .or_default()
+                    .drafts
+                    .push(u32::MAX);
+                chat.drafts
+                    .entry(TabKey::Draft(u32::MAX))
+                    .or_default()
+                    .message = token_message(AttachmentKind::File);
+            });
+        });
+        assert!(held_after(&app, cx, |_, _| {}));
+    }
+
+    /// Returns a message whose whole text is one token of `kind`.
+    fn token_message(kind: AttachmentKind) -> Message {
+        Message {
+            text: "@notes.txt".into(),
+            tokens: vec![Token {
+                range: 0..10,
+                attachment: attachment(kind),
+            }],
+            tray: Vec::new(),
+        }
     }
 
     #[gpui::test]
