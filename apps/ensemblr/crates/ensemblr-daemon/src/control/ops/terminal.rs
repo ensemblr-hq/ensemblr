@@ -186,21 +186,6 @@ async fn stop_running_setup_as(
     Ok(())
 }
 
-/// [`stop_running_setup_as`] on `shared`'s `workspace` and `worktree`, a
-/// refusal spelled bare, for the test that still calls it by this name.
-///
-/// # Errors
-///
-/// The envelope [`stop_running_setup_as`] answers.
-#[cfg(test)]
-async fn stop_running_setup(
-    shared: &Arc<Shared>,
-    workspace: WorkspaceId,
-    worktree: Option<WorktreeId>,
-) -> Result<(), Envelope> {
-    stop_running_setup_as(shared, workspace, worktree, Spelling::Bare).await
-}
-
 /// Notes that `origin`'s tree started `terminal`, for the guardrail, and
 /// whether it holds no control token.
 fn started(
