@@ -1,6 +1,8 @@
 //! Following a Task in the terminal: printing what it does and asking the
 //! user about its permission requests and Claude's Questions.
 
+mod streamed;
+
 use std::collections::{HashSet, VecDeque};
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
@@ -17,6 +19,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::questions::{self, Dialog, Step};
 use crate::{CliError, out, project, render};
+use streamed::Streamed;
 
 /// The exit code for a CLI that detached on Ctrl-C, as shells expect.
 const DETACHED: u8 = 130;
@@ -36,13 +39,27 @@ pub(crate) enum Until {
     Detached,
 }
 
+/// The entries of `history` after `seen`, or all of it without one.
+///
+/// `chat` prints nothing from before its own message, so a history read again
+/// after a reconnect starts where its subscription did. Returns that tail.
+fn entries_after(history: &[Entry], seen: Option<EntryId>) -> &[Entry] {
+    let start = history
+        .iter()
+        .position(|entry| Some(entry.id) == seen)
+        .map_or(0, |index| index + 1);
+    history.get(start..).unwrap_or_default()
+}
+
 /// A Task being followed.
 pub(crate) struct Follow<'a> {
     client: &'a Client,
     subscription: TaskSubscription,
     shown: HashSet<EntryId>,
-    /// Text deltas of Claude's current message are on screen.
-    streamed: bool,
+    /// The last entry the Task had when following began.
+    began_after: Option<EntryId>,
+    /// What of Claude's current message is on screen.
+    streamed: Streamed,
     /// The cursor isn't at the start of a line on stdout.
     mid_line: bool,
     /// Whether the user's own messages are printed.
@@ -77,11 +94,13 @@ impl<'a> Follow<'a> {
     /// nothing printed yet. Returns the follower.
     pub(crate) fn new(client: &'a Client, subscription: TaskSubscription) -> Self {
         let terminal = io::stdin().is_terminal().then(read_terminal);
+        let began_after = subscription.state().last_entry;
         Self {
             client,
             subscription,
             shown: HashSet::new(),
-            streamed: false,
+            began_after,
+            streamed: Streamed::default(),
             mid_line: false,
             quote_user: true,
             prompts: VecDeque::new(),
@@ -107,17 +126,24 @@ impl<'a> Follow<'a> {
     /// `history` holds them oldest first; those already printed are skipped.
     pub(crate) fn show_history(&mut self, history: &[Entry]) {
         for entry in history {
+            if !self.shown.contains(&entry.id) && self.streamed.replay(entry) {
+                self.end_line();
+            }
             self.show_entry(entry);
         }
     }
 
-    /// Prints the answer being written and the requests waiting, as of
-    /// `state`.
+    /// Prints what of the answer being written isn't on screen yet, and the
+    /// requests waiting, as of `state`.
     pub(crate) fn show_state(&mut self, state: &TaskState) {
         self.subagents.clone_from(&state.subagents);
-        if let Some(partial) = &state.partial {
-            self.text(partial);
+        let (goes_on, rest) = self
+            .streamed
+            .catch_up(state.partial.as_deref(), &state.answers);
+        if !goes_on {
+            self.end_line();
         }
+        self.print_answer(rest);
         for prompt in &state.prompts {
             self.prompt_arrived(prompt.clone());
         }
@@ -159,6 +185,9 @@ impl<'a> Follow<'a> {
     /// Handles `event`. Returns how to exit if following is over under
     /// `until`.
     ///
+    /// Under [`Until::TurnEnds`] a reconnect prints only the entries written
+    /// since following began.
+    ///
     /// # Errors
     ///
     /// The history can't be read after a resubscription.
@@ -170,7 +199,9 @@ impl<'a> Follow<'a> {
         match event {
             TaskEvent::Update(update) => Ok(self.on_update(update, until)),
             TaskEvent::Disconnected => {
-                self.end_line();
+                if self.mid_line {
+                    eprintln!();
+                }
                 eprintln!("Lost the connection to the daemon; reconnecting…");
                 Ok(None)
             }
@@ -178,14 +209,16 @@ impl<'a> Follow<'a> {
                 let task = self.subscription.task();
                 let history = self.client.history_until(task, state.last_entry).await?;
                 eprintln!("Reconnected.");
-                self.streamed = false;
                 self.prompts.clear();
                 self.asking = None;
                 self.questions.clear();
                 self.dialog = None;
-                self.show_history(&history);
+                self.streamed.resume(&state.answers);
+                self.show_history(match until {
+                    Until::TurnEnds => entries_after(&history, self.began_after),
+                    Until::Idle | Until::Detached => &history,
+                });
                 self.show_state(&state);
-                self.end_line();
                 if state.task.status == TaskStatus::Idle && self.waited_for(until) {
                     return Ok(Some(ExitCode::SUCCESS));
                 }
@@ -194,9 +227,20 @@ impl<'a> Follow<'a> {
         }
     }
 
+    /// Prints what `update` says happened. Returns how to exit if following is
+    /// over under `until`; a deleted Task ends it whatever `until` is, as
+    /// nothing more comes.
+    ///
+    /// Computer use reaches only an overlay host's subscription, the CLI lists
+    /// Projects and Automations when asked, and who shares the Task and who
+    /// types in it are for a window: those print nothing.
     fn on_update(&mut self, update: Update, until: Until) -> Option<ExitCode> {
         match update {
             Update::Entry { entry } => self.show_entry(&entry),
+            Update::AnswerStarted { answer } => {
+                self.end_line();
+                self.streamed.begin(answer);
+            }
             Update::Text { delta } => self.text(&delta),
             Update::PermissionRequested { prompt } => self.prompt_arrived(prompt),
             Update::PermissionResolved { request, .. } => {
@@ -216,34 +260,12 @@ impl<'a> Follow<'a> {
             }
             Update::SubagentsChanged { running } => self.subagents = running,
             Update::TurnFinished { outcome } => return self.turn_finished(outcome, until),
-            Update::Status {
-                status: TaskStatus::Idle,
-            } if self.waited_for(until) => return Some(ExitCode::SUCCESS),
-            Update::Status {
-                status: TaskStatus::Failed { message },
-            } => {
-                if self.failure_said.as_ref() != Some(&message) {
-                    self.end_line();
-                    eprintln!("{}", render::visible(&message));
-                }
-                if until != Until::Detached {
-                    return Some(ExitCode::FAILURE);
-                }
-            }
-            // Nothing more comes for a Task that's gone, whatever `until` is.
+            Update::Status { status } => return self.on_status(status, until),
             Update::TaskDeleted { .. } => {
                 self.end_line();
                 eprintln!("The Task was deleted.");
                 return Some(ExitCode::FAILURE);
             }
-            Update::Status { status } => {
-                self.failure_said = None;
-                if let TaskStatus::Elsewhere { machine, by } = &status {
-                    self.end_line();
-                    eprintln!("{}", at_work_note(machine, by.as_deref()));
-                }
-            }
-            // Computer use reaches only an overlay host's subscription.
             Update::TaskChanged { .. }
             | Update::OptionsChanged { .. }
             | Update::ContextWindowChanged { .. }
@@ -251,16 +273,37 @@ impl<'a> Follow<'a> {
             | Update::ComputerUseConsentResolved { .. }
             | Update::ComputerUseOverlay { .. }
             | Update::ConnectorsChanged
-            // The CLI lists Projects and Automations when asked.
             | Update::HeldChanged { .. }
             | Update::WaitingChanged { .. }
-            // Who shares the Task and who types in it are for a window.
             | Update::SharingChanged { .. }
             | Update::TypingChanged { .. }
             | Update::ProjectsChanged
             | Update::AutomationsChanged => {}
         }
         None
+    }
+
+    /// Prints what the Task's new `status` says. Returns how to exit if following
+    /// is over under `until`.
+    fn on_status(&mut self, status: TaskStatus, until: Until) -> Option<ExitCode> {
+        match status {
+            TaskStatus::Idle if self.waited_for(until) => Some(ExitCode::SUCCESS),
+            TaskStatus::Failed { message } => {
+                if self.failure_said.as_ref() != Some(&message) {
+                    self.end_line();
+                    eprintln!("{}", render::visible(&message));
+                }
+                (until != Until::Detached).then_some(ExitCode::FAILURE)
+            }
+            status => {
+                self.failure_said = None;
+                if let TaskStatus::Elsewhere { machine, by } = &status {
+                    self.end_line();
+                    eprintln!("{}", at_work_note(machine, by.as_deref()));
+                }
+                None
+            }
+        }
     }
 
     /// Whether the Task going idle now is what following waits for: any
@@ -273,7 +316,8 @@ impl<'a> Follow<'a> {
         }
     }
 
-    /// A turn ended as `outcome`, and how to exit if following is over.
+    /// A turn ended as `outcome`. Returns how to exit if following is over
+    /// under `until`.
     /// A completed one ends following once the Task is idle: Subagents go
     /// on after Claude's turn, and Claude Code starts more turns to hand
     /// Claude their answers.
@@ -281,6 +325,7 @@ impl<'a> Follow<'a> {
     /// The daemon records why in a notice just before; one that didn't is said
     /// here.
     fn turn_finished(&mut self, outcome: TurnOutcome, until: Until) -> Option<ExitCode> {
+        self.streamed.clear();
         self.end_line();
         let code = match outcome {
             TurnOutcome::Completed => {
@@ -309,6 +354,7 @@ impl<'a> Follow<'a> {
         (until != Until::Detached).then_some(code)
     }
 
+    /// Prints `entry` of the Task's history, unless it was printed before.
     fn show_entry(&mut self, entry: &Entry) {
         if !self.shown.insert(entry.id) {
             return;
@@ -330,7 +376,7 @@ impl<'a> Follow<'a> {
                 author: Author::Claude,
                 text,
                 ..
-            } => self.show_claude_message(text),
+            } => self.show_claude_message(entry.id, text),
             EntryKind::ToolCall { call, tool, .. } if tool == ASK_TOOL => {
                 self.asked_calls.insert(call.clone());
             }
@@ -371,17 +417,19 @@ impl<'a> Follow<'a> {
         }
     }
 
-    /// Prints `text`, a finished message of Claude's, unless its deltas
-    /// already did.
-    fn show_claude_message(&mut self, text: &str) {
-        if self.streamed {
-            self.streamed = false;
+    /// Prints `text`, the finished message of Claude's in the entry `id`, or
+    /// what of it its deltas didn't. The line ends with the answer, which can
+    /// have several entries.
+    fn show_claude_message(&mut self, id: EntryId, text: &str) {
+        if let Some(rest) = self.streamed.finish_entry(id, text) {
+            self.print_answer(rest);
         } else {
             self.end_line();
-            out(&render::visible(text));
-            self.mid_line = !text.ends_with('\n');
+            self.print_answer(text);
         }
-        self.end_line();
+        if !self.streamed.goes_on_after(id) {
+            self.end_line();
+        }
     }
 
     /// The entries that say something about the Task rather than the
@@ -448,11 +496,18 @@ impl<'a> Follow<'a> {
         }
     }
 
+    /// Puts `text`, part of Claude's answer, on stdout.
+    fn print_answer(&mut self, text: &str) {
+        if !text.is_empty() {
+            out(&render::visible(text));
+            self.mid_line = !text.ends_with('\n');
+        }
+    }
+
     /// Prints `text`, a delta of the message being written.
     fn text(&mut self, text: &str) {
-        out(&render::visible(text));
-        self.streamed = true;
-        self.mid_line = !text.ends_with('\n');
+        self.streamed.push(text);
+        self.print_answer(text);
     }
 }
 

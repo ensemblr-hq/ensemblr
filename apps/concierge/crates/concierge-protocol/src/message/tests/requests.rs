@@ -179,7 +179,14 @@ fn every_request_survives_the_wire() {
             before: None,
             limit: 50,
         },
-        Request::SubscribeTask { task: task() },
+        Request::SubscribeTask {
+            task: task(),
+            showing: None,
+        },
+        Request::SubscribeTask {
+            task: task(),
+            showing: Some(TASK.parse().unwrap()),
+        },
         Request::SubscribeTaskList,
         Request::Search {
             query: "invoice".to_owned(),

@@ -6,5 +6,6 @@ mod cli;
 mod defaults;
 mod failed_turn;
 mod memory_skill;
+mod reconnect;
 mod share;
 mod support;

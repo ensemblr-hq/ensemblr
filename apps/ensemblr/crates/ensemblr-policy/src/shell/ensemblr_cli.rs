@@ -39,7 +39,7 @@ fn nested(script: &str, depth: u8) -> Option<()> {
 fn within(command: &str, depth: u8) -> bool {
     lex(command, LexMode::Tolerant).is_ok_and(|segments| {
         segments.iter().any(|segment| {
-            !is_data(segment) && dispatch(&words(segment), depth, nested, program).is_some()
+            !is_data(segment) && dispatch(&words(segment), depth, nested, program, named).is_some()
         })
     })
 }
@@ -47,6 +47,12 @@ fn within(command: &str, depth: u8) -> bool {
 /// Whether the program `name` is the CLI.
 fn program(name: &str, _args: &[&str]) -> Option<()> {
     PROGRAMS.contains(&name).then_some(())
+}
+
+/// Whether `text`, a string `env -S` splits by rules of its own, names the
+/// CLI: how it runs it can't be read.
+fn named(text: &str) -> Option<()> {
+    text.contains("ensemblr").then_some(())
 }
 
 #[cfg(test)]
@@ -61,6 +67,25 @@ mod tests {
             "/usr/local/bin/ensemblr session approve s1 r1",
             "env FOO=1 ensemblr status",
             "timeout 5 ensemblr status",
+            "timeout -s KILL 5 ensemblr status",
+            "flock /tmp/l -c 'ensemblr status'",
+            "flock /tmp/l -c 'ensemblr;true'",
+            "flock /tmp/l -c'ensemblr;true'",
+            "flock /tmp/l --command='true;ensemblr'",
+            "flock /tmp/l --command 'ensemblr&'",
+            "flock /tmp/l -c ensemblr",
+            "env '/opt/My Tools/ensemblr' status",
+            "nohup /opt/a=b/ensemblr status",
+            "env -S '-u X ensemblr status'",
+            "env -S 'ensemblr status'",
+            r"env -S 'ensemblr-cli\_status'",
+            "env -S 'ensemblr #' status",
+            r#"env -S '"ensemblr"' status"#,
+            r#"env -S'"ensemblr"' status"#,
+            r#"env --split-string='"ensemblr"' status"#,
+            r#"env -S 'ens"emblr" #' status"#,
+            "timeout -k 5 60 ensemblr status",
+            "flock -n /tmp/l ensemblr status",
             "bash -c 'ensemblr status'",
             "nix develop -c ensemblr status",
             "echo hi && ensemblr status",
@@ -80,6 +105,16 @@ mod tests {
             "ls ~/Ensemblr",
             "ensemblr-daemon --help",
             "git log --grep ensemblr",
+            r"env -S 'echo\_hi'",
+            r#"env -S '"echo" #' hi"#,
+            "flock /tmp/l -c 'true;echo'",
+            "flock /tmp/ensemblr cat README.md",
+            "flock -w 5 /tmp/ensemblr cat README.md",
+            "flock --new /tmp/ensemblr cat README.md",
+            "timeout --foreground 60 cat ensemblr",
+            "sudo -u ensemblr ls",
+            "sudo --user=ensemblr ls",
+            "env --unset ensemblr ls",
         ] {
             assert!(!runs_ensemblr(command), "{command}");
         }

@@ -15,7 +15,7 @@ use crate::message::RequestId;
 use crate::network::ServerHosts;
 use crate::project::FolderTarget;
 use crate::question::QuestionAnswer;
-use crate::task::{HistoryCursor, PermissionAnswer};
+use crate::task::{AnswerId, HistoryCursor, PermissionAnswer};
 use crate::wire;
 
 /// What a client can ask the daemon for.
@@ -694,6 +694,14 @@ pub enum Request {
         /// The Task.
         #[serde(with = "wire::id")]
         task: TaskId,
+        /// The answer a client that was cut off was showing. The state says what
+        /// became of it, however many answers streamed since.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "wire::optional_id"
+        )]
+        showing: Option<AnswerId>,
     },
     /// Subscribes to the list of Tasks. Answered with
     /// [`Response::TaskListSubscribed`](crate::Response::TaskListSubscribed), then every Task that changes

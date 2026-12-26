@@ -9,19 +9,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::support::{
-    Fake, HANDSHAKE, Harness, PATIENCE, REPLY, answering, eventually, next, streamed_text,
-    turn_finished, updates_until,
+    Fake, Gate, HANDSHAKE, Harness, PATIENCE, REPLY, answering, eventually, next, sent,
+    streamed_text, turn_finished, updates_until,
 };
 use concierge_client::{
-    Author, ClientError, Entry, EntryKind, FailureKind, Resolution, TaskEvent, TaskStatus,
-    TurnOutcome, Update,
+    Answer, AnswerId, Author, ClientError, Entry, EntryKind, FailureKind, Resolution, TaskEvent,
+    TaskListEvent, TaskStatus, TurnOutcome, Update,
 };
 use concierge_core::ApprovalMode;
 use concierge_daemon::{Config, Daemon, SocketError, StartError};
 use concierge_protocol::frame::{read_message, write_message};
 use concierge_protocol::handshake::{Hello, HelloReply};
 use concierge_protocol::{ClientFrame, PROTOCOL_VERSION, Request, RequestId};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::net::UnixStream;
 use tokio::time::{sleep, timeout};
 
@@ -116,6 +116,158 @@ sleep 2
         update,
         Update::Entry { entry } if matches!(&entry.kind, EntryKind::Message { author: Author::Claude, text, .. } if text == "Hello")
     )));
+}
+
+/// The answers `updates` say started. Returns their ids, in order.
+fn answers_started(updates: &[Update]) -> Vec<AnswerId> {
+    updates
+        .iter()
+        .filter_map(|update| match update {
+            Update::AnswerStarted { answer } => Some(*answer),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether `entry` is a message of Claude's.
+fn is_claudes(entry: &Entry) -> bool {
+    matches!(
+        entry.kind,
+        EntryKind::Message {
+            author: Author::Claude,
+            ..
+        }
+    )
+}
+
+/// The scenario's lines that start the message `id` and stream `deltas` of it.
+/// Returns them.
+fn streamed(id: &str, deltas: &[&str]) -> String {
+    let event = |event: Value| {
+        let line = json!({"type": "stream_event", "event": event, "parent_tool_use_id": null});
+        format!("> {line}\n")
+    };
+    let start = event(json!({"type": "message_start", "message": {"id": id, "content": []}}));
+    let deltas = deltas.iter().map(|text| {
+        event(json!({
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "text_delta", "text": text},
+        }))
+    });
+    std::iter::once(start).chain(deltas).collect()
+}
+
+/// The scenario's line that completes the message `id` as `text`. Returns it.
+fn said(id: &str, text: &str) -> String {
+    let message = json!({"id": id, "content": [{"type": "text", "text": text}]});
+    let line = json!({"type": "assistant", "message": message, "parent_tool_use_id": null});
+    format!("> {line}\n")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_snapshot_names_the_answer_being_written() {
+    let gate = Gate::new();
+    let scenario = format!(
+        r#"{HANDSHAKE}<
+> {{"type":"system","subtype":"init","session_id":"{{{{session_id}}}}"}}
+{}{}{}{}> {{"type":"result","subtype":"success","is_error":false,"result":"Hello"}}
+<
+"#,
+        streamed("m0", &["Cut off"]),
+        streamed("m1", &["Hel"]),
+        gate.wait(),
+        said("m1", "Hello"),
+    );
+    let harness = Harness::start(&scenario);
+    let (client, task, mut subscription) = sent(&harness, ApprovalMode::Ask, "hello").await;
+    let updates = updates_until(
+        &mut subscription,
+        |update| matches!(update, Update::Text { delta } if delta == "Hel"),
+    )
+    .await;
+    let hello = *answers_started(&updates).last().unwrap();
+
+    let writing = client.subscribe_task(task.id).await.unwrap();
+    assert_eq!(writing.state().partial.as_deref(), Some("Hel"));
+    let named = Answer {
+        id: hello,
+        entries: Vec::new(),
+    };
+    assert_eq!(writing.state().answers, [named]);
+    gate.open();
+    updates_until(&mut subscription, turn_finished).await;
+
+    let after = client.subscribe_task(task.id).await.unwrap();
+    assert_eq!(after.state().partial, None);
+    assert_eq!(after.state().answers, []);
+}
+
+/// How many updates overflow the queue of a client that reads none of them.
+const TOO_MANY_TO_QUEUE: usize = 1100;
+
+/// How many answers stream after the one a client that fell behind shows.
+const LATER_ANSWERS: usize = 70;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_fell_behind_learns_what_became_of_its_answer_however_many_followed() {
+    let gate = Gate::new();
+    let later: String = (0..LATER_ANSWERS)
+        .map(|number| {
+            let id = format!("later{number}");
+            streamed(&id, &["Yes"]) + &said(&id, "Yes")
+        })
+        .collect();
+    let scenario = format!(
+        r#"{HANDSHAKE}<
+> {{"type":"system","subtype":"init","session_id":"{{{{session_id}}}}"}}
+{}{}{}{later}> {{"type":"result","subtype":"success","is_error":false,"result":"Yes"}}
+<
+"#,
+        gate.wait(),
+        streamed("m1", &vec!["a"; TOO_MANY_TO_QUEUE]),
+        said("m1", &"a".repeat(TOO_MANY_TO_QUEUE)),
+    );
+    let harness = Harness::start(&scenario);
+    let (client, task, mut behind) = sent(&harness, ApprovalMode::Ask, "hello").await;
+    let mut list = client.subscribe_task_list().await.unwrap();
+    gate.open();
+    timeout(PATIENCE, async {
+        loop {
+            if let TaskListEvent::Changed(changed) = list.next().await.unwrap()
+                && changed.id == task.id
+                && changed.status == TaskStatus::Idle
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("the turn ends in time");
+
+    let mut updates = Vec::new();
+    while let TaskEvent::Update(update) = next(&mut behind).await {
+        updates.push(update);
+    }
+    let started = answers_started(&updates);
+    let TaskEvent::Resubscribed(state) = next(&mut behind).await else {
+        panic!("the subscription comes back");
+    };
+
+    assert_eq!(started.len(), 1);
+    let history = client
+        .history_until(task.id, state.last_entry)
+        .await
+        .unwrap();
+    let first = history
+        .iter()
+        .find(|entry| is_claudes(entry))
+        .expect("the answer has its entry");
+    let became = Answer {
+        id: started[0],
+        entries: vec![first.id],
+    };
+    assert_eq!(state.answers, [became]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -272,7 +424,7 @@ async fn the_task_list_subscription_sees_new_tasks() {
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
 
     let event = timeout(PATIENCE, list.next()).await.unwrap().unwrap();
-    assert_eq!(event, concierge_client::TaskListEvent::Changed(task));
+    assert_eq!(event, TaskListEvent::Changed(task));
 }
 
 #[tokio::test(flavor = "multi_thread")]

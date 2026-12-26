@@ -56,6 +56,7 @@ fn the_daemons_sharing_and_typing_are_kept_from_the_state_and_its_updates(cx: &m
                 state: Box::new(TaskState {
                     task: info(TaskStatus::Idle),
                     last_entry: None,
+                    answers: Vec::new(),
                     partial: None,
                     prompts: Vec::new(),
                     questions: Vec::new(),

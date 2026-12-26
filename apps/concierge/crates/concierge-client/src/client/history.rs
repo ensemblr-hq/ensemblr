@@ -2,7 +2,7 @@
 
 use concierge_core::TaskId;
 use concierge_protocol::{
-    Entry, EntryId, HistoryCursor, HistoryPage, Request, Response, TaskInfo, TaskState,
+    AnswerId, Entry, EntryId, HistoryCursor, HistoryPage, Request, Response, TaskInfo, TaskState,
 };
 
 use super::{Client, HISTORY_PAGE};
@@ -82,7 +82,7 @@ impl Client {
     /// A [`ClientError`] when the daemon can't be reached or refuses, for
     /// example because there's no such Task.
     pub async fn subscribe_task(&self, task: TaskId) -> Result<TaskSubscription, ClientError> {
-        let (live, state) = self.open_task_subscription(task).await?;
+        let (live, state) = self.open_task_subscription(task, None).await?;
         Ok(TaskSubscription::new(self.clone(), task, live, state))
     }
 
@@ -114,17 +114,23 @@ impl Client {
         Ok(TaskListSubscription::new(self.clone(), live, tasks))
     }
 
-    /// Opens `task` through this client, returning its route and initial state or a client error.
+    /// Opens `task` through this client, asking what became of `showing`, the
+    /// answer on screen when an earlier subscription dropped. Returns its route
+    /// and initial state, or a client error.
     pub(crate) async fn open_task_subscription(
         &self,
         task: TaskId,
+        showing: Option<AnswerId>,
     ) -> Result<(Live, TaskState), ClientError> {
         self.connection()
             .await?
-            .subscribe(Request::SubscribeTask { task }, |response| match response {
-                Response::TaskSubscribed { state } => Some(*state),
-                _ => None,
-            })
+            .subscribe(
+                Request::SubscribeTask { task, showing },
+                |response| match response {
+                    Response::TaskSubscribed { state } => Some(*state),
+                    _ => None,
+                },
+            )
             .await
     }
 

@@ -191,6 +191,7 @@ fn attach_asking(
                 state: Box::new(TaskState {
                     task: info(status),
                     last_entry: None,
+                    answers: Vec::new(),
                     partial: None,
                     prompts,
                     questions: Vec::new(),

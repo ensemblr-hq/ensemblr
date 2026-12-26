@@ -195,3 +195,74 @@ allow	glab api --met=get projects/1/merge_requests/7 -f state_event=close	GET fi
 allow	glab api -X GET --method=get projects/1/merge_requests/7 -f state_event=close	GET fields are query parameters
 deny	gh api repos/o/r/pulls/7 --jq -XGET -f state=closed	a jq value cannot impersonate a method
 deny	gh api repos/o/r/pulls/7 -t -XGET -f state=closed	a template value cannot impersonate a method
+deny	env -S 'git push -f'	a string env splits
+deny	env --split-string='git push -f'	the long spelling, attached
+deny	env -S 'git push' -f	the words after the string are its arguments
+deny	env -S 'A=1 git push -f'	an assignment inside the string
+deny	env -Sgit push -f	a program written onto the option
+deny	env -S 'git\_push' -f	an escape of env's own can't be read
+deny	env - git push -f	a lone - is env's option
+deny	flock /tmp/l git push -f	behind flock's lock file
+deny	flock /tmp/l -c 'git push -f'	flock's script
+deny	env FOO='a b' git push -f	an assignment with a blank
+deny	sudo -p Password= git push -f	an option's value that looks like an assignment
+deny	sudo --prompt Password git push -f	an option no table lists
+deny	env -S 'sh -c' 'git push -f'	a script after the string
+deny	env -S 'git -C' '/tmp/my repo' push -f	a word after the string keeps its blank
+deny	env -S 'git -C' "/tmp/it's my repo" push -f	and its quote
+deny	env -S '-u X git push -f'	env's own options lead the string
+deny	env --split-string='-u X git push -f'	the same, attached to the long spelling
+deny	env -vS'-u X git push -f'	the same, attached to a cluster
+deny	env -S '-u X' git push -f	the string holds only env's options
+deny	env -S '-S "git push -f"'	a string that splits another
+deny	env -S '-u\_X\_git\_push' -f	an escape in a string led by an option
+deny	env -S 'git push #' -f	the comment ends with the string, not with the line
+deny	env -S'git push #' -f	the same, attached
+deny	env --split-string='git push #' -f	the same, attached to the long spelling
+deny	env -S '"git"' push -f	env removes the string's quotes
+deny	env -S'"git"' push -f	the same, attached
+deny	env --split-string='"git"' push -f	the same, attached to the long spelling
+deny	env -S "'git'" push -f	single quotes in the string
+deny	env -S 'git -c a=;b push -f'	an operator is plain text to env
+deny	env -S 'git -c a=`b push -f'	and so is a backtick
+deny	env -S 'env -S' '"git"' push -f	a quoted program behind two split options
+allow	env -S 'git push' '#'	a # after the string
+allow	env -i PATH="$PATH" git push	an expansion behind an option that splits nothing
+deny	flock /tmp/l -c 'true;git push -f'	a list in flock's script
+allow	env -S 'git -C' '/tmp/my repo' push	a plain push behind a split string
+allow	env -S '-u X git push'	a plain push behind env's own options
+allow	env -S 'git commit -m' 'then git push -f'	a message after the string stays one word
+allow	env -uX grep 'a\|b' f	a backslash in the program's own argument
+allow	time rg 'git push -f' docs	a word past the program isn't read
+allow	sudo git commit -m "don't gh pr merge"	a message past the program isn't read
+deny	env '/Applications/GitHub Desktop.app/Contents/Resources/app/git/bin/git' push -f	a program's path with a blank
+deny	env -i '/path with space/git' push -f	the same behind an option
+deny	sudo -u bob '/path with space/git' push -f	the same behind an option's value
+deny	flock '/tmp/my lock' '/path with space/git' push -f	the same behind a lock file with a blank
+deny	env -S 'nice -n' 5 '/path with space/git' push -f	the same after a string env splits
+deny	nix develop -c '/path with space/git' push -f	the same in a dev shell
+deny	env '/path with space/env' git push -f	a wrapper's path with a blank
+deny	env '/path with space/bash' -c 'git push -f'	a shell's path with a blank
+deny	nohup /opt/a=b/git push -f	a program's path with an equals sign
+deny	sudo '/opt/a = b/git' push -f	the same with blanks
+allow	env '/path with space/git' push	a plain push by a path with a blank
+deny	bash -O extglob -c 'git push -f'	a shell option's value before -c
+deny	bash -c -x 'git push -f'	a shell option between -c and the script
+deny	bash -o pipefail -ec 'git push -f'	a cluster after an option's value
+allow	bash deploy.sh -c 'git push -f'	the -c of a script file is its own
+deny	nohup build=debug/bin/git push -f	a relative path whose first part reads as a variable's name
+deny	sudo A=1 git push -f	a variable before the program
+allow	nohup build=debug/bin/git push	a plain push by such a path
+deny	bash -c -o pipefail 'git push -f'	a shell option's value between -c and the script
+deny	bash -ceuo pipefail 'git push -f'	the same option in the cluster of -c
+deny	bash -oc pipefail 'git push -f'	the same, before the c
+deny	bash -c --new x 'git push -f'	an unknown shell option, which may take a value
+allow	bash -c 'echo "$1"' _ 'git push -f'	a word past the script is its argument
+allow	bash -c -x 'echo hi' 'git push -f'	the same behind a shell option without a value
+deny	flock -n /tmp/l git push -f	behind flock's option and lock file
+deny	flock --new 1 /tmp/l git push -f	behind an unknown option's value and the lock file
+allow	flock /tmp/git push -f	a lock file named like a program
+allow	timeout --foreground 60 echo git push -f	a word past the program, behind an option without a value
+allow	sudo -p 'git push -f' ls	a prompt is no script
+deny	sudo -Eu git git push -f	a user named like a program
+deny	env --chdir /repo git push -f	env's long option with a value
