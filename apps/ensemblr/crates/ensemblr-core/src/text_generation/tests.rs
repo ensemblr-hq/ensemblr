@@ -176,6 +176,10 @@ fn an_answer_becomes_a_tidy_title() {
         Some("Fix the parser")
     );
     assert_eq!(
+        title("\"Fix the parser\".").as_deref(),
+        Some("Fix the parser")
+    );
+    assert_eq!(
         title("Title: Sort receipts").as_deref(),
         Some("Sort receipts")
     );
