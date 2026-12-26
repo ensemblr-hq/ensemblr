@@ -389,14 +389,7 @@ impl Actor {
         if self.turn.is_running() {
             self.wind_down().await;
         }
-        match mem::replace(&mut self.session, Slot::Stopped) {
-            Slot::Running(mut session) => {
-                if let Err(error) = session.stop().await {
-                    tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't stop claude cleanly");
-                }
-            }
-            Slot::Starting(_) | Slot::Stopped => {}
-        }
+        self.stop_running().await;
         self.session_stopped().await;
     }
 

@@ -879,7 +879,14 @@ impl Actor {
     }
 
     /// Ends the actor on `command`: a Stop stops its `claude`, a Delete
-    /// deletes the Task. A Delete that fails leaves the actor running.
+    /// deletes the Task. Answers whether the actor's loop breaks: a Delete
+    /// that fails leaves it running, and `handle` sends no other command
+    /// here.
+    ///
+    /// A Stop marks the work before it answers, since the daemon may stop the
+    /// store next, and a caller that gave up waiting is no error. A deleted
+    /// Task is gone: what it would upload has nowhere to go, and its
+    /// messages nobody to read of them.
     async fn end(&mut self, command: Command) -> ControlFlow<()> {
         match command {
             Command::Stop { reply } => {
@@ -887,24 +894,18 @@ impl Actor {
                 self.stop_session().await;
                 self.drop_held().await;
                 self.finish_turn_work().await;
-                // Before the answer: the daemon may stop the store next.
                 self.mark_work().await;
-                // The caller may have given up waiting.
                 let _gone = reply.send(());
                 ControlFlow::Break(())
             }
             Command::Delete { reply } => {
                 let deleted = self.delete().await;
-                if deleted.is_ok() {
-                    // The Task is gone: what it would upload has nowhere to
-                    // go, and its messages nobody to read of them.
+                let flow = if deleted.is_ok() {
                     let task = self.task.id();
                     self.cancel_preparing(unknown_task(task)).await;
                     self.discard_held().await;
                     self.abort_finishing();
                     self.release_lease().await;
-                }
-                let flow = if deleted.is_ok() {
                     ControlFlow::Break(())
                 } else {
                     ControlFlow::Continue(())
@@ -912,7 +913,6 @@ impl Actor {
                 let _gone = reply.send(deleted);
                 flow
             }
-            // `handle` sends nothing else here.
             _ => ControlFlow::Continue(()),
         }
     }

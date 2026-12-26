@@ -201,8 +201,16 @@ impl Actor {
         }
     }
 
-    /// Answers, or declines, Claude's Questions. History keeps what the
-    /// user answered once Claude has it.
+    /// Answers, or with a declining `answer` declines, the Questions
+    /// `request` of Claude's. History keeps what the user answered once
+    /// Claude has it, and a declined call counts as refused, like a tool
+    /// the user said no to.
+    ///
+    /// # Errors
+    ///
+    /// Fails for Questions that don't wait, an answer that doesn't fit them,
+    /// a prompt Computer use keeps to itself, or a `claude` that can't be
+    /// told.
     pub(super) async fn answer_question(
         &mut self,
         request: &str,
@@ -217,10 +225,11 @@ impl Actor {
                 format!("No questions {request} are waiting; they were answered or withdrawn."),
             )
         };
-        let asking = self
+        let (index, asking) = self
             .questions
             .iter()
-            .find(|asking| asking.prompt.request == request)
+            .enumerate()
+            .find(|(_, asking)| asking.prompt.request == request)
             .ok_or_else(unknown)?;
         let (decision, activity, resolution) = match answer {
             QuestionAnswer::Answered { replies } => {
@@ -246,13 +255,6 @@ impl Actor {
         let Slot::Running(session) = &mut self.session else {
             return Err(unknown());
         };
-        let Some(index) = self
-            .questions
-            .iter()
-            .position(|asking| asking.prompt.request == request)
-        else {
-            return Err(unknown());
-        };
         let asking = self.questions.remove(index);
         if let Err(error) = session
             .answer_permission(&asking.request.id, decision)
@@ -271,7 +273,6 @@ impl Actor {
                 ),
             });
         }
-        // Declined, the call is refused like a tool the user said no to.
         if matches!(resolution, QuestionResolution::Declined) {
             self.refused.extend(asking.request.tool_use_id.clone());
         }
