@@ -38,11 +38,14 @@ identifier() {
     esac
 }
 
+# Signs the programs inside the app, then the app, whose signature covers
+# concierge-app and seals the rest. An ad hoc signature has no certificate to
+# timestamp. The daemon and the app may send Apple Events, so they take the
+# entitlements (ADR 0182). Exits 1 when signing or a check fails.
 main() {
     [ -d "$app" ] || fail "there is no $app; run packaging/macos/bundle.sh first"
     local options=(--force --options runtime --sign "$identity")
     if [ "$identity" = - ]; then
-        # An ad hoc signature has no certificate to timestamp.
         options+=(--timestamp=none)
     else
         options+=(--timestamp)
@@ -51,7 +54,6 @@ main() {
         options+=(--keychain "$CONCIERGE_SIGN_KEYCHAIN")
     fi
 
-    # The daemon and the app may send Apple Events (ADR 0182).
     local entitlements=(--entitlements "$root/packaging/macos/app.entitlements")
     local program name id
     for program in "$app"/Contents/MacOS/*; do
@@ -64,7 +66,6 @@ main() {
             codesign "${options[@]}" --identifier "$id" "$program"
         fi
     done
-    # Signs concierge-app, the main executable, and seals the rest.
     codesign "${options[@]}" "${entitlements[@]}" "$app"
 
     codesign --verify --deep --strict --verbose=2 "$app"

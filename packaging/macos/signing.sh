@@ -17,14 +17,14 @@ check_team() {
 }
 
 # Packs the app at $1 and a link to /Applications into the DMG at $4, its
-# volume named $2, and verifies it. With an identity the DMG is signed too,
+# volume named $2, and verifies it. ditto keeps the signature and a stapled
+# ticket. With an identity the DMG is signed too,
 # from the keychain at $3 unless that is empty. The staging folder is removed
 # on exit, so this takes over the caller's EXIT trap.
 make_dmg() {
     local app=$1 volume=$2 keychain=$3 dmg=$4
     staging=$(mktemp -d)
     trap 'rm -rf "$staging"' EXIT
-    # ditto keeps the signature and a stapled ticket.
     ditto "$app" "$staging/$(basename "$app")"
     ln -s /Applications "$staging/Applications"
     rm -f "$dmg"

@@ -59,6 +59,7 @@ make_icon() {
     rm -f "$partial"
 }
 
+# Writes the daemon's launch agent to the plist at $1 and lints it.
 make_agent() {
     local plist=$1
     sed \

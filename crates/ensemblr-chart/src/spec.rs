@@ -325,6 +325,8 @@ fn rows(root: &Map<String, Value>) -> Result<Vec<&Map<String, Value>>, ChartErro
         .collect()
 }
 
+/// The `x` or `y` encoding of `encoding`, as `channel` says, or what is
+/// wrong with it. Only `y` takes a unit.
 fn encoding_of(
     encoding: Option<&Map<String, Value>>,
     channel: Channel,
@@ -410,6 +412,7 @@ fn scalar(value: &Value) -> String {
     }
 }
 
+/// `value` of `field` in row `row` as a number, or an error naming both.
 fn number(row: usize, field: &str, value: &Value) -> Result<f64, ChartError> {
     value.as_f64().ok_or_else(|| ChartError::NotANumber {
         row,

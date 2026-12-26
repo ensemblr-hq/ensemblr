@@ -104,6 +104,7 @@ impl<B: Backend> WarmSpare<B> {
 }
 
 impl<B: Backend> fmt::Debug for WarmSpare<B> {
+    /// Writes to `f` which settings the spare is ready for.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let slot = lock(&self.slot);
         f.debug_struct("WarmSpare")

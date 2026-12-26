@@ -56,7 +56,9 @@ const LISTS: usize = 200;
 const TIMELINE_PAGE: u32 = 500;
 
 /// Runs the Concierge load beside the load window of `scenario`, with an
-/// agent for each of its Sessions, round-robin over `workspaces`.
+/// agent for each of its Sessions, round-robin over `workspaces`. Once the
+/// window is over the agents are interrupted, and one that already stopped
+/// is fine.
 ///
 /// # Errors
 ///
@@ -76,7 +78,6 @@ pub(crate) async fn alongside(
     let agents = control::open(client, workspaces, scenario, SCRIPT).await?;
     tokio::time::sleep(scenario.load.saturating_sub(started.elapsed())).await;
     for agent in &agents {
-        // The window is over; an agent that already stopped is fine.
         let _stopped = client.interrupt_session(*agent).await;
     }
     if poller.is_finished() {

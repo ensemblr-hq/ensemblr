@@ -106,22 +106,21 @@ fetch() {
     mv "$file.part" "$file"
 }
 
-# Builds the app's release binaries, stamped with the commit and date the
-# environment passes in or the checkout has.
+# Builds the app's release binaries, stamped with the commit and date Settings'
+# About shows (ADR 0040). The release passes them in, as git can't read its
+# worktree in the container; otherwise the checkout says, and without either,
+# as in a bare container, About says "development build". The build has a
+# target directory of its own: these binaries link Ubuntu's libraries and the
+# dev shell's link Nix's, so neither should overwrite the other.
 build_binaries() {
     local arguments=()
     for package in "${packages[@]}"; do
         arguments+=(-p "$package")
     done
-    # The build Settings' About shows (ADR 0040). The release passes them in,
-    # as git can't read its worktree in the container. Without either, as in a
-    # bare container, About says "development build".
     local commit=${CONCIERGE_GIT_COMMIT:-${ENSEMBLR_GIT_COMMIT:-}}
     local date=${CONCIERGE_BUILD_DATE:-${ENSEMBLR_BUILD_DATE:-}}
     [ -n "$commit" ] || commit=$(checkout_git rev-parse --short=12 HEAD 2>/dev/null || true)
     [ -n "$date" ] || date=$(checkout_git show -s --format=%cs HEAD 2>/dev/null || true)
-    # A target directory of its own: these binaries link Ubuntu's libraries
-    # and the dev shell's link Nix's, so neither should overwrite the other.
     CONCIERGE_GIT_COMMIT="$commit" CONCIERGE_BUILD_DATE="$date" \
         ENSEMBLR_GIT_COMMIT="$commit" ENSEMBLR_BUILD_DATE="$date" \
         CARGO_TARGET_DIR="$out/cargo" cargo build --release --locked "${arguments[@]}"

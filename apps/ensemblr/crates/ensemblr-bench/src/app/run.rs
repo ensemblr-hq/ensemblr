@@ -464,8 +464,8 @@ pub(crate) struct Running {
     soak: bool,
 }
 
-/// Times the app's cold starts, then plays the measured run with the
-/// agents streaming, and leaves it open.
+/// Times the app's cold starts, each of which quits once it reported, then
+/// plays the measured run with the agents streaming, and leaves it open.
 pub(crate) async fn start(
     binary: &Path,
     root: &Path,
@@ -486,7 +486,6 @@ pub(crate) async fn start(
         };
         let (mut child, report) = launch(binary, root, &scenario, run)?;
         let report = wait_for(&report, COLD_PATIENCE, &mut child).await?;
-        // It quits once it reported.
         let _quit = child.wait().await;
         let ms = float(report.interactive_at_monotonic_ns.saturating_sub(started)) / 1e6;
         if run > 0 {

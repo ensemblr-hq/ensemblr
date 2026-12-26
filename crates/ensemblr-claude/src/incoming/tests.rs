@@ -32,6 +32,7 @@ fn incoming(fixture: &str) -> Vec<Incoming> {
         .collect()
 }
 
+/// The events among the lines of `fixture`, in order.
 pub(super) fn events(fixture: &str) -> Vec<Event> {
     incoming(fixture)
         .into_iter()
@@ -42,6 +43,7 @@ pub(super) fn events(fixture: &str) -> Vec<Event> {
         .collect()
 }
 
+/// Parses the frame `value`, which has to be an event.
 pub(super) fn parse_event(value: &Value) -> Event {
     match parse_line(&value.to_string()).unwrap() {
         Incoming::Event(event) => *event,

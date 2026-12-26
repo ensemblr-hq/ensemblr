@@ -96,6 +96,8 @@ version_of() {
     sed -nE 's/^  version "([^"]+)".*/\1/p' "$1" | head -n 1
 }
 
+# Bumps the casks to the release $1. Exits 0 done or nothing to do, 1 refused
+# or failed, 2 bad usage.
 main() {
     [ "$#" -eq 1 ] || { echo "usage: $0 <version>" >&2; exit 2; }
     local version=$1

@@ -57,6 +57,12 @@ pub(crate) fn main() -> ExitCode {
     }
 }
 
+/// Clones `args.repo`, dirties it and takes `args.captures` checkpoints,
+/// returning how long each took, or why it couldn't.
+///
+/// Files written in the same second as an index are "racily clean": git
+/// hashes them all again on every add. A fresh clone's are and a worktree in
+/// use isn't, so it waits [`RACY`] out before timing.
 fn run(args: &Args) -> Result<Vec<Duration>, String> {
     let root = args
         .root
@@ -79,9 +85,6 @@ fn run(args: &Args) -> Result<Vec<Duration>, String> {
         ],
     )?;
     dirty(&clone)?;
-    // Files written in the same second as an index are "racily clean":
-    // git hashes them all again on every add. A fresh clone's are; a
-    // worktree in use isn't, so wait the second out before timing.
     std::thread::sleep(RACY);
     let git_dir = clone.join(".git");
     let mut times = Vec::with_capacity(args.captures.get());

@@ -20,13 +20,14 @@ fail() {
     exit 1
 }
 
+# Packs and signs the DMG, naming Intel builds x64 as Ensemblr 0.2 did. Exits 1
+# when the app is missing or unsigned.
 main() {
     [ -d "$app" ] || fail "there is no $app; run \`just bundle\` first"
     codesign --verify --deep --strict "$app" || fail "$app isn't signed; run \`just bundle\` again"
     local version arch dmg
     version=$("$root/packaging/version.sh")
     arch=$(lipo -archs "$app/Contents/MacOS/concierge-app" | tr ' ' '-')
-    # The release names Intel builds x64, as Ensemblr 0.2 did.
     arch=${arch//x86_64/x64}
     dmg="$out/EnsemblrConcierge-$version-$arch.dmg"
 

@@ -80,6 +80,8 @@ fn transcript_id(path: &Path) -> Option<SessionId> {
     (path.extension()? == "jsonl").then(|| path.file_stem()?.to_str()?.parse().ok())?
 }
 
+/// The canonical working directory the transcript at `path` records first,
+/// or `None` when it records none that still exists.
 fn recorded_cwd(path: &Path) -> Option<PathBuf> {
     let record = first_json_record(path, FIRST_RECORD_LIMIT)?;
     let cwd = Path::new(record.get("cwd")?.as_str()?);

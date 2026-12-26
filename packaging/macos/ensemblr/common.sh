@@ -10,6 +10,8 @@ ensemblr_packaging_fail() {
     exit 1
 }
 
+# Sets the ENSEMBLR_* names, paths and Rust target from the build channel and
+# architecture in the environment, or exits 1 on a value it doesn't know.
 ensemblr_packaging_identity() {
     ENSEMBLR_BUILD_CHANNEL=${ENSEMBLR_BUILD_CHANNEL:-release}
     case $ENSEMBLR_BUILD_CHANNEL in
