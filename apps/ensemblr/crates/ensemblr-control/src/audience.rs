@@ -1,14 +1,10 @@
-//! Who is calling and when (phase 12's §3.5–3.6), as the one decision
-//! function reads them: the [`Audience`] (static: role and depth, chat
-//! tab, delegation, review) cuts the tool list, and the
-//! [`Moment`] (Plan Mode, AFK, the Permission mode) joins it at dispatch.
-//! The types are the lead's; [`crate::policy`] (Builder B) folds them.
+//! What the one decision reads (phase 12's §3.5–3.6, ADR 0270): the
+//! [`Audience`] (static: role and depth, chat tab, delegation, review) cuts
+//! the tool list, and at dispatch [`Seen`] adds what the daemon saw of the
+//! call. [`crate::policy`] folds them.
 
-use ensemblr_core::PermissionMode;
-use ensemblr_core::control::Delegation;
-pub use ensemblr_policy::control::OpFacts;
-
-use crate::envelope::Envelope;
+use ensemblr_core::control::{Delegation, Lineage};
+use ensemblr_core::{PermissionMode, ProjectId, SessionId, WorkspaceId};
 
 /// Where the caller sits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -76,15 +72,49 @@ pub enum ConfirmKind {
     AppSettings,
 }
 
-/// The one decision's answer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Verdict {
-    /// Run it.
-    Allow,
-    /// Ask the user first; AFK approves a control write and a settings
-    /// change, and refuses the rest (`decide` already turned those into
-    /// [`Verdict::Refuse`]).
-    Confirm(ConfirmKind),
-    /// Refuse it with this envelope.
-    Refuse(Envelope),
+/// What the daemon saw of one call (ADR 0270). What isn't recorded is left
+/// out; its handler answers `not-found`.
+#[derive(Debug, Clone)]
+pub struct Seen {
+    /// The Workspace the call acts in: its Permission mode counts, and its
+    /// window is asked.
+    pub workspace: Option<WorkspaceId>,
+    /// The caller's modes and that Workspace's Permission mode.
+    pub moment: Moment,
+    /// The caller sits in a tree a Concierge Task started.
+    pub concierge_tree: bool,
+    /// The call names a frontier model the user hasn't approved for
+    /// `workspace`.
+    pub frontier: bool,
+    /// The Project of everything the call names, in the order named.
+    pub projects: Vec<SeenProject>,
+    /// The recorded Sessions the call names, in the order named.
+    pub sessions: Vec<SeenSession>,
+    /// The Sessions above the caller, its parent first.
+    pub above: Vec<SessionId>,
+}
+
+/// A Project a call names, itself or through a Workspace or Session of its
+/// own.
+#[derive(Debug, Clone)]
+pub struct SeenProject {
+    /// The Project.
+    pub id: ProjectId,
+    /// Its name; `None` when Ensemblr has no such Project.
+    pub name: Option<String>,
+}
+
+/// A Session a call names.
+#[derive(Debug, Clone)]
+pub struct SeenSession {
+    /// The Session.
+    pub id: SessionId,
+    /// The Workspace that records it.
+    pub workspace: WorkspaceId,
+    /// Where it sits in its delegation tree.
+    pub lineage: Lineage,
+    /// It is planning now.
+    pub planning: bool,
+    /// The Sessions above it, its parent first.
+    pub above: Vec<SessionId>,
 }

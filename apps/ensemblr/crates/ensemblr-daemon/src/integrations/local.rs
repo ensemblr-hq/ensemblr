@@ -221,6 +221,29 @@ pub(crate) const LOCAL_FORGE: &str = r"
 ALTER TABLE github_issues ADD COLUMN forge TEXT NOT NULL DEFAULT 'github';
 ";
 
+/// Gives the cached forge issues on `connection` a `forge_id` column, unless
+/// they have it: their forge's own id, which a repository's rename keeps
+/// (ADR 0271). A row cached before has none until its next read.
+///
+/// This is no migration. A new `user_version` would stop the release before
+/// from opening the database, and that release names the columns it reads and
+/// writes, so the column doesn't trouble it.
+///
+/// # Errors
+///
+/// Returns SQLite's error when the table can't be read or changed.
+pub(crate) fn add_forge_id(connection: &rusqlite::Connection) -> rusqlite::Result<()> {
+    let present: bool = connection.query_row(
+        "SELECT count(*) > 0 FROM pragma_table_info('github_issues') WHERE name = 'forge_id'",
+        [],
+        |row| row.get(0),
+    )?;
+    if present {
+        return Ok(());
+    }
+    connection.execute_batch("ALTER TABLE github_issues ADD COLUMN forge_id TEXT;")
+}
+
 /// The store's `LOCAL_V14`: `infisical_approved`, each Infisical project a
 /// Project's Workspaces may link from their worktrees, by `project_id` and
 /// normalized `site_url`, because the user set it through Ensemblr

@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use ensemblr_ui::dialog::{self, Kind, Size};
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{alert, code, note};
@@ -13,13 +13,13 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, px,
+    App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use crate::model::environment::SavedEnvironment;
 use crate::state::app::AppState;
@@ -39,34 +39,8 @@ pub(crate) fn open(
     cx: &mut App,
 ) -> Entity<AddView> {
     let view = cx.new(|cx| AddView::new(app.clone(), editing, window, cx));
-    let host = view.read(cx).host.clone();
-    let view_out = view.clone();
-    dialog::open(
-        Kind::Form,
-        Size::Medium,
-        window,
-        cx,
-        move |dialog, _, cx| {
-            let title = if view.read(cx).editing.is_some() {
-                words::EDIT_TITLE
-            } else {
-                words::ADD_TITLE
-            };
-            let enter = view.downgrade();
-            // Enter does what the main button does; the dialog stays open,
-            // and Add closes it itself once it has kept the entry.
-            let dialog = dialog.on_ok(move |_, window, cx| {
-                let enter = enter.clone();
-                window.defer(cx, move |window, cx| {
-                    let _gone = enter.update(cx, |view, cx| view.enter(window, cx));
-                });
-                false
-            });
-            (title.into(), dialog.child(view.clone()))
-        },
-    );
-    host.update(cx, |input, cx| input.focus(window, cx));
-    view_out
+    dialog::open(Size::Medium, &view, window, cx);
+    view
 }
 
 /// What the dialog shows and holds.
@@ -161,28 +135,18 @@ impl AddView {
         cx.notify();
     }
 
-    /// What Enter does: the main button's action. Connect, or Try again,
-    /// before a connection; Add once one is found; nothing while dialing.
-    pub(crate) fn enter(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let progress = self.adding.read(cx).progress.clone();
-        match progress {
-            Progress::Connected(_) => self.save(window, cx),
-            Progress::Dialing => {}
-            Progress::Idle | Progress::Failed(_) => self.connect(cx),
-        }
-    }
-
-    /// Keeps the entry the connection found, and closes the dialog.
-    pub(crate) fn save(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// Keeps the entry the connection found, and says whether it did: not
+    /// before a connection, and not once the fields changed since the dial,
+    /// which dials what they hold now.
+    pub(crate) fn save(&mut self, cx: &mut Context<'_, Self>) -> bool {
         let (Progress::Connected(found), Some(draft)) =
             (self.adding.read(cx).progress.clone(), self.dialed.clone())
         else {
-            return;
+            return false;
         };
-        // The fields changed since the dial: dial what they hold now.
         if self.form(cx).draft().ok().as_ref() != Some(&draft) {
             self.connect(cx);
-            return;
+            return false;
         }
         // Editing keeps the Fleet entry the Environment already had, unless
         // the probe found another Environment.
@@ -206,7 +170,7 @@ impl AddView {
             None => app.add_environment(&saved, cx),
         });
         self.keep_answers(found.id, cx);
-        window.close_dialog(cx);
+        true
     }
 
     /// Secrets the user asked to keep while connecting, now that the
@@ -383,47 +347,6 @@ impl AddView {
             )),
         }
     }
-
-    fn buttons(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
-        let progress = self.adding.read(cx).progress.clone();
-        let cancel = Button::new("add-cancel")
-            .dense()
-            .outline()
-            .label(words::CANCEL)
-            .on_click(|_, window, cx| window.close_dialog(cx));
-        let main = match progress {
-            Progress::Connected(_) => Button::new("add-save")
-                .dense()
-                .primary()
-                .label(if self.editing.is_some() {
-                    words::SAVE_EDIT
-                } else {
-                    words::SAVE
-                })
-                .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
-            Progress::Dialing => Button::new("add-connect")
-                .dense()
-                .primary()
-                .label(words::CONNECTING)
-                .loading(true),
-            Progress::Idle | Progress::Failed(_) => Button::new("add-connect")
-                .dense()
-                .primary()
-                .label(if matches!(progress, Progress::Failed(_)) {
-                    words::TRY_AGAIN
-                } else {
-                    words::CONNECT
-                })
-                .on_click(cx.listener(|this, _, _, cx| this.connect(cx))),
-        };
-        h_flex()
-            .w_full()
-            .justify_end()
-            .gap_2()
-            .child(cancel)
-            .child(main)
-            .children(dialog::footer_mark())
-    }
 }
 
 impl Render for AddView {
@@ -469,7 +392,50 @@ impl Render for AddView {
             .child(self.key_row(cx))
             .child(self.advanced(cx))
             .children(self.result(cx))
-            .child(self.buttons(cx))
+    }
+}
+
+impl Dialog for AddView {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        let title = if self.editing.is_some() {
+            words::EDIT_TITLE
+        } else {
+            words::ADD_TITLE
+        };
+        Some(title.into())
+    }
+
+    /// Connect, or Try again, before a connection; Add once one is found.
+    fn button(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
+        let label = match self.adding.read(cx).progress {
+            Progress::Connected(_) if self.editing.is_some() => words::SAVE_EDIT,
+            Progress::Connected(_) => words::SAVE,
+            Progress::Dialing => words::CONNECTING,
+            Progress::Failed(_) => words::TRY_AGAIN,
+            Progress::Idle => words::CONNECT,
+        };
+        Some(label.into())
+    }
+
+    fn ready(&self, cx: &Context<'_, Self>) -> bool {
+        self.adding.read(cx).progress != Progress::Dialing
+    }
+
+    fn first(&self, cx: &App) -> Option<FocusHandle> {
+        Some(self.host.focus_handle(cx))
+    }
+
+    fn submit(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let connected = matches!(self.adding.read(cx).progress, Progress::Connected(_));
+        let saved = connected && self.save(cx);
+        if !connected {
+            self.connect(cx);
+        }
+        Task::ready(Ok(saved))
     }
 }
 

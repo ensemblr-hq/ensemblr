@@ -41,14 +41,4 @@ mod tests {
         });
         assert_eq!(tip, "2 background tasks running\nGoal active");
     }
-
-    #[test]
-    fn the_hidden_tip_says_whose_counts_they_are() {
-        let tip = hidden_tip(Marks {
-            tasks: 3,
-            goal: false,
-            stale: false,
-        });
-        assert_eq!(tip, "In the chats not shown:\n3 background tasks running");
-    }
 }

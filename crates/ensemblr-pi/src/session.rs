@@ -395,7 +395,7 @@ pub fn session_not_found(error: &StartError) -> bool {
 }
 
 /// The start error for a process that ended before the session started.
-async fn exited(session: PiSession) -> StartError {
+async fn exited(mut session: PiSession) -> StartError {
     match session.stop().await {
         Ok(Exit { code, stderr }) => StartError::Exited { code, stderr },
         Err(error) => StartError::Handshake(error),
@@ -517,22 +517,37 @@ impl Outbox for PiSession {
     }
 }
 
+#[async_trait::async_trait]
 impl Session for PiSession {
+    /// Returns whether denial text reaches this driver's model.
+    fn refusal_reaches_model(&self) -> bool {
+        true
+    }
+
+    /// Returns whether this process has been retired and must start no turn.
+    fn retired(&self) -> bool {
+        false
+    }
+
+    /// Returns this driver's supported activity operations.
+    fn capabilities(&self) -> ensemblr_harness::SessionCapabilities {
+        ensemblr_harness::SessionCapabilities::default()
+    }
+
+    /// Returns the conversation id this Session holds.
     fn session_id(&self) -> SessionId {
         self.session_id
     }
 
+    /// Returns the next event, or `None` after the process ends; cancellation loses no event.
     async fn next_event(&mut self) -> Option<Event> {
         loop {
             if let Some(event) = self.ready.pop_front() {
                 return Some(event);
             }
-            // Cancel safe: nothing is taken until `recv` gives it, and the
-            // rest doesn't wait.
             let outputs = if let Some(incoming) = self.incoming.recv().await {
                 self.translator.incoming(incoming)
             } else {
-                // Pi's output ended: what it said last goes on first.
                 let outputs = self.translator.ended();
                 if outputs.is_empty() {
                     return None;
@@ -547,17 +562,13 @@ impl Session for PiSession {
 
     /// Starts a turn on the message, or keeps it for the next one while a
     /// turn runs.
-    fn send_user_message(
-        &mut self,
-        text: &str,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        let sent = if lock(&self.waiting).is_none() {
+    async fn send_user_message(&mut self, text: &str) -> Result<(), SessionError> {
+        if lock(&self.waiting).is_none() {
             Err(SessionError::Exited)
         } else {
             let outputs = self.translator.user_message(text);
             self.deliver(outputs)
-        };
-        ready(sent)
+        }
     }
 
     /// Adds the message to the run going on (`steer`), which Pi takes in
@@ -578,9 +589,6 @@ impl Session for PiSession {
     async fn interrupt(&mut self) -> Result<(), SessionError> {
         match self.translator.interrupt() {
             Some((id, message)) => {
-                // Pi's abort keeps its own follow-up queue. Concierge holds
-                // waiting messages itself, so one Pi queued in a race goes
-                // with the turn instead of turning up in a later run.
                 let (_, clear) = self.translator.command("clear_queue", json!({}));
                 self.send_value(&clear)?;
                 self.send_request(id, &message, REQUEST_TIMEOUT)?
@@ -592,22 +600,16 @@ impl Session for PiSession {
     }
 
     /// Pi has no Subagents, so there's none to stop.
-    fn stop_background(
-        &mut self,
-        _id: &str,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        ready(Err(SessionError::Refused(
+    async fn stop_background(&mut self, _id: &str) -> Result<(), SessionError> {
+        Err(SessionError::Refused(
             "Pi has no Subagents; interrupt the turn instead".to_owned(),
-        )))
+        ))
     }
 
     /// Pi has no permission modes: Concierge's extension asks about every
     /// call, and the daemon decides by the Task's Approval mode.
-    fn set_permission_mode(
-        &mut self,
-        _mode: PermissionMode,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        ready(Ok(()))
+    async fn set_permission_mode(&mut self, _mode: PermissionMode) -> Result<(), SessionError> {
+        Ok(())
     }
 
     /// Switches to `model`, a `<provider>/<id>` from
@@ -623,6 +625,7 @@ impl Session for PiSession {
         self.switch_model(&model).await
     }
 
+    /// Applies `level` to subsequent turns, or returns the control failure.
     async fn set_thinking_level(&mut self, level: ThinkingLevel) -> Result<(), SessionError> {
         let fields = json!({"level": level.word()});
         self.request("set_thinking_level", fields, REQUEST_TIMEOUT)?
@@ -630,6 +633,7 @@ impl Session for PiSession {
             .map(drop)
     }
 
+    /// Returns the models and commands offered by this Session.
     fn options(&self) -> &SessionOptions {
         &self.options
     }
@@ -651,28 +655,29 @@ impl Session for PiSession {
         Ok(Box::pin(ready(Ok(Vec::new()))))
     }
 
-    fn answer_permission(
+    /// Answers `request` with `decision`, or returns an unknown-request or transport failure.
+    async fn answer_permission(
         &mut self,
         request: &PermissionRequestId,
         decision: PermissionDecision,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        let answered = self
-            .translator
+    ) -> Result<(), SessionError> {
+        self.translator
             .answer(request, &decision)
-            .and_then(|outputs| self.deliver(outputs));
-        ready(answered)
+            .and_then(|outputs| self.deliver(outputs))
     }
 
+    /// Returns whether this Session's process has exited.
     fn has_exited(&mut self) -> bool {
         self.process.has_exited()
     }
 
     /// Pi ends when its stdin does.
-    async fn stop(mut self) -> Result<Exit, SessionError> {
+    async fn stop(&mut self) -> Result<Exit, SessionError> {
         self.process.stop().await
     }
 
-    async fn terminate(mut self) -> Result<Exit, SessionError> {
+    /// Terminates the process group and returns its exit or a failure; the caller drops the Session next.
+    async fn terminate(&mut self) -> Result<Exit, SessionError> {
         self.process.terminate().await
     }
 }
@@ -809,7 +814,7 @@ done
             ..SpawnSettings::new(directory.path())
         };
 
-        let session = backend
+        let mut session = backend
             .start(&settings, SessionStart::New(id()))
             .await
             .unwrap();
@@ -830,7 +835,7 @@ done
             directory.path().join("pi-home"),
         );
 
-        let session = backend
+        let mut session = backend
             .start(
                 &SpawnSettings::new(directory.path()),
                 SessionStart::New(id()),
@@ -910,7 +915,7 @@ done
             ..SpawnSettings::new(directory.path())
         };
 
-        let session = backend
+        let mut session = backend
             .start(&settings, SessionStart::New(id()))
             .await
             .unwrap();

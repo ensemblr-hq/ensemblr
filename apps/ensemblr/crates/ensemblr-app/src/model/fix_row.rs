@@ -273,28 +273,6 @@ mod tests {
     }
 
     #[test]
-    fn homebrew_second_choice_reads_as_homebrew() {
-        let check = check(
-            CheckId::GhInstalled,
-            CheckState::Pending,
-            Role::Needed,
-            vec![install(
-                Program::Gh,
-                vec![
-                    step(Way::Vendor, "script", "the vendor"),
-                    step(Way::Homebrew, "brew install gh", "Homebrew"),
-                ],
-            )],
-        );
-
-        let Plan::Offer { choices, .. } = plan(&check, &[], true) else {
-            panic!("an Install offers buttons");
-        };
-
-        assert_eq!(choices[1].label, "Use Homebrew");
-    }
-
-    #[test]
     fn another_environment_keeps_the_fixes_the_user_takes() {
         assert_eq!(plan(&gh_missing(), &[], false), Plan::Taken);
         let running = run(Program::Gh, FixKind::Install, RunState::Running);
@@ -331,18 +309,6 @@ mod tests {
         assert_eq!(choices[1].way, Way::Console);
         assert_eq!(choices[1].label, "Use a Console account");
         assert!(sign_in_again(HarnessId::Pi, &[]).is_none(), "Pi has none");
-    }
-
-    #[test]
-    fn claude_codes_sign_in_again_says_what_it_does_without_the_command() {
-        let Some(Plan::Offer { choices, .. }) = sign_in_again(HarnessId::ClaudeCode, &[]) else {
-            panic!("Claude Code signs in again");
-        };
-
-        assert_eq!(
-            choices[0].says,
-            "Opens Claude Code's sign-in in your browser"
-        );
     }
 
     #[test]

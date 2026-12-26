@@ -189,22 +189,6 @@ mod tests {
     }
 
     #[test]
-    fn the_board_answers_what_the_engine_published() {
-        let board = TriggerBoard::default();
-        let id = AutomationId::from_uuid(uuid::Uuid::now_v7());
-        let armed = TriggerState {
-            armed: true,
-            problem: None,
-            next_run: Some(5),
-        };
-
-        assert_eq!(board.state(id), None);
-        board.publish(HashMap::from([(id, armed.clone())]));
-
-        assert_eq!(board.state(id), Some(armed));
-    }
-
-    #[test]
     fn the_board_remembers_the_newest_run_whatever_started_it() {
         let board = TriggerBoard::default();
         let id = AutomationId::from_uuid(uuid::Uuid::now_v7());

@@ -9,7 +9,6 @@ use serde_json::Value;
 
 use super::{call, github};
 use crate::review::forge::lanes::Lane;
-use crate::review::forge::monitor::Known;
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -18,9 +17,10 @@ pub(super) fn project_id(shared: &Shared, forge: &ForgeRepo) -> Option<u64> {
     lock(&shared.review.forge.inner.state)
         .repos
         .values()
-        .find_map(|known| match known {
-            Known::Forge { repo, .. } if repo.forge == *forge => repo.project_id,
-            Known::Forge { .. } => None,
+        .find_map(|known| {
+            (known.repo.forge == *forge)
+                .then_some(known.repo.project_id)
+                .flatten()
         })
 }
 

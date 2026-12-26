@@ -34,12 +34,16 @@ pub(super) async fn handle(
     request: FleetRequest,
 ) -> Result<Response, Failure> {
     let shared = Arc::clone(shared);
-    tokio::spawn(async move { answer(&shared, request).await })
+    shared
+        .tasks
+        .clone()
+        .spawn(async move { answer(&shared, request).await })
         .await
         .map_err(|error| {
             tracing::error!(%error, "a Fleet request stopped");
             Failure::Internal
         })?
+        .unwrap_or(Err(Failure::Internal))
 }
 
 /// Returns the response to `request` against `shared`.

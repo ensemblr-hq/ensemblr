@@ -392,7 +392,7 @@ mod tests {
         assert!(!watching.is_finished());
 
         drop(received);
-        let outcome = tokio::time::timeout(Duration::from_secs(15), watching)
+        let outcome = tokio::time::timeout(crate::PATIENCE, watching)
             .await
             .unwrap()
             .unwrap();

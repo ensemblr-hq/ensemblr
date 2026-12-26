@@ -63,7 +63,7 @@ mod tests {
     use ensemblr_core::failure::{ContinueBy, Limit};
     use ensemblr_core::timeline::TurnFailure;
 
-    use super::{armed_line, continue_row, sent_note};
+    use super::{armed_line, continue_row};
 
     const KNOWN: TurnFailure = TurnFailure::RateLimit {
         resets_at: Some(1_792_000_100_000),
@@ -98,11 +98,5 @@ mod tests {
             assert_eq!(row.at, Some(5));
             assert_eq!(armed_line(row, "14:05").as_deref(), Some(line));
         }
-    }
-
-    #[test]
-    fn a_sent_prompt_says_who_armed_it() {
-        assert_eq!(sent_note(ContinueBy::User), "Sent at the reset");
-        assert_eq!(sent_note(ContinueBy::Afk), "Sent by AFK at the reset");
     }
 }

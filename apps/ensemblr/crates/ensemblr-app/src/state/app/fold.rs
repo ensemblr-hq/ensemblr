@@ -41,10 +41,12 @@ impl AppState {
             },
         };
         let mut feed = io.forward(move |sender| follow_summaries(sender, route));
+        self.environments.pumps += 1;
+        let number = self.environments.pumps;
         let task = cx.spawn(async move |this, cx| {
             while let Some(feed) = feed.recv().await {
                 if this
-                    .update(cx, |app, cx| app.receive_from(slot, feed, cx))
+                    .update(cx, |app, cx| app.receive_pumped(number, feed, cx))
                     .is_err()
                 {
                     return;
@@ -52,7 +54,21 @@ impl AppState {
             }
         });
         if let Some(conn) = self.environments.slot_mut(slot) {
-            conn.pump = Some(task);
+            conn.pump = Some((number, task));
+        }
+    }
+
+    /// Folds `feed` of pump `number` into the entry it follows, wherever that
+    /// entry stands now, notifying through `cx`. A feed of a pump no entry
+    /// holds any more is dropped.
+    pub(in crate::state) fn receive_pumped(
+        &mut self,
+        number: u64,
+        feed: Feed,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(slot) = self.environments.slot_of_pump(number) {
+            self.receive_from(slot, feed, cx);
         }
     }
 
@@ -75,6 +91,7 @@ impl AppState {
         }
         if connected {
             self.compare_on_connect(slot, cx);
+            self.reopen_over(slot, cx);
         }
         if connected || resubscribed {
             self.refresh_web_host(slot, cx);
@@ -87,6 +104,21 @@ impl AppState {
             .filter(|_| connected);
         crate::state::trackers::settle(self, reconnected);
         cx.notify();
+    }
+
+    /// Follows the open Workspace's detail again, through `cx`, when `slot`'s
+    /// Environment holds it and has connected anew: the follow would go on
+    /// over the replaced client, whose route the user may have edited away.
+    fn reopen_over(&self, slot: Slot, cx: &mut Context<'_, Self>) {
+        let env = self
+            .environments
+            .slot(slot)
+            .filter(|conn| conn.is_ready())
+            .and_then(|conn| conn.id);
+        if let Some(open) = self.selected.filter(|open| Some(open.env) == env) {
+            self.close(open.id, cx);
+            self.open_if_shown(open.id, cx);
+        }
     }
 
     /// Folds a request's answer about a Session into the Store of the

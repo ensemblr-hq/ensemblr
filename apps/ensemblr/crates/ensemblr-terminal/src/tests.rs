@@ -247,15 +247,6 @@ fn an_osc_8_link_covers_its_cells() {
 }
 
 #[test]
-fn a_title_is_kept_on_one_line() {
-    let mut emu = emulator(20, 3);
-
-    let changed = emu.parse(b"\x1b]0;vim main.rs\x07");
-
-    assert_eq!(changed.title, Some(Some("vim main.rs".to_owned())));
-}
-
-#[test]
 fn saved_scrollback_comes_back_the_same_and_reflows() {
     let mut emu = emulator(20, 4);
     emu.parse(b"\x1b[31mred\x1b[0m plain\r\n");

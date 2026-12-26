@@ -1,6 +1,5 @@
 //! The Run history under the editor.
 
-use concierge_core::AutomationId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::state::Fill;
@@ -14,6 +13,7 @@ use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use super::AutomationView;
 use crate::model::automations::{RunRow, Tone, run_rows};
+use crate::state::app::AppState;
 use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::{brand, muted, now_ms};
 use crate::ui::settings::parts::section;
@@ -52,7 +52,7 @@ impl AutomationView {
                             .into_any_element()
                     }
                 } else if app.automations().runs_failed(id) {
-                    self.runs_failed(id, cx)
+                    self.runs_failed(cx)
                 } else {
                     h_flex()
                         .justify_center()
@@ -76,7 +76,7 @@ impl AutomationView {
 
     /// What the history shows when its Runs couldn't be read, with the way to
     /// try again.
-    fn runs_failed(&self, id: AutomationId, cx: &Context<'_, Self>) -> AnyElement {
+    fn runs_failed(&self, cx: &Context<'_, Self>) -> AnyElement {
         let app = self.app.clone();
         h_flex()
             .gap_3()
@@ -87,7 +87,7 @@ impl AutomationView {
                     .outline()
                     .label(tr("automations-history-try-again"))
                     .on_click(move |_, _, cx| {
-                        app.update(cx, |app, cx| app.load_runs(id, cx));
+                        app.update(cx, AppState::reload_runs);
                     }),
             )
             .into_any_element()

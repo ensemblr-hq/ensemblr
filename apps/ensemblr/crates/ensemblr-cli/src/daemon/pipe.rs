@@ -5,7 +5,7 @@
 
 use std::io::ErrorKind;
 use std::path::Path;
-use std::process::{Command, ExitCode, Stdio};
+use std::process::ExitCode;
 
 use ensemblr_client::pipe::PipeFailure;
 use ensemblr_client::{Banner, ClientError, connect_or_start, daemon_program, places};
@@ -36,7 +36,6 @@ pub(crate) async fn run() -> Result<ExitCode, CliError> {
             .await;
         }
     };
-    keep_alive_after_logout();
     // An older or newer daemon is still spliced: the app must see its own
     // `Rejected` to name which side is older.
     match connect_or_start(&places, super::PIPE_CLIENT_NAME, &daemon_program()).await {
@@ -116,30 +115,4 @@ fn log_tail(log: &Path) -> Vec<String> {
         .skip(skip)
         .map(|line| line.chars().take(LOG_LINE_MAX).collect())
         .collect()
-}
-
-/// Linux: when the channel's systemd user unit is installed, starts it, so
-/// the daemon outlives this `ssh` session. Skipped when a path variable
-/// moves the places: that isn't the user's own installation.
-fn keep_alive_after_logout() {
-    if !cfg!(target_os = "linux") {
-        return;
-    }
-    let product = Product::built();
-    if !product.is_release_build() || places::overridden() {
-        return;
-    }
-    let unit = format!("{}-daemon.service", product.channel.spec().service_name);
-    let systemctl = |verb: &str| {
-        Command::new("systemctl")
-            .args(["--user", verb, &unit])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
-    };
-    if systemctl("cat") {
-        let _ = systemctl("start");
-    }
 }

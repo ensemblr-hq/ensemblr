@@ -17,7 +17,9 @@ Ensemblr, for a person or an agent. It isn't a gate. Do the steps in order.
    for Ensemblr's type, spacing and radii, [GPUI quirks](gpui.md), and GPUI
    Kit's design guides. Look at two or three existing dialogs and build from
    their parts (`ensemblr_ui`'s `settings_parts::{card, note}`, `space`,
-   `type_ramp`). Add no component or animation.
+   `type_ramp`). Add no component or animation. A dialog is a view that
+   implements `ensemblr_ui::dialog::Dialog`; its module draws the title,
+   Cancel and the button, so the view draws only its body (ADR 0266).
 5. **Render it in snapshot scenes:** a normal one with several items and a
    `-long` one (eight accounts, long names). Render only those, with
    `ENSEMBLR_SCENES=<prefix> just ui-snapshots-fast ensemblr` (for Concierge,

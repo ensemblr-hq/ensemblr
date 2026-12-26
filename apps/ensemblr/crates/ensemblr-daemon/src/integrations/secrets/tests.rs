@@ -33,7 +33,8 @@ fn set(value: &str) -> IntegrationsRequest {
 async fn a_secret_row_waits_for_a_store_and_the_weaker_one_is_kept() {
     let temp = tempfile::tempdir().unwrap();
     let places = Places::under(temp.path());
-    let shared: Arc<Shared> = Shared::open(Config::new(places.clone())).unwrap();
+    let shared: Arc<Shared> =
+        Shared::open(Config::new(places.clone()).without_file_watching()).unwrap();
     shared
         .integrations
         .keyring
@@ -87,7 +88,8 @@ async fn a_secret_row_waits_for_a_store_and_the_weaker_one_is_kept() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bad_or_reserved_name_is_refused_and_a_value_never_answers_back() {
     let temp = tempfile::tempdir().unwrap();
-    let shared: Arc<Shared> = Shared::open(Config::new(Places::under(temp.path()))).unwrap();
+    let shared: Arc<Shared> =
+        Shared::open(Config::new(Places::under(temp.path())).without_file_watching()).unwrap();
     for name in ["1PASSWORD", "ENSEMBLR_PORT", "API-KEY", ""] {
         let request = IntegrationsRequest::SetSecretRow {
             scope: SecretScope::App,
@@ -128,7 +130,8 @@ async fn a_bad_or_reserved_name_is_refused_and_a_value_never_answers_back() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_row_insert_removes_the_provisional_keyring_value() {
     let temp = tempfile::tempdir().unwrap();
-    let shared: Arc<Shared> = Shared::open(Config::new(Places::under(temp.path()))).unwrap();
+    let shared: Arc<Shared> =
+        Shared::open(Config::new(Places::under(temp.path())).without_file_watching()).unwrap();
     shared
         .state
         .store()
@@ -160,7 +163,8 @@ async fn a_failed_row_insert_removes_the_provisional_keyring_value() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_row_update_restores_the_previous_keyring_value() {
     let temp = tempfile::tempdir().unwrap();
-    let shared: Arc<Shared> = Shared::open(Config::new(Places::under(temp.path()))).unwrap();
+    let shared: Arc<Shared> =
+        Shared::open(Config::new(Places::under(temp.path())).without_file_watching()).unwrap();
     handle(&shared, set("previous-secret")).await.unwrap();
     shared
         .state
@@ -192,7 +196,8 @@ async fn a_failed_row_update_restores_the_previous_keyring_value() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_row_delete_restores_the_keyring_value() {
     let temp = tempfile::tempdir().unwrap();
-    let shared: Arc<Shared> = Shared::open(Config::new(Places::under(temp.path()))).unwrap();
+    let shared: Arc<Shared> =
+        Shared::open(Config::new(Places::under(temp.path())).without_file_watching()).unwrap();
     handle(&shared, set("kept-secret")).await.unwrap();
     shared
         .state
@@ -241,7 +246,8 @@ async fn a_failed_row_delete_restores_the_keyring_value() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_keyring_delete_failure_keeps_the_row_for_retry() {
     let temp = tempfile::tempdir().unwrap();
-    let shared: Arc<Shared> = Shared::open(Config::new(Places::under(temp.path()))).unwrap();
+    let shared: Arc<Shared> =
+        Shared::open(Config::new(Places::under(temp.path())).without_file_watching()).unwrap();
     handle(&shared, set("kept-secret")).await.unwrap();
     shared
         .integrations

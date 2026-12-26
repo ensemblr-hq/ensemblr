@@ -278,19 +278,12 @@ fn expanding_a_task_shows_its_files_until_it_is_folded_again(cx: &mut TestAppCon
     });
 }
 
+/// The second measurement still sees the files the trash took. Its answer
+/// can't be applied before the update that asks for it ends.
 #[gpui::test]
 fn a_measurement_overtaken_by_a_move_to_the_trash_keeps_the_newer_report(cx: &mut TestAppContext) {
-    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counted = std::sync::Arc::clone(&asked);
-    // The first measurement answers at once; the second takes a while and
-    // still sees the files the trash took.
-    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
-        Some("storage") => {
-            if counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
-                std::thread::sleep(std::time::Duration::from_millis(300));
-            }
-            storage(&report())
-        }
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("storage") => storage(&report()),
         _ => refused("unsupported", "not in this test"),
     });
     let (_app, model, _runtime) = loaded(&fake, cx);

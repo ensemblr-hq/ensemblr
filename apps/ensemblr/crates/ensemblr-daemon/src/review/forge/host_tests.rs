@@ -43,3 +43,20 @@ async fn a_signed_in_host_makes_its_origin_gitlab_and_a_stranger_has_none() {
         None
     );
 }
+
+/// A host `glab` signs in to after `gh` spoke for it is GitLab's from then on:
+/// what `gh` verified there is neither shown nor acted on.
+#[tokio::test]
+async fn a_host_that_became_gitlab_withdraws_what_gh_said_of_it() {
+    let world = World::new().await;
+    let (shared, workspace) = (&world.shared, world.workspace);
+    world.set_origin("git@git.example.test:octocat/demo.git");
+    super::refresh(shared, workspace, false).await.unwrap();
+    assert!(super::current(shared, workspace).await.is_some());
+
+    shared.review.hosts.set(vec![host("git.example.test")]);
+
+    assert!(super::current(shared, workspace).await.is_none());
+    let checks = super::view::checks_view(shared, workspace).await;
+    assert_eq!(checks.forge, Some(Forge::Gitlab));
+}

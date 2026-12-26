@@ -346,7 +346,7 @@ mod tests {
             stream
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nx")
                 .expect("headers and one byte");
-            let _ = wait.recv_timeout(Duration::from_secs(5));
+            let _ = wait.recv_timeout(crate::test_support::PATIENCE);
         });
 
         let source = crate::Source::custom(&base, &base, "o/r");

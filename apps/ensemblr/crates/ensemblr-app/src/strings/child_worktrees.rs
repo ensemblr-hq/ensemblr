@@ -57,9 +57,6 @@ pub(crate) fn discard_title(name: &str) -> String {
 /// The confirm before a discard: what happens to the work.
 pub(crate) const DISCARD_BODY: Msg = msg("child-worktrees-discard-body");
 
-/// The confirm's cancel button.
-pub(crate) const CANCEL: Msg = msg("child-worktrees-cancel");
-
 /// "3 ahead · 1 behind": nothing while neither count is known, a side at
 /// zero left out, and "Level with the root" when both are zero.
 pub(crate) fn drift(ahead: Option<u32>, behind: Option<u32>) -> Option<String> {
@@ -195,10 +192,9 @@ pub(crate) fn failure(failure: &Failure) -> String {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::SessionId;
     use ensemblr_core::worktree::MergeRefusal;
 
-    use super::{drift, refusal, uncommitted};
+    use super::{drift, refusal};
 
     fn files(n: usize) -> Vec<String> {
         (0..n).map(|i| format!("src/f{i}.rs")).collect()
@@ -220,12 +216,6 @@ mod tests {
     }
 
     #[test]
-    fn uncommitted_files_agree_in_number() {
-        assert_eq!(uncommitted(1), "1 uncommitted file");
-        assert_eq!(uncommitted(4), "4 uncommitted files");
-    }
-
-    #[test]
     fn a_conflict_lists_five_files_then_says_how_many_more() {
         let text = refusal(&MergeRefusal::Conflicts { files: files(8) });
         assert_eq!(text.files, files(5));
@@ -238,24 +228,5 @@ mod tests {
         let text = refusal(&MergeRefusal::ChildDirty { files: files(2) });
         assert_eq!(text.files.len(), 2);
         assert_eq!(text.more_line(), None);
-    }
-
-    #[test]
-    fn every_other_refusal_says_what_to_do() {
-        let busy = refusal(&MergeRefusal::ChildBusy {
-            sessions: vec![SessionId::from_uuid(uuid::Uuid::from_u128(1))],
-        });
-        assert!(busy.headline.starts_with("An agent still works"));
-        assert!(refusal(&MergeRefusal::GitTooOld).headline.contains("2.38"));
-        assert_eq!(
-            refusal(&MergeRefusal::NothingToMerge).files,
-            Vec::<String>::new()
-        );
-        assert!(refusal(&MergeRefusal::NotLive).headline.contains("already"));
-        assert!(
-            refusal(&MergeRefusal::RootDirty { files: files(1) })
-                .headline
-                .contains("root")
-        );
     }
 }

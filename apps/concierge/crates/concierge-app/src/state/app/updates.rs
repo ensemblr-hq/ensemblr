@@ -8,7 +8,6 @@ use gpui::{App, AppContext as _, Context, Entity};
 use std::sync::Arc;
 use tokio::sync::OnceCell;
 
-use crate::model::selection::Switch;
 use crate::state::app::AppState;
 
 /// A desktop update endpoint always built from this Machine's client.
@@ -112,18 +111,6 @@ fn update_error(error: &ClientError) -> RequestFailure {
 pub(crate) type LocalUpdates = Updates<Local>;
 
 impl AppState {
-    /// Starts or queues the update restart through the unsaved Automation edits guard.
-    pub(crate) fn restart_after_edits(
-        &mut self,
-        version: String,
-        window: gpui::AnyWindowHandle,
-        cx: &mut Context<'_, Self>,
-    ) {
-        if self.before_leaving(Switch::Restart(version.clone(), window), cx) {
-            self.continue_update_restart(version, window, cx);
-        }
-    }
-
     /// Starts the daemon request after the user resolved any unsaved edits.
     pub(super) fn continue_update_restart(
         &self,
@@ -209,6 +196,7 @@ mod tests {
     use gpui::TestAppContext;
     use serde_json::json;
 
+    use crate::model::selection::Switch;
     use crate::state::app::{ListFeed, tests::connected};
     use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
 
@@ -238,8 +226,8 @@ mod tests {
             .update(|window, _| window.window_handle());
         app.update(cx, |app, cx| {
             app.start_new_automation(cx);
-            app.set_unsaved_edits(true, cx);
-            app.restart_after_edits("4.0.1".to_owned(), window, cx);
+            app.edit_unsaved(cx);
+            app.leave(Switch::Restart("4.0.1".to_owned(), window), cx);
             assert!(app.is_asking_to_discard());
             app.keep_editing(cx);
             assert!(!app.is_asking_to_discard());

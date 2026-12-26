@@ -23,7 +23,10 @@
 //! goes, so a preview tab behind holds no rows.
 
 mod recovery;
+mod timeline;
+
 pub(crate) use recovery::send as send_recover;
+use timeline::{ShownTimeline, shown_timeline};
 mod run;
 
 use std::collections::VecDeque;
@@ -49,7 +52,6 @@ use crate::state::chat::tabs::{TabsEvent, TabsModel};
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::layout::Layout;
 use crate::state::review::{KeepPreview, Preview, ReviewState, ToChat};
-use crate::ui::chat::attention::AttentionCard;
 use crate::ui::chat::composer::{ABOVE, BOTTOM, ComposerHeight, ComposerView, SIDE};
 use crate::ui::chat::tabs::{STRIP_HEIGHT, TabStrip};
 use crate::ui::chat::timeline::TimelineView;
@@ -81,12 +83,8 @@ pub(crate) struct ChatTabsView {
 struct Shown {
     tabs: Entity<TabsModel>,
     strip: Entity<TabStrip>,
-    /// The open tab's timeline, its view and the card over its composer.
-    timeline: Option<(
-        Entity<SessionTimeline>,
-        Entity<TimelineView>,
-        Entity<AttentionCard>,
-    )>,
+    /// The open tab's timeline and what shows it.
+    timeline: Option<ShownTimeline>,
     /// The open tab's composer state and its view.
     composer: Option<(EntityId, Entity<ComposerView>)>,
     /// What the slot under the timeline shows.
@@ -192,13 +190,13 @@ impl ChatTabsView {
         self.shown.as_ref().map(|shown| &shown.strip)
     }
 
-    /// The card over the shown tab's composer, while it has a Session.
+    /// The Questions' card of the shown tab, while it has a Session.
     #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) fn card(&self) -> Option<&Entity<AttentionCard>> {
+    pub(crate) fn questions(&self) -> Option<&Entity<ensemblr_ui::question::QuestionCard>> {
         self.shown
             .as_ref()
             .and_then(|shown| shown.timeline.as_ref())
-            .map(|(_, _, card)| card)
+            .map(|shown| &shown.questions)
     }
 
     /// The shown tab's timeline view, while it has a Session.
@@ -206,7 +204,7 @@ impl ChatTabsView {
         self.shown
             .as_ref()
             .and_then(|shown| shown.timeline.as_ref())
-            .map(|(_, view, _)| view)
+            .map(|shown| &shown.view)
     }
 
     /// Follows phase 10's review side: what Add to chat sends goes into the
@@ -377,7 +375,7 @@ impl ChatTabsView {
         let same_timeline = shown
             .timeline
             .as_ref()
-            .map(|(entity, _, _)| entity.entity_id())
+            .map(|shown| shown.timeline.entity_id())
             == timeline.as_ref().map(Entity::entity_id);
         let same_composer =
             shown.composer.as_ref().map(|(id, _)| *id) == composer.as_ref().map(Entity::entity_id);
@@ -387,15 +385,10 @@ impl ChatTabsView {
         let mut views = Vec::new();
         let chat = cx.weak_entity();
         let timeline = timeline.map(|timeline| {
-            let view = cx.new(|cx| TimelineView::new(timeline.clone(), cx).in_chat(chat.clone()));
-            let card = {
-                let (app, timeline) = (self.app.clone(), timeline.clone());
-                cx.new(|cx| AttentionCard::new(app, timeline, cx))
-            };
             views.push(cx.observe(&timeline, |this, timeline, cx| {
                 this.follow_slot(&timeline, cx);
             }));
-            (timeline, view, card)
+            shown_timeline(&self.app, chat.clone(), timeline, window, cx)
         });
         let picked = picked_of(composer.as_ref(), cx);
         let kept = same_composer.then(|| shown.composer.clone()).flatten();
@@ -420,13 +413,17 @@ impl ChatTabsView {
         let focus = std::mem::take(&mut self.focus_next) || had_focus && !same_composer;
         let slot = timeline
             .as_ref()
-            .and_then(|(timeline, _, _)| timeline.read(cx).detail().map(slot))
+            .and_then(|shown| shown.timeline.read(cx).detail().map(slot))
             .unwrap_or(Slot::Composer);
         let made: Vec<EntityId> = (!same_timeline)
             .then(|| {
-                timeline
-                    .iter()
-                    .flat_map(|(_, view, card)| [view.entity_id(), card.entity_id()])
+                timeline.iter().flat_map(|shown| {
+                    [
+                        shown.view.entity_id(),
+                        shown.approval.entity_id(),
+                        shown.questions.entity_id(),
+                    ]
+                })
             })
             .into_iter()
             .flatten()
@@ -515,8 +512,11 @@ impl ChatTabsView {
             return;
         };
         match (&shown.slot, &shown.timeline, &shown.composer) {
-            (Slot::Approval { .. } | Slot::Question, Some((_, _, card)), _) => {
-                window.focus(&card.focus_handle(cx), cx);
+            (Slot::Approval { .. }, Some(shown), _) => {
+                window.focus(&shown.approval.focus_handle(cx), cx);
+            }
+            (Slot::Question, Some(shown), _) => {
+                window.focus(&shown.questions.focus_handle(cx), cx);
             }
             (_, _, Some((_, composer))) => {
                 composer.update(cx, |composer, cx| composer.focus(window, cx));
@@ -560,7 +560,7 @@ impl ChatTabsView {
             0.
         };
         let inside = match (&shown.timeline, shown.tabs.read(cx).active()) {
-            (Some((_, view, _)), _) => region(view.clone()),
+            (Some(open), _) => region(open.view.clone()),
             (None, Some(TabKey::Draft(_))) if self.branching(shown, cx) => branching(cx),
             // The composer centres the heading over itself.
             (None, Some(TabKey::Draft(_))) if !composer => {
@@ -581,13 +581,9 @@ impl ChatTabsView {
             }
             (None, _) => gpui::Empty.into_any_element(),
         };
-        let block = shown
-            .timeline
-            .as_ref()
-            .filter(|_| composer)
-            .map(|(timeline, _, _)| {
-                crate::ui::chat::start_problem::block(timeline.clone(), cx.weak_entity())
-            });
+        let block = shown.timeline.as_ref().filter(|_| composer).map(|open| {
+            crate::ui::chat::start_problem::block(open.timeline.clone(), cx.weak_entity())
+        });
         v_flex()
             .relative()
             .size_full()
@@ -638,15 +634,21 @@ impl Render for ChatTabsView {
             .h(px(STRIP_HEIGHT))
             .flex_none()
             .child(region(shown.strip.clone()));
-        let card = match (&shown.slot, &shown.timeline) {
-            (Slot::Approval { .. } | Slot::Question, Some((timeline, _, card))) => {
-                Some(crate::ui::chat::activity::over(
-                    Some(timeline),
-                    card.clone().into_any_element(),
-                    true,
-                    cx,
-                ))
-            }
+        let waiting = shown.timeline.as_ref().and_then(|open| {
+            let card = match shown.slot {
+                Slot::Approval { .. } => open.approval.clone().into_any_element(),
+                Slot::Question => open.questions.clone().into_any_element(),
+                Slot::Composer => return None,
+            };
+            Some((&open.timeline, card))
+        });
+        let card = match waiting {
+            Some((timeline, card)) => Some(crate::ui::chat::activity::over(
+                Some(timeline),
+                card,
+                true,
+                cx,
+            )),
             _ => crate::ui::control::card(&self.app, shown.tabs.read(cx).workspace(), cx),
         };
         if let Some((_, surface)) = &shown.surface {

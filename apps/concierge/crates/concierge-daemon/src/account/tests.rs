@@ -507,13 +507,10 @@ async fn a_sign_out_during_a_slow_status_read_goes_through_and_wins() {
     });
     stand_in.arrives("GET /v1/account").await;
 
-    let signed_out = timeout(
-        Duration::from_secs(5),
-        rig.accounts.sign_out(account(), false),
-    )
-    .await
-    .expect("the sign-out waited for the status read")
-    .unwrap();
+    let signed_out = timeout(crate::PATIENCE, rig.accounts.sign_out(account(), false))
+        .await
+        .expect("the sign-out waited for the status read")
+        .unwrap();
     assert_eq!(signed_out, none(None));
     stand_in.release();
     assert_eq!(reading.await.unwrap(), none(None));

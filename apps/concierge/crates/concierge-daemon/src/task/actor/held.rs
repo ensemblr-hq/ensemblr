@@ -16,11 +16,14 @@ use tokio::time::Instant;
 
 use super::sending::Outgoing;
 use super::{Actor, Command, HeldDelivery};
-use crate::admission::{Admitted, Refusal};
 use crate::task::{Sent, attachments as task_attachments};
+use ensemblr_update::daemon::Admitted;
 
 /// How much of a message the notice about it quotes.
 const QUOTED: usize = 40;
+
+/// Text shown across queued rows, leaving room even after JSON escaping in a 16 MiB frame.
+const DISPLAY_BYTES: usize = 1 << 20;
 
 /// What the notices call a Machine the server hasn't named.
 const ANOTHER_MACHINE: &str = "another Machine";
@@ -66,20 +69,38 @@ impl Held {
 }
 
 impl Actor {
-    /// The messages that wait for another Machine's turn, as written, then
-    /// those from Ensemblr that wait for the Task to be free (ADR 0124).
+    /// Projects waiting remote messages, then Bridge messages, into a shared 1 MiB
+    /// display budget, retaining their order and complete Attachment paths.
     pub(super) fn held_messages(&self) -> Vec<HeldMessage> {
-        let from_ensemblr = self.held_bridge.iter().map(|text| HeldMessage {
-            text: text.clone(),
-            attachments: Vec::new(),
-        });
-        self.held_remote
+        let texts = self
+            .held_remote
             .iter()
-            .map(|held| HeldMessage {
-                text: held.text.clone(),
-                attachments: held.attachments.clone(),
+            .map(|held| (held.text.as_str(), held.attachments.as_slice()))
+            .chain(
+                self.held_bridge
+                    .iter()
+                    .map(|text| (text.as_str(), [].as_slice())),
+            );
+        let count = self.held_remote.len() + self.held_bridge.len();
+        let total: usize = texts.clone().map(|(text, _)| text.len()).sum();
+        let mut budget = DISPLAY_BYTES;
+        let mut remaining = total;
+        texts
+            .enumerate()
+            .map(|(index, (text, attachments))| {
+                let share = if remaining <= budget {
+                    text.len()
+                } else {
+                    budget / (count - index)
+                };
+                let shown = display_text(text, share);
+                budget = budget.saturating_sub(shown.len());
+                remaining = remaining.saturating_sub(text.len());
+                HeldMessage {
+                    text: shown,
+                    attachments: attachments.to_vec(),
+                }
             })
-            .chain(from_ensemblr)
             .collect()
     }
 
@@ -142,14 +163,13 @@ impl Actor {
 
     /// Reserves the delivery before anything is removed from a waiting queue.
     pub(super) fn admit_held(&mut self) -> Option<Arc<Admitted>> {
-        match self.shared.try_admit() {
-            Ok(admission) => Some(Arc::new(admission)),
-            Err(refusal) => {
-                if refusal == Refusal::Updating {
-                    self.held_delivery = HeldDelivery::WaitingForUpdate;
-                }
-                None
+        if let Ok(admission) = self.shared.admit() {
+            Some(Arc::new(admission))
+        } else {
+            if !self.shared.is_stopping() {
+                self.held_delivery = HeldDelivery::WaitingForUpdate;
             }
+            None
         }
     }
 
@@ -229,6 +249,18 @@ impl Actor {
     }
 }
 
+/// Projects `text` into `budget` UTF-8 bytes, marking a cut with an ellipsis when it fits.
+fn display_text(text: &str, budget: usize) -> String {
+    if text.len() <= budget {
+        return text.to_owned();
+    }
+    let suffix = if budget >= "…".len() { "…" } else { "" };
+    let mut shown = text.to_owned();
+    shown.truncate(text.floor_char_boundary(budget.saturating_sub(suffix.len())));
+    shown.push_str(suffix);
+    shown
+}
+
 /// What the Task's history says of messages that were dropped.
 pub(super) fn dropped_notice(held: &[Held]) -> String {
     let quotes: Vec<String> = held
@@ -290,20 +322,14 @@ pub(super) mod tests {
     async fn a_waiting_delivery_does_not_dequeue_when_an_install_closes_admission() {
         use concierge_protocol::UpdateState;
         for bridge in [false, true] {
-            for (busy, outcome) in [
-                (
-                    1,
-                    UpdateState::Ready {
-                        version: "1.0.0".into(),
-                    },
-                ),
-                (0, UpdateState::Idle),
-                (
-                    0,
-                    UpdateState::Failed {
-                        reason: "fixture".into(),
-                    },
-                ),
+            for outcome in [
+                UpdateState::Ready {
+                    version: "1.0.0".into(),
+                },
+                UpdateState::Idle,
+                UpdateState::Failed {
+                    reason: "fixture".into(),
+                },
             ] {
                 let (folder, mut actor) = waiting_actor().await;
                 let attachment = folder.path().join("attachment");
@@ -331,13 +357,6 @@ pub(super) mod tests {
                     assert!(attachment.exists());
                 }
                 assert_eq!(shared.busy_tasks(), 1);
-                match shared.admissions.reserve_update(0, || busy, || false) {
-                    Ok(reservation) => reservation.finish(false),
-                    Err(error) => assert_eq!(
-                        error,
-                        concierge_protocol::UpdateRestart::TurnsRunning { count: 1 }
-                    ),
-                }
                 worker.set_state_for_test(outcome);
                 actor.retry_after_update().await;
                 if bridge {

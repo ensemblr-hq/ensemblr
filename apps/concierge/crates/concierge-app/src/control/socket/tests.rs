@@ -7,9 +7,7 @@ use tokio::time::timeout;
 
 use super::*;
 use crate::command::{ShareRequest, ShareTarget};
-
-/// How long a test waits for something that should be quick.
-const QUICK: Duration = Duration::from_secs(5);
+use crate::state::fake_daemon::PATIENCE;
 
 fn request(target: ShareTarget) -> ShareRequest {
     ShareRequest {
@@ -24,7 +22,7 @@ fn request(target: ShareTarget) -> ShareRequest {
 
 /// Owns the single instance in `directory`, or fails the test.
 async fn own(directory: &Path) -> (Listening, mpsc::UnboundedReceiver<Received>) {
-    match claim_in(directory, None, QUICK).await {
+    match claim_in(directory, None, PATIENCE).await {
         Claim::Owner {
             connection,
             commands,
@@ -39,7 +37,7 @@ async fn send_raw(directory: &Path, bytes: &[u8]) -> String {
     let mut stream = connect(directory).await;
     stream.write_all(bytes).await.unwrap();
     let mut answer = String::new();
-    timeout(QUICK, stream.read_to_string(&mut answer))
+    timeout(PATIENCE, stream.read_to_string(&mut answer))
         .await
         .expect("the owner answers")
         .unwrap();
@@ -148,7 +146,7 @@ async fn the_first_launch_owns_it_and_a_second_hands_it_the_request() {
     .await;
 
     assert!(matches!(second, Claim::Forwarded), "{second:?}");
-    let received = timeout(QUICK, commands.recv())
+    let received = timeout(PATIENCE, commands.recv())
         .await
         .expect("the owner hears the request")
         .expect("the channel is open");
@@ -162,10 +160,15 @@ async fn a_second_launch_hands_its_share_to_the_running_app() {
     let (listening, mut commands) = own(directory.path()).await;
     let sent = request(ShareTarget::NewChat);
 
-    let second = claim_in(directory.path(), Some(Forward::Share(sent.clone())), QUICK).await;
+    let second = claim_in(
+        directory.path(),
+        Some(Forward::Share(sent.clone())),
+        PATIENCE,
+    )
+    .await;
 
     assert!(matches!(second, Claim::Forwarded), "{second:?}");
-    let received = timeout(QUICK, commands.recv()).await.unwrap().unwrap();
+    let received = timeout(PATIENCE, commands.recv()).await.unwrap().unwrap();
     assert_eq!(received.command, UiCommand::Share(Box::new(sent)));
     drop(listening);
 }
@@ -175,7 +178,7 @@ async fn the_login_autostart_asks_a_running_app_for_nothing() {
     let directory = tempfile::tempdir().unwrap();
     let (listening, mut commands) = own(directory.path()).await;
 
-    let again = claim_in(directory.path(), None, QUICK).await;
+    let again = claim_in(directory.path(), None, PATIENCE).await;
 
     assert!(matches!(again, Claim::Forwarded), "{again:?}");
     assert!(commands.try_recv().is_err());
@@ -222,7 +225,7 @@ async fn a_client_that_never_finishes_its_request_is_given_up_on() {
     stream.write_all(b"{\"activate\":").await.unwrap();
 
     let mut answer = String::new();
-    timeout(READ_PATIENCE + QUICK, stream.read_to_string(&mut answer))
+    timeout(READ_PATIENCE + PATIENCE, stream.read_to_string(&mut answer))
         .await
         .expect("the owner gives up and answers")
         .unwrap();
@@ -242,7 +245,7 @@ async fn a_socket_left_by_a_crashed_app_is_replaced() {
     let second = claim_in(
         directory.path(),
         Some(Forward::Activate(Action::Main)),
-        QUICK,
+        PATIENCE,
     )
     .await;
 

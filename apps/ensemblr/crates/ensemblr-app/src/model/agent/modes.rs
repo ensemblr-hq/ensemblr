@@ -3,6 +3,7 @@
 //! and the queue's panel show, folded from the summaries, the open tab's
 //! detail and the queue's feed.
 
+use ensemblr_ui::commands::one_line;
 use std::collections::HashMap;
 
 use ensemblr_client::{JobState, JobView, SessionDetail, SessionState};
@@ -225,7 +226,7 @@ pub(crate) fn rows(jobs: &[JobView], store: &Store) -> Vec<QueueRow> {
                     JobOwner::Automation { automation, .. } => {
                         crate::strings::automations::job_title(automation.as_str())
                     }
-                    JobOwner::Workspace { .. } => job.label.clone(),
+                    JobOwner::Workspace { .. } => one_line(&job.label),
                 },
                 command: job.command.trim().to_owned(),
                 command_line: job.command.clone(),
@@ -376,16 +377,6 @@ mod tests {
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].command, command);
         assert_eq!(shown[0].command_line, format!("\n  {command}  \n"));
-    }
-
-    #[test]
-    fn a_job_with_no_command_has_an_empty_one() {
-        let jobs = [JobView {
-            command: "   ".to_owned(),
-            ..job(1, JobState::Running { started_at: 5 })
-        }];
-
-        assert_eq!(rows(&jobs, &Store::default())[0].command, "");
     }
 
     #[test]

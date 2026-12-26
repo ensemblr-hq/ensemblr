@@ -7,10 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use ensemblr_core::AutomationName;
 use ensemblr_core::ProjectId;
 use ensemblr_core::automation::declaration::Automation;
-use ensemblr_core::automation::state::state_of;
+use ensemblr_core::automation::state::{Approval, state_of};
 use ensemblr_protocol::{AutomationList, AutomationRunView, AutomationView};
 
-use super::store::{self, Enabled};
+use super::store;
 use crate::shared::Shared;
 use crate::store::StoreError;
 
@@ -35,18 +35,12 @@ const NOT_FETCHED: &str = "the automation checkout hasn't been fetched yet";
 pub(crate) fn automation_view(
     name: AutomationName,
     declared: &Automation,
-    enabled: Option<Enabled>,
+    enabled: Option<Approval>,
     last_fired_at: Option<i64>,
     failing: bool,
     latest: Option<AutomationRunView>,
 ) -> AutomationView {
-    let state = state_of(
-        declared.fingerprint(),
-        enabled.map(|approved| approved.fingerprint),
-        enabled.is_some_and(|approved| approved.invalidated),
-        failing,
-    );
-    let since = last_fired_at.or(enabled.map(|approved| approved.enabled_at));
+    let state = state_of(declared.fingerprint(), enabled, failing);
     AutomationView {
         name,
         command: declared.command.clone(),
@@ -55,9 +49,11 @@ pub(crate) fn automation_view(
         state,
         enabled_at: enabled.map(|approved| approved.enabled_at),
         last_fired_at,
-        next_due_at: since
-            .filter(|_| state.runs())
-            .map(|since| since.saturating_add(declared.every.as_millis())),
+        next_due_at: enabled.filter(|_| state.runs()).map(|approved| {
+            approved
+                .since(last_fired_at)
+                .saturating_add(declared.every.as_millis())
+        }),
         latest,
     }
 }
@@ -135,7 +131,7 @@ pub(crate) fn push(shared: &Shared, project: ProjectId) {
 /// One view per declared automation.
 fn views(
     declared: &BTreeMap<AutomationName, Automation>,
-    enabled: &BTreeMap<AutomationName, Enabled>,
+    enabled: &BTreeMap<AutomationName, Approval>,
     fired: &BTreeMap<AutomationName, i64>,
     failing: &BTreeSet<AutomationName>,
     latest: &BTreeMap<AutomationName, AutomationRunView>,

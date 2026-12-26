@@ -470,10 +470,8 @@ fn the_issue_picker_stays_open_while_it_clones(cx: &mut TestAppContext) {
         })
         .detach();
         let picker = super::show(&app, None, window, cx);
-        picker.update(cx, |picker, cx| {
-            picker.choose_machine(big_tasty_env(), cx);
-            picker.create(window, cx);
-        });
+        picker.update(cx, |picker, cx| picker.choose_machine(big_tasty_env(), cx));
+        ensemblr_ui::dialog::submit(window, cx);
         picker
     });
     wait_until(window, |_| !fake.requests("clone_project").is_empty());
@@ -541,9 +539,7 @@ fn creating_on_big_tasty<'a>(
         picker
     });
     window.run_until_parked();
-    window.update(|window, cx| {
-        picker.update(cx, |picker, cx| picker.create(window, cx));
-    });
+    window.update(ensemblr_ui::dialog::submit);
     (window, picker, runtime)
 }
 
@@ -556,7 +552,7 @@ fn draw(window: &mut VisualTestContext) {
 /// Cancel during the clone never creates, while the dialog is still fading.
 #[gpui::test]
 fn cancelling_the_issue_picker_during_the_clone_never_creates(cx: &mut TestAppContext) {
-    use crate::state::fake_daemon::cloning::{big_tasty, held_clone};
+    use crate::state::fake_daemon::cloning::{big_tasty, big_tasty_env, held_clone};
     use crate::state::fake_daemon::wait_until;
 
     let (release, clones) = held_clone();
@@ -565,12 +561,18 @@ fn cancelling_the_issue_picker_during_the_clone_never_creates(cx: &mut TestAppCo
     wait_until(window, |_| !fake.requests("clone_project").is_empty());
     window.update(|_, cx| cx.set_reduce_motion(false));
     draw(window);
-    let cancel = window.debug_bounds("issue-cancel").expect("Cancel");
+    let cancel = window.debug_bounds("dialog-cancel").expect("Cancel");
 
+    let app = picker.read_with(window, |picker, _| picker.app.clone());
     window.simulate_click(cancel.center(), gpui::Modifiers::none());
     drop(picker);
     release.send(()).expect("the clone waits");
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    wait_until(window, |cx| {
+        app.read_with(cx, |app, _| {
+            app.clone_on(project_id(1), big_tasty_env()) == Some(project_id(301))
+        })
+    });
+    std::thread::sleep(std::time::Duration::from_millis(100));
     draw(window);
 
     assert_eq!(
@@ -756,8 +758,8 @@ fn the_person_filter_keeps_its_name_while_a_workspace_is_made(cx: &mut TestAppCo
         picker.update(cx, |picker, cx| {
             picker.assignee = AssigneeFilter::Person("ada".to_owned());
             picker.choose_machine(big_tasty_env(), cx);
-            picker.create(window, cx);
         });
+        ensemblr_ui::dialog::submit(window, cx);
     });
 
     relist(&app, Vec::new(), cx);

@@ -71,12 +71,9 @@ fn end(running: &Running) {
     running.task.abort();
 }
 
-/// Sets `workspace`'s setup state and tells the hub.
+/// Sets `workspace`'s setup state and shows it.
 fn set(shared: &Shared, workspace: WorkspaceId, setup: SetupState) {
-    if let Some(entry) = shared.state.records().workspaces.get_mut(&workspace) {
-        entry.setup = setup;
-    }
-    workspaces::publish(shared, workspace);
+    workspaces::change(shared, workspace, |entry| entry.setup = setup);
 }
 
 /// The most a lockfile may hold to count towards the fingerprint.
@@ -178,8 +175,8 @@ fn keep_mark(shared: &Shared, workspace: WorkspaceId, mark: SetupMark) {
         .local(|sql| store::put_mark(sql, workspace, Some(&mark)));
     if let Err(error) = stored {
         tracing::error!(%error, %workspace, "couldn't keep the setup mark");
-    } else if let Some(entry) = shared.state.records().workspaces.get_mut(&workspace) {
-        entry.mark = Some(mark);
+    } else {
+        workspaces::change(shared, workspace, |entry| entry.mark = Some(mark));
     }
 }
 

@@ -9,16 +9,16 @@ use std::path::Path;
 use concierge_client::ProjectInfo;
 use concierge_core::{AccessLevel, FolderMode, Harness, ProjectId};
 use ensemblr_ui::labels;
-use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::nested::{self, Inner};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
-use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
+use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::settings_parts::CONTROL_WIDTH;
 use gpui::{
     Anchor, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, px,
 };
-use gpui_component::button::Button;
-use gpui_component::menu::DropdownMenu as _;
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
@@ -28,14 +28,13 @@ use crate::model::automations::AutomationDraft;
 use crate::model::automations::form::approval_note;
 use crate::model::defaults::APPROVAL_MODES;
 use crate::model::folder_mode::FolderModes;
-use crate::model::grants::{access_items, describe_level, grant_items};
+use crate::model::grants::{LEVELS, access_item, describe_level, grant_items};
 use crate::model::names;
 use crate::state::automation::AutomationModel;
-use crate::ui::access::{MENU_WIDTH, access_menu};
 use crate::ui::folder_mode::{READ_ONLY_GLYPH, attach_menu_button, mode_button, mode_menu};
 use crate::ui::never_ask::confirm_never_ask;
 use crate::ui::parts::file_name;
-use crate::ui::settings::choices::{Pick, picker_marked};
+use crate::ui::settings::choices::{PickRow, labelled_pick_button};
 use crate::ui::settings::parts::{dimmable_row, group, row, section};
 use crate::words::{msg, tr, tr_with};
 
@@ -160,52 +159,39 @@ impl AutomationView {
         editable: bool,
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
-        let projects: Vec<(ProjectId, String)> = self
-            .app
-            .read(cx)
-            .projects()
-            .iter()
-            .map(|project| (project.id, project.name.clone()))
-            .collect();
+        let projects: Vec<(Option<ProjectId>, String)> =
+            std::iter::once((None, tr("automations-no-project").to_owned()))
+                .chain(
+                    self.app
+                        .read(cx)
+                        .projects()
+                        .iter()
+                        .map(|project| (Some(project.id), project.name.clone())),
+                )
+                .collect();
         let current = draft.project;
-        let label = current
-            .and_then(|id| projects.iter().find(|(known, _)| *known == id))
+        let shown = projects
+            .iter()
+            .find(|(id, _)| *id == current)
             .map_or(tr("automations-no-project"), |(_, name)| name.as_str())
             .to_owned();
         let model = self.model.clone();
-        Button::new("automation-project")
-            .dense()
-            .outline()
-            .icon(Lucide::Box)
-            .max_w_full()
-            .label(label)
-            .disabled(!editable)
-            .menu_caret(!editable)
-            .dropdown_menu(move |menu, window, cx| {
-                let none = model.clone();
-                let rows = Menu::new().row(
-                    Row::new(tr("automations-no-project"))
-                        .checked(current.is_none())
-                        .on_click(move |_, _, cx| {
-                            none.update(cx, |model, cx| model.edit(|d| d.set_project(None), cx));
-                        }),
-                );
-                projects
-                    .iter()
-                    .fold(rows, |rows, (id, name)| {
-                        let (model, id) = (model.clone(), *id);
-                        rows.row(
-                            Row::new(name.clone())
-                                .checked(current == Some(id))
-                                .on_click(move |_, _, cx| {
-                                    model.update(cx, |model, cx| {
-                                        model.edit(|d| d.set_project(Some(id)), cx);
-                                    });
-                                }),
-                        )
-                    })
-                    .build(menu, window, cx)
-            })
+        labelled_pick_button(
+            Button::new("automation-project")
+                .dense()
+                .outline()
+                .icon(Lucide::Box)
+                .max_w_full()
+                .label(shown),
+            Anchor::TopLeft,
+            !editable,
+            projects,
+            move |_, (id, name), _| PickRow::plain(name.clone(), *id == current),
+            move |(id, _), _, cx| {
+                let id = *id;
+                model.update(cx, |model, cx| model.edit(|d| d.set_project(id), cx));
+            },
+        )
     }
 
     /// Add Folder: drops down the two modes, then asks for the Folder.
@@ -215,8 +201,7 @@ impl AutomationView {
             .dense()
             .outline()
             .icon(IconName::Plus)
-            .label(tr("automations-add-folder"))
-            .dropdown_caret(true);
+            .label(tr("automations-add-folder"));
         attach_menu_button(button, !editable, Anchor::TopLeft, move |mode, _, cx| {
             model.update(cx, |model, cx| model.add_folder(mode, cx));
         })
@@ -284,51 +269,52 @@ impl AutomationView {
     /// `editable`. Its items read the draft's Grants, so a lower level says
     /// which of them it drops.
     fn access_picker(&self, current: AccessLevel, editable: bool) -> impl IntoElement {
-        let model = self.model.clone();
-        Button::new("automation-access")
-            .dense()
-            .outline()
-            .label(labels::access_level(current))
-            .disabled(!editable)
-            .menu_caret(!editable)
-            .dropdown_menu(move |menu, window, cx| {
-                let items = access_items(current, &model.read(cx).draft().grants);
-                let model = model.clone();
-                access_menu(
-                    menu,
-                    MENU_WIDTH,
-                    items,
-                    None,
-                    false,
-                    move |level, cx| {
-                        model.update(cx, |model, cx| model.edit(|d| d.set_access(level), cx));
-                    },
-                    window,
-                    cx,
-                )
-            })
+        let (offered, model) = (self.model.clone(), self.model.clone());
+        labelled_pick_button(
+            Button::new("automation-access")
+                .dense()
+                .outline()
+                .label(labels::access_level(current)),
+            Anchor::TopLeft,
+            !editable,
+            LEVELS,
+            move |_, level, cx| {
+                let item = access_item(*level, current, &offered.read(cx).draft().grants);
+                PickRow::new(labels::access_level(*level), item.detail(), item.current)
+            },
+            move |level, _, cx| {
+                let level = *level;
+                model.update(cx, |model, cx| model.edit(|d| d.set_access(level), cx));
+            },
+        )
     }
 
+    /// The menu of Approval modes, in the warning colour while the draft
+    /// never asks, off unless `editable`. Never ask asks first.
     fn approval_picker(&self, draft: &AutomationDraft, editable: bool) -> impl IntoElement {
-        let picks = APPROVAL_MODES
-            .iter()
-            .map(|(mode, detail)| Pick {
-                label: names::approval_mode(*mode).into(),
-                detail: (*detail).into(),
-                checked: *mode == draft.approval_mode,
-            })
-            .collect();
+        let current = draft.approval_mode;
+        let button = Button::new("automation-approval")
+            .dense()
+            .outline()
+            .probe("automation-approval")
+            .min_w(px(CONTROL_WIDTH))
+            .max_w_full();
+        let button = if is_warning(current) {
+            button.warning()
+        } else {
+            button
+        };
         let model = self.model.clone();
-        picker_marked(
-            "automation-approval",
-            names::approval_mode(draft.approval_mode),
+        labelled_pick_button(
+            button.label(names::approval_mode(current)),
+            Anchor::TopRight,
             !editable,
-            is_warning(draft.approval_mode),
-            picks,
-            move |index, window, cx| {
-                let Some((mode, _)) = APPROVAL_MODES.get(index).copied() else {
-                    return;
-                };
+            APPROVAL_MODES,
+            move |_, (mode, detail), _| {
+                PickRow::new(names::approval_mode(*mode), *detail, *mode == current)
+            },
+            move |(mode, _), window, cx| {
+                let mode = *mode;
                 let asked = model.update(cx, |model, cx| model.pick_approval_mode(mode, cx));
                 if let Some(question) = asked {
                     let model = model.clone();

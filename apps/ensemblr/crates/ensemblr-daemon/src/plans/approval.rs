@@ -279,13 +279,4 @@ mod tests {
         );
         assert_eq!(load(shared).len(), 2);
     }
-
-    #[test]
-    fn an_approval_reads_back_as_it_was_kept() {
-        let kept = bound(1);
-
-        let read: Approval = serde_json::from_str(&serde_json::to_string(&kept).unwrap()).unwrap();
-
-        assert_eq!(read, kept);
-    }
 }

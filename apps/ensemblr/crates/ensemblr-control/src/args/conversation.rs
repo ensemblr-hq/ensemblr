@@ -629,13 +629,4 @@ mod tests {
             .is_ok()
         );
     }
-
-    #[test]
-    fn the_schema_advertises_the_counts() {
-        let schema = crate::args::schema(Op::AskUserQuestion);
-        assert_eq!(schema["properties"]["questions"]["maxItems"], 4);
-        let options = &schema["properties"]["questions"]["items"]["properties"]["options"];
-        assert_eq!(options["minItems"], 2);
-        assert_eq!(options["items"]["properties"]["label"]["maxLength"], 80);
-    }
 }

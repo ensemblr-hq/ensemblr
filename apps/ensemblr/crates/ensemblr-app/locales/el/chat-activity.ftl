@@ -244,7 +244,6 @@ chat-activity-stop-refused = Το Harness αρνήθηκε να διακόψει
 # The stop's reply never came.
 chat-activity-stop-unknown = Η διακοπή στάλθηκε αλλά το αποτέλεσμα είναι άγνωστο. Η επόμενη ενημέρωση θα το ξεκαθαρίσει.
 
-
 # A running task's name in a counted list; the trigger joins these with a dot. $count is how many.
 chat-activity-count-running = { $count } σε εκτέλεση
 chat-activity-count-stopping = { $count } σε διακοπή

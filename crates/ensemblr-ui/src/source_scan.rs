@@ -271,11 +271,18 @@ pub fn foreign_menus_under(dir: &Path) -> std::io::Result<Vec<String>> {
     )
 }
 
-/// The calls that open a dialog past [`crate::dialog`]'s shell, which sets
-/// its width, inset, surface and close × by its kind.
-const FOREIGN_DIALOGS: [&str; 3] = [".open_dialog(", ".open_alert_dialog(", ".close_button("];
+/// The calls that open, close or answer a dialog past [`crate::dialog`],
+/// which alone knows which dialog is on top and whether it may be pressed.
+const FOREIGN_DIALOGS: [&str; 6] = [
+    ".open_dialog(",
+    ".open_alert_dialog(",
+    ".close_button(",
+    ".close_dialog(",
+    ".close_all_dialogs(",
+    ".on_ok(",
+];
 
-/// Where in `source` (the file `name`) a dialog opens past
+/// Where in `source` (the file `name`) a dialog is handled past
 /// [`crate::dialog`]: `name:line: call`. Only the code before the file's
 /// own tests counts.
 #[must_use]
@@ -294,7 +301,7 @@ pub fn foreign_dialogs_under(dir: &Path) -> std::io::Result<Vec<String>> {
         dir,
         &["snapshots", "tests"],
         &[
-            "ensemblr-ui/src/dialog.rs",
+            "ensemblr-ui/src/dialog/opening.rs",
             "ensemblr-ui/src/source_scan.rs",
             "tests.rs",
         ],

@@ -31,11 +31,11 @@ use ensemblr_codex::Codex;
 use ensemblr_pi::Pi;
 use tokio::sync::Mutex;
 
-use crate::admission::Admitted;
 use crate::config::ClaudeSearch;
 use crate::connectors;
 use crate::diagnostics;
 use crate::registry::{Registry, Shared, explain};
+use ensemblr_update::daemon::Admitted;
 
 /// How often a daemon without `claude` asks the login shell where it is.
 /// In between, a check looks only where the installers put it, and asks
@@ -298,6 +298,8 @@ impl Shared {
         self.look_for_each(Harness::ALL.to_vec());
     }
 
+    /// Looks on a task of its own for each of `harnesses` this Machine lacks,
+    /// in turn, but Claude Code, and asks for a restart once one is found.
     fn look_for_each(self: &Arc<Self>, harnesses: Vec<Harness>) {
         let missing: Vec<Harness> = harnesses
             .into_iter()
@@ -307,7 +309,7 @@ impl Shared {
             return;
         }
         let shared = Arc::clone(self);
-        tokio::spawn(async move {
+        shared.tasks.clone().spawn(async move {
             for harness in missing {
                 if shared.claude_setup.find_harness(harness).await {
                     shared.restart.request(false);

@@ -514,9 +514,7 @@ async fn a_kaneo_account_whose_sync_is_running_holds_nothing_else_up() {
     connect(&a, &linear).await;
 
     let asked = gossip::ask_members(b.shared());
-    let heard = tokio::time::timeout(Duration::from_secs(3), asked)
-        .await
-        .unwrap();
+    let heard = tokio::time::timeout(PATIENCE, asked).await.unwrap();
 
     assert_eq!(heard.about(&account).completed, 0);
     assert_eq!(heard.about(&app_row("BESIDE")).completed, 1);

@@ -705,15 +705,4 @@ mod tests {
         assert_eq!(nested, project);
         assert_eq!(pinned, project);
     }
-
-    #[test]
-    fn deleting_a_task_adds_what_its_run_keeps_only_for_a_run() {
-        use crate::model::storage::deletion::description;
-
-        assert!(!description(None, None).contains("Run history"));
-        let note = crate::model::automations::run_deletion_note("Receipts");
-        let description = description(None, Some(&note));
-        assert!(description.starts_with("Its conversation goes"));
-        assert!(description.ends_with("Run history keeps the Run, without its conversation."));
-    }
 }

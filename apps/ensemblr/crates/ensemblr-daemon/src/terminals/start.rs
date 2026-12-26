@@ -77,7 +77,7 @@ pub(crate) async fn start_as(
     control: bool,
     mark: Option<(OsString, Option<OsString>)>,
 ) -> Result<TerminalInfo, Failure> {
-    if !shared.updates.before_turn(|| {}) {
+    if shared.updates.admit().is_none() {
         return Err(Failure::Unsupported);
     }
     shared.state.refuse_if_held(workspace)?;
@@ -103,7 +103,7 @@ pub(crate) async fn start_as(
         None
     };
     if nonconcurrent {
-        if !shared.updates.before_turn(|| {}) {
+        if shared.updates.admit().is_none() {
             return Err(Failure::Unsupported);
         }
         let stopped = stop_siblings(shared, workspace);
@@ -197,7 +197,7 @@ async fn run(
     let scripts = scripts(shared, workspace)?;
     let (chosen, command) = choose(&scripts, name)?;
     if restart && let Some(running) = registry::running_run(shared, workspace) {
-        if !shared.updates.before_turn(|| {}) {
+        if shared.updates.admit().is_none() {
             return Err(Failure::Unsupported);
         }
         running.stop(StopHow::Term);
@@ -331,19 +331,14 @@ async fn spawn(
         history: plan.history,
         redactor: Redactor::with(crate::integrations::secrets::pairs(shared, Some(workspace))),
     };
-    let mut terminal = None;
-    shared.updates.before_turn(|| {
-        terminal = Some(Terminal::spawn(
-            spec,
-            registry::on_status(shared, workspace),
-        ));
-    });
-    let terminal = terminal.ok_or(Failure::Unsupported)?.map_err(|error| {
-        tracing::warn!(%error, %workspace, "a terminal didn't start");
-        Failure::Terminal(TerminalFailure::SpawnFailed {
-            failure: error.failure(),
-        })
-    })?;
+    let admitted = shared.updates.admit().ok_or(Failure::Unsupported)?;
+    let terminal =
+        Terminal::spawn(spec, registry::on_status(shared, workspace)).map_err(|error| {
+            tracing::warn!(%error, %workspace, "a terminal didn't start");
+            Failure::Terminal(TerminalFailure::SpawnFailed {
+                failure: error.failure(),
+            })
+        })?;
     let entry = Entry {
         workspace,
         worktree: child,
@@ -354,6 +349,7 @@ async fn spawn(
     };
     let info = entry.info();
     registry.insert(plan.id, entry);
+    drop(admitted);
     drop(registry);
     if !plan.restored && child.is_none() {
         persist::remember(shared, plan.id, workspace, &info.kind);

@@ -7,8 +7,6 @@ folders-title-file = Выберите файл
 # The dialog's title when it asks for a folder or a file.
 folders-title-either = Выберите папку или файл
 
-# Closes the dialog and chooses nothing.
-folders-cancel = Отмена
 # Goes to the folder that holds this one.
 folders-up = На уровень выше
 # Lists names that start with a dot.

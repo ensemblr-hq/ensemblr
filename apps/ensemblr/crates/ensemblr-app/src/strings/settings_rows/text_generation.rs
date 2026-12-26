@@ -45,13 +45,7 @@ pub(crate) fn over_limit(count: usize) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{default_line, over_limit};
-
-    #[test]
-    fn the_default_names_its_model_or_says_tabs_keep_their_first_line() {
-        assert_eq!(default_line(Some("Haiku")), "Default: Haiku.");
-        assert!(default_line(None).contains("first line"));
-    }
+    use super::over_limit;
 
     #[test]
     fn the_limit_shows_only_once_it_is_passed() {

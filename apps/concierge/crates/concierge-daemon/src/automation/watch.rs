@@ -1,7 +1,9 @@
 //! Watched Folders: inotify through `notify`, and a trailing debounce so a
 //! burst of changes starts one Run (ADR 0021).
 //!
-//! One watcher serves every Automation. A change counts for each Automation
+//! Each watched Folder has a watcher of its own: macOS gives a watcher one
+//! stream, which restarts to watch one more path and reports nothing written
+//! meanwhile (ADR 0274). A change counts for each Automation
 //! whose Folder holds the changed path, once it has been quiet for
 //! [`QUIET`], or after [`FORCE`] of changes that never stop. Reads don't
 //! count, and neither does anything the daemon or `claude` writes itself:
@@ -11,7 +13,7 @@
 //!
 //! Watching a Folder recursively walks it and takes an inotify watch per
 //! directory, which can take long on a big tree. So it happens on a thread
-//! of its own, which alone touches the watcher and does what it is asked
+//! of its own, which alone touches the watchers and does what it is asked
 //! in order, and the engine hears the outcome as a [`Setup`]. A Folder
 //! that fails is tried again with a growing wait, and what the failed
 //! attempt managed to watch is dropped, so a Folder shown as not watched
@@ -137,9 +139,9 @@ enum Op {
     Unwatch(PathBuf),
 }
 
-/// The watcher and what it watches.
+/// The watched Folders and what waits on them.
 pub(super) struct Watching {
-    /// Asks the thread that owns the watcher.
+    /// Asks the thread that owns the watchers.
     watcher: Result<std_mpsc::Sender<Op>, String>,
     folders: HashMap<PathBuf, Folder>,
     /// The Folder each Automation watches.
@@ -152,8 +154,8 @@ pub(super) struct Watching {
 impl Watching {
     /// A watcher that sends its changes to `changes` and the outcome of
     /// setting a Folder up to `setups`, and ignores the files `layout` says
-    /// are the daemon's or Claude Code's own. If inotify can't start, every
-    /// watched Folder gets a problem saying so.
+    /// are the daemon's or Claude Code's own. If the thread that watches can't
+    /// start, every watched Folder gets a problem saying so.
     pub(super) fn new(
         changes: mpsc::UnboundedSender<Change>,
         setups: mpsc::UnboundedSender<Setup>,
@@ -162,12 +164,7 @@ impl Watching {
         let couldnt = |error: &dyn std::fmt::Display| {
             format!("Concierge couldn't start watching Folders: {error}.")
         };
-        let watcher = notify::recommended_watcher(move |change: Change| {
-            // The engine has stopped when nobody receives.
-            let _stopped = changes.send(change);
-        })
-        .map_err(|error| couldnt(&error))
-        .and_then(|watcher| spawn_worker(watcher, setups).map_err(|error| couldnt(&error)));
+        let watcher = spawn_worker(changes, setups).map_err(|error| couldnt(&error));
         if let Err(problem) = &watcher {
             tracing::warn!(%problem, "watched Folders won't fire");
         }
@@ -399,55 +396,43 @@ impl Watching {
         );
     }
 
-    /// Stops watching `folder`, then watches again every Folder still wanted
-    /// that shares directories with it: inotify has one watch per
-    /// directory, so dropping `folder`'s drops theirs too. The watcher's
-    /// thread does both in this order.
+    /// Stops watching `folder`.
     fn stop(&mut self, folder: &Path) {
-        let Ok(ops) = &self.watcher else {
-            return;
-        };
-        if ops.send(Op::Unwatch(folder.to_owned())).is_err() {
-            return;
-        }
-        let overlapping: Vec<(PathBuf, u32)> = self
-            .folders
-            .iter()
-            .filter(|(other, _)| other.starts_with(folder) || folder.starts_with(other))
-            .filter_map(|(other, state)| match state {
-                Folder::Watched => Some((other.clone(), 0)),
-                Folder::SettingUp { attempts } => Some((other.clone(), *attempts)),
-                Folder::Failed { .. } => None,
-            })
-            .collect();
-        for (other, attempts) in overlapping {
-            self.start(other, attempts);
+        if let Ok(ops) = &self.watcher {
+            // A thread that is gone watches nothing.
+            let _gone = ops.send(Op::Unwatch(folder.to_owned()));
         }
     }
 }
 
-/// Starts the thread that alone owns `watcher` and does what it is asked
-/// in order, so a Folder's unwatch never lands after its next watch. It
-/// ends once nobody can ask it anything.
+/// Starts the thread that alone owns the watchers and does what it is asked
+/// in order, so a Folder's unwatch never lands after its next watch. Their
+/// changes go to `changes` and each attempt's outcome to `setups`. It ends
+/// once nobody can ask it anything.
+///
+/// # Errors
+///
+/// When the thread can't be started.
 fn spawn_worker(
-    mut watcher: RecommendedWatcher,
+    changes: mpsc::UnboundedSender<Change>,
     setups: mpsc::UnboundedSender<Setup>,
 ) -> std::io::Result<std_mpsc::Sender<Op>> {
     let (ops, asked) = std_mpsc::channel();
     std::thread::Builder::new()
         .name("folder-watches".to_owned())
         .spawn(move || {
+            let mut watchers = HashMap::new();
             for op in asked {
                 match op {
                     Op::Watch(folder) => {
-                        let outcome = establish(&mut watcher, &folder);
+                        let outcome = establish(&changes, &folder).map(|watcher| {
+                            watchers.insert(folder.clone(), watcher);
+                        });
                         // The engine has stopped when nobody receives.
                         let _stopped = setups.send(Setup { folder, outcome });
                     }
                     Op::Unwatch(folder) => {
-                        if let Err(error) = watcher.unwatch(&folder) {
-                            tracing::debug!(%error, folder = %folder.display(), "couldn't stop watching a Folder");
-                        }
+                        watchers.remove(&folder);
                     }
                 }
             }
@@ -462,28 +447,38 @@ fn backoff(base: Duration, attempts: u32) -> Duration {
         .min(LONGEST_BACKOFF)
 }
 
-/// Watches `folder` recursively. When that fails part-way, what it already
-/// watched is dropped. A file at its path is no Folder, as [`Watching::lost`]
-/// judges too (ADR 0021).
-fn establish(watcher: &mut RecommendedWatcher, folder: &Path) -> Result<(), String> {
+/// A watcher of `folder`, recursively, that sends what it hears to
+/// `changes`. One that fails part-way is dropped with what it watched. A
+/// file at the path is no Folder, as [`Watching::lost`] judges too
+/// (ADR 0021).
+///
+/// # Errors
+///
+/// Why the Folder isn't watched, in words a person can act on.
+fn establish(
+    changes: &mpsc::UnboundedSender<Change>,
+    folder: &Path,
+) -> Result<RecommendedWatcher, String> {
     if folder.exists() && !folder.is_dir() {
         return Err(format!(
             "The watched Folder {} is a file, not a folder.",
             folder.display()
         ));
     }
-    match watcher.watch(folder, RecursiveMode::Recursive) {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            // Not found is the usual case, and there is nothing to drop.
-            if let Err(unwatch) = watcher.unwatch(folder) {
-                tracing::debug!(%unwatch, folder = %folder.display(), "nothing to drop after a failed watch");
-            }
-            let problem = describe(folder, &error);
-            tracing::warn!(%problem, "couldn't watch a Folder");
-            Err(problem)
-        }
-    }
+    let changes = changes.clone();
+    notify::recommended_watcher(move |change: Change| {
+        // The engine has stopped when nobody receives.
+        let _stopped = changes.send(change);
+    })
+    .and_then(|mut watcher| {
+        watcher.watch(folder, RecursiveMode::Recursive)?;
+        Ok(watcher)
+    })
+    .map_err(|error| {
+        let problem = describe(folder, &error);
+        tracing::warn!(%problem, "couldn't watch a Folder");
+        problem
+    })
 }
 
 impl std::fmt::Debug for Watching {
@@ -578,7 +573,7 @@ mod tests {
     /// Waits until no Folder is being set up.
     async fn settle(watching: &mut Watching, outcomes: &mut mpsc::UnboundedReceiver<Setup>) {
         while !watching.settling().is_empty() {
-            let setup = tokio::time::timeout(Duration::from_secs(10), outcomes.recv())
+            let setup = tokio::time::timeout(crate::PATIENCE, outcomes.recv())
                 .await
                 .unwrap()
                 .unwrap();
@@ -712,7 +707,8 @@ mod tests {
         )
     }
 
-    /// Whether the watcher reports a change under `under` within seconds.
+    /// Whether the watcher reports a change under `under` before [`crate::PATIENCE`]
+    /// ends.
     async fn hears(changes: &mut mpsc::UnboundedReceiver<Change>, under: &Path) -> bool {
         let looking = async {
             while let Some(change) = changes.recv().await {
@@ -723,9 +719,32 @@ mod tests {
             }
             false
         };
-        tokio::time::timeout(Duration::from_secs(10), looking)
+        tokio::time::timeout(crate::PATIENCE, looking)
             .await
             .unwrap_or(false)
+    }
+
+    /// macOS has one stream for all a watcher watches, and watching one more
+    /// path restarts it.
+    #[tokio::test]
+    async fn watching_another_folder_loses_no_change_of_a_watched_one() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(directory.path()).unwrap();
+        let (first, second) = (root.join("first"), root.join("second"));
+        std::fs::create_dir(&first).unwrap();
+        std::fs::create_dir(&second).unwrap();
+        let (mut watching, mut outcomes, mut changes) = heard_watching(&root.join("data"));
+        let watched = automation();
+        watching.set(HashMap::from([(watched, first.clone())]));
+        settle(&mut watching, &mut outcomes).await;
+
+        std::fs::write(first.join("a.txt"), "a").unwrap();
+        watching.set(HashMap::from([
+            (watched, first.clone()),
+            (automation(), second),
+        ]));
+
+        assert!(hears(&mut changes, &first.join("a.txt")).await);
     }
 
     #[tokio::test]
@@ -742,14 +761,11 @@ mod tests {
         ]));
         settle(&mut watching, &mut outcomes).await;
 
-        // Unwatching the inner Folder drops the outer one's watches on it,
-        // so the outer one is watched again.
-        let settling = watching.set(HashMap::from([(outer_id, root.clone())]));
+        watching.set(HashMap::from([(outer_id, root.clone())]));
         settle(&mut watching, &mut outcomes).await;
         while changes.try_recv().is_ok() {}
         std::fs::write(inner.join("a.txt"), "a").unwrap();
 
-        assert_eq!(settling, HashSet::from([root]));
         assert!(hears(&mut changes, &inner).await);
         assert_eq!(watching.problem(outer_id), None);
     }

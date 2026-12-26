@@ -172,9 +172,10 @@ pub(super) async fn exit_plan_mode(
 /// `getSessionBrief`: the per-turn blocks the daemon puts in the caller's
 /// turns, as they stand now (ADR 0110: every Harness gets them in its
 /// preamble too).
-pub(super) fn session_brief(shared: &Shared, origin: &Origin) -> Reply {
+pub(super) async fn session_brief(shared: &Shared, origin: &Origin) -> Reply {
     let session = scope::own(origin)?;
     let brief = sessions::modes::brief(shared, session)
+        .await
         .ok_or_else(|| not_found("Your conversation isn't recorded. Carry on."))?;
     Ok(json!({
         "rolePlaybook": null,

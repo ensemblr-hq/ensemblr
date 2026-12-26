@@ -30,9 +30,6 @@ review-dialogs-card-done = 카드가 완료 열로 이동해요.
 # The override, with its warning.
 review-dialogs-override = 그래도 병합(GitHub에서 거부할 수 있음)
 
-# The buttons.
-review-dialogs-cancel = 취소
-
 # Merge.
 review-dialogs-merge = 병합
 

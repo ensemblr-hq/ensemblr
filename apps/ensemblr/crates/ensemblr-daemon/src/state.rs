@@ -7,13 +7,17 @@
 //! Workspace's lock, and git writes to one repository the Project's.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ensemblr_core::config::UserConfig;
 use ensemblr_core::layers::PersonalSettings;
 use ensemblr_core::settings::Parsed;
-use ensemblr_core::{EnvironmentId, Lifecycle, MoveId, Project, ProjectId, Workspace, WorkspaceId};
+use ensemblr_core::{
+    EnvironmentId, Lifecycle, MoveId, Project, ProjectId, SessionId, SessionRecord, Workspace,
+    WorkspaceId,
+};
 use ensemblr_protocol::{Failure, MoveFailure, SetupState, WorkState};
 use tokio::sync::{Mutex as AsyncMutex, OnceCell, OwnedMutexGuard};
 use tokio::task::AbortHandle;
@@ -22,18 +26,21 @@ use tokio::time::Instant;
 use crate::config::Config;
 use crate::settings;
 use crate::shared::StartError;
-use crate::socket::Lock;
 use crate::store::{ArchiveRow, ProjectPlace, SetupMark, Store, WorkspacePlace};
 use crate::user_config;
+use ensemblr_socket::local::{DataLock, SocketLock};
 
 /// The lifecycle's state.
 #[derive(Debug)]
 pub(crate) struct State {
     store: Mutex<Store>,
     /// Field order closes the store before the data lock and then the socket lock.
-    _data_lock: Option<Lock>,
-    _socket_lock: Option<Lock>,
+    _data_lock: Option<DataLock>,
+    _socket_lock: Option<SocketLock>,
     records: Mutex<Records>,
+    /// Held from a record's commit until everyone heard of it
+    /// ([`State::recording`]).
+    recording: Mutex<()>,
     project_locks: Mutex<HashMap<ProjectId, Arc<AsyncMutex<()>>>>,
     workspace_locks: Mutex<HashMap<WorkspaceId, Arc<AsyncMutex<()>>>>,
     user_config: Mutex<UserConfig>,
@@ -86,6 +93,27 @@ pub(crate) struct Records {
     pub(crate) workspaces: BTreeMap<WorkspaceId, WorkspaceEntry>,
 }
 
+impl Records {
+    /// `session`'s record, with the Workspace that holds it.
+    pub(crate) fn session(&self, session: SessionId) -> Option<(&WorkspaceEntry, &SessionRecord)> {
+        self.workspaces
+            .values()
+            .find_map(|entry| Some((entry, entry.workspace.sessions.get(&session)?)))
+    }
+}
+
+/// The records, locked for reading.
+pub(crate) struct Reading<'a>(MutexGuard<'a, Records>);
+
+impl Deref for Reading<'_> {
+    type Target = Records;
+
+    /// The records it holds.
+    fn deref(&self) -> &Records {
+        &self.0
+    }
+}
+
 /// A Project and what this Machine keeps about it.
 #[derive(Debug, Clone)]
 pub(crate) struct ProjectEntry {
@@ -125,11 +153,15 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl State {
     /// Opens the store under `config`'s data directory and folds it, and
     /// reads `config.json`. Recovers durable follow-up queues before publication.
+    /// Retains optional `locks` behind the returned store for its entire lifetime.
     ///
     /// # Errors
     ///
     /// Returns an error if the store, config directory or queue recovery fails.
-    pub(crate) fn open(config: &Config, locks: Option<(Lock, Lock)>) -> Result<Self, StartError> {
+    pub(crate) fn open(
+        config: &Config,
+        locks: Option<(DataLock, SocketLock)>,
+    ) -> Result<Self, StartError> {
         let config_dir = &config.places.config_dir;
         std::fs::create_dir_all(config_dir).map_err(|source| StartError::Directory {
             path: config_dir.clone(),
@@ -203,6 +235,7 @@ impl State {
             _data_lock: data_lock,
             _socket_lock: socket_lock,
             records: Mutex::new(records),
+            recording: Mutex::default(),
             project_locks: Mutex::default(),
             workspace_locks: Mutex::default(),
             user_config: Mutex::new(
@@ -216,9 +249,24 @@ impl State {
         })
     }
 
-    /// The records, for a short section.
-    pub(crate) fn records(&self) -> MutexGuard<'_, Records> {
+    /// The records, to read, for a short section.
+    /// [`crate::workspaces::record`] writes the Workspaces, `projects` the
+    /// Projects.
+    pub(crate) fn records(&self) -> Reading<'_> {
+        Reading(self.records_mut())
+    }
+
+    /// The records, to write, for a short section.
+    pub(crate) fn records_mut(&self) -> MutexGuard<'_, Records> {
         lock(&self.records)
+    }
+
+    /// Held while a record changes and everyone who shows it is told, so
+    /// memory and feeds change in the log's order. Taken before the store's
+    /// or the records' lock (one of the two at a time), then the hub's, a
+    /// feed's and the gate facts'; never while one of those is held.
+    pub(crate) fn recording(&self) -> MutexGuard<'_, ()> {
+        lock(&self.recording)
     }
 
     /// The store, for one write.

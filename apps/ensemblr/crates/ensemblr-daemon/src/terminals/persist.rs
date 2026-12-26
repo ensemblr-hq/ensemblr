@@ -261,19 +261,6 @@ mod tests {
         assert_eq!(read_log(worktree.path().to_owned(), terminal).await, None);
     }
 
-    #[tokio::test]
-    async fn a_saved_log_reads_back_with_the_rule_after_it() {
-        let worktree = tempfile::tempdir().unwrap();
-        let terminal = TerminalId::from_uuid(uuid::Uuid::now_v7());
-        write_private(worktree.path(), terminal, b"scrollback").unwrap();
-
-        let log = read_log(worktree.path().to_owned(), terminal)
-            .await
-            .unwrap();
-
-        assert!(log.starts_with(b"scrollback\x1b[2m"));
-    }
-
     #[test]
     fn a_dot_context_that_links_outside_refuses_the_save() {
         let worktree = tempfile::tempdir().unwrap();

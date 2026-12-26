@@ -168,7 +168,7 @@ async fn a_local_reverification_failure_keeps_the_offer_retryable() {
                 approved: 0,
                 desktop: None,
             },
-            |_| Ok(|_| {}),
+            || 0,
             async {},
         )
         .await;
@@ -193,7 +193,7 @@ async fn retiring_a_missing_forward_update_wakes_the_worker() {
                 approved: 0,
                 desktop: None,
             },
-            |_| Ok(|_| {}),
+            || 0,
             async {},
         )
         .await;
@@ -203,7 +203,33 @@ async fn retiring_a_missing_forward_update_wakes_the_worker() {
         worker.snapshot().state,
         UpdateState::Failed { .. }
     ));
-    tokio::time::timeout(Duration::from_millis(100), worker.changed.notified())
+    tokio::time::timeout(crate::test_support::PATIENCE, worker.changed.notified())
         .await
         .expect("retirement should wake a new check");
+}
+
+/// An exchange that fails its verification leaves an unknown copy installed,
+/// so the daemon about to stop keeps its admission closed.
+#[test]
+fn an_unsettled_exchange_stops_the_daemon_and_admits_nothing() {
+    let (_folder, worker, staged) = fixture(true);
+    worker.set_state(UpdateState::Installing);
+    worker.swap.send_replace(Swap::Committing);
+    let generation = worker.enabled_generation().unwrap();
+    let exchanged =
+        || crate::UpdateError::AfterExchange(Box::new(crate::UpdateError::InstallSuperseded));
+    let failed = Err(exchanged());
+    let error = exchanged();
+
+    worker.settle_swap(&failed);
+    worker.install_failed(
+        worker.installation.as_ref().unwrap(),
+        generation,
+        staged.version,
+        &error,
+    );
+
+    assert_eq!(*worker.swap.borrow(), Swap::Unsettled);
+    assert!(worker.admit().is_none());
+    assert!(worker.is_stopping());
 }

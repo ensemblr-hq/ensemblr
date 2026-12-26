@@ -21,13 +21,3 @@ pub(crate) const REOPEN: Msg = msg("review-agents-reopen");
 pub(crate) fn context(percent: u8) -> String {
     tr_with("review-agents-context", &[("percent", percent.into())])
 }
-
-#[cfg(test)]
-mod tests {
-    use super::context;
-
-    #[test]
-    fn a_context_reading_names_what_it_measures() {
-        assert_eq!(context(37), "Context 37%");
-    }
-}

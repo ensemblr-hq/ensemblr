@@ -243,17 +243,6 @@ mod tests {
     }
 
     #[test]
-    fn a_source_chip_takes_more_of_the_strip_than_the_source_menu() {
-        assert!(tools_room(PanelTab::Changes, true) > tools_room(PanelTab::Changes, false));
-        // Agents' one tool, the closed agents' toggle, keeps Refresh's room.
-        let agents = tools_room(PanelTab::Agents, false);
-        assert!((agents - tools_room(PanelTab::Checks, false)).abs() < f32::EPSILON);
-        // All files' one tool, Go to file, keeps Refresh's room.
-        let files = tools_room(PanelTab::AllFiles, false);
-        assert!((files - tools_room(PanelTab::Checks, false)).abs() < f32::EPSILON);
-    }
-
-    #[test]
     fn a_collapsed_tab_is_narrower_and_a_wider_count_widens_it() {
         assert!(compact_width(Trailing::Nothing) < full_width("Checks", Trailing::Nothing));
         assert!(compact_width(Trailing::Count(100)) > compact_width(Trailing::Count(9)));

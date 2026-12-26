@@ -114,6 +114,7 @@ mod tests {
         let places = Places {
             directories: vec![scratch.clone()],
             files: Vec::new(),
+            resolved: None,
         };
         (top, cache, places, root)
     }

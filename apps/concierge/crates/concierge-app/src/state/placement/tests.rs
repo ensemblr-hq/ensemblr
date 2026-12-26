@@ -3,25 +3,30 @@ use std::rc::Rc;
 
 use concierge_client::{AccountEntry, AccountMachine, AccountThing};
 use concierge_core::{AccountChoice, AccountId};
-use gpui::{AppContext as _, Entity, TestAppContext};
+use gpui::{AppContext as _, Entity, Task, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
-use super::{Finished, MoveModel, SignOutModel};
+use super::{MoveModel, SignOutModel};
 use crate::model::placement::MovedKind;
 use crate::runtime::{self, Io};
 use crate::state::account::AccountModel;
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 
-const HOME: &str = "0190f0e2-6c1e-7b1a-9f00-0000000007a1";
-const WORK: &str = "0190f0e2-6c1e-7b1a-9f00-0000000007a2";
+pub(crate) const HOME: &str = "0190f0e2-6c1e-7b1a-9f00-0000000007a1";
+pub(crate) const WORK: &str = "0190f0e2-6c1e-7b1a-9f00-0000000007a2";
 
-fn home() -> AccountId {
+/// Returns the fixture Home Account id.
+pub(crate) fn home() -> AccountId {
     HOME.parse().unwrap()
 }
 
-fn entry(account: &str, email: &str, machines: Vec<AccountMachine>) -> AccountEntry {
+/// Returns an Account fixture for `account`, `email` and `machines`.
+///
+/// # Panics
+/// Panics if `account` is not an Account id.
+pub(crate) fn entry(account: &str, email: &str, machines: Vec<AccountMachine>) -> AccountEntry {
     AccountEntry {
         account: account.parse().unwrap(),
         server: format!("https://{}", email.split('@').nth(1).unwrap_or("x")),
@@ -34,7 +39,8 @@ fn entry(account: &str, email: &str, machines: Vec<AccountMachine>) -> AccountEn
     }
 }
 
-fn this_machine() -> AccountMachine {
+/// Returns the fixture entry for this Machine.
+pub(crate) fn this_machine() -> AccountMachine {
     AccountMachine {
         id: "0190f0e2-6c1e-7b1a-9f00-000000000001".parse().unwrap(),
         name: "laptop".to_owned(),
@@ -69,8 +75,12 @@ fn daemon(refuse: Option<&'static str>) -> FakeDaemon {
     })
 }
 
-/// The app connected to `fake`, signed in to both Accounts.
-fn connected(
+/// Returns the app, its Accounts pane and I/O runtime, connected to `fake`
+/// and signed in to both fixture Accounts, using `cx`.
+///
+/// # Panics
+/// Panics if the runtime or fake client cannot start.
+pub(crate) fn connected(
     fake: &FakeDaemon,
     cx: &mut TestAppContext,
 ) -> (Entity<AppState>, Entity<AccountModel>, Runtime) {
@@ -97,14 +107,15 @@ fn connected(
     (app, accounts, runtime)
 }
 
-fn finished<T: gpui::EventEmitter<Finished>>(
-    model: &Entity<T>,
+/// Whether `confirmed` answered that it went through.
+fn finished(
+    confirmed: Task<Result<bool, gpui::SharedString>>,
     cx: &mut TestAppContext,
 ) -> Rc<Cell<bool>> {
     let seen = Rc::new(Cell::new(false));
     let sink = Rc::clone(&seen);
     cx.update(|cx| {
-        cx.subscribe(model, move |_, _: &Finished, _| sink.set(true))
+        cx.spawn(async move |_| sink.set(confirmed.await.unwrap_or(false)))
             .detach();
     });
     seen
@@ -119,7 +130,6 @@ fn on_its_last_machine_the_accounts_things_move_first_then_it_signs_out(cx: &mut
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.leaving().is_some())
     });
-    let done = finished(&model, cx);
 
     model.read_with(cx, |model, cx| {
         assert!(model.last_line().is_some());
@@ -131,7 +141,8 @@ fn on_its_last_machine_the_accounts_things_move_first_then_it_signs_out(cx: &mut
         assert_eq!(model.targets(cx).len(), 2);
         assert_eq!(model.leaving().unwrap().skills, 1);
     });
-    model.update(cx, SignOutModel::confirm);
+    let confirmed = model.update(cx, SignOutModel::confirm);
+    let done = finished(confirmed, cx);
     wait_until(cx, |_| {
         done.get() && fake.requests("sign_out_account").len() == 1
     });
@@ -156,16 +167,23 @@ fn a_refused_move_stops_there_and_signs_nothing_out(cx: &mut TestAppContext) {
         model.read_with(cx, |model, _| model.leaving().is_some())
     });
 
-    model.update(cx, SignOutModel::confirm);
-    wait_until(cx, |cx| {
-        model.read_with(cx, |model, _| model.refusal().is_some())
+    let confirmed = model.update(cx, SignOutModel::confirm);
+    let outcome = Rc::new(std::cell::RefCell::new(None));
+    let received = Rc::clone(&outcome);
+    cx.update(|cx| {
+        cx.spawn(async move |_| {
+            received.replace(Some(confirmed.await));
+        })
+        .detach();
     });
+    wait_until(cx, |_| outcome.borrow().is_some());
+    assert_eq!(
+        *outcome.borrow(),
+        Some(Err("Computer use is running in this Task.".into()))
+    );
 
     model.read_with(cx, |model, _| {
-        assert_eq!(
-            model.refusal(),
-            Some("Computer use is running in this Task.")
-        );
+        assert!(model.was_refused());
         assert!(!model.is_running());
     });
     assert_eq!(fake.requests("sign_out_account").len(), 0);
@@ -182,14 +200,14 @@ fn signing_out_without_moving_sends_no_move(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.leaving().is_some())
     });
-    let done = finished(&model, cx);
 
     model.read_with(cx, |model, _| {
         assert!(model.last_line().is_none());
         assert!(!model.move_first(), "the server keeps them");
         assert_eq!(model.account(), home());
     });
-    model.update(cx, SignOutModel::confirm);
+    let confirmed = model.update(cx, SignOutModel::confirm);
+    let done = finished(confirmed, cx);
     wait_until(cx, |_| {
         done.get() && fake.requests("sign_out_account").len() == 1
     });
@@ -217,10 +235,10 @@ fn a_move_shows_the_daemons_refusal_and_finishes_once_it_moved(cx: &mut TestAppC
     });
     refused.update(cx, |model, cx| {
         model.set_target(AccountChoice::ThisMachineOnly, cx);
-        model.confirm(cx);
+        model.confirm(cx).detach();
     });
     wait_until(cx, |cx| {
-        refused.read_with(cx, |model, _| model.refusal().is_some())
+        refused.read_with(cx, |model, _| model.was_refused())
     });
     assert_eq!(
         fake.requests("move_to_account")[0]["account"],
@@ -236,12 +254,12 @@ fn a_move_shows_the_daemons_refusal_and_finishes_once_it_moved(cx: &mut TestAppC
             cx,
         )
     });
-    let done = finished(&moving, cx);
     moving.read_with(cx, |model, cx| {
         assert_eq!(model.target(), AccountChoice::Account(home()));
         assert_eq!(model.targets(cx).len(), 2);
     });
-    moving.update(cx, MoveModel::confirm);
+    let confirmed = moving.update(cx, MoveModel::confirm);
+    let done = finished(confirmed, cx);
     wait_until(cx, |_| done.get());
 }
 
@@ -262,7 +280,7 @@ fn unreadable_skills_stop_the_sign_out_instead_of_leaving_them_out(cx: &mut Test
         assert!(model.leaving().is_none(), "nothing was counted");
         assert!(model.leaving_line().unwrap().contains("Couldn't read"));
     });
-    model.update(cx, SignOutModel::confirm);
+    model.update(cx, SignOutModel::confirm).detach();
     assert_eq!(fake.requests("sign_out_account").len(), 0);
     assert_eq!(fake.requests("move_to_account").len(), 0);
 }
@@ -317,16 +335,68 @@ fn the_dialog_stays_open_and_shows_the_daemons_refusal_of_the_sign_out(cx: &mut 
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.leaving().is_some())
     });
-    let done = finished(&model, cx);
 
-    model.update(cx, SignOutModel::confirm);
-    wait_until(cx, |cx| {
-        model.read_with(cx, |model, _| model.refusal().is_some())
-    });
+    let confirmed = model.update(cx, SignOutModel::confirm);
+    let done = finished(confirmed, cx);
+    wait_until(cx, |cx| model.read_with(cx, |model, _| model.was_refused()));
 
     model.read_with(cx, |model, _| {
-        assert_eq!(model.refusal(), Some("3 changes aren't sent yet."));
+        assert!(model.was_refused());
         assert!(!model.is_running(), "it can be asked again");
     });
     assert!(!done.get(), "a refused sign-out doesn't close the dialog");
+}
+
+#[gpui::test]
+fn a_confirmed_sign_out_survives_the_dialog_model_being_released(cx: &mut TestAppContext) {
+    let (release, held) = std::sync::mpsc::channel();
+    let held = std::sync::Mutex::new(held);
+    let order = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorded = std::sync::Arc::clone(&order);
+    let fake = FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
+        Some("list_skills") => json!({"ok": {"type": "skills", "skills": {
+            "concierge": [
+                {"name": "first", "description": "First", "enabled": true, "account": HOME},
+                {"name": "second", "description": "Second", "enabled": true, "account": HOME},
+            ],
+            "directory": "/data/skills", "harnesses": [],
+        }}}),
+        Some("move_to_account") => {
+            let id = request["thing"]["id"].as_str().expect("skill id");
+            recorded.lock().expect("order lock").push(id.to_owned());
+            if id == "first" {
+                held.lock()
+                    .expect("reply lock")
+                    .recv()
+                    .expect("release move");
+            }
+            done()
+        }
+        Some("sign_out_account") => {
+            recorded
+                .lock()
+                .expect("order lock")
+                .push("sign out".to_owned());
+            json!({"ok": {"type": "accounts", "status": {"accounts": [], "signing_in": null}}})
+        }
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (app, accounts, _runtime) = connected(&fake, cx);
+    let last = entry(HOME, "ada@home.example", vec![this_machine()]);
+    let model = cx.new(|cx| SignOutModel::new(app, accounts, &last, cx));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.leaving().is_some())
+    });
+    let confirmed = model.update(cx, SignOutModel::confirm);
+    let completed = finished(confirmed, cx);
+    wait_until(cx, |_| fake.requests("move_to_account").len() == 1);
+    drop(model);
+    cx.run_until_parked();
+    release.send(()).expect("release first move");
+    wait_until(cx, |_| completed.get());
+    assert_eq!(
+        *order.lock().expect("order lock"),
+        ["first", "second", "sign out"]
+    );
+    assert_eq!(fake.requests("sign_out_account").len(), 1);
 }

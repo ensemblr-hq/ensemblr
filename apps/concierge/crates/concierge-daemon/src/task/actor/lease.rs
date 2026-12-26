@@ -330,7 +330,7 @@ impl Actor {
         let parking = Arc::clone(&self.parking);
         let task = self.task.id();
         let me = self.me.clone();
-        tokio::spawn(async move {
+        shared.tasks.clone().spawn(async move {
             let claim = acquire(&shared, &parking, task, epoch, lost).await;
             if let Some(me) = me.upgrade() {
                 // The actor may have ended; the lease is dropped, and the
@@ -474,7 +474,7 @@ mod tests {
         assert!(!waiting.is_finished(), "one upload was still going");
         drop(second);
 
-        tokio::time::timeout(std::time::Duration::from_secs(5), waiting)
+        tokio::time::timeout(crate::PATIENCE, waiting)
             .await
             .expect("the wait to end")
             .unwrap();

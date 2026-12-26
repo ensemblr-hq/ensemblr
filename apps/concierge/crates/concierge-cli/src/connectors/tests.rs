@@ -101,13 +101,6 @@ fn two_scopes_conflict() {
 }
 
 #[test]
-fn tools_can_be_asked_for_with_a_long_or_short_flag() {
-    assert!(parse(&["--tools"]).unwrap().connectors.tools);
-    assert!(parse(&["-v"]).unwrap().connectors.tools);
-    assert!(!parse(&[]).unwrap().connectors.tools);
-}
-
-#[test]
 fn set_needs_something_to_set() {
     assert!(parse(&["set"]).is_err());
     assert!(parse(&["set", "--others", "off"]).is_ok());

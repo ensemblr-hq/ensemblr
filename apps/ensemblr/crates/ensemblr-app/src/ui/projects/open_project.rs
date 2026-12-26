@@ -15,23 +15,23 @@ use ensemblr_client::settings::{ForgeRepoInfo, ForgeVisibility};
 use ensemblr_core::EnvironmentId;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::setup::SetupReport;
+use ensemblr_ui::dialog::{self, Dialog};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
-    div, px, uniform_list,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, UniformListScrollHandle,
+    Window, div, px, uniform_list,
 };
-use gpui_component::input::{Enter, Input, InputEvent, InputState, MoveDown, MoveUp};
+use gpui_component::input::{Input, InputEvent, InputState, MoveDown, MoveUp};
 use gpui_component::notification::Notification;
 use gpui_component::{ActiveTheme as _, IconName, WindowExt as _, h_flex, v_flex};
 
 use super::forge_dialog::{
-    self, AVATAR, CloneDialog, CloneRun, Cloned, LOG_HEIGHT, ROW, VISIBLE, empty_state, log_box,
-    opened, status, step_row,
+    AVATAR, CloneLog, Cloned, LOG_HEIGHT, ROW, VISIBLE, empty_state, log_box, status, step_row,
 };
 use super::open_input::{Operand, Source, Typed, parse, sources};
 use super::signed_in::{follow_setup, settled};
@@ -74,12 +74,15 @@ pub(crate) struct OpenProjectDialog {
     selected: usize,
     location: Option<PathBuf>,
     scroll: UniformListScrollHandle,
-    /// The clone's running state and log.
-    run: CloneRun,
+    /// The clone's log.
+    log: CloneLog,
+    /// A scene's clone, which never ends.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    scene_cloning: bool,
     /// A scene's daemon, which answers though no client runs.
     scene_online: bool,
     /// Follows the Environment's Setup while the dialog is open; dropped with it.
-    follow: Option<gpui::Task<()>>,
+    follow: Option<Task<()>>,
     /// The sign-in checks of the Environment haven't settled: no host is
     /// known to be signed out yet.
     discovering: bool,
@@ -89,11 +92,6 @@ pub(crate) struct OpenProjectDialog {
 mod view;
 
 impl OpenProjectDialog {
-    /// The field that takes the keyboard once the dialog opens.
-    pub(super) fn field(view: &Entity<Self>, cx: &App) -> Entity<InputState> {
-        view.read(cx).filter.clone()
-    }
-
     /// Builds the dialog for `app`: its address field, and a request to every
     /// forge the Setup report says is signed in.
     pub(super) fn new(
@@ -126,7 +124,9 @@ impl OpenProjectDialog {
             selected: 0,
             location: None,
             scroll: UniformListScrollHandle::new(),
-            run: CloneRun::new(),
+            log: CloneLog::new(),
+            #[cfg(any(test, feature = "ui-snapshots"))]
+            scene_cloning: false,
             scene_online: false,
             follow: None,
             discovering: false,
@@ -231,10 +231,15 @@ impl OpenProjectDialog {
         &mut self,
         selected: usize,
         log: Vec<ensemblr_client::settings::CloneLine>,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         self.selected = selected;
-        self.run.show(log, cx);
+        for line in log {
+            self.log.push(line, cx);
+        }
+        self.scene_cloning = true;
+        dialog::submit(window, cx);
     }
 
     /// Types `text` into the field, as the scenes and tests do.
@@ -321,40 +326,18 @@ impl OpenProjectDialog {
         self.step(1, cx);
     }
 
-    /// Enter and Ctrl+Enter (⌘↩) both clone.
-    fn on_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
-        cx.stop_propagation();
-        self.clone_selected(window, cx);
-    }
-
     /// Moves the selection by `by` rows, wrapping, unless a clone runs.
     fn step(&mut self, by: isize, cx: &mut Context<'_, Self>) {
         let count = self.shown.len();
         if step_row(
             &mut self.selected,
             count,
-            self.run.cloning,
+            dialog::working(cx.entity_id()),
             by,
             &self.scroll,
         ) {
             cx.notify();
         }
-    }
-
-    /// The user closed the dialog: a clone still running says it goes on.
-    pub(super) fn closed(view: &Entity<Self>, window: &mut Window, cx: &mut App) {
-        let cloning = view.update(cx, |this, _| {
-            this.run.dismissed = true;
-            this.run.cloning
-        });
-        if cloning {
-            window.push_notification(Notification::info(words::CLONE_GOES_ON), cx);
-        }
-    }
-
-    /// The foot: Clone repo, or Cloning… while it runs.
-    pub(super) fn foot(view: &Entity<Self>, cx: &App) -> AnyElement {
-        forge_dialog::foot(view, cx)
     }
 }
 
@@ -388,17 +371,41 @@ fn matches_filter(repository: &ForgeRepoInfo, needle: &str) -> bool {
             .is_some_and(|text| text.to_lowercase().contains(needle))
 }
 
-impl CloneDialog for OpenProjectDialog {
-    fn run(&self) -> &CloneRun {
-        &self.run
+impl Dialog for OpenProjectDialog {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(open_words::OPEN_TITLE.into())
     }
 
-    fn selected_target(&self) -> Option<Operand> {
-        self.target(self.selected)
+    fn button(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
+        let label = if dialog::working(cx.entity_id()) {
+            words::CLONING
+        } else {
+            words::CLONE
+        };
+        Some(label.into())
     }
 
-    fn start_clone(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.clone_selected(window, cx);
+    fn ready(&self, _cx: &Context<'_, Self>) -> bool {
+        self.target(self.selected).is_some()
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        self.clone_selected(window, cx)
+    }
+
+    fn first(&self, cx: &App) -> Option<FocusHandle> {
+        Some(self.filter.focus_handle(cx))
+    }
+
+    /// A clone still running says it goes on.
+    fn dismissed(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if dialog::working(cx.entity_id()) {
+            window.push_notification(Notification::info(words::CLONE_GOES_ON), cx);
+        }
     }
 }
 
@@ -413,6 +420,7 @@ impl Render for OpenProjectDialog {
                 cx,
             )
         });
+        let working = dialog::working(cx.entity_id());
         v_flex()
             .w_full()
             .gap_4()
@@ -420,25 +428,22 @@ impl Render for OpenProjectDialog {
             .children(self.environment_field(cx))
             .capture_action(cx.listener(Self::on_up))
             .capture_action(cx.listener(Self::on_down))
-            .capture_action(cx.listener(Self::on_enter))
             .child(field(
                 open_words::OPEN_ADDRESS.get(),
-                Input::new(&self.filter)
-                    .h(px(CONTROL))
-                    .disabled(self.run.cloning),
+                Input::new(&self.filter).h(px(CONTROL)).disabled(working),
             ))
             .child(field(open_words::OPEN_RECENT.get(), list))
             .child(field(
                 words::LOCATION.get(),
                 location_row(
                     self.location.as_deref(),
-                    self.run.cloning,
+                    working,
                     cx.listener(|this, _, window, cx| this.choose_location(window, cx)),
                     cx,
                 ),
             ))
-            .when(!self.run.log.is_empty(), |form| {
-                form.child(log_box(&self.run.log, &self.run.log_scroll, cx))
+            .when(!self.log.lines.is_empty(), |form| {
+                form.child(log_box(&self.log.lines, &self.log.scroll, cx))
             })
     }
 }

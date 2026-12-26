@@ -20,6 +20,7 @@ mod runs;
 mod thread;
 
 use ensemblr_core::review::anchor::Side;
+use ensemblr_lang::Msg;
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
@@ -433,14 +434,28 @@ impl CodeSurface {
             return markdown_preview::preview(&self.review, doc, &self.markdown, cx);
         }
         if doc.rows().is_empty() {
-            let empty = if doc.content_is_diff() {
-                words::NO_DIFF
-            } else {
-                words::EMPTY_FILE
+            return match no_rows(doc.content(), doc.picture_unfetched()) {
+                Some(why) => parts::quiet(why, cx).pt_3().into_any_element(),
+                None => div().into_any_element(),
             };
-            return parts::quiet(empty, cx).pt_3().into_any_element();
         }
         self.rows(window, cx)
+    }
+}
+
+/// What a body with no rows says of `content`, `unfetched` when its picture
+/// couldn't be brought here; `None` for a binary file, which the notice
+/// under the header names already.
+pub(super) fn no_rows(content: &Content, unfetched: bool) -> Option<Msg> {
+    let (binary, otherwise) = match content {
+        Content::Diff { old, new, .. } => (old.meta.binary || new.meta.binary, words::NO_DIFF),
+        Content::File { answer, .. } => (answer.text.is_none(), words::EMPTY_FILE),
+        Content::Loading | Content::Failed(_) => return None,
+    };
+    if unfetched {
+        Some(words::PICTURE_UNFETCHED)
+    } else {
+        (!binary).then_some(otherwise)
     }
 }
 

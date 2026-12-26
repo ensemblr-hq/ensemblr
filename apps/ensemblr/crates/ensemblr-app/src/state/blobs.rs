@@ -357,6 +357,7 @@ mod tests {
         let blobs = Blobs::new(dir.path().join("cache"));
         let place = BlobPlace::WorkspaceFile {
             workspace: ensemblr_core::WorkspaceId::from_uuid(uuid::Uuid::now_v7()),
+            worktree: None,
             file: ensemblr_client::FileRef::Workspace {
                 path: ensemblr_core::RepoPath::parse("image.png").unwrap(),
             },

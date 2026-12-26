@@ -26,15 +26,15 @@ use crate::workspaces;
 
 /// Opens `session` in `workspace` with `record`, appending a rank after the
 /// highest open rank if one exists. The opening, rank and `local` commit
-/// together. Returns the rank the new feed must publish. The caller holds
-/// the Session's start lock and the tab-order lock until that feed is visible.
+/// together. The caller holds the Session's start lock and the tab-order
+/// lock until the Session's feed is visible.
 pub(super) fn record_opened(
     shared: &Shared,
     workspace: WorkspaceId,
     session: SessionId,
     record: &SessionRecord,
     local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
-) -> Result<String, Failure> {
+) -> Result<(), Failure> {
     if super::open::taken(shared, session) {
         return Err(Failure::InvalidRequest {
             field: "id".to_owned(),
@@ -52,14 +52,10 @@ pub(super) fn record_opened(
         lineage: record.lineage,
         worktree: record.worktree,
     }];
-    if let Some(rank) = &rank {
-        events.push(WorkspaceEvent::SessionMoved {
-            session,
-            rank: rank.clone(),
-        });
+    if let Some(rank) = rank {
+        events.push(WorkspaceEvent::SessionMoved { session, rank });
     }
-    workspaces::record_events(shared, workspace, &events, local)?;
-    Ok(rank.unwrap_or_default())
+    workspaces::record_events(shared, workspace, &events, local)
 }
 
 /// Returns the rank after the highest non-empty rank among `workspace`'s
@@ -162,22 +158,15 @@ fn tabs(
     (others, current)
 }
 
-/// Records `tab`'s new `rank` and tells its feed's subscribers.
+/// Records `tab`'s new `rank`.
 fn moved(
     shared: &Shared,
     workspace: WorkspaceId,
     tab: SessionId,
     rank: String,
 ) -> Result<(), Failure> {
-    let event = WorkspaceEvent::SessionMoved {
-        session: tab,
-        rank: rank.clone(),
-    };
-    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
-    if let Some(feed) = shared.live.hub.session(tab) {
-        feed.update_summary(&shared.live.hub, |summary| summary.rank = rank);
-    }
-    Ok(())
+    let event = WorkspaceEvent::SessionMoved { session: tab, rank };
+    workspaces::record(shared, workspace, &event, |_| Ok(()))
 }
 
 /// What one move records.

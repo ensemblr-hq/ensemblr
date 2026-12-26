@@ -39,8 +39,6 @@ copy-settings-copied = { $count ->
     [many] На { $to } скопировано { $count } настроек.
    *[other] На { $to } скопированы { $count } настройки.
 }
-# The cancel button.
-copy-cancel = Отмена
 # Shown when the plan of settings to copy couldn't be read.
 copy-plan-failed = Не удалось прочитать настройки для копирования.
 

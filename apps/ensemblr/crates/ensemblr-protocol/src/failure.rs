@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use ensemblr_core::failure::{FailureDetail, StartCause};
+use ensemblr_core::review::CommitId;
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::worktree::MergeRefusal;
 use ensemblr_core::{
@@ -43,6 +44,8 @@ pub enum GhCommand {
     IssueView,
     /// `gh issue list`.
     IssueList,
+    /// `gh repo view`.
+    RepoView,
     /// `gh api user`.
     ApiUser,
 }
@@ -336,11 +339,19 @@ pub enum Failure {
         /// Its number.
         number: u64,
     },
-    /// The pull request comes from a fork, which phase 10 brings.
-    #[error("pull request #{number} comes from a fork")]
-    PullRequestFromFork {
+    /// The pull request comes from a repository that isn't the user's or the
+    /// Project's parent. Nothing was fetched or made: the user has to agree to
+    /// run `commit` first.
+    #[error("pull request #{number} comes from someone else's repository")]
+    ForkAsks {
         /// Its number.
         number: u64,
+        /// `owner/name`; `None` when it is gone or can't be read.
+        repository: Option<String>,
+        /// Its author's login, empty for a deleted account.
+        author: String,
+        /// The head commit asked about.
+        commit: CommitId,
     },
     /// No such issue.
     #[error("no issue #{number}")]

@@ -151,7 +151,6 @@ review-label-delete-comment = Kommentar löschen
 # where no Project is chosen, so it names no forge.
 review-label-open-on-forge = Auf der Forge öffnen
 
-
 # Why a review command is disabled: the branch has no pull request.
 review-reason-no-pull-request = Dieser Branch hat noch keinen Pull- oder Merge-Request.
 
@@ -243,7 +242,7 @@ review-failure-line-out-of-range = Diese Zeile gibt es in der Datei nicht mehr.
 review-failure-discard-stale = Die Dateien haben sich seit der Vorschau geändert. Prüfen Sie erneut, was verworfen wird.
 
 # A toast: the remote isn't GitHub.
-review-failure-not-github = Dieses Repository liegt nicht auf GitHub oder GitLab.
+review-failure-not-github = Ensemblr kann dieses Remote nicht zuordnen. Verwende einen bekannten Host oder setze dieses Repository als gh-Standard.
 
 # A notice: GitHub's CLI isn't signed in. A command to run sits beside it.
 review-failure-gh-not-authenticated = { $forge ->

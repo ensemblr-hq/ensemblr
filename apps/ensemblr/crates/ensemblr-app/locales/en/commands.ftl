@@ -107,7 +107,6 @@ commands-label-restart-agent = Restart Agent
 # The pin command for a Workspace that is pinned: it unpins.
 commands-unpin = Unpin
 
-
 # The submenu the five Move to column items sit in. A Workspace's column is its status.
 commands-status-submenu = Change Status
 

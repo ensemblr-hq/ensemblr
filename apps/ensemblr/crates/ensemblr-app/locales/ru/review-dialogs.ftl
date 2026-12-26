@@ -46,9 +46,6 @@ review-dialogs-card-done = Карточка перейдёт в «Готово»
 # The override, with its warning.
 review-dialogs-override = Всё равно выполнить merge; GitHub может отказать
 
-# The buttons.
-review-dialogs-cancel = Отмена
-
 # Merge.
 # Same as English.
 review-dialogs-merge = Merge

@@ -33,8 +33,6 @@ copy-settings-copied = { $count ->
     [one] Se copió { $count } ajuste a { $to }.
    *[other] Se copiaron { $count } ajustes a { $to }.
 }
-# The cancel button.
-copy-cancel = Cancelar
 # Shown when the plan of settings to copy couldn't be read.
 copy-plan-failed = No se pudo leer la configuración para copiarla.
 

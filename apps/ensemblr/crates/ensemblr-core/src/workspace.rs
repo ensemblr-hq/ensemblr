@@ -13,6 +13,7 @@ use crate::id::{EnvironmentId, MoveId, ProjectId, SessionId, WorkspaceId, Worktr
 use crate::integrations::{KaneoIssueRef, LinearIssueRef};
 use crate::name::NameProblem;
 use crate::permission::PermissionMode;
+use crate::review::CommitId;
 use crate::session::SessionRecord;
 use crate::worktree::{ChildWorktree, WorktreeState};
 
@@ -133,11 +134,17 @@ pub enum Tracker {
     Github {
         /// Its number.
         number: u64,
+        /// Its node id; absent on a source written before ids (ADR 0271).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
     },
     /// A GitLab issue of the Project's repository.
     Gitlab {
         /// Its project-scoped number (`iid`).
         iid: u64,
+        /// Its global id; absent on a source written before ids (ADR 0271).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
     },
     /// A Linear issue (phase 14). It names the organization, never a
     /// Machine's account: each Machine finds its own (ADR 0113). Boxed, so
@@ -147,6 +154,16 @@ pub enum Tracker {
     Kaneo(Box<KaneoIssueRef>),
     /// A link to an issue elsewhere.
     Other,
+}
+
+/// Where another repository's pull request stood when a Workspace was made
+/// from it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkHead {
+    /// `owner/name`; `None` when the repository is gone or can't be read.
+    pub repository: Option<String>,
+    /// The commit the branch was cut at.
+    pub commit: CommitId,
 }
 
 /// What a Workspace was created from.
@@ -164,7 +181,8 @@ pub enum Source {
         /// Whether a new branch was cut from its tip instead.
         duplicate: bool,
     },
-    /// A pull request, whose head branch the Workspace adopted.
+    /// A pull or merge request: the Workspace adopted its head branch, or,
+    /// for one from another repository, cut a branch of its own.
     PullRequest {
         /// Its number.
         number: u64,
@@ -174,6 +192,10 @@ pub enum Source {
         title: String,
         /// Its head branch.
         head: BranchName,
+        /// Where it came from when that isn't the Project's own repository.
+        /// The Workspace cut its branch at that commit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<ForkHead>,
     },
     /// An issue, for which the Workspace cut a branch.
     Issue {
@@ -278,4 +300,21 @@ pub struct MovedTo {
     pub machine: String,
     /// The Move.
     pub mv: MoveId,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Source;
+
+    #[test]
+    fn a_source_written_before_ids_reads_and_writes_the_same_bytes() {
+        for written in [
+            r#"{"kind":"issue","title":"t","url":"u","tracker":{"kind":"github","number":3}}"#,
+            r#"{"kind":"issue","title":"t","url":"u","tracker":{"kind":"gitlab","iid":3}}"#,
+            r#"{"kind":"pull_request","number":7,"url":"u","title":"t","head":"main"}"#,
+        ] {
+            let read: Source = serde_json::from_str(written).unwrap();
+            assert_eq!(serde_json::to_string(&read).unwrap(), written);
+        }
+    }
 }

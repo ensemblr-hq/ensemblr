@@ -2,7 +2,6 @@
 review-checks-no-forge = No hay remoto de GitHub ni de GitLab: nada que seguir
 ## The Checks tab's words: the pull request and its pill, the sections.
 
-
 # The tab is on its way.
 review-checks-loading = Consultando a { $forge ->
     [github] GitHub
@@ -56,7 +55,6 @@ review-checks-state-open-on-forge = { $state } · Abrir en { $forge ->
     [gitlab] GitLab
    *[other] la plataforma
 }
-
 
 # The status band's menu of the actions its button doesn't show.
 review-checks-more-actions = Más
@@ -265,7 +263,6 @@ review-checks-menu-create-pr-on-forge = { $forge ->
     [gitlab] Crear MR en GitLab
    *[other] Crear PR en la plataforma
 }
-
 
 # The branch facts: nothing is uncommitted.
 review-checks-uncommitted-none = Sin cambios pendientes de commit

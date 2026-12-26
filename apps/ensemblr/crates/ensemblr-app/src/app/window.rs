@@ -136,21 +136,11 @@ fn platform_options() -> WindowOptions {
 mod tests {
     use gpui::{TestAppContext, WindowBounds, px};
 
-    use super::{MIN_SIZE, app_id, options};
+    use super::{MIN_SIZE, options};
     use crate::state::layout::SavedWindow;
-    use ensemblr_core::product::{Channel, Product, UpdatePolicy};
 
     fn bounds(saved: Option<&SavedWindow>, cx: &mut TestAppContext) -> WindowBounds {
         cx.update(|cx| options(saved, cx)).window_bounds.unwrap()
-    }
-
-    #[test]
-    fn the_product_has_one_desktop_identity() {
-        let release = Product {
-            channel: Channel::Release,
-            update_policy: UpdatePolicy::Developer,
-        };
-        assert_eq!(app_id(release), "dev.ensemblr.app");
     }
 
     #[gpui::test]

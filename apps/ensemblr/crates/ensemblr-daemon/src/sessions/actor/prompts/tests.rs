@@ -159,7 +159,7 @@ async fn a_plan_submitted_during_turn_preparation_holds_the_prompt() {
                 .await
                 .unwrap();
         };
-        let (result, ()) = timeout(Duration::from_secs(5), async { tokio::join!(send, submit) })
+        let (result, ()) = timeout(crate::PATIENCE, async { tokio::join!(send, submit) })
             .await
             .unwrap();
         assert!(
@@ -275,9 +275,11 @@ async fn recovering_a_prepared_prompt_removes_its_queue_row_before_edits() {
 ///
 /// The edits wait for the sender to release its claim on the queue: A is
 /// recorded while the actor still holds it, and an edit then is refused.
+/// A's turn stays open, so its end can't send B under the edits.
 #[tokio::test]
 async fn a_stale_edit_applies_to_the_remaining_queue() {
-    let (fixture, feed, _) = session().await;
+    let (fixture, feed, _) =
+        session_with_script(r#"{"step":"pause","ms":60000}"#, SessionModes::OFF).await;
     let shared = &fixture.shared;
     let session = feed.id();
     let [a, b, c] = std::array::from_fn(|_| PromptId::from_uuid(uuid::Uuid::now_v7()));
@@ -289,7 +291,7 @@ async fn a_stale_edit_applies_to_the_remaining_queue() {
     followup::publish(shared, &feed);
     followup::send_now(shared, session, a).await.unwrap();
     assert!(followup::recorded(shared, session, a).unwrap());
-    timeout(Duration::from_secs(3), async {
+    timeout(crate::PATIENCE, async {
         while *feed.queue_claimed.lock().unwrap() {
             sleep(Duration::from_millis(10)).await;
         }
@@ -501,7 +503,7 @@ async fn draining_skips_a_prompt_recorded_before_a_restart() {
     open::send(shared, session, first.clone(), (SendHow::Queue, Some(id)))
         .await
         .unwrap();
-    timeout(Duration::from_secs(3), async {
+    timeout(crate::PATIENCE, async {
         while feed.summary().state != SessionState::Idle {
             sleep(Duration::from_millis(10)).await;
         }
@@ -511,7 +513,7 @@ async fn draining_skips_a_prompt_recorded_before_a_restart() {
     followup::push(shared, session, &first, Some(id)).unwrap();
     followup::push(shared, session, &Message::text("next"), None).unwrap();
     followup::resume(shared, session).await.unwrap();
-    timeout(Duration::from_secs(3), async {
+    timeout(crate::PATIENCE, async {
         while !journal
             .calls()
             .iter()
@@ -562,11 +564,8 @@ async fn an_exited_delivery_keeps_direct_and_queued_prompts_retryable() {
     use ensemblr_core::followup::SendHow;
     use ensemblr_protocol::Failure;
     for (queued, steer) in [(false, false), (true, false), (false, true), (true, true)] {
-        let (fixture, feed, journal) = session_with_script(
-            "{\"step\":\"pause\",\"ms\":1000}\n{\"step\":\"text\",\"literal\":\"Hello.\"}",
-            SessionModes::OFF,
-        )
-        .await;
+        let (fixture, feed, journal) =
+            session_with_script(r#"{"step":"pause","ms":60000}"#, SessionModes::OFF).await;
         let shared = &fixture.shared;
         let session = feed.id();
         if steer {
@@ -866,7 +865,7 @@ async fn a_queued_prompt_survives_install_and_drains_when_admission_reopens() {
             .filter(|call| matches!(call, FakeCall::Send { .. }))
             .count()
     };
-    timeout(Duration::from_secs(5), async {
+    timeout(crate::PATIENCE, async {
         while !feed.has_prompt(prompt) || sends() == 0 || !feed.detail().queue.is_empty() {
             sleep(Duration::from_millis(10)).await;
         }

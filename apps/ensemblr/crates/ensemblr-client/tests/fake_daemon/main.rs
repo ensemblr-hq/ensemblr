@@ -35,9 +35,6 @@ use tokio::time::timeout;
 /// Long enough for a slow machine, short enough that a hang fails the test.
 const PATIENCE: Duration = Duration::from_secs(10);
 
-/// How many updates the client holds for a subscription that isn't read.
-const UPDATE_BUFFER: usize = 1024;
-
 const PROJECT: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 const WORKSPACE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
 

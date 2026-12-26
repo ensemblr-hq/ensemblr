@@ -2,8 +2,10 @@
 
 use std::rc::Rc;
 
+use ensemblr_client::{PullRequestInfo, SourceRequest};
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueSource, TrackerIssue};
+use ensemblr_ui::dialog;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::state::{DISABLED_OPACITY, Fill};
 use ensemblr_ui::tooltip::Tipped as _;
@@ -15,7 +17,7 @@ use gpui::{
     canvas, div, px, uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 
 use super::filters::issue_tag;
 use super::{Act, CreateFrom, Line, ROW, RowKey, VISIBLE, empty_view, ready};
@@ -47,11 +49,7 @@ impl CreateFrom {
                             glyph: Icon::default().path("icons/git-pull-request.svg"),
                             lead: Some(create_from::pull_label(pull).into()),
                             title: pull.title.clone().into(),
-                            tag: Some(if pull.draft {
-                                words::author_draft(&pull.author).into()
-                            } else {
-                                pull.author.clone().into()
-                            }),
+                            tag: Some(pull_tag(pull).into()),
                             act: Act::Source(create_from::pull_pick(store, holder, pull)),
                         })
                         .collect()
@@ -109,7 +107,7 @@ impl CreateFrom {
             let note = self.status(cx);
             return empty_view(note, ROW * 2., &self.app, Some(self.project), cx);
         }
-        let height = ensemblr_ui::dialog::list_height(count, ROW, VISIBLE);
+        let height = ensemblr_ui::result_list::list_height(count, ROW, VISIBLE);
         let selected = self.selected_key().cloned();
         let this = cx.entity().downgrade();
         let widest = (self.tab == Tab::Issues)
@@ -255,7 +253,7 @@ pub(crate) fn columns(
             row.child(
                 div()
                     .flex_none()
-                    .max_w(px(160.))
+                    .max_w(px(260.))
                     .truncate()
                     .px_2()
                     .py_1()
@@ -346,7 +344,7 @@ fn row(
     .on_click(move |event, window, cx| {
         let _gone = pick.update(cx, |this, cx| {
             if event.click_count() >= 2 && this.selected_key() == Some(&key) {
-                this.act(&key, false, window, cx);
+                dialog::submit(window, cx);
             } else if this.creating.is_none() && this.rows.iter().any(|row| row.key == key) {
                 this.selected = Some(key.clone());
                 cx.notify();
@@ -355,12 +353,12 @@ fn row(
     })
     .map(|row| match shown.creating {
         Some(true) => row
-            .children(cloning.map(|_| cancel(this)))
+            .children(cloning.map(|_| cancel()))
             .child(creating("create-from-creating")),
-        Some(false) if selected => row.child(buttons(line, (true, false), this, cx)),
+        Some(false) if selected => row.child(buttons(line, (true, false), this)),
         _ if selected => {
             let failed = shown.failed.is_some();
-            row.child(buttons(line, (false, failed), this, cx))
+            row.child(buttons(line, (false, failed), this))
         }
         _ => row,
     })
@@ -396,19 +394,32 @@ fn watch_cut(
     .absolute()
 }
 
-/// Cancel beside "Creating…" while the repository is cloned: it dismisses
-/// `dialog` as Escape does, so no Workspace is made.
-fn cancel(dialog: &gpui::WeakEntity<CreateFrom>) -> Button {
-    let dialog = dialog.clone();
+/// The tag of `pull`'s row: its author, the repository another repository's
+/// head is in, and that it is a draft.
+fn pull_tag(pull: &PullRequestInfo) -> String {
+    let from = if pull.cross_repository {
+        words::author_from(&pull.author, pull.head_repository.as_deref())
+    } else {
+        pull.author.clone()
+    };
+    if pull.draft {
+        words::author_draft(&from)
+    } else {
+        from
+    }
+}
+
+/// Cancel beside "Creating…" while the repository is cloned: it leaves the
+/// dialog as Escape does, so no Workspace is made.
+fn cancel() -> Button {
     Button::new("create-from-cancel")
         .debug_selector(|| "create-from-cancel".to_owned())
         .ghost()
         .dense()
         .label(crate::strings::integrations::trackers::PICKER_CANCEL)
-        .on_click(move |_, window, cx| {
+        .on_click(|_, window, cx| {
             cx.stop_propagation();
-            let _gone = dialog.update(cx, |dialog, _| dialog.own.dismiss());
-            window.close_dialog(cx);
+            dialog::dismiss(window, cx);
         })
 }
 
@@ -433,18 +444,16 @@ pub(crate) fn enter_mark() -> Div {
 /// The selected row's buttons: what Enter does, with ↵ in it, and New
 /// branch beside Open or Continue; none pressable while another row's
 /// Workspace is made (`busy`), and Try again on a one-button row whose
-/// Workspace couldn't be made (`failed`). The actions for `line` use the
-/// theme in `cx` and dispatch to `this`.
+/// Workspace couldn't be made (`failed`). The actions for `line` dispatch to
+/// `this`.
 fn buttons(
     line: &Line,
     (busy, failed): (bool, bool),
     this: &gpui::WeakEntity<CreateFrom>,
-    cx: &App,
 ) -> AnyElement {
     let act = &line.act;
     let button = |id: &'static str, label: &'static str, enter: bool, duplicate: bool| {
         let this = this.clone();
-        let key = line.key.clone();
         let one_button = matches!(act, Act::Source(Pick::New { .. }) | Act::Issue(_));
         let label = if failed && enter && one_button {
             words::TRY_AGAIN.get()
@@ -456,7 +465,8 @@ fn buttons(
             .label(label)
             .disabled(busy)
             .on_click(move |_, window, cx| {
-                let _gone = this.update(cx, |this, cx| this.act(&key, duplicate, window, cx));
+                let _gone = this.update(cx, |this, _| this.new_branch = duplicate);
+                dialog::submit(window, cx);
             });
         if enter {
             button.primary().child(enter_mark())
@@ -475,10 +485,6 @@ fn buttons(
     };
     let row = h_flex().flex_none().gap_2();
     match act {
-        Act::Source(Pick::Fork) => row
-            .text_small()
-            .text_color(cx.theme().muted_foreground)
-            .child(words::FROM_A_FORK),
         Act::Source(Pick::Held { .. }) => row.child(new_branch()).child(button(
             "create-from-open",
             words::OPEN.get(),
@@ -489,7 +495,14 @@ fn buttons(
             button("create-from-continue", words::CONTINUE.get(), true, false)
                 .tip(words::CONTINUE_TIP),
         ),
-        Act::Source(Pick::New { .. }) | Act::Issue(_) => row.child(button(
+        Act::Source(Pick::New { source }) => {
+            let create = button("create-from-create", words::CREATE.get(), true, false);
+            row.child(match source {
+                SourceRequest::PullRequest { .. } => create.tip(words::FORK_TIP),
+                _ => create,
+            })
+        }
+        Act::Issue(_) => row.child(button(
             "create-from-create",
             words::CREATE.get(),
             true,

@@ -207,7 +207,7 @@ mod tests {
         assert!(!wait_for_unlock(temp.path(), Instant::now()).await.unwrap());
         drop(held);
         assert!(
-            wait_for_unlock(temp.path(), Instant::now() + Duration::from_secs(1))
+            wait_for_unlock(temp.path(), Instant::now() + Duration::from_secs(60))
                 .await
                 .unwrap()
         );

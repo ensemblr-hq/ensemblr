@@ -6,7 +6,6 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
 
 use ensemblr_client::SessionState;
 use gpui::{Entity, TestAppContext, VisualTestContext};
@@ -15,7 +14,7 @@ use serde_json::json;
 use super::{connected, fake, session, session_id, settle, tabs, window};
 use crate::model::chat::TabKey;
 use crate::state::chat::tabs::{TabsEvent, TabsModel};
-use crate::state::fake_daemon::FakeDaemon;
+use crate::state::fake_daemon::{FakeDaemon, gate};
 
 /// The tabs in order, the open one, and the Session its timeline follows.
 fn shown(
@@ -53,6 +52,8 @@ fn close(tabs: &Entity<TabsModel>, key: TabKey, cx: &mut VisualTestContext) {
     cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.close(key, cx)));
 }
 
+/// The Harness takes its time to stop: the tab is gone while the daemon
+/// hasn't answered.
 #[gpui::test]
 fn closing_a_tab_takes_it_and_its_timeline_away_in_one_update(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
@@ -60,10 +61,10 @@ fn closing_a_tab_takes_it_and_its_timeline_away_in_one_update(cx: &mut TestAppCo
         session(1, SessionState::Idle, 0),
         session(2, SessionState::Idle, 0),
     ];
-    // The Harness takes its time to stop.
-    let fake = fake(sessions, |request| {
+    let (release, hold) = gate();
+    let fake = fake(sessions, move |request| {
         (request["type"] == "close_session").then(|| {
-            std::thread::sleep(Duration::from_millis(300));
+            hold();
             json!({"ok": {"type": "closed", "dropped": 0}})
         })
     });
@@ -78,11 +79,11 @@ fn closing_a_tab_takes_it_and_its_timeline_away_in_one_update(cx: &mut TestAppCo
 
     close(&tabs, first, cx);
 
-    // Nothing ran in between: the daemon hasn't answered.
     assert_eq!(
         shown(&tabs, cx),
         (vec![second], Some(second), Some(session_id(2)))
     );
+    drop(release);
     settle(cx, |cx| {
         cx.update(|_, cx| {
             app.read(cx).store().sessions[&session_id(1)].state == SessionState::Closed

@@ -55,6 +55,9 @@ review-surface-loading = 開いています…
 # Nothing changed in it.
 review-surface-no-diff = このファイルに変更はありません。
 
+# A picture whose file couldn't be read from its Machine.
+review-surface-picture-unfetched = この画像を読み込めませんでした。
+
 # An empty file.
 review-surface-empty-file = このファイルは空です。
 
@@ -105,9 +108,6 @@ review-surface-comment-here = 行にコメント
 
 # Its one action.
 review-surface-ask-agent = エージェントに解決を依頼
-
-# A dialog that couldn't load: closes it.
-review-surface-close = 閉じる
 
 # A dialog that couldn't load: asks again.
 review-surface-try-again = 再試行

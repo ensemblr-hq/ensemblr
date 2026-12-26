@@ -16,8 +16,6 @@ moving-checking = { $machine } und dieser Computer werden gefragt, was sich vers
 moving-check-failed = Dieser Workspace konnte nicht geprüft werden.
 # What stays behind.
 moving-stays = Terminals, laufende Prozesse und von Git ignorierte Dateien bleiben hier.
-# The Cancel button.
-moving-cancel = Abbrechen
 # The confirm button.
 moving-confirm = Nach { $machine } verschieben
 # The confirm button before a target is checked.

@@ -2,10 +2,6 @@
 //! state live while it runs, the same cards from the history alone, and the
 //! rest of the Task view leaving their work to them.
 
-use std::collections::HashSet;
-use std::path::PathBuf;
-use std::sync::LazyLock;
-
 use concierge_client::{
     Author, Entry, EntryId, EntryKind, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update,
 };
@@ -15,7 +11,7 @@ use super::{
     Brief, SubagentState, running_label, shown_running, shown_steps, state, took, tool_calls,
 };
 use crate::model::quick::Answer;
-use crate::model::rows::{Fold, Row, activity, rows};
+use crate::model::rows::{Fold, Row, activity};
 use crate::model::timeline::{Item, Timeline};
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
@@ -125,25 +121,13 @@ fn task_state(status: TaskStatus, subagents: &[&str]) -> TaskState {
     }
 }
 
-/// No Outputs with their first lines opened.
-static NO_OPEN_LINES: LazyLock<HashSet<(usize, PathBuf)>> = LazyLock::new(HashSet::new);
-
-/// The rows, with the turns and calls `open` opened.
+/// Lays out `timeline` with `open_tools` opened and the turn state `live`.
 fn shown(timeline: &Timeline, live: bool, open_tools: &[&str]) -> Vec<Row> {
-    let open_tools: HashSet<String> = open_tools.iter().map(|&call| call.to_owned()).collect();
-    rows(
-        timeline,
-        &Fold {
-            live,
-            working: live,
-            open_turns: &HashSet::new(),
-            open_tools: &open_tools,
-            open_lines: &NO_OPEN_LINES,
-            source_lines: &NO_OPEN_LINES,
-            all_files: &HashSet::new(),
-            gone: &HashSet::new(),
-        },
-    )
+    let open: Vec<_> = open_tools
+        .iter()
+        .map(|call| Fold::Call((*call).to_owned().into()))
+        .collect();
+    crate::model::rows::tests::rows_of(timeline, live, live, &open)
 }
 
 fn card(item: usize, state: SubagentState, tools: usize, open: bool, stacked: bool) -> Row {

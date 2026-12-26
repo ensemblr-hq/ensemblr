@@ -13,8 +13,6 @@ main-window-harness-pick-detail = 이 컴퓨터에서 { $program } 명령을 실
 main-window-harness-default = { $harness } 기본값
 # The composer's placeholder. $agent is the agent's name.
 main-window-harness-ask-anything = { $agent }에게 무엇이든 물어보세요…
-# The question card's note field. $agent is the agent's name.
-main-window-harness-note-placeholder = { $agent }에게 남길 메모
 # The welcome line. $agent is the agent's name.
 main-window-harness-welcome-question = { $agent }에게 어떤 작업을 맡길까요?
 # The Connectors button's tooltip. $count is already worded, such as "2 Connectors"; $agent is the agent's name.
@@ -229,6 +227,7 @@ main-window-automation-keep-editing = 계속 편집
 main-window-automation-discard = 버리기
 # A button in that question; keep it short.
 main-window-automation-save = 저장
+main-window-skill-discard-question = 이 스킬의 변경 사항을 저장할까요?
 # The sidebar's placeholder when there are no Automations.
 main-window-automations-none = 아직 자동화가 없어요
 # The sidebar section's heading over the Automations.

@@ -490,6 +490,7 @@ impl Store {
         )?;
         log.connection()
             .set_prepared_statement_cache_capacity(STATEMENT_CACHE);
+        crate::integrations::local::add_forge_id(log.connection())?;
         Ok(Self { log })
     }
 

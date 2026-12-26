@@ -55,6 +55,9 @@ review-surface-loading = Opening…
 # Nothing changed in it.
 review-surface-no-diff = No changes in this file.
 
+# A picture whose file couldn't be read from its Machine.
+review-surface-picture-unfetched = This picture couldn’t be loaded.
+
 # An empty file.
 review-surface-empty-file = This file is empty.
 
@@ -112,9 +115,6 @@ review-surface-comment-here = Comment on Line
 
 # Its one action.
 review-surface-ask-agent = Ask the agent to resolve
-
-# A dialog that couldn't load: closes it.
-review-surface-close = Close
 
 # A dialog that couldn't load: asks again.
 review-surface-try-again = Try again

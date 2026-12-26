@@ -1,17 +1,14 @@
-//! Claude's Questions on the Task's model: the prompt follows the oldest
-//! Questions waiting, keeps the user's answers while they wait, and sends
-//! the answers, or the user's refusal, to the daemon once.
+//! Claude's Questions on the Task's model: their answer, or the user's
+//! refusal, goes to the daemon.
 
 use concierge_client::{
-    Question, QuestionOption, QuestionPrompt, QuestionResolution, TaskInfo, TaskState, TaskStatus,
-    Update,
+    Question, QuestionAnswer, QuestionOption, QuestionPrompt, TaskInfo, TaskState, TaskStatus,
 };
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
 use tokio::runtime::Runtime;
 
-use crate::model::question::{Answers as _, Step};
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
@@ -121,133 +118,29 @@ fn waiting(
     (model, runtime)
 }
 
-fn shown_request(model: &Entity<TaskModel>, cx: &mut TestAppContext) -> Option<String> {
+/// The ids of the Questions `model` still waits on.
+fn waiting_on(model: &Entity<TaskModel>, cx: &mut TestAppContext) -> Vec<String> {
     model.read_with(cx, |model, _| {
-        model.question_form().map(|form| form.request().to_owned())
+        model
+            .timeline()
+            .questions()
+            .iter()
+            .map(|prompt| prompt.request.clone())
+            .collect()
     })
 }
 
-#[gpui::test]
-fn the_prompt_follows_the_oldest_questions_and_keeps_answers_while_they_wait(
-    cx: &mut TestAppContext,
-) {
-    let (model, _runtime) = waiting(None, vec![prompt("q1")], cx);
+/// Answers q1 with `answer` and returns whether it arrived.
+fn send(model: &Entity<TaskModel>, answer: QuestionAnswer, cx: &mut TestAppContext) -> bool {
+    let arrived = std::rc::Rc::new(std::cell::Cell::new(None));
+    let report = arrived.clone();
     model.update(cx, |model, cx| {
-        model.edit_answers(|form| form.press_number(2), cx);
-        model.receive(
-            TaskFeed::Update(Update::QuestionAsked {
-                prompt: prompt("q2"),
-            }),
-            cx,
-        );
-        model.receive(
-            TaskFeed::Update(Update::Text {
-                delta: "Hm".to_owned(),
-            }),
-            cx,
-        );
+        let sending = model.answer_questions("q1".to_owned(), answer, cx);
+        cx.spawn(async move |_, _| report.set(Some(sending.await)))
+            .detach();
     });
-
-    model.read_with(cx, |model, _| {
-        let form = model.question_form().unwrap();
-        assert_eq!(form.request(), "q1");
-        assert_eq!(form.summary(0).as_deref(), Some("Full report"));
-    });
-
-    model.update(cx, |model, cx| {
-        model.receive(
-            TaskFeed::Update(Update::QuestionResolved {
-                request: "q1".to_owned(),
-                resolution: QuestionResolution::Withdrawn,
-            }),
-            cx,
-        );
-    });
-    assert_eq!(shown_request(&model, cx).as_deref(), Some("q2"));
-    model.read_with(cx, |model, _| {
-        assert_eq!(model.question_form().unwrap().summary(0), None);
-    });
-
-    model.update(cx, |model, cx| {
-        model.receive(
-            TaskFeed::Update(Update::QuestionResolved {
-                request: "q2".to_owned(),
-                resolution: QuestionResolution::Answered,
-            }),
-            cx,
-        );
-    });
-    assert_eq!(shown_request(&model, cx), None);
-}
-
-#[gpui::test]
-fn the_answers_go_to_the_daemon_once_after_the_review(cx: &mut TestAppContext) {
-    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
-        Some("answer_question") => done(),
-        _ => refused("unsupported", "not in this test"),
-    });
-    let (model, _runtime) = waiting(Some(&fake), vec![prompt("q1")], cx);
-
-    model.update(cx, |model, cx| {
-        model.edit_answers(|form| form.press_number(2), cx);
-        model.edit_answers(
-            |form| {
-                form.press_number(2);
-                form.press_number(3);
-                form.set_other(" Receipts ");
-                form.open_note();
-                form.set_notes("Short, please");
-            },
-            cx,
-        );
-        model.confirm_answers(cx);
-    });
-    model.read_with(cx, |model, _| {
-        assert_eq!(model.question_form().unwrap().step(), Step::Review);
-        assert!(!model.is_sending_answers());
-    });
-
-    model.update(cx, |model, cx| {
-        model.confirm_answers(cx);
-        model.confirm_answers(cx);
-    });
-    model.read_with(cx, |model, _| assert!(model.is_sending_answers()));
-    // On their way, the answers shown stay those that went.
-    let sent = model.read_with(cx, |model, _| model.question_form().unwrap().answer());
-    model.update(cx, |model, cx| {
-        model.edit_answers(
-            |form| {
-                form.step_by(-1);
-                form.press_number(1);
-            },
-            cx,
-        );
-    });
-    let shown = model.read_with(cx, |model, _| model.question_form().unwrap().answer());
-    assert_eq!(shown, sent);
-    wait_until(cx, |_| !fake.requests("answer_question").is_empty());
-    cx.run_until_parked();
-
-    assert_eq!(
-        fake.requests("answer_question"),
-        [json!({
-            "type": "answer_question",
-            "task": TASK,
-            "request": "q1",
-            "answer": {
-                "answer": "answered",
-                "replies": [
-                    {"picked": ["Full report"]},
-                    {"picked": ["Charts"], "other": "Receipts", "notes": "Short, please"},
-                ],
-            },
-        })]
-    );
-    // The answer stays pending until the daemon resolves the Questions.
-    model.read_with(cx, |model, _| {
-        assert!(model.is_sending_answers());
-        assert_eq!(model.error(), None);
-    });
+    wait_until(cx, |_| arrived.get().is_some());
+    arrived.get().expect("waited for it")
 }
 
 #[gpui::test]
@@ -258,17 +151,7 @@ fn declining_tells_the_daemon_the_user_declined(cx: &mut TestAppContext) {
     });
     let (model, _runtime) = waiting(Some(&fake), vec![prompt("q1")], cx);
 
-    model.update(cx, |model, cx| {
-        model.edit_answers(|form| form.press_number(2), cx);
-        model.decline_questions(cx);
-    });
-    // Enter while the decline is on its way moves the prompt nowhere.
-    let step = model.read_with(cx, |model, _| model.question_form().unwrap().step());
-    model.update(cx, TaskModel::confirm_answers);
-    model.read_with(cx, |model, _| {
-        assert_eq!(model.question_form().unwrap().step(), step);
-    });
-    wait_until(cx, |_| !fake.requests("answer_question").is_empty());
+    assert!(send(&model, QuestionAnswer::Declined, cx));
 
     assert_eq!(
         fake.requests("answer_question"),
@@ -282,26 +165,19 @@ fn declining_tells_the_daemon_the_user_declined(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn an_answer_the_daemon_refuses_says_why_and_can_be_sent_again(cx: &mut TestAppContext) {
+fn an_answer_the_daemon_refuses_did_not_arrive_and_can_be_sent_again(cx: &mut TestAppContext) {
     let fake = FakeDaemon::start(|request| match request["type"].as_str() {
         Some("answer_question") => refused("internal", "The store is full"),
         _ => refused("unsupported", "not in this test"),
     });
     let (model, _runtime) = waiting(Some(&fake), vec![prompt("q1")], cx);
 
-    model.update(cx, TaskModel::send_answers);
-    wait_until(cx, |cx| {
-        model.read_with(cx, |model, _| !model.is_sending_answers())
-    });
+    assert!(!send(&model, QuestionAnswer::Declined, cx));
+    assert!(!send(&model, QuestionAnswer::Declined, cx));
 
-    model.read_with(cx, |model, _| {
-        assert!(model.answer_failed());
-        assert_eq!(model.error(), None);
-        assert_eq!(model.question_form().unwrap().request(), "q1");
-    });
-    model.update(cx, TaskModel::send_answers);
-    model.read_with(cx, |model, _| assert!(!model.answer_failed()));
-    wait_until(cx, |_| fake.requests("answer_question").len() == 2);
+    assert_eq!(fake.requests("answer_question").len(), 2);
+    assert_eq!(waiting_on(&model, cx), ["q1"]);
+    model.read_with(cx, |model, _| assert_eq!(model.error(), None));
 }
 
 #[gpui::test]
@@ -312,11 +188,8 @@ fn questions_answered_elsewhere_leave_quietly(cx: &mut TestAppContext) {
     });
     let (model, _runtime) = waiting(Some(&fake), vec![prompt("q1"), prompt("q2")], cx);
 
-    model.update(cx, TaskModel::send_answers);
-    wait_until(cx, |cx| shown_request(&model, cx).as_deref() == Some("q2"));
+    assert!(send(&model, QuestionAnswer::Declined, cx));
 
-    model.read_with(cx, |model, _| {
-        assert!(!model.answer_failed());
-        assert_eq!(model.error(), None);
-    });
+    assert_eq!(waiting_on(&model, cx), ["q2"]);
+    model.read_with(cx, |model, _| assert_eq!(model.error(), None));
 }

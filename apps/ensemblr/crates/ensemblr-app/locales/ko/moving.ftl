@@ -16,8 +16,6 @@ moving-checking = { $machine } 및 이 기기에서 이동할 수 있는 항목�
 moving-check-failed = 이 워크스페이스를 확인할 수 없어요.
 # What stays behind.
 moving-stays = 터미널, 실행 중인 프로세스, Git이 무시하는 파일은 이 기기에 남아요.
-# The Cancel button.
-moving-cancel = 취소
 # The confirm button.
 moving-confirm = { $machine }(으)로 이동
 # The confirm button before a target is checked.

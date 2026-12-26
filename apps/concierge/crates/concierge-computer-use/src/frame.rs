@@ -381,10 +381,10 @@ mod tests {
 
     #[test]
     fn a_screenshot_is_a_png_of_the_scaled_size() {
-        let bytes = vec![0x40; 2000 * 1000 * 4];
-        let shot = screenshot(&frame(PixelFormat::Bgrx, 2000, 1000, 0, bytes)).unwrap();
+        let bytes = vec![0x40; 3136 * 20 * 4];
+        let shot = screenshot(&frame(PixelFormat::Bgrx, 3136, 20, 0, bytes)).unwrap();
 
-        assert_eq!((shot.width, shot.height), (MAX_EDGE, 784));
+        assert_eq!((shot.width, shot.height), (MAX_EDGE, 10));
         assert_eq!(&shot.png[..8], b"\x89PNG\r\n\x1a\n");
     }
 

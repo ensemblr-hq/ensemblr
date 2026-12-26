@@ -7,8 +7,6 @@ folders-title-file = ファイルを選択
 # The dialog's title when it asks for a folder or a file.
 folders-title-either = フォルダまたはファイルを選択
 
-# Closes the dialog and chooses nothing.
-folders-cancel = キャンセル
 # Goes to the folder that holds this one.
 folders-up = 1 つ上のフォルダへ
 # Lists names that start with a dot.

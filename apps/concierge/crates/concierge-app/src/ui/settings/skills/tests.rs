@@ -162,3 +162,54 @@ fn an_outputs_skill_md_opens_the_editor_with_its_text_as_a_new_skill(cx: &mut Te
     assert_eq!(fake.requests("save_skill"), Vec::<Value>::new());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[gpui::test]
+fn typed_skill_text_is_asked_about_before_settings_closes(cx: &mut TestAppContext) {
+    let fake = daemon();
+    let (app, view, cx, _runtime) = skills_section(&fake, cx);
+    let (model, pane) = view.read_with(cx, |view, _| {
+        (
+            view.skills_model().unwrap().clone(),
+            view.skills_pane().unwrap().clone(),
+        )
+    });
+    model.update(cx, crate::state::skills::SkillsModel::begin_new);
+    draw(cx);
+    // An untouched template is nothing to lose.
+    app.update(cx, |app, cx| {
+        app.close_settings(cx);
+        assert!(!app.settings_open());
+        app.show_settings_section(SettingsSection::Skills, cx);
+    });
+
+    cx.simulate_input("typed ");
+    draw(cx);
+    let text = pane.read_with(cx, |pane, cx| pane.editor().read(cx).value().to_string());
+    app.update(cx, |app, cx| {
+        app.show_settings_section(SettingsSection::General, cx);
+        app.close_settings(cx);
+        assert!(app.is_asking_to_discard());
+        // The text it asks about comes into view.
+        assert_eq!(app.settings_section(), SettingsSection::Skills);
+        app.save_edits(cx);
+    });
+    // The fake refuses every save.
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| {
+            model.editor().is_some_and(|editor| editor.error.is_some())
+        })
+    });
+    draw(cx);
+
+    app.read_with(cx, |app, _| {
+        assert!(!app.is_asking_to_discard());
+        assert!(app.settings_open());
+    });
+    assert_eq!(fake.requests("save_skill").len(), 1);
+    assert_eq!(fake.requests("save_skill")[0]["text"], text);
+    app.update(cx, |app, cx| {
+        app.close_settings(cx);
+        app.discard_edits(cx);
+        assert!(!app.settings_open());
+    });
+}

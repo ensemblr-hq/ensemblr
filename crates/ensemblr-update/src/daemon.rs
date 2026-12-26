@@ -1,5 +1,6 @@
 //! The update worker and install boundary shared by both daemons.
 
+mod admission;
 mod checking;
 mod exec;
 mod launch;
@@ -23,6 +24,7 @@ use tokio::task::JoinHandle;
 
 use crate::{App, Blocked};
 
+pub use admission::Admitted;
 pub use launch::Relaunch;
 #[cfg(target_os = "linux")]
 pub use launch::appimage_path;
@@ -43,7 +45,8 @@ pub struct Updates {
     preference: Option<Preference>,
     state: watch::Sender<UpdateSnapshot>,
     gate: Mutex<Gate>,
-    admitted: Condvar,
+    drained: Condvar,
+    admission_limit: Duration,
     changed: Notify,
     /// How many checks the worker has begun. The worker runs one at a
     /// time, so the check after the one under way is the next to begin.
@@ -79,7 +82,7 @@ struct Gate {
     probation: Option<startup::Probation>,
     rollback_failure: Option<(String, UpdateState)>,
     installed: Option<crate::install::Installed>,
-    prompts: usize,
+    admitted: usize,
     desktops: usize,
 }
 
@@ -115,44 +118,6 @@ pub enum InstallAction {
     Hint,
     /// Records the install for the next startup.
     Defer,
-}
-
-/// Refuses to interrupt `count` work items when the user approved fewer.
-///
-/// # Errors
-///
-/// Returns the current count when it exceeds `approved`.
-pub fn check_approval(approved: u32, count: usize) -> Result<(), UpdateRestart> {
-    if u32::try_from(count).is_ok_and(|count| count <= approved) {
-        Ok(())
-    } else {
-        Err(UpdateRestart::TurnsRunning { count })
-    }
-}
-
-/// Keeps an admitted prompt ahead of a requested swap until recording finishes.
-#[derive(Debug)]
-#[must_use]
-pub struct PromptAdmission(Arc<Updates>);
-
-impl PromptAdmission {
-    /// Runs `start` for this admitted prompt even while an install is waiting.
-    pub fn before_turn(&self, start: impl FnOnce()) -> bool {
-        let gate = self.0.gate();
-        if gate.stopped {
-            return false;
-        }
-        start();
-        true
-    }
-}
-
-impl Drop for PromptAdmission {
-    /// Releases the prompt's reservation and wakes a waiting installer.
-    fn drop(&mut self) {
-        self.0.gate().prompts -= 1;
-        self.0.admitted.notify_all();
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -224,7 +189,8 @@ impl Updates {
             preference: None,
             state: watch::channel(snapshot.clone()).0,
             gate: Mutex::default(),
-            admitted: Condvar::new(),
+            drained: Condvar::new(),
+            admission_limit: ADMISSION_LIMIT,
             changed: Notify::new(),
             begun: AtomicU64::new(0),
             checks: watch::channel((0, snapshot)).0,
@@ -260,23 +226,6 @@ impl Updates {
     pub fn set_state_for_test(&self, state: UpdateState) {
         let _gate = self.gate();
         self.set_state(state);
-    }
-
-    /// Runs real install admission for `version` without staging or exchanging files.
-    /// Returns true for an admitted live `action` or false for deferral.
-    ///
-    /// # Errors
-    ///
-    /// Returns the reservation or `admit` refusal if the action cannot proceed.
-    #[cfg(feature = "test-support")]
-    pub fn reserve_for_test<G>(
-        &self,
-        version: &str,
-        action: InstallAction,
-        admit: impl FnOnce(u32) -> Result<G, UpdateRestart>,
-    ) -> Result<bool, UpdateRestart> {
-        self.reserve(version, action, admit)
-            .map(|(_, reservation)| reservation.is_some())
     }
 
     /// Subscribes to status changes, including admission reopening after a failed swap.
@@ -322,7 +271,7 @@ impl Updates {
             return;
         }
         gate.generation = gate.generation.wrapping_add(1);
-        self.admitted.notify_all();
+        self.drained.notify_all();
         self.state.send_modify(|snapshot| {
             snapshot.automatic_updates = enabled;
             if self.installation.is_some()
@@ -454,34 +403,7 @@ impl Updates {
 
     /// Invalidates pending work so the blocking download can end during daemon shutdown.
     pub fn stop(&self) {
-        self.gate().stopped = true;
-        self.admitted.notify_all();
-        self.cancel.send_replace(true);
-    }
-
-    /// Whether the install's local admission wait should end without a swap.
-    pub fn cancelled_admission(&self) -> bool {
-        *self.cancel.borrow() || !self.state.borrow().automatic_updates
-    }
-
-    /// Records a turn starting under the same gate that checks for idle work before a swap.
-    pub fn before_turn(&self, start: impl FnOnce()) -> bool {
-        let gate = self.gate();
-        if gate.stopped || self.snapshot().state == UpdateState::Installing {
-            return false;
-        }
-        start();
-        true
-    }
-
-    /// Admits a prompt before any queue mutation until the caller records it.
-    pub fn admit_prompt(self: &Arc<Self>) -> Option<PromptAdmission> {
-        let mut gate = self.gate();
-        if gate.stopped || self.snapshot().state == UpdateState::Installing {
-            return None;
-        }
-        gate.prompts += 1;
-        Some(PromptAdmission(Arc::clone(self)))
+        self.close(&mut self.gate());
     }
 
     /// Waits for an install to commit so the daemon can start shutting down.
@@ -542,11 +464,11 @@ impl Updates {
     }
 
     /// Serializes an install or deferral. An admitted restart sends its hint before the swap.
-    pub async fn install<G: FnOnce(bool) + Send + 'static>(
+    pub async fn install(
         self: &Arc<Self>,
         version: String,
         action: InstallAction,
-        admit: impl FnOnce(u32) -> Result<G, UpdateRestart> + Send + 'static,
+        busy: impl FnOnce() -> usize + Send + 'static,
         hint: impl Future<Output = ()> + Send + 'static,
     ) -> UpdateRestart {
         if self
@@ -567,7 +489,7 @@ impl Updates {
         let runtime = tokio::runtime::Handle::current();
         match tokio::task::spawn_blocking(move || {
             let _lane = lane;
-            updates.install_held(version, action, admit, || runtime.block_on(hint))
+            updates.install_held(version, action, busy, || runtime.block_on(hint))
         })
         .await
         {
@@ -578,153 +500,29 @@ impl Updates {
         }
     }
 
-    /// Reserves local turn admission before sending a restart hint or doing file I/O.
-    fn reserve<G>(
-        &self,
-        version: &str,
-        action: InstallAction,
-        admit: impl FnOnce(u32) -> Result<G, UpdateRestart>,
-    ) -> Result<(u64, Option<G>), UpdateRestart> {
-        let gate = self.gate();
-        let snapshot = self.snapshot();
-        if gate.stopped || !snapshot.automatic_updates || snapshot.state == UpdateState::Installing
-        {
-            return Err(UpdateRestart::Unavailable);
-        }
-        if snapshot.state
-            != (UpdateState::Ready {
-                version: version.to_owned(),
-            })
-        {
-            return Err(UpdateRestart::Stale);
-        }
-        let generation = gate.generation;
-        if action == InstallAction::Defer || (action == InstallAction::Hint && gate.desktops != 0) {
-            return Ok((generation, None));
-        }
-        let approved = if let InstallAction::Restart { approved, .. } = action {
-            approved
-        } else {
-            0
-        };
-        self.state
-            .send_modify(|snapshot| snapshot.state = UpdateState::Installing);
-        let admission = self
-            .wait_for_prompts(gate, generation)
-            .and_then(|()| admit(approved));
-        self.settle_admission(action, generation, version, admission)
-    }
-
-    /// Gives prompts already admitted under `gate` time to finish before local admission.
-    fn wait_for_prompts(
-        &self,
-        gate: MutexGuard<'_, Gate>,
-        generation: u64,
-    ) -> Result<(), UpdateRestart> {
-        let (gate, _) = self
-            .admitted
-            .wait_timeout_while(gate, ADMISSION_LIMIT, |gate| {
-                gate.prompts != 0 && !gate.stopped && gate.generation == generation
-            })
-            .unwrap_or_else(PoisonError::into_inner);
-        if gate.stopped || gate.generation != generation {
-            Err(UpdateRestart::Unavailable)
-        } else if gate.prompts != 0 {
-            Err(UpdateRestart::Failed {
-                reason: "A prompt did not finish recording before the update deadline.".into(),
-            })
-        } else {
-            Ok(())
-        }
-    }
-
-    /// Reserves the install or deferral after rechecking cancellation and desktop connections.
-    fn settle_admission<G>(
-        &self,
-        action: InstallAction,
-        generation: u64,
-        version: &str,
-        admission: Result<G, UpdateRestart>,
-    ) -> Result<(u64, Option<G>), UpdateRestart> {
-        let gate = self.gate();
-        if gate.stopped {
-            return Err(UpdateRestart::Unavailable);
-        }
-        if gate.generation != generation {
-            self.release_and_restore(gate, admission, version);
-            return Err(UpdateRestart::Unavailable);
-        }
-        if action == InstallAction::Hint
-            && (gate.desktops != 0 || matches!(admission, Err(UpdateRestart::TurnsRunning { .. })))
-        {
-            self.release_and_restore(gate, admission, version);
-            return Ok((generation, None));
-        }
-        match admission {
-            Ok(admission) => {
-                self.state
-                    .send_modify(|snapshot| snapshot.last_install_error = None);
-                Ok((generation, Some(admission)))
-            }
-            Err(error) => {
-                self.restore_ready(version);
-                Err(error)
-            }
-        }
-    }
-
-    /// Drops `admission` outside `gate` before notifying actors of readiness.
-    fn release_and_restore<G>(&self, gate: MutexGuard<'_, Gate>, admission: G, version: &str) {
-        drop(gate);
-        drop(admission);
-        let gate = self.gate();
-        if !gate.stopped {
-            self.restore_ready(version);
-        }
-    }
-
-    /// Restores a verified version after local admission refuses or defers it.
-    fn restore_ready(&self, version: &str) {
-        self.state.send_modify(|snapshot| {
-            snapshot.state = if snapshot.automatic_updates {
-                UpdateState::Ready {
-                    version: version.to_owned(),
-                }
-            } else {
-                snapshot.last_install_error = None;
-                UpdateState::Idle
-            };
-        });
-    }
-
     /// Installs or defers `version` for `action` under the operation lock.
-    /// Uses `admit` for live restart admission and `hint` to signal the accepted action.
+    /// Uses `busy` to count interrupted work and `hint` to signal the accepted action.
     /// Returns the restart outcome.
-    fn install_held<G: FnOnce(bool)>(
+    fn install_held(
         &self,
         version: String,
         action: InstallAction,
-        admit: impl FnOnce(u32) -> Result<G, UpdateRestart>,
+        busy: impl FnOnce() -> usize,
         hint: impl FnOnce(),
     ) -> UpdateRestart {
         let Some(installation) = self.installation.as_ref() else {
             return UpdateRestart::Unavailable;
         };
-        let (generation, admission) = match self.reserve(&version, action, admit) {
+        let (generation, live) = match self.reserve(&version, action, busy) {
             Ok(reservation) => reservation,
             Err(result) => return result,
         };
-        let live = admission.is_some();
         let installed =
             self.apply_install(installation, &version, (generation, action), live, hint);
-        if let Some(finish) = admission {
-            finish(matches!(installed, Ok(false)));
-        }
+        self.settle_swap(&installed);
         match installed {
             Ok(deferred) => {
-                if !deferred {
-                    self.swap.send_replace(Swap::Committed);
-                } else if live {
+                if deferred && live {
                     let gate = self.gate();
                     if !gate.stopped {
                         self.restore_ready(&version);
@@ -733,18 +531,30 @@ impl Updates {
                 UpdateRestart::Accepted
             }
             Err(error) => {
-                if *self.swap.borrow() == Swap::Committing {
-                    self.swap.send_replace(if error.after_exchange() {
-                        Swap::Unsettled
-                    } else {
-                        Swap::Idle
-                    });
-                }
                 let reason = install_failure_reason(installation, &version, &error);
                 self.install_failed(installation, generation, version, &error);
                 UpdateRestart::Failed { reason }
             }
         }
+    }
+
+    /// Settles `installed`, stopping admission permanently before publishing an exchanged copy.
+    fn settle_swap(&self, installed: &Result<bool, crate::UpdateError>) {
+        let state = if matches!(installed, Ok(false)) {
+            Swap::Committed
+        } else if *self.swap.borrow() == Swap::Committing
+            && installed
+                .as_ref()
+                .is_err_and(crate::UpdateError::after_exchange)
+        {
+            Swap::Unsettled
+        } else {
+            Swap::Idle
+        };
+        if matches!(state, Swap::Committed | Swap::Unsettled) {
+            self.stop();
+        }
+        self.swap.send_replace(state);
     }
 
     /// Applies `version` for the reserved request. Returns true if deferred.

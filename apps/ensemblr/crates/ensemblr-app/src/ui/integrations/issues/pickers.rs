@@ -5,18 +5,16 @@
 use std::rc::Rc;
 
 use ensemblr_client::integrations::{Assignee, IssueDetail, IssueMetadata, IssuePatch};
-use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::settings_parts::choices::{Lead, PickRow, pick_button};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, ClickEvent, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
-    div, px, rems,
+    Anchor, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, Sizable as _};
 
 use crate::state::app::AppState;
 use crate::strings::integrations::linear as words;
@@ -24,8 +22,8 @@ use crate::strings::integrations::linear as words;
 /// A choice: what it sets, and its words.
 pub(crate) type Choice<T> = (T, String);
 
-/// The widest a marked picker's name draws before it is cut with an ellipsis.
-const MARKED_NAME: f32 = 180.;
+/// How wide a row's mark is: a small icon.
+const MARK_WIDTH: f32 = 14.;
 
 /// A tracker's mark: its icon's path and its name.
 pub(crate) type TrackerMark = Option<(&'static str, ensemblr_lang::Msg)>;
@@ -36,110 +34,76 @@ pub(super) fn picker<T: Clone + PartialEq + 'static>(
     id: &'static str,
     label: impl Into<SharedString>,
     choices: Vec<Choice<T>>,
-    current: Option<T>,
+    current: T,
     pick: impl Fn(T, &mut App) + 'static,
 ) -> impl IntoElement {
-    let button = Button::new(id).label(label.into());
-    menu_of(button, choices, None, |_| None, current, pick)
+    pick_button(
+        Button::new(id).ghost().dense(),
+        label,
+        Anchor::TopLeft,
+        false,
+        choices,
+        move |_, (value, words), _| PickRow::plain(words.clone(), *value == current),
+        move |(value, _), _, cx| pick(value.clone(), cx),
+    )
 }
 
-/// [`picker`] for names that belong to a tracker: the button leads with
-/// `shown`'s mark and each row with `mark`'s, and a long name is cut.
+/// [`picker`] for names that belong to a tracker: the button leads with the
+/// mark `mark` gives `current` and each row with its own, off while
+/// `blocked`.
 ///
 /// The button's tooltip names the tracker, since a menu row has no tooltip of
-/// its own.
+/// its own. A row with no mark keeps the mark's room.
 pub(crate) fn marked_picker<T: Clone + PartialEq + 'static>(
     id: &'static str,
     label: &str,
-    shown: TrackerMark,
+    blocked: bool,
     choices: Vec<Choice<T>>,
     mark: impl Fn(&T) -> TrackerMark + 'static,
-    current: Option<T>,
+    current: T,
     pick: impl Fn(T, &mut App) + 'static,
 ) -> impl IntoElement {
     let button = Button::new(id)
-        .when_some(shown, |button, (icon, tracker)| {
-            button.icon(Icon::default().path(icon)).tip(tracker.get())
-        })
-        .child(
-            div()
-                .max_w(px(MARKED_NAME))
-                .truncate()
-                .child(SharedString::from(label.to_owned())),
-        );
-    menu_of(button, choices, Some(id), mark, current, pick)
-}
-
-/// A menu row reading `words` after its tracker's `mark`, ticked when
-/// `ticked`: the mark sits in the row's content, so the check keeps the icon
-/// slot, as the quick start owner menu draws them. A row with no mark keeps
-/// its room. `id` and `index` name the mark for a test.
-fn marked_item(
-    id: &'static str,
-    index: usize,
-    words: String,
-    mark: TrackerMark,
-    ticked: bool,
-) -> PopupMenuItem {
-    PopupMenuItem::element(move |_, cx| {
-        let icon = mark.map(|(path, _)| {
-            div().flex_none().probe(format!("{id}-mark-{index}")).child(
-                Icon::default()
-                    .path(path)
-                    .small()
-                    .text_color(cx.theme().muted_foreground),
-            )
-        });
-        h_flex()
-            .gap(px(ensemblr_ui::space::INLINE))
-            .child(icon.unwrap_or_else(|| div().flex_none().w(rems(MARK_ROOM))))
-            .child(SharedString::from(words.clone()))
-    })
-    .checked(ticked)
-}
-
-/// The width of a small icon, held by a row with no mark.
-const MARK_ROOM: f32 = 0.875;
-
-/// Dresses `button` as a toolbar picker over `choices`, as [`picker`] says.
-/// `marks` is the picker's id when its rows lead with `mark`'s icon.
-fn menu_of<T: Clone + PartialEq + 'static>(
-    button: Button,
-    choices: Vec<Choice<T>>,
-    marks: Option<&'static str>,
-    mark: impl Fn(&T) -> TrackerMark + 'static,
-    current: Option<T>,
-    pick: impl Fn(T, &mut App) + 'static,
-) -> impl IntoElement {
-    let pick = Rc::new(pick);
-    let choices = Rc::new(choices);
-    button
         .ghost()
         .dense()
-        .disabled(choices.is_empty())
-        .menu_caret(choices.is_empty())
-        .dropdown_menu(move |menu, window, cx| {
-            choices
-                .iter()
-                .enumerate()
-                .fold(Menu::new(), |rows, (index, (value, words))| {
-                    let ticked = current.as_ref() == Some(value);
-                    let (pick, value) = (Rc::clone(&pick), value.clone());
-                    let mark = mark(&value);
-                    let run = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                        if !ticked {
-                            pick(value.clone(), cx);
-                        }
-                    };
-                    match marks {
-                        Some(id) => rows.item_with_icon(
-                            marked_item(id, index, words.clone(), mark, ticked).on_click(run),
-                        ),
-                        None => rows.row(Row::new(words.clone()).checked(ticked).on_click(run)),
-                    }
-                })
-                .build(menu, window, cx)
-        })
+        .when_some(mark(&current), |button, (icon, tracker)| {
+            button.icon(Icon::default().path(icon)).tip(tracker.get())
+        });
+    pick_button(
+        button,
+        label.to_owned(),
+        Anchor::TopLeft,
+        blocked,
+        choices,
+        move |index, (value, words), _| PickRow {
+            lead: Some(mark_lead(id, index, mark(value))),
+            ..PickRow::plain(words.clone(), *value == current)
+        },
+        move |(value, _), _, cx| pick(value.clone(), cx),
+    )
+}
+
+/// The lead of the row at `index` of the picker `id`: `mark`'s icon, or its
+/// room when there is none. `id` and `index` name the icon for a test.
+fn mark_lead(id: &'static str, index: usize, mark: TrackerMark) -> Lead {
+    Lead {
+        width: MARK_WIDTH,
+        draw: Rc::new(move |_, cx| {
+            let Some((path, _)) = mark else {
+                return div().flex_none().w(px(MARK_WIDTH)).into_any_element();
+            };
+            div()
+                .flex_none()
+                .probe(format!("{id}-mark-{index}"))
+                .child(
+                    Icon::default()
+                        .path(path)
+                        .small()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .into_any_element()
+        }),
+    }
 }
 
 /// The editor's write of `patch` to the open issue.
@@ -179,7 +143,7 @@ pub(super) fn state(
         "linear-state",
         label,
         choices,
-        Some(detail.state_id.clone()),
+        detail.state_id.clone(),
         move |state, cx| {
             let patch = IssuePatch {
                 state: Some(state),
@@ -221,7 +185,7 @@ pub(super) fn assignee(
         "linear-assignee-pick",
         label,
         choices,
-        Some(current),
+        current,
         move |assignee, cx| {
             let patch = IssuePatch {
                 assignee: Some(assignee),
@@ -244,7 +208,7 @@ pub(super) fn priority(app: &Entity<AppState>, current: u8) -> impl IntoElement 
         "linear-priority",
         words::priority(current),
         choices,
-        Some(current),
+        current,
         move |level, cx| {
             let patch = IssuePatch {
                 priority: Some(level),
@@ -253,15 +217,4 @@ pub(super) fn priority(app: &Entity<AppState>, current: u8) -> impl IntoElement 
             write(&app, patch, cx);
         },
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::strings::integrations::linear as words;
-
-    #[test]
-    fn priority_reads_in_linears_words_never_a_number() {
-        let said: Vec<_> = (0..=4).map(words::priority).collect();
-        assert_eq!(said, ["No priority", "Urgent", "High", "Medium", "Low"]);
-    }
 }

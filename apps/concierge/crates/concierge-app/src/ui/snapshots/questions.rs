@@ -8,15 +8,14 @@ use concierge_client::{
     Author, ClaudeOptions, EntryKind, QuestionPrompt, TaskInfo, TaskListEvent, TaskState,
     TaskStatus, Update,
 };
+use ensemblr_ui::question::Staged;
 use gpui::{AnyWindowHandle, AppContext as _, Entity, HeadlessAppContext, Pixels, px, size};
 use gpui_component::{Theme, ThemeMode};
 
 use super::{entry, headless_app, projects, task_id, tasks};
-use crate::model::question::{QuestionForm, Step};
 use crate::state::app::ListFeed;
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::main_window::MainWindow;
-use crate::ui::question::QuestionCard;
 use crate::ui::quick_panel::{ASKING_HEIGHT, QuickPanel, WIDTH};
 
 mod fixtures;
@@ -93,42 +92,37 @@ impl Scene {
         }
     }
 
-    /// Answers the way the scene shows them.
-    fn answer(self, form: &mut QuestionForm) {
+    /// The keys and text that leave the card the way the scene shows it.
+    fn steps(self) -> Vec<Staged> {
+        use Staged::{Press, Type};
+        const NOTE: &str = "She likes the total at the top";
+        let first_answered = [Press("space"), Press("n"), Type(NOTE), Press("escape")];
+        let second_answered = [
+            Press("right"),
+            Press("1"),
+            Press("3"),
+            Press("4"),
+            Type("Payment status"),
+        ];
         match self {
-            Self::Picked => {
-                form.pick(1);
-                form.focus_on(2);
-            }
-            Self::OtherTyped => {
-                form.focus_on(3);
-                form.set_other("A short memo, no table");
-            }
-            Self::Tight => {
-                form.pick(0);
-                form.open_note();
-                form.set_notes("She likes the total at the top");
-                form.focus_on(3);
-            }
-            Self::NoteOpen => {
-                form.pick(0);
-                form.open_note();
-                form.set_notes("She likes the total at the top");
-            }
-            Self::Multi | Self::Review | Self::Failed => {
-                form.pick(0);
-                form.open_note();
-                form.set_notes("She likes the total at the top");
-                form.go_to(Step::Question(1));
-                form.pick(0);
-                form.pick(2);
-                form.focus_on(3);
-                form.set_other("Payment status");
-                if !matches!(self, Self::Multi) {
-                    form.go_to(Step::Review);
-                }
-            }
-            _ => {}
+            Self::Picked => vec![Press("down"), Press("space"), Press("down")],
+            Self::OtherTyped => vec![Press("4"), Type("A short memo, no table")],
+            Self::NoteOpen => vec![Press("space"), Press("n"), Type(NOTE)],
+            Self::Tight => [
+                &first_answered[..],
+                &[Press("down"), Press("down"), Press("down")],
+            ]
+            .concat(),
+            Self::Multi => [&first_answered[..], &second_answered].concat(),
+            Self::Review => [
+                &first_answered[..],
+                &second_answered,
+                &[Press("escape"), Press("right"), Press("right")],
+            ]
+            .concat(),
+            Self::Failed => [Self::Review.steps().as_slice(), &[Press("enter")]].concat(),
+            Self::Armed => vec![Press("escape")],
+            _ => Vec::new(),
         }
     }
 }
@@ -220,31 +214,15 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 cx,
             );
             model.receive(TaskFeed::Update(Update::Status { status }), cx);
-            model.edit_answers(|form| scene.answer(form), cx);
-            if matches!(scene, Scene::Failed) {
-                // No daemon takes them, so they don't go out.
-                model.send_answers(cx);
-            }
         });
     });
     cx.run_until_parked();
-    let field = match scene {
-        Scene::OtherTyped => Some(false),
-        Scene::NoteOpen => Some(true),
-        _ => None,
-    };
-    if matches!(scene, Scene::Armed) {
-        cx.update(|cx| {
-            let view = main.read(cx).task_view().unwrap().clone();
-            let card = view.read(cx).question_card().clone();
-            card.update(cx, QuestionCard::arm_decline);
-        });
-    }
-    if let Some(notes) = field {
+    let steps = scene.steps();
+    if !steps.is_empty() {
         cx.update_window(window, |_, window, cx| {
             let view = main.read(cx).task_view().unwrap().clone();
-            let field = view.read(cx).question_card().read(cx).field(notes);
-            field.update(cx, |field, cx| field.focus(window, cx));
+            let card = view.read(cx).question_card().clone();
+            card.update(cx, |card, cx| card.stage(&steps, window, cx));
         })
         .unwrap();
     }

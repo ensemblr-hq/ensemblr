@@ -1434,7 +1434,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -1499,6 +1498,7 @@ dependencies = [
  "ensemblr-pi",
  "ensemblr-sandbox",
  "ensemblr-server",
+ "ensemblr-socket",
  "ensemblr-sync",
  "ensemblr-update",
  "futures-util",
@@ -2635,6 +2635,7 @@ dependencies = [
 name = "ensemblr-claude"
 version = "0.3.4"
 dependencies = [
+ "async-trait",
  "ensemblr-base",
  "ensemblr-harness",
  "serde",
@@ -2691,6 +2692,7 @@ dependencies = [
 name = "ensemblr-codex"
 version = "0.3.4"
 dependencies = [
+ "async-trait",
  "chrono",
  "ensemblr-base",
  "ensemblr-harness",
@@ -2785,6 +2787,7 @@ dependencies = [
  "ensemblr-protocol",
  "ensemblr-sandbox",
  "ensemblr-secrets",
+ "ensemblr-socket",
  "ensemblr-terminal",
  "ensemblr-update",
  "futures-util",
@@ -2867,6 +2870,7 @@ dependencies = [
 name = "ensemblr-fake-harness"
 version = "0.3.4"
 dependencies = [
+ "async-trait",
  "ensemblr-base",
  "ensemblr-harness",
  "rustix",
@@ -2892,6 +2896,7 @@ dependencies = [
 name = "ensemblr-harness"
 version = "0.3.4"
 dependencies = [
+ "async-trait",
  "ensemblr-base",
  "rustix",
  "serde",
@@ -3015,6 +3020,7 @@ dependencies = [
 name = "ensemblr-pi"
 version = "0.3.4"
 dependencies = [
+ "async-trait",
  "ensemblr-base",
  "ensemblr-harness",
  "serde_json",
@@ -3039,7 +3045,6 @@ dependencies = [
  "ensemblr-base",
  "ensemblr-core",
  "ensemblr-socket",
- "rustix",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3124,10 +3129,13 @@ dependencies = [
 name = "ensemblr-socket"
 version = "0.3.4"
 dependencies = [
+ "rustix",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
  "tracing",
 ]
 

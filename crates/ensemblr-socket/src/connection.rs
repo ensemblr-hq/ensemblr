@@ -68,12 +68,21 @@ pub enum Incoming<P: Protocol + ?Sized> {
         /// What changed.
         update: P::Update,
     },
+    /// A subscription retired by the daemon without closing other routes.
+    Ended {
+        /// The retired request's id.
+        subscription: u64,
+        /// The nontransient reason the view could not open.
+        failure: P::Failure,
+    },
 }
 
 impl<P: Protocol + ?Sized> fmt::Debug for Incoming<P> {
+    /// Writes the destination of this frame to `f`, returning its formatting result.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (name, field, id) = match self {
             Self::Response { id, .. } => ("Response", "id", id),
+            Self::Ended { subscription, .. } => ("Ended", "subscription", subscription),
             Self::Update { subscription, .. } => ("Update", "subscription", subscription),
         };
         f.debug_struct(name)
@@ -252,10 +261,27 @@ impl<P: Protocol> Connection<P> {
         })
     }
 
+    /// [`Self::subscribe`], with the daemon's answer projected by `opened`:
+    /// the subscription's route and the state it opened with, or `None`, with
+    /// the subscription ended, when `opened` doesn't know the answer.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::request`].
+    pub async fn subscribe_as<T>(
+        &self,
+        request: P::Request,
+        opened: impl FnOnce(P::Response) -> Option<T>,
+    ) -> Result<Option<(crate::Live<P>, T)>, CallError<P::Failure>> {
+        let (live, response) = self.subscribe(request).await?;
+        Ok(opened(response).map(|state| (live, state)))
+    }
+
     /// Sends a request that opens a subscription, and waits for its
     /// response. The subscription's updates go to the receiver from the
     /// moment the request leaves, so none can slip past. Dropping the
-    /// future after the request left ends the subscription again.
+    /// future after the request left ends the subscription again. A refusal
+    /// withdraws the route without sending an unsubscribe.
     ///
     /// # Errors
     ///
@@ -263,7 +289,7 @@ impl<P: Protocol> Connection<P> {
     pub async fn subscribe(
         &self,
         request: P::Request,
-    ) -> Result<(u64, P::Response, mpsc::Receiver<P::Update>), CallError<P::Failure>> {
+    ) -> Result<(crate::Live<P>, P::Response), CallError<P::Failure>> {
         let id = self.outgoing.next_id();
         let (updates, received) = mpsc::channel(UPDATE_BUFFER);
         lock(&self.routes).updates.insert(id, updates);
@@ -275,13 +301,24 @@ impl<P: Protocol> Connection<P> {
         };
         let answer = self.dispatch(id, request)?;
         opening.sent = true;
+        let _waiting = Waiting {
+            routes: &self.routes,
+            id,
+        };
         match receive::<P>(answer).await {
             Ok(response) => {
                 opening.kept = true;
-                Ok((id, response, received))
+                Ok((
+                    crate::Live::new(Route {
+                        id,
+                        received,
+                        outgoing: self.outgoing.clone(),
+                        routes: Arc::clone(&self.routes),
+                    }),
+                    response,
+                ))
             }
             Err(error) => {
-                // A refused subscription never started.
                 opening.sent = !matches!(error, CallError::Daemon(_));
                 Err(error)
             }
@@ -327,11 +364,8 @@ impl<P: Protocol> Connection<P> {
     /// Stops routing a subscription's updates and asks the daemon to stop
     /// sending them, without waiting for it. Does nothing if the reader
     /// already dropped it.
-    pub fn end(&self, subscription: u64) {
-        let routed = {
-            let mut routes = lock(&self.routes);
-            routes.updates.remove(&subscription).is_some() && !routes.closed
-        };
+    fn end(&self, subscription: u64) {
+        let routed = withdraw(&self.routes, subscription);
         if routed {
             self.outgoing.unsubscribe(subscription);
         }
@@ -369,6 +403,36 @@ impl<P: Protocol> Drop for Connection<P> {
         self.reader.abort();
         self.writer.abort();
     }
+}
+
+/// An owned update route on its original connection.
+pub(crate) struct Route<P: Protocol> {
+    id: u64,
+    received: mpsc::Receiver<P::Update>,
+    outgoing: Outgoing<P>,
+    routes: Arc<Mutex<Routes<P>>>,
+}
+
+impl<P: Protocol> Route<P> {
+    /// Waits for the next buffered update, or EOF after the buffer drains.
+    pub(crate) async fn recv(&mut self) -> Option<P::Update> {
+        self.received.recv().await
+    }
+}
+
+impl<P: Protocol> Drop for Route<P> {
+    /// Withdraws this route and sends one unsubscribe if it is still active.
+    fn drop(&mut self) {
+        if withdraw(&self.routes, self.id) {
+            self.outgoing.unsubscribe(self.id);
+        }
+    }
+}
+
+/// Removes `id` from `routes`, returning whether its live peer needs notice.
+fn withdraw<P: Protocol>(routes: &Mutex<Routes<P>>, id: u64) -> bool {
+    let mut routes = lock(routes);
+    routes.updates.remove(&id).is_some() && !routes.closed
 }
 
 /// A subscription request on its way. Dropped before the daemon accepted
@@ -445,8 +509,8 @@ async fn write<P: Protocol, W: AsyncWrite + Unpin>(
     }
 }
 
-/// Reads frames until the connection drops, and hands each to whoever
-/// waits for it.
+/// Reads `reader` into `routes`, sending overflow withdrawals through `outgoing`.
+/// Retires only the named route on Ended and signals `ended` when the connection closes.
 async fn route<P: Protocol, R: AsyncRead + Unpin>(
     mut reader: R,
     routes: Arc<Mutex<Routes<P>>>,
@@ -456,6 +520,19 @@ async fn route<P: Protocol, R: AsyncRead + Unpin>(
     loop {
         match read_message::<P::ServerFrame, _>(&mut reader).await {
             Ok(Some(frame)) => match P::incoming(frame) {
+                Incoming::Ended {
+                    subscription,
+                    failure,
+                } => {
+                    let waiting = {
+                        let mut routes = lock(&routes);
+                        routes.updates.remove(&subscription);
+                        routes.responses.remove(&subscription)
+                    };
+                    if let Some(waiting) = waiting {
+                        let _gone = waiting.send(Err(failure));
+                    }
+                }
                 Incoming::Response { id, outcome } => {
                     let waiting = lock(&routes).responses.remove(&id);
                     if let Some(waiting) = waiting {
@@ -519,170 +596,4 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use tokio::io::{DuplexStream, ReadHalf, WriteHalf, duplex, split};
-    use tokio::time::timeout;
-
-    use super::{CallError, Connection, Incoming, Protocol, lock};
-    use crate::frame::{MAX_FRAME, read_message, write_message};
-
-    /// A protocol of strings: a request is its text, and the daemon answers
-    /// with the same text.
-    enum Echo {}
-
-    impl Protocol for Echo {
-        type Request = String;
-        type Response = String;
-        type Failure = String;
-        type Update = String;
-        type ClientFrame = (u64, String);
-        type ServerFrame = (u64, String);
-
-        fn frame(id: u64, request: String) -> (u64, String) {
-            (id, request)
-        }
-
-        fn unsubscribe(subscription: u64) -> String {
-            format!("unsubscribe {subscription}")
-        }
-
-        fn incoming((id, text): (u64, String)) -> Incoming<Self> {
-            Incoming::Response {
-                id,
-                outcome: Ok(text),
-            }
-        }
-
-        fn unsendable() -> String {
-            "unsendable".to_owned()
-        }
-    }
-
-    type Daemon = (ReadHalf<DuplexStream>, WriteHalf<DuplexStream>);
-
-    /// A connection, and the daemon's end of it.
-    fn connected() -> (Connection<Echo>, Daemon) {
-        let (client, daemon) = duplex(64 * 1024);
-        let (reader, writer) = split(client);
-        (Connection::start(reader, writer), split(daemon))
-    }
-
-    /// Answers every request with its own text.
-    async fn echo((mut reader, mut writer): Daemon) {
-        while let Some(frame) = read_message::<(u64, String), _>(&mut reader).await.unwrap() {
-            write_message(&mut writer, &frame).await.unwrap();
-        }
-    }
-
-    /// Distinguishes a closed writer queue from a daemon that drops the reply after reading.
-    #[tokio::test]
-    async fn dispatch_rejection_is_distinct_from_losing_the_reply() {
-        let (connection, (mut reader, writer)) = connected();
-        let reply = connection.try_request("restart".into()).unwrap();
-        let received = read_message::<(u64, String), _>(&mut reader).await.unwrap();
-        assert_eq!(received.unwrap().1, "restart");
-        drop((reader, writer));
-        assert_eq!(reply.await, Err(CallError::Disconnected));
-        assert!(matches!(
-            connection.try_request("restart".into()),
-            Err(CallError::Disconnected)
-        ));
-    }
-
-    #[tokio::test]
-    async fn a_request_too_big_to_frame_fails_alone() {
-        let (connection, daemon) = connected();
-        tokio::spawn(echo(daemon));
-
-        let refused = connection.request("x".repeat(MAX_FRAME as usize + 1)).await;
-        let later = connection.request("later".to_owned()).await;
-
-        assert_eq!(refused, Err(CallError::Daemon("unsendable".to_owned())));
-        assert_eq!(later, Ok("later".to_owned()));
-        assert!(!connection.is_closed());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_request_given_up_on_stops_waiting_for_its_answer() {
-        // The daemon reads nothing and answers nothing.
-        let (connection, _daemon) = connected();
-
-        let given_up = timeout(
-            Duration::from_secs(1),
-            connection.request("stuck".to_owned()),
-        )
-        .await;
-
-        assert!(given_up.is_err(), "{given_up:?}");
-        assert!(lock(&connection.routes).responses.is_empty());
-    }
-
-    /// A writer whose every write stays pending, and that says when it is
-    /// dropped.
-    struct Stalled(Option<tokio::sync::oneshot::Sender<()>>);
-
-    impl tokio::io::AsyncWrite for Stalled {
-        fn poll_write(
-            self: std::pin::Pin<&mut Self>,
-            _: &mut std::task::Context<'_>,
-            _: &[u8],
-        ) -> std::task::Poll<std::io::Result<usize>> {
-            std::task::Poll::Pending
-        }
-
-        fn poll_flush(
-            self: std::pin::Pin<&mut Self>,
-            _: &mut std::task::Context<'_>,
-        ) -> std::task::Poll<std::io::Result<()>> {
-            std::task::Poll::Pending
-        }
-
-        fn poll_shutdown(
-            self: std::pin::Pin<&mut Self>,
-            _: &mut std::task::Context<'_>,
-        ) -> std::task::Poll<std::io::Result<()>> {
-            std::task::Poll::Pending
-        }
-    }
-
-    impl Drop for Stalled {
-        fn drop(&mut self) {
-            if let Some(dropped) = self.0.take() {
-                let _gone = dropped.send(());
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn dropping_the_connection_lets_go_of_a_stalled_write() {
-        let (dropped, writer_gone) = tokio::sync::oneshot::channel();
-        let (client, _daemon) = duplex(64);
-        let (reader, _) = split(client);
-        let connection = Connection::<Echo>::start(reader, Stalled(Some(dropped)));
-        let stuck = connection.request("stuck".to_owned());
-        assert!(timeout(Duration::from_millis(50), stuck).await.is_err());
-
-        drop(connection);
-
-        assert!(
-            timeout(Duration::from_secs(5), writer_gone).await.is_ok(),
-            "the writer kept its stream"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_closed_connection_ends_every_call() {
-        let (connection, daemon) = connected();
-        drop(daemon);
-
-        connection.ended().await;
-
-        assert!(connection.is_closed());
-        assert_eq!(
-            connection.request("late".to_owned()).await,
-            Err(CallError::Disconnected)
-        );
-    }
-}
+mod tests;

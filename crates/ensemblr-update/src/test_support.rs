@@ -1,6 +1,9 @@
 //! Test doubles: a local HTTP server that plays GitHub, and on macOS small
 //! signed bundles. No test touches the network.
 
+/// Long enough that only a hang runs into it, however busy the machine.
+pub(crate) const PATIENCE: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Changes both recorded copy devices and the legacy old device after a simulated reboot.
 pub(crate) fn change_recorded_device(record: &mut crate::marker::Marker) {
     record.old_dev = record.old_dev.map(|device| device ^ 1);

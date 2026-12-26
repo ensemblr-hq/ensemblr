@@ -383,9 +383,6 @@ ui-dialog-close = Cerrar
 # Hint the composer frame shows while files are dragged over it.
 ui-composer-drop = Soltar para adjuntar
 
-# Default text of a dialog's confirm button when the dialog names none. Keep it short.
-ui-dialog-ok = Aceptar
-
 # Text of a dialog's Cancel button. Keep it short.
 ui-dialog-cancel = Cancelar
 

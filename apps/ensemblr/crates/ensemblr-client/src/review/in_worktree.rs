@@ -5,8 +5,8 @@
 use ensemblr_core::review::{ContentHash, DiffSource};
 use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
-    CommitInfo, DirListing, FileDiff, ReviewRequest, ReviewResponse, ReviewUpdate, TextAnswer,
-    TextRef,
+    CommitInfo, DirListing, FileDiff, Request, Response, ReviewRequest, ReviewResponse,
+    ReviewUpdate, TextAnswer, TextRef, Update,
 };
 
 use super::{ChangesFeed, Feed, FilesFeed};
@@ -28,17 +28,17 @@ impl Client {
     ) -> Result<ChangesFeed, ClientError> {
         Feed::open(
             self,
-            ReviewRequest::SubscribeChanges {
+            Request::Review(ReviewRequest::SubscribeChanges {
                 workspace,
                 source,
                 worktree,
-            },
+            }),
             |response| match response {
-                ReviewResponse::ChangesSubscribed { list } => Some(list),
+                Response::Review(ReviewResponse::ChangesSubscribed { list }) => Some(list),
                 _ => None,
             },
             |update| match update {
-                ReviewUpdate::Changes { list } => Some(list),
+                Update::Review(ReviewUpdate::Changes { list }) => Some(list),
                 _ => None,
             },
         )
@@ -110,12 +110,14 @@ impl Client {
     ) -> Result<FilesFeed, ClientError> {
         Feed::open(
             self,
-            ReviewRequest::SubscribeFiles {
+            Request::Review(ReviewRequest::SubscribeFiles {
                 workspace,
                 worktree,
+            }),
+            |response| {
+                matches!(response, Response::Review(ReviewResponse::FilesSubscribed)).then_some(())
             },
-            |response| matches!(response, ReviewResponse::FilesSubscribed).then_some(()),
-            |update| matches!(update, ReviewUpdate::Files).then_some(()),
+            |update| matches!(update, Update::Review(ReviewUpdate::Files)).then_some(()),
         )
         .await
     }

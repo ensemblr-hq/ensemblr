@@ -6,9 +6,9 @@
 //! pane is built the first time its section is shown and lives as long as
 //! this visit to Settings.
 
+use crate::ui::settings::choices::{PickRow, pick_button};
 use concierge_client::{ConnectorScope, Support};
 use ensemblr_ui::chrome::panel;
-use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{self, nav, with_code};
@@ -16,12 +16,11 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Render, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, px,
+    Anchor, AnyElement, App, AppContext as _, Context, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::DropdownMenu as _;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
@@ -455,33 +454,28 @@ impl SettingsView {
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
         let app = cx.entity().downgrade();
-        Button::new("settings-section-menu")
-            .probe("settings-section-menu")
-            .dense()
-            .ghost()
-            .label(current.label())
-            .dropdown_caret(true)
-            .dropdown_menu(move |menu, window, cx| {
-                Menu::new()
-                    .rows(
-                        SettingsSection::ALL
-                            .iter()
-                            .filter(|&&section| ensemblr || section != SettingsSection::Ensemblr)
-                            .map(|&section| {
-                                let app = app.clone();
-                                Row::new(section.label())
-                                    .checked(section == current)
-                                    .on_click(move |_, _, cx| {
-                                        let _gone = app.update(cx, |this, cx| {
-                                            this.app.update(cx, |app, cx| {
-                                                app.show_settings_section(section, cx);
-                                            });
-                                        });
-                                    })
-                            }),
-                    )
-                    .build(menu, window, cx)
-            })
+        let sections: Vec<SettingsSection> = SettingsSection::ALL
+            .iter()
+            .copied()
+            .filter(|&section| ensemblr || section != SettingsSection::Ensemblr)
+            .collect();
+        pick_button(
+            Button::new("settings-section-menu")
+                .probe("settings-section-menu")
+                .dense()
+                .ghost(),
+            current.label(),
+            Anchor::TopLeft,
+            false,
+            sections,
+            move |_, &section, _| PickRow::plain(section.label(), section == current),
+            move |&section, _, cx| {
+                let _gone = app.update(cx, |this, cx| {
+                    this.app
+                        .update(cx, |app, cx| app.show_settings_section(section, cx));
+                });
+            },
+        )
     }
 
     /// The nav in the sidebar's place: Back, then each group of sections

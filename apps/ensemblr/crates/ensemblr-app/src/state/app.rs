@@ -262,19 +262,17 @@ impl AppState {
         let mut state = Self {
             io: Some(io.clone()),
             places: Some(places),
-            environments: Environments {
-                own: EnvironmentConn::default(),
-                others: Vec::new(),
-            },
             ..Self::default()
         };
         // Each saved Environment asks for its passwords through the app's
         // askpass, which needs the places the state now holds.
         state.environments.others = saved
             .iter()
-            .map(|saved| state.connection_of(saved))
+            .map(|saved| EnvironmentConn::saved(saved.id, saved.name.clone(), saved.reach()))
             .collect();
-        state.follow(cx);
+        let places: Vec<usize> = (0..saved.len()).collect();
+        state.dial_entries(&places, cx);
+        state.follow_slot(Slot::Own, cx);
         state
     }
 

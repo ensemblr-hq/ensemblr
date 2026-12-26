@@ -254,6 +254,59 @@ fn the_forge_migration_carries_a_github_repository_and_its_issues_over() {
     assert_eq!(old, 0);
 }
 
+/// Opens the schema of the release before, whose issue cache has no `forge_id`,
+/// and checks the column arrives without a version that release would refuse.
+#[test]
+fn the_issue_cache_gains_the_forge_id_without_raising_the_schema_version() {
+    const RELEASED_SCHEMA: u32 = 26;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("store.sqlite");
+    let insert = "INSERT INTO github_issues \
+                  (project, repo, number, title, url, labels_json, author, updated_at, forge) \
+                  VALUES ('p1', 'octocat/demo', ?1, 't', 'u', '[]', NULL, 'x', 'github')";
+    let id = |connection: &rusqlite::Connection, number: u32| -> Option<String> {
+        connection
+            .query_row(
+                "SELECT forge_id FROM github_issues WHERE number = ?1",
+                [number],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    for migration in &MIGRATIONS[..RELEASED_SCHEMA as usize] {
+        connection.execute_batch(migration).unwrap();
+    }
+    connection.execute(insert, [1]).unwrap();
+    connection
+        .pragma_update(None, "user_version", RELEASED_SCHEMA)
+        .unwrap();
+    drop(connection);
+
+    drop(Store::open(&path).unwrap());
+
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    let version: u32 = connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, RELEASED_SCHEMA);
+    assert_eq!(id(&connection, 1), None);
+    connection.execute(insert, [2]).unwrap();
+    connection
+        .execute(
+            "UPDATE github_issues SET forge_id = 'I_1' WHERE number = 1",
+            [],
+        )
+        .unwrap();
+    drop(connection);
+
+    drop(Store::open(&path).unwrap());
+
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    assert_eq!(id(&connection, 1).as_deref(), Some("I_1"));
+    assert_eq!(id(&connection, 2), None);
+}
+
 /// Opens the schema before Kaneo's migration through the normal store migration, preserving existing identities.
 #[test]
 fn kaneo_migrates_the_previous_schema_without_changing_linear_accounts() {

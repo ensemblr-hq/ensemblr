@@ -36,8 +36,6 @@ environments-none-added = No other computers yet. Add one to run agents there, t
 environments-remove-body = Ensemblr stops connecting to it. Nothing on that computer changes: its Workspaces and Sessions stay where they are, and you can add it again.
 # Its button.
 environments-remove-ok = Remove
-# The Cancel button.
-environments-cancel = Cancel
 # How an Environment stands, as the chip says.
 environments-state-ready = Connected
 # Connecting.

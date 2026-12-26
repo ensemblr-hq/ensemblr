@@ -81,7 +81,9 @@ fn loaded(
 }
 
 fn saved(model: &Entity<NetworkModel>, cx: &mut TestAppContext) {
-    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.value.is_saving())
+    });
 }
 
 #[gpui::test]
@@ -97,7 +99,7 @@ fn a_typed_host_is_added_shown_at_once_and_the_whole_list_is_sent(cx: &mut TestA
             ["mcp.linear.app", "sentry.io"]
         );
         assert_eq!(model.draft(&HostList::Allow), "");
-        assert!(model.is_saving());
+        assert!(model.value.is_saving());
     });
     saved(&model, cx);
 

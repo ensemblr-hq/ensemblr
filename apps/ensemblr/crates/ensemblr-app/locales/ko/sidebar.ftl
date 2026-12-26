@@ -57,8 +57,6 @@ sidebar-delete-title = { $name } 워크스페이스를 삭제할까요?
 sidebar-delete-body = 보관된 작업, 워크트리, 이 워크스페이스가 만든 브랜치를 영구 삭제해요.
 # Its button.
 sidebar-delete = 삭제
-# Cancel, in every dialog.
-sidebar-cancel = 취소
 # A Harness's name. Case: claude-code.
 # Same as English.
 sidebar-harness-claude-code = Claude Code
@@ -186,4 +184,3 @@ sidebar-running-script-port = { $script } 실행 중(:{ $port })
 sidebar-running-script = { $script } 실행 중
 # What runs in a Workspace's dock, one line each, for the glyph on its row: "dev runs on :3000", "bun runs in Terminal 2".
 sidebar-running-shell = { $shell }에서 { $command } 실행 중
-

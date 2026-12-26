@@ -11,6 +11,7 @@ use gix::Repository;
 
 use super::Fault;
 use super::engine::{Caches, answer};
+use crate::context_files::shared_context;
 use crate::git::read::Ignores;
 use crate::stats::side::{self, Reader};
 
@@ -38,13 +39,14 @@ pub(super) fn read(
         .ok()
         .and_then(Path::to_str)
         .map(str::to_owned);
+    let shared = shared_context(&root).is_some_and(|context| real.starts_with(context));
     let side = match &inside {
         Some(relative) => Reader::new(repo)?.worktree(relative)?.ok_or(unreadable)?,
         None => side::raw_file(&real)?,
     };
     let known = caches.put_text(&side);
     let resolved = matches!(file, FileRef::External { .. }).then_some(real);
-    Ok(answer(&known, inside.is_none(), resolved))
+    Ok(answer(&known, inside.is_none() && !shared, resolved))
 }
 
 /// The refusal for a `file` that can't be read.
@@ -113,6 +115,32 @@ pub(super) fn anchored(path: &Path, root: &Path, home: Option<&Path>) -> PathBuf
         .fold(root.to_owned(), |path, part| path.join(part))
 }
 
+/// `entry` of `dir` (`None`: the root) as a listing shows it: its kind and
+/// repository path. `.context` is a directory where the checkout `shares` it.
+/// `None` for a name that isn't a repository path, or an unreadable entry.
+fn child(
+    entry: &fs::DirEntry,
+    dir: Option<&RepoPath>,
+    shares: bool,
+) -> Option<(DirEntryKind, RepoPath)> {
+    let name = entry.file_name().into_string().ok()?;
+    let path = match dir {
+        Some(dir) => dir.join(&name).ok()?,
+        None => RepoPath::parse(&name).ok()?,
+    };
+    let kind = entry.file_type().ok()?;
+    let kind = if shares && path.as_str() == ".context" {
+        DirEntryKind::Directory
+    } else if kind.is_symlink() {
+        DirEntryKind::Symlink
+    } else if kind.is_dir() {
+        DirEntryKind::Directory
+    } else {
+        DirEntryKind::File
+    };
+    Some((kind, path))
+}
+
 /// A page of `dir` (`None`: the root): directories first, then by name,
 /// `limit` entries (at most [`PAGE`]) from `offset`. An ignored directory
 /// lists at most 200.
@@ -134,31 +162,23 @@ pub(super) fn list(
         )
     };
     let full = dir.map_or_else(|| root.clone(), |dir| root.join(dir.as_str()));
+    let context = shared_context(&root);
     let real = fs::canonicalize(&full)
         .ok()
-        .filter(|real| real.is_dir() && real.starts_with(&root))
+        .filter(|real| {
+            real.is_dir()
+                && (real.starts_with(&root)
+                    || context
+                        .as_ref()
+                        .is_some_and(|context| real.starts_with(context)))
+        })
         .ok_or_else(not_a_directory)?;
     let mut ignores = Ignores::new(repo)?;
     let ignored_dir = dir.is_some_and(|dir| ignores.ignores(Path::new(dir.as_str()), true));
     let mut entries: Vec<(DirEntryKind, RepoPath)> = fs::read_dir(&real)
         .map_err(|_| not_a_directory())?
         .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let path = match dir {
-                Some(dir) => dir.join(&name).ok()?,
-                None => RepoPath::parse(&name).ok()?,
-            };
-            let kind = entry.file_type().ok()?;
-            let kind = if kind.is_symlink() {
-                DirEntryKind::Symlink
-            } else if kind.is_dir() {
-                DirEntryKind::Directory
-            } else {
-                DirEntryKind::File
-            };
-            Some((kind, path))
-        })
+        .filter_map(|entry| child(&entry, dir, context.is_some()))
         .collect();
     entries.sort_by(|(one, a), (two, b)| {
         (*one != DirEntryKind::Directory, a.file_name())

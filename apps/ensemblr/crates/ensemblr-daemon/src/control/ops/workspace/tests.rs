@@ -8,13 +8,16 @@ pub(crate) mod fixture;
 use std::sync::Arc;
 
 use ensemblr_control::args;
-use ensemblr_control::{Envelope, Op, OpArgs, Origin, Reply};
+use ensemblr_control::{Envelope, LeaseId, Op, OpArgs, Origin, OriginKind, Reply};
+use ensemblr_core::control::Lineage;
 use ensemblr_core::modes::SessionModes;
+use ensemblr_policy::Spelling;
 use ensemblr_protocol::{ControlUpdate, FocusPanel, FocusTarget};
 use serde_json::{Value, json};
 
 use self::fixture::{Fixture, updates};
 use super::linear::double::{Account, Double};
+use crate::control::dispatch::dispatcher;
 use crate::shared::Shared;
 
 /// Runs `op` with `arguments` for `origin`, past the dispatcher.
@@ -422,6 +425,40 @@ async fn a_focus_request_reaches_every_app_and_says_when_none_is_open() {
     );
     let unknown = json!({"chatTabId": "0190f0e2-6c1e-7b1a-9f00-0000000000ff"});
     assert!(run(shared, &origin, Op::FocusTab, unknown).await.is_err());
+}
+
+#[tokio::test]
+async fn the_concierge_brings_a_linked_projects_tab_forward() {
+    let fixture = Fixture::new().await;
+    let session = fixture.session(Lineage::ROOT, SessionModes::OFF);
+    let project = fixture.shared.state.records().workspaces[&fixture.workspace]
+        .workspace
+        .project;
+    let task = Origin {
+        kind: OriginKind::Concierge {
+            task: "task-1".to_owned(),
+            title: "Plan".to_owned(),
+            lease: LeaseId::from_bytes([1; 16]),
+            projects: vec![project],
+        },
+        workspace: None,
+        lineage: Lineage::ROOT,
+        has_chat_tab: false,
+        spelling: Spelling::Mcp,
+    };
+    let tab = args::parse(Op::FocusTab, json!({"chatTabId": session.to_string()})).unwrap();
+    let mut app = fixture.app();
+
+    let reply = dispatcher(&fixture.shared).call(Arc::new(task), tab).await;
+
+    assert_eq!(reply.unwrap(), json!({"focused": true}));
+    assert_eq!(
+        updates(&mut app),
+        [ControlUpdate::Focus {
+            workspace: fixture.workspace,
+            target: FocusTarget::Tab { session }
+        }]
+    );
 }
 
 #[tokio::test]

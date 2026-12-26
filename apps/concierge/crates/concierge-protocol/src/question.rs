@@ -1,6 +1,7 @@
 //! Questions Claude asks the user partway through a turn, and their answers
 //! (ADR 0038).
 
+pub use ensemblr_base::{RECOMMENDED, plain_label};
 use serde::{Deserialize, Serialize};
 
 /// Claude asks the user one to four Questions at once and waits for the
@@ -53,15 +54,6 @@ impl QuestionOption {
     pub fn plain_label(&self) -> &str {
         plain_label(&self.label)
     }
-}
-
-/// The suffix Claude adds to the label of the option it recommends.
-pub const RECOMMENDED: &str = "(Recommended)";
-
-/// `label` without a trailing [`RECOMMENDED`] and the space before it.
-#[must_use]
-pub fn plain_label(label: &str) -> &str {
-    label.strip_suffix(RECOMMENDED).map_or(label, str::trim_end)
 }
 
 /// The user's answer to a [`QuestionPrompt`].
@@ -129,20 +121,7 @@ pub struct AnsweredQuestion {
 mod tests {
     use serde_json::json;
 
-    use super::{QuestionAnswer, QuestionOption, QuestionReply, plain_label};
-
-    #[test]
-    fn the_recommended_suffix_comes_off_the_label_shown() {
-        assert_eq!(plain_label("Summary (Recommended)"), "Summary");
-        assert_eq!(plain_label("Summary"), "Summary");
-        let option = QuestionOption {
-            label: "Tabs(Recommended)".to_owned(),
-            description: String::new(),
-            preview: None,
-            recommended: true,
-        };
-        assert_eq!(option.plain_label(), "Tabs");
-    }
+    use super::{QuestionAnswer, QuestionReply};
 
     #[test]
     fn an_answer_is_tagged_and_leaves_out_empty_fields() {

@@ -80,6 +80,15 @@ impl ForgeRepo {
         format!("{}/{}", self.host, self.path)
     }
 
+    /// The explicit repository argument for prompts: GitHub's slug or a hosted URL.
+    #[must_use]
+    pub fn prompt_argument(&self) -> &str {
+        match self.forge {
+            Forge::Github if self.host == GITHUB_HOST => &self.path,
+            Forge::Github | Forge::Gitlab => &self.web_url,
+        }
+    }
+
     /// The path the way `gh` names a repository, `owner/name`; the whole
     /// path on GitLab.
     #[must_use]
@@ -257,6 +266,42 @@ impl ForgeLink {
     #[must_use]
     pub fn repo(&self) -> ForgeRepo {
         ForgeRepo::new(self.forge, &self.host, &self.path)
+    }
+}
+
+/// One issue on a forge, however its repository is reached or named now
+/// (ADR 0271).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgeIssue {
+    page: ForgeLink,
+    id: Option<String>,
+}
+
+impl ForgeIssue {
+    /// The issue whose page is `url`, with its forge's own `id` when known.
+    /// `None` when `url` is no issue's page.
+    #[must_use]
+    pub fn new(url: &str, id: Option<String>) -> Option<Self> {
+        Some(Self {
+            page: parse_issue_url(url)?,
+            id,
+        })
+    }
+
+    /// Its number in its repository, which a rename keeps.
+    #[must_use]
+    pub const fn number(&self) -> u64 {
+        self.page.number
+    }
+
+    /// Whether both are one issue: the same host and id when both have an id,
+    /// else the same page.
+    #[must_use]
+    pub fn is(&self, other: &Self) -> bool {
+        match (&self.id, &other.id) {
+            (Some(id), Some(other_id)) => self.page.host == other.page.host && id == other_id,
+            _ => self.page == other.page,
+        }
     }
 }
 

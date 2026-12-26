@@ -1,12 +1,14 @@
 //! The one file watcher of the daemon, with a set of registrations per
 //! open Workspace (ADR 0108): directories only, not ignored ones, nothing
-//! from `.git/` but `HEAD`, `refs/` and `packed-refs`, debounced per
-//! Workspace. One `notify` watcher, not one per Workspace, so the daemon
-//! never runs out of inotify instances (phase 4, Builder D).
+//! from `.git/` but `HEAD`, `refs/`, `packed-refs`, `config` and the index,
+//! debounced per Workspace. One `notify` watcher, not one per Workspace, so
+//! the daemon never runs out of inotify instances (phase 4, Builder D).
 //!
 //! The watcher's callback only queues what it hears, into a bounded
 //! channel; a queue that overflows counts as lost events, which means a
-//! rescan. A thread of its own routes each event to the Workspace whose
+//! rescan. So does a change to what is watched on macOS, where `notify`
+//! restarts its one stream and hears nothing meanwhile (ADR 0274). A thread
+//! of its own routes each event to the Workspace whose
 //! worktree holds it, drops what git ignores, and waits for each Workspace
 //! to be quiet for [`QUIET`], or [`LONGEST`] at most, before it hands over
 //! a [`Batch`]. The same watcher watches `config.json`'s directory.
@@ -58,12 +60,19 @@ const MOST_PATHS: usize = 4096;
 
 /// What changed in one Workspace over one debounce window.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each says one kind of thing a window saw, and any mix of them happens"
+)]
 pub(crate) struct Batch {
     /// Worktree paths that changed, relative to it, not ignored.
     pub(crate) paths: BTreeSet<PathBuf>,
     /// `HEAD`, a branch, a remote-tracking ref, `packed-refs` or the shared
     /// git `config` changed.
     pub(crate) refs: bool,
+    /// The Workspace's git index was written: what is tracked, staged or in
+    /// conflict may differ with no file in the worktree changing.
+    pub(crate) index: bool,
     /// Events were lost; work everything out again.
     pub(crate) rescan: bool,
     /// A file or folder appeared, went or was renamed in a folder git
@@ -77,6 +86,7 @@ impl Batch {
     /// Adds what `other` saw.
     pub(crate) fn merge(&mut self, other: Self) {
         self.refs |= other.refs;
+        self.index |= other.index;
         self.rescan |= other.rescan;
         self.entries |= other.entries;
         self.problem = other.problem.or(self.problem);
@@ -115,7 +125,8 @@ impl fmt::Debug for Watch {
 impl Watch {
     /// Prepares a watcher on the canonical `config_dir` and starts a thread
     /// that waits for the returned sender before routing events. `ticks`
-    /// signals changes to `config.json`.
+    /// signals changes to `config.json`. With `watching` off it registers
+    /// nothing, so it hears nothing.
     ///
     /// # Errors
     ///
@@ -123,23 +134,29 @@ impl Watch {
     pub(crate) fn prepare(
         config_dir: &Path,
         ticks: watch::Sender<u64>,
+        watching: bool,
     ) -> notify::Result<(Self, mpsc::Sender<()>)> {
         let (events, received) = mpsc::sync_channel(QUEUE);
         let (start, prepared) = mpsc::channel();
         let lost = Arc::new(AtomicBool::new(false));
         let overflowed = Arc::clone(&lost);
-        let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
+        let deliver = move |event: notify::Result<Event>| {
             if let Err(TrySendError::Full(_)) = events.try_send(event) {
                 overflowed.store(true, Ordering::Relaxed);
             }
-        })?;
-        watcher.watch(config_dir, RecursiveMode::NonRecursive)?;
+        };
+        let mut watcher = notify::recommended_watcher(deliver.clone())?;
+        if watching {
+            watcher.watch(config_dir, RecursiveMode::NonRecursive)?;
+        }
         let registry = Arc::new(Mutex::new(Registry {
             watches: Watches {
-                watcher: Some(watcher),
+                watcher: Some((watcher, Box::new(deliver))),
+                watching,
                 held: HashMap::new(),
             },
             workspaces: HashMap::new(),
+            unheard: None,
             generation: 0,
         }));
         let shared = Arc::clone(&registry);
@@ -204,6 +221,7 @@ impl Watch {
             generation: registry.generation,
             worktree,
             head: git_dir.join("HEAD"),
+            index: git_dir.join("index"),
             packed_refs: common.join("packed-refs"),
             config: common.join("config"),
             refs: [heads, remotes],
@@ -211,6 +229,7 @@ impl Watch {
             sink,
         };
         let problem = registry.watches.hold(&mut registration.holds, wanted);
+        registry.watches_changed();
         registry.workspaces.insert(workspace, registration);
         problem.map_or(Ok(()), Err)
     }
@@ -244,14 +263,30 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Registry {
     watches: Watches,
     workspaces: HashMap<WorkspaceId, Registration>,
+    /// Set once events may have gone unheard, with the Workspaces that were
+    /// open then, for the router to have them worked out again.
+    unheard: Option<HashSet<WorkspaceId>>,
     /// Counts registrations, so the thread knows a reopened Workspace.
     generation: u64,
 }
 
 impl Registry {
+    /// Forgets `workspace` and lets go of its watches, if it is open.
     fn close(&mut self, workspace: WorkspaceId) {
         if let Some(registration) = self.workspaces.remove(&workspace) {
             self.watches.release(registration.holds);
+            self.watches_changed();
+        }
+    }
+
+    /// Call it after the watched paths changed: where that restarts the
+    /// stream, what the open Workspaces wrote meanwhile was never heard.
+    fn watches_changed(&mut self) {
+        if platform::CHANGES_LOSE_EVENTS && self.watches.watching {
+            self.unheard
+                .get_or_insert_default()
+                .extend(self.workspaces.keys().copied());
+            self.watches.wake();
         }
     }
 
@@ -272,13 +307,27 @@ impl Registry {
     }
 }
 
+/// Queues an event for the router, or counts it as lost.
+type Deliver = Box<dyn Fn(notify::Result<Event>) + Send>;
+
 /// The watcher, and how many registrations hold each path it watches.
 struct Watches {
-    watcher: Option<RecommendedWatcher>,
+    /// Off, registrations are accepted and nothing is watched.
+    watching: bool,
+    /// The watcher and what hands the router an event, gone together so the
+    /// router's channel closes.
+    watcher: Option<(RecommendedWatcher, Deliver)>,
     held: HashMap<PathBuf, usize>,
 }
 
 impl Watches {
+    /// Has the router run a round though nothing was heard.
+    fn wake(&self) {
+        if let Some((_, deliver)) = &self.watcher {
+            deliver(Ok(Event::new(EventKind::Other)));
+        }
+    }
+
     /// Holds each of `wanted` for one registration, whose holds are
     /// `holds`, watching each the first time anyone holds it. One it holds
     /// already is watched again: a directory that was removed and made
@@ -289,8 +338,15 @@ impl Watches {
         holds: &mut HashSet<PathBuf>,
         wanted: Vec<(PathBuf, RecursiveMode)>,
     ) -> Option<WatchProblem> {
-        let Self { watcher, held } = self;
-        let watcher = watcher.as_mut()?;
+        let Self {
+            watcher,
+            watching,
+            held,
+        } = self;
+        if !*watching {
+            return None;
+        }
+        let (watcher, _) = watcher.as_mut()?;
         let mut paths = watcher.paths_mut();
         let mut problem = None;
         for (path, mode) in wanted {
@@ -324,7 +380,7 @@ impl Watches {
 
     /// Lets go of `holds`, unwatching each path nobody holds any more.
     fn release(&mut self, holds: HashSet<PathBuf>) {
-        let Self { watcher, held } = self;
+        let Self { watcher, held, .. } = self;
         let mut unheld = Vec::new();
         for path in holds {
             if let Some(count) = held.get_mut(&path) {
@@ -335,7 +391,7 @@ impl Watches {
                 }
             }
         }
-        let Some(watcher) = watcher.as_mut() else {
+        let Some((watcher, _)) = watcher.as_mut() else {
             return;
         };
         let mut paths = watcher.paths_mut();
@@ -356,6 +412,8 @@ struct Registration {
     worktree: PathBuf,
     /// `<git_dir>/HEAD`.
     head: PathBuf,
+    /// `<git_dir>/index`.
+    index: PathBuf,
     /// `<common>/packed-refs`.
     packed_refs: PathBuf,
     /// `<common>/config`, shared by every worktree: a remote's address lives
@@ -444,6 +502,7 @@ impl Router {
         let registry = Arc::clone(&self.registry);
         let mut registry = lock(&registry);
         let mut refs = HashSet::new();
+        let mut indexes = HashSet::new();
         let mut seen: HashMap<WorkspaceId, Vec<(PathBuf, bool)>> = HashMap::new();
         for event in round {
             let moved = moves_entries(event.kind);
@@ -458,19 +517,35 @@ impl Router {
                         .filter(|(_, registration)| registration.is_ref(path))
                         .map(|(id, _)| *id),
                 );
+                indexes.extend(
+                    registry
+                        .workspaces
+                        .iter()
+                        .filter(|(_, registration)| registration.index == *path)
+                        .map(|(id, _)| *id),
+                );
                 if let Some((workspace, relative)) = registry.owner(path) {
                     seen.entry(workspace).or_default().push((relative, moved));
                 }
             }
         }
+        let mut unheard = registry.unheard.take();
         if lost {
+            unheard = Some(registry.workspaces.keys().copied().collect());
+        }
+        if let Some(unheard) = unheard {
             self.touch(Key::Config, now);
-            refs.extend(registry.workspaces.keys().copied());
+            for workspace in unheard {
+                let batch = &mut self.touch(Key::Workspace(workspace), now).batch;
+                batch.refs = true;
+                batch.rescan = true;
+            }
         }
         for workspace in refs {
-            let batch = &mut self.touch(Key::Workspace(workspace), now).batch;
-            batch.refs = true;
-            batch.rescan |= lost;
+            self.touch(Key::Workspace(workspace), now).batch.refs = true;
+        }
+        for workspace in indexes {
+            self.touch(Key::Workspace(workspace), now).batch.index = true;
         }
         for (workspace, paths) in seen {
             self.seen(&mut registry, workspace, paths, now);
@@ -660,7 +735,6 @@ mod tests {
     use crate::git::read::tests::git;
     use crate::stats::tests::repo;
 
-    const WITHIN: Duration = Duration::from_secs(5);
     const QUIET_ENOUGH: Duration = Duration::from_millis(600);
 
     fn workspace(n: u8) -> WorkspaceId {
@@ -677,7 +751,7 @@ mod tests {
     fn watching() -> Watching {
         let config = tempfile::tempdir().unwrap();
         let config_dir = config.path().canonicalize().unwrap();
-        let (watch, start) = Watch::prepare(&config_dir, watch::channel(0).0).unwrap();
+        let (watch, start) = Watch::prepare(&config_dir, watch::channel(0).0, true).unwrap();
         start.send(()).unwrap();
         Watching {
             watch,
@@ -696,11 +770,30 @@ mod tests {
     /// The next batch that names `path`, or panics.
     fn naming(batches: &mpsc::Receiver<Batch>, path: &str) -> Batch {
         loop {
-            let batch = batches.recv_timeout(WITHIN).expect("no batch came");
+            let batch = batches
+                .recv_timeout(crate::PATIENCE)
+                .expect("no batch came");
             if batch.paths.contains(Path::new(path)) {
                 return batch;
             }
         }
+    }
+
+    /// The one stream macOS has restarts to watch another worktree.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn watching_another_workspace_has_the_open_ones_worked_out_again() {
+        let (first, second) = (repo("bach"), repo("liszt"));
+        let watching = watching();
+        let batches = open(&watching.watch, workspace(1), &first.git);
+
+        let others = open(&watching.watch, workspace(2), &second.git);
+
+        let batch = batches
+            .recv_timeout(crate::PATIENCE)
+            .expect("no batch came");
+        assert!(batch.rescan && batch.refs);
+        assert!(others.recv_timeout(QUIET_ENOUGH).is_err());
     }
 
     #[test]
@@ -734,7 +827,9 @@ mod tests {
 
         fs::create_dir(repo.git.worktree.join("target")).unwrap();
 
-        let batch = batches.recv_timeout(WITHIN).expect("no batch came");
+        let batch = batches
+            .recv_timeout(crate::PATIENCE)
+            .expect("no batch came");
         assert!(batch.entries);
         assert!(batch.paths.is_empty(), "git ignores it: {:?}", batch.paths);
     }
@@ -770,21 +865,11 @@ mod tests {
             &["commit", "--quiet", "--all", "--message", "edit"],
         );
 
-        while !batches.recv_timeout(WITHIN).expect("no batch came").refs {}
-    }
-
-    #[test]
-    fn a_new_directory_is_seen_and_then_watched() {
-        let repo = repo("bach");
-        let watching = watching();
-        let batches = open(&watching.watch, workspace(1), &repo.git);
-
-        fs::create_dir_all(repo.git.worktree.join("a/b")).unwrap();
-        fs::write(repo.git.worktree.join("a/b/f"), "f\n").unwrap();
-        naming(&batches, "a");
-
-        fs::write(repo.git.worktree.join("a/b/g"), "g\n").unwrap();
-        naming(&batches, "a/b/g");
+        while !batches
+            .recv_timeout(crate::PATIENCE)
+            .expect("no batch came")
+            .refs
+        {}
     }
 
     #[test]

@@ -374,7 +374,7 @@ mod tests {
             answer.send(true).unwrap();
         });
 
-        assert!(hub.catch_up(account(1), Duration::from_secs(5)).await);
+        assert!(hub.catch_up(account(1), crate::PATIENCE).await);
         engine.await.unwrap();
     }
 
@@ -423,7 +423,7 @@ mod tests {
         let mut after = hub.stopping();
 
         for stopping in [&mut before, &mut after] {
-            timeout(Duration::from_secs(5), stopping.changed())
+            timeout(crate::PATIENCE, stopping.changed())
                 .await
                 .expect("the stop to be heard")
                 .unwrap();

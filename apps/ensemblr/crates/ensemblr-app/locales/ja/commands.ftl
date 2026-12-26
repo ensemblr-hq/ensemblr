@@ -106,7 +106,6 @@ commands-label-restart-agent = エージェントを再起動
 # The pin command for a Workspace that is pinned: it unpins.
 commands-unpin = ピン留めを解除
 
-
 # The submenu the five Move to column items sit in. A Workspace's column is its status.
 commands-status-submenu = ステータスを変更
 

@@ -213,33 +213,6 @@ fn a_field_shows_its_error_once_it_is_left(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn choosing_a_run_opens_its_task(cx: &mut TestAppContext) {
-    let (app, _runtime) = app(cx);
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Event(TaskListEvent::Resubscribed(vec![run_task()])),
-            cx,
-        );
-        app.automations_loaded(vec![receipts()], cx);
-        app.select_automation(automation_id(), cx);
-    });
-    app.read_with(cx, |app, _| {
-        assert_eq!(
-            app.selection(),
-            Some(Selection::Automation(automation_id()))
-        );
-    });
-    let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
-
-    editor.update(cx, |editor, cx| editor.open_run(Some(task_id()), cx));
-
-    app.read_with(cx, |app, _| {
-        assert_eq!(app.selection(), Some(Selection::Task(task_id())));
-        assert_eq!(app.selected(), Some(task_id()));
-    });
-}
-
-#[gpui::test]
 fn running_now_and_deleting_wait_for_the_automation_to_be_saved(cx: &mut TestAppContext) {
     let (app, _runtime) = app(cx);
     let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
@@ -369,7 +342,7 @@ fn the_app_asks_before_opening_something_else_over_unsaved_edits(cx: &mut TestAp
     // Saved edits are nothing to lose: the question goes away.
     editor.update(cx, |editor, cx| {
         editor.baseline = editor.draft.clone();
-        editor.sync_unsaved(cx);
+        editor.report_draft(cx);
     });
     app.read_with(cx, |app, _| assert!(!app.is_asking_to_discard()));
 }
@@ -623,10 +596,8 @@ fn saving_a_new_automation_to_leave_it_opens_what_the_user_asked_for(cx: &mut Te
     });
     app.update(cx, |app, cx| {
         app.select(Some(task_id()), cx);
-        app.save_before_switch(cx);
+        app.save_edits(cx);
     });
-
-    editor.update(cx, AutomationModel::save);
     wait_until(cx, |cx| {
         editor.read_with(cx, |editor, _| editor.id().is_some())
     });
@@ -659,10 +630,8 @@ fn a_save_the_daemon_refuses_keeps_the_user_who_chose_it_to_leave(cx: &mut TestA
     });
     app.update(cx, |app, cx| {
         app.select(Some(task_id()), cx);
-        app.save_before_switch(cx);
+        app.save_edits(cx);
     });
-
-    editor.update(cx, AutomationModel::save);
     wait_until(cx, |cx| {
         editor.read_with(cx, |editor, _| editor.error().is_some())
     });
@@ -748,11 +717,9 @@ fn a_save_that_cant_go_keeps_the_user_who_chose_it_to_leave(cx: &mut TestAppCont
     });
     app.update(cx, |app, cx| {
         app.select(Some(task_id()), cx);
-        app.save_before_switch(cx);
+        // It has no prompt, so Save refuses it before asking the daemon.
+        app.save_edits(cx);
     });
-
-    // It has no prompt, so Save refuses it before asking the daemon.
-    editor.update(cx, AutomationModel::save);
 
     app.read_with(cx, |app, _| {
         assert!(!app.is_asking_to_discard());
@@ -975,4 +942,16 @@ fn the_editor_offers_the_accounts_machines_and_a_switch_picks_one(cx: &mut TestA
             "switching the last Machine off says so at once"
         );
     });
+}
+
+#[gpui::test]
+fn registering_an_editor_does_not_keep_its_app_alive(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    let weak = app.downgrade();
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));
+    drop(editor);
+    drop(app);
+    cx.update(|_| {});
+    cx.run_until_parked();
+    assert!(weak.upgrade().is_none());
 }

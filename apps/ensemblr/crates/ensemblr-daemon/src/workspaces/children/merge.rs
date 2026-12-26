@@ -227,13 +227,11 @@ async fn end_child(
     teardown::stop_terminals(shared, workspace, located.child.id).await;
     if !teardown::preserve(shared, located).await {
         super::refresh(shared, workspace).await;
-        workspaces::publish(shared, workspace);
         return;
     }
     let contained = holds_tip(shared, located, merged).await;
     teardown::remove(shared, located.gone(), contained).await;
     super::refresh(shared, workspace).await;
-    workspaces::publish(shared, workspace);
 }
 
 /// Whether `merged` holds the tip of the child's branch, so deleting the

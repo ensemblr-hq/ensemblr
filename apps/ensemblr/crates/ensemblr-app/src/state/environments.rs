@@ -11,6 +11,7 @@ use gpui::Task;
 
 pub(crate) mod add;
 pub(crate) mod askpass;
+pub(crate) mod change;
 pub(crate) mod copy;
 pub(crate) mod list;
 #[cfg(test)]
@@ -65,8 +66,8 @@ pub(crate) struct EnvironmentConn {
     pub web_host: Option<WebHost>,
     /// This connection's browser lookup, cancelled when the entry is removed or replaced.
     pub web_host_lookup: Option<Task<()>>,
-    /// The pump that follows it.
-    pub pump: Option<Task<()>>,
+    /// The pump that follows it, under the number its feeds carry.
+    pub pump: Option<(u64, Task<()>)>,
     /// How a saved Environment is dialed; the own one starts its daemon
     /// instead.
     pub dial: Option<Arc<dyn Dial>>,
@@ -96,6 +97,8 @@ pub(crate) struct Environments {
     pub own: EnvironmentConn,
     /// The saved ones, in `environments.json`'s order.
     pub others: Vec<EnvironmentConn>,
+    /// How many pumps have started: the number of the last one.
+    pub pumps: u64,
 }
 
 impl Environments {
@@ -120,6 +123,13 @@ impl Environments {
             Slot::Own => Some(&mut self.own),
             Slot::Other(at) => self.others.get_mut(at),
         }
+    }
+
+    /// The slot pump `number` follows now; `None` once it is replaced.
+    pub(crate) fn slot_of_pump(&self, number: u64) -> Option<Slot> {
+        self.all()
+            .find(|(_, conn)| conn.pump.as_ref().is_some_and(|(held, _)| *held == number))
+            .map(|(slot, _)| slot)
     }
 
     /// Every connection with its slot, the own one first.
@@ -213,14 +223,6 @@ impl Environments {
         }
     }
 
-    /// The saved entries after `index` demoted as twins of `id`.
-    pub(crate) fn twins_after(&self, index: usize, id: EnvironmentId) -> Vec<Slot> {
-        (self.others.iter().enumerate())
-            .filter(|(at, conn)| *at > index && conn.duplicate_of == Some(id))
-            .map(|(at, _)| Slot::Other(at))
-            .collect()
-    }
-
     /// The Environment whose Store holds `workspace`: ids are UUID v7, so
     /// one does, except after a Move, when the Environment it left holds
     /// an archived copy: the live one is the Workspace's.
@@ -276,6 +278,7 @@ mod tests {
         Environments {
             own: EnvironmentConn::default(),
             others: vec![saved(2), saved(3)],
+            ..Environments::default()
         }
     }
 
@@ -327,21 +330,6 @@ mod tests {
         all.identify(Slot::Other(0), status(env(9), "box"));
         assert!(all.others[0].duplicate_of.is_none());
         assert_eq!(all.others[1].duplicate_of, Some(env(9)));
-    }
-
-    #[test]
-    fn a_twin_demoted_for_an_entry_edited_away_is_found_and_keeps_the_id_when_it_answers_again() {
-        let mut all = two();
-        all.identify(Slot::Other(0), status(env(9), "box"));
-        all.identify(Slot::Other(1), status(env(9), "box again"));
-        // The first entry is edited into a route to another Machine.
-        all.others[0] = saved(4);
-        assert_eq!(all.twins_after(0, env(9)), [Slot::Other(1)]);
-        assert_eq!(all.twins_after(1, env(9)), []);
-        // Its fresh pump answers: it is no one's twin now.
-        all.identify(Slot::Other(1), status(env(9), "box again"));
-        assert!(all.others[1].duplicate_of.is_none());
-        assert_eq!(all.slot_of(env(9)), Some(Slot::Other(1)));
     }
 
     #[test]

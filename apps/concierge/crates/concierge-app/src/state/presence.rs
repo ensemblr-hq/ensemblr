@@ -33,6 +33,7 @@ pub(crate) struct Presence {
     /// How many times the history said the Task created or changed a file,
     /// as of the last [`Presence::watch`].
     touches: usize,
+    flips: u64,
     /// The ones the last check found gone.
     gone: HashSet<PathBuf>,
     /// Whether a check is under way.
@@ -59,12 +60,18 @@ impl Presence {
         Self {
             watched: HashSet::new(),
             touches: 0,
+            flips: 0,
             gone: HashSet::new(),
             checking: false,
             again: false,
             last_check: None,
             _polling: polling,
         }
+    }
+
+    /// Number of presence changes found by checks.
+    pub(crate) const fn flips(&self) -> u64 {
+        self.flips
     }
 
     /// The files found gone.
@@ -136,6 +143,7 @@ impl Presence {
             return;
         }
         self.gone = missing;
+        self.flips += 1;
         cx.emit(Flipped(flipped));
         cx.notify();
     }

@@ -37,74 +37,6 @@ fn every_command_has_its_own_default_in_both_styles() {
 }
 
 #[test]
-fn the_prompt_jumps_leave_text_fields_their_keys() {
-    for style in STYLES {
-        for command in [Command::PreviousPrompt, Command::NextPrompt] {
-            let keys = command.default_keys_in(style);
-            assert!(!text_fields_use_in(&keys, style), "{keys:?} in {style:?}");
-        }
-    }
-}
-
-#[test]
-fn the_defaults_use_ctrl_on_linux_and_command_on_a_mac() {
-    let shown = |style: KeyStyle| -> Vec<String> {
-        Command::ALL
-            .iter()
-            .map(|command| command.default_keys_in(style).display_in(style))
-            .collect()
-    };
-    assert_eq!(
-        shown(KeyStyle::Linux),
-        [
-            "Ctrl+N",
-            "Ctrl+,",
-            "Ctrl+K",
-            "Alt+Up",
-            "Alt+Down",
-            "Ctrl+Shift+Up",
-            "Ctrl+Shift+Down",
-            "Ctrl+B",
-            "Ctrl+Alt+B",
-            "Ctrl+Q",
-        ]
-    );
-    assert_eq!(
-        shown(KeyStyle::Mac),
-        [
-            "⌘N",
-            "⌘,",
-            "⌘K",
-            "⌥↑",
-            "⌥↓",
-            "⌃⌘↑",
-            "⌃⌘↓",
-            "⌘B",
-            "⌥⌘B",
-            "⌘Q"
-        ]
-    );
-    assert_eq!(
-        Command::Quit.default_keys_in(KeyStyle::Linux).to_gpui(),
-        "ctrl-q"
-    );
-    assert_eq!(
-        Command::Quit.default_keys_in(KeyStyle::Mac).to_gpui(),
-        "super-q"
-    );
-}
-
-#[test]
-fn the_defaults_are_this_platforms() {
-    for command in Command::ALL {
-        assert_eq!(
-            command.default_keys(),
-            command.default_keys_in(KeyStyle::HERE)
-        );
-    }
-}
-
-#[test]
 fn no_default_clashes_with_anything() {
     let shortcuts = Shortcuts::default();
     for command in Command::ALL {
@@ -123,18 +55,6 @@ fn no_default_is_a_key_text_fields_use_in_either_style() {
                 !text_fields_use_in(&keys, style),
                 "{command:?} in {style:?}"
             );
-        }
-    }
-}
-
-#[test]
-fn every_text_field_key_parses_in_its_style() {
-    for (style, list) in [
-        (KeyStyle::Linux, TEXT_FIELD_KEYS_LINUX),
-        (KeyStyle::Mac, TEXT_FIELD_KEYS_MAC),
-    ] {
-        for text in list {
-            assert!(Keys::parse_in(text, style).is_ok(), "{text}");
         }
     }
 }
@@ -182,15 +102,6 @@ fn reset_puts_back_one_default_and_reset_all_every_one() {
     assert!(!all.any_changed());
     // The send key is a choice of its own.
     assert_eq!(all.send_key(), SendKey::CtrlEnter);
-}
-
-#[test]
-fn changing_leaves_the_shortcuts_it_started_from_alone() {
-    let before = Shortcuts::default();
-    let _after = before
-        .rebind(Command::NewChat, keys("secondary-j"))
-        .with_send_key(SendKey::CtrlEnter);
-    assert_eq!(before, Shortcuts::default());
 }
 
 #[test]

@@ -130,9 +130,6 @@ fleet-remove-failed = Не удалось удалить из Fleet. Повто�
 # Toast when saving a Fleet setting failed.
 fleet-save-failed = Не удалось сохранить. Повторите попытку.
 
-# Cancel button of the Remove dialog.
-fleet-cancel = Отмена
-
 # Confirm button of the Remove dialog.
 fleet-remove-ok = Удалить из Fleet
 

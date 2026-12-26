@@ -106,7 +106,6 @@ commands-label-restart-agent = 에이전트 다시 시작
 # The pin command for a Workspace that is pinned: it unpins.
 commands-unpin = 고정 해제
 
-
 # The submenu the five Move to column items sit in. A Workspace's column is its status.
 commands-status-submenu = 상태 변경
 

@@ -36,8 +36,6 @@ environments-none-added = 아직 다른 기기가 없어요. 기기를 추가해
 environments-remove-body = Ensemblr가 이 기기에 더 이상 연결하지 않아요. 기기의 워크스페이스와 세션은 그대로 남으며, 언제든 다시 추가할 수 있어요.
 # Its button.
 environments-remove-ok = 제거
-# The Cancel button.
-environments-cancel = 취소
 # How an Environment stands, as the chip says.
 environments-state-ready = 연결됨
 # Connecting.

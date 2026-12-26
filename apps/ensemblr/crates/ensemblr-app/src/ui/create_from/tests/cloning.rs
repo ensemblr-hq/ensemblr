@@ -7,7 +7,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ensemblr_client::{BranchInfo, ProjectInfo, WorkspacesEvent};
 use ensemblr_core::ProjectId;
 use gpui::{Entity, TestAppContext, VisualTestContext};
-use gpui_component::WindowExt;
 use serde_json::{Value, json};
 
 use super::super::CreateFrom;
@@ -63,12 +62,8 @@ fn titles(dialog: &Entity<CreateFrom>, cx: &VisualTestContext) -> Vec<String> {
 /// Picks the Machine numbered `machine` and presses Enter.
 pub(super) fn create_on(dialog: &Entity<CreateFrom>, machine: u128, cx: &mut VisualTestContext) {
     cx.update(|window, cx| {
-        dialog.update(cx, |dialog, cx| {
-            dialog.choose_machine(env(machine), cx);
-            if let Some(key) = dialog.selected_key().cloned() {
-                dialog.act(&key, false, window, cx);
-            }
-        });
+        dialog.update(cx, |dialog, cx| dialog.choose_machine(env(machine), cx));
+        ensemblr_ui::dialog::submit(window, cx);
     });
 }
 
@@ -150,7 +145,7 @@ fn closing_the_dialog_during_the_clone_never_creates(cx: &mut TestAppContext) {
     create_on(&dialog, 3, window);
     wait_until(window, |_| !fake.requests("clone_project").is_empty());
 
-    window.update(WindowExt::close_dialog);
+    window.update(ensemblr_ui::dialog::dismiss);
     drop(dialog);
     window.update(|window, cx| window.draw(cx).clear(cx));
     release.send(()).expect("the clone waits");

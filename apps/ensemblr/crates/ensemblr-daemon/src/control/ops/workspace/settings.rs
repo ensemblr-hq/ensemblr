@@ -245,7 +245,7 @@ pub(super) fn check_plan_mode_tool(
                     harness: facts.harness,
                     spelling: origin.spelling,
                     trusted: &facts.trusted,
-                    queue: shared.agent.queue.ops_served().then_some(&facts.queue),
+                    queue: &facts.queue,
                     linked: &facts.linked,
                     worktree: &worktree,
                     root: None,
@@ -307,7 +307,7 @@ fn unattended(shared: &Shared, origin: &Origin, call: &Call<'_>, worktree: &Path
         harness: HarnessId::ClaudeCode,
         spelling: origin.spelling,
         trusted: &[],
-        queue: shared.agent.queue.ops_served().then_some(&queue),
+        queue: &queue,
         linked: &[],
         worktree,
         root: None,
@@ -315,75 +315,4 @@ fn unattended(shared: &Shared, origin: &Origin, call: &Call<'_>, worktree: &Path
         annotated: &[],
     };
     ensemblr_policy::gate(&moment, call)
-}
-
-#[cfg(test)]
-mod validation_tests {
-    use ensemblr_control::Code;
-    use ensemblr_control::args::workspace::UpdateAppSettings;
-    use serde_json::{Map, Value, json};
-
-    use super::validate_update_app_settings;
-
-    fn empty() -> UpdateAppSettings {
-        UpdateAppSettings {
-            general: None,
-            models: None,
-            providers: None,
-            git: None,
-            appearance: None,
-            concierge: None,
-            experimental: None,
-        }
-    }
-
-    fn object(value: &Value) -> Map<String, Value> {
-        value.as_object().cloned().unwrap()
-    }
-
-    fn assert_refused(args: &UpdateAppSettings, reason: &str) {
-        let refused = validate_update_app_settings(args).unwrap_err();
-        assert_eq!(refused.code, Code::InvalidArgs);
-        assert!(refused.error.contains(reason), "{refused:?}");
-    }
-
-    #[test]
-    fn validation_rejects_wrong_types_and_values() {
-        for args in [
-            UpdateAppSettings {
-                general: Some(object(&json!({"desktopNotifications": "yes"}))),
-                ..empty()
-            },
-            UpdateAppSettings {
-                appearance: Some(object(&json!({"theme": "ultraviolet"}))),
-                ..empty()
-            },
-        ] {
-            let refused = validate_update_app_settings(&args).unwrap_err();
-            assert_eq!(refused.code, Code::InvalidArgs);
-        }
-    }
-
-    #[test]
-    fn validation_rejects_unknown_and_user_owned_settings() {
-        let cases = [
-            (
-                UpdateAppSettings {
-                    git: Some(object(&json!({"glow": true}))),
-                    ..empty()
-                },
-                "app.git.glow",
-            ),
-            (
-                UpdateAppSettings {
-                    providers: Some(object(&json!({"piReadOnlyTools": []}))),
-                    ..empty()
-                },
-                "user's to change",
-            ),
-        ];
-        for (args, reason) in cases {
-            assert_refused(&args, reason);
-        }
-    }
 }

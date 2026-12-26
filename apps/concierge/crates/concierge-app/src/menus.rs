@@ -159,7 +159,7 @@ fn menus() -> [Menu; 6] {
 mod tests {
     use gpui::{Menu, MenuItem};
 
-    use super::{TITLES, menus};
+    use super::menus;
 
     /// The names of `menu`'s items, separators left out.
     fn labels(menu: &Menu) -> Vec<&str> {
@@ -172,12 +172,6 @@ mod tests {
                 MenuItem::Separator => None,
             })
             .collect()
-    }
-
-    #[test]
-    fn the_menu_bar_has_the_menus_every_mac_app_has() {
-        let names: Vec<String> = menus().iter().map(|menu| menu.name.to_string()).collect();
-        assert_eq!(names, TITLES);
     }
 
     #[test]

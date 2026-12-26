@@ -56,7 +56,7 @@ pub(super) fn scenes() -> Vec<Surface> {
                 d.scroll_into_view("infisical-add-from-settings", "settings-pane");
                 dialog(d, |d| d.click("infisical-add-from-settings"));
                 // Add with no client id: the dialog says why and stays.
-                d.click("infisical-add-confirm");
+                d.click("dialog-ok");
             },
         ),
         surface(

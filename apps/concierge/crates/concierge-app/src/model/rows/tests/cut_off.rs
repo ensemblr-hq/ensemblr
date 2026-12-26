@@ -2,12 +2,10 @@
 //! did. Their calls never get a real result, so none of them may look as if
 //! it still ran.
 
-use std::collections::HashSet;
-
 use concierge_client::{Author, EntryKind, TurnOutcome, Update};
 
-use super::{calls, fold, item, says, shown, timeline};
-use crate::model::rows::{Row, rows};
+use super::{calls, item, rows_of, says, shown, timeline};
+use crate::model::rows::Row;
 use crate::model::timeline::TurnEnd;
 
 /// What the daemon records for a call its dead `claude` left open.
@@ -72,9 +70,8 @@ fn a_turn_the_daemon_cut_off_reads_back_failed_with_its_notice() {
         cut_off("c1", "Concierge stopped before this step finished."),
         notice("Send a message to continue. Concierge stopped while Claude was working."),
     ]);
-    let open_turns = HashSet::from([0]);
 
-    let rows = rows(&timeline, &fold(false, &open_turns, &HashSet::new()));
+    let rows = rows_of(&timeline, false, false, &[super::Fold::Turn(0)]);
 
     assert_eq!(
         failure(&rows).as_deref(),
@@ -97,9 +94,8 @@ fn a_call_a_finished_turn_left_without_a_result_reads_cut_off_not_running() {
         says(Author::User, "Count the files"),
         calls("c1", "Bash"),
     ]);
-    let open_turns = HashSet::from([0]);
 
-    let rows = rows(&timeline, &fold(false, &open_turns, &HashSet::new()));
+    let rows = rows_of(&timeline, false, false, &[super::Fold::Turn(0)]);
 
     assert!(rows.contains(&Row::Tool {
         item: 1,

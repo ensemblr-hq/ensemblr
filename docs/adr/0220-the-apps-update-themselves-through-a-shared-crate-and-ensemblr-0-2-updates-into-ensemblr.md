@@ -1,5 +1,7 @@
 # The apps update themselves through a shared crate, and Ensemblr 0.2 updates into Ensemblr
 
+Amended by [ADR 0269](0269-the-updater-holds-the-one-gate-for-new-work-and-a-harness-session-is-one-object.md).
+
 Amends ADR 0127 and ADR 0181. Amended by ADR 0221, which defines the hosted release and publication process.
 
 ADR 0181 left the updater for later. The Bridge refuses to connect two apps of different versions, so until then the user keeps Concierge and Ensemblr in step by hand. ADR 0127 left copies built by Nix or Homebrew to those package managers.

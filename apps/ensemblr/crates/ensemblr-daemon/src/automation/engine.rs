@@ -21,13 +21,13 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use ensemblr_core::automation::interval::{Decision, decide};
-use ensemblr_core::automation::state::{AutomationState, state_of};
+use ensemblr_core::automation::state::Approval;
 use ensemblr_core::{AutomationName, ProjectId};
 use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 
 use super::run::{self, Mode, Refused};
-use super::store::{self, Enabled};
+use super::store;
 use super::{fetch, view};
 use crate::shared::Shared;
 
@@ -232,7 +232,7 @@ impl Drop for Claim {
 
 /// What one Project's tick works from.
 struct Facts {
-    enabled: BTreeMap<AutomationName, Enabled>,
+    enabled: BTreeMap<AutomationName, Approval>,
     fired: BTreeMap<AutomationName, i64>,
     busy: bool,
 }
@@ -289,20 +289,10 @@ async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
         else {
             continue;
         };
-        if state_of(
-            automation.fingerprint(),
-            Some(approved.fingerprint),
-            approved.invalidated,
-            false,
-        ) == AutomationState::Changed
-        {
+        if !approved.approves(automation.fingerprint()) {
             continue;
         }
-        let since = facts
-            .fired
-            .get(&name)
-            .copied()
-            .unwrap_or(approved.enabled_at);
+        let since = approved.since(facts.fired.get(&name).copied());
         match decide(automation.every, since, now, facts.busy) {
             Decision::NotDue { .. } => {}
             Decision::ClockBack => {
@@ -350,11 +340,7 @@ async fn consume(shared: &Shared, project: ProjectId, automation: AutomationName
     else {
         return;
     };
-    let since = facts
-        .fired
-        .get(&automation)
-        .copied()
-        .unwrap_or(approved.enabled_at);
+    let since = approved.since(facts.fired.get(&automation).copied());
     if !matches!(
         decide(declared.every, since, now, facts.busy),
         Decision::ClockBack | Decision::Skipped

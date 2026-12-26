@@ -11,7 +11,7 @@ use ensemblr_base::ThinkingLevel;
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{SessionId, WorkspaceId};
-use ensemblr_protocol::{Failure, Response, SessionState};
+use ensemblr_protocol::{Failure, Response};
 use tokio::sync::oneshot;
 use tokio::task::JoinSet;
 
@@ -130,8 +130,7 @@ pub(super) async fn close(shared: &Arc<Shared>, session: SessionId) -> Result<Re
     Ok(Response::Closed { dropped })
 }
 
-/// Records `session` closed now, and shows it closed, with the time, in
-/// its summary.
+/// Records `session` closed now, with the time, and forgets its reset.
 fn record_closed(
     shared: &Shared,
     workspace: WorkspaceId,
@@ -144,12 +143,6 @@ fn record_closed(
     };
     workspaces::record(shared, workspace, &event, |_| Ok(()))?;
     super::actor::continue_at::forget_reset(shared, session);
-    if let Some(feed) = shared.live.hub.session(session) {
-        feed.update_summary(&shared.live.hub, |summary| {
-            summary.state = SessionState::Closed;
-            summary.closed_at = Some(at);
-        });
-    }
     Ok(())
 }
 
@@ -175,11 +168,6 @@ pub(super) async fn reopen(shared: &Arc<Shared>, session: SessionId) -> Result<R
     }
     let event = WorkspaceEvent::SessionReopened { session };
     workspaces::record(shared, workspace, &event, |_| Ok(()))?;
-    let state = super::at_rest_now(shared, session);
-    feed.update_summary(hub, |summary| {
-        summary.state = state;
-        summary.closed_at = None;
-    });
     let summary = super::tabs::move_in_order(shared, session, None)?;
     Ok(Response::Session { summary })
 }
@@ -223,13 +211,8 @@ pub(super) async fn set_model(
         })
         .await?;
     }
-    let event = WorkspaceEvent::SessionModelChanged {
-        session,
-        model: model.clone(),
-    };
-    changed(shared, workspace, session, &event, |summary| {
-        summary.model = model;
-    })
+    let event = WorkspaceEvent::SessionModelChanged { session, model };
+    changed(shared, workspace, session, &event)
 }
 
 /// The longest a promotion waits for a running Harness to let go before
@@ -240,12 +223,14 @@ const RETIRE_WAIT: Duration = Duration::from_secs(5);
 const RETIRE_POLL: Duration = Duration::from_millis(50);
 
 /// `PromoteSession`: a sub-agent becomes an Orchestrator → `Session`.
-/// Recorded first, so whatever starts its Harness from here on gives it a
-/// root's token and playbook; a running Harness stops its turn, holds the
-/// queue and lets go, so the next message starts it again as a root. Only
-/// then does its summary say so, and its tab get a composer. The Session
-/// that spawned it no longer owns it. An Orchestrator answers as it is.
+/// Recorded first, so its summary says so and whatever starts its Harness
+/// from here on gives it a root's token and playbook; a running Harness stops
+/// its turn, holds the queue and lets go. The start lock is held until it has,
+/// so a message sent meanwhile starts a root rather than reaching the
+/// sub-agent's Harness. The Session that spawned it no longer owns it. An
+/// Orchestrator answers as it is.
 pub(super) async fn promote(shared: &Arc<Shared>, session: SessionId) -> Result<Response, Failure> {
+    let _one = shared.sessions.reopening(session).await;
     let (workspace, record) = open_record(shared, session)?;
     let feed = shared
         .live
@@ -260,10 +245,6 @@ pub(super) async fn promote(shared: &Arc<Shared>, session: SessionId) -> Result<
     let event = WorkspaceEvent::SessionPromoted { session };
     workspaces::record(shared, workspace, &event, |_| Ok(()))?;
     retire(shared, session).await;
-    feed.update_summary(&shared.live.hub, |summary| {
-        summary.depth = 0;
-        summary.parent = None;
-    });
     Ok(Response::Session {
         summary: feed.summary(),
     })
@@ -299,9 +280,7 @@ pub(super) async fn set_thinking(
         super::command(session, &commands, |done| Command::Thinking { level, done }).await?;
     }
     let event = WorkspaceEvent::SessionThinkingChanged { session, thinking };
-    changed(shared, workspace, session, &event, |summary| {
-        summary.thinking = thinking;
-    })
+    changed(shared, workspace, session, &event)
 }
 
 /// `RenameSession` → `Session`.
@@ -317,14 +296,11 @@ pub(super) fn rename(
         });
     }
     let (workspace, _) = open_record(shared, session)?;
-    let name = name.to_owned();
     let event = WorkspaceEvent::SessionRenamed {
         session,
-        name: name.clone(),
+        name: name.to_owned(),
     };
-    changed(shared, workspace, session, &event, |summary| {
-        summary.name = Some(name);
-    })
+    changed(shared, workspace, session, &event)
 }
 
 /// `MarkRead`: the read marker moves to the latest entry → `Done`.
@@ -370,10 +346,8 @@ pub(super) fn read_through(
     let marked = shared
         .state
         .records()
-        .workspaces
-        .get(&workspace)
-        .and_then(|entry| entry.workspace.sessions.get(&session))
-        .map(|record| record.read_through);
+        .session(session)
+        .map(|(_, record)| record.read_through);
     if marked.is_some_and(|marked| marked.0 < through) {
         let event = WorkspaceEvent::SessionRead {
             session,
@@ -399,14 +373,12 @@ fn open_record(
     Ok((workspace, record))
 }
 
-/// Records `event` about `session`, puts `change` into its summary, and
-/// answers the summary.
+/// Records `event` about `session` and answers its summary.
 fn changed(
     shared: &Shared,
     workspace: WorkspaceId,
     session: SessionId,
     event: &WorkspaceEvent,
-    change: impl FnOnce(&mut ensemblr_protocol::SessionSummary),
 ) -> Result<Response, Failure> {
     workspaces::record(shared, workspace, event, |_| Ok(()))?;
     let feed = shared
@@ -414,7 +386,6 @@ fn changed(
         .hub
         .session(session)
         .ok_or(Failure::UnknownSession { session })?;
-    feed.update_summary(&shared.live.hub, change);
     Ok(Response::Session {
         summary: feed.summary(),
     })

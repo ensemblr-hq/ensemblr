@@ -299,8 +299,10 @@ impl TrackerRegistry {
             Tracker::Linear(linked) => {
                 Some((AttachmentKind::LinearIssue, linked.identifier.clone()))
             }
-            Tracker::Github { number } => Some((AttachmentKind::GithubIssue, format!("#{number}"))),
-            Tracker::Gitlab { iid } => Some((AttachmentKind::GitlabIssue, format!("#{iid}"))),
+            Tracker::Github { number, .. } => {
+                Some((AttachmentKind::GithubIssue, format!("#{number}")))
+            }
+            Tracker::Gitlab { iid, .. } => Some((AttachmentKind::GitlabIssue, format!("#{iid}"))),
             Tracker::Kaneo(linked) => Some((AttachmentKind::KaneoIssue, linked.key.clone())),
             Tracker::Other => None,
         }

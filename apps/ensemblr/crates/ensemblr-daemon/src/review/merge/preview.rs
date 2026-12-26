@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::review::merge::{AfterMerge, MergePreview, blockers, linked_issue};
+use ensemblr_core::review::merge::{AfterMerge, MergeMethod, MergePreview, blockers, linked_issue};
 use ensemblr_core::review::pr::{CheckState, Mergeable};
 use ensemblr_core::review::settings;
 use ensemblr_protocol::{Failure, ReviewFailure};
@@ -54,6 +54,7 @@ pub(super) async fn preview(
     // As the Checks tab counts them: Ensemblr's comments and GitHub's threads.
     let unresolved_comments = unresolved_comments
         + forge::threads(shared, workspace)
+            .await
             .threads
             .iter()
             .filter(|thread| !thread.resolved)
@@ -72,7 +73,9 @@ pub(super) async fn preview(
         .workspaces
         .get(&workspace)
         .map_or(0, |entry| count(entry.workspace.live_children().count()));
+    let preserve_commits = facts.carried(Some(snapshot.head)).await.is_some();
     Ok(MergePreview {
+        preserve_commits,
         blockers: blockers(&snapshot.state, &snapshot.checks, conflicting),
         pr: snapshot.pr,
         title: snapshot.title,
@@ -84,9 +87,18 @@ pub(super) async fn preview(
         open_todos: count(open_todos),
         conflicts,
         after,
-        methods: repo.methods,
+        methods: merge_commit_first(repo.methods, preserve_commits),
         unmerged_worktrees,
         override_available: repo.forge.forge == ensemblr_core::forge::Forge::Github,
         merge_policy: repo.merge_policy,
     })
+}
+
+/// `methods`, with a merge commit first for a branch that carries another
+/// repository's commits, so the dialog starts on the one that keeps their ids.
+fn merge_commit_first(mut methods: Vec<MergeMethod>, carried: bool) -> Vec<MergeMethod> {
+    if carried {
+        methods.sort_by_key(|method| *method != MergeMethod::Merge);
+    }
+    methods
 }

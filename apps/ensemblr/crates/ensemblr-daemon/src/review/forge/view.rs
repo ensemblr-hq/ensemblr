@@ -6,40 +6,23 @@ use std::str::FromStr as _;
 use std::sync::Arc;
 
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting};
-use ensemblr_core::review::merge::GitlabMergePolicy;
+use ensemblr_core::forge::Forge;
 use ensemblr_core::review::{CommitId, pr};
 use ensemblr_protocol::{ChecksView, GitStatusView, ReviewUpdate};
 use gix::ObjectId;
 
 use super::facts::{self, Facts};
-use super::monitor::Known;
-use super::store::Repo;
+use super::refresh;
+use crate::forge::Remote;
 use crate::git::read;
 use crate::review::feeds::Topic;
 use crate::review::{changes, comments};
 use crate::shared::Shared;
 use crate::state::lock;
 
-/// The branch's remote-tracking ref's tip, if it has one.
-pub(in crate::review) async fn tracking_tip(facts: &Facts) -> Option<ObjectId> {
-    let (worktree, name) = (facts.worktree.clone(), facts.tracking_ref());
-    tokio::task::spawn_blocking(move || {
-        let repo = read::open(&worktree).ok()?;
-        read::resolve(&repo, &name).ok()
-    })
-    .await
-    .ok()
-    .flatten()
-}
-
-/// The Base branch's remote-tracking ref's tip, if it has one.
-pub(in crate::review) async fn base_tip(facts: &Facts) -> Option<ObjectId> {
-    let base = facts.base_name()?;
-    let (worktree, name) = (
-        facts.worktree.clone(),
-        format!("refs/remotes/{}/{base}", facts.remote),
-    );
+/// The tip of the ref `name` in `facts`' worktree, if there is one.
+pub(super) async fn tip(facts: &Facts, name: String) -> Option<ObjectId> {
+    let worktree = facts.worktree.clone();
     tokio::task::spawn_blocking(move || {
         let repo = read::open(&worktree).ok()?;
         read::resolve(&repo, &name).ok()
@@ -74,8 +57,10 @@ fn git_status(facts: &Facts) -> GitStatusView {
     status
 }
 
-/// Returns `workspace`'s current Checks tab from the daemon state in `shared`.
-/// Cached forge fields are suppressed when the current remote or settings resolve no forge.
+/// Returns `workspace`'s current Checks tab from the daemon state in `shared`,
+/// waiting for git at most: the pull request only while it is the one of the
+/// repository the remote names, and without one to name the last refresh's
+/// failure alone, unless the forge is turned off or there is none to reach.
 ///
 /// The pull request is read after the worktree's, with no await between it
 /// and the send: a view begun before Continue cleared the merged one would
@@ -104,167 +89,44 @@ pub(in crate::review) async fn checks_view(
                 ensemblr_protocol::ConflictList::default()
             });
     }
-    let inner = &shared.review.forge.inner;
-    let resolved = match facts.as_ref() {
-        Some(facts) => known_forge(shared, facts).await,
-        None => Resolved::none(),
-    };
-    let Resolved {
-        forge,
-        merge_policy,
-        repos,
-    } = resolved;
-    if forge.is_none() {
+    if let Err(failure) = refresh::look(shared, workspace).await {
+        tracing::debug!(%workspace, %failure, "no Checks to show");
         return view;
     }
-    inner.with(workspace, |watched| {
-        let now = facts::now();
-        let snapshot = watched
-            .stored
-            .snapshot
-            .as_ref()
-            .filter(|snapshot| repos.iter().any(|repo| snapshot.pr.belongs_to(repo)));
-        let awaiting = snapshot.and_then(|_| watched.awaiting_head(now));
-        let checking = snapshot.is_some() && watched.checking(now);
-        ChecksView {
-            github: forge == Some(Forge::Github),
-            forge,
-            pushed_head: awaiting,
-            merge_policy,
-            pill: pr::pill(snapshot, checking, awaiting.is_some()),
-            pr: snapshot.cloned(),
-            checking,
-            deployment: snapshot.and(watched.deployment.clone()),
-            fetched_at: watched.stored.fetched_at,
-            failure: watched.stored.failure.clone(),
+    let state = lock(&shared.review.forge.inner.state);
+    let Some((watched, scope)) = state
+        .watched
+        .get(&workspace)
+        .and_then(|watched| Some((watched, watched.scope.as_ref()?)))
+    else {
+        return view;
+    };
+    let Some(repo) = watched.repository() else {
+        let nowhere = scope.remote.as_ref().is_ok_and(Remote::is_nowhere);
+        return ChecksView {
+            failure: watched.stored.failure.clone().filter(|_| !nowhere),
             ..view
-        }
-    })
-}
-
-/// What the Checks tab knows of a Workspace's forge: which one, its cached
-/// GitLab merge policy and every repository identity a stored pull request
-/// may belong to (the remote's address and the repository the forge
-/// resolved it to, which differs after a redirect).
-#[derive(Debug, Clone, PartialEq, Default)]
-struct Resolved {
-    /// The forge to show, if any.
-    forge: Option<Forge>,
-    /// The cached GitLab merge policy of the matching repository.
-    merge_policy: Option<GitlabMergePolicy>,
-    /// The repositories a shown snapshot must belong to one of.
-    repos: Vec<ForgeRepo>,
-}
-
-impl Resolved {
-    /// Nothing is known: no forge, no policy, no repository.
-    fn none() -> Self {
-        Self::default()
-    }
-
-    /// The last verified repository `known` holds, as the answer when the
-    /// remote can't be read: kept under automatic detection, and under an
-    /// explicit GitHub or GitLab setting when it is that forge's repository.
-    fn last_verified(known: Option<Known>, setting: ForgeSetting) -> Self {
-        match (setting, known) {
-            (ForgeSetting::Github, Some(Known::Forge { repo, .. }))
-                if repo.forge.forge == Forge::Github =>
-            {
-                Self::from_repo(repo)
-            }
-            (ForgeSetting::Gitlab, Some(Known::Forge { repo, .. }))
-                if repo.forge.forge == Forge::Gitlab =>
-            {
-                Self::from_repo(repo)
-            }
-            (setting, known) => Self::cached(known, setting),
-        }
-    }
-
-    /// The answer for a verified `repo`.
-    fn from_repo(repo: Repo) -> Self {
-        Self {
-            forge: Some(repo.forge.forge),
-            merge_policy: repo.merge_policy,
-            repos: vec![repo.forge],
-        }
-    }
-
-    /// The forge `known` cached for the project, as the answer when the
-    /// remote names no repository.
-    fn cached(known: Option<Known>, setting: ForgeSetting) -> Self {
-        match (setting, known) {
-            (ForgeSetting::Auto, Some(Known::Forge { repo, .. })) => Self {
-                forge: Some(repo.forge.forge),
-                merge_policy: repo.merge_policy,
-                repos: vec![repo.forge],
-            },
-            (ForgeSetting::Auto, None) => Self {
-                forge: Some(Forge::Github),
-                ..Self::none()
-            },
-            _ => Self::none(),
-        }
-    }
-}
-
-/// Returns the forge, cached merge policy and repository identities for
-/// `facts`' selected remote in `shared`. Repository identity ignores path
-/// case and display URLs. With automatic detection, a remote that is absent
-/// or that no known host classifies keeps the checkout's GitHub CLI fallback,
-/// and a remote that can't be read keeps the cached answer. The remote's
-/// address is remembered per Workspace, so building the view starts git only
-/// when nothing is remembered.
-async fn known_forge(shared: &Shared, facts: &Facts) -> Resolved {
-    let setting = ensemblr_core::layers::forge(&facts.layers.layers()).0;
-    if setting == ForgeSetting::None {
-        return Resolved::none();
-    }
-    let known = lock(&shared.review.forge.inner.state)
-        .repos
-        .get(&facts.project)
-        .cloned();
-    let Ok(url) = super::refresh::remembered_remote(shared, facts).await else {
-        return Resolved::last_verified(known, setting);
+        };
     };
-    let classified = url
-        .as_deref()
-        .and_then(|url| crate::forge::classify_url(shared, url, setting));
-    let Some(current) = classified else {
-        if url.is_some() && setting != ForgeSetting::Auto {
-            return Resolved::none();
-        }
-        let github_only = known.filter(|known| {
-            let Known::Forge {
-                repo,
-                asked: None,
-                source,
-            } = known
-            else {
-                return false;
-            };
-            repo.forge.forge == Forge::Github && *source == url
-        });
-        return Resolved::cached(github_only, setting);
-    };
-    match known {
-        Some(Known::Forge { repo, asked, .. })
-            if super::refresh::same_repo(&repo.forge, &current)
-                || asked
-                    .as_ref()
-                    .is_some_and(|asked| super::refresh::same_repo(asked, &current)) =>
-        {
-            Resolved {
-                forge: Some(current.forge),
-                merge_policy: repo.merge_policy,
-                repos: vec![current, repo.forge],
-            }
-        }
-        _ => Resolved {
-            forge: Some(current.forge),
-            merge_policy: None,
-            repos: vec![current],
-        },
+    let now = facts::now();
+    let snapshot = watched.current();
+    let awaiting = watched.awaiting_head(now);
+    let checking = watched.checking(now);
+    let known = state.repos.get(&scope.project).filter(|known| {
+        refresh::same_repo(&known.repo.forge, repo) || refresh::same_repo(&known.asked, repo)
+    });
+    ChecksView {
+        github: repo.forge == Forge::Github,
+        forge: Some(repo.forge),
+        pushed_head: awaiting,
+        merge_policy: known.and_then(|known| known.repo.merge_policy),
+        pill: pr::pill(snapshot, checking, awaiting.is_some()),
+        pr: snapshot.cloned(),
+        checking,
+        deployment: snapshot.and(watched.deployment.clone()),
+        fetched_at: watched.stored.fetched_at,
+        failure: watched.stored.failure.clone(),
+        ..view
     }
 }
 
@@ -280,27 +142,18 @@ pub(in crate::review) async fn put_checks(shared: &Arc<Shared>, workspace: Works
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_core::forge::{ForgeRepo, ForgeSetting};
+
     use super::*;
     use crate::review::forge::fixture::{World, git};
-    use crate::review::forge::refresh;
-    use ensemblr_core::forge::ForgeRepo;
+    use crate::review::forge::monitor::Known;
 
-    /// The selected remote and case-insensitive repository identity retain cached GitLab policy.
+    /// A project's cached GitLab policy is kept across a different case in the address.
     #[tokio::test]
-    async fn selected_remote_keeps_gitlab_policy_across_case_and_display_url_changes() {
+    async fn a_matching_repository_keeps_its_gitlab_policy_across_case() {
         let world = World::new().await;
-        let mut facts = facts::live(&world.shared, world.workspace).unwrap();
-        facts.remote = "review".to_owned();
-        facts.layers.committed.git.forge = Some(ForgeSetting::Gitlab);
-        git(
-            &facts.root,
-            &[
-                "remote",
-                "add",
-                "review",
-                "https://git.example.test/Group/Repo.git",
-            ],
-        );
+        world.set_forge(Some(ForgeSetting::Gitlab));
+        world.set_origin("https://git.example.test/Group/Repo.git");
         let forge = ForgeRepo::new(Forge::Gitlab, "git.example.test", "group/repo");
         let repo = super::super::gitlab::parse::repo(
             br#"{"id":42,"path_with_namespace":"group/repo","web_url":"https://git.example.test/group/repo/","merge_method":"merge","squash_option":"always"}"#,
@@ -308,185 +161,35 @@ mod tests {
         ).unwrap();
         let expected = repo.merge_policy;
         assert!(expected.is_some());
-        lock(&world.shared.review.forge.inner.state).repos.insert(
-            facts.project,
-            Known::Forge {
-                repo,
-                asked: Some(forge),
-                source: None,
-            },
-        );
-        let resolved = known_forge(&world.shared, &facts).await;
-        assert_eq!(resolved.forge, Some(Forge::Gitlab));
-        assert_eq!(resolved.merge_policy, expected);
-    }
-
-    /// Auto retains the absent-remote GitHub fallback but rejects explicit unclassified addresses and opt-outs.
-    #[tokio::test]
-    async fn only_an_absent_auto_remote_keeps_the_github_fallback() {
-        let world = World::new().await;
-        let mut facts = facts::live(&world.shared, world.workspace).unwrap();
-        refresh::repo(&world.shared, &facts).await.unwrap();
-        git(&facts.root, &["remote", "remove", &facts.remote]);
-        assert_eq!(
-            known_forge(&world.shared, &facts).await.forge,
-            Some(Forge::Github)
-        );
-        facts.layers.committed.git.forge = Some(ForgeSetting::None);
-        assert_eq!(known_forge(&world.shared, &facts).await, Resolved::none());
-        facts.layers.committed.git.forge = Some(ForgeSetting::Auto);
-        git(
-            &facts.root,
-            &[
-                "remote",
-                "add",
-                &facts.remote,
-                "https://unknown.example.test/group/repo.git",
-            ],
-        );
-    }
-
-    /// Under auto, an alias remote no known host classifies keeps GitHub and the cached repository.
-    #[tokio::test]
-    async fn an_unclassified_auto_remote_keeps_the_github_fallback() {
-        let world = World::new().await;
-        let facts = facts::live(&world.shared, world.workspace).unwrap();
-        refresh::repo(&world.shared, &facts).await.unwrap();
-        git(
-            &facts.root,
-            &[
-                "remote",
-                "set-url",
-                &facts.remote,
-                "git@github-work:octocat/demo.git",
-            ],
-        );
-        let resolved = known_forge(&world.shared, &facts).await;
-        assert_eq!(resolved.forge, Some(Forge::Github));
-        assert_eq!(resolved.repos.len(), 0);
+        let project = facts::live(&world.shared, world.workspace).unwrap().project;
         lock(&world.shared.review.forge.inner.state)
             .repos
-            .remove(&facts.project);
-        assert_eq!(
-            known_forge(&world.shared, &facts).await.forge,
-            Some(Forge::Github)
-        );
-        assert_eq!(known_forge(&world.shared, &facts).await.repos.len(), 0);
-    }
-
-    /// A remote that can't be read keeps the cached answer instead of hiding the review.
-    #[tokio::test]
-    async fn an_unreadable_remote_keeps_the_cached_forge() {
-        let world = World::new().await;
-        let mut facts = facts::live(&world.shared, world.workspace).unwrap();
-        refresh::repo(&world.shared, &facts).await.unwrap();
-        facts.root = facts.root.join("missing-directory");
-        assert_eq!(
-            known_forge(&world.shared, &facts).await.forge,
-            Some(Forge::Github)
-        );
-    }
-
-    /// A stored pull request of another repository is not shown for the current one, a redirect excepted.
-    #[tokio::test]
-    async fn a_snapshot_of_another_repository_is_hidden() {
-        let world = World::new().await;
-        let facts = facts::live(&world.shared, world.workspace).unwrap();
-        refresh(&world.shared, world.workspace, false)
-            .await
-            .unwrap();
-        assert!(
-            checks_view(&world.shared, world.workspace)
-                .await
-                .pr
-                .is_some()
-        );
-        git(
-            &facts.root,
-            &[
-                "remote",
-                "set-url",
-                &facts.remote,
-                "https://github.com/other/repo.git",
-            ],
-        );
-        forget_known(&world.shared, facts.project);
-        assert!(
-            checks_view(&world.shared, world.workspace)
-                .await
-                .pr
-                .is_none()
-        );
-    }
-
-    /// Drops the project's cached repository and remembered remotes so the view reads its remote afresh.
-    fn forget_known(shared: &Shared, project: ensemblr_core::ProjectId) {
-        refresh::forget_repo(shared, project);
-    }
-
-    /// After a remote switch the old repository's preview and checking state are not shown.
-    #[tokio::test]
-    async fn a_remote_switch_hides_the_old_preview_and_checking() {
-        let world = World::new().await;
-        let facts = facts::live(&world.shared, world.workspace).unwrap();
-        refresh(&world.shared, world.workspace, false)
-            .await
-            .unwrap();
-        world
-            .shared
-            .review
-            .forge
-            .inner
-            .with(world.workspace, |watched| {
-                watched.deployment = Some("https://preview.example.test".to_owned());
-            });
-        assert!(
-            checks_view(&world.shared, world.workspace)
-                .await
-                .deployment
-                .is_some()
-        );
-        git(
-            &facts.root,
-            &[
-                "remote",
-                "set-url",
-                &facts.remote,
-                "https://github.com/other/repo.git",
-            ],
-        );
-        forget_known(&world.shared, facts.project);
+            .insert(project, Known { repo, asked: forge });
         let view = checks_view(&world.shared, world.workspace).await;
-        assert!(view.pr.is_none());
-        assert!(view.deployment.is_none());
-        assert!(!view.checking);
+        assert_eq!(view.forge, Some(Forge::Gitlab));
+        assert_eq!(view.merge_policy, expected);
     }
 
-    /// The remote is remembered with `.git/config`'s stamp, and a rewritten config is read again.
+    /// A cached target authorizes nothing by itself: no forge shows for a host
+    /// nobody knows, a forge turned off, no remote and a checkout git can't read.
     #[tokio::test]
-    async fn the_remote_is_remembered_until_the_config_changes() {
+    async fn a_remote_that_names_no_repository_shows_no_forge() {
         let world = World::new().await;
         let facts = facts::live(&world.shared, world.workspace).unwrap();
-        refresh::remembered_remote(&world.shared, &facts)
-            .await
-            .unwrap();
-        let cached = world
-            .shared
-            .review
-            .forge
-            .inner
-            .with(world.workspace, |watched| watched.remote_cache.clone());
-        assert!(cached.is_some_and(|cache| cache.config.is_some()));
-        git(
-            &facts.root,
-            &[
-                "remote",
-                "set-url",
-                &facts.remote,
-                "https://github.com/other/repo.git",
-            ],
-        );
-        let after = known_forge(&world.shared, &facts).await;
-        assert_eq!(after.repos[0].path, "other/repo");
+        refresh::repo(&world.shared, &facts).await.unwrap();
+        let root = world.root();
+        let forge = async || checks_view(&world.shared, world.workspace).await.forge;
+        assert_eq!(forge().await, Some(Forge::Github));
+        world.set_forge(Some(ForgeSetting::None));
+        assert_eq!(forge().await, None);
+        world.set_forge(None);
+        std::fs::rename(root.join(".git/config"), root.join(".git/kept")).unwrap();
+        std::fs::write(root.join(".git/config"), "[unreadable").unwrap();
+        assert_eq!(forge().await, None);
+        std::fs::rename(root.join(".git/kept"), root.join(".git/config")).unwrap();
+        world.set_origin("https://unknown.example.test/octocat/demo.git");
+        assert_eq!(forge().await, None);
+        git(&root, &["remote", "remove", "origin"]);
+        assert_eq!(forge().await, None);
     }
 }

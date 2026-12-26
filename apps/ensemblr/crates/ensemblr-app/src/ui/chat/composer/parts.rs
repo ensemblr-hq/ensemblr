@@ -136,7 +136,10 @@ pub(super) fn token_click(
         };
         let window = window.window_handle();
         let chip = (workspace, attachment.kind);
-        crate::ui::chat::attachment::click(&app, chip, &attachment.path, window, cx);
+        let session = composer
+            .timeline()
+            .map(|timeline| timeline.read(cx).session());
+        crate::ui::chat::attachment::click(&app, chip, session, &attachment.path, window, cx);
     }
 }
 
@@ -155,7 +158,10 @@ fn tray_click(
     let (app, workspace) = (composer.app().clone(), composer.workspace());
     let chip = (workspace, attachment.kind);
     let window = window.window_handle();
-    crate::ui::chat::attachment::click(&app, chip, &attachment.path, window, cx);
+    let session = composer
+        .timeline()
+        .map(|timeline| timeline.read(cx).session());
+    crate::ui::chat::attachment::click(&app, chip, session, &attachment.path, window, cx);
 }
 
 /// How the field draws each token: the attachment's icon and name, dimmed

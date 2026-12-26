@@ -6,12 +6,13 @@
 //! A snapshot sets [`ensemblr_ui::keys::KeyStyle`] from the chrome it
 //! draws, so each chrome shows its own platform's keycaps.
 
+use ensemblr_ui::dialog::Dialog;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
@@ -216,21 +217,18 @@ pub(crate) fn show(
             filter.clone_into(&mut dialog.text);
         });
     }
-    let shown = dialog.clone();
-    ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Info,
-        ensemblr_ui::dialog::Size::Large,
-        window,
-        cx,
-        move |dialog, _, _| (words::TITLE.into(), dialog.child(shown.clone())),
-    );
-    // The dialog takes the keyboard as it opens, and a menu it came from
-    // gives it back as it closes: the field takes it once both are done.
-    let filter = dialog.read(cx).filter.clone();
-    window.defer(cx, move |window, cx| {
-        filter.update(cx, |filter, cx| filter.focus(window, cx));
-    });
+    ensemblr_ui::dialog::open(ensemblr_ui::dialog::Size::Large, &dialog, window, cx);
     dialog
+}
+
+impl Dialog for ShortcutsDialog {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::TITLE.into())
+    }
+
+    fn first(&self, cx: &App) -> Option<FocusHandle> {
+        Some(self.filter.focus_handle(cx))
+    }
 }
 
 #[cfg(test)]

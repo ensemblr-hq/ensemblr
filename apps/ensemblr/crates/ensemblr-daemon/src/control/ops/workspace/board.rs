@@ -21,7 +21,6 @@ use ensemblr_protocol::{
 use serde_json::{Value, json};
 
 use super::failed;
-use crate::control::dispatch::linked::reaches;
 use crate::control::dispatch::scope::target;
 use crate::control::feed;
 use crate::integrations::linear::work_on_issue;
@@ -145,11 +144,16 @@ fn create_failed(shared: &Shared, failure: &Failure) -> Envelope {
             Code::Conflict,
             format!("{branch} is checked out {}", held_by(shared, holder)),
         ),
-        Failure::PullRequestFromFork { number } => Envelope::new(
-            Code::InvalidArgs,
+        Failure::ForkAsks {
+            number, repository, ..
+        } => Envelope::new(
+            Code::Conflict,
             format!(
-                "Pull or merge request #{number} comes from a fork, which a Workspace can't \
-                 adopt. Push its branch to this repository and pass that branch as `source`."
+                "Pull or merge request #{number} comes from {}, which isn't the user's \
+                 repository or its parent. Only the user can agree to run its code. Ask them to \
+                 make the Workspace from Create Workspace from… in the app. Don't fetch the \
+                 branch yourself.",
+                repository.as_deref().unwrap_or("a deleted or private fork")
             ),
         ),
         Failure::GhUnavailable | Failure::GhFailed { .. } => forge_failed(failure, "gh"),
@@ -250,9 +254,13 @@ async fn source_of(
             },
             None,
         ),
-        WorkspaceSource::PullRequest { number } => {
-            (SourceRequest::PullRequest { number: *number }, None)
-        }
+        WorkspaceSource::PullRequest { number } => (
+            SourceRequest::PullRequest {
+                number: *number,
+                accepted: None,
+            },
+            None,
+        ),
         WorkspaceSource::ForgeIssue { number } => (
             SourceRequest::Issue {
                 repo: None,
@@ -341,7 +349,7 @@ pub(super) fn projects(shared: &Shared, origin: &Origin) -> Value {
     let projects: Vec<Value> = records
         .projects
         .values()
-        .filter(|entry| reaches(origin, entry.project.id))
+        .filter(|entry| origin.reaches(entry.project.id))
         .map(|entry| {
             let count = records
                 .workspaces
@@ -368,7 +376,7 @@ pub(super) fn workspaces(shared: &Shared, origin: &Origin) -> Value {
         .workspaces
         .values()
         .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
-        .filter(|entry| reaches(origin, entry.workspace.project))
+        .filter(|entry| origin.reaches(entry.workspace.project))
         .map(|entry| {
             let workspace = &entry.workspace;
             (
@@ -408,11 +416,6 @@ pub(super) fn fit_list(rows: Vec<Value>) -> (Vec<Value>, usize) {
 /// `merge_pull_request`: merges the Workspace's pull request as an agent.
 pub(super) async fn merge(shared: &Arc<Shared>, origin: &Origin, args: &MergePullRequest) -> Reply {
     let workspace = target(shared, origin, args.workspace_id.as_deref())?;
-    let method = match args.method.unwrap_or(MergeMethod::Squash) {
-        MergeMethod::Squash => ensemblr_core::review::merge::MergeMethod::Squash,
-        MergeMethod::Merge => ensemblr_core::review::merge::MergeMethod::Merge,
-        MergeMethod::Rebase => ensemblr_core::review::merge::MergeMethod::Rebase,
-    };
     let no_pull_request = || {
         Envelope::new(
             Code::NotFound,
@@ -425,6 +428,23 @@ pub(super) async fn merge(shared: &Arc<Shared>, origin: &Origin, args: &MergePul
         Err(Failure::Review(ReviewFailure::NoPullRequest)) => return Err(no_pull_request()),
         Err(failure) => return Ok(merge_failed(&failure)),
     };
+    let method = match args.method.unwrap_or(if preview.preserve_commits {
+        MergeMethod::Merge
+    } else {
+        MergeMethod::Squash
+    }) {
+        MergeMethod::Squash => ensemblr_core::review::merge::MergeMethod::Squash,
+        MergeMethod::Merge => ensemblr_core::review::merge::MergeMethod::Merge,
+        MergeMethod::Rebase => ensemblr_core::review::merge::MergeMethod::Rebase,
+    };
+    if preview.preserve_commits
+        && (method != ensemblr_core::review::merge::MergeMethod::Merge
+            || !preview.methods.contains(&method))
+    {
+        return Ok(
+            json!({ "outcome": "failed", "message": "These commits must keep their IDs. Use merge or leave the decision to the user in the app. If the repository forbids merge, the user must decide in the app." }),
+        );
+    }
     let outcome = crate::review::merge::merge(
         shared,
         workspace,
@@ -442,12 +462,14 @@ pub(super) async fn merge(shared: &Arc<Shared>, origin: &Origin, args: &MergePul
             ..
         }) => Ok(json!({
             "outcome": "merged",
+            "method": method,
             "prNumber": number,
             "closeOut": issue,
             "base": base,
         })),
         Ok(MergeOutcome::Queued { number }) => Ok(json!({
             "outcome": "queued",
+            "method": method,
             "prNumber": number,
         })),
         Err(Failure::Review(ReviewFailure::NoPullRequest)) => Err(no_pull_request()),
@@ -474,6 +496,7 @@ mod tests {
     use ensemblr_control::envelope::Code;
     use ensemblr_core::BranchName;
     use ensemblr_core::branch::Holder;
+    use ensemblr_core::review::CommitId;
     use ensemblr_protocol::{Failure, GhCommand};
 
     use super::create_failed;
@@ -484,7 +507,12 @@ mod tests {
         let fixture = Fixture::new().await;
         let told = |failure: Failure| create_failed(&fixture.shared, &failure);
 
-        let fork = told(Failure::PullRequestFromFork { number: 7 });
+        let fork = told(Failure::ForkAsks {
+            number: 7,
+            repository: Some("bob/kaneo".to_owned()),
+            author: "bob".to_owned(),
+            commit: CommitId::from_bytes([1; 20]),
+        });
         let elsewhere = told(Failure::BranchCheckedOut {
             branch: BranchName::new("feature").unwrap(),
             holder: Holder::Elsewhere {
@@ -496,8 +524,12 @@ mod tests {
             status: Some(1),
         });
 
-        assert_eq!(fork.code, Code::InvalidArgs);
-        assert!(fork.error.contains("#7") && fork.error.contains("`source`"));
+        assert_eq!(fork.code, Code::Conflict);
+        assert!(
+            fork.error.contains("#7 comes from bob/kaneo") && fork.error.contains("Ask them"),
+            "{}",
+            fork.error
+        );
         assert_eq!(elsewhere.code, Code::Conflict);
         assert!(!elsewhere.error.contains("/private"), "{}", elsewhere.error);
         assert!(

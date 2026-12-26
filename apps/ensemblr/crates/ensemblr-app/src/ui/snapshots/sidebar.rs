@@ -20,6 +20,7 @@ use crate::model::workspaces::testing::{project_id, workspace_id};
 use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
 use crate::ui::main_window::MainWindow;
+use ensemblr_core::review::CommitId;
 
 /// Every sidebar scene. `create-from-issues-refreshing` is the dialog as it
 /// opens, the cached issues showing while Refresh turns.
@@ -87,6 +88,10 @@ pub(super) fn scenes() -> Vec<Scene> {
             let why = "you/project-menu is checked out in another worktree.";
             made(Some(why), chrome, window, cx)
         }),
+        scene("create-from-fork", |chrome, window, cx| {
+            create_from(Tab::PullRequests, 3, false, chrome, window, cx)
+        }),
+        scene("create-from-fork-question", fork_question),
     ]
 }
 
@@ -528,6 +533,32 @@ fn made(
     main.into()
 }
 
+/// The repository the fixture's forked pull request comes from.
+const FORKED: &str = "a-contributor/ensemblr";
+
+/// Create from… on the first Project's pull requests, the one from another
+/// repository asking before it is run.
+fn fork_question(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+    let held = held_branch(&app, cx);
+    window.defer(cx, move |window, cx| {
+        let dialog = crate::ui::create_from::open(&app, project_id(1), window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(Tab::PullRequests, sources(&held, None), 3, window, cx);
+            let asks = Failure::ForkAsks {
+                number: 91,
+                repository: Some(FORKED.to_owned()),
+                author: "a-contributor".to_owned(),
+                commit: CommitId::from_bytes([0xf1; 20]),
+            };
+            dialog.ask(asks, cx);
+        });
+    });
+    main.into()
+}
+
 /// The branch the first Workspace has.
 fn held_branch(app: &Entity<AppState>, cx: &App) -> String {
     app.read(cx)
@@ -562,6 +593,7 @@ fn sources(held: &str, forge: Option<Forge>) -> (Vec<BranchInfo>, Vec<PullReques
         draft: number == 96,
         state: ensemblr_client::PullRequestState::Open,
         cross_repository: number == 91,
+        head_repository: (number == 91).then(|| FORKED.to_owned()),
         updated_at: "2026-10-28T12:00:00Z".to_owned(),
         forge,
     };

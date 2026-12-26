@@ -3,7 +3,6 @@ use std::env;
 use std::io::{BufRead as _, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
 
 use concierge_core::{Harness, TaskId};
 use tokio::sync::mpsc;
@@ -19,13 +18,11 @@ use super::{
     APP_ID, CONTROL_PATH, DEFAULT_ACTION, DesktopNotifier, NOTIFICATIONS, NOTIFICATIONS_PATH, Open,
     REMEMBERED, Raised, notify_arguments,
 };
+use crate::PATIENCE;
 use crate::notify::{Need, Notice, Notifier as _};
 
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 const OTHER_TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000002";
-
-/// How long a test waits for something to cross the bus.
-const PATIENCE: Duration = Duration::from_secs(5);
 
 fn task(id: &str) -> TaskId {
     id.parse().expect("a Task id")

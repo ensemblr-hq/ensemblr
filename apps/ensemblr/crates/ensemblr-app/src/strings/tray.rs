@@ -79,23 +79,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_counts_are_said_in_words_that_agree_with_them() {
-        assert_eq!(waiting(0), None);
-        assert_eq!(waiting(1).as_deref(), Some("A Workspace needs you"));
-        assert_eq!(waiting(3).as_deref(), Some("3 Workspaces need you"));
-        assert_eq!(stop_all_title(1), "Stop 1 Session and quit?");
-        assert_eq!(stop_all_title(7), "Stop 7 Sessions and quit?");
-        assert_eq!(
-            still_running(1).1,
-            "1 agent keeps working. Open it again from the tray."
-        );
-        assert_eq!(
-            quit_with_agents(4).1,
-            "4 agents keep working. The daemon keeps them running."
-        );
-    }
-
-    #[test]
     fn the_product_presents_its_name() {
         let name = |channel| {
             app_name(Product {

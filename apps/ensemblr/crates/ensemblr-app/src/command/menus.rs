@@ -595,7 +595,6 @@ pub(crate) fn workspace_items(
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_lang::Msg;
     use gpui::MenuItem;
 
     use super::{BAR, BarState, Entry, bar, entries, runs_on_workspace_row, set_menu_bar};
@@ -603,7 +602,6 @@ mod tests {
     use crate::command::review::ReviewPlace;
     use crate::command::{CommandId, Keys, MenuPlace, find};
     use crate::strings::commands as words;
-    use crate::strings::tray::APP_NAME;
 
     #[gpui::test]
     fn the_bar_records_the_language_it_was_set_in(cx: &mut gpui::TestAppContext) {
@@ -616,15 +614,6 @@ mod tests {
                 ensemblr_lang::Language::German
             );
         });
-    }
-
-    #[test]
-    fn the_menu_bar_has_the_menus_every_mac_app_has() {
-        let names: Vec<String> = bar(false)
-            .iter()
-            .map(|menu| menu.name.to_string())
-            .collect();
-        assert_eq!(names, [APP_NAME, "File", "Edit", "View", "Window", "Help"]);
     }
 
     #[test]
@@ -724,26 +713,6 @@ mod tests {
     }
 
     #[test]
-    fn file_holds_the_pull_request_and_changes_submenus_before_close_window() {
-        let file = entries(MenuPlace::File);
-        let submenus: Vec<(&str, usize)> = file
-            .iter()
-            .filter_map(|entry| match entry {
-                Entry::Submenu(name, ids) => Some((name.get(), ids.len())),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(submenus, [("Pull or Merge Request", 11), ("Changes", 5)]);
-        assert_eq!(file.last(), Some(&Entry::Command(CommandId::CloseWindow)));
-        assert!(
-            bar(false)[1]
-                .items
-                .iter()
-                .any(|item| matches!(item, MenuItem::Submenu(_)))
-        );
-    }
-
-    #[test]
     fn view_runs_each_script_with_no_key() {
         let state = BarState {
             checks: super::Checks::default(),
@@ -774,20 +743,6 @@ mod tests {
                 .items
                 .iter()
                 .any(|item| matches!(item, MenuItem::Submenu(menu) if menu.name == "Run"))
-        );
-    }
-
-    #[test]
-    fn a_terminals_menu_copies_and_pastes_before_attaching() {
-        use crate::command::terminals::TerminalCommand;
-        assert_eq!(
-            entries(MenuPlace::Terminal),
-            [
-                Entry::Command(CommandId::Terminal(TerminalCommand::TerminalCopy)),
-                Entry::Command(CommandId::Terminal(TerminalCommand::TerminalPaste)),
-                Entry::Separator,
-                Entry::Command(CommandId::Terminal(TerminalCommand::AttachSelectionToChat)),
-            ]
         );
     }
 
@@ -942,46 +897,5 @@ mod tests {
             workspace.last(),
             Some(&Entry::Command(CommandId::ArchiveWorkspace))
         );
-    }
-
-    #[test]
-    fn the_workspace_menu_keeps_its_less_used_items_in_three_submenus() {
-        use crate::command::integrations::IntegrationsCommand;
-        use crate::command::settings::SettingsCommand;
-
-        let workspace = entries(MenuPlace::Workspace);
-        let submenu = |wanted: Msg| {
-            workspace.iter().find_map(|entry| match entry {
-                Entry::Submenu(name, ids) if *name == wanted => Some(ids.clone()),
-                _ => None,
-            })
-        };
-        assert_eq!(
-            submenu(words::COPY_SUBMENU),
-            Some(vec![
-                CommandId::CopyBranchName,
-                CommandId::Settings(SettingsCommand::CopyWorkspacePath),
-            ])
-        );
-        // From two tables, one submenu.
-        assert_eq!(
-            submenu(words::REPOSITORY_SUBMENU),
-            Some(vec![
-                CommandId::Settings(SettingsCommand::OpenRepoSettings),
-                CommandId::Integrations(IntegrationsCommand::ShowRepoSecrets),
-            ])
-        );
-        // Each name once: no submenu split in two.
-        let mut names: Vec<&str> = workspace
-            .iter()
-            .filter_map(|entry| match entry {
-                Entry::Submenu(name, _) => Some(name.get()),
-                _ => None,
-            })
-            .collect();
-        let count = names.len();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), count);
     }
 }

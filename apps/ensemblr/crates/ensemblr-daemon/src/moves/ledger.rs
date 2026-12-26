@@ -345,30 +345,11 @@ pub(super) fn in_committed(tx: &Transaction<'_>, mv: MoveId) -> Result<(), Store
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::session::HarnessId;
-    use ensemblr_core::{BranchName, EnvironmentId, MoveId, WorkspaceId, WorkspaceName};
-    use ensemblr_protocol::{BlobHash, MoveManifest, MoveState};
+    use ensemblr_core::{EnvironmentId, MoveId, WorkspaceId};
+    use ensemblr_protocol::MoveState;
 
     use super::*;
     use crate::store::Store;
-
-    pub(super) fn manifest(mv: MoveId) -> MoveManifest {
-        MoveManifest {
-            mv,
-            workspace: WorkspaceId::from_uuid(uuid::Uuid::now_v7()),
-            from: EnvironmentId::from_uuid(uuid::Uuid::now_v7()),
-            from_machine: "source".to_owned(),
-            name: WorkspaceName::new("Moving").unwrap(),
-            branch: BranchName::new("feature").unwrap(),
-            origin: "example.com/a/b".to_owned(),
-            origin_url: "https://example.com/a/b.git".to_owned(),
-            harnesses: vec![HarnessId::Fake],
-            sessions: 1,
-            size: 10,
-            hash: BlobHash("00".repeat(32)),
-            skipped: Vec::new(),
-        }
-    }
 
     #[test]
     fn a_store_opened_fresh_has_both_ledgers() {
@@ -454,14 +435,5 @@ mod tests {
         }
         assert_eq!(InState::parse("nonsense"), None);
         assert!(InState::Committed.is_final() && !InState::Applied.is_final());
-    }
-
-    #[test]
-    fn the_manifest_the_ledger_keeps_comes_back_whole() {
-        let mv = MoveId::from_uuid(uuid::Uuid::now_v7());
-        let original = manifest(mv);
-        let json = serde_json::to_string(&original).unwrap();
-        let back: MoveManifest = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, original);
     }
 }

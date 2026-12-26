@@ -4,15 +4,14 @@
 //! Scratch, each with a checkbox, unchecked: the ones the user checks go to
 //! the trash with it (ADR 0051).
 
-use ensemblr_ui::dialog::{self, Size};
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use std::path::PathBuf;
-use std::rc::Rc;
 
 use concierge_client::StorageItem;
 use ensemblr_ui::parts::SmallText as _;
 use gpui::{
-    App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, Context, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Task, Window, div, px,
 };
 use gpui_component::button::ButtonVariant;
 use gpui_component::checkbox::Checkbox;
@@ -29,11 +28,11 @@ const LIST_HEIGHT: f32 = 220.;
 
 /// Asks the user whether to delete what `title` names, saying in
 /// `description` what goes with it, and calls `delete` when they say yes.
-/// Cancel, Escape or clicking away deletes nothing.
+/// Cancel or Escape deletes nothing; the guarded sheet ignores backdrop clicks.
 pub(crate) fn confirm_delete(
     title: SharedString,
     description: SharedString,
-    delete: impl Fn(&mut App) + 'static,
+    delete: impl FnOnce(&mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -59,7 +58,7 @@ pub(crate) fn confirm_delete_task(
     title: SharedString,
     deletion: Option<Deletion>,
     note: Option<&str>,
-    delete: impl Fn(Vec<PathBuf>, &mut App) + 'static,
+    delete: impl FnOnce(Vec<PathBuf>, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -71,41 +70,33 @@ pub(crate) fn confirm_delete_task(
         confirm_delete(title, text, move |cx| delete(Vec::new(), cx), window, cx);
         return;
     }
-    let picks = cx.new(|_| DeletePicks::new(elsewhere));
-    let delete = Rc::new(delete);
-    dialog::open_alert(Size::Medium, window, cx, move |alert, _, _| {
-        let (delete, picks) = (Rc::clone(&delete), picks.clone());
-        alert
-            .confirm()
-            .title(title.clone())
-            .description(v_flex().gap_3().child(text.clone()).child(picks.clone()))
-            .ok_text(tr("main-window-confirm-delete"))
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, _, cx| {
-                let checked = picks.read(cx).picked.paths();
-                delete(checked, cx);
-                true
-            })
+    let picks = cx.new(|_| DeletePicks {
+        title,
+        text,
+        items: elsewhere,
+        picked: Picked::default(),
+        home: std::env::var_os("HOME").map(PathBuf::from),
+        delete: Some(Box::new(delete)),
     });
+    dialog::open(Size::Medium, &picks, window, cx);
 }
 
-/// The files a Task made outside its Scratch, each with its checkbox.
-pub(crate) struct DeletePicks {
+/// Deletes the Task with the files picked from what it made.
+type Delete = Box<dyn FnOnce(Vec<PathBuf>, &mut App)>;
+
+/// The question before a Task with files made outside its Scratch is deleted:
+/// what goes with it, then each file with its checkbox.
+struct DeletePicks {
+    title: SharedString,
+    text: SharedString,
     items: Vec<StorageItem>,
     picked: Picked,
     /// The user's home, to show paths under it from `~`.
     home: Option<PathBuf>,
+    delete: Option<Delete>,
 }
 
 impl DeletePicks {
-    fn new(items: Vec<StorageItem>) -> Self {
-        Self {
-            items,
-            picked: Picked::default(),
-            home: std::env::var_os("HOME").map(PathBuf::from),
-        }
-    }
-
     fn row(&self, index: usize, item: &StorageItem, cx: &Context<'_, Self>) -> impl IntoElement {
         let path = item.path.clone();
         let label = shown_path(&item.path, self.home.as_deref());
@@ -133,10 +124,9 @@ impl DeletePicks {
                     .child(size(item.size)),
             )
     }
-}
 
-impl Render for DeletePicks {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    /// The files, in a box that scrolls once it is [`LIST_HEIGHT`] tall.
+    fn files(&self, cx: &Context<'_, Self>) -> AnyElement {
         let theme = cx.theme();
         let rows: Vec<_> = self
             .items
@@ -158,6 +148,44 @@ impl Render for DeletePicks {
                     .overflow_y_scrollbar()
                     .child(v_flex().py_1().children(rows)),
             )
+            .into_any_element()
+    }
+}
+
+impl Render for DeletePicks {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        v_flex()
+            .gap_3()
+            .text_body()
+            .text_color(cx.theme().muted_foreground)
+            .child(self.text.clone())
+            .child(self.files(cx))
+    }
+}
+
+impl Dialog for DeletePicks {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(self.title.clone())
+    }
+
+    fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(tr("main-window-confirm-delete").into())
+    }
+
+    fn variant(&self, _cx: &Context<'_, Self>) -> ButtonVariant {
+        ButtonVariant::Danger
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        if let Some(delete) = self.delete.take() {
+            let checked = self.picked.paths();
+            window.defer(cx, move |_, cx| delete(checked, cx));
+        }
+        Task::ready(Ok(true))
     }
 }
 

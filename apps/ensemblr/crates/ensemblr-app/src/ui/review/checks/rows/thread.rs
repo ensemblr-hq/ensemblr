@@ -256,7 +256,7 @@ fn hover_tools(review: &Entity<ReviewState>, note: &Note) -> impl IntoElement {
             .tip(surface::OPEN_DIFF)
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
-                commands::on_file(ReviewCommand::OpenDiff, &review, path.clone(), window, cx);
+                commands::on_root_file(ReviewCommand::OpenDiff, &review, path.clone(), window, cx);
             })
     });
     h_flex().flex_none().child(to_chat).children(diff)
@@ -312,7 +312,7 @@ fn actions(review: &Entity<ReviewState>, note: &Note, cx: &App) -> AnyElement {
             .label(surface::OPEN_DIFF)
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
-                commands::on_file(ReviewCommand::OpenDiff, &review, path.clone(), window, cx);
+                commands::on_root_file(ReviewCommand::OpenDiff, &review, path.clone(), window, cx);
             })
     });
     h_flex()

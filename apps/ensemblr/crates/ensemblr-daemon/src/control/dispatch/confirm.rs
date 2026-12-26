@@ -11,26 +11,14 @@ use std::time::Duration;
 
 use ensemblr_control::args::workspace::UpdateAppSettings;
 use ensemblr_control::args::{conversation, workspace};
-use ensemblr_control::audience::OpFacts;
 use ensemblr_control::envelope::Code;
-use ensemblr_control::{ConfirmKind, Envelope, Moment, Op, OpArgs, Origin, OriginKind};
-use ensemblr_core::WorkspaceId;
+use ensemblr_control::{ConfirmKind, Envelope, Op, OpArgs, Origin, OriginKind, Seen};
 use ensemblr_core::control::ConfirmationId;
 use ensemblr_protocol::{ConfirmationKind, PendingConfirmation, SettingChange};
 
 use crate::control::feed;
 use crate::shared::Shared;
 use crate::state::lock;
-
-/// What the user is asked, in order, for a call `decide` answered
-/// `Confirm(kind)`: a peer that names a frontier model asks for both.
-pub(super) fn asks(kind: ConfirmKind, facts: OpFacts) -> Vec<ConfirmKind> {
-    if kind == ConfirmKind::Peer && facts.frontier_model {
-        vec![ConfirmKind::Peer, ConfirmKind::Frontier]
-    } else {
-        vec![kind]
-    }
-}
 
 /// The most a confirmation ends before the server's deadline, so the
 /// refusal reaches the agent before the server's `timeout` does.
@@ -69,8 +57,8 @@ pub(super) async fn within(
         .unwrap_or_else(|_| Err(Envelope::new(Code::DeniedPermission, UNANSWERED)))
 }
 
-/// Asks the user `kind` about `args`, from `origin`, in `workspace`, and
-/// waits for the answer.
+/// Asks the user `kind` about `args`, from `origin`, in the Workspace `seen`
+/// says the call acts in, and waits for the answer.
 ///
 /// # Errors
 ///
@@ -79,8 +67,7 @@ pub(super) async fn within(
 pub(super) async fn confirm(
     shared: &Arc<Shared>,
     origin: &Origin,
-    workspace: Option<WorkspaceId>,
-    moment: &Moment,
+    seen: &Seen,
     kind: ConfirmKind,
     args: &OpArgs,
 ) -> Result<(), Envelope> {
@@ -101,7 +88,7 @@ pub(super) async fn confirm(
              the settings as they are.",
         ));
     }
-    if moment.afk {
+    if seen.moment.afk {
         match kind {
             ConfirmKind::ControlWrite => return Ok(()),
             ConfirmKind::AppSettings => {
@@ -110,7 +97,7 @@ pub(super) async fn confirm(
             _ => {}
         }
     }
-    let Some(workspace) = workspace else {
+    let Some(workspace) = seen.workspace else {
         return Err(Envelope::new(
             Code::DeniedPermission,
             "This needs the user's confirmation, and Ensemblr asks in a workspace's window; the \

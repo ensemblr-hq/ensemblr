@@ -37,7 +37,8 @@ fn message(sequence: u64, author: Author, text: &str) -> Entry {
     )
 }
 
-fn state(partial: Option<&str>, prompts: Vec<PermissionPrompt>) -> TaskState {
+/// A Task state with `partial` as its streaming answer and `prompts` waiting, for timeline tests.
+pub(crate) fn state(partial: Option<&str>, prompts: Vec<PermissionPrompt>) -> TaskState {
     TaskState {
         task: TaskInfo {
             id: TASK.parse::<TaskId>().unwrap(),

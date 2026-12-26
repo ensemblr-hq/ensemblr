@@ -16,8 +16,6 @@ moving-checking = Verifica dei dati trasferibili tra questo computer e { $machin
 moving-check-failed = Impossibile controllare questo spazio di lavoro.
 # What stays behind.
 moving-stays = Terminali, processi in esecuzione e file ignorati da git restano qui.
-# The Cancel button.
-moving-cancel = Annulla
 # The confirm button.
 moving-confirm = Sposta su { $machine }
 # The confirm button before a target is checked.

@@ -4,47 +4,20 @@
 //! member. The work runs on the I/O runtime, behind `ensemblr_client::fleet`;
 //! the app only shows where it is.
 
-use std::collections::BTreeSet;
 use std::net::IpAddr;
 
-use ensemblr_client::{Client, FleetMember, FleetView, ListenSetting, fleet};
+use ensemblr_client::{Client, FleetView, ListenSetting, fleet};
 use ensemblr_core::fleet::MachineKey;
 use gpui::Context;
 
 use super::app::AppState;
-use super::environments::add::Failure;
 use super::environments::{EnvironmentConn, Slot};
 use crate::model::Connection;
 use crate::model::environment::Reach;
 use crate::model::fleet::{
-    Busy, Entry, MemberReach, MemberRow, Pick, Plan, compare_due, member_entry, member_rows, plan,
+    Busy, Entry, MemberReach, MemberRow, Pick, compare_due, member_rows, plan,
 };
 use crate::strings::fleet as words;
-
-/// Returns `reach` with `member` as its Fleet route, keeping its SSH fallback.
-pub(super) fn with_member(reach: &Reach, member: FleetMember) -> Reach {
-    let ssh = match reach {
-        Reach::Ssh(target, command) => Some((target.clone(), command.clone())),
-        Reach::Fleet { ssh, .. } => ssh.clone(),
-        Reach::Own | Reach::Removed => None,
-    };
-    Reach::Fleet {
-        member: Box::new(member),
-        ssh,
-    }
-}
-
-/// The entry's route once its member left the Fleet.
-fn without_member(reach: &Reach) -> Reach {
-    match reach {
-        Reach::Fleet {
-            ssh: Some((target, command)),
-            ..
-        } => Reach::Ssh(target.clone(), command.clone()),
-        Reach::Fleet { ssh: None, .. } => Reach::Removed,
-        other => other.clone(),
-    }
-}
 
 impl AppState {
     /// The Fleet as the own Environment last said it.
@@ -175,100 +148,18 @@ impl AppState {
                 &entries,
             )
         });
-        self.apply_plan(
-            changes.unwrap_or_default(),
-            !was_joined && self.fleet.joined(),
-            cx,
-        );
-        cx.notify();
-    }
-
-    /// Applies `plan` to the entries, rebuilds changed routes with `cx`, and
-    /// saves the result. A new membership also rebuilds existing Fleet routes.
-    /// The merged Store drops Workspaces whose entries lost their last route.
-    fn apply_plan(&mut self, plan: Plan, newly_joined: bool, cx: &mut Context<'_, Self>) {
-        let mut touched = BTreeSet::new();
-        for member in plan.set {
-            let routes = self
+        let changes = changes.unwrap_or_default();
+        let newly_joined = !was_joined && self.fleet.joined();
+        let routes_rejoin = newly_joined
+            && self
                 .environments
                 .others
                 .iter()
-                .map(|conn| (conn.id, conn.reach.member().map(|have| have.key)));
-            let at = member_entry(&member, routes);
-            if let Some(conn) = at.and_then(|at| self.environments.others.get_mut(at)) {
-                conn.reach = with_member(&conn.reach, member);
-                touched.extend(at);
-            } else {
-                let conn = EnvironmentConn::saved(
-                    member.environment,
-                    member.name.clone(),
-                    with_member(&Reach::Removed, member),
-                );
-                self.environments.others.push(conn);
-                touched.insert(self.environments.others.len() - 1);
-            }
+                .any(|conn| conn.reach.member().is_some());
+        if routes_rejoin || !changes.set.is_empty() || !changes.drop.is_empty() {
+            self.change_environments(|all| all.apply_plan(changes, newly_joined), cx);
         }
-        for key in plan.drop {
-            for (at, conn) in self.environments.others.iter_mut().enumerate() {
-                if conn.reach.member().is_some_and(|member| member.key == key) {
-                    conn.reach = without_member(&conn.reach);
-                    touched.insert(at);
-                }
-            }
-        }
-        if newly_joined {
-            touched.extend(
-                self.environments
-                    .others
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, conn)| conn.reach.member().is_some())
-                    .map(|(at, _)| at),
-            );
-        }
-        if touched.is_empty() {
-            return;
-        }
-        for at in touched {
-            self.rebuild_entry(at, cx);
-        }
-        self.environments_changed();
-        self.persist_environments();
-    }
-
-    /// Rebuilds the dial at `at` and starts its pump with `cx` if needed.
-    /// An entry with no dial becomes Unreachable. A Ready entry with a
-    /// dial keeps its connection.
-    pub(super) fn rebuild_entry(&mut self, at: usize, cx: &mut Context<'_, Self>) {
-        let Some(saved) = self
-            .environments
-            .others
-            .get(at)
-            .and_then(super::environments::add::saved_of)
-        else {
-            return;
-        };
-        let dial = self.dial_of(&saved);
-        let Some(conn) = self.environments.others.get_mut(at) else {
-            return;
-        };
-        conn.dial = dial;
-        if conn.dial.is_none() {
-            conn.connection = Connection::Unreachable;
-            conn.client = None;
-            conn.pump = None;
-            conn.failure = Some(Failure {
-                headline: words::REMOVED_FROM_FLEET.get().to_owned(),
-                detail: String::new(),
-                older: None,
-            });
-            return;
-        }
-        if !conn.is_ready() {
-            conn.connection = Connection::Connecting;
-            conn.older = None;
-            self.follow_slot(Slot::Other(at), cx);
-        }
+        cx.notify();
     }
 
     /// "Add to My Fleet": both Environments join and each merges the
@@ -450,11 +341,12 @@ impl AppState {
 mod tests {
     use std::collections::BTreeMap;
 
-    use ensemblr_client::{FleetList, ListenSetting};
+    use ensemblr_client::{FleetList, FleetMember, ListenSetting};
     use ensemblr_core::EnvironmentId;
     use gpui::{AppContext as _, TestAppContext};
 
     use super::*;
+    use crate::state::environments::change::with_member;
 
     fn member(n: u8, name: &str) -> FleetMember {
         FleetMember {
@@ -631,6 +523,7 @@ mod tests {
                 app.io = Some(io.clone());
                 let primary = EnvironmentConn {
                     connection: Connection::Ready,
+                    pump: Some((0, gpui::Task::ready(()))),
                     ..EnvironmentConn::saved(ssh.id, ssh.name.clone(), ssh.reach())
                 };
                 let twin = EnvironmentConn {

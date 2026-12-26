@@ -3,13 +3,12 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::LazyLock;
 
 use concierge_client::{Author, Entry, EntryId, EntryKind, PermissionPrompt, TurnOutcome, Update};
 use concierge_core::{MachineId, OutputChange};
 
 use super::{
-    Activity, Fold, OutputFile, Row, WorkSummary, activity, changed, rows, tally, turn_began,
+    Activity, Facts, Fold, History, OutputFile, Row, WorkSummary, activity, tally, turn_began,
 };
 use crate::model::timeline::Timeline;
 
@@ -99,46 +98,35 @@ fn works(path: &str) -> EntryKind {
 }
 
 /// A turn: the user asks, Claude says it'll look, runs two tools, the
-/// second failing, and answers.
-fn finished_turn() -> Vec<EntryKind> {
-    vec![
-        says(Author::User, "Sort my invoices"),
-        says(Author::Claude, "Looking."),
-        calls("c1", "Bash"),
-        returns("c1", false),
-        calls("c2", "Read"),
-        returns("c2", true),
-        says(Author::Claude, "Done."),
-    ]
-}
-
-fn fold<'a>(
+/// Lays out `timeline` with the given live state and opened folds, returning its rows.
+pub(crate) fn rows_of(
+    timeline: &Timeline,
     live: bool,
-    open_turns: &'a HashSet<usize>,
-    open_tools: &'a HashSet<String>,
-) -> Fold<'a> {
-    Fold {
+    working: bool,
+    open: &[Fold<'static>],
+) -> Vec<Row> {
+    let gone = HashSet::new();
+    let elsewhere = std::collections::HashMap::new();
+    let now = Facts {
+        timeline,
+        gone: &gone,
+        elsewhere: &elsewhere,
+        files_revision: 0,
+        shared: false,
         live,
-        working: live,
-        open_turns,
-        open_tools,
-        open_lines: &NO_OPEN_LINES,
-        source_lines: &NO_OPEN_LINES,
-        all_files: &NO_TURNS,
-        gone: &NOTHING_GONE,
+        working,
+        language: 0,
+    };
+    let mut history = History::default();
+    history.follow(&now);
+    for fold in open {
+        history.toggle(fold.clone(), &now);
     }
+    history.rows().to_vec()
 }
-
-/// No Outputs with their first lines opened.
-static NO_OPEN_LINES: LazyLock<HashSet<(usize, PathBuf)>> = LazyLock::new(HashSet::new);
-/// No turns with all their Outputs shown.
-static NO_TURNS: LazyLock<HashSet<usize>> = LazyLock::new(HashSet::new);
-
-/// No Outputs gone.
-static NOTHING_GONE: LazyLock<HashSet<PathBuf>> = LazyLock::new(HashSet::new);
-
+/// Lays out `timeline` with `live` controlling both the turn and working row.
 fn shown(timeline: &Timeline, live: bool) -> Vec<Row> {
-    rows(timeline, &fold(live, &HashSet::new(), &HashSet::new()))
+    rows_of(timeline, live, live, &[])
 }
 
 fn item(item: usize) -> Row {
@@ -210,9 +198,8 @@ fn the_turn_claude_is_on_shows_every_step_and_that_it_is_working() {
 #[test]
 fn an_opened_turn_shows_its_steps_under_its_row() {
     let timeline = timeline(finished_turn());
-    let open_turns = HashSet::from([0]);
 
-    let rows = rows(&timeline, &fold(false, &open_turns, &HashSet::new()));
+    let rows = rows_of(&timeline, false, false, &[Fold::Turn(0)]);
 
     assert_eq!(rows.len(), 6);
     assert!(matches!(rows[1], Row::Work { open: true, .. }));
@@ -301,10 +288,9 @@ fn claudes_last_words_stay_out_of_the_fold_when_a_tool_call_came_after_them() {
         calls("c2", "TodoWrite"),
         returns("c2", false),
     ]);
-    let open_turns = HashSet::from([0]);
 
     assert_eq!(shown(&timeline, false)[2..], [answer(3)]);
-    let opened = rows(&timeline, &fold(false, &open_turns, &HashSet::new()));
+    let opened = rows_of(&timeline, false, false, &[Fold::Turn(0)]);
     assert_eq!(
         opened[2..],
         [
@@ -437,24 +423,30 @@ fn an_output_that_is_gone_keeps_its_chip_marked_gone() {
         writes("/s/chart.png", OutputChange::Created),
         writes("/s/notes.md", OutputChange::Created),
     ]);
-    let (open_turns, open_tools) = (HashSet::new(), HashSet::new());
     let gone = HashSet::from([PathBuf::from("/s/chart.png")]);
-    let fold = Fold {
+    let elsewhere = std::collections::HashMap::new();
+    let now = Facts {
+        timeline: &timeline,
         gone: &gone,
-        ..fold(false, &open_turns, &open_tools)
+        elsewhere: &elsewhere,
+        files_revision: 0,
+        shared: false,
+        live: false,
+        working: false,
+        language: 0,
     };
-
-    let Some(Row::Outputs { files, .. }) = rows(&timeline, &fold).pop() else {
-        panic!("no Outputs card");
+    let mut history = History::default();
+    history.follow(&now);
+    let Row::Outputs { files, .. } = history.rows().last().unwrap() else {
+        panic!("no Outputs card")
     };
-
     let marked: Vec<(&str, bool)> = files
         .iter()
         .map(|file| (file.path.to_str().unwrap(), file.gone))
         .collect();
     assert_eq!(marked, [("/s/chart.png", true), ("/s/notes.md", false)]);
     // The card records what the turn did, so the gone file still counts.
-    assert_eq!(tally(&files), "2 files created");
+    assert_eq!(tally(files), "2 files created");
 }
 
 #[test]
@@ -465,14 +457,12 @@ fn a_files_first_lines_open_only_in_the_turn_the_user_opened_them_in() {
         says(Author::User, "Shorter"),
         writes("/s/notes.md", OutputChange::Changed),
     ]);
-    let (open_turns, open_tools) = (HashSet::new(), HashSet::new());
-    let open_lines = HashSet::from([(2, "/s/notes.md".into())]);
-    let fold = Fold {
-        open_lines: &open_lines,
-        ..fold(false, &open_turns, &open_tools)
-    };
-
-    let rows = rows(&timeline, &fold);
+    let rows = rows_of(
+        &timeline,
+        false,
+        false,
+        &[Fold::Lines(2, PathBuf::from("/s/notes.md").into())],
+    );
 
     let opened: Vec<(usize, bool)> = rows
         .iter()
@@ -621,37 +611,6 @@ fn a_turns_files_are_tallied_by_what_happened_to_them() {
 }
 
 #[test]
-fn only_the_rows_that_differ_are_replaced() {
-    let rows = [item(0), item(1), Row::Partial, Row::Working];
-
-    assert_eq!(changed(&rows, &rows), None);
-    // The answer landed where it streamed in.
-    assert_eq!(
-        changed(&rows, &[item(0), item(1), item(2), Row::Working]),
-        Some((2..3, 1))
-    );
-    // The turn ended and its work folded.
-    let folded = [
-        item(0),
-        Row::Work {
-            turn: 0,
-            summary: WorkSummary {
-                tools: 1,
-                took: None,
-                failure: None,
-            },
-            open: false,
-        },
-        item(2),
-    ];
-    assert_eq!(
-        changed(&[item(0), tool(1, false), item(2), Row::Working], &folded),
-        Some((1..4, 2))
-    );
-    assert_eq!(changed(&[], &[Row::Working]), Some((0..0, 1)));
-}
-
-#[test]
 fn a_turn_began_with_the_users_message() {
     let timeline = timeline(finished_turn());
     assert_eq!(turn_began(&timeline), Some(1_000));
@@ -738,24 +697,8 @@ fn only_claudes_last_message_of_a_finished_turn_is_its_answer() {
     // The earlier turn is over; the one Claude is on has no answer yet.
     assert_eq!(answers(&shown(&timeline, true)), [4]);
     // Its words between tool calls never are, even with the work opened.
-    let open_turns = HashSet::from([0]);
-    let opened = rows(&timeline, &fold(true, &open_turns, &HashSet::new()));
+    let opened = rows_of(&timeline, true, true, &[Fold::Turn(0)]);
     assert_eq!(answers(&opened), [4]);
-}
-
-#[test]
-fn claudes_last_words_are_the_answer_when_tool_calls_came_after_them() {
-    let timeline = timeline(vec![
-        says(Author::User, "Tidy up"),
-        says(Author::Claude, "Looking."),
-        calls("c1", "Bash"),
-        returns("c1", false),
-        says(Author::Claude, "All tidy."),
-        calls("c2", "TodoWrite"),
-        returns("c2", false),
-    ]);
-
-    assert_eq!(answers(&shown(&timeline, false)), [3]);
 }
 
 #[test]
@@ -782,3 +725,31 @@ mod failures;
 mod held;
 mod pending;
 mod prompts;
+
+/// A turn: the user asks, Claude says it'll look, runs two tools, the
+/// second failing, and answers.
+fn finished_turn() -> Vec<EntryKind> {
+    vec![
+        says(Author::User, "Sort my invoices"),
+        says(Author::Claude, "Looking."),
+        calls("c1", "Bash"),
+        returns("c1", false),
+        calls("c2", "Read"),
+        returns("c2", true),
+        says(Author::Claude, "Done."),
+    ]
+}
+
+/// Follows `timeline` in `history` with `live` and pending messages controlling the working row.
+fn follow(history: &mut History, timeline: &Timeline, live: bool) -> super::Change {
+    history.follow(&Facts {
+        timeline,
+        gone: &HashSet::new(),
+        elsewhere: &std::collections::HashMap::new(),
+        files_revision: 0,
+        shared: false,
+        live,
+        working: live || timeline.awaits_claude(),
+        language: 0,
+    })
+}

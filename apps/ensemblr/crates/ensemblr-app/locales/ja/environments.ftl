@@ -36,8 +36,6 @@ environments-none-added = 他のコンピューターはまだありません。
 environments-remove-body = Ensemblr はそのコンピューターに接続しなくなります。そのコンピューター上は何も変わらず、ワークスペースとセッションはそのまま残ります。あとで追加し直せます。
 # Its button.
 environments-remove-ok = 削除
-# The Cancel button.
-environments-cancel = キャンセル
 # How an Environment stands, as the chip says.
 environments-state-ready = 接続済み
 # Connecting.

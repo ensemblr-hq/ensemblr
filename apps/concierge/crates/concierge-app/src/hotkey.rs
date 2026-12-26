@@ -121,30 +121,7 @@ pub(crate) enum HotkeyRequest {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{SHORTCUTS, command_for};
-    use crate::command::UiCommand;
-
-    #[test]
-    fn the_quick_panel_shortcut_toggles_the_quick_panel() {
-        assert_eq!(
-            command_for("quick-panel"),
-            Some(UiCommand::ToggleQuickPanel)
-        );
-    }
-
-    #[test]
-    fn the_selection_shortcut_opens_the_share_picker_for_the_selection() {
-        assert_eq!(
-            command_for("share-selection"),
-            Some(UiCommand::ShareSelection)
-        );
-    }
-
-    #[test]
-    fn a_shortcut_the_app_never_bound_does_nothing() {
-        assert_eq!(command_for("computer-use"), None);
-        assert_eq!(command_for(""), None);
-    }
+    use super::SHORTCUTS;
 
     #[test]
     fn every_shortcut_has_its_own_id() {

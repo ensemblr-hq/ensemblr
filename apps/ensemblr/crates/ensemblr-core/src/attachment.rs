@@ -371,13 +371,6 @@ mod tests {
     }
 
     #[test]
-    fn a_terminal_is_a_reference_in_the_field_but_no_link() {
-        let kind = AttachmentKind::Terminal;
-        assert!(kind.is_reference() && !kind.is_link() && !kind.in_tray());
-        assert_eq!(serde_json::to_string(&kind).unwrap(), "\"terminal\"");
-    }
-
-    #[test]
     fn a_name_is_one_path_component() {
         assert_eq!(
             safe_name(" Run · dev-server.txt "),

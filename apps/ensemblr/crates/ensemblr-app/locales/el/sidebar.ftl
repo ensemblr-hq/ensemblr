@@ -57,8 +57,6 @@ sidebar-delete-title = Διαγραφή του { $name };
 sidebar-delete-body = Η αρχειοθετημένη δουλειά του, το worktree του και ο κλάδος που δημιούργησε χάνονται οριστικά.
 # Its button.
 sidebar-delete = Διαγραφή
-# Cancel, in every dialog.
-sidebar-cancel = Άκυρο
 # A Harness's name. Case: claude-code.
 # Same as English.
 sidebar-harness-claude-code = Claude Code

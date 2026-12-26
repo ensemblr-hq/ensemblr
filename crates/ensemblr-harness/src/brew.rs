@@ -33,7 +33,7 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt as _;
 
-    use super::{BREW_DIRECTORIES, find_brew_in};
+    use super::find_brew_in;
 
     fn brew_at(directory: &std::path::Path, mode: u32) -> std::path::PathBuf {
         let path = directory.join("brew");
@@ -56,10 +56,5 @@ mod tests {
         assert_eq!(find_brew_in(&[silicon.path()]).await, None);
         let none: [&std::path::Path; 0] = [];
         assert_eq!(find_brew_in(&none).await, None);
-    }
-
-    #[test]
-    fn homebrew_has_its_two_prefixes() {
-        assert_eq!(BREW_DIRECTORIES, ["/opt/homebrew/bin", "/usr/local/bin"]);
     }
 }

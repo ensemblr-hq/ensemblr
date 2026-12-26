@@ -1,3 +1,5 @@
+experimental = ["setup-scripts"]
+
 # A run reports every failure, not only the first: on another host it takes
 # half an hour.
 [profile.default]
@@ -8,7 +10,7 @@ fail-fast = false
 # their real-time delivery budgets.
 [[profile.default.overrides]]
 platform = 'cfg(target_os = "macos")'
-filter = '(package(ensemblr-daemon) & test(/^live::tests::/)) | (package(concierge-daemon) & (test(/^automation::watch::tests::/) | (binary(triggers) & test(/watched/))))'
+filter = '(package(ensemblr-daemon) & test(/^live::tests::/)) | (package(concierge-daemon) & (test(/^automation::watch::tests::/) | test(/^triggers::.*watched/)))'
 threads-required = "num-test-threads"
 
 # Each of these starts real daemons, and macOS checks every new binary
@@ -19,5 +21,20 @@ daemon-processes = { max-threads = 3 }
 
 [[profile.default.overrides]]
 platform = 'cfg(target_os = "macos")'
-filter = 'package(concierge-daemon) & (binary(ensemblr) | binary(ensemblr_bridge) | binary(triggers))'
+filter = 'package(concierge-daemon) & binary(it) & test(/^(ensemblr|ensemblr_bridge|triggers)::/)'
 test-group = 'daemon-processes'
+
+# On macOS, the first preference a test reads makes CoreFoundation look for the
+# main bundle by listing the binary's whole folder, twice. target/debug/deps
+# holds tens of thousands of object files, so that cost every test of a crate
+# that links AppKit over a second. CFProcessPath makes it look in an empty
+# folder instead. Apple doesn't document the variable: if it ever stops
+# working, tests get slow again and nothing else changes. What a test starts
+# inherits it, and a real .app bundle then can't find its own bundle id or
+# resources: a test that starts one must remove the variable for it.
+[scripts.setup.macos-main-bundle]
+command = ["sh", "-c", 'echo CFProcessPath=/var/empty/test >> "$NEXTEST_ENV"']
+
+[[profile.default.scripts]]
+platform = 'cfg(target_os = "macos")'
+setup = "macos-main-bundle"

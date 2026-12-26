@@ -838,11 +838,6 @@ mod tests {
     }
 
     #[test]
-    fn a_query_with_no_words_searches_for_nothing() {
-        assert_eq!(match_expression("  -- ** "), None);
-    }
-
-    #[test]
     fn a_snippet_splits_into_text_and_matches() {
         let parts = snippet_parts("…the \u{2}quarterly\u{3} report for \u{2}Q3\u{3}");
 

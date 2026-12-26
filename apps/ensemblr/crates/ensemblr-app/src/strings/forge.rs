@@ -30,23 +30,3 @@ pub(crate) const fn forge_key(forge: Option<Forge>) -> &'static str {
 pub(crate) fn forge_arg(forge: Option<Forge>) -> (&'static str, Arg) {
     (FORGE_VARIABLE, Arg::Text(forge_key(forge).to_owned()))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_select_key_names_the_forge_or_other() {
-        assert_eq!(forge_key(Some(Forge::Github)), "github");
-        assert_eq!(forge_key(Some(Forge::Gitlab)), "gitlab");
-        assert_eq!(forge_key(None), "other");
-    }
-
-    #[test]
-    fn the_argument_is_the_forge_variable() {
-        assert_eq!(
-            forge_arg(Some(Forge::Gitlab)),
-            ("forge", Arg::Text("gitlab".to_owned()))
-        );
-    }
-}

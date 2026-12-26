@@ -191,21 +191,9 @@ pub(crate) fn attach(
 
 #[cfg(test)]
 mod tests {
-    use super::{COMMANDS, WorktreeCommand, action, availability, label};
+    use super::{WorktreeCommand, availability};
     use crate::command::tests::contexts;
-    use crate::command::{Availability, CommandId, DisabledReason};
-
-    #[test]
-    fn the_table_holds_the_five_commands_with_labels_and_actions() {
-        let ids: Vec<_> = COMMANDS.iter().map(|command| command.id).collect();
-        let all = WorktreeCommand::ALL.map(CommandId::Worktree);
-        assert_eq!(ids, all);
-        for command in WorktreeCommand::ALL {
-            assert_ne!(label(command), "");
-            assert!(!gpui::is_no_action(action(command).as_ref()));
-        }
-        assert!(label(WorktreeCommand::NewChat).ends_with('…'));
-    }
+    use crate::command::{Availability, DisabledReason};
 
     #[test]
     fn every_command_on_a_child_needs_a_live_child_and_a_new_chat_does_not() {

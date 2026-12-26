@@ -587,9 +587,8 @@ async fn follow_queue(client: Client, sender: UnboundedSender<Vec<JobView>>) {
     }
 }
 
-/// Hands on every change: the jobs at the start, then all of them again
-/// on each change; none while the daemon is gone, whose queue goes with
-/// it.
+/// Sends the opening jobs and every change from `client` through `sender`.
+/// Returns when the sender closes or a permanent subscription failure occurs.
 async fn pump(client: &Client, sender: &UnboundedSender<Vec<JobView>>) {
     let mut feed = match client.subscribe_queue().await {
         Ok(feed) => feed,
@@ -598,7 +597,7 @@ async fn pump(client: &Client, sender: &UnboundedSender<Vec<JobView>>) {
             return;
         }
     };
-    if sender.send(feed.start().to_vec()).is_err() {
+    if sender.send(feed.start().clone()).is_err() {
         return;
     }
     loop {

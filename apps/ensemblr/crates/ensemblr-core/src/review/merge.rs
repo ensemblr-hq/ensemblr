@@ -142,6 +142,8 @@ pub struct AfterMerge {
 /// The merge dialog's summary: the first step.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MergePreview {
+    /// This head carries commits whose ids must be preserved.
+    pub preserve_commits: bool,
     /// The pull request.
     pub pr: PrRef,
     /// Its title.

@@ -330,7 +330,10 @@ impl Renewal {
         drop(guard);
         if self.fleet.is_some() {
             let shared = Arc::clone(shared);
-            tokio::spawn(async move { crate::fleet::ask_members(&shared).await });
+            shared
+                .tasks
+                .clone()
+                .spawn(async move { crate::fleet::ask_members(&shared).await });
         }
         Ok(tokens.access)
     }

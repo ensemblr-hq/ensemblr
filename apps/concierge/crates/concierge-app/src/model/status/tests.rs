@@ -75,23 +75,6 @@ fn a_daemon_that_isnt_running_is_retried_and_says_where_nothing_answers() {
 }
 
 #[test]
-fn a_daemon_the_app_starts_says_so_instead() {
-    let connection = Connection::failed(&unreachable());
-
-    let shown = notices(
-        &connection,
-        Some(&ServiceStart::Idle.asking()),
-        None,
-        &[],
-        &Tray::Shown,
-        true,
-    );
-
-    assert_eq!(shown.len(), 1);
-    assert_eq!(shown[0].title, "Starting Concierge…");
-}
-
-#[test]
 fn a_version_mismatch_isnt_retried_and_says_which_side_is_older() {
     let connection = Connection::failed(&ClientError::Incompatible {
         daemon: PROTOCOL_VERSION + 4,

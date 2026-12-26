@@ -22,6 +22,8 @@
 //! - `actor`: one task per running Session (B), with `approvals`, how it
 //!   answers permission requests and Questions, and `followup`, its queue;
 //!   `launch`: what its Harness starts with (B);
+//! - `feeds`: who is subscribed to a Session, how one at rest is put in the
+//!   hub, and how its feed follows the record;
 //! - `harness`: the enums over each Harness's backend and session (A);
 //! - `harnesses`: which Harnesses run here, their readiness and models (A);
 //! - `normalize`: events into entries, live blocks and states, pure (C);
@@ -40,7 +42,9 @@ mod actor;
 mod approvals;
 mod branch;
 pub(crate) mod child_notes;
+mod connector_notice;
 mod edit;
+mod feeds;
 mod followup;
 pub(crate) use followup::recover_queues;
 mod gate;
@@ -64,15 +68,20 @@ use std::sync::{Arc, Mutex};
 
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::permission::{PermissionMode, effective_mode};
-use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_core::{ProjectId, SessionId, SessionRecord, WorkspaceId};
-use ensemblr_protocol::{Failure, Request, RequestId, Response, SessionState};
+use ensemblr_protocol::{Failure, Request, Response};
 use rusqlite::OptionalExtension as _;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 
 pub(crate) use self::approvals::{Answered, Asked, ask, confirming};
+pub(crate) use self::connector_notice::{connectors_said, records};
 pub(crate) use self::edit::close_when_idle;
+use self::feeds::register;
+pub(crate) use self::feeds::{
+    at_rest, at_rest_now, disconnected, follow, imported, opened, plan_pending, subscribe,
+    unsubscribe,
+};
 pub(crate) use self::harnesses::Choice;
 pub(crate) use self::notes::{flush_timeline, note, stop};
 use self::open::send;
@@ -86,9 +95,7 @@ pub(crate) use self::actor::{
 use self::harnesses::Harnesses;
 use self::writer::EntryWriter;
 use crate::config::Config;
-use crate::hub::sessions::{SessionFeed, deliver};
-use crate::metrics::add;
-use crate::outbox::{ConnectionId, Subscriber};
+use crate::hub::sessions::SessionFeed;
 use crate::shared::Shared;
 use crate::state::{Records, WorkspaceEntry, lock};
 use crate::workspaces;
@@ -325,18 +332,6 @@ fn set_permission_mode(
         let event = WorkspaceEvent::PermissionModeChanged { mode };
         workspaces::record(shared, workspace, &event, |_| Ok(()))?;
     }
-    let records = shared.state.records();
-    let effective = records
-        .workspaces
-        .get(&workspace)
-        .map(|entry| mode_of(shared, &records, entry))
-        .unwrap_or_default();
-    drop(records);
-    for feed in shared.live.hub.session_feeds() {
-        if feed.summary().workspace == workspace {
-            feed.update_detail(|detail| detail.mode = effective);
-        }
-    }
     workspaces::answer(shared, workspace, Vec::new())
 }
 
@@ -485,12 +480,8 @@ pub(crate) fn recorded(
     shared
         .state
         .records()
-        .workspaces
-        .values()
-        .find_map(|entry| {
-            let record = entry.workspace.sessions.get(&session)?;
-            Some((entry.workspace.id, record.clone()))
-        })
+        .session(session)
+        .map(|(entry, record)| (entry.workspace.id, record.clone()))
         .ok_or(Failure::UnknownSession { session })
 }
 
@@ -528,51 +519,6 @@ pub(crate) fn mode_of(
     )
 }
 
-/// Opens a Session subscription → `SessionSubscribed`.
-pub(crate) fn subscribe(
-    shared: &Arc<Shared>,
-    session: SessionId,
-    subscriber: Subscriber,
-) -> Result<Response, Failure> {
-    let feed = shared
-        .live
-        .hub
-        .session(session)
-        .ok_or(Failure::UnknownSession { session })?;
-    let (watcher, view) = feed.watch(subscriber);
-    let daemon = Arc::downgrade(shared);
-    tokio::spawn(deliver(watcher, feed, move || {
-        if let Some(shared) = daemon.upgrade() {
-            add(&shared.metrics.resyncs, 1);
-        }
-    }));
-    Ok(Response::SessionSubscribed {
-        view: Box::new(view),
-    })
-}
-
-/// Ends the Session subscription `subscription` on `connection`. Whether
-/// there was one.
-pub(crate) fn unsubscribe(
-    shared: &Shared,
-    connection: ConnectionId,
-    subscription: RequestId,
-) -> bool {
-    shared
-        .live
-        .hub
-        .session_feeds()
-        .iter()
-        .any(|feed| feed.unwatch(|subscriber| subscriber.is(connection, subscription)))
-}
-
-/// Ends every Session subscription of `connection`, which has gone.
-pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
-    for feed in shared.live.hub.session_feeds() {
-        feed.unwatch(|subscriber| subscriber.connection() == connection);
-    }
-}
-
 /// Runs once the daemon's state is open: starts the store writer, probes
 /// the Harnesses in the background, and tells the hub
 /// of every recorded Session. None of those runs: they show as idle, and
@@ -581,7 +527,10 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     let writer = Arc::clone(&shared.sessions.writer);
     tokio::spawn(writer::run(writer, Arc::downgrade(shared)));
     let probing = Arc::clone(shared);
-    tokio::spawn(async move { probing.sessions.harnesses.probe(&probing).await });
+    shared
+        .tasks
+        .clone()
+        .spawn(async move { probing.sessions.harnesses.probe(&probing).await });
     let (recorded, projects) = {
         let records = shared.state.records();
         let projects: HashMap<_, _> = records
@@ -592,140 +541,15 @@ pub(crate) fn started(shared: &Arc<Shared>) {
         let recorded: Vec<_> = records
             .workspaces
             .values()
-            .flat_map(|entry| {
-                let workspace = entry.workspace.id;
-                entry
-                    .workspace
-                    .sessions
-                    .iter()
-                    .map(move |(id, record)| (*id, workspace, record.clone()))
-            })
+            .flat_map(|entry| &entry.workspace.sessions)
+            .map(|(id, record)| (*id, record.clone()))
             .collect();
         (recorded, projects)
     };
     lock(&shared.sessions.projects).extend(projects);
-    for (id, workspace, record) in recorded {
-        register(shared, id, workspace, record);
-    }
-}
-
-/// Takes in the Sessions of `workspace` as the cutover or a move brought
-/// them in (phase 17): a feed for each one the hub doesn't know yet, a
-/// known one's modes, plan, state and close time refreshed, as a new
-/// feed would read them (a Workspace that moves
-/// away and back keeps its old feeds here), and for every one with no
-/// Harness running here, its timeline's end
-/// as the store has it now, after the imported rows, so the next turn
-/// continues after them rather than writing over them from the start. It
-/// forgets whether such a Session said its Connectors are down: the
-/// imported rows may say so, and its next run reads the store again.
-pub(crate) fn imported(shared: &Shared, workspace: WorkspaceId) {
-    let recorded: Vec<(SessionId, SessionRecord)> = shared
-        .state
-        .records()
-        .workspaces
-        .get(&workspace)
-        .map(|entry| {
-            let sessions = &entry.workspace.sessions;
-            sessions
-                .iter()
-                .map(|(id, record)| (*id, record.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
     for (id, record) in recorded {
-        if shared.sessions.commands(id).is_some() {
-            continue;
-        }
-        lock(&shared.sessions.connectors_said).remove(&id);
-        if let Some(feed) = shared.live.hub.session(id) {
-            let hub = &shared.live.hub;
-            feed.update_summary(hub, |summary| {
-                summary.modes = record.modes;
-                summary.closed_at = record.closed_at.filter(|_| record.closed);
-            });
-            feed.update_detail(|detail| detail.plan.clone_from(&record.plan));
-            feed.set_state(hub, resting(&record));
-            lock(&shared.sessions.positions).insert(id, timeline_end(shared, id));
-        } else {
-            register(shared, id, workspace, record);
-        }
+        register(shared, id, &record);
     }
-}
-
-/// The state an open Session with no turn running shows, from its
-/// `record`: `AwaitingPlanReview` while its plan waits, so the review bar
-/// and the refusal of `check_send` agree, else `Idle`.
-pub(crate) fn at_rest(record: &SessionRecord) -> SessionState {
-    if record
-        .plan
-        .as_ref()
-        .is_some_and(|plan| plan.state == ensemblr_core::plan::PlanState::Pending)
-    {
-        SessionState::AwaitingPlanReview
-    } else {
-        SessionState::Idle
-    }
-}
-
-/// [`at_rest`] for `session` as its record stands now: `Idle` for one that
-/// isn't recorded.
-pub(crate) fn at_rest_now(shared: &Shared, session: SessionId) -> SessionState {
-    recorded(shared, session).map_or(SessionState::Idle, |(_, record)| at_rest(&record))
-}
-
-/// The state a recorded Session with no Harness running here shows:
-/// `Closed` when it is, else [`at_rest`].
-fn resting(record: &SessionRecord) -> SessionState {
-    if record.closed {
-        SessionState::Closed
-    } else {
-        at_rest(record)
-    }
-}
-
-/// Tells the hub of the recorded Session `id`, at rest (or closed), and
-/// keeps where its timeline ends for its next turn.
-fn register(shared: &Shared, id: SessionId, workspace: WorkspaceId, record: SessionRecord) {
-    let position = timeline_end(shared, id);
-    let unread = if position.seq > record.read_through.0 {
-        unread(shared, id, record.read_through.0)
-    } else {
-        0
-    };
-    let state = resting(&record);
-    let feed = Arc::new(SessionFeed::new(id, workspace, record, state, true));
-    let hub = &shared.live.hub;
-    hub.put_session(Arc::clone(&feed));
-    feed.update_summary(hub, |summary| summary.unread = unread);
-    if let Err(error) = followup::name_legacy(shared, id) {
-        tracing::warn!(session = %id, %error, "couldn't name old queued prompts");
-    }
-    followup::publish(shared, &feed);
-    lock(&shared.sessions.positions).insert(id, position);
-}
-
-/// What `session` has unread after `through` as the daemon starts: 1 when
-/// an entry after it isn't the user's own prompt, else 0. Counting them all
-/// read every unread entry of every Session, so the start grew with the
-/// store; the clients show only whether something is unread.
-fn unread(shared: &Shared, session: SessionId, through: u64) -> u32 {
-    let found = shared.state.store().read(|sql| {
-        let found: bool = sql
-            .prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM timeline \
-                 WHERE session = ?1 AND seq > ?2 AND kind <> 'user_prompt')",
-            )?
-            .query_row(
-                rusqlite::params![
-                    session.to_string(),
-                    i64::try_from(through).unwrap_or(i64::MAX)
-                ],
-                |row| row.get(0),
-            )?;
-        Ok(found)
-    });
-    u32::from(found.unwrap_or_default())
 }
 
 /// Where `session`'s timeline ends in the store: its last row, found by
@@ -758,75 +582,6 @@ pub(crate) fn timeline_end(shared: &Shared, session: SessionId) -> Position {
     }
 }
 
-/// Whether the Session `spawn` starts a Harness run of said its Connectors
-/// are down in an earlier run: a Session says so once, so this run says
-/// nothing of them. A Session with no timeline yet said nothing; any other
-/// reads the store at its first run in this daemon, and the daemon keeps
-/// the answer, so a run that ends and starts again within the writer's
-/// tick finds its own notice.
-pub(crate) fn connectors_said(shared: &Shared, spawn: &actor::Spawn) -> bool {
-    if spawn.position.seq == 0 {
-        return false;
-    }
-    if let Some(said) = lock(&shared.sessions.connectors_said).get(&spawn.id) {
-        return *said;
-    }
-    let said = timeline_says_connectors_down(shared, spawn.id);
-    *lock(&shared.sessions.connectors_said)
-        .entry(spawn.id)
-        .or_insert(said)
-}
-
-/// Whether `session`'s timeline records `kind`: a sub-agent's Session,
-/// whose `feed` says its depth, drops a notice of a problem that didn't
-/// stop its turn (`normalize::quiet_below_root`). A Connector down notice
-/// it records marks the Session's Connectors said, for its next run.
-pub(crate) fn records(
-    shared: &Shared,
-    session: SessionId,
-    feed: &SessionFeed,
-    kind: &EntryKind,
-) -> bool {
-    if !normalize::quiet_below_root(kind) {
-        return true;
-    }
-    if feed.summary().depth > 0 {
-        return false;
-    }
-    if let EntryKind::Notice {
-        notice: SessionNotice::ConnectorDown { .. },
-        ..
-    } = kind
-    {
-        lock(&shared.sessions.connectors_said).insert(session, true);
-    }
-    true
-}
-
-/// Whether `session`'s timeline in the store holds a Connector down
-/// notice. A read that fails says no, and the notice shows again rather
-/// than never.
-///
-/// The read walks the Session's rows, since no index holds notices: once
-/// per Session a daemon runs, a few milliseconds on a long timeline. An
-/// index would add a migration, and an older Ensemblr refuses a newer
-/// store.
-fn timeline_says_connectors_down(shared: &Shared, session: SessionId) -> bool {
-    let read = shared.state.store().read(|sql| {
-        let said = sql
-            .prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM timeline WHERE session = ?1 AND kind = 'notice'
-                   AND json_extract(body, '$.kind.notice.code') = 'connector_down')",
-            )?
-            .query_row([session.to_string()], |row| row.get(0))?;
-        Ok(said)
-    });
-    read.unwrap_or_else(|error| {
-        tracing::warn!(%error, %session, "couldn't read whether a Session's Connectors were said down");
-        false
-    })
-}
-
 /// The sub-agents `parent` spawned (phase 12): the Sessions whose
 /// recorded lineage names it as their parent and which it opened as
 /// children, not peers or reviews, closed ones included.
@@ -835,10 +590,7 @@ pub(crate) fn children(records: &Records, parent: SessionId) -> Vec<SessionId> {
         .workspaces
         .values()
         .flat_map(|entry| entry.workspace.sessions.iter())
-        .filter(|(_, record)| {
-            record.lineage.parent == Some(parent)
-                && record.lineage.spawn == Some(ensemblr_core::control::SpawnKind::Child)
-        })
+        .filter(|(_, record)| record.lineage.is_child_of(parent))
         .map(|(id, _)| *id)
         .collect()
 }
@@ -947,6 +699,7 @@ mod tests {
         let config = crate::config::Config {
             harnesses: false,
             ..crate::config::Config::new(Places::under(std::path::Path::new("/nowhere")))
+                .without_file_watching()
         };
         let sessions = super::Sessions::new(&config);
         let id = |n: u8| -> ensemblr_core::SessionId {
@@ -954,7 +707,7 @@ mod tests {
                 .parse()
                 .unwrap()
         };
-        let soon = Duration::from_millis(200);
+        let soon = crate::PATIENCE;
 
         let held = sessions.reopening(id(1)).await;
         let other = timeout(soon, sessions.reopening(id(2))).await;

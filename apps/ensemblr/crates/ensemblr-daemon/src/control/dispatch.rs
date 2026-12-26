@@ -1,43 +1,32 @@
-//! The daemon's answer to the server (Builder B; phase 12's §3.6–3.8):
-//! for each call, the [`Moment`](ensemblr_control::Moment) from phase 11's
-//! modes snapshot, `ensemblr_control::policy::decide`, the scope (writes
-//! only in the caller's own Workspace, ids resolved to theirs, a manager
-//! only over its own leaves, no wait on an ancestor), the guardrails'
-//! reservation on the ledger, the confirmation, then `super::ops::run`,
-//! and the reservation settled or refunded.
+//! The daemon's answer to the server (phase 12's §3.6–3.8, ADR 0270): for
+//! each call it [`look`]s once, asks `ensemblr_control::policy::decide`,
+//! reserves the guardrails' spend, asks the user what `decide` said to ask
+//! and then, from a new look, whether what the call names is still the
+//! caller's, runs `super::ops::run`, and settles or refunds the spend.
 //!
-//! The order inside [`dispatch`]: for an automation run, the five-op
-//! allowlist and then its Project scope, before anything about the target is
-//! read (ADR 0251); the decision (static axes, Plan Mode,
-//! AFK, the Permission mode, the overlays), the write scope, the
-//! Concierge's linked Projects ([`linked`]), the
-//! reservation, each confirmation (AFK approves a control write and a
-//! settings change at this boundary only; a peer and a frontier model it
-//! has refused already), then the handler. A non-blocking call's
-//! confirmations end with its deadline (ADR 0175). A call dropped while it
-//! waits on the user withdraws its confirmation and refunds its spend; one
-//! dropped while its handler runs keeps the spend, since its effect may
-//! have landed. The conversation ops' own scope rules (a manager's leaves,
-//! a wait's deadlock) are their handlers'.
+//! AFK approves a control write and a settings change at the confirmation
+//! only. A non-blocking call's confirmations end with its deadline (ADR 0175).
+//! A call dropped while it waits on the user withdraws its confirmation and
+//! refunds its spend; one dropped while its handler runs keeps the spend,
+//! since its effect may have landed.
 
 mod confirm;
-pub(crate) mod linked;
-mod moment;
+pub(crate) mod look;
 pub(crate) mod scope;
 pub(crate) mod spend;
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};
 
-use ensemblr_control::policy::{self, decide_spelled};
-use ensemblr_control::{
-    Audience, Code, Dispatch, Envelope, OpArgs, Origin, Pending, Reply, Verdict,
-};
+use ensemblr_control::args::workspace;
+use ensemblr_control::policy;
+use ensemblr_control::{Audience, Code, Dispatch, Envelope, OpArgs, Origin, Pending, Reply};
 use ensemblr_core::WorkspaceId;
 
 use super::feed::Feed;
 use super::ledger::Ledger;
 use crate::shared::Shared;
+use look::look;
 
 /// The ledger's lock, the confirmations waiting, the frontier models
 /// approved, the control subscribers.
@@ -94,43 +83,27 @@ fn audience(shared: &Shared, origin: &Origin) -> Audience {
     }
 }
 
-/// Runs `args` for `origin` against `shared`, from policy through reservation to the reply.
-/// Returns the handler's result or the policy, scope, confirmation or guardrail refusal.
+/// Runs `args` for `origin` against `shared`, from policy through reservation
+/// to the reply. Returns the handler's result or the refusal of the policy,
+/// the arguments, the guardrails or the confirmation.
 async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply {
     let op = args.op();
-    if origin.automation().is_some() {
-        policy::automation_gate(origin, op)?;
-        linked::check(shared, origin, &args)?;
-    }
-    if let OpArgs::Workspace(ensemblr_control::args::workspace::Args::UpdateAppSettings(input)) =
-        &args
-    {
+    let seen = look(shared, origin, &args)?;
+    let asks = policy::decide(origin, &args, &seen)?;
+    if let OpArgs::Workspace(workspace::Args::UpdateAppSettings(input)) = &args {
         super::ops::workspace::validate_update_app_settings(input)?;
     }
-    let workspace = scope::workspace_of(shared, origin, &args);
-    let audience = audience(shared, origin);
-    let Some(moment) = moment::moment(shared, origin, workspace) else {
-        return Err(Envelope::new(
-            Code::Internal,
-            ensemblr_policy::reason::UNREACHABLE,
-        ));
-    };
-    let facts = moment::facts(shared, origin, workspace, &args);
-    let asks = match decide_spelled(&audience, Some(&moment), op, &facts, origin.spelling) {
-        Verdict::Refuse(refusal) => return Err(refusal),
-        Verdict::Allow => Vec::new(),
-        Verdict::Confirm(kind) => confirm::asks(kind, facts),
-    };
-    scope::check(origin, &args)?;
-    linked::check(shared, origin, &args)?;
     let mut spent = spend::reserve(shared, origin, op)?;
-    let asked = async {
-        for kind in asks {
-            confirm::confirm(shared, origin, workspace, &moment, kind, &args).await?;
-        }
-        Ok::<(), Envelope>(())
-    };
-    confirm::within(shared, op, asked).await?;
+    if !asks.is_empty() {
+        let asked = async {
+            for kind in asks {
+                confirm::confirm(shared, origin, &seen, *kind, &args).await?;
+            }
+            Ok::<(), Envelope>(())
+        };
+        confirm::within(shared, op, asked).await?;
+        policy::reach(origin, &args, &look(shared, origin, &args)?)?;
+    }
     spent.started();
     let reply = Box::pin(spent.run(super::ops::run(shared, origin, args))).await;
     spent.finish(reply.is_ok());

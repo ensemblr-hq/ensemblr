@@ -43,9 +43,6 @@ child-worktrees-mark-discarded = 已丢弃
 # The confirm before a discard: what happens to the work.
 child-worktrees-discard-body = 此操作会关闭其中的会话并移除工作树。工作内容会以快照引用保留在 Git 中，不会丢失。
 
-# The confirm's cancel button.
-child-worktrees-cancel = 取消
-
 # The new chat's dialog: its title.
 child-worktrees-new-chat-title = 在子工作树中开始新聊天
 

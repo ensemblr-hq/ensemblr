@@ -63,6 +63,7 @@ fn draw(
 ) -> AnyElement {
     let source = Source::of(id);
     let workspace = row::workspace(timeline.read(cx), cx);
+    let session = Some(timeline.read(cx).session());
     if let (Some(Source::Live(index)), TextPart::Streaming) = (source, part) {
         let view = timeline
             .read(cx)
@@ -72,7 +73,7 @@ fn draw(
         return match view {
             Some(view) => TextView::new(&view)
                 .plugin(timeline.read(cx).answers())
-                .on_link_click(attachment::on_link(workspace))
+                .on_link_click(attachment::on_link(workspace, session))
                 .into_any_element(),
             None => div().child(text.clone()).into_any_element(),
         };
@@ -97,7 +98,7 @@ fn draw(
     }
     let view = TextView::new(&state)
         .selectable(true)
-        .on_link_click(attachment::on_link(workspace));
+        .on_link_click(attachment::on_link(workspace, session));
     let view = match part {
         TextPart::Prompt => view
             .style(verbatim_style(cx))

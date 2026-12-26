@@ -370,20 +370,3 @@ impl Render for HarnessesPane {
         stack(sections)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use ensemblr_core::HarnessId;
-
-    use super::{executable, mark_path};
-
-    #[test]
-    fn the_test_agent_borrows_no_harness_mark_and_has_no_program_row() {
-        assert_eq!(executable(HarnessId::Fake), None);
-        let fake = mark_path(HarnessId::Fake);
-        for harness in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
-            assert_ne!(mark_path(harness), fake, "{harness:?}");
-            assert!(executable(harness).is_some(), "{harness:?}");
-        }
-    }
-}

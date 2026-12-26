@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ensemblr_core::events::{self, ProjectEvent, WorkspaceEvent, fold_project};
+use ensemblr_core::forge::ForgeSetting;
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::naming;
 use ensemblr_core::paths::Isolation;
@@ -305,9 +306,8 @@ pub(crate) async fn clone_hosted(
         return Err(invalid_repository());
     }
     let address = format!("https://{host}/{repository}");
-    let target =
-        crate::forge::classify_url(shared, &address, ensemblr_core::forge::ForgeSetting::Auto)
-            .ok_or_else(invalid_repository)?;
+    let target = crate::forge::classify_url(shared, &address, ForgeSetting::Auto)
+        .ok_or_else(invalid_repository)?;
     let source = shorthand_source(address, target).ok_or_else(invalid_repository)?;
     clone_from_source(shared, source, destination, log).await
 }
@@ -605,7 +605,7 @@ fn explicit_source(shared: &Shared, input: &str) -> Option<CloneSource> {
     path.split('/').all(is_safe_segment).then_some(())?;
     Some(CloneSource {
         address: input.to_owned(),
-        target: crate::forge::classify_url(shared, input, ensemblr_core::forge::ForgeSetting::Auto),
+        target: crate::forge::classify_url(shared, input, ForgeSetting::Auto),
         explicit: true,
     })
 }
@@ -641,17 +641,20 @@ fn matching_checkout(destination: &Path, repository: &str) -> Option<PathBuf> {
     (origin == key).then_some(real)
 }
 
-/// Returns the github.com repository named by `remote` in the checkout at `root`.
+/// Returns the github.com repository that `remote` of the checkout at `root`
+/// names, reading its addresses as [`crate::forge::Remote`] does: the
+/// configured one, then what git's `insteadOf` makes of it. `None` when neither
+/// is on github.com or the remote can't be read through `shared`.
 pub(crate) async fn remote_github_repository(
-    config: &crate::config::Config,
+    shared: &Shared,
     root: &Path,
     remote: &str,
 ) -> Option<String> {
-    cli::remote_url(config, root, remote)
-        .await
-        .ok()
-        .flatten()
-        .and_then(|url| github_repository(&url))
+    let read = crate::forge::Remote::read(shared, root, remote, ForgeSetting::Auto).await;
+    read.ok()?
+        .urls
+        .iter()
+        .find_map(|url| github_repository(url))
 }
 
 /// `owner/repo` from a GitHub URL, either form.
@@ -719,9 +722,10 @@ fn register(
         personal: ensemblr_core::layers::PersonalSettings::default(),
     };
     let project = info(shared, &entry);
-    shared.state.records().projects.insert(id, entry);
+    shared.state.records_mut().projects.insert(id, entry);
     shared.live.hub.put_project(project.clone());
     crate::setup::projects_changed(shared);
+    crate::integrations::trackers::changed(shared);
     Ok(Response::Project { project })
 }
 
@@ -796,7 +800,8 @@ fn removable(shared: &Arc<Shared>, project: ProjectId) -> Result<Removable, Fail
 }
 
 /// Removes `project` from `shared` and forgets its archived Workspaces and
-/// their cached pictures. Project files stay on disk.
+/// their cached pictures, then refreshes the Backlog. Project files stay on
+/// disk.
 ///
 /// The checks run twice. The first refuses a removal that is already known to
 /// fail, before anything is cancelled: only a refusal there guarantees that no
@@ -840,7 +845,6 @@ pub(crate) async fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<R
             &WorkspaceEvent::Deleted,
             workspaces::drop_rows(workspace),
         )?;
-        shared.live.hub.remove_workspace(workspace);
     }
     shared
         .state
@@ -858,10 +862,11 @@ pub(crate) async fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<R
         .projects
         .get(&project)
         .map(|entry| entry.place.path.clone());
-    shared.state.records().projects.remove(&project);
+    shared.state.records_mut().projects.remove(&project);
     shared.live.hub.remove_project(project);
     crate::automation::project_removed(shared, project, clone);
     crate::setup::projects_changed(shared);
+    crate::integrations::trackers::changed(shared);
     Ok(Response::Done)
 }
 
@@ -882,7 +887,7 @@ pub(crate) fn set_personal(
         .map_err(|error| workspaces::internal(&error))?;
     let mode = matches!(setting, PersonalSetting::PermissionMode(_));
     let forge = matches!(setting, PersonalSetting::Forge(_));
-    if let Some(entry) = shared.state.records().projects.get_mut(&project) {
+    if let Some(entry) = shared.state.records_mut().projects.get_mut(&project) {
         entry.personal = entry.personal.with(setting);
     }
     if forge {

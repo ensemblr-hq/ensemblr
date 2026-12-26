@@ -16,8 +16,6 @@ moving-checking = Comprobando qué se puede trasladar entre este equipo y { $mac
 moving-check-failed = No se pudo comprobar este espacio de trabajo.
 # What stays behind.
 moving-stays = Las terminales, los procesos en ejecución y los archivos ignorados por Git se quedan aquí.
-# The Cancel button.
-moving-cancel = Cancelar
 # The confirm button.
 moving-confirm = Trasladar a { $machine }
 # The confirm button before a target is checked.

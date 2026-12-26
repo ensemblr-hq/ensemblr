@@ -174,7 +174,6 @@ mod tests {
         me: Option<FleetMember>,
         list: FleetList,
         mine: FleetMember,
-        seen: Vec<FleetRequest>,
     }
 
     type Shared = Arc<Mutex<Fake>>;
@@ -205,7 +204,6 @@ mod tests {
     }
 
     fn answer(fake: &mut Fake, request: FleetRequest) -> Outcome {
-        fake.seen.push(request.clone());
         match request {
             FleetRequest::View => Outcome::Ok(Response::Fleet(FleetResponse::View(view(fake)))),
             FleetRequest::Join => {
@@ -283,7 +281,6 @@ mod tests {
             me: None,
             list: FleetList::default(),
             mine,
-            seen: Vec::new(),
         }));
         let (sender, mut incoming) = mpsc::unbounded_channel();
         let shared = fake.clone();
@@ -404,31 +401,6 @@ mod tests {
                 ClientError::Daemon(Failure::Fleet(FleetFailure::UnknownMember { .. }))
             ),
             "{error:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn the_settings_requests_reach_the_daemon_as_written() {
-        let (own, fake) = environment(entry(1, "laptop")).await;
-
-        own.fleet_set_hostnames(vec!["a.example".to_owned()])
-            .await
-            .unwrap();
-        own.fleet_set_listen(ListenSetting::default())
-            .await
-            .unwrap();
-
-        let seen = fake.lock().await.seen.clone();
-        assert_eq!(
-            seen,
-            vec![
-                FleetRequest::SetHostnames {
-                    hostnames: vec!["a.example".to_owned()]
-                },
-                FleetRequest::SetListen {
-                    setting: ListenSetting::default()
-                },
-            ]
         );
     }
 }

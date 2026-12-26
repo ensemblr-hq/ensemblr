@@ -129,9 +129,6 @@ fleet-remove-failed = 無法從裝置群組移除。請重試。
 # Toast when saving a Fleet setting failed.
 fleet-save-failed = 無法儲存。請重試。
 
-# Cancel button of the Remove dialog.
-fleet-cancel = 取消
-
 # Confirm button of the Remove dialog.
 fleet-remove-ok = 從裝置群組移除
 

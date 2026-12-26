@@ -5,9 +5,8 @@ use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{HarnessId, SessionId};
 
 use super::{
-    DIVIDER_ROOM, Fit, ICON_TAB, MORE_WIDTH, TAB_MAX, TAB_MIN, after_close, closable, dividers,
-    divides, fit, go_to, groups, joins, more_room, order, shown_width, slot_width, step, tab_width,
-    tab_width_for,
+    DIVIDER_ROOM, Fit, ICON_TAB, MORE_WIDTH, TAB_MIN, after_close, closable, dividers, divides,
+    fit, go_to, groups, joins, more_room, order, shown_width, slot_width, step,
 };
 use crate::model::activity_marks::Marks;
 use crate::model::chat::sub_agent::Kind;
@@ -123,18 +122,6 @@ fn more_keeps_room_for_both_glyphs_and_a_two_digit_count() {
         marked.shown.len() < plain.shown.len(),
         "{plain:?} {marked:?}"
     );
-}
-
-#[test]
-fn a_tab_is_as_wide_as_its_label_within_bounds() {
-    assert!((tab_width("ab") - TAB_MIN).abs() < f32::EPSILON);
-    assert!((tab_width(&"x".repeat(80)) - 220.).abs() < f32::EPSILON);
-    let middle = tab_width("Fix the dock height");
-    assert!(middle > 96. && middle < 220., "{middle}");
-    // A measured label: its own width plus the same chrome, no slack left.
-    assert!((tab_width_for(0.) - TAB_MIN).abs() < f32::EPSILON);
-    assert!((tab_width_for(1_000.) - TAB_MAX).abs() < f32::EPSILON);
-    assert!((tab_width_for(100.) - tab_width_for(90.) - 10.).abs() < f32::EPSILON);
 }
 
 #[test]

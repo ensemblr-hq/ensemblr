@@ -231,9 +231,6 @@ settings-rows-no-projects = No Projects yet
 # The folder picker's button, for the root.
 settings-rows-root-pick = Use as root
 
-# A dialog's way out.
-settings-rows-cancel = Cancel
-
 # The root confirmation's button.
 settings-rows-root-use = Use this root
 

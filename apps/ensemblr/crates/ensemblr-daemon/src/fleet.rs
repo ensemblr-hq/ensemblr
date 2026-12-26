@@ -231,8 +231,8 @@ pub(crate) async fn start(shared: &Arc<Shared>, server: Server) {
     }
 }
 
-/// Stops listeners, background tasks and connections within one `grace`,
-/// then removes this daemon's tunnel socket.
+/// Stops `shared`'s Fleet listeners, background tasks and connections within `grace`.
+/// The owned listener removes its tunnel socket when its task ends.
 pub(crate) async fn stop(shared: &Shared, grace: Duration) {
     let fleet = &shared.fleet;
     let tasks = std::mem::take(&mut *lock(&fleet.tasks));
@@ -255,14 +255,6 @@ pub(crate) async fn stop(shared: &Shared, grace: Duration) {
         tracing::warn!("Fleet work did not finish within its shutdown grace");
     }
     accept::kick_all(fleet);
-    let socket = shared.config.places.fleet_tunnel_socket();
-    match std::fs::remove_file(&socket) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => {
-            tracing::warn!(%error, socket = %socket.display(), "couldn't remove the Fleet's tunnel socket");
-        }
-    }
 }
 
 /// Asks every member of `shared` for newer items → what was heard of them.

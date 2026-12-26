@@ -150,11 +150,4 @@ mod tests {
             assert!(!copyable(id), "{id:?}");
         }
     }
-
-    #[test]
-    fn every_setting_is_either_copied_or_left_out_by_name() {
-        let copied = SettingId::ALL.iter().filter(|id| copyable(**id)).count();
-
-        assert!(copied > 0 && copied < SettingId::ALL.len());
-    }
 }

@@ -441,6 +441,7 @@ fn show_all_files_gives_the_keyboard_to_the_preview_file_offscreen(cx: &mut Test
         review.update(cx, |review, cx| {
             review.set_front(
                 Some(Preview::File {
+                    worktree: None,
                     workspace: workspace_id(1),
                     file: ensemblr_client::FileRef::Workspace {
                         path: RepoPath::parse("f28.rs").unwrap(),
@@ -594,6 +595,7 @@ fn changed_file_keys_follow_the_visible_order_and_keep_the_diff_focused(cx: &mut
             );
             review.open(
                 Preview::Diff {
+                    worktree: None,
                     workspace: workspace_id(1),
                     source: DiffSource::AllChanges,
                     path: RepoPath::parse("assets/icon.png").unwrap(),

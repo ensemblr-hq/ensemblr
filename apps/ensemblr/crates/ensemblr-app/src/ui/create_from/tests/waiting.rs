@@ -7,10 +7,10 @@ use std::time::Duration;
 use ensemblr_client::{Client, WorkspacesEvent};
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::TrackerIssue;
-use gpui::{
-    Entity, InteractiveElement as _, ParentElement as _, TestAppContext, VisualTestContext,
-};
+use ensemblr_ui::dialog::Question;
+use gpui::{Entity, TestAppContext, VisualTestContext};
 use gpui_component::WindowExt;
+use gpui_component::button::ButtonVariant;
 use serde_json::Value;
 
 use super::super::filters::IssueFilter;
@@ -23,7 +23,7 @@ use crate::model::workspaces::testing::project_id;
 use crate::state::app::{AppState, Feed};
 use crate::state::environments::Slot;
 use crate::state::fake_daemon::cloning::{Clones, big_tasty, held_clone, with_big_tasty};
-use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
+use crate::state::fake_daemon::{FakeDaemon, done, wait_closed, wait_until};
 
 /// Turns motion on in `window`, so a closing dialog stays for its exit fade.
 fn with_motion(window: &mut VisualTestContext) {
@@ -106,17 +106,16 @@ fn a_finished_create_closes_its_own_dialog_and_not_one_above_it(cx: &mut TestApp
     create_on(&dialog, 3, window);
     wait_until(window, |_| !fake.requests("clone_project").is_empty());
     window.update(|window, cx| {
-        ensemblr_ui::dialog::open(
-            ensemblr_ui::dialog::Kind::Confirm,
-            ensemblr_ui::dialog::Size::Small,
+        ensemblr_ui::dialog::confirm(
+            Question {
+                title: "Above".into(),
+                description: "".into(),
+                ok: "Fine".into(),
+                variant: ButtonVariant::Primary,
+            },
+            |_| {},
             window,
             cx,
-            |dialog, _, _| {
-                let body = gpui::div()
-                    .debug_selector(|| "above".to_owned())
-                    .child("Above");
-                ("Above".into(), dialog.child(body))
-            },
         );
     });
     settle(window);
@@ -128,25 +127,13 @@ fn a_finished_create_closes_its_own_dialog_and_not_one_above_it(cx: &mut TestApp
     });
     settle(window);
     assert!(
-        window.debug_bounds("above").is_some(),
+        window.debug_bounds("dialog-1").is_some(),
         "the one above stays"
     );
-    window.update(|window, cx| {
-        dialog.update(cx, |dialog, cx| {
-            if let Some(key) = dialog.selected_key().cloned() {
-                dialog.act(&key, false, window, cx);
-            }
-        });
-    });
-    settle(window);
     assert_eq!(fake.requests("create_workspace").len(), 1, "made once");
 
-    window.update(WindowExt::close_dialog);
-    settle(window);
-    assert!(
-        !window.update(WindowExt::has_active_dialog),
-        "its own dialog closes once it is on top again"
-    );
+    window.update(ensemblr_ui::dialog::dismiss);
+    wait_closed(window);
 }
 
 #[gpui::test]

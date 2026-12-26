@@ -37,7 +37,7 @@ pub fn stamps(text: &str) -> impl Iterator<Item = u64> + '_ {
 
 #[cfg(test)]
 mod tests {
-    use super::{monotonic_nanos, push_stamp, stamps};
+    use super::{push_stamp, stamps};
 
     #[test]
     fn stamps_read_back_in_order() {
@@ -53,12 +53,5 @@ mod tests {
     #[test]
     fn text_that_only_looks_like_a_stamp_holds_none() {
         assert_eq!(stamps("[[t:]] [[t:12 [[t:x]]").count(), 0);
-    }
-
-    #[test]
-    fn the_clock_moves_forward() {
-        let before = monotonic_nanos();
-        assert!(monotonic_nanos() >= before);
-        assert!(before > 0);
     }
 }

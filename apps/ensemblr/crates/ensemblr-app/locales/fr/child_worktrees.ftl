@@ -43,9 +43,6 @@ child-worktrees-mark-discarded = Abandonné
 # The confirm before a discard: what happens to the work.
 child-worktrees-discard-body = Ses sessions se ferment et son worktree est supprimé. Le travail reste dans git sous forme de ref d'instantané : rien n'est perdu.
 
-# The confirm's cancel button.
-child-worktrees-cancel = Annuler
-
 # The new chat's dialog: its title.
 child-worktrees-new-chat-title = Nouvelle discussion dans un worktree enfant
 

@@ -230,7 +230,7 @@ review-failure-line-out-of-range = その行は、もうファイルにありま
 review-failure-discard-stale = 確認後にファイルが変更されました。破棄される内容をもう一度確認してください。
 
 # A toast: the remote is on neither GitHub nor GitLab.
-review-failure-not-github = このリポジトリは GitHub にも GitLab にもありません。
+review-failure-not-github = Ensemblr はこのリモートを識別できません。認識可能なホストを使うか、gh の既定をこのリポジトリに設定してください。
 
 # A notice: the forge's CLI isn't signed in. A command to run sits beside it. $forge is github (gh) or gitlab (glab); $host is the GitLab host, empty on GitHub.
 review-failure-gh-not-authenticated = { $forge ->

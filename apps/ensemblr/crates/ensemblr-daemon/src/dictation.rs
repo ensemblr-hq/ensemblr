@@ -251,18 +251,6 @@ mod tests {
     use super::{Dictations, partial};
 
     #[test]
-    fn the_model_is_kept_under_the_data_directory() {
-        let data = tempfile::tempdir().unwrap();
-        let dictations = Dictations::new(data.path());
-        assert!(
-            dictations
-                .dictation
-                .model_path()
-                .starts_with(data.path().join("models"))
-        );
-    }
-
-    #[test]
     fn the_status_follows_the_files_on_disk() {
         let data = tempfile::tempdir().unwrap();
         let dictations = Dictations::new(data.path());

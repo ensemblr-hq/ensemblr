@@ -2,7 +2,6 @@
 //! plan's review, checkpoints, linked directories, and the compute queue,
 //! which [`Client::subscribe_queue`] follows as a [`QueueFeed`].
 
-use std::fmt;
 use std::path::PathBuf;
 
 use ensemblr_core::checkpoint::TurnId;
@@ -18,8 +17,7 @@ use ensemblr_protocol::{
 
 use crate::client::Client;
 use crate::error::ClientError;
-use crate::review::FeedEvent;
-use crate::subscription::{Live, reopen};
+use crate::review::Feed;
 
 /// A restore's outcome.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -286,12 +284,19 @@ impl Client {
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn subscribe_queue(&self) -> Result<QueueFeed, ClientError> {
-        let (live, start) = open_queue(self).await?;
-        Ok(QueueFeed {
-            client: self.clone(),
-            live: Some(live),
-            start,
-        })
+        Feed::open(
+            self,
+            Request::Agent(AgentRequest::SubscribeQueue),
+            |response| match response {
+                Response::Agent(AgentResponse::Jobs { jobs }) => Some(jobs),
+                _ => None,
+            },
+            |update| match update {
+                Update::Agent(AgentUpdate::QueueChanged { jobs }) => Some(jobs),
+                _ => None,
+            },
+        )
+        .await
     }
 
     async fn agent(&self, request: AgentRequest) -> Result<AgentResponse, ClientError> {
@@ -303,60 +308,4 @@ impl Client {
 }
 
 /// Follows the compute queue. Dropping it ends the subscription.
-pub struct QueueFeed {
-    client: Client,
-    live: Option<Live>,
-    start: Vec<JobView>,
-}
-
-impl fmt::Debug for QueueFeed {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("QueueFeed")
-            .field("connected", &self.live.is_some())
-            .finish_non_exhaustive()
-    }
-}
-
-impl QueueFeed {
-    /// Every job when the subscription last started.
-    #[must_use]
-    pub fn start(&self) -> &[JobView] {
-        &self.start
-    }
-
-    /// The next change, reconnecting like
-    /// [`crate::WorkspacesSubscription::next`]. Cancel safe.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] that waiting won't fix, such as another protocol
-    /// version.
-    pub async fn next(&mut self) -> Result<FeedEvent<Vec<JobView>>, ClientError> {
-        if let Some(live) = &mut self.live {
-            while let Some(update) = live.recv().await {
-                if let Update::Agent(AgentUpdate::QueueChanged { jobs }) = update {
-                    return Ok(FeedEvent::Changed(jobs));
-                }
-            }
-            self.live = None;
-            return Ok(FeedEvent::Disconnected);
-        }
-        let (live, start) = reopen(|| open_queue(&self.client)).await?;
-        self.live = Some(live);
-        self.start.clone_from(&start);
-        Ok(FeedEvent::Resubscribed(start))
-    }
-}
-
-/// Opens the queue's subscription on the current connection.
-async fn open_queue(client: &Client) -> Result<(Live, Vec<JobView>), ClientError> {
-    client
-        .open_subscription(
-            Request::Agent(AgentRequest::SubscribeQueue),
-            |response| match response {
-                Response::Agent(AgentResponse::Jobs { jobs }) => Some(jobs),
-                _ => None,
-            },
-        )
-        .await
-}
+pub type QueueFeed = Feed<Vec<JobView>>;

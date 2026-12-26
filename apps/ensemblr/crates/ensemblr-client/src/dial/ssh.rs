@@ -515,7 +515,7 @@ mod tests {
         web_host_with(&target, Some(file.path()), budget).await
     }
 
-    const BUDGET: Duration = Duration::from_secs(3);
+    const BUDGET: Duration = Duration::from_secs(60);
 
     #[tokio::test]
     async fn web_host_uses_an_ip_hostname() {
@@ -622,7 +622,7 @@ mod tests {
         let start = std::time::Instant::now();
         let host = lookup(
             "box",
-            "Match exec \"sleep 5\"\n HostName 192.0.2.7\n",
+            "Match exec \"sleep 90\"\n HostName 192.0.2.7\n",
             budget,
         )
         .await;

@@ -194,7 +194,6 @@ chat-problems-start-next-its-saved-conversation-is-2 = Its saved conversation is
 # The line under the start block's sentence: what to do about it. Case: ResumeProblem::Refused
 chat-problems-start-next-sending-a-message-tries = Sending a message tries again, or start a new Session.
 
-
 # The start block's first sentence. $agent is the Harness's name.
 chat-problems-start-not-signed-in = { $agent } isn't signed in.
 chat-problems-start-directory = { $agent } can't use this chat's folder.

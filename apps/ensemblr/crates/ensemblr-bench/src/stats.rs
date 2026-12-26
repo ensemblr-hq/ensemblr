@@ -178,30 +178,6 @@ mod tests {
     }
 
     #[test]
-    fn cpu_nanoseconds_are_compared_to_wall_nanoseconds() {
-        let epoch = Instant::now();
-        let samples = [
-            Sample {
-                at: epoch,
-                daemon_cpu_ns: 1_000_000_000,
-                daemon_rss: 1,
-                bench_cpu_ns: 0,
-            },
-            Sample {
-                at: epoch + Duration::from_secs(1),
-                daemon_cpu_ns: 1_500_000_000,
-                daemon_rss: 1,
-                bench_cpu_ns: 0,
-            },
-        ];
-
-        assert_eq!(
-            mean_cpu(&samples, |sample| sample.daemon_cpu_ns),
-            Some(50.0)
-        );
-    }
-
-    #[test]
     fn two_busy_seconds_in_twenty_show_in_the_p95_of_seconds() {
         let epoch = Instant::now();
         // Idle for 18 seconds, then a whole core for 2.

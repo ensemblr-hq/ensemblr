@@ -4,7 +4,6 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use concierge_client::{EnsemblrProjectInfo, TaskInfo, TaskListEvent, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
@@ -413,7 +412,7 @@ fn daemon_holding_the_list() -> (FakeDaemon, std::sync::mpsc::Sender<()>, Arc<At
             let _waited = held
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .recv_timeout(Duration::from_secs(5));
+                .recv_timeout(crate::state::fake_daemon::PATIENCE);
             json!({"ok": {"type": "ensemblr_projects", "projects": []}})
         }
         _ => refused("unsupported", "not in this test"),

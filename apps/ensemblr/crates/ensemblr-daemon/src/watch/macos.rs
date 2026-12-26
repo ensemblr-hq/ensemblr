@@ -6,6 +6,10 @@ use std::path::{Path, PathBuf};
 
 use notify::RecursiveMode;
 
+/// `notify` stops the `FSEvents` stream to change its paths and starts one
+/// from the present, so what was written in between is never reported.
+pub(super) const CHANGES_LOSE_EVENTS: bool = true;
+
 /// What to watch for a worktree: its root, recursively.
 pub(super) fn worktree(worktree: &Path) -> Vec<(PathBuf, RecursiveMode)> {
     vec![(worktree.to_path_buf(), RecursiveMode::Recursive)]

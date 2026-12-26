@@ -5,12 +5,12 @@ use concierge_client::{
     AutomationInfo, AutomationSpec, RunCause, RunInfo, RunState, TaskStatus, TriggerSpec,
 };
 use concierge_core::{AccessLevel, ApprovalMode, AutomationId, ProjectId, TaskId};
-use gpui::{AppContext as _, Entity, Task, TestAppContext};
+use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
 use crate::runtime::{self, Io};
-use crate::state::app::{AppState, ListFeed};
+use crate::state::app::{AppState, ListChanged, ListFeed, RunsChanged};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 
 fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
@@ -98,58 +98,13 @@ fn runs_already_shown_stay_when_a_later_read_fails(cx: &mut TestAppContext) {
     open(&app, cx);
     app.update(cx, |app, cx| {
         app.runs_loaded(automation_id(), vec![run()], cx);
-        app.load_runs(automation_id(), cx);
+        app.reload_runs(cx);
     });
 
     app.read_with(cx, |app, _| {
         assert!(!app.automations().runs_failed(automation_id()));
         assert_eq!(app.automations().runs(automation_id()).len(), 1);
     });
-}
-
-#[gpui::test]
-fn only_a_task_that_may_be_a_run_of_the_open_automation_reads_the_runs_again(
-    cx: &mut TestAppContext,
-) {
-    let (app, _runtime) = app(cx);
-    open(&app, cx);
-    app.update(cx, |app, cx| {
-        app.runs_loaded(automation_id(), vec![run()], cx);
-    });
-    // A read is already on its way, so a decision to read again shows as
-    // a mark that another is due.
-    let read_again = |task: TaskId, new: bool, cx: &mut TestAppContext| {
-        app.update(cx, |app, cx| {
-            app.loading_runs = Some(Task::ready(()));
-            app.runs_stale = false;
-            app.refresh_runs_for(task, new, cx);
-        });
-        app.read_with(cx, |app, _| app.runs_stale)
-    };
-
-    assert!(!read_again(task(9), false, cx), "another Task changed");
-    assert!(read_again(task(1), false, cx), "a Run changed");
-    assert!(read_again(task(9), true, cx), "a new Task may be a Run");
-}
-
-#[gpui::test]
-fn deleting_a_task_that_is_a_run_reads_the_open_history_again(cx: &mut TestAppContext) {
-    let (app, _runtime) = app(cx);
-    open(&app, cx);
-    app.update(cx, |app, cx| {
-        app.runs_loaded(automation_id(), vec![run()], cx);
-    });
-    let read_again = |deleted: TaskId, cx: &mut TestAppContext| {
-        app.update(cx, |app, cx| {
-            app.loading_runs = Some(Task::ready(()));
-            app.runs_stale = false;
-            app.receive(ListFeed::Event(TaskListEvent::Deleted(deleted)), cx);
-        });
-        app.read_with(cx, |app, _| app.runs_stale)
-    };
-
-    assert!(!read_again(task(9), cx), "another Task was deleted");
-    assert!(read_again(task(1), cx), "a Run's Task was deleted");
 }
 
 #[gpui::test]
@@ -202,22 +157,6 @@ fn a_task_whose_run_cant_be_looked_up_gets_no_note(cx: &mut TestAppContext) {
     })
     .detach();
     wait_until(cx, |_| seen.borrow().is_none());
-}
-
-#[gpui::test]
-fn the_runs_are_read_again_when_the_daemon_comes_back(cx: &mut TestAppContext) {
-    let (app, _runtime) = app(cx);
-    open(&app, cx);
-    app.update(cx, |app, _| {
-        app.loading_runs = Some(Task::ready(()));
-        app.runs_stale = false;
-    });
-
-    app.update(cx, |app, cx| {
-        app.receive(ListFeed::Event(TaskListEvent::Resubscribed(Vec::new())), cx);
-    });
-
-    app.read_with(cx, |app, _| assert!(app.runs_stale));
 }
 
 fn numbered(n: u8, name: &str) -> AutomationInfo {
@@ -378,3 +317,156 @@ fn switching_from_the_sidebar_shows_a_refusal_in_the_notice(cx: &mut TestAppCont
 }
 
 mod held_back;
+
+/// A daemon that lists `receipts`, and answers each read of its Runs only
+/// once the returned channel is sent the Runs to answer with.
+fn holding_runs(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<AppState>,
+    FakeDaemon,
+    Runtime,
+    std::sync::mpsc::Sender<RunInfo>,
+) {
+    let (release, held) = std::sync::mpsc::channel::<RunInfo>();
+    let held = std::sync::Mutex::new(held);
+    let (app, fake, runtime) = connected(
+        vec![receipts()],
+        move |request| match request["type"].as_str() {
+            Some("automation_runs") => {
+                let run = held
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .recv_timeout(std::time::Duration::from_secs(10));
+                match run {
+                    Ok(run) => json!({"ok": {"type": "runs", "runs": [run]}}),
+                    Err(_) => refused("internal", "never released"),
+                }
+            }
+            _ => refused("unsupported", "not in this test"),
+        },
+        cx,
+    );
+    (app, fake, runtime, release)
+}
+
+/// Whether the history read is over and no other is owed.
+fn settled(app: &Entity<AppState>, cx: &mut TestAppContext) -> bool {
+    app.read_with(cx, |app, _| {
+        app.automations.history.is_none() && !app.automations.again
+    })
+}
+
+/// The state of the only cached Run of `receipts`, if there is one.
+fn shown_state(app: &Entity<AppState>, cx: &mut TestAppContext) -> Option<RunState> {
+    app.read_with(cx, |app, _| {
+        app.automations()
+            .runs(automation_id())
+            .first()
+            .map(|run| run.state)
+    })
+}
+
+#[gpui::test]
+fn a_burst_during_a_history_read_makes_one_more_read(cx: &mut TestAppContext) {
+    let (app, fake, _runtime, release) = holding_runs(cx);
+    app.update(cx, |app, cx| app.select_automation(automation_id(), cx));
+    release.send(run()).unwrap();
+    wait_until(cx, |cx| settled(&app, cx));
+
+    app.update(cx, |app, cx| app.run_task_changed(task(9), false, cx));
+    assert!(settled(&app, cx), "another Task isn't a Run");
+
+    app.update(cx, |app, cx| {
+        // A Run's Task was deleted: the read this starts is held.
+        app.receive(ListFeed::Event(TaskListEvent::Deleted(task(1))), cx);
+        app.run_task_changed(task(9), true, cx);
+        app.receive(ListFeed::Event(TaskListEvent::AutomationsChanged), cx);
+    });
+    release.send(run()).unwrap();
+    release
+        .send(RunInfo {
+            state: RunState::Completed,
+            ..run()
+        })
+        .unwrap();
+    wait_until(cx, |cx| {
+        settled(&app, cx) && shown_state(&app, cx) == Some(RunState::Completed)
+    });
+
+    assert_eq!(fake.requests("automation_runs").len(), 3);
+}
+
+#[gpui::test]
+fn a_sync_alone_updates_a_runs_outcome(cx: &mut TestAppContext) {
+    let (app, _fake, _runtime, release) = holding_runs(cx);
+    app.update(cx, |app, cx| app.select_automation(automation_id(), cx));
+    release.send(run()).unwrap();
+    wait_until(cx, |cx| shown_state(&app, cx) == Some(RunState::Running));
+
+    release
+        .send(RunInfo {
+            state: RunState::Failed,
+            ..run()
+        })
+        .unwrap();
+    app.update(cx, |app, cx| {
+        app.receive(ListFeed::Event(TaskListEvent::AutomationsChanged), cx);
+    });
+
+    wait_until(cx, |cx| shown_state(&app, cx) == Some(RunState::Failed));
+}
+
+#[gpui::test]
+fn leaving_an_automation_drops_its_history_read(cx: &mut TestAppContext) {
+    let (app, _fake, _runtime, release) = holding_runs(cx);
+    app.update(cx, |app, cx| {
+        app.select_automation(automation_id(), cx);
+        app.receive(ListFeed::Event(TaskListEvent::AutomationsChanged), cx);
+        app.select(None, cx);
+    });
+
+    assert!(settled(&app, cx));
+    release.send(run()).unwrap();
+}
+
+#[gpui::test]
+fn only_what_changed_wakes_who_shows_it(cx: &mut TestAppContext) {
+    let (app, _runtime) = app(cx);
+    open(&app, cx);
+    let woken = std::rc::Rc::new(std::cell::Cell::new((0, 0, 0)));
+    let _watching = cx.update(|cx| {
+        let (all, list, runs) = (woken.clone(), woken.clone(), woken.clone());
+        [
+            cx.observe(&app, move |_, _| {
+                let (a, l, r) = all.get();
+                all.set((a + 1, l, r));
+            }),
+            cx.subscribe(&app, move |_, _: &ListChanged, _| {
+                let (a, l, r) = list.get();
+                list.set((a, l + 1, r));
+            }),
+            cx.subscribe(&app, move |_, _: &RunsChanged, _| {
+                let (a, l, r) = runs.get();
+                runs.set((a, l, r + 1));
+            }),
+        ]
+    });
+    let renamed = numbered(1, "Receipts 2026");
+
+    app.update(cx, |app, cx| {
+        app.automations_loaded(vec![receipts()], cx);
+    });
+    assert_eq!(woken.get(), (0, 0, 0), "the same list");
+    app.update(cx, |app, cx| {
+        app.runs_loaded(automation_id(), vec![run()], cx);
+    });
+    app.update(cx, |app, cx| {
+        app.runs_loaded(automation_id(), vec![run()], cx);
+    });
+    assert_eq!(woken.get(), (0, 0, 1), "one change of the history");
+    app.update(cx, |app, cx| {
+        app.automations_loaded(vec![receipts(), renamed], cx);
+    });
+    assert_eq!(woken.get(), (0, 1, 1), "one change of the list");
+}

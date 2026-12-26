@@ -673,8 +673,8 @@ mod tests {
     use gpui::base::Root;
     use gpui::{
         AppContext as _, Bounds, Context, Corners, Decorations, IntoElement, ParentElement as _,
-        Point, Render, Styled as _, TestAppContext, Tiling, VisualTestContext, Window, div, hsla,
-        point, px, size,
+        Point, Render, SharedString, Styled as _, TestAppContext, Tiling, VisualTestContext,
+        Window, div, hsla, point, px, size,
     };
     use gpui_component::WindowExt;
 
@@ -682,6 +682,7 @@ mod tests {
         Look, RADIUS, ResizeEdge, SHADOW_INSET, corners, dim, layer_corners, resize_edge,
         see_through_when,
     };
+    use crate::dialog::{Dialog, Size};
 
     #[test]
     fn a_light_dialog_dim_registers_and_keeps_the_panels_apart() {
@@ -763,18 +764,33 @@ mod tests {
         cx
     }
 
+    /// A dialog with a title and nothing to press.
+    struct Said(&'static str);
+
+    impl Render for Said {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            div().child("Every key, one list.")
+        }
+    }
+
+    impl Dialog for Said {
+        fn title(&self, _: &Context<'_, Self>) -> Option<SharedString> {
+            Some(self.0.into())
+        }
+    }
+
+    /// Opens a dialog titled `title`, `size` wide.
+    fn say(cx: &mut VisualTestContext, size: Size, title: &'static str) {
+        cx.update(|window, cx| {
+            let said = cx.new(|_| Said(title));
+            crate::dialog::open(size, &said, window, cx);
+        });
+    }
+
     #[gpui::test]
     fn a_dialog_fades_in_where_it_rests_without_sliding(cx: &mut TestAppContext) {
         let cx = framed(cx);
-        cx.update(|window, cx| {
-            crate::dialog::open(
-                crate::dialog::Kind::Info,
-                crate::dialog::Size::Small,
-                window,
-                cx,
-                |dialog, _, _| ("Shortcuts".into(), dialog.child("Every key, one list.")),
-            );
-        });
+        say(cx, Size::Small, "Shortcuts");
         // The first frame measures the dialog, still transparent; it rests
         // from the second on, every frame of its fade. Each frame renders
         // the dialog again, as the fade's animation frames do in the app.
@@ -816,19 +832,11 @@ mod tests {
     #[gpui::test]
     fn two_stacked_dialogs_leave_the_shadow_with_the_newer_one(cx: &mut TestAppContext) {
         let cx = framed(cx);
-        cx.update(|window, cx| {
-            crate::dialog::open_alert(crate::dialog::Size::Medium, window, cx, |alert, _, _| {
-                alert.title("Discard all uncommitted changes?")
-            });
-        });
+        say(cx, Size::Medium, "Discard all uncommitted changes?");
         dim_after_drawing(cx);
         dim_after_drawing(cx);
         let under = cx.update(|window, _| crate::dialog::shown(window));
-        cx.update(|window, cx| {
-            crate::dialog::open_alert(crate::dialog::Size::Small, window, cx, |alert, _, _| {
-                alert.title("Sign out?")
-            });
-        });
+        say(cx, Size::Small, "Sign out?");
         let mut boxes = Vec::new();
         for _ in 0..6 {
             dim_after_drawing(cx);
@@ -847,11 +855,7 @@ mod tests {
     #[gpui::test]
     fn a_closed_dialog_leaves_no_shadow_for_the_next_one(cx: &mut TestAppContext) {
         let cx = framed(cx);
-        cx.update(|window, cx| {
-            crate::dialog::open_alert(crate::dialog::Size::Small, window, cx, |alert, _, _| {
-                alert.title("Discard all uncommitted changes?")
-            });
-        });
+        say(cx, Size::Small, "Discard all uncommitted changes?");
         dim_after_drawing(cx);
         dim_after_drawing(cx);
         assert!(
@@ -859,7 +863,7 @@ mod tests {
                 .is_some()
         );
 
-        cx.update(WindowExt::close_dialog);
+        cx.update(crate::dialog::dismiss);
         after_the_fades(cx);
         assert_eq!(cx.update(|window, _| crate::dialog::shown(window)), None);
 

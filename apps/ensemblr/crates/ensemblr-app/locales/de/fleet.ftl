@@ -86,8 +86,6 @@ fleet-not-admitted = Nicht mehr in dieser Flotte
 fleet-remove-failed = Das Entfernen aus der Flotte ist fehlgeschlagen. Versuchen Sie es erneut.
 # Toast when saving a Fleet setting failed.
 fleet-save-failed = Das Speichern ist fehlgeschlagen. Versuchen Sie es erneut.
-# Cancel button of the Remove dialog.
-fleet-cancel = Abbrechen
 # Confirm button of the Remove dialog.
 fleet-remove-ok = Aus Flotte entfernen
 # Menu item that adds to My Fleet.

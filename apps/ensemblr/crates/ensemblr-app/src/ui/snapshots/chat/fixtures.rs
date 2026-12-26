@@ -569,10 +569,12 @@ fn placeholders_question() -> QuestionItem {
             QuestionChoice {
                 label: "Yes, keep them".to_owned(),
                 description: String::new(),
+                preview: None,
             },
             QuestionChoice {
                 label: "No, draw nothing".to_owned(),
                 description: String::new(),
+                preview: None,
             },
         ],
     }
@@ -903,6 +905,7 @@ pub(crate) fn questions(several: bool) -> (Vec<Row>, SessionDetail) {
     let choice = |label: &str, description: &str| QuestionChoice {
         label: label.to_owned(),
         description: description.to_owned(),
+        preview: None,
     };
     let layout = QuestionItem {
         header: "Layout".to_owned(),

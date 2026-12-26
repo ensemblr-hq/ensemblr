@@ -61,8 +61,20 @@ create_from-open = 打开
 create_from-new-branch = 新建分支
 # See [`NEW_BRANCH`].
 create_from-new-branch-tip = 从此分支的最新提交创建新分支。新分支将合并回此分支。
-# Why a fork's pull request has no button.
+# A pull or merge request's tag when its head repository can't be named, after its author.
 create_from-from-a-fork = 来自派生仓库
+# A pull or merge request's tag: its author and the repository it comes from. $author is a login, $repository an owner/name or From a fork.
+create_from-author-from = { $author } · { $repository }
+# The row's Create button for a pull or merge request from another repository.
+create_from-fork-tip = 从此请求的提交创建你自己的分支。它会有自己的拉取请求或合并请求。
+# The question before running another repository's code. $repository is its owner/name.
+create_from-fork-ask-title = 要运行来自 { $repository } 的代码吗？
+# The same question when the repository can't be named.
+create_from-fork-ask-title-gone = 要运行来自已删除或私有派生仓库的代码吗？
+# The question's words. $request is the pull or merge request, like #12 or !12. $author is its author's login. $commit is the short commit id.
+create_from-fork-ask-body = { $author } 的 { $request } 来自不属于你的仓库。在新工作区中，其设置脚本、代理和终端会运行这些代码，并可访问你的文件、登录状态和此仓库的密钥。Ensemblr 不会将其置于沙盒中。请先在请求页面阅读更改。此授权仅适用于提交 { $commit }。
+# The question's button.
+create_from-fork-ask-ok = 运行
 # The chosen row's button while its Workspace is made.
 create_from-creating = 正在创建…
 # The chosen row's button after its Workspace couldn't be made.
@@ -97,5 +109,3 @@ create_from-delete-blocked = 请先归档其余 { $live } 个工作区。仓库�
 create_from-delete-locked = 其中有 { $locked } 个已锁定的归档工作区。请先在历史记录中解锁或删除。
 # The delete dialog's red button.
 create_from-delete = 删除仓库
-# The delete dialog's button when nothing can be done yet.
-create_from-close = 关闭

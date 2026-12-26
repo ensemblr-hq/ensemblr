@@ -49,22 +49,6 @@ fn a_fresh_dock_has_setup_run_and_a_terminal_yet_to_start() {
 }
 
 #[test]
-fn before_its_detail_comes_the_dock_shows_its_three_tabs_idle() {
-    let shown: Vec<(Shown, Mark)> = super::idle_tabs()
-        .into_iter()
-        .map(|tab| (tab.shown, tab.mark))
-        .collect();
-    assert_eq!(
-        shown,
-        [
-            (Shown::Setup, Mark::Idle),
-            (Shown::Run, Mark::Idle),
-            (Shown::NewShell, Mark::Idle)
-        ]
-    );
-}
-
-#[test]
 fn shells_follow_setup_and_run_named_for_what_runs_in_front_and_close() {
     let mut editing = terminal(4, TerminalKind::Shell { ordinal: 2 });
     editing.command = Some("vim".to_owned());

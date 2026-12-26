@@ -8,10 +8,12 @@ use std::time::Duration;
 use ensemblr_core::SessionId;
 use ensemblr_media::fetch::MAX_PICTURE;
 use ensemblr_media::testing::{Server, redirect, route};
-use ensemblr_protocol::{BlockReason, Media, MediaProblem};
+use ensemblr_protocol::{BlobFailure, BlockReason, Failure, Media, MediaProblem};
 use url::Url;
 
-use super::{Asked, FETCHER, Fetches, Reach, allowed, picture, resolve};
+use super::{Asked, FETCHER, Fetches, Reach, allowed, file_within, local_places, picture, resolve};
+use crate::blobs::readable;
+use crate::context_files::trust_context_link;
 use ensemblr_media::picture::{MAX_FETCHES, available_permits};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n not really";
@@ -126,6 +128,35 @@ async fn a_link_in_the_worktree_to_a_file_outside_it_doesnt_show() {
             "{reference}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_shared_context_swapped_after_it_was_read_shows_nothing_outside() {
+    let places = places();
+    let root = places.outside.with_file_name("root");
+    let context = root.join(".context");
+    std::fs::create_dir_all(&context).unwrap();
+    std::fs::write(context.join("shared.png"), PNG).unwrap();
+    std::os::unix::fs::symlink(&context, places.worktree.join(".context")).unwrap();
+    trust_context_link(&places.worktree, &root).unwrap();
+
+    let within = local_places(&places.worktree);
+    let shared = Path::new(".context/shared.png");
+    assert_eq!(
+        file_within(&within, &places.worktree, shared).await,
+        Media::File {
+            path: context.join("shared.png")
+        }
+    );
+
+    std::fs::remove_dir_all(&context).unwrap();
+    std::os::unix::fs::symlink(&places.outside, &context).unwrap();
+    let media = file_within(&within, &places.worktree, Path::new(".context/out.png")).await;
+    assert_eq!(media, blocked("out.png", BlockReason::OutsideWorktree));
+    assert_eq!(
+        readable(media),
+        Err(Failure::Blob(BlobFailure::OutsideReach))
+    );
 }
 
 #[tokio::test]

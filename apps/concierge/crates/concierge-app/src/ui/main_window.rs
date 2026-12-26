@@ -55,10 +55,10 @@ use crate::model::grants::HELD_BACK;
 use crate::model::placement::groups::by_account;
 use crate::model::projects::{ProjectGroup, sidebar};
 use crate::model::search::snippet;
-use crate::model::selection::Selection;
+use crate::model::selection::{Selection, Switch};
 use crate::model::status::{Connection, Notice, Remedy, Severity};
 use crate::model::tasks;
-use crate::state::app::AppState;
+use crate::state::app::{AppState, CloseMain, ListChanged};
 use crate::state::automation::AutomationModel;
 use crate::state::task::TaskModel;
 use crate::ui::automation_view::AutomationView;
@@ -201,14 +201,12 @@ impl MainWindow {
         });
         let mut subscriptions = vec![
             cx.observe_in(&app, window, |this, _, window, cx| {
-                // The edits the user saved before closing the window are
-                // saved: it closes now, as Discard would have closed it.
-                if this.app.update(cx, |app, _| app.take_close_request()) {
-                    window.remove_window();
-                    return;
-                }
                 this.open_selected(window, cx);
             }),
+            cx.subscribe_in(&app, window, |_, _, _: &CloseMain, window, _| {
+                window.remove_window();
+            }),
+            cx.subscribe(&app, |_, _, _: &ListChanged, cx| cx.notify()),
             cx.subscribe_in(&search, window, |this, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.search(cx);
@@ -245,7 +243,9 @@ impl MainWindow {
         // Closing the window from the desktop asks first while the editor
         // holds unsaved edits; the title bar's own button does the same.
         let closing = app.clone();
-        window.on_window_should_close(cx, move |_, cx| closing.update(cx, AppState::ask_to_close));
+        window.on_window_should_close(cx, move |_, cx| {
+            closing.update(cx, |app, cx| app.leave(Switch::CloseWindow, cx))
+        });
         // The Setup screen polls only while a Main window is open.
         app.update(cx, |app, cx| app.note_main_window(true, cx));
         cx.on_release(|this: &mut Self, cx| {
@@ -406,8 +406,6 @@ impl MainWindow {
             Some(_) => AutomationModel::new(app.clone(), id, cx),
             None => AutomationModel::new_in(app.clone(), project, cx),
         });
-        // A window opened over a closed one's edits starts clean.
-        model.update(cx, |model, cx| model.sync_unsaved(cx));
         let view = cx.new(|cx| AutomationView::new(model, app, window, cx));
         // A new Automation starts with its name, a saved one with the tab it
         // opens on, so the screen's keys work at once.

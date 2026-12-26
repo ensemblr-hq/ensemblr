@@ -35,8 +35,6 @@ environments-none-added = Noch keine weiteren Computer. Fügen Sie einen hinzu, 
 environments-remove-body = Ensemblr verbindet sich nicht mehr damit. Auf diesem Computer ändert sich nichts: Seine Workspaces und Sitzungen bleiben, wo sie sind, und Sie können ihn wieder hinzufügen.
 # Its button.
 environments-remove-ok = Entfernen
-# The Cancel button.
-environments-cancel = Abbrechen
 # How an Environment stands, as the chip says.
 environments-state-ready = Verbunden
 # Connecting.

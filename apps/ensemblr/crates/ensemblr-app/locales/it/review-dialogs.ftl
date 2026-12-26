@@ -43,9 +43,6 @@ review-dialogs-card-done = La scheda passa a «Completati».
 # The override, with its warning.
 review-dialogs-override = Unisci comunque. GitHub potrebbe rifiutare
 
-# The buttons.
-review-dialogs-cancel = Annulla
-
 # Merge.
 review-dialogs-merge = Unisci
 

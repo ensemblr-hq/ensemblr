@@ -324,7 +324,7 @@ fn the_bar_deletes_one_ticked_row_as_a_lock_would_refuse(cx: &mut TestAppContext
     let (_, window, _runtime) = connected(&fake, cx);
     click(window, format!("history-row-{}", workspace_id(2)));
     click(window, "history-delete-selected".to_owned());
-    window.simulate_keystrokes("enter");
+    crate::ui::chat::view::tests::press_danger(window);
     wait_until(window, |_| {
         fake.requests("delete_unlocked_workspace").len() == 1
     });
@@ -337,7 +337,7 @@ fn the_bar_deletes_many_as_a_lock_would_refuse_and_never_a_locked_one(cx: &mut T
     let (_, window, _runtime) = connected(&fake, cx);
     click(window, "history-select-all".to_owned());
     click(window, "history-delete-selected".to_owned());
-    window.simulate_keystrokes("enter");
+    crate::ui::chat::view::tests::press_danger(window);
     wait_until(window, |_| {
         fake.requests("delete_unlocked_workspace").len() == 2
     });
@@ -355,7 +355,16 @@ fn a_repository_with_a_locked_workspace_offers_no_delete(cx: &mut TestAppContext
             crate::ui::sidebar::dialogs::delete_project(app, project_id(1), window, cx);
         });
         window.run_until_parked();
-        window.simulate_keystrokes("enter");
+        if locked.is_empty() {
+            crate::ui::chat::view::tests::press_danger(window);
+        } else {
+            window.simulate_keystrokes("enter");
+            window.run_until_parked();
+            assert!(window.update(gpui_component::WindowExt::has_active_dialog));
+            assert_eq!(fake.requests("remove_project").len(), 0);
+            window.simulate_keystrokes("escape");
+            window.run_until_parked();
+        }
         click(window, format!("history-lock-{}", workspace_id(1)));
         wait_until(window, |_| fake.requests("set_locked").len() == 1);
         assert_eq!(fake.requests("remove_project").len(), removals);

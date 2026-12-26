@@ -338,10 +338,6 @@ impl ReviewState {
         comment: NewComment,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<Vec<CommentId>, ClientError>> {
-        // A child worktree's changes are read-only (phase 21).
-        if self.read_only() {
-            return Task::ready(Err(ClientError::Unexpected));
-        }
         self.call(
             move |client, workspace| async move {
                 client.add_comments(workspace, vec![comment]).await

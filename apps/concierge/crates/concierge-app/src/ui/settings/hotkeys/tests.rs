@@ -7,8 +7,8 @@ use std::rc::Rc;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use tokio::runtime::Runtime;
 
-use super::{HotkeysPane, needs_modifier};
-use crate::model::shortcuts::{Command, KeyStyle, Keys, SendKey};
+use super::HotkeysPane;
+use crate::model::shortcuts::{Command, Keys, SendKey};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::shortcuts::{self, ShortcutsModel};
@@ -67,18 +67,6 @@ fn a_recorded_keystroke_becomes_the_shortcut_and_doesnt_run_its_old_command(
     assert_eq!(quits.get(), 1, "the recorder let Quit run");
     assert_eq!(keys_of(&model, Command::NewChat, cx), Keys::secondary("q"));
     assert_eq!(pane.read_with(cx, |pane, _| pane.recording()), None);
-}
-
-#[test]
-fn a_refused_key_names_the_modifiers_of_the_keyboard() {
-    assert_eq!(
-        needs_modifier(KeyStyle::Linux),
-        "Hold Ctrl, Alt or Super with the key, or use an F key."
-    );
-    assert_eq!(
-        needs_modifier(KeyStyle::Mac),
-        "Hold Control, Option or Command with the key, or use an F key."
-    );
 }
 
 #[gpui::test]

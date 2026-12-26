@@ -19,6 +19,284 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-12-26 · Continue refuses a merge into another repository
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: Continue answers "not merged" when the remote no longer names the repository the pull request merged into, also when that changes while it fetches the base.
+- **Why:** it could move the branch onto another repository's base and leave the Workspace's commits behind.
+- **How to undo:** the second check in `apps/ensemblr/crates/ensemblr-daemon/src/workspaces/successor.rs`; minutes.
+- **ADR:** 0272, 0156.
+
+### 2026-12-26 · Prompts take the pull request from the last refresh only
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: prompts, the compare link and Mark ready no longer fall back to the pull request in the log. In a Workspace never refreshed on this Machine, the agent looks the pull request up by branch.
+- **Why:** the log could bring back a pull request the last refresh had rejected.
+- **How to undo:** the commit "fix: decide locally whose a stored pull request is"; an hour.
+- **ADR:** 0272.
+
+### 2026-12-25 · A pull request whose repository can't be verified is stored and shown nowhere
+
+- **Phase:** codebase revamp; corrected 2026-12-26.
+- **Decision:** chosen without the user: a refresh stores the repository it verified beside the pull request. From then on this Machine decides alone, from that record and the git configuration, whether the pull request may be shown or acted on, so no view waits for `gh`. Checks, the sidebar's pill and number, the review's threads, Add all to chat and the action prompts all follow that one answer. While the remote names another repository, they show nothing of the stored pull request, and a refresh is scheduled. The sidebar follows a switched remote with Checks closed too. If the lookup itself failed, Checks says so and since when, and keeps its Refresh button. For an SSH alias, only a change to a remote's name, its `gh-resolved` mark or the addresses it fetches from and pushes to hides the pull request. Comments, fetch refspecs, the order of sections and credentials don't.
+- **Why:** after a remote changed, Checks hid the old pull request while the sidebar and the review still showed it as this Workspace's. Asking `gh` each time lost the merged mark of an alias or a renamed repository after a restart offline, and could hold a comment for 45 seconds.
+- **Known limits:** after the update, a stored pull request of an SSH alias or a renamed repository stays hidden until its first refresh, because the earlier version didn't record what it had verified. Threads it stored are read again before they show, on every kind of address. When a remote's change hides a pull request that `gh` still confirms, it takes about two minutes to come back unless you press Refresh.
+- **How to undo:** `Stored::current` in `apps/ensemblr/crates/ensemblr-daemon/src/review/forge/store.rs` is the test, `RemoteKey` in `src/git/remote.rs` what it compares; an hour. The extra field in the store is ignored without them.
+- **ADR:** 0272.
+
+### 2026-12-25 · A daemon its service manager didn't bring up reads as unreachable
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: the no-daemon screen says "Can't reach the Ensemblr daemon." with the service manager's own reason, instead of asking whether Ensemblr is installed. When systemd won't start the unit, the reason also names what the daemon last refused to start over.
+- **Why:** the unit is installed and may even be running, so the old hint was wrong.
+- **Known limits:** the last refusal can be older than what holds the unit back now, so it comes second and is named as the last one.
+- **How to undo:** `DaemonDown::Service` in `apps/ensemblr/crates/ensemblr-app/src/model/daemon_down.rs` and `Unit::start` in `apps/ensemblr/crates/ensemblr-client/src/start.rs`.
+- **ADR:** 0193.
+
+### 2026-12-25 · Enter no longer does anything destructive by itself
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: in both apps, a question with a red button opens with Cancel focused, so Enter cancels and Tab then Enter goes ahead. Trusting an SSH host key and restoring a checkpoint's files work the same way. About 25 dialogs change. A titled dialog with no button stays open on Enter and closes on Escape.
+- **Why:** each dialog wired Enter for itself. In one it deleted a Workspace for good, in the next it did nothing, and a held key could delete work.
+- **How to undo:** `enter` in `crates/ensemblr-ui/src/dialog/opening.rs` and the tests that hold it; an hour.
+- **ADR:** 0266.
+
+### 2026-12-25 · Dialogs look and close a little differently
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: forms with Cancel lose the ×. Buttons sit below the scrolling body. Some moved question texts are 13 px where they were 14 px. A click outside now leaves Concierge's three larger delete dialogs. The command palette and Go to File open a tenth of the way down the window, as Create from… does. The Issues picker's Create button loses its ↵ mark, its Cancel reads Close while the repository is cloned, and its status line moves above the list. Concierge's delete and clean-up dialogs that list files use the 28 px buttons.
+- **Why:** one module now draws every footer and every way out, so the dialogs that drew their own follow it.
+- **Known limits:** a fast double click on the update notice's Restart can close the question it opens, because the second click lands outside it. Add Environment's Connect button shows no spinner while it dials.
+- **How to undo:** `crates/ensemblr-ui/src/dialog/opening.rs` for the shared parts, the view itself for the rest.
+- **ADR:** 0266.
+
+### 2026-12-25 · A dialog can be left while it works, and a failed preview stays
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: Restore and Merge can be closed while they run, and a refusal that arrives afterwards is a notification. A merge or discard preview that fails stays in the dialog with Try again.
+- **Why:** those dialogs were locked only so that a late answer couldn't close a different one. The dialog module now closes only its own.
+- **How to undo:** `apps/ensemblr/crates/ensemblr-app/src/ui/review/dialogs.rs`, `dialogs/discard.rs` and `ui/agent/files/dialog.rs`; a few hours.
+- **ADR:** 0266.
+
+### 2026-12-25 · A cancelled Kaneo browser wait isn't an error
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: the app treats the daemon's permission-denied reply to a browser wait as expected only once that browser opening has been left. A refusal while it is still open shows as an error.
+- **Why:** the daemon answers a cancelled callback and a refused one the same way.
+- **How to undo:** the Kaneo connect task in `apps/ensemblr/crates/ensemblr-app`; an hour.
+- **ADR:** none.
+
+### 2026-12-25 · Updates count a prompt still being recorded
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: an update counts a prompt that is still recording at its deadline as running work before it checks the approval, and a Bridge hint waits when that work isn't approved. Once the installed copies are exchanged, neither daemon takes new work, even if verification fails. Claude Code repeats an early Stop when the turn starts, unless a newer message or a Result has cleared it.
+- **Why:** the updater must not interrupt a prompt before it is recorded or accept a message in a daemon about to exit, and the Harness driver owns the timing of its interrupt.
+- **How to undo:** the admission and Session contracts in the updater, the Harness drivers and both daemons; about a day.
+- **ADR:** 0269.
+
+### 2026-12-25 · Live subscriptions keep their reconnect behaviour
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: after a reconnect both apps show one gap and then replace the opening state before later changes. A deleted Workspace ends its route at once, and another read asks the daemon, which can say it no longer exists. A pinned update watch fails back to its desktop supervisor and doesn't move to another daemon connection, and update commands are never retried on their own.
+- **Why:** moving both clients onto one subscription implementation was not meant to change what the screen does.
+- **How to undo:** the shared subscription code in `crates/ensemblr-socket` and both clients.
+- **ADR:** 0267.
+
+### 2026-12-25 · Every single-choice dropdown opens the same way
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: in both apps a picker with nothing to offer, or a locked one, is off with a grey caret; picking the current choice writes nothing; a refused choice shows why and can't be picked. Several dropdowns now draw their rows at the composer menu's width with their own check mark, the worktree and Settings Project pickers show the shared caret, and only a Repository pane ticks a Project.
+- **Why:** each trigger decided for itself whether to open and whether a pick writes.
+- **Known limits:** the caret takes room in the review tabs' strip, so at the narrowest window a long Child worktree name is cut earlier. Compact pick names are cut past 180 px.
+- **How to undo:** `crates/ensemblr-ui/src/settings_parts/choices/picker.rs` and its callers.
+- **ADR:** none.
+
+### 2026-12-25 · Editing an Environment keeps what is on screen
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: saving an edit to an Environment that is still the same Environment keeps its rows, its open Workspace and its Ready state until the new connection answers, and the Workspace then follows the new route. For those seconds requests still go over the old one. Removing an Environment no longer dials the ones listed after it again.
+- **Why:** an edit blanked the rows and closed the Workspace although the Machine was the same, and the dialog saves only after a probe has reached the new route.
+- **How to undo:** `apps/ensemblr/crates/ensemblr-app/src/state/environments/change.rs`; a few hours.
+- **ADR:** none.
+
+### 2026-12-25 · A forge issue is matched by the forge's own id
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: a GitHub or GitLab issue is matched by its forge's id, and by its page while either side has none. A Workspace's source now carries the id, which raised the protocol version, so every Machine of a Fleet needs the update. The Backlog cache gains a `forge_id` column when the store opens. It is no migration, so the history schema stays at 26 and the updater can still roll back to 0.3.4.
+- **Why:** an ssh `origin`, a daemon restart or a repository rename put an issue back in the Backlog while its Workspace was live. A migration for one column of replaceable cached rows would have cost the release its rollback.
+- **Known limits:** a Workspace made earlier has no id, so a dismissed issue still returns once after a rename. A developer database that ran the removed migration 27 is refused as newer; `PRAGMA user_version = 26` fixes it.
+- **How to undo:** the commits "a forge issue is the same issue after a rename or a restart" and "keep the history schema at 26"; the column can stay unused. A few hours.
+- **ADR:** 0271.
+
+### 2026-12-25 · A pull request from another repository gets a branch of your own
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: a Workspace made from another repository's pull or merge request cuts its own branch at the request's head commit and pushes to the Project's repository. Your own fork and the Project's parent ask nothing; any other repository asks every time, about one commit, before anything is fetched. Only the app can answer, so agents, automations and `ensemblr workspace create --pr` are refused. While the branch has commits the base lacks, Resolve conflicts merges the base instead of rebasing, and the merge dialog starts on a merge commit.
+- **Why:** the parent's `main` can't be adopted or pushed to, and rewriting its commits would leave the original request open with the same conflicts.
+- **Known limits:** the Workspace doesn't follow a head that moves later. A head force-pushed away after you agreed fails with a git fetch error, and the fetch gives up after 60 s. GitHub marking the original request merged after a merge commit wasn't tried.
+- **How to undo:** `apps/ensemblr/crates/ensemblr-daemon/src/workspaces/create/request_head.rs` holds the trust rule, and `Source::PullRequest.from` is what cuts a branch.
+- **ADR:** 0272.
+
+### 2026-12-25 · `gh` acts on the repository `origin` is on
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: every `gh` call Ensemblr makes names that repository with its host, a new clone of a fork gets it as `gh`'s default, and agents in a fork are told to pass `--repo`. With `show_upstream_issues` on, the Backlog reads the `upstream` remote before `gh`'s default. An alias or Enterprise remote is allowed when `gh` reports the same repository path, ignoring ASCII case. The configured address is read before `insteadOf`; when neither it nor its rewritten form names a forge, `gh`'s answer has to match the rewritten path. Running code from someone's repository takes a fresh login for that host, and a null repository or a subgroup under the login still asks.
+- **Why:** `gh repo clone` of a fork makes the parent the default, so a bare `gh` listed and opened pull requests there. The rewritten address is the repository git talks to.
+- **Known limits:** an existing clone of a fork keeps the parent as `gh`'s default, so a `gh` you type still goes there. If you set another default and keep an `upstream` remote, the Backlog lists `upstream`'s issues.
+- **How to undo:** `repo_clone` in apps/ensemblr/crates/ensemblr-daemon/src/gh/cloning.rs`, `own_repository` in `forge/mod.rs`, and the order in `integrations/trackers/github.rs`.
+- **ADR:** 0272.
+
+### 2026-12-25 · Agents can't override the protection of carried history
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: the app's dialog and an explicit CLI method are user choices; an agent's merge, Concierge's included, goes through the same daemon guard. A bare CLI merge takes the safe method and reports it. A parent adopted locally keeps its commit ids without a made-up original request.
+- **Why:** rewriting commits another request carries would leave it open with the same conflicts.
+- **Known limits:** a clone with neither provenance nor the fetched refs can't infer that history, so keep the ids when unsure.
+- **How to undo:** `apps/ensemblr/crates/ensemblr-daemon/src/workspaces/carried.rs` and the merge control handler.
+- **ADR:** 0272.
+
+### 2026-12-25 · A remote `gh` can't identify is asked again after a minute
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: a failed or mismatched `gh repo view` stands for 60 seconds for Checks, briefs and timers, and refuses forge actions. A request you make, Check again and a sign-in ask at once. A matching answer is kept while the address and the repository's git configuration are unchanged, so it works offline. The stored pull request is erased only when the forge is off or no address of the remote names a repository.
+- **Why:** an offline start must neither lose the pull request nor run `gh` on every turn.
+- **Known limits:** the time stamp of `.git/config` doesn't see a change to an included file, or to `gh`'s default when that lives elsewhere.
+- **How to undo:** `ASK_AGAIN` in apps/ensemblr/crates/ensemblr-daemon/src/forge/lookup.rs`.
+- **ADR:** 0272.
+
+### 2026-12-25 · A remote on a host no forge knows reports `gh`'s failure
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: Create from… and the prompts say `gh` failed there. The Checks tab shows no forge, and the timer keeps retrying with backoff.
+- **Why:** a failed read must not be taken as confirmed absence.
+- **How to undo:** `repository_at` in apps/ensemblr/crates/ensemblr-daemon/src/gh.rs`.
+- **ADR:** none.
+
+### 2026-12-25 · Create from… tags have more room
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: the tag at the end of a row in Create from… and the Issues picker may be 260 px wide.
+- **Why:** at 160 px `author · owner/name` cut off the repository, which you should read before agreeing to run its code.
+- **Known limits:** long tags leave less room for long titles.
+- **How to undo:** `max_w` in apps/ensemblr/crates/ensemblr-app/src/ui/create_from/rows.rs`.
+- **ADR:** none.
+
+### 2026-12-25 · A Folder change outlives the app that asked for it
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: a change to a Project's Folders (attach, detach, read only) is finished by Concierge's daemon even when the app that asked for it dies or falls too far behind, and a daemon that drops a slow client logs it.
+- **Why:** the change could be stored while the running Claude was never told, so it kept write access to a Folder you had just made read only.
+- **How to undo:** the commit "a Folder change outlives the connection that asked for it"; an hour.
+- **ADR:** none.
+
+### 2026-12-25 · A Child worktree's preview tab names the Child
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: a preview of a file or diff read in a Child worktree shows as "a.rs · parser", its tooltip "src/a.rs · parser". The dot and the Child's stored name are joined in code, outside the catalogue.
+- **Why:** the same path open in the root and in a Child gave two identical tabs, and nothing in the label is a word to translate.
+- **How to undo:** `preview_facts` in apps/ensemblr/crates/ensemblr-app/src/ui/chat/tabs.rs`.
+- **ADR:** none.
+
+### 2026-12-25 · Go to File and Open Diff act on the root
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: Go to File and a Checks thread's Open Diff act on the root whatever the worktree picker shows. Toggle Viewed does nothing for a file whose worktree the change list isn't showing. An absolute file outside a Child's folder opens the same tab from every chat.
+- **Why:** both find their paths in the root, and a mark that isn't known can't be toggled.
+- **How to undo:** `on_root_file` and `on_file_from` in apps/ensemblr/crates/ensemblr-app/src/ui/review/commands.rs`, and `worktree_for` in `ui/chat/attachment.rs`.
+- **ADR:** none.
+
+### 2026-12-25 · Pictures and files of a Child worktree are read in the Child
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: chat pictures of a Session in a Child resolve in that Child, on a remote Machine too, with the shared `.context/` reachable, and a file or diff tab is read in the worktree it was opened for. A merged or discarded Child's Session shows its local pictures as missing, never the root's file of the same name; its web pictures still show, its file tabs fail with "worktree not found", and its chat opens files in the root. A conflicted file picked in a Child opens as a diff. An agent's call to focus or open a view opens in the root. A Child's `.context/` link lists as a folder in All files and reads as inside the Workspace.
+- **Why:** the picture or file a Session means is the one in its own worktree. The conflict view reads only the root, and a focus call names no Session.
+- **Known limits:** a diff tab of a worktree the picker isn't on doesn't re-read until the picker returns.
+- **How to undo:** the commit "fix: show a Child worktree's pictures on another Machine" (`ensemblr-daemon/src/media.rs` and `blobs.rs`, the app's `state/review/code_doc/`).
+- **ADR:** none.
+
+### 2026-12-25 · The checkpoint and cutover git time limits stay as they are
+
+- **Phase:** test reliability.
+- **Decision:** chosen without the user: a turn still goes ahead without a checkpoint after 2 s, and the cutover scan still gives a `git` command 5 s. Both are `Config` fields that only the tests raise.
+- **Why:** on a machine at load 100 or more `git` overran both and about fifteen tests failed. A user's machine under that load drops checkpoints too, with a "checkpoint failed" notice, and changing that wasn't part of the work.
+- **How to undo:** `checkpoint_limit` and `cutover_git_limit` in apps/ensemblr/crates/ensemblr-daemon/src/config.rs`.
+- **ADR:** none.
+
+### 2026-12-25 · A Session's answer to a plan reaches clients in one update
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: the Session's state and the plan's state arrive together.
+- **Why:** a client could show the Session idle for one update while its plan still read as waiting, which failed `plans::approve_refine_hand_off` on Linux.
+- **How to undo:** `SessionFeed::follow` in apps/ensemblr/crates/ensemblr-daemon/src/hub/sessions.rs`.
+- **ADR:** none.
+
+### 2026-12-25 · A multi-line script shows as its first command where there is one line
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: one-line places show the first line that is neither blank nor a `#` line, then `…`, with the whole script in the tooltip. The Repository's Scripts fields grow to eight lines; Enter saves and Shift+Enter breaks a line.
+- **Why:** joining lines with `; ` can't always be pasted back (`then;` is a syntax error), and the single-line fields removed line breaks, so leaving the Setup field saved the script as one broken line.
+- **Known limits:** the Scripts pane's "In effect" note prints the whole script, the Default script menu has no tooltip, and a script already saved joined stays joined.
+- **How to undo:** `one_line` in `crates/ensemblr-ui/src/commands.rs` and `script_state` in apps/ensemblr/crates/ensemblr-app/src/ui/settings/repo/scripts.rs`.
+- **ADR:** none.
+
+### 2026-12-25 · A stopping daemon drops the tasks that hold its store
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: in both apps a task with no handle that still holds the daemon's state is cancelled at shutdown, after the time it already had to finish (1 s in Ensemblr, 10 s in Concierge). Ensemblr waits for its store to close until the end of its 10 s closing grace. The total shutdown budget is unchanged.
+- **Why:** a task waiting on a Fleet member or a silent `claude`, or a store close stretched by a busy disk, kept the daemon's locks after shutdown had returned.
+- **Known limits:** an installed daemon showed no symptom, since the kernel releases the locks when its process exits. A blocking call can't be cancelled and keeps the locks until it returns.
+- **How to undo:** `crates/ensemblr-socket/src/tasks.rs`, `release_store` in `ensemblr-daemon/src/daemon.rs` and `shutdown` in `concierge-daemon/src/daemon.rs`.
+- **ADR:** 0273.
+
+### 2026-12-25 · The Changes list follows the git index and survives a watcher restart
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: Ensemblr watches each Workspace's git index, so `git add`, `git reset` and a resolved conflict update the list at once. On macOS, creating or archiving a Workspace works every other open one out again, because the file watcher restarts and hears nothing meanwhile. Concierge gives each watched Folder its own watcher.
+- **Why:** the list stayed stale until the next edit, and a Folder's change could be lost so that its Run never started.
+- **Known limits:** a `git status` that rewrites the index recomputes that Workspace. On Linux, Concierge takes one inotify instance per watched Folder.
+- **How to undo:** `apps/ensemblr/crates/ensemblr-daemon/src/watch/` and `automation/watch.rs` in `concierge-daemon`.
+- **ADR:** 0274.
+
+### 2026-12-25 · On Linux, an installed user service is the only daemon a client starts
+
+- **Phase:** codebase revamp.
+- **Decision:** chosen without the user: when `ensemblr-daemon.service` is installed and nothing answers, the app, the CLI and `daemon pipe` start the service and wait for it. When it fails to start, the error names the unit and `journalctl`, and no other daemon is started.
+- **Why:** `systemctl start` returns before the daemon listens, so a daemon started right after usually won the socket and ran without the unit's port range, log filter, PATH and restart, inside the `ssh` session.
+- **Known limits:** a daemon already running outside the service stays until `ensemblr daemon stop`. A user service manager `systemctl` can't reach counts as no unit. A shell whose XDG directories differ from the service manager's gets a timeout.
+- **How to undo:** `user_unit` in `apps/ensemblr/crates/ensemblr-client/src/start.rs`.
+- **ADR:** 0193, 0196.
+
+- **Date:** 2026-12-25
+- **Phase:** none; Concierge's `AppState`, part of the codebase revamp (P8).
+- **Decision:** Concierge asks "Save the changes to this Skill?" before Back, closing the window, Quit or a restart would drop text typed in Settings' Skill editor. Leaving either editor while its save is still on its way now waits for that save without asking. While a question is up, a second destination is ignored; before, it replaced the first. Ensemblr gets nothing: the change is to Concierge's own state.
+- **Why:** The Skill text was lost without a word. A save already sent needs no second answer, and one question holding one destination is what keeps it from being answered for something else.
+- **How to undo:** `apps/concierge/crates/concierge-app/src/state/app/leaving.rs` and the registration in `src/ui/settings/skills.rs`; a few hours.
+- **ADR:** none.
+
+### 2026-12-25 · What an agent is told when a control call is refused (phase 12)
+
+- **Phase:** 12, the control layer (TSC-324).
+- **Decision:** chosen without the user: a refusal that lasts (the op, or what it names, isn't the caller's) is told before one that passes (Plan Mode, AFK, the Permission mode), and a withheld op never answers with an argument error. A call that is out of reach no longer asks the user to confirm it first. The Concierge's `focusTab` now brings a linked Project's tab forward, where it always answered `invalid-args`. A caller's own `workspaceId` written with spaces or in upper case is accepted on a write.
+- **Why:** told the mode first, an agent waits for the user to change it and is then refused for good. The Concierge holds `focusTab`, so refusing it for having no Workspace of its own was a bug.
+- **How to undo:** the order is `policy::decide` in `apps/ensemblr/crates/ensemblr-control/src/policy.rs`, one function; `focus_tab` is in `apps/ensemblr/crates/ensemblr-daemon/src/control/ops/workspace/focus.rs`. An hour, and both golden tables to review.
+- **ADR:** 0270.
+
+### 2026-12-25 · One Questions card for both apps
+
+- **Phase:** revamp after phase 19, TSC-312.
+- **Decision:** chosen without the user: Ensemblr's chat shows the card Concierge shows (ADR 0129). Visible changes in Ensemblr: previews of an option now show beside or under the choices; a recommended option carries a "Recommended" tag; the footer shows one Enter hint instead of two, with every key behind the keyboard button; Tab steps between Questions; Enter on a focused button presses it instead of sending; ⌘↵ is listed; the approval card gets the accent edge. A half-made answer is still dropped when the chat tab changes.
+- **Why:** two cards had drifted apart, and three keyboard faults (Tab never stepping in Ensemblr, Enter on Decline sending the answers, Enter in the note leaving the keyboard in a gone field) had to be fixed twice.
+- **How to undo:** `crates/ensemblr-ui/src/question/`, `ensemblr-app/src/ui/chat/questions.rs` and `concierge-app/src/ui/question.rs`.
+- **ADR:** 0129.
+
+### 2026-12-25 · Concierge history measurement (P5)
+
+- **Phase:** Codebase revamp, P5 (Concierge Task history).
+- **Decision:** An arriving picture measures every opened tool row again, including rows outside the viewport. Fold presses update the history list without rebuilding the Outputs panel or watched file set.
+- **Why:** Those changes affect row heights and opened state; the Task's file facts have not changed.
+- **How to undo:** Change `apps/concierge/crates/concierge-app/src/ui/task_view/layout.rs` and `apps/concierge/crates/concierge-app/src/model/rows/history.rs`.
+- **ADR:** None; ADR 0131 keeps each app's row layout separate.
+
 ### 2026-12-21 · One row per repository in the Project pickers (phase 19)
 
 - **Phase:** 19, Environments and the Fleet.
@@ -1944,7 +2222,7 @@ Newest first.
 ### 2026-10-26 07:00 · Phase 15 (TSC-327)
 - **Decision:** `app.general.desktopNotifications` and `notificationSound` leave `INERT`.
 - **Why:** phase 8's notifier reads them now.
-- **How to undo:** put them back in `INERT` and in `inert_settings_are_listed`.
+- **How to undo:** put them back in `INERT`.
 - **ADR:** none.
 
 ### 2026-10-26 07:00 · Phase 15 (TSC-327)
@@ -3989,11 +4267,11 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **How to undo:** the variants, one by one; none is read by an old client.
 - **ADR:** 0239, 0240.
 
-### 2026-12-11 · The `gh repo view` fallback stays
+### 2026-12-11 · The `gh repo view` fallback stays (superseded by ADR 0272)
 
 - **Phase:** 27.
 - **Decision:** chosen without the user: a checkout whose `origin` gives no forge URL, with `git.forge = auto`, still asks `gh repo view`, as before.
-- **Why:** existing review tests use a local-path origin and depend on it; it is the only way a fork-by-remote-name checkout resolves.
+- **Superseded:** ADR 0272 accepts an unclassified remote only when `gh repo view` reports the same repository path, ignoring ASCII case. Every later call names that answer with its host. A missing or mismatched answer refuses forge actions. Local-path test origins now use classified URLs with local transport.
 - **Known limits:** it asks `gh` about a host the classifier didn't recognise; only for a checkout with no usable remote address.
 - **How to undo:** `refresh::view_repo`.
 - **ADR:** 0239.
@@ -4274,7 +4552,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
   - the Settings section sits under Scripts in the Repository settings, not in a pane of its own (a new `SettingsPane` variant lives in `ensemblr-core`'s `setup.rs`).
 - **Why:** the contract left them open, and each keeps the daemon's behaviour with no app attached.
 - **Known limits:** Secret rows under four bytes aren't redacted in a Project's logs (the redactor's floor, as for Workspace jobs); a fetch's error is redacted of Secret rows, not of Infisical's values; a run's outcome shows `queued` until the daemon sees its job hold a slot (polled every 100 ms); the values of an automation's secrets are not in the diagnostics redaction set, only in its own log's; a merged change of `command` shows as `changed` once a fetch has seen it, not the moment it merges; `createWorkspace` keeps `name` required for every `source`.
-- **How to undo:** `ensemblr-daemon/src/automation/`, the store migrations (schema 25), `compute_queue/automation.rs`, the `Request::Automation` family in the protocol and its client and CLI, and the app's automations section.
+- **How to undo:** `ensemblr-daemon/src/automation/`, the store migrations (schema 25), `compute_queue/launch.rs`, the `Request::Automation` family in the protocol and its client and CLI, and the app's automations section.
 - **ADR:** 0250, 0251.
 
 ### 2026-12-20 · Project automations, daemon review fixes (phase 31, PS-424)
@@ -4306,7 +4584,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
   - the engine's enabled-Projects query leaves out an invalidated approval.
 - **Supersedes:** the entry above on removal, a fetch's error, the migration (schema 25) and a Project with nothing verified.
 - **Why:** two rounds of patching the gate races each added interleavings; removing a code path (stderr redaction, the second migration, the removal's own gate hand-off) leaves fewer to get wrong.
-- **How to undo:** `automation/mod.rs`'s `removing`, `compute_queue/automation.rs`'s `launch_process`, `automation/fetch.rs`'s `keep` and `automation/store.rs`'s `MIGRATION`.
+- **How to undo:** `automation/mod.rs`'s `removing`, `automation/job.rs`'s `prepare`, `automation/fetch.rs`'s `keep` and `automation/store.rs`'s `MIGRATION`.
 - **ADR:** 0250.
 
 ### 2026-12-20 · Project automations, third review round (phase 31, PS-424)
@@ -4326,7 +4604,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
 ### 2026-12-20 · One worktree picker for All files and Changes, one `.context/` per Workspace
 - **Decision:** the user's: All files and Changes share the panel's one worktree pick, and a child's `.context` is a link to the root's `.context/`. Chosen without the user: the picker is always an outlined, labelled button while a child is live; changing the pick resets the open folders; a child's file tree refreshes when a turn in the child ends or the root's `HEAD` moves, as its Changes does, and not on a hand edit; Go to File still searches the root, because its index covers the root's folder only; the link's target is absolute, because a Workspace with live children can't Move; `/.context` goes in the repository's `info/exclude`, shared by every worktree, and stays there after the last child ends; the daemon follows only the `.context` links it made itself, remembered at the cut and found again at start.
 - **Why:** the user could see neither a child's files nor, without finding the icon-only picker, its changes. A child's scratch files sat in its own folder until it ended, so the Orchestrator couldn't read them at the path it named.
-- **Known limits:** two children writing the same file name in `.context/` overwrite each other. Over a remote daemon, a child's pictures and mirrored Markdown images still resolve against the root. Children cut before this change keep a real `.context/`, which still moves to the root's `.context/worktrees/<slug>/` when they end.
+- **Known limits:** two children writing the same file name in `.context/` overwrite each other. Children cut before this change keep a real `.context/`, which still moves to the root's `.context/worktrees/<slug>/` when they end.
 - **How to undo:** the app's `ui/review/worktree_picker.rs`, the `worktree` field on `ListDirectory`, `SubscribeFiles` and `ReadText` with the daemon's `Topic::ChildFiles`; the daemon's `workspaces/children/context_link.rs`, the trusted links in `context_files.rs`, and the child block in `ensemblr-policy`'s `brief.rs`.
 - **ADR:** 0248, 0249.
 
@@ -4392,3 +4670,27 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** the clone's own log lines are dropped, as in the composer. Two apps cloning one repository to one Machine at once are not held apart; a clone that fails then reuses the Project with the same `origin`.
 - **How to undo:** `listing_for` in `ensemblr-app/src/state/app/place.rs`, `picker-clone-failed` and `picker-clone-unreachable`, and `NAME_WIDTH` in `ensemblr-app/src/ui/environments/picker.rs`.
 - **ADR:** 0263.
+
+### 2026-12-25 · A view too large for a socket frame ends its subscription
+
+- **Decision:** chosen without the user: both daemons explicitly end an oversized subscription instead of silently dropping its update. Other requests keep their connection. Both clients retire the update route and fail an opening response still waiting. Concierge limits the queued-message display to 1 MiB across all rows while retaining complete messages and exact Attachment paths for delivery.
+- **Why:** silently losing an update leaves stale state on screen, and a refused Task subscription must not suppress a waiting Question's notification.
+- **Known limits:** other state and Attachment paths can still exceed the 16 MiB frame limit. A socket path disappears when acceptance ends; the instance claim remains held through store shutdown.
+- **How to undo:** the server adapter and local listener in `crates/ensemblr-socket/src/`, both protocols' `SubscriptionEnded`, and Concierge's `held_messages` projection.
+- **ADR:** 0267.
+
+### 2026-12-25 · A recorded change reaches every screen
+
+- **Decision:** chosen without the user: one module records a Workspace's change and tells whoever shows what differs. Deleting a live Workspace made from an issue returns the issue to the Backlog. A promoted sub-agent reads as an Orchestrator at once, and a message sent while its Harness lets go waits for it. A Session with no Harness running shows its Workspace's Permission mode. The Backlog is recomputed by one task, so it can change a moment after the request that caused it is answered.
+- **Why:** writers that told each screen by hand forgot some, and two at once could leave a screen behind the log until a restart.
+- **Known limits:** the faults were found by reading the code, and only the deleted Workspace's issue was reproduced by a test. Clients can see a Workspace archived or restored one frame before its work state settles.
+- **How to undo:** `ensemblr-daemon/src/workspaces/record.rs`, `sessions::follow` and `SessionFeed::follow`.
+- **ADR:** 0265.
+
+### 2026-12-25 · An update install cancels an automation run that hasn't started
+
+- **Decision:** chosen without the user: a run that holds a slot and is still preparing its environment when an update install begins is cancelled, with the reason "an update is installing". Before, its process started anyway. It doesn't run again until the next interval or Run now.
+- **Why:** a queued Workspace job already waits for an install, and a process started during one outlives the daemon that watches it.
+- **Known limits:** if the install is then refused, that run stays cancelled.
+- **How to undo:** `spawn_unless_cancelled` in `ensemblr-daemon/src/compute_queue/launch.rs`.
+- **ADR:** 0268.

@@ -5,8 +5,6 @@ folders-title-folder = Ordner wählen
 folders-title-file = Datei wählen
 # The dialog's title when it asks for a folder or a file.
 folders-title-either = Ordner oder Datei wählen
-# Closes the dialog and chooses nothing.
-folders-cancel = Abbrechen
 # Goes to the folder that holds this one.
 folders-up = Eine Ebene höher
 # Lists names that start with a dot.

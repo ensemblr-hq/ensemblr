@@ -13,7 +13,7 @@ use tokio::net::{TcpListener, TcpStream, UnixStream};
 use tokio::time::timeout;
 
 const REFUSAL: &str = "Add the host to this Task's allowlist.";
-const WAIT: Duration = Duration::from_secs(5);
+const WAIT: Duration = Duration::from_secs(60);
 
 fn allow(patterns: &[&str]) -> NetworkPolicy {
     NetworkPolicy::Allowlist(

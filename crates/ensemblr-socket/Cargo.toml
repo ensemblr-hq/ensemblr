@@ -1,6 +1,6 @@
 [package]
 name = "ensemblr-socket"
-description = "What both apps' daemon sockets share: the frame, and a client's connection over it"
+description = "Shared daemon locks, listeners, framing and client and server connections"
 license = "Apache-2.0"
 version.workspace = true
 edition.workspace = true
@@ -9,13 +9,17 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
+rustix = { workspace = true, features = ["fs", "process", "net"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "rt", "sync"] }
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "sync", "net", "time"] }
+# `CancellationToken`: what drops a stopping daemon's tasks (ADR 0273).
+tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util", "time"] }
 
 [lints]

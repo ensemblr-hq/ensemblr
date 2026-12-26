@@ -125,17 +125,10 @@ settings-open-loading = 저장소를 불러오는 중…
 # What the list says when nothing matches the address.
 settings-open-no-results = 일치하는 저장소가 없어요. 주소를 붙여넣으면 복제할 수 있어요.
 
-
 # A notice: why a new Project wasn't published to GitLab.
 settings-notice-publish-glab-missing = glab이 설치되지 않아 프로젝트는 당분간 이 컴퓨터에만 있어요.
 
 settings-notice-publish-glab-signed-out = glab에 로그인하지 않아 프로젝트는 당분간 이 컴퓨터에만 있어요.
-
-
-
-
-
-
 
 # The pill of a project only the host's signed-in users see. Keep it short.
 settings-gitlab-internal = 내부
@@ -143,8 +136,6 @@ settings-gitlab-internal = 내부
 settings-open-signed-out = gh 또는 glab으로 로그인하면 저장소 목록을 볼 수 있어요. 주소를 붙여넣어 복제할 수도 있어요.
 # Quick start: the label above the owner select, which lists the owners of every forge the user is signed in to.
 settings-quick-start-owner = 소유자
-
-
 
 # Same as English.
 settings-forge-mark = { $forge ->
@@ -161,9 +152,6 @@ settings-quick-start-loading = { $forge ->
 settings-quick-start-this-computer = 이 컴퓨터에만
 # Quick start's note under it. Neither forge is signed in; `gh` and `glab` are the commands.
 settings-quick-start-local-only = gh 또는 glab으로 로그인하면 빠른 시작에서 프로젝트도 게시할 수 있어요.
-
-
-
 
 # A GitLab namespace the user owns, among the owners. $path is the namespace.
 settings-quick-start-gitlab-you = { $path }(나)

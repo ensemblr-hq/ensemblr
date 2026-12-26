@@ -57,13 +57,12 @@ pub(crate) fn directive(
     })
 }
 
+/// What `session`'s agent is told of the Linear issue its Workspace was made
+/// from, worded as `facts` spell the tools. `None` for any other Workspace.
 fn block(shared: &Shared, session: SessionId, facts: &BriefFacts<'_>) -> Option<String> {
     let (title, url, reference) = {
         let records = shared.state.records();
-        let entry = records
-            .workspaces
-            .values()
-            .find(|entry| entry.workspace.sessions.contains_key(&session))?;
+        let (entry, _) = records.session(session)?;
         match &entry.workspace.source {
             Source::Issue {
                 title,

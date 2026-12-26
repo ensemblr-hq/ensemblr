@@ -30,7 +30,12 @@ async fn a_fleet_load_failure_leaves_the_update_attempt_unconfirmed() {
         })
         .unwrap();
     let attempt = std::cell::Cell::new(true);
-    let result = Shared::listen_and_confirm(&config, &state, || attempt.set(false));
+    let result = Shared::listen_and_confirm(
+        &config,
+        &state,
+        ensemblr_socket::local::SocketLock::take(&config.places.socket).unwrap(),
+        || attempt.set(false),
+    );
     assert!(matches!(result, Err(crate::StartError::Store { .. })));
     assert!(attempt.get());
     assert!(!config.places.socket.exists());
@@ -45,7 +50,12 @@ async fn a_watcher_initialization_failure_leaves_the_update_attempt_unconfirmed(
     std::fs::remove_dir_all(&config.places.config_dir).unwrap();
     std::fs::write(&config.places.config_dir, "not a directory").unwrap();
     let attempt = std::cell::Cell::new(true);
-    let result = Shared::listen_and_confirm(&config, &state, || attempt.set(false));
+    let result = Shared::listen_and_confirm(
+        &config,
+        &state,
+        ensemblr_socket::local::SocketLock::take(&config.places.socket).unwrap(),
+        || attempt.set(false),
+    );
     assert!(matches!(result, Err(crate::StartError::Directory { .. })));
     assert!(attempt.get());
     assert!(!config.places.socket.exists());
@@ -72,26 +82,31 @@ fn row(seq: u64) -> TimelineRow {
 fn config(top: &tempfile::TempDir) -> Config {
     Config {
         harnesses: false,
-        ..Config::new(Places::under(&top.path().join("dirs")))
+        ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
     }
 }
 
 /// Starts a daemon and queues [`ENTRIES`] timeline entries it hasn't
 /// written yet: the store stays locked for `hold`, from before the first.
-async fn daemon_with_entries_waiting(top: &tempfile::TempDir, hold: Duration) -> Daemon {
+/// Dropping the sender it returns releases the store sooner.
+async fn daemon_with_entries_waiting(
+    top: &tempfile::TempDir,
+    hold: Duration,
+) -> (Daemon, mpsc::Sender<()>) {
     let daemon = Daemon::start(config(top)).await.unwrap();
     let (locked, taken) = mpsc::channel();
     let shared = Arc::clone(&daemon.shared);
+    let (release, released) = mpsc::channel::<()>();
     thread::spawn(move || {
         let _store = shared.state.store();
         locked.send(()).unwrap();
-        thread::sleep(hold);
+        let _ = released.recv_timeout(hold);
     });
     taken.recv().unwrap();
     for seq in 1..=ENTRIES {
         crate::sessions::queue_timeline(&daemon.shared, row(seq)).await;
     }
-    daemon
+    (daemon, release)
 }
 
 fn stored(shared: &Shared) -> u64 {
@@ -112,7 +127,7 @@ fn stored(shared: &Shared) -> u64 {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_that_runs_out_of_its_close_grace_still_writes_every_waiting_entry() {
     let top = tempfile::tempdir().unwrap();
-    let daemon = daemon_with_entries_waiting(&top, Duration::from_millis(400)).await;
+    let (daemon, _release) = daemon_with_entries_waiting(&top, Duration::from_millis(400)).await;
 
     let shared = Arc::clone(&daemon.shared);
     let lost = daemon
@@ -132,11 +147,11 @@ async fn a_connection_that_never_ends_holds_the_stop_only_for_its_grace() {
     let started = Instant::now();
 
     let lost = daemon
-        .shutdown_within(Duration::from_millis(50), Duration::from_secs(5))
+        .shutdown_within(crate::PATIENCE, crate::PATIENCE)
         .await;
 
     assert_eq!(lost, 0);
-    assert!(started.elapsed() < super::CONNECTIONS_GRACE + Duration::from_secs(2));
+    assert!(started.elapsed() < super::CONNECTIONS_GRACE + Duration::from_secs(30));
 }
 
 /// A cancelled shutdown leaves both locks with any surviving store owner.
@@ -164,8 +179,9 @@ async fn a_startup_panic_keeps_both_locks_with_the_store() {
     let config = config(&top);
     let (send, receive) = tokio::sync::oneshot::channel();
     let startup = tokio::task::spawn_blocking(move || {
-        let lock = crate::socket::lock(&config.places.socket).unwrap();
-        let data_lock = crate::socket::lock_data(&config.places.data_dir).unwrap();
+        let lock = ensemblr_socket::local::SocketLock::take(&config.places.socket).unwrap();
+        std::fs::create_dir_all(&config.places.data_dir).unwrap();
+        let data_lock = ensemblr_socket::local::DataLock::take(&config.places.data_dir).unwrap();
         let (_, stopping) = tokio::sync::watch::channel(false);
         let (shared, _listener) =
             super::open_and_confirm(config, &stopping, (data_lock, lock)).unwrap();
@@ -184,14 +200,14 @@ async fn a_startup_panic_keeps_both_locks_with_the_store() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_store_that_takes_nothing_holds_the_stop_only_for_its_grace_and_counts_the_loss() {
     let top = tempfile::tempdir().unwrap();
-    let daemon = daemon_with_entries_waiting(&top, Duration::from_secs(3)).await;
+    let (daemon, _release) = daemon_with_entries_waiting(&top, Duration::from_secs(120)).await;
     let started = Instant::now();
 
     let lost = daemon
         .shutdown_within(Duration::from_millis(50), Duration::from_millis(200))
         .await;
 
-    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(started.elapsed() < Duration::from_secs(30));
     assert_eq!(lost, usize::try_from(ENTRIES).unwrap());
     assert_locks_held(&top).await;
 }

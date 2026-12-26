@@ -46,9 +46,6 @@ review-dialogs-card-done = The card moves to Done.
 # The override, with its warning. GitHub only: GitLab has no override.
 review-dialogs-override = Merge anyway; GitHub may still refuse
 
-# The buttons.
-review-dialogs-cancel = Cancel
-
 # Merge.
 review-dialogs-merge = Merge
 

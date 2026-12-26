@@ -6,6 +6,7 @@
 
 use ensemblr_client::{FolderEntry, FolderEntryKind};
 use ensemblr_core::EnvironmentId;
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
@@ -13,13 +14,13 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
     UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
-    WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, h_flex,
+    v_flex,
 };
 use tokio::sync::oneshot;
 
@@ -49,82 +50,57 @@ pub(crate) fn open(
 
 /// Opens the dialog around `browser`.
 pub(crate) fn show(browser: &Entity<FolderBrowser>, window: &mut Window, cx: &mut App) {
-    let body = cx.new(|cx| Browse::new(browser, cx));
-    let chooser = cx.new(|cx| Chooser::new(browser, cx));
     let title = {
         let state = browser.read(cx);
         words::title(state.what.folders, state.what.files)
     };
-    ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Form,
-        ensemblr_ui::dialog::Size::Medium,
-        window,
-        cx,
-        move |dialog, _, _| {
-            let foot = h_flex()
-                .w_full()
-                .justify_end()
-                .gap_2()
-                .child(
-                    Button::new("dialog-cancel")
-                        .dense()
-                        .outline()
-                        .label(words::CANCEL)
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                )
-                .child(chooser.clone())
-                .children(ensemblr_ui::dialog::footer_mark())
-                .into_any_element();
-            (title.into(), dialog.child(body.clone()).footer(foot))
-        },
-    );
+    let view = cx.new(|cx| Browse::new(browser, title.into(), cx));
+    dialog::open(Size::Medium, &view, window, cx);
 }
 
-/// The Choose button, which follows what is chosen.
-struct Chooser {
-    browser: Entity<FolderBrowser>,
-    _follows: gpui::Subscription,
-}
-
-impl Chooser {
-    fn new(browser: &Entity<FolderBrowser>, cx: &mut Context<'_, Self>) -> Self {
-        Self {
-            browser: browser.clone(),
-            _follows: cx.observe(browser, |_, _, cx| cx.notify()),
-        }
-    }
-}
-
-impl Render for Chooser {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let state = self.browser.read(cx);
-        let browser = self.browser.clone();
-        Button::new("folder-choose")
-            .dense()
-            .primary()
-            .label(state.what.accept)
-            .disabled(!state.can_choose())
-            .on_click(move |_, window, cx| {
-                browser.update(cx, |browser, _| browser.choose());
-                window.close_dialog(cx);
-            })
-    }
-}
-
-/// The dialog's body: a view over the browser's state.
+/// The dialog: a view over the browser's state, its button the choice.
 struct Browse {
     browser: Entity<FolderBrowser>,
+    title: SharedString,
     scroll: UniformListScrollHandle,
     _follows: gpui::Subscription,
 }
 
 impl Browse {
-    fn new(browser: &Entity<FolderBrowser>, cx: &mut Context<'_, Self>) -> Self {
+    fn new(
+        browser: &Entity<FolderBrowser>,
+        title: SharedString,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         Self {
             browser: browser.clone(),
+            title,
             scroll: UniformListScrollHandle::default(),
             _follows: cx.observe(browser, |_, _, cx| cx.notify()),
         }
+    }
+}
+
+impl Dialog for Browse {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(self.title.clone())
+    }
+
+    fn button(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(self.browser.read(cx).what.accept.into())
+    }
+
+    fn ready(&self, cx: &Context<'_, Self>) -> bool {
+        self.browser.read(cx).can_choose()
+    }
+
+    fn submit(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        self.browser.update(cx, |browser, _| browser.choose());
+        Task::ready(Ok(true))
     }
 }
 

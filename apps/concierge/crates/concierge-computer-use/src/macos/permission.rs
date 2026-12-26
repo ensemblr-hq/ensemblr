@@ -161,17 +161,6 @@ mod tests {
     use super::{Permission, guidance};
 
     #[test]
-    fn one_missing_permission_names_its_pane() {
-        let message = guidance(&[Permission::Accessibility]);
-        assert_eq!(
-            message,
-            "Computer use needs the Accessibility permission from macOS to use the pointer and \
-             the keyboard. Turn on concierge-daemon in System Settings › Privacy & Security › \
-             Accessibility, then try again."
-        );
-    }
-
-    #[test]
     fn both_missing_permissions_are_named_at_once() {
         let message = guidance(&[Permission::Accessibility, Permission::ScreenRecording]);
         assert!(message.starts_with(

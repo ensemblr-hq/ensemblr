@@ -580,7 +580,7 @@ mod renewal_tests {
             lost_into(lost),
         ));
 
-        let holder = timeout(Duration::from_secs(10), heard.recv())
+        let holder = timeout(crate::PATIENCE, heard.recv())
             .await
             .expect("the turn to be lost in time")
             .unwrap();

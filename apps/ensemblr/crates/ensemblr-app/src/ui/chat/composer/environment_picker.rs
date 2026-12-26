@@ -4,6 +4,7 @@
 //! again there and removes this empty one; once a message is sent the button
 //! is gone. It shows only with more than one Environment in the app's list.
 
+use ensemblr_ui::parts::MenuCaret as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
@@ -63,8 +64,8 @@ impl ComposerView {
                         .ghost()
                         .icon(Icon::default().path("icons/server.svg"))
                         .label(current)
-                        .dropdown_caret(true)
                         .disabled(blocked)
+                        .menu_caret(blocked)
                         .tip(Tip::new(tip))
                         .probe("composer-environment-button"),
                 )

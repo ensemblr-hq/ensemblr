@@ -374,9 +374,6 @@ ui-dialog-close = 닫기
 # Hint the composer frame shows while files are dragged over it.
 ui-composer-drop = 놓아서 첨부
 
-# Default text of a dialog's confirm button when the dialog names none. Keep it short.
-ui-dialog-ok = 확인
-
 # Text of a dialog's Cancel button. Keep it short.
 ui-dialog-cancel = 취소
 

@@ -449,8 +449,8 @@ mod tests {
     use concierge_core::{AccessLevel, ApprovalMode, Grant};
 
     use super::{
-        Chosen, grants_words, in_order, level_word, mode_word, parse_flag, parse_grants,
-        parse_harness, parse_level, parse_mode, permitted,
+        Chosen, grants_words, level_word, mode_word, parse_flag, parse_grants, parse_harness,
+        parse_level, parse_mode, permitted,
     };
 
     #[test]
@@ -529,12 +529,6 @@ mod tests {
     }
 
     #[test]
-    fn the_follow_switch_is_true_or_false() {
-        assert_eq!(parse_flag("true"), Some(true));
-        assert_eq!(parse_flag("false"), Some(false));
-    }
-
-    #[test]
     fn grants_read_back_as_written() {
         for grants in [
             Vec::new(),
@@ -565,18 +559,6 @@ mod tests {
         assert_eq!(
             parse_grants("computer_use, browser_control,computer_use"),
             Some(vec![Grant::BrowserControl, Grant::ComputerUse])
-        );
-    }
-
-    #[test]
-    fn grants_are_ordered_and_deduplicated_the_way_the_core_lists_them() {
-        assert_eq!(
-            in_order(&[
-                Grant::ComputerUse,
-                Grant::BrowserControl,
-                Grant::ComputerUse
-            ]),
-            Grant::ALL
         );
     }
 

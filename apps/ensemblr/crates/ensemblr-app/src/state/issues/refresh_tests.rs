@@ -301,7 +301,7 @@ fn a_visible_issues_view_reads_quietly_at_once_then_every_minute_until_hidden(
     });
     harness.app.read_with(cx, |app, _| {
         assert_eq!(app.issues.issues.len(), 1);
-        assert!(!app.issues.loading && !app.issues.refreshing);
+        assert!(!app.issues.loading && !app.issues.reads.is_shown());
     });
 
     cx.executor().advance_clock(Duration::from_secs(59));
@@ -382,7 +382,7 @@ fn a_quiet_read_that_fails_leaves_the_list_and_the_spinner_state_as_they_were(
     harness.app.read_with(cx, |app, _| {
         assert_eq!(app.issues.issues[0].title, "Shown");
         assert_eq!(app.issues.failure, None);
-        assert!(!app.issues.loading && !app.issues.refreshing);
+        assert!(!app.issues.loading && !app.issues.reads.is_shown());
     });
 }
 
@@ -567,28 +567,6 @@ fn refresh_forces_the_choices_and_reads_the_open_issue_again(cx: &mut TestAppCon
     assert_eq!(harness.asked("linear_issues")[0]["force"], true);
 }
 
-#[gpui::test]
-fn a_late_list_answer_does_not_end_a_read_the_user_started_since(cx: &mut TestAppContext) {
-    let harness = harness(
-        cx,
-        list(&[issue("Late", "2026-11-07T10:00:00Z")]),
-        refusal(),
-    );
-    harness.app.update(cx, |app, cx| {
-        app.refresh_issues_quietly(cx);
-        app.issues.list_request = app.issues.list_request.wrapping_add(1);
-        app.issues.refreshing = true;
-        app.issues.loading = true;
-    });
-
-    harness.wait_for("linear_issues", 1, cx);
-    settle(cx);
-    harness.app.read_with(cx, |app, _| {
-        assert!(app.issues.issues.is_empty(), "the newer read decides");
-        assert!(app.issues.refreshing && app.issues.loading);
-    });
-}
-
 /// A comment by Ada with `id`.
 fn comment(id: &str) -> IssueComment {
     IssueComment {
@@ -646,36 +624,15 @@ fn a_cache_push_during_a_quiet_read_waits_for_its_answer_and_then_runs(cx: &mut 
     harness.app.update(cx, |app, cx| {
         app.show(View::Issues, cx);
         app.refresh_issues_quietly(cx);
-        let asked = app.issues.quiet_request;
         app.linear_cache_changed(&[], cx);
-        assert_eq!(
-            app.issues.quiet_request, asked,
-            "the push supersedes nothing"
-        );
-        assert!(app.issues.cache_pending);
-    });
-
-    harness.wait_for("linear_issues", 1, cx);
-    harness.wait_for("linear_issues_cached", 1, cx);
-    harness.app.read_with(cx, |app, _| {
-        assert!(!app.issues.cache_pending && !app.issues.quiet_remote);
-        assert_eq!(app.issues.issues.len(), 1);
-    });
-}
-
-#[gpui::test]
-fn a_cache_push_during_a_read_the_user_started_runs_after_its_answer(cx: &mut TestAppContext) {
-    let harness = harness(cx, list(&[issue("One", "2026-11-07T10:00:00Z")]), refusal());
-    harness.app.update(cx, |app, cx| {
-        app.show(View::Issues, cx);
-        app.refresh_issues(cx);
-        app.linear_cache_changed(&[], cx);
-        assert!(app.issues.cache_pending);
     });
     assert_eq!(harness.asked("linear_issues_cached").len(), 0);
 
     harness.wait_for("linear_issues", 1, cx);
     harness.wait_for("linear_issues_cached", 1, cx);
+    harness
+        .app
+        .read_with(cx, |app, _| assert_eq!(app.issues.issues.len(), 1));
 }
 
 #[gpui::test]
@@ -1204,9 +1161,9 @@ fn a_cache_push_keeps_the_row(harness: &Harness, quiet: bool, cx: &mut TestAppCo
         }
     });
     wait_until(cx, |cx| {
-        harness.app.read_with(cx, |app, _| {
-            !app.issues.narrowed.is_empty() && !app.issues.refreshing && !app.issues.quiet_remote
-        })
+        harness
+            .app
+            .read_with(cx, |app, _| !app.issues.narrowed.is_empty())
     });
     let before = harness.asked("linear_issues_cached").len();
     harness
@@ -1245,9 +1202,9 @@ fn a_carried_pause_never_hides_the_rows_a_cache_push_brings(cx: &mut TestAppCont
             app.refresh_issues(cx);
         });
         wait_until(cx, |cx| {
-            harness.app.read_with(cx, |app, _| {
-                !app.issues.narrowed.is_empty() && !app.issues.refreshing
-            })
+            harness
+                .app
+                .read_with(cx, |app, _| !app.issues.narrowed.is_empty())
         });
         harness
             .app

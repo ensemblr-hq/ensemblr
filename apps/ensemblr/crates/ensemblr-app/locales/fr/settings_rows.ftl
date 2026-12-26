@@ -239,9 +239,6 @@ settings-rows-no-projects = Aucun projet pour l'instant
 # The folder picker's button, for the root.
 settings-rows-root-pick = Utiliser comme racine
 
-# A dialog's way out.
-settings-rows-cancel = Annuler
-
 # The root confirmation's button.
 settings-rows-root-use = Utiliser cette racine
 

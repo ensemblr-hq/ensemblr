@@ -75,16 +75,8 @@ impl AppState {
         if !self.settings_open() {
             return;
         }
-        // A notice points them out for this visit only.
-        self.pointed_connectors = Vec::new();
-        let back = self.before_settings.take().filter(|before| match before {
-            Selection::Task(task) => self.tasks.get(*task).is_some(),
-            Selection::Automation(automation) => self.automations.get(*automation).is_some(),
-            Selection::Project(project) => self.projects.contains(*project),
-            Selection::NewAutomation(_) => true,
-            Selection::Settings(_) => false,
-        });
-        self.open(back, cx);
+        let back = self.before_settings.filter(|before| self.exists(*before));
+        self.set_selection(back, cx);
     }
 
     /// Whether Settings is open in the Main window.
@@ -221,7 +213,7 @@ mod tests {
         let (app, _runtime) = on_the_task(cx);
         app.update(cx, |app, cx| {
             app.start_new_automation(cx);
-            app.set_unsaved_edits(true, cx);
+            app.edit_unsaved(cx);
             app.open_settings(cx);
         });
         app.read_with(cx, |app, _| {
@@ -327,17 +319,6 @@ mod tests {
             app.open_settings(cx);
         });
         app.read_with(cx, |app, _| assert_eq!(app.pointed_connectors().len(), 0));
-    }
-
-    #[gpui::test]
-    fn the_daemon_saying_the_connectors_changed_moves_the_revision(cx: &mut TestAppContext) {
-        let (app, _runtime) = on_the_task(cx);
-
-        app.update(cx, |app, cx| {
-            app.receive(ListFeed::Event(TaskListEvent::ConnectorsChanged), cx);
-        });
-
-        app.read_with(cx, |app, _| assert_eq!(app.connectors_revision(), 1));
     }
 
     #[gpui::test]

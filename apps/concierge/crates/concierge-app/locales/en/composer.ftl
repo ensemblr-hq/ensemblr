@@ -176,8 +176,6 @@ composer-placement-moving = Moving…
 composer-placement-move-retry = Try again
 # The move dialog's button.
 composer-placement-move = Move
-# The dialogs' cancel button.
-composer-placement-cancel = Cancel
 
 # The strip above the composer for a message that takes files from another Account's things to the Task's server. $count is the number of files, $from picks the source (machine, others or account), $name is the Account's name, $host the server.
 composer-placement-reach = This message takes { $count ->

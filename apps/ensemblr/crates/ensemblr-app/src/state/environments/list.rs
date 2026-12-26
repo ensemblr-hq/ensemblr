@@ -253,7 +253,11 @@ mod tests {
             connection: Connection::Ready,
             ..EnvironmentConn::default()
         };
-        Environments { own, others }
+        Environments {
+            own,
+            others,
+            ..Environments::default()
+        }
     }
 
     #[test]

@@ -54,7 +54,8 @@ use self::lists::Listing;
 pub(crate) use self::requests::confirm_discard;
 use self::requests::{count, preview_discard, read_file_diff, read_text, set_viewed};
 use self::sources::{
-    files_now, known_files, listed, old_base, put, remember, resolve, source_files, unreadable,
+    change_list_of, files_now, known_files, listed, old_base, put, remember, resolve, source_files,
+    unreadable,
 };
 use crate::config::Config;
 use crate::git::WorkspaceGit;
@@ -475,10 +476,15 @@ fn regular_file_at(root: &impl AsFd, path: &Path) -> bool {
         .is_ok_and(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile)
 }
 
-/// Opens a change list subscription: follows
-/// `Topic::Changes(workspace, source)` and answers `ChangesSubscribed`.
-/// A list that can't be read answers the last one, or none, as
-/// `Unreadable`.
+/// Opens a change list subscription for `subscriber`: follows
+/// `Topic::Changes(workspace, source)` and answers `ChangesSubscribed` with
+/// the list now. It is read and kept in the Workspace's turn, so a change
+/// read meanwhile is sent after it, never replaced by it. A list that can't
+/// be read answers the last one, or none, as `Unreadable`.
+///
+/// # Errors
+///
+/// What `workspaces::git` refuses, and for a commit what reading it does.
 pub(crate) async fn subscribe(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -496,11 +502,22 @@ pub(crate) async fn subscribe(
         .review
         .feeds
         .follow(Topic::Changes(workspace, source), subscriber);
-    let list = match listed(shared, workspace, source).await {
-        Ok((files, list)) => {
-            remember(shared, workspace, source, files, &list);
-            list
-        }
+    let by = Arc::clone(shared);
+    let read = blocking(shared, workspace, move |repo, git, caches| {
+        let files = Arc::new(files_now(
+            &by,
+            (repo, git, caches),
+            workspace,
+            source,
+            None,
+        )?);
+        let list = change_list_of(&by, workspace, source, &files, git.base.clone());
+        remember(&by, workspace, source, files, &list);
+        Ok(list)
+    })
+    .await;
+    let list = match read {
+        Ok(list) => list,
         Err(failure) => {
             tracing::warn!(?failure, %workspace, "couldn't read a change list");
             unreadable(shared, workspace, source, git.base)
@@ -518,6 +535,13 @@ pub(crate) fn observe(
     stats: Option<&Stats>,
     batch: &Batch,
 ) {
+    {
+        let mut sources = lock(&shared.review.changes.sources);
+        match stats {
+            Some(stats) => sources.all.insert(workspace, Arc::new(stats.clone())),
+            None => sources.all.remove(&workspace),
+        };
+    }
     let followed: Vec<DiffSource> = shared
         .review
         .feeds
@@ -534,10 +558,6 @@ pub(crate) fn observe(
         .collect();
     {
         let mut sources = lock(&shared.review.changes.sources);
-        match stats {
-            Some(stats) => sources.all.insert(workspace, Arc::new(stats.clone())),
-            None => sources.all.remove(&workspace),
-        };
         if !followed.contains(&DiffSource::Uncommitted) {
             sources.uncommitted.remove(&workspace);
         }
@@ -553,7 +573,7 @@ pub(crate) fn observe(
         return;
     }
     let (shared, batch) = (Arc::clone(shared), batch.clone());
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         for source in moving {
             let (put_by, batch) = (Arc::clone(&shared), batch.clone());
             let refreshed = blocking(&shared, workspace, move |repo, git, caches| {

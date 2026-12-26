@@ -126,7 +126,7 @@ pub(crate) async fn sign_in(
 /// the fake's issues after the test has changed them, or answer the test's own
 /// sync with what it read before. [`sync::fresh`] is no sign of that: it says
 /// yes once the sync is stored, before the sync hands its result out. Panics
-/// after ten seconds.
+/// after [`crate::PATIENCE`].
 async fn warm_up_synced(shared: &Arc<Shared>, account: LinearAccountId, since: Instant) {
     let key = (account, IssueScope::Unstarted);
     let linear = &shared.integrations.linear;
@@ -144,7 +144,7 @@ async fn warm_up_synced(shared: &Arc<Shared>, account: LinearAccountId, since: I
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
     };
-    tokio::time::timeout(std::time::Duration::from_secs(10), finished)
+    tokio::time::timeout(crate::PATIENCE, finished)
         .await
         .expect("the warm-up never synced");
 }
@@ -771,6 +771,7 @@ pub(crate) fn facts(role: Role, plan: bool) -> BriefFacts<'static> {
         restored: None,
         worktree: WorktreeBrief::default(),
         forge: None,
+        fork: ensemblr_policy::brief::ForkBrief::default(),
         continued: None,
         mismatch: None,
     }
@@ -792,7 +793,7 @@ async fn a_linear_workspace_gets_the_directive_by_role_and_its_linked_issue() {
     );
 
     let set = |tracker: Tracker| {
-        let mut records = shared.state.records();
+        let mut records = shared.state.records_mut();
         let entry = records.workspaces.get_mut(&fixture.workspace).unwrap();
         entry.workspace.source = Source::Issue {
             title: "Work on ENG-1".to_owned(),
@@ -827,7 +828,10 @@ async fn a_linear_workspace_gets_the_directive_by_role_and_its_linked_issue() {
     );
     assert_eq!(linked_issue["issue"]["accountId"], account.to_string());
 
-    set(Tracker::Github { number: 4 });
+    set(Tracker::Github {
+        number: 4,
+        id: None,
+    });
     assert_eq!(
         directive(shared, session, &facts(Role::Root, false), None),
         None

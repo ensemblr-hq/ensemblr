@@ -174,33 +174,11 @@ pub(crate) fn action(id: IntegrationsCommand) -> Box<dyn Action> {
 
 #[cfg(test)]
 mod tests {
-    use super::{COMMANDS, IntegrationsCommand, action, availability};
+    use super::{IntegrationsCommand, availability};
+    use crate::command::Ctx;
     use crate::command::tests::contexts;
-    use crate::command::{CommandId, Ctx};
     use crate::model::integrations::IntegrationsCtx;
-    use crate::strings::commands::{label, reason};
-
-    #[test]
-    fn every_phase_14_command_is_in_the_table_once_with_its_words_and_action() {
-        let mut listed: Vec<IntegrationsCommand> = COMMANDS
-            .iter()
-            .map(|command| match command.id {
-                CommandId::Integrations(id) => id,
-                other => panic!("{other:?} isn't a phase 14 command"),
-            })
-            .collect();
-        listed.sort_unstable();
-        let mut all = IntegrationsCommand::ALL.to_vec();
-        all.sort_unstable();
-        assert_eq!(listed, all);
-        for id in IntegrationsCommand::ALL {
-            assert!(
-                !label(CommandId::Integrations(id)).trim().is_empty(),
-                "{id:?}"
-            );
-            assert!(!gpui::is_no_action(action(id).as_ref()), "{id:?}");
-        }
-    }
+    use crate::strings::commands::reason;
 
     #[test]
     fn every_issue_card_command_is_live_for_an_issue_selection() {

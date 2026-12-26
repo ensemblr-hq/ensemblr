@@ -7,8 +7,6 @@ folders-title-file = Επιλογή αρχείου
 # The dialog's title when it asks for a folder or a file.
 folders-title-either = Επιλογή φακέλου ή αρχείου
 
-# Closes the dialog and chooses nothing.
-folders-cancel = Άκυρο
 # Goes to the folder that holds this one.
 folders-up = Ένα επίπεδο πάνω
 # Lists names that start with a dot.

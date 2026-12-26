@@ -27,7 +27,7 @@ use ensemblr_protocol::{
 use tokio::sync::{OwnedMutexGuard, mpsc, oneshot};
 
 use super::actor::{self, Command, Spawn, continue_at::Armed};
-use super::harness::{HarnessBackend, HarnessSession};
+use super::harness::HarnessBackend;
 use super::launch::{self, Launch};
 use super::naming;
 use crate::control::bridge::{Claim, StartedBy};
@@ -258,13 +258,7 @@ impl Drop for Provisional<'_> {
 
 /// Whether a Session has `id` already, live or recorded.
 pub(super) fn taken(shared: &Shared, id: SessionId) -> bool {
-    shared.live.hub.session(id).is_some()
-        || shared
-            .state
-            .records()
-            .workspaces
-            .values()
-            .any(|entry| entry.workspace.sessions.contains_key(&id))
+    shared.live.hub.session(id).is_some() || shared.state.records().session(id).is_some()
 }
 
 /// Records a Session [`open`] opens, and its name if it has one, and puts
@@ -292,7 +286,7 @@ fn record_opened(
     if let Some(by) = &opened.started_by {
         shared.control.bridge.started.record(id, by.clone());
     }
-    let rank = super::tabs::record_opened(shared, opened.workspace, id, &record, |_| Ok(()))?;
+    super::tabs::record_opened(shared, opened.workspace, id, &record, |_| Ok(()))?;
     if let Some(name) = &opened.name {
         let named = WorkspaceEvent::SessionRenamed {
             session: id,
@@ -305,10 +299,7 @@ fn record_opened(
     } else {
         SessionState::Idle
     };
-    let record = SessionRecord { rank, ..record };
-    let feed = Arc::new(SessionFeed::new(id, opened.workspace, record, state, false));
-    shared.live.hub.put_session(Arc::clone(&feed));
-    Ok(feed)
+    super::opened(shared, id, state, false)
 }
 
 /// A new Session's Harness, and what it is sent first.
@@ -356,9 +347,9 @@ async fn begin(
         }
     };
     if backend.picks_id() {
-        named(shared, workspace, id, &session)?;
+        named(shared, workspace, id, session.as_ref())?;
     }
-    crate::control::launch::ready(&mut session, harness).await;
+    crate::control::launch::ready(session.as_mut(), harness).await;
     let spawn = Spawn {
         id,
         workspace,
@@ -415,7 +406,7 @@ pub(super) fn named(
     shared: &Shared,
     workspace: WorkspaceId,
     session: SessionId,
-    started: &HarnessSession,
+    started: &dyn Session,
 ) -> Result<(), Failure> {
     let event = WorkspaceEvent::SessionHarnessStarted {
         session,
@@ -646,14 +637,12 @@ async fn deliver_once(
 }
 
 /// Where `session`'s commands go, starting its Harness again if it doesn't
-/// run. One start at a time, so two messages never start two Harnesses.
+/// run. One start at a time, so two messages never start two Harnesses, and
+/// none while a promotion lets the old Harness go.
 pub(super) async fn running(
     shared: &Arc<Shared>,
     session: SessionId,
 ) -> Result<mpsc::Sender<Command>, Failure> {
-    if let Some(commands) = shared.sessions.commands(session) {
-        return Ok(commands);
-    }
     let _one = shared.sessions.reopening(session).await;
     ensure_running(shared, session).await
 }
@@ -715,9 +704,9 @@ async fn reopen(
         }
     };
     if way == Opening::Fresh {
-        named(shared, workspace, session, &started)?;
+        named(shared, workspace, session, started.as_ref())?;
     }
-    crate::control::launch::ready(&mut started, harness).await;
+    crate::control::launch::ready(started.as_mut(), harness).await;
     feed.set_state(&shared.live.hub, super::at_rest_now(shared, session));
     let spawn = Spawn {
         id: session,
@@ -740,7 +729,7 @@ async fn resume(
     backend: &HarnessBackend,
     settings: &SpawnSettings,
     way: Opening,
-) -> Result<HarnessSession, Failure> {
+) -> Result<Box<dyn Session>, Failure> {
     let harness = backend.harness();
     match way {
         Opening::Resume(id) => backend

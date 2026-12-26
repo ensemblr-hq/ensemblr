@@ -1,13 +1,14 @@
 //! The compute queue (phase 11, Builder B; GLOSSARY; Ensemblr 0.2 ADR
 //! 0082; phase 12's §4): app-wide slots for heavy commands, granted
 //! round-robin across lanes, a Workspace's or a Project's for its
-//! automations' runs (`automation`); the user's own heavy scripts and Start
-//! now take one at once. Jobs live in memory; ending a Session cancels its
-//! jobs; logs go to `<worktree>/.context/compute-queue/<job>.log`. Its
-//! settings are `config.json`'s `app.computeQueue`, read live.
+//! automations' runs; the user's own heavy scripts and Start now take one at
+//! once. A job brings a ready environment or work to prepare one
+//! (`launch`, ADR 0268), and the queue starts, signals and reaps its process.
+//! Jobs live in memory; ending a Session cancels its jobs; a Workspace job's
+//! log goes to `<worktree>/.context/compute-queue/<job>.log`. Its settings are
+//! `config.json`'s `app.computeQueue`, read live.
 //!
-//! The gate refuses a heavy command outside the queue now that the control
-//! layer serves `run_queued` ([`Queue::ops_served`], Q17). Phase 12's
+//! The gate refuses a heavy command outside the queue. Phase 12's
 //! `run_queued`, `wait_for_job` and `cancel_job` call this module's
 //! [`submit`], [`wait`], [`report`] and [`cancel`], and the guardrails count
 //! a tree's unfinished jobs with [`unfinished`]; phase 9's `Admission` seam
@@ -16,9 +17,9 @@
 //! The panel follows the queue through `SubscribeQueue`: every job, then
 //! all of them again at most once per frame after a change (ADR 0108).
 
-mod automation;
 mod detail;
 pub(crate) mod history;
+mod launch;
 mod runner;
 mod settlement;
 mod slots;
@@ -31,7 +32,6 @@ use std::time::{Duration, Instant};
 
 use ensemblr_control::Tree;
 use ensemblr_core::queue::{JobId, JobOwner, Lane};
-use ensemblr_core::terminal::Redactor;
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{
     AgentFailure, AgentResponse, AgentUpdate, Failure, JobState, JobView, PastOutcome, RequestId,
@@ -39,13 +39,12 @@ use ensemblr_protocol::{
 };
 use tokio::sync::watch;
 
-pub(crate) use self::automation::{
-    AutomationEnd, AutomationSubmit, submit_automation, wait_automation,
-};
 pub(crate) use self::detail::detail;
+pub(crate) use self::launch::{Deferred, Prepared, Progress, Unstarted, defer};
+use self::launch::{Launch, Release, launch};
 #[cfg(test)]
 use self::settlement::finish_running;
-use self::settlement::{ended, finish_unstarted, watch_exit};
+use self::settlement::{ended, finish_unstarted};
 use self::slots::Slotted;
 use crate::outbox::{ConnectionId, Delivery, Subscriber};
 use crate::shared::Shared;
@@ -104,29 +103,58 @@ struct Job {
     group: Option<Arc<detail::Group>>,
     /// The exclusive history row cutoff for runs with this job's end timestamp.
     history_row: Option<i64>,
-    /// The environment the Workspace's terminals get (phase 9), as it was
-    /// when the job was queued.
-    env: Vec<(OsString, Option<OsString>)>,
-    /// What its log loses: the secrets in that environment and the live
-    /// tokens (phase 14).
-    redactor: Redactor,
+    /// How far its process has come.
+    launch: Launch,
+    /// Takes away what the job was given, until something has.
+    release: Option<Release>,
     /// Set once it is cancelled; a running one stays `Running`, its slot
     /// taken, until `watch_exit` has seen its process go.
     cancelling: watch::Sender<bool>,
-    /// Its final state, published after its history write, for waiters and job details.
-    ended: watch::Sender<Option<Finished>>,
+    /// Where it stands, for waiters and job details; its end is published after
+    /// its history write.
+    progress: watch::Sender<Progress>,
     /// The delegation tree whose budget it spends; `None` for the user's.
     tree: Option<Tree>,
     /// When it started and ended, in milliseconds since the Unix epoch.
     started_at: Option<i64>,
     ended_at: Option<i64>,
-    /// The automation run it is: its environment is built as it starts, and
-    /// its token goes when it ends.
-    automation: Option<automation::AutomationRun>,
-    /// Its timeout, not a user's cancel, ended it.
-    timed_out: bool,
-    /// Why an automation's job never got a process, when it didn't.
-    failure: Option<String>,
+}
+
+impl Job {
+    /// A job as `view` says, waiting for a slot, with no tree, Child worktree
+    /// or release.
+    ///
+    /// # Arguments
+    ///
+    /// * `view` - what the panel shows.
+    /// * `cwd` - where it runs.
+    /// * `worktree` - its Workspace's worktree, or `cwd` when it has none.
+    /// * `launch` - what starts it.
+    fn queued(view: JobView, cwd: PathBuf, worktree: PathBuf, launch: Launch) -> Self {
+        Self {
+            view,
+            cwd,
+            worktree,
+            child: None,
+            folder: PathBuf::new(),
+            group: None,
+            history_row: None,
+            launch,
+            release: None,
+            cancelling: watch::channel(false).0,
+            progress: watch::channel(Progress::Queued).0,
+            tree: None,
+            started_at: None,
+            ended_at: None,
+        }
+    }
+
+    /// Takes away what the job was given, if nothing has yet.
+    fn release(&mut self, shared: &Shared) {
+        if let Some(release) = self.release.take() {
+            release(shared);
+        }
+    }
 }
 
 /// How a job ended, as its waiters read it. Published in the same step as
@@ -152,17 +180,19 @@ impl Finished {
     /// # Arguments
     ///
     /// * `job` - the ended job.
+    /// * `timed_out` - its timeout ended it.
+    /// * `failure` - why it never got a process, if it didn't.
     ///
     /// # Returns
     ///
     /// Its final state, times and failure.
-    fn of(job: &Job) -> Self {
+    fn of(job: &Job, timed_out: bool, failure: Option<String>) -> Self {
         Self {
             state: job.view.state,
-            timed_out: job.timed_out,
+            timed_out,
             started_at: job.started_at,
             ended_at: job.ended_at,
-            failure: job.failure.clone(),
+            failure,
         }
     }
 }
@@ -178,15 +208,13 @@ impl fmt::Debug for Job {
             .field("view", &self.view)
             .field("cwd", &self.cwd)
             .field("worktree", &self.worktree)
-            .field("env_entries", &self.env.len())
-            .field("redactor", &self.redactor)
+            .field("launch", &self.launch)
+            .field("release", &self.release.is_some())
             .field("cancelling", &*self.cancelling.borrow())
-            .field("ended", &self.ended)
+            .field("progress", &self.progress)
             .field("tree", &self.tree)
             .field("started_at", &self.started_at)
             .field("ended_at", &self.ended_at)
-            .field("automation", &self.automation)
-            .field("timed_out", &self.timed_out)
             .finish_non_exhaustive()
     }
 }
@@ -215,23 +243,6 @@ impl Slotted for Job {
 struct Follower {
     subscriber: Subscriber,
     dirty: bool,
-}
-
-impl Queue {
-    /// Whether the control layer serves `run_queued`, so the gate refuses
-    /// a heavy command outside the queue: it does (phase 12).
-    #[expect(
-        clippy::unused_self,
-        reason = "the gate asks the queue it reads the settings of"
-    )]
-    /// Whether the gate may read this queue's settings: always.
-    ///
-    /// # Returns
-    ///
-    /// `true`.
-    pub(crate) const fn ops_served(&self) -> bool {
-        true
-    }
 }
 
 /// A heavy command to queue (phase 12's `run_queued`).
@@ -311,23 +322,10 @@ pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobVi
         log: runner::log_path(id),
     };
     let job = Job {
-        view,
-        cwd,
-        worktree,
         child,
         folder,
-        group: None,
-        history_row: None,
-        env,
-        redactor,
-        cancelling: watch::channel(false).0,
-        ended: watch::channel(None).0,
         tree: submit.tree,
-        started_at: None,
-        ended_at: None,
-        automation: None,
-        timed_out: false,
-        failure: None,
+        ..Job::queued(view, cwd, worktree, Launch::Ready(env, redactor))
     };
     enqueue(shared, job)
 }
@@ -344,12 +342,9 @@ fn enqueue(shared: &Arc<Shared>, job: Job) -> Result<JobView, Failure> {
             shared.state.refuse_if_held(workspace)?;
             workspaces::live_worktree(shared, workspace)?;
         }
-        if !shared.updates.before_turn(|| {
-            prune(&mut inner);
-            inner.jobs.push(job);
-        }) {
-            return Err(Failure::UpdateInProgress);
-        }
+        let _admitted = shared.updates.admit().ok_or(Failure::UpdateInProgress)?;
+        prune(&mut inner);
+        inner.jobs.push(job);
         Ok::<(), Failure>(())
     })?;
     pump(shared);
@@ -360,18 +355,7 @@ fn enqueue(shared: &Arc<Shared>, job: Job) -> Result<JobView, Failure> {
         .ok_or(Failure::Internal)
 }
 
-/// Waits until `job` ends → how (phase 12's `wait_for_job`).
-///
-/// # Errors
-///
-/// `agent` `unknown_job`.
-pub(crate) async fn wait(shared: &Shared, job: JobId) -> Result<JobState, Failure> {
-    wait_finished(shared, job)
-        .await
-        .map(|finished| finished.state)
-}
-
-/// Waits until `job` ends → how it ended, in full.
+/// Waits until `job` ends → how it ended, in full (phase 12's `wait_for_job`).
 ///
 /// # Arguments
 ///
@@ -381,20 +365,24 @@ pub(crate) async fn wait(shared: &Shared, job: JobId) -> Result<JobState, Failur
 /// # Errors
 ///
 /// `agent` `unknown_job`.
-pub(crate) async fn wait_finished(shared: &Shared, job: JobId) -> Result<Finished, Failure> {
-    let mut ended = lock(&shared.agent.queue.inner)
+pub(crate) async fn wait(shared: &Shared, job: JobId) -> Result<Finished, Failure> {
+    let unknown = || Failure::Agent(AgentFailure::UnknownJob { job });
+    let mut progress = lock(&shared.agent.queue.inner)
         .jobs
         .iter()
         .find(|known| known.view.id == job)
-        .map(|known| known.ended.subscribe())
-        .ok_or(Failure::Agent(AgentFailure::UnknownJob { job }))?;
-    let finished = ended
-        .wait_for(Option::is_some)
-        .await
-        .map_err(|_| Failure::Agent(AgentFailure::UnknownJob { job }))?;
-    finished
-        .clone()
-        .ok_or(Failure::Agent(AgentFailure::UnknownJob { job }))
+        .map(|known| known.progress.subscribe())
+        .ok_or_else(unknown)?;
+    finished(&mut progress).await.ok_or_else(unknown)
+}
+
+/// Waits for the end `progress` publishes, which stays readable after the queue
+/// forgets the job; `None` when the job goes without one.
+pub(crate) async fn finished(progress: &mut watch::Receiver<Progress>) -> Option<Finished> {
+    match &*progress.wait_for(Progress::is_finished).await.ok()? {
+        Progress::Finished(finished) => Some(finished.clone()),
+        Progress::Queued | Progress::Running(_) => None,
+    }
 }
 
 /// `job` as it stands, its queued place numbered, if the queue knows it.
@@ -523,7 +511,7 @@ pub(crate) fn cancel(shared: &Arc<Shared>, job: JobId) -> Result<Response, Failu
             .iter_mut()
             .find(|known| known.view.id == job)
             .ok_or(Failure::Agent(AgentFailure::UnknownJob { job }))?;
-        stop(known)
+        stop(shared, known)
     };
     if cancelled {
         changed(shared);
@@ -532,9 +520,8 @@ pub(crate) fn cancel(shared: &Arc<Shared>, job: JobId) -> Result<Response, Failu
 }
 
 /// Cancels `job` only while it has no process: while it waits for a slot, or
-/// is an automation's run that holds a slot but is still preparing its
-/// environment or waiting for its Project's gate. One whose process exists is
-/// left to finish.
+/// holds one and is still preparing its environment. One whose process exists
+/// is left to finish.
 ///
 /// # Arguments
 ///
@@ -550,8 +537,8 @@ pub(crate) fn cancel_unspawned(shared: &Arc<Shared>, job: JobId) -> bool {
         .iter_mut()
         .find(|known| known.view.id == job)
         .is_some_and(|known| {
-            let preparing = known.automation.is_some() && known.group.is_none();
-            (matches!(known.view.state, JobState::Queued { .. }) || preparing) && stop(known)
+            let preparing = matches!(known.launch, Launch::Preparing);
+            (slots::is_queued(known.view.state) || preparing) && stop(shared, known)
         });
     if cancelled {
         changed(shared);
@@ -587,7 +574,7 @@ pub(crate) fn session_ended(shared: &Arc<Shared>, session: SessionId) {
     let mut cancelled = false;
     for job in &mut lock(&shared.agent.queue.inner).jobs {
         if job.view.session == Some(session) {
-            cancelled |= stop(job);
+            cancelled |= stop(shared, job);
         }
     }
     if cancelled {
@@ -604,9 +591,9 @@ pub(crate) async fn workspace_closed(shared: &Arc<Shared>, workspace: WorkspaceI
     let mut running = Vec::new();
     for job in &mut lock(&shared.agent.queue.inner).jobs {
         if job.view.owner.workspace() == Some(workspace) {
-            cancelled |= stop(job);
-            if job.ended.borrow().is_none() {
-                running.push(job.ended.subscribe());
+            cancelled |= stop(shared, job);
+            if !job.progress.borrow().is_finished() {
+                running.push(job.progress.subscribe());
             }
         }
     }
@@ -615,8 +602,8 @@ pub(crate) async fn workspace_closed(shared: &Arc<Shared>, workspace: WorkspaceI
         changed(shared);
     }
     let gone = async {
-        for mut ended in running {
-            let _ended = ended.wait_for(Option::is_some).await.is_ok();
+        for mut progress in running {
+            let _ended = finished(&mut progress).await;
         }
     };
     if tokio::time::timeout(CANCEL_WAIT, gone).await.is_err() {
@@ -628,10 +615,7 @@ pub(crate) async fn workspace_closed(shared: &Arc<Shared>, workspace: WorkspaceI
 /// On a current-thread runtime it returns after cancellation because the watchers need that thread.
 pub(crate) fn stopping(shared: &Shared) {
     for job in &mut lock(&shared.agent.queue.inner).jobs {
-        stop(job);
-        if let Some(run) = &job.automation {
-            automation::release_token(shared, run.run);
-        }
+        stop(shared, job);
     }
     if tokio::runtime::Handle::try_current().is_ok_and(|runtime| {
         runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread
@@ -643,26 +627,32 @@ pub(crate) fn stopping(shared: &Shared) {
         && lock(&shared.agent.queue.inner)
             .jobs
             .iter()
-            .any(|job| job.ended.borrow().is_none())
+            .any(|job| !job.progress.borrow().is_finished())
     {
         std::thread::sleep(STOP_POLL);
     }
 }
 
-/// Cancels `job` and returns whether it changed. A queued one ends at
-/// once; a running one is only marked, and `watch_exit` signals its group
+/// Cancels `job` and returns whether it changed. A queued one ends at once.
+/// A running one is marked and released, and `watch_exit` signals its group
 /// and ends it once its process is gone, so its slot stays taken till then.
-fn stop(job: &mut Job) -> bool {
+/// The mark comes first: a preparation reads it before it hands anything out.
+fn stop(shared: &Shared, job: &mut Job) -> bool {
     match job.view.state {
         JobState::Queued { .. } => {
             finish_unstarted(
+                shared,
                 job,
                 PastOutcome::Cancelled,
                 chrono::Utc::now().timestamp_millis(),
             );
             true
         }
-        JobState::Running { .. } => !job.cancelling.send_replace(true),
+        JobState::Running { .. } => {
+            let marked = !job.cancelling.send_replace(true);
+            job.release(shared);
+            marked
+        }
         _ => false,
     }
 }
@@ -707,83 +697,16 @@ fn pump(shared: &Arc<Shared>) {
     }
 }
 
-/// Starts job `at` under update admission, or returns `None` while installing.
-fn launch(shared: &Arc<Shared>, inner: &mut Inner, at: usize, niceness: u8) -> Option<bool> {
-    let mut started = None;
-    shared.updates.before_turn(|| {
-        started = Some(launch_admitted(shared, inner, at, niceness));
-    });
-    started
-}
-
-/// Starts job `at` of the locked queue `inner` using `shared` and `niceness`.
-/// Returns whether a queued job was selected. One that can't start ends at once.
-/// Its watcher takes the queue lock only after it is spawned.
-fn launch_admitted(shared: &Arc<Shared>, inner: &mut Inner, at: usize, niceness: u8) -> bool {
-    let Some(job) = inner.jobs.get_mut(at) else {
-        return false;
-    };
-    if !slots::is_queued(job.view.state) {
-        return false;
-    }
-    if let Some(run) = job.automation.clone() {
-        let now = chrono::Utc::now().timestamp_millis();
-        job.started_at = Some(now);
-        job.view.state = JobState::Running { started_at: now };
-        let (id, lane, cancelling) = (
-            job.view.id,
-            job.view.owner.lane(),
-            job.cancelling.subscribe(),
-        );
-        inner.last = Some(lane);
-        automation::start(shared, id, run, niceness, cancelling);
-        return true;
-    }
-    let run = runner::Run {
-        job: job.view.id,
-        command: &job.view.command,
-        cwd: &job.cwd,
-        worktree: &job.worktree,
-        env: &job.env,
-        redactor: &job.redactor,
-        niceness,
-        log: None,
-        shell: None,
-    };
-    let lane = job.view.owner.lane();
-    match runner::start(&shared.config, &run) {
-        Ok(runner::Started { child, copied }) => {
-            let now = chrono::Utc::now().timestamp_millis();
-            job.started_at = Some(now);
-            job.group = child.id().map(|pid| Arc::new(detail::Group::new(pid)));
-            job.view.state = JobState::Running { started_at: now };
-            let id = job.view.id;
-            let cancelling = job.cancelling.subscribe();
-            inner.last = Some(lane);
-            watch_exit(shared, id, child, copied, cancelling, None);
-        }
-        Err(error) => {
-            tracing::warn!(job = %job.view.id, %error, "a queued job couldn't start");
-            finish_unstarted(
-                job,
-                PastOutcome::Exited { code: None },
-                chrono::Utc::now().timestamp_millis(),
-            );
-        }
-    }
-    true
-}
-
 /// Forgets the oldest jobs in `inner` past [`ENDED_KEPT`] once their completion is published.
 fn prune(inner: &mut Inner) {
     let mut extra = inner
         .jobs
         .iter()
-        .filter(|job| job.ended.borrow().is_some())
+        .filter(|job| job.progress.borrow().is_finished())
         .count()
         .saturating_sub(ENDED_KEPT);
     inner.jobs.retain(|job| {
-        if extra > 0 && job.ended.borrow().is_some() {
+        if extra > 0 && job.progress.borrow().is_finished() {
             extra -= 1;
             return false;
         }
@@ -861,7 +784,5 @@ fn flush(shared: &Arc<Shared>) {
     }
 }
 
-#[cfg(test)]
-mod automation_tests;
 #[cfg(test)]
 mod tests;

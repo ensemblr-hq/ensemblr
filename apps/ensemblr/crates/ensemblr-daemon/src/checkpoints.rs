@@ -23,10 +23,9 @@ mod restore;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use ensemblr_core::checkpoint::{
-    CAPTURE_LIMIT_MS, CheckpointProblem, KEEP, PRUNE_AT, REF_ROOT, TurnId, parse_ref, ref_name,
+    CheckpointProblem, KEEP, PRUNE_AT, REF_ROOT, TurnId, parse_ref, ref_name,
 };
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{
@@ -56,8 +55,11 @@ pub(crate) struct Checkpoints {
 const BACKUP: &str = "kind=restore-backup";
 
 /// Records `workspace`'s files as `session`'s turn `turn` starts, within
-/// `ensemblr_core::checkpoint::CAPTURE_LIMIT_MS`; prunes after, off the
-/// turn's path. The checkpoint taken, `turn`, or `None` when none was.
+/// `Config::checkpoint_limit`; prunes after, off the
+/// turn's path. The checkpoint taken, `turn`, or `None` when none was: a
+/// Workspace with no worktree runs no turn, and a Session in a Child worktree
+/// has none to offer, since a checkpoint restores the root's files (ADR
+/// 0205).
 ///
 /// # Errors
 ///
@@ -69,24 +71,19 @@ pub(crate) async fn capture(
     session: SessionId,
     turn: TurnId,
 ) -> Result<Option<TurnId>, CheckpointProblem> {
-    // A Workspace with no worktree runs no turn: nothing to record.
     let Ok(git) = workspaces::git(shared, workspace) else {
         return Ok(None);
     };
-    // A checkpoint restores the root's files; a Session in a Child worktree
-    // has none to offer (ADR 0205).
     let in_child = shared
         .state
         .records()
-        .workspaces
-        .get(&workspace)
-        .and_then(|entry| entry.workspace.sessions.get(&session))
-        .is_some_and(|record| record.worktree.is_some());
+        .session(session)
+        .is_some_and(|(_, record)| record.worktree.is_some());
     if in_child {
         return Ok(None);
     }
     let repo = repo(shared, &git);
-    let limit = Duration::from_millis(CAPTURE_LIMIT_MS);
+    let limit = shared.config.checkpoint_limit;
     let message = subject(workspace, turn, Some(session));
     match tokio::time::timeout(limit, take(repo, &ref_name(workspace, turn), &message)).await {
         Err(_) => {
@@ -274,7 +271,7 @@ fn prune_later(shared: &Arc<Shared>, workspace: WorkspaceId) {
         return;
     }
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         prune(&shared, workspace).await;
         lock(&shared.agent.checkpoints.pruning).remove(&workspace);
     });

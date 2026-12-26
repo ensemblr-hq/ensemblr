@@ -16,7 +16,6 @@ use tokio::runtime::Runtime;
 
 use super::{EXPANDED_HEIGHT, QuickPanel};
 use crate::clipboard;
-use crate::model::question::{QuestionForm, Step};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::task::{TaskFeed, TaskModel};
@@ -158,25 +157,18 @@ fn enter_in_a_question_field_answers_it_and_sends_nothing(cx: &mut TestAppContex
     });
     cx.run_until_parked();
     let card = panel.read_with(cx, |panel, _| panel.questions.clone().unwrap());
-    let step = |cx: &VisualTestContext| {
-        chat.read_with(cx, |chat, _| chat.question_form().map(QuestionForm::step))
-    };
-    assert_eq!(step(cx), Some(Step::Question(0)));
     // A word in the box, which a stolen Enter would send.
     cx.update(|window, cx| {
         let composer = panel.read(cx).composer.clone();
         composer.update(cx, |composer, cx| composer.set_value("draft", window, cx));
     });
 
-    cx.update(|window, cx| {
-        let other = card.read(cx).field(false).read(cx).focus_handle(cx);
-        window.focus(&other, cx);
-    });
+    cx.update(|window, cx| window.focus(&card.focus_handle(cx), cx));
     cx.run_until_parked();
+    cx.simulate_keystrokes("3");
     cx.simulate_input("A summary");
     cx.simulate_keystrokes("enter");
 
-    assert_eq!(step(cx), Some(Step::Question(1)));
     panel.read_with(cx, |panel, cx| {
         assert_eq!(panel.composer.read(cx).value().as_ref(), "draft");
         assert_ne!(panel.state().read(cx).question(), Some("draft"));
@@ -224,11 +216,9 @@ fn a_paste_in_a_question_field_attaches_nothing_to_the_panel(cx: &mut TestAppCon
         cx.run_until_parked();
     };
 
-    cx.update(|window, cx| {
-        let other = card.read(cx).field(false).read(cx).focus_handle(cx);
-        window.focus(&other, cx);
-    });
+    cx.update(|window, cx| window.focus(&card.focus_handle(cx), cx));
     cx.run_until_parked();
+    cx.simulate_keystrokes("3");
     paste(cx);
     assert_eq!(attached(cx), Vec::<PathBuf>::new());
 

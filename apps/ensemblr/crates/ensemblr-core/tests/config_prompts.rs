@@ -109,23 +109,6 @@ fn under_the_committed_text_come_the_users_rules_then_defaults() {
 }
 
 #[test]
-fn aliases_resolve_without_warning() {
-    let committed = committed();
-    let nobody = PersonalSettings::default();
-    let empty = UserConfig::default();
-    let all = layers(&committed, &nobody, &empty);
-
-    assert_eq!(
-        text(&all, PromptKey::BranchRename),
-        Some(("Short names.".to_owned(), Provenance::Committed))
-    );
-    assert_eq!(
-        text(&all, PromptKey::CodeReview),
-        Some(("Check the migrations.".to_owned(), Provenance::Committed))
-    );
-}
-
-#[test]
 fn the_action_prompts_get_every_keys_effective_text() {
     let committed = committed();
     let config = user();

@@ -58,6 +58,9 @@ review-surface-loading = Ouverture…
 # Nothing changed in it.
 review-surface-no-diff = Aucun changement dans ce fichier.
 
+# A picture whose file couldn't be read from its Machine.
+review-surface-picture-unfetched = Impossible de charger cette image.
+
 # An empty file.
 review-surface-empty-file = Ce fichier est vide.
 
@@ -103,7 +106,6 @@ review-surface-on-forge = Ouvrir sur { $forge ->
    *[other] la forge
 }
 
-
 # The row menu's copy items.
 review-surface-copy-line = Copier la ligne
 
@@ -115,9 +117,6 @@ review-surface-comment-here = Commenter la ligne
 
 # Its one action.
 review-surface-ask-agent = Demander à l'agent de résoudre
-
-# A dialog that couldn't load: closes it.
-review-surface-close = Fermer
 
 # A dialog that couldn't load: asks again.
 review-surface-try-again = Réessayer

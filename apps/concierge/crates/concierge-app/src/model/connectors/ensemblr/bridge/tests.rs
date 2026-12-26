@@ -136,6 +136,8 @@ fn linked_keeps_the_checked_rows_in_order() {
         row(project("b", "API"), false),
         row(project("c", "Mobile"), true),
     ];
-    let names: Vec<String> = linked(&rows).into_iter().map(|p| p.name).collect();
-    assert_eq!(names, ["Website", "Mobile"]);
+    assert_eq!(
+        linked(&rows),
+        [project("a", "Website"), project("c", "Mobile")]
+    );
 }

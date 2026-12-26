@@ -16,8 +16,6 @@ moving-checking = Asking { $machine } and this computer what can move…
 moving-check-failed = Couldn't check this Workspace.
 # What stays behind.
 moving-stays = Terminals, running processes and gitignored files stay here.
-# The Cancel button.
-moving-cancel = Cancel
 # The confirm button.
 moving-confirm = Move to { $machine }
 # The confirm button before a target is checked.

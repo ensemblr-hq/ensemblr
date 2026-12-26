@@ -57,6 +57,9 @@ review-surface-loading = 여는 중…
 # Nothing changed in it.
 review-surface-no-diff = 이 파일에 변경 사항이 없어요.
 
+# A picture whose file couldn't be read from its Machine.
+review-surface-picture-unfetched = 이 이미지를 불러오지 못했습니다.
+
 # An empty file.
 review-surface-empty-file = 빈 파일이에요.
 
@@ -107,9 +110,6 @@ review-surface-comment-here = 줄에 댓글 달기
 
 # Its one action.
 review-surface-ask-agent = 에이전트에게 해결 요청
-
-# A dialog that couldn't load: closes it.
-review-surface-close = 닫기
 
 # A dialog that couldn't load: asks again.
 review-surface-try-again = 다시 시도

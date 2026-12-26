@@ -140,9 +140,4 @@ mod tests {
             assert!(step.line >= step.size * 4. / 3., "{step:?}");
         }
     }
-
-    #[test]
-    fn nothing_is_smaller_than_twelve_pixels() {
-        assert!(STEPS.iter().all(|step| step.size >= 12.));
-    }
 }

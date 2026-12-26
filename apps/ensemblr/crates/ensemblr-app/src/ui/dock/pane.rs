@@ -10,14 +10,16 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::terminal::script_label;
+use ensemblr_ui::commands::one_line;
 use ensemblr_ui::nested::{self, InBar as _};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    IntoElement, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
@@ -217,16 +219,22 @@ fn name(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// A script's command, cut short to fit.
-fn command(text: &str, cx: &App) -> Div {
+/// A script's command on the header's one line, cut short to fit, the whole of
+/// it in its tooltip. `text` is the command as written; empty draws nothing.
+fn command(text: &str, cx: &App) -> Stateful<Div> {
+    let shown = one_line(text);
     div()
+        .id("dock-command")
+        .when(!shown.is_empty(), |line| {
+            line.tip(Tip::code(text.trim().to_owned()))
+        })
         .min_w_0()
         .flex_1()
         .truncate()
         .font_family(cx.theme().mono_font_family.clone())
         .text_small()
         .text_color(cx.theme().muted_foreground)
-        .child(text.to_owned())
+        .child(shown)
 }
 
 /// The setup header: its state and command, Run setup script or Stop.

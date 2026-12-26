@@ -2,7 +2,7 @@
 //! Machine, so it is asked first. Cancel, Escape or clicking away deletes
 //! nothing.
 
-use ensemblr_ui::dialog::{self, Size};
+use ensemblr_ui::dialog::{self, Question};
 use gpui::{App, Entity, Window};
 use gpui_component::button::ButtonVariant;
 
@@ -19,17 +19,15 @@ pub(super) fn confirm_delete(
     cx: &mut App,
 ) {
     let (title, description) = deleting(&name);
-    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
-        let (model, name) = (model.clone(), name.clone());
-        alert
-            .confirm()
-            .title(title.clone())
-            .description(description)
-            .ok_text(msg("settings-skills-delete-confirm"))
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, _, cx| {
-                model.update(cx, |model, cx| model.delete(&name, cx));
-                true
-            })
-    });
+    dialog::confirm(
+        Question {
+            title: title.into(),
+            description: description.into(),
+            ok: msg("settings-skills-delete-confirm").into(),
+            variant: ButtonVariant::Danger,
+        },
+        move |cx| model.update(cx, |model, cx| model.delete(&name, cx)),
+        window,
+        cx,
+    );
 }

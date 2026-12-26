@@ -22,7 +22,18 @@ use crate::store::{self, ArchiveRow, StoreError};
 use crate::workspaces;
 
 /// `RestoreWorkspace`: an archived Workspace, or a live one whose worktree
-/// went missing, which comes back from its branch.
+/// went missing, which comes back from its branch. Brings `workspace` back in
+/// `shared` and answers with it and any notices.
+///
+/// A missing Workspace may be one whose archive was cut off after its worktree
+/// went, so what that archive kept comes back with it. Restoring a copy a Move
+/// left behind takes the Workspace back: the Move is Reclaimed in the same
+/// transaction, so a later `finish_pending` discards the target's staged
+/// arrival instead of making a second live copy (ADR 0194).
+///
+/// # Errors
+///
+/// Fails when the Workspace is unknown, busy or can't be put back.
 pub(crate) async fn restore(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -33,8 +44,6 @@ pub(crate) async fn restore(
     if !archived && entry.work != WorkState::Missing {
         return Err(Failure::NotArchived);
     }
-    // A Missing Workspace may be one whose archive was cut off after its
-    // worktree went: what it kept comes back with it.
     let left = if archived {
         None
     } else {
@@ -55,10 +64,6 @@ pub(crate) async fn restore(
         }
     };
     if archived {
-        // Restoring a copy a Move left behind takes the Workspace back: the
-        // Move is Reclaimed in the same transaction, so a later
-        // `finish_pending` discards the target's staged arrival instead of
-        // making a second live copy (ADR 0194).
         let moved = entry.workspace.moved_to.as_ref().map(|moved| moved.mv);
         workspaces::record(shared, workspace, &WorkspaceEvent::Restored, |sql| {
             moved.map_or(Ok(()), |mv| {
@@ -124,9 +129,7 @@ async fn finish(
         .store()
         .local(|sql| store::put_mark(sql, workspace, None))
         .map_err(|error| workspaces::internal(&error))?;
-    if let Some(stored) = shared.state.records().workspaces.get_mut(&workspace) {
-        stored.mark = None;
-    }
+    workspaces::change(shared, workspace, |stored| stored.mark = None);
     Ok(notices)
 }
 
