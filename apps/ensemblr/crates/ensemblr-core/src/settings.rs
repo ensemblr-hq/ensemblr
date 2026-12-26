@@ -4,9 +4,10 @@
 //!
 //! [`parse`] never fails: a key with a problem gets a [`Diagnostic`] and is
 //! skipped, and a file that doesn't parse falls back to defaults with an
-//! error. The writers change `[scripts]` or `[infisical]` only, keep every
-//! other byte, the `#:schema` line and comments included, and refuse a file
-//! that doesn't parse.
+//! error. Each writer changes only what it names (`[scripts]`, `[infisical]`,
+//! or issue pickup's blocks and scope lists), keeps every other byte, the
+//! `#:schema` line and comments included, and refuses a file that doesn't
+//! parse.
 
 use std::collections::BTreeMap;
 
@@ -14,11 +15,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::automation::AutomationName;
 use crate::automation::declaration::Automation;
+use crate::automation::pickup::PickupSettings;
 use crate::diagnostics::Diagnostic;
 use crate::forge::ForgeSetting;
 
 mod edit;
 mod parse;
+mod pickup;
 
 pub use parse::EXECUTABLE_PATHS;
 
@@ -387,6 +390,12 @@ pub enum EditRefused {
         /// The column, from 1.
         column: u32,
     },
+    /// A new pickup's name is held by a command or by a block with a problem.
+    #[error("another block is named `{name}`")]
+    NameTaken {
+        /// The name.
+        name: String,
+    },
 }
 
 /// `original` with `[scripts]` replaced by `scripts`, every other byte
@@ -416,4 +425,19 @@ pub fn edit_infisical(
     infisical: Option<&Infisical>,
 ) -> Result<String, EditRefused> {
     edit::infisical(original, infisical)
+}
+
+/// `original` with its issue pickup blocks and its three scope lists made to
+/// say `next`, every other byte kept. A key whose value doesn't change keeps
+/// its bytes, one that does keeps its comments. A block the parser read as a
+/// pickup and `next` leaves out is removed with its comments; a command and a
+/// block with a problem are never touched. An empty list removes its key.
+/// `None` starts a new file with [`SCHEMA_LINE`].
+///
+/// # Errors
+///
+/// [`EditRefused::Unparseable`] when `original` doesn't parse, and
+/// [`EditRefused::NameTaken`] when a new pickup's name is already a block.
+pub fn edit_pickup(original: Option<&str>, next: &PickupSettings) -> Result<String, EditRefused> {
+    pickup::write(original, next)
 }

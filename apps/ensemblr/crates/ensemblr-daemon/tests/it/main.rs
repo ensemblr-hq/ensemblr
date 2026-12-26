@@ -58,6 +58,7 @@ mod modes_live;
 mod move_workspace;
 mod open_in_targets;
 mod palette_search;
+mod pickup_settings;
 mod plans;
 mod queue;
 mod quick_start_projects;

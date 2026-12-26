@@ -142,6 +142,12 @@ case "$1 $2" in
     echo '[]'
     exit 0
     ;;
+"label list")
+    if [ -f "$state/labels.fail" ]; then cat "$state/labels.fail" >&2; exit 1; fi
+    if [ -f "$state/labels.json" ]; then exec cat "$state/labels.json"; fi
+    echo '[]'
+    exit 0
+    ;;
 "auth token")
     if [ -s "$state/token" ]; then exec cat "$state/token"; fi
     echo "no oauth token found for github.com" >&2
