@@ -125,7 +125,12 @@ impl<'a> Pass<'a> {
         self.changes.left_unsent
     }
 
-    /// Does what [`merge::decide`] says for the file at `key`.
+    /// Does what [`merge::decide`] says for the file at `key`, whose three
+    /// versions are `versions`, with what the pass read in `state`.
+    ///
+    /// # Errors
+    ///
+    /// A [`FilesError`] when a version can't be fetched, sent or written.
     pub(super) async fn settle(
         &mut self,
         state: &State,
@@ -352,9 +357,17 @@ impl<'a> Pass<'a> {
         Ok(path)
     }
 
-    /// Both sides changed the file: merges the base, the file here and the
-    /// log's version, line by line; when the same lines differ, the newer
-    /// wins and the other is kept beside it.
+    /// Both sides changed the file at `key`, which `versions` says are this
+    /// way: merges the base, the file here and the log's version, line by
+    /// line; when the same lines differ, the newer wins and the other is
+    /// kept beside it. `state` is what the pass read. A base that can never
+    /// be read is treated as none; any other failure to fetch it leaves the
+    /// file for a later pass.
+    ///
+    /// # Errors
+    ///
+    /// A [`FilesError`] when a version can't be fetched or the files can't be
+    /// read or written.
     async fn merge(
         &mut self,
         state: &State,
@@ -374,7 +387,12 @@ impl<'a> Pass<'a> {
         let path = self.places.path(key);
         let log_file = self.stage(&logged).await?;
         let base_file = match versions.base {
-            Some(base) => self.stage(&base).await.ok(),
+            Some(base) => match self.stage(&base).await {
+                Ok(path) => Some(path),
+                // No key opens it, now or later: the two are a conflict.
+                Err(FilesError::Unreadable(_)) => None,
+                Err(error) => return Err(error),
+            },
             None => None,
         };
         let merged = {

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use concierge_core::Project;
-use concierge_event::{Event, FileContent, ProjectEvent};
+use concierge_event::{BlobHash, Event, FileContent, ProjectEvent};
 use concierge_protocol::RequestId;
 use concierge_store::Reader;
 use ensemblr_socket::server::{ConnectionId, Outbox};
@@ -454,6 +454,45 @@ async fn a_conflict_copy_made_before_the_upload_failed_still_shows() {
         told.iter().any(|frame| frame.contains("ProjectsChanged")),
         "{told:?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_base_that_cant_be_fetched_now_is_merged_on_a_later_pass() {
+    let (server, laptop, studio, project) = two_machines(31).await;
+    let file = |machine: &Machine| directory(machine, &project).join("CLAUDE.md");
+    agreed(&laptop, &studio, &project, "1\n2\n3\n4\n").await;
+    write(&file(&laptop), "ONE\n2\n3\n4\n");
+    pass(&laptop, &project).await;
+    write(&file(&studio), "1\n2\n3\nFOUR\n");
+    studio.take_from(&laptop).await;
+    let (id, base) = (project.id(), BlobHash::of(b"1\n2\n3\n4\n"));
+    let name = studio
+        .shared
+        .store
+        .read(move |reader| reader.project_blob(id, &base))
+        .await
+        .unwrap()
+        .unwrap()
+        .seal
+        .unwrap()
+        .name
+        .to_string();
+    let failing = server
+        .through_fault(&studio.server, move |line| {
+            line.starts_with("GET ") && line.contains(&name)
+        })
+        .await;
+
+    let outcome = pass_module::pass(&studio.shared, &failing, &project).await;
+
+    assert!(outcome.is_err(), "{outcome:?}");
+    assert_eq!(
+        conflicts(&studio.shared, &project).await,
+        Vec::<PathBuf>::new()
+    );
+    assert_eq!(text(&file(&studio)).as_deref(), Some("1\n2\n3\nFOUR\n"));
+    pass(&studio, &project).await;
+    assert_eq!(text(&file(&studio)).as_deref(), Some("ONE\n2\n3\nFOUR\n"));
 }
 
 async fn sequence(machine: &Machine) -> u64 {
