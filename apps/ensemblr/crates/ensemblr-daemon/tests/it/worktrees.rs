@@ -33,9 +33,16 @@ struct World {
     root: PathBuf,
 }
 
+/// A [`World`] on a new fixture.
 async fn world() -> World {
     let fixture = Fixture::new();
     let daemon = fixture.open();
+    world_on(fixture, daemon).await
+}
+
+/// Adds the Project of `fixture` to `daemon` and creates a Workspace, its setup
+/// over.
+async fn world_on(fixture: Fixture, daemon: InProcess) -> World {
     let project = add_project(&daemon, &fixture.root).await;
     let (workspace, _) = create(
         &daemon,
@@ -95,6 +102,35 @@ impl World {
             .await
     }
 
+    /// Closes the daemon and opens another on the same places.
+    fn reopen(self) -> Self {
+        self.daemon.close();
+        let daemon = self.fixture.open();
+        Self { daemon, ..self }
+    }
+
+    /// Waits until a restarted daemon removed `folder` and knows the child
+    /// `worktree`.
+    async fn until_recovered(&self, folder: &std::path::Path, worktree: WorktreeId) {
+        let deadline = Instant::now() + PATIENCE;
+        while folder.exists() || self.state_of(worktree).await.is_none() {
+            assert!(Instant::now() < deadline, "the child is still there");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Replaces the root's `.context` with a link to a folder outside it.
+    /// Returns that folder.
+    fn link_context_outside(&self) -> PathBuf {
+        let outside = self.fixture.root.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        let context = self.root.join(".context");
+        let _gone = fs::remove_dir_all(&context);
+        std::os::unix::fs::symlink(&outside, &context).unwrap();
+        outside
+    }
+
+    /// The state of the child `worktree`, if the Workspace has it.
     async fn state_of(&self, worktree: WorktreeId) -> Option<WorktreeState> {
         child_state(&self.daemon, self.workspace.id, worktree).await
     }
@@ -113,10 +149,22 @@ async fn child_state(
         .map(|child| child.state)
 }
 
-fn commit(folder: &std::path::Path, file: &str, text: &str) {
+/// Writes `text` to `file` in the checkout at `folder` and commits it.
+pub(crate) fn commit(folder: &std::path::Path, file: &str, text: &str) {
     fs::write(folder.join(file), text).unwrap();
     git(folder, &["add", "."]);
     git(folder, &["commit", "--quiet", "--message", file]);
+}
+
+/// The ref a discarded child `worktree` is kept under.
+fn snapshot(worktree: WorktreeId) -> String {
+    format!("refs/ensemblr/worktrees/{worktree}")
+}
+
+/// The files of the commit `reference` names in the repository at `repo`, one a
+/// line.
+fn snapshot_files(repo: &std::path::Path, reference: &str) -> String {
+    git_out(repo, &["ls-tree", "-r", "--name-only", reference])
 }
 
 /// Makes the child's `.context` a real folder holding `report.md`, as a
@@ -293,10 +341,7 @@ async fn discarding_keeps_the_work_under_a_ref_and_removes_the_child() {
         snapshot_ref,
         format!("refs/ensemblr/worktrees/{}", summary.id)
     );
-    let files = git_out(
-        &world.root,
-        &["ls-tree", "-r", "--name-only", &snapshot_ref],
-    );
+    let files = snapshot_files(&world.root, &snapshot_ref);
     assert!(files.lines().any(|file| file == "loose.txt"), "{files}");
     assert!(files.lines().any(|file| file == "child.txt"), "{files}");
     assert!(!folder.exists());
@@ -358,20 +403,13 @@ async fn a_merge_done_before_a_crash_is_recorded_and_cleaned_at_start() {
         &world.root,
         &["merge", "--quiet", "--no-edit", summary.branch.as_str()],
     );
-    let World {
-        fixture,
-        daemon,
-        workspace,
-        ..
-    } = world;
-    daemon.close();
+    let world = world.reopen();
 
-    let daemon = fixture.open();
 
     let deadline = Instant::now() + PATIENCE;
     loop {
-        let state = child_state(&daemon, workspace.id, summary.id).await;
-        let cleaned = !folder.exists() && !branch_exists(&fixture.root, summary.branch.as_str());
+        let state = world.state_of(summary.id).await;
+        let cleaned = !folder.exists() && !branch_exists(&world.fixture.root, summary.branch.as_str());
         if matches!(state, Some(WorktreeState::Merged { .. })) && cleaned {
             break;
         }
@@ -384,20 +422,13 @@ async fn a_merge_done_before_a_crash_is_recorded_and_cleaned_at_start() {
 async fn a_new_child_is_not_taken_for_a_merged_one_at_start() {
     let world = world().await;
     let (summary, folder) = world.cut("feature").await;
-    let World {
-        fixture,
-        daemon,
-        workspace,
-        ..
-    } = world;
-    daemon.close();
+    let world = world.reopen();
 
-    let daemon = fixture.open();
     tokio::time::sleep(Duration::from_millis(500)).await;
 
     assert!(folder.exists());
     assert_eq!(
-        child_state(&daemon, workspace.id, summary.id).await,
+        world.state_of(summary.id).await,
         Some(WorktreeState::Live)
     );
 }
@@ -410,24 +441,10 @@ async fn merging_back_closes_the_childs_sessions() {
         ..fixture.config()
     };
     let daemon = InProcess::open(config).unwrap();
-    let project = add_project(&daemon, &fixture.root).await;
-    let (workspace, _) = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::DefaultBranch),
-    )
-    .await
-    .unwrap();
-    setup_done(&daemon, workspace.id).await;
-    let root = fixture.worktree(&workspace);
-    let world = World {
-        fixture,
-        daemon,
-        workspace,
-        root,
-    };
+    let world = world_on(fixture, daemon).await;
     let (summary, folder) = world.cut("feature").await;
     commit(&folder, "child.txt", "from the child\n");
-    let mut new = ensemblr_protocol::NewSession {
+    let new = ensemblr_protocol::NewSession {
         id: None,
         workspace: world.workspace.id,
         model: Some("fake/hello".to_owned()),
@@ -438,7 +455,6 @@ async fn merging_back_closes_the_childs_sessions() {
         linked: Vec::new(),
         worktree: Some(summary.id),
     };
-    new.id = None;
     let Response::SessionStarted { summary: session } = world
         .daemon
         .request(Request::StartSession(new))
@@ -534,34 +550,11 @@ async fn a_dirty_child_recorded_merged_at_start_keeps_its_files_in_the_ref() {
         &["merge", "--quiet", "--no-edit", summary.branch.as_str()],
     );
     fs::write(folder.join("late.txt"), "written after\n").unwrap();
-    let World {
-        fixture,
-        daemon,
-        workspace,
-        ..
-    } = world;
-    daemon.close();
+    let world = world.reopen();
 
-    let daemon = fixture.open();
 
-    let deadline = Instant::now() + PATIENCE;
-    while folder.exists()
-        || child_state(&daemon, workspace.id, summary.id)
-            .await
-            .is_none()
-    {
-        assert!(Instant::now() < deadline, "the child is still there");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    let files = git_out(
-        &fixture.root,
-        &[
-            "ls-tree",
-            "-r",
-            "--name-only",
-            &format!("refs/ensemblr/worktrees/{}", summary.id),
-        ],
-    );
+    world.until_recovered(&folder, summary.id).await;
+    let files = snapshot_files(&world.fixture.root, &snapshot(summary.id));
     assert!(files.lines().any(|file| file == "late.txt"), "{files}");
 }
 
@@ -658,23 +651,16 @@ async fn a_merged_childs_branch_that_outlived_its_folder_is_deleted_at_start() {
         &world.root,
         &["branch", summary.branch.as_str(), &head(&world.root)],
     );
-    let World {
-        fixture,
-        daemon,
-        workspace,
-        ..
-    } = world;
-    daemon.close();
+    let world = world.reopen();
 
-    let daemon = fixture.open();
 
     let deadline = Instant::now() + PATIENCE;
-    while branch_exists(&fixture.root, summary.branch.as_str()) {
+    while branch_exists(&world.fixture.root, summary.branch.as_str()) {
         assert!(Instant::now() < deadline, "the branch is still there");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(matches!(
-        child_state(&daemon, workspace.id, summary.id).await,
+        world.state_of(summary.id).await,
         Some(WorktreeState::Merged { .. })
     ));
 }
@@ -722,11 +708,7 @@ async fn a_linked_root_context_is_never_written_through() {
     let (summary, folder) = world.cut("feature").await;
     commit(&folder, "child.txt", "committed\n");
     old_style_context(&folder);
-    let outside = world.fixture.root.join("outside");
-    fs::create_dir_all(&outside).unwrap();
-    let context = world.root.join(".context");
-    let _gone = fs::remove_dir_all(&context);
-    std::os::unix::fs::symlink(&outside, &context).unwrap();
+    let outside = world.link_context_outside();
 
     world.merge(summary.id).await.unwrap();
 
@@ -752,16 +734,12 @@ async fn a_discarded_childs_branch_that_the_snapshot_lacks_survives_a_restart() 
             summary.branch.as_str(),
         ],
     );
-    let World {
-        fixture, daemon, ..
-    } = world;
-    daemon.close();
+    let world = world.reopen();
 
-    let daemon = fixture.open();
     tokio::time::sleep(Duration::from_secs(2)).await;
 
-    assert!(branch_exists(&fixture.root, summary.branch.as_str()));
-    drop(daemon);
+    assert!(branch_exists(&world.fixture.root, summary.branch.as_str()));
+    world.daemon.close();
 }
 
 #[tokio::test]
@@ -775,34 +753,11 @@ async fn commits_on_a_detached_head_are_pinned_when_the_child_is_recovered_as_me
         &world.root,
         &["merge", "--quiet", "--no-edit", summary.branch.as_str()],
     );
-    let World {
-        fixture,
-        daemon,
-        workspace,
-        ..
-    } = world;
-    daemon.close();
+    let world = world.reopen();
 
-    let daemon = fixture.open();
 
-    let deadline = Instant::now() + PATIENCE;
-    while folder.exists()
-        || child_state(&daemon, workspace.id, summary.id)
-            .await
-            .is_none()
-    {
-        assert!(Instant::now() < deadline, "the child is still there");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    let files = git_out(
-        &fixture.root,
-        &[
-            "ls-tree",
-            "-r",
-            "--name-only",
-            &format!("refs/ensemblr/worktrees/{}", summary.id),
-        ],
-    );
+    world.until_recovered(&folder, summary.id).await;
+    let files = snapshot_files(&world.fixture.root, &snapshot(summary.id));
     assert!(files.lines().any(|file| file == "detached.txt"), "{files}");
 }
 
@@ -829,17 +784,13 @@ async fn a_discarded_childs_leftover_checkout_at_its_fork_keeps_the_branch_at_st
             &fork,
         ],
     );
-    let World {
-        fixture, daemon, ..
-    } = world;
-    daemon.close();
+    let world = world.reopen();
 
-    let daemon = fixture.open();
     tokio::time::sleep(Duration::from_secs(2)).await;
 
     // The branch may go: the discard's own snapshot holds its tip.
     assert!(support::git_ok(
-        &fixture.root,
+        &world.fixture.root,
         &[
             "merge-base",
             "--is-ancestor",
@@ -847,17 +798,9 @@ async fn a_discarded_childs_leftover_checkout_at_its_fork_keeps_the_branch_at_st
             &format!("refs/ensemblr/worktrees/{}", summary.id),
         ],
     ));
-    let files = git_out(
-        &fixture.root,
-        &[
-            "ls-tree",
-            "-r",
-            "--name-only",
-            &format!("refs/ensemblr/worktrees/{}", summary.id),
-        ],
-    );
+    let files = snapshot_files(&world.fixture.root, &snapshot(summary.id));
     assert!(files.lines().any(|file| file == "notes.txt"), "{files}");
-    drop(daemon);
+    world.daemon.close();
 }
 
 #[tokio::test]
@@ -895,11 +838,7 @@ async fn a_linked_root_context_gets_the_childs_context_in_the_archive_folder() {
     let (summary, folder) = world.cut("feature").await;
     commit(&folder, "child.txt", "committed\n");
     old_style_context(&folder);
-    let outside = world.fixture.root.join("outside");
-    fs::create_dir_all(&outside).unwrap();
-    let context = world.root.join(".context");
-    let _gone = fs::remove_dir_all(&context);
-    std::os::unix::fs::symlink(&outside, &context).unwrap();
+    let outside = world.link_context_outside();
 
     world.merge(summary.id).await.unwrap();
 
@@ -925,11 +864,7 @@ async fn an_occupied_archive_fallback_name_is_left_alone() {
     let (summary, folder) = world.cut("feature").await;
     commit(&folder, "child.txt", "committed\n");
     old_style_context(&folder);
-    let outside = world.fixture.root.join("outside");
-    fs::create_dir_all(&outside).unwrap();
-    let context = world.root.join(".context");
-    let _gone = fs::remove_dir_all(&context);
-    std::os::unix::fs::symlink(&outside, &context).unwrap();
+    world.link_context_outside();
     let workspace = world
         .root
         .file_name()
