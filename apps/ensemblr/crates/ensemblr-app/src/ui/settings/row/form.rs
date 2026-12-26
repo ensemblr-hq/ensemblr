@@ -570,7 +570,7 @@ fn list(row: &RowModel, cx: &App) -> AnyElement {
 
 /// What a field does when it loses the keyboard or gets ↵.
 #[derive(Debug, PartialEq, Eq)]
-enum BlurAction {
+pub(crate) enum BlurAction {
     /// The user edited it: save the text.
     Commit,
     /// Untouched, but the setting changed meanwhile: show the new text.
@@ -581,7 +581,7 @@ enum BlurAction {
 
 /// `value` is the field's text, `shown` what the form last showed in it and
 /// `current` what the setting has now.
-fn blur_action(value: &str, shown: &str, current: &str) -> BlurAction {
+pub(crate) fn blur_action(value: &str, shown: &str, current: &str) -> BlurAction {
     if value != shown {
         BlurAction::Commit
     } else if current != value {
@@ -592,7 +592,7 @@ fn blur_action(value: &str, shown: &str, current: &str) -> BlurAction {
 }
 
 /// `id`'s value as a field shows it.
-fn current_text(config: &Entity<ConfigModel>, id: SettingId, cx: &App) -> String {
+pub(crate) fn current_text(config: &Entity<ConfigModel>, id: SettingId, cx: &App) -> String {
     let config = config.read(cx);
     let pending = config.pending(id).map(|pending| pending.value);
     let value = match pending {

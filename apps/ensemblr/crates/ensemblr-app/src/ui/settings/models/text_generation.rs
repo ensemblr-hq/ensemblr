@@ -4,6 +4,7 @@
 //! The default it shows comes from `ensemblr_core::text_generation`, the
 //! function the daemon picks it with.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
@@ -29,6 +30,7 @@ use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use serde_json::{Value, json};
 
+use super::super::row::form::{BlurAction, blur_action, current_text};
 use super::super::row::{setting_row, setting_row_over};
 use super::ModelsPane;
 use crate::model::chat::composer::find_model;
@@ -62,35 +64,63 @@ pub(super) struct TextGeneration {
 }
 
 impl TextGeneration {
-    /// The section's state, the field holding `config`'s instructions;
-    /// it writes them when it loses the keyboard.
+    /// The section's state, the field holding `config`'s instructions: it
+    /// follows them while the user isn't typing in it, as they may arrive
+    /// after it is built, and writes an edit when it loses the keyboard.
     pub(super) fn new(
         config: &Entity<ConfigModel>,
         window: &mut Window,
         cx: &mut Context<'_, ModelsPane>,
     ) -> (Self, Vec<gpui::Subscription>) {
-        let text = instructions_of(config, cx);
+        let text = current_text(config, SettingId::TitleInstructions, cx);
+        // What the field last showed, so a field focused but never edited
+        // doesn't save its old text over a newer change.
+        let shown = Rc::new(RefCell::new(text.clone()));
         let instructions = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .placeholder_following(window, cx, || words::PLACEHOLDER)
                 .auto_grow(ROWS.0, ROWS.1)
                 .default_value(text)
         });
-        let config = config.clone();
-        let edits = cx.subscribe(&instructions, move |_, field, event: &InputEvent, cx| {
-            match event {
+        let edits = cx.subscribe_in(&instructions, window, {
+            let (config, shown) = (config.clone(), Rc::clone(&shown));
+            move |_, field, event: &InputEvent, window, cx| match event {
                 InputEvent::Blur => {
                     let text = field.read(cx).value().to_string();
-                    if text != instructions_of(&config, cx) {
-                        let value = (!text.trim().is_empty()).then(|| json!(text));
-                        config.update(cx, |config, cx| {
-                            config.set(SettingId::TitleInstructions, value, cx);
-                        });
+                    let current = current_text(&config, SettingId::TitleInstructions, cx);
+                    match blur_action(&text, &shown.borrow(), &current) {
+                        BlurAction::Commit => {
+                            if text != current {
+                                let value = (!text.trim().is_empty()).then(|| json!(text));
+                                config.update(cx, |config, cx| {
+                                    config.set(SettingId::TitleInstructions, value, cx);
+                                });
+                            }
+                            *shown.borrow_mut() = text;
+                        }
+                        BlurAction::Show(current) => {
+                            field.update(cx, |field, cx| {
+                                field.set_value(current.clone(), window, cx);
+                            });
+                            *shown.borrow_mut() = current;
+                        }
+                        BlurAction::Nothing => {}
                     }
                 }
                 // The count under the field follows the typing.
                 InputEvent::Change => cx.notify(),
                 _ => {}
+            }
+        });
+        let follows = cx.observe_in(config, window, {
+            let field = instructions.clone();
+            move |_, config, window, cx| {
+                let text = current_text(&config, SettingId::TitleInstructions, cx);
+                let focused = field.read(cx).focus_handle(cx).is_focused(window);
+                if !focused && field.read(cx).value().as_ref() != text {
+                    field.update(cx, |field, cx| field.set_value(text.clone(), window, cx));
+                    *shown.borrow_mut() = text;
+                }
             }
         });
         #[cfg(any(test, feature = "ui-snapshots"))]
@@ -102,18 +132,8 @@ impl TextGeneration {
             advanced,
             instructions,
         };
-        (state, vec![edits])
+        (state, vec![edits, follows])
     }
-}
-
-/// Returns `config`'s title instructions as shown, a change still on its way
-/// included.
-fn instructions_of(config: &Entity<ConfigModel>, cx: &App) -> String {
-    config
-        .read(cx)
-        .value(SettingId::TitleInstructions)
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .unwrap_or_default()
 }
 
 /// The model set, by id, and its level, from the pane's rows.
@@ -402,11 +422,125 @@ fn on_pick(models: Vec<ModelEntry>, config: Entity<ConfigModel>) -> OnPick {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use ensemblr_client::settings::ConfigSnapshot;
     use ensemblr_core::HarnessId;
     use ensemblr_core::ThinkingLevel;
     use ensemblr_core::catalogue::ModelEntry;
+    use ensemblr_core::config::resolve::{Resolved, Source};
+    use ensemblr_core::config::spec::SettingId;
+    use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+    use serde_json::json;
 
-    use super::running;
+    use super::super::ModelsPane;
+    use super::{StartAdvanced, running};
+    use crate::model::onboarding::testing::snapshot;
+    use crate::state::app::AppState;
+    use crate::state::config::ConfigModel;
+
+    /// Returns a snapshot whose title instructions are `text`.
+    fn instructed(text: &str) -> ConfigSnapshot {
+        let mut snapshot = snapshot(None);
+        snapshot.values.push(Resolved {
+            id: SettingId::TitleInstructions,
+            value: json!(text),
+            source: Source::Config,
+            locked: false,
+        });
+        snapshot
+    }
+
+    /// Opens the Models pane, Advanced open, over an offline config that
+    /// has no snapshot yet, through `cx`. Returns the config, the pane and
+    /// the window's context.
+    fn pane(
+        cx: &mut TestAppContext,
+    ) -> (
+        Entity<ConfigModel>,
+        Entity<ModelsPane>,
+        &mut VisualTestContext,
+    ) {
+        cx.update(|cx| {
+            ensemblr_ui::theme::init(cx);
+            cx.set_global(StartAdvanced);
+        });
+        let app = cx.new(|_| AppState::offline());
+        let config = cx.new(|cx| ConfigModel::new(app, None, cx));
+        let made: Rc<RefCell<Option<Entity<ModelsPane>>>> = Rc::default();
+        let (kept, followed) = (Rc::clone(&made), config.clone());
+        let (_, cx) = cx.add_window_view(move |window, cx| {
+            let pane = cx.new(|cx| ModelsPane::new(followed, window, cx));
+            *kept.borrow_mut() = Some(pane.clone());
+            gpui::base::Root::new(pane, window, cx)
+        });
+        let pane = made.borrow().clone().expect("the pane was made");
+        (config, pane, cx)
+    }
+
+    /// Focuses `pane`'s instructions field, types `text` into it if given,
+    /// and takes the focus away, through `cx`.
+    fn edit(pane: &Entity<ModelsPane>, text: Option<&str>, cx: &mut VisualTestContext) {
+        let field = cx.update(|_, cx| pane.read(cx).text_generation.instructions.clone());
+        cx.update(|window, cx| field.read(cx).focus_handle(cx).focus(window, cx));
+        cx.run_until_parked();
+        if let Some(text) = text {
+            let text = text.to_owned();
+            cx.update(|window, cx| {
+                field.update(cx, |field, cx| field.set_value(text, window, cx));
+            });
+        }
+        cx.update(|window, cx| window.blur(cx));
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn instructions_that_arrive_late_show_and_survive_a_blur(cx: &mut TestAppContext) {
+        let (config, pane, cx) = pane(cx);
+        cx.update(|_, cx| {
+            config.update(cx, |config, cx| {
+                config.receive(instructed("Use British English."), cx);
+            });
+        });
+        cx.run_until_parked();
+
+        edit(&pane, None, cx);
+
+        let (shown, pending) = cx.update(|_, cx| {
+            (
+                pane.read(cx)
+                    .text_generation
+                    .instructions
+                    .read(cx)
+                    .value()
+                    .to_string(),
+                config
+                    .read(cx)
+                    .pending(SettingId::TitleInstructions)
+                    .is_some(),
+            )
+        });
+        assert_eq!(shown, "Use British English.");
+        assert!(!pending, "an untouched field writes nothing");
+    }
+
+    #[gpui::test]
+    fn restoring_the_old_instructions_before_the_answer_writes_them(cx: &mut TestAppContext) {
+        let (config, pane, cx) = pane(cx);
+        cx.update(|_, cx| {
+            config.update(cx, |config, cx| config.receive(instructed("Old."), cx));
+        });
+        cx.run_until_parked();
+
+        edit(&pane, Some("New."), cx);
+        edit(&pane, Some("Old."), cx);
+
+        assert_eq!(
+            cx.update(|_, cx| config.read(cx).value(SettingId::TitleInstructions)),
+            Some(json!("Old."))
+        );
+    }
 
     #[test]
     fn a_model_runs_at_the_level_set_else_its_quickest() {
