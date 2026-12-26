@@ -15,6 +15,15 @@ use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::sessions::actor::Command;
 use crate::sessions::{Opened, followup, open};
 
+/// Returns how many prompts `journal` saw sent to the Harness.
+fn sends(journal: &FakeJournal) -> usize {
+    journal
+        .calls()
+        .iter()
+        .filter(|call| matches!(call, FakeCall::Send { .. }))
+        .count()
+}
+
 /// A plan submitted after the request check still gates delivery at the
 /// actor: the message waits in the queue behind the review, whatever its
 /// follow-up, and goes once the plan is answered.
@@ -107,14 +116,7 @@ async fn a_plan_submitted_between_the_request_check_and_the_actor_holds_prompts(
             [] as [ensemblr_protocol::QueuedMessage; 0]
         );
         assert!(followup::recorded(shared, session, prompt).unwrap());
-        assert_eq!(
-            journal
-                .calls()
-                .iter()
-                .filter(|call| matches!(call, FakeCall::Send { .. }))
-                .count(),
-            1
-        );
+        assert_eq!(sends(&journal), 1);
         shared.close();
     }
 }
@@ -518,12 +520,7 @@ async fn draining_skips_a_prompt_recorded_before_a_restart() {
     })
     .await
     .unwrap();
-    let sends = journal
-        .calls()
-        .into_iter()
-        .filter(|call| matches!(call, FakeCall::Send { .. }))
-        .count();
-    assert_eq!(sends, 2);
+    assert_eq!(sends(&journal), 2);
     shared.close();
 }
 
@@ -744,14 +741,7 @@ async fn a_prompt_retries_when_the_store_unlocks_before_the_deadline() {
     }
     writing.await.unwrap();
     assert!(followup::recorded(shared, feed.id(), id).unwrap());
-    assert_eq!(
-        journal
-            .calls()
-            .iter()
-            .filter(|call| matches!(call, FakeCall::Send { .. }))
-            .count(),
-        1
-    );
+    assert_eq!(sends(&journal), 1);
     shared.close();
 }
 
@@ -820,14 +810,7 @@ async fn a_legacy_queue_id_survives_a_retry_and_a_committed_prompt_is_never_rese
         feed.detail().queue,
         [] as [ensemblr_protocol::QueuedMessage; 0]
     );
-    assert_eq!(
-        journal
-            .calls()
-            .iter()
-            .filter(|call| matches!(call, FakeCall::Send { .. }))
-            .count(),
-        1
-    );
+    assert_eq!(sends(&journal), 1);
     shared.close();
 }
 
@@ -852,15 +835,8 @@ async fn a_queued_prompt_survives_install_and_drains_when_admission_reopens() {
     assert_eq!(feed.detail().queue[0].prompt_id, Some(prompt));
 
     shared.updates.set_installing_for_test(false);
-    let sends = || {
-        journal
-            .calls()
-            .into_iter()
-            .filter(|call| matches!(call, FakeCall::Send { .. }))
-            .count()
-    };
     timeout(crate::PATIENCE, async {
-        while !feed.has_prompt(prompt) || sends() == 0 || !feed.detail().queue.is_empty() {
+        while !feed.has_prompt(prompt) || sends(&journal) == 0 || !feed.detail().queue.is_empty() {
             sleep(Duration::from_millis(10)).await;
         }
     })
@@ -871,7 +847,7 @@ async fn a_queued_prompt_survives_install_and_drains_when_admission_reopens() {
         feed.detail().queue,
         Vec::<ensemblr_protocol::QueuedMessage>::new()
     );
-    assert_eq!(sends(), 1);
+    assert_eq!(sends(&journal), 1);
     assert!(followup::recorded(shared, session, prompt).unwrap());
     shared.close();
 }
