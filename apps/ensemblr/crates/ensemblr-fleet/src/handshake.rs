@@ -66,6 +66,9 @@ where
 /// the one holding `theirs` over `channel`. Only the version tests pass a
 /// version that isn't [`WIRE_VERSION`].
 ///
+/// The first message's payload stays empty: IK's first message can be
+/// replayed.
+///
 /// # Errors
 ///
 /// As [`connect`].
@@ -91,7 +94,6 @@ where
         .build_initiator()?;
 
     let mut first = [0_u8; FIRST_MESSAGE_MOST];
-    // The payload stays empty: IK's first message can be replayed.
     let length = state.write_message(&[], &mut first)?;
     let mut out = Vec::with_capacity(16 + 2 + length);
     out.extend_from_slice(&preamble(version));

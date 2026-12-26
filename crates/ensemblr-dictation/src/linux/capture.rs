@@ -223,14 +223,15 @@ impl Capture {
 
     /// Stops recording and returns what it heard, mono at 16 kHz.
     ///
+    /// It waits for the capture thread, whose loop quits within one
+    /// iteration, so every buffer the thread took in is in the result.
+    ///
     /// # Errors
     ///
     /// [`DictationError::Capture`] when capture stopped on its own.
     pub(crate) fn finish(mut self) -> Result<Vec<f32>, DictationError> {
         let _gone = self.stop.send(());
         if let Some(thread) = self.thread.take() {
-            // The loop quits within one iteration; every buffer it took in
-            // is in `recorded` once it has.
             let _ = thread.join();
         }
         let mut recorded = self.shared.recorded();

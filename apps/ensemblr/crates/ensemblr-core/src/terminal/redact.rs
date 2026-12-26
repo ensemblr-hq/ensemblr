@@ -38,6 +38,9 @@ impl Redactor {
     ///
     /// A value of several lines is also looked for as a terminal writes it:
     /// a PTY's `ONLCR` turns each `\n` into `\r\n`.
+    ///
+    /// Where two start together the longest wins (leftmost-longest), the
+    /// order the search without an automaton chooses by too.
     #[must_use]
     pub fn with(values: Vec<(String, Vec<u8>)>) -> Self {
         let values: Vec<(String, Vec<u8>)> = values
@@ -51,7 +54,6 @@ impl Redactor {
                 [Some((name, value)), written].into_iter().flatten()
             })
             .collect();
-        // Leftmost start, then longest: the order `earliest` always chose by.
         let automaton = AhoCorasick::builder()
             .match_kind(MatchKind::LeftmostLongest)
             .build(values.iter().map(|(_, value)| value))

@@ -7,11 +7,17 @@ use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 use super::parse::{self, location};
 use super::{EditRefused, Infisical, RunIcon, RunMode, RunScript, SCHEMA_LINE, Scripts};
 
-/// [`super::edit_scripts`].
+/// [`super::edit_scripts`]: `original` with `[scripts]` replaced by
+/// `scripts`.
+///
+/// Only run scripts the reader modelled may be dropped: a table it couldn't
+/// model (extension keys, no command) is the user's to keep.
+///
+/// # Errors
+///
+/// As [`super::edit_scripts`].
 pub(super) fn scripts(original: Option<&str>, scripts: &Scripts) -> Result<String, EditRefused> {
     let mut document = open(original)?;
-    // Only run scripts the reader modelled may be dropped: a table it
-    // couldn't model (extension keys, no command) is the user's to keep.
     let modelled: Vec<String> = original
         .map(|text| parse::parse(text).settings.scripts.run)
         .unwrap_or_default()
