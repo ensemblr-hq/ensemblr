@@ -359,10 +359,8 @@ pub(crate) mod tests {
     use std::path::PathBuf;
 
     use clap::Parser;
-    use ensemblr_client::{ProjectInfo, SetupState, WorkState, WorkspaceSummary};
-    use ensemblr_core::{
-        BoardColumn, BranchName, Lifecycle, NameState, Ownership, ProjectName, WorkspaceName,
-    };
+    use ensemblr_client::{ProjectInfo, SetupState, WorkspaceSummary};
+    use ensemblr_core::{BranchName, ProjectName, WorkspaceName};
 
     use super::{Arguments, Command};
     use crate::workspace::{Create, WorkspaceCommand};
@@ -381,33 +379,17 @@ pub(crate) mod tests {
         }
     }
 
-    /// A ready Workspace called `name` on `me/<name>`.
+    /// A ready Workspace with the id `id`, called `name` on `me/<name>`,
+    /// whose setup succeeded. Returns it.
     pub(crate) fn workspace(id: &str, name: &str) -> WorkspaceSummary {
         WorkspaceSummary {
-            id: id.parse().unwrap(),
-            project: "0192f2a0-7c1e-7d3a-9b4e-ffffffffffff".parse().unwrap(),
-            name: WorkspaceName::new(name).unwrap(),
-            naming: NameState::default(),
-            branch: BranchName::new(format!("me/{name}")).unwrap(),
-            ownership: Ownership::Cut,
-            base: None,
-            column: BoardColumn::InProgress,
-            rank: String::new(),
-            pinned: false,
-            locked: false,
-            lifecycle: Lifecycle::Live,
-            state: WorkState::Ready,
             setup: SetupState::Succeeded,
-            changes: None,
-            permission_mode: ensemblr_core::PermissionMode::WorkspaceTrusted,
-            activity: ensemblr_core::activity::Activity::default(),
-            pr: None,
-            pr_number: None,
-            moved_to: None,
-            children: Vec::new(),
-            asked_from_another_machine: false,
-            running: Vec::new(),
-            linear_issue: None,
+            ..ensemblr_protocol::testing::workspace_summary(
+                id.parse().unwrap(),
+                "0192f2a0-7c1e-7d3a-9b4e-ffffffffffff".parse().unwrap(),
+                WorkspaceName::new(name).unwrap(),
+                BranchName::new(format!("me/{name}")).unwrap(),
+            )
         }
     }
 
