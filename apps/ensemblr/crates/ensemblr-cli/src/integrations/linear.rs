@@ -297,8 +297,7 @@ fn named<'a>(
     let matching: Vec<&LinearAccountInfo> = accounts
         .iter()
         .filter(|held| {
-            same_name(&held.organization_name, typed)
-                || held.url_key.eq_ignore_ascii_case(typed)
+            same_name(&held.organization_name, typed) || held.url_key.eq_ignore_ascii_case(typed)
         })
         .collect();
     match matching.as_slice() {

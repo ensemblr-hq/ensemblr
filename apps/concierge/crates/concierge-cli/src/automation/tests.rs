@@ -566,7 +566,10 @@ fn an_automations_name_matches_in_any_case_outside_ascii() {
         info("0190f0e2-6c1e-7b1a-9f00-000000000002", "ΟΣ"),
         info("0190f0e2-6c1e-7b1a-9f00-000000000003", "Straße"),
     ];
-    let sharp = "STRAẞE".parse::<AutomationRef>().unwrap().pick(&automations);
+    let sharp = "STRAẞE"
+        .parse::<AutomationRef>()
+        .unwrap()
+        .pick(&automations);
     assert_eq!(sharp.unwrap(), automations[2].id);
     let greek = "οσ".parse::<AutomationRef>().unwrap().pick(&automations);
     assert_eq!(greek.unwrap(), automations[1].id);
