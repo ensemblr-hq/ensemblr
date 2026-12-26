@@ -175,6 +175,7 @@ struct Flags {
 }
 
 impl Flags {
+    /// The flags of the reading subcommand `sub` that run a program.
     fn of(sub: &str) -> Self {
         let (long, short, values, does): (&'static [&'static str], _, _, _) = match sub {
             "grep" => (

@@ -625,7 +625,9 @@ impl Lexer<'_> {
         Ok(())
     }
 
-    /// What follows a `$`, the cursor on it.
+    /// What follows a `$` into `word`, inside double quotes if `quoted`, the
+    /// cursor on it. Tolerant mode reads what is inside `$[…]` as commands,
+    /// and `$~x`, `$=x` and `$^x` are plain `$` there.
     fn dollar(&mut self, word: &mut Build, quoted: bool) -> Result<(), Violation> {
         match self.at(1) {
             Some(b'\'') if !quoted => self.ansi_c(word),
@@ -636,8 +638,6 @@ impl Lexer<'_> {
             Some(b'(') if self.at(2) == Some(b'(') => self.arithmetic(word, quoted),
             Some(b'(') => self.substitution(word, quoted),
             Some(b'{') => self.parameter(word, quoted),
-            // Tolerant mode reads what is inside `$[…]` as commands, as it
-            // always did; `$~x`, `$=x` and `$^x` are plain `$` there.
             Some(b'[') if self.strict() => Err(ARITHMETIC),
             Some(b'~' | b'=' | b'^') if self.strict() => Err(zsh::PARAMETER_FLAGS),
             _ => {

@@ -493,6 +493,7 @@ fn busy_port_exits_125_without_starting_the_program() {
     assert!(!marker.exists());
 }
 
+/// A half-close reaches the echo server, which closes its side too.
 #[test]
 fn tcp_connections_are_bridged_to_the_proxy_socket() {
     let dir = TempDir::new().unwrap();
@@ -508,7 +509,6 @@ fn tcp_connections_are_bridged_to_the_proxy_socket() {
     stream.read_exact(&mut echoed).unwrap();
     assert_eq!(&echoed, b"hello through the bridge");
 
-    // Half-close: the echo server sees the end and closes its side too.
     stream.shutdown(Shutdown::Write).unwrap();
     let mut rest = Vec::new();
     stream.read_to_end(&mut rest).unwrap();
@@ -619,6 +619,7 @@ fn a_forwarded_port_that_is_taken_is_a_warning_and_the_program_still_runs() {
     );
 }
 
+/// The write may race the close; either way the read must end.
 #[test]
 fn unreachable_proxy_socket_drops_the_connection() {
     let port = free_port();
@@ -626,7 +627,6 @@ fn unreachable_proxy_socket_drops_the_connection() {
 
     let mut stream = connect_when_ready(port);
     stream.set_read_timeout(Some(WAIT)).unwrap();
-    // The write may race the close; either way the read must end.
     let _ = stream.write_all(b"hello");
     let mut buffer = [0_u8; 8];
     let read = stream.read(&mut buffer);

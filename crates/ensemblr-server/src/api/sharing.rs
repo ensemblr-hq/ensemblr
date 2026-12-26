@@ -65,6 +65,9 @@ pub(super) async fn account_key(
     found.map(Json).ok_or_else(not_found)
 }
 
+/// `POST /v1/typing/{task}`: tells the Task's other Machines that the asking
+/// one's user is, or stopped, typing, as `body` says, answering 204, or the
+/// refusal of a Task that isn't shared with `signed_in`'s Account.
 pub(super) async fn typing(
     State(state): State<AppState>,
     signed_in: Authenticated,

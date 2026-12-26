@@ -160,6 +160,8 @@ fn within(command: &str, settings: &QueueSettings, depth: u8) -> Option<HeavyMat
         .find_map(|segment| run(&words(segment), settings, depth))
 }
 
+/// What the command `words` start matches under `settings`, past its
+/// wrappers, and inside the shell it opens unless `depth` is at the limit.
 fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch> {
     let words = unwrap(words);
     if depth < MAX_DEPTH {

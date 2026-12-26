@@ -306,6 +306,8 @@ async fn accept_loop(listener: TcpListener, shared: Arc<Shared>) {
 /// dropping the child would kill only its leader. A group the closed
 /// programs refuse is killed at once, and dropping the instance kills the
 /// group while its leader is unreaped, if the program didn't exit by itself.
+/// Shutting the connection down fails when the other side is gone already,
+/// which is fine.
 ///
 /// # Arguments
 ///
@@ -356,7 +358,6 @@ async fn serve(stream: TcpStream, shared: Arc<Shared>, permit: OwnedSemaphorePer
     if let Err(error) = child.wait().await {
         tracing::debug!(connector = %name, %error, "couldn't reap a Connector's program");
     }
-    // The other side may be gone already.
     let _ = writer.shutdown().await;
     drop(permit);
 }
