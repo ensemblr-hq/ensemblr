@@ -19,9 +19,11 @@ mod fixes;
 mod gh_archive;
 pub(crate) mod git_identity;
 
+pub(crate) use fix_runs::{start as start_fix, stop as stop_fix};
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::forge::Forge;
@@ -33,6 +35,7 @@ use tokio::runtime::Handle;
 use crate::config::Config;
 use crate::outbox::{ConnectionId, Follower, Subscriber};
 use crate::shared::Shared;
+use crate::user_config::now_ms;
 
 pub(crate) use checks::Outcome;
 
@@ -298,30 +301,6 @@ fn report_of(inner: &Inner, forges: &[Forge]) -> SetupReport {
     }
 }
 
-/// Starts an Install or a Sign-in → `Done`, then its run in the report.
-///
-/// # Errors
-///
-/// `invalid_request` for one the daemon doesn't run or a second for a
-/// program.
-pub(crate) fn start_fix(
-    shared: &Arc<Shared>,
-    program: Program,
-    kind: rules::FixKind,
-    way: rules::Way,
-) -> Result<Response, Failure> {
-    fix_runs::start(shared, program, kind, way)
-}
-
-/// Stops a program's run, or clears its failure → `Done`.
-///
-/// # Errors
-///
-/// None.
-pub(crate) fn stop_fix(shared: &Arc<Shared>, program: Program) -> Result<Response, Failure> {
-    fix_runs::stop(shared, program)
-}
-
 /// Every check as it is now, with the roles, and what each one's command
 /// printed: the diagnostics bundle's.
 pub(crate) fn snapshot(shared: &Shared) -> (SetupReport, BTreeMap<CheckId, String>) {
@@ -460,15 +439,6 @@ fn flush(shared: &Arc<Shared>) {
         })
     });
     plan(Arc::downgrade(shared), &mut inner);
-}
-
-/// Now, in ms since the epoch.
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| {
-            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-        })
 }
 
 #[cfg(test)]

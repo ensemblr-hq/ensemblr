@@ -57,7 +57,7 @@ fn invalid(field: &str) -> Failure {
 ///
 /// `invalid_request` when the daemon doesn't do that (an Install off macOS,
 /// Pi, a way the program hasn't) or one already runs for the program.
-pub(super) fn start(
+pub(crate) fn start(
     shared: &Arc<Shared>,
     program: Program,
     kind: FixKind,
@@ -116,7 +116,7 @@ pub(super) fn start(
     clippy::unnecessary_wraps,
     reason = "settings_ops takes every owner's answer as a Result"
 )]
-pub(super) fn stop(shared: &Arc<Shared>, program: Program) -> Result<Response, Failure> {
+pub(crate) fn stop(shared: &Arc<Shared>, program: Program) -> Result<Response, Failure> {
     let mut inner = shared.settings.setup.lock();
     let Some(slot) = inner.fixes.get_mut(&program) else {
         return Ok(Response::Done);
