@@ -3,6 +3,7 @@
 //! server's (phase plan §6.1 #9).
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -12,7 +13,9 @@ use ensemblr_core::{
     BoardColumn, BranchName, NameState, Ownership, Source, WorkspaceId, WorkspaceName,
 };
 use ensemblr_event::Subject;
-use ensemblr_protocol::{NewWorkspace, Request, Response, SetupState, SourceRequest};
+use ensemblr_protocol::{
+    NewWorkspace, Notice, Request, Response, SetupState, SourceRequest,
+};
 
 use crate::config::Config;
 use crate::control::ops::workspace::tests::fixture::config;
@@ -193,6 +196,81 @@ async fn a_new_workspace_takes_the_id_the_client_picked_once() {
         matches!(&again, Err(ensemblr_protocol::Failure::InvalidRequest { field }) if field == "id"),
         "{again:?}"
     );
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_name_that_git_refuses_still_leaves_a_published_workspace() {
+    let temp = tempfile::tempdir().unwrap();
+    let top = temp.path();
+    let root = top.join("repo");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("README.md"), "# repo\n").unwrap();
+    let git = top.join("git");
+    fs::write(
+        &git,
+        "#!/bin/sh\ncase \" $* \" in *\" branch -m \"*) exit 1 ;; esac\nexec git \"$@\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+    let config = Config { git, ..config(top) };
+    shell(
+        &config,
+        &root,
+        "git init --quiet --initial-branch main && git add . && git commit --quiet --message first",
+    )
+    .await;
+    let shared = Shared::open(config).unwrap();
+    let Ok(Response::Project { project }) =
+        ops::handle(&shared, Request::AddProject { path: root.clone() }).await
+    else {
+        panic!("no Project");
+    };
+
+    let created = ops::handle(
+        &shared,
+        Request::CreateWorkspace(NewWorkspace {
+            id: None,
+            project: project.id,
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: Some("Fix the login redirect".to_owned()),
+        }),
+    )
+    .await;
+
+    let Ok(Response::Workspace { notices, .. }) = created else {
+        panic!("{created:?}");
+    };
+    assert!(notices.contains(&Notice::NameKept), "{notices:?}");
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_restore_that_cannot_be_recorded_stops_showing_as_restoring() {
+    let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
+    let (shared, workspace) = (&fixture.shared, fixture.workspace);
+    ops::handle(shared, Request::ArchiveWorkspace { workspace })
+        .await
+        .unwrap();
+    let before = shared.state.records().workspaces[&workspace].work;
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute_batch(
+                "CREATE TRIGGER refuse_restore BEFORE INSERT ON events \
+                 BEGIN SELECT RAISE(ABORT, 'test write failure'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let refused = ops::handle(shared, Request::RestoreWorkspace { workspace }).await;
+
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(shared.state.records().workspaces[&workspace].work, before);
     shared.close();
 }
 

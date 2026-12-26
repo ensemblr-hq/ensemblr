@@ -424,8 +424,17 @@ async fn finish(
         return Err(failure);
     }
     if let Some(prompt) = prompt {
-        let _named = shared.state.workspace_lock(id)?;
-        notices.extend(names::provisional(shared, id, &prompt).await?);
+        let named = async {
+            let _named = shared.state.workspace_lock(id)?;
+            names::provisional(shared, id, &prompt).await
+        };
+        match named.await {
+            Ok(kept) => notices.extend(kept),
+            Err(failure) => {
+                tracing::warn!(%failure, workspace = %id, "couldn't name the new Workspace from its prompt");
+                notices.push(Notice::NameKept);
+            }
+        }
     }
     if let Ok(git) = workspaces::git(shared, id) {
         shared.live.worktree_changed(id, Some(&git));
