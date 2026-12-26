@@ -91,11 +91,10 @@ mod tests {
 
     #[test]
     fn text_on_a_terminal_cannot_repaint_it_but_piped_it_is_untouched() {
-        let planted = "# Notes\n\t\u{1b}[2J\u{7}done\n";
+        let patch = "+evil\u{1b}[2J\r\n";
 
-        assert!(!for_stdout(planted, true).contains('\u{1b}'));
-        assert!(for_stdout(planted, true).starts_with("# Notes\n\t"));
-        assert_eq!(for_stdout(planted, false), planted);
+        assert_eq!(for_stdout(patch, true), "+evil\\u{1b}[2J\\u{d}\n");
+        assert_eq!(for_stdout(patch, false), patch);
     }
 
     #[test]
