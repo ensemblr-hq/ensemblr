@@ -190,7 +190,7 @@ async fn a_higher_level_while_claude_starts_starts_it_again_and_keeps_the_messag
 
     let started = harness.started();
     assert_eq!(started.len(), 2, "{started:?}");
-    let running: Vec<u32> = started.into_iter().filter(|pid| !ended(*pid)).collect();
+    let running: Vec<u32> = started.into_iter().filter(|pid| alive(*pid)).collect();
     assert_eq!(running.len(), 1, "{running:?}");
     assert_eq!(harness.working_directory(), harness.home());
     assert!(
