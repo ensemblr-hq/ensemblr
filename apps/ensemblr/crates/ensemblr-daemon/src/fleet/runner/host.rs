@@ -10,7 +10,7 @@ use ensemblr_protocol::{
     AutomationFailure, AutomationHost, AutomationRequest, Failure, MachineRef, Stopping,
 };
 
-use super::{allowed, changed, hear, settle};
+use super::{allowed, changed, hear, moved_on, settle, still};
 use crate::automation::{limit, store};
 use crate::fleet::requests;
 use crate::shared::Shared;
@@ -122,15 +122,18 @@ fn own_key(shared: &Shared) -> Result<MachineKey, Failure> {
 }
 
 /// Selects the member `key`. The Fleet is asked first, so the new pick is above
-/// every one the members in reach know.
+/// every one the members in reach know. The choice holds only for the Fleet it
+/// was made in.
 ///
 /// # Errors
 ///
-/// `fleet.not_joined`, [`AutomationFailure::NotAMember`], or the store's.
+/// `fleet.not_joined`, [`moved_on`] when this Machine changed Fleets meanwhile,
+/// [`AutomationFailure::NotAMember`], or the store's.
 async fn select_machine(shared: &Arc<Shared>, key: MachineKey) -> Result<(), Failure> {
-    own_key(shared)?;
-    hear(shared).await;
-    let _turn = shared.fleet.change.lock().await;
+    let asked = hear(shared).await?;
+    let _turn = still(shared, asked)
+        .await
+        .ok_or_else(|| Failure::Automation(moved_on(shared)))?;
     let me = own_key(shared)?;
     let list = shared.fleet.list();
     if !list.members.contains_key(&key) {
