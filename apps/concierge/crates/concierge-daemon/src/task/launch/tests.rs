@@ -6,6 +6,7 @@ use concierge_core::{
     Access, AccessLevel, ApprovalMode, Folder, FolderMode, Grant, Harness, MachineId, Name,
     Project, ProjectId, SessionId, Task, TaskId,
 };
+use ensemblr_harness::SpawnSettings;
 use ensemblr_sandbox::Unavailable;
 use uuid::Uuid;
 
@@ -53,6 +54,19 @@ fn everywhere(task: &Task, project: Option<&Project>) -> FolderMap {
     )
 }
 
+/// What a `claude` of `task` starts with, in no Project and with every
+/// Folder where it was attached.
+fn unprojected(task: &Task) -> SpawnSettings {
+    settings(
+        task,
+        None,
+        &places(),
+        Surroundings::default(),
+        &everywhere(task, None),
+    )
+    .unwrap()
+}
+
 fn paths(directories: &[&str]) -> Vec<PathBuf> {
     directories.iter().map(PathBuf::from).collect()
 }
@@ -66,14 +80,7 @@ fn a_chat_runs_where_its_level_says_and_gets_its_scratch_as_a_directory_elsewher
         (AccessLevel::FullAccess, "/home/ada", &["/data/scratch/t"]),
     ];
     for (level, working_directory, additional) in cases {
-        let built = settings(
-            &task_at(level),
-            None,
-            &places(),
-            Surroundings::default(),
-            &everywhere(&task_at(level), None),
-        )
-        .unwrap();
+        let built = unprojected(&task_at(level));
 
         assert_eq!(
             built.working_directory,
@@ -109,22 +116,6 @@ fn a_folder_comes_in_at_the_path_this_machine_has_it_and_an_unmapped_one_is_left
     let built = settings(&task, None, &places(), Surroundings::default(), &mapped).unwrap();
 
     assert_eq!(built.additional_directories, paths(&["/home/ada/Taxes"]));
-}
-
-#[test]
-fn a_task_at_sandboxed_reaches_no_folder_whatever_this_machine_has() {
-    let task = task_at(AccessLevel::Sandboxed).with_folder(Folder::new("/home/ada/Taxes").unwrap());
-
-    let built = settings(
-        &task,
-        None,
-        &places(),
-        Surroundings::default(),
-        &everywhere(&task, None),
-    )
-    .unwrap();
-
-    assert_eq!(built.additional_directories, Vec::<PathBuf>::new());
 }
 
 #[test]
@@ -199,22 +190,8 @@ fn a_task_starts_on_its_model_and_thinking_level_and_stays_a_plain_chat() {
         .with_thinking_level(Some(concierge_core::ThinkingLevel::Max));
     let bare = task_at(AccessLevel::FullAccess);
 
-    let built = settings(
-        &task,
-        None,
-        &places(),
-        Surroundings::default(),
-        &everywhere(&task, None),
-    )
-    .unwrap();
-    let default = settings(
-        &bare,
-        None,
-        &places(),
-        Surroundings::default(),
-        &everywhere(&bare, None),
-    )
-    .unwrap();
+    let built = unprojected(&task);
+    let default = unprojected(&bare);
 
     assert_eq!(built.model.as_deref(), Some("opus"));
     assert_eq!(built.effort, Some(concierge_core::ThinkingLevel::Max));
@@ -244,35 +221,23 @@ fn the_thinking_level_a_claude_gets_is_fitted_to_the_model_the_task_runs_on() {
             .with_model(Some(Model::new(model).unwrap()))
             .with_thinking_level(Some(ThinkingLevel::Max))
     };
-    let plain = |task: &Task| {
-        settings(
-            task,
-            None,
-            &places(),
-            Surroundings::default(),
-            &everywhere(task, None),
-        )
-        .unwrap()
-    };
     let opus = at("opus");
     let haiku = at("haiku");
     let older = at("claude-opus-4-6");
 
     assert_eq!(
-        fitted(plain(&opus), &opus, &shown).effort,
+        fitted(unprojected(&opus), &opus, &shown).effort,
         Some(ThinkingLevel::High)
     );
-    assert_eq!(fitted(plain(&haiku), &haiku, &shown).effort, None);
-    // A model the list doesn't show keeps the level as chosen.
+    assert_eq!(fitted(unprojected(&haiku), &haiku, &shown).effort, None);
     assert_eq!(
-        fitted(plain(&older), &older, &shown).effort,
+        fitted(unprojected(&older), &older, &shown).effort,
         Some(ThinkingLevel::Max)
     );
     assert_eq!(
-        fitted(plain(&opus), &opus, &[]).effort,
+        fitted(unprojected(&opus), &opus, &[]).effort,
         Some(ThinkingLevel::Max)
     );
-    // The Task itself still holds the user's choice.
     assert_eq!(opus.thinking_level(), Some(ThinkingLevel::Max));
 }
 
@@ -283,14 +248,7 @@ fn at_full_access_what_connectors_leave_out_is_given_inline() {
         denied: vec![concierge_core::ConnectorName::new("linear").unwrap()],
         ..Plan::default()
     };
-    let bare = settings(
-        &task,
-        None,
-        &places(),
-        Surroundings::default(),
-        &everywhere(&task, None),
-    )
-    .unwrap();
+    let bare = unprojected(&task);
 
     let built = with_connectors(bare.clone(), &plan, None);
 
@@ -336,14 +294,7 @@ fn two_plain_chats_differ_only_in_their_scratch() {
     };
     let task = task_at(AccessLevel::FullAccess);
 
-    let first = settings(
-        &task,
-        None,
-        &places(),
-        Surroundings::default(),
-        &everywhere(&task, None),
-    )
-    .unwrap();
+    let first = unprojected(&task);
     let second = settings(
         &task,
         None,
@@ -368,14 +319,7 @@ fn a_cowork_task_gets_its_folders_and_never_runs_in_one() {
     let task =
         task_at(AccessLevel::FolderAccess).with_folder(Folder::new("/home/ada/Bank").unwrap());
 
-    let built = settings(
-        &task,
-        None,
-        &places(),
-        Surroundings::default(),
-        &everywhere(&task, None),
-    )
-    .unwrap();
+    let built = unprojected(&task);
 
     assert_eq!(built.working_directory, Path::new("/data/scratch/t"));
     assert_eq!(built.additional_directories, paths(&["/home/ada/Bank"]));
@@ -385,14 +329,7 @@ fn a_cowork_task_gets_its_folders_and_never_runs_in_one() {
 fn a_sandboxed_task_keeps_its_folders_but_gets_no_directory_for_them() {
     let task = task_at(AccessLevel::Sandboxed).with_folder(Folder::new("/home/ada/Bank").unwrap());
 
-    let built = settings(
-        &task,
-        None,
-        &places(),
-        Surroundings::default(),
-        &everywhere(&task, None),
-    )
-    .unwrap();
+    let built = unprojected(&task);
 
     assert_eq!(built.working_directory, Path::new("/data/scratch/t"));
     assert_eq!(built.additional_directories, Vec::<PathBuf>::new());
@@ -430,40 +367,10 @@ fn chrome_starts_with_the_task_only_while_it_holds_browser_control() {
     let plain = task_at(AccessLevel::FolderAccess);
     let granted = plain.with_grant(Grant::BrowserControl).unwrap();
 
-    assert!(
-        !settings(
-            &plain,
-            None,
-            &places(),
-            Surroundings::default(),
-            &everywhere(&plain, None)
-        )
-        .unwrap()
-        .chrome
-    );
-    assert!(
-        settings(
-            &granted,
-            None,
-            &places(),
-            Surroundings::default(),
-            &everywhere(&granted, None)
-        )
-        .unwrap()
-        .chrome
-    );
+    assert!(!unprojected(&plain).chrome);
+    assert!(unprojected(&granted).chrome);
     let revoked = granted.without_grant(Grant::BrowserControl);
-    assert!(
-        !settings(
-            &revoked,
-            None,
-            &places(),
-            Surroundings::default(),
-            &everywhere(&revoked, None)
-        )
-        .unwrap()
-        .chrome
-    );
+    assert!(!unprojected(&revoked).chrome);
 }
 
 #[test]
@@ -499,17 +406,7 @@ fn a_codex_task_keeps_its_own_state_below_full_access_and_the_users_at_full_acce
         let codex = task_at(level).with_harness(Harness::Codex);
         let claude = task_at(level);
 
-        let built = |task: &Task| {
-            settings(
-                task,
-                None,
-                &places(),
-                Surroundings::default(),
-                &everywhere(task, None),
-            )
-            .unwrap()
-            .state_directory
-        };
+        let built = |task: &Task| unprojected(task).state_directory;
 
         assert_eq!(built(&codex), expected.map(PathBuf::from), "{level}");
         assert_eq!(built(&claude), None, "Claude Code at {level}");
