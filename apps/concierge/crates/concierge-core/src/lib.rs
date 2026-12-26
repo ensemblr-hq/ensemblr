@@ -32,7 +32,7 @@
 //! | Trigger | [`Trigger`]; a schedule is [`Schedule`], read by [`Schedule::parse`] |
 //! | Run | [`Run`], identified by [`RunId`] |
 //! | Run machines | [`RunMachines`], [`Automation::machines`], [`Automation::runs_on`] |
-//! | Machine | [`Machine`], identified by [`MachineId`] |
+//! | Machine | identified by [`MachineId`] |
 //! | Account, Alias | known by an [`EmailAddress`], identified by [`AccountId`], proven with a [`SignInCode`]; its Alias is a [`Name`] |
 //! | A Task's model | [`Model`], [`Task::model`] |
 //! | Thinking level | [`ThinkingLevel`], [`Task::thinking_level`] |
@@ -46,7 +46,6 @@ mod ensemblr;
 mod folder;
 mod front_matter;
 mod id;
-mod machine;
 mod memory;
 mod name;
 mod opening;
@@ -84,7 +83,6 @@ pub use ensemblr_base::{
 pub use folder::{Folder, FolderMode, RelativePath, marked_paths};
 pub use front_matter::front_matter_value;
 pub use id::{AutomationId, ProjectId, RunId, TaskId};
-pub use machine::Machine;
 pub use memory::{
     InvalidMemoryFileName, MAX_MEMORY_FILE_NAME, MEMORY_INDEX, MemoryFileName, index_without,
 };
