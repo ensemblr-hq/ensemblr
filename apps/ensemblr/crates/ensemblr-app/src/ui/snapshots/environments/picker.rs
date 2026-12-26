@@ -17,6 +17,7 @@ use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
 use crate::ui::chat::composer::ComposerView;
 use crate::ui::main_window::MainWindow;
+use crate::ui::sidebar::OpenPopover;
 use crate::ui::snapshots::chat::composer::chat_window;
 use crate::ui::snapshots::{Chromes, Scene, fixtures};
 
@@ -151,12 +152,13 @@ fn pinned_missing(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
 }
 
 /// The globe's popover: every Environment, a sleeping one greyed with `ssh`'s
-/// words under it, the one that needs an update with what to do.
+/// words under it, the one that needs an update with what to do. `chrome`,
+/// `window` and `cx` make the Main window it returns.
 fn popover(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let main = main_window(several(), chrome, window, cx);
     let sidebar = main.read(cx).sidebar().clone();
     sidebar.update(cx, |sidebar, cx| {
-        sidebar.set_environments_open(true, cx);
+        sidebar.set_popover_open(OpenPopover::Environments, true, cx);
     });
     main.into()
 }

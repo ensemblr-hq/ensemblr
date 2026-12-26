@@ -1,7 +1,7 @@
 use ensemblr_client::WorkspacesEvent;
 use gpui::{AppContext as _, Entity, TestAppContext};
 
-use super::Sidebar;
+use super::{OpenPopover, Sidebar};
 use crate::model::sidebar::Row;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::state::app::{AppState, Feed};
@@ -738,12 +738,16 @@ fn an_emptied_inbox_closes_its_popover(cx: &mut TestAppContext) {
     app.update(cx, |app, cx| {
         app.notifications_reset(None, vec![unread], cx);
     });
-    sidebar.update(cx, |sidebar, cx| sidebar.set_inbox_open(true, cx));
-    sidebar.read_with(cx, |sidebar, _| assert!(sidebar.inbox_open));
+    sidebar.update(cx, |sidebar, cx| {
+        sidebar.set_popover_open(OpenPopover::Inbox, true, cx)
+    });
+    sidebar.read_with(cx, |sidebar, _| {
+        assert_eq!(sidebar.popover, Some(OpenPopover::Inbox))
+    });
 
     app.update(cx, |app, cx| {
         app.notifications_reset(None, Vec::new(), cx);
     });
 
-    sidebar.read_with(cx, |sidebar, _| assert!(!sidebar.inbox_open));
+    sidebar.read_with(cx, |sidebar, _| assert_eq!(sidebar.popover, None));
 }

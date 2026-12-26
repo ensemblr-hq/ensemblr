@@ -18,7 +18,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
-use super::Sidebar;
+use super::{OpenPopover, Sidebar};
 use crate::command::settings::OpenSettingsPane;
 use crate::model::environment_picker::{self as picker, Down, EnvState};
 use crate::state::app::AppState;
@@ -78,10 +78,10 @@ pub(super) fn globe(
         ensemblr_ui::chrome::overlay(Popover::new("environments-popover"), cx)
             .anchor(Anchor::BottomLeft)
             .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
-            .open(sidebar.environments_open)
-            .on_open_change(
-                cx.listener(|this, open: &bool, _, cx| this.set_environments_open(*open, cx)),
-            )
+            .open(sidebar.popover == Some(OpenPopover::Environments))
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                this.set_popover_open(OpenPopover::Environments, *open, cx)
+            }))
             .trigger(trigger)
             .content(move |_, _, cx| panel(&rows, &app, cx))
             .child(super::footer::top_probe(cx))

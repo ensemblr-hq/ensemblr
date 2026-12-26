@@ -51,6 +51,17 @@ const ROW_INSET: f32 = 8.;
 /// Between a row's right edge and the menu it opens.
 const MENU_GAP: f32 = 4.;
 
+/// The sidebar's popovers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OpenPopover {
+    /// The footer's health summary.
+    Health,
+    /// The nav's Environments.
+    Environments,
+    /// The message bell's.
+    Inbox,
+}
+
 /// The sidebar's view.
 #[expect(
     clippy::struct_excessive_bools,
@@ -78,14 +89,11 @@ pub(crate) struct Sidebar {
     /// Each reachable row's focus, for ↑ and ↓ and the controls a row
     /// shows while the keyboard is on it.
     row_focus: keys::RowFocus,
-    health_open: bool,
-    /// The message bell's popover is open.
-    inbox_open: bool,
+    /// Which popover is open; one is open at a time.
+    popover: Option<OpenPopover>,
     menu: Option<OpenMenu>,
     /// The Workspace the open menu is for.
     menu_for: Option<ensemblr_core::WorkspaceId>,
-    /// The Environments popover is open.
-    environments_open: bool,
     /// The Project the open menu is for: its header's.
     project_menu_for: Option<ensemblr_core::ProjectId>,
     /// Kept for as long as the view lives.
@@ -124,7 +132,7 @@ impl Sidebar {
         let subscriptions = vec![
             cx.observe(&app, |this, app, cx| {
                 if app.read(cx).notifications().unread().is_empty() {
-                    this.set_inbox_open(false, cx);
+                    this.set_popover_open(OpenPopover::Inbox, false, cx);
                 }
                 this.refresh(false, cx);
                 cx.notify();
@@ -190,11 +198,9 @@ impl Sidebar {
             focus_asked: false,
             focus: cx.focus_handle(),
             row_focus: keys::RowFocus::default(),
-            health_open: false,
-            inbox_open: false,
+            popover: None,
             menu: None,
             menu_for: None,
-            environments_open: false,
             project_menu_for: None,
             subscriptions,
         };
@@ -383,9 +389,7 @@ impl Sidebar {
     /// popover's top, then the sidebar's chrome down to the footer.
     fn under_popover(&self, cx: &Context<'_, Self>) -> Option<gpui::Div> {
         let (top, bottom) = (self.popover_top?, self.bottom.get()?);
-        if !(self.health_open || self.environments_open || self.inbox_open) {
-            return None;
-        }
+        self.popover?;
         let chrome = ensemblr_ui::window_frame::see_through(cx.theme().sidebar, cx);
         let fade = px(ensemblr_ui::chrome::OVERLAY_FADE);
         Some(
@@ -441,40 +445,17 @@ impl Sidebar {
         .size_full()
     }
 
-    /// Opens or closes the Environments popover; one popover is open at a time.
-    pub(crate) fn set_environments_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
-        if self.environments_open != open {
-            self.environments_open = open;
-            if open {
-                self.health_open = false;
-                self.inbox_open = false;
-            }
-            self.popover_top = None;
-            cx.notify();
-        }
-    }
-
-    /// Opens or closes the message bell's popover; one popover is open at a time.
-    pub(crate) fn set_inbox_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
-        if self.inbox_open != open {
-            self.inbox_open = open;
-            if open {
-                self.health_open = false;
-                self.environments_open = false;
-            }
-            self.popover_top = None;
-            cx.notify();
-        }
-    }
-
-    /// Opens or closes the health popover.
-    pub(crate) fn set_health_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
-        if self.health_open != open {
-            self.health_open = open;
-            if open {
-                self.environments_open = false;
-                self.inbox_open = false;
-            }
+    /// Opens `popover` or closes it, redrawing through `cx`; opening one
+    /// closes whichever other is open, and closing one that isn't open does
+    /// nothing.
+    pub(crate) fn set_popover_open(
+        &mut self,
+        popover: OpenPopover,
+        open: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if (self.popover == Some(popover)) != open {
+            self.popover = open.then_some(popover);
             self.popover_top = None;
             cx.notify();
         }

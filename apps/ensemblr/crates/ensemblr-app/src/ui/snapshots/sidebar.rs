@@ -20,6 +20,7 @@ use crate::model::workspaces::testing::{project_id, workspace_id};
 use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
 use crate::ui::main_window::MainWindow;
+use crate::ui::sidebar::OpenPopover;
 use ensemblr_core::review::CommitId;
 
 /// Every sidebar scene. `create-from-issues-refreshing` is the dialog as it
@@ -380,10 +381,13 @@ fn health_popover(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
     health_open(main_window(chrome, window, cx), cx)
 }
 
-/// Opens the health popover on a fixture's Main window.
+/// Returns `main`, a fixture's Main window, with the health popover opened
+/// through `cx`.
 pub(super) fn health_open(main: Entity<MainWindow>, cx: &mut App) -> AnyView {
     let sidebar = main.read(cx).sidebar().clone();
-    sidebar.update(cx, |sidebar, cx| sidebar.set_health_open(true, cx));
+    sidebar.update(cx, |sidebar, cx| {
+        sidebar.set_popover_open(OpenPopover::Health, true, cx)
+    });
     main.into()
 }
 

@@ -18,8 +18,8 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
-use super::Sidebar;
 use super::nav::tip_with_global_keys;
+use super::{OpenPopover, Sidebar};
 use crate::command::settings::{OpenSettings, OpenSettingsPane, SettingsCommand};
 use crate::command::{CommandId, ShowShortcuts};
 use crate::model::health::{self, Line, Phrase, Tone};
@@ -64,8 +64,10 @@ pub(super) fn footer(
     let popover = ensemblr_ui::chrome::overlay(Popover::new("health-popover"), cx)
         .anchor(Anchor::BottomLeft)
         .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
-        .open(sidebar.health_open)
-        .on_open_change(cx.listener(|this, open: &bool, _, cx| this.set_health_open(*open, cx)))
+        .open(sidebar.popover == Some(OpenPopover::Health))
+        .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+            this.set_popover_open(OpenPopover::Health, *open, cx)
+        }))
         .trigger(trigger)
         .content(move |_, _, cx| panel(&lines, cx))
         .child(top_probe(cx));
