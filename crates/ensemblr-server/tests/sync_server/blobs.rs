@@ -33,7 +33,7 @@ fn file(server: &TestServer, name: &str, bytes: &[u8]) -> (PathBuf, BlobHash) {
 }
 
 /// Every file under `directory`, however deep.
-fn files_under(directory: &Path) -> Vec<PathBuf> {
+pub(crate) fn files_under(directory: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(directory) else {
         return Vec::new();
     };

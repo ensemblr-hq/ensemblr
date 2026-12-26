@@ -1,39 +1,20 @@
-//! The two recorders of phase 16's fixtures, which ran once against a
-//! server from before it (0.1.0, at `afa9fe3d`, whose schema is
-//! `df2be998`'s), with this file and its `mod` line copied in:
-//!
-//! ```sh
-//! SYNC_SERVER_WRITE_FIXTURES=<absolute dir> cargo nextest run -p ensemblr-server \
-//!   --run-ignored only -E 'test(/^recorders::/)'
-//! ```
-//!
-//! - [`record_server_0_1_database`] leaves a database as a 0.1 server
-//!   left it, in `tests/fixtures/server-0.1.0/` (`migration.rs` opens it);
-//! - [`record_old_client_answers`] keeps what a Concierge from before sends
-//!   to sign in, list its Machines and hold turns, and what a 0.1 server
-//!   answered, in `tests/fixtures/old_client/` (`old_clients.rs` asks a
-//!   server from here the same).
-//!
-//! They use only what the 0.1 server's tests had. Never run them again to
-//! make a test pass.
+//! What made phase 16's committed fixtures, and what replays them. The
+//! recorders `record_server_0_1_database` and `record_old_client_answers`
+//! ran once against a 0.1.0 server (`afa9fe3d`, whose schema is
+//! `df2be998`'s); git keeps them. Their output is in
+//! `tests/fixtures/server-0.1.0/` (`migration.rs` opens it) and
+//! `tests/fixtures/old_client/` (`old_clients.rs` asks a server from here
+//! the same). Never record them again to make a test pass.
 
 #![expect(
     clippy::unwrap_used,
     reason = "a recording that goes wrong should fail loudly"
 )]
 
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
-
-use ensemblr_sync::wire::{MachineToken, RunRequest, TURN_LEASE, TurnClaim, WireEvent};
+use ensemblr_sync::wire::MachineToken;
 use serde_json::{Map, Value, json};
-use uuid::Uuid;
 
-use crate::copy_support::{
-    BOB, account_of, copy_of, created, file, invited, publish, push, renamed, scratch_stored, task,
-    upload,
-};
+use crate::copy_support::task;
 use crate::support::{TestServer, machine};
 
 /// Ada, whose Account the 0.1 database keeps two Machines of.
@@ -47,143 +28,6 @@ pub(crate) const OLD_CLIENT_MACHINES: [u128; 2] = [201, 202];
 
 /// What stands in for the code a sign-in sends, which differs each time.
 pub(crate) const CODE: &str = "<code>";
-
-/// The directory the recorders write into, or `None` to do nothing.
-fn out(name: &str) -> Option<PathBuf> {
-    let root = PathBuf::from(std::env::var_os("SYNC_SERVER_WRITE_FIXTURES")?);
-    assert!(root.is_absolute(), "give an absolute directory");
-    let out = root.join(name);
-    fs::create_dir_all(&out).unwrap();
-    Some(out)
-}
-
-fn write_json(path: &Path, value: &Value) {
-    fs::write(path, serde_json::to_string_pretty(value).unwrap() + "\n").unwrap();
-}
-
-/// Copies `from` and everything in it to `to`.
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
-/// An event of `id` stored as the server's tombstone of it, which a
-/// Machine sends after removing it.
-fn tombstone(server: &TestServer, writer: u128, sequence: u64, id: Uuid) -> WireEvent {
-    WireEvent {
-        tombstone: true,
-        payload: String::new(),
-        ..renamed(server, writer, sequence, id)
-    }
-}
-
-fn granted(claim: &TurnClaim) -> u64 {
-    match claim {
-        TurnClaim::Granted { lease, .. } => *lease,
-        other => panic!("{other:?}"),
-    }
-}
-
-/// Drives a 0.1 server through two Accounts and three Machines, then copies
-/// its database and blobs into `server-0.1.0/`, with the Machines' tokens
-/// in `tokens.json` so a test can act as them. It holds events, Task 2's
-/// removal and the tombstones after it, blobs, a shared Task with a
-/// Collaborator, a turn that ended without a release and a live one, a
-/// Published copy and a run request.
-#[test]
-#[ignore = "writes the fixtures, which are made once, from a 0.1 server"]
-fn record_server_0_1_database() {
-    let Some(out) = out("server-0.1.0") else {
-        return;
-    };
-    let server = TestServer::start();
-    let [ada_mac, ada_laptop, bob_mac] = FIXTURE_MACHINES;
-    let mac = server.machine_token(ADA, machine(ada_mac));
-    let laptop = server.machine_token(ADA, machine(ada_laptop));
-    let bob = server.machine_token(BOB, machine(bob_mac));
-    let bob_account = account_of(&server, &bob);
-    let notes = upload(&server, &mac, b"notes of the trip");
-    push(
-        &server,
-        &mac,
-        vec![
-            created(&server, ada_mac, 1, task(1)),
-            renamed(&server, ada_mac, 2, task(1)),
-            scratch_stored(&server, (ada_mac, 3), task(1), notes),
-            created(&server, ada_mac, 4, task(2)),
-            invited(&server, (ada_mac, 5), task(1), (bob_account, BOB)),
-            renamed(&server, ada_mac, 6, task(1)),
-        ],
-    );
-    push(&server, &bob, vec![renamed(&server, bob_mac, 1, task(1))]);
-    push(
-        &server,
-        &laptop,
-        vec![renamed(&server, ada_laptop, 1, task(1))],
-    );
-    server
-        .run(server.client().remove_task(&mac, task(2)))
-        .unwrap();
-    push(
-        &server,
-        &mac,
-        vec![
-            renamed(&server, ada_mac, 7, task(2)),
-            tombstone(&server, ada_mac, 8, task(2)),
-        ],
-    );
-    for token in [&mac, &laptop, &bob] {
-        let pulled = server.post_as("/v1/events/pull", token.as_str(), &json!({ "holds": [] }));
-        assert_eq!(pulled.status, 200, "{pulled:?}");
-    }
-    let client = server.client();
-    granted(&server.run(client.claim_turn(&laptop, task(4))).unwrap());
-    server.clock.advance(TURN_LEASE + Duration::from_secs(1));
-    server.sweep_turns();
-    granted(&server.run(client.claim_turn(&mac, task(1))).unwrap());
-    publish(
-        &server,
-        &mac,
-        &copy_of(
-            task(1),
-            "Plan my trip",
-            vec![file("notes.md", b"notes of the trip", Some(notes))],
-        ),
-    );
-    server
-        .run(client.request_run(
-            &laptop,
-            &RunRequest {
-                automation: Uuid::from_u128(7),
-                home: machine(ada_mac),
-            },
-        ))
-        .unwrap();
-
-    let database = out.join("concierge.db");
-    let _ = fs::remove_file(&database);
-    rusqlite::Connection::open(server.database())
-        .unwrap()
-        .execute("VACUUM INTO ?1", [database.to_str().unwrap()])
-        .unwrap();
-    copy_tree(&server.blobs_dir(), &out.join("blobs"));
-    write_json(
-        &out.join("tokens.json"),
-        &json!({
-            "ada_mac": mac.as_str(),
-            "ada_laptop": laptop.as_str(),
-            "bob_mac": bob.as_str(),
-        }),
-    );
-}
 
 /// One request of the old client: its name, method, path, which of
 /// [`OLD_CLIENT_MACHINES`] sends it (`None` for none), and its body.
@@ -328,34 +172,4 @@ pub(crate) fn normalized(value: Value, account: Option<&str>) -> Value {
         Value::String(text) if Some(text.as_str()) == account => json!("<account>"),
         other => other,
     }
-}
-
-/// Writes the old client's requests and a 0.1 server's answers into
-/// `old_client/exchanges.json`.
-#[test]
-#[ignore = "writes the fixtures, which are made once, from a 0.1 server"]
-fn record_old_client_answers() {
-    let Some(out) = out("old_client") else {
-        return;
-    };
-    let server = TestServer::start();
-    let exchanges = old_client_exchanges();
-
-    let answers = send_old_client(&server, &exchanges);
-
-    let recorded: Vec<Value> = exchanges
-        .iter()
-        .zip(answers)
-        .map(|(exchange, answer)| {
-            json!({
-                "name": exchange.name,
-                "method": exchange.method,
-                "path": exchange.path,
-                "from": exchange.from,
-                "request": exchange.body,
-                "response": answer,
-            })
-        })
-        .collect();
-    write_json(&out.join("exchanges.json"), &Value::Array(recorded));
 }
