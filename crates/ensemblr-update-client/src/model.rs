@@ -359,26 +359,18 @@ impl Model {
         found.is_some()
     }
 
-    /// Remembers the dismissed offer `key` for the lifetime of this app.
+    /// Remembers the dismissed offer `key` for the lifetime of this app. A
+    /// check's or a restart's notice goes only while it is still the one shown.
     pub fn dismiss(&mut self, key: NoticeKey) {
-        if let NoticeKey::Checked(id) = key {
-            if self.checked.is_some_and(|(shown, _)| shown == id) {
-                self.checked = None;
+        match key {
+            NoticeKey::Checked(id) => {
+                self.checked.take_if(|(shown, _)| *shown == id);
             }
-            return;
-        }
-        if let NoticeKey::Restart(id) = key {
-            if self
-                .restart_result
-                .as_ref()
-                .is_some_and(|(shown, _)| *shown == id)
-            {
-                self.restart_result = None;
+            NoticeKey::Restart(id) => {
+                self.restart_result.take_if(|(shown, _)| *shown == id);
             }
-            return;
-        }
-        if !self.dismissed.contains(&key) {
-            self.dismissed.push(key);
+            key if !self.dismissed.contains(&key) => self.dismissed.push(key),
+            _ => {}
         }
     }
 
