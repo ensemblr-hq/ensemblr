@@ -16,7 +16,7 @@ automations-loading = Automatisierungen werden gelesen …
 automations-never-ran = Noch nicht gelaufen
 
 # An automation's command changed while the section was open. $name is the automation.
-automations-notice-changed = Der Befehl von { $name } hat sich geändert, während die Seite offen war. Der neue Befehl steht da; prüfe ihn, bevor du einschaltest.
+automations-notice-changed = { $name } hat sich geändert, während die Seite offen war. Was jetzt ausgeführt wird, steht da; prüfen Sie es, bevor Sie einschalten.
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
 automations-fetch-error = Der Automatisierungs-Checkout des Projekts ließ sich nicht aktualisieren: { $reason }
@@ -40,7 +40,7 @@ automations-state-changed = Geändert
 automations-state-failing = Fehlerhaft
 
 # Why a changed automation does not run.
-automations-changed-reason = Der Befehl hat sich geändert, seit er eingeschaltet wurde. Schalte ihn erneut ein, damit er läuft.
+automations-changed-reason = Der Befehl hat sich geändert, seit er eingeschaltet wurde. Schalten Sie ihn erneut ein, damit er läuft.
 
 # When the next run is due. $span is the time from now, such as 12m.
 automations-next-due = Nächster Lauf in { $span }
@@ -85,10 +85,10 @@ automations-run-now = Jetzt ausführen
 automations-run-now-go = Jetzt ausführen lassen
 
 # Run now's tooltip while the automation is off.
-automations-run-now-off = Schalte sie zuerst ein.
+automations-run-now-off = Schalten Sie sie zuerst ein.
 
 # Run now's tooltip while the command changed.
-automations-run-now-changed = Ihr Befehl hat sich geändert. Schalte sie zuerst erneut ein.
+automations-run-now-changed = Was sie ausführt, hat sich geändert. Schalten Sie sie zuerst erneut ein.
 
 # Run now's tooltip while a run holds the Project.
 automations-run-now-busy = Ein Lauf blockiert dieses Projekt. Warte, bis er endet.
@@ -124,13 +124,13 @@ automations-failure-unknown = Eine Automatisierung { $name } ist nicht deklarier
 automations-failure-no-checkout = Der Automatisierungs-Checkout des Projekts ist nicht bereit: { $reason }
 
 # The daemon refused: the command changed since it was shown. $name.
-automations-failure-command-changed = Der Befehl von { $name } hat sich geändert, seit er angezeigt wurde.
+automations-failure-command-changed = { $name } hat sich geändert, seit es angezeigt wurde.
 
 # The daemon refused: the automation is off. $name.
-automations-failure-off = { $name } ist aus. Schalte sie zuerst ein.
+automations-failure-off = { $name } ist aus. Schalten Sie sie zuerst ein.
 
 # The daemon refused: the command changed since it was turned on. $name.
-automations-failure-changed = Der Befehl von { $name } hat sich geändert, seit sie eingeschaltet wurde. Schalte sie erneut ein.
+automations-failure-changed = Was { $name } ausführt, hat sich geändert, seit sie eingeschaltet wurde. Schalten Sie sie erneut ein.
 
 # The daemon refused: a run holds the Project. $running is the automation that runs.
 automations-failure-busy = Ein Lauf von { $running } blockiert dieses Projekt. Warte, bis er endet.
@@ -140,3 +140,24 @@ automations-failure-unknown-run = Dieser Lauf existiert nicht mehr.
 
 # The daemon refused: its store of automations failed.
 automations-failure-store-failed = Ensemblr konnte den Zustand der Automatisierungen nicht lesen oder schreiben.
+
+# Run now's tooltip and refusal: another Machine runs automations. $machine is it.
+automations-held-elsewhere = Läuft nur auf { $machine }.
+
+# The same, and a switch's tooltip: no Machine is chosen.
+automations-held-none = Wählen Sie zuerst den Rechner, der Automatisierungen ausführt.
+
+# Run now's tooltip and refusal: the selected Machine waits. $stopping are the names.
+automations-held-waiting = Wartet, bis { $stopping } angehalten ist.
+
+# Run now's tooltip and refusal: the Machine hasn't asked its Fleet yet.
+automations-held-asking = Er fragt zuerst die Flotte. Versuchen Sie es gleich noch einmal.
+
+# Run now's tooltip and refusal: the Machine is leaving its Fleet.
+automations-held-leaving = Dieser Rechner verlässt gerade seine Flotte.
+
+# The daemon refused: the selection changed while the question was open.
+automations-failure-selection-changed = Die Wahl hat sich inzwischen geändert, deshalb ist nichts passiert.
+
+# The daemon refused: the key names no member.
+automations-failure-not-a-member = Dieser Rechner ist nicht mehr in Ihrer Flotte.

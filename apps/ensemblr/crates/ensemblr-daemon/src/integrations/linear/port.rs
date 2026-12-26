@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use super::problem::Problem;
 use super::{accounts, cache, call, reads, sync};
 use crate::control::ops::workspace::trackers::{
-    Answer, Change, Issue, IssueComment, Metadata, Named, NewIssue, Trouble, WorkflowState,
+    Answer, Change, Issue, IssueComment, Metadata, Named, NewIssue, Team, Trouble, WorkflowState,
 };
 use crate::shared::Shared;
 
@@ -55,10 +55,7 @@ pub(super) fn issue(
         title: found.title.clone(),
         team_id: found.team.id.clone(),
         team_key: found.team.key.clone(),
-        project_id: found
-            .project
-            .as_ref()
-            .and_then(|project| project.id.clone()),
+        project: found.project.clone().map(super::project_ref),
         state_id: found.state.id.clone(),
         state: Some(state),
         assignee_id: found.assignee.as_ref().map(|user| user.id.clone()),
@@ -121,8 +118,9 @@ pub(super) fn metadata(tables: &Tables) -> Metadata {
             .teams
             .nodes
             .iter()
-            .map(|team| Named {
+            .map(|team| Team {
                 id: team.id.clone(),
+                key: Some(team.key.clone()),
                 name: team.name.clone(),
             })
             .collect(),

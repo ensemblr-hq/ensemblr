@@ -1,12 +1,17 @@
-use ensemblr_core::integrations::file_links;
+use std::path::PathBuf;
+
+use ensemblr_core::integrations::{IssueSource, file_links};
 use ensemblr_linear::fake::{FakeLinear, Issue, org};
-use ensemblr_protocol::{IntegrationsUpdate, ServerFrame, Update};
+use ensemblr_protocol::{IntegrationsUpdate, PickupNotice, ServerFrame, Update};
 
 use super::*;
 use crate::PATIENCE;
 use crate::fleet::tests::{Node, node_with};
 use crate::integrations::linear::accounts;
 use crate::integrations::linear::tests::{follow, sign_in};
+use crate::integrations::links::over;
+use crate::integrations::links::tests::{container, damage, pick};
+use crate::integrations::trackers::ready;
 
 /// The thing `id` of `organization`, a Linear project for an empty `key`.
 fn choice(id: &str, key: &str, organization: &str) -> LinkChoice {
@@ -19,6 +24,7 @@ fn choice(id: &str, key: &str, organization: &str) -> LinkChoice {
             },
             id: id.to_owned(),
             name: format!("Name of {id}"),
+            teams: Vec::new(),
         },
         key: key.to_owned(),
         organization: organization.to_owned(),
@@ -171,6 +177,8 @@ async fn signed_in() -> (FakeLinear, Node) {
         team_id: "team".to_owned(),
         title: "An issue".to_owned(),
         state_type: "unstarted".to_owned(),
+        state_name: None,
+        project: None,
         priority: 2,
         updated_at: "2026-10-20T10:00:00.000Z".to_owned(),
     };
@@ -208,18 +216,74 @@ async fn shown(node: &Node, project: ProjectId) -> TrackerLinksInfo {
     }
 }
 
+/// A Project of `node` cloned from `origin`, whose settings file says `settings`.
+async fn project_with(node: &Node, origin: Option<&str>, settings: &str) -> (ProjectId, PathBuf) {
+    let (project, root) = node.project(origin).await;
+    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
+    std::fs::write(root.join(".ensemblr/settings.toml"), settings).unwrap();
+    (project, root)
+}
+
+#[tokio::test]
+async fn a_files_projects_are_shown_by_name_with_the_teams_that_narrow_them() {
+    let (_fake, node) = signed_in().await;
+    let settings = "[linear]\nteams = [\"eng\"]\nprojects = [\"ensemblr next\", \"Gone\"]\n";
+    let (project, _) = project_with(&node, None, settings).await;
+
+    let info = shown(&node, project).await;
+
+    assert_eq!(info.source, LinkSource::File);
+    let rows: Vec<_> = info
+        .rows
+        .iter()
+        .map(|row| (row.kind, row.name.as_deref(), row.state))
+        .collect();
+    let next = Some("Ensemblr Next");
+    assert_eq!(
+        rows,
+        [
+            (LinkKind::Project, next, LinkState::Found),
+            (LinkKind::Project, Some("Gone"), LinkState::Missing),
+        ]
+    );
+    for row in &info.rows {
+        assert_eq!(row.teams, ["ENG"], "{row:?}");
+    }
+    assert_eq!(linked(&info), ["next"], "the team alone isn't linked");
+}
+
+#[tokio::test]
+async fn a_pick_that_cannot_be_read_stops_pickup_though_the_file_names_a_team() {
+    const ORIGIN: &str = "git@github.com:acme/web.git";
+    let (_fake, node) = signed_in().await;
+    let shared = node.shared();
+    let settings = "[linear]\nteams = [\"eng\"]\n";
+    let (project, root) = project_with(&node, Some(ORIGIN), settings).await;
+    let committed = settings::read(&root).settings;
+    let notices = || ready::unasked(shared, &over(shared, project, &root, &committed));
+    assert_eq!(notices(), []);
+
+    let tracker = LinkTracker::Linear;
+    pick(shared, project, tracker, Some(&[container("team")]), 1).await;
+    assert_eq!(notices(), []);
+    let origin = crate::projects::origin_key_of(&root).unwrap();
+    damage(shared, &origin, tracker);
+
+    let unreadable = [PickupNotice::LinksUnreadable {
+        tracker: IssueSource::Linear,
+    }];
+    assert_eq!(notices(), unreadable);
+    let found = ready::find(shared, project, &root, &committed, "Todo").await;
+    assert_eq!(found.issues.len(), 0);
+    assert!(found.notices.contains(&unreadable[0]));
+}
+
 /// Holding the account's credentials stands for a Linear that is slow to answer.
 #[tokio::test]
 async fn an_account_past_the_limit_has_failed_and_its_late_answer_is_announced_once() {
     let (_fake, node) = signed_in().await;
     let shared = node.shared();
-    let (project, root) = node.project(None).await;
-    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
-    std::fs::write(
-        root.join(".ensemblr/settings.toml"),
-        "[linear]\nteams = [\"eng\"]\n",
-    )
-    .unwrap();
+    let (project, _) = project_with(&node, None, "[linear]\nteams = [\"eng\"]\n").await;
     let account = accounts::all(shared)[0].id;
     let slow = accounts::credentials(shared, account).write_owned().await;
 

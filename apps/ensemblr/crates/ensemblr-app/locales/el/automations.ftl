@@ -16,7 +16,7 @@ automations-loading = Ανάγνωση των αυτοματισμών…
 automations-never-ran = Δεν έχει τρέξει ακόμη
 
 # An automation's command changed while the section was open. $name is the automation.
-automations-notice-changed = Η εντολή του { $name } άλλαξε ενώ κοιτούσατε. Εμφανίζεται η νέα εντολή· ελέγξτε την πριν την ενεργοποιήσετε.
+automations-notice-changed = Το { $name } άλλαξε ενώ κοιτούσατε. Εμφανίζεται ό,τι εκτελεί τώρα· ελέγξτε το πριν το ενεργοποιήσετε.
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
 automations-fetch-error = Δεν ήταν δυνατή η ενημέρωση του checkout αυτοματισμών του έργου: { $reason }
@@ -88,7 +88,7 @@ automations-run-now-go = Εκτέλεσή του τώρα
 automations-run-now-off = Ενεργοποιήστε τον πρώτα.
 
 # Run now's tooltip while the command changed.
-automations-run-now-changed = Η εντολή του άλλαξε. Ενεργοποιήστε τον ξανά πρώτα.
+automations-run-now-changed = Αυτό που εκτελεί άλλαξε. Ενεργοποιήστε τον ξανά πρώτα.
 
 # Run now's tooltip while a run holds the Project.
 automations-run-now-busy = Μια εκτέλεση δεσμεύει αυτό το έργο. Περιμένετε να τελειώσει.
@@ -124,13 +124,13 @@ automations-failure-unknown = Δεν δηλώνεται αυτοματισμός
 automations-failure-no-checkout = Το checkout αυτοματισμών του έργου δεν είναι έτοιμο: { $reason }
 
 # The daemon refused: the command changed since it was shown. $name.
-automations-failure-command-changed = Η εντολή του { $name } άλλαξε από τότε που εμφανίστηκε.
+automations-failure-command-changed = Το { $name } άλλαξε από τότε που εμφανίστηκε.
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = Ο { $name } είναι ανενεργός. Ενεργοποιήστε τον πρώτα.
 
 # The daemon refused: the command changed since it was turned on. $name.
-automations-failure-changed = Η εντολή του { $name } άλλαξε από τότε που τον ενεργοποιήσατε. Ενεργοποιήστε τον ξανά.
+automations-failure-changed = Αυτό που εκτελεί το { $name } άλλαξε από τότε που το ενεργοποιήσατε. Ενεργοποιήστε το ξανά.
 
 # The daemon refused: a run holds the Project. $running is the automation that runs.
 automations-failure-busy = Μια εκτέλεση του { $running } δεσμεύει αυτό το έργο. Περιμένετε να τελειώσει.
@@ -140,3 +140,24 @@ automations-failure-unknown-run = Αυτή η εκτέλεση δεν υπάρχ
 
 # The daemon refused: its store of automations failed.
 automations-failure-store-failed = Το Ensemblr δεν μπόρεσε να διαβάσει ή να γράψει την κατάσταση των αυτοματισμών.
+
+# Run now's tooltip and refusal: another Machine runs automations. $machine is it.
+automations-held-elsewhere = Εκτελείται μόνο στο { $machine }.
+
+# The same, and a switch's tooltip: no Machine is chosen.
+automations-held-none = Επιλέξτε πρώτα ποιο μηχάνημα εκτελεί τους αυτοματισμούς.
+
+# Run now's tooltip and refusal: the selected Machine waits. $stopping are the names.
+automations-held-waiting = Περιμένει να σταματήσει το { $stopping }.
+
+# Run now's tooltip and refusal: the Machine hasn't asked its Fleet yet.
+automations-held-asking = Πρώτα ρωτά το Fleet. Δοκιμάστε ξανά σε λίγο.
+
+# Run now's tooltip and refusal: the Machine is leaving its Fleet.
+automations-held-leaving = Αυτό το μηχάνημα αποχωρεί από το Fleet του.
+
+# The daemon refused: the selection changed while the question was open.
+automations-failure-selection-changed = Η επιλογή άλλαξε στο μεταξύ, οπότε δεν έγινε τίποτα.
+
+# The daemon refused: the key names no member.
+automations-failure-not-a-member = Αυτό το μηχάνημα δεν είναι πια στο Fleet σας.

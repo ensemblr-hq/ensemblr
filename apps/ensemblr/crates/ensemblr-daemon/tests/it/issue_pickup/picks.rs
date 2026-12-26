@@ -1,0 +1,109 @@
+//! A pickup in a repository whose Issue links the user picked (ADR 0278): the
+//! pick goes before the settings file here as it does on the Backlog.
+
+use ensemblr_core::integrations::{IssueLink, IssueSource, LinkChange, LinkKind, LinkTracker};
+use ensemblr_linear::fake::Issue;
+use ensemblr_protocol::{PickupNotice, PickupReport};
+
+use super::PROMPT;
+use super::rig::{Rig, block, linear_issue};
+use crate::support::git;
+
+/// The Linear project `Apps`, which only a pick names.
+const APPS: &str = "8b0c4a0e-3f61-4a7a-9d0c-0f4a2b7b5e11";
+
+/// A pickup, turned on, of a repository whose file takes the project `Website`
+/// of the team `ENG`, over ready issues in `Website`, in `Apps` and in none. The
+/// clone has the file too: a pick starts from what the clone's names.
+async fn website_and_apps() -> Rig {
+    let settings =
+        block("work", "Ready", PROMPT) + "[linear]\nteams = [\"ENG\"]\nprojects = [\"Website\"]\n";
+    let rig = Rig::new("pickup-done", &settings).await;
+    git(&rig.fixture.root, &["pull", "--quiet", "origin", "main"]);
+    rig.connect_linear(vec![
+        linear_issue(1, "Ready", Some("Website")),
+        Issue {
+            project: Some((APPS.to_owned(), "Apps".to_owned())),
+            ..linear_issue(2, "Ready", None)
+        },
+        linear_issue(3, "Ready", None),
+    ])
+    .await;
+    rig.enable(rig.project, "work").await;
+    rig
+}
+
+/// Makes `change` to the Linear links of `rig`'s Project.
+async fn change(rig: &Rig, change: LinkChange) {
+    let changed = rig
+        .client
+        .change_issue_links(rig.project, LinkTracker::Linear, change)
+        .await;
+    changed.unwrap_or_else(|error| panic!("the pick wasn't kept: {error}"));
+}
+
+/// The identifiers of the issues `report` says were started, in order.
+fn started(report: &PickupReport) -> Vec<&str> {
+    let mut started: Vec<&str> = report
+        .started
+        .iter()
+        .map(|picked| picked.issue.identifier.as_str())
+        .collect();
+    started.sort_unstable();
+    started
+}
+
+/// The trackers the automation list of `rig` says the user picked links for,
+/// and the notices it shows.
+async fn shown(rig: &Rig) -> (Vec<LinkTracker>, Vec<PickupNotice>) {
+    let listed = rig.client.list_automations(rig.project).await;
+    let mut listed = listed.unwrap_or_else(|error| panic!("no list: {error}"));
+    let pickup = listed.automations.remove(0).pickup;
+    let pickup = pickup.unwrap_or_else(|| panic!("no pickup is listed"));
+    (pickup.picked, pickup.notices)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picked_project_is_picked_up_from_beside_what_the_file_named() {
+    let rig = website_and_apps().await;
+    assert_eq!(shown(&rig).await, (vec![], vec![]));
+    let link = IssueLink {
+        kind: LinkKind::Project,
+        id: APPS.to_owned(),
+        name: "Apps".to_owned(),
+        teams: Vec::new(),
+    };
+    change(&rig, LinkChange::Add { link }).await;
+
+    let report = rig.pick("work").await;
+
+    assert_eq!(started(&report), ["ENG-1", "ENG-2"], "{report:#?}");
+    assert_eq!(report.notices, []);
+    assert_eq!(shown(&rig).await, (vec![LinkTracker::Linear], vec![]));
+    rig.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_emptied_pick_starts_nothing_until_the_file_is_followed_again() {
+    let rig = website_and_apps().await;
+    let no_scope = vec![PickupNotice::NoScope {
+        tracker: IssueSource::Linear,
+    }];
+    let website = LinkChange::Remove {
+        kind: LinkKind::Project,
+        id: "Website".to_owned(),
+    };
+    change(&rig, website).await;
+
+    let report = rig.pick("work").await;
+
+    assert_eq!(started(&report), Vec::<&str>::new());
+    assert_eq!(report.notices, no_scope);
+    assert_eq!(shown(&rig).await, (vec![LinkTracker::Linear], no_scope));
+
+    change(&rig, LinkChange::FollowFile).await;
+    assert_eq!(shown(&rig).await, (vec![], vec![]));
+    let report = rig.pick("work").await;
+    assert_eq!(started(&report), ["ENG-1"], "{report:#?}");
+    rig.shutdown().await;
+}

@@ -291,6 +291,15 @@ fn the_issue_cache_of_an_earlier_release_gains_the_forge_id() {
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
     assert_eq!(version, super::SCHEMA_VERSION);
+    let added: u32 = connection
+        .query_row(
+            "SELECT count(*) FROM sqlite_schema
+             WHERE type = 'table' AND name IN ('automation_pickup_runs', 'fleet_automations')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(added, 2);
     assert_eq!(id(&connection, 1), None);
     connection.execute(insert, [2]).unwrap();
     connection
@@ -308,9 +317,6 @@ fn the_issue_cache_of_an_earlier_release_gains_the_forge_id() {
     assert_eq!(id(&connection, 2), None);
 }
 
-/// Opens the schema before Issue links were kept, and checks the table and the
-/// issue cache's project column arrive with the cached issues still there, and
-/// that a stamp left at revision 0 becomes 1 and changes in nothing else.
 /// A Fleet stamp at `revision`, as the store keeps one.
 fn fleet_stamp(revision: u64) -> serde_json::Value {
     json!({"revision": revision, "deleted": false, "renewal": 3, "fresh": i64::MAX, "by": "k"})
@@ -349,11 +355,21 @@ fn store_from_before_issue_links(path: &std::path::Path) {
         .unwrap();
 }
 
+/// Opens the schema before Issue links were kept, and checks the table and the
+/// issue cache's project column arrive with the cached issues still there, and
+/// that a stamp left at revision 0 becomes 1 and changes in nothing else. A build
+/// between two releases left the same schema version with the tables of issue
+/// pickup beside it, which stay as they are.
 #[test]
 fn a_store_from_before_issue_links_gains_them_and_loses_its_stamps_at_zero() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("store.sqlite");
     store_from_before_issue_links(&path);
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    super::tables::add(&connection).unwrap();
+    let selected = "INSERT INTO fleet_automations (key, duty) VALUES ('k', '{}')";
+    connection.execute(selected, []).unwrap();
+    drop(connection);
 
     let store = Store::open(&path).unwrap();
 
@@ -374,6 +390,10 @@ fn a_store_from_before_issue_links_gains_them_and_loses_its_stamps_at_zero() {
             let picks: i64 =
                 db.query_row("SELECT count(*) FROM issue_links", [], |row| row.get(0))?;
             assert_eq!(picks, 0);
+            let kept: i64 = db.query_row("SELECT count(*) FROM fleet_automations", [], |row| {
+                row.get(0)
+            })?;
+            assert_eq!(kept, 1);
             Ok(())
         })
         .unwrap();

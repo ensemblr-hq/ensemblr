@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::path::PathBuf;
 
+use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::resolve::{Resolved, Source};
 use ensemblr_core::config::spec::SettingId;
@@ -182,6 +183,7 @@ fn repo_view() -> Box<RepoSettingsView> {
         }],
         scripts: ensemblr_core::settings::Scripts::default(),
         infisical: None,
+        pickup: PickupSettings::default(),
         diagnostics: vec![],
         stranded: true,
     })

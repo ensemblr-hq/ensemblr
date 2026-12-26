@@ -10,9 +10,12 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ensemblr_core::AutomationRunId;
 use ensemblr_core::queue::{JobId, JobOwner};
 use ensemblr_core::terminal::Redactor;
+use ensemblr_harness::Registration;
 use ensemblr_protocol::{Failure, JobState, JobView, PastOutcome};
+use rustix::process::Signal;
 use tokio::process::Child;
 use tokio::sync::{OwnedMutexGuard, watch};
 
@@ -34,9 +37,9 @@ pub(crate) struct Prepared {
     pub(crate) env: Vec<(OsString, Option<OsString>)>,
     /// What its log loses.
     pub(crate) redactor: Redactor,
-    /// Held until the process has its watcher, so whoever takes this lock finds
-    /// either no process or a watched one.
-    pub(crate) held: OwnedMutexGuard<()>,
+    /// Held until the process has its watcher, so whoever takes one of these
+    /// locks finds either no process or a watched one.
+    pub(crate) held: Vec<OwnedMutexGuard<()>>,
 }
 
 /// Why a deferred job never got a process.
@@ -54,9 +57,12 @@ impl Unstarted {
     }
 }
 
-/// A job whose environment is prepared once it has a slot. It runs in its own
-/// directory with the shell run scripts use.
+/// An automation's run, whose environment is prepared once it has a slot. It
+/// runs in its own directory with the shell run scripts use, and its command
+/// starts only once its process group is recorded for the run.
 pub(crate) struct Deferred {
+    /// The run its process group is recorded for.
+    pub(crate) run: AutomationRunId,
     /// Who it is for.
     pub(crate) owner: JobOwner,
     /// What the panel calls it.
@@ -80,6 +86,7 @@ pub(super) enum Launch {
     Ready(Vec<(OsString, Option<OsString>)>, Redactor),
     /// Queued, with the work that prepares its environment.
     Deferred {
+        run: AutomationRunId,
         prepare: Preparation,
         log: PathBuf,
         timeout: Duration,
@@ -165,6 +172,7 @@ pub(crate) fn defer(
     };
     let mut queued = Job::queued(view, job.directory.clone(), job.directory, Launch::Done);
     queued.launch = Launch::Deferred {
+        run: job.run,
         prepare: make(queued.cancelling.subscribe()),
         log: job.log,
         timeout: job.timeout,
@@ -207,13 +215,15 @@ fn launch_admitted(shared: &Arc<Shared>, inner: &mut Inner, at: usize, niceness:
                 niceness,
                 log: None,
                 shell: None,
+                waits: false,
             };
             match runner::start(&shared.config, &run) {
                 Ok(runner::Started { child, copied }) => {
                     inner.last = Some(lane);
                     take_slot(job, now);
                     install(job, &child);
-                    watch_exit(shared, id, child, copied, job.cancelling.subscribe(), None);
+                    let cancelling = job.cancelling.subscribe();
+                    watch_exit(shared, id, child, copied, cancelling, None, None);
                 }
                 Err(error) => {
                     tracing::warn!(job = %id, %error, "a queued job couldn't start");
@@ -222,6 +232,7 @@ fn launch_admitted(shared: &Arc<Shared>, inner: &mut Inner, at: usize, niceness:
             }
         }
         Launch::Deferred {
+            run,
             prepare,
             log,
             timeout,
@@ -231,6 +242,7 @@ fn launch_admitted(shared: &Arc<Shared>, inner: &mut Inner, at: usize, niceness:
             take_slot(job, now);
             let spec = Spec {
                 job: id,
+                run,
                 command: job.view.command.clone(),
                 directory: job.cwd.clone(),
                 log,
@@ -269,6 +281,7 @@ fn install(job: &mut Job, child: &Child) {
 /// What a deferred job spawns with, copied out of the queue.
 struct Spec {
     job: JobId,
+    run: AutomationRunId,
     command: String,
     directory: PathBuf,
     log: PathBuf,
@@ -276,8 +289,9 @@ struct Spec {
     niceness: u8,
 }
 
-/// Prepares the job `spec` of `shared`, starts its process and hands it to the
-/// watcher, all before what the preparation holds is let go.
+/// Prepares the job `spec` of `shared`, starts its process, lets it run its
+/// command once its group is recorded and hands it to the watcher, all before
+/// what the preparation holds is let go.
 ///
 /// # Arguments
 ///
@@ -289,7 +303,7 @@ struct Spec {
 /// # Errors
 ///
 /// How the job ends without a process: cancelled, refused by the preparation or
-/// by an installing update, or failed to start.
+/// by an installing update, or failed to start or to be recorded.
 async fn start_prepared(
     shared: &Arc<Shared>,
     spec: &Spec,
@@ -314,8 +328,9 @@ async fn start_prepared(
         niceness: spec.niceness,
         log: Some(&spec.log),
         shell: Some(shared.terminals.script_shell()),
+        waits: true,
     };
-    let runner::Started { child, copied } = spawn_unless_cancelled(shared, &cancelling, &run)?;
+    let runner::Started { mut child, copied } = spawn_unless_cancelled(shared, &cancelling, &run)?;
     if let Some(job) = lock(&shared.agent.queue.inner)
         .jobs
         .iter_mut()
@@ -323,6 +338,13 @@ async fn start_prepared(
     {
         install(job, &child);
     }
+    let Some(registration) = let_go(shared, spec.run, &mut child).await else {
+        return Err(Unstarted::Failed(
+            "its process couldn't be recorded, so its command never ran".to_owned(),
+        ));
+    };
+    #[cfg(test)]
+    shared.automations.launch_point().await;
     watch_exit(
         shared,
         spec.job,
@@ -330,9 +352,46 @@ async fn start_prepared(
         copied,
         cancelling,
         Some(spec.timeout),
+        Some(registration),
     );
     drop(held);
     Ok(())
+}
+
+/// Records the group `child` leads for `run` and lets it run its command. One
+/// that can't be recorded is ended instead, its command never started.
+///
+/// # Returns
+///
+/// The record, or `None` when the process was ended.
+async fn let_go(
+    shared: &Arc<Shared>,
+    run: AutomationRunId,
+    child: &mut Child,
+) -> Option<Registration> {
+    let input = child.stdin.take();
+    let leader = child.id();
+    let recording = Arc::clone(shared);
+    let registration =
+        tokio::task::spawn_blocking(move || crate::leftovers::record_run(&recording, leader?, run))
+            .await
+            .ok()
+            .flatten();
+    if let (Some(registration), Some(input)) = (registration, input) {
+        match runner::let_go(input).await {
+            Ok(()) => return Some(registration),
+            Err(error) => {
+                tracing::warn!(%run, %error, "an automation's process went before it ran");
+            }
+        }
+    }
+    if let Some(leader) = leader {
+        crate::spawn::signal_group(leader, Signal::KILL);
+    }
+    if let Err(error) = child.wait().await {
+        tracing::warn!(%run, %error, "couldn't reap an automation's process that never ran");
+    }
+    None
 }
 
 /// Resolves once the job is cancelled, or the queue no longer holds it.

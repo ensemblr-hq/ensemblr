@@ -14,6 +14,8 @@ rustix = { workspace = true, features = ["fs"] }
 ensemblr-event.workspace = true
 # The id type every app's ids share.
 ensemblr-base = { workspace = true, features = ["serde"] }
+# Pickup orders issues by their trackers' update times (ADR 0275).
+chrono.workspace = true
 serde.workspace = true
 # What config.json holds that this crate doesn't model passes through as is.
 serde_json.workspace = true

@@ -305,7 +305,8 @@ Keys that Ensemblr does not model are allowed in this block and kept when the ap
 
 | Key | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `teams` | list of strings | none | Linear teams whose issues belong to this repository, each as its key (`THE`, matched case-insensitively) or its id. A list picked in **Settings**, **Issues** is used instead of this one. Without either, the repository takes every connected account's issues. An empty string in the list makes Ensemblr ignore the whole list. |
+| `teams` | list of strings | none | Linear teams whose issues belong to this repository, each as its key (`THE`, matched case-insensitively) or its id. A list picked in **Settings**, **Issues** is used instead of this one. Without either, and without `projects`, the repository takes every connected account's issues. An empty string in the list makes Ensemblr ignore the whole list. |
+| `projects` | list of strings | none | Linear projects whose issues belong to this repository, each as its name (matched case-insensitively) or its id. With `teams` too, only those teams' issues in these projects do. A list picked in **Settings**, **Issues** is used instead of this one as well. |
 
 ### `[prompts]`
 

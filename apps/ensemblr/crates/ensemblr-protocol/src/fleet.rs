@@ -175,7 +175,7 @@ pub enum ItemValue {
         refresh_token: SecretValue,
     },
     /// The Issue links picked for a repository, which are no secret
-    /// (ADR 0276).
+    /// (ADR 0278).
     IssueLinks {
         /// The whole list, an empty one taking every issue; `None` follows each
         /// checkout's settings file.

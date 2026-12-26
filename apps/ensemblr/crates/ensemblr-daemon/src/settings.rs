@@ -1,17 +1,19 @@
 //! A worktree's `.ensemblr/settings.toml` read through
 //! `ensemblr_core::settings`, the layers assembled for it, and the writers
-//! of `[scripts]` and `[infisical]`, which touch only a live Workspace's
-//! worktree, never the Project's own checkout (phase 4, Builder C).
+//! of `[scripts]`, `[infisical]` and issue pickup, which touch only a live
+//! Workspace's worktree, never the Project's own checkout (phase 4, Builder
+//! C).
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{self, Write as _};
+use std::io::{self, Read as _, Write as _};
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rustix::fs::{AtFlags, Mode, OFlags};
 
+use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::config::UserConfig;
 use ensemblr_core::layers::{Layers, PersonalSettings};
 use ensemblr_core::settings::{self, EditRefused, Infisical, Parsed, RepoSettings, Scripts};
@@ -119,7 +121,7 @@ pub(crate) async fn write_scripts(
     scripts: &Scripts,
 ) -> Result<Response, Failure> {
     write(shared, workspace, |original| {
-        settings::edit_scripts(original, scripts)
+        settings::edit_scripts(original, scripts).map_err(Turned::from)
     })
     .await
 }
@@ -136,9 +138,78 @@ pub(crate) async fn write_infisical(
         crate::integrations::infisical::approve(shared, workspace, link)?;
     }
     write(shared, workspace, |original| {
-        settings::edit_infisical(original, infisical)
+        settings::edit_infisical(original, infisical).map_err(Turned::from)
     })
     .await
+}
+
+/// `WritePickup`: writes `next` when the file still holds `was`, checked
+/// under the same lock as the write.
+pub(crate) async fn write_pickup(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    was: &PickupSettings,
+    next: &PickupSettings,
+) -> Result<Response, Failure> {
+    write(shared, workspace, |original| {
+        edit_pickup(original, was, next)
+    })
+    .await
+}
+
+/// `original` with its pickup made `next`.
+///
+/// # Errors
+///
+/// [`Turned::Unreadable`] for a file that doesn't parse,
+/// [`Failure::SettingsChanged`] when it no longer holds `was`, and
+/// [`Failure::InvalidRequest`] when the result wouldn't read back as `next`,
+/// so nothing the parser refuses is ever saved.
+fn edit_pickup(
+    original: Option<&str>,
+    was: &PickupSettings,
+    next: &PickupSettings,
+) -> Result<String, Turned> {
+    let holds = |text: &str| PickupSettings::of(&settings::parse(text).settings);
+    let edited = settings::edit_pickup(original, next);
+    if matches!(edited, Err(EditRefused::Unparseable { .. })) {
+        return Err(Turned::Unreadable);
+    }
+    if original.map(holds).unwrap_or_default() != *was {
+        return Err(Turned::Refused(Failure::SettingsChanged));
+    }
+    let edited = edited?;
+    if holds(&edited) != *next {
+        return Err(Turned::Refused(invalid_next()));
+    }
+    Ok(edited)
+}
+
+/// Why a write's edit turned the file away.
+enum Turned {
+    /// The file doesn't parse.
+    Unreadable,
+    /// The request is what's wrong.
+    Refused(Failure),
+}
+
+impl From<EditRefused> for Turned {
+    /// What the user is told of a writer's refusal.
+    fn from(refused: EditRefused) -> Self {
+        match refused {
+            EditRefused::Unparseable { .. } => Self::Unreadable,
+            EditRefused::NameTaken { .. } | EditRefused::Unwritable { .. } => {
+                Self::Refused(invalid_next())
+            }
+        }
+    }
+}
+
+/// The refusal of a `next` that can't be saved as it is.
+fn invalid_next() -> Failure {
+    Failure::InvalidRequest {
+        field: "next".to_owned(),
+    }
 }
 
 /// Rewrites `workspace`'s settings file with `edit`, atomically, when it
@@ -146,7 +217,7 @@ pub(crate) async fn write_infisical(
 async fn write(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
-    edit: impl FnOnce(Option<&str>) -> Result<String, EditRefused>,
+    edit: impl FnOnce(Option<&str>) -> Result<String, Turned>,
 ) -> Result<Response, Failure> {
     let _held = shared.state.workspace_lock(workspace)?;
     let worktree = {
@@ -166,6 +237,30 @@ async fn write(
         }
         entry.place.path.clone()
     };
+    rewrite(&worktree, edit).await?;
+    workspaces::reread_settings(shared, workspace);
+    workspaces::answer(shared, workspace, Vec::new())
+}
+
+/// Puts what `edit` makes of `worktree`'s settings file in its place, unless
+/// someone else saved the file since it was read.
+///
+/// # Errors
+///
+/// [`Failure::SettingsChanged`] when the file was saved in between, what
+/// `edit` turned it away with, and [`Failure::Internal`] when it can't be
+/// read or written.
+///
+/// # Remarks
+///
+/// Only the daemon takes the Workspace's lock, so the file is compared again
+/// right before it is replaced. A save that lands between that comparison
+/// and the rename is still lost: no file system here replaces a file on the
+/// condition that it holds something.
+async fn rewrite(
+    worktree: &Path,
+    edit: impl FnOnce(Option<&str>) -> Result<String, Turned>,
+) -> Result<(), Failure> {
     let path = worktree.join(settings::FILE);
     let reading = path.clone();
     let read =
@@ -187,23 +282,41 @@ async fn write(
             return Err(Failure::Internal);
         }
     };
-    let edited = edit(original.as_deref())
-        .map_err(|_refused: EditRefused| Failure::SettingsUnparseable { path: path.clone() })?;
-    if let Err(error) = write_file(&worktree, edited.as_bytes()) {
-        tracing::warn!(%error, path = %path.display(), "couldn't write the settings");
-        return Err(Failure::Internal);
+    let edited = edit(original.as_deref()).map_err(|turned| match turned {
+        Turned::Unreadable => Failure::SettingsUnparseable { path: path.clone() },
+        Turned::Refused(failure) => failure,
+    })?;
+    let was = original.as_deref().map(str::as_bytes);
+    let unchanged = |dir: &OwnedFd, name: &OsStr| still_holds(dir, name, was);
+    match replace_file(worktree, edited.as_bytes(), unchanged) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(Failure::SettingsChanged),
+        Err(error) => {
+            tracing::warn!(%error, path = %path.display(), "couldn't write the settings");
+            Err(Failure::Internal)
+        }
     }
-    workspaces::reread_settings(shared, workspace);
-    workspaces::answer(shared, workspace, Vec::new())
 }
 
-/// Writes `bytes` as `worktree`'s settings file, atomically. Its folder is
-/// made with `dir_inside`, which refuses a link at any component, then
-/// opened without following one, and the file is made and renamed inside
-/// that descriptor: a `.ensemblr` that points out of the worktree, even
-/// one swapped in after the check, is never written through. Bytes over
-/// what the reader takes are refused: written, they'd drop every setting.
+/// Writes `bytes` as `worktree`'s settings file, atomically, whatever it
+/// holds: [`replace_file`] with nothing to check.
 pub(crate) fn write_file(worktree: &Path, bytes: &[u8]) -> io::Result<()> {
+    replace_file(worktree, bytes, |_, _| Ok(true)).map(drop)
+}
+
+/// Writes `bytes` as `worktree`'s settings file, atomically, if `unchanged`
+/// still says so of the file about to be replaced; `false` leaves it as it
+/// is. Its folder is made with `dir_inside`, which refuses a link at any
+/// component, then opened without following one, and the file is made and
+/// renamed inside that descriptor: a `.ensemblr` that points out of the
+/// worktree, even one swapped in after the check, is never written through.
+/// Bytes over what the reader takes are refused: written, they'd drop every
+/// setting.
+fn replace_file(
+    worktree: &Path,
+    bytes: &[u8],
+    unchanged: impl FnOnce(&OwnedFd, &OsStr) -> io::Result<bool>,
+) -> io::Result<bool> {
     if !u64::try_from(bytes.len()).is_ok_and(|len| len <= files::SMALL_FILE_MAX) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -223,19 +336,49 @@ pub(crate) fn write_file(worktree: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut temporary = OsString::from(".");
     temporary.push(name);
     temporary.push(format!(".{}.tmp", uuid::Uuid::now_v7().simple()));
-    let written = write_in(&pinned, &temporary, name, bytes);
-    if written.is_err() {
+    let written = write_in(&pinned, &temporary, name, bytes, unchanged);
+    if !matches!(written, Ok(true)) {
         let _gone = rustix::fs::unlinkat(&pinned, temporary.as_os_str(), AtFlags::empty());
     }
-    written?;
+    if !written? {
+        return Ok(false);
+    }
     // The rename itself reaches the disk with the folder.
-    Ok(rustix::fs::fsync(&pinned)?)
+    rustix::fs::fsync(&pinned)?;
+    Ok(true)
+}
+
+/// Whether `name` in `dir` holds `was`, or is missing for `None`, following a
+/// link as the read did.
+fn still_holds(dir: &OwnedFd, name: &OsStr, was: Option<&[u8]>) -> io::Result<bool> {
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let file = match rustix::fs::openat(dir, name, flags, Mode::empty()) {
+        Ok(file) => File::from(file),
+        Err(rustix::io::Errno::NOENT) => return Ok(was.is_none()),
+        Err(error) => return Err(error.into()),
+    };
+    let Some(was) = was else {
+        return Ok(false);
+    };
+    if !file.metadata()?.is_file() {
+        return Ok(false);
+    }
+    let mut now = Vec::new();
+    let most = u64::try_from(was.len()).unwrap_or(u64::MAX);
+    file.take(most.saturating_add(1)).read_to_end(&mut now)?;
+    Ok(now == was)
 }
 
 /// Makes `temporary` in `dir` holding `bytes`, with the mode of the regular
-/// file `name` is or links to, and renames it to `name`. A link's own mode
-/// is never copied: on Linux it is 0777.
-fn write_in(dir: &OwnedFd, temporary: &OsStr, name: &OsStr, bytes: &[u8]) -> io::Result<()> {
+/// file `name` is or links to, and renames it to `name` if `unchanged` says
+/// so then. A link's own mode is never copied: on Linux it is 0777.
+fn write_in(
+    dir: &OwnedFd,
+    temporary: &OsStr,
+    name: &OsStr,
+    bytes: &[u8],
+    unchanged: impl FnOnce(&OwnedFd, &OsStr) -> io::Result<bool>,
+) -> io::Result<bool> {
     let made = rustix::fs::openat(
         dir,
         temporary,
@@ -250,7 +393,11 @@ fn write_in(dir: &OwnedFd, temporary: &OsStr, name: &OsStr, bytes: &[u8]) -> io:
         rustix::fs::fchmod(&made, Mode::from_raw_mode(old.st_mode))?;
     }
     made.sync_all()?;
-    Ok(rustix::fs::renameat(dir, temporary, dir, name)?)
+    if !unchanged(dir, name)? {
+        return Ok(false);
+    }
+    rustix::fs::renameat(dir, temporary, dir, name)?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -258,6 +405,7 @@ mod tests {
     use std::fs;
 
     use ensemblr_core::settings::{FILE, Parsed};
+    use ensemblr_protocol::Failure;
 
     use super::read;
     use crate::files::SMALL_FILE_MAX;
@@ -351,5 +499,38 @@ mod tests {
             fs::read_to_string(worktree.path().join(FILE)).unwrap(),
             "[scripts]\n"
         );
+    }
+
+    #[tokio::test]
+    async fn a_save_that_lands_during_a_rewrite_is_kept() {
+        let saves = [
+            (Some("[scripts]\n"), Some("[scripts]\nsetup = \"mine\"\n")),
+            (Some("[scripts]\n"), Some("[scripts]\n[git]\n")),
+            (Some("[scripts]\n"), None),
+            (None, Some("[git]\n")),
+        ];
+        for (before, saved) in saves {
+            let worktree = tempfile::tempdir().unwrap();
+            let path = worktree.path().join(FILE);
+            let folder = path.parent().unwrap().to_path_buf();
+            fs::create_dir_all(&folder).unwrap();
+            if let Some(text) = before {
+                fs::write(&path, text).unwrap();
+            }
+
+            let turned = super::rewrite(worktree.path(), |_| {
+                match saved {
+                    Some(text) => fs::write(&path, text).unwrap(),
+                    None => fs::remove_file(&path).unwrap(),
+                }
+                Ok("[scripts]\nsetup = \"ours\"\n".to_owned())
+            })
+            .await;
+
+            assert_eq!(turned, Err(Failure::SettingsChanged), "{saved:?}");
+            assert_eq!(fs::read_to_string(&path).ok().as_deref(), saved);
+            let held = fs::read_dir(&folder).unwrap().count();
+            assert_eq!(held, usize::from(saved.is_some()), "no temporary stays");
+        }
     }
 }

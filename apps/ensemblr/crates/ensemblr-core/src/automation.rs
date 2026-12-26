@@ -1,11 +1,11 @@
-//! Project automations (ADR 0250): a command a repository's committed
-//! `.ensemblr/settings.toml` declares, which the daemon runs on an
-//! interval once the user turns it on. This module holds the pure half:
-//! what an automation is called ([`AutomationName`]), which run of which
+//! Project automations (ADR 0250, 0275): a command or an issue pickup a
+//! repository's committed `.ensemblr/settings.toml` declares, which the daemon
+//! runs on an interval once the user turns it on. This module holds the pure
+//! half: what an automation is called ([`AutomationName`]), which run of which
 //! automation a Session was started by ([`AutomationRef`]), the declaration
-//! ([`declaration`]), the interval rule ([`interval`]) and what a row shows
-//! ([`state`]). The daemon fires
-//! them; nothing here reads a clock or a file.
+//! ([`declaration`]), pickup's rules ([`pickup`]), the interval rule
+//! ([`interval`]) and what a row shows ([`state`]). The daemon fires them;
+//! nothing here reads a clock or a file.
 
 use std::fmt;
 
@@ -15,6 +15,7 @@ use crate::{AutomationRunId, ProjectId};
 
 pub mod declaration;
 pub mod interval;
+pub mod pickup;
 pub mod state;
 
 /// The most characters an automation's name has.
@@ -82,13 +83,13 @@ impl AutomationName {
 }
 
 impl fmt::Display for AutomationName {
-    /// Writes the name as plain text.
+    /// Writes the name as plain text, padded to the width the caller asks for.
     ///
     /// # Errors
     ///
     /// Whatever `formatter` fails with.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.as_str())
+        formatter.pad(self.as_str())
     }
 }
 
@@ -149,11 +150,35 @@ pub struct AutomationRef {
     pub automation: AutomationName,
     /// The run that started the Session.
     pub run: AutomationRunId,
+    /// An issue pickup started it (ADR 0275). Left out when not, so a
+    /// Session a command automation started writes what it always wrote.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pickup: bool,
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AutomationName, AutomationNameProblem, NAME_MAX};
+    use super::{AutomationName, AutomationNameProblem, AutomationRef, NAME_MAX};
+
+    #[test]
+    fn only_a_pickup_writes_that_it_is_one() -> Result<(), serde_json::Error> {
+        let old = concat!(
+            r#"{"project":"00000000-0000-0000-0000-000000000001","#,
+            r#""automation":"triage","#,
+            r#""run":"00000000-0000-0000-0000-000000000002"}"#,
+        );
+        let read: AutomationRef = serde_json::from_str(old)?;
+        assert!(!read.pickup);
+        assert_eq!(serde_json::to_string(&read)?, old);
+        let picked = AutomationRef {
+            pickup: true,
+            ..read
+        };
+        let written = serde_json::to_string(&picked)?;
+        assert!(written.ends_with(r#","pickup":true}"#), "{written}");
+        assert_eq!(serde_json::from_str::<AutomationRef>(&written)?, picked);
+        Ok(())
+    }
 
     #[test]
     fn a_name_is_letters_digits_and_hyphens() {

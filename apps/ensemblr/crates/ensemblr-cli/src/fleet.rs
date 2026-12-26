@@ -155,7 +155,7 @@ fn join_or_none(items: impl Iterator<Item = String>) -> String {
 /// The member `text` names: its whole fingerprint or key, a name, or the
 /// start of a fingerprint or key. A whole fingerprint comes first: a peer
 /// names itself, so its name can be another member's fingerprint.
-fn find(list: &FleetList, text: &str) -> Result<MachineKey, CliError> {
+pub(crate) fn find(list: &FleetList, text: &str) -> Result<MachineKey, CliError> {
     let wanted = text.trim();
     let compact = |text: &str| -> String {
         text.chars()
@@ -228,7 +228,16 @@ fn confirmed(name: &str, leaving: bool) -> Result<bool, CliError> {
     } else {
         format!("Remove {name} from the Fleet")
     };
-    eprint!("{what}? [y/N] ");
+    ask(&format!("{what}?"))
+}
+
+/// Asks `question` on the error output and reads a line: whether it says yes.
+///
+/// # Errors
+///
+/// [`CliError::Input`] when the terminal can't be written or read.
+pub(crate) fn ask(question: &str) -> Result<bool, CliError> {
+    eprint!("{question} [y/N] ");
     io::stderr().flush().map_err(CliError::Input)?;
     let mut answer = String::new();
     io::stdin()

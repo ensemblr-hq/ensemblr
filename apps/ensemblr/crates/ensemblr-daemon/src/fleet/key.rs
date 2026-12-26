@@ -81,6 +81,19 @@ pub(super) async fn delete_and_commit(
 
 /// The key as the keyring holds it, for the tests.
 #[cfg(test)]
-pub(super) async fn held(shared: &Shared) -> Option<Secret> {
+pub(crate) async fn held(shared: &Shared) -> Option<Secret> {
     shared.integrations.keyring.get(&key()).await.ok().flatten()
+}
+
+/// Puts `secret` in the keyring, as one that kept it over a restart would hold
+/// it, and loads it as the upkeep does.
+#[cfg(test)]
+pub(crate) async fn restore(shared: &std::sync::Arc<Shared>, secret: &Secret) {
+    shared
+        .integrations
+        .keyring
+        .set(&key(), LABEL, secret)
+        .await
+        .unwrap();
+    super::requests::retry(shared).await;
 }

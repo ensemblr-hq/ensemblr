@@ -2733,6 +2733,7 @@ name = "ensemblr-core"
 version = "0.3.4"
 dependencies = [
  "aho-corasick",
+ "chrono",
  "ensemblr-base",
  "ensemblr-event",
  "rustix",

@@ -151,14 +151,40 @@ pub(crate) fn notes(
     let note = (role == Role::Root)
         .then(|| shared.agent.continued.peek(workspace, session, &owned))
         .flatten();
-    let mismatch = workspaces::checked_out_branch(shared, workspace)
-        .filter(|checked_out| *checked_out != owned)
-        .map(|checked_out| (owned, checked_out));
     BranchNotes {
         workspace: note.is_some().then_some(workspace),
         note,
-        mismatch,
+        mismatch: mismatch(shared, workspace, owned),
     }
+}
+
+/// The Owned branch and the branch `workspace`'s worktree is on, when they
+/// differ and Ensemblr isn't the one moving it.
+///
+/// A rename moves git's branch first and the record after, under the
+/// Workspace's lock, and the first message's runs beside its own turn. So a
+/// difference counts only when, after `HEAD` was read, nobody holds that
+/// lock (a rename under way) and the record still names `owned` (one that
+/// ended in between). A true mismatch behind another operation is told the
+/// next turn.
+///
+/// # Arguments
+///
+/// * `shared` - The daemon's state.
+/// * `workspace` - The Workspace whose worktree is compared.
+/// * `owned` - Its Owned branch, read before this call.
+fn mismatch(shared: &Shared, workspace: WorkspaceId, owned: String) -> Option<(String, String)> {
+    let checked_out = workspaces::checked_out_branch(shared, workspace)?;
+    if checked_out == owned || shared.state.workspace_busy(workspace) {
+        return None;
+    }
+    let still_owned = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .is_some_and(|entry| entry.workspace.branch.as_str() == owned);
+    still_owned.then_some((owned, checked_out))
 }
 
 /// The Workspace `session` works in and its Owned branch.
@@ -177,7 +203,9 @@ mod tests {
     use ensemblr_core::{SessionId, WorkspaceId};
     use uuid::Uuid;
 
-    use super::{Continued, Note};
+    use super::{Continued, Note, mismatch};
+    use crate::control::ops::workspace::tests::fixture::Fixture;
+    use crate::workspaces;
 
     fn workspace() -> WorkspaceId {
         WorkspaceId::from_uuid(Uuid::now_v7())
@@ -193,6 +221,21 @@ mod tests {
             base: Some("main".to_owned()),
             previous: Some(112),
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_rename_that_ended_since_the_record_was_read_is_no_mismatch() {
+        let fixture = Fixture::new().await;
+        let before = workspaces::checked_out_branch(&fixture.shared, fixture.workspace).unwrap();
+        workspaces::rename(
+            &fixture.shared,
+            fixture.workspace,
+            None,
+            Some("see-readme-md".to_owned()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(mismatch(&fixture.shared, fixture.workspace, before), None);
     }
 
     #[test]

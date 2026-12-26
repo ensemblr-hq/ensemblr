@@ -50,7 +50,7 @@ pub(super) fn infisical(
 }
 
 /// `original` as a document, or an empty one for a new file.
-fn open(original: Option<&str>) -> Result<DocumentMut, EditRefused> {
+pub(super) fn open(original: Option<&str>) -> Result<DocumentMut, EditRefused> {
     let Some(text) = original else {
         return Ok(DocumentMut::new());
     };
@@ -61,7 +61,7 @@ fn open(original: Option<&str>) -> Result<DocumentMut, EditRefused> {
 }
 
 /// The file's new text; a new file starts with [`SCHEMA_LINE`].
-fn render(original: Option<&str>, document: &DocumentMut) -> String {
+pub(super) fn render(original: Option<&str>, document: &DocumentMut) -> String {
     let body = document.to_string();
     match original {
         Some(_) => body,
@@ -213,7 +213,7 @@ fn write_infisical(table: &mut dyn TableLike, infisical: &Infisical) {
 
 /// The table `key` of `parent`, made one if it is missing or something
 /// else.
-fn block<'a>(parent: &'a mut dyn TableLike, key: &str) -> Option<&'a mut dyn TableLike> {
+pub(super) fn block<'a>(parent: &'a mut dyn TableLike, key: &str) -> Option<&'a mut dyn TableLike> {
     if !parent.get(key).is_some_and(Item::is_table_like) {
         parent.insert(key, toml_edit::table());
     }
@@ -231,7 +231,7 @@ fn block<'a>(parent: &'a mut dyn TableLike, key: &str) -> Option<&'a mut dyn Tab
 /// - `key`: the key to set.
 /// - `value`: what it should say, `None` for nothing.
 /// - `is_default`: whether `value` is what the key means when absent.
-fn put(table: &mut dyn TableLike, key: &str, value: Option<Value>, is_default: bool) {
+pub(super) fn put(table: &mut dyn TableLike, key: &str, value: Option<Value>, is_default: bool) {
     let unchanged = match (table.get(key), &value) {
         (Some(Item::Value(old)), Some(new)) => same(old, new),
         _ => false,

@@ -12,6 +12,8 @@
 //! - [`engine`]: the tick that decides what is due, and the run's life.
 //! - [`job`]: the run as a job of the compute queue: its environment, its
 //!   token and the last approval check.
+//! - [`pickup`]: issue pickup, a run that starts a Session for each ready
+//!   issue (ADR 0275).
 //! - [`ops`]: the socket's requests: list, refresh, enable, disable, run now
 //!   and logs. The Control layer has no op for any of them (security rule 1).
 //! - [`view`]: what the app and the CLI are shown.
@@ -39,7 +41,10 @@ pub(crate) mod checkout;
 pub(crate) mod engine;
 pub(crate) mod fetch;
 pub(crate) mod job;
+pub(crate) mod limit;
 pub(crate) mod ops;
+mod permit;
+pub(crate) mod pickup;
 pub(crate) mod places;
 pub(crate) mod run;
 pub(crate) mod store;
@@ -99,7 +104,20 @@ pub(crate) struct Automations {
     #[cfg(test)]
     preparation: Mutex<Option<Arc<Notify>>>,
     #[cfg(test)]
+    launch: Mutex<Option<Pause>>,
+    #[cfg(test)]
     mint: Mutex<Option<oneshot::Sender<String>>>,
+}
+
+/// A test's rendezvous with a run: the run notifies `reached`, then waits for
+/// `resume`.
+#[cfg(test)]
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Pause {
+    /// Notified by the run once it is there.
+    pub(crate) reached: Arc<Notify>,
+    /// Notified by the test to let the run go on.
+    pub(crate) resume: Arc<Notify>,
 }
 
 impl Default for Automations {
@@ -124,6 +142,8 @@ impl Default for Automations {
             skew: Mutex::default(),
             #[cfg(test)]
             preparation: Mutex::default(),
+            #[cfg(test)]
+            launch: Mutex::default(),
             #[cfg(test)]
             mint: Mutex::default(),
         }
@@ -287,6 +307,28 @@ impl Automations {
     #[cfg(not(test))]
     #[expect(clippy::unused_async, reason = "the test build waits here")]
     pub(crate) async fn preparation_point(&self) {}
+
+    /// Makes the next run stop between its process and that process's watcher.
+    ///
+    /// # Returns
+    ///
+    /// What says it is there and lets it go on.
+    #[cfg(test)]
+    pub(crate) fn hold_launch(&self) -> Pause {
+        let pause = Pause::default();
+        *lock(&self.launch) = Some(pause.clone());
+        pause
+    }
+
+    /// Where a test holds a run whose process has no watcher yet.
+    #[cfg(test)]
+    pub(crate) async fn launch_point(&self) {
+        let pause = lock(&self.launch).take();
+        if let Some(pause) = pause {
+            pause.reached.notify_one();
+            pause.resume.notified().await;
+        }
+    }
 
     /// The next token a run's preparation mints, for a test to check.
     ///

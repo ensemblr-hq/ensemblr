@@ -140,7 +140,7 @@ impl DiagnosticsPane {
             sections.push(
                 section_with_action(
                     forge_words::FORGES.get(),
-                    Some(forge_words::LINE.get()),
+                    Some(forge_words::LINE.get().into()),
                     crate::ui::setup::check_forges(report, cx),
                     group(rows_of(forges), cx),
                     cx,
@@ -152,7 +152,7 @@ impl DiagnosticsPane {
         sections.push(
             section_with_action(
                 words::SETUP.get(),
-                Some(line),
+                Some(line.into()),
                 check_all,
                 group(rows_of(setup), cx),
                 cx,

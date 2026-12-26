@@ -9,7 +9,7 @@ use ensemblr_protocol::{
 };
 use ensemblr_update::daemon::InstallAction;
 
-use super::fixture::{Fixture, MINUTE, T0, git, name, one, settle};
+use super::fixture::{Fixture, MINUTE, T0, command_of, git, name, one, settle};
 use crate::automation::{handle, places};
 use crate::hub::tests::{subscriber, updates};
 
@@ -174,6 +174,27 @@ async fn a_change_is_pushed_to_a_summaries_subscriber() {
 }
 
 #[tokio::test]
+async fn a_fetch_that_changes_only_the_pickup_scope_pushes_the_list() {
+    let pickup = "[automations.build]\nevery = \"1m\"\nissues = \"Ready\"\nprompt = \"/build\"\n";
+    let fixture = Fixture::new(pickup).await;
+    fixture.refresh().await;
+    let (subscription, mut received) = subscriber(1, 1, 16);
+    fixture.shared.live.hub.subscribe_summaries(subscription);
+
+    fixture.merge(&format!("{pickup}[linear]\nteams = [\"ENG\"]\n"));
+    let listed = fixture.refresh().await;
+    fixture.shared.live.hub.flush();
+
+    let mut pushed = updates(&mut received)
+        .into_iter()
+        .filter_map(|update| match update {
+            Update::Automation(AutomationUpdate::Changed(list)) => Some(list),
+            _ => None,
+        });
+    assert_eq!(pushed.next_back(), Some(listed));
+}
+
+#[tokio::test]
 async fn a_subscriber_that_is_behind_hears_only_the_newest_list_of_a_project() {
     let hub = crate::hub::Hub::new();
     let (subscription, mut received) = subscriber(1, 1, 16);
@@ -184,6 +205,7 @@ async fn a_subscriber_that_is_behind_hears_only_the_newest_list_of_a_project() {
         automations: Vec::new(),
         busy,
         fetch_error: None,
+        active_pickups: 0,
     };
 
     hub.automations_changed(&list(false));
@@ -375,6 +397,7 @@ async fn a_failing_automation_stays_failing_while_a_retry_waits_or_is_cancelled(
         ended_at: None,
         exit_code: None,
         reason: None,
+        pickup: None,
     };
     crate::automation::run::record(&fixture.shared, fixture.project, &retry, T0 + 2 * MINUTE)
         .unwrap_or_else(|_| panic!("record"));
@@ -403,7 +426,7 @@ async fn turning_a_failing_automation_off_and_on_still_shows_failing_until_a_run
     let off = fixture.view("job").await;
     assert_eq!(off.state, AutomationState::Off);
     assert_eq!(off.last_fired_at, None, "an old firing is shown while off");
-    fixture.enable("job", &off.command).await.unwrap();
+    fixture.enable("job", command_of(&off)).await.unwrap();
     assert_eq!(
         fixture.view("job").await.state,
         AutomationState::Failing,
@@ -498,7 +521,7 @@ async fn a_run_now_that_fetches_a_changed_command_tells_the_subscribers() {
         .next_back()
         .expect("the changed command was never pushed");
     assert_eq!(last.automations[0].state, AutomationState::Changed);
-    assert_eq!(last.automations[0].command, "echo two");
+    assert_eq!(command_of(&last.automations[0]), "echo two");
 }
 
 #[tokio::test]
@@ -519,7 +542,7 @@ async fn a_fetch_whose_settings_cannot_be_kept_fails_and_changes_nothing() {
     let list = fixture.refresh().await;
 
     assert!(list.fetch_error.is_some(), "{list:?}");
-    assert_eq!(list.automations[0].command, "echo one");
+    assert_eq!(command_of(&list.automations[0]), "echo one");
     let approved =
         crate::automation::store::enabled(&fixture.shared.state.store(), fixture.project).unwrap();
     assert!(!approved[&name("job")].invalidated);

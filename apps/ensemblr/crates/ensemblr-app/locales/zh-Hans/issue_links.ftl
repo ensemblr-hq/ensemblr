@@ -56,6 +56,9 @@ issue-links-project = 项目
 # Under a linked Linear team's name while its organization isn't known.
 issue-links-team = 团队
 
+# Under a Linear project that the settings file narrows to some teams. $about is its kind and its organization, such as Project · Acme. $teams is a list of team keys.
+issue-links-in-teams = { $about } · 仅 { $teams }
+
 # Under a linked Kaneo project's name: the prefix of its issue keys, and its organization.
 issue-links-kaneo-project-of = { $key } · { $organization }
 

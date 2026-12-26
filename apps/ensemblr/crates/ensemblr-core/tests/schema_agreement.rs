@@ -107,12 +107,16 @@ fn scalar(value: &Value) -> toml_edit::Value {
 /// `automations` as a map of one automation, which the schema keys by name.
 fn settings_example(schema: &Value) -> Value {
     let script = example(&schema["$defs"]["runScript"], schema);
-    let mut automation = example(&schema["$defs"]["automation"], schema);
-    automation["every"] = json!("15m");
-    automation["timeout"] = json!("10m");
+    let automation = |choice: usize| {
+        let mut automation = example(&schema["$defs"]["automation"]["oneOf"][choice], schema);
+        automation["every"] = json!("15m");
+        automation
+    };
+    let mut command = automation(0);
+    command["timeout"] = json!("10m");
     let mut value = example(schema, schema);
     value["scripts"]["run"] = json!({ "dev": script });
-    value["automations"] = json!({ "example": automation });
+    value["automations"] = json!({ "example": command, "pickup": automation(1) });
     value
 }
 
@@ -159,12 +163,12 @@ fn every_key_the_settings_schema_declares_loads_without_a_diagnostic() {
             .infisical
             .is_some_and(|infisical| infisical.site_url.is_some())
     );
-    assert!(settings.linear_teams.is_some());
+    assert!(settings.linear_teams.is_some() && settings.linear_projects.is_some());
     assert!(settings.prompts.general.is_some() && settings.prompts.branch_rename.is_some());
     assert!(settings.scripts.setup.is_some() && settings.scripts.auto_run_after_setup.is_some());
     assert_eq!(settings.scripts.run.len(), 1);
     assert!(settings.scripts.run[0].available_in.is_some());
-    assert_eq!(settings.automations.len(), 1);
+    assert_eq!(settings.automations.len(), 2);
 }
 
 #[test]
@@ -194,7 +198,12 @@ fn every_block_the_settings_schema_closes_rejects_a_stranger() {
         (
             "$.automations.example",
             "automations/example",
-            &schema["$defs"]["automation"],
+            &schema["$defs"]["automation"]["oneOf"][0],
+        ),
+        (
+            "$.automations.pickup",
+            "automations/pickup",
+            &schema["$defs"]["automation"]["oneOf"][1],
         ),
     ];
     for (path, pointer, node) in blocks {
@@ -542,7 +551,7 @@ fn every_key_the_settings_model_knows_is_declared_by_its_schema() {
         fields(&RepoSettings::default())
             .iter()
             .map(|field| match field.as_str() {
-                "linear_teams" => "linear",
+                "linear_teams" | "linear_projects" => "linear",
                 "kaneo_projects" => "kaneo",
                 field => field,
             }),
@@ -551,7 +560,7 @@ fn every_key_the_settings_model_knows_is_declared_by_its_schema() {
     declares(block("git"), fields(&GitSettings::default()));
     declares(block("scripts"), fields(&Scripts::default()));
     declares(block("prompts"), fields(&Prompts::default()));
-    declares(block("linear"), ["teams"]);
+    declares(block("linear"), ["teams", "projects"]);
     declares(block("kaneo"), ["projects"]);
     declares(
         block("infisical"),

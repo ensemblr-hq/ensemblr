@@ -31,6 +31,7 @@ mod directive;
 pub(crate) mod port;
 pub(crate) mod problem;
 mod reads;
+mod ready;
 mod relay;
 mod script;
 mod sign_in;
@@ -72,8 +73,8 @@ use std::time::Instant;
 
 use ensemblr_core::Tracker;
 use ensemblr_core::integrations::{
-    IssueLink, LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinkKind,
-    SignInId, TeamRef, TrackerIssue,
+    IssueLink, LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId,
+    LinearProjectRef, LinkKind, SignInId, TeamRef, TrackerIssue,
 };
 use ensemblr_core::setup::{CheckProblem, CheckState};
 use ensemblr_protocol::{
@@ -124,8 +125,8 @@ pub(crate) struct LinearIssueSource {
     pub(crate) url: String,
     /// Its team.
     pub(crate) team: TeamRef,
-    /// Its Linear project's id, if it is in one.
-    pub(crate) project: Option<String>,
+    /// Its Linear project, if it is in one.
+    pub(crate) project: Option<LinearProjectRef>,
 }
 
 /// Runs tracker `request` on `shared` and returns its response or typed refusal.
@@ -384,7 +385,7 @@ pub(crate) async fn issue_source(
         title: found.title,
         url: found.url,
         team,
-        project: found.project.and_then(|project| project.id),
+        project: found.project.map(project_ref),
     })
 }
 
@@ -394,8 +395,16 @@ pub(crate) fn project_of(
     shared: &Shared,
     organization: &LinearOrganizationId,
     issue: &LinearIssueId,
-) -> Option<String> {
+) -> Option<LinearProjectRef> {
     cache::project_of(shared, organization, issue)
+}
+
+/// Linear's `project` of an issue, as an Issue link is matched against it.
+fn project_ref(project: ensemblr_linear::model::ProjectRef) -> LinearProjectRef {
+    LinearProjectRef {
+        id: project.id,
+        name: project.name,
+    }
 }
 
 /// Every team and project the accounts in `shared` have cached, each with its
@@ -411,6 +420,7 @@ pub(super) fn offered(shared: &Shared) -> super::links::view::Offered {
                 kind,
                 id: id.to_owned(),
                 name: name.to_owned(),
+                teams: Vec::new(),
             },
             key: key.to_owned(),
             organization: row.organization_name.clone(),
@@ -436,9 +446,9 @@ pub(super) fn offered(shared: &Shared) -> super::links::view::Offered {
 }
 
 /// The unstarted issues of every connected account, from the cache, each
-/// with its team and organization and the id of its Linear project; `takers`
+/// with its team and organization and its Linear project; `takers`
 /// empty, as C fills them.
-pub(crate) fn backlog(shared: &Shared) -> Vec<(TrackerIssue, Option<String>)> {
+pub(crate) fn backlog(shared: &Shared) -> Vec<(TrackerIssue, Option<LinearProjectRef>)> {
     let connected: Vec<accounts::Row> = accounts::all(shared)
         .into_iter()
         .filter(|row| !row.reconnect)

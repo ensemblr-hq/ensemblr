@@ -1,0 +1,91 @@
+//! A Session's first turn: the repository's `prompts.general` goes before its
+//! message, and a message that is a slash command goes ahead of everything
+//! else.
+
+#[cfg(test)]
+mod tests;
+
+use ensemblr_core::layers::prompts::resolved;
+use ensemblr_core::message::{Message, block};
+use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_policy::brief::compose_turn;
+
+use crate::settings::workspace_layers;
+use crate::shared::Shared;
+
+/// A Session's first message and the repository's `prompts.general`.
+pub(super) struct Opening {
+    /// What it was sent.
+    message: Message,
+    /// `prompts.general`, as the layers of the Workspace resolve it.
+    general: Option<String>,
+}
+
+/// What `message` opens `session` of `workspace` with, when `turn` is its
+/// first; `None` for every later turn.
+///
+/// The turn is the one the timeline counts, so a restart, a resume or a
+/// compaction starts no second first turn. A branch copies its parent's rows,
+/// so only a branch taken at the parent's first prompt has one.
+pub(super) fn of(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    session: SessionId,
+    turn: u32,
+    message: &Message,
+) -> Option<Opening> {
+    if turn != 1 {
+        return None;
+    }
+    let general = workspace_layers(shared, workspace)
+        .inspect_err(|error| tracing::warn!(%session, ?error, "couldn't read prompts.general"))
+        .ok()
+        .and_then(|data| resolved(&data.layers()).general);
+    Some(Opening {
+        message: message.clone(),
+        general,
+    })
+}
+
+/// What the Harness is sent for a turn: `prompt` after `preamble` as every
+/// turn is, unless the turn is an `opening`.
+pub(super) fn turn_text(opening: Option<&Opening>, preamble: Option<&str>, prompt: &str) -> String {
+    match opening {
+        Some(opening) => first_turn(&opening.message, preamble, opening.general.as_deref()),
+        None => compose_turn(preamble, prompt),
+    }
+}
+
+/// The text of a first turn: `preamble`, then `general`, then `message`. A
+/// message that is a slash command goes first instead, followed by the
+/// preamble, `general` and the tray's attachments.
+///
+/// A Harness reads a command only at the start of its text, and takes what
+/// follows as the command's arguments, so the rest still reaches the agent
+/// on Claude Code and Codex, and through Pi's skills. A Pi prompt template
+/// passes on only the arguments it names, and a Pi extension command keeps
+/// the whole message to itself.
+fn first_turn(message: &Message, preamble: Option<&str>, general: Option<&str>) -> String {
+    let general = general.map(str::trim).unwrap_or_default();
+    let typed = Message {
+        tray: Vec::new(),
+        ..message.clone()
+    }
+    .compose();
+    let command = typed.trim_start();
+    if !command.starts_with('/') {
+        return compose_turn(preamble, &paragraphs([general, &message.compose()]));
+    }
+    let attached: Vec<String> = message.tray.iter().map(block).collect();
+    let rest = paragraphs([general, &attached.join("\n")]);
+    paragraphs([command, &compose_turn(preamble, &rest)])
+}
+
+/// The `parts` that say something, a blank line apart.
+fn paragraphs(parts: [&str; 2]) -> String {
+    parts
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}

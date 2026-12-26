@@ -259,7 +259,7 @@ pub enum SettingsPane {
     RepoEnvironment,
     /// Repository: Secrets (phase 14's body).
     RepoSecrets,
-    /// Repository: Issues, the Linear and Kaneo links (ADR 0276).
+    /// Repository: Issues, the Linear and Kaneo links (ADR 0278).
     RepoIssues,
     /// Repository: Git.
     RepoGit,

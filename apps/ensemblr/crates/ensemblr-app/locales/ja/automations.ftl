@@ -16,7 +16,7 @@ automations-loading = オートメーションを読み込み中…
 automations-never-ran = まだ実行されていません
 
 # An automation's command changed while the section was open. $name is the automation.
-automations-notice-changed = 表示中に { $name } のコマンドが変更されました。新しいコマンドを表示しています。オンにする前に確認してください。
+automations-notice-changed = 表示中に { $name } が変更されました。現在実行する内容を表示しています。オンにする前に確認してください。
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
 automations-fetch-error = プロジェクトのオートメーション用チェックアウトを更新できませんでした: { $reason }
@@ -88,7 +88,7 @@ automations-run-now-go = 今すぐ実行する
 automations-run-now-off = 先にオンにしてください。
 
 # Run now's tooltip while the command changed.
-automations-run-now-changed = コマンドが変更されました。先にもう一度オンにしてください。
+automations-run-now-changed = 実行する内容が変更されました。先にもう一度オンにしてください。
 
 # Run now's tooltip while a run holds the Project.
 automations-run-now-busy = このプロジェクトでは実行中のものがあります。終わるまでお待ちください。
@@ -124,13 +124,13 @@ automations-failure-unknown = オートメーション { $name } は宣言され
 automations-failure-no-checkout = プロジェクトのオートメーション用チェックアウトの準備ができていません: { $reason }
 
 # The daemon refused: the command changed since it was shown. $name.
-automations-failure-command-changed = { $name } のコマンドは、表示されたあとで変更されました。
+automations-failure-command-changed = { $name } は、表示されたあとで変更されました。
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } はオフです。先にオンにしてください。
 
 # The daemon refused: the command changed since it was turned on. $name.
-automations-failure-changed = { $name } のコマンドは、オンにしたあとで変更されました。もう一度オンにしてください。
+automations-failure-changed = { $name } の実行内容は、オンにしたあとで変更されました。もう一度オンにしてください。
 
 # The daemon refused: a run holds the Project. $running is the automation that runs.
 automations-failure-busy = { $running } の実行がこのプロジェクトを使用中です。終わるまでお待ちください。
@@ -140,3 +140,24 @@ automations-failure-unknown-run = その実行はもう存在しません。
 
 # The daemon refused: its store of automations failed.
 automations-failure-store-failed = Ensemblr はオートメーションの状態を読み書きできませんでした。
+
+# Run now's tooltip and refusal: another Machine runs automations. $machine is it.
+automations-held-elsewhere = { $machine } でのみ実行されます。
+
+# The same, and a switch's tooltip: no Machine is chosen.
+automations-held-none = 先にオートメーションを実行するマシンを選択してください。
+
+# Run now's tooltip and refusal: the selected Machine waits. $stopping are the names.
+automations-held-waiting = { $stopping } の停止を待っています。
+
+# Run now's tooltip and refusal: the Machine hasn't asked its Fleet yet.
+automations-held-asking = まずフリートに確認します。少し待ってからもう一度お試しください。
+
+# Run now's tooltip and refusal: the Machine is leaving its Fleet.
+automations-held-leaving = このマシンはフリートから離脱中です。
+
+# The daemon refused: the selection changed while the question was open.
+automations-failure-selection-changed = その間に選択が変わったため、何もしませんでした。
+
+# The daemon refused: the key names no member.
+automations-failure-not-a-member = そのマシンはもうフリートにありません。

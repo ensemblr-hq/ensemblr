@@ -25,7 +25,7 @@ One Ensemblr daemon and the Projects and Workspaces it holds. A Machine hosts on
 _Avoid_: Server, Host, Node, Instance
 
 **Fleet**:
-One user's paired Machines. A Machine joins once, through any Machine already in the Fleet, and its app then reaches every Environment there. The Fleet shares its Linear, Kaneo and Infisical accounts, its Secret rows and the picked Issue links of each repository, and a Machine that leaves forgets them (ADR 0259, 0276).
+One user's paired Machines. A Machine joins once, through any Machine already in the Fleet, and its app then reaches every Environment there. The Fleet shares its Linear, Kaneo and Infisical accounts, its Secret rows and the picked Issue links of each repository, and a Machine that leaves forgets them (ADR 0259, 0278).
 _Avoid_: Group, Mesh, Cluster, Account
 
 **Cutover plan**:
@@ -198,12 +198,24 @@ The app-wide set of slots that every heavy command goes through, from any path.
 _Avoid_: Job queue, Build queue
 
 **Automation**:
-A command a Project's `.ensemblr/settings.toml` declares, which the daemon runs on an interval once the user turns it on for that Environment. Its "last fired" time is when it last ran or skipped a due tick. Concierge's Automation is a saved Task definition; the two never meet in one crate (ADR 0250).
+What a Project's `.ensemblr/settings.toml` has the daemon do on an interval, once the user turns it on for that Environment: run a command, or an Issue pickup. Its "last fired" time is when it last ran or skipped a due tick. Concierge's Automation is a saved Task definition; the two never meet in one crate (ADR 0250).
 _Avoid_: Cron job, Schedule, Trigger
 
 **Automation run**:
-One run of an Automation, a Compute queue job owned by its Project. Concierge's Run is a Task.
+One run of an Automation, owned by its Project. A command's is a Compute queue job, and an Issue pickup's is not. Concierge's Run is a Task.
 _Avoid_: Run, Job, Execution
+
+**Issue pickup**:
+An Automation that creates a Workspace from each ready Tracker issue and starts an AFK root Orchestrator in it (ADR 0275). Its Linear and Kaneo issues are those the repository's Issue links take, and a repository with none gets none.
+_Avoid_: Dispatcher, Claim, Issue queue, Auto-assign
+
+**Ready marker**:
+The name that makes a Tracker issue ready for an Issue pickup: a workflow status on Linear and Kaneo, a label on GitHub and GitLab.
+_Avoid_: Trigger status, Ready state, Tag
+
+**Automations Machine**:
+The one Machine of a Fleet that runs its Automations, selected by the user for every Project. A Machine that was selected before it is stopping until its own work has ended (ADR 0276). In code, `AutomationHost` is what one Environment answers about the selection and `fleet::runner` is the part of its daemon that enforces it. Neither is a name for this Machine.
+_Avoid_: Runner, Leader, Primary, Host, Dispatcher
 
 **Automation checkout**:
 The daemon's checkout of a Project's Base branch at its remote tip, where Automations are read and run. It is a detached worktree of the Project's own clone, never the user's checkout or a Workspace's worktree.
@@ -324,7 +336,7 @@ What ties a repository to one Infisical project, environment and path: the commi
 _Avoid_: Infisical binding, Infisical config
 
 **Issue link**:
-A Linear team, Linear project or Kaneo project whose issues belong to a repository. The user picks a repository's Issue links in Settings, one list per tracker, and the committed `[linear]` and `[kaneo]` blocks are the default until they do. A repository with none takes every issue. Picked lists are shared with the Fleet (ADR 0276).
+A Linear team, Linear project or Kaneo project whose issues belong to a repository. The user picks a repository's Issue links in Settings, one list per tracker, and the committed `[linear]` and `[kaneo]` blocks are the default until they do. A repository with none takes every issue. Picked lists are shared with the Fleet (ADR 0278).
 _Avoid_: Tracker binding, Team claim, Linked project
 
 **Secret row**:

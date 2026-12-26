@@ -17,7 +17,7 @@ Two facts were missing from the agent's context: Continue had changed the Worksp
 - The note goes stale and is dropped when the Workspace's Owned branch is no longer the one it names, for instance after the user renamed it.
 - A sub-agent, and a Session in a Child worktree, whose branch is its own (ADR 0206), don't take it.
 
-**The mismatch note is told every turn the condition holds.** The daemon reads `<git_dir>/HEAD`, the file the watcher already follows, with a bounded read and no `git` process. When it names a branch other than the Owned branch, the brief says the worktree is on X, that Ensemblr follows the request and Checks of the Owned branch only, and that the agent should switch back with `git switch` or ask the user to adopt X. A detached `HEAD` says nothing, so a rebase or a bisect never reads as a mismatch. A Session in a Child worktree gets no note.
+**The mismatch note is told every turn the condition holds.** The daemon reads `<git_dir>/HEAD`, the file the watcher already follows, with a bounded read and no `git` process. When it names a branch other than the Owned branch, the brief says the worktree is on X, that Ensemblr follows the request and Checks of the Owned branch only, and that the agent should switch back with `git switch` or ask the user to adopt X. A detached `HEAD` says nothing, so a rebase or a bisect never reads as a mismatch. Neither does a difference seen while an operation holds the Workspace, or one the record has caught up with since: Ensemblr's own rename moves git first and the record after. A Session in a Child worktree gets no note.
 
 **Ensemblr still doesn't follow `HEAD`.** The Owned branch moves only by an event (a rename, Continue). The notes inform the agent and leave the choice to it and the user.
 

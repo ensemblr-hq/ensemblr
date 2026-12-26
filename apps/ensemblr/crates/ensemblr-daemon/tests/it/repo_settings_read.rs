@@ -197,6 +197,7 @@ async fn picked_issue_links_win_over_the_file_and_survive_a_restart() {
         kind: LinkKind::Project,
         id: "next".to_owned(),
         name: "Ensemblr Next".to_owned(),
+        teams: Vec::new(),
     };
     let answer = daemon
         .request(Request::Integrations(

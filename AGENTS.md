@@ -371,6 +371,8 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   `claude -p`, `pi -p`) launched from an agent's shell: agents start other
   agents only as Ensemblr Sessions (ADR 0235). Never turn on a Harness's
   own plan mode, and never answer a tool call without asking the gate.
+- Every start of an Ensemblr automation, a pickup's single creation included, asks `permit` in the daemon's `automation` module, and nothing else allows one. An earlier check of the approval or the selected Machine may only skip a start (ADR 0275, 0276).
+- A pickup's records, the limit and the Fleet's selection are stored without raising the store's `user_version`, which would cost the release its rollback (ADR 0275).
 - Everything an agent starts carries the `ENSEMBLR_AGENT` mark (the daemon's
   `agent_mark`): its Harness, and the terminals, scripts and queue jobs a
   control call starts. Both daemon sockets turn away a process with this

@@ -810,14 +810,14 @@ enum IntegrationFeed {
 /// Creates `marker`, and returns whether this call did: `true` once per
 /// installation. A marker that can't be written counts as claimed, so the
 /// notice never repeats at every update.
-fn claim_notice(marker: &std::path::Path) -> bool {
+pub(super) fn claim_notice(marker: &std::path::Path) -> bool {
     let folder = marker.parent().map_or(Ok(()), std::fs::create_dir_all);
     let claimed = folder.and_then(|()| std::fs::File::create_new(marker));
     match claimed {
         Ok(_) => true,
         Err(error) => {
             if error.kind() != std::io::ErrorKind::AlreadyExists {
-                tracing::warn!(%error, "couldn't remember the Fleet sharing notice");
+                tracing::warn!(%error, "couldn't remember a notice that shows once");
             }
             false
         }

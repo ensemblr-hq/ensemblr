@@ -1,6 +1,6 @@
 # Project automations
 
-Applies to Ensemblr. Extends ADR 0021 (its catch-up and clock rules, decided again here for `every`), 0044, 0102, 0111, 0175, 0189 and 0237. ADR 0251 covers the Control layer identity a run calls Ensemblr with.
+Applies to Ensemblr. Extends ADR 0021 (its catch-up and clock rules, decided again here for `every`), 0044, 0102, 0111, 0175, 0189 and 0237. ADR 0251 covers the Control layer identity a run calls Ensemblr with. Extended by ADR 0275: an automation can pick up ready issues in place of running a command. Amended by ADR 0276: in a Fleet only the selected Machine runs automations, a run's process waits until its group is recorded, and leaving the Fleet turns automations off.
 
 A repository can ask Ensemblr to run a command on an interval, with no app open, so an unattended dispatcher runs inside Ensemblr alone, on a desktop or on a headless server Environment. Until now the only caller that could create a Workspace and start an AFK root Orchestrator without a person was the Concierge (ADR 0112), which made every such dispatcher depend on the Concierge app.
 
@@ -52,7 +52,7 @@ A repository's settings file is edited by agents, so a declaration runs nothing 
 1. **The automation checkout is one detached git worktree per Project, of the Project's own clone.** It lives at `<data dir>/automations/<project id>/checkout`, never in the user's checkout or a Workspace's worktree, and is not a second clone. The Base branch comes from the resolution `SourceRequest::DefaultBranch` uses. The daemon fetches and moves the checkout to the Base branch's remote tip only between runs, never while one is queued or running, so a run always executes the revision its declaration was read from.
 
 2. **An interval-only engine in `ensemblr-daemon`, with the pure rule in `ensemblr-core`.** Ensemblr has one trigger kind, and extracting a shared clock crate would move Concierge onto it. This re-decides ADR 0021 for `every`:
-   - An automation is due when `every` has passed since it last fired.
+   - An automation is due when `every` has passed since it last fired. A look less than one second short of that counts as due, since a look that landed a few milliseconds early would otherwise lose the tick to the next look; catch-up's two intervals are measured the same way.
    - However many ticks were missed while the daemon was down or the Machine slept, one run fires at start or wake, with the cause `catch-up`. Concretely, a run is a catch-up when at least two intervals have passed since the last fired time.
    - A clock that went back fires nothing and moves the last fired time back to now. The tick decided at the time it read; the move is made again under the Project's gate against the clock as it reads then, so a tick that only waited for the gate while an enable landed doesn't move that enable's time back.
    - A due tick while one of the Project's runs is queued or running is skipped and logged. A skipped tick counts as consumed: the last fired time moves to now, so the skip is logged once and not on every pass.

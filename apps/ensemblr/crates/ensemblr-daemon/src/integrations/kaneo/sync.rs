@@ -594,7 +594,7 @@ fn finish_project(
     Ok(())
 }
 /// Converts a board `task` without fetching its deferred description.
-fn from_board(task: BoardTask) -> Task {
+pub(super) fn from_board(task: BoardTask) -> Task {
     Task {
         id: task.id,
         project_id: task.project_id,

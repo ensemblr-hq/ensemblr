@@ -1,4 +1,4 @@
-//! What this Machine shares with its Fleet (ADR 0259, 0276): the accounts,
+//! What this Machine shares with its Fleet (ADR 0259, 0278): the accounts,
 //! Secret rows and Issue links it holds as items, what it takes from a received one, and what
 //! leaving forgets.
 //!

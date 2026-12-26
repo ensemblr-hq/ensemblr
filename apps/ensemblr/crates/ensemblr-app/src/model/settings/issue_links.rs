@@ -1,4 +1,4 @@
-//! The search over what a repository can take issues from (ADR 0276). What a
+//! The search over what a repository can take issues from (ADR 0278). What a
 //! link takes, and whether something is linked, the daemon has worked out.
 
 use ensemblr_client::integrations::LinkChoice;
@@ -34,6 +34,7 @@ mod tests {
                 kind: LinkKind::Container,
                 id: name.to_owned(),
                 name: name.to_owned(),
+                teams: Vec::new(),
             },
             key: key.to_owned(),
             organization: organization.to_owned(),

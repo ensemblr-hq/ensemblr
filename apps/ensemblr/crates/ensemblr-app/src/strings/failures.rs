@@ -86,6 +86,7 @@ pub(crate) fn refused(failure: &Failure) -> String {
         Failure::InvalidRequest { .. }
         | Failure::Unsupported
         | Failure::UnknownSubscription
+        | Failure::SettingsChanged
         | Failure::Internal
         | Failure::UnknownProject { .. }
         | Failure::UnknownWorkspace { .. }
@@ -267,6 +268,7 @@ fn request(failure: &Failure) -> String {
         Failure::InvalidRequest { .. } | Failure::Unsupported | Failure::UnknownSubscription => {
             tr("failures-request-invalid").to_owned()
         }
+        Failure::SettingsChanged => super::repo_settings::SCRIPTS_CHANGED.get().to_owned(),
         Failure::Internal => tr("failures-internal").to_owned(),
         Failure::UnknownProject { .. } => tr("failures-unknown-project").to_owned(),
         Failure::UnknownWorkspace { .. } => tr("failures-unknown-workspace").to_owned(),

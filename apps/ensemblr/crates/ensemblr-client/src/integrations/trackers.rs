@@ -63,7 +63,7 @@ impl Client {
     }
 
     /// Which teams and projects `project` takes issues from, and what else its
-    /// accounts offer (ADR 0276).
+    /// accounts offer (ADR 0278).
     ///
     /// # Errors
     ///
@@ -79,7 +79,7 @@ impl Client {
     }
 
     /// Makes `change` to what `project` takes issues of `tracker` from, for
-    /// every clone and every Machine of the Fleet (ADR 0276).
+    /// every clone and every Machine of the Fleet (ADR 0278).
     ///
     /// # Errors
     ///

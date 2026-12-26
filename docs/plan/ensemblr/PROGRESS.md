@@ -80,6 +80,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 30 | Kaneo, at parity with Linear | PS-423 | In Review | ADR 0253–0255; built: `ensemblr-kaneo`, the seam's Kaneo side, six agent tools, Setup, wizard, Issues, Board, composer; live check passed; code council two rounds; protocol 79, `EVENT_FORMAT` 4, migration 25; hands-on test and signoffs open |
 | 31 | Project automations and the `automation` Origin | PS-424 | In Progress | ADR 0250, 0251 (and 0252 for part 3); W1 writes the docs, the declaration and the Origin, W2 part 3, W3 the engine and CLI |
 | 32 | A Fleet shares its accounts and Secret rows | PS-427 | In progress | ADR 0259; all four parts and the review fixes are committed. Left: the Linear probe, which the user runs before the merge, and the check by hand with three Machines |
+| 33 | Issue pickup and the automations Machine | PS-430 | In progress | ADR 0275, 0276; all parts and the fixes of review round 1 are merged on `psoldunov/issue-pickup`; `just doctor` and `just ci` pass. Left: `just check`, both signoffs, the gaps the phase file lists, the live run on a scratch repository and the run with two Machines |
 
 ## Blockers
 
@@ -117,6 +118,8 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 ## Log
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
+
+- 2026-12-26 · Phase 33 (PS-430) · issue pickup, the automations Machine, their panes and records are merged on `psoldunov/issue-pickup` (reviewed at 3e3f18cf1). Review round 1 by two models ruled 66 findings to fix, 9 of them blockers. Builders ran the tests of the crates they changed. `just check` has not passed: the Linux gate failed on eight blocking rust-doctor diagnostics. Neither signoff, `just bench` nor the live checks were run.
 
 - 2026-12-21 · Phase 32 (PS-427) · wrote ADR 0259, `phase-32-fleet-accounts-and-secret-rows.md`, the glossary's Fleet, account and Secret row entries and eight assumptions. Nothing is built and no check was run.
 - 2026-12-21 · Phases 29 and 30 · built on `psoldunov/kaneo-integration-plan`: the seam and the Issues view, then `ensemblr-oauth`, `ensemblr-kaneo`, the daemon's Kaneo side, agent tools and the app. The live check against `kaneo.almostalways.dev` passed (read-only). Gates were nextest per changed crate, clippy and fmt; the code council ran two rounds and its round 2 blockers were fixed without a third review. `just signoff`, `just linux-signoff` and the hands-on test are open.

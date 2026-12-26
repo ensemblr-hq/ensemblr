@@ -1,4 +1,4 @@
-//! A Project's Issue links as Settings shows them (ADR 0276): the finished
+//! A Project's Issue links as Settings shows them (ADR 0278): the finished
 //! answer, judged over everything the accounts here have cached, which is what
 //! the Backlog, Create and Setup judge over too.
 
@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::{
-    IssueLink, KaneoNamed, LinkKind, LinkTracker, TrackerAccountRef,
+    IssueLink, KaneoNamed, LinkKind, LinkTracker, TrackerAccountRef, names_team,
 };
 use ensemblr_protocol::{
     Failure, IntegrationsFailure, IntegrationsResponse, IssueLinksInfo, KaneoAccountState,
@@ -217,7 +217,10 @@ fn tracker_info(
     let rows = links
         .iter()
         .zip(&judged)
-        .map(|(link, judged)| row(link, &judged.names, state(judged, whole(link.kind))))
+        .map(|(link, judged)| {
+            let state = state(judged, whole(link.kind));
+            row(link, &judged.names, state, &choices)
+        })
         .collect();
     let linked = linked(&judged);
     TrackerLinksInfo {
@@ -297,7 +300,7 @@ struct Named<'a> {
 fn named<'a>(tracker: LinkTracker, link: &IssueLink, choices: &'a [LinkChoice]) -> Named<'a> {
     let by_id_or_key = choices.iter().filter(|choice| match choice.link.kind {
         LinkKind::Container => link.names_container(&choice.link.id, &choice.key),
-        LinkKind::Project => link.kind == LinkKind::Project && link.id == choice.link.id,
+        LinkKind::Project => link.names_project(Some(&choice.link.id), Some(&choice.link.name)),
     });
     let one_of = |names, ambiguous| Named { names, ambiguous };
     if tracker == LinkTracker::Linear {
@@ -316,8 +319,21 @@ fn named<'a>(tracker: LinkTracker, link: &IssueLink, choices: &'a [LinkChoice]) 
     }
 }
 
-/// The row of `link`, which `names` these and stands at `state`.
-fn row(link: &IssueLink, names: &[&LinkChoice], state: LinkState) -> LinkRow {
+/// The row of `link`, which `names` these and stands at `state`; the teams it is
+/// narrowed to go by their keys among `choices`.
+fn row(
+    link: &IssueLink,
+    names: &[&LinkChoice],
+    state: LinkState,
+    choices: &[LinkChoice],
+) -> LinkRow {
+    let key_of = |named: &String| {
+        choices
+            .iter()
+            .filter(|choice| choice.link.kind == LinkKind::Container)
+            .find(|choice| names_team(named, &choice.link.id, &choice.key))
+            .map_or_else(|| named.clone(), |choice| choice.key.clone())
+    };
     let mut organizations: Vec<String> = Vec::new();
     for choice in names {
         if !organizations.contains(&choice.organization) {
@@ -333,16 +349,22 @@ fn row(link: &IssueLink, names: &[&LinkChoice], state: LinkState) -> LinkRow {
         id: link.id.clone(),
         name,
         key,
+        teams: link.teams.iter().map(key_of).collect(),
         organizations,
         state,
     }
 }
 
-/// What `link` says by itself: the name it was picked under, or its key; `None`
-/// for a bare id, which means nothing to a reader.
+/// What `link` says by itself: the name it was picked under, else the key or the
+/// Linear project's name a settings file has; `None` for a bare id, which means
+/// nothing to a reader.
 fn stored_name(link: &IssueLink) -> Option<String> {
     if link.name.is_empty() {
-        (link.id.chars().count() <= LONGEST_KEY).then(|| link.id.clone())
+        let says = match link.kind {
+            LinkKind::Container => link.id.chars().count() <= LONGEST_KEY,
+            LinkKind::Project => uuid::Uuid::parse_str(&link.id).is_err(),
+        };
+        says.then(|| link.id.clone())
     } else {
         Some(link.name.clone())
     }

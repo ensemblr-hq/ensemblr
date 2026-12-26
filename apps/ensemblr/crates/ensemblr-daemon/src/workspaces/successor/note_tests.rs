@@ -1,6 +1,8 @@
 //! Continue's note reaches the next brief of each Session, and a worktree
 //! that left the Workspace's branch is said so (ADR 0243).
 
+use std::sync::Arc;
+
 use ensemblr_core::control::Lineage;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::review::CommitId;
@@ -9,6 +11,7 @@ use ensemblr_core::{BranchName, SessionId, WorkspaceId};
 use super::{Merged, tell_sessions};
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::sessions::modes::preamble;
+use crate::workspaces::pause::{Pause, PauseAt};
 use crate::{spawn, workspaces};
 
 /// The branch the Workspace owns.
@@ -182,6 +185,38 @@ async fn a_worktree_on_another_branch_is_told_every_turn_until_it_switches_back(
         assert!(told.contains(&format!("`git switch {branch}`")), "{told}");
     }
     in_worktree(&fixture, &format!("git switch '{branch}'")).await;
+    assert_eq!(said(&fixture, session).await, "");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rename_git_has_and_the_record_lacks_is_no_mismatch() {
+    let fixture = Fixture::new().await;
+    let session = root(&fixture);
+    let before = owned(&fixture);
+    let pause = Pause {
+        at: PauseAt::BranchRenamed,
+        ..Pause::default()
+    };
+    *fixture.shared.creation_pause.lock().unwrap() = Some(pause.clone());
+    let shared = Arc::clone(&fixture.shared);
+    let workspace = fixture.workspace;
+    let renaming = tokio::spawn(async move {
+        workspaces::rename(&shared, workspace, None, Some("see-readme-md".to_owned())).await
+    });
+    tokio::time::timeout(crate::PATIENCE, pause.reached.notified())
+        .await
+        .unwrap();
+    assert_eq!(owned(&fixture), before);
+    assert_ne!(
+        workspaces::checked_out_branch(&fixture.shared, workspace).as_deref(),
+        Some(before.as_str())
+    );
+
+    assert_eq!(said(&fixture, session).await, "");
+
+    pause.resume.notify_one();
+    renaming.await.unwrap().unwrap();
+    assert_ne!(owned(&fixture), before);
     assert_eq!(said(&fixture, session).await, "");
 }
 

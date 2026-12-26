@@ -10,10 +10,18 @@
 //! before anything starts a group, [`sweep`] stops every group the rows
 //! name, with the identity check Concierge's daemon uses
 //! (`ensemblr_harness::leftovers`), and removes the rows.
+//!
+//! An automation's group is recorded for its run too, before its command runs
+//! (ADR 0276). A row of one that a sweep can't settle counts as an open run,
+//! for starting and for a stop's confirmation, and [`retry_automations`] tries
+//! it again while the daemon runs. The release before recorded no runs, so a
+//! row without one that a start finds may be a run's too: [`link_unknown`]
+//! marks it, and it counts as an open run of every Project.
 
 use std::sync::{Arc, Weak};
 
-use ensemblr_harness::leftovers::{Graces, Probe, Record, Verdict, stop_judged};
+use ensemblr_core::AutomationRunId;
+use ensemblr_harness::leftovers::{Graces, Probe, Record, Verdict, exists, stop_judged};
 use ensemblr_harness::{GroupLedger, Registration};
 use rusqlite::params;
 
@@ -45,18 +53,64 @@ pub(crate) fn ledger(shared: &Arc<Shared>) -> Arc<dyn GroupLedger> {
     })
 }
 
+/// What `automation_groups` holds in place of a run for a group that an earlier
+/// daemon left without one.
+const UNKNOWN_RUN: &str = "";
+
+/// Marks every recorded group that isn't linked to a run as one that may be a
+/// run's. Call it as the store opens, before this daemon starts any group: then
+/// every row is an earlier daemon's, and one that fails here fails the start,
+/// so none is ever overlooked. The mark stays with the row until a sweep
+/// settles it.
+///
+/// # Errors
+///
+/// SQLite's error when the rows can't be read or written.
+pub(crate) fn link_unknown(sql: &rusqlite::Connection) -> rusqlite::Result<()> {
+    sql.execute(
+        "INSERT OR IGNORE INTO automation_groups (grp, started, run)
+         SELECT grp, started, ?1 FROM process_groups",
+        [UNKNOWN_RUN],
+    )?;
+    Ok(())
+}
+
 impl GroupLedger for Ledger {
+    /// Records `group`, a Session's or an ordinary job's.
+    ///
+    /// # Returns
+    ///
+    /// What takes the record away when it is dropped.
     fn started(&self, group: u32) -> Registration {
-        Registration::new(self.write(group))
+        Registration::new(self.write(group, None))
     }
 }
 
+/// Records `group`, whose process waits to be told, as `run`'s.
+///
+/// # Returns
+///
+/// What takes the record away when it is dropped, or `None` when nothing was
+/// recorded, and the process mustn't run its command.
+pub(crate) fn record_run(
+    shared: &Arc<Shared>,
+    group: u32,
+    run: AutomationRunId,
+) -> Option<Registration> {
+    let ledger = Ledger {
+        shared: Arc::downgrade(shared),
+    };
+    ledger.write(group, Some(run)).map(Registration::new)
+}
+
 impl Ledger {
-    /// Writes the row of `group` and returns the entry that removes it.
+    /// Writes the row of `group`, with the `run` it is of when an automation
+    /// started it and without one otherwise, and returns the entry that removes
+    /// it. The row replaces an earlier boot's of the same group and start.
     /// `None` when there is nothing to write, or it can't be written, which
     /// is logged: a process that isn't on the ledger is a risk, not a reason
     /// to fail its Session or job.
-    fn write(&self, group: u32) -> Option<Entry> {
+    fn write(&self, group: u32, run: Option<AutomationRunId>) -> Option<Entry> {
         let Some(record) = Record::of(group) else {
             tracing::debug!(group, "a process group has no start time or boot to record");
             return None;
@@ -67,6 +121,17 @@ impl Ledger {
                 "INSERT OR REPLACE INTO process_groups (grp, started, boot) VALUES (?1, ?2, ?3)",
                 params![record.group, record.started, record.boot],
             )?;
+            if let Some(run) = run {
+                sql.execute(
+                    "INSERT OR REPLACE INTO automation_groups (grp, started, run) VALUES (?1, ?2, ?3)",
+                    params![record.group, record.started, run.to_string()],
+                )?;
+            } else {
+                sql.execute(
+                    "DELETE FROM automation_groups WHERE grp = ?1 AND started = ?2",
+                    params![record.group, record.started],
+                )?;
+            }
             Ok(())
         });
         match written {
@@ -100,18 +165,21 @@ impl Drop for Entry {
     }
 }
 
-/// Removes `record`'s row.
+/// Removes `record`'s row, and that it was a run's.
 fn forget(sql: &rusqlite::Transaction<'_>, record: &Record) -> Result<(), StoreError> {
-    sql.execute(
-        "DELETE FROM process_groups WHERE grp = ?1 AND started = ?2",
-        params![record.group, record.started],
-    )?;
+    for table in ["process_groups", "automation_groups"] {
+        sql.execute(
+            &format!("DELETE FROM {table} WHERE grp = ?1 AND started = ?2"),
+            params![record.group, record.started],
+        )?;
+    }
     Ok(())
 }
 
 /// Stops the process groups a dead daemon left on the store's list and
 /// removes their rows; a row the system won't say enough about to judge
-/// stays for the next start (`Record::verdict`). Groups get `SIGTERM`, a
+/// stays for the next start (`Record::verdict`), and so does the row of a group
+/// that outlived its `SIGKILL`. Groups get `SIGTERM`, a
 /// few seconds, then `SIGKILL`; the wait is shared, however many there are.
 ///
 /// The rows go only after the processes do, so a daemon that dies in the
@@ -121,26 +189,97 @@ fn forget(sql: &rusqlite::Transaction<'_>, record: &Record) -> Result<(), StoreE
 /// group: until then another daemon's groups may be on the list, and after
 /// it this one's are.
 pub(crate) fn sweep(shared: &Shared) {
-    let records = match shared.state.store().read(rows) {
+    settle(shared, EVERY_ROW, Graces::SWEEP, &Probe::SYSTEM);
+}
+
+/// Tries again what the sweep at start couldn't settle of the automations'
+/// groups. It leaves alone the groups of this daemon's own runs, which are
+/// queued or running. It can wait for processes to end: call it off the async
+/// threads.
+///
+/// # Returns
+///
+/// Whether any is still unsettled, which is also so when the store can't say.
+pub(crate) fn retry_automations(shared: &Shared) -> bool {
+    retry_with(shared, Graces::SWEEP, &Probe::SYSTEM)
+}
+
+/// [`retry_automations`] with `graces` and `probe` spelled out.
+fn retry_with(shared: &Shared, graces: Graces, probe: &Probe) -> bool {
+    settle(shared, LEFT_BY_RUNS, graces, probe);
+    automations_left(shared)
+}
+
+/// Whether a command of a dead daemon's automation may still run, which is
+/// also so when the store can't say.
+pub(crate) fn automations_left(shared: &Shared) -> bool {
+    match shared.state.store().read(|sql| rows(sql, LEFT_BY_RUNS)) {
+        Ok(left) => !left.is_empty(),
+        Err(error) => {
+            tracing::warn!(%error, "couldn't tell whether an automation's processes are left");
+            true
+        }
+    }
+}
+
+/// Whether a process an earlier daemon left may be a run of any Project, since
+/// nothing says what it was, which is also so when the store can't say.
+pub(crate) fn unknown_left(shared: &Shared) -> bool {
+    let left = shared.state.store().read(|sql| {
+        Ok(sql.query_row(
+            "SELECT EXISTS (SELECT 1 FROM automation_groups
+                 JOIN process_groups USING (grp, started) WHERE run = ?1)",
+            [UNKNOWN_RUN],
+            |row| row.get(0),
+        )?)
+    });
+    left.unwrap_or_else(|error| {
+        tracing::warn!(%error, "couldn't tell whether processes of an earlier daemon are left");
+        true
+    })
+}
+
+/// Every group on the list.
+const EVERY_ROW: &str = "SELECT grp, started, boot FROM process_groups";
+
+/// The groups of automation runs that no run of this daemon still has.
+const LEFT_BY_RUNS: &str = "SELECT grp, started, boot FROM process_groups
+    JOIN automation_groups USING (grp, started)
+    WHERE run NOT IN (SELECT id FROM automation_runs WHERE outcome IN ('queued', 'running'))";
+
+/// Judges the groups `query` lists, stops the ones a dead daemon left and
+/// removes the row of each that is gone. The rows go last, so a daemon that
+/// dies in the middle leaves them for the next one.
+fn settle(shared: &Shared, query: &str, graces: Graces, probe: &Probe) {
+    let records = match shared.state.store().read(|sql| rows(sql, query)) {
         Ok(records) => records,
         Err(error) => {
             tracing::warn!(%error, "couldn't look for processes a crashed daemon left");
             return;
         }
     };
+    if records.is_empty() {
+        return;
+    }
     let judged: Vec<(Record, Verdict)> = records
         .into_iter()
         .map(|record| {
-            let verdict = record.verdict(&Probe::SYSTEM);
+            let verdict = record.verdict(probe);
             (record, verdict)
         })
         .collect();
-    stop_judged(&judged, Graces::SWEEP);
+    stop_judged(&judged, graces);
+    let settled: Vec<&Record> = judged
+        .iter()
+        .filter(|(_, verdict)| match verdict {
+            Verdict::Stop(group) => !exists(*group),
+            Verdict::Drop => true,
+            Verdict::Keep => false,
+        })
+        .map(|(record, _)| record)
+        .collect();
     let removed = shared.state.store().local(|sql| {
-        for (record, _) in judged
-            .iter()
-            .filter(|(_, verdict)| *verdict != Verdict::Keep)
-        {
+        for record in &settled {
             forget(sql, record)?;
         }
         Ok(())
@@ -150,9 +289,9 @@ pub(crate) fn sweep(shared: &Shared) {
     }
 }
 
-/// Every row of the list.
-fn rows(sql: &rusqlite::Connection) -> Result<Vec<Record>, StoreError> {
-    let mut select = sql.prepare("SELECT grp, started, boot FROM process_groups")?;
+/// The rows `query` lists, each a group, its start and its boot.
+fn rows(sql: &rusqlite::Connection, query: &str) -> Result<Vec<Record>, StoreError> {
+    let mut select = sql.prepare(query)?;
     let records = select
         .query_map([], |row| {
             Ok(Record {

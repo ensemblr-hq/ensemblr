@@ -10,6 +10,7 @@ use ensemblr_policy::brief::BriefFacts;
 use ensemblr_protocol::{Failure, IssueComment, IssueScope, SourceFreshness, TrackerFilter};
 
 use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
+use crate::integrations::trackers::ready::{Ask, Ready};
 use crate::review::merge::Closing;
 use crate::shared::Shared;
 
@@ -191,6 +192,9 @@ pub(crate) trait TrackerAccounts: Send + Sync + std::fmt::Debug {
         facts: &BriefFacts<'_>,
         preamble: Option<String>,
     ) -> Option<String>;
+    /// Asks the accounts in `shared` for the open issues `ask` names, for
+    /// issue pickup: read from the service, never from a cache.
+    fn ready<'a>(&'a self, shared: &'a Arc<Shared>, ask: &'a Ask<'a>) -> Answer<'a, Ready>;
     /// Returns advisory Setup problems from `shared`; never blocks Setup.
     fn check(&self, shared: &Shared) -> Vec<CheckProblem>;
     /// Returns the implementation's supported operations and controls.
@@ -262,11 +266,14 @@ impl TrackerRegistry {
         ]
     }
 
-    /// Reads cached backlog rows in `shared` without network access, each with the id of the
-    /// Linear project it is in.
+    /// Reads cached backlog rows in `shared` without network access, each with the Linear
+    /// project it is in.
     pub(crate) fn backlog(
         shared: &Shared,
-    ) -> Vec<(ensemblr_core::integrations::TrackerIssue, Option<String>)> {
+    ) -> Vec<(
+        ensemblr_core::integrations::TrackerIssue,
+        Option<ensemblr_core::integrations::LinearProjectRef>,
+    )> {
         super::linear::backlog(shared)
             .into_iter()
             .chain(
@@ -539,6 +546,16 @@ impl TrackerAccounts for TrackerRegistry {
         Self::implementations()
             .into_iter()
             .fold(preamble, |p, i| i.directive(shared, session, facts, p))
+    }
+    /// Asks every account implementation and joins what they answer.
+    fn ready<'a>(&'a self, shared: &'a Arc<Shared>, ask: &'a Ask<'a>) -> Answer<'a, Ready> {
+        Box::pin(async move {
+            let mut joined = Ready::default();
+            for implementation in Self::implementations() {
+                joined.merge(implementation.ready(shared, ask).await);
+            }
+            joined
+        })
     }
     /// Returns advisory Setup problems from `shared`; never blocks Setup.
     fn check(&self, shared: &Shared) -> Vec<CheckProblem> {

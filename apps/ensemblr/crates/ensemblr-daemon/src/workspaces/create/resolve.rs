@@ -129,6 +129,15 @@ async fn resolve_kaneo(
     })
 }
 
+/// The resolution of an issue the caller has read already: `source`, with
+/// `named` naming the Workspace and its branch provisionally.
+pub(super) fn found(source: Source, named: String) -> Resolved {
+    Resolved {
+        prompt: Some(named),
+        ..unresolved_source(source)
+    }
+}
+
 /// Wraps `source` without a provisional name, prompt or Base branch, returning the resolution.
 fn unresolved_source(source: Source) -> Resolved {
     Resolved {

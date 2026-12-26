@@ -33,6 +33,8 @@ fn issue(id: &str, identifier: &str, team: &str, state: &str) -> Issue {
         team_id: team.to_owned(),
         title: format!("Work on {identifier}"),
         state_type: state.to_owned(),
+        state_name: None,
+        project: None,
         priority: 1,
         updated_at: "2026-10-20T00:00:00.000Z".to_owned(),
     }

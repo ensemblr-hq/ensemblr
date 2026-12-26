@@ -22,6 +22,15 @@ fn link(kind: LinkKind, id: &str) -> IssueLink {
         kind,
         id: id.to_owned(),
         name: String::new(),
+        teams: Vec::new(),
+    }
+}
+
+/// Returns the Linear project with this `id`, called `name`.
+fn in_project(id: &str, name: &str) -> LinearProjectRef {
+    LinearProjectRef {
+        id: Some(id.to_owned()),
+        name: Some(name.to_owned()),
     }
 }
 
@@ -35,11 +44,23 @@ fn a_team_is_named_by_its_key_in_any_case_or_its_exact_id() {
 }
 
 #[test]
-fn a_linear_project_is_named_by_its_exact_id_alone() {
+fn a_linear_project_is_named_by_its_exact_id_or_its_name_in_any_case() {
+    let (this, other) = (
+        in_project("project-uuid", "Überblick"),
+        in_project("other", "Else"),
+    );
     let next = [link(LinkKind::Project, "project-uuid")];
-    assert!(links_take(&next, &eng(), Some("project-uuid")));
-    assert!(!links_take(&next, &eng(), Some("other")));
+    assert!(links_take(&next, &eng(), Some(&this)));
+    assert!(!links_take(&next, &eng(), Some(&other)));
     assert!(!links_take(&next, &eng(), None));
+    let named = [link(LinkKind::Project, "ÜBERBLICK")];
+    assert!(links_take(&named, &eng(), Some(&this)));
+    assert!(!links_take(&named, &eng(), Some(&other)));
+    let cached = LinearProjectRef { id: None, ..this };
+    assert!(
+        links_take(&named, &eng(), Some(&cached)),
+        "cached before ids"
+    );
     assert!(!links_take(
         &[link(LinkKind::Project, "team-uuid")],
         &eng(),
@@ -57,9 +78,45 @@ fn either_a_team_or_a_project_is_enough() {
         id: LinearTeamId::new("ops-uuid"),
         key: "OPS".to_owned(),
     };
-    assert!(links_take(&both, &eng(), Some("project-uuid")));
+    let project = in_project("project-uuid", "Website");
+    assert!(links_take(&both, &eng(), Some(&project)));
     assert!(links_take(&both, &ops, None));
     assert!(!links_take(&both, &eng(), None));
+}
+
+#[test]
+fn a_files_projects_are_narrowed_by_its_teams_and_stay_so_in_a_pick() {
+    let (teams, projects) = (["eng".to_owned()], ["website".to_owned()]);
+    let ops = TeamRef {
+        id: LinearTeamId::new("ops-uuid"),
+        key: "OPS".to_owned(),
+    };
+    let website = in_project("project-uuid", "Website");
+    let file = linear_file_links(&teams, &projects);
+    let picked = LinkChange::Add {
+        link: link(LinkKind::Container, "design-uuid"),
+    }
+    .apply(&file)
+    .unwrap();
+    for links in [&file, &picked] {
+        assert!(links_take(links, &eng(), Some(&website)));
+        assert!(!links_take(links, &eng(), None), "the team alone");
+        assert!(
+            !links_take(links, &ops, Some(&website)),
+            "the project alone"
+        );
+        assert!(LinkTracker::Linear.accepts(links));
+    }
+
+    let alone = linear_file_links(&[], &projects);
+    assert!(links_take(&alone, &ops, Some(&website)));
+    assert!(!links_take(&alone, &ops, None));
+    assert_eq!(linear_file_links(&teams, &[]), file_links(&teams));
+    let on_a_team = IssueLink {
+        kind: LinkKind::Container,
+        ..file[0].clone()
+    };
+    assert!(!LinkTracker::Linear.accepts(&[on_a_team]));
 }
 
 #[test]

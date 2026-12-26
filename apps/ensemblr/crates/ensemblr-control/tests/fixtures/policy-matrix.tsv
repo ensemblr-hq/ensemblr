@@ -711,7 +711,7 @@ getLinkedIssue	manager	allow	allow	allow	allow	allow	allow	allow
 getLinkedIssue	leaf	allow	allow	allow	allow	allow	allow	allow
 getLinkedIssue	unproven-leaf	allow	allow	allow	allow	allow	allow	allow
 getLinkedIssue	terminal	allow	allow	allow	allow	allow	allow	allow
-getLinkedIssue	concierge	allow	allow	allow	allow	allow	allow	allow
+getLinkedIssue	concierge	refuse:denied-scope	refuse:denied-scope	refuse:denied-scope	refuse:denied-scope	refuse:denied-scope	refuse:denied-scope	refuse:denied-scope
 getLinkedIssue	bridge	refuse:denied-scope	refuse:denied-scope	refuse:denied-scope	refuse:denied-scope	refuse:denied-scope	refuse:denied-scope	refuse:denied-scope
 getLinkedIssue	automation	refuse:denied-permission	refuse:denied-permission	refuse:denied-permission	refuse:denied-permission	refuse:denied-permission	refuse:denied-permission	refuse:denied-permission
 mintConciergeToken	root	refuse:denied-scope	refuse:denied-scope	refuse:denied-scope	refuse:denied-scope	refuse:denied-scope	refuse:denied-scope	refuse:denied-scope

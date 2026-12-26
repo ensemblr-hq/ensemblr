@@ -27,7 +27,6 @@ use ensemblr_control::args::workspace::{
 };
 use ensemblr_control::fit::MAX_AGENT_PAYLOAD_CHARS;
 use ensemblr_control::{Origin, Tree};
-use ensemblr_core::workspace::{Source, Tracker};
 use serde_json::{Value, json};
 
 use super::board::fit_list;
@@ -56,7 +55,7 @@ pub(super) async fn route(shared: &Arc<Shared>, origin: &Origin, args: &Args) ->
         Args::LinearUpdateIssue(args) => {
             update_issue(shared, origin, args, port(shared), None).await
         }
-        Args::GetLinkedIssue(_) => linked_issue(shared, origin).await,
+        Args::GetLinkedIssue(_) => linked::linked_issue(shared, origin).await,
         _ => return None,
     })
 }
@@ -78,6 +77,7 @@ pub(crate) type Answer<'a, T> = Pin<Box<dyn Future<Output = Result<T, Trouble>> 
 
 mod adapter;
 mod kaneo;
+mod linked;
 mod reply;
 pub(crate) use adapter::Backend;
 use reply::metadata_answer;
@@ -723,58 +723,6 @@ async fn state_refusal(
         ),
         "states": open,
     }))
-}
-
-/// `getLinkedIssue` (`/invoke` only): the Linear issue the caller's
-/// Workspace was created from, or `null` when there is none or Linear
-/// can't be read. The Workspace names the organization; this Machine's
-/// account for it reads the issue.
-pub(super) async fn linked_issue(shared: &Arc<Shared>, origin: &Origin) -> Value {
-    let Some(workspace) = origin.workspace else {
-        return json!({ "issue": null });
-    };
-    let linked = shared
-        .state
-        .records()
-        .workspaces
-        .get(&workspace)
-        .and_then(|entry| match &entry.workspace.source {
-            Source::Issue {
-                url,
-                tracker: Tracker::Linear(reference),
-                ..
-            } => Some((url.clone(), reference.clone())),
-            _ => None,
-        });
-    let Some((url, reference)) = linked else {
-        return json!({ "issue": null });
-    };
-    let backend = port(shared).backend_for(None);
-    let accounts = backend
-        .account_for(shared, reference.organization.as_str())
-        .map_or_else(|| backend.accounts(shared), |account| vec![account]);
-    for account in accounts {
-        if let Ok(Some(issue)) = backend
-            .read(
-                shared,
-                &account,
-                reference.issue.as_str(),
-                ReadDepth::Detail,
-            )
-            .await
-        {
-            return json!({
-                "issue": {
-                    "identifier": issue.identifier,
-                    "title": issue.title,
-                    "description": issue.description.map(|text| clamp(&text, DESCRIPTION_MAX)),
-                    "url": issue.url.unwrap_or(url),
-                    "accountId": account,
-                }
-            });
-        }
-    }
-    json!({ "issue": null })
 }
 
 /// The in-memory double the tests put behind the port.

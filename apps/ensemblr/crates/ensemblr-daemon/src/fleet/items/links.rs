@@ -1,4 +1,4 @@
-//! What a Machine takes from a received list of Issue links (ADR 0276): the
+//! What a Machine takes from a received list of Issue links (ADR 0278): the
 //! whole list, ordered as an account is and stored without the keyring.
 
 use ensemblr_core::fleet::MachineKey;

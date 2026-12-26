@@ -46,7 +46,7 @@ pub(crate) fn loopback() -> ListenSetting {
 
 /// A Machine of the Fleet: a daemon of its own, and a client of its socket.
 pub(crate) struct Node {
-    _daemon: Daemon,
+    pub(crate) daemon: Daemon,
     pub(crate) client: Client,
     pub(crate) places: Places,
     _top: TempDir,
@@ -55,25 +55,35 @@ pub(crate) struct Node {
 impl Node {
     /// A daemon that hasn't joined, listening on loopback once it does.
     pub(crate) async fn start() -> Self {
-        let node = Self::unconfigured().await;
+        Self::start_with(|config| config).await
+    }
+
+    /// [`Self::start`] with its configuration as `tweak` leaves it.
+    pub(crate) async fn start_with(tweak: impl FnOnce(Config) -> Config) -> Self {
+        let node = Self::unconfigured_with(tweak).await;
         listen_on_loopback(&node.client).await;
         node
     }
 
     /// A daemon that hasn't joined and was told nothing about listening.
     pub(crate) async fn unconfigured() -> Self {
+        Self::unconfigured_with(|config| config).await
+    }
+
+    /// [`Self::unconfigured`] with its configuration as `tweak` leaves it.
+    async fn unconfigured_with(tweak: impl FnOnce(Config) -> Config) -> Self {
         let top = tempfile::tempdir().unwrap();
         let places = Places::under(&top.path().join("dirs"));
         let config = Config {
             harnesses: false,
             ..Config::new(places.clone()).without_file_watching()
         };
-        let daemon = Daemon::start(config).await.unwrap();
+        let daemon = Daemon::start(tweak(config)).await.unwrap();
         let client = Client::connect(daemon.socket(), "fleet-test")
             .await
             .unwrap();
         Self {
-            _daemon: daemon,
+            daemon,
             client,
             places,
             _top: top,

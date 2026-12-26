@@ -272,6 +272,7 @@ pub(super) mod harness {
     use std::sync::Mutex;
 
     use ensemblr_client::settings::{RepoFile, RepoKeyView, RepoSettingsView};
+    use ensemblr_core::automation::pickup::PickupSettings;
     use ensemblr_core::paths::Places;
     use ensemblr_core::settings::Scripts;
     use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
@@ -313,6 +314,7 @@ pub(super) mod harness {
                     infisical: None,
                     diagnostics: Vec::new(),
                     stranded: false,
+                    pickup: PickupSettings::default(),
                 }),
             }})),
             _ => None,

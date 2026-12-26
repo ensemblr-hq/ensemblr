@@ -312,6 +312,7 @@ mod tests {
         FleetList {
             members: members.iter().map(|m| (m.key, m.clone())).collect(),
             removed: std::collections::BTreeMap::new(),
+            ..FleetList::default()
         }
     }
 

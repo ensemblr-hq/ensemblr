@@ -6,7 +6,7 @@ table, an argument's doc comment or a tool's description, then run
 `GOLDEN_UPDATE=1 cargo nextest run -p ensemblr-control --test reference`.
 
 Agents drive Ensemblr with these tools. Pi holds each tool as it is named here, and Claude Code
-and Codex hold it with the prefix `mcp__ensemblr__`. The twelve ops at the end have no tool: only
+and Codex hold it with the prefix `mcp__ensemblr__`. The eleven ops at the end have no tool: only
 `POST /invoke` serves them, and only the Ensemblr Bridge's token may call the last seven.
 
 Each tool lists:
@@ -530,7 +530,7 @@ Reads one Linear issue by `issueId` (a uuid, or a key such as `ENG-123`), with i
 
 Op `linearGetMetadata`. Gate: read. Withheld from nobody.
 
-Reads the ids a Linear update takes: `{status, message, states, teams, users, projects, labels, viewer}`, where `viewer` is the user the account is connected as. Check `status` first: `not-connected` isn't an empty answer.
+Reads the ids a Linear update takes: `{status, message, states, teams, users, projects, labels, viewer}`, where each team carries its `key` (what `[linear] teams` names) and `viewer` is the user the account is connected as. Check `status` first: `not-connected` isn't an empty answer.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -592,7 +592,7 @@ Requires the owning `organization`. Searches that organization's issues by `quer
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `accountId` | string | no | The Kaneo account, when more than one is connected. |
-| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `organization` | string | yes | Organization owning the ticket ids, by its id or by the slug its issues' URLs carry; required for issue operations. |
 | `query` | string | no | Words to search for. |
 | `refresh` | boolean | no | Read Kaneo again rather than the cache. |
 | `teamId` | string | no | One numbering project's issues. |
@@ -607,7 +607,7 @@ Requires the owning `organization`. Reads one Kaneo issue by `issueId` (a ticket
 | --- | --- | --- | --- |
 | `accountId` | string | no | The Kaneo account, when more than one is connected. |
 | `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
-| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `organization` | string | yes | Organization owning the ticket ids, by its id or by the slug its issues' URLs carry; required for issue operations. |
 | `refresh` | boolean | no | Read Kaneo again rather than the cache. |
 
 ### `ensemblr_kaneo_get_metadata`
@@ -619,7 +619,7 @@ Requires the owning `organization`. Reads the ids a Kaneo update takes: `{status
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `accountId` | string | no | The Kaneo account, when more than one is connected. |
-| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `organization` | string | yes | Organization owning the ticket ids, by its id or by the slug its issues' URLs carry; required for issue operations. |
 | `refresh` | boolean | no | Read Kaneo again rather than the cache. |
 
 ### `ensemblr_kaneo_create_comment`
@@ -633,7 +633,7 @@ Requires the owning `organization`. Comments on a Kaneo issue (`issueId`) with `
 | `accountId` | string | no | The Kaneo account, when more than one is connected. |
 | `commentBody` | string | yes | The comment, at most 8000 characters. |
 | `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
-| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `organization` | string | yes | Organization owning the ticket ids, by its id or by the slug its issues' URLs carry; required for issue operations. |
 
 ### `ensemblr_kaneo_create_issue`
 
@@ -647,7 +647,7 @@ Requires the owning `organization`. Files a Kaneo issue in numbering project `te
 | `assigneeId` | string | no | Who it goes to. |
 | `description` | string | no | The issue's text, at most 32000 characters. |
 | `labelIds` | string[] | no | At most 10 labels. |
-| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `organization` | string | yes | Organization owning the ticket ids, by its id or by the slug its issues' URLs carry; required for issue operations. |
 | `priority` | number | no | 0 (none) to 4 (low). |
 | `stateId` | string | no | A backlog, triage or unstarted state. |
 | `teamId` | string | yes | The numbering project, from `kaneo_get_metadata`. |
@@ -665,7 +665,7 @@ Requires the owning `organization`. Changes a Kaneo issue (`issueId`): its `stat
 | `assigneeId` | string | no | Who it goes to. |
 | `description` | string | no | The issue's text, at most 32000 characters. |
 | `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
-| `organization` | string | yes | Organization owning the ticket ids; required for issue operations. |
+| `organization` | string | yes | Organization owning the ticket ids, by its id or by the slug its issues' URLs carry; required for issue operations. |
 | `priority` | number | no | 0 (none) to 4 (low). |
 | `stateId` | string | no | A state that isn't completed or canceled. |
 | `title` | string | no | The title, at most 255 characters. |
@@ -726,6 +726,14 @@ Submits your plan for the user's review while Plan Mode is on: a `title` (at mos
 | `plan` | string | yes | The whole plan, as Markdown, at most 60000 characters. |
 | `title` | string | yes | The plan's title, at most 80 characters. |
 
+### `ensemblr_get_linked_issue`
+
+Op `getLinkedIssue`. Gate: read. Withheld from the Concierge.
+
+The issue this Workspace was created from, on Linear, Kaneo, GitHub or GitLab: `{issue}`, holding its `tracker` (`linear`, `kaneo`, `github` or `gitlab`), `identifier`, `url`, `title`, and the `accountId` and `organization` to pass to that tracker's tools, null where there is none. A Linear issue also carries its `description`, cut at 8000 characters; when Linear can't be read, its `description` is null and the other fields are what the Workspace recorded. `issue` is null when the Workspace came from no issue.
+
+No arguments.
+
 ## Served only over `/invoke`
 
 ### `getSessionBrief`
@@ -758,12 +766,6 @@ No arguments.
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `text` | string | yes | The text, at most 500000 characters. |
-
-### `getLinkedIssue`
-
-`/invoke` only. The Linear issue the Workspace was created from, its description cut at 8000 characters: `{issue}`, null when there is none or Linear can't be read.
-
-No arguments.
 
 ### `mintConciergeToken`
 

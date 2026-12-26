@@ -1,5 +1,5 @@
 //! Issue links picked in the app: which Linear teams and projects and which
-//! Kaneo projects a repository takes issues from (ADR 0276).
+//! Kaneo projects a repository takes issues from (ADR 0278).
 //!
 //! A pick is a row, filed under the checkout's normalised `origin` as it is
 //! when the user picks, so two clones share it, or under the Project's id when
@@ -24,7 +24,9 @@ use std::sync::{Arc, Mutex};
 
 use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::fleet::sync::ItemKey;
-use ensemblr_core::integrations::{IssueLink, LinkChange, LinkTracker, file_links};
+use ensemblr_core::integrations::{
+    IssueLink, LinkChange, LinkTracker, file_links, linear_file_links,
+};
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_protocol::{Failure, IntegrationsFailure, ItemValue, Response};
@@ -180,6 +182,21 @@ impl Picks {
     }
 }
 
+impl Picks {
+    /// The links in effect for `project`, whose repository's `origin` is `origin`,
+    /// over what the settings `committed` name.
+    fn over(&self, project: ProjectId, origin: Option<&str>, committed: &RepoSettings) -> Links {
+        let links = |tracker| {
+            self.find(project, origin, tracker)
+                .over(named_by(committed, tracker))
+        };
+        Links {
+            linear: links(LinkTracker::Linear),
+            kaneo: links(LinkTracker::Kaneo),
+        }
+    }
+}
+
 /// Where `row`, whose first columns are `scope`, `scope_id` and `tracker`,
 /// files its pick, and for which tracker; `None` when they name neither.
 fn filed(row: &Row<'_>) -> Option<(Place, LinkTracker)> {
@@ -246,12 +263,13 @@ pub(crate) fn tell_moved(shared: &Shared) {
         .swap(false, Ordering::AcqRel)
     {
         feed::changed(shared);
+        crate::automation::view::push_all(shared);
     }
 }
 
 /// One repository's links in effect; `None` for a tracker whose pick can't be
 /// read, of which it then takes no issue.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Links {
     /// Linear's teams and projects.
     pub(crate) linear: Option<Vec<IssueLink>>,
@@ -262,7 +280,10 @@ pub(crate) struct Links {
 /// The links for `tracker` the committed settings `committed` name.
 fn named_by(committed: &RepoSettings, tracker: LinkTracker) -> Vec<IssueLink> {
     match tracker {
-        LinkTracker::Linear => file_links(committed.linear_teams.as_deref().unwrap_or_default()),
+        LinkTracker::Linear => linear_file_links(
+            committed.linear_teams.as_deref().unwrap_or_default(),
+            committed.linear_projects.as_deref().unwrap_or_default(),
+        ),
         LinkTracker::Kaneo => file_links(&committed.kaneo_projects),
     }
 }
@@ -305,16 +326,36 @@ pub(crate) fn all(shared: &Shared) -> Vec<(ProjectId, Links)> {
         .map(|(project, root)| {
             let origin = origin(shared, project, &root);
             let committed = settings::read(&root).settings;
-            let links = |tracker| {
-                picks
-                    .find(project, origin.as_deref(), tracker)
-                    .over(named_by(&committed, tracker))
-            };
-            let links = Links {
-                linear: links(LinkTracker::Linear),
-                kaneo: links(LinkTracker::Kaneo),
-            };
+            let links = picks.over(project, origin.as_deref(), &committed);
             (project, links)
+        })
+        .collect()
+}
+
+/// The links in effect for `project` of `shared`, whose checkout is at `root`,
+/// over the settings `committed` instead of the checkout's own: issue pickup
+/// goes by the file as last verified (ADR 0275).
+pub(crate) fn over(
+    shared: &Shared,
+    project: ProjectId,
+    root: &Path,
+    committed: &RepoSettings,
+) -> Links {
+    let origin = origin(shared, project, root);
+    Picks::read(shared).over(project, origin.as_deref(), committed)
+}
+
+/// The trackers whose links in effect for `project` of `shared`, whose checkout
+/// is at `root`, are the user's pick, readable or not, and not the settings
+/// file's.
+pub(crate) fn picked(shared: &Shared, project: ProjectId, root: &Path) -> Vec<LinkTracker> {
+    let origin = origin(shared, project, root);
+    let picks = Picks::read(shared);
+    LinkTracker::ALL
+        .into_iter()
+        .filter(|tracker| {
+            let pick = picks.find(project, origin.as_deref(), *tracker).pick;
+            !matches!(pick, None | Some(Pick::FollowFile))
         })
         .collect()
 }
@@ -468,11 +509,13 @@ pub(crate) fn shareable(shared: &Shared) -> Result<Vec<(ItemKey, i64)>, StoreErr
     })
 }
 
-/// Tells Settings of `shared` that the links in effect may have changed, and the
-/// Backlog, which Setup's Kaneo check follows.
+/// Tells Settings of `shared` that the links in effect may have changed, the
+/// Backlog, which Setup's Kaneo check follows, and whoever follows the
+/// automations, whose issue pickup takes its issues from them.
 pub(crate) fn changed(shared: &Shared) {
     trackers::changed(shared);
     feed::changed(shared);
+    crate::automation::view::push_all(shared);
 }
 
 /// Where the checkout of `project` in `shared` is.
@@ -480,7 +523,7 @@ pub(crate) fn changed(shared: &Shared) {
 /// # Errors
 ///
 /// `unknown_project`.
-fn root_of(shared: &Shared, project: ProjectId) -> Result<PathBuf, Failure> {
+pub(crate) fn root_of(shared: &Shared, project: ProjectId) -> Result<PathBuf, Failure> {
     shared
         .state
         .records()

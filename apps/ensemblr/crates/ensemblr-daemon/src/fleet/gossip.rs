@@ -24,14 +24,15 @@ use ensemblr_core::fleet::refresh::Asked;
 use ensemblr_core::fleet::sync::ItemKey;
 use ensemblr_core::fleet::{FleetList, FleetMember, MachineKey};
 use ensemblr_core::product::Channel;
-use ensemblr_fleet::MachineSecret;
+use ensemblr_fleet::{FleetReader, FleetWriter, MachineSecret};
 use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{Hello, HelloReply};
 use ensemblr_protocol::{
     ClientFrame, FleetRequest, FleetResponse, Outcome, PROTOCOL_VERSION, Request, RequestId,
-    Response, ServerFrame,
+    Response, ServerFrame, TunnelFailure,
 };
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, ReadHalf, WriteHalf};
+use tokio::net::TcpStream;
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, interval_at, sleep, timeout};
@@ -298,6 +299,83 @@ pub(crate) async fn ask_members(shared: &Arc<Shared>) -> Heard {
     Heard { members, completed }
 }
 
+/// What came of asking every other member for its list.
+#[derive(Debug, Default)]
+pub(super) struct Lists {
+    /// The list of each that sent one in time.
+    pub(super) lists: Vec<FleetList>,
+    /// Whether asking again would bring nothing: a member answered, if only to
+    /// turn this Machine away, or there is no other one.
+    pub(super) answered: bool,
+}
+
+/// Asks every other member of `list` at once for its own, and gives it this one,
+/// within [`EACH`] for all of them (ADR 0276). `secret` is this Machine's.
+///
+/// # Returns
+///
+/// What they answered; the caller merges the lists.
+pub(super) async fn ask_lists(
+    shared: &Shared,
+    secret: &Arc<MachineSecret>,
+    list: &FleetList,
+) -> Lists {
+    let me = secret.public();
+    let channel = shared.config.product.channel;
+    let mut asked = JoinSet::new();
+    for member in list.members.values().filter(|member| member.key != me) {
+        let (secret, member, list) = (Arc::clone(secret), member.clone(), list.clone());
+        asked.spawn(async move { meet(&secret, channel, &member, list).await });
+    }
+    let deadline = Instant::now() + EACH;
+    let mut heard = Lists {
+        answered: asked.is_empty(),
+        ..Lists::default()
+    };
+    while let Ok(Some(met)) = tokio::time::timeout_at(deadline, asked.join_next()).await {
+        match met {
+            Ok(Ok((_, _, answer))) => {
+                heard.answered = true;
+                if let FleetResponse::View(view) = answer {
+                    heard.lists.push(view.list);
+                } else {
+                    tracing::debug!("a member answered the list with something else");
+                }
+            }
+            Ok(Err(missed)) => {
+                heard.answered |= matches!(missed, Missed::Refused(_));
+                tracing::debug!(reason = %String::from(missed), "couldn't ask a member for its list");
+            }
+            Err(error) => tracing::debug!(%error, "asking a member for its list stopped"),
+        }
+    }
+    heard
+}
+
+/// Why a member brought nothing.
+enum Missed {
+    /// It couldn't be reached, or stopped answering.
+    Silent(String),
+    /// It answered and refused.
+    Refused(String),
+}
+
+impl From<String> for Missed {
+    /// What went wrong on the way, which is no answer.
+    fn from(reason: String) -> Self {
+        Self::Silent(reason)
+    }
+}
+
+impl From<Missed> for String {
+    /// Why, in words.
+    fn from(missed: Missed) -> Self {
+        match missed {
+            Missed::Silent(reason) | Missed::Refused(reason) => reason,
+        }
+    }
+}
+
 /// Sends `request` over `reader` and `writer` under `id` → its answer about
 /// the Fleet.
 ///
@@ -309,7 +387,7 @@ async fn ask(
     writer: &mut (impl AsyncWrite + Unpin),
     id: u64,
     request: FleetRequest,
-) -> Result<FleetResponse, String> {
+) -> Result<FleetResponse, Missed> {
     let id = RequestId(id);
     let frame = ClientFrame {
         id,
@@ -330,12 +408,14 @@ async fn ask(
                 }) if answered == id => {
                     return match outcome {
                         Outcome::Ok(Response::Fleet(answer)) => Ok(answer),
-                        Outcome::Ok(_) => Err("it answered something else".to_owned()),
-                        Outcome::Err(failure) => Err(failure.to_string()),
+                        Outcome::Ok(_) => {
+                            Err(Missed::Refused("it answered something else".to_owned()))
+                        }
+                        Outcome::Err(failure) => Err(Missed::Refused(failure.to_string())),
                     };
                 }
                 Some(_) => {}
-                None => return Err("it hung up before answering".to_owned()),
+                None => return Err("it hung up before answering".to_owned().into()),
             }
         }
     };
@@ -348,11 +428,11 @@ async fn ask(
 ///
 /// # Errors
 ///
-/// Why the member didn't welcome us.
+/// Why the member didn't welcome us, and whether it said so.
 async fn greet(
     reader: &mut (impl AsyncRead + Unpin),
     writer: &mut (impl AsyncWrite + Unpin),
-) -> Result<(), String> {
+) -> Result<(), Missed> {
     let hello = Hello {
         protocol: PROTOCOL_VERSION,
         client: CLIENT.to_owned(),
@@ -371,13 +451,53 @@ async fn greet(
         .map_err(|_| "it took too long to welcome us".to_owned())??
     {
         Some(HelloReply::Welcome { .. }) => Ok(()),
-        Some(HelloReply::Rejected { reason, .. }) => Err(format!("it turned us away: {reason}")),
-        None => Err("it hung up before welcoming us".to_owned()),
+        Some(HelloReply::Rejected { reason, .. }) => {
+            Err(Missed::Refused(format!("it turned us away: {reason}")))
+        }
+        None => Err("it hung up before welcoming us".to_owned().into()),
     }
 }
 
-/// Dials `member`, says hello, sends it one `Merge` of `list` and takes in the
-/// list it answers with; then, with `exchange` and while each still has the
+/// A connection to a member that was sent this Machine's list, and its answer.
+type Met = (
+    FleetReader<ReadHalf<TcpStream>>,
+    FleetWriter<WriteHalf<TcpStream>>,
+    FleetResponse,
+);
+
+/// Dials `member`, says hello and sends it one `Merge` of `list`.
+///
+/// # Returns
+///
+/// The connection and what it answered, which nothing has taken in yet.
+///
+/// # Errors
+///
+/// Why the member wasn't told, and whether it turned this Machine away.
+async fn meet(
+    secret: &Arc<MachineSecret>,
+    channel: Channel,
+    member: &FleetMember,
+    list: FleetList,
+) -> Result<Met, Missed> {
+    let request = tunnel::request_for(member);
+    let (stream, _via) = timeout(EACH, tunnel::dial(secret, channel, &request))
+        .await
+        .map_err(|_| "dialing it took too long".to_owned())?
+        .map_err(|failure| match failure {
+            TunnelFailure::NotAdmitted | TunnelFailure::FleetVersion { .. } => {
+                Missed::Refused(failure.to_string())
+            }
+            _ => Missed::Silent(failure.to_string()),
+        })?;
+    let (mut reader, mut writer) = stream.into_split();
+    greet(&mut reader, &mut writer).await?;
+    let merge = FleetRequest::Merge { list };
+    let answer = ask(&mut reader, &mut writer, 1, merge).await?;
+    Ok((reader, writer, answer))
+}
+
+/// [`meet`]s `member` and takes in the list it answers with; then, with `exchange` and while each still has the
 /// other, exchanges what is shared. A removed Machine gets the `Merge` that
 /// tells it so, and nothing else. Answers the items the member left out or this
 /// Machine couldn't take in, which hold up no other.
@@ -393,17 +513,9 @@ async fn tell(
     list: FleetList,
     exchange: bool,
 ) -> Result<BTreeSet<ItemKey>, String> {
-    let request = tunnel::request_for(member);
-    let (stream, _via) = timeout(EACH, tunnel::dial(secret, channel, &request))
-        .await
-        .map_err(|_| "dialing it took too long".to_owned())?
-        .map_err(|failure| failure.to_string())?;
-    let (mut reader, mut writer) = stream.into_split();
-    greet(&mut reader, &mut writer).await?;
+    let (mut reader, mut writer, answer) = meet(secret, channel, member, list).await?;
     #[cfg(test)]
     shared.fleet.gossip.sent.fetch_add(1, Ordering::Relaxed);
-    let merge = FleetRequest::Merge { list };
-    let answer = ask(&mut reader, &mut writer, 1, merge).await?;
     if !exchange {
         return Ok(BTreeSet::new());
     }

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use ensemblr_control::Tree;
 use ensemblr_core::queue::{JobId, JobOwner};
-use ensemblr_core::{AutomationName, ProjectId, SessionId, WorkspaceId};
+use ensemblr_core::{AutomationName, AutomationRunId, ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{AgentUpdate, JobState, JobView, RequestId, ServerFrame, Update};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
@@ -914,6 +914,7 @@ fn deferred(
     release: impl FnOnce(&Shared) + Send + 'static,
 ) -> Deferred {
     Deferred {
+        run: AutomationRunId::from_uuid(uuid::Uuid::now_v7()),
         owner: JobOwner::Automation {
             project: ProjectId::from_uuid(uuid::Uuid::from_u128(1)),
             automation: AutomationName::new("nightly").unwrap(),
@@ -941,7 +942,7 @@ fn ready(_cancelling: watch::Receiver<bool>) -> Preparation {
         Ok(Prepared {
             env: Vec::new(),
             redactor: ensemblr_core::terminal::Redactor::none(),
-            held: Arc::new(tokio::sync::Mutex::new(())).lock_owned().await,
+            held: Vec::new(),
         })
     })
 }
@@ -1046,5 +1047,25 @@ async fn the_daemons_stop_releases_before_it_returns() {
     stopping(&shared);
 
     assert!(top.path().join("released").exists());
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_run_whose_group_cannot_be_recorded_never_runs_its_command() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    shared
+        .state
+        .store()
+        .local(|sql| Ok(sql.execute_batch("DROP TABLE automation_groups")?))
+        .unwrap();
+    let job = deferred(top.path(), "touch ran", PATIENCE, |_| {});
+
+    let (_job, mut progress) = defer(&shared, job, ready).unwrap();
+    let end = super::finished(&mut progress).await.unwrap();
+
+    assert_eq!(end.state, JobState::Exited { code: None });
+    assert!(end.failure.unwrap().contains("recorded"));
+    assert!(!top.path().join("ran").exists());
     shared.close();
 }

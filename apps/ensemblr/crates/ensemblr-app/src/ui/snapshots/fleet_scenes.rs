@@ -49,7 +49,7 @@ pub(super) fn scenes() -> Vec<Scene> {
 /// What `Fleet…` does to the page, as a person's scroll: a headless window
 /// never runs the next-frame callback the real scroll uses, so the scene
 /// scrolls the Fleet section's top to the page's, a little below it.
-fn scroll_to_fleet(driver: &mut Driver<'_>) {
+pub(super) fn scroll_to_fleet(driver: &mut Driver<'_>) {
     const MARGIN: f32 = 24.;
     let fleet = driver.find("settings-fleet").top();
     let page = driver.find("settings-pane").top();
@@ -110,7 +110,8 @@ fn open_details(driver: &mut Driver<'_>) {
     driver.click("environment-details-Own");
 }
 
-fn key(n: u8) -> MachineKey {
+/// Machine `n`'s key.
+pub(super) fn key(n: u8) -> MachineKey {
     MachineKey([n; 32])
 }
 
@@ -119,7 +120,15 @@ fn ip(text: &str) -> IpAddr {
         .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
 }
 
-fn member(n: u8, name: &str, added_by: u8, addresses: &[&str], hostnames: &[&str]) -> FleetMember {
+/// Machine `n` of the Fleet, called `name`, added by Machine `added_by`,
+/// with its `addresses` and hostnames.
+pub(super) fn member(
+    n: u8,
+    name: &str,
+    added_by: u8,
+    addresses: &[&str],
+    hostnames: &[&str],
+) -> FleetMember {
     FleetMember {
         key: key(n),
         environment: env(u128::from(n)),
@@ -137,7 +146,7 @@ const PORT: u16 = Channel::Release.fleet_port();
 
 /// The Fleet this Machine, `ci-mac`, is in: the studio, which it added, and
 /// a build box the studio added.
-fn view(joined: bool, setting: ListenSetting, problem: Option<&str>) -> FleetView {
+pub(super) fn view(joined: bool, setting: ListenSetting, problem: Option<&str>) -> FleetView {
     let port = setting.port.unwrap_or(PORT);
     let listening = match &setting.mode {
         Listen::Off => Vec::new(),
@@ -176,6 +185,7 @@ fn view(joined: bool, setting: ListenSetting, problem: Option<&str>) -> FleetVie
                 BTreeMap::new()
             },
             removed: BTreeMap::new(),
+            ..FleetList::default()
         },
         listening,
         setting,
@@ -192,7 +202,14 @@ fn ssh(host: &str) -> SshTarget {
     }
 }
 
-fn fleet_entry(n: u8, name: &str, connection: Connection, with_ssh: bool) -> EnvironmentConn {
+/// The saved Environment of Fleet member `n`, standing as `connection`,
+/// with an SSH route too when `with_ssh`.
+pub(super) fn fleet_entry(
+    n: u8,
+    name: &str,
+    connection: Connection,
+    with_ssh: bool,
+) -> EnvironmentConn {
     let ssh = with_ssh.then(|| (ssh(&format!("{name}.local")), None));
     let mut conn = EnvironmentConn::saved(
         env(u128::from(n)),
@@ -206,7 +223,8 @@ fn fleet_entry(n: u8, name: &str, connection: Connection, with_ssh: bool) -> Env
     conn
 }
 
-fn own() -> ensemblr_client::DaemonStatus {
+/// This Machine's daemon as it describes itself.
+pub(super) fn own() -> ensemblr_client::DaemonStatus {
     status(env(1), "ci-mac", "0.3.0", &["192.168.1.10", "fd00::10"])
 }
 

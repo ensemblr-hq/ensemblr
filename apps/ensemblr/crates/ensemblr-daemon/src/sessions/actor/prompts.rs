@@ -16,6 +16,7 @@ use ensemblr_update::daemon::Admitted;
 
 use super::super::modes;
 use super::{Actor, Publisher, Started, conversation, followup};
+use crate::sessions::opening;
 use crate::store::TimelineRow;
 
 impl Actor {
@@ -275,7 +276,9 @@ impl Actor {
     /// linked directories and a restore make goes before the prompt.
     ///
     /// A Concierge claim held for `prompt_id` briefs `message` here and is
-    /// committed once the Harness takes it (ADR 0256).
+    /// committed once the Harness takes it (ADR 0256). The Continue at reset
+    /// switch goes only once the turn is open, so a Session that continues by
+    /// itself is at work throughout.
     async fn start_admitted_turn(
         &mut self,
         message: Message,
@@ -283,7 +286,6 @@ impl Actor {
         continued_by: Option<ContinueBy>,
         check_plan: bool,
     ) -> Result<(), Failure> {
-        self.out.disarm_reset();
         let turn_number = self.out.turn + 1;
         let turn = TurnId::from_uuid(uuid::Uuid::now_v7());
         let (shared, workspace, id) = (
@@ -305,12 +307,14 @@ impl Actor {
         };
         let prompt = message.compose();
         let slash = self.slash_message(&message);
+        let opening = opening::of(&shared, workspace, id, turn_number, &message);
         let pending = self
             .prepare_turn_prompt(message, started, turn_number, check_plan)
             .await?;
         self.out.turn = turn_number;
         self.out.turn_open = true;
         conversation::turn(&shared, id, true);
+        self.out.disarm_reset();
         let preamble = if slash.is_some() {
             let _ = modes::starting_turn(&shared, id);
             modes::Preamble::default()
@@ -320,7 +324,7 @@ impl Actor {
         let text = if slash.is_some() {
             prompt
         } else {
-            ensemblr_policy::brief::compose_turn(preamble.text.as_deref(), &prompt)
+            opening::turn_text(opening.as_ref(), preamble.text.as_deref(), &prompt)
         };
         let sent = self.session.send_user_message(&text).await;
         if sent.is_ok() {

@@ -29,6 +29,8 @@ fn acme() -> Organization {
             team_id: "team-eng".to_owned(),
             title: "First".to_owned(),
             state_type: "unstarted".to_owned(),
+            state_name: None,
+            project: None,
             priority: 2,
             updated_at: "2026-10-01T00:00:00.000Z".to_owned(),
         }],
