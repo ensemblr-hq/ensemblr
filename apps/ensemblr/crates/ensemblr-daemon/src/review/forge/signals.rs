@@ -4,7 +4,7 @@
 //! whose names say so. The monitor refreshes after the call's result, not
 //! before it.
 
-use ensemblr_policy::shell::{LexMode, dispatch, lex, words};
+use ensemblr_policy::shell::{LexMode, lex};
 use serde_json::Value;
 
 /// The `gh pr` and `glab mr` subcommands that change what the forge says.
@@ -28,6 +28,18 @@ const CHANGING_VERBS: [&str; 14] = [
 /// The HTTP methods that write.
 const WRITE_METHODS: [&str; 4] = ["POST", "PUT", "PATCH", "DELETE"];
 
+/// Programs that run the rest of their words as a command. `timeout` is one
+/// too, but takes a duration first.
+const WRAPPERS: [&str; 8] = [
+    "env", "command", "time", "nohup", "sudo", "exec", "builtin", "nice",
+];
+
+/// Shells whose `-c` string is a command line of its own.
+const SHELLS: [&str; 5] = ["bash", "sh", "zsh", "dash", "fish"];
+
+/// How deep nested scripts are read.
+const MAX_DEPTH: u8 = 3;
+
 /// Words in an MCP tool's name that make it a pull or merge request.
 const REQUEST_WORDS: [&str; 4] = [
     "pull_request",
@@ -45,7 +57,7 @@ const CHANGE_WORDS: [&str; 12] = [
 /// Whether the command line `line` runs a forge command that changes a pull
 /// request.
 pub(super) fn changes_pull_request(line: &str) -> bool {
-    line_changes(line, 0).is_some()
+    line_changes(line, 0)
 }
 
 /// Whether the tool call `tool` with `input` changes a pull request: a shell
@@ -77,30 +89,98 @@ fn input_changes(input: &Value) -> bool {
     }
 }
 
-/// `Some` when `line`, whose shell nesting is `depth` deep, runs such a
-/// command. What `env -S` splits by rules of its own is missed: the next
-/// periodic refresh shows the change (ADR 0275).
-fn line_changes(line: &str, depth: u8) -> Option<()> {
-    let segments = lex(line, LexMode::Tolerant).ok()?;
-    segments.iter().find_map(|segment| {
-        dispatch(
-            &words(segment),
-            depth,
-            line_changes,
-            program_changes,
-            |_| None,
-        )
+/// Whether `line`, whose shell nesting is `depth` deep, runs such a command.
+fn line_changes(line: &str, depth: u8) -> bool {
+    lex(line, LexMode::Tolerant).is_ok_and(|segments| {
+        segments.iter().any(|segment| {
+            let words: Vec<&str> = segment
+                .words
+                .iter()
+                .map(|word| word.text.as_str())
+                .collect();
+            argv_changes(&words, depth)
+        })
     })
 }
 
-/// `Some` when the program `name` run with `args` is such a command.
-fn program_changes(name: &str, args: &[&str]) -> Option<()> {
-    let changes = match name {
-        "gh" => gh_changes(args),
-        "glab" => glab_changes(args),
-        _ => false,
-    };
-    changes.then_some(())
+/// Whether `script`, found in a command whose shell nesting is `depth` deep,
+/// runs such a command. One nested past [`MAX_DEPTH`] isn't read.
+fn script_changes(script: &str, depth: u8) -> bool {
+    depth < MAX_DEPTH && line_changes(script, depth + 1)
+}
+
+/// Whether the argv `words`, whose shell nesting is `depth` deep, is such a
+/// command, through wrappers, shells and `nix … -c`.
+///
+/// No table says which wrapper options take a value, so the word after an
+/// option is read both as that value and as the program, and as a script
+/// when it holds a blank (`env -S`, a shell's `-c`). A misread costs one
+/// needless refresh, a missed change waits for the next periodic one (ADR
+/// 0275).
+fn argv_changes(mut words: &[&str], depth: u8) -> bool {
+    let mut after_option = false;
+    let mut duration = false;
+    while let Some((&word, rest)) = words.split_first() {
+        words = rest;
+        let doubtful = std::mem::take(&mut after_option);
+        if word.starts_with('-') {
+            after_option = !matches!(word, "-" | "--");
+            continue;
+        }
+        if word.is_empty() || is_assignment(word) {
+            continue;
+        }
+        if doubtful && word.contains(char::is_whitespace) && script_changes(word, depth) {
+            return true;
+        }
+        match basename(word) {
+            "gh" if gh_changes(rest) => return true,
+            "glab" if glab_changes(rest) => return true,
+            "timeout" => duration = true,
+            "nix" => match position_of_command(rest) {
+                Some(at) => words = rest.get(at..).unwrap_or_default(),
+                None if doubtful => {}
+                None => return false,
+            },
+            name if WRAPPERS.contains(&name) => {}
+            _ if doubtful => {}
+            name if SHELLS.contains(&name) => {
+                return shell_script(rest).is_some_and(|script| script_changes(script, depth));
+            }
+            _ if duration => duration = false,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// Whether `word` sets a variable for the command after it (`NAME=value`,
+/// where `env` takes any name), and isn't a path that holds a `=`.
+fn is_assignment(word: &str) -> bool {
+    word.split_once('=')
+        .is_some_and(|(name, _)| !name.is_empty() && !name.contains('/'))
+}
+
+/// Where the command `nix` runs starts in its arguments `rest`: past `-c` or
+/// `--command`, or `None` when it has neither.
+fn position_of_command(rest: &[&str]) -> Option<usize> {
+    rest.iter()
+        .position(|word| matches!(*word, "-c" | "--command"))
+        .map(|at| at + 1)
+}
+
+/// The script a shell run with the arguments `rest` is given by `-c`, alone
+/// or in a cluster such as `-lc`, if it is.
+fn shell_script<'a>(rest: &[&'a str]) -> Option<&'a str> {
+    let at = rest
+        .iter()
+        .position(|word| word.starts_with('-') && word.contains('c') && !word.starts_with("--"))?;
+    rest.get(at + 1).copied()
+}
+
+/// The last path segment of `program`.
+fn basename(program: &str) -> &str {
+    program.rsplit('/').next().unwrap_or(program)
 }
 
 /// The words of `rest` that are not flags, with the value of each flag in
@@ -192,6 +272,7 @@ mod tests {
             "/usr/bin/gh pr ready",
             "git push; gh pr edit --title 'x'",
             "env GH_TOKEN=x gh pr close 3",
+            "env my-name=x gh pr close 3",
             "timeout 30 gh pr create",
             "timeout -s KILL 30 gh pr create",
             "nice -n 5 gh pr create",
@@ -206,6 +287,12 @@ mod tests {
             "env -a name=value gh pr create",
             "env -S 'gh pr create --fill'",
             "fish -c 'gh pr create'",
+            "sudo GH_HOST=example.org gh pr create",
+            "sudo -E bash -lc 'gh pr create'",
+            "sudo -E nix develop -c gh pr create",
+            "nix --offline develop -c sudo -u bob gh pr create",
+            "env '/opt/My Tools/bin/gh' pr create",
+            "sudo -E '/opt/My Tools/bin/gh' pr create",
             "bash -lc 'gh pr create --draft'",
             "nix develop -c gh pr merge 4",
             "gh api -X POST repos/o/r/pulls -f title=x",
@@ -236,6 +323,7 @@ mod tests {
             "echo gh pr create",
             "sudo echo gh pr create",
             "timeout 30 echo gh pr create",
+            "sudo -u bob git commit -m 'gh pr merge'",
             "ghpr create",
             "gh api repos/o/r/pulls",
             "gh api -X GET repos/o/r/pulls",
