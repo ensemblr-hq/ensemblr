@@ -113,6 +113,9 @@ fn imported_key(project: ProjectId) -> String {
 /// an empty one says each was removed (ADR 0075). A Task's launch and a
 /// write make it, as Claude Code did on its first save.
 ///
+/// An import that fails is logged and tried again the next time, so an
+/// earlier Memory that can't be read keeps no Task from starting.
+///
 /// # Errors
 ///
 /// A message for the user when the store or the disk fails.
@@ -130,23 +133,26 @@ pub(crate) async fn ensure(
     let layout = shared.layout.clone();
     let project = project.clone();
     let first = looked.is_none();
-    let directory = tokio::task::spawn_blocking(move || -> io::Result<PathBuf> {
+    let (directory, imported) = tokio::task::spawn_blocking(move || -> io::Result<_> {
         let directory = layout.memory_directory(project.id());
         unlink_impostor(&directory)?;
-        if first {
-            import(&layout, &project)?;
-        }
+        let imported = first
+            && import(&layout, &project)
+                .inspect_err(|error| {
+                    tracing::warn!(project = %project.id(), %error, "couldn't import the Project's earlier Memory; it is tried again later");
+                })
+                .is_ok();
         if make && fs::symlink_metadata(&directory).is_err() {
             private_directory(&layout.memories())?;
             private_directory(&directory)?;
         }
-        Ok(directory)
+        Ok((directory, imported))
     })
     .await
     .map_err(|error| error.to_string())
     .and_then(|made| made.map_err(|error| error.to_string()))
     .map_err(|error| format!("Couldn't make the Project's Memory directory. ({error})"))?;
-    if first {
+    if imported {
         shared
             .store
             .append_with_meta(Vec::new(), vec![(key, "1".to_owned())])
@@ -170,11 +176,11 @@ fn unlink_impostor(directory: &Path) -> io::Result<()> {
 }
 
 /// Copies the plain files of the Memory Claude Code kept for `project`
-/// into the daemon's Memory directory, when that isn't there yet. The
-/// files go to a staging directory that is renamed into place, so a sync
-/// pass sees all of them or none. Claude Code's directory is left as it
-/// was, and nothing is made when it has no Memory. A rename that fails
-/// because another import made the directory meanwhile is no failure.
+/// into the daemon's Memory directory, when that isn't there yet or a Task's
+/// launch made it empty after an import that failed. The files go to a
+/// staging directory first, so a sync pass never sees half a file. Claude
+/// Code's directory is left as it was, and nothing is made when it has no
+/// Memory. A failure once another import has filled the directory is none.
 ///
 /// # Errors
 ///
@@ -183,7 +189,7 @@ fn unlink_impostor(directory: &Path) -> io::Result<()> {
 fn import(layout: &Layout, project: &Project) -> io::Result<()> {
     let directory = layout.memory_directory(project.id());
     let old = layout.claude_memory_directory(&layout.project_directory(project));
-    if fs::symlink_metadata(&directory).is_ok() {
+    if !is_vacant(&directory) {
         return Ok(());
     }
     match fs::metadata(&old) {
@@ -203,14 +209,40 @@ fn import(layout: &Layout, project: &Project) -> io::Result<()> {
     private_directory(&parent)?;
     let staging = parent.join(format!(".import-{}", uuid::Uuid::new_v4().simple()));
     private_directory(&staging)?;
-    let staged = copy_files(&old, &staging).and_then(|()| fs::rename(&staging, &directory));
-    if staged.is_err() {
-        let _ = fs::remove_dir_all(&staging);
-    }
-    match staged {
-        Err(_) if fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) => Ok(()),
+    let imported = copy_files(&old, &staging).and_then(|()| put_in_place(&staging, &directory));
+    let _ = fs::remove_dir_all(&staging);
+    match imported {
+        Err(_) if !is_vacant(&directory) => Ok(()),
         other => other,
     }
+}
+
+/// Whether nothing is at `directory`, or an empty directory is. One that
+/// can't be listed counts as filled.
+fn is_vacant(directory: &Path) -> bool {
+    match fs::read_dir(directory) {
+        Ok(mut entries) => entries.next().is_none(),
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+/// Puts the files of `staging` at `directory`: the whole directory at once
+/// when nothing is there, else each file. A `directory` that is there is never
+/// replaced: a running Task's sandbox shows that very one, and would go on
+/// writing to what was removed.
+///
+/// # Errors
+///
+/// When the staging can't be listed or a rename fails.
+fn put_in_place(staging: &Path, directory: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(directory).is_err() {
+        return fs::rename(staging, directory);
+    }
+    for entry in fs::read_dir(staging)? {
+        let entry = entry?;
+        fs::rename(entry.path(), directory.join(entry.file_name()))?;
+    }
+    Ok(())
 }
 
 /// Copies the plain files at the top of `from` into `to`. A `from` that
@@ -721,6 +753,38 @@ mod tests {
             .filter(|entry| entry.file_name().to_string_lossy().starts_with('.'))
             .collect();
         assert!(staging.is_empty());
+    }
+
+    /// Root lists the earlier Memory all the same, so its first import does it.
+    #[tokio::test]
+    async fn a_launch_goes_on_without_a_memory_it_cant_read_and_a_later_look_imports_it() {
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+        let root = tempfile::tempdir().unwrap();
+        let (layout, project) = layout_and_project(root.path());
+        let old = layout.claude_memory_directory(&layout.project_directory(&project));
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("tone.md"), "short").unwrap();
+        let database = root.path().join("data").join("concierge.db");
+        let (store, _thread) = crate::store::StoreHandle::open(&database).unwrap();
+        let sockets = root.path().to_owned();
+        let shared = Shared::for_tests(store, layout, sockets, "none in this test", 47831);
+
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o000)).unwrap();
+        let launched = ensure(&shared, &project, true).await;
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let directory = launched.unwrap();
+        let shown = fs::metadata(&directory).unwrap().ino();
+        ensure(&shared, &project, false).await.unwrap();
+        assert_eq!(
+            fs::read_to_string(directory.join("tone.md")).unwrap(),
+            "short"
+        );
+        assert_eq!(
+            fs::metadata(&directory).unwrap().ino(),
+            shown,
+            "a sandbox that shows the directory still does"
+        );
     }
 
     #[test]
