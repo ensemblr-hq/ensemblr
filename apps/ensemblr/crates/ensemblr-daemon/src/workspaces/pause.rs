@@ -1,4 +1,5 @@
-//! A test's pause inside a Workspace creation or the start of its Session.
+//! A test's pause inside a Workspace creation, the start of its Session or
+//! a rename of its branch.
 
 use std::sync::Arc;
 
@@ -16,6 +17,8 @@ pub(crate) enum PauseAt {
     AfterRecord,
     /// After a Session is recorded, before its Harness starts.
     BeforeHarness,
+    /// After git renamed a Workspace's branch, before the record says so.
+    BranchRenamed,
 }
 
 /// A test's rendezvous with a creation: the creation says it reached the
