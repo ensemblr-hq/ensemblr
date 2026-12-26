@@ -216,6 +216,8 @@ impl MergeDialog {
     /// the dialog is done once it merged.
     ///
     /// The new summary is of the same Workspace, whatever shows by then.
+    ///
+    /// `window` is where a toast shows, and `cx` is the dialog's context.
     fn merge_shown(
         &mut self,
         window: &mut Window,
