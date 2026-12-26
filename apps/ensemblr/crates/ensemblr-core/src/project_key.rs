@@ -14,13 +14,6 @@
 #[must_use]
 pub fn normalize(origin: &str) -> Option<String> {
     let (host, path) = split(origin.trim())?;
-    let path = path
-        .trim_matches('/')
-        .trim_end_matches(".git")
-        .trim_end_matches('/');
-    if path.is_empty() || path.chars().any(char::is_whitespace) {
-        return None;
-    }
     Some(format!("{host}/{path}").to_lowercase())
 }
 
@@ -35,13 +28,6 @@ pub fn host_and_path(origin: &str) -> Option<(String, String)> {
         return None;
     }
     let (host, path) = split(origin)?;
-    let path = path
-        .trim_matches('/')
-        .trim_end_matches(".git")
-        .trim_end_matches('/');
-    if path.is_empty() || path.chars().any(char::is_whitespace) {
-        return None;
-    }
     Some((host.to_lowercase(), path.to_owned()))
 }
 
@@ -75,22 +61,31 @@ pub fn authority_and_path(origin: &str) -> Option<(String, String)> {
     }))
 }
 
-/// The host and the path of a URL or an scp-like address.
+/// The host and the path of `origin`, a URL or an scp-like address, the path
+/// without outer slashes or a trailing `.git`. `None` for a local path, a
+/// `file://` URL, and anything with no host or no path, or whitespace in it.
+///
+/// An scp-like address is `[user@]host:path`. Anything starting with `.`, `/`
+/// or `~` is a local path, and so is a `/` before the first `:`.
 fn split(origin: &str) -> Option<(String, &str)> {
-    if let Some((scheme, rest)) = origin.split_once("://") {
+    let (authority, path) = if let Some((scheme, rest)) = origin.split_once("://") {
         if scheme.eq_ignore_ascii_case("file") {
             return None;
         }
-        let (authority, path) = rest.split_once('/')?;
-        return Some((host_of(authority)?, path));
-    }
-    // scp-like: `[user@]host:path`. Anything starting with `.`, `/` or `~`
-    // is a local path, and so is a `/` before the first `:`.
-    if origin.starts_with(['/', '.', '~']) {
-        return None;
-    }
-    let (authority, path) = origin.split_once(':')?;
-    if authority.contains('/') {
+        rest.split_once('/')?
+    } else {
+        if origin.starts_with(['/', '.', '~']) {
+            return None;
+        }
+        origin
+            .split_once(':')
+            .filter(|(authority, _)| !authority.contains('/'))?
+    };
+    let path = path
+        .trim_matches('/')
+        .trim_end_matches(".git")
+        .trim_end_matches('/');
+    if path.is_empty() || path.chars().any(char::is_whitespace) {
         return None;
     }
     Some((host_of(authority)?, path))
