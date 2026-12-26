@@ -41,7 +41,6 @@ failures-folder-denied = Ensemblr не может прочитать эту па
 
 # Why the one-time move from Ensemblr 0.2 was refused.
 failures-cutover-wrong-channel = Это можно сделать только в установленной копии Ensemblr.
-failures-cutover-unsupported-platform = Эта операционная система не поддерживает добавление элементов из Ensemblr 0.2.
 failures-cutover-legacy-running = Закройте Ensemblr 0.2 и повторите проверку.
 failures-cutover-stale-plan = Файлы Ensemblr 0.2 изменились после проверки. Проверьте их снова перед применением плана.
 failures-cutover-unsafe-source = Путь к папке Ensemblr 0.2 небезопасен. Выберите другую папку.
@@ -136,12 +135,10 @@ failures-invalid-reply = Эти ответы не подходят к вопро
 # The composer's strip when a Harness refused a change to a Session setting, with the value asked for.
 failures-change-refused-value = { $harness } не принял { $setting ->
     [model] модель
-    [thinking] уровень размышления
-   *[permission] режим разрешений
+   *[thinking] уровень размышления
 }: { $value }.
 # The same, when the value isn't known.
 failures-change-refused = { $harness } не принял { $setting ->
     [model] смену модели
-    [thinking] смену уровня размышления
-   *[permission] смену режима разрешений
+   *[thinking] смену уровня размышления
 }.

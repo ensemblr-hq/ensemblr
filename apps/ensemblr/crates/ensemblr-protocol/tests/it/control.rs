@@ -148,5 +148,4 @@ fn every_answer_update_and_code_reads_back() {
             "confirmation": "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70",
         })
     );
-    round_trip(&Failure::Control(ControlFailure::Unavailable));
 }

@@ -129,8 +129,6 @@ pub enum SessionSetting {
     Model,
     /// The Thinking level.
     ThinkingLevel,
-    /// The Permission mode.
-    PermissionMode,
 }
 
 /// What was wrong with the replies to Questions.

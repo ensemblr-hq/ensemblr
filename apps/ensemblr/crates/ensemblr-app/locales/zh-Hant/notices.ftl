@@ -8,8 +8,6 @@ notices-forked-from-local-base = 已從本機基底分支開始，該分支領�
 notices-no-base-branch = 目前沒有已知的基底分支，暫時無法比較變更。
 # A toast when archiving kept a branch the Workspace adopted.
 notices-branch-kept-adopted = 工作區已採用該分支，因此分支會保留。
-# A toast when setup didn't run again.
-notices-setup-skipped = 設定指令碼所依賴的項目沒有變更，因此未再次執行。
 # A toast when the archive script failed. $status is its exit status.
 notices-archive-script-failed = 封存指令碼執行失敗，狀態碼為 { $status }。
 # A toast when the archive script was cut short without a status.
@@ -30,6 +28,4 @@ notices-forked-because-replay-conflicted = 請求最新提交之後新增的提�
 notices-refresh-skip-offline = 你目前離線
 notices-refresh-skip-no-upstream = 沒有上游分支
 notices-refresh-skip-diverged = 已與上游分支分岔
-notices-refresh-skip-dirty = 目前的工作樹有變更
-notices-refresh-skip-checked-out = 已在其他位置取出
 notices-refresh-skip-fetch-failed = 擷取失敗

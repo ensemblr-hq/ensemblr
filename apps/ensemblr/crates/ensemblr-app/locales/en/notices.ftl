@@ -8,8 +8,6 @@ notices-forked-from-local-base = Started from your local base branch, which is a
 notices-no-base-branch = No base branch is known, so changes can't be compared yet.
 # A toast when archiving kept a branch the Workspace adopted.
 notices-branch-kept-adopted = The branch stays: the Workspace adopted it.
-# A toast when setup didn't run again.
-notices-setup-skipped = Setup didn't run again: nothing it depends on changed.
 # A toast when the archive script failed. $status is its exit status.
 notices-archive-script-failed = The archive script failed with status { $status }.
 # A toast when the archive script was cut short without a status.
@@ -30,6 +28,4 @@ notices-forked-because-replay-conflicted = the commits made after the request's 
 notices-refresh-skip-offline = you're offline
 notices-refresh-skip-no-upstream = it has no upstream
 notices-refresh-skip-diverged = it has diverged from its upstream
-notices-refresh-skip-dirty = its checkout has changes
-notices-refresh-skip-checked-out = it's checked out elsewhere
 notices-refresh-skip-fetch-failed = fetching failed

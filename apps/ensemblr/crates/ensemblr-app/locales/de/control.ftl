@@ -1,6 +1,4 @@
 ## Agent control: failure notices and the confirmation card an agent's request opens.
-# What the daemon says when agents can't reach Ensemblr's control layer.
-control-failure-unavailable = Agenten erreichen Ensemblr gerade nicht.
 # A confirmation answered or withdrawn before the user's answer arrived.
 control-failure-unknown-confirmation = Diese Anfrage wurde schon beantwortet oder zurückgezogen.
 # Who asks, as a sentence's subject: an agent whose tab the app doesn't know yet.

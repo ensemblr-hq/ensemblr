@@ -284,9 +284,6 @@ pub enum WorkOnIssue {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(tag = "problem", rename_all = "snake_case")]
 pub enum ControlFailure {
-    /// The control server isn't running.
-    #[error("the control server isn't running")]
-    Unavailable,
     /// No such confirmation waits.
     #[error("confirmation {confirmation} doesn't wait")]
     UnknownConfirmation {

@@ -20,10 +20,6 @@ integrations-secrets-failure-infisical-auth-failed = Infisical がそのクラ�
 integrations-secrets-failure-infisical-unreachable = Infisical に接続できませんでした。
 # What `failure` says. Case: unknown-infisical-account.
 integrations-secrets-failure-unknown-infisical-account = そのマシンアイデンティティは、このコンピューターにもうありません。
-# What `failure` says. Case: infisical-no-account.
-integrations-secrets-failure-infisical-no-account = リンクされた Infisical インスタンスに接続できるマシンアイデンティティがありません。
-# What `failure` says. Case: infisical-ambiguous-account.
-integrations-secrets-failure-infisical-ambiguous-account = このシークレットのリンクを解決するマシンアイデンティティを選んでください。
 # What `failure` says. Case: invalid-env-name.
 integrations-secrets-failure-invalid-env-name = API_KEY のような環境変数名を使ってください。ENSEMBLR_ で始まる名前は予約されています。
 # What `notice` says. Case: infisical-fallback-used.

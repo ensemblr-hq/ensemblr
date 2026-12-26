@@ -20,10 +20,6 @@ integrations-secrets-failure-infisical-auth-failed = Infisical 拒絕了這組�
 integrations-secrets-failure-infisical-unreachable = 無法連線至 Infisical。
 # What `failure` says. Case: unknown-infisical-account.
 integrations-secrets-failure-unknown-infisical-account = 此電腦上已沒有該裝置身分。
-# What `failure` says. Case: infisical-no-account.
-integrations-secrets-failure-infisical-no-account = 沒有裝置身分可存取已連結的 Infisical 執行個體。
-# What `failure` says. Case: infisical-ambiguous-account.
-integrations-secrets-failure-infisical-ambiguous-account = 選擇要用來解析此機密資料連結的裝置身分。
 # What `failure` says. Case: invalid-env-name.
 integrations-secrets-failure-invalid-env-name = 請使用 API_KEY 之類的環境變數名稱。以 ENSEMBLR_ 開頭的名稱已保留。
 # What `notice` says. Case: infisical-fallback-used.

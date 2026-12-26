@@ -250,7 +250,7 @@ mod tests {
     #[test]
     fn each_notice_is_a_line_of_its_own() {
         let text = notices(&[
-            Notice::SetupSkipped,
+            Notice::NoBaseBranch,
             Notice::BaseRefreshSkipped {
                 reason: RefreshSkip::Offline,
             },

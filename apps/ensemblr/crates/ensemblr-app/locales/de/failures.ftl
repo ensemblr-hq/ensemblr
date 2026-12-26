@@ -34,7 +34,6 @@ failures-folder-not-a-folder = Das ist kein Ordner.
 failures-folder-denied = Ensemblr kann diesen Ordner nicht lesen.
 # Why the one-time move from Ensemblr 0.2 was refused.
 failures-cutover-wrong-channel = Das geht nur mit einer installierten Version von Ensemblr.
-failures-cutover-unsupported-platform = Auf diesem Betriebssystem lassen sich keine Elemente aus Ensemblr 0.2 hinzufügen.
 failures-cutover-legacy-running = Beenden Sie Ensemblr 0.2. Prüfen Sie dann erneut.
 failures-cutover-stale-plan = Die Dateien von Ensemblr 0.2 haben sich seit der Prüfung geändert. Prüfen Sie sie vor dem Anwenden erneut.
 failures-cutover-unsafe-source = Der Ordner von Ensemblr 0.2 hat einen unsicheren Pfad. Wählen Sie einen anderen Ordner.
@@ -121,12 +120,10 @@ failures-invalid-reply = Diese Antworten passen nicht zu den Fragen.
 # The composer's strip when a Harness refused a change to a Session setting, with the value asked for.
 failures-change-refused-value = { $harness } hat { $setting ->
     [model] das Modell
-    [thinking] die Denkstufe
-   *[permission] den Berechtigungsmodus
+   *[thinking] die Denkstufe
 } { $value } nicht übernommen.
 # The same, when the value isn't known.
 failures-change-refused = { $harness } hat diese Änderung { $setting ->
     [model] des Modells
-    [thinking] der Denkstufe
-   *[permission] des Berechtigungsmodus
+   *[thinking] der Denkstufe
 } nicht übernommen.

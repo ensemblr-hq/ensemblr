@@ -111,7 +111,7 @@ fn every_response_reads_back_as_it_was_written() {
             },
             Response::Workspace {
                 summary: summary(),
-                notices: vec![Notice::SetupSkipped],
+                notices: vec![Notice::NoBaseBranch],
             },
             Response::Archived {
                 summary: summary(),
@@ -624,7 +624,6 @@ fn phase_23_request_failures_keep_their_details_and_read_older_frames() {
     for setting in [
         SessionSetting::Model,
         SessionSetting::ThinkingLevel,
-        SessionSetting::PermissionMode,
     ] {
         round_trip(
             &Failure::ChangeRefused {

@@ -8,8 +8,6 @@ notices-forked-from-local-base = 업스트림보다 앞선 로컬 기준 브랜�
 notices-no-base-branch = 기준 브랜치를 알 수 없어 아직 변경 사항을 비교할 수 없어요.
 # A toast when archiving kept a branch the Workspace adopted.
 notices-branch-kept-adopted = 워크스페이스가 채택한 브랜치라 그대로 두어요.
-# A toast when setup didn't run again.
-notices-setup-skipped = 의존하는 항목이 바뀌지 않아 설정 스크립트를 다시 실행하지 않았어요.
 # A toast when the archive script failed. $status is its exit status.
 notices-archive-script-failed = 보관 스크립트가 실패했어요(상태 코드 { $status }).
 # A toast when the archive script was cut short without a status.
@@ -30,6 +28,4 @@ notices-forked-because-replay-conflicted = 요청의 HEAD 이후에 만든 커�
 notices-refresh-skip-offline = 오프라인 상태
 notices-refresh-skip-no-upstream = 업스트림 없음
 notices-refresh-skip-diverged = 업스트림과 분기됨
-notices-refresh-skip-dirty = 체크아웃에 변경 사항이 있음
-notices-refresh-skip-checked-out = 다른 위치에 체크아웃되어 있음
 notices-refresh-skip-fetch-failed = 가져오기 실패

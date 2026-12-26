@@ -20,10 +20,6 @@ integrations-secrets-failure-infisical-auth-failed = Infisical ha rifiutato l’
 integrations-secrets-failure-infisical-unreachable = Infisical è irraggiungibile.
 # What `failure` says. Case: unknown-infisical-account.
 integrations-secrets-failure-unknown-infisical-account = L’identità della macchina non è più su questo computer.
-# What `failure` says. Case: infisical-no-account.
-integrations-secrets-failure-infisical-no-account = Nessuna identità della macchina può accedere all’istanza Infisical collegata.
-# What `failure` says. Case: infisical-ambiguous-account.
-integrations-secrets-failure-infisical-ambiguous-account = Scegli l’identità della macchina da usare per questo collegamento ai segreti.
 # What `failure` says. Case: invalid-env-name.
 integrations-secrets-failure-invalid-env-name = Usa un nome di variabile d’ambiente come API_KEY. I nomi con prefisso ENSEMBLR_ sono riservati.
 # What `notice` says. Case: infisical-fallback-used.

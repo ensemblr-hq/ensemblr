@@ -7,7 +7,6 @@ const fn notice_tag(notice: &Notice) -> &'static str {
         Notice::ForkedFromLocalBase => "forked_from_local_base",
         Notice::NoBaseBranch => "no_base_branch",
         Notice::BranchKept { .. } => "branch_kept",
-        Notice::SetupSkipped => "setup_skipped",
         Notice::ArchiveScriptFailed { .. } => "archive_script_failed",
         Notice::ArchivedChangesNotApplied => "archived_changes_not_applied",
         Notice::NameKept => "name_kept",
@@ -29,7 +28,6 @@ fn every_notice_reads_back_as_it_was_written() {
             Notice::BranchKept {
                 reason: KeptBecause::Adopted,
             },
-            Notice::SetupSkipped,
             Notice::ArchiveScriptFailed { status: Some(2) },
             Notice::ArchivedChangesNotApplied,
             Notice::NameKept,

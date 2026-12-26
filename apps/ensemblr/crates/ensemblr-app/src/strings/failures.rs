@@ -216,7 +216,6 @@ fn folder(failure: FolderFailure) -> &'static str {
 fn cutover(failure: &CutoverFailure) -> &'static str {
     match failure {
         CutoverFailure::WrongChannel { .. } => tr("failures-cutover-wrong-channel"),
-        CutoverFailure::UnsupportedPlatform => tr("failures-cutover-unsupported-platform"),
         CutoverFailure::LegacyRunning => tr("failures-cutover-legacy-running"),
         CutoverFailure::RootChanged | CutoverFailure::StalePlan { .. } => {
             tr("failures-cutover-stale-plan")
@@ -490,7 +489,6 @@ pub(crate) fn change_refused(
     let setting = match setting {
         SessionSetting::Model => "model",
         SessionSetting::ThinkingLevel => "thinking",
-        SessionSetting::PermissionMode => "permission",
     };
     match value {
         Some(value) => tr_with(

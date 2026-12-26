@@ -164,15 +164,6 @@ pub enum IntegrationsFailure {
         /// The id named.
         account: InfisicalAccountId,
     },
-    /// No Machine Identity matches the link's instance.
-    #[error("no Machine Identity reaches that Infisical instance")]
-    InfisicalNoAccount,
-    /// Several Machine Identities match the link's instance: choose one.
-    #[error("more than one Machine Identity reaches that Infisical instance")]
-    InfisicalAmbiguousAccount {
-        /// They.
-        accounts: Vec<InfisicalAccountId>,
-    },
     /// The name can't be an environment variable's.
     #[error("that can't be an environment variable's name ({name:?})")]
     InvalidEnvName {

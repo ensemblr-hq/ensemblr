@@ -41,7 +41,6 @@ failures-folder-denied = Ensemblr はそのフォルダを読み取れません�
 
 # Why the one-time move from Ensemblr 0.2 was refused.
 failures-cutover-wrong-channel = この操作は、インストール済みの Ensemblr でのみ行えます。
-failures-cutover-unsupported-platform = この OS では Ensemblr 0.2 の項目を追加できません。
 failures-cutover-legacy-running = Ensemblr 0.2 を終了してから、もう一度確認してください。
 failures-cutover-stale-plan = 確認後に Ensemblr 0.2 のファイルが変更されました。適用する前にもう一度確認してください。
 failures-cutover-unsafe-source = Ensemblr 0.2 のフォルダのパスは安全ではありません。別のフォルダを選んでください。
@@ -122,14 +121,12 @@ failures-invalid-reply = その回答は質問に合っていません。
 # The composer's strip when a Harness refused a change to a Session setting, with the value asked for.
 failures-change-refused-value = { $harness } は { $setting ->
     [model] モデル
-    [thinking] 思考レベル
-   *[permission] 権限モード
+   *[thinking] 思考レベル
 }「{ $value }」を受け付けませんでした。
 # The same, when the value isn't known.
 failures-change-refused = { $harness } は { $setting ->
     [model] モデル
-    [thinking] 思考レベル
-   *[permission] 権限モード
+   *[thinking] 思考レベル
 }の変更を受け付けませんでした。
 
 # Toast: git, GitHub, branches and names.

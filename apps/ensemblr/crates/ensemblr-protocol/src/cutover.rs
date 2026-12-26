@@ -161,9 +161,6 @@ pub enum CutoverFailure {
         /// The running channel.
         channel: Channel,
     },
-    /// Cutover has no implementation for this operating system.
-    #[error("cutover is unavailable on this platform")]
-    UnsupportedPlatform,
     /// The legacy application or daemon is still running.
     #[error("the legacy Ensemblr process is running")]
     LegacyRunning,

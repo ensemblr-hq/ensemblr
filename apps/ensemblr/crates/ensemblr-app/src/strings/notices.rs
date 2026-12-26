@@ -17,7 +17,6 @@ pub(crate) fn of(notice: &Notice) -> String {
         Notice::BranchKept {
             reason: KeptBecause::Adopted,
         } => tr("notices-branch-kept-adopted").to_owned(),
-        Notice::SetupSkipped => tr("notices-setup-skipped").to_owned(),
         Notice::ArchiveScriptFailed { status } => match status {
             Some(status) => tr_with(
                 "notices-archive-script-failed",
@@ -50,8 +49,6 @@ fn refresh_skip(reason: RefreshSkip) -> &'static str {
         RefreshSkip::Offline => tr("notices-refresh-skip-offline"),
         RefreshSkip::NoUpstream => tr("notices-refresh-skip-no-upstream"),
         RefreshSkip::Diverged => tr("notices-refresh-skip-diverged"),
-        RefreshSkip::Dirty => tr("notices-refresh-skip-dirty"),
-        RefreshSkip::CheckedOut => tr("notices-refresh-skip-checked-out"),
         RefreshSkip::FetchFailed => tr("notices-refresh-skip-fetch-failed"),
     }
 }

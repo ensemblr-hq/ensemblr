@@ -52,8 +52,6 @@ pub(crate) fn failure(failure: &IntegrationsFailure) -> String {
         | F::InfisicalAuthFailed
         | F::InfisicalUnreachable
         | F::UnknownInfisicalAccount { .. }
-        | F::InfisicalNoAccount
-        | F::InfisicalAmbiguousAccount { .. }
         | F::InvalidEnvName { .. } => secrets::failure(failure),
         F::LinearClientIdMissing
         | F::LinearNotConnected

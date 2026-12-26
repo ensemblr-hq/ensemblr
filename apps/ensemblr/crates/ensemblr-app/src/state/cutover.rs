@@ -790,8 +790,7 @@ fn apply_problem(error: &ClientError) -> CutoverProblem {
         ClientError::Daemon(Failure::Cutover(
             CutoverFailure::LegacyRunning
             | CutoverFailure::StalePlan { .. }
-            | CutoverFailure::WrongChannel { .. }
-            | CutoverFailure::UnsupportedPlatform,
+            | CutoverFailure::WrongChannel { .. },
         )) => problem(error),
         _ => CutoverProblem::Interrupted(failures::of(error)),
     }

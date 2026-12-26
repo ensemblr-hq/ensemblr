@@ -20,10 +20,6 @@ integrations-secrets-failure-infisical-auth-failed = Infisical 拒绝了此客�
 integrations-secrets-failure-infisical-unreachable = 无法连接到 Infisical。
 # What `failure` says. Case: unknown-infisical-account.
 integrations-secrets-failure-unknown-infisical-account = 此计算机身份已从本机移除。
-# What `failure` says. Case: infisical-no-account.
-integrations-secrets-failure-infisical-no-account = 没有可访问所关联 Infisical 实例的计算机身份。
-# What `failure` says. Case: infisical-ambiguous-account.
-integrations-secrets-failure-infisical-ambiguous-account = 请选择用于解析此机密关联的计算机身份。
 # What `failure` says. Case: invalid-env-name.
 integrations-secrets-failure-invalid-env-name = 请输入类似 API_KEY 的环境变量名。ENSEMBLR_ 开头的名称已保留。
 # What `notice` says. Case: infisical-fallback-used.
