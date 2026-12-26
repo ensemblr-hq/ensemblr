@@ -447,7 +447,7 @@ mod tests {
 
     use pipewire::spa::pod::Pod;
 
-    use super::{Recorded, format_pod, negotiated};
+    use super::{Recorded, format_pod, negotiated, pw, stream_properties};
 
     fn bytes(samples: &[f32]) -> Vec<u8> {
         samples
