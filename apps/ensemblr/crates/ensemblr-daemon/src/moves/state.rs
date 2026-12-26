@@ -318,7 +318,7 @@ pub(crate) fn import(
     }
     approval::replace(write.sql(), &state.sessions, &rows.plan_approvals)?;
     let payload = ensemblr_event::to_json(arrived).map_err(|error| StoreError::Encode(error.0))?;
-    write.append(Some(subject), &payload, None)?;
+    write.append(Some(subject), &payload)?;
     Ok(())
 }
 

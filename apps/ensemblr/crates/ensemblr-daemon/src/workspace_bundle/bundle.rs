@@ -256,7 +256,6 @@ pub(super) async fn write(
             wip: now.wip.clone(),
             prerequisites: made.prerequisites,
             refs: now.refs.clone(),
-            chunks: Vec::new(),
             size: made.size,
         },
         file: made.file,

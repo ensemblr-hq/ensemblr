@@ -14,8 +14,7 @@
 //!
 //! The log's mechanics, the clock, ids, blobs and the envelope, come from
 //! `ensemblr-event` (ADR 0102) and are re-exported here. [`subject`] says
-//! what Concierge's events are about in its terms, and [`ConciergeCodec`]
-//! is this crate's codec for it.
+//! what Concierge's events are about in its terms.
 //!
 //! This crate does no I/O and knows nothing of SQLite, so the server can
 //! read events without the daemon's store.
@@ -39,11 +38,11 @@ extern crate self as concierge_event;
 mod every_variant;
 
 pub use codec::{
-    BARE_TOMBSTONE, ConciergeCodec, Corrupt, decode_event, encode_event, is_tombstone, tombstone,
+    BARE_TOMBSTONE, Corrupt, decode_event, encode_event, is_tombstone, tombstone,
     tombstone_of, tombstoned,
 };
 pub use ensemblr_event::{
-    BlobHash, BlobHasher, BlobRef, BlobSeal, Clock, EventId, Hlc, InvalidBlobHash, Payload,
+    BlobHash, BlobHasher, BlobRef, BlobSeal, Clock, EventId, Hlc, InvalidBlobHash,
     Subject, SubjectKind, SystemClock,
 };
 pub use event::{

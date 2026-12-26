@@ -118,7 +118,6 @@ pub(super) fn from_header(
         wip,
         prerequisites: header.prerequisites,
         refs,
-        chunks: Vec::new(),
         size,
     })
 }
