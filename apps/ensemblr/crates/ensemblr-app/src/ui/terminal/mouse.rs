@@ -227,7 +227,9 @@ impl TerminalView {
         .detach();
     }
 
-    /// A middle click pastes the primary selection, on Linux.
+    /// A middle button press at `event`, on Linux: it is reported to a program
+    /// that asked for the mouse, else it pastes the primary selection into
+    /// `window`. `cx` reads the model.
     pub(super) fn middle(
         &mut self,
         event: &MouseDownEvent,
@@ -241,6 +243,7 @@ impl TerminalView {
             if let Some((line, col, _)) = self.cell(event.position) {
                 let button = Some(TerminalButton::Middle);
                 self.report(MouseKind::Press, button, (line, col), event.modifiers, cx);
+                self.middle_reported = true;
             }
             return;
         }
@@ -249,15 +252,16 @@ impl TerminalView {
         }
     }
 
-    /// The middle button came up: a program told it went down is told it
-    /// came up, so its click completes.
+    /// The middle button came up at `event`, over the pane or not: a program
+    /// told it went down is told it came up, so its click completes. `cx`
+    /// reads the model.
     pub(super) fn middle_up(
         &mut self,
         event: &MouseUpEvent,
         _: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if MAC || !self.reporting(event.modifiers, cx) {
+        if !std::mem::take(&mut self.middle_reported) {
             return;
         }
         if let Some((line, col, _)) = self.cell(event.position) {

@@ -176,3 +176,16 @@ fn a_missing_family_is_set_in_the_bundled_default(cx: &mut TestAppContext) {
     let family = window.update(|_, cx| view.read(cx).face.font.family.to_string());
     assert_eq!(family, ensemblr_core::terminal::DEFAULT_FONT);
 }
+
+#[gpui::test]
+fn a_release_outside_the_pane_ends_the_drag(cx: &mut TestAppContext) {
+    let (view, _, window) = shown(true, cx);
+    let none = gpui::Modifiers::none();
+    let left = gpui::MouseButton::Left;
+    window.simulate_mouse_down(gpui::point(gpui::px(40.), gpui::px(40.)), left, none);
+    window.simulate_mouse_move(gpui::point(gpui::px(120.), gpui::px(40.)), left, none);
+    window.simulate_mouse_up(gpui::point(gpui::px(-20.), gpui::px(-20.)), left, none);
+
+    let pressed = window.update(|_, cx| view.read(cx).pressed);
+    assert_eq!(pressed, super::mouse::Pressed::None);
+}

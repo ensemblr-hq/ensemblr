@@ -66,6 +66,9 @@ pub(crate) struct TerminalView {
     link: Option<(u16, u16, u16)>,
     /// What the mouse is doing, between its press and its release.
     pressed: mouse::Pressed,
+    /// The program was told the middle button went down and not yet that it
+    /// came up.
+    middle_reported: bool,
     /// Wheel notches not yet whole.
     wheel: f32,
     /// Where the grid sat at the last prepaint.
@@ -74,8 +77,10 @@ pub(crate) struct TerminalView {
 }
 
 impl TerminalView {
-    /// A view of `model`, in `font` (resolved by [`resolve_font`]). One that takes typing intercepts the
-    /// keys while it has the keyboard and reports its focus.
+    /// Returns a view of `model` in `window`, in `font` (resolved by
+    /// [`resolve_font`]), over `app` and `layout`, whose subscriptions live in
+    /// `cx`. One that takes typing intercepts the keys while it has the
+    /// keyboard and reports its focus.
     pub(crate) fn new(
         model: Entity<TerminalModel>,
         app: Entity<AppState>,
@@ -108,6 +113,7 @@ impl TerminalView {
             marked: None,
             link: None,
             pressed: mouse::Pressed::None,
+            middle_reported: false,
             wheel: 0.,
             geometry: Rc::default(),
             _subscriptions: subscriptions,
@@ -285,6 +291,12 @@ fn send_paste(model: &Entity<TerminalModel>, text: String, window: &mut Window, 
 }
 
 impl Render for TerminalView {
+    /// Returns the terminal's grid in `window`, drawn with `cx`'s theme, with
+    /// the mouse handlers of its pane.
+    ///
+    /// The model is updated only for a new fit: gpui-fast draws every view
+    /// that read the model again after it is updated. The probe comes before
+    /// the grid: one after a full-height child lands below it.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let takes_input = self.model.read(cx).takes_input();
         let palette = palette::palette(cx.theme().is_dark(), ColourSet::of(cx));
@@ -307,8 +319,6 @@ impl Render for TerminalView {
                     cell: geometry.cell_px(),
                     palette: look.palette,
                 };
-                // Updated only for a new fit: gpui-fast draws every view
-                // that read the model again after it is updated.
                 if model.read(cx).fitted() != Some(fit) {
                     model.update(cx, |model, _| model.fit(fit));
                 }
@@ -334,11 +344,12 @@ impl Render for TerminalView {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
             .on_mouse_move(cx.listener(Self::moved))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::release))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::middle))
             .on_mouse_up(MouseButton::Middle, cx.listener(Self::middle_up))
+            .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::middle_up))
             .on_scroll(cx.listener(Self::scrolled))
             .on_modifiers_changed(cx.listener(Self::modifiers))
-            // Before the grid: a probe after a full-height child lands below it.
             .probe("terminal")
             .child(grid)
             .context_menu(self.menu())
