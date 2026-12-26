@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::{
     Author, ClaudeOptions, Entry, EntryId, EntryKind, NoticeRemedy, PermissionPrompt, Question,
-    QuestionPrompt, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update, WaitingChange,
+    QuestionPrompt, TaskState, TaskStatus, TurnOutcome, Update, WaitingChange,
 };
-use concierge_core::{AccessLevel, ApprovalMode, MachineId, OutputChange, TaskId};
+use concierge_core::{AccessLevel, MachineId, OutputChange, TaskId};
 use gpui::{
     AppContext as _, Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext, px,
 };
@@ -23,6 +23,7 @@ use crate::model::selection::{Selection, SettingsSection};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::dictation;
+use crate::state::task::tests::info;
 use crate::state::task::{TaskFeed, TaskModel};
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
@@ -76,34 +77,6 @@ fn entry(sequence: u64, kind: EntryKind) -> Entry {
         at: 1_700_000_000_000 + sequence * 1_000,
         kind,
         subagent: None,
-    }
-}
-
-fn info(status: TaskStatus) -> TaskInfo {
-    TaskInfo {
-        id: TASK.parse::<TaskId>().unwrap(),
-        title: None,
-        archived: false,
-        pinned: None,
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FullAccess,
-        grants: Vec::new(),
-        approval_mode: ApprovalMode::Ask,
-        model: None,
-        thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
-        harness_missing: false,
-        can_change_harness: false,
-        status,
-        created: 0,
-        last_activity: 0,
-        place: 0,
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        can_change_account: false,
-        ensemblr_projects: Vec::new(),
     }
 }
 
@@ -378,14 +351,6 @@ fn a_text_files_first_lines_stay_folded_until_the_user_opens_them(cx: &mut TestA
     assert_eq!(cx.debug_bounds("first-lines"), None);
 }
 
-/// Which of the header's working marks are drawn: the spinner, the dot.
-fn working_marks(cx: &mut VisualTestContext) -> (bool, bool) {
-    (
-        cx.debug_bounds("working-spinner").is_some(),
-        cx.debug_bounds("working-dot").is_some(),
-    )
-}
-
 /// The mark the title bar sets after a Task's name, for `status`.
 struct Mark(TaskStatus);
 
@@ -400,9 +365,9 @@ impl gpui::Render for Mark {
     }
 }
 
-/// The marks shown for `status`: the working spinner and the still dot, and
-/// whether another Machine's mark shows.
-fn marks(status: TaskStatus, reduced: bool, cx: &mut TestAppContext) -> (bool, bool, bool) {
+/// The marks `status` shows through `cx`, with reduced motion when
+/// `reduced`: the working spinner, and another Machine's mark.
+fn marks(status: TaskStatus, reduced: bool, cx: &mut TestAppContext) -> (bool, bool) {
     cx.update(gpui_component::init);
     cx.update(|cx| cx.set_reduce_motion(reduced));
     let (_, cx) = cx.add_window_view(|window, cx| {
@@ -410,20 +375,21 @@ fn marks(status: TaskStatus, reduced: bool, cx: &mut TestAppContext) -> (bool, b
         gpui::base::Root::new(mark, window, cx)
     });
     draw(cx);
-    let (spinner, dot) = working_marks(cx);
-    (spinner, dot, cx.debug_bounds("elsewhere-mark").is_some())
+    (
+        cx.debug_bounds("working-spinner").is_some(),
+        cx.debug_bounds("elsewhere-mark").is_some(),
+    )
 }
 
 #[gpui::test]
 fn the_title_bar_shows_a_spinner_while_claude_works_and_nothing_when_idle(cx: &mut TestAppContext) {
-    assert_eq!(marks(TaskStatus::Working, false, cx), (true, false, false));
-    assert_eq!(marks(TaskStatus::Idle, false, cx), (false, false, false));
+    assert_eq!(marks(TaskStatus::Working, false, cx), (true, false));
+    assert_eq!(marks(TaskStatus::Idle, false, cx), (false, false));
 }
 
 #[gpui::test]
 fn the_working_mark_stays_when_the_desktop_asks_for_reduced_motion(cx: &mut TestAppContext) {
-    // GPUI holds its arc still; the mark itself stays.
-    assert_eq!(marks(TaskStatus::Working, true, cx), (true, false, false));
+    assert_eq!(marks(TaskStatus::Working, true, cx), (true, false));
 }
 
 #[gpui::test]
@@ -432,7 +398,7 @@ fn the_title_bar_says_when_another_machine_is_at_work(cx: &mut TestAppContext) {
         machine: "desktop".to_owned(),
         by: None,
     };
-    assert_eq!(marks(elsewhere, false, cx), (false, false, true));
+    assert_eq!(marks(elsewhere, false, cx), (false, true));
 }
 
 #[gpui::test]

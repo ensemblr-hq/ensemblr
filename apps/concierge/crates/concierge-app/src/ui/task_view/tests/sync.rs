@@ -72,10 +72,7 @@ fn a_task_at_work_on_another_machine_says_so_under_the_history(cx: &mut TestAppC
     attach(&model, history(kept.files.path()), elsewhere(), cx);
     draw(cx);
 
-    // The title bar's mark beside the name is tested with the marks.
     assert!(cx.debug_bounds("elsewhere-row").is_some());
-    // It isn't at work here.
-    assert!(cx.debug_bounds("working-spinner").is_none());
     assert!(
         shown(&view, cx)
             .iter()
@@ -91,7 +88,6 @@ fn a_task_at_work_on_another_machine_says_so_under_the_history(cx: &mut TestAppC
         );
     });
     draw(cx);
-    assert!(cx.debug_bounds("elsewhere-mark").is_none());
     assert!(cx.debug_bounds("elsewhere-row").is_none());
 }
 
