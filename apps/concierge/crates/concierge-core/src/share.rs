@@ -277,7 +277,7 @@ impl Share {
             .iter()
             .chain(&self.links)
             .map(String::as_str)
-            .filter(|line| !self.text.contains(line))
+            .filter(|line| !stands_in(&self.text, line))
             .collect();
         [self.text.clone(), source.join("\n")]
             .into_iter()
@@ -285,6 +285,20 @@ impl Share {
             .collect::<Vec<_>>()
             .join("\n\n")
     }
+}
+
+/// Whether `text` holds `line` as words of its own, not as part of a longer
+/// word or address: nothing but a space or an opening mark before it, and
+/// after it only closing marks up to a space or the end.
+fn stands_in(text: &str, line: &str) -> bool {
+    text.match_indices(line).any(|(start, _)| {
+        let before = text[..start].chars().next_back();
+        let after = text[start + line.len()..].trim_start_matches([
+            '.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', '\'',
+        ]);
+        before.is_none_or(|c| c.is_whitespace() || "([{<\"'".contains(c))
+            && after.chars().next().is_none_or(char::is_whitespace)
+    })
 }
 
 /// An argument that can't be shared.
@@ -632,6 +646,19 @@ mod tests {
             "Some words\n\nExample\nhttps://example.com"
         );
         assert_eq!(link_as_text.draft_text(), "see https://example.com");
+        let longer_address = Share::new()
+            .with_text("see https://example.com/docs")
+            .with_link("https://example.com");
+        assert_eq!(
+            longer_address.draft_text(),
+            "see https://example.com/docs\n\nhttps://example.com"
+        );
+        let inside_a_word = Share::new().with_text("Examples.").with_title("Example");
+        assert_eq!(inside_a_word.draft_text(), "Examples.\n\nExample");
+        let in_brackets = Share::new()
+            .with_text("(see https://example.com).")
+            .with_link("https://example.com");
+        assert_eq!(in_brackets.draft_text(), "(see https://example.com).");
         assert_eq!(Share::new().with_file("/a").draft_text(), "");
     }
 
