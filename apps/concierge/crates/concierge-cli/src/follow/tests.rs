@@ -1,6 +1,8 @@
 //! What `follow` prints for a Task's history and its status.
 
-use concierge_client::{Author, Entry, EntryId, EntryKind, HeldMessage, TaskStatus};
+use concierge_client::{
+    Answer, AnswerId, Author, Entry, EntryId, EntryKind, HeldMessage, TaskStatus,
+};
 use concierge_core::{AccessLevel, Grant, Harness, MachineId};
 
 use super::{
@@ -180,10 +182,14 @@ async fn a_line_typed_before_a_prompt_is_dropped_and_the_next_one_answers_it() {
 
 #[test]
 fn a_snapshot_after_falling_behind_prints_only_what_is_new() {
-    let mut streamed = Streamed::default();
-    streamed.push("Hello, ");
+    let mut streamed = printed(1, "Hello, ");
+    let answers = [became(1, &[])];
 
-    assert_eq!(streamed.catch_up(Some("Hello, world")), "world");
+    streamed.resume(&answers);
+    assert_eq!(
+        streamed.catch_up(Some("Hello, world"), &answers),
+        (true, "world")
+    );
     assert_eq!(streamed.finish("Hello, world."), Some("."));
     assert_eq!(streamed.finish("Next"), None);
 }
@@ -204,7 +210,7 @@ fn an_answer_after_a_missed_cancellation_is_printed_whole() {
     assert_eq!(streamed.finish("Another answer"), None);
 
     streamed.push("Interrupted ha");
-    assert_eq!(streamed.catch_up(None), "");
+    assert_eq!(streamed.catch_up(None, &[]), (false, ""));
     assert_eq!(streamed.finish("Int"), None);
 }
 
@@ -230,7 +236,7 @@ fn replayed(streamed: &mut Streamed, history: &[Entry]) -> Vec<Option<String>> {
                     author: Author::Claude,
                     text,
                     ..
-                } => Some(streamed.finish(text).map(str::to_owned)),
+                } => Some(streamed.finish_entry(entry.id, text).map(str::to_owned)),
                 _ => None,
             }
         })
@@ -250,8 +256,113 @@ fn an_answer_like_the_interrupted_one_before_it_is_printed_whole() {
     let mut partial = Streamed::default();
     partial.push("Yes");
     assert_eq!(replayed(&mut partial, &[next]), []);
-    assert_eq!(partial.catch_up(Some("Yes, and")), "Yes, and");
+    assert_eq!(
+        partial.catch_up(Some("Yes, and"), &[became(2, &[])]),
+        (false, "Yes, and")
+    );
     assert_eq!(partial.finish("Yes, and more"), Some(" more"));
+}
+
+/// The machine whose entries the replays below read.
+fn machine() -> MachineId {
+    "00000000-0000-0000-0000-000000000001".parse().unwrap()
+}
+
+/// The id of the answer numbered `number`. Returns it.
+fn answer_id(number: u8) -> AnswerId {
+    format!("00000000-0000-0000-0000-{number:012}")
+        .parse()
+        .unwrap()
+}
+
+/// The answer numbered `number` as the daemon remembers it, which became the
+/// entries of [`machine`] numbered `entries`. Returns it.
+fn became(number: u8, entries: &[u64]) -> Answer {
+    let entry = |sequence: &u64| EntryId {
+        machine: machine(),
+        sequence: *sequence,
+    };
+    Answer {
+        id: answer_id(number),
+        entries: entries.iter().map(entry).collect(),
+    }
+}
+
+/// What is on screen once `text` of the answer numbered `number` streamed.
+/// Returns it.
+fn printed(number: u8, text: &str) -> Streamed {
+    let mut streamed = Streamed::default();
+    streamed.begin(answer_id(number));
+    streamed.push(text);
+    streamed
+}
+
+#[test]
+fn a_prompt_sent_while_an_answer_is_written_repeats_none_of_it() {
+    let follow_up = prompt(machine(), 1, "And then?");
+
+    let mut partial = printed(1, "Hel");
+    let writing = [became(1, &[])];
+    partial.resume(&writing);
+    assert_eq!(replayed(&mut partial, std::slice::from_ref(&follow_up)), []);
+    assert_eq!(partial.catch_up(Some("Hello"), &writing), (true, "lo"));
+    assert_eq!(partial.finish("Hello."), Some("."));
+
+    let mut finished = printed(1, "Hel");
+    finished.resume(&[became(1, &[2]), became(2, &[3])]);
+    let history = [
+        follow_up,
+        answer(machine(), 2, "Hello"),
+        answer(machine(), 3, "Hello"),
+    ];
+    assert_eq!(
+        replayed(&mut finished, &history),
+        [Some("lo".to_owned()), None]
+    );
+}
+
+#[test]
+fn a_prompt_sent_while_an_answer_of_two_blocks_is_written_repeats_none_of_it() {
+    let mut streamed = printed(1, "Hello\n  wo");
+    streamed.resume(&[became(1, &[2, 3])]);
+    let history = [
+        prompt(machine(), 1, "And then?"),
+        answer(machine(), 2, "Hello"),
+        answer(machine(), 3, "  world"),
+    ];
+
+    assert_eq!(
+        replayed(&mut streamed, &history),
+        [Some(String::new()), Some("rld".to_owned())]
+    );
+}
+
+#[test]
+fn an_answer_like_the_one_known_to_be_interrupted_is_printed_whole() {
+    let next = prompt(machine(), 1, "And now?");
+
+    let mut finished = printed(1, "Yes");
+    finished.resume(&[became(1, &[]), became(2, &[2])]);
+    let history = [next, answer(machine(), 2, "Yes")];
+    assert_eq!(replayed(&mut finished, &history), [None]);
+
+    let mut partial = printed(1, "Yes");
+    let answers = [became(1, &[]), became(2, &[])];
+    partial.resume(&answers);
+    assert_eq!(
+        partial.catch_up(Some("Yes, and"), &answers),
+        (false, "Yes, and")
+    );
+    assert_eq!(partial.finish("Yes, and more"), Some(" more"));
+}
+
+#[test]
+fn another_answer_starting_forgets_the_one_cut_off_before_it() {
+    let mut streamed = printed(1, "Yes");
+    streamed.begin(answer_id(2));
+    streamed.push("Ye");
+
+    assert_eq!(streamed.finish("Yes"), Some("s"));
 }
 
 #[test]
@@ -315,12 +426,17 @@ fn an_indented_block_after_a_blank_one_is_not_printed_twice() {
 
 #[test]
 fn a_snapshot_after_a_trailing_blank_block_prints_only_what_is_new() {
-    let mut streamed = Streamed::default();
-    streamed.push("Hello\n");
+    let mut streamed = printed(1, "Hello\n");
     assert_eq!(streamed.finish("Hello"), Some(""));
+    streamed.begin(answer_id(2));
     streamed.push("  Nex");
+    let answers = [became(1, &[1]), became(2, &[])];
 
-    assert_eq!(streamed.catch_up(Some("  Next one")), "t one");
+    streamed.resume(&answers);
+    assert_eq!(
+        streamed.catch_up(Some("  Next one"), &answers),
+        (true, "t one")
+    );
     assert_eq!(streamed.finish("  Next one."), Some("."));
 }
 

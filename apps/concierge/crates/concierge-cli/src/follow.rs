@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use concierge_client::{
-    Author, Client, ClientError, Entry, EntryId, EntryKind, FailureKind, HeldMessage,
-    PermissionPrompt, QuestionAnswer, QuestionPrompt, TaskEvent, TaskState, TaskStatus,
-    TaskSubscription, TurnOutcome, Update, turn_failed_notice,
+    Answer, AnswerId, Author, Client, ClientError, Entry, EntryId, EntryKind, FailureKind,
+    HeldMessage, PermissionPrompt, QuestionAnswer, QuestionPrompt, TaskEvent, TaskState,
+    TaskStatus, TaskSubscription, TurnOutcome, Update, turn_failed_notice,
 };
 use concierge_core::Harness;
 use rustix::termios::QueueSelector;
@@ -36,34 +36,73 @@ pub(crate) enum Until {
     Detached,
 }
 
-/// The text of Claude's current message already printed from its deltas, so
-/// a message is never printed twice, a resubscription's snapshot included.
+/// What of Claude's current answer is printed already, so none of it is
+/// printed twice, a resubscription's snapshot included.
 #[derive(Debug, Default)]
-struct Streamed(String);
+struct Streamed {
+    /// Which answer it is, once the daemon said.
+    answer: Option<AnswerId>,
+    /// The text printed from its deltas that no entry has covered yet.
+    text: String,
+    /// The entries it became, while a history is read again and the daemon
+    /// remembers the answer.
+    entries: Option<Vec<EntryId>>,
+}
 
 impl Streamed {
-    /// Records `delta` as printed.
-    fn push(&mut self, delta: &str) {
-        self.0.push_str(delta);
+    /// Starts `answer`: whatever was printed of another one is complete or was
+    /// cut off, so it is forgotten.
+    fn begin(&mut self, answer: AnswerId) {
+        *self = Self {
+            answer: Some(answer),
+            ..Self::default()
+        };
     }
 
-    /// Takes `partial`, the message as far as a snapshot has it, if one is
-    /// being written. Returns the part of it still to print, and counts it as
-    /// printed.
+    /// Records `delta` as printed.
+    fn push(&mut self, delta: &str) {
+        self.text.push_str(delta);
+    }
+
+    /// Prepares for a history read again after a reconnect, given `answers`,
+    /// those the daemon remembers: only the entries of the answer on screen are
+    /// matched against it, whatever else was written meanwhile.
+    fn resume(&mut self, answers: &[Answer]) {
+        self.entries = answers
+            .iter()
+            .find(|answer| Some(answer.id) == self.answer)
+            .map(|answer| answer.entries.clone());
+    }
+
+    /// Takes `partial`, the answer being written as far as a snapshot has it,
+    /// if one is, with `answers`, those the daemon remembers, that one last.
+    /// Returns whether it goes on with what is on screen, and the part of it
+    /// still to print, which it counts as printed.
     ///
-    /// Without one, whatever was printed has its entry or will get none, so
-    /// it is forgotten. A blank block of the message before may still stand in
-    /// front of what was printed of this one.
-    fn catch_up<'a>(&mut self, partial: Option<&'a str>) -> &'a str {
+    /// What was printed of any other answer has its entry or will get none, so
+    /// it is forgotten.
+    fn catch_up<'a>(&mut self, partial: Option<&'a str>, answers: &[Answer]) -> (bool, &'a str) {
+        let printed = std::mem::take(self);
         let Some(partial) = partial else {
-            self.clear();
-            return "";
+            return (false, "");
         };
-        let rest = readings(&self.0)
-            .find_map(|printed| partial.strip_prefix(printed))
-            .unwrap_or(partial);
-        partial.clone_into(&mut self.0);
-        rest
+        self.answer = answers.last().map(|answer| answer.id);
+        partial.clone_into(&mut self.text);
+        let rest = (self.answer.is_some() && self.answer == printed.answer)
+            .then(|| partial.strip_prefix(printed.text.as_str()))
+            .flatten();
+        (rest.is_some(), rest.unwrap_or(partial))
+    }
+
+    /// Takes `text`, the finished entry `id`. Returns what [`Self::finish`]
+    /// does, or `None` for an entry that a history read again shows is of
+    /// another answer, which leaves what was printed of this one alone.
+    fn finish_entry<'a>(&mut self, id: EntryId, text: &'a str) -> Option<&'a str> {
+        let elsewhere = self
+            .entries
+            .as_ref()
+            .is_some_and(|entries| !entries.contains(&id));
+        if elsewhere { None } else { self.finish(text) }
     }
 
     /// Takes `text`, a finished entry of the message, and forgets what was
@@ -75,7 +114,7 @@ impl Streamed {
     /// no entry, so what was printed may have some before `text`, whose own
     /// indentation stays part of it.
     fn finish<'a>(&mut self, text: &'a str) -> Option<&'a str> {
-        let printed = std::mem::take(&mut self.0);
+        let printed = std::mem::take(&mut self.text);
         readings(&printed).find_map(|on_screen| self.match_entry(on_screen, text))
     }
 
@@ -84,7 +123,7 @@ impl Streamed {
     /// `None` when the two don't match.
     fn match_entry<'a>(&mut self, printed: &str, text: &'a str) -> Option<&'a str> {
         if let Some(later) = printed.strip_prefix(text) {
-            later.clone_into(&mut self.0);
+            later.clone_into(&mut self.text);
             return Some("");
         }
         if let Some(rest) = text.strip_prefix(printed) {
@@ -93,21 +132,22 @@ impl Streamed {
         let (kept, omitted) = cut_entry(text)?;
         match printed.strip_prefix(kept)?.get(omitted..) {
             Some(later) => {
-                later.clone_into(&mut self.0);
+                later.clone_into(&mut self.text);
                 Some("")
             }
             None => text.get(kept.len()..),
         }
     }
 
-    /// Takes `entry` of a history read again before it is printed. A prompt of
-    /// the user's starts another answer, so what was printed before it is
-    /// forgotten. Returns whether anything was.
+    /// Takes `entry` of a history read again before it is printed. Returns
+    /// whether that made it forget what is on screen.
     ///
-    /// An interrupted answer gets no entry and leaves no mark in the history,
-    /// so its text on screen could pass for the start of the next one. A
-    /// message sent while an answer was written reads the same way, and that
-    /// answer is then printed whole: a repeated start beats a lost answer.
+    /// It matters only for an answer the daemon no longer remembers, after a
+    /// restart of its or many answers later. That one may have been interrupted,
+    /// which leaves no mark in the history, so its text could pass for the start
+    /// of the next answer: a prompt of the user's forgets it. A prompt sent while
+    /// the answer was written reads the same way, and that answer is then printed
+    /// whole: a repeated start beats a lost answer.
     fn replay(&mut self, entry: &Entry) -> bool {
         let prompt = matches!(
             entry.kind,
@@ -116,16 +156,17 @@ impl Streamed {
                 ..
             }
         );
-        let forgets = prompt && entry.subagent.is_none() && !self.0.is_empty();
+        let forgets =
+            self.entries.is_none() && prompt && entry.subagent.is_none() && !self.text.is_empty();
         if forgets {
             self.clear();
         }
         forgets
     }
 
-    /// Forgets a message that will get no entry.
+    /// Forgets what was printed of an answer that will get no entry.
     fn clear(&mut self) {
-        self.0.clear();
+        self.text.clear();
     }
 }
 
@@ -248,7 +289,12 @@ impl<'a> Follow<'a> {
     /// requests waiting, as of `state`.
     pub(crate) fn show_state(&mut self, state: &TaskState) {
         self.subagents.clone_from(&state.subagents);
-        let rest = self.streamed.catch_up(state.partial.as_deref());
+        let (goes_on, rest) = self
+            .streamed
+            .catch_up(state.partial.as_deref(), &state.answers);
+        if !goes_on {
+            self.end_line();
+        }
         self.print_answer(rest);
         for prompt in &state.prompts {
             self.prompt_arrived(prompt.clone());
@@ -319,14 +365,12 @@ impl<'a> Follow<'a> {
                 self.asking = None;
                 self.questions.clear();
                 self.dialog = None;
+                self.streamed.resume(&state.answers);
                 self.show_history(match until {
                     Until::TurnEnds => entries_after(&history, self.began_after),
                     Until::Idle | Until::Detached => &history,
                 });
                 self.show_state(&state);
-                if state.partial.is_none() {
-                    self.end_line();
-                }
                 if state.task.status == TaskStatus::Idle && self.waited_for(until) {
                     return Ok(Some(ExitCode::SUCCESS));
                 }
@@ -335,9 +379,20 @@ impl<'a> Follow<'a> {
         }
     }
 
+    /// Prints what `update` says happened. Returns how to exit if following is
+    /// over under `until`; a deleted Task ends it whatever `until` is, as
+    /// nothing more comes.
+    ///
+    /// Computer use reaches only an overlay host's subscription, the CLI lists
+    /// Projects and Automations when asked, and who shares the Task and who
+    /// types in it are for a window: those print nothing.
     fn on_update(&mut self, update: Update, until: Until) -> Option<ExitCode> {
         match update {
             Update::Entry { entry } => self.show_entry(&entry),
+            Update::AnswerStarted { answer } => {
+                self.end_line();
+                self.streamed.begin(answer);
+            }
             Update::Text { delta } => self.text(&delta),
             Update::PermissionRequested { prompt } => self.prompt_arrived(prompt),
             Update::PermissionResolved { request, .. } => {
@@ -371,7 +426,6 @@ impl<'a> Follow<'a> {
                     return Some(ExitCode::FAILURE);
                 }
             }
-            // Nothing more comes for a Task that's gone, whatever `until` is.
             Update::TaskDeleted { .. } => {
                 self.end_line();
                 eprintln!("The Task was deleted.");
@@ -384,7 +438,6 @@ impl<'a> Follow<'a> {
                     eprintln!("{}", at_work_note(machine, by.as_deref()));
                 }
             }
-            // Computer use reaches only an overlay host's subscription.
             Update::TaskChanged { .. }
             | Update::OptionsChanged { .. }
             | Update::ContextWindowChanged { .. }
@@ -392,10 +445,8 @@ impl<'a> Follow<'a> {
             | Update::ComputerUseConsentResolved { .. }
             | Update::ComputerUseOverlay { .. }
             | Update::ConnectorsChanged
-            // The CLI lists Projects and Automations when asked.
             | Update::HeldChanged { .. }
             | Update::WaitingChanged { .. }
-            // Who shares the Task and who types in it are for a window.
             | Update::SharingChanged { .. }
             | Update::TypingChanged { .. }
             | Update::ProjectsChanged
@@ -452,6 +503,7 @@ impl<'a> Follow<'a> {
         (until != Until::Detached).then_some(code)
     }
 
+    /// Prints `entry` of the Task's history, unless it was printed before.
     fn show_entry(&mut self, entry: &Entry) {
         if !self.shown.insert(entry.id) {
             return;
@@ -473,7 +525,7 @@ impl<'a> Follow<'a> {
                 author: Author::Claude,
                 text,
                 ..
-            } => self.show_claude_message(text),
+            } => self.show_claude_message(entry.id, text),
             EntryKind::ToolCall { call, tool, .. } if tool == ASK_TOOL => {
                 self.asked_calls.insert(call.clone());
             }
@@ -514,10 +566,10 @@ impl<'a> Follow<'a> {
         }
     }
 
-    /// Prints `text`, a finished message of Claude's, or what of it its deltas
-    /// didn't.
-    fn show_claude_message(&mut self, text: &str) {
-        if let Some(rest) = self.streamed.finish(text) {
+    /// Prints `text`, the finished message of Claude's in the entry `id`, or
+    /// what of it its deltas didn't.
+    fn show_claude_message(&mut self, id: EntryId, text: &str) {
+        if let Some(rest) = self.streamed.finish_entry(id, text) {
             self.print_answer(rest);
         } else {
             self.end_line();

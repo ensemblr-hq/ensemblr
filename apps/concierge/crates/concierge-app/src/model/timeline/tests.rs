@@ -69,6 +69,7 @@ pub(crate) fn state(partial: Option<&str>, prompts: Vec<PermissionPrompt>) -> Ta
             ensemblr_projects: Vec::new(),
         },
         last_entry: None,
+        answers: Vec::new(),
         partial: partial.map(str::to_owned),
         prompts,
         questions: Vec::new(),

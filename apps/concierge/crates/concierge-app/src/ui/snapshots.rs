@@ -540,6 +540,7 @@ pub(super) fn task_state(task: TaskInfo) -> TaskState {
     TaskState {
         task,
         last_entry: None,
+        answers: Vec::new(),
         partial: None,
         prompts: Vec::new(),
         questions: Vec::new(),

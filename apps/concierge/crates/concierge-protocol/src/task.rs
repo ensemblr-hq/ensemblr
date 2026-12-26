@@ -170,6 +170,12 @@ pub struct TaskState {
     /// The text of the answer Claude is writing, as far as it got. Later
     /// [`Update::Text`](crate::Update::Text) deltas continue it.
     pub partial: Option<String>,
+    /// The latest answers that streamed while the daemon ran, oldest first.
+    /// The last is the one `partial` belongs to, while there is one. Later
+    /// [`Update::AnswerStarted`](crate::Update::AnswerStarted) updates add to
+    /// it. A client that was cut off finds the answer it was showing here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answers: Vec<Answer>,
     /// The permission requests waiting for an answer, oldest first.
     pub prompts: Vec<PermissionPrompt>,
     /// The Questions waiting for an answer, oldest first.
@@ -310,6 +316,23 @@ pub struct ContextWindowUsage {
     pub used: u64,
     /// The tokens the model's context window holds.
     pub window: u64,
+}
+
+ensemblr_base::id! {
+    /// Identifies an answer of Claude's that streams. It is never stored.
+    AnswerId
+}
+
+/// An answer of Claude's that streamed, and what became of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Answer {
+    /// Which answer it is.
+    #[serde(with = "wire::id")]
+    pub id: AnswerId,
+    /// The entries it became, in order. Empty while it is being written, and
+    /// for one cut off before it was complete, which gets none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<EntryId>,
 }
 
 /// Identifies an entry in a Task's history: the Machine that wrote it and
