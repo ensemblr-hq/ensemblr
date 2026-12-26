@@ -9,7 +9,7 @@ use std::fmt;
 use ensemblr_base::hex;
 use ensemblr_core::control::Lineage;
 use ensemblr_core::{
-    AutomationName, AutomationRunId, HarnessId, ProjectId, SessionId, WorkspaceId,
+    AutomationName, AutomationRef, AutomationRunId, HarnessId, ProjectId, SessionId, WorkspaceId,
 };
 use ensemblr_policy::{Role, Spelling};
 
@@ -159,6 +159,34 @@ pub enum Tree {
 }
 
 impl Origin {
+    /// The caller a run of `automation` of `project` is (ADR 0251): no
+    /// Workspace, no chat tab, bare tool names, and `run` in its lineage.
+    #[must_use]
+    pub const fn for_automation(
+        project: ProjectId,
+        automation: AutomationName,
+        run: AutomationRunId,
+    ) -> Self {
+        Self {
+            kind: OriginKind::Automation {
+                project,
+                automation,
+                run,
+            },
+            workspace: None,
+            lineage: Lineage {
+                automation: Some(AutomationRef {
+                    project,
+                    automation,
+                    run,
+                }),
+                ..Lineage::ROOT
+            },
+            has_chat_tab: false,
+            spelling: Spelling::Bare,
+        }
+    }
+
     /// The Session it is, if it is one.
     #[must_use]
     pub const fn session(&self) -> Option<SessionId> {
