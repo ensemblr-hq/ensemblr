@@ -14,6 +14,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::support::settings;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::paths::Places;
 use ensemblr_daemon::Config;
@@ -22,7 +23,7 @@ use ensemblr_protocol::settings::{
     ForgeOwner, ForgeOwnerKind, ForgeVisibility, OwnerBlock, PublishProblem, SettingsNotice,
     SettingsRequest, SettingsResponse,
 };
-use ensemblr_protocol::{Failure, Notice, Request, Response};
+use ensemblr_protocol::{Failure, Notice};
 
 /// A `gh` that answers the owners' and repositories' calls from fixtures,
 /// logs every call to `log`, and fails `repo create` when `refuse` is
@@ -87,16 +88,6 @@ fn daemon(directory: &Path) -> (InProcess, PathBuf) {
     })
     .unwrap();
     (daemon, bin)
-}
-
-async fn settings(
-    daemon: &InProcess,
-    request: SettingsRequest,
-) -> Result<SettingsResponse, Failure> {
-    match daemon.request(Request::Settings(request)).await? {
-        Response::Settings(response) => Ok(response),
-        other => panic!("{other:?}"),
-    }
 }
 
 /// The request for GitHub's owners.
@@ -238,6 +229,35 @@ async fn quick_start_makes_a_project_and_publishes_it() {
         owners,
         SettingsResponse::ForgeOwners { last: Some(last), .. } if last == "Acme"
     ));
+    daemon.close();
+}
+
+#[tokio::test]
+async fn quick_start_without_a_parent_uses_the_root_chosen_since_the_start() {
+    let directory = tempfile::tempdir().unwrap();
+    let (daemon, _) = daemon(directory.path());
+    let root = directory.path().join("chosen");
+    settings(&daemon, SettingsRequest::SetRoot { path: root.clone() })
+        .await
+        .unwrap();
+
+    let answer = settings(
+        &daemon,
+        SettingsRequest::CreateProject {
+            name: "moved".to_owned(),
+            parent: None,
+            owner: None,
+            forge: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        matches!(answer, SettingsResponse::ProjectCreated { .. }),
+        "{answer:?}"
+    );
+    assert!(root.join("repos/moved/.git").is_dir());
     daemon.close();
 }
 

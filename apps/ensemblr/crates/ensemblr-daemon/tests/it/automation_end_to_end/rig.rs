@@ -25,6 +25,7 @@ use serde_json::Value;
 use super::script;
 use crate::support::PATIENCE;
 use crate::support::control::control_fake;
+use crate::support::integrations::sign_in_linear;
 use crate::support::{Fixture, git};
 
 /// The time the rig's clock starts at, in milliseconds since the Unix epoch.
@@ -123,22 +124,9 @@ impl Rig {
             clock,
             linear,
         };
-        rig.sign_in_to_linear().await;
+        sign_in_linear(&rig.client, &rig.linear, "org-a").await;
         rig.commit_automation();
         rig
-    }
-
-    /// Signs the client in to the fake Linear organization, playing the
-    /// browser.
-    async fn sign_in_to_linear(&self) {
-        self.linear.sign_in_to("org-a");
-        let started = self.client.linear_sign_in().await.unwrap();
-        let (signed, browsed) = tokio::join!(
-            self.client.await_linear_sign_in(started.attempt),
-            self.linear.browse(&started.url)
-        );
-        assert_eq!(browsed, Ok(200));
-        signed.unwrap();
     }
 
     /// Commits the settings and the script to the remote's Base branch.

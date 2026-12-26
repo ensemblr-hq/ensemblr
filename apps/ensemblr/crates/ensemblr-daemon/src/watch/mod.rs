@@ -33,7 +33,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TrySendError};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -45,6 +45,7 @@ use tokio::sync::watch;
 
 use crate::git::WorkspaceGit;
 use crate::git::read::{self, Ignores};
+use crate::state::lock;
 
 /// How long a Workspace has to be quiet before its batch goes.
 const QUIET: Duration = Duration::from_millis(100);
@@ -184,7 +185,9 @@ impl Watch {
 
     /// Starts watching `workspace`'s worktree and git, sending its batches
     /// to `sink`, in place of whatever it watched before. Blocks while it
-    /// walks the worktree.
+    /// walks the worktree. Git's `refs` folder is watched whole, so the first
+    /// ref of a remote never fetched is heard. Git's paths are watched first,
+    /// so they are watched even past the limit.
     ///
     /// # Errors
     ///
@@ -205,10 +208,8 @@ impl Watch {
         let mut wanted = vec![
             (git_dir.clone(), RecursiveMode::NonRecursive),
             (common.clone(), RecursiveMode::NonRecursive),
-            (heads.clone(), RecursiveMode::Recursive),
-            (remotes.clone(), RecursiveMode::Recursive),
+            (common.join("refs"), RecursiveMode::Recursive),
         ];
-        // Git's paths come first, so they are watched even past the limit.
         wanted.extend(platform::worktree(&worktree));
 
         let mut registry = lock(&self.registry);
@@ -252,10 +253,6 @@ impl Watch {
         registry.watches.held.clear();
         registry.watches.watcher = None;
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Everything watched, shared by the watcher's thread and the Workspaces'
@@ -427,11 +424,15 @@ struct Registration {
 }
 
 impl Registration {
+    /// Whether a change at `path` can move a ref: `HEAD`, the packed refs,
+    /// the config, a ref of `refs`, or the folder of every remote's refs
+    /// appearing.
     fn is_ref(&self, path: &Path) -> bool {
         path == self.head
             || path == self.packed_refs
             || path == self.config
             || self.refs.iter().any(|refs| path.starts_with(refs))
+            || self.refs[1].parent() == Some(path)
     }
 }
 
@@ -873,6 +874,25 @@ mod tests {
     }
 
     #[test]
+    fn the_first_ref_of_a_remote_never_fetched_sends_a_ref_batch() {
+        let repo = repo("bach");
+        fs::remove_dir_all(repo.root.join(".git/refs/remotes")).unwrap();
+        let watching = watching();
+        let batches = open(&watching.watch, workspace(1), &repo.git);
+
+        git(
+            &repo.git.worktree,
+            &["update-ref", "refs/remotes/origin/bach", "HEAD"],
+        );
+
+        while !batches
+            .recv_timeout(crate::PATIENCE)
+            .expect("no batch came")
+            .refs
+        {}
+    }
+
+    #[test]
     fn workspaces_of_one_project_share_its_git_directory() {
         let repo = repo("bach");
         let other = repo.root.parent().unwrap().join("handel");
@@ -893,12 +913,12 @@ mod tests {
             git_dir: repo.root.join(".git/worktrees/handel"),
             ..repo.git.clone()
         };
-        let heads = repo.root.join(".git/refs/heads").canonicalize().unwrap();
+        let refs = repo.root.join(".git/refs").canonicalize().unwrap();
         let holders = |watch: &Watch| {
             super::lock(&watch.registry)
                 .watches
                 .held
-                .get(&heads)
+                .get(&refs)
                 .copied()
         };
         let watching = watching();

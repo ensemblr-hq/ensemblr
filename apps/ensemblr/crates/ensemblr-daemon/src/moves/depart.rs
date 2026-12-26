@@ -29,6 +29,7 @@ use ensemblr_protocol::{
 use tokio::time::Instant;
 
 use self::package::Parts;
+use super::arrive::{blocking, failed};
 use super::{HOLD_EXPIRES, MOVE_MOST, busy, hold, ledger, state};
 use crate::shared::Shared;
 use crate::state::Held;
@@ -126,41 +127,43 @@ fn origin_of(shared: &Shared, project: ProjectId) -> Option<(String, String)> {
     Some((info.origin?, info.origin_url.unwrap_or_default()))
 }
 
-/// `reason` as the failure a Move answers for what git or the disk did.
-fn failed(reason: impl Into<String>) -> MoveFailure {
-    MoveFailure::Failed {
-        reason: reason.into(),
-    }
-}
-
-/// Runs `work`, which reads files, off the async threads.
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, MoveFailure> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|_| failed("the daemon is stopping"))
-}
-
-/// A bundle's failure as the Move's.
+/// The bundle's failure `error` as the Move's.
 fn bundle_failure(error: BundleError) -> MoveFailure {
     match error {
         BundleError::BaseMissing(commit) => MoveFailure::BaseMissing { commit },
-        BundleError::TooLarge { size, limit } => MoveFailure::TooLarge {
-            size,
-            limit,
-            largest: vec![("bundle".to_owned(), size)],
-        },
-        error @ (BundleError::BranchCheckedOut(_) | BundleError::Failed(_)) => {
-            failed(error.to_string())
-        }
+        error @ BundleError::Failed(_) => failed(error.to_string()),
     }
 }
 
-/// A disk failure, logged, as the Move's.
+/// The disk failure `error`, logged, as the Move's.
 fn disk(error: &io::Error) -> MoveFailure {
     tracing::warn!(%error, "a Move couldn't read what it packs");
     failed("couldn't read the Workspace's files")
+}
+
+/// What a Move of `source` carries from the disk, as `shared`'s Harness homes
+/// say where to look: `.context/`'s files and the Sessions' transcripts.
+///
+/// # Errors
+///
+/// `Failed` when they can't be read, or the daemon is stopping.
+async fn carried(
+    shared: &Shared,
+    source: &Source,
+) -> Result<(workspace_bundle::Walked, Vec<workspace_bundle::Found>), MoveFailure> {
+    let (worktree, homes, conversations) = (
+        source.worktree.clone(),
+        shared.config.harness_homes.clone(),
+        source.conversations(),
+    );
+    blocking(move || -> io::Result<_> {
+        Ok((
+            workspace_bundle::walk(&worktree.join(".context"), "")?,
+            workspace_bundle::transcripts_of(&homes, &conversations, &worktree)?,
+        ))
+    })
+    .await?
+    .map_err(|error| disk(&error))
 }
 
 /// Whether `workspace` can move now, and what the dialog shows. Holds
@@ -175,18 +178,8 @@ pub(crate) async fn check(
 ) -> Result<MoveCheck, MoveFailure> {
     let source = source_of(shared, workspace)?;
     let busy = busy::of(shared, workspace).await;
-    let (worktree, homes, conversations) = (
-        source.worktree.clone(),
-        shared.config.harness_homes.clone(),
-        source.conversations(),
-    );
-    let files = blocking(move || -> io::Result<u64> {
-        let context = workspace_bundle::walk(&worktree.join(".context"), "")?;
-        let transcripts = workspace_bundle::transcripts_of(&homes, &conversations, &worktree)?;
-        Ok(package::sum(&context.files) + package::sum(&transcripts))
-    })
-    .await?
-    .map_err(|error| disk(&error))?;
+    let (context, transcripts) = carried(shared, &source).await?;
+    let files = package::sum(&context.files) + package::sum(&transcripts);
     Ok(MoveCheck {
         busy,
         harnesses: source.harnesses(),
@@ -219,7 +212,7 @@ pub(crate) async fn prepare(
     match pack_up(shared, workspace, (mv, to), &source, (&facts, origin)).await {
         Ok(prepared) => Ok(prepared),
         Err(failure) => {
-            hold::lift(shared, workspace, None);
+            hold::lift(shared, workspace, mv, None);
             Err(failure)
         }
     }
@@ -251,7 +244,7 @@ async fn begin(
     hold::set_work(shared, workspace, source.work, WorkState::Moving);
     let busy = busy::of(shared, workspace).await;
     if !busy.is_empty() {
-        hold::lift(shared, workspace, None);
+        hold::lift(shared, workspace, mv, None);
         return Err(MoveFailure::Busy { busy });
     }
     Ok((source, origin))
@@ -266,7 +259,15 @@ pub(super) fn sweep_leftovers(shared: &Shared) {
     }
 }
 
-/// Writes the package of a held Workspace and answers its manifest.
+/// Writes the package of the Workspace `mv` holds and answers its manifest.
+/// `shared` is the daemon, `to` the target, `source` what is moving, and
+/// `facts` with the origin what the manifest says of this side.
+///
+/// The record in `state.json` tells the target which Base branch to fetch
+/// when its clone lacks what the bundle builds on, as when the branch was
+/// never pushed. The package's path is noted before it is written, so lifting
+/// the hold deletes a partial one. Writing can outlast the hold: the package
+/// is then deleted and the Move is `Expired`.
 async fn pack_up(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -279,21 +280,7 @@ async fn pack_up(
     let bundle = workspace_bundle::write_for_move(shared, workspace)
         .await
         .map_err(bundle_failure)?;
-    let (worktree, homes, conversations) = (
-        source.worktree.clone(),
-        shared.config.harness_homes.clone(),
-        source.conversations(),
-    );
-    let (context, transcripts) = blocking(move || -> io::Result<_> {
-        Ok((
-            workspace_bundle::walk(&worktree.join(".context"), "")?,
-            workspace_bundle::transcripts_of(&homes, &conversations, &worktree)?,
-        ))
-    })
-    .await?
-    .map_err(|error| disk(&error))?;
-    // The record tells the target which Base branch to fetch when its clone
-    // lacks what the bundle builds on, as when the branch was never pushed.
+    let (context, transcripts) = carried(shared, source).await?;
     let moved = state::MovedState {
         bundle: Some(bundle.record.clone()),
         ..state::export(shared, workspace)?
@@ -317,16 +304,18 @@ async fn pack_up(
         });
     }
     let path = package::path_of(shared, mv);
-    // Noted before it is written, so lifting the hold deletes a partial one.
-    hold::set_package(shared, workspace, path.clone());
-    let digest = blocking(move || package::write(&path, &parts))
+    if !hold::set_package(shared, mv, path.clone()) {
+        return Err(MoveFailure::Expired);
+    }
+    let written = path.clone();
+    let digest = blocking(move || package::write(&written, &parts))
         .await?
         .map_err(|error| {
             tracing::warn!(%error, %workspace, "a Move couldn't write its package");
             failed("couldn't write the package")
         })?;
-    // Writing can take longer than the hold lasts.
     if !hold::touch(shared, mv) {
+        hold::remove_package(&path);
         return Err(MoveFailure::Expired);
     }
     ledger::out_started(shared, mv, workspace, to)?;
@@ -404,7 +393,9 @@ pub(crate) async fn read(
 }
 
 /// The commit point: archives the source's copy and writes `MovedAway`.
-/// Asked again for a finished Move, it answers `Ok`.
+/// Asked again for a finished Move, it answers `Ok`. Whatever slipped in
+/// between the look at Prepare and now would be lost, so what runs in the
+/// Workspace of `mv` is looked at again, through `shared`.
 ///
 /// # Errors
 ///
@@ -423,11 +414,10 @@ pub(crate) async fn finish(shared: &Arc<Shared>, mv: MoveId) -> Result<(), MoveF
         };
     };
     if held.touched + HOLD_EXPIRES <= Instant::now() {
-        hold::lift(shared, workspace, Some(MoveState::Expired));
+        hold::lift(shared, workspace, mv, Some(MoveState::Expired));
         return Err(MoveFailure::Expired);
     }
     hold::touch(shared, mv);
-    // Whatever slipped in between the look at Prepare and now would be lost.
     let busy = busy::of(shared, workspace).await;
     if !busy.is_empty() {
         return Err(MoveFailure::Busy { busy });
@@ -468,13 +458,13 @@ fn mark_moved(shared: &Shared, workspace: WorkspaceId, held: &Held) -> Result<()
             ?failure, %mv, %workspace,
             "a Move archived its source copy but couldn't note it; the work is in the archive"
         );
-        hold::lift(shared, workspace, Some(MoveState::Abandoned));
+        hold::lift(shared, workspace, mv, Some(MoveState::Abandoned));
         return Err(failed(
             "the Workspace was archived but the Move couldn't be noted",
         ));
     }
     crate::plans::moved(shared, &sessions, &[]);
-    hold::lift(shared, workspace, None);
+    hold::lift(shared, workspace, mv, None);
     Ok(())
 }
 
@@ -494,7 +484,7 @@ fn mark_moved(shared: &Shared, workspace: WorkspaceId, held: &Held) -> Result<()
 )]
 pub(crate) async fn abandon(shared: &Arc<Shared>, mv: MoveId) -> Result<(), MoveFailure> {
     if let Some((workspace, _)) = hold::find(shared, mv) {
-        hold::lift(shared, workspace, Some(MoveState::Abandoned));
+        hold::lift(shared, workspace, mv, Some(MoveState::Abandoned));
         return Ok(());
     }
     match status(shared, mv) {
@@ -504,19 +494,29 @@ pub(crate) async fn abandon(shared: &Arc<Shared>, mv: MoveId) -> Result<(), Move
     }
 }
 
-/// What became of `mv`. A Move with a hold is `Prepared` and its hold is
-/// renewed; one the ledger has `Prepared` and no hold keeps lost it to a
-/// restart, and is `Expired`.
+/// What became of the Move `mv`, by `shared`'s holds and ledger. A Move with a
+/// hold is `Prepared` and its hold is renewed; one the ledger has `Prepared`
+/// and no hold keeps lost it to a restart, and is `Expired`.
+///
+/// A ledger that can't be read answers `Prepared` too, which a target leaves
+/// alone and asks about again: it discards its arrival on any other guess.
 pub(crate) fn status(shared: &Shared, mv: MoveId) -> MoveState {
     if hold::touch(shared, mv) {
         return MoveState::Prepared;
     }
     match ledger::out_state(shared, mv) {
-        MoveState::Prepared => {
+        Ok(MoveState::Prepared) => {
             hold::note(shared, mv, MoveState::Expired);
             hold::remove_package(&package::path_of(shared, mv));
             MoveState::Expired
         }
-        other => other,
+        Ok(other) => other,
+        Err(error) => {
+            tracing::error!(
+                target: "ensemblr_daemon::moves::ledger",
+                %error, %mv, "couldn't read the Move ledger"
+            );
+            MoveState::Prepared
+        }
     }
 }

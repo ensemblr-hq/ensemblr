@@ -29,12 +29,6 @@ pub(super) struct Slot {
     stop: Option<oneshot::Sender<()>>,
 }
 
-impl Slot {
-    pub(super) const fn run(&self) -> &FixRun {
-        &self.run
-    }
-}
-
 /// The checks that a run for `program` changes the answer of.
 fn checks_of(program: Program) -> Vec<CheckId> {
     match program {
@@ -57,7 +51,7 @@ fn invalid(field: &str) -> Failure {
 ///
 /// `invalid_request` when the daemon doesn't do that (an Install off macOS,
 /// Pi, a way the program hasn't) or one already runs for the program.
-pub(super) fn start(
+pub(crate) fn start(
     shared: &Arc<Shared>,
     program: Program,
     kind: FixKind,
@@ -109,6 +103,9 @@ pub(super) fn start(
 
 /// Stops `program`'s run, or clears the failure it left → `Done`.
 ///
+/// A running job sees the stop and ends, and `settle` empties its slot. A
+/// failed one runs nothing, so only its message goes.
+///
 /// # Errors
 ///
 /// None: a program with no run has nothing to stop.
@@ -116,16 +113,14 @@ pub(super) fn start(
     clippy::unnecessary_wraps,
     reason = "settings_ops takes every owner's answer as a Result"
 )]
-pub(super) fn stop(shared: &Arc<Shared>, program: Program) -> Result<Response, Failure> {
+pub(crate) fn stop(shared: &Arc<Shared>, program: Program) -> Result<Response, Failure> {
     let mut inner = shared.settings.setup.lock();
     let Some(slot) = inner.fixes.get_mut(&program) else {
         return Ok(Response::Done);
     };
     if let Some(stop) = slot.stop.take() {
-        // Running: the job sees it, ends, and `settle` empties the slot.
         let _heard = stop.send(());
     } else if !slot.run.is_active() {
-        // Failed: nothing runs; the user is done with the message.
         inner.fixes.remove(&program);
         changed(shared, &mut inner);
     }
@@ -215,11 +210,7 @@ pub(super) fn device_code(lines: &[String]) -> Option<(String, String)> {
 
 /// Every program's run, in order, for the report.
 pub(super) fn runs(inner: &Inner) -> Vec<FixRun> {
-    inner
-        .fixes
-        .values()
-        .map(|slot| slot.run().clone())
-        .collect()
+    inner.fixes.values().map(|slot| slot.run.clone()).collect()
 }
 
 #[cfg(test)]

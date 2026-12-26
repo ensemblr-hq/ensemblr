@@ -2,13 +2,14 @@
 //! journal, opening and following a Session (phase 6, Builder B).
 
 use super::PATIENCE;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ensemblr_client::{
-    Client, LiveBlock, NewWorkspace, SessionChange, SessionEvent, SessionState,
+    AttachmentSource, Client, LiveBlock, NewWorkspace, SessionChange, SessionEvent, SessionState,
     SessionSubscription, SessionSummary, SessionView, SourceRequest,
 };
+use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_daemon::{Config, Daemon};
@@ -88,6 +89,60 @@ pub(crate) fn fake(rate: f64) -> FakeConfig {
     }
 }
 
+/// A daemon on the fake, a client, and a live Workspace, as [`start`] made
+/// them.
+pub(crate) struct Started {
+    pub(crate) fixture: Fixture,
+    pub(crate) daemon: Daemon,
+    pub(crate) client: Client,
+    pub(crate) workspace: WorkspaceId,
+}
+
+/// Starts a daemon with `config` on `fixture`'s places, connects a client,
+/// and adds the fixture's Project with one Workspace on its default branch.
+/// Returns them with `fixture`.
+pub(crate) async fn start(fixture: Fixture, config: Config) -> Started {
+    let daemon = Daemon::start(config).await.unwrap();
+    let client = Client::connect(daemon.socket(), "session test")
+        .await
+        .unwrap();
+    let project = client.add_project(&fixture.root).await.unwrap();
+    let workspace = client
+        .create_workspace(NewWorkspace {
+            id: None,
+            project: project.id,
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: None,
+        })
+        .await
+        .unwrap()
+        .summary
+        .id;
+    Started {
+        fixture,
+        daemon,
+        client,
+        workspace,
+    }
+}
+
+/// `session`'s rows in the `timeline` table of `fixture`'s places, in order,
+/// once the writer wrote them: after the daemon stopped, or a moment after
+/// the last entry.
+pub(crate) fn stored(fixture: &Fixture, session: SessionId) -> Vec<TimelineEntry> {
+    let store = rusqlite::Connection::open(fixture.places.database()).unwrap();
+    let mut select = store
+        .prepare("SELECT body FROM timeline WHERE session = ?1 ORDER BY seq")
+        .unwrap();
+    select
+        .query_map([session.to_string()], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(|body| serde_json::from_str(&body.unwrap()).unwrap())
+        .collect()
+}
+
 /// A daemon on the fake, a client, and a Workspace to open Sessions in.
 pub(crate) struct World {
     pub(crate) fixture: Fixture,
@@ -118,29 +173,13 @@ impl World {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
-        let daemon = Daemon::start(config(&fixture, &fake, tweak)).await.unwrap();
-        let client = Client::connect(daemon.socket(), "session test")
-            .await
-            .unwrap();
-        let project = client.add_project(&fixture.root).await.unwrap();
-        let workspace = client
-            .create_workspace(NewWorkspace {
-                id: None,
-                project: project.id,
-                source: SourceRequest::DefaultBranch,
-                base: None,
-                name: None,
-                prompt: None,
-            })
-            .await
-            .unwrap()
-            .summary
-            .id;
+        let config = config(&fixture, &fake, tweak);
+        let started = start(fixture, config).await;
         Self {
-            fixture,
-            daemon: Some(daemon),
-            client,
-            workspace,
+            fixture: started.fixture,
+            daemon: Some(started.daemon),
+            client: started.client,
+            workspace: started.workspace,
             fake,
             tweak,
         }
@@ -179,18 +218,9 @@ impl World {
         Follow { subscription, view }
     }
 
-    /// `session`'s rows in the `timeline` table, once the writer wrote
-    /// them: after the daemon stopped, or a moment after the last entry.
+    /// [`stored`] for `session`, on this World's places.
     pub(crate) fn stored(&self, session: SessionId) -> Vec<TimelineEntry> {
-        let store = rusqlite::Connection::open(self.fixture.places.database()).unwrap();
-        let mut select = store
-            .prepare("SELECT body FROM timeline WHERE session = ?1 ORDER BY seq")
-            .unwrap();
-        select
-            .query_map([session.to_string()], |row| row.get::<_, String>(0))
-            .unwrap()
-            .map(|body| serde_json::from_str(&body.unwrap()).unwrap())
-            .collect()
+        stored(&self.fixture, session)
     }
 
     /// Stops the daemon.
@@ -291,6 +321,33 @@ pub(crate) fn fold(view: &mut SessionView, change: SessionChange) {
         SessionChange::Detail { detail } => view.detail = *detail,
         SessionChange::Activity(_) => {}
     }
+}
+
+/// The worktree of `world`'s Workspace.
+pub(crate) async fn worktree(world: &World) -> PathBuf {
+    let summaries = world.client.subscribe_workspaces().await.unwrap();
+    let summary = summaries
+        .workspaces()
+        .iter()
+        .find(|summary| summary.id == world.workspace)
+        .unwrap()
+        .clone();
+    world.fixture.worktree(&summary)
+}
+
+/// Stores a two-line paste named `paste` in `world`'s Workspace, as the
+/// composer's tray holds it, and returns it.
+pub(crate) async fn long_paste(world: &World) -> Attachment {
+    let source = AttachmentSource::Text {
+        text: "a long paste\nof two lines\n".to_owned(),
+        kind: AttachmentKind::Text,
+        name: "paste".to_owned(),
+    };
+    world
+        .client
+        .store_attachment(world.workspace, source)
+        .await
+        .unwrap()
 }
 
 /// config.json with `app.general.followUpBehavior` set to `behaviour`.

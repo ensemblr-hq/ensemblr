@@ -23,10 +23,12 @@ use crate::config::Config;
 use crate::daemon::Daemon;
 use crate::state::lock;
 
-struct Node {
-    daemon: Daemon,
-    client: Client,
-    _top: TempDir,
+/// A Machine: a daemon of its own and a client of its socket.
+pub(super) struct Node {
+    pub(super) daemon: Daemon,
+    pub(super) client: Client,
+    pub(super) places: Places,
+    pub(super) _top: TempDir,
 }
 
 /// A daemon on a loopback port of its own, and a client of it.
@@ -35,11 +37,12 @@ async fn node() -> Node {
 }
 
 /// [`node`], its daemon's configuration as `tweak` leaves it.
-async fn node_with(tweak: fn(&mut Config)) -> Node {
+pub(super) async fn node_with(tweak: impl FnOnce(&mut Config)) -> Node {
     let top = tempfile::tempdir().unwrap();
+    let places = Places::under(&top.path().join("dirs"));
     let mut config = Config {
         harnesses: false,
-        ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
+        ..Config::new(places.clone()).without_file_watching()
     };
     tweak(&mut config);
     let daemon = Daemon::start(config).await.unwrap();
@@ -56,12 +59,13 @@ async fn node_with(tweak: fn(&mut Config)) -> Node {
     Node {
         daemon,
         client,
+        places,
         _top: top,
     }
 }
 
 /// Both join and each takes the other's list, as an app does.
-async fn pair(a: &Node, b: &Node) {
+pub(super) async fn pair(a: &Node, b: &Node) {
     a.client.fleet_join().await.unwrap();
     b.client.fleet_join().await.unwrap();
     let from_a = a.client.fleet_view().await.unwrap().list;
@@ -197,8 +201,8 @@ async fn a_changed_list_is_passed_on_once_and_an_unchanged_one_is_not() {
     pair(&a, &b).await;
     quiet(&[&a.daemon, &b.daemon]).await;
     let (sent_a, sent_b) = (
-        a.daemon.shared().fleet.passed_on(),
-        b.daemon.shared().fleet.passed_on(),
+        a.daemon.shared().fleet.gossip.sent(),
+        b.daemon.shared().fleet.gossip.sent(),
     );
     let key = a.client.fleet_view().await.unwrap().me.unwrap().key;
 
@@ -213,15 +217,14 @@ async fn a_changed_list_is_passed_on_once_and_an_unchanged_one_is_not() {
     })
     .await;
     quiet(&[&a.daemon, &b.daemon]).await;
-    // A told B; B's list changed, so it told A; A's didn't, so it stopped.
-    assert_eq!(a.daemon.shared().fleet.passed_on(), sent_a + 1);
-    assert_eq!(b.daemon.shared().fleet.passed_on(), sent_b + 1);
+    assert_eq!(a.daemon.shared().fleet.gossip.sent(), sent_a + 1);
+    assert_eq!(b.daemon.shared().fleet.gossip.sent(), sent_b + 1);
 
     let list = a.client.fleet_view().await.unwrap().list;
     a.client.fleet_merge(list).await.unwrap();
     quiet(&[&a.daemon, &b.daemon]).await;
-    assert_eq!(a.daemon.shared().fleet.passed_on(), sent_a + 1);
-    assert_eq!(b.daemon.shared().fleet.passed_on(), sent_b + 1);
+    assert_eq!(a.daemon.shared().fleet.gossip.sent(), sent_a + 1);
+    assert_eq!(b.daemon.shared().fleet.gossip.sent(), sent_b + 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

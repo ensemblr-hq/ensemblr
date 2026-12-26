@@ -9,7 +9,7 @@ use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal, Script};
 use ensemblr_harness::{BackgroundKind, BackgroundOutcome, GoalCapability, GoalChange, GoalStatus};
 use ensemblr_protocol::{AgentFailure, Failure, Request, Response, SessionState};
 
-use super::{PATIENCE, Path, World, ops, sleep, timeout, world_with_fake};
+use super::{Path, World, ops, world_with_fake};
 use crate::hub::sessions::SessionFeed;
 use crate::sessions;
 
@@ -29,15 +29,11 @@ async fn fixture(capability: GoalCapability, steps: &str) -> (World, FakeJournal
 }
 
 /// Waits for an actor change, observed through its Session feed.
+///
+/// Waits until `ready` holds of the feed of `world`'s Session `id`.
 async fn wait_for(world: &World, id: SessionId, ready: impl Fn(&SessionFeed) -> bool) {
     let feed = world.shared.live.hub.session(id).unwrap();
-    timeout(PATIENCE, async {
-        while !ready(&feed) {
-            sleep(std::time::Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap();
+    world.until("the actor changed", |_| ready(&feed)).await;
 }
 
 /// Sends a goal mutation as the protocol client would.
@@ -82,9 +78,7 @@ async fn native_goal_mutations_respect_pending_plan_review() {
     })
     .await;
 
-    crate::plans::submit(&world.shared, id, "plan", None, "# Prepare the rollout")
-        .await
-        .unwrap();
+    crate::plans::submit(&world.shared, id, "plan", None, "# Prepare the rollout").unwrap();
     assert!(matches!(
         goal(&world, id, GoalChange::Pause).await,
         Ok(Response::Done)

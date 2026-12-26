@@ -9,14 +9,9 @@ use ensemblr_protocol::{
 };
 use ensemblr_update::daemon::InstallAction;
 
-use super::fixture::{Fixture, MINUTE, T0, git, name, settings};
+use super::fixture::{Fixture, MINUTE, T0, git, name, one, settle};
 use crate::automation::{handle, places};
 use crate::hub::tests::{subscriber, updates};
-
-/// A settings file with one automation, `job`, every minute.
-fn one(command: &str) -> String {
-    settings(&[("job", "1m", command, "30s")])
-}
 
 #[tokio::test]
 async fn enable_refuses_a_command_the_user_was_not_shown() {
@@ -201,11 +196,6 @@ async fn a_subscriber_that_is_behind_hears_only_the_newest_list_of_a_project() {
         panic!("{pushed:?}");
     };
     assert!(newest.busy);
-}
-
-/// Lets a spawned task run until it waits for something.
-async fn settle() {
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
 }
 
 #[tokio::test]

@@ -16,6 +16,7 @@
 
 use std::ffi::OsStr;
 use std::io::ErrorKind;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -48,7 +49,15 @@ const NAME_MAX: usize = 100;
 /// The first commit's message.
 const FIRST_COMMIT: &str = "Initial commit";
 
-/// Runs `gh` with `args`, in `dir` when given, with review's deadline.
+/// Runs `gh` with `args`, in `dir` when given, as `config` says, with review's
+/// deadline.
+///
+/// Not `crate::gh`'s runner: the warning here keeps this module's log target,
+/// which a log filter names.
+///
+/// # Errors
+///
+/// `GhUnavailable` when `gh` couldn't be started.
 async fn gh<I, S>(config: &Config, dir: Option<&Path>, args: I) -> Result<Ran, Failure>
 where
     I: IntoIterator<Item = S>,
@@ -337,7 +346,7 @@ pub(crate) async fn create(
     target: Option<ensemblr_protocol::settings::ForgeTarget>,
 ) -> Result<Response, Failure> {
     let name = repository_name(&name)?;
-    let parent = parent.unwrap_or_else(|| shared.config.places.repos());
+    let parent = parent.unwrap_or_else(|| crate::root::places(shared).repos());
     if !parent.is_absolute() {
         return Err(Failure::InvalidRequest {
             field: "parent".to_owned(),
@@ -506,7 +515,13 @@ pub(crate) fn is_bare_host(host: &str) -> bool {
     })
 }
 
-/// Reads JSON from `host` and `path`, returning a typed API failure on rejection.
+/// Reads JSON as `T` from `path` of `host`'s API, with `shared`'s `glab`.
+///
+/// # Errors
+///
+/// `InvalidRequest` for a host that isn't bare; the sign-in or rate-limit
+/// repair when that is what `host` answered; `GlabFailed` for any other
+/// refusal and for a body of another shape.
 pub(crate) async fn gitlab_json<T: serde::de::DeserializeOwned>(
     shared: &Shared,
     host: &str,
@@ -518,6 +533,9 @@ pub(crate) async fn gitlab_json<T: serde::de::DeserializeOwned>(
         });
     }
     let answer = crate::glab::api(&shared.config, host, "GET", path, &[], None).await?;
+    if let Some(failure) = crate::integrations::trackers::glab_repair(&answer, host) {
+        return Err(failure);
+    }
     if !answer.ok() {
         return Err(Failure::GlabFailed {
             command: ensemblr_protocol::GlabCommand::Api,
@@ -528,6 +546,35 @@ pub(crate) async fn gitlab_json<T: serde::de::DeserializeOwned>(
         command: ensemblr_protocol::GlabCommand::Api,
         status: Some(0),
     })
+}
+
+/// Reads `path` of `host`'s list API a page at a time with `shared`'s `glab`,
+/// handing each to `each`, until a page is short, `each` breaks, or
+/// [`REPOSITORIES`] were asked for. `path` carries no paging of its own.
+///
+/// # Errors
+///
+/// What [`gitlab_json`] returns for any page.
+async fn gitlab_pages(
+    shared: &Shared,
+    host: &str,
+    path: &str,
+    mut each: impl FnMut(Vec<serde_json::Value>) -> ControlFlow<()>,
+) -> Result<(), Failure> {
+    let joined = if path.contains('?') { '&' } else { '?' };
+    for page in 1..=REPOSITORIES.div_ceil(PAGE) {
+        let listed: Vec<serde_json::Value> = gitlab_json(
+            shared,
+            host,
+            &format!("{path}{joined}per_page={PAGE}&page={page}"),
+        )
+        .await?;
+        let short = listed.len() < PAGE;
+        if each(listed).is_break() || short {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// Reads `key` of a JSON object as a string.
@@ -561,14 +608,7 @@ async fn user_namespace_name(
     username: &str,
 ) -> Result<Option<String>, Failure> {
     let mut found = None;
-    for page in 1..=REPOSITORIES.div_ceil(PAGE) {
-        let namespaces: Vec<serde_json::Value> = gitlab_json(
-            shared,
-            host,
-            &format!("namespaces?per_page={PAGE}&page={page}"),
-        )
-        .await?;
-        let short = namespaces.len() < PAGE;
+    gitlab_pages(shared, host, "namespaces", |namespaces| {
         for namespace in &namespaces {
             if str_field(namespace, "kind") == Some("user")
                 && str_field(namespace, "full_path") == Some(username)
@@ -577,10 +617,9 @@ async fn user_namespace_name(
                 found = Some(name.to_owned());
             }
         }
-        if short {
-            break;
-        }
-    }
+        ControlFlow::Continue(())
+    })
+    .await?;
     Ok(found)
 }
 
@@ -618,25 +657,16 @@ async fn group_paths(
     level: u32,
 ) -> Result<std::collections::HashSet<String>, Failure> {
     let mut paths = std::collections::HashSet::new();
-    for page in 1..=REPOSITORIES.div_ceil(PAGE) {
-        let groups: Vec<serde_json::Value> = gitlab_json(
-            shared,
-            host,
-            &format!(
-                "groups?min_access_level={level}&all_available=false&per_page={PAGE}&page={page}"
-            ),
-        )
-        .await?;
-        let short = groups.len() < PAGE;
+    let path = format!("groups?min_access_level={level}&all_available=false");
+    gitlab_pages(shared, host, &path, |groups| {
         paths.extend(
             groups
                 .iter()
                 .filter_map(|group| str_field(group, "full_path").map(str::to_owned)),
         );
-        if short {
-            break;
-        }
-    }
+        ControlFlow::Continue(())
+    })
+    .await?;
     Ok(paths)
 }
 
@@ -685,23 +715,27 @@ async fn group_owners(shared: &Arc<Shared>, host: &str) -> Result<Vec<ForgeOwner
             30
         }
     };
-    let mut found = Vec::new();
-    for page in 1..=REPOSITORIES.div_ceil(PAGE) {
-        let groups: Vec<serde_json::Value> = gitlab_json(
-            shared,
-            host,
-            &format!("groups?min_access_level=30&all_available=false&per_page={PAGE}&page={page}"),
-        )
-        .await?;
-        let short = groups.len() < PAGE;
-        for group in &groups {
-            found.push(group_owner(group, level_of(group))?);
+    let mut listed = Vec::new();
+    let mut unreadable = None;
+    let path = "groups?min_access_level=30&all_available=false";
+    gitlab_pages(shared, host, path, |groups| {
+        let page: Result<Vec<_>, _> = groups
+            .iter()
+            .map(|group| group_owner(group, level_of(group)))
+            .collect();
+        match page {
+            Ok(owners) => {
+                listed.extend(owners);
+                ControlFlow::Continue(())
+            }
+            Err(failure) => {
+                unreadable = Some(failure);
+                ControlFlow::Break(())
+            }
         }
-        if short {
-            break;
-        }
-    }
-    Ok(found)
+    })
+    .await?;
+    unreadable.map_or(Ok(listed), Err)
 }
 
 /// Lists creation namespaces on `host` with `shared`'s `glab`, returning the
@@ -743,9 +777,8 @@ pub(crate) async fn forge_repositories(
     owner: Option<String>,
 ) -> Result<Response, Failure> {
     let mut repositories = Vec::new();
-    for page in 1..=REPOSITORIES.div_ceil(PAGE) {
-        let listed: Vec<serde_json::Value> = gitlab_json(shared, &host, &format!("projects?membership=true&order_by=last_activity_at&sort=desc&per_page={PAGE}&page={page}")).await?;
-        let short = listed.len() < PAGE;
+    let path = "projects?membership=true&order_by=last_activity_at&sort=desc";
+    gitlab_pages(shared, &host, path, |listed| {
         repositories.extend(listed.into_iter().filter_map(|project| {
             let path = str_field(&project, "path_with_namespace")?;
             if owner.as_ref().is_some_and(|owner| {
@@ -765,10 +798,9 @@ pub(crate) async fn forge_repositories(
                 updated_at: str_field(&project, "last_activity_at").map(str::to_owned),
             })
         }));
-        if short {
-            break;
-        }
-    }
+        ControlFlow::Continue(())
+    })
+    .await?;
     Ok(Response::Settings(SettingsResponse::ForgeRepositories {
         repositories,
     }))
@@ -787,30 +819,26 @@ async fn publish_gitlab(
         url::form_urlencoded::byte_serialize(owner.rsplit('/').next().unwrap_or(owner).as_bytes())
             .collect::<String>();
     let mut namespace = None;
-    for page in 1..=REPOSITORIES.div_ceil(PAGE) {
-        let namespaces: Vec<serde_json::Value> = gitlab_json(
-            shared,
-            host,
-            &format!("namespaces?search={search}&per_page={PAGE}&page={page}"),
-        )
-        .await
-        .map_err(|error| {
-            if matches!(error, Failure::GlabUnavailable) {
-                PublishProblem::GlabMissing
-            } else {
-                PublishProblem::GlabFailed
-            }
-        })?;
-        let short = namespaces.len() < PAGE;
+    let path = format!("namespaces?search={search}");
+    gitlab_pages(shared, host, &path, |namespaces| {
         namespace = namespaces
             .iter()
             .find(|namespace| str_field(namespace, "full_path") == Some(owner))
-            .and_then(|namespace| namespace.get("id").and_then(serde_json::Value::as_u64))
-            .or(namespace);
-        if namespace.is_some() || short {
-            break;
+            .and_then(|namespace| namespace.get("id").and_then(serde_json::Value::as_u64));
+        if namespace.is_some() {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
         }
-    }
+    })
+    .await
+    .map_err(|error| {
+        if matches!(error, Failure::GlabUnavailable) {
+            PublishProblem::GlabMissing
+        } else {
+            PublishProblem::GlabFailed
+        }
+    })?;
     let namespace = namespace.ok_or(PublishProblem::OwnerRefused)?.to_string();
     let answer = crate::glab::api(
         &shared.config,
@@ -838,7 +866,7 @@ async fn publish_gitlab(
     let project: serde_json::Value =
         serde_json::from_slice(&answer.body).map_err(|_| PublishProblem::GlabFailed)?;
     let mut command = spawn::command(&shared.config, &shared.config.glab);
-    crate::glab::scope_tokens(&shared.config, &mut command, Some(host));
+    crate::glab::scope_tokens(&mut command, Some(host));
     command.args(["config", "get", "git_protocol", "--host", host]);
     let https = tokio::time::timeout(std::time::Duration::from_secs(45), command.output())
         .await

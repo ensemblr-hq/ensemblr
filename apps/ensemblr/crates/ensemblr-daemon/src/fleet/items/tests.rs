@@ -11,15 +11,12 @@ use std::future::Future;
 use std::io;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ensemblr_client::Client;
 use ensemblr_core::fleet::sync::{ItemKey, Stamp};
 use ensemblr_core::fleet::{Listen, ListenSetting, MachineKey};
 use ensemblr_core::integrations::SecretScope;
-use ensemblr_core::paths::Places;
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_infisical::fake::FakeInfisical;
 use ensemblr_kaneo::fake::FakeKaneo;
@@ -31,15 +28,14 @@ use ensemblr_protocol::{
     SourceRequest,
 };
 use ensemblr_secrets::{Store, StoreError};
-use tempfile::TempDir;
 use tokio::net::UnixStream;
 
 use super::{forget, held, leftovers, me};
 use crate::PATIENCE;
-use crate::config::Config;
 use crate::daemon::Daemon;
-use crate::fleet::tests::{quiet as fleet_quiet, until};
+use crate::fleet::tests::{Node, node_with, pair, quiet as fleet_quiet, until};
 use crate::fleet::{gossip, requests, share_soon};
+use crate::git::read::tests::git;
 use crate::integrations::local::keys;
 use crate::integrations::secrets::rows;
 use crate::shared::Shared;
@@ -51,42 +47,16 @@ const KANEO_KEY: &str = "kaneo-api-key-91b4e";
 const ROW_VALUE: &str = "live-row-value-7f3a91";
 const ORIGIN: &str = "git@github.com:acme/web.git";
 
-/// A Machine: a daemon of its own and a client of its socket.
-struct Node {
-    daemon: Daemon,
-    client: Client,
-    places: Places,
-    _top: TempDir,
-}
-
 impl Node {
     /// A daemon that hasn't joined, listening on loopback once it does.
     async fn start() -> Self {
-        Self::configured(|_| {}).await
+        node_with(|_| {}).await
     }
 
-    /// Starts a daemon after `configure` adjusts its isolated configuration.
-    async fn configured(configure: impl FnOnce(&mut Config)) -> Self {
-        let top = tempfile::tempdir().unwrap();
-        let places = Places::under(&top.path().join("dirs"));
-        let mut config = Config {
-            harnesses: false,
-            ..Config::new(places.clone()).without_file_watching()
-        };
-        configure(&mut config);
-        let daemon = Daemon::start(config).await.unwrap();
-        let client = Client::connect(daemon.socket(), "fleet-items-test")
-            .await
-            .unwrap();
-        let node = Self {
-            daemon,
-            client,
-            places,
-            _top: top,
-        };
-        node.listen(Listen::Addresses(vec![Ipv4Addr::LOCALHOST.into()]))
-            .await;
-        node
+    /// [`node_with`] under the name `linear::node` calls, its daemon's
+    /// configuration as `tweak` leaves it.
+    async fn configured(tweak: impl FnOnce(&mut crate::config::Config)) -> Self {
+        node_with(tweak).await
     }
 
     /// Sets where it listens.
@@ -174,6 +144,18 @@ impl Node {
             .unwrap();
     }
 
+    /// Connects `fake`'s Kaneo with [`KANEO_KEY`] and answers the account.
+    async fn add_kaneo(&self, fake: &FakeKaneo) -> ensemblr_protocol::KaneoAccountInfo {
+        self.client
+            .kaneo_connect(
+                fake.endpoints.web.clone(),
+                None,
+                SecretValue::new(KANEO_KEY.to_owned()),
+            )
+            .await
+            .unwrap()
+    }
+
     /// The client secret of its one Machine Identity, as its keyring holds it.
     async fn client_secret(&self) -> Option<String> {
         let account = self.client.infisical_accounts().await.unwrap().pop()?;
@@ -205,28 +187,6 @@ impl Node {
     }
 }
 
-/// Runs git in `dir` with a fixed identity and no user configuration.
-fn git(dir: &Path, args: &[&str]) {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .envs([
-            ("GIT_CONFIG_GLOBAL", "/dev/null"),
-            ("GIT_CONFIG_SYSTEM", "/dev/null"),
-            ("GIT_AUTHOR_NAME", "Test"),
-            ("GIT_AUTHOR_EMAIL", "test@example.com"),
-            ("GIT_COMMITTER_NAME", "Test"),
-            ("GIT_COMMITTER_EMAIL", "test@example.com"),
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
 /// Takes `items` in on `shared` as `me`, from nobody in particular.
 async fn apply(
     shared: &Arc<Shared>,
@@ -252,16 +212,6 @@ async fn everything(node: &Node) -> Vec<FleetItem> {
 fn stop(node: &Node) {
     lock(&node.shared().fleet.tasks)[0].abort();
     node.shared().fleet.gossip.clear();
-}
-
-/// Both join and each takes the other's list, as an app does.
-async fn pair(a: &Node, b: &Node) {
-    a.client.fleet_join().await.unwrap();
-    b.client.fleet_join().await.unwrap();
-    let from_a = a.client.fleet_view().await.unwrap().list;
-    let from_b = b.client.fleet_view().await.unwrap().list;
-    a.client.fleet_merge(from_b).await.unwrap();
-    b.client.fleet_merge(from_a).await.unwrap();
 }
 
 /// [`fleet_quiet`] for the daemons of `nodes`.
@@ -328,15 +278,7 @@ async fn a_kaneo_account_added_on_one_member_reaches_the_other() {
     let fake = kaneo().await;
     let (a, b) = paired().await;
 
-    let account = a
-        .client
-        .kaneo_connect(
-            fake.endpoints.web.clone(),
-            None,
-            SecretValue::new(KANEO_KEY.to_owned()),
-        )
-        .await
-        .unwrap();
+    let account = a.add_kaneo(&fake).await;
 
     until("B has the Kaneo account", || async {
         !b.client
@@ -944,14 +886,7 @@ async fn no_secret_is_in_the_store_the_log_or_debug_output() {
     tracing::subscriber::set_global_default(subscriber).unwrap();
     let (a, b, _fake) = sharing().await;
     let fake = kaneo().await;
-    a.client
-        .kaneo_connect(
-            fake.endpoints.web.clone(),
-            None,
-            SecretValue::new(KANEO_KEY.to_owned()),
-        )
-        .await
-        .unwrap();
+    a.add_kaneo(&fake).await;
     until("B has the Kaneo account", || async {
         !b.client
             .integrations_overview()
@@ -1050,15 +985,7 @@ async fn a_received_kaneo_account_resets_sync_progress_and_call_budget() {
     fake.without_rate_headers();
     fake.set("/project", serde_json::json!([]));
     let (a, b) = paired().await;
-    let account = a
-        .client
-        .kaneo_connect(
-            fake.endpoints.web.clone(),
-            None,
-            SecretValue::new(KANEO_KEY.into()),
-        )
-        .await
-        .unwrap();
+    let account = a.add_kaneo(&fake).await;
     until("B has Kaneo", || async {
         !kaneo::accounts::all(b.shared()).is_empty()
     })
@@ -1083,15 +1010,7 @@ async fn a_received_kaneo_account_resets_sync_progress_and_call_budget() {
             .reserve(tokio::time::Instant::now(), Spender::User),
         Decision::Ready
     );
-    let info = a
-        .client
-        .kaneo_connect(
-            fake.endpoints.web.clone(),
-            None,
-            SecretValue::new(KANEO_KEY.into()),
-        )
-        .await
-        .unwrap();
+    let info = a.add_kaneo(&fake).await;
     assert_eq!(info.id, account.id);
     gossip::ask_members(a.shared()).await;
     assert_eq!(
@@ -1160,15 +1079,7 @@ async fn an_undecodable_account_never_becomes_a_deleted_credential() {
     let a = Node::start().await;
     a.client.fleet_join().await.unwrap();
     lock(&a.shared().fleet.tasks)[0].abort();
-    let account = a
-        .client
-        .kaneo_connect(
-            fake.endpoints.web.clone(),
-            None,
-            SecretValue::new(KANEO_KEY.into()),
-        )
-        .await
-        .unwrap();
+    let account = a.add_kaneo(&fake).await;
     let key = crate::integrations::keyring::kaneo_key(account.id, &account.api_address);
     a.shared()
         .state

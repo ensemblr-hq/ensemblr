@@ -220,7 +220,7 @@ pub struct Config {
     pub git_env: Vec<(OsString, OsString)>,
     /// The SSH agent the user's login shell uses, as variables to set
     /// (`Some`) or remove (`None`), which every child `spawn::command`
-    /// starts and every terminal gets once `spawn::adopt_login_environment`
+    /// starts and every terminal gets once `spawn::refresh_login_environment`
     /// has asked. Unset until then, and in a daemon that runs none of the
     /// user's own programs. Kept from the first read of the login shell.
     pub ssh_agent: Arc<OnceLock<EnvChanges>>,
@@ -231,7 +231,7 @@ pub struct Config {
     /// The fake Harness, which runs the `fake/<script>` models (phase 5).
     /// `None`, the default, refuses them with `harness_unavailable`;
     /// `main.rs` sets it only under `ENSEMBLR_FAKE_HARNESS=1`
-    /// ([`crate::fake_from_env`]).
+    /// ([`crate::fake_from_env_for`]).
     pub fake: Option<FakeConfig>,
     /// Whether it looks for Claude Code, Codex and Pi (phase 6). `true` in
     /// [`Config::new`]; tests set it `false`, and `main.rs` under

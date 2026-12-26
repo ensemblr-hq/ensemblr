@@ -1,7 +1,7 @@
 //! The Workspace bundle: a Workspace's git state (a WIP commit through a
 //! temporary index, the commits origin doesn't have, the checkpoint and
 //! archive refs) written to a file and applied on another clone, with the
-//! places each Harness keeps a transcript and `.context/`'s ignore file.
+//! places each Harness keeps a transcript.
 //! Phase 19's Move builds and restores a Workspace from it. Every git
 //! command goes through `git::cli`, one at a time per Project's clone (its
 //! git lock), off the async threads.
@@ -10,10 +10,8 @@
 //! - `files`: the safe file helpers the rest uses: private temporary files,
 //!   placing a file inside a root, and refusing links.
 //! - `transcripts`: where each Harness keeps a transcript here.
-//! - `context`: `.context/` and its ignore file.
 
 mod bundle;
-mod context;
 mod files;
 mod git;
 #[cfg(test)]
@@ -50,17 +48,6 @@ pub(crate) enum BundleError {
     /// A commit the bundle needs is missing.
     #[error("commit {0} is missing")]
     BaseMissing(String),
-    /// The branch is checked out in another worktree.
-    #[error("the branch is checked out at {}", .0.display())]
-    BranchCheckedOut(PathBuf),
-    /// The bundle doesn't fit.
-    #[error("{size} bytes; at most {limit} move")]
-    TooLarge {
-        /// Its size.
-        size: u64,
-        /// The most.
-        limit: u64,
-    },
     /// git, or the disk, failed; the log says why.
     #[error("{0}")]
     Failed(String),
@@ -138,13 +125,12 @@ pub(crate) async fn write_for_move(
     };
     let lock = shared.state.project_lock(project);
     let _one_at_a_time = lock.lock().await;
-    let now = bundle::now(git, &place, workspace, &branch, (false, &staging)).await?;
+    let now = bundle::now(git, &place, workspace, &staging).await?;
     let mut staged = Staged::default();
     let written = bundle::write(
         git,
         (&place, workspace, &branch),
         &now,
-        &[],
         (&staging, &mut staged),
     )
     .await?;

@@ -9,14 +9,9 @@ use ensemblr_core::automation::interval::Cause;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_protocol::{AutomationRequest, Request, Response, RunOutcome};
 
-use super::fixture::{Fixture, MINUTE, T0, git, name, settings};
+use super::fixture::{Fixture, MINUTE, T0, git, name, one, settings, settle};
 use crate::automation::{engine, store};
 use crate::ops;
-
-/// A settings file with one automation, `job`, every minute.
-fn one(command: &str) -> String {
-    settings(&[("job", "1m", command, "30s")])
-}
 
 #[tokio::test]
 async fn a_due_automation_runs_once() {
@@ -205,11 +200,6 @@ async fn a_run_past_its_timeout_is_recorded_as_timed_out_and_counts_as_failing()
     assert_eq!(run.reason.as_deref(), Some("timeout"));
     assert_eq!(fixture.view("job").await.state, AutomationState::Failing);
     assert!(!fixture.list().await.busy);
-}
-
-/// Lets a spawned task run until it waits for something.
-async fn settle() {
-    tokio::time::sleep(Duration::from_millis(300)).await;
 }
 
 #[tokio::test]

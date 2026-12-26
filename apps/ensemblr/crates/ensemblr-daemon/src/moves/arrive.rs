@@ -43,14 +43,16 @@ const SPARE: u64 = 512 * 1024 * 1024;
 /// sweeps it: an hour.
 const RECEIVING_STALE: i64 = 60 * 60;
 
+/// `reason` as the failure a Move answers for what git or the disk did.
 pub(super) fn failed(reason: impl Into<String>) -> MoveFailure {
     MoveFailure::Failed {
         reason: reason.into(),
     }
 }
 
-/// Runs `work`, which reads or writes files, off the async threads.
-async fn blocking<T: Send + 'static>(
+/// Runs `work`, which reads or writes files, off the async threads, and
+/// answers what it returned, or a failure when the daemon is stopping.
+pub(super) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, MoveFailure> {
     tokio::task::spawn_blocking(work)
@@ -286,7 +288,14 @@ pub(crate) async fn apply(shared: &Arc<Shared>, mv: MoveId) -> Result<PathBuf, M
     Ok(worktree)
 }
 
-/// Everything `Apply` does, in order, each thing listed before it is done.
+/// Everything `Apply` does for the arrival `row`, in order, each thing listed
+/// before it is done, with `shared` the daemon; answers the new worktree. The
+/// branch is noted before anything can fail: a discard deletes it only if this
+/// Move made it.
+///
+/// # Errors
+///
+/// What refuses the package, and `Failed` for git or the disk.
 async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFailure> {
     let manifest = &row.manifest;
     let mv = manifest.mv;
@@ -317,8 +326,6 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
     vet_package(shared, manifest, &workspace, &record, &opened.state)?;
     let allocated = choose_place(shared, project, manifest, &workspace, &mut created)?;
     created.branch = Some(manifest.branch.clone());
-    // Before anything can fail: a discard deletes the branch only if this
-    // Move made it.
     created.branch_before = crate::git::cli::rev_parse(
         &shared.config,
         &root,
@@ -356,8 +363,15 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
         &allocated.path,
     )
     .await
-    .map_err(|error| bundle_failed(error, manifest))?;
-    place_files(shared, row, &workspace, created, &staging).await?;
+    .map_err(bundle_failed)?;
+    place_files(
+        shared,
+        row,
+        &workspace,
+        (created, allocated.path.clone()),
+        &staging,
+    )
+    .await?;
     Ok(allocated.path)
 }
 
@@ -395,7 +409,7 @@ fn vet_package(
 async fn unpack_package(staging: &Path) -> Result<unpack::Opened, MoveFailure> {
     let package = package_of(staging);
     let opened = {
-        let (package, staging) = (package.clone(), staging.to_path_buf());
+        let staging = staging.to_path_buf();
         blocking(move || unpack::first_pass(&package, &staging)).await??
     };
     let kept = staging.join("state.json");
@@ -470,44 +484,31 @@ fn fold(
     folded.ok_or_else(|| failed("the package's events don't make a Workspace"))
 }
 
-/// What the bundle code's refusal means for a Move.
-fn bundle_failed(error: BundleError, manifest: &MoveManifest) -> MoveFailure {
+/// What the bundle code's refusal `error` means for a Move.
+fn bundle_failed(error: BundleError) -> MoveFailure {
     match error {
         BundleError::BaseMissing(commit) => MoveFailure::BaseMissing { commit },
-        BundleError::BranchCheckedOut(at) => MoveFailure::BranchCheckedOut {
-            branch: manifest.branch.clone(),
-            at,
-        },
-        BundleError::TooLarge { size, limit } => MoveFailure::TooLarge {
-            size,
-            limit,
-            largest: Vec::new(),
-        },
         BundleError::Failed(reason) => failed(reason),
     }
 }
 
-/// Puts `.context/` and the transcripts in place, listing each transcript
-/// in the ledger before touching it, and `.context/`'s ignore file last.
+/// Puts `.context/` and the transcripts of the arrival `row` from its
+/// package in `staging` into `worktree`, listing each transcript in
+/// `created`'s ledger entry before touching it, and `.context/`'s ignore file
+/// last. `shared` is the daemon and `workspace` the one arriving.
 async fn place_files(
     shared: &Arc<Shared>,
     row: &InRow,
     workspace: &Workspace,
-    created: Created,
+    (created, worktree): (Created, PathBuf),
     staging: &Path,
 ) -> Result<(), MoveFailure> {
-    let Some(worktree) = created.worktree().map(Path::to_path_buf) else {
-        return Err(failed("the arrival has no worktree"));
-    };
     let mv = row.manifest.mv;
-    let inputs = (
-        Arc::clone(shared),
-        package_of(staging),
-        staging.to_owned(),
-        unpack::plans(workspace),
-    );
+    let shared = Arc::clone(shared);
+    let package = package_of(staging);
+    let staging = staging.to_owned();
+    let plans = unpack::plans(workspace);
     blocking(move || {
-        let (shared, package, staging, plans) = inputs;
         let homes = shared.config.harness_homes.clone();
         let mut created = created;
         unpack::second_pass(
@@ -528,10 +529,9 @@ async fn place_files(
     .await?
 }
 
-/// A `.gitignore` inside `.context/` that ignores everything, as a new
-/// Workspace has, unless the package brought one.
+/// A `.gitignore` inside `worktree`'s `.context/` that ignores everything, as
+/// a new Workspace has, unless the package brought one.
 fn keep_context_out_of_git(worktree: &Path) -> Result<(), MoveFailure> {
-    use std::io::Write as _;
     let context = Path::new(".context");
     let folder = crate::context_files::dir_inside(worktree, context, 0o755)
         .map_err(|error| disk(&error, &worktree.join(context)))?;

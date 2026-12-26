@@ -10,6 +10,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::support::settings;
 use crate::support::{Fixture, add_project, create, git, new_workspace};
 use ensemblr_core::ProjectId;
 use ensemblr_core::settings::FILE;
@@ -17,7 +18,7 @@ use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::settings::{
     DiffLineKind, MergePreview, MergeToken, SettingsFailure, SettingsRequest, SettingsResponse,
 };
-use ensemblr_protocol::{Failure, Request, Response, SourceRequest, WorkspaceSummary};
+use ensemblr_protocol::{Failure, SourceRequest, WorkspaceSummary};
 
 const CONCIERGE: &str =
     include_str!("../../../ensemblr-core/tests/fixtures/concierge.settings.toml");
@@ -68,16 +69,6 @@ fn write(dir: &Path, text: &str) {
 
 fn read(dir: &Path) -> String {
     fs::read_to_string(dir.join(FILE)).unwrap()
-}
-
-async fn settings(
-    daemon: &InProcess,
-    request: SettingsRequest,
-) -> Result<SettingsResponse, Failure> {
-    match daemon.request(Request::Settings(request)).await? {
-        Response::Settings(response) => Ok(response),
-        other => panic!("not a settings answer: {other:?}"),
-    }
 }
 
 impl World {

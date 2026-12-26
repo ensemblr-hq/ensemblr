@@ -50,7 +50,6 @@ pub(in crate::review) use fetch::{failure as gh_failure, pr_merge};
 pub(crate) use refresh::current;
 pub(in crate::review) use refresh::{forget_repo, refresh, refresh_in, repo};
 
-use crate::config::Config;
 use crate::git::RequestCommits;
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::review::feeds::Topic;
@@ -76,7 +75,7 @@ pub(crate) struct Monitor {
 
 impl Monitor {
     /// Nothing scheduled.
-    pub(crate) fn new(_config: &Config) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             inner: Arc::new(monitor::Inner::new()),
         }
@@ -488,7 +487,7 @@ pub(crate) fn tool_call_seen(shared: &Arc<Shared>, workspace: WorkspaceId, entry
             inner.expect_result(workspace, call);
         }
         EntryKind::ToolResult { call, .. } if inner.take_result(workspace, call) => {
-            command(shared, workspace);
+            actions::expect_command(shared, workspace);
         }
         _ => {}
     }
@@ -500,13 +499,8 @@ pub(crate) fn tool_call_seen(shared: &Arc<Shared>, workspace: WorkspaceId, entry
 /// does.
 pub(crate) fn command_seen(shared: &Arc<Shared>, workspace: WorkspaceId, line: &str) {
     if signals::changes_pull_request(line) {
-        command(shared, workspace);
+        actions::expect_command(shared, workspace);
     }
-}
-
-/// A pull request command ran: ask again soon after.
-fn command(shared: &Arc<Shared>, workspace: WorkspaceId) {
-    actions::expect_command(shared, workspace);
 }
 
 /// The commits of `workspace`'s pull request for its change stats, as of the

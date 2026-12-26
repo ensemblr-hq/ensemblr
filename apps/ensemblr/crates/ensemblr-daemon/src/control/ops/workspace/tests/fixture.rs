@@ -27,15 +27,6 @@ use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::shared::Shared;
 use crate::{ops, spawn};
 
-const GIT_ENV: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-    ("GIT_AUTHOR_NAME", "Test"),
-    ("GIT_AUTHOR_EMAIL", "test@example.com"),
-    ("GIT_COMMITTER_NAME", "Test"),
-    ("GIT_COMMITTER_EMAIL", "test@example.com"),
-];
-
 /// The daemon and its one Workspace.
 pub(crate) struct Fixture {
     pub(crate) temp: TempDir,
@@ -44,10 +35,12 @@ pub(crate) struct Fixture {
     pub(crate) worktree: PathBuf,
 }
 
-fn config(top: &Path) -> Config {
+/// The config of a daemon under `top` that runs nothing of the user's: no
+/// `gh`, no Harness, no file watching.
+pub(crate) fn config(top: &Path) -> Config {
     Config {
         gh: top.join("no-gh"),
-        git_env: GIT_ENV
+        git_env: crate::GIT_ENV
             .iter()
             .map(|(name, value)| (OsString::from(name), OsString::from(value)))
             .collect(),

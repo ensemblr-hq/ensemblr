@@ -39,6 +39,9 @@ const REVIEW: &str = "Review";
 /// `spawn_chat_tab`: an empty tab, a sub-agent of the caller's on its
 /// model, whose Harness starts with the first message
 /// `start_conversation` sends into it.
+///
+/// `shared` holds the daemon, `origin` is the caller and `args` what it
+/// asked for → `{chatTabId}`.
 pub(super) async fn chat_tab(shared: &Arc<Shared>, origin: &Origin, args: SpawnChatTab) -> Reply {
     let caller = Caller::of(shared, origin)?;
     let workspace = scope::home(origin, None)?;
@@ -66,17 +69,26 @@ pub(super) async fn chat_tab(shared: &Arc<Shared>, origin: &Origin, args: SpawnC
     if let Some(name) = &name {
         super::named(shared, feed.id(), name);
     }
-    Ok(json!({ "chatTabId": scope::id(feed.id()) }))
+    Ok(json!({ "chatTabId": feed.id().to_string() }))
 }
 
 /// `start_conversation`: a sub-agent one level below the caller, or a peer
 /// orchestrator; with `wait`, its first report too.
+///
+/// `shared` holds the daemon, `origin` is the caller and `args` what it
+/// asked for → the conversation's ids, and where it works.
 pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConversation) -> Reply {
     sessions::check_agent_message(&Message::text(&args.prompt))
         .map_err(|failure| failed(origin, &failure))?;
     let caller = Caller::of(shared, origin)?;
     let workspace = scope::home(origin, args.workspace_id.as_deref())?;
     let peer = args.peer == Some(true);
+    if peer && args.chat_tab_id.is_some() && caller.session.is_some() {
+        return Err(invalid(
+            "A tab you opened is your sub-agent's, so no peer starts in it. Leave out \
+             `chatTabId` to start a peer, or leave out `peer`.",
+        ));
+    }
     let picked = pick(
         shared,
         origin,
@@ -141,8 +153,8 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
         super::named(shared, session, title);
     }
     let mut answer = json!({
-        "chatTabId": scope::id(session),
-        "agentSessionId": scope::id(session),
+        "chatTabId": session.to_string(),
+        "agentSessionId": session.to_string(),
     });
     put_placement(shared, workspace, &placed, &mut answer);
     if args.wait == Some(true) {
@@ -365,10 +377,12 @@ fn concierge_review_handling(origin: &Origin) -> String {
     )
 }
 
+/// What `start_review` answers: `review`'s ids, whether it was `reused`, and
+/// the `message` saying how to go on.
 fn reviewed(review: SessionId, reused: bool, message: &str) -> Value {
     json!({
-        "chatTabId": scope::id(review),
-        "agentSessionId": scope::id(review),
+        "chatTabId": review.to_string(),
+        "agentSessionId": review.to_string(),
         "reused": reused,
         "message": message,
     })
@@ -650,6 +664,9 @@ fn asked_changes(
 /// `spawn_chat_tab`: on the model and level asked for, named as asked. A
 /// Concierge Task's `claim` goes with the message, and a tab another Task
 /// holds is refused before anything about it changes.
+///
+/// `origin` is the caller, `into` what it asked of the tab and `prompt` the
+/// first message. Returns the tab's Session.
 async fn into_tab(
     shared: &Arc<Shared>,
     origin: &Origin,

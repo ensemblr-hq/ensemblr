@@ -10,23 +10,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::support::sessions::{World, fake};
+use crate::support::sessions::{World, fake, worktree};
 use ensemblr_client::{AttachmentProblem, AttachmentSource, ClientError, Failure};
 use ensemblr_core::attachment::{Attachment, AttachmentKind, COPY_MAX, STORE_DIR, STORE_MAX};
 
 const WEBP: &[u8] = b"RIFF\x24\0\0\0WEBPVP8 rest of the picture";
-
-/// The world's Workspace's worktree.
-async fn worktree(world: &World) -> PathBuf {
-    let summaries = world.client.subscribe_workspaces().await.unwrap();
-    let summary = summaries
-        .workspaces()
-        .iter()
-        .find(|summary| summary.id == world.workspace)
-        .unwrap()
-        .clone();
-    world.fixture.worktree(&summary)
-}
 
 async fn store(world: &World, source: AttachmentSource) -> Result<Attachment, ClientError> {
     world.client.store_attachment(world.workspace, source).await

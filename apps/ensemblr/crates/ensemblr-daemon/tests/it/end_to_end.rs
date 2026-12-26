@@ -9,7 +9,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use crate::support::PATIENCE;
+use crate::support::{PATIENCE, Running, git, new_workspace};
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -18,14 +18,13 @@ use std::process::Command;
 use std::time::Duration;
 
 use ensemblr_client::{
-    Client, ClientError, NewWorkspace, SetupState, SourceRequest, WatchState, WorkspaceDetail,
-    WorkspaceEvent, WorkspaceSubscription, WorkspacesEvent, WorkspacesSubscription,
-    connect_or_start, places,
+    Client, ClientError, SetupState, SourceRequest, WatchState, WorkspaceDetail, WorkspaceEvent,
+    WorkspaceSubscription, WorkspacesEvent, WorkspacesSubscription, connect_or_start, places,
 };
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::paths::Places;
 use ensemblr_daemon::{Config, Daemon};
-use rustix::process::{Pid, Signal, kill_process};
+use rustix::process::Pid;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 /// The test's directory, for the client it runs in a process of its own.
@@ -49,35 +48,6 @@ case "$1 $2" in
   *) exit 2 ;;
 esac
 "#;
-
-/// Ends a daemon the test started, should the test fail before it stops
-/// it: the daemon has a session of its own and would outlive the test.
-struct Running(Option<Pid>);
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        if let Some(pid) = self.0 {
-            let _gone = kill_process(pid, Signal::TERM);
-        }
-    }
-}
-
-fn git(directory: &Path, arguments: &[&str]) {
-    let mut command = Command::new("git");
-    for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
-            command.env_remove(name);
-        }
-    }
-    let status = command
-        .arg("-C")
-        .arg(directory)
-        .args(arguments)
-        .envs(GIT_ENV)
-        .status()
-        .unwrap();
-    assert!(status.success(), "git {arguments:?}");
-}
 
 /// A bare origin and a clone of it whose settings dump the setup script's
 /// environment to `$SETUP_ENV`; the clone's path.
@@ -184,14 +154,7 @@ async fn the_client_that_starts_the_daemon() {
 
     let project = client.add_project(directory.join("src")).await.unwrap();
     let created = client
-        .create_workspace(NewWorkspace {
-            id: None,
-            project: project.id,
-            source: SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        })
+        .create_workspace(new_workspace(project.id, SourceRequest::DefaultBranch))
         .await
         .unwrap();
     let deadline = Instant::now() + PATIENCE;
@@ -270,6 +233,7 @@ fn changed(event: &WorkspacesEvent, workspace: WorkspaceId) -> bool {
     matches!(event, WorkspacesEvent::WorkspaceChanged(summary) if summary.id == workspace)
 }
 
+/// The first detail subscriber opens the Workspace's watcher.
 #[tokio::test(flavor = "multi_thread")]
 async fn subscriptions_through_the_socket_follow_a_workspace_until_it_is_deleted() {
     let directory = tempfile::tempdir().unwrap();
@@ -296,20 +260,12 @@ async fn subscriptions_through_the_socket_follow_a_workspace_until_it_is_deleted
     assert_eq!(summaries.workspaces(), []);
     let project = client.add_project(&source).await.unwrap();
     let created = client
-        .create_workspace(NewWorkspace {
-            id: None,
-            project: project.id,
-            source: SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        })
+        .create_workspace(new_workspace(project.id, SourceRequest::DefaultBranch))
         .await
         .unwrap();
     let id = created.summary.id;
     wait_for(&mut summaries, |event| changed(event, id)).await;
 
-    // The first detail subscriber opens the Workspace's watcher.
     let mut detail = client.subscribe_workspace(id).await.unwrap();
     let mut current = detail.detail().clone();
     while current.watch != WatchState::Watching {
@@ -363,6 +319,7 @@ fn only_worktree(places: &Places) -> PathBuf {
 
 /// The sidebar's view: a Workspace nobody has open has each edit in its
 /// summary, from its creation and again after the daemon restarts.
+/// Each edit comes after the first stats, so only a watch can see it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_workspace_nobody_has_open_shows_its_edits_in_its_summary() {
     let directory = tempfile::tempdir().unwrap();
@@ -387,20 +344,12 @@ async fn a_workspace_nobody_has_open_shows_its_edits_in_its_summary() {
     let mut summaries = client.subscribe_workspaces().await.unwrap();
     let project = client.add_project(&source).await.unwrap();
     let id = client
-        .create_workspace(NewWorkspace {
-            id: None,
-            project: project.id,
-            source: SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        })
+        .create_workspace(new_workspace(project.id, SourceRequest::DefaultBranch))
         .await
         .unwrap()
         .summary
         .id;
     let worktree = only_worktree(&Places::under(&directory.path().join("next")));
-    // Each edit comes after the first stats, so only a watch can see it.
     wait_for_files(&mut summaries, id, 0).await;
 
     fs::write(worktree.join("one.txt"), "one\n").unwrap();

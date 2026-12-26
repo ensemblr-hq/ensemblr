@@ -22,7 +22,6 @@ use ensemblr_core::terminal::{CellPx, GridSize, Input, TerminalKind, TerminalSta
 use ensemblr_daemon::Daemon;
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::frame::{read_message, write_message};
-use ensemblr_protocol::handshake::{Hello, HelloReply};
 use ensemblr_protocol::{
     ClientFrame, Failure, Outcome, Request, RequestId, Response, ServerFrame, SetupState,
     StartTerminal, TerminalFailure, TerminalOp, TerminalRequest, TerminalResponse, Update,
@@ -513,17 +512,6 @@ async fn archiving_keeps_a_shells_scrollback_and_ends_its_processes() {
     daemon.close();
 }
 
-/// Says hello on the daemon's socket.
-async fn connect(daemon: &Daemon) -> UnixStream {
-    let mut stream = UnixStream::connect(daemon.socket()).await.unwrap();
-    write_message(&mut stream, &Hello::new("terminal tests"))
-        .await
-        .unwrap();
-    let reply: HelloReply = read_message(&mut stream).await.unwrap().unwrap();
-    assert!(matches!(reply, HelloReply::Welcome { .. }));
-    stream
-}
-
 async fn send(stream: &mut UnixStream, id: u64, request: Request) {
     write_message(
         stream,
@@ -544,16 +532,11 @@ async fn next(stream: &mut UnixStream, wait: Duration) -> Option<ServerFrame> {
         .map(|frame| frame.unwrap().unwrap())
 }
 
-/// A Workspace with a terminal `start` started, on a daemon behind its
-/// socket.
-async fn terminal_on_socket(
+/// A daemon behind its socket on `fixture`, a client of it, and a new
+/// Workspace of the fixture's Project on its default branch.
+async fn socket_workspace(
     fixture: &Fixture,
-    start: StartTerminal,
-) -> (
-    Daemon,
-    ensemblr_client::Client,
-    ensemblr_core::terminal::TerminalId,
-) {
+) -> (Daemon, ensemblr_client::Client, ensemblr_core::WorkspaceId) {
     let daemon = Daemon::start(fixture.config()).await.unwrap();
     let client = ensemblr_client::Client::connect(daemon.socket(), "terminal tests")
         .await
@@ -566,10 +549,21 @@ async fn terminal_on_socket(
         ))
         .await
         .unwrap();
-    let info = client
-        .start_terminal(created.summary.id, start)
-        .await
-        .unwrap();
+    (daemon, client, created.summary.id)
+}
+
+/// A Workspace with a terminal `start` started, on a daemon behind its
+/// socket: the one [`socket_workspace`] makes on `fixture`.
+async fn terminal_on_socket(
+    fixture: &Fixture,
+    start: StartTerminal,
+) -> (
+    Daemon,
+    ensemblr_client::Client,
+    ensemblr_core::terminal::TerminalId,
+) {
+    let (daemon, client, workspace) = socket_workspace(fixture).await;
+    let info = client.start_terminal(workspace, start).await.unwrap();
     (daemon, client, info.id)
 }
 
@@ -590,7 +584,7 @@ command = 'i=0; while :; do i=$((i+1)); printf "\033[5;1Hn%s" "$i"; sleep 0.1; d
         restart: false,
     };
     let (daemon, client, run) = terminal_on_socket(&fixture, ticker).await;
-    let mut stream = connect(&daemon).await;
+    let mut stream = support::hello(daemon.socket(), "terminal tests").await;
     let subscribe = TerminalRequest::Subscribe {
         terminal: run,
         size: GridSize { cols: 80, rows: 24 },
@@ -658,27 +652,14 @@ command = 'i=0; while :; do i=$((i+1)); printf "\033[5;1Hn%s" "$i"; sleep 0.1; d
     daemon.shutdown().await;
 }
 
+/// A shell's tab closes with it, as a terminal app's does.
 #[tokio::test]
 async fn a_shell_that_exits_leaves_the_dock_its_workspaces_follower_sees() {
     let (fixture, _) = fixture("");
-    let daemon = Daemon::start(fixture.config()).await.unwrap();
-    let client = ensemblr_client::Client::connect(daemon.socket(), "terminal tests")
-        .await
-        .unwrap();
-    let project = client.add_project(fixture.root.clone()).await.unwrap();
-    let created = client
-        .create_workspace(support::new_workspace(
-            project.id,
-            ensemblr_protocol::SourceRequest::DefaultBranch,
-        ))
-        .await
-        .unwrap();
-    let mut detail = client
-        .subscribe_workspace(created.summary.id)
-        .await
-        .unwrap();
+    let (daemon, client, workspace) = socket_workspace(&fixture).await;
+    let mut detail = client.subscribe_workspace(workspace).await.unwrap();
     let shell = client
-        .start_terminal(created.summary.id, StartTerminal::Shell)
+        .start_terminal(workspace, StartTerminal::Shell)
         .await
         .unwrap();
 
@@ -687,7 +668,6 @@ async fn a_shell_that_exits_leaves_the_dock_its_workspaces_follower_sees() {
     };
     client.terminal_op(shell.id, exit).await.unwrap();
 
-    // Its tab closes with it, as a terminal app's does.
     let gone =
         |dock: &ensemblr_protocol::Dock| dock.terminals.iter().all(|info| info.id != shell.id);
     let mut current = detail.detail().clone();
@@ -717,7 +697,7 @@ fn resident() -> u64 {
 async fn a_client_that_never_reads_costs_the_daemon_no_memory_while_a_terminal_floods() {
     let (fixture, _) = fixture("");
     let (daemon, client, shell) = terminal_on_socket(&fixture, StartTerminal::Shell).await;
-    let mut stalled = connect(&daemon).await;
+    let mut stalled = support::hello(daemon.socket(), "terminal tests").await;
     let subscribe = TerminalRequest::Subscribe {
         terminal: shell,
         size: GridSize::DEFAULT,
@@ -768,25 +748,13 @@ async fn a_command_whose_line_cannot_be_typed_leaves_no_shell_in_the_dock() {
     daemon.close();
 }
 
+/// One socket carries both lanes, so the order the daemon sent them in is the
+/// order read here.
 #[tokio::test]
 async fn a_command_starts_the_docks_new_tab_before_it_focuses_it() {
     let (fixture, _) = fixture("");
-    let daemon = Daemon::start(fixture.config()).await.unwrap();
-    let client = ensemblr_client::Client::connect(daemon.socket(), "terminal tests")
-        .await
-        .unwrap();
-    let project = client.add_project(fixture.root.clone()).await.unwrap();
-    let created = client
-        .create_workspace(support::new_workspace(
-            project.id,
-            ensemblr_protocol::SourceRequest::DefaultBranch,
-        ))
-        .await
-        .unwrap();
-    let workspace = created.summary.id;
-    // One socket carries both lanes, so the order the daemon sent them in
-    // is the order read here.
-    let mut stream = connect(&daemon).await;
+    let (daemon, client, workspace) = socket_workspace(&fixture).await;
+    let mut stream = support::hello(daemon.socket(), "terminal tests").await;
     send(
         &mut stream,
         1,

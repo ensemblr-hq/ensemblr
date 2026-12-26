@@ -37,8 +37,6 @@ pub(crate) struct GitFailed;
 pub(crate) struct Listed {
     /// The ref.
     pub(crate) name: String,
-    /// Its commit.
-    pub(crate) commit: String,
     /// That commit's tree.
     pub(crate) tree: String,
     /// The commit's subject.
@@ -144,14 +142,21 @@ impl Repo<'_> {
 
     /// The tree of the worktree's files as they are: tracked changes and
     /// untracked files, but no ignored file and nothing in `.context/`.
+    /// Returns the tree's id.
     pub(crate) async fn state_tree(&self) -> Result<String, GitFailed> {
+        self.state_tree_with(&[]).await
+    }
+
+    /// [`Repo::state_tree`] with `ignored`, git's bytes for paths of the
+    /// worktree, in it too whether git ignores them or not. Returns the
+    /// tree's id.
+    pub(crate) async fn state_tree_with(&self, ignored: &[Vec<u8>]) -> Result<String, GitFailed> {
         let index = TempIndex(
             self.git_dir
                 .join(format!("ensemblr-ckpt-{}.index", uuid::Uuid::now_v7())),
         );
         match std::fs::copy(self.git_dir.join("index"), &index.0) {
-            // shortcut: without an index (none written yet) every file is
-            // hashed, and a force-added ignored file is left out.
+            // shortcut: with no index yet, every file is hashed and a force-added ignored one left out.
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
@@ -164,20 +169,20 @@ impl Repo<'_> {
             command.env("GIT_INDEX_FILE", &index.0).args(args);
             command
         };
-        Self::run(indexed(&["add", "--all", "--", "."]), None, false).await?;
-        // Not `:(exclude).context` on the add: git fails a pathspec naming a
-        // path .gitignore ignores, as phase 4's snapshot found.
-        let untrack = [
-            "rm",
-            "--cached",
-            "-r",
-            "-q",
-            "--ignore-unmatch",
-            "--",
-            ".context",
-        ];
-        Self::run(indexed(&untrack), None, false).await?;
-        let tree = Self::run(indexed(&["write-tree"]), None, false).await?;
+        if !ignored.is_empty() {
+            let mut command = indexed(&[
+                "add",
+                "--force",
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+            ]);
+            command.env("GIT_LITERAL_PATHSPECS", "1");
+            Self::run(command, Some(nul_terminated(ignored)), false).await?;
+        }
+        let mut tree = Vec::new();
+        for step in cli::TREE_STEPS {
+            tree = Self::run(indexed(step), None, false).await?;
+        }
         Ok(String::from_utf8_lossy(&tree).trim().to_owned())
     }
 
@@ -224,22 +229,21 @@ impl Repo<'_> {
             .map(|_| ())
     }
 
-    /// The refs under `prefix`, with their commits, trees and subjects.
+    /// The refs under `prefix`, each with its commit's tree and subject.
     pub(crate) async fn refs(&self, prefix: &str) -> Result<Vec<Listed>, GitFailed> {
         let text = self
             .line([
                 "for-each-ref",
-                "--format=%(refname)%09%(objectname)%09%(tree)%09%(subject)",
+                "--format=%(refname)%09%(tree)%09%(subject)",
                 prefix,
             ])
             .await?;
         Ok(text
             .lines()
             .filter_map(|line| {
-                let mut fields = line.splitn(4, '\t');
+                let mut fields = line.splitn(3, '\t');
                 Some(Listed {
                     name: fields.next()?.to_owned(),
-                    commit: fields.next()?.to_owned(),
                     tree: fields.next()?.to_owned(),
                     subject: fields.next().unwrap_or_default().to_owned(),
                 })
@@ -327,19 +331,14 @@ impl Repo<'_> {
         Ok(count_pairs(&out))
     }
 
-    /// Writes `paths` back from `source` into the worktree only.
+    /// Writes `paths` back from `source` into the worktree only. The paths are
+    /// names, never patterns.
     pub(crate) async fn restore(&self, source: &str, paths: &[Vec<u8>]) -> Result<(), GitFailed> {
         if paths.is_empty() {
             return Ok(());
         }
-        let mut input = Vec::new();
-        for path in paths {
-            input.extend_from_slice(path);
-            input.push(0);
-        }
         let source = format!("--source={source}");
         let mut command = self.git();
-        // The paths are names, never patterns.
         command.env("GIT_LITERAL_PATHSPECS", "1").args([
             "restore",
             &source,
@@ -347,13 +346,23 @@ impl Repo<'_> {
             "--pathspec-from-file=-",
             "--pathspec-file-nul",
         ]);
-        Self::run(command, Some(input), false).await.map(|_| ())
+        Self::run(command, Some(nul_terminated(paths)), false)
+            .await
+            .map(|_| ())
     }
 
     /// `path`, git's bytes for a file of the worktree, as a path in it.
     pub(crate) fn path(&self, path: &[u8]) -> PathBuf {
         self.worktree.join(OsStr::from_bytes(path))
     }
+}
+
+/// `paths` as `--pathspec-file-nul` reads them. Returns the bytes.
+fn nul_terminated(paths: &[Vec<u8>]) -> Vec<u8> {
+    paths
+        .iter()
+        .flat_map(|path| path.iter().copied().chain([0]))
+        .collect()
 }
 
 /// `diff-tree --stdin --name-only -z`'s output, read: each pair that

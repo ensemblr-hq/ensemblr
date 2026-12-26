@@ -26,10 +26,11 @@
 //!   once per [`crate::hub::FRAME`];
 //! - the compute queue's seam, which admits every start at once, a heavy
 //!   setup or run script holding one of the queue's slots while it runs
-//!   (phase 11; [`Admission`]).
+//!   (phase 11; [`admit`]).
 
 mod env;
 mod login_path;
+pub(crate) use login_path::readable as login_shell_readable;
 mod ops;
 mod persist;
 mod registry;
@@ -39,7 +40,6 @@ mod subscribe;
 mod tests;
 
 use std::collections::HashMap;
-use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -51,12 +51,8 @@ use ensemblr_terminal::{Program, STOP_GRACE, StopHow, Terminal};
 
 pub(crate) use env::environment;
 pub(crate) use env::{ProjectEnvironment, environment_in, project_environment};
+pub(crate) use registry::worktree_of;
 pub(crate) use start::{start, start_as};
-
-/// The Child worktree `terminal` runs in; `None` for the root's.
-pub(crate) fn worktree_of(shared: &Shared, terminal: TerminalId) -> Option<WorktreeId> {
-    registry::worktree_of(shared, terminal)
-}
 
 /// Stops the terminals that run in `worktree`, a Child worktree of
 /// `workspace`, takes their tabs away and waits for them to end: a merge
@@ -91,7 +87,6 @@ pub(crate) struct Terminals {
     registry: Mutex<HashMap<TerminalId, registry::Entry>>,
     subscriptions: Mutex<Vec<subscribe::Subscription>>,
     paths: login_path::LoginPaths,
-    admission: Admission,
     /// The user's login shell: the passwd record's, else `SHELL`'s.
     login_shell: PathBuf,
     /// The POSIX shell scripts run in.
@@ -118,12 +113,13 @@ impl Terminals {
     }
 
     /// None yet; [`started`] brings back the ones the daemon kept.
+    ///
+    /// `config` says whether the user's login shell may be asked for its `PATH`.
     pub(crate) fn new(config: &Config) -> Self {
         Self {
             registry: Mutex::default(),
             subscriptions: Mutex::default(),
             paths: login_path::LoginPaths::default(),
-            admission: Admission,
             login_shell: login_shell(),
             script_shell: SCRIPT_SHELLS
                 .iter()
@@ -153,13 +149,6 @@ fn login_shell() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/bin/sh"))
 }
 
-/// The compute queue's seam (ADR 0114): every start is admitted here, and
-/// holds its [`Permit`] until its process ends. The user's own work never
-/// waits: a heavy setup or run script goes at once and holds one of the
-/// queue's slots, so the agents' queued jobs wait for it (phase 11).
-#[derive(Debug)]
-pub(crate) struct Admission;
-
 /// A start's place among what runs, given back as its process ends.
 #[derive(Debug)]
 pub(crate) struct Permit {
@@ -171,26 +160,21 @@ pub(crate) struct Permit {
     slot: Option<crate::compute_queue::SlotHeld>,
 }
 
-impl Admission {
-    /// Admits a `kind` start of `program` in `workspace`.
-    #[expect(clippy::unused_self, reason = "phase 12's queue keeps its state here")]
-    fn admit(
-        &self,
-        shared: &Arc<Shared>,
-        workspace: WorkspaceId,
-        kind: &TerminalKind,
-        program: &Program,
-    ) -> impl Future<Output = Permit> {
-        let _ = workspace;
-        let settings = shared.state.user_config().policy.compute_queue;
-        let heavy = match program {
-            Program::Script { command, .. } if kind.is_script() => {
-                ensemblr_policy::shell::heavy(command, &settings).is_some()
-            }
-            _ => false,
-        };
-        let slot = heavy.then(|| crate::compute_queue::hold_slot(shared));
-        std::future::ready(Permit { slot })
+/// The compute queue's seam (ADR 0114): every start of `program` as a `kind`
+/// terminal is admitted here, and holds its [`Permit`] until its process ends.
+/// The user's own work never waits: a heavy setup or run script, as `shared`'s
+/// compute queue settings judge it, goes at once and holds one of the queue's
+/// slots, so the agents' queued jobs wait for it (phase 11).
+fn admit(shared: &Arc<Shared>, kind: &TerminalKind, program: &Program) -> Permit {
+    let settings = shared.state.user_config().policy.compute_queue;
+    let heavy = match program {
+        Program::Script { command, .. } if kind.is_script() => {
+            ensemblr_policy::shell::heavy(command, &settings).is_some()
+        }
+        _ => false,
+    };
+    Permit {
+        slot: heavy.then(|| crate::compute_queue::hold_slot(shared)),
     }
 }
 

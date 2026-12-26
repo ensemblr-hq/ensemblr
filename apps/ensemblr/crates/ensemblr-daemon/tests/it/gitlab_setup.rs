@@ -1,6 +1,9 @@
 //! GitLab sign-in transfer through daemon requests, without credentials in command logs.
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
 
-use crate::support;
 use crate::support::Fixture;
 use crate::support::PATIENCE;
 use ensemblr_protocol::{
@@ -199,8 +202,7 @@ async fn no_account_and_no_project_fails_without_demanding_gitlab_com() {
 async fn gitlab_identity_is_written_only_after_an_explicit_recheck_and_existing_identity_is_preserved()
  {
     use ensemblr_client::Client;
-    use ensemblr_client::settings::Followed;
-    use ensemblr_core::setup::{CheckId, CheckState};
+    use ensemblr_core::setup::CheckId;
     use std::os::unix::fs::PermissionsExt as _;
     let fixture = Fixture::new();
     std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"gitlab.com","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
@@ -234,24 +236,11 @@ esac
         .await
         .unwrap();
     let mut subscription = client.subscribe_setup().await.unwrap();
-    let mut report = subscription.start().clone();
-    tokio::time::timeout(PATIENCE, async {
-        loop {
-            if report
-                .checks
-                .iter()
-                .any(|check| check.id == CheckId::GlabSignedIn && check.state == CheckState::Passed)
-            {
-                break;
-            }
-            match subscription.next().await.unwrap() {
-                Followed::Changed(now) | Followed::Resubscribed(now) => report = now,
-                Followed::Disconnected => {}
-            }
-        }
-    })
-    .await
-    .unwrap();
+    if !glab_passed(subscription.start()) {
+        report_matching(&mut subscription, glab_passed)
+            .await
+            .unwrap();
+    }
     assert!(!fixture.glab.join("identity").exists());
     client
         .recheck_setup(Some(vec![CheckId::GlabSignedIn]))
@@ -300,59 +289,55 @@ async fn report_matching(
     .await?
 }
 
-/// Verifies Project add/remove updates subscribed relevance and reruns the
-/// GitLab sign-in check against the currently required host.
-#[tokio::test]
-async fn project_add_and_remove_refresh_relevance_and_required_gitlab_sign_in() {
-    use ensemblr_client::Client;
-    use ensemblr_core::setup::{CheckId, CheckProblem, CheckState};
-    let fixture = Fixture::new();
-    std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"git.example.test","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
-    support::git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://gitlab.com/team/demo.git",
-        ],
-    );
-    let daemon = ensemblr_daemon::Daemon::start(fixture.config())
-        .await
-        .unwrap();
-    let client = Client::connect(daemon.socket(), "project setup relevance")
+/// Whether `report` says GitLab's sign-in check passed.
+fn glab_passed(report: &ensemblr_core::setup::SetupReport) -> bool {
+    use ensemblr_core::setup::{CheckId, CheckState};
+    report
+        .checks
+        .iter()
+        .any(|check| check.id == CheckId::GlabSignedIn && check.state == CheckState::Passed)
+}
+
+/// Starts a daemon with `config`, connects a client called `name` that follows
+/// the setup report, rechecks everything and waits for GitLab's sign-in to
+/// pass. Returns the daemon, the client and the subscription.
+async fn signed_in(
+    config: ensemblr_daemon::Config,
+    name: &str,
+) -> (
+    ensemblr_daemon::Daemon,
+    ensemblr_client::Client,
+    ensemblr_client::settings::SetupSubscription,
+) {
+    let daemon = ensemblr_daemon::Daemon::start(config).await.unwrap();
+    let client = ensemblr_client::Client::connect(daemon.socket(), name)
         .await
         .unwrap();
     let mut subscription = client.subscribe_setup().await.unwrap();
     client.recheck_setup(None).await.unwrap();
-    report_matching(&mut subscription, |report| {
-        report
-            .checks
-            .iter()
-            .any(|check| check.id == CheckId::GlabSignedIn && check.state == CheckState::Passed)
-    })
-    .await
-    .unwrap();
+    report_matching(&mut subscription, glab_passed)
+        .await
+        .unwrap();
+    (daemon, client, subscription)
+}
+
+/// Verifies Project add/remove updates subscribed relevance and reruns the
+/// GitLab sign-in check against the currently required host.
+#[tokio::test]
+async fn project_add_and_remove_refresh_relevance_and_required_gitlab_sign_in() {
+    use ensemblr_core::setup::{CheckId, CheckProblem, CheckState};
+    let fixture = Fixture::new();
+    std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"git.example.test","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
+    fixture.set_origin("https://gitlab.com/team/demo.git");
+    let (daemon, client, mut subscription) =
+        signed_in(fixture.config(), "project setup relevance").await;
     let project = client.add_project(&fixture.root).await.unwrap();
     report_matching(&mut subscription, |report| report.checks.iter().any(|check| check.id == CheckId::GlabSignedIn && check.relevant && matches!(&check.state, CheckState::Failed(CheckProblem::GlabSignedOut { hosts }) if hosts == &["gitlab.com"]))).await.unwrap();
     client.remove_project(project.id).await.unwrap();
-    report_matching(&mut subscription, |report| {
-        report
-            .checks
-            .iter()
-            .any(|check| check.id == CheckId::GlabSignedIn && check.state == CheckState::Passed)
-    })
-    .await
-    .unwrap();
-    support::git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://github.com/team/demo.git",
-        ],
-    );
+    report_matching(&mut subscription, glab_passed)
+        .await
+        .unwrap();
+    fixture.set_origin("https://github.com/team/demo.git");
     let project = client.add_project(&fixture.root).await.unwrap();
     report_matching(&mut subscription, |report| {
         report
@@ -382,15 +367,7 @@ async fn a_forge_override_republishes_the_project_to_existing_subscribers() {
     use ensemblr_core::forge::{Forge, ForgeSetting};
     use ensemblr_core::layers::PersonalSetting;
     let fixture = Fixture::new();
-    support::git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://unknown.test/team/demo.git",
-        ],
-    );
+    fixture.set_origin("https://unknown.test/team/demo.git");
     let daemon = ensemblr_daemon::Daemon::start(fixture.config())
         .await
         .unwrap();
@@ -428,35 +405,12 @@ async fn a_forge_override_republishes_the_project_to_existing_subscribers() {
 /// Verifies Project changes with no new GitLab host publish relevance without rerunning glab.
 #[tokio::test]
 async fn project_changes_without_new_gitlab_hosts_do_not_restart_checks() {
-    use ensemblr_client::Client;
-    use ensemblr_core::setup::{CheckId, CheckState};
+    use ensemblr_core::setup::CheckId;
     let fixture = Fixture::new();
     std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"git.example.test","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
-    support::git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://github.com/team/demo.git",
-        ],
-    );
-    let daemon = ensemblr_daemon::Daemon::start(fixture.config())
-        .await
-        .unwrap();
-    let client = Client::connect(daemon.socket(), "stable setup hosts")
-        .await
-        .unwrap();
-    let mut subscription = client.subscribe_setup().await.unwrap();
-    client.recheck_setup(None).await.unwrap();
-    report_matching(&mut subscription, |report| {
-        report
-            .checks
-            .iter()
-            .any(|check| check.id == CheckId::GlabSignedIn && check.state == CheckState::Passed)
-    })
-    .await
-    .unwrap();
+    fixture.set_origin("https://github.com/team/demo.git");
+    let (daemon, client, mut subscription) =
+        signed_in(fixture.config(), "stable setup hosts").await;
     let before = std::fs::read_to_string(fixture.glab.join("log")).unwrap();
     let project = client.add_project(&fixture.root).await.unwrap();
     report_matching(&mut subscription, |report| {
@@ -497,20 +451,11 @@ async fn project_changes_without_new_gitlab_hosts_do_not_restart_checks() {
 /// Verifies a required-host recheck retains successful CLI and account evidence while publishing relevance.
 #[tokio::test]
 async fn required_host_recheck_keeps_successful_gitlab_evidence() {
-    use ensemblr_client::Client;
     use ensemblr_core::setup::{CheckId, CheckState, Fact};
     use std::os::unix::fs::PermissionsExt as _;
     let fixture = Fixture::new();
     std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"git.example.test","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
-    support::git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://gitlab.com/team/demo.git",
-        ],
-    );
+    fixture.set_origin("https://gitlab.com/team/demo.git");
     let mut config = fixture.config();
     let wrapper = fixture.glab.join("delayed-glab");
     std::fs::write(
@@ -530,20 +475,7 @@ exec '{}' "$@"
     .unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     config.glab = wrapper;
-    let daemon = ensemblr_daemon::Daemon::start(config).await.unwrap();
-    let client = Client::connect(daemon.socket(), "retained setup evidence")
-        .await
-        .unwrap();
-    let mut subscription = client.subscribe_setup().await.unwrap();
-    client.recheck_setup(None).await.unwrap();
-    report_matching(&mut subscription, |report| {
-        report
-            .checks
-            .iter()
-            .any(|check| check.id == CheckId::GlabSignedIn && check.state == CheckState::Passed)
-    })
-    .await
-    .unwrap();
+    let (daemon, client, mut subscription) = signed_in(config, "retained setup evidence").await;
     std::fs::write(fixture.glab.join("delay"), "").unwrap();
     client.add_project(&fixture.root).await.unwrap();
     tokio::time::timeout(PATIENCE, async {

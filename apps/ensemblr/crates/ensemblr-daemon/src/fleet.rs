@@ -169,12 +169,6 @@ impl Fleet {
     pub(crate) fn values_sent(&self) -> u64 {
         self.values_sent.load(Ordering::Relaxed)
     }
-
-    /// How many Merges this daemon has passed on, for the tests.
-    #[cfg(test)]
-    pub(crate) fn passed_on(&self) -> u64 {
-        self.gossip.sent()
-    }
 }
 
 /// Passes on that a shared item changed here: the apps are told, and, for a

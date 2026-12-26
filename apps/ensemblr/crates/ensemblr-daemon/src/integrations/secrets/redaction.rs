@@ -32,14 +32,6 @@ struct Held {
     value: Secret,
 }
 
-/// Phase 12's live control tokens, which only the control layer knows:
-/// `ENSEMBLR_CONTROL_TOKEN` and its value, `workspace`'s or every one's.
-pub(crate) trait LiveTokens {
-    /// The tokens of `workspace`, or of every Workspace and the Concierge
-    /// for `None`.
-    fn live_tokens(&self, workspace: Option<WorkspaceId>) -> Vec<(String, Vec<u8>)>;
-}
-
 impl Set {
     /// Remembers `values`, put into a process of `workspace`.
     pub(crate) fn remember(&self, workspace: WorkspaceId, values: &[(String, Secret)]) {

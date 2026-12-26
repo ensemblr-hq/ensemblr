@@ -2,7 +2,7 @@
 //! answer: a refusal it can name rather than a dropped request. The
 //! subscriptions are the connection's, so here they are `unsupported`.
 
-use crate::support::{Fixture, add_project};
+use crate::support::{Fixture, add_project, facts};
 use ensemblr_core::setup::CheckId;
 use ensemblr_protocol::settings::{AppFacts, LaunchEnv, MergeToken, SettingsRequest};
 use ensemblr_protocol::{Failure, Request};
@@ -29,15 +29,8 @@ async fn every_settings_request_is_answered() {
         },
         SettingsRequest::DiagnosticsBundle {
             app: AppFacts {
-                version: "0.1.0".to_owned(),
                 display: None,
-                chrome: "linux-csd".to_owned(),
-                scale_percent: 100,
-                window_width: 1280,
-                window_height: 800,
-                reduce_motion: false,
-                increase_contrast: false,
-                palette: "default".to_owned(),
+                ..facts()
             },
         },
         SettingsRequest::CompactStore,

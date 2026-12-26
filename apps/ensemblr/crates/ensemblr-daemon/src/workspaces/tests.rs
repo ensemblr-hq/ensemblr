@@ -2,33 +2,24 @@
 //! subscriber would call it: in-crate, since subscriptions are the
 //! server's (phase plan §6.1 #9).
 
-use std::ffi::OsString;
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ensemblr_core::events::{NamedBy, WORKSPACE, WorkspaceEvent};
-use ensemblr_core::paths::Places;
 use ensemblr_core::{
-    BoardColumn, BranchName, NameState, Ownership, Source, WorkspaceId, WorkspaceName,
+    BoardColumn, BranchName, NameState, Ownership, ProjectId, Source, WorkspaceId, WorkspaceName,
 };
 use ensemblr_event::Subject;
-use ensemblr_protocol::{NewWorkspace, Request, Response, SetupState, SourceRequest};
+use ensemblr_protocol::{NewWorkspace, Notice, Request, Response, SetupState, SourceRequest};
 
 use crate::config::Config;
+use crate::control::ops::workspace::tests::fixture::config;
 use crate::shared::Shared;
 use crate::store::{WorkspacePlace, put_workspace_place};
 use crate::{ops, spawn};
-
-const GIT_ENV: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-    ("GIT_AUTHOR_NAME", "Test"),
-    ("GIT_AUTHOR_EMAIL", "test@example.com"),
-    ("GIT_COMMITTER_NAME", "Test"),
-    ("GIT_COMMITTER_EMAIL", "test@example.com"),
-];
 
 /// Runs `script` in `dir` the way the daemon runs a script, with the
 /// test's git variables: no user or system config, none of Ensemblr's
@@ -52,16 +43,34 @@ fn settings(log: &Path, setup: &str) -> String {
     )
 }
 
-fn config(top: &Path) -> Config {
-    Config {
-        gh: top.join("no-gh"),
-        git_env: GIT_ENV
-            .iter()
-            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
-            .collect(),
-        harnesses: false,
-        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
-    }
+/// Commits what is in `root` as a new repository, opens a daemon under `top`
+/// with the test's config and adds the repository as a Project.
+///
+/// Returns the daemon and the Project's id.
+async fn open_project(top: &Path, root: &Path) -> (Arc<Shared>, ProjectId) {
+    open_with(config(top), root).await
+}
+
+/// [`open_project`] with the daemon's `config`.
+async fn open_with(config: Config, root: &Path) -> (Arc<Shared>, ProjectId) {
+    shell(
+        &config,
+        root,
+        "git init --quiet --initial-branch main && git add . && git commit --quiet --message first",
+    )
+    .await;
+    let shared = Shared::open(config).unwrap();
+    let added = ops::handle(
+        &shared,
+        Request::AddProject {
+            path: root.to_owned(),
+        },
+    )
+    .await;
+    let Ok(Response::Project { project }) = added else {
+        panic!("no Project: {added:?}");
+    };
+    (shared, project.id)
 }
 
 /// Waits, at most 10 seconds, for `workspace`'s setup to finish, and says
@@ -103,23 +112,12 @@ async fn setup_runs_again_only_when_its_command_or_a_lockfile_changed() {
     fs::create_dir_all(root.join(".ensemblr")).unwrap();
     fs::write(root.join(".ensemblr/settings.toml"), settings(&log, "true")).unwrap();
     fs::write(root.join("Cargo.lock"), "# one\n").unwrap();
-    shell(
-        &config(top),
-        &root,
-        "git init --quiet --initial-branch main && git add . && git commit --quiet --message first",
-    )
-    .await;
-    let shared = Shared::open(config(top)).unwrap();
-    let Ok(Response::Project { project }) =
-        ops::handle(&shared, Request::AddProject { path: root.clone() }).await
-    else {
-        panic!("no Project");
-    };
+    let (shared, project) = open_project(top, &root).await;
     let created = ops::handle(
         &shared,
         Request::CreateWorkspace(NewWorkspace {
             id: None,
-            project: project.id,
+            project,
             source: SourceRequest::DefaultBranch,
             base: None,
             name: None,
@@ -182,23 +180,12 @@ async fn a_new_workspace_takes_the_id_the_client_picked_once() {
     let root = top.join("repo");
     fs::create_dir_all(&root).unwrap();
     fs::write(root.join("README.md"), "# repo\n").unwrap();
-    shell(
-        &config(top),
-        &root,
-        "git init --quiet --initial-branch main && git add . && git commit --quiet --message first",
-    )
-    .await;
-    let shared = Shared::open(config(top)).unwrap();
-    let Ok(Response::Project { project }) =
-        ops::handle(&shared, Request::AddProject { path: root.clone() }).await
-    else {
-        panic!("no Project");
-    };
+    let (shared, project) = open_project(top, &root).await;
     let picked = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
     let create = || {
         Request::CreateWorkspace(NewWorkspace {
             id: Some(picked),
-            project: project.id,
+            project,
             source: SourceRequest::DefaultBranch,
             base: None,
             name: None,
@@ -218,9 +205,147 @@ async fn a_new_workspace_takes_the_id_the_client_picked_once() {
     shared.close();
 }
 
+/// Asks to delete `fixture`'s Workspace as untouched and checks the daemon
+/// refuses because it was touched.
+async fn assert_refused_as_touched(
+    fixture: &crate::control::ops::workspace::tests::fixture::Fixture,
+) {
+    let refused = ops::answer(
+        &fixture.shared,
+        Request::DeleteUntouchedWorkspace {
+            workspace: fixture.workspace,
+        },
+    )
+    .await;
+    assert_eq!(
+        refused,
+        Err(ensemblr_protocol::Failure::WorkspaceTouched {
+            workspace: fixture.workspace
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_name_that_git_refuses_still_leaves_a_published_workspace() {
+    let temp = tempfile::tempdir().unwrap();
+    let top = temp.path();
+    let root = top.join("repo");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("README.md"), "# repo\n").unwrap();
+    let git = top.join("git");
+    fs::write(
+        &git,
+        "#!/bin/sh\ncase \" $* \" in *\" branch -m \"*) exit 1 ;; esac\nexec git \"$@\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+    let (shared, project) = open_with(Config { git, ..config(top) }, &root).await;
+
+    let created = ops::handle(
+        &shared,
+        Request::CreateWorkspace(NewWorkspace {
+            id: None,
+            project,
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: Some("Fix the login redirect".to_owned()),
+        }),
+    )
+    .await;
+
+    let Ok(Response::Workspace { notices, .. }) = created else {
+        panic!("{created:?}");
+    };
+    assert!(notices.contains(&Notice::NameKept), "{notices:?}");
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_name_that_cannot_be_recorded_leaves_the_branch_as_it_was() {
+    let temp = tempfile::tempdir().unwrap();
+    let top = temp.path();
+    let root = top.join("repo");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("README.md"), "# repo\n").unwrap();
+    let (shared, project) = open_project(top, &root).await;
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute_batch(
+                "CREATE TRIGGER refuse_name BEFORE INSERT ON events \
+                 WHEN EXISTS (SELECT 1 FROM events WHERE subject = NEW.subject) \
+                 BEGIN SELECT RAISE(ABORT, 'test write failure'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let created = ops::handle(
+        &shared,
+        Request::CreateWorkspace(NewWorkspace {
+            id: None,
+            project,
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: Some("Fix the login redirect".to_owned()),
+        }),
+    )
+    .await;
+
+    let Ok(Response::Workspace {
+        summary, notices, ..
+    }) = created
+    else {
+        panic!("{created:?}");
+    };
+    assert!(notices.contains(&Notice::NameKept), "{notices:?}");
+    let entry = shared.state.records().workspaces[&summary.id].clone();
+    let head = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&entry.place.path)
+        .args(["symbolic-ref", "--short", "HEAD"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&head.stdout).trim(),
+        entry.workspace.branch.as_str()
+    );
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_restore_that_cannot_be_recorded_stops_showing_as_restoring() {
+    let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
+    let (shared, workspace) = (&fixture.shared, fixture.workspace);
+    ops::handle(shared, Request::ArchiveWorkspace { workspace })
+        .await
+        .unwrap();
+    let before = shared.state.records().workspaces[&workspace].work;
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute_batch(
+                "CREATE TRIGGER refuse_restore BEFORE INSERT ON events \
+                 BEGIN SELECT RAISE(ABORT, 'test write failure'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let refused = ops::handle(shared, Request::RestoreWorkspace { workspace }).await;
+
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(shared.state.records().workspaces[&workspace].work, before);
+    shared.close();
+}
+
 #[tokio::test]
 async fn untouched_deletion_reads_git_even_when_the_watcher_still_says_clean() {
-    use ensemblr_protocol::{ChangeTotals, Failure};
+    use ensemblr_protocol::ChangeTotals;
     let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
     fixture.shared.live.hub.put_changes(
         fixture.workspace,
@@ -245,22 +370,12 @@ async fn untouched_deletion_reads_git_even_when_the_watcher_still_says_clean() {
             .files,
         0
     );
-    let refused = ops::answer(
-        &fixture.shared,
-        Request::DeleteUntouchedWorkspace {
-            workspace: fixture.workspace,
-        },
-    )
-    .await;
-    assert_eq!(
-        refused,
-        Err(Failure::WorkspaceTouched {
-            workspace: fixture.workspace
-        })
-    );
+    assert_refused_as_touched(&fixture).await;
     assert_eq!(fs::read_to_string(file).unwrap(), "keep this work");
 }
 
+/// The staged file is gone from the working copy, so HEAD against the
+/// worktree shows nothing.
 #[tokio::test]
 async fn untouched_deletion_refuses_a_workspace_holding_only_a_staged_change() {
     let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
@@ -273,23 +388,9 @@ async fn untouched_deletion_refuses_a_workspace_holding_only_a_staged_change() {
         .status()
         .unwrap();
     assert!(added.success());
-    // Gone from the working copy, so HEAD against the worktree shows nothing.
     fs::remove_file(&file).unwrap();
 
-    let refused = ops::answer(
-        &fixture.shared,
-        Request::DeleteUntouchedWorkspace {
-            workspace: fixture.workspace,
-        },
-    )
-    .await;
-
-    assert_eq!(
-        refused,
-        Err(ensemblr_protocol::Failure::WorkspaceTouched {
-            workspace: fixture.workspace
-        })
-    );
+    assert_refused_as_touched(&fixture).await;
     assert!(fixture.worktree.exists());
 }
 
@@ -305,19 +406,7 @@ async fn untouched_deletion_refuses_an_unresolved_base() {
         .unwrap()
         .workspace
         .base = Some(ensemblr_core::BaseBranch::new("missing-base").unwrap());
-    let refused = ops::answer(
-        &fixture.shared,
-        Request::DeleteUntouchedWorkspace {
-            workspace: fixture.workspace,
-        },
-    )
-    .await;
-    assert_eq!(
-        refused,
-        Err(ensemblr_protocol::Failure::WorkspaceTouched {
-            workspace: fixture.workspace
-        })
-    );
+    assert_refused_as_touched(&fixture).await;
     assert!(fixture.worktree.exists());
 }
 

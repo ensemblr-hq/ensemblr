@@ -275,7 +275,7 @@ To restore:
 3. Optionally tick **Also branch the conversation here**, on a Harness that can branch.
 4. Click **Restore files**.
 
-A restore changes only files. Commits made since stay; their changes show as unstaged. Your current files are saved as a checkpoint first, so the restore can be undone from the picker, where the entry reads **Your files before a restore**. After it finishes, the timeline says **Files restored to an earlier checkpoint**.
+A restore changes only files. Commits made since stay; their changes show as unstaged. Your current files are saved as a checkpoint first, so the restore can be undone from the picker, where the entry reads **Your files before a restore**. That checkpoint also holds any ignored file the restore writes over. A Git repository nested inside the worktree is left as it is. After it finishes, the timeline says **Files restored to an earlier checkpoint**.
 
 A few limits:
 

@@ -20,6 +20,8 @@
 
 pub(crate) mod bridge;
 mod dispatch;
+#[cfg(test)]
+pub(crate) use dispatch::run_of;
 mod feed;
 pub(crate) mod launch;
 pub(crate) mod ledger;

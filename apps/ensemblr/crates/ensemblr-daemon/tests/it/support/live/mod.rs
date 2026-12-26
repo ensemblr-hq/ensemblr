@@ -14,8 +14,8 @@ use catalogue::default_model;
 use std::time::Duration;
 
 use ensemblr_client::{
-    Client, NewSession, NewWorkspace, SessionEvent, SessionState, SessionSubscription,
-    SessionSummary, SourceRequest, WorkspaceSummary,
+    Client, NewSession, SessionEvent, SessionState, SessionSubscription, SessionSummary,
+    SourceRequest, WorkspaceSummary,
 };
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
@@ -23,7 +23,7 @@ use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_daemon::{Config, Daemon};
 use tokio::time::timeout;
 
-use crate::support::Fixture;
+use crate::support::{Fixture, new_workspace};
 
 /// How long a turn of a real model may take.
 const TURN: Duration = Duration::from_secs(300);
@@ -33,7 +33,6 @@ pub(crate) const APPROVAL_LIMIT: usize = 5;
 
 /// What one Harness's run needs: its word, whether it branches, the model.
 pub(crate) struct Harness {
-    /// Which.
     pub(crate) id: HarnessId,
     /// The model id the Session opens on, prefixed with the Harness's
     /// word; `None` for the one the catalogue marks as its default.
@@ -128,17 +127,12 @@ async fn ready(client: &Client, harness: HarnessId) {
     assert!(info.readiness.is_ready(), "{info:?}");
 }
 
-async fn workspace(client: &Client, fixture: &Fixture) -> WorkspaceId {
+/// Adds `fixture`'s repository as a Project of `client`'s daemon and returns a
+/// new Workspace cut from its default branch.
+pub(crate) async fn workspace(client: &Client, fixture: &Fixture) -> WorkspaceId {
     let project = client.add_project(&fixture.root).await.unwrap();
     client
-        .create_workspace(NewWorkspace {
-            id: None,
-            project: project.id,
-            source: SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        })
+        .create_workspace(new_workspace(project.id, SourceRequest::DefaultBranch))
         .await
         .unwrap()
         .summary
@@ -308,8 +302,8 @@ fn last_turn(entries: &[TimelineEntry]) -> &[TimelineEntry] {
     entries.get(first..).unwrap_or_default()
 }
 
-/// Everything the agent said.
-fn said(entries: &[TimelineEntry]) -> String {
+/// Everything the agent said in `entries`, a line per text.
+pub(crate) fn said(entries: &[TimelineEntry]) -> String {
     entries
         .iter()
         .filter_map(|entry| match &entry.kind {

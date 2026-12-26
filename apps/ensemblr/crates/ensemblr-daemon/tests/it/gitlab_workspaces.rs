@@ -111,21 +111,11 @@ async fn gitlab_a_forks_request_is_named_and_asks_unless_it_is_the_parents() {
 #[tokio::test]
 async fn gitlab_issue_lists_use_iid_instead_of_global_id() {
     let fixture = Fixture::new();
-    git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://gitlab.com/group/repo.git",
-        ],
-    );
     fixture.gitlab_get("projects/group%2Frepo/issues", r#"[{"id":9001,"iid":3,"title":"Fix issue","web_url":"https://gitlab.com/group/repo/-/issues/3","state":"closed","updated_at":"2026-12-01T00:00:00Z"}]"#);
-    let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
+    let (daemon, project) = open_group_repo(&fixture).await;
     let Response::Issues { issues } = daemon
         .request(Request::ListIssues {
-            project: project.id,
+            project,
             search: String::new(),
         })
         .await
@@ -200,21 +190,11 @@ async fn clone_accepts_nested_gitlab_paths_and_reports_missing_remote() {
 #[tokio::test]
 async fn numeric_merge_request_search_uses_project_local_iids_without_text_search() {
     let fixture = Fixture::new();
-    git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://gitlab.com/group/repo.git",
-        ],
-    );
     fixture.gitlab_get("projects/group%2Frepo/merge_requests", "[]");
-    let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
+    let (daemon, project) = open_group_repo(&fixture).await;
     daemon
         .request(Request::ListPullRequests {
-            project: project.id,
+            project,
             every_state: true,
             search: "42".into(),
         })
@@ -234,22 +214,12 @@ async fn numeric_merge_request_search_uses_project_local_iids_without_text_searc
 async fn gitlab_username_is_cached_across_repository_settings_reads() {
     use ensemblr_protocol::settings::SettingsRequest;
     let fixture = Fixture::new();
-    git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://gitlab.com/group/repo.git",
-        ],
-    );
     fixture.gitlab_get("user", r#"{"username":"gitlab-user"}"#);
-    let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
+    let (daemon, project) = open_group_repo(&fixture).await;
     for _ in 0..2 {
         daemon
             .request(Request::Settings(SettingsRequest::ReadRepoSettings {
-                project: project.id,
+                project,
                 workspace: None,
             }))
             .await
@@ -270,15 +240,7 @@ async fn gitlab_username_is_cached_across_repository_settings_reads() {
 async fn cached_upstream_issue_selection_is_accepted() {
     use ensemblr_protocol::IntegrationsRequest;
     let fixture = Fixture::new();
-    git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://gitlab.com/group/fork.git",
-        ],
-    );
+    fixture.set_origin("https://gitlab.com/group/fork.git");
     write_project_settings(&fixture, "[git]\nshow_upstream_issues = true\n").unwrap();
     fixture.gitlab_get(
         "projects/group%2Ffork",
@@ -326,15 +288,7 @@ async fn cached_upstream_issue_selection_is_accepted() {
 async fn repository_forge_setting_controls_username_lookup() {
     use ensemblr_protocol::settings::SettingsRequest;
     let fixture = Fixture::new();
-    git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://self-managed.example/group/repo.git",
-        ],
-    );
+    fixture.set_origin("https://self-managed.example/group/repo.git");
     write_project_settings(&fixture, "[git]\nforge = 'gitlab'\n").unwrap();
     fixture.gitlab_get("user", r#"{"username":"self-managed-user"}"#);
     let daemon = fixture.open();
@@ -379,21 +333,11 @@ fn write_project_settings(fixture: &Fixture, settings: &str) -> std::io::Result<
 #[tokio::test]
 async fn a_gitlab_issue_says_itself_whether_it_is_taken() {
     let fixture = Fixture::new();
-    git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://gitlab.com/group/repo.git",
-        ],
-    );
     fixture.gitlab_get("user", r#"{"username":"gitlab-user"}"#);
-    let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
+    let (daemon, project) = open_group_repo(&fixture).await;
     let ask = || {
         new_workspace(
-            project.id,
+            project,
             SourceRequest::Issue {
                 repo: Some("gitlab.com/group/repo".into()),
                 number: 3,
@@ -430,15 +374,7 @@ async fn a_gitlab_issue_says_itself_whether_it_is_taken() {
 #[tokio::test]
 async fn an_issue_of_a_moved_project_is_taken_by_its_new_path() {
     let fixture = Fixture::new();
-    git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://gitlab.com/group/old.git",
-        ],
-    );
+    fixture.set_origin("https://gitlab.com/group/old.git");
     fixture.gitlab_get(
         "projects/group%2Fold",
         r#"{"id":7,"path_with_namespace":"group/new"}"#,
@@ -520,22 +456,19 @@ async fn a_refused_gitlab_issue_read_says_what_to_repair() {
     daemon.close();
 }
 
-/// A daemon over `fixture`, its `origin` `gitlab.com/group/repo`, with that
-/// Project added.
-async fn on_group_repo(fixture: &Fixture) -> (InProcess, ProjectId) {
-    git(
-        &fixture.root,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://gitlab.com/group/repo.git",
-        ],
-    );
-    fixture.gitlab_get("user", r#"{"username":"gitlab-user"}"#);
+/// Points `fixture`'s origin at gitlab.com's `group/repo`, opens the daemon
+/// and adds the Project. Returns the daemon and the Project's id.
+async fn open_group_repo(fixture: &Fixture) -> (InProcess, ProjectId) {
+    fixture.set_origin("https://gitlab.com/group/repo.git");
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await.id;
     (daemon, project)
+}
+
+/// [`open_group_repo`] for `fixture` with the signed-in GitLab user answered.
+async fn on_group_repo(fixture: &Fixture) -> (InProcess, ProjectId) {
+    fixture.gitlab_get("user", r#"{"username":"gitlab-user"}"#);
+    open_group_repo(fixture).await
 }
 
 /// A Workspace of `project` from issue 3 of the repository `repo`.

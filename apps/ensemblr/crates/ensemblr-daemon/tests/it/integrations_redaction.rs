@@ -5,6 +5,7 @@
 //! value each, a fake Infisical on loopback, temporary folders, secrets in
 //! memory.
 
+use crate::support::facts;
 use std::fs;
 
 use crate::support::integrations::{
@@ -13,25 +14,11 @@ use crate::support::integrations::{
 };
 use crate::support::terminals::{eventually, fixture, read, start, type_in, workspace};
 use ensemblr_core::integrations::SecretScope;
-use ensemblr_protocol::settings::{AppFacts, SettingsRequest, SettingsResponse};
+use ensemblr_protocol::settings::{SettingsRequest, SettingsResponse};
 use ensemblr_protocol::{IntegrationsRequest, Request, Response, SecretValue, StartTerminal};
 
 /// A Secret row's value.
 const TOKEN: &str = "ghp_row-secret-4b1e77";
-
-fn facts() -> AppFacts {
-    AppFacts {
-        version: "ensemblr-app 0.0.0".to_owned(),
-        display: Some("wayland".to_owned()),
-        chrome: "linux-csd".to_owned(),
-        scale_percent: 100,
-        window_width: 1280,
-        window_height: 800,
-        reduce_motion: false,
-        increase_contrast: false,
-        palette: "default".to_owned(),
-    }
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_printed_secret_is_redacted_on_screen_in_the_scrollback_and_the_bundle() {

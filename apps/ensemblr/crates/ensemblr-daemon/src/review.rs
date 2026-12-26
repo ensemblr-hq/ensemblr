@@ -162,7 +162,7 @@ impl Review {
             records: records::Records::default(),
             changes: changes::Changes::new(config),
             comments: comments::Comments::default(),
-            forge: forge::Monitor::new(config),
+            forge: forge::Monitor::new(),
             hosts: crate::forge::Hosts::default(),
             merge: merge::Merges::new(),
         }

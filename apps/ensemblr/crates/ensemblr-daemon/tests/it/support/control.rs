@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-use crate::support::sessions::{World, fake};
+use crate::support::sessions::{Follow, World, fake};
 
 /// The scripts the control tests play besides the Session tests'.
 const SCRIPTS: [(&str, &str); 2] = [
@@ -58,18 +58,31 @@ pub(crate) async fn played(world: &World, script: &str) -> (SessionId, Vec<(Stri
     let session = world.open(script, "go").await.id;
     let mut follow = world.follow(session).await;
     follow.until_idle().await;
-    let results = follow
-        .view
-        .entries
-        .iter()
-        .filter_map(|entry| match &entry.kind {
+    (session, tool_results(&follow))
+}
+
+/// The outputs of the tool results `follow` has seen, in order, each with
+/// whether it is an error.
+pub(crate) fn tool_results(follow: &Follow) -> Vec<(String, bool)> {
+    follow
+        .kinds()
+        .into_iter()
+        .filter_map(|kind| match kind {
             EntryKind::ToolResult {
                 output, is_error, ..
             } => Some((output.clone(), *is_error)),
             _ => None,
         })
-        .collect();
-    (session, results)
+        .collect()
+}
+
+/// The output of the first tool result `follow` has seen: the dump's.
+pub(crate) fn first_result(follow: &Follow) -> String {
+    tool_results(follow)
+        .into_iter()
+        .next()
+        .map(|(output, _)| output)
+        .expect("the dump's result")
 }
 
 /// The control server and a Session's token, as that Session's
@@ -91,21 +104,28 @@ pub(crate) struct Endpoint {
 pub(crate) async fn endpoint(world: &World) -> Endpoint {
     let (session, results) = played(world, "control-env").await;
     let (dump, _) = results.first().expect("the dump's result");
-    let variables: BTreeMap<String, String> = dump
-        .lines()
-        .filter_map(|line| line.split_once('='))
-        .map(|(name, value)| (name.to_owned(), value.to_owned()))
-        .collect();
-    let address = variables["ENSEMBLR_CONTROL_URL"]
-        .strip_prefix("http://")
-        .unwrap()
-        .to_owned();
-    let token = variables["ENSEMBLR_CONTROL_TOKEN"].clone();
-    Endpoint {
-        session,
-        address,
-        token,
-        variables,
+    Endpoint::from_dump(session, dump)
+}
+
+impl Endpoint {
+    /// Reads the endpoint of `session` from `dump`, what its `env` printed.
+    pub(crate) fn from_dump(session: SessionId, dump: &str) -> Self {
+        let variables: BTreeMap<String, String> = dump
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect();
+        let address = variables["ENSEMBLR_CONTROL_URL"]
+            .strip_prefix("http://")
+            .unwrap()
+            .to_owned();
+        let token = variables["ENSEMBLR_CONTROL_TOKEN"].clone();
+        Self {
+            session,
+            address,
+            token,
+            variables,
+        }
     }
 }
 

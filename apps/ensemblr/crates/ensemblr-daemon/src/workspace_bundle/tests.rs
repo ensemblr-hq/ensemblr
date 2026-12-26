@@ -6,49 +6,23 @@ use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use ensemblr_core::bundle::BundleRecord;
 use ensemblr_core::paths::Places;
-use ensemblr_core::session::HarnessId;
 use ensemblr_core::{BaseBranch, BranchName, WorkspaceId};
 use ensemblr_host::files::{Staged, private_directory};
 
 use super::bundle::{self, Written};
-use super::files::{self, Unplaceable};
 use super::git::Git;
-use super::transcripts::{Homes, place};
 use crate::config::Config;
 use crate::git::WorkspaceGit;
+use crate::git::read::tests::git;
 
-const GIT_ENV: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-    ("GIT_AUTHOR_NAME", "Test"),
-    ("GIT_AUTHOR_EMAIL", "test@example.com"),
-    ("GIT_COMMITTER_NAME", "Test"),
-    ("GIT_COMMITTER_EMAIL", "test@example.com"),
-];
-
-/// `git <args>` in `dir` with the tests' variables: its output, trimmed.
-fn git(dir: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .current_dir(dir)
-        .args(args)
-        .envs(GIT_ENV)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?} failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).trim().to_owned()
-}
-
+/// A daemon configuration with its places under `top`, git isolated and no
+/// Harnesses or watching.
 fn config(top: &Path) -> Config {
     Config {
-        git_env: GIT_ENV
+        git_env: crate::GIT_ENV
             .iter()
             .map(|(name, value)| (OsString::from(name), OsString::from(value)))
             .collect(),
@@ -166,7 +140,7 @@ async fn carry(
         dir: from,
     };
     let place = place_of(from);
-    let now = bundle::now(source, &place, workspace, branch, (false, &staging))
+    let now = bundle::now(source, &place, workspace, &staging)
         .await
         .unwrap();
     let mut staged = Staged::default();
@@ -174,7 +148,6 @@ async fn carry(
         source,
         (&place, workspace, branch),
         &now,
-        &[],
         (&staging, &mut staged),
     )
     .await
@@ -290,73 +263,6 @@ async fn hooks_and_signing_in_either_clone_dont_stop_a_bundle() {
     carry(temp.path(), (&one, &two), workspace, &branch).await;
 
     assert_eq!(fs::read_to_string(two.join("work.txt")).unwrap(), "work\n");
-}
-
-#[test]
-fn each_harness_keeps_its_transcript_where_it_looks_on_this_machine() {
-    let home = PathBuf::from("/home/test");
-    let homes = Homes {
-        codex: home.join(".codex"),
-        pi: home.join(".pi/agent"),
-        home: home.clone(),
-    };
-    let id = ensemblr_base::SessionId::from_uuid(uuid::Uuid::now_v7());
-    let worktree = Path::new("/work/demo");
-
-    let claude = place(&homes, HarnessId::ClaudeCode, id, worktree).unwrap();
-    assert!(claude.path.starts_with(&claude.root));
-    assert!(
-        claude.path.starts_with(home.join(".claude")),
-        "{}",
-        claude.path.display()
-    );
-    assert_eq!(
-        claude.path.file_name().unwrap().to_string_lossy(),
-        format!("{id}.jsonl")
-    );
-    let codex = place(&homes, HarnessId::Codex, id, worktree).unwrap();
-    assert!(
-        codex.path.starts_with(home.join(".codex")),
-        "{}",
-        codex.path.display()
-    );
-    assert!(codex.path.starts_with(&codex.root));
-    let pi = place(&homes, HarnessId::Pi, id, worktree).unwrap();
-    assert!(
-        pi.path.starts_with(home.join(".pi/agent")),
-        "{}",
-        pi.path.display()
-    );
-    assert_eq!(pi.root, home.join(".pi/agent/sessions"));
-    assert!(place(&homes, HarnessId::Fake, id, worktree).is_none());
-}
-
-#[test]
-fn a_file_is_never_placed_through_a_link_or_out_of_its_root() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("context");
-    let outside = temp.path().join("outside");
-    fs::create_dir_all(&root).unwrap();
-    fs::create_dir_all(&outside).unwrap();
-    symlink(&outside, root.join("linked")).unwrap();
-    fs::write(root.join("file"), "x").unwrap();
-
-    assert!(matches!(
-        files::place_inside(&root, Path::new("linked/escape.md")),
-        Err(Unplaceable::Link(_))
-    ));
-    assert!(matches!(
-        files::place_inside(&root, Path::new("../escape.md")),
-        Err(Unplaceable::Outside(_))
-    ));
-    assert!(matches!(
-        files::place_inside(&root, Path::new("file/inside.md")),
-        Err(Unplaceable::File(_))
-    ));
-    assert!(!outside.join("escape.md").exists());
-    let placed = files::place_inside(&root, Path::new("deep/ok.md")).unwrap();
-    assert_eq!(placed, root.join("deep/ok.md"));
-    assert!(root.join("deep").is_dir());
 }
 
 #[test]

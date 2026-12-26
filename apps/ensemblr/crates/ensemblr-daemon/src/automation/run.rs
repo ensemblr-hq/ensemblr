@@ -19,7 +19,7 @@ use tokio::sync::watch::Receiver;
 use super::checkout::CheckoutError;
 use super::job::{self, AutomationSubmit};
 use super::store::{self, Ended};
-use super::{fetch, places, view};
+use super::{fetch, ops, places, view};
 use crate::compute_queue::{Finished, Progress, finished};
 use crate::shared::Shared;
 
@@ -198,12 +198,7 @@ fn verified(
     now: i64,
 ) -> Result<(Automation, Cause), Refused> {
     let approved = approval(&shared.state.store(), project, automation)?;
-    let declared = shared
-        .automations
-        .cached(shared, project)
-        .declared
-        .and_then(|declared| declared.get(&automation).cloned())
-        .ok_or(Refused::Unknown)?;
+    let declared = ops::declared_of(shared, project, automation).ok_or(Refused::Unknown)?;
     if !approved.approves(declared.fingerprint()) {
         return Err(Refused::Changed);
     }

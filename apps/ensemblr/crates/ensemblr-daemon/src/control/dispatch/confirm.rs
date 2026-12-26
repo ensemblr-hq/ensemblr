@@ -144,11 +144,13 @@ impl Drop for Withdraw {
     }
 }
 
-/// The model a spawn names.
+/// The model the spawn in `args` names, trimmed as the handler and the
+/// look trim it, so an approval is kept under the id they ask for; `None`
+/// for a call that names none.
 fn model(args: &OpArgs) -> Option<&str> {
     match args {
         OpArgs::Conversation(conversation::Args::StartConversation(start)) => {
-            start.model.as_deref()
+            start.model.as_deref().map(str::trim)
         }
         _ => None,
     }
