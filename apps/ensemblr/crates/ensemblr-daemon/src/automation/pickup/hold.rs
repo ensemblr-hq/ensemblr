@@ -13,9 +13,10 @@ use crate::integrations::trackers::ready;
 use crate::shared::Shared;
 
 /// Whether an issue that a pickup of this Environment started is still held: its
-/// Session is at work, or its tracker doesn't say that the issue has left the
-/// marker of the block that started it. Each issue is asked for by its own identity, whatever
-/// the repository takes issues from now, and what can't be told counts as held.
+/// Session is at work, or its tracker doesn't say that the issue is closed, gone
+/// or has left the marker of the block that started it. Each issue is asked for by
+/// its own identity, whatever the repository takes issues from now, and what can't
+/// be told counts as held.
 pub(crate) async fn holds_an_issue(shared: &Arc<Shared>) -> bool {
     let sessions = picked_sessions(shared);
     if sessions
@@ -25,11 +26,9 @@ pub(crate) async fn holds_an_issue(shared: &Arc<Shared>) -> bool {
         return true;
     }
     for picked in sessions {
-        let Some(markers) = markers(shared, &picked) else {
-            return true;
-        };
+        let markers = markers(shared, &picked);
         if let Some((tracker, url)) = issue_of(shared, picked.workspace)
-            && ready::still_ready(shared, &tracker, &url, &markers).await
+            && ready::still_ready(shared, &tracker, &url, markers.as_deref()).await
         {
             return true;
         }

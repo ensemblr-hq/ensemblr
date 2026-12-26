@@ -140,16 +140,17 @@ pub(crate) async fn find(
 }
 
 /// Whether the issue of `tracker` at `url` is still open and carries one of
-/// `markers`. It is asked for alone, by the id its tracker gave it and, for a
+/// `markers`, or anything a marker can name while they are `None`, unknown. It is asked for alone, by the id its tracker gave it and, for a
 /// forge, the repository its page is in. A tracker that can't tell of it counts
 /// as yes; an issue that Linear or Kaneo no longer has counts as no.
 pub(crate) async fn still_ready(
     shared: &Arc<Shared>,
     tracker: &Tracker,
     url: &str,
-    markers: &[String],
+    markers: Option<&[String]>,
 ) -> bool {
-    let carries = |name: &str| markers.iter().any(|marker| marks(marker, name));
+    let carries =
+        |name: &str| markers.is_none_or(|markers| markers.iter().any(|marker| marks(marker, name)));
     let answered = match tracker {
         Tracker::Linear(issue) => linear::carries_marker(shared, issue, carries).await,
         Tracker::Kaneo(issue) => kaneo::carries_marker(shared, issue, carries).await,

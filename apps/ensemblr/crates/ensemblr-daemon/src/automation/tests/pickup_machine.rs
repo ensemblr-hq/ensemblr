@@ -23,6 +23,7 @@ use super::pickup::{DONE, PICKUP, from_issues, labelled, on_github, pause_at, re
 use super::pickup_sources::{linear_with, on_an_alias, script, until_idle};
 use super::pickup_waiting::{armed, limited};
 use crate::PATIENCE;
+use crate::automation::Cached;
 use crate::automation::pickup::{active, holds_an_issue};
 use crate::config::Config;
 use crate::daemon::Daemon;
@@ -127,10 +128,10 @@ impl Member {
         .await;
     }
 
-    /// Waits until `build` is off because of its Issue links.
-    async fn links_changed(&self) {
+    /// Waits until `build` stands at `state`, as a pick that arrives makes it.
+    async fn stands_at(&self, state: AutomationState) {
         let deadline = Instant::now() + PATIENCE;
-        while self.fixture.view("build").await.state != AutomationState::LinksChanged {
+        while self.fixture.view("build").await.state != state {
             assert!(Instant::now() < deadline, "the pick never arrived");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -283,7 +284,8 @@ async fn a_move_waits_for_an_issue_the_picked_links_no_longer_take_and_for_no_ot
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_pick_that_arrives_from_another_machine_stops_the_pickup_until_it_is_turned_on_again() {
+async fn a_pick_that_arrives_from_another_machine_stops_the_pickup_until_the_approved_one_is_back()
+{
     let (_fake, a, b) = on_linear().await;
     pair(&a.client, &b.client).await;
     let key_b = b.key().await;
@@ -294,7 +296,7 @@ async fn a_pick_that_arrives_from_another_machine_stops_the_pickup_until_it_is_t
     let mut now = T0;
     for links in [Some(&team[..]), Some(&[]), None] {
         a.picks(links).await;
-        b.links_changed().await;
+        b.stands_at(AutomationState::LinksChanged).await;
 
         now += 10 * MINUTE;
         b.fixture.tick(now).await;
@@ -306,9 +308,44 @@ async fn a_pick_that_arrives_from_another_machine_stops_the_pickup_until_it_is_t
         assert_eq!(state, AutomationState::On, "{links:?}");
     }
 
+    a.picks(Some(&team)).await;
+    b.stands_at(AutomationState::LinksChanged).await;
+    a.picks(None).await;
+    b.stands_at(AutomationState::On).await;
     b.fixture.tick(now + 10 * MINUTE).await;
     assert_eq!(b.runs().await, 1);
     assert_eq!(from_issues(&b.fixture).len(), 1);
+}
+
+/// The report that says what marked an issue goes with its run's record, and the
+/// block that says what marks it now is no longer declared.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_asks_about_an_issue_whose_marker_nothing_says_any_more() {
+    let (fake, a, b) = on_linear().await;
+    let (_, key_b) = started_on(&a, &b).await;
+    until_idle(&a.fixture).await;
+    let shared = a.daemon.shared();
+    let pruned = |sql: &rusqlite::Transaction<'_>| {
+        sql.execute("DELETE FROM automation_pickup_runs", [])?;
+        Ok(())
+    };
+    shared.state.store().local(pruned).unwrap();
+    let none = Cached {
+        declared: Some(Arc::default()),
+        ..shared.automations.cached(shared, a.fixture.project)
+    };
+    shared.automations.put_cached(a.fixture.project, none);
+    b.client.select_automation_machine(key_b).await.unwrap();
+
+    assert!(holds_an_issue(shared).await, "it is open");
+    let mut done = linear_with(1);
+    done.issues[0].state_type = "completed".to_owned();
+    fake.seed(done);
+    assert!(!holds_an_issue(shared).await);
+    fake.seed(linear_with(0));
+    assert!(!holds_an_issue(shared).await, "it is gone");
+    runner::ended(shared);
+    b.may_start().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

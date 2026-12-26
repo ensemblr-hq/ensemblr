@@ -61,7 +61,7 @@ A running command ends by itself, and so does a pickup's Session. A pickup run u
 
 **The tracker is asked for that one issue, by its own identity,** and no board is read for it. The answer doesn't depend on the repository's Issue links or its present remote. An issue Linear or Kaneo no longer has, or one that is closed, is let go. Another block's marker doesn't count: the issue has been handed on.
 
-**What can't be told counts as still at work:** a tracker that can't be read or doesn't find the issue on GitHub or GitLab, an account that is gone, a marker that is no longer known because the block is gone and its report pruned.
+**What can't be told counts as still at work:** a tracker that can't be read or doesn't find the issue on GitHub or GitLab, an account that is gone. When the marker is no longer known, because the block is gone and its report pruned, the tracker is asked all the same: a closed issue is let go, and an open one holds the Machine back while its status, or a label it has, could be the marker.
 
 **The start of a run and a confirmation take the same lock,** the one every change to the list takes. A run is recorded only while the rule holds, and a stop is confirmed only while no run is open. The order is the Project's gate, then this lock, then the Project's lock, then the store. Nothing that holds this lock waits for a gate.
 
