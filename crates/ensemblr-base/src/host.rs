@@ -160,12 +160,6 @@ impl HostPattern {
         }
     }
 
-    /// Whether it is a `*.` wildcard.
-    #[must_use]
-    pub const fn is_wildcard(&self) -> bool {
-        matches!(self.kind, Kind::Subdomain(_))
-    }
-
     /// What is worth knowing about it before saving it, most important
     /// first. Empty for a host name or an address. A wildcard warns about a
     /// shared service it names or reaches from above, such as
@@ -211,14 +205,6 @@ impl FromStr for HostPattern {
             _ => return Err(invalid()),
         };
         Ok(Self { kind })
-    }
-}
-
-impl TryFrom<String> for HostPattern {
-    type Error = InvalidHostPattern;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        text.parse()
     }
 }
 
@@ -395,14 +381,12 @@ mod tests {
         assert_eq!(pattern("mcp.linear.app").advice(), Vec::<HostAdvice>::new());
         assert_eq!(pattern("cloudfront.net").advice(), Vec::<HostAdvice>::new());
         assert_eq!(pattern("127.0.0.1").advice(), Vec::<HostAdvice>::new());
-        assert!(!pattern("mcp.linear.app").is_wildcard());
     }
 
     #[test]
     fn a_wildcard_says_its_apex_needs_its_own_entry() {
         let pattern = pattern("*.example.com");
 
-        assert!(pattern.is_wildcard());
         assert_eq!(
             pattern.advice(),
             [HostAdvice::ApexNotCovered {
