@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::future::{Future, ready};
-use std::io::{self, ErrorKind};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -15,8 +15,8 @@ use std::time::Duration;
 use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Backend, Event, Exit, GroupLedger, HarnessProcess, Outbox, PendingMcpStatus, PendingTitle,
-    PermissionDecision, PermissionRequestId, Session, SessionError, SessionOptions,
-    SessionStart, SpawnSettings, StartError, Turns, apply_environment,
+    PermissionDecision, PermissionRequestId, Session, SessionError, SessionOptions, SessionStart,
+    SpawnSettings, StartError, Turns, apply_environment, check_working_directory,
 };
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
@@ -165,15 +165,7 @@ async fn start_session(
     start: SessionStart,
 ) -> Result<PiSession, StartError> {
     let directory = &settings.working_directory;
-    let usable = match tokio::fs::metadata(directory).await {
-        Ok(metadata) if metadata.is_dir() => Ok(()),
-        Ok(_) => Err(io::Error::from(ErrorKind::NotADirectory)),
-        Err(error) => Err(error),
-    };
-    usable.map_err(|source| StartError::WorkingDirectory {
-        path: directory.clone(),
-        source,
-    })?;
+    check_working_directory(directory).await?;
     let id = start.session_id();
     // Refused when a link stands in its place, as a Task below Full access
     // can write it; made for a new session.

@@ -5,7 +5,7 @@ mod chain;
 mod pipes;
 
 use std::future::Future;
-use std::io::{self, ErrorKind};
+use std::io;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,8 +14,8 @@ use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Backend, BackgroundStop, BranchPoint, Event, Exit, GoalCapability, GroupLedger, HarnessProcess,
     LoginStatus, PendingBackgroundOutput, PendingMcpStatus, PendingTitle, PermissionDecision,
-    PermissionRequestId, Session, SessionCapabilities, SessionError,
-    SessionOptions, SessionStart, SpawnSettings, StartError, apply_environment,
+    PermissionRequestId, Session, SessionCapabilities, SessionError, SessionOptions, SessionStart,
+    SpawnSettings, StartError, apply_environment, check_working_directory,
 };
 use serde_json::Value;
 use tokio::process::ChildStdout;
@@ -166,15 +166,7 @@ async fn start_session(
     let cli = &backend.cli;
     let ledger = backend.ledger.clone();
     let directory = &settings.working_directory;
-    let usable = match tokio::fs::metadata(directory).await {
-        Ok(metadata) if metadata.is_dir() => Ok(()),
-        Ok(_) => Err(io::Error::from(ErrorKind::NotADirectory)),
-        Err(error) => Err(error),
-    };
-    usable.map_err(|source| StartError::WorkingDirectory {
-        path: directory.clone(),
-        source,
-    })?;
+    check_working_directory(directory).await?;
 
     let (flags, version) = tokio::join!(cli.optional_flags(), cli.version());
     let flags = flags.unwrap_or_else(|error| {

@@ -8,7 +8,7 @@ mod pipes;
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::future::{Future, ready};
-use std::io::{self, ErrorKind};
+use std::io;
 use std::path::Path;
 use std::pin::Pin;
 use std::process::Stdio;
@@ -19,8 +19,8 @@ use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Backend, BranchPoint, Event, Exit, GoalChange, GroupLedger, HarnessProcess, McpServerStatus,
     Outbox, PendingBackgroundOutput, PendingMcpStatus, PendingTitle, PermissionDecision,
-    PermissionRequestId, Session, SessionCapabilities, SessionError,
-    SessionOptions, SessionStart, SpawnSettings, StartError, Turns, apply_environment,
+    PermissionRequestId, Session, SessionCapabilities, SessionError, SessionOptions, SessionStart,
+    SpawnSettings, StartError, Turns, apply_environment, check_working_directory,
 };
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
@@ -280,15 +280,7 @@ async fn start_session(
     opening: Opening,
 ) -> Result<CodexSession, StartError> {
     let directory = &settings.working_directory;
-    let usable = match tokio::fs::metadata(directory).await {
-        Ok(metadata) if metadata.is_dir() => Ok(()),
-        Ok(_) => Err(io::Error::from(ErrorKind::NotADirectory)),
-        Err(error) => Err(error),
-    };
-    usable.map_err(|source| StartError::WorkingDirectory {
-        path: directory.clone(),
-        source,
-    })?;
+    check_working_directory(directory).await?;
     let mcp_servers =
         ensemblr_harness::mcp_servers(&settings.mcp_configs, "Codex", config::codex_server).await;
     let mut session = spawn(codex, ledger, settings, opening.session_id()).await?;

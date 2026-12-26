@@ -5,6 +5,8 @@
 //! room for another backend without the daemon knowing which one runs.
 
 use std::future::Future;
+use std::io::{self, ErrorKind};
+use std::path::Path;
 use std::pin::Pin;
 
 use ensemblr_base::{SessionId, ThinkingLevel};
@@ -15,6 +17,25 @@ use crate::mcp::McpServerStatus;
 use crate::options::{SessionCapabilities, SessionOptions};
 use crate::permission::{PermissionDecision, PermissionRequestId};
 use crate::settings::{SessionStart, SpawnSettings};
+
+/// Checks that `directory` is one an agent's process can start in, before a
+/// driver does anything else.
+///
+/// # Errors
+///
+/// [`StartError::WorkingDirectory`] when it is missing, can't be read or isn't
+/// a directory.
+pub async fn check_working_directory(directory: &Path) -> Result<(), StartError> {
+    let usable = match tokio::fs::metadata(directory).await {
+        Ok(metadata) if metadata.is_dir() => Ok(()),
+        Ok(_) => Err(io::Error::from(ErrorKind::NotADirectory)),
+        Err(error) => Err(error),
+    };
+    usable.map_err(|source| StartError::WorkingDirectory {
+        path: directory.to_path_buf(),
+        source,
+    })
+}
 
 /// Starts sessions.
 pub trait Backend: Send + Sync {

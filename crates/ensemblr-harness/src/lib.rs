@@ -65,7 +65,7 @@ mod version;
 
 pub use backend::{
     Backend, BackgroundStop, BranchPoint, Exit, PendingBackgroundOutput, PendingMcpStatus,
-    PendingTitle, Session,
+    PendingTitle, Session, check_working_directory,
 };
 pub use brew::{BREW_DIRECTORIES, find_brew, find_brew_in};
 pub use child_run::{ChildEnd, ChildRun, DEFAULT_KEPT_LINES, EndKind, LineSink, RunOptions};
