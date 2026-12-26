@@ -513,7 +513,8 @@ fn linked_issue(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main_with(model, View::Workspace, chrome, window, cx).0
 }
 
-/// Returns a mixed-account scene, opening the Kaneo detail when `detail` is true.
+/// Returns a mixed-account model, opening the Kaneo detail when `detail` is
+/// true.
 pub(crate) fn kaneo_fixture(detail: bool) -> IssuesModel {
     let mut model = fixture(false);
     let mut account =
@@ -542,19 +543,11 @@ pub(crate) fn kaneo_fixture(detail: bool) -> IssuesModel {
         state_name: "In progress".into(),
         ..model.issues[0].clone()
     };
-    let issues = model
-        .issues
-        .iter()
-        .filter(|held| {
-            model.info.as_ref().is_some_and(|info| {
-                info.linear
-                    .iter()
-                    .any(|a| held.account == Some(a.id.into()))
-            })
-        })
-        .cloned()
-        .collect();
-    model.issues = issues;
+    let kept = model
+        .info
+        .as_ref()
+        .and_then(|info| info.linear.first().map(|a| a.id.into()));
+    model.issues.retain(|held| held.account == kept);
     model.issues.insert(0, row.clone());
     model.narrowed.clear();
     model.open = detail.then(|| OpenIssue {
