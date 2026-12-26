@@ -364,8 +364,47 @@ fn written(content: Option<&str>) -> CallInput {
     )
 }
 
-/// An edit as a compact −/+ diff: what it took out, then what it put in.
+/// An edit as a compact −/+ diff.
+///
+/// `input` is an edit tool's input: Codex's `Edit` carries a unified `diff`,
+/// Claude Code's `Edit` and `NotebookEdit` carry what they take out and put
+/// in, and `MultiEdit` a list of those in `edits`. Returns the diff, or
+/// [`CallInput::None`] when the input changes no line.
 fn edited(input: &Value) -> CallInput {
+    let lines = match input.get("diff").and_then(Value::as_str) {
+        Some(diff) => hunk_lines(diff),
+        None => replaced_lines(input),
+    };
+    if lines.is_empty() {
+        CallInput::None
+    } else {
+        CallInput::Diff(lines)
+    }
+}
+
+/// The lines of `diff`, hunks with no file headers as Codex sends them.
+/// Returns them with their sides, the `@@` and "\ No newline" lines left out.
+fn hunk_lines(diff: &str) -> Vec<DiffLine> {
+    diff.lines()
+        .filter(|line| !line.starts_with("@@") && !line.starts_with('\\'))
+        .map(|line| {
+            let (side, text) = match line.split_at_checked(1) {
+                Some(("+", rest)) => (DiffSide::Added, rest),
+                Some(("-", rest)) => (DiffSide::Removed, rest),
+                Some((" ", rest)) => (DiffSide::Context, rest),
+                _ => (DiffSide::Context, line),
+            };
+            DiffLine {
+                side,
+                text: text.to_owned().into(),
+            }
+        })
+        .collect()
+}
+
+/// What each edit in `input` took out, then what it put in. Returns the lines
+/// of every entry of `edits`, or of `input` itself when it has none.
+fn replaced_lines(input: &Value) -> Vec<DiffLine> {
     let edits: Vec<&Value> = match input.get("edits").and_then(Value::as_array) {
         Some(edits) => edits.iter().collect(),
         None => vec![input],
@@ -382,7 +421,7 @@ fn edited(input: &Value) -> CallInput {
             })
             .collect()
     };
-    let lines: Vec<DiffLine> = edits
+    edits
         .iter()
         .flat_map(|edit| {
             let new = if edit.get("new_source").is_some() {
@@ -394,12 +433,7 @@ fn edited(input: &Value) -> CallInput {
                 .into_iter()
                 .chain(side(edit, new, DiffSide::Added))
         })
-        .collect();
-    if lines.is_empty() {
-        CallInput::None
-    } else {
-        CallInput::Diff(lines)
-    }
+        .collect()
 }
 
 /// The panel heading for `total` questions, of which the user `answered` some or all.
@@ -536,6 +570,29 @@ mod tests {
         };
         let sides: Vec<DiffSide> = lines.iter().map(|line| line.side).collect();
         assert_eq!(sides, [DiffSide::Removed, DiffSide::Added, DiffSide::Added]);
+    }
+
+    #[test]
+    fn a_codex_edit_opens_as_its_unified_diff() {
+        let edit = call(
+            "Edit",
+            r#"{"file_path": "/a/notes.md", "diff": "@@ -1,2 +1,2 @@\n kept\n-one\n+two\n\\ No newline at end of file\n"}"#,
+        );
+        let CallInput::Diff(lines) = words(&edit, false, &[]).input else {
+            panic!("no diff");
+        };
+        let shown: Vec<(DiffSide, &str)> = lines
+            .iter()
+            .map(|line| (line.side, line.text.as_ref()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (DiffSide::Context, "kept"),
+                (DiffSide::Removed, "one"),
+                (DiffSide::Added, "two"),
+            ]
+        );
     }
 
     #[test]
