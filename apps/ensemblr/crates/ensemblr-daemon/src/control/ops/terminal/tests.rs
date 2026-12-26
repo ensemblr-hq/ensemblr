@@ -14,7 +14,7 @@ use ensemblr_protocol::{Failure, TerminalFailure};
 mod worktree;
 
 use super::{heavy_refusal, lines, may_type, redact, refused, submitted};
-use crate::control::ops::workspace::tests::fixture::open_harnessless as open;
+use crate::control::ops::workspace::tests::open_harnessless as open;
 use crate::control::server;
 
 #[test]

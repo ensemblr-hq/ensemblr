@@ -5,18 +5,21 @@
 
 pub(crate) mod fixture;
 
+use std::path::Path;
 use std::sync::Arc;
 
 use ensemblr_control::args;
 use ensemblr_control::{Envelope, LeaseId, Op, OpArgs, Origin, OriginKind, Reply};
 use ensemblr_core::control::Lineage;
 use ensemblr_core::modes::SessionModes;
+use ensemblr_core::paths::Places;
 use ensemblr_policy::Spelling;
 use ensemblr_protocol::{ControlUpdate, FocusPanel, FocusTarget};
 use serde_json::{Value, json};
 
 use self::fixture::{Fixture, updates};
 use super::linear::double::{Account, Double};
+use crate::config::Config;
 use crate::control::dispatch::dispatcher;
 use crate::shared::Shared;
 
@@ -27,6 +30,28 @@ pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments
         panic!("{op:?} isn't a Workspace op");
     };
     super::run(shared, origin, parsed).await
+}
+
+/// Opens a daemon with no Harness and no file watching, its places under
+/// `top`, so opening `top` again restarts it.
+///
+/// # Arguments
+///
+/// * `top` - the folder the daemon's places go under.
+///
+/// # Returns
+///
+/// The daemon's state.
+///
+/// # Panics
+///
+/// When the daemon can't be opened.
+pub(crate) fn open_harnessless(top: &Path) -> Arc<Shared> {
+    Shared::open(Config {
+        harnesses: false,
+        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
+    })
+    .unwrap()
 }
 
 /// Returns the control status carried by `reply`, or a failure label.

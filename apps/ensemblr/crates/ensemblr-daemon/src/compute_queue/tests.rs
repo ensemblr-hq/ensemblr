@@ -22,7 +22,7 @@ use super::{
     workspace_closed,
 };
 use crate::control::ops::workspace::tests::fixture::Fixture;
-use crate::control::ops::workspace::tests::fixture::open_harnessless as open;
+use crate::control::ops::workspace::tests::open_harnessless as open;
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::shared::Shared;
 use crate::state::lock;

@@ -11,7 +11,7 @@ use ensemblr_core::config::control::ControlConfig;
 use ensemblr_policy::Spelling;
 
 use super::{Ask, refund, reserve, reset_lifetime_at, settle, settle_with};
-use crate::control::ops::workspace::tests::fixture::open_harnessless as open;
+use crate::control::ops::workspace::tests::open_harnessless as open;
 use crate::shared::Shared;
 use crate::state::lock;
 

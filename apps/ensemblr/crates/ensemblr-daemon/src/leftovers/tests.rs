@@ -5,7 +5,7 @@ use std::thread;
 use rustix::process::Signal;
 
 use super::ledger;
-use crate::control::ops::workspace::tests::fixture::open_harnessless as open;
+use crate::control::ops::workspace::tests::open_harnessless as open;
 use crate::shared::Shared;
 
 fn rows(shared: &Shared) -> i64 {
