@@ -53,7 +53,7 @@ A daemon in a Fleet starts a run only when all of these hold:
 
 - it starts nothing more;
 - none of its runs is queued or running, and no process of an earlier daemon is left that it couldn't account for;
-- none of its pickups still has its Session at work on an issue that carries the ready marker.
+- none of its pickups still has its Session at work on an issue that carries the ready marker, whether the repository's Issue links still take that issue or not (ADR 0278).
 
 A running command ends by itself, and so does a pickup's Session. A pickup run under way creates no further Workspace. A Session waiting for a usage limit to reset with Continue at reset armed is still at work.
 

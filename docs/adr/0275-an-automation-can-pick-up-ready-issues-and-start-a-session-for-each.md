@@ -38,7 +38,7 @@ A Project may declare several pickup blocks, usually one for each status.
 2. Keep the issues in the Project's scope.
 3. Drop each issue a live Workspace of this Environment came from, whoever created that Workspace.
 4. Sort by priority, 1 to 4 and then 0, and then by the oldest update.
-5. While the Project has a free place, create a Workspace from the issue and start a root Orchestrator in it with AFK on. The approval, the free place and step 3 are checked again right before each creation.
+5. While the Project has a free place, create a Workspace from the issue and start a root Orchestrator in it with AFK on. The approval, the free place and step 3 are checked again right before each creation. The approval, the limit and the Issue links (ADR 0278) are checked once more right before the Workspace is recorded and right before its Session is opened, so a limit lowered while git was at work counts.
 
 **Step 3 counts live Workspaces of this Environment only.** Moving a Workspace to another Machine archives the copy here, so while its issue is still ready a later run can pick it up again.
 
