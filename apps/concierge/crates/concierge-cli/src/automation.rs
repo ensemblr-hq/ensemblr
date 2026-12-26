@@ -17,6 +17,7 @@ use concierge_core::{
 
 use crate::connectors::{limit_to, resolve_names};
 use crate::project::{ProjectRef, absolute};
+use crate::task_ref::same_name;
 use crate::{CliError, Level, attach_task, never_ask, out, render};
 use edit::edited_spec;
 
@@ -280,6 +281,12 @@ impl AutomationRef {
     /// matches, ignoring case, which wins over one whose id starts with it.
     /// No two Automations share a slug, so only a name or the start of an
     /// id can match several.
+    ///
+    /// `automations` are those to pick from. Returns the one picked's id.
+    ///
+    /// # Errors
+    ///
+    /// Nothing was typed, or none or several match.
     fn pick(&self, automations: &[AutomationInfo]) -> Result<AutomationId, CliError> {
         if self.0.is_empty() {
             return Err(CliError::Usage(
@@ -289,7 +296,7 @@ impl AutomationRef {
         let prefix = self.0.to_ascii_lowercase();
         let tests: [&dyn Fn(&AutomationInfo) -> bool; 3] = [
             &|automation| automation.slug == self.0,
-            &|automation| automation.spec.name.eq_ignore_ascii_case(&self.0),
+            &|automation| same_name(&automation.spec.name, &self.0),
             &|automation| automation.id.to_string().starts_with(&prefix),
         ];
         let matching = tests

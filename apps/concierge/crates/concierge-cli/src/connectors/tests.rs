@@ -84,6 +84,16 @@ fn a_scope_flag_before_or_after_set_names_the_same_scope() {
 }
 
 #[test]
+fn a_scope_given_twice_around_set_is_refused() {
+    let parsed = parse(&["--task", "ab12", "set", "x", "off", "--task", "cd34"]).unwrap();
+    let Some(ConnectorsCommand::Set(set)) = parsed.connectors.command else {
+        panic!("not a set");
+    };
+
+    assert!(parsed.connectors.scope.merge(set.scope).is_err());
+}
+
+#[test]
 fn two_scopes_conflict() {
     assert!(parse(&["--task", "ab12", "--project", "Home"]).is_err());
     assert!(
@@ -412,4 +422,16 @@ fn limiting_an_automation_allows_the_named_connectors_and_turns_the_rest_off() {
     assert_eq!(changes[1].setting, Some(ConnectorSetting::Allowed));
     assert_eq!(changes[2].connector, None);
     assert_eq!(changes[2].setting, Some(ConnectorSetting::Off));
+}
+
+#[test]
+fn a_connectors_name_matches_in_any_case_outside_ascii() {
+    let catalog = ConnectorsReport {
+        connectors: vec![info("claude.ai Ärger", ConnectorKind::OnlineService)],
+        ..catalog()
+    };
+
+    let picked = pick_name(&catalog, "ärger", false).unwrap();
+
+    assert_eq!(picked.name, "claude.ai Ärger");
 }

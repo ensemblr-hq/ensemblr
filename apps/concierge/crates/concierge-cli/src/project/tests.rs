@@ -386,3 +386,17 @@ fn a_project_name_cant_repaint_the_terminal() {
 
     assert!(!table.contains('\u{1b}'), "{table:?}");
 }
+
+#[test]
+fn a_projects_name_matches_in_any_case_outside_ascii() {
+    let projects = [project("0190f0e2-6c1e-7b1a-9f00-000000000001", "Ärger")];
+
+    let by_ref = "ärger".parse::<ProjectRef>().unwrap().pick(&projects);
+    let by_target = pick_target("ärger", &projects, &[]);
+
+    assert_eq!(by_ref.unwrap(), projects[0].id);
+    assert_eq!(
+        by_target.unwrap(),
+        FolderTarget::Project { id: projects[0].id }
+    );
+}

@@ -11,7 +11,7 @@ use concierge_core::{ConnectorName, ConnectorOrigin, ConnectorSetting, Harness};
 
 use crate::automation::AutomationRef;
 use crate::project::ProjectRef;
-use crate::task_ref::TaskRef;
+use crate::task_ref::{TaskRef, same_name};
 use crate::{CliError, out, render};
 
 /// What a Connector that runs on this computer can do, said wherever one
@@ -86,31 +86,39 @@ pub(crate) struct ScopeArgs {
 }
 
 impl ScopeArgs {
-    /// These flags, or `other`'s where these name nothing, so
+    /// The one scope flag given before or after the subcommand, so
     /// `connectors --task T set …` and `connectors set … --task T` agree.
-    fn or(self, other: Self) -> Self {
-        Self {
-            project: self.project.or(other.project),
-            automation: self.automation.or(other.automation),
-            task: self.task.or(other.task),
+    ///
+    /// `other` holds the flags at the other place. Returns whichever of the
+    /// two names a scope, or neither.
+    ///
+    /// # Errors
+    ///
+    /// Both name one, which would drop the second.
+    fn merge(self, other: Self) -> Result<Self, CliError> {
+        match (self.is_named(), other.is_named()) {
+            (true, true) => Err(CliError::Usage(
+                "name only one of --project, --automation and --task".to_owned(),
+            )),
+            (false, _) => Ok(other),
+            (true, false) => Ok(self),
         }
     }
 
+    /// Whether a scope flag was given.
+    fn is_named(&self) -> bool {
+        self.project.is_some() || self.automation.is_some() || self.task.is_some()
+    }
+
     /// The scope these name, looking each one up.
+    ///
+    /// `client` asks the daemon. Returns the scope, the defaults when no
+    /// flag names one.
+    ///
+    /// # Errors
+    ///
+    /// Nothing matches what was typed, or the daemon refuses.
     async fn resolve(&self, client: &Client) -> Result<ConnectorScope, CliError> {
-        let named = [
-            self.project.is_some(),
-            self.automation.is_some(),
-            self.task.is_some(),
-        ]
-        .into_iter()
-        .filter(|named| *named)
-        .count();
-        if named > 1 {
-            return Err(CliError::Usage(
-                "name only one of --project, --automation and --task".to_owned(),
-            ));
-        }
         if let Some(project) = &self.project {
             Ok(ConnectorScope::Project {
                 project: project.resolve(client).await?,
@@ -156,7 +164,7 @@ pub(crate) async fn connectors(client: &Client, args: ConnectorsArgs) -> Result<
             Ok(())
         }
         Some(ConnectorsCommand::Set(set)) => {
-            let scope = args.scope.or(set.scope).resolve(client).await?;
+            let scope = args.scope.merge(set.scope)?.resolve(client).await?;
             let (target, setting) = parse_words(&set.words, set.others)?;
             set_one(client, scope, target, setting, set.unseen).await
         }
@@ -268,12 +276,18 @@ const SUGGESTIONS: usize = 3;
 /// whole name in any case, then its title in any case. A name nothing
 /// matches is refused as a typo, with the closest titles, unless `unseen`
 /// takes it for a Connector of another Machine that could have it.
+///
+/// Returns the name and whether this computer has seen it.
+///
+/// # Errors
+///
+/// Nothing matches and `unseen` doesn't take it, or several match.
 fn pick_name(catalog: &ConnectorsReport, typed: &str, unseen: bool) -> Result<Picked, CliError> {
     let typed = typed.trim();
     let tests: [&dyn Fn(&str) -> bool; 3] = [
         &|name| name == typed,
-        &|name| name.eq_ignore_ascii_case(typed),
-        &|name| ConnectorName::title_of(name).eq_ignore_ascii_case(typed),
+        &|name| same_name(name, typed),
+        &|name| same_name(&ConnectorName::title_of(name), typed),
     ];
     for test in tests {
         let matching: Vec<&str> = catalog

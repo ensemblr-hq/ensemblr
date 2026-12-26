@@ -558,3 +558,15 @@ fn changing_the_project_on_an_edit_drops_the_old_projects_read_only_marks() {
     assert_eq!(moved.read_only, [PathBuf::from("/home/me/Receipts")]);
     assert_eq!(none.read_only, [PathBuf::from("/home/me/Receipts")]);
 }
+
+#[test]
+fn an_automations_name_matches_in_any_case_outside_ascii() {
+    let automations = [info("0190f0e2-6c1e-7b1a-9f00-000000000001", "Ärger")];
+
+    let picked = "ärger"
+        .parse::<AutomationRef>()
+        .unwrap()
+        .pick(&automations);
+
+    assert_eq!(picked.unwrap(), automations[0].id);
+}
