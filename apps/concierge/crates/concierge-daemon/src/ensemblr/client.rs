@@ -160,13 +160,12 @@ async fn take_exchange(
     let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, endpoint.port))
         .await
         .map_err(|_| CallError::Unreachable)?;
-    let head = format!(
-        "POST /invoke HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\
-         Authorization: Bearer {}\r\nAccept: application/json\r\nConnection: close\r\n",
-        endpoint.port, endpoint.token
-    );
     let mut request = format!(
-        "{head}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        "POST /invoke HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\
+         Authorization: Bearer {}\r\nAccept: application/json\r\nConnection: close\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        endpoint.port,
+        endpoint.token,
         body.len()
     )
     .into_bytes();
