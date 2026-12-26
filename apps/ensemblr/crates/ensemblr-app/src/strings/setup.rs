@@ -408,20 +408,22 @@ pub(crate) fn account_on_host(account: &HostAccount) -> String {
 /// it: the login and the host, and the variable the token comes from when it
 /// isn't `glab`'s own store.
 fn host_account(account: &HostAccount) -> String {
-    let host = account.host.clone();
     match (&account.user, &account.source) {
         (_, TokenSource::Stored) => account_on_host(account),
         (Some(user), TokenSource::Environment { variable }) => tr_with(
             "setup-fact-host-account-environment",
             &[
                 ("user", user.clone().into()),
-                ("host", host.into()),
+                ("host", account.host.clone().into()),
                 ("variable", variable.clone().into()),
             ],
         ),
         (None, TokenSource::Environment { variable }) => tr_with(
             "setup-fact-host-environment",
-            &[("host", host.into()), ("variable", variable.clone().into())],
+            &[
+                ("host", account.host.clone().into()),
+                ("variable", variable.clone().into()),
+            ],
         ),
     }
 }
