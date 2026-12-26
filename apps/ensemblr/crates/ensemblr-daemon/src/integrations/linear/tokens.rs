@@ -342,6 +342,7 @@ impl Renewal {
 }
 
 /// Marks a refused `account` of `shared` after `asked`, returning its problem.
+/// The apps hear of it only when the account wasn't marked so already.
 fn refused(
     shared: &Shared,
     account: LinearAccountId,
@@ -349,10 +350,9 @@ fn refused(
 ) -> Problem {
     match refresh_step(asked, true) {
         RefreshStep::Wait => {
-            if let Err(error) = accounts::wait_for_fleet(shared, account) {
-                tracing::warn!(%error, "couldn't mark a waiting Linear account");
+            if accounts::wait_for_fleet(shared, account) {
+                crate::integrations::feed::changed(shared);
             }
-            crate::integrations::feed::changed(shared);
             Problem::WaitingForFleet
         }
         RefreshStep::Refresh | RefreshStep::ReconnectRequired => {
