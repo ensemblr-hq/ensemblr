@@ -70,7 +70,11 @@ pub(super) fn output(reply: Result<Value, SessionError>) -> Result<BackgroundOut
     })
 }
 
-/// Removes terminal escape sequences and control characters from a task's output.
+/// Removes terminal escape sequences and control characters from `text`, a
+/// task's output. Returns what is left, with its newlines and tabs.
+///
+/// CAN and SUB cancel an unfinished sequence, as in a terminal (ECMA-48), so
+/// output that cancels one isn't swallowed with it.
 fn plain_text(text: &str) -> String {
     let mut chars = text.chars();
     let mut clean = String::with_capacity(text.len());
@@ -82,12 +86,14 @@ fn plain_text(text: &str) -> String {
         };
         match (character, control) {
             ('\u{1b}', Some('[')) | ('\u{9b}', _) => {
-                chars.by_ref().find(|ch| ('\u{40}'..='\u{7e}').contains(ch));
+                chars
+                    .by_ref()
+                    .find(|ch| matches!(ch, '\u{18}' | '\u{1a}' | '\u{40}'..='\u{7e}'));
             }
             ('\u{1b}', Some(']' | 'P' | 'X' | '^' | '_'))
             | ('\u{90}' | '\u{98}' | '\u{9d}'..='\u{9f}', _) => {
                 while let Some(ch) = chars.next() {
-                    if matches!(ch, '\u{07}' | '\u{9c}')
+                    if matches!(ch, '\u{07}' | '\u{18}' | '\u{1a}' | '\u{9c}')
                         || (ch == '\u{1b}' && chars.as_str().starts_with('\\'))
                     {
                         if ch == '\u{1b}' {
@@ -160,6 +166,14 @@ mod tests {
                 stop_result("b123", Err(SessionError::Refused(message.into()))),
                 Err(SessionError::Refused(reason)) if reason == message
             ));
+        }
+    }
+
+    #[test]
+    fn a_cancelled_escape_sequence_keeps_the_output_after_it() {
+        for cancel in ['\u{18}', '\u{1a}'] {
+            assert_eq!(plain_text(&format!("a\u{1b}]0;title{cancel}done")), "adone");
+            assert_eq!(plain_text(&format!("a\u{1b}[1;{cancel}done")), "adone");
         }
     }
 
